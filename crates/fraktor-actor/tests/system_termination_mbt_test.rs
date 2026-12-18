@@ -61,8 +61,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, FunctionRef, Kill, Props, RegisterTerminationHook, Terminated, TerminationHook,
-  TerminationHookDone,
+  system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+  Actor, ActorContext, FunctionRef, Kill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 

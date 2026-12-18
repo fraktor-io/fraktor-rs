@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/ledger-scala-cases-domain/src/*",
+    "tools/xtask/xtask/src/ledger_scala_cases.rs",
+    "tools/xtask/specs/ledger_scala_cases_declarations.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/LedgerScalaCases.lean",
+    "tools/lean/LedgerScalaCases/*"
+  ],
+  "axioms_file": "LedgerScalaCases/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/ledger-scala-cases-domain",
+    "start_from": "crate::bound::within_bound",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "LedgerScalaCases.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/LedgerScalaCases/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/LedgerScalaCases/Funs.lean"}
+    ]
+  }
+}

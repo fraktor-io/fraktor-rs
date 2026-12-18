@@ -17,7 +17,7 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/LruBoundedCacheSpec.scala`
 //! (Pekko v2.0.0) onto `LruBoundedCache`.
 
-use fraktor_remote_kernel::kernel::artery::{LruBoundedCache, LruCachePolicy};
+use fraktor_remote_kernel::kernel::artery::lru_bounded_cache::{LruBoundedCache, LruCachePolicy};
 
 fn fast_hash(input: &str) -> i32 {
   input.bytes().fold(0x811c_9dc5_u32, |h, b| (h ^ u32::from(b)).wrapping_mul(0x0100_0193)) as i32

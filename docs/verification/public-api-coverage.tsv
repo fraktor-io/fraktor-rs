@@ -434,7 +434,7 @@ pub const fn fraktor_persistence_port::durable_state::DurableStateError::is_revi
 pub const fn fraktor_persistence_port::journal::JournalError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotError::is_rejected(&self) -> bool	data-value
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::latest() -> Self	data-value
-pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-snapshot-port
+pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::matches(self, sequence_nr: u64, timestamp_millis: u64) -> bool	persistence-port-batch-selection
 pub const fn fraktor_persistence_port::snapshot::SnapshotSelection::none() -> Self	data-value
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::bind_port(&self) -> u16	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::StdTcpListener::canonical_port(&self) -> u16	remote-adaptor-std-tcp
@@ -457,26 +457,26 @@ pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_port(&sel
 pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::as_str(self) -> &'static str	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::is_tls(self) -> bool	remote-adaptor-tokio-tcp
-pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
-pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
-pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
-pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::entries(&self) -> usize	stored-value
-pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::max_probe_distance(&self) -> usize	stored-value
-pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::new(entries: usize, max_probe_distance: usize, average_probe_distance: f64) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::empty() -> Self	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::is_empty(&self) -> bool	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::size(&self) -> usize	remote-artery-immutable-long-map
-pub const fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::probe_distance_of(&self, ideal_slot: usize, actual_slot: usize) -> usize	remote-artery-lru-bounded-cache
 pub const fn fraktor_remote_kernel::kernel::artery::RestartCounter::count(&self) -> u32	remote-restart-counter
-pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::is_enabled(&self) -> bool	remote-artery-send-queue
-pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::needs_wakeup(&self) -> bool	remote-artery-send-queue
-pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::new() -> Self	remote-artery-send-queue
-pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::request(&mut self, count: usize)	remote-artery-send-queue
-pub const fn fraktor_remote_kernel::kernel::artery::SendQueue::take_wakeup(&mut self) -> bool	remote-artery-send-queue
-pub const fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::capacity(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::from_raw(uid: u64) -> Self	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::long_address_uid(self, artery_enabled: bool) -> u64	remote-artery-system-uid
 pub const fn fraktor_remote_kernel::kernel::artery::SystemUid::value(self) -> u64	remote-artery-system-uid
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::entries(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::max_probe_distance(&self) -> usize	stored-value
+pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics::new(entries: usize, max_probe_distance: usize, average_probe_distance: f64) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::probe_distance_of(&self, ideal_slot: usize, actual_slot: usize) -> usize	remote-artery-lru-bounded-cache
+pub const fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::is_enabled(&self) -> bool	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::needs_wakeup(&self) -> bool	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::new() -> Self	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::request(&mut self, count: usize)	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::take_wakeup(&mut self) -> bool	remote-artery-send-queue
+pub const fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::capacity(&self) -> usize	stored-value
 pub const fn fraktor_remote_kernel::kernel::association::AssociationRegistry::new(local: UniqueAddress, settings: HandshakeSettings) -> Self	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage::number_of_lanes(&self) -> usize	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::HandshakeCompletion::new(registration: UidRegistrationDecision, transition: Option<IncarnationTransition>) -> Self	remote-association-state
@@ -627,13 +627,13 @@ pub const fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQu
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::from_elements(patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::new(enclosed_message: Vec<u8>, serializer_id: i32, patterns: Vec<SelectionPathElement>) -> Self	remote-control-junction
 pub const fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::pattern_type_number(&self) -> i32	remote-control-junction
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::new(capacity: usize) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliveryAck::cumulative(cumulative_ack: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::system(message_id: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::user(message_id: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::with_seq(mut self, seq: u64) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::without_seq(mut self) -> Self	remote-reliable-delivery
-pub const fn fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::new(resend_buffer_capacity: usize, sys_resend_limit: usize) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::new(capacity: usize) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck::cumulative(cumulative_ack: u64) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::system(message_id: u64) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::user(message_id: u64) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::with_seq(mut self, seq: u64) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::without_seq(mut self) -> Self	remote-reliable-delivery
+pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::new(resend_buffer_capacity: usize, sys_resend_limit: usize) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::address(&self) -> &Address	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::uid(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-watcher-pending
@@ -660,41 +660,41 @@ pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::l
 pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::ordinary_state(&self) -> OutboundStreamState	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::peer_uid(&self) -> Option<u64>	remote-idle-shutdown
 pub const fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::stop_quarantined_due(&self) -> Option<Duration>	remote-idle-shutdown
-pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::new(reply: SystemMessageReply, peer_at_receipt: u64) -> Self	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::peer_at_receipt(&self) -> u64	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::last_receipt(&self) -> Option<SystemMessageReceipt>	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::new() -> Self	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::ack_age(&self) -> u32	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::callback(&self) -> DeliveryCallback	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::clear_notices(&self) -> &BTreeSet<u64>	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::decision(&self) -> DeliveryDecision	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::in_callback(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::incarnation(&self) -> u64	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::is_idle(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::peer(&self) -> u64	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::peer_quarantined(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::phase(&self) -> DeliveryPhase	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::quarantine_on_stop(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::unacknowledged(&self) -> &VecDeque<SystemMessageEnvelope<T>>	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::waiting_replies(&self) -> &VecDeque<AdmittedReply>	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::window(&self) -> DeliveryWindow	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::new(seq_no: SeqNo, payload: T) -> Self	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::payload(&self) -> &T	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::seq_no(&self) -> SeqNo	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::before(&self) -> SeqNo	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::decision(&self) -> ReceiptDecision	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::delivered(&self) -> bool	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::new(origin_uid: u64, seq_no: SeqNo, before: SeqNo, decision: ReceiptDecision) -> Self	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::origin_uid(&self) -> u64	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::reply_kind(&self) -> ReplyKind	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::reply_seq(&self) -> SeqNo	remote-system-message-runtime
-pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt::seq_no(&self) -> SeqNo	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::kind(&self) -> ReplyKind	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::new(kind: ReplyKind, uid: u64, seq_no: SeqNo) -> Self	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::seq_no(&self) -> SeqNo	remote-system-message-runtime
 pub const fn fraktor_remote_kernel::kernel::system_message::SystemMessageReply::uid(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::last_receipt(&self) -> Option<SystemMessageReceipt>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::new() -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::before(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::decision(&self) -> ReceiptDecision	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::delivered(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::new(origin_uid: u64, seq_no: SeqNo, before: SeqNo, decision: ReceiptDecision) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::origin_uid(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::reply_kind(&self) -> ReplyKind	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::reply_seq(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt::seq_no(&self) -> SeqNo	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply::new(reply: SystemMessageReply, peer_at_receipt: u64) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply::peer_at_receipt(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply::reply(&self) -> SystemMessageReply	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::ack_age(&self) -> u32	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::callback(&self) -> DeliveryCallback	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::clear_notices(&self) -> &BTreeSet<u64>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::decision(&self) -> DeliveryDecision	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::in_callback(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::incarnation(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::is_idle(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new(peer: u64, capacity: u64, reply_capacity: usize, give_up_age: u32) -> Self	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer(&self) -> u64	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::peer_quarantined(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::phase(&self) -> DeliveryPhase	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::quarantine_on_stop(&self) -> bool	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::unacknowledged(&self) -> &VecDeque<SystemMessageEnvelope<T>>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::waiting_replies(&self) -> &VecDeque<AdmittedReply>	remote-system-message-runtime
+pub const fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::window(&self) -> DeliveryWindow	remote-system-message-runtime
 pub const fn fraktor_remote_kernel_domain::RestartWindow::count(&self) -> u32	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::deadline_nanos(&self) -> u64	remote-restart-counter
 pub const fn fraktor_remote_kernel_domain::RestartWindow::max_restarts(&self) -> u32	remote-restart-counter
@@ -827,22 +827,22 @@ pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	re
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
 pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
-pub const fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::IdleTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::InitialDelayStage::new(delay: Duration) -> Self	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::InitialTimeoutStage::new(timeout: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimers::clock(&self) -> &SharedClock	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::StreamTimeoutError::kind(&self) -> StreamTimeoutKind	gap-stream-runtime
-pub const fn fraktor_stream_kernel::async_time::ThrottleStage::rate(&self) -> ThrottleRate	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::generation(self) -> u64	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::key(self) -> TimerKey	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerFiring::stage_id(self) -> usize	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::id(self) -> u32	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::TimerKey::new(id: u32) -> Self	gap-stream-runtime
+pub const fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::rate(&self) -> ThrottleRate	stored-value
+pub const fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::InitialDelayStage::new(delay: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::new(timeout: Duration) -> Self	stream-timers-timeout-pending
+pub const fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::kind(&self) -> StreamTimeoutKind	stored-value
 pub const fn fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::kind(self) -> CompletionStrategyKind	stream-actor-ref-source
 pub const fn fraktor_stream_kernel::kernel::actor_interop::WatchStage::new(target: ActorRef) -> Self	stream-ask-watch
 pub const fn fraktor_stream_kernel::kernel::attributes::Attributes::none() -> Self	gap-stream-runtime
@@ -1640,8 +1640,8 @@ pub enum fraktor_remote_adaptor_std::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
 pub enum fraktor_remote_adaptor_tokio::TokioTransportKind	remote-adaptor-tokio-tcp
-pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
-pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
+pub enum fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError	data-value
+pub enum fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::association::RoutedHandshakeItem<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::compress::CountMinSketchError	remote-heavy-hitters
@@ -1669,18 +1669,18 @@ pub enum fraktor_remote_kernel::kernel::quarantine::association::QuarantineSendO
 pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundEnvelopeOrigin	data-value
 pub enum fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacketKind	data-value
 pub enum fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement	remote-control-junction
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect	remote-reliable-delivery
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent	remote-reliable-delivery
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase	remote-reliable-delivery
-pub enum fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError	remote-reliable-delivery
+pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect	remote-reliable-delivery
+pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent	remote-reliable-delivery
+pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase	remote-reliable-delivery
+pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-watcher-pending
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-watcher-pending
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	remote-watcher-pending
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
-pub enum fraktor_remote_kernel::kernel::system_message::DeliveryCallback	remote-system-message-runtime
-pub enum fraktor_remote_kernel::kernel::system_message::DeliveryDecision	remote-system-message-runtime
-pub enum fraktor_remote_kernel::kernel::system_message::OfferOutcome<T>	remote-system-message-runtime
+pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback	remote-system-message-runtime
+pub enum fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision	remote-system-message-runtime
+pub enum fraktor_remote_kernel::kernel::system_message::delivery::OfferOutcome<T>	remote-system-message-runtime
 pub enum fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::IncarnationTransition	remote-association-state
 pub enum fraktor_remote_kernel_domain::association_state::RemoteUidState	remote-association-state
@@ -1705,8 +1705,8 @@ pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-syst
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
 pub enum fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder	stream-map-async-partitioned
-pub enum fraktor_stream_kernel::async_time::StreamTimeoutKind	gap-stream-runtime
-pub enum fraktor_stream_kernel::async_time::ThrottleMode	gap-stream-runtime
+pub enum fraktor_stream_kernel::async_time::throttle::ThrottleMode	stream-throttle-token-bucket
+pub enum fraktor_stream_kernel::async_time::timers::StreamTimeoutKind	data-value
 pub enum fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy	stream-actor-ref-source
 pub enum fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::compression::InflatePhase	stream-compression-stage
@@ -3225,12 +3225,12 @@ pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHash
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_hash_mapping(&self, hash_mapping: ConsistentHashMapping) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::routing::consistent_hashing::ConsistentHashingRoutingLogic::with_virtual_nodes_factor(&self, virtual_nodes_factor: u32) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer::new(system: &ActorSystem, serializer: S) -> Self	serialization-async-sync-call
-pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::from_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
+pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::deserialize_binary_async(&self, bytes: Vec<u8>, manifest: String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializer::to_binary_async(&self, message: &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::class_name(&self) -> &str	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::identifier(&self) -> SerializerId	serialization-async-interface
 pub fn fraktor_actor_kernel::kernel::serialization::AsyncSerializerWithStringManifest::manifest(&self, message: &Message) -> String	serialization-async-interface
-pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::from_binary_buffer(&self, buffer: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-byte-arrays
+pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::deserialize_binary_buffer(&self, buffer: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::ByteBufferSerializer::to_binary_into(&self, message: &Message, buffer: &mut ByteBuffer) -> Result<(), SerializationError>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::DeserializeContext::deserialize_nested(&mut self, bytes: &[u8], id: SerializerId, manifest: &str) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::NullSerializer::is_null_message(message: &Message) -> bool	serialization-errors-and-null
@@ -3259,11 +3259,11 @@ pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_async(&self) 
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_byte_buffer(&self) -> Option<&dyn ByteBufferSerializer>	serialization-byte-arrays
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::class_name(&self) -> &str	serialization-byte-arrays
-pub fn fraktor_actor_kernel::kernel::serialization::Serializer::from_binary(&self, bytes: &[u8], manifest: Option<&SerializableType>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
+pub fn fraktor_actor_kernel::kernel::serialization::Serializer::deserialize_binary(&self, bytes: &[u8], manifest: Option<&SerializableType>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::identifier(&self) -> SerializerId	serialization-extension-creation
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::include_manifest(&self) -> bool	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializer::to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>	serialization-message-roundtrip
-pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::from_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
+pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::deserialize_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::SerializerWithStringManifest::manifest(&self, message: &Message) -> String	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::Serializers::manifest_for(serializer: &dyn Serializer, message: &Message, types: &SerializableTypes) -> Result<String, SerializationError>	serialization-message-roundtrip
 pub fn fraktor_actor_kernel::kernel::serialization::setup::SerializationSetup::new(create: impl Fn(&mut SerializerFactoryContext<'_>) -> Vec<SerializerDetails> + Send + Sync + 'static) -> Self	serialization-extension-creation
@@ -4033,12 +4033,12 @@ pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to(&self,
 pub fn fraktor_persistence_port::journal::JournalPort::read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64, completion: PortCompletion<Result<u64, JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::replay_messages(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, on_record: Box<dyn FnMut(JournalRecord) + Send + 'static>, completion: PortCompletion<Result<(), JournalError>>)	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::write_messages(&self, batches: Vec<JournalWriteBatch>, completion: PortCompletion<Result<Vec<Result<(), JournalError>>, JournalError>>)	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::into_records(self) -> Vec<JournalRecord>	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::is_empty(&self) -> bool	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::len(&self) -> usize	data-value
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(&self) -> Option<u64>	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
+pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>)	persistence-read-journal-port
@@ -4084,39 +4084,39 @@ pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::poll_due(&mut self, now: 
 pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_host(&self) -> &str	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
-pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
-pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
-pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
-pub fn fraktor_remote_kernel::kernel::artery::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::remove(&self, key: i64) -> Self where V: Clone	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::updated(&self, key: i64, value: V) -> Self where V: Clone	remote-artery-immutable-long-map
-pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruBoundedCache::stats(&self) -> CacheStatistics	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::compute(&mut self, key: &K) -> V	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::hash(&self, key: &K) -> i32	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_key_cacheable(&self, key: &K) -> bool	remote-artery-lru-bounded-cache
-pub fn fraktor_remote_kernel::kernel::artery::LruCachePolicy::is_value_cacheable(&self, value: &V) -> bool	remote-artery-lru-bounded-cache
 pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::new(max_restarts: u32, restart_timeout: Duration, clock: C) -> Self	remote-restart-counter
 pub fn fraktor_remote_kernel::kernel::artery::RestartCounter::restart(&mut self) -> bool	remote-restart-counter
-pub fn fraktor_remote_kernel::kernel::artery::SendQueue::drain_demanded(&mut self) -> Vec<T>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueue::inject(&mut self, queue: SendQueueBuffer<T>) -> Result<bool, SendQueueError>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueue::offer(&mut self, message: T) -> Result<(), (SendQueueError, T)>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueue::poll_next(&mut self) -> Option<T>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueue::stop(&mut self) -> Vec<T>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::drain_all(&mut self) -> Vec<T>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::is_empty(&self) -> bool	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::len(&self) -> usize	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::new(capacity: usize) -> Self	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::offer(&mut self, message: T) -> Result<(), T>	remote-artery-send-queue
-pub fn fraktor_remote_kernel::kernel::artery::SendQueueBuffer::poll(&mut self) -> Option<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::generate(hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::local(timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
 pub fn fraktor_remote_kernel::kernel::artery::SystemUid::resolve(test_only_uid: Option<u64>, hostname: &str, port: u16, timestamp1: u64, now_millis: u64, now_nanos: u64) -> Self	remote-artery-system-uid
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
+pub fn fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get(&self, key: &K) -> Option<&V>	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::get_or_compute(&mut self, key: K) -> V	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::new(capacity: usize, evict_age_threshold: usize, policy: P) -> Result<Self, LruBoundedCacheError>	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache::stats(&self) -> CacheStatistics	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::compute(&mut self, key: &K) -> V	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::hash(&self, key: &K) -> i32	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::is_key_cacheable(&self, key: &K) -> bool	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy::is_value_cacheable(&self, value: &V) -> bool	remote-artery-lru-bounded-cache
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::drain_demanded(&mut self) -> Vec<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::inject(&mut self, queue: SendQueueBuffer<T>) -> Result<bool, SendQueueError>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::offer(&mut self, message: T) -> Result<(), (SendQueueError, T)>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::poll_next(&mut self) -> Option<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueue::stop(&mut self) -> Vec<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::drain_all(&mut self) -> Vec<T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::is_empty(&self) -> bool	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::len(&self) -> usize	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::new(capacity: usize) -> Self	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::offer(&mut self, message: T) -> Result<(), T>	remote-artery-send-queue
+pub fn fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer::poll(&mut self) -> Option<T>	remote-artery-send-queue
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association(&self, association_id: u32) -> Option<&RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_by_address(&self, remote: &Address) -> Option<&RemoteAssociation<M>>	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::AssociationRegistry::association_by_uid(&self, uid: u64) -> Option<&RemoteAssociation<M>>	remote-association-state
@@ -4301,12 +4301,12 @@ pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDis
 pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::encode_protobuf(&self) -> Vec<u8>	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope::patterns(&self) -> &[SelectionPathElement]	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::matcher(&self) -> Option<&str>	remote-control-junction
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::acknowledge(&mut self, ack: &DeliveryAck) -> Result<(), Box<HopelessAssociationError>>	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::buffer(&mut self, msg: DeliverySend) -> Result<(), Box<HopelessAssociationError>>	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::clear(&mut self)	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::is_empty(&self) -> bool	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::handle(&mut self, event: DeliveryEvent) -> Result<Vec<DeliveryEffect>, Box<HopelessAssociationError>>	remote-reliable-delivery
-pub fn fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::acknowledge(&mut self, ack: &DeliveryAck) -> Result<(), Box<HopelessAssociationError>>	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::buffer(&mut self, msg: DeliverySend) -> Result<(), Box<HopelessAssociationError>>	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::clear(&mut self)	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::is_empty(&self) -> bool	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::handle(&mut self, event: DeliveryEvent) -> Result<Vec<DeliveryEffect>, Box<HopelessAssociationError>>	remote-reliable-delivery
+pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-watcher-pending
@@ -4353,26 +4353,26 @@ pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::quarant
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::remove_if_unused(&mut self, now: Duration) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::send(&mut self, now: Duration) -> bool	remote-idle-shutdown
 pub fn fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation::send_control(&mut self, now: Duration) -> bool	remote-idle-shutdown
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::begin_reply(&mut self) -> Option<AdmittedReply>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::clear_delivery(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::complete_reply(&mut self) -> Option<DeliveryDecision>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::dead_letters(&self) -> &[T]	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::defer_reply(&mut self, reply: SystemMessageReply) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::idle_transport(&mut self) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::new_incarnation(&mut self, next_peer: u64) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::offer(&mut self, payload: T) -> OfferOutcome<T> where T: Clone	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::request_clear(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::resend(&mut self) -> Option<SystemMessageEnvelope<T>>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::resend_tick(&mut self) -> bool where T: Clone	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::resume_transport(&mut self) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::retry_head(&self) -> Option<SeqNo>	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::stop(&mut self) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::upstream_finished(&mut self) -> bool	remote-system-message-runtime
-pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::wait_without_ack(&mut self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::into_payload(self) -> T	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::last_received(&self, origin_uid: u64) -> SeqNo	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::receive(&mut self, origin_uid: u64, seq_no: SeqNo) -> Option<SystemMessageReceipt>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker::reset(&mut self)	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::begin_reply(&mut self) -> Option<AdmittedReply>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::clear_delivery(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::complete_reply(&mut self) -> Option<DeliveryDecision>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::dead_letters(&self) -> &[T]	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::defer_reply(&mut self, reply: SystemMessageReply) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::idle_transport(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::new_incarnation(&mut self, next_peer: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::offer(&mut self, payload: T) -> OfferOutcome<T> where T: Clone	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::request_clear(&mut self, incarnation: u64) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend(&mut self) -> Option<SystemMessageEnvelope<T>>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resend_tick(&mut self) -> bool where T: Clone	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::resume_transport(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::retry_head(&self) -> Option<SeqNo>	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::stop(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::upstream_finished(&mut self) -> bool	remote-system-message-runtime
+pub fn fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery::wait_without_ack(&mut self) -> bool	remote-system-message-runtime
 pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
 pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
 pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::hash_slot(&self, hash_code: i32) -> u32	remote-heavy-hitters
@@ -4483,8 +4483,6 @@ pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedS
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
-pub fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_source_with_context(extract_context: impl Fn(&T) -> C + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-blueprint-reuse
@@ -4513,16 +4511,8 @@ pub fn fraktor_stream_kernel::async_time::FlowWithContext::try_map<O2: Send + 's
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_data_via<O2: Send + 'static>(self, flow: impl Fn(O) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, O2, C>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::unsafe_optional_data_via<V: Send + 'static, O2: Send + 'static>(self, flow: impl Fn(V) -> O2 + Send + Sync + 'static) -> FlowWithContext<I, Option<O2>, C> where O: Into<Option<V>>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::via<O2: Send + 'static, C2: Send + 'static>(self, next: FlowWithContext<(O, C), O2, C2>) -> FlowWithContext<I, O2, C2>	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::IdleTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::IdleTimeoutStage::check_interval(timeout: Duration) -> Duration	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::InitialDelayStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::InitialTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::KeepAliveStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::KeepAliveStage::new(timeout: Duration, inject: impl Fn() -> T + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::ManualClock::advance(&self, by: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::ManualClock::now(&self) -> Duration	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::RateExceededError::message(&self) -> &str	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::RateExceededError::new(message: impl Into<String>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::RetryFlow::build_segment(&self, first_stage_id: usize, in_conn: usize, first_free_conn: usize, registry: &StageTimerRegistry) -> (Vec<StageLogic>, Vec<Connection>, (usize, usize))	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, inner: impl Fn(usize, usize, usize, &StageTimerRegistry) -> StageLogic + 'static, decide_retry: impl Fn(&In, &Out) -> Option<In> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::RetryFlow::with_backoff_and_context(min_backoff: Duration, max_backoff: Duration, random_factor: f64, max_retries: i32, flow: FlowWithContext<(In, Ctx), Out, Ctx>, decide_retry: impl Fn(&(In, Ctx), &(Out, Ctx)) -> Option<(In, Ctx)> + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -4550,13 +4540,23 @@ pub fn fraktor_stream_kernel::async_time::StageTimers::now_nanos(&self) -> i64	g
 pub fn fraktor_stream_kernel::async_time::StageTimers::release(&self)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_once(&self, key: TimerKey, delay: Duration)	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::StageTimers::schedule_with_fixed_delay(&self, key: TimerKey, initial_delay: Duration, delay: Duration)	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::StreamTimeoutError::message(&self) -> &str	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::StreamTimeoutError::new(kind: StreamTimeoutKind, timeout: Duration) -> Self	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> Result<StageLogic, StreamError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::new(cost: i32, per: Duration, maximum_burst: i32, cost_calculation: impl Fn(&T) -> Result<i32, StreamError> + Send + Sync + 'static, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	stream-blueprint-reuse
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::per_element(elements: i32, per: Duration, maximum_burst: i32, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	gap-stream-runtime
-pub fn fraktor_stream_kernel::async_time::ThrottleStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::async_time::TimerHandler::on_timer(&mut self, cx: &mut StageContext<'_>, key: TimerKey) -> Result<(), StreamError>	gap-stream-runtime
+pub fn fraktor_stream_kernel::async_time::throttle::RateExceededError::message(&self) -> &str	stored-value
+pub fn fraktor_stream_kernel::async_time::throttle::RateExceededError::new(message: impl Into<String>) -> Self	data-value
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> Result<StageLogic, StreamError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::new(cost: i32, per: Duration, maximum_burst: i32, cost_calculation: impl Fn(&T) -> Result<i32, StreamError> + Send + Sync + 'static, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::per_element(elements: i32, per: Duration, maximum_burst: i32, mode: ThrottleMode) -> Result<Self, ThrottleRateError>	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::throttle::ThrottleStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-throttle-token-bucket
+pub fn fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::IdleTimeoutStage::check_interval(timeout: Duration) -> Duration	stream-timers-timeout-pending
+pub fn fraktor_stream_kernel::async_time::timers::InitialDelayStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::KeepAliveStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::KeepAliveStage::new(timeout: Duration, inject: impl Fn() -> T + Send + Sync + 'static) -> Self	stream-blueprint-reuse
+pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::message(&self) -> &str	stored-value
+pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::new(kind: StreamTimeoutKind, timeout: Duration) -> Self	stream-timers-timeout-pending
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
@@ -5602,25 +5602,25 @@ pub fn fraktor_stream_testkit::testkit::TestSubscriber::manual_probe() -> Arc<Se
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::probe() -> Arc<Self>	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::request(&self, n: i64) -> &Self	gap-testkit-state
 pub fn fraktor_stream_testkit::testkit::TestSubscriber::to_strict(&self, at_most: Duration) -> Vec<T> where T: fmt::Debug	stream-test-sink-probe
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::cancel_downstream(&mut self, stage_id: usize, cause: Option<StreamError>, event_limit: usize)	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::cancel_downstream(&mut self, stage_id: usize, cause: Option<StreamError>, event_limit: usize)	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::clear_events(&mut self)	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::complete_upstream(&mut self, stage_id: usize, event_limit: usize)	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::downstream_probe<T: fmt::Debug + Send + 'static>(label: impl Into<String>, in_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::complete_upstream(&mut self, stage_id: usize, event_limit: usize)	stream-graph-kit-boundary-probes
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::downstream_probe<T: fmt::Debug + Send + 'static>(label: impl Into<String>, in_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::event_log(&self) -> Arc<Mutex<Vec<InterpreterTestEvent>>>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::fail_upstream(&mut self, stage_id: usize, error: StreamError, event_limit: usize)	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::fail_upstream(&mut self, stage_id: usize, error: StreamError, event_limit: usize)	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::from_interpreter(mut interpreter: GraphInterpreter, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::from_uninitialized_interpreter(interpreter: GraphInterpreter, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::init(&mut self)	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter_mut(&mut self) -> &mut GraphInterpreter	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::last_events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::new(stages: Vec<StageLogic>, connections: Vec<Connection>, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::one_bounded<T: fmt::Debug + Send + 'static>(middle: Vec<StageLogic>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::push_upstream<T: Send + 'static>(&mut self, stage_id: usize, elem: T, event_limit: usize)	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::request_downstream(&mut self, stage_id: usize, event_limit: usize)	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::last_events(&mut self) -> Vec<InterpreterTestEvent>	stream-graph-kit-boundary-probes
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::new(stages: Vec<StageLogic>, connections: Vec<Connection>, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-graph-kit-boundary-probes
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::one_bounded<T: fmt::Debug + Send + 'static>(middle: Vec<StageLogic>) -> Self	stream-graph-kit-boundary-probes
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::push_upstream<T: Send + 'static>(&mut self, stage_id: usize, elem: T, event_limit: usize)	stream-graph-kit-boundary-probes
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::request_downstream(&mut self, stage_id: usize, event_limit: usize)	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::step(&mut self) -> usize	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::step_all(&mut self) -> usize	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::uninitialized(stages: Vec<StageLogic>, connections: Vec<Connection>, events: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::upstream_probe(label: impl Into<String>, out_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::upstream_probe(label: impl Into<String>, out_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_chase_limit(mut self, limit: u32) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
@@ -6805,13 +6805,13 @@ pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTcp	remote-adaptor-t
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTlsTcp	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettySsl	remote-adaptor-tokio-tcp
 pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettyTcp	remote-adaptor-tokio-tcp
-pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
-pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
-pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
-pub fraktor_remote_kernel::kernel::artery::SendQueueError::AlreadyInjected	data-value
-pub fraktor_remote_kernel::kernel::artery::SendQueueError::Full	data-value
-pub fraktor_remote_kernel::kernel::artery::SendQueueError::NotInjected	data-value
-pub fraktor_remote_kernel::kernel::artery::SendQueueError::Stopped	data-value
+pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::InvalidAgeThreshold	data-value
+pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
+pub fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCacheError::ZeroCapacity	data-value
+pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::AlreadyInjected	data-value
+pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::Full	data-value
+pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::NotInjected	data-value
+pub fraktor_remote_kernel::kernel::artery::send_queue::SendQueueError::Stopped	data-value
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedRequest { completion: HandshakeCompletion, reply: HandshakeRsp, flushed: Vec<M> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::AcceptedResponse { completion: HandshakeCompletion, flushed: Vec<M> }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::DeniedUnknownLocalAddress	remote-association-state
@@ -6917,72 +6917,72 @@ pub fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::Inbound
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildName(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::ChildPattern(String)	remote-control-junction
 pub fraktor_remote_kernel::kernel::queue_distribution::SelectionPathElement::Parent	remote-control-junction
-pub fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::capacity: usize	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::max_seq: Option<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::nacked: Vec<DeliverySend>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer::non_acked: Vec<DeliverySend>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryAck::cumulative_ack: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryAck::nacks: Vec<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::CancelTooLongIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::CreateWriter(u64, bool)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardFlushAndStop(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardResumeReading(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardStopReading(u64, u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ForwardToWriter(u64, DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::NotifyParentGotIncarnation(i32)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::NotifyParentStoppedReading	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ReplyIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ReplyStoppedReading(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ScheduleSysMsgRedelivery(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ScheduleTooLongIdle(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::ScheduleUngate(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::SelfStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::SendToDeadLetters(DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEffect::StopWriter(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::AckFromReader(i32, DeliveryAck)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::AttemptSysMsgRedelivery	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::FlushAndStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::GotIncarnation(i32)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::IsIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::PostStop	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::Reconnect	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::ResumeReading	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::Send(DeliverySend)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::StopReading(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::TooLongIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::Ungate(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::UntaggedAck(DeliveryAck)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::WriterFailed(u64)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryEvent::WriterTerminated	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase::Active	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase::FlushWait	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase::Gated { writer_terminated: bool, early_ungate_requested: bool }	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase::Idle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliveryPhase::Stopped	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::is_system: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::message_id: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend::seq: Option<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::DeliveryTimeout	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::NonMonotonicSeq(u64, Option<u64>)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::QuarantinedIncarnation(i32)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::ResendBufferCapacityReached(usize)	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::ResendUnfulfillable	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::HopelessAssociationError::TooLongIdle	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::bailout_at_ms: Option<u64>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::has_handle: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::max_silence_scheduled: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::phase: DeliveryPhase	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::resend_buffer: AckedSendBuffer	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::seq_counter: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::uid: Option<i32>	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::uid_confirmed: bool	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor::writer_id: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::initial_sys_msg_delivery_timeout_ms: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::quarantine_silent_system_timeout_ms: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::resend_buffer_capacity: usize	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::retry_gate_closed_for_ms: u64	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
-pub fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::capacity: usize	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::max_seq: Option<u64>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::nacked: Vec<DeliverySend>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer::non_acked: Vec<DeliverySend>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck::cumulative_ack: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck::nacks: Vec<u64>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::CancelTooLongIdle	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::CreateWriter(u64, bool)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardFlushAndStop(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardResumeReading(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardStopReading(u64, u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ForwardToWriter(u64, DeliverySend)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::NotifyParentGotIncarnation(i32)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::NotifyParentStoppedReading	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ReplyIdle	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ReplyStoppedReading(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ScheduleSysMsgRedelivery(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ScheduleTooLongIdle(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::ScheduleUngate(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::SelfStop	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::SendToDeadLetters(DeliverySend)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEffect::StopWriter(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::AckFromReader(i32, DeliveryAck)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::AttemptSysMsgRedelivery	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::FlushAndStop	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::GotIncarnation(i32)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::IsIdle	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::PostStop	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::Reconnect	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::ResumeReading	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::Send(DeliverySend)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::StopReading(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::TooLongIdle	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::Ungate(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::UntaggedAck(DeliveryAck)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::WriterFailed(u64)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryEvent::WriterTerminated	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Active	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::FlushWait	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Gated { writer_terminated: bool, early_ungate_requested: bool }	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Idle	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase::Stopped	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::is_system: bool	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::message_id: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend::seq: Option<u64>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::DeliveryTimeout	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::NonMonotonicSeq(u64, Option<u64>)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::QuarantinedIncarnation(i32)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::ResendBufferCapacityReached(usize)	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::ResendUnfulfillable	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError::TooLongIdle	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::bailout_at_ms: Option<u64>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::has_handle: bool	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::max_silence_scheduled: bool	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::phase: DeliveryPhase	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::resend_buffer: AckedSendBuffer	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::seq_counter: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::uid: Option<i32>	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::uid_confirmed: bool	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::writer_id: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::initial_sys_msg_delivery_timeout_ms: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::quarantine_silent_system_timeout_ms: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::resend_buffer_capacity: usize	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::retry_gate_closed_for_ms: u64	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
+pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-watcher-pending
@@ -7007,16 +7007,16 @@ pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Flushing	re
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Running	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::ShuttingDownTransport	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase::Terminated	remote-idle-shutdown
-pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::Applying { admitted: AdmittedReply, retry_head: Option<SeqNo> }	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::DeliveryCallback::None	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::Expired	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::DeliveryDecision::None	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Buffered(SeqNo)	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Expired	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::OverflowQuarantined	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Rejected	remote-system-message-runtime
-pub fraktor_remote_kernel::kernel::system_message::OfferOutcome::Sent(SystemMessageEnvelope<T>)	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback::Applying { admitted: AdmittedReply, retry_head: Option<SeqNo> }	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryCallback::None	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::AppliedReply { before: SeqNo, highest: SeqNo, seq: SeqNo }	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::Expired	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::DeliveryDecision::None	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::OfferOutcome::Buffered(SeqNo)	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::OfferOutcome::Expired	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::OfferOutcome::OverflowQuarantined	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::OfferOutcome::Rejected	remote-system-message-runtime
+pub fraktor_remote_kernel::kernel::system_message::delivery::OfferOutcome::Sent(SystemMessageEnvelope<T>)	remote-system-message-runtime
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::Deliver	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropHarmlessQuarantined	remote-association-state
 pub fraktor_remote_kernel_domain::association_state::InboundDeliveryDecision::DropQuarantined	remote-association-state
@@ -7111,12 +7111,12 @@ pub fraktor_remote_port::TimerKey::InjectHandshake	data-value
 pub fraktor_remote_port::TimerKey::LivenessProbe	data-value
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Ordered	stream-map-async-partitioned
 pub fraktor_stream_kernel::async_map::map_async_partitioned::PartitionOrder::Unordered	stream-map-async-partitioned
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Backpressure	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Completion	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Idle	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::StreamTimeoutKind::Initial	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::ThrottleMode::Enforcing	gap-stream-runtime
-pub fraktor_stream_kernel::async_time::ThrottleMode::Shaping	gap-stream-runtime
+pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Enforcing	stream-throttle-token-bucket
+pub fraktor_stream_kernel::async_time::throttle::ThrottleMode::Shaping	stream-throttle-token-bucket
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Backpressure	data-value
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Completion	data-value
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Idle	data-value
+pub fraktor_stream_kernel::async_time::timers::StreamTimeoutKind::Initial	data-value
 pub fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::Draining	stream-actor-ref-source
 pub fraktor_stream_kernel::kernel::actor_interop::CompletionStrategy::Immediately	stream-actor-ref-source
 pub fraktor_stream_kernel::kernel::attributes::SubscriptionTimeoutMode::Cancel	gap-stream-runtime
@@ -7663,6 +7663,7 @@ pub mod fraktor_actor_kernel::kernel::actor::logging::std_out	namespace
 pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
+pub mod fraktor_actor_kernel::kernel::actor::system_guardian	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support::fsm	namespace
 pub mod fraktor_actor_kernel::kernel::actor::timer	namespace
@@ -7771,6 +7772,9 @@ pub mod fraktor_persistence_port::read_journal	namespace
 pub mod fraktor_persistence_port::snapshot	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
+pub mod fraktor_remote_kernel::kernel::artery::artery_settings	namespace
+pub mod fraktor_remote_kernel::kernel::artery::lru_bounded_cache	namespace
+pub mod fraktor_remote_kernel::kernel::artery::send_queue	namespace
 pub mod fraktor_remote_kernel::kernel::association	remote-association-state
 pub mod fraktor_remote_kernel::kernel::compress	remote-heavy-hitters
 pub mod fraktor_remote_kernel::kernel::compression	namespace
@@ -7791,9 +7795,13 @@ pub mod fraktor_remote_kernel::kernel::quarantine::association	namespace
 pub mod fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check	namespace
 pub mod fraktor_remote_kernel::kernel::queue_distribution	namespace
 pub mod fraktor_remote_kernel::kernel::reliable_delivery	remote-reliable-delivery
+pub mod fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery	namespace
+pub mod fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor	namespace
 pub mod fraktor_remote_kernel::kernel::remote_watcher	namespace
 pub mod fraktor_remote_kernel::kernel::shutdown	namespace
 pub mod fraktor_remote_kernel::kernel::system_message	namespace
+pub mod fraktor_remote_kernel::kernel::system_message::acker	namespace
+pub mod fraktor_remote_kernel::kernel::system_message::delivery	namespace
 pub mod fraktor_remote_kernel_domain::association_state	remote-association-state
 pub mod fraktor_remote_kernel_domain::compression_table	namespace
 pub mod fraktor_remote_kernel_domain::envelope_header	namespace
@@ -7808,6 +7816,8 @@ pub mod fraktor_stream_kernel::async_map::map_async	namespace
 pub mod fraktor_stream_kernel::async_map::map_async_partitioned	namespace
 pub mod fraktor_stream_kernel::async_map::map_async_unordered	namespace
 pub mod fraktor_stream_kernel::async_time	namespace
+pub mod fraktor_stream_kernel::async_time::throttle	namespace
+pub mod fraktor_stream_kernel::async_time::timers	namespace
 pub mod fraktor_stream_kernel::kernel	namespace
 pub mod fraktor_stream_kernel::kernel::actor_interop	namespace
 pub mod fraktor_stream_kernel::kernel::attributes	namespace
@@ -7941,15 +7951,12 @@ pub struct fraktor_actor_kernel::kernel::actor::LoggingSettings	gap-actor-execut
 pub struct fraktor_actor_kernel::kernel::actor::PoisonPill	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Props	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ReceiveTimeout	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::RegisterTerminationHook	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ResolveOneFuture	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::RouterConfig	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::SchedulerSettings	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::StashOverflowException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Status	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::Terminated	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::TerminationHook	gap-actor-executor
-pub struct fraktor_actor_kernel::kernel::actor::TerminationHookDone	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnhandledMessage	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::UnsupportedOperationException	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::actor_path::ActorPath	gap-actor-config
@@ -8049,6 +8056,9 @@ pub struct fraktor_actor_kernel::kernel::actor::supervision::FailureDescriptions
 pub struct fraktor_actor_kernel::kernel::actor::supervision::GuardianSupervisorStrategy	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::RestartLimit	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy	gap-actor-executor
+pub struct fraktor_actor_kernel::kernel::actor::system_guardian::RegisterTerminationHook	data-value
+pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHook	data-value
+pub struct fraktor_actor_kernel::kernel::actor::system_guardian::TerminationHookDone	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::ActorHandle	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmDataSlot<D>	data-value
 pub struct fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle<S, D>	data-value
@@ -8319,11 +8329,11 @@ pub struct fraktor_persistence_port::PersistencePluginId	data-value
 pub struct fraktor_persistence_port::PortCompletion<T>	persistence-plugin-registry
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
-pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-journal-port
+pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
 pub struct fraktor_persistence_port::read_journal::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-value
 pub struct fraktor_persistence_port::snapshot::SnapshotRecord	data-value
-pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-snapshot-port
+pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-port-batch-selection
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
 pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
@@ -8338,15 +8348,15 @@ pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-t
 pub struct fraktor_remote_adaptor_tokio::TokioRemoteTimer	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioTcpConnection	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioTcpListener	remote-adaptor-tokio-tcp
-pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
-pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
-pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
-pub struct fraktor_remote_kernel::kernel::artery::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
 pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
-pub struct fraktor_remote_kernel::kernel::artery::SendQueue<T>	remote-artery-send-queue
-pub struct fraktor_remote_kernel::kernel::artery::SendQueueBuffer<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::AdvancedSettings	remote-tcp-magic-settings
+pub struct fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings	data-value
+pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::CacheStatistics	data-value
+pub struct fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruBoundedCache<K, V, P>	remote-artery-lru-bounded-cache
+pub struct fraktor_remote_kernel::kernel::artery::send_queue::SendQueue<T>	remote-artery-send-queue
+pub struct fraktor_remote_kernel::kernel::artery::send_queue::SendQueueBuffer<T>	remote-artery-send-queue
 pub struct fraktor_remote_kernel::kernel::association::AssociationRegistry<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::DuplicateHandshakeStage	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::HandshakeCompletion	remote-association-state
@@ -8401,11 +8411,11 @@ pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::QuarantineOriginPolicy	data-value
 pub struct fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor	remote-control-junction
 pub struct fraktor_remote_kernel::kernel::queue_distribution::SelectionEnvelope	remote-control-junction
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::AckedSendBuffer	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::DeliveryAck	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::DeliverySend	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::ReliableDeliverySupervisor	remote-reliable-delivery
-pub struct fraktor_remote_kernel::kernel::reliable_delivery::SupervisorConfig	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::AckedSendBuffer	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::reliable_delivery::acked_delivery::DeliveryAck	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliverySend	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor	remote-reliable-delivery
+pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId	data-value
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-watcher-pending
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher<F, D>	remote-watcher-runtime
@@ -8413,12 +8423,12 @@ pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-valu
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::IdleShutdownSettings	remote-idle-shutdown
 pub struct fraktor_remote_kernel::kernel::shutdown::OutboundIdleAssociation	remote-idle-shutdown
-pub struct fraktor_remote_kernel::kernel::system_message::AdmittedReply	remote-system-message-runtime
-pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageAcker	remote-system-message-runtime
-pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery<T>	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope<T>	remote-system-message-runtime
-pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageReceipt	remote-system-message-runtime
 pub struct fraktor_remote_kernel::kernel::system_message::SystemMessageReply	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::acker::SystemMessageAcker	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::acker::SystemMessageReceipt	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::delivery::AdmittedReply	remote-system-message-runtime
+pub struct fraktor_remote_kernel::kernel::system_message::delivery::SystemMessageDelivery<T>	remote-system-message-runtime
 pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
@@ -8469,24 +8479,24 @@ pub struct fraktor_stream_kernel::async_map::map_async::MapAsyncStatus	stream-ma
 pub struct fraktor_stream_kernel::async_map::map_async_partitioned::MapAsyncPartitionedStage<I, K, O>	stream-map-async-partitioned
 pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStage<In, Out>	stream-map-async
 pub struct fraktor_stream_kernel::async_map::map_async_unordered::MapAsyncUnorderedStatus	stream-map-async
-pub struct fraktor_stream_kernel::async_time::BackpressureTimeoutStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::CompletionTimeoutStage	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx>	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::IdleTimeoutStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::InitialDelayStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::InitialTimeoutStage	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::KeepAliveStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::ManualClock	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::RateExceededError	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::RetryFlow<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::RetryFlowCoordinator<In, Out>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::SharedClock	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::StageTimerRegistry	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::StageTimers	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::StreamTimeoutError	gap-stream-runtime
-pub struct fraktor_stream_kernel::async_time::ThrottleStage<T>	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerFiring	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::TimerKey	gap-stream-runtime
+pub struct fraktor_stream_kernel::async_time::throttle::RateExceededError	data-value
+pub struct fraktor_stream_kernel::async_time::throttle::ThrottleStage<T>	stream-throttle-token-bucket
+pub struct fraktor_stream_kernel::async_time::timers::BackpressureTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::CompletionTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::IdleTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::InitialDelayStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::InitialTimeoutStage	stream-timers-timeout-pending
+pub struct fraktor_stream_kernel::async_time::timers::KeepAliveStage<T>	stream-timers-keep-alive
+pub struct fraktor_stream_kernel::async_time::timers::StreamTimeoutError	data-value
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink<T>	stream-actor-ref-sink
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource<T>	stream-actor-ref-backpressure-source
 pub struct fraktor_stream_kernel::kernel::actor_interop::ActorRefSink<T>	stream-actor-ref-sink
@@ -8798,7 +8808,7 @@ pub struct fraktor_stream_testkit::testkit::TestPromiseFuture<T>	stream-future-t
 pub struct fraktor_stream_testkit::testkit::TestPublisher<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::TestSink	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
-pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
 pub struct fraktor_stream_typed::actor_sink::ActorSink	stream-typed-actor-source-sink
 pub struct fraktor_stream_typed::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
@@ -8952,7 +8962,7 @@ pub trait fraktor_persistence_port::durable_state::DurableStateStorePort: Send +
 pub trait fraktor_persistence_port::journal::JournalPort: Send + Sync + 'static	persistence-journal-port
 pub trait fraktor_persistence_port::read_journal::ReadJournalPort: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
-pub trait fraktor_remote_kernel::kernel::artery::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
+pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
