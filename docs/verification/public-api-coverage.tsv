@@ -8,6 +8,14 @@ pub async fn fraktor_actor_kernel::kernel::pattern::pipe_to_selection<T, E>(futu
 pub async fn fraktor_actor_kernel::kernel::pattern::retry<T, E, F>(attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize) -> Result<T, E> where F: Future<Output = Result<T, E>>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut attempt: impl FnMut() -> Result<F, E>, additional_attempts: usize, mut should_retry: impl FnMut(&Result<T, E>) -> bool, mut wait_before_retry: impl FnMut(NonZeroUsize) -> W) -> Result<T, E> where F: Future<Output = Result<T, E>>, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
+pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
+pub async fn fraktor_remote::TokioRemoteBundle::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError>	remote-bundle
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::flush_outbound(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
 pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	gap-host-sync
 pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	gap-host-sync
 pub const fn fraktor_actor_adaptor_std::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	gap-host-sync
@@ -171,12 +179,12 @@ pub const fn fraktor_actor_kernel::kernel::routing::RoundRobinRoutingLogic::new(
 pub const fn fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic::new(within: Duration) -> Self	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic::within(&self) -> Duration	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic::new() -> Self	smallest-mailbox-routing
-pub const fn fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic::interval(&self) -> Duration	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	gap-actor-routing
-pub const fn fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic::within(&self) -> Duration	gap-actor-routing
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::highest_utilization(&self) -> u32	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::new(start: Duration, highest_utilization: u32) -> Self	data-value
 pub const fn fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak::start(&self) -> Duration	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::interval(&self) -> Duration	stored-value
+pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::new(within: Duration, interval: Duration) -> Self	data-value
+pub const fn fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic::within(&self) -> Duration	stored-value
 pub const fn fraktor_actor_kernel::kernel::serialization::ByteArraySerializer::new(id: SerializerId) -> Self	serialization-identifiers
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializationError::kind(&self) -> SerializationErrorKind	serialization-errors-and-null
 pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::new(value: i32) -> Self	data-value
@@ -439,6 +447,16 @@ pub const fn fraktor_remote_adaptor_std::TcpBindConfig::with_transport(mut self,
 pub const fn fraktor_remote_adaptor_std::TracingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::as_str(self) -> &'static str	remote-adaptor-std-tcp
 pub const fn fraktor_remote_adaptor_std::TransportKind::is_tls(self) -> bool	remote-adaptor-std-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::requires_non_tls_warning(&self) -> bool	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::transport(&self) -> TokioTransportKind	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_transport(mut self, transport: TokioTransportKind) -> Self	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_port(&self) -> u16	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_port(&self) -> u16	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::as_str(self) -> &'static str	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::is_tls(self) -> bool	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::advanced(&self) -> &AdvancedSettings	stored-value
 pub const fn fraktor_remote_kernel::kernel::artery::ArterySettings::new(advanced: AdvancedSettings) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::artery::CacheStatistics::average_probe_distance(&self) -> f64	stored-value
@@ -474,6 +492,12 @@ pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::peer
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::phase(&self) -> HandshakePhase	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::RemoteAssociation::remote(&self) -> &Address	remote-association-state
 pub const fn fraktor_remote_kernel::kernel::association::TickOutcome::new(retry_requests: Vec<HandshakeReq>, dead_letters: Vec<(Address, M)>, timed_out: Vec<Address>) -> Self	remote-association-state
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::confidence(&self) -> f64	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::depth(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::relative_error(&self) -> f64	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::size(&self) -> i64	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::CountMinSketch::width(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel::kernel::compress::HeavyHitters::max(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::empty(origin_uid: u64) -> Self	remote-compression-runtime
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::new(origin_uid: u64, version: TableVersion, dictionary: Vec<(T, u32)>) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::compression::CompressionTable::origin_uid(&self) -> u64	stored-value
@@ -681,6 +705,12 @@ pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDec
 pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::permits_completion(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::association_state::UidRegistrationDecision::sends_quarantined(&self) -> bool	remote-association-state
 pub const fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::lookup(index: u16, len: usize) -> Option<usize>	remote-compression-lookup
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::adjusted_max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::is_disabled(&self) -> bool	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::max(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::new(max: u32) -> Option<Self>	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::qualifies_new(count: i64, lowest_hitter_weight: i64) -> bool	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::table_capacity(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::active(&self) -> TableVersion	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::is_advertising(&self) -> bool	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::new() -> Self	remote-compression-inbound-versions
@@ -689,6 +719,9 @@ pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersio
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::promote(self) -> Self	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::resends(&self) -> u8	remote-compression-inbound-versions
 pub const fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::start_advertisement(self) -> Option<Self>	remote-compression-inbound-versions
+pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::depth(&self) -> u32	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::new(depth: u32, width: u32) -> Option<Self>	remote-heavy-hitters
+pub const fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::width(&self) -> u32	remote-heavy-hitters
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::from_wire(byte: u8) -> Option<Self>	remote-compression-version-input
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::new(value: u8) -> Option<Self>	remote-compression-version-input
 pub const fn fraktor_remote_kernel_domain::compression_table::TableVersion::next(self) -> Self	remote-compression-version-cycle
@@ -1372,6 +1405,7 @@ pub const fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::ORDI
 pub const fraktor_remote_kernel::kernel::quarantine::QuarantineAssociation::DEFAULT_REMOVE_AFTER: u32	data-value
 pub const fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::ORDINARY_QUEUE_INDEX: usize	remote-control-junction
 pub const fraktor_remote_kernel_domain::association_state::AssociationIncarnation::INITIAL_INCARNATION: u32	remote-association-state
+pub const fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::MAX_SUPPORTED: u32	remote-heavy-hitters
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::KEEP_OLD_TABLES: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::InboundTableVersions::MAX_RESENDS: u8	data-value
 pub const fraktor_remote_kernel_domain::compression_table::TableVersion::DISABLED_BYTE: u8	data-value
@@ -1568,10 +1602,14 @@ pub enum fraktor_persistence_port::ReadJournalOffset	data-value
 pub enum fraktor_persistence_port::SnapshotError	data-value
 pub enum fraktor_remote_adaptor_std::TcpTransportError	remote-adaptor-std-tcp
 pub enum fraktor_remote_adaptor_std::TransportKind	remote-adaptor-std-tcp
+pub enum fraktor_remote_adaptor_tokio::TokioTransportError	remote-adaptor-tokio-tcp
+pub enum fraktor_remote_adaptor_tokio::TokioTransportKind	remote-adaptor-tokio-tcp
 pub enum fraktor_remote_kernel::kernel::artery::LruBoundedCacheError	data-value
 pub enum fraktor_remote_kernel::kernel::artery::SendQueueError	data-value
 pub enum fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome<M>	remote-association-state
 pub enum fraktor_remote_kernel::kernel::association::RoutedHandshakeItem<M>	remote-association-state
+pub enum fraktor_remote_kernel::kernel::compress::CountMinSketchError	remote-heavy-hitters
+pub enum fraktor_remote_kernel::kernel::compress::HeavyHittersError	remote-heavy-hitters
 pub enum fraktor_remote_kernel::kernel::connection::ConnectionError	data-value
 pub enum fraktor_remote_kernel::kernel::control::ControlPayload<'a>	data-value
 pub enum fraktor_remote_kernel::kernel::control_junction::InboundControlAction<M>	remote-control-junction
@@ -1989,14 +2027,6 @@ pub fn fraktor_actor_kernel::kernel::actor::Status::value(&self) -> Option<&Mess
 pub fn fraktor_actor_kernel::kernel::actor::Terminated::address_terminated(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Terminated::existence_confirmed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Terminated::target(&self) -> &ActorRef	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::cancel(&mut self, key: &str)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::cancel_all(&mut self)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::is_timer_active(&self, key: &str) -> bool	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)	gap-actor-executor
-pub fn fraktor_actor_kernel::kernel::actor::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::message(&self) -> &Message	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::new<M: Any + Send + Sync>(message: M, sender: ActorRef, recipient: ActorRef) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::UnhandledMessage::recipient(&self) -> &ActorRef	gap-actor-executor
@@ -2534,6 +2564,14 @@ pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::delay(
 pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::generation(&self) -> u64	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::kind(&self) -> FsmTimerKind	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::test_support::FsmTimerRecord::new(generation: u64, kind: FsmTimerKind, delay: Duration) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel(&mut self, key: &str)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::cancel_all(&mut self)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::is_timer_active(&self, key: &str) -> bool	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_single_timer(&mut self, key: &str, message: Message, timeout: Duration)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate(&mut self, key: &str, message: Message, interval: Duration)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_at_fixed_rate_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, interval: Duration)	classic-actor-timers-pending
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay(&mut self, key: &str, message: Message, delay: Duration)	classic-actor-timers
+pub fn fraktor_actor_kernel::kernel::actor::timer::TimerScheduler::start_timer_with_fixed_delay_with_initial(&mut self, key: &str, message: Message, initial_delay: Duration, delay: Duration)	classic-actor-timers-pending
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::allocate(capacity: usize) -> Self	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::clear(&mut self)	serialization-buffer
 pub fn fraktor_actor_kernel::kernel::bytes::ByteBuffer::flip(&mut self)	serialization-buffer
@@ -3966,6 +4004,14 @@ pub fn fraktor_persistence_port::SnapshotStorePort::delete_snapshot(&self, persi
 pub fn fraktor_persistence_port::SnapshotStorePort::delete_snapshots(&self, persistence_id: &str, criteria: SnapshotSelection, completion: PortCompletion<Result<(), SnapshotError>>)	persistence-snapshot-port
 pub fn fraktor_persistence_port::SnapshotStorePort::load_snapshot(&self, persistence_id: &str, criteria: SnapshotSelection, completion: PortCompletion<Result<Option<SnapshotRecord>, SnapshotError>>)	persistence-snapshot-port
 pub fn fraktor_persistence_port::SnapshotStorePort::save_snapshot(&self, snapshot: SnapshotRecord, completion: PortCompletion<Result<(), SnapshotError>>)	persistence-snapshot-port
+pub fn fraktor_remote::StdRemoteBundle::bind(config: &TcpBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<StdTcpListener, TcpTransportError>	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TcpBindConfig	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::clock() -> StdRemoteClock	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::connect(addr: SocketAddr, config: &TcpBindConfig) -> Result<StdTcpConnection, TcpTransportError>	remote-bundle
+pub fn fraktor_remote::StdRemoteBundle::timer() -> StdRemoteTimer	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::bind_config(canonical_host: impl Into<String>, canonical_port: u16, settings: &ArterySettings) -> TokioBindConfig	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::clock() -> TokioRemoteClock	remote-bundle
+pub fn fraktor_remote::TokioRemoteBundle::timer() -> TokioRemoteTimer	remote-bundle
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::events(&self) -> Vec<String>	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::RecordingFlightRecorder::new() -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::StdRemoteClock::new() -> Self	remote-adaptor-std-tcp
@@ -3983,6 +4029,16 @@ pub fn fraktor_remote_adaptor_std::StdTcpListener::close(self, recorder: &dyn Re
 pub fn fraktor_remote_adaptor_std::TcpBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::TcpBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-std-tcp
 pub fn fraktor_remote_adaptor_std::TcpBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-std-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::new(canonical_host: impl Into<String>, canonical_port: u16) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_accepted_magic(mut self, magic: Vec<[u8; 4]>) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_host(mut self, host: impl Into<String>) -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteClock::new() -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::new() -> Self	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::next_deadline(&self) -> Option<Instant>	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::poll_due(&mut self, now: Instant) -> Vec<TimerKey>	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_host(&self) -> &str	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::from_tcp_magic_strings(values: &[& str]) -> Self	remote-tcp-magic-settings
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic(&self) -> TcpMagic	stored-value
 pub fn fraktor_remote_kernel::kernel::artery::AdvancedSettings::tcp_magic_values(&self) -> &[TcpMagic]	stored-value
@@ -4035,6 +4091,14 @@ pub fn fraktor_remote_kernel::kernel::association::RemoteAssociation::uid_state(
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::dead_letters(&self) -> &[(Address, M)]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::retry_requests(&self) -> &[HandshakeReq]	remote-association-state
 pub fn fraktor_remote_kernel::kernel::association::TickOutcome::timed_out(&self) -> &[Address]	remote-association-state
+pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::add_and_estimate<T: SketchHashable + ?Sized>(&mut self, item: &T, count: i64) -> Result<i64, CountMinSketchError>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::estimate_count<T: SketchHashable + ?Sized>(&mut self, item: &T) -> i64	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::CountMinSketch::new(depth: u32, width: u32, _seed: i32) -> Result<Self, CountMinSketchError>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::iter(&self) -> impl Iterator<Item = & T>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::lowest_hitter_weight(&self) -> i64	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::new(max: u32) -> Result<Self, HeavyHittersError>	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::HeavyHitters::update(&mut self, item: T, count: i64) -> bool	remote-heavy-hitters
+pub fn fraktor_remote_kernel::kernel::compress::SketchHashable::sketch_hash(&self) -> i32	remote-heavy-hitters
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::compress(&self, entry: &T) -> Option<u32>	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::dictionary(&self) -> &[(T, u32)]	stored-value
 pub fn fraktor_remote_kernel::kernel::compression::CompressionTable::invert(self) -> DecompressionTable<T>	remote-compression-invert
@@ -4238,10 +4302,13 @@ pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageDelivery::wai
 pub fn fraktor_remote_kernel::kernel::system_message::SystemMessageEnvelope::into_payload(self) -> T	remote-system-message-runtime
 pub fn fraktor_remote_kernel_domain::compression_table::CompressionIndex::is_gapless(ids: &[u32]) -> bool	remote-compression-invert
 pub fn fraktor_remote_kernel_domain::compression_table::CountMinBucket::index(hash1: i32, hash2: i32, row: i32, width: u32) -> u32	remote-compression-bucket
+pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::hash_slot(&self, hash_code: i32) -> u32	remote-heavy-hitters
+pub fn fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity::next_slot(&self, slot: u32) -> u32	remote-heavy-hitters
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::confirm(self, version: TableVersion) -> Self	remote-compression-inbound-versions
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::old_versions(&self) -> &[TableVersion]	remote-compression-inbound-versions
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::resolve(self, version: TableVersion) -> (Self, Option<TableSlot>)	remote-compression-inbound-versions
 pub fn fraktor_remote_kernel_domain::compression_table::InboundTableVersions::select(&self, version: TableVersion) -> Option<TableSlot>	remote-compression-inbound-versions
+pub fn fraktor_remote_kernel_domain::compression_table::SketchDimensions::bucket_index(&self, hash1: i32, hash2: i32, row: i32) -> u32	remote-heavy-hitters
 pub fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::decode(bytes: &[u8]) -> Result<Self, EnvelopeHeaderError>	remote-envelope-fixed
 pub fn fraktor_remote_kernel_domain::envelope_header::FixedHeader::encode(&self) -> [u8; 28]	remote-envelope-fixed
 pub fn fraktor_remote_kernel_domain::envelope_header::HeaderTag::compressed(index: u16) -> u32	remote-envelope-tags
@@ -6624,6 +6691,19 @@ pub fraktor_remote_adaptor_std::TransportKind::ArteryTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ArteryTlsTcp	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ClassicNettySsl	remote-adaptor-std-tcp
 pub fraktor_remote_adaptor_std::TransportKind::ClassicNettyTcp	remote-adaptor-std-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Closed	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::FailedToBind(String)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::FrameTooLarge	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::InvalidFrameLength	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::InvalidMagic	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Io(String)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::Truncated	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportError::UnknownStream(u8)	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryAeronUdp	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTcp	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ArteryTlsTcp	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettySsl	remote-adaptor-tokio-tcp
+pub fraktor_remote_adaptor_tokio::TokioTransportKind::ClassicNettyTcp	remote-adaptor-tokio-tcp
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::InvalidAgeThreshold	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::NonPowerOfTwoCapacity	data-value
 pub fraktor_remote_kernel::kernel::artery::LruBoundedCacheError::ZeroCapacity	data-value
@@ -6637,6 +6717,9 @@ pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::DeniedU
 pub fraktor_remote_kernel::kernel::association::HandshakeInboundOutcome::Rejected { completion: HandshakeCompletion }	remote-association-state
 pub fraktor_remote_kernel::kernel::association::RoutedHandshakeItem::HandshakeReq(HandshakeReq)	remote-association-state
 pub fraktor_remote_kernel::kernel::association::RoutedHandshakeItem::User(M)	remote-association-state
+pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::InvalidDimensions { depth: u32, width: u32 }	remote-heavy-hitters
+pub fraktor_remote_kernel::kernel::compress::CountMinSketchError::NegativeIncrement { count: i64 }	remote-heavy-hitters
+pub fraktor_remote_kernel::kernel::compress::HeavyHittersError::InvalidMax { max: u32 }	remote-heavy-hitters
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::allocated: usize	data-value
 pub fraktor_remote_kernel::kernel::compression::UnknownCompressionId::index: u16	data-value
 pub fraktor_remote_kernel::kernel::connection::ConnectionError::Framing(FramingError)	data-value
@@ -7433,6 +7516,7 @@ pub mod fraktor_actor_kernel::kernel::actor::scheduler	namespace
 pub mod fraktor_actor_kernel::kernel::actor::setup	namespace
 pub mod fraktor_actor_kernel::kernel::actor::supervision	namespace
 pub mod fraktor_actor_kernel::kernel::actor::test_support	namespace
+pub mod fraktor_actor_kernel::kernel::actor::timer	namespace
 pub mod fraktor_actor_kernel::kernel::bytes	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_iterator	namespace
 pub mod fraktor_actor_kernel::kernel::bytes::byte_string	namespace
@@ -7458,6 +7542,7 @@ pub mod fraktor_actor_kernel::kernel::pattern	namespace
 pub mod fraktor_actor_kernel::kernel::pattern::circuit_breaker	namespace
 pub mod fraktor_actor_kernel::kernel::routing	namespace
 pub mod fraktor_actor_kernel::kernel::routing::broadcast	namespace
+pub mod fraktor_actor_kernel::kernel::routing::tail_chopping	namespace
 pub mod fraktor_actor_kernel::kernel::serialization	namespace
 pub mod fraktor_actor_kernel::kernel::sync	namespace
 pub mod fraktor_actor_kernel::kernel::sync::switch	namespace
@@ -7523,6 +7608,7 @@ pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::association	remote-association-state
+pub mod fraktor_remote_kernel::kernel::compress	remote-heavy-hitters
 pub mod fraktor_remote_kernel::kernel::compression	namespace
 pub mod fraktor_remote_kernel::kernel::connection	namespace
 pub mod fraktor_remote_kernel::kernel::control	namespace
@@ -7903,13 +7989,13 @@ pub struct fraktor_actor_kernel::kernel::routing::Routees	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::Router	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::ScatterGatherFirstCompletedRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::SmallestMailboxRoutingLogic	smallest-mailbox-routing
-pub struct fraktor_actor_kernel::kernel::routing::TailChoppingRoutingLogic	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::TimeoutException	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::UnderUtilizationStreak	data-value
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribe	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Subscribers	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::Unsubscribe	gap-actor-routing
 pub struct fraktor_actor_kernel::kernel::routing::broadcast::WithSubscribers	gap-actor-routing
+pub struct fraktor_actor_kernel::kernel::routing::tail_chopping::TailChoppingRoutingLogic	tail-chopping-routing
 pub struct fraktor_actor_kernel::kernel::serialization::AsyncDelegatingSerializer<S>	serialization-async-sync-call
 pub struct fraktor_actor_kernel::kernel::serialization::ByteArraySerializer	serialization-byte-arrays
 pub struct fraktor_actor_kernel::kernel::serialization::DeserializeContext<'a>	serialization-message-roundtrip
@@ -8053,6 +8139,8 @@ pub struct fraktor_persistence_port::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::ReadJournalEnvelope	data-value
 pub struct fraktor_persistence_port::SnapshotRecord	data-value
 pub struct fraktor_persistence_port::SnapshotSelection	data-value
+pub struct fraktor_remote::StdRemoteBundle	remote-bundle
+pub struct fraktor_remote::TokioRemoteBundle	remote-bundle
 pub struct fraktor_remote_adaptor_std::RecordingFlightRecorder	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdRemoteClock	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdRemoteTimer	remote-adaptor-std-tcp
@@ -8060,6 +8148,11 @@ pub struct fraktor_remote_adaptor_std::StdTcpConnection	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::StdTcpListener	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::TcpBindConfig	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_std::TracingFlightRecorder	remote-adaptor-std-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioBindConfig	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioRemoteTimer	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioTcpConnection	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::TokioTcpListener	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_kernel::kernel::artery::AdvancedSettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::ArterySettings	data-value
 pub struct fraktor_remote_kernel::kernel::artery::CacheStatistics	data-value
@@ -8075,6 +8168,8 @@ pub struct fraktor_remote_kernel::kernel::association::HandshakeCompletion	remot
 pub struct fraktor_remote_kernel::kernel::association::OutboundDispatch<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::RemoteAssociation<M>	remote-association-state
 pub struct fraktor_remote_kernel::kernel::association::TickOutcome<M>	remote-association-state
+pub struct fraktor_remote_kernel::kernel::compress::CountMinSketch	remote-heavy-hitters
+pub struct fraktor_remote_kernel::kernel::compress::HeavyHitters<T>	remote-heavy-hitters
 pub struct fraktor_remote_kernel::kernel::compression::CompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::DecompressionTable<T>	data-value
 pub struct fraktor_remote_kernel::kernel::compression::InboundCompression<T>	remote-compression-runtime
@@ -8139,7 +8234,9 @@ pub struct fraktor_remote_kernel_domain::RestartWindow	remote-restart-counter
 pub struct fraktor_remote_kernel_domain::association_state::AssociationIncarnation	remote-association-state
 pub struct fraktor_remote_kernel_domain::compression_table::CompressionIndex	data-value
 pub struct fraktor_remote_kernel_domain::compression_table::CountMinBucket	data-value
+pub struct fraktor_remote_kernel_domain::compression_table::HeavyHitterCapacity	remote-heavy-hitters
 pub struct fraktor_remote_kernel_domain::compression_table::InboundTableVersions	remote-compression-inbound-versions
+pub struct fraktor_remote_kernel_domain::compression_table::SketchDimensions	remote-heavy-hitters
 pub struct fraktor_remote_kernel_domain::compression_table::TableVersion	remote-compression-version-input
 pub struct fraktor_remote_kernel_domain::envelope_header::FixedHeader	remote-envelope-fixed
 pub struct fraktor_remote_kernel_domain::envelope_header::HeaderTag	data-value
@@ -8563,7 +8660,6 @@ pub trait fraktor_actor_kernel::kernel::actor::CustomRouterConfig: Send + Sync	g
 pub trait fraktor_actor_kernel::kernel::actor::DiagnosticActorLogging: Actor	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::NotInfluenceReceiveTimeout	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::Receive: Any + Send	gap-actor-executor
-pub trait fraktor_actor_kernel::kernel::actor::TimerScheduler	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg<'name>: ActorNameArgSeal	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::actor_system::coordinated_shutdown::Reason: Any + Send + Sync + Debug	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetterSuppression	dead-letter-routing
@@ -8578,6 +8674,7 @@ pub trait fraktor_actor_kernel::kernel::actor::scheduler::Scheduler: Any + Send 
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::TaskExecutor: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::setup::Setup: Any + Send + Sync + fmt::Debug	gap-actor-config
+pub trait fraktor_actor_kernel::kernel::actor::timer::TimerScheduler	classic-actor-timers
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::BackingQueue<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::DrainTarget<E>	gap-collections
 pub trait fraktor_actor_kernel::kernel::collections::frequency_sketch::FrequencySketchHasher<A: ?Sized>: HasherSeal<A>	gap-collections
@@ -8647,6 +8744,7 @@ pub trait fraktor_persistence_port::PersistencePluginRegistry: Send + Sync + 'st
 pub trait fraktor_persistence_port::ReadJournalPort: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_remote_kernel::kernel::artery::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
+pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
 pub trait fraktor_remote_kernel::kernel::connection::ReplyRoute<O>	remote-connection-transfer
 pub trait fraktor_remote_kernel::kernel::failure_detector::FailureDetector	remote-failure-detector-runtime
 pub trait fraktor_remote_kernel::kernel::handshake::ControlSender	remote-handshake-runtime

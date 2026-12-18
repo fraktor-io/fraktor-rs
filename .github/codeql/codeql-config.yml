@@ -1,0 +1,14 @@
+# SPDX-License-Identifier: Apache-2.0
+name: fraktor-rs CodeQL config
+
+# Rust test and fuzz sources are not shipped code. Analyzed without a build,
+# `rust/cleartext-logging` traced values such as
+# `ReadJournalOffset::TimeBasedUuid` and `ActorPath::child_with_uid` into the
+# assertion and panic messages of these files (#643, #1076). The
+# tests-location rule treats these file names as test files, so production
+# code stays analyzed. The `.rs` suffix keeps Python and JavaScript tests in
+# scope.
+paths-ignore:
+  - '**/*_test.rs'
+  - '**/tests/**/*.rs'
+  - 'fuzz/**/*.rs'

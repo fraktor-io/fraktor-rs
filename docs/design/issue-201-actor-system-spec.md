@@ -55,7 +55,7 @@
 | 終了後の生成 | `try_actor_of` は `Err(ActorCreationError)` を返し、`actor_of` は panic する（原典の `IllegalStateException` に当たる。`actor_system_value.rs:336-347`） |
 | dispatcher の差し替え（`MessageDispatcherConfigurator`、`registerForExecution` の上書き） | 無い。dispatcher は型付きの `DispatchSettings` で選ぶだけで、実行の登録に手を入れる口は無い |
 | 利用者の guardian を差し替えた系（`ActorSystemImpl` の `guardianProps`） | 無い |
-| 設定の文字列化（`settings.toString`） | 無い。HOCON の設定体系そのものを作らない決まりである（`docs/decisions/scala-java-to-rust-correspondence.md:18-22`） |
+| 設定の文字列化（`settings.toString`） | 無い。HOCON の設定体系そのものを作らない決まりである（`docs/guides/porting-and-design.md:18-22`） |
 | `TestLatch` | ある（#180）。`ready(&ActorSystem, Duration)` は時間切れで panic する。`try_ready` は無い |
 | 性質試験の道具 | proptest は依存に無い。既存の性質試験は `tests/support/split_mix64.rs` の `SplitMix64` で入力を作る（`tests/actor_ref_property_test.rs:17-34`） |
 

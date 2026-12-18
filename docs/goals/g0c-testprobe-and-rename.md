@@ -3,7 +3,7 @@
 English | [日本語](g0c-testprobe-and-rename.ja.md)
 
 Status: Defined, not yet issued (2026-11-13). Start awaits owner approval.
-Grounded in chapter 4 and issue 12 of the approved graph model proposal (`docs/decisions/fable-graph-model-proposal.md`).
+Grounded in chapter 4 and issue 12 of the approved graph model proposal (`docs/guides/porting-rules.md`).
 The rename was instructed by the project owner on 2026-11-13, along with approval of Decisions A through D (see "Approved decisions" below).
 
 `kind: foundation` (foundation goal; run only 1 at a time)
@@ -54,7 +54,7 @@ Only a human may add or remove nodes.
 - **Workflow names**: `pekko-porting-ng` to `fraktor-porting-ng`, and `pekko-port-node` to `fraktor-port-node`. Update filenames, `name`, `call` references, `manager.workflows` in `legacy-workflow/config.yaml`, and step keys in `legacy-workflow/runtime.yaml` (such as `pekko-port-node/classify-red`).
 - **Rules file**: `legacy-workflow/workflows/rules/pekko-coding-rules.md` to `fraktor-coding-rules.md`. Add the naming rule: "Do not use upstream names on the product surface (types, modules, files, public APIs, configuration keys, workflows, and facet names)." Exceptions are upstream test data strings, ledger node IDs, and doc comments recording upstream correspondence.
 - **Facets**: `legacy-workflow/facets/instructions/pekko-*.md` (8 files) to `fraktor-*.md`, and `legacy-workflow/facets/knowledge/pekko-porting-rules.md` to `fraktor-porting-rules.md`. Update references from workflows and `output-contracts`.
-- **Design doc references**: Name references in `docs/decisions/takt-workflow-design.md`.
+- **Design doc references**: Name references in `docs/guides/coding-rules.md`.
 
 ### Excluded
 
@@ -80,7 +80,7 @@ Only a human may add or remove nodes.
   - `ledger/nodes.yaml`: only the 2 target nodes and the `rust.test_file` field of the `PekkoSpec` node (Decision B exception)
 - Renaming stage (in addition to the above):
   - `legacy-workflow/workflows/**`, `legacy-workflow/facets/**`, `legacy-workflow/config.yaml`, `legacy-workflow/runtime.yaml`
-  - `docs/decisions/takt-workflow-design.md`
+  - `docs/guides/coding-rules.md`
 
 If changes outside scope are required, stop and report.
 

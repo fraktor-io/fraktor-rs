@@ -3,7 +3,7 @@
 [English](porting-and-design.md) | 日本語
 
 `fraktor-rs` における Apache Pekko v2.0.0 からの移植原則、型の対応、モジュール設計、着手前の確認事項をまとめる。
-意味論優先の基本決定は [docs/decisions/pekko-semantics-first.md](../decisions/pekko-semantics-first.md)、個別パターンの前例は [docs/decisions/scala-java-to-rust-correspondence.md](../decisions/scala-java-to-rust-correspondence.md) を正本とする。
+意味論優先の基本原則と所有権モデルの要約は [porting-rules.ja.md](porting-rules.ja.md) を正本とする。
 
 ## 1. 原典の参照方法
 
@@ -41,19 +41,25 @@
 ### 3.3 例外は `panic` か `Result` に対応させる
 
 - 原典が投げる**回復不能な例外**（前提条件違反＝バグ：`IllegalArgumentException`・`IllegalStateException`・`require` 失敗・`NullPointerException`・到達不可）は Rust の `panic`（`assert!`・`panic!`・`unreachable!`）に対応させる。
-- **回復可能な失敗**（外部要因・入力エラー・`Future` の失敗・`Either` の `Left`・戻り値で返す失敗）は `Result` の `Err` に対応させる。
+- **回復可能な失敗**（外部要因・入力エラー・`Future` の失敗・`Either` の `Left`・戻り値で返す失敗）と**外部状態に起因する同期例外**（停止済みスケジューラの `scheduleOnce` が投げる `IllegalStateException` を `ScheduleError::SchedulerShutDown` に写す場合など）は `Result` の `Err` に対応させる。
 - 原典の「例外を投げることを確かめる」ケースは JVM 固有として除外せず、`#[should_panic]` または `Err` を検証する試験として移すか、型で起こり得ないこと（`Option`・符号なし型など）の根拠を付けて扱う。
-  - 出どころ：オーナー（2026-12-06「Java,Scalaの場合はpanicが特定の例外になっています」、`j5ik2o/ai-tools` error-handling guidelines）
+  - 出どころ：オーナー（2026-12-06、2026-12-07 #1646）、`j5ik2o/ai-tools` error-handling guidelines
 
 ### 3.4 公開 API 境界の `Option` / `Result`
 
 - 型の境界面（公開 API）に現れる `Option` と `Result` の形は、原典の「`null` になり得る・失敗の返し方」と一致させる。
   - 出どころ：オーナー（2026-12-06「各型の境界面に現れるデータ型でOption型が必要なものは早急に直さないとね」「Result型も同じ」）
 
+### 3.5 その他の Scala / Java 対応の前例
+
+- **無制限な期間（`Duration.Inf`・`MinusInf`・`Undefined`）**：汎用の無限期間代数型は作らず、文脈ごとの型（`Option<Duration>` や `AskDeadline`・`PrettyDurationInput` のような専用 enum）で表す。
+- **名前渡しとリフレクション**：名前渡し引数は遅延評価の `FnOnce() -> A` クロージャに写す。`classOf[...]` やリフレクションによる生成・拡張検索は型付きクロージャ（`Props::new`）や `TypeId` キーに写し、JVM クラス名（`getClass` / `Class.toString`）は `"class "` に `core::any::type_name::<T>()` を続けて整形する。
+- **番兵戻り値とオブジェクト同一性**：見つからないことを表す `-1` は `Option::None` に、`AtomicBoolean` とモニターロックは `core::sync::atomic::AtomicBool` と `spin::Mutex<()>` に、`Throwable` の同一性（`assertSame`）は `Arc<dyn Any + Send + Sync>` 上の `Arc::ptr_eq` に写す。
+
 ## 4. Java・Scala 固有ケースの除外基準
 
 - Pekko どおりに写せるものは、JVM・Scala の癖であっても伺わずにそのまま写す。
-  - 出どころ：オーナー（2026-11-26、オーナー承認、`docs/decisions/pekko-semantics-first.md`）
+  - 出どころ：オーナー（2026-11-26、オーナー承認。[移植の作法](porting-rules.ja.md#移植の作法)）
 - Java・Scala 固有のケースを除外申請・記録するときは、ケースごとに次の 3 点を必ず明記する。
   1. そのケースが守る目的（利用者に約束する振る舞い）
   2. Rust でその目的をどう達成しているか（型で起こり得ない・別の試験が見ている等、根拠となるファイルと行）

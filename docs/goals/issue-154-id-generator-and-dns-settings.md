@@ -147,7 +147,7 @@ IdGeneratorSpec の2ケースは、原典と同じく `next_id` を2回呼び、
 
 ### 独立レビュー（別系統のモデル）
 
-- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、medium）で、調整担当が手配した。実装の2工程は DGX（`dgx/deepseek-v4.1-flash`）、自己レビューとレビュー対応は Claude Opus 5.5 なので、`docs/decisions/takt-workflow-design.md` §2.6 に従って別系統のレビューを足した。
+- 実施者: 実装者とは別系統の、読み取り専用のレビュー担当。モデルは Codex（OpenAI GPT-6.2 Sol、medium）で、調整担当が手配した。実装の2工程は DGX（`dgx/deepseek-v4.1-flash`）、自己レビューとレビュー対応は Claude Opus 5.5 なので、`docs/guides/coding-rules.md` §2.6 に従って別系統のレビューを足した。
 - 対象: PR #157 の固定 HEAD `db279f3fd1f2abf811756c26a6c949a21da54cd8`。比較元は `b7b395495560591b0f84df0536eb4137fc11fb7e`。原典は Pekko 固定 SHA `9a54d1294c3ac7821bbed3c940769c3d5027d1ff`。記録は [PR のコメント](https://github.com/fraktor-io/fraktor-rs/pull/157#issuecomment-7143485210)にある。
 - 判定: 指摘あり。原典12ケースの対応、評価の順序、既存の公開 API の不変、red の再実測（終了値101、E0432）、固定 HEAD での統合テストと workspace のテストは確認済みとされた。指摘は2件（中1、低1）。
 

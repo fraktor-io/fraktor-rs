@@ -3,7 +3,7 @@
 [English](g0d-eventfilter-and-lifecycle.md) | 日本語
 
 状態: 定義済み・未発行（2026-11-13）。着手はオーナーの判断を待つ。
-根拠は承認済みグラフモデル提案（`docs/decisions/fable-graph-model-proposal.md`）の 4 章と論点 12。
+根拠は承認済みグラフモデル提案（`docs/guides/porting-rules.md`）の 4 章と論点 12。
 G0c の実施記録（PR #36、マージコミット 8c3c63b）を前提とする。
 
 kind: foundation（基盤ゴール。同時に 1 本だけ走らせる）

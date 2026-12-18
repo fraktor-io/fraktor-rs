@@ -33,7 +33,8 @@ use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::check_max_delay,
   actor::scheduler::{wheel_deadline_rounded, ScheduleError, Scheduler, SchedulerTask},
-  actor::{Identify, NotInfluenceReceiveTimeoutTimerMsg, ReceiveTimeout, ReceiveTimeoutSetting, ReceiveTimeoutState},
+  actor::timer::NotInfluenceReceiveTimeoutTimerMsg,
+  actor::{Identify, ReceiveTimeout, ReceiveTimeoutSetting, ReceiveTimeoutState},
   message::Message,
   sync::{Arc, Weak},
 };

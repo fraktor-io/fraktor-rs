@@ -1,0 +1,36 @@
+[package]
+name = "fraktor-remote"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "Remote transport bundle for fraktor-rs wiring std and Tokio adaptors into the remote kernel"
+keywords = ["actor", "remoting", "tcp", "tokio", "fraktor"]
+categories = ["concurrency", "network-programming", "asynchronous"]
+publish = false
+autotests = false
+exclude = ["**/*.qnt"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["std"]
+std = ["dep:fraktor-remote-adaptor-std", "fraktor-remote-kernel/std"]
+tokio = ["std", "dep:fraktor-remote-adaptor-tokio"]
+
+[dependencies]
+fraktor-remote-adaptor-std = { workspace = true, optional = true }
+fraktor-remote-adaptor-tokio = { workspace = true, optional = true }
+fraktor-remote-kernel = { workspace = true }
+fraktor-remote-port = { workspace = true }
+
+[dev-dependencies]
+tokio = { version = "1", default-features = false, features = ["macros", "rt", "rt-multi-thread", "time"] }
+
+[[test]]
+name = "remote_bundle_spec"
+path = "tests/remote_bundle_spec.rs"
+required-features = ["std"]

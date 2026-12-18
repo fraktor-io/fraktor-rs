@@ -75,6 +75,8 @@ abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundT
 abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
+abbrev SketchDimensions := compression_table.sketch_dimensions.SketchDimensions
+abbrev HeavyHitterCapacity := compression_table.heavy_hitter_capacity.HeavyHitterCapacity
 abbrev SeqNo := system_message.seq_no.SeqNo
 abbrev ReplyKind := system_message.reply_kind.ReplyKind
 abbrev DeliveryPhase := system_message.delivery_phase.DeliveryPhase
@@ -1680,5 +1682,84 @@ theorem inbound_delivery_quarantined_always_dropped
       d = InboundDeliveryDecision.DropHarmlessQuarantined ⦄ := by
   unfold association_state.inbound_delivery_decision.InboundDeliveryDecision.evaluate
   exact ⟨by simp [WP.spec_ok], by simp [WP.spec_ok]⟩
+
+-- ============================================================================
+-- 10. Heavy hitters and Count-Min Sketch (`remote_heavy_hitters.qnt`)
+-- ============================================================================
+
+/- Informal: `SketchDimensions::new` admits only positive depth and positive power-of-two width. -/
+theorem sketch_dimensions_new_valid (depth width : U32) :
+    compression_table.sketch_dimensions.SketchDimensions.new depth width ⦃ r =>
+      ∀ d, r = some d → 0 < d.depth.val ∧ 0 < d.width.val ∧ d.depth = depth ∧ d.width = width ⦄ := by
+  unfold compression_table.sketch_dimensions.SketchDimensions.new
+  split
+  · simp [WP.spec_ok]
+  · split
+    · simp [WP.spec_ok]
+    · rename_i hdepth hwidth
+      step with UScalar.sub_spec as ⟨wm1, _⟩; simp only [lift, bind_ok]
+      split
+      · simp [WP.spec_ok]
+      · simp only [WP.spec_ok, Option.some.injEq]
+        intro d hd; subst hd
+        exact ⟨by scalar_tac, by scalar_tac, rfl, rfl⟩
+
+/- Informal: every bucket index computed by a validated `SketchDimensions` lies strictly below `width`. -/
+theorem sketch_dimensions_bucket_in_bounds (d : SketchDimensions) (hash1 hash2 row : I32) (hw : 0 < d.width.val) :
+    compression_table.sketch_dimensions.SketchDimensions.bucket_index d hash1 hash2 row ⦃ b => b.val < d.width.val ⦄ := by
+  unfold compression_table.sketch_dimensions.SketchDimensions.bucket_index
+  exact bucket_within_width hash1 hash2 row d.width hw
+
+/- Informal: `HeavyHitterCapacity::new` enforces `adjusted_max >= 1`, `table_capacity = 2 * adjusted_max`,
+and maps `max = 0` (disabled) to `adjusted_max = 1`. -/
+theorem heavy_hitter_capacity_new_valid (max : U32) :
+    compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new max ⦃ r =>
+      ∀ c, r = some c →
+        0 < c.adjusted_max.val ∧ c.table_capacity.val = 2 * c.adjusted_max.val ∧
+        0 < c.table_capacity.val ∧ (max = 0#u32 → c.adjusted_max = 1#u32) ∧
+        (max ≠ 0#u32 → c.adjusted_max = max) ⦄ := by
+  unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.new
+  unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.MAX_SUPPORTED
+  step as ⟨lim, hlim⟩
+  split
+  · simp [WP.spec_ok]
+  · rename_i hle
+    by_cases hzero : max = 0#u32
+    · subst hzero; simp only [↓reduceIte, bind_ok]
+      step with UScalar.sub_spec as ⟨am1, _⟩; simp only [lift, bind_ok]
+      split
+      · simp [WP.spec_ok]
+      · step with UScalar.mul_spec as ⟨cap, hcap⟩; simp only [Option.some.injEq]
+        intro c hc; subst hc
+        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, rfl, fun h => absurd rfl h⟩
+    · simp only [hzero, ↓reduceIte, bind_ok]
+      step with UScalar.sub_spec as ⟨am1, _⟩; simp only [lift, bind_ok]
+      split
+      · simp [WP.spec_ok]
+      · step with UScalar.mul_spec as ⟨cap, hcap⟩; simp only [Option.some.injEq]
+        intro c hc; subst hc
+        exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, False.elim, fun _ => rfl⟩
+
+/- Informal: a new entry qualifies iff its weight strictly exceeds `lowest_hitter_weight`;
+in particular, zero-weight entries are discarded when `lowest_hitter_weight = 0`. -/
+theorem heavy_hitter_qualifies_new_strict (count lowest : I64) :
+    compression_table.heavy_hitter_capacity.HeavyHitterCapacity.qualifies_new count lowest =
+      ok (decide (count > lowest)) ∧
+    compression_table.heavy_hitter_capacity.HeavyHitterCapacity.qualifies_new 0#i64 0#i64 =
+      ok false := by
+  unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.qualifies_new
+  exact ⟨rfl, rfl⟩
+
+/- Informal: `HeavyHitterCapacity::hash_slot` always maps into `0..table_capacity`. -/
+theorem heavy_hitter_hash_slot_in_bounds (c : HeavyHitterCapacity) (hash_code : I32) (hcap : 0 < c.table_capacity.val) :
+    compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot c hash_code ⦃ s => s.val < c.table_capacity.val ⦄ := by
+  unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.hash_slot
+  simp only [lift, bind_ok]; step with UScalar.rem_spec as ⟨r, hr⟩; scalar_tac
+
+/- Informal: `HeavyHitterCapacity::next_slot` always wraps within `0..table_capacity`. -/
+theorem heavy_hitter_next_slot_in_bounds (c : HeavyHitterCapacity) (slot : U32) (hcap : 0 < c.table_capacity.val) :
+    compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot c slot ⦃ s => s.val < c.table_capacity.val ⦄ := by
+  unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot
+  simp only [lift, bind_ok]; step with UScalar.rem_spec as ⟨r, hr⟩; scalar_tac
 
 end RemoteDomain.Proofs

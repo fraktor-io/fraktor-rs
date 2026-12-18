@@ -14,7 +14,10 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use super::{CompressionIndex, CountMinBucket, InboundTableVersions, TableSlot, TableVersion};
+use super::{
+  CompressionIndex, CountMinBucket, HeavyHitterCapacity, InboundTableVersions, SketchDimensions, TableSlot,
+  TableVersion,
+};
 
 fn version(value: u8) -> TableVersion {
   TableVersion::new(value).expect("cyclic version")
@@ -74,4 +77,24 @@ fn indices_and_buckets_stay_in_range() {
     assert!(CountMinBucket::index(i32::MAX, i32::MIN, row, 1024) < 1024);
   }
   assert_eq!(CountMinBucket::index(-1, 0, 0, 1024), 1023);
+}
+
+#[test]
+fn sketch_dimensions_and_heavy_hitter_capacity_validate_bounds() {
+  assert_eq!(
+    (SketchDimensions::new(0, 1024), SketchDimensions::new(4, 0), SketchDimensions::new(4, 3)),
+    (None, None, None)
+  );
+  let dims = SketchDimensions::new(4, 1024).expect("valid dimensions");
+  assert_eq!((dims.depth(), dims.width()), (4, 1024));
+  for row in 0..4 {
+    assert!(dims.bucket_index(i32::MIN, i32::MAX, row) < dims.width());
+  }
+  let disabled = HeavyHitterCapacity::new(0).expect("disabled");
+  assert!(disabled.is_disabled() && (disabled.max(), disabled.adjusted_max(), disabled.table_capacity()) == (0, 1, 2));
+  assert_eq!((HeavyHitterCapacity::new(3), HeavyHitterCapacity::new(1 << 31)), (None, None));
+  let cap = HeavyHitterCapacity::new(4).expect("power-of-two");
+  assert!(!cap.is_disabled() && (cap.max(), cap.adjusted_max(), cap.table_capacity()) == (4, 4, 8));
+  assert!(cap.hash_slot(i32::MIN) < cap.table_capacity() && cap.next_slot(7) == 0);
+  assert!(!HeavyHitterCapacity::qualifies_new(0, 0) && HeavyHitterCapacity::qualifies_new(1, 0));
 }

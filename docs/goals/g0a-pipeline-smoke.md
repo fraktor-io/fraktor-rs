@@ -78,7 +78,7 @@ takt --runtime-assignment standard --pipeline --skip-git -w pekko-porting-ng -t 
 
 Select the provider allocation via the assignment in `legacy-workflow/runtime.yaml`. While Codex is at its usage limit, use `--runtime-assignment interim-claude` (an interim assignment following the 2026-11-12 allocation rule).
 
-The `pekko-porting-ng` workflow is implemented under `legacy-workflow/workflows/` (design in `docs/decisions/takt-workflow-design.md`).
+The `pekko-porting-ng` workflow is implemented under `legacy-workflow/workflows/` (design in `docs/guides/coding-rules.md`).
 `legacy-workflow/config.yaml` holds the minimal configuration (`concurrency: 1`, `base_branch: main`, and related defaults), while `legacy-workflow/runtime.yaml` holds provider assignments.
 
 As a prerequisite, the run must be able to read Pekko v1.7.1 source files. Check out tag `v1.7.1` at `pekko/` directly under the worktree root (untracked by git and listed in `.gitignore`). For backward compatibility, `../pekko` is also checked (if triage cannot access the upstream source, it aborts and reports).
