@@ -29,7 +29,9 @@ use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
-use fraktor_actor_kernel::kernel::dispatch::{BlockingBoundedQueue, BoundedQueue, MessageQueue};
+use fraktor_actor_kernel::kernel::dispatch::{
+  message_queue::BoundedQueue, message_queue::MessageQueue, BlockingBoundedQueue,
+};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
@@ -424,7 +426,7 @@ mod bounded_blocking_queue {
   use std::time;
   use std::time::Duration;
 
-  use fraktor_actor_adaptor_std::{CondvarQueueCondition, CondvarQueueConditionFactory};
+  use fraktor_actor_adaptor_std::condvar::{CondvarQueueCondition, CondvarQueueConditionFactory};
   use fraktor_actor_kernel::kernel::collections::bounded_blocking_queue::{
     BackingQueue, BoundedBlockingQueue, DrainTarget, Tagged,
   };

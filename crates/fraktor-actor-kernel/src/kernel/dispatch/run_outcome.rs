@@ -16,7 +16,7 @@
 
 //! What one run of a mailbox leaves for the adaptor to do.
 
-use crate::kernel::dispatch::MailboxRun;
+use crate::kernel::dispatch::mailbox::MailboxRun;
 
 /// The end of one [`MailboxRun::run`].
 pub(crate) enum RunOutcome<C> {

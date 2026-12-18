@@ -5,7 +5,7 @@ import TypedProps.Model
 /-! Formal proofs of `Props` chain lookup, first-wins override precedence,
 `EmptyProps` termination, `filterNot` / `allOf` consistency, and direct
 correspondence with the Aeneas-extracted Rust `PropsLookup` functions in
-`crates/fraktor-actor-typed/src/props/props_lookup.rs` (#1337).
+`crates/fraktor-actor-typed/src/props/lookup.rs` (#1337).
 
 Source Quint specification:
 `crates/fraktor-actor-typed/specs/typed_props_spawn.qnt`
@@ -40,7 +40,7 @@ Source Quint specification:
 namespace TypedProps.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed
-open props.props_entry_kind props.props_lookup
+open props.entry_kind props.lookup
 
 private lemma props_entry_kind_eq_self (a : PropsEntryKind) :
     PropsEntryKind.Insts.CoreCmpPartialEqPropsEntryKind.eq a a = ok true := by

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replays `kill_switch.qnt` on two flows materialized from one `SharedKillSwitch` (#1896).
+//! Replays `kill_switch.qnt` on two flows materialized from one `SharedKillSwitch`.
 //!
 //! Each flow is `source -> switch.flow -> sink` on its own `GraphInterpreter`. The replay
 //! observes the switch's signal and listeners, the async input queued on each flow's
@@ -29,7 +29,7 @@ extern crate fraktor_actor;
 mod support {
   mod stream_mbt;
 
-  pub(super) use stream_mbt::{load, mismatch};
+  pub(super) use stream_mbt::{load, mismatch, Mismatch};
 }
 
 use std::sync::{Arc, Mutex};
@@ -45,7 +45,7 @@ use fraktor_stream_kernel::kernel::{
 };
 use fraktor_stream_kernel_domain::termination_signal::{SignalKind, TerminationState};
 use serde::Deserialize;
-use support::{load, mismatch};
+use support::{load, mismatch, Mismatch};
 
 const LIMIT: usize = 1_000;
 const SOURCE: usize = 0;
@@ -234,12 +234,9 @@ impl Harness {
       },
       | Action::TriggerShutdown => self.switch.shutdown(),
       | Action::TriggerAbort => self.switch.abort(StreamError::from_message("Abort")),
-      | Action::IgnoredSignal => {
-        self.ignored_signals += 1;
-        match before {
-          | TerminationState::Signaled(SignalKind::Shutdown) => self.switch.abort(StreamError::from_message("late")),
-          | _ => self.switch.shutdown(),
-        }
+      | Action::IgnoredSignal => match before {
+        | TerminationState::Signaled(SignalKind::Shutdown) => self.switch.abort(StreamError::from_message("late")),
+        | _ => self.switch.shutdown(),
       },
       | Action::ReleaseLock | Action::ExitCallback => {},
       | Action::Deliver0 => {
@@ -251,8 +248,12 @@ impl Harness {
       | Action::FinishNormally0 => self.flow(0).upstream(|cx| cx.complete(OutletId::new(0))),
       | Action::FinishNormally1 => self.flow(1).upstream(|cx| cx.complete(OutletId::new(0))),
     }
-    if before == TerminationState::Open && self.switch.termination_signal().state() != TerminationState::Open {
+    let after = self.switch.termination_signal().state();
+    if before == TerminationState::Open && after != TerminationState::Open {
       self.signal_sets += 1;
+    }
+    if action == Action::IgnoredSignal && before != TerminationState::Open && after == before {
+      self.ignored_signals += 1;
     }
     self.observe()
   }
@@ -288,10 +289,14 @@ impl Harness {
 
 #[test]
 fn kill_switch_runs_replay_on_interpreter() {
-  for (run, rows) in load(include_str!("kill_switch_traces.json")) {
-    let mut harness = Harness::new();
-    assert_eq!(mismatch(&rows, |action| harness.apply(action)), None, "{run}");
-  }
+  let diverged: Vec<(String, Mismatch<Action, Snapshot>)> = load(include_str!("kill_switch_traces.json"))
+    .into_iter()
+    .filter_map(|(run, rows)| {
+      let mut harness = Harness::new();
+      mismatch(&rows, |action| harness.apply(action)).map(|diff| (run, diff))
+    })
+    .collect();
+  assert_eq!(diverged, Vec::new());
 }
 
 type Divergence = (usize, Action, State, State);

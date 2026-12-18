@@ -51,8 +51,35 @@ inductive delivery.Delivery where
 | Overtakable : delivery.Delivery
 | Blocked : delivery.Delivery
 
+/-- [pr_readiness_domain::reconcile::Scan]
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reconcile.Scan where
+| Complete : reconcile.Scan
+| Deferred : reconcile.Scan
+| Failed : reconcile.Scan
+
+/-- [pr_readiness_domain::reconcile::Reconcile]
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 10:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reconcile.Reconcile where
+| Success : reconcile.Reconcile
+| Warning : reconcile.Reconcile
+| Failure : reconcile.Reconcile
+
+/-- [pr_readiness_domain::reconcile::Refusal]
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 28:0-32:1
+    Visibility: public -/
+@[discriminant isize]
+inductive reconcile.Refusal where
+| Unverified : reconcile.Refusal
+| Current : reconcile.Refusal
+| Stale : reconcile.Refusal
+
 /-- [pr_readiness_domain::retry::Call]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 6:0-9:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 5:0-8:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Call where
@@ -60,11 +87,12 @@ inductive retry.Call where
 | Write : retry.Call
 
 /-- [pr_readiness_domain::retry::Failure]
-    Source: 'pr-readiness-domain/src/retry.rs', lines 13:0-21:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 12:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive retry.Failure where
 | TimedOut : retry.Failure
+| RetryableRefusal : retry.Failure
 | Transient : retry.Failure
 | Fatal : retry.Failure
 
