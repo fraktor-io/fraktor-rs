@@ -1,0 +1,29 @@
+{
+  "spec": "tools/xtask/specs/ledger_scala_cases_declarations.qnt",
+  "source": "tools/xtask/xtask/tests/ledger_scala_cases_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "target_files": [
+    "tools/xtask/ledger-scala-cases-domain/src/bound.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/chars.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/declarations.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/lexer.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/lib.rs",
+    "tools/xtask/ledger-scala-cases-domain/src/triple.rs",
+    "tools/xtask/xtask/src/ledger_scala_cases.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "ledger-scala-cases-declarations-keyword-on-next-line",
+    "ledger-scala-cases-declarations-dense-prefix",
+    "ledger-scala-cases-declarations-triple-name-without-keyword"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "ledger_scala_cases_mbt",
+  "test": "replays_declarations_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/ledger_scala_cases_declarations.json",
+  "generator": "tools/xtask/examples/ledger_scala_cases_declarations_trace.rs"
+}

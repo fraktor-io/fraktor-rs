@@ -28,8 +28,11 @@ use std::time::Duration;
 
 use fraktor_stream_kernel::{
   async_time::{
-    BackpressureTimeoutStage, CompletionTimeoutStage, IdleTimeoutStage, InitialTimeoutStage, StageTimerRegistry,
-    StreamTimeoutError, StreamTimeoutKind,
+    timers::{
+      BackpressureTimeoutStage, CompletionTimeoutStage, IdleTimeoutStage, InitialTimeoutStage, StreamTimeoutError,
+      StreamTimeoutKind,
+    },
+    StageTimerRegistry,
   },
   kernel::{error::StreamError, stage::StageLogic},
 };
