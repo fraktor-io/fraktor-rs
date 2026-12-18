@@ -42,8 +42,8 @@ use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
   operators::{
-    DoOnFirstStage, FlowStage, MapErrorStage, MapStage, OnErrorCompleteStage, RecoverSource, RecoverStage,
-    RecoverWithStage, WireTapStage,
+    recover::{RecoverSource, RecoverStage, RecoverWithStage},
+    DoOnFirstStage, FlowStage, MapErrorStage, MapStage, OnErrorCompleteStage, WireTapStage,
   },
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},

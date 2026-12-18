@@ -18,7 +18,7 @@
 
 use alloc::{boxed::Box, vec};
 
-use super::{FlowStage, PullUpstreamOutHandler, TypedFlowStage};
+use crate::kernel::operators::{FlowStage, PullUpstreamOutHandler, TypedFlowStage};
 use crate::kernel::{
   attributes::Attributes,
   error::StreamError,
