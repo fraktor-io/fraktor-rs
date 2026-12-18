@@ -103,5 +103,9 @@ name = "remote_watcher_spec"
 path = "tests/remote_watcher_spec.rs"
 
 [[test]]
+name = "remote_death_watch_spec"
+path = "tests/remote_death_watch_spec.rs"
+
+[[test]]
 name = "remote_watcher_runtime_test"
 path = "tests/remote_watcher_runtime_test.rs"
