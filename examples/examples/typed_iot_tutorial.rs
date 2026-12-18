@@ -33,8 +33,11 @@ use fraktor_actor_typed::{
 use fraktor_examples::{
   run_example,
   typed_iot_tutorial::{
-    Device, DeviceCommand, DeviceCoordinator, DeviceGroupQuery, DeviceManagerCommand, IotSupervisor,
-    PrintMyActorRefActor, RespondAllTemperatures, StartStopActor1,
+    actor_hierarchy_experiments::{PrintMyActorRefActor, StartStopActor1},
+    device::{Device, DeviceCommand},
+    device_coordinator::{DeviceCoordinator, DeviceManagerCommand, RespondAllTemperatures},
+    device_group_query::DeviceGroupQuery,
+    IotSupervisor,
   },
 };
 

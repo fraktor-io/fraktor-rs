@@ -6,6 +6,8 @@
 
 調査対象コミット: `b4b548003ed977da08d7299281d9463d0850ecdb`（`origin/main`）。
 
+状態: [`tools/wasm-browser-prototype`](../../tools/wasm-browser-prototype/README.ja.md) で実装済み。採った判断と、5 章・6 章からの相違は 7 章に記録する。
+
 ## 1. 目標と範囲
 
 `#751` の承認済み Wasm 登録経路を用いて、ワーカー・スレッド、ブロッキング待機、テスト専用クロックに頼らず、`wasm32-unknown-unknown` 上で実物の classic `ActorSystem` をシングルスレッドのブラウザ・ホストから駆動する。
@@ -23,7 +25,7 @@
 
 - **プロセス単位の `ExecutionHost` リンク規約**: `fraktor-actor-port` は `ExecutionHost`（`crates/fraktor-actor-port/src/host.rs:49-133`）と `define_execution_host!`（`crates/fraktor-actor-port/src/host.rs:335-364`）を定義し、最終バイナリに 1 つだけリンクする。
   - `fraktor-actor-kernel` を `blocking-api` 無効でビルドする場合は `define_execution_host!(Host)` だけでリンクできる（`crates/fraktor-actor-port/src/host.rs:200-202`）。
-  - `blocking-api` 有効時は `ActorSystem::try_start` が `#[cfg(feature = "blocking-api")]` 下で無条件に `deadline_timer()` を呼ぶため `define_execution_host!(Host, deadlines)` が必須になる（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_startup.rs:181-182`）。
+  - `blocking-api` 有効時は `ActorSystem::try_start` が `#[cfg(feature = "blocking-api")]` 下で無条件に `deadline_timer()` を呼ぶため `define_execution_host!(Host, deadlines)` が必須になる（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:181-182`）。
   - すべての `ActorSystem` 起動は `execution_host::random_u64()` から UID を生成する（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_uid.rs:38`、`crates/fraktor-actor-kernel/src/kernel/execution_host.rs:75-77`）。
   - `receive` からの再入判定は `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` で行う（`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6130`、`crates/fraktor-actor-kernel/src/kernel/event/event_stream.rs:861`）。
 - **既存の `fraktor-actor` の `no_std` ホストは Wasm では使えない**: `std` 無効の `fraktor-actor` がリンクする `NoopExecutionHost`（`crates/fraktor-actor/src/lib.rs:43-84`）は以下の制約を持つ。
@@ -31,7 +33,7 @@
   - `context_id()` が `None` を返す（`crates/fraktor-actor/src/lib.rs:68-70`）ため、`ShardBoundary::reentry_context_id()` が `Some(...)` を返さない限り再入が拒否される。
   - `crates/fraktor-actor/Cargo.toml:22` が `links = "fraktor_actor_execution_host"` を宣言しているため、独自の Wasm ホストを定義するバイナリは `fraktor-actor` バンドルではなく `fraktor-actor-kernel`（`default-features = false`）と `fraktor-actor-port` に直接依存する必要がある。
 - **システム単位の `ShardBoundary`**: `ShardBoundary`（`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228`）はスレッド・OS 系フックをすべて既定で `None` にしている。
-  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_startup.rs:309-312`）。
+  - `thread_factory`（`shard_boundary.rs:86-88`）が `None` のとき、`LightArrayRevolverScheduler::start_background` はスレッドを起動しない（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:309-312`）。
   - `default_dispatcher_executor_factory`、`internal_dispatcher_executor_factory`、`blocking_io_dispatcher_executor_factory`（`shard_boundary.rs:98-112`）が `None` のとき、すべてのメールボックス実行はシングルスレッドの手動ディスパッチャ（`ManualExecutor`）上に留まる。
   - `reentry_context_id`（`shard_boundary.rs:188-190`）で `Some(1)` を返せば、単一スレッドの `receive` からの再入が許可される。
   - `wake_signal`（`shard_boundary.rs:208-210`）は、`ManualExecutor` が実行可能状態へ遷移したとき（`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`）とタイマー登録時（`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`）に通知される。
@@ -181,3 +183,34 @@
 | **D1: 次タイマー遅延の取得（G4）** | (A) `ActorSystem` に `pub fn next_timer_delay(&self) -> Option<Duration>` を追加し既存の `next_async_wait()`（`actor_system_value.rs:547-552`）へ委譲する。(B) カーネル API は無変更のまま、タイマー登録中はブラウザ側で `tick_duration` 周期でポーリングする。 | **(A)** は内部実装済みの読み取り専用メソッドを 1 つ公開するだけで、不要なブラウザ起床を避けられる。`fraktor-actor-kernel` を編集する前に公開 API レビューが必要。 |
 | **D2: スケジューラの有界キャッチアップ（G5）** | (A) `LightArrayRevolverScheduler` に有界ティック予算のオプションまたは `fire_due_tasks_bounded(max_ticks)` を追加し、タブ・スロットル復帰時のキャッチアップをブラウザのターンをまたいで分割できるようにする。(B) `#765` の 5pt スコープでは `fire_due_tasks()` を無変更とし、タブ・スロットル復帰時の有界化は後続 issue として切る。 | **(B)** で `#765` の最小スコープ（5pt）に収めてカーネル差分をほぼゼロに保つ。プロトタイプを超えてタブ・スロットル復帰時の対応が必要なら、追跡用の後続 issue を起票する。 |
 | **D3: プロトタイプ・クレートの配置** | (A) `tools/wasm-browser-prototype/` に独立配置（`tools/wasm-registration/` と同様、既定ワークスペース外）。(B) `crates/fraktor-actor-adaptor-wasm/` をワークスペースへ追加。 | **(A)**（本番パッケージングは `#765` のスコープ外）。ブラウザでの挙動が安定した後にのみ、ワークスペースのアダプタ・クレートへ昇格する。 |
+
+## 7. 採った判断と実装
+
+### 7.1 判断
+
+- **D1: どちらの選択肢も採らない。** カーネル API は追加しない。`ActorSystem::drive_async` が次の期限（`next_async_wait()`）を `AsyncWakeSignal::wait_async(limit)` に渡すので、既存のポートを実装するホストは問い合わせなしでタイマーを張る時刻を知ることができる。
+  - スパイクで測ると、期限はどれもスケジューラの 1 ティック（既定 10 ms）以下だった。`next_async_wait()` が `time_until_next_tick()` を含むためである。公開の `next_timer_delay` も同じ値を返すので、起床回数は減らない。
+  - 待ちの future に課される `Send` 境界は `unsafe` なしで満たせる。待ちは数値のトークンだけを持ち、`setTimeout` のハンドルは JavaScript のホストがそのトークンの下に持つ。
+- **D2 = B。** `fire_due_tasks()` は変えない。
+- **D3 = A。** クレートはルートのワークスペース外の `tools/wasm-browser-prototype` に置く。actor の kernel と port 以外に実行時の依存はない。
+
+### 7.2 5 章との対応
+
+| 5 章の形 | 実装 |
+|---|---|
+| `WasmExecutionHost` | `src/execution_host.rs`。乱数はホストの import `host_random_u64`（`crypto.getRandomValues`）から取る。 |
+| `HostMonotonicClock` | `Host::now`。`host_now_ms`（`performance.now()`）から取り、時刻が戻らないようにする。`HostBoundary::monotonic_time` がこれを読む。 |
+| `HostWakeSignal` | `HostWakeSignal` が `WakeSignal` と `AsyncWakeSignal` を実装する。待ちはホストのタイマーを高々 1 つ張り、待ちが終わればそれを消す。`wait` はブロックしない。 |
+| `SingleThreadBoundary` | `HostBoundary`。 |
+| 有界ターン・ポンプ（5.3） | `HostTaskSpawner` が `drive_async` の各ターンをその場で実行し、ホストへ 1 度制御を返す。そのため export の `pump` 1 回で進むのは高々 1 ターンである。`Driver` は `host_request_pump` でホストにポンプを頼む。`max_steps` 引数はない。 |
+| `InstanceSlot` | `src/instance_slot.rs` の `InstanceSlot`。export と、コールバックを予約する import のすべてが世代を運ぶ。他の世代を名指す呼び出しは数えるだけで何も変えない。世代は増える一方である。 |
+| スレッド | `atomics` ターゲット機能を有効にしたビルドは `compile_error!` で止まる。アダプタは共有メモリのない Wasm インスタンスの単一スレッドを前提にするためである。 |
+
+### 7.3 検証
+
+- 待ちとタイマーの手順（`specs/wasm_host_signal.qnt`）と世代スロット（`specs/wasm_instance_slot.qnt`）の Quint モデル。それぞれ `quint-verify/` に Apalache の登録を持ち、実コードを駆動する 1:1 の MBT 再生と負の対照を持つ。
+- 偽のホスト上で実際の `ActorSystem` を動かす端から端までの試験。古いコールバックを伴う再起動と、世代の確認を迂回する負の対照を含む。
+- 同じ `.wasm` を、`tools/wasm-registration/loader.cjs` 経由で読み込む Node と、同じ承認記録に対してローダーと同じ確認を繰り返す headless Chrome とで動かす。実行環境ごとに、世代ごとのイベントログを含む報告を別々に出す。
+
+コマンドと報告の読み方はクレートの README にある。
+

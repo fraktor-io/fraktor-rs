@@ -16,7 +16,7 @@
 
 // State timeout selection, named/state timer separation, and restart
 // `instance_id` isolation for a production `Fsm`
-// (`crates/fraktor-actor-kernel/src/kernel/actor/fsm.rs`).
+// (`crates/fraktor-actor-kernel/src/kernel/actor/fsm/fsm_value.rs`).
 //
 // Model of issue #198 (design `docs/design/issue-198-fsm-timing-actor-ref.md`,
 // sections 3, 4, and 6). It follows Pekko v2.0.0 `FSM.scala` (`receive`,

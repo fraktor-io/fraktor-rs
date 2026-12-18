@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::DeadLetter, Actor, ActorContext, PoolKind, Props, RouterConfig,
 };
-use fraktor_actor_kernel::kernel::dispatch::{MessageQueue, MessageQueueFactory, UnboundedQueue};
+use fraktor_actor_kernel::kernel::dispatch::{message_queue::MessageQueue, MessageQueueFactory, UnboundedQueue};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::sync::LockFactory;

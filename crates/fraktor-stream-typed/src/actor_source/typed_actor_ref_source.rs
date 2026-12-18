@@ -19,7 +19,7 @@
 use core::any::Any;
 
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps};
+use fraktor_actor_typed::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps};
 use fraktor_stream_kernel::kernel::{
   actor_interop::{ActorRefSource, CompletionMatcher, CompletionStrategy, FailureMatcher},
   attributes::Attributes,

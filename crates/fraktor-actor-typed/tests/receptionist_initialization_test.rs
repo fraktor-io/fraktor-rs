@@ -53,7 +53,7 @@ use fraktor_actor_port::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   actor_system::ActorSystem,
-  adapter::ClassicActorSystemOps,
+  adapter::classic::ClassicActorSystemOps,
   behavior::Behaviors,
   receptionist::{Receptionist, ReceptionistCommand},
 };

@@ -315,7 +315,7 @@ gaps:
 - id: GAP-CIO-001
   kind: missing-in-quint
   issue: '#74'
-  note: 原典 FlowInterleaveSpec:230 の pending（delayed failed 非決定レース）は段 5F で追跡する
+  note: 原典 FlowInterleaveSpec:230 の pending（delayed failed 非決定レース）は写さない。失敗で終わる外枠は自前の試験 one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234）
 - id: GAP-CIO-002
   kind: missing-in-quint
   issue: '#75'

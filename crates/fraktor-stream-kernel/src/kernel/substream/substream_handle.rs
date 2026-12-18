@@ -16,7 +16,7 @@
 
 //! Consumer-side handle for a substream emitted by a fan-out substream stage.
 use super::{substream_outlet::EventChannel, SubstreamControl, SubstreamEvent};
-use crate::kernel::{error::StreamError, stage::AsyncCallback};
+use crate::kernel::{error::StreamError, stage::callback::AsyncCallback};
 
 /// Consumer handle for a substream emitted by [`GroupByStage`](super::GroupByStage) or
 /// [`SplitStage`](super::SplitStage).

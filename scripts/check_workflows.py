@@ -27,7 +27,8 @@
   direct needs all lack these functions is skipped with them in plain sight,
   and is left alone.
 - rust-cache-save-policy: every `Swatinem/rust-cache` step restricts saving to
-  `push` on `refs/heads/main` (or `save-if: false`) so pull_request and
+  `push` or `schedule` on `refs/heads/main` (or `save-if: false`; ci.yml saves on
+  its hourly schedule, #1217) so pull_request and
   merge_group runs restore warm base caches without uploading redundant per-PR
   archives or hitting the 10 GiB Actions cache eviction cap (#230).
 - pull-request-target-checkout: a workflow started by `pull_request_target`
@@ -237,6 +238,7 @@ def skipped_needs_violations(path: str, workflow: dict) -> list[Violation]:
 
 
 RUST_CACHE_SAVE_IF = "${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
+RUST_CACHE_SAVE_IF_SCHEDULE = "${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}"
 
 
 def _normalize_expr(value: object) -> str:
@@ -246,7 +248,7 @@ def _normalize_expr(value: object) -> str:
 
 
 def rust_cache_save_policy_violations(path: str, workflow: dict) -> list[Violation]:
-    expected = _normalize_expr(RUST_CACHE_SAVE_IF)
+    expected = {_normalize_expr(RUST_CACHE_SAVE_IF), _normalize_expr(RUST_CACHE_SAVE_IF_SCHEDULE), "false"}
     found = []
     for name, job in (workflow.get("jobs") or {}).items():
         job = job or {}
@@ -257,13 +259,13 @@ def rust_cache_save_policy_violations(path: str, workflow: dict) -> list[Violati
             step_with = step.get("with") if isinstance(step.get("with"), dict) else {}
             save_if = step_with.get("save-if")
             normalized = _normalize_expr(save_if) if save_if is not None else ""
-            if normalized not in (expected, "false"):
+            if normalized not in expected:
                 label = step.get("name") or f"steps[{index}]"
                 found.append(
                     Violation(
                         path,
                         "rust-cache-save-policy",
-                        f"job `{name}` step `{label}` uses `{uses}` without `with.save-if: {RUST_CACHE_SAVE_IF}` "
+                        f"job `{name}` step `{label}` uses `{uses}` without `with.save-if: {RUST_CACHE_SAVE_IF}` or {RUST_CACHE_SAVE_IF_SCHEDULE} "
                         f"(or `false`); got {save_if!r}. Per-PR/merge_group cache uploads exceed the 8 GiB budget (#230).",
                     )
                 )

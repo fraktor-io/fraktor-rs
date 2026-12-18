@@ -60,12 +60,15 @@
 // compile error is the intended red for this node.
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::{ActorContext, Fsm, FsmState, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  fsm::{Fsm, FsmState},
+  ActorContext, Props,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::TestProbe;
 
-use fraktor_actor_kernel::kernel::actor::FsmView;
+use fraktor_actor_kernel::kernel::actor::fsm::FsmView;
 const SPEC_SYSTEM_NAME: &str = "AbstractFSMWithStashActorTest";
 
 // Original: `public static class MyFSM extends AbstractFSMWithStash<String, String>`.

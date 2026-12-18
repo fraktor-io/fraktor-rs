@@ -30,7 +30,7 @@ mod tests;
 const FATAL_ARMED: usize = 1 << (usize::BITS - 1);
 const COUNT_MASK: usize = !FATAL_ARMED;
 
-/// Tracks live [`MailboxRun`](super::MailboxRun) instances across a system
+/// Tracks live [`MailboxRun`](super::mailbox::MailboxRun) instances across a system
 /// without adding per-reservation strong references or executor strong
 /// references.
 ///

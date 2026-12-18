@@ -20,7 +20,7 @@ use fraktor_actor_kernel::kernel::actor::Props as ClassicProps;
 
 use crate::{
   behavior::{Behavior, Behaviors, SupervisorStrategy},
-  internal::adapter::ActorAdapter,
+  internal::adapter::actor::ActorAdapter,
   props::Props,
 };
 

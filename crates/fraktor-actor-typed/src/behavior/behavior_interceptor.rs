@@ -29,7 +29,7 @@ use crate::{
   behavior::{AnyBehaviorInterceptor, Behavior, PartialReceive, PreStartTarget, ReceiveTarget, Signal, SignalTarget},
   context::ActorContext,
   internal::{
-    context::{ErasedContextView, RewrapBehaviorFn},
+    context::erased::{ErasedContextView, RewrapBehaviorFn},
     supervision::SupervisorSignal,
   },
 };
