@@ -342,6 +342,21 @@ fn workflow_and_local_drift_are_rejected() {
       "ci.yml: the heavy checks start on a push to main; only main-smoke.yml may (#1217)",
     ),
     (ci, "cron: '17 * * * *'", "cron: '17 */6 * * *'", "ci.yml: the heavy checks lack the hourly schedule HEAVY_SCHEDULE (#1217)"),
+    // The hourly run on main takes the self-hosted fraktor-pr pool (#1217): check-tests pins ROUTE, the heavy jobs
+    // pin EVENTS.
+    (
+      ci,
+      "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
+      "",
+      "layout=false",
+    ),
+    (
+      ci,
+      "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n        \
+       || github.event_name == 'workflow_dispatch'",
+      "        || github.event_name == 'workflow_dispatch'",
+      "routing=false",
+    ),
     (
       ".github/workflows/main-smoke.yml",
       "format('main-smoke-{0}', github.sha)",

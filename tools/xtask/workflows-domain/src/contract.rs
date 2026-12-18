@@ -2,6 +2,8 @@
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
 pub const ROUTE: &str = r#"${{ github.event_name == 'merge_group'
   && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+  || github.event_name == 'schedule'
+  && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
   || (github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -189,7 +191,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "efd8a49f2e0226d912c8e09188e70e3c6decb0bcbc4507c3203be1a825764c70"),
+  ("ci.yml", "e6f804823de3a6e063554767b8e7c6468d08367b76d8ac67ec3197097f4a6b3e"),
   ("lean-verify.yml", "d54583a9f2550f737d70639be1c967cfeecbeac488e4a9c328638df6e9ade589"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "c5bc8ea90ac9e36c88e8ac0eb4717e68e80bf5284e754d9cd162599a85ac3bc3"),

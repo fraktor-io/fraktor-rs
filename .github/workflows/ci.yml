@@ -10,8 +10,9 @@ on:
   pull_request:
     branches-ignore: [main]
     types: [opened, synchronize, reopened, ready_for_review]
-  # The heavy checks run on main once an hour, not on every push (#1217).
-  # main-smoke.yml runs the build and the fast gates on each push to main.
+  # The heavy checks run on main once an hour on the self-hosted fraktor-pr
+  # pool, not on every push (#1217). main-smoke.yml runs the build and the
+  # fast gates on each push to main.
   schedule:
     - cron: '17 * * * *'
   workflow_call:
@@ -92,11 +93,13 @@ jobs:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
-    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / schedule /
-    # workflow_dispatch stay on GitHub's `ubuntu-latest`.
+    # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
+    # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -290,11 +293,13 @@ jobs:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
-    # same-repo PRs run on `fraktor-pr` (#2043), and fork PRs / schedule /
-    # workflow_dispatch stay on GitHub's `ubuntu-latest`.
+    # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
+    # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -510,6 +515,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -553,6 +560,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && !github.event.pull_request.draft
             && github.event.pull_request.head.repo.full_name == github.repository
@@ -717,13 +726,16 @@ jobs:
     name: quint (${{ matrix.label }})
     needs: quint-parts
     if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'quint') }}
-    # Merge groups run on `fraktor-mq`, same-repo PRs on `fraktor-pr` (#2043),
-    # and fork PRs / schedule / workflow_dispatch stay on `ubuntu-latest` unless a
-    # workflow_dispatch asks for `fraktor` with the runner input (#2541).
+    # Merge groups run on `fraktor-mq`, same-repo PRs and the hourly run on main
+    # on `fraktor-pr` (#2043, #1217), and fork PRs / workflow_dispatch stay on
+    # `ubuntu-latest` unless a workflow_dispatch asks for `fraktor` with the
+    # runner input (#2541).
     # Every part (including mbt) runs on any self-hosted architecture (#598, #845).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'workflow_dispatch' && inputs.runner == 'fraktor'
         && fromJSON('["self-hosted", "linux", "fraktor"]')
         || (github.event_name == 'pull_request'
@@ -960,6 +972,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1016,6 +1030,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1116,6 +1132,8 @@ jobs:
       ${{ matrix.os == 'ubuntu-latest'
         && (github.event_name == 'merge_group'
             && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+            || github.event_name == 'schedule'
+            && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
             || (github.event_name == 'pull_request'
                 && github.event.pull_request.head.repo.full_name == github.repository
                 && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1170,6 +1188,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1200,6 +1220,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
@@ -1238,6 +1260,8 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || github.event_name == 'schedule'
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || (github.event_name == 'pull_request'
             && github.event.pull_request.head.repo.full_name == github.repository
             && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
