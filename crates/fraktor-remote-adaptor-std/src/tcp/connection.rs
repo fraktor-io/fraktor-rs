@@ -22,7 +22,7 @@ use std::time::Duration;
 
 use fraktor_remote_port::{FrameSinkPort, RemoteTransportPort};
 
-use crate::{TcpBindConfig, TcpTransportError};
+use crate::tcp::{TcpBindConfig, TcpTransportError};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Phase {

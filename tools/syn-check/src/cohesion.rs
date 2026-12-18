@@ -8,13 +8,26 @@ use std::{
 
 use cohesion_domain::{DirFacts, FLAT_LIMIT, PREFIX_LIMIT, Verdict, contributions, is_leaf, judge};
 
-use crate::{paths, position::Position, remediation::Remediation, run_error::RunError, violation::Violation};
+use crate::{
+  base_files, cohesion_lock::CohesionLock, paths, position::Position, remediation::Remediation, run_error::RunError,
+  violation::Violation,
+};
 
 pub(crate) const ID: &str = "package-cohesion";
 pub(crate) const HELP: &str = "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and tighten or remove the corresponding row in `tools/syn-check/cohesion.lock`.";
 pub(crate) const LOCK: &str = "tools/syn-check/cohesion.lock";
-/// The Rust files of each locked directory of the checkout this checker was built from.
-const BASE_FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/base_files.rs"));
+
+#[cfg(test)]
+#[path = "cohesion_test.rs"]
+mod tests;
+
+struct EmbeddedBase<'a> {
+  rows: &'a str,
+  files: &'a [(&'a str, &'a str)],
+}
+
+const EMBEDDED: EmbeddedBase<'static> =
+  EmbeddedBase { rows: include_str!("../cohesion.lock"), files: include!(concat!(env!("OUT_DIR"), "/base_files.rs")) };
 
 type Key = (PathBuf, String);
 
@@ -51,8 +64,8 @@ fn invalid_data(path: &Path, message: String) -> RunError {
 
 // CI runs the base binary in the candidate checkout. The embedded rows and files bound
 // that checkout's rows and locked directories while allowing a refactor to shrink them.
-fn ratchet(checkout: &Path, custom: Option<&Path>) -> Result<Ratchet, RunError> {
-  if let Some(path) = custom {
+fn ratchet(checkout: &Path, source: &CohesionLock, embedded: &EmbeddedBase<'_>) -> Result<Ratchet, RunError> {
+  if let CohesionLock::External(path) = source {
     let lock = checkout.join(LOCK);
     if lock.is_file() {
       return Err(RunError::Io(
@@ -66,15 +79,31 @@ fn ratchet(checkout: &Path, custom: Option<&Path>) -> Result<Ratchet, RunError> 
     let rows = exempt_removed(checkout, read_rows(path)?);
     return Ok(Ratchet { base: rows.clone(), cand: rows, base_files: None });
   }
-  if !checkout.join("tools/syn-check").is_dir() {
+  if matches!(source, CohesionLock::Embedded) && !checkout.join("tools/syn-check").is_dir() {
     return Ok(Ratchet { base: Rows::new(), cand: Rows::new(), base_files: None });
   }
-  let base = exempt_removed(checkout, parse(include_str!("../cohesion.lock"))?);
   let cand = exempt_removed(checkout, read_rows(&checkout.join(LOCK))?);
   let mut files = BTreeMap::<PathBuf, BTreeSet<String>>::new();
-  for (dir, name) in BASE_FILES {
-    files.entry(PathBuf::from(dir)).or_default().insert(name.to_string());
-  }
+  let rows = if let CohesionLock::Base(path) = source {
+    let path = canonical(path)?;
+    let Some(root) = path.ancestors().find(|dir| dir.join(LOCK) == path) else {
+      return Err(invalid_data(&path, "expected <base>/tools/syn-check/cohesion.lock".into()));
+    };
+    if root == checkout {
+      return Err(invalid_data(&path, "expected a separate base checkout".into()));
+    }
+    let rows = read_rows(&path)?;
+    for (dir, _) in rows.keys() {
+      files.entry(dir.clone()).or_insert_with(|| base_files::rust_files(&root.join(dir)));
+    }
+    rows
+  } else {
+    for (dir, name) in embedded.files {
+      files.entry(PathBuf::from(dir)).or_default().insert(name.to_string());
+    }
+    parse(embedded.rows)?
+  };
+  let base = exempt_removed(checkout, rows);
   Ok(Ratchet { base, cand, base_files: Some(files) })
 }
 
@@ -160,6 +189,16 @@ fn is_target_root(checkout: &Path, dir: &Path) -> bool {
   })
 }
 
+/// Whether `name` in `dir` is a file Cargo compiles as a crate root: `src/lib.rs` or
+/// `src/main.rs` of a package, or the package's `build.rs`.
+fn is_crate_root(dir: &Path, name: &str) -> bool {
+  match name {
+    | "lib.rs" | "main.rs" => dir.ends_with("src") && dir.parent().is_some_and(is_package),
+    | "build.rs" => is_package(dir),
+    | _ => false,
+  }
+}
+
 // Classify on the repository-relative path, so a checkout below `tests` or `target` still counts.
 fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
   let mut found = Measure::default();
@@ -170,6 +209,7 @@ fn measure(checkout: &Path, files: BTreeSet<PathBuf>) -> Measure {
     let leaf = is_leaf(
       paths::is_test_or_build_output(relative),
       relative.parent().is_some_and(|dir| is_target_root(checkout, dir)),
+      is_crate_root(parent, &name.to_string_lossy()),
       file.with_extension("").is_dir(),
       stem == "mod",
     );
@@ -197,7 +237,7 @@ fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
   !parent.join(name).is_dir()
 }
 
-pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>) -> Result<Vec<Violation>, RunError> {
+pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock) -> Result<Vec<Violation>, RunError> {
   // Keep identical repository-relative keys in different checkouts independent.
   let mut workspaces = BTreeMap::<PathBuf, Vec<&PathBuf>>::new();
   for root in roots.iter().filter(|p| p.is_dir()) {
@@ -205,10 +245,13 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], custom: Option<&Path>)
     let checkout = checkout_root(&absolute).to_path_buf();
     workspaces.entry(checkout).or_default().push(root);
   }
-  let lock_label = custom.map(|p| p.display().to_string()).unwrap_or_else(|| LOCK.to_string());
+  let lock_label = match source {
+    | CohesionLock::External(path) => path.display().to_string(),
+    | _ => LOCK.to_string(),
+  };
   let mut findings = Vec::new();
   for (checkout, dirs) in workspaces {
-    let ratchet = ratchet(&checkout, custom)?;
+    let ratchet = ratchet(&checkout, source, &EMBEDDED)?;
     let covered =
       files.iter().filter(|p| dirs.iter().any(|r| p.starts_with(r))).map(|p| canonical(p)).collect::<Result<_, _>>()?;
     let mut found = measure(&checkout, covered);

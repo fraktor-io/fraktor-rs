@@ -1,0 +1,18 @@
+{
+  "issue": 886,
+  "behavior": "A wake requests another poll. Only a ready result or a host interruption completes a synchronous persistence operation.",
+  "spec": "crates/fraktor-persistence-kernel/specs/persistence_port_future.qnt",
+  "module": "persistence_port_future",
+  "run": "wakeBeforeWaitTest",
+  "replay": "persistence-port-future",
+  "evidence": {
+    "operation": "Poll a concrete operation that wakes twice before the worker waits. Wake again after the worker returns.",
+    "observation": "Two polls and one wait produce one result. The wake-as-completion mutant reports a terminal count of one at step 2 while the driver still has zero.",
+    "pending": {
+      "reach": "The local replay exercised the synchronous driver. A CI job for wakeBeforeWaitTest is pending.",
+      "quint": "Fixture generation caught BugWakeCompletes at wake. The CI job for the invariant check is pending.",
+      "rust": "The local negative replay rejected all three mutants. A CI job for synchronous_driver_rejects_broken_traces is pending.",
+      "before_fix": "The synchronous driver is new. There is no earlier driver to run."
+    }
+  }
+}

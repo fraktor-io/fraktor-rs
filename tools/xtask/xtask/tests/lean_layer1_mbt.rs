@@ -186,7 +186,8 @@ fn observe_threads(quota: &Value, mutant: Mutant, root: &Path) -> i64 {
   }
 }
 
-/// The domain function on the same state, so the replay also pins the CLI to the decision it calls.
+/// The domain function on the same state. The positive replay passes it to `replay`, which checks
+/// it at every step, so the replay also pins the CLI to the decision it calls.
 fn decided(quota: &Value) -> i64 {
   let int = |name: &str| quota[name]["#bigint"].as_str().unwrap().parse::<u64>().unwrap();
   let quota = if quota["unlimited"].as_bool().unwrap() {
@@ -197,7 +198,7 @@ fn decided(quota: &Value) -> i64 {
   lean_threads(quota).map_or(0, |n| n as i64)
 }
 
-fn replay(mutant: Mutant) -> Result<(), Divergence> {
+fn replay(mutant: Mutant, domain: Option<fn(&Value) -> i64>) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/lean_layer1.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 6);
@@ -213,7 +214,9 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
       return Err(Divergence { step, action, field: "decision", expected: expected.to_string(), actual: decision });
     }
     let expected: i64 = state["leanThreads"]["#bigint"].as_str().unwrap().parse().unwrap();
-    assert_eq!(decided(&state["current"]["quota"]), expected, "domain at step {step}");
+    if let Some(decide) = domain {
+      assert_eq!(decide(&state["current"]["quota"]), expected, "domain at step {step}");
+    }
     if threads != expected {
       let (expected, actual) = (expected.to_string(), threads.to_string());
       return Err(Divergence { step, action, field: "leanThreads", expected, actual });
@@ -224,7 +227,7 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
 
 #[test]
 fn replays_lean_layer1_trace() {
-  assert_eq!(replay(Mutant::None), Ok(()));
+  assert_eq!(replay(Mutant::None, Some(decided)), Ok(()));
 }
 
 #[test]
@@ -236,7 +239,7 @@ fn extra_file_after_seal_diverges() {
     expected: "use".into(),
     actual:   "digest-mismatch".into(),
   };
-  assert_eq!(replay(Mutant::ExtraFile), Err(divergence));
+  assert_eq!(replay(Mutant::ExtraFile, None), Err(divergence));
 }
 
 #[test]
@@ -248,14 +251,14 @@ fn retargeted_symlink_diverges() {
     expected: "use".into(),
     actual:   "digest-mismatch".into(),
   };
-  assert_eq!(replay(Mutant::RetargetedSymlink), Err(divergence));
+  assert_eq!(replay(Mutant::RetargetedSymlink, None), Err(divergence));
 }
 
 #[test]
 fn cgroup_v1_host_diverges() {
   let divergence =
     Divergence { step: 0, action: "init", field: "leanThreads", expected: "3".into(), actual: "0".into() };
-  assert_eq!(replay(Mutant::CgroupV1), Err(divergence));
+  assert_eq!(replay(Mutant::CgroupV1, None), Err(divergence));
 }
 
 #[test]
@@ -267,7 +270,7 @@ fn rewritten_key_file_diverges() {
     expected: "key-mismatch".into(),
     actual:   "digest-mismatch".into(),
   };
-  assert_eq!(replay(Mutant::RewrittenKey), Err(divergence));
+  assert_eq!(replay(Mutant::RewrittenKey, None), Err(divergence));
 }
 
 #[test]
@@ -279,7 +282,7 @@ fn executable_bit_after_seal_diverges() {
     expected: "use".into(),
     actual:   "digest-mismatch".into(),
   };
-  assert_eq!(replay(Mutant::ExecutableBit), Err(divergence));
+  assert_eq!(replay(Mutant::ExecutableBit, None), Err(divergence));
 }
 
 #[test]
@@ -291,12 +294,12 @@ fn renamed_file_after_seal_diverges() {
     expected: "use".into(),
     actual:   "digest-mismatch".into(),
   };
-  assert_eq!(replay(Mutant::RenamedFile), Err(divergence));
+  assert_eq!(replay(Mutant::RenamedFile, None), Err(divergence));
 }
 
 #[test]
 fn garbled_cpu_max_diverges() {
   let divergence =
     Divergence { step: 0, action: "init", field: "leanThreads", expected: "3".into(), actual: "0".into() };
-  assert_eq!(replay(Mutant::GarbledCpuMax), Err(divergence));
+  assert_eq!(replay(Mutant::GarbledCpuMax, None), Err(divergence));
 }

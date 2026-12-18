@@ -14,14 +14,19 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Management message requesting the current list of routees from a router.
+//! Scatter-gather-first-completed router: the routing logic, its per-message
+//! routees, and the request and reply that track one delivery.
+//!
+//! Mirrors `org.apache.pekko.routing.ScatterGatherFirstCompletedRoutingLogic`
+//! and `ScatterGatherFirstCompletedRoutees`
+//! (`ScatterGatherFirstCompleted.scala`).
 
-/// Requests the current list of [`Routee`](crate::kernel::routing::Routee)
-/// entries from a router head, which replies with
-/// [`Routees`](crate::kernel::routing::Routees).
-///
-/// Mirrors `org.apache.pekko.routing.GetRoutees`. Pekko's
-/// `abstract class GetRoutees` and `case object GetRoutees` are collapsed into
-/// a single unit struct in Rust (subclassing extension points are out of scope).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GetRoutees;
+mod reply;
+mod request;
+mod routees;
+mod routing_logic;
+
+pub(crate) use reply::ScatterGatherReply;
+pub(crate) use request::ScatterGatherRequest;
+pub(crate) use routees::ScatterGatherRoutees;
+pub use routing_logic::ScatterGatherFirstCompletedRoutingLogic;

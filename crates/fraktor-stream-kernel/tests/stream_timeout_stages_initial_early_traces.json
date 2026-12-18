@@ -1,0 +1,3 @@
+{
+"initialTimeoutFailsWithoutFirstElementTest":[{"action":"start(0)","stage":0,"now":0,"emitted":0,"failedAt":-1,"completed":false,"upstreamPulled":false},{"action":"downstreamPull","stage":0,"now":0,"emitted":0,"failedAt":-1,"completed":false,"upstreamPulled":true},{"action":"tick","stage":0,"now":1,"emitted":0,"failedAt":-1,"completed":false,"upstreamPulled":true},{"action":"tick","stage":0,"now":2,"emitted":0,"failedAt":2,"completed":false,"upstreamPulled":true},{"action":"tick","stage":0,"now":3,"emitted":0,"failedAt":2,"completed":false,"upstreamPulled":true},{"action":"tick","stage":0,"now":4,"emitted":0,"failedAt":2,"completed":false,"upstreamPulled":true}]
+}

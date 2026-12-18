@@ -77,7 +77,7 @@
 ## 4. CI・ブランチ CI・probe ブランチ・API 制限
 
 - **必須チェック失敗時の即応**：
-  - 必須チェック（`Fraktor CI Gate`・`Quint Verify Gate`・`Lean Verify Gate`）が失敗したら、そのジョブのログを確認して修正する。
+  - 必須チェック（`Fraktor CI Gate`・`Lean Verify Gate`・`Run CI` の各ジョブ・`PR readiness`）が失敗したら、そのジョブのログを確認して修正する。
   - 出どころ：オーナー（2026-11-26、PR #222）
 - **probe ブランチとブランチ CI**：
   - 修正前の RED 確認のためだけの `probe/*` ブランチは作らない（オーナー指示 2026-12-05）。状態遷移・順序・ロック・再入・並行処理に関わる修正では、同一 PR に Rust の MBT 再生と負の対照（修正前の振る舞いを表す壊した版を退ける）を入れることが必須であり（[docs/guides/testing-and-verification.ja.md](testing-and-verification.ja.md) §3）、状態を持たない修正は通常の回帰試験で示す（詳細は [docs/design/ci-branch-run.md](../design/ci-branch-run.md)）。
