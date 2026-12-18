@@ -1,0 +1,1451 @@
+[
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 21
+      },
+      "srcVerdict": "overflow"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeRoot",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeRoot",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 0,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addRoot",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 21
+      },
+      "pkgVerdict": "overflow",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeRoot",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 0,
+        "named": 0,
+        "plain": 21
+      },
+      "pkgVerdict": "overflow",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 1,
+        "plain": 20
+      },
+      "pkgVerdict": "overflow",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 1,
+        "plain": 20
+      },
+      "srcVerdict": "overflow"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 2,
+        "plain": 19
+      },
+      "innerVerdict": "overflow",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 2,
+        "plain": 19
+      },
+      "deepVerdict": "overflow",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 0,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 0,
+        "plain": 20
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 0,
+        "plain": 21
+      },
+      "innerVerdict": "overflow",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 21
+      },
+      "srcVerdict": "overflow"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 2,
+        "plain": 19
+      },
+      "otherVerdict": "overflow",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 19
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 1,
+        "plain": 19
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 2,
+        "plain": 19
+      },
+      "pkgVerdict": "overflow",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 18
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 2,
+        "plain": 18
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 3,
+        "plain": 18
+      },
+      "innerVerdict": "overflow",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 18
+      },
+      "deepVerdict": "clean",
+      "event": "removeLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 2,
+        "plain": 18
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 3,
+        "plain": 18
+      },
+      "deepVerdict": "overflow",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ],
+  [
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "init",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "removeLeaf",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 18
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 2,
+        "plain": 18
+      },
+      "otherVerdict": "clean",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    },
+    {
+      "deep": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "deepVerdict": "clean",
+      "event": "addNamed",
+      "inner": {
+        "exempt": 0,
+        "named": 1,
+        "plain": 19
+      },
+      "innerVerdict": "clean",
+      "other": {
+        "exempt": 0,
+        "named": 3,
+        "plain": 18
+      },
+      "otherVerdict": "overflow",
+      "pkg": {
+        "exempt": 1,
+        "named": 0,
+        "plain": 20
+      },
+      "pkgVerdict": "clean",
+      "src": {
+        "exempt": 2,
+        "named": 0,
+        "plain": 20
+      },
+      "srcVerdict": "clean"
+    }
+  ]
+]

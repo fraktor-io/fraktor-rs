@@ -99,9 +99,10 @@ pub fn track(issue: Option<u32>, first: u32, last: u32, closed: bool) -> Trackin
 }
 
 /// Whether a direct Rust file counts. Tests, build output, Cargo target roots,
-/// module roots with a sibling directory, and `mod.rs` do not.
-pub fn is_leaf(test_or_output: bool, target_root: bool, module_root: bool, mod_file: bool) -> bool {
-  !test_or_output && !target_root && !module_root && !mod_file
+/// crate roots (`src/lib.rs`, `src/main.rs`, `build.rs` of a package), module roots
+/// with a sibling directory, and `mod.rs` do not.
+pub fn is_leaf(test_or_output: bool, target_root: bool, crate_root: bool, module_root: bool, mod_file: bool) -> bool {
+  !test_or_output && !target_root && !crate_root && !module_root && !mod_file
 }
 
 /// Metric keys contributed by one leaf. The dash denotes the whole directory.

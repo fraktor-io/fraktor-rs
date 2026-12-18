@@ -10,9 +10,6 @@ spec: the action the copy changed, showing the change the copy makes (EXPECTED
 below). A violation without that step does not kill the copy. The runs of the
 spec as it is must show no such step, so each pair of an action and a change
 names a step that only the copy takes.
-Apalache does not check this spec (#1743,
-docs/design/issue-1743-actor-termination-apalache.md), so these runs, the runs
-of quint test and the Rust replays are its checks.
 
 Run from the repository root after `npm ci`:
 

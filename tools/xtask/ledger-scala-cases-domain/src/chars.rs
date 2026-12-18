@@ -36,6 +36,11 @@ pub(crate) fn is_word(c: char) -> bool {
   is_alnum(c) || c == '_'
 }
 
+/// The `[A-Za-z_]` class.
+pub(crate) fn is_ident_start(c: char) -> bool {
+  c.is_ascii_alphabetic() || c == '_'
+}
+
 pub(crate) fn starts(s: &[char], i: usize, lit: &str) -> bool {
   lit.chars().enumerate().all(|(k, c)| s.get(i + k) == Some(&c))
 }
@@ -52,7 +57,11 @@ pub(crate) fn find(s: &[char], pat: &str, from: usize) -> Option<usize> {
 }
 
 pub(crate) fn strip(s: &[char]) -> &[char] {
-  rstrip(&s[skip_space(s, 0)..])
+  rstrip(lstrip(s))
+}
+
+pub(crate) fn lstrip(s: &[char]) -> &[char] {
+  &s[skip_space(s, 0)..]
 }
 
 fn rstrip(s: &[char]) -> &[char] {

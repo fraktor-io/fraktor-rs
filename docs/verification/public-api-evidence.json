@@ -2780,7 +2780,8 @@
   },
   "stream-bounded-queue": {
     "mbt": [
-      "stream-bounded-queue"
+      "stream-bounded-queue",
+      "stream-bounded-queue-state"
     ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/bounded_queue.qnt#invariant"
