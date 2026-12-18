@@ -22,7 +22,7 @@ use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use fraktor_actor_adaptor_std::CondvarSignal;
+use fraktor_actor_adaptor_std::condvar::CondvarSignal;
 #[cfg(feature = "tokio")]
 use fraktor_actor_adaptor_tokio::TokioSignal;
 use fraktor_actor_port::WakeSignal;

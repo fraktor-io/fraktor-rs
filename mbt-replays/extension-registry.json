@@ -16,7 +16,7 @@
   "target_files": [
     "crates/fraktor-actor-kernel/src/kernel/actor/extension/wasm_manifest.rs",
     "crates/fraktor-actor-kernel-domain/src/extension/extension_caller.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extension_reservation.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/weak_actor_system.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs",

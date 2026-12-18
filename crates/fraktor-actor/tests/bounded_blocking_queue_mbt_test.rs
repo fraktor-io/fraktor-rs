@@ -43,7 +43,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   collections::bounded_blocking_queue::{BackingQueue, BoundedBlockingQueue, PriorityBackingQueue, Tagged},
-  dispatch::{BoundedPriorityQueue, MessagePriority, MessageQueue},
+  dispatch::{message_queue::BoundedPriorityQueue, message_queue::MessageQueue, MessagePriority},
   executor::ShardBoundary,
   message::{Envelope, Message},
   sync::SpinLockFactory,

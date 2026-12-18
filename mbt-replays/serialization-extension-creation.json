@@ -16,7 +16,7 @@
   ],
   "fixture": "crates/fraktor-actor/tests/serialization_extension_creation_traces.json",
   "target_files": [
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs",
     "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_builder.rs",
     "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_extension.rs",

@@ -33,6 +33,7 @@ struct Wire {
   posts: usize,
   delivery: String,
   run_ok: bool,
+  warning: bool,
   desired: String,
 }
 
@@ -138,6 +139,7 @@ impl Head {
       posts: self.count("post") - writes,
       delivery,
       run_ok,
+      warning: r.log("stdout").contains("::warning::"),
       desired: desired.into(),
     };
   }
@@ -256,6 +258,7 @@ fn differing(want: &Wire, got: &Wire) -> Vec<&'static str> {
     ("posts", want.posts != got.posts),
     ("delivery", want.delivery != got.delivery),
     ("run_ok", want.run_ok != got.run_ok),
+    ("warning", want.warning != got.warning),
     ("desired", want.desired != got.desired),
   ]
   .into_iter()
@@ -302,12 +305,12 @@ fn reject(mutant: Mutant) {
     },
     | Mutant::UnobservedLoss => {
       assert_eq!(*action, "confirmedLoss");
-      assert_eq!(diff, ["accepted", "posts", "delivery", "run_ok"], "{name}");
+      assert_eq!(diff, ["accepted", "posts", "delivery", "warning"], "{name}");
       assert_eq!(
         (want.posts, got.posts, want.delivery.as_str(), got.delivery.as_str()),
         (1, 2, "Settled", "Overtakable")
       );
-      assert_eq!((want.run_ok, got.run_ok), (true, false));
+      assert_eq!((want.warning, got.warning), (false, true));
       assert_eq!((want.accepted.last(), got.accepted.last()), (Some(&"success".into()), Some(&"failure".into())));
     },
   }

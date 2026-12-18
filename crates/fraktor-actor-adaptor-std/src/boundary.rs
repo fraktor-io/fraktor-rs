@@ -27,7 +27,7 @@ use std::sync::Mutex;
 
 use fraktor_actor_port::{Clock, Transport, WakeSignal};
 
-use crate::{CondvarSignal, SystemClock};
+use crate::{condvar::CondvarSignal, SystemClock};
 
 #[cfg(test)]
 #[path = "boundary_test.rs"]

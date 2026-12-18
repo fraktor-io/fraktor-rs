@@ -81,6 +81,7 @@ fn identity(event: &str, id: u64, attempt: u32, sha: &str) -> Result<Run> {
     | "pull_request" => EventKind::PullRequest,
     | "merge_group" => EventKind::MergeGroup,
     | "workflow_dispatch" => EventKind::Dispatch,
+    | "schedule" => EventKind::Schedule,
     | _ => return Err("unsupported event".into()),
   };
   if id == 0 || attempt == 0 || !oid(sha) {

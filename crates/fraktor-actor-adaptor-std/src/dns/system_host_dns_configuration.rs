@@ -34,7 +34,10 @@ use core::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, SocketAddrV4, SocketAddr
 use std::ffi::CString;
 use std::{fs, path::PathBuf};
 
-use fraktor_actor_port::dns::{HostDnsConfiguration, ResolvConf, ResolvConfParser};
+use fraktor_actor_port::dns::{
+  resolv_conf::{ResolvConf, ResolvConfParser},
+  HostDnsConfiguration,
+};
 
 use super::{windows_adapter::WindowsAdapter, windows_ip_helper, UnsupportedHostDnsPlatformError};
 

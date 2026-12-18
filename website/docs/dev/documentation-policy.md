@@ -10,7 +10,7 @@ When a design decision settles, update the relevant specification or guide. Expl
 
 From `website/docs/`, `website/scripts/build_site.py` copies only the home pages, `common/` for shared concepts, `user/` for users, `dev/` for contributors and `assets/` for static files. The repository’s top-level `docs/` directory stays outside the site.
 
-Keep contributor rules, verification baselines, and machine-checked compatibility records in the repository. Link to the relevant guide when readers need the full procedure.
+See the [repository documentation map](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/README.md) for contributor rules, verification baselines, and compatibility records. Link to the relevant guide when readers need the full procedure.
 
 Keep discussion notes in `website/docs/wip/` and delete them once you incorporate the decisions into a specification or guide. The build skips this directory. Keep `exclude_docs = "wip/**"` in `website/zensical.toml` as a second safeguard.
 

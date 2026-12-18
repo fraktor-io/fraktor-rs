@@ -68,9 +68,10 @@ pub fn ci_quint_runs(event: TriggerEvent, docs_only: bool, draft: bool, dispatch
   match event {
     | TriggerEvent::PullRequest => !docs_only && !draft,
     | TriggerEvent::MergeGroup => false,
-    | TriggerEvent::PushMain => true,
+    // ci.yml runs every Quint part on its hourly schedule, not on a push to main (#1217).
+    | TriggerEvent::PushMain => false,
     | TriggerEvent::WorkflowDispatch => dispatch_runs_quint,
-    | TriggerEvent::Schedule => false,
+    | TriggerEvent::Schedule => true,
   }
 }
 
@@ -90,7 +91,7 @@ pub fn quint_verify_full_schedule_runs(event: TriggerEvent) -> bool {
 pub fn downstream_workflow_run_triggered(workflow: DownstreamWorkflow, upstream_event: TriggerEvent) -> bool {
   match workflow {
     | DownstreamWorkflow::QuintResultRecord => matches!(upstream_event, TriggerEvent::PullRequest),
-    | DownstreamWorkflow::QuintNet => matches!(upstream_event, TriggerEvent::PushMain),
+    | DownstreamWorkflow::QuintNet => matches!(upstream_event, TriggerEvent::Schedule),
     | DownstreamWorkflow::PrReadiness => false,
   }
 }
