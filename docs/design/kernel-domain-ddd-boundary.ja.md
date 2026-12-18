@@ -799,8 +799,8 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/pattern/graceful_stop_future.rs:35` | `GracefulStopFuture` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`ask_error`、`ask_protocol`、`message_value`ほか |
 | `crates/fraktor-actor-kernel/src/kernel/pattern/non_positive_ask_timeout_error.rs:31` | `NonPositiveAskTimeoutError` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/pattern/pipe.rs:1` | 関数のみ | ランタイム機構 | kernel 残置 | — | — | — | Future/Waker |
-| `crates/fraktor-actor-kernel/src/kernel/pattern/reply_outcome.rs:22` | `ReplyOutcome` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`ask_timeout_exception`、`message_value` |
-| `crates/fraktor-actor-kernel/src/kernel/pattern/reply_sink.rs:20` | `ReplySink` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/pattern/temporary_reply/reply_outcome.rs:22` | `ReplyOutcome` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`ask_timeout_exception`、`message_value` |
+| `crates/fraktor-actor-kernel/src/kernel/pattern/temporary_reply/reply_sink.rs:20` | `ReplySink` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、閉包を保持、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/pattern/retry.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/pattern/status_ask_error.rs:11` | `StatusAskError` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak） |
 | `crates/fraktor-actor-kernel/src/kernel/pattern/status_ask_future.rs:15` | `StatusAskFuture` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`ask_future`、`message_value`、`status_ask_error`ほか |

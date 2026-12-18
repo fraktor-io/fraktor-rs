@@ -3070,16 +3070,12 @@ pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::await_result(&self, max
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::pipe_to(&self, recipient: ActorRef)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::AskFuture::try_await_result(&self, max: Duration) -> Result<Message, AskError>	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::CurrentChild::actor_ref(&self) -> Option<&ActorRef>	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::CurrentChild::new(actor_ref: Option<ActorRef>) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::message(&self) -> &str	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::ErrorMessage::new(message: impl Into<String>) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::GracefulStopFuture::await_result(&self, max: Duration) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::GracefulStopFuture::is_completed(&self) -> bool	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::GracefulStopFuture::try_await_result(&self, max: Duration) -> Result<bool, AskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError::message(&self) -> &str	gap-actor-time
-pub fn fraktor_actor_kernel::kernel::pattern::RestartCount::count(self) -> u32	backoff-supervisor
-pub fn fraktor_actor_kernel::kernel::pattern::RestartCount::new(count: u32) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::StatusAskFuture::try_await_result(&self, max: Duration) -> Result<Message, StatusAskError>	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::ack() -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::pattern::StatusReply::error<E: Error + Send + Sync + 'static>(error: E) -> Self	gap-actor-time
@@ -3112,6 +3108,10 @@ pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor::get_cu
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor::get_restart_count() -> GetRestartCount	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor::props(options: impl Into<BackoffOptions>) -> Props	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor::reset() -> Reset	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild::actor_ref(&self) -> Option<&ActorRef>	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild::new(actor_ref: Option<ActorRef>) -> Self	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::RestartCount::count(self) -> u32	backoff-supervisor
+pub fn fraktor_actor_kernel::kernel::pattern::backoff::RestartCount::new(count: u32) -> Self	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::calculate_delay(restart_count: u32, min_backoff: Duration, max_backoff: Duration, random_factor: f64) -> Duration	backoff-supervisor
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::call_with_circuit_breaker<T, E, F>(&self, body: impl FnOnce() -> F) -> CircuitBreakerCall<T, E> where T: Send + 'static, E: Send + 'static, F: Future<Output = Result<T, E>> + Send + 'static	circuit-breaker
 pub fn fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker::call_with_circuit_breaker_defining_failure<T, E, F>(&self, body: impl FnOnce() -> F, define_failure: impl Fn(&Result<T, CircuitBreakerError<E>>) -> bool + Send + Sync + 'static) -> CircuitBreakerCall<T, E> where T: Send + 'static, E: Send + 'static, F: Future<Output = Result<T, E>> + Send + 'static	circuit-breaker
@@ -8096,14 +8096,9 @@ pub struct fraktor_actor_kernel::kernel::io::dns::settings::Ttl	data-value
 pub struct fraktor_actor_kernel::kernel::message::Envelope	gap-data-types
 pub struct fraktor_actor_kernel::kernel::message::Message	gap-data-types
 pub struct fraktor_actor_kernel::kernel::pattern::AskFuture	gap-actor-time
-pub struct fraktor_actor_kernel::kernel::pattern::CurrentChild	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::ErrorMessage	gap-actor-time
-pub struct fraktor_actor_kernel::kernel::pattern::GetCurrentChild	backoff-supervisor
-pub struct fraktor_actor_kernel::kernel::pattern::GetRestartCount	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::GracefulStopFuture	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::NonPositiveAskTimeoutError	gap-actor-time
-pub struct fraktor_actor_kernel::kernel::pattern::Reset	backoff-supervisor
-pub struct fraktor_actor_kernel::kernel::pattern::RestartCount	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::StatusAskFuture	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReply	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::pattern::StatusReplyAck	gap-actor-time
@@ -8111,6 +8106,11 @@ pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnFailureOptio
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOnStopOptions	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffOpts	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::backoff::BackoffSupervisor	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::CurrentChild	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::GetCurrentChild	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::GetRestartCount	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::Reset	backoff-supervisor
+pub struct fraktor_actor_kernel::kernel::pattern::backoff::RestartCount	backoff-supervisor
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreaker	circuit-breaker
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerCall<T, E>	circuit-breaker
 pub struct fraktor_actor_kernel::kernel::pattern::circuit_breaker::CircuitBreakerConfig	circuit-breaker-registry-configuration

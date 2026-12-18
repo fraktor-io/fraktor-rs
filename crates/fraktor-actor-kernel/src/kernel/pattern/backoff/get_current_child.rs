@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Command asking a [`BackoffSupervisor`](super::backoff::BackoffSupervisor) for its current child.
+//! Command asking a [`BackoffSupervisor`](super::BackoffSupervisor) for its current child.
 
 /// Send this message to a backoff supervisor to receive a
 /// [`CurrentChild`](super::CurrentChild) reply with the current child reference, if any.

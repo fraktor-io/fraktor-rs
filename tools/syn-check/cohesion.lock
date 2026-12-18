@@ -8,7 +8,6 @@ crates/fraktor-actor-kernel/src/kernel/actor/actor_system actor_system 8 #1082
 crates/fraktor-actor-kernel/src/kernel/dispatch - 49 #1082
 crates/fraktor-actor-kernel/src/kernel/dispatch dispatcher 6 #1082
 crates/fraktor-actor-kernel/src/kernel/executor - 21 #1081
-crates/fraktor-actor-kernel/src/kernel/pattern - 28 #1082
 crates/fraktor-actor-kernel/src/kernel/routing - 32 #1082
 crates/fraktor-actor-typed/src/behavior - 22 #1084
 crates/fraktor-remote-kernel/src/kernel/quarantine inbound 6 #1084
