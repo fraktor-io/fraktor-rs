@@ -4479,6 +4479,10 @@ pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStage::with_supervisio
 pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::buffered(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::held(&self) -> usize	stream-map-async
 pub fn fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus::in_flight(&self) -> usize	stream-map-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::build_stage_logic(&self, in_conn: usize, out_conn: usize) -> StageLogic	stream-scan-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::new<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Out, StreamError>> + Send + 'static	stream-scan-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::new_optional<Fut>(zero: Out, f: impl Fn(Out, In) -> Result<Fut, StreamError> + Send + Sync + 'static) -> Self where Fut: Future<Output = Result<Option<Out>, StreamError>> + Send + 'static	stream-scan-async
+pub fn fraktor_stream_kernel::async_map::ScanAsyncStage::with_supervision_decider(mut self, decider: SupervisionDecider) -> Self	stream-scan-async
 pub fn fraktor_stream_kernel::async_time::BackpressureTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::CompletionTimeoutStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::FlowWithContext::as_flow_with_context<U: 'static>(flow: impl Fn(U) -> V + Send + Sync + 'static, collapse_context: impl Fn(In, CtxIn) -> U + Send + Sync + 'static, extract_context: impl Fn(&V) -> CtxOut + Send + Sync + 'static) -> Self	stream-blueprint-reuse
@@ -8436,6 +8440,7 @@ pub struct fraktor_stream_kernel::async_map::MapAsyncStage<In, Out>	stream-map-a
 pub struct fraktor_stream_kernel::async_map::MapAsyncStatus	stream-map-async
 pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStage<In, Out>	stream-map-async
 pub struct fraktor_stream_kernel::async_map::MapAsyncUnorderedStatus	stream-map-async
+pub struct fraktor_stream_kernel::async_map::ScanAsyncStage<In, Out>	stream-scan-async
 pub struct fraktor_stream_kernel::async_time::BackpressureTimeoutStage	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::CompletionTimeoutStage	gap-stream-runtime
 pub struct fraktor_stream_kernel::async_time::FlowWithContext<I, Out, Ctx>	gap-stream-runtime

@@ -32728,7 +32728,7 @@ nodes:
     module: stream-tests
     class: FlowScanAsyncSpec
     test_cases_approx: 19
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -32739,14 +32739,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 19
+    ported: 19
+    passing: 19
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/flow_scan_async_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
   name: stream-tests:FlowScanSpec
   kind: test
