@@ -46,8 +46,9 @@ scenarios:
     - stream_ref_source_stage::subTimerFires
     - stream_ref_source_stage::redeliverDemand
     - stream_ref_source_stage::deliverSequenceGap
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-source-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:212-259
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:284-302
@@ -65,8 +66,9 @@ scenarios:
     - stream_ref_source_stage::deliverAck
     - stream_ref_source_stage::cancelTimerFires
     - stream_ref_source_stage::termTimerFires
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-source-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:264-270
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:298-302
@@ -87,8 +89,9 @@ scenarios:
     - stream_ref_source_stage::deliverTerminated
     - stream_ref_source_stage::termTimerFires
     - stream_ref_source_stage::lateMessageDropped
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-source-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:277-282
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:333-395
@@ -102,8 +105,9 @@ scenarios:
     quint_actions:
     - stream_ref_source_stage::deliverRemoteFailure
     - stream_ref_source_stage::deliverImpostor
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    mbt_replays: [mbt-replays/stream-ref-source-stage.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/source_ref_stage_test.rs::replays_stream_ref_source_stage
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:309-321
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:540-547
@@ -231,61 +235,61 @@ negative_control_runs:
     - EARS-SRF-001
     breaks:
     - stream_ref_source_stage::noSequenceGap
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugDemandIgnoresBufferTest:
     ears_ids:
     - EARS-SRF-002
     breaks:
     - stream_ref_source_stage::demandBoundedByBuffer
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugSubscriptionTimeoutFailsRunningTest:
     ears_ids:
     - EARS-SRF-003
     breaks:
     - stream_ref_source_stage::subscriptionTimeoutNeverFailsRunning
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugIgnoreSubscriptionTimeoutTest:
     ears_ids:
     - EARS-SRF-004
     breaks:
     - stream_ref_source_stage::subscriptionTimeoutFailsUnsubscribed
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugEmitWhileCancellingTest:
     ears_ids:
     - EARS-SRF-005
     breaks:
     - stream_ref_source_stage::cancellingNeverEmits
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugCompleteWithBufferedElementsTest:
     ears_ids:
     - EARS-SRF-006
     breaks:
     - stream_ref_source_stage::completionDrainsBuffer
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugTerminatedWithoutDeadlineTest:
     ears_ids:
     - EARS-SRF-007
     breaks:
     - stream_ref_source_stage::terminatedArmsDeadline
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugAcceptImpostorTest:
     ears_ids:
     - EARS-SRF-008
     breaks:
     - stream_ref_source_stage::impostorRejected
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugApplyAfterTerminalTest:
     ears_ids:
     - EARS-SRF-009
     breaks:
     - stream_ref_source_stage::noEffectAfterTerminal
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_source_stage::bugReenterWhileHoldingTest:
     ears_ids:
     - EARS-SRF-010
     breaks:
     - stream_ref_source_stage::noNestedHandling
-    mbt_excluded_reason: 壊れたモード。段 11A では quint test と Apalache 負の対照で不変条件の破れを確かめ、段 11B 以降（#1901）で Rust の負の対照へつなぐ
+    mbt_replays: [mbt-replays/stream-ref-source-stage-mutants.json]
   stream_ref_sink_stage::bugPushWithoutDemandTest:
     ears_ids:
     - EARS-SRF-011
@@ -548,7 +552,6 @@ source_cases:
   gaps:
   - GAP-SRF-001
   - GAP-SRF-002
-  - GAP-SRF-005
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/StreamRefsSpec.scala
   case: serialize and deserialize SourceRefs
   scenarios:
@@ -580,7 +583,3 @@ gaps:
   kind: cross-stage-dependency
   issue: '#75'
   note: 購読タイムアウトが起きないことを確かめるケースは throttle（段 6、#1893）で流量を絞る
-- id: GAP-SRF-005
-  kind: modelled-subset
-  issue: '#707'
-  note: stream_ref_pairing の実行は、走っている SourceRef への Terminated(sink) とバッファの残る完了を通らない。SourceRefState の UpstreamTerminated と UpstreamCompleted は単体試験で SourceRefImpl.scala と照らし、SourceRef の段の再生（#707）で実経路に載せる
