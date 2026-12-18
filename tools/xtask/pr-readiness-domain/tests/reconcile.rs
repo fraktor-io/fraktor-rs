@@ -15,3 +15,13 @@ fn a_refusal_requires_proof_that_every_pr_moved() {
     }
   }
 }
+
+#[test]
+fn empty_original_membership_cannot_prove_movement() {
+  use pr_readiness_domain::{Groups, Journal};
+  let mut journal = Journal::default();
+  journal.refuse("head");
+  let before = Groups::from([("head".into(), Vec::new())]);
+  journal.verify_refusals(&before, &Groups::new());
+  assert!(journal.has_fatal_refusal());
+}

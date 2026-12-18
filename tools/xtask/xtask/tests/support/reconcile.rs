@@ -42,13 +42,18 @@ fn move_head(r: &Run) {
 }
 
 impl Cli {
-  fn refusal(&self, status: u16, setup: impl FnOnce(&Run)) {
+  fn write(&self, status: u16, oid: u16) {
     let run = unpublished(1);
-    fs::write(run.0.join("post0"), format!("stderr:gh: HTTP {status}")).unwrap();
-    setup(&run);
+    fs::write(run.0.join("post0"), format!("http:{status}")).unwrap();
+    match oid {
+      | 0 => run.set("list2", list(0)),
+      | 1 => {},
+      | 2 => move_head(&run),
+      | _ => panic!("unexpected PR head {oid}"),
+    }
     self.observe(&run);
-    assert_eq!(run.log("post").lines().count(), 1, "a refused write was retried");
-    assert!(run.log("accepted").is_empty(), "GitHub accepted a refused write");
+    assert_eq!(run.log("post").lines().count(), 1, "status {status} was retried");
+    assert_eq!(run.log("accepted").lines().count(), usize::from((200..300).contains(&status)), "HTTP {status}");
   }
 
   fn observe(&self, run: &Run) {
@@ -61,6 +66,7 @@ impl Cli {
       ("Fatal GitHub request failure (Write)", "writeDenied"),
       ("Listing or prior status unavailable", "readFailed"),
       ("not sent", "deferred"),
+      ("delivery Settled", "published"),
       ("delivery Blocked", "rejected"),
       ("delivery Overtakable", "awaiting"),
       ("no write in this run", "complete"),
@@ -93,13 +99,11 @@ impl Driver for Cli {
       },
       writeDenied => {
         let r = unpublished(1);
-        fs::write(r.0.join("post-default"), "stderr:gh: HTTP 403").unwrap();
+        fs::write(r.0.join("post-default"), "stderr:gh: Bad credentials").unwrap();
         self.observe(&r);
         assert!(r.log("accepted").is_empty(), "GitHub accepted a denied write");
       },
-      refusedCurrent => self.refusal(404, |_| {}),
-      refusedStale => self.refusal(422, move_head),
-      refusedMissing => self.refusal(422, |r| r.set("list2", list(0))),
+      write(status: u16, oid: u16) => self.write(status, oid),
       deferred => self.observe(&unpublished(138)),
       rejected => {
         let r = unpublished(1);
@@ -145,58 +149,66 @@ fn missing_gh_is_fatal() {
 
 #[test]
 fn replays_reconcile_outcomes() {
-  for action in [
-    "complete",
-    "readFailed",
-    "deferred",
-    "rejected",
-    "awaiting",
-    "writeDenied",
-    "refusedCurrent",
-    "refusedStale",
-    "refusedMissing",
-  ] {
+  for action in ["complete", "readFailed", "deferred", "rejected", "awaiting", "writeDenied"] {
     replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
   }
+  for (status, oid) in [(201, 1), (422, 0)].into_iter().chain(refusal_cases()) {
+    let action = format!("write(Set({status}),Set({oid}))");
+    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+  }
+}
+
+fn refusal_cases() -> impl Iterator<Item = (u16, u16)> {
+  [400, 403, 404, 409, 410, 422, 429, 503].into_iter().flat_map(|status| [(status, 1), (status, 2)])
 }
 
 #[test]
 fn rejects_wrong_exit_codes() {
-  for (action, wrong_code) in [("readFailed", 0), ("deferred", 1), ("refusedCurrent", 0), ("refusedStale", 1)] {
-    let clean = Rc::default();
-    replay(action, None, Rc::clone(&clean)).unwrap();
-    let seen = Rc::default();
-    let err = replay(action, Some(wrong_code), Rc::clone(&seen)).expect_err("wrong exit code survived");
-    assert!(err.to_string().contains("State invariant failed"), "{action}: {err}");
-    let mut expected = clean.borrow().clone();
-    assert_ne!(expected.code, wrong_code, "{action} baseline exit");
-    expected.code = wrong_code;
-    assert_eq!(*seen.borrow(), expected, "{action} must differ only in the exit code");
+  reject_exit("readFailed", 0);
+  reject_exit("deferred", 1);
+  for (status, oid) in refusal_cases() {
+    reject_exit(&format!("write(Set({status}),Set({oid}))"), i32::from(oid == 2));
   }
+}
+
+fn reject_exit(action: &str, wrong_code: i32) {
+  let clean = Rc::default();
+  replay(action, None, Rc::clone(&clean)).unwrap();
+  let seen = Rc::default();
+  let err = replay(action, Some(wrong_code), Rc::clone(&seen)).expect_err("wrong exit code survived");
+  assert!(err.to_string().contains("State invariant failed"), "{action}: {err}");
+  let mut expected = clean.borrow().clone();
+  assert_ne!(expected.code, wrong_code, "{action} baseline exit");
+  expected.code = wrong_code;
+  assert_eq!(*seen.borrow(), expected, "{action} must differ only in the exit code");
 }
 
 #[test]
 fn first_write_denial_survives_reread_and_correction() {
-  let r = unpublished(1);
-  fs::write(r.0.join("post0"), "stderr:gh: HTTP 403").unwrap();
-  let code = r.exit_code("workflow_run", json!({"action":"completed"}));
-  assert!(r.log("list").lines().count() >= 3);
-  assert!(r.log("accepted").contains("state=pending"));
-  assert_eq!(code, 1, "a later correction hid the first 403");
-  assert!(r.log("summary").contains("Fatal GitHub request failure (Write)"));
+  for denial in ["HTTP 403", "Bad credentials"] {
+    let r = unpublished(2);
+    fs::write(r.0.join("post0"), format!("stderr:gh: {denial}")).unwrap();
+    fs::write(r.0.join("post1"), "lost").unwrap();
+    let code = r.exit_code("workflow_run", json!({"action":"completed"}));
+    assert!(r.log("list").lines().count() >= 3);
+    assert!(r.log("accepted").contains("state=pending"));
+    assert_eq!(code, 1, "a later correction hid the first {denial}");
+    assert!(r.log("summary").contains("Fatal GitHub request failure (Write)"));
+  }
 }
 
 #[test]
 fn refused_writes_on_current_heads_fail() {
   let mut codes = Vec::new();
-  for status in ["Not Found (HTTP 404)", "Validation Failed (HTTP 422)"] {
+  let statuses = [100, 300, 400, 401, 403, 404, 409, 410, 422, 429, 500, 503, 599];
+  for status in statuses {
     let r = unpublished(2);
-    fs::write(r.0.join("post-default"), format!("stderr:gh: {status}")).unwrap();
+    fs::write(r.0.join("post-default"), format!("stderr:gh: Request failed (HTTP {status})")).unwrap();
     codes.push(r.exit_code("workflow_run", json!({"action":"completed"})));
     assert!(r.log("accepted").is_empty());
     assert!(r.log("post").lines().count() >= 2);
   }
-  assert_eq!(codes, [1, 1], "current-head refusals (404, 422)");
+  assert_eq!(codes, [1; 13], "current-head refusals {statuses:?}");
 }
 
 #[test]
@@ -226,4 +238,20 @@ fn fatal_write_takes_precedence_over_a_deferred_scan() {
   let summary = r.log("summary");
   assert!(summary.contains("Confirmation unavailable"));
   assert!(summary.contains("Fatal GitHub request failure (Write)"));
+}
+
+#[test]
+fn every_pr_on_a_refused_sha_must_be_observed_after_movement() {
+  let r = unpublished(2);
+  let mut members = list(2);
+  members[0][1]["head"]["sha"] = json!(sha(1));
+  let mut body = graph(2);
+  pr(&mut body, 2)["headRefOid"] = json!(sha(1));
+  pr(&mut body, 2)["commits"]["nodes"][0]["commit"]["oid"] = json!(sha(1));
+  r.set("list-default", members);
+  r.set("graph-default", body);
+  fs::write(r.0.join("post0"), "stderr:gh: HTTP 422").unwrap();
+  move_head(&r);
+  assert_eq!(r.exit_code("workflow_run", json!({"action":"completed"})), 1);
+  assert!(r.log("summary").contains("write refused (Unverified)"));
 }

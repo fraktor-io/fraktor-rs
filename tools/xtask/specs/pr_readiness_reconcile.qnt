@@ -17,18 +17,19 @@ module pr_readiness_reconcile {
   action awaiting = finish("awaiting", false, true)
   action complete = finish("complete", false, false)
 
-  // A refusal concerns SHA 1. Only a fresh listing of the same PR on a new SHA proves movement.
-  action refused(heads: int -> int): bool = {
-    val current = heads.keys().exists(n => heads.get(n) == 1)
-    val seen = heads.keys().contains(1)
-    val result = if (current) "refusedCurrent" else if (seen) "refusedStale" else "refusedMissing"
-    finish(result, current or not(seen), true)
+  // SHA 1 was the target. A missing PR (0) is not evidence of a move to SHA 2.
+  pure def accepted(status: int): bool = status >= 200 and status < 300
+  action write(responses: Set[int], fresh: Set[int]): bool = {
+    nondet status = responses.oneOf()
+    nondet oid = fresh.oneOf()
+    val result = if (oid == 1) "refusedCurrent" else if (oid == 2) "refusedStale" else "refusedMissing"
+    if (accepted(status)) finish("published", false, false)
+    else finish(result, oid != 2, true)
   }
-  action refusedCurrent = refused(Map(1 -> 1))
-  action refusedStale = refused(Map(1 -> 2))
-  action refusedMissing = refused(Map())
   action step = any {
-    readFailed, writeDenied, deferred, rejected, awaiting, complete, refusedCurrent, refusedStale, refusedMissing,
+    readFailed, writeDenied, deferred, rejected, awaiting, complete,
+    write(Set(100, 199, 300, 400, 401, 403, 404, 409, 410, 422, 429, 500, 503, 599), Set(0, 1, 2)),
+    write(Set(200, 201, 299), Set(1)),
   }
 
   val safe = and {
@@ -42,8 +43,9 @@ module pr_readiness_reconcile {
     .then(all { assert(safe and warning), rejected })
     .then(all { assert(safe and warning), awaiting })
     .then(all { assert(safe and warning), complete })
-    .then(all { assert(safe and code == 0), refusedCurrent })
-    .then(all { assert(safe and code == 1), refusedStale })
-    .then(all { assert(safe and warning and code == 0), refusedMissing })
-    .then(all { assert(safe and code == 1), init })
+    .then(all { assert(safe and code == 0), write(Set(400, 409, 410), Set(1)) })
+    .then(all { assert(safe and code == 1), write(Set(400, 409, 410), Set(2)) })
+    .then(all { assert(safe and warning and code == 0), write(Set(422), Set(0)) })
+    .then(all { assert(safe and code == 1), write(Set(201), Set(1)) })
+    .then(all { assert(safe and code == 0 and not(warning)), init })
 }

@@ -59,6 +59,16 @@ fn main() {
     eprintln!("{message}");
     process::exit(1);
   }
+  let http = response.strip_prefix("http:").map(|s| s.parse::<u16>().unwrap());
+  if let Some(code) = http {
+    if args.iter().any(|a| a == "--include") {
+      print!("HTTP/2.0 {code} Response\r\nContent-Type: application/json\r\n\r\n");
+    }
+    if !(200..300).contains(&code) {
+      println!("{{}}");
+      process::exit(i32::from(code >= 400));
+    }
+  }
   if kind == "post" && Path::new("queued").exists() {
     fs::write("corrected", "").unwrap();
   }
@@ -83,7 +93,10 @@ fn main() {
   if response == "fail" {
     process::exit(1)
   }
-  if kind == "post" && response == "{}" {
+  if kind == "post" && (response == "{}" || http.is_some()) {
+    if http.is_none() && args.iter().any(|a| a == "--include") {
+      print!("HTTP/2.0 201 Created\nContent-Type: application/json\n\n");
+    }
     let field = |key: &str| args.iter().find_map(|a| a.strip_prefix(key)).unwrap();
     println!(
       "{{\"state\":{:?},\"context\":{:?},\"description\":{:?}}}",
