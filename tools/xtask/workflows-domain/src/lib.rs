@@ -62,6 +62,15 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
   })
 }
 
+/// main's required status checks are pinned when CI Success is the only one and GitHub reports it
+/// pinned to the App that publishes it. No pin (any source), another App and -1 (any App) fail.
+pub fn pinned(only_ci_success: bool, app_id: Option<i64>) -> bool {
+  match app_id {
+    | Some(id) => only_ci_success && id == contract::CI_SUCCESS_APP_ID,
+    | None => false,
+  }
+}
+
 /// Run the checker on Python gate inputs or a changed or unreadable local tooling diff.
 pub fn should_run_workflows(python_selected: bool, docs_only: bool, xtask_changed: bool, diff_readable: bool) -> bool {
   python_selected || (!docs_only && (xtask_changed || !diff_readable))

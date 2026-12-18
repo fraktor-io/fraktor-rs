@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::routing::Job;
 
+/// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
+/// protection pins the check to it.
+pub const CI_SUCCESS_APP_ID: i64 = 6226862;
 pub const GATE: &str = "51f168049c2764fea7811fe4f66b599aed9fcca5dfa0f22ebdb13da5b3624460";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing

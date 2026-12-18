@@ -126,4 +126,21 @@ theorem route_ignores_phase (e : routing.Event) (d : routing.Draft) (o : routing
       routing.route ⟨e, d, o, routing.Phase.AfterReady, w, s⟩ j := by
   cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases j <;> rfl
 
+/-! CI Success pin (#1269, G5). main's required status checks are accepted only when CI Success is
+the only one and is pinned to the App that publishes it. -/
+
+theorem unpinned_rejected (only : Bool) : pinned only none = ok false := by
+  cases only <;> rfl
+
+theorem pinned_iff (only : Bool) (id : Std.I64) :
+    pinned only (some id) = ok true ↔ only = true ∧ id = contract.CI_SUCCESS_APP_ID := by
+  cases only <;> simp [pinned]
+
+theorem other_app_rejected (only : Bool) (id : Std.I64) (other : id ≠ contract.CI_SUCCESS_APP_ID) :
+    pinned only (some id) = ok false := by
+  cases only <;> simp [pinned, other]
+
+theorem extra_check_rejected (app : Option Std.I64) : pinned false app = ok false := by
+  cases app <;> rfl
+
 end workflows_domain

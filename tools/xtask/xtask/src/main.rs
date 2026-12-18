@@ -15,6 +15,7 @@ mod ledger_scala_cases;
 mod md_links;
 mod mbt_negative;
 mod merge_group_gate;
+mod protection_pin;
 mod quint_shards;
 mod workflow_route;
 use xtask_domain::selection::{select, Change};
@@ -110,6 +111,14 @@ fn run() -> Option<()> {
   }
   if args.first().is_some_and(|s| s == "check-workflows") {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  // One error line on failure, without the generic message below (#1269).
+  if matches!(args.first().map(String::as_str), Some("protection-pin")) {
+    if let Err(e) = protection_pin::execute(&args[1..]) {
+      eprintln!("{e}");
+      process::exit(1);
+    }
+    return Some(());
   }
   if matches!(args.as_slice(), [command] if command == "md-links") {
     if let Err(e) = md_links::run() {
