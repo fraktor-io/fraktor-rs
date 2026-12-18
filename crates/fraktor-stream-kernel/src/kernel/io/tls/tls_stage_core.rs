@@ -23,14 +23,14 @@ use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
+use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
 
 use super::{TlsClosing, TlsInbound};
 use crate::kernel::{
   error::StreamError,
   io::port_call,
   shape::{InletId, OutletId},
-  stage::{AsyncCallback, StageContext},
+  stage::{callback::AsyncCallback, StageContext},
 };
 
 pub(super) const PLAIN_IN: InletId = InletId::new(0);

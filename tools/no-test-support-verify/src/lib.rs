@@ -40,7 +40,7 @@ pub fn exercise_public_system_api(
 /// as before #931 S7 (#947, #730): not its error,
 ///
 /// ```compile_fail,E0432
-/// use fraktor_actor_kernel::kernel::actor::actor_system::TerminationWaitError;
+/// use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWaitError;
 /// ```
 ///
 /// and not `ActorSystem::close`.

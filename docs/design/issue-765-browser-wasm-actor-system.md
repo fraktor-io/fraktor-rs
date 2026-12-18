@@ -6,6 +6,8 @@ Primary investigation, capability-gap inventory, `#751` dependency boundary, and
 
 Baseline commit audited: `b4b548003ed977da08d7299281d9463d0850ecdb` (`origin/main`).
 
+Status: implemented in [`tools/wasm-browser-prototype`](../../tools/wasm-browser-prototype/README.md). Section 7 records the decisions taken and where the code differs from sections 5 and 6.
+
 ## 1. Goal and Scope
 
 Run a real classic `ActorSystem` compiled to `wasm32-unknown-unknown` inside a single-threaded browser host without worker threads, blocking waits, or a test-only clock, using the approved Wasm registration path from `#751`.
@@ -23,7 +25,7 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
 
 - **Process-wide `ExecutionHost` link contract**: `fraktor-actor-port` defines `ExecutionHost` (`crates/fraktor-actor-port/src/host.rs:49-133`) and `define_execution_host!` (`crates/fraktor-actor-port/src/host.rs:335-364`). A final binary links exactly one host.
   - `define_execution_host!(Host)` is valid when `fraktor-actor-kernel` is built without `blocking-api` (`crates/fraktor-actor-port/src/host.rs:200-202`).
-  - `define_execution_host!(Host, deadlines)` is required when `blocking-api` is enabled because `ActorSystem::try_start` unconditionally calls `deadline_timer()` under `#[cfg(feature = "blocking-api")]` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_startup.rs:181-182`).
+  - `define_execution_host!(Host, deadlines)` is required when `blocking-api` is enabled because `ActorSystem::try_start` unconditionally calls `deadline_timer()` under `#[cfg(feature = "blocking-api")]` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:181-182`).
   - Every `ActorSystem` startup draws a random UID via `execution_host::random_u64()` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/system_uid.rs:38`, `crates/fraktor-actor-kernel/src/kernel/execution_host.rs:75-77`).
   - Reentrancy from inside `receive` resolves the caller context via `execution_host::context_id().or_else(|| self.boundary_reentry_context_id())` (`crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs:6130`, `crates/fraktor-actor-kernel/src/kernel/event/event_stream.rs:861`).
 - **Existing `fraktor-actor` `no_std` host is unusable for Wasm**: `fraktor-actor` without `std` links `NoopExecutionHost` (`crates/fraktor-actor/src/lib.rs:43-84`), which:
@@ -31,7 +33,7 @@ Out of scope for `#765`: threaded dispatchers, network transports, production pa
   - Returns `None` in `context_id()` (`crates/fraktor-actor/src/lib.rs:68-70`), refusing reentrant calls unless `ShardBoundary::reentry_context_id()` returns `Some(...)`.
   - Declares `links = "fraktor_actor_execution_host"` (`crates/fraktor-actor/Cargo.toml:22`), so a Wasm binary assembling its own host must depend on `fraktor-actor-kernel` (with `default-features = false`) and `fraktor-actor-port`, not the `fraktor-actor` bundle.
 - **Per-system `ShardBoundary`**: `ShardBoundary` (`crates/fraktor-actor-kernel/src/kernel/executor/shard_boundary.rs:36-228`) already defaults all threaded/OS hooks to `None`:
-  - `thread_factory` (`shard_boundary.rs:86-88`) -> `None` prevents `LightArrayRevolverScheduler::start_background` from spawning any thread (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_startup.rs:309-312`).
+  - `thread_factory` (`shard_boundary.rs:86-88`) -> `None` prevents `LightArrayRevolverScheduler::start_background` from spawning any thread (`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/startup.rs:309-312`).
   - `default_dispatcher_executor_factory`, `internal_dispatcher_executor_factory`, `blocking_io_dispatcher_executor_factory` (`shard_boundary.rs:98-112`) -> `None` keeps all mailbox execution on the manual single-threaded dispatcher (`ManualExecutor`).
   - `reentry_context_id` (`shard_boundary.rs:188-190`) -> returning `Some(1)` on a single-threaded host permits actor `receive` callbacks to re-enter the same `ActorSystem`.
   - `wake_signal` (`shard_boundary.rs:208-210`) -> notified whenever `ManualExecutor` transitions from non-drivable to drivable (`crates/fraktor-actor-kernel/src/kernel/dispatch/manual_executor.rs:270-272, 482-487`) and whenever a timer is scheduled (`crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs:124-130, 305`).
@@ -181,3 +183,34 @@ On each host turn (scheduled via `MessageChannel` / `setTimeout`), the host call
 | **D1: Querying next timer delay (Gap G4)** | (A) Add `pub fn next_timer_delay(&self) -> Option<Duration>` on `ActorSystem` delegating to existing `next_async_wait()` (`actor_system_value.rs:547-552`). (B) Keep kernel API unchanged and have browser glue poll at a fixed `tick_duration` interval while a timer is known to be armed. | **(A)** exposes a single read-only method already implemented internally, avoiding wasted browser timer wakeups. Requires public API review before editing `fraktor-actor-kernel`. |
 | **D2: Bounded scheduler catch-up (Gap G5)** | (A) Add a bounded tick budget option or `fire_due_tasks_bounded(max_ticks)` in `LightArrayRevolverScheduler` so tab-throttled catch-up can yield across browser turns. (B) Keep `fire_due_tasks()` unchanged for the `#765` prototype and track bounded catch-up as a follow-up issue. | **(B)** for `#765` minimal scope (5pt) to keep kernel diff near zero; open a tracked follow-up issue if tab-throttle catch-up is required beyond the prototype. |
 | **D3: Prototype crate location** | (A) Standalone fixture/crate under `tools/wasm-browser-prototype/` (not a workspace member by default, mirroring `tools/wasm-registration/`). (B) Workspace crate under `crates/fraktor-actor-adaptor-wasm/`. | **(A)** for `#765` (Out of Scope lists production packaging); promote to a workspace adaptor crate only after browser semantics stabilize. |
+
+## 7. Decisions Taken and Implementation
+
+### 7.1 Decisions
+
+- **D1: neither option.** No kernel API was added. `ActorSystem::drive_async` already passes the next deadline (`next_async_wait()`) to `AsyncWakeSignal::wait_async(limit)`, so a host that implements the existing ports learns when to arm a timer without a query.
+  - A spike measured that every limit was at most one scheduler tick (10 ms by default), because `next_async_wait()` includes `time_until_next_tick()`. A public `next_timer_delay` would have returned the same value, so it would not reduce wakeups either.
+  - The port's `Send` bound on the wait future is met without `unsafe`: the wait holds only a numeric token, and the JavaScript host keeps the `setTimeout` handle under that token.
+- **D2 = B.** `fire_due_tasks()` is unchanged.
+- **D3 = A.** The crate is `tools/wasm-browser-prototype`, outside the root workspace. It has no runtime dependency beyond the actor kernel and port.
+
+### 7.2 Mapping From Section 5
+
+| Section 5 shape | Implementation |
+|---|---|
+| `WasmExecutionHost` | `src/execution_host.rs`. It draws randomness from the host import `host_random_u64` (`crypto.getRandomValues`). |
+| `HostMonotonicClock` | `Host::now`, fed by `host_now_ms` (`performance.now()`) and kept from moving backwards. `HostBoundary::monotonic_time` reads it. |
+| `HostWakeSignal` | `HostWakeSignal` implements `WakeSignal` and `AsyncWakeSignal`. A wait arms at most one host timer, and a wait that ends clears it. `wait` never blocks. |
+| `SingleThreadBoundary` | `HostBoundary`. |
+| Bounded turn pump (5.3) | `HostTaskSpawner` runs each `drive_async` turn in place and yields to the host once, so every `pump` export runs at most one turn. `Driver` asks the host for a pump through `host_request_pump`. There is no `max_steps` argument. |
+| `InstanceSlot` | `InstanceSlot` in `src/instance_slot.rs`. Every export and every scheduling import carries the generation, a call for any other generation is counted and changes nothing, and generations only grow. |
+| Threading | A build with the `atomics` target feature stops at a `compile_error!`, because the adapter assumes the single thread of a Wasm instance without shared memory. |
+
+### 7.3 Verification
+
+- Quint models of the wait and timer protocol (`specs/wasm_host_signal.qnt`) and the generation slot (`specs/wasm_instance_slot.qnt`), each with an Apalache registration under `quint-verify/` and a 1:1 MBT replay against the real code with negative controls.
+- End-to-end tests that drive real `ActorSystem`s on a fake host, including a restart with stale callbacks and a negative control that bypasses the generation check.
+- The same `.wasm` runs in Node, loaded through `tools/wasm-registration/loader.cjs`, and in headless Chrome, which repeats the loader's checks on the same approval record. Each runtime writes its own report with a per-generation event log.
+
+The crate README describes the commands and the reports.
+

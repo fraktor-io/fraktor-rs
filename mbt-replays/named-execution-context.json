@@ -5,7 +5,7 @@
   "target_crate": "fraktor-actor",
   "target_files": [
     "crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_dispatchers.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/dispatchers.rs",
     "crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs"
   ],
   "role": "positive",

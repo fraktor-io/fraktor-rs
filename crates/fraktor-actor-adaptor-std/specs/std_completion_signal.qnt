@@ -4,7 +4,7 @@
 //   - `StdExecutionHost::new_completion_signal`
 //     (`crates/fraktor-actor-adaptor-std/src/host.rs`) returns a
 //     `CondvarCompletionSignal`
-//     (`crates/fraktor-actor-adaptor-std/src/condvar_completion_signal.rs`).
+//     (`crates/fraktor-actor-adaptor-std/src/condvar/completion_signal.rs`).
 //   - `CompletionSignal` (`crates/fraktor-actor-port/src/completion_signal.rs`):
 //     a notification sent before the wait is retained, and once notified the
 //     signal stays ready, since the operation's completion is permanent. A
