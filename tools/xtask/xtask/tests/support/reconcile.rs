@@ -152,7 +152,7 @@ fn replays_reconcile_outcomes() {
   for action in ["complete", "readFailed", "deferred", "rejected", "awaiting", "writeDenied"] {
     replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
   }
-  for (status, oid) in [(201, 1), (422, 0)].into_iter().chain(refusal_cases()) {
+  for (status, oid) in [(199, 1), (200, 1), (201, 1), (299, 1), (300, 1), (422, 0)].into_iter().chain(refusal_cases()) {
     let action = format!("write(Set({status}),Set({oid}))");
     replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
   }
@@ -206,9 +206,9 @@ fn refused_writes_on_current_heads_fail() {
     fs::write(r.0.join("post-default"), format!("stderr:gh: Request failed (HTTP {status})")).unwrap();
     codes.push(r.exit_code("workflow_run", json!({"action":"completed"})));
     assert!(r.log("accepted").is_empty());
-    assert!(r.log("post").lines().count() >= 2);
+    assert_eq!(r.log("post").lines().count(), 2, "HTTP {status} should block both SHAs");
   }
-  assert_eq!(codes, [1; 13], "current-head refusals {statuses:?}");
+  assert_eq!(codes, vec![1; statuses.len()], "current-head refusals {statuses:?}");
 }
 
 #[test]

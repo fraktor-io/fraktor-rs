@@ -103,6 +103,11 @@ theorem repair_warns (scan : Scan) (repair : Bool) (h : scan ≠ .Failed)
 theorem clean_reconcile_succeeds :
     reconcile_outcome .Complete false false = ok Reconcile.Success := by rfl
 
+theorem write_refused_iff_non_2xx (status : U16) :
+    refused_status status = ok true ↔ ¬ (200#u16 ≤ status ∧ status ≤ 299#u16) := by
+  by_cases lower : 200#u16 ≤ status <;> by_cases upper : status ≤ 299#u16 <;>
+    simp [refused_status, lower, upper, bind_ok]
+
 theorem refused_write_outcome (current allObserved : Bool) :
     (check_refusal current allObserved >>= refusal_fatal >>=
       fun fatal => reconcile_outcome .Complete fatal true) =

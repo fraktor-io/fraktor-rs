@@ -38,6 +38,31 @@ impl Display for Refused {
 }
 impl Error for Refused {}
 
+fn write_body<'a>(bytes: &'a [u8], diagnostic: &str) -> Result<&'a [u8]> {
+  if bytes.starts_with(b"HTTP/") {
+    let status = bytes.split(u8::is_ascii_whitespace).nth(1).ok_or(Fatal)?;
+    let code = std::str::from_utf8(status).ok().and_then(|s| s.parse().ok()).ok_or(Fatal)?;
+    if refused_status(code) {
+      return Err(Refused.into());
+    }
+    let offset = bytes
+      .windows(4)
+      .position(|w| w == b"\r\n\r\n")
+      .map(|i| i + 4)
+      .or_else(|| bytes.windows(2).position(|w| w == b"\n\n").map(|i| i + 2))
+      .ok_or(Fatal)?;
+    return Ok(&bytes[offset..]);
+  }
+  // Some gh errors carry the status only in a diagnostic such as "(HTTP 409)".
+  for suffix in diagnostic.to_ascii_lowercase().split("http ").skip(1) {
+    let digits = suffix.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+    if digits.len() == 3 && digits.parse().is_ok_and(refused_status) {
+      return Err(Refused.into());
+    }
+  }
+  Ok(bytes)
+}
+
 fn failure(err: &(dyn Error + 'static)) -> Input {
   if err.is::<Fatal>() {
     Input::Fatal
@@ -168,15 +193,13 @@ impl Session {
     };
     let bytes = reader.join().map_err(|_| "GitHub output unavailable")??;
     let stderr = errors.join().map_err(|_| "GitHub diagnostic unavailable")??;
-    let parsed = serde_json::from_slice::<Value>(&bytes);
+    let diagnostic = String::from_utf8_lossy(&stderr);
+    let body = if call == Call::Write { write_body(&bytes, &diagnostic)? } else { &bytes };
+    let parsed = serde_json::from_slice::<Value>(body);
     if !status.success() {
       let partial = parsed.as_ref().is_ok_and(|body| body["data"].is_object() && !body["errors"].is_null());
-      let diagnostic = String::from_utf8_lossy(&stderr);
       if matches!(request_failure(&diagnostic, partial), Input::Fatal) {
         return Err(Fatal.into());
-      }
-      if call == Call::Write && refused_status(&diagnostic) {
-        return Err(Refused.into());
       }
       return Err("GitHub request interrupted or rate limited".into());
     }
@@ -385,6 +408,7 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
       &format!("description={}", status.1),
       "-f",
       &target,
+      "--include",
     ],
     Call::Write,
     correcting,

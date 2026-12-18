@@ -50,8 +50,7 @@ pub fn request_failure(diagnostic: &str, incomplete: bool) -> Input {
   classify(denied, retryable, incomplete)
 }
 
-/// These status endpoints can refuse a write after the PR head moves.
-pub fn refused_status(diagnostic: &str) -> bool {
-  let message = diagnostic.to_ascii_lowercase();
-  message.contains("http 404") || message.contains("http 422")
+/// Only a 2xx response can acknowledge a status write.
+pub fn refused_status(status: u16) -> bool {
+  !matches!(status, 200..=299)
 }

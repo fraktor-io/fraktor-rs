@@ -63,6 +63,18 @@ def decision.classify
       else ok decision.Input.Fatal
   else ok decision.Input.Transient
 
+/-- [pr_readiness_domain::decision::refused_status]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 54:0-56:1
+    Visibility: public -/
+def decision.refused_status (status : Std.U16) : Result Bool := do
+  let b ←
+    if 200#u16 <= status
+    then if status <= 299#u16
+         then ok true
+         else ok false
+    else ok false
+  ok (¬ b)
+
 /-- [pr_readiness_domain::delivery::posted]:
     Source: 'pr-readiness-domain/src/delivery.rs', lines 22:0-30:1
     Visibility: public -/

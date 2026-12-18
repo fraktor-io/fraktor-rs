@@ -20,6 +20,7 @@ import PrReadiness
 #print axioms PrReadiness.nonfatal_reconcile_never_fails
 #print axioms PrReadiness.repair_warns
 #print axioms PrReadiness.clean_reconcile_succeeds
+#print axioms PrReadiness.write_refused_iff_non_2xx
 #print axioms PrReadiness.refused_write_outcome
 #print axioms PrReadiness.unverified_refusal_is_fatal
 #print axioms PrReadiness.read_timeout_raised
