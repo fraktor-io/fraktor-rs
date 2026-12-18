@@ -57,6 +57,51 @@ cargo test -p fraktor-examples
 uv run python3 scripts/check_examples_output.py --all-features
 ```
 
+## Classic and Typed Comparison
+
+Use this table to compare Classic and Typed examples across common topics and sample applications.
+
+| Topic | Classic | Typed | Key Difference |
+|---|---|---|---|
+| Hello world and actor creation | [`classic_01_hello`](examples/classic_01_hello.rs) | [`typed_intro_hello_world`](examples/typed_intro_hello_world.rs) | `Props` and `actor_of` with untyped `tell` vs. guardian `Behavior` and typed `ActorRef<T>` |
+| Request-response and ask | [`classic_02_request_response_ask`](examples/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/typed_request_response.rs), [`typed_actor_ask`](examples/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/typed_actor_ask_with_status.rs) | Implicit `sender()` and `ask_with_timeout` vs. explicit `reply_to` and `ActorContext::ask` / `ask_with_status` |
+| Pipe async results to self | [`classic_pipe_to`](examples/classic_pipe_to.rs) | [`typed_pipe_to_self`](examples/typed_pipe_to_self.rs) | `AskFuture::pipe_to` vs. `ActorContext::pipe_to_self` |
+| Per-session child | [`classic_per_session_child`](examples/classic_per_session_child.rs) | [`typed_per_session_child`](examples/typed_per_session_child.rs) | Per-request child via `context.actor_of` vs. `ActorContext::spawn_anonymous` |
+| Aggregator | [`classic_aggregator`](examples/classic_aggregator.rs) | [`typed_aggregator`](examples/typed_aggregator.rs) | Multi-reply aggregation with receive timeout and `message_adapter` in Typed |
+| Tail chopping | [`classic_tail_chopping`](examples/classic_tail_chopping.rs) | [`typed_tail_chopping`](examples/typed_tail_chopping.rs) | Delayed fallback queries returning the first reply or final timeout |
+| Lifecycle, stop, and watch | [`classic_lifecycle_stop_watch`](examples/classic_lifecycle_stop_watch.rs) | [`typed_lifecycle_watch`](examples/typed_lifecycle_watch.rs) | Lifecycle hooks and `PoisonPill` / `Kill` vs. `Behaviors::stopped`, `watch_with`, and `PostStop` / `Terminated` signals |
+| Graceful stop | [`classic_graceful_stop`](examples/classic_graceful_stop.rs) | [`typed_graceful_stop`](examples/typed_graceful_stop.rs) | `graceful_stop_with` with a custom `Shutdown` message and behavior switch |
+| Coordinated shutdown | [`classic_coordinated_shutdown`](examples/classic_coordinated_shutdown.rs) | [`typed_coordinated_shutdown`](examples/typed_coordinated_shutdown.rs) | Phase tasks and actor termination tasks (`TypedActorRefOps::to_classic` in Typed) |
+| Supervision and fault handling | [`classic_supervision_strategies`](examples/classic_supervision_strategies.rs), [`classic_fault_handling_sample`](examples/classic_fault_handling_sample.rs) | [`typed_supervision_strategies`](examples/typed_supervision_strategies.rs), [`typed_supervision_lifecycle`](examples/typed_supervision_lifecycle.rs), [`typed_supervision_bubbling`](examples/typed_supervision_bubbling.rs) | Parent `SupervisorStrategy` vs. `Behaviors::supervise` wrapping and `DeathPactException` bubbling |
+| Backoff supervision | [`classic_backoff_supervisor`](examples/classic_backoff_supervisor.rs) | [`typed_supervision_backoff`](examples/typed_supervision_backoff.rs) | `BackoffSupervisor` and `BackoffOpts` vs. `SupervisorStrategy::restart_with_backoff` |
+| Actor timers | [`classic_timers`](examples/classic_timers.rs) | [`typed_timer_buncher`](examples/typed_timer_buncher.rs) | Classic `Timers` vs. `Behaviors::with_timers` |
+| Scheduler | [`classic_scheduler`](examples/classic_scheduler.rs) | [`typed_scheduler`](examples/typed_scheduler.rs) | `ActorSystem::scheduler()` one-off, fixed-delay, fixed-rate, and cancellation |
+| Receive timeout | [`classic_receive_timeout`](examples/classic_receive_timeout.rs) | [`typed_receive_timeout`](examples/typed_receive_timeout.rs) | `ReceiveTimeout` message vs. `ActorContext::set_receive_timeout` and `cancel_receive_timeout` |
+| Behavior switching and FSM | [`classic_hotswap_become`](examples/classic_hotswap_become.rs), [`classic_fsm_buncher`](examples/classic_fsm_buncher.rs) | [`typed_fsm_buncher`](examples/typed_fsm_buncher.rs) | `change_behavior` / `push_behavior` and `Fsm` vs. returning the next `Behavior` |
+| Stashing | [`classic_stash_protocol`](examples/classic_stash_protocol.rs) | [`typed_stash_buffer`](examples/typed_stash_buffer.rs) | `stash` / `unstash_all` vs. `Behaviors::with_stash` and `StashBuffer` |
+| EventStream and dead letters | [`classic_event_stream_dead_letter`](examples/classic_event_stream_dead_letter.rs) | [`typed_event_stream`](examples/typed_event_stream.rs) | `EventStream` subscription to `DeadLetter` and superclass channels |
+| Routers | [`classic_router_pool_group`](examples/classic_router_pool_group.rs), [`classic_consistent_hashing_router`](examples/classic_consistent_hashing_router.rs), [`classic_custom_routing_logic`](examples/classic_custom_routing_logic.rs), [`classic_worker_pool`](examples/classic_worker_pool.rs) | [`typed_routers`](examples/typed_routers.rs) | Classic pool, group, consistent-hashing, and custom `RoutingLogic` vs. `Routers::pool` and `Routers::group` |
+| Logging | [`classic_logging`](examples/classic_logging.rs) | [`typed_logging`](examples/typed_logging.rs) | `Props::diagnostic` and `EventFilter` vs. `ActorContext::log()` and `LoggingTestKit` |
+| Mailbox selection | [`classic_mailbox_selection`](examples/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/typed_mailbox_selection.rs) | `Props::with_mailbox` vs. `spawn_with_props` mailbox selection |
+| Dispatcher selection | [`classic_dispatcher_selection`](examples/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/typed_dispatcher_selection.rs) | `Props::with_dispatcher` vs. `spawn_with_props` dispatcher selection |
+| Testing (TestKit) | [`classic_testkit_guide`](tests/classic_testkit_guide.rs) (test) | [`typed_sync_testing`](tests/typed_sync_testing.rs), [`typed_async_testing`](tests/typed_async_testing.rs) (tests) | `FraktorSpec`, `TestProbe`, and `TestActorRef` vs. `BehaviorTestKit` and `ActorTestKit` |
+| Mini app: rate limiter | [`classic_mini_rate_limiter`](examples/classic_mini_rate_limiter.rs) | [`typed_mini_rate_limiter`](examples/typed_mini_rate_limiter.rs) | Token replenishment, FIFO wait queue, and rejection when full |
+| Mini app: bank account | [`classic_mini_bank_account`](examples/classic_mini_bank_account.rs) | [`typed_mini_bank_account`](examples/typed_mini_bank_account.rs) | In-memory open, deposit, withdraw, query, close, and limit checks |
+| Mini app: chat room | [`classic_mini_chatroom`](examples/classic_mini_chatroom.rs) | [`typed_mini_chatroom`](examples/typed_mini_chatroom.rs) | `ChatRoom`, `Session`, and `Gabbler` broadcast protocol |
+| Tutorial: IoT device hierarchy | [`classic_iot_tutorial`](examples/classic_iot_tutorial.rs) | [`typed_iot_tutorial`](examples/typed_iot_tutorial.rs) | `IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, and `DeviceGroupQuery` |
+
+### Model-Specific Equivalents and Typed-Only Patterns
+
+Some patterns belong to only one actor model or map to a different mechanism in the other model.
+
+| Concept | Classic | Typed | Notes |
+|---|---|---|---|
+| Actor discovery | [`classic_03_selection_identify`](examples/classic_03_selection_identify.rs) (`ActorSelection` / `Identify`) | [`typed_receptionist`](examples/typed_receptionist.rs) (`Receptionist`) | Typed replaces path lookup with typed service registration and subscription |
+| Publish-subscribe | [`classic_event_bus`](examples/classic_event_bus.rs) (`EventBus`) | Typed PubSub `Topic` (no example yet) | Classic classifies events with `EventBus`; Typed uses typed `Topic` actors |
+| Protocol adaptation | None needed (untyped `AnyMessage`) | [`typed_adapted_response`](examples/typed_adapted_response.rs) (`message_adapter`) | Typed adapts foreign reply types into the actor's own command enum |
+| Behavior interception | None (Classic uses `Actor` trait methods) | [`typed_behavior_interceptor`](examples/typed_behavior_interceptor.rs) (`Behaviors::intercept`) | Wraps typed behaviors with reusable partial handlers (fraktor extension) |
+| Typed protocol style guide | None (Typed-specific) | [`typed_style_guide`](examples/typed_style_guide.rs) | Enum protocol layout, visibility rules, factory functions, and functional style |
+
 ## Example Index
 
 | # | Example | Topic | Level | Category | Apache Pekko v2.0.0 Upstream Path |
