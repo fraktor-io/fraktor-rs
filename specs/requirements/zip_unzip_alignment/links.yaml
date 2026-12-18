@@ -50,6 +50,23 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1293-1362
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3235-3260
+  SCN-ZUA-003:
+    quint_runs:
+    - zipAllDrainedWaitsForDemandTest
+    - zipAllPendingPullEmitsAndCompletesTest
+    quint_invariants:
+    - zipAllCompletesOnlyOnDemand
+    quint_actions:
+    - zipPush0
+    - zipPush1
+    - zipAllClose0
+    - zipAllClose1
+    - zipAllPull
+    mbt_replays: [mbt-replays/stream-zip-unzip-alignment.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/zip_unzip_alignment_mbt_test.rs::zip_unzip_alignment_runs_replay
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:3239-3260
   SCN-ZUA-002:
     quint_runs:
     - zipLatestNonEagerAndEagerCloseTest
@@ -85,6 +102,12 @@ negative_control_runs:
     - EARS-ZUA-002
     breaks:
     - zipAllCompletesOnlyWhenBothClosed
+    mbt_replays: [mbt-replays/stream-zip-unzip-alignment-mutants.json]
+  bugZipAllCompletesWithoutDemandTest:
+    ears_ids:
+    - EARS-ZUA-005
+    breaks:
+    - zipAllCompletesOnlyOnDemand
     mbt_replays: [mbt-replays/stream-zip-unzip-alignment-mutants.json]
   bugZipLatestEmitsBeforeBothReadyTest:
     ears_ids:

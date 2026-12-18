@@ -36,7 +36,8 @@ const IN1: InletId = InletId::new(1);
 const OUT: OutletId = OutletId::new(0);
 
 /// Emits pairs like [`Zip`](super::Zip) while both inputs run, then pads the side that completed
-/// with its default element; completes once both inputs completed and nothing is left (`zipAll`).
+/// with its default element; completes on the first downstream pull after both inputs completed
+/// and nothing is left (`zipAll`).
 pub struct ZipAll<A, B> {
   pads: Arc<(A, B)>,
 }
@@ -73,7 +74,9 @@ fn try_emit<A: Clone + Send + 'static, B: Clone + Send + 'static>(
       try_pull_inlet(cx, IN1)?;
     }
   }
-  if drained(cx, IN0) && drained(cx, IN1) {
+  // Pekko completes `zipAll` only when the terminal `(passedEnd, passedEnd)` pair is pulled
+  // (`Flow.scala:3239-3260`), so draining both inputs without a pending pull keeps the stage open.
+  if cx.is_available_out(OUT) && drained(cx, IN0) && drained(cx, IN1) {
     cx.complete_stage();
   }
   Ok(())
