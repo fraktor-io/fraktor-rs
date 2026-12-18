@@ -1,0 +1,6 @@
+{
+"pushThenCompleteTest":[{"action":"init","events":[]},{"action":"requestDownstream","events":[{"kind":"RequestOne","label":"upstream","value":0}]},{"action":"pushUpstream(1)","events":[{"kind":"OnNext","label":"downstream","value":1}]},{"action":"requestDownstream","events":[{"kind":"RequestOne","label":"upstream","value":0}]},{"action":"pushUpstream(2)","events":[{"kind":"OnNext","label":"downstream","value":2}]},{"action":"completeUpstream","events":[{"kind":"OnComplete","label":"downstream","value":0}]}],
+"completeWithoutDemandTest":[{"action":"init","events":[]},{"action":"completeUpstream","events":[{"kind":"OnComplete","label":"downstream","value":0}]}],
+"failWhilePulledTest":[{"action":"init","events":[]},{"action":"requestDownstream","events":[{"kind":"RequestOne","label":"upstream","value":0}]},{"action":"failUpstream","events":[{"kind":"OnError","label":"downstream","value":0}]}],
+"cancelWhilePulledTest":[{"action":"init","events":[]},{"action":"requestDownstream","events":[{"kind":"RequestOne","label":"upstream","value":0}]},{"action":"cancelDownstream","events":[{"kind":"Cancel","label":"upstream","value":0}]}]
+}

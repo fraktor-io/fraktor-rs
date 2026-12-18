@@ -26,7 +26,8 @@ mod support {
 use std::collections::BTreeSet;
 
 use fraktor_remote_kernel::kernel::system_message::{
-  AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome, SystemMessageAcker, SystemMessageDelivery,
+  acker::SystemMessageAcker,
+  delivery::{AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome, SystemMessageDelivery},
   SystemMessageReply,
 };
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, ReplyKind, SeqNo};

@@ -22,7 +22,10 @@ mod support {
 }
 
 use fraktor_remote_kernel::kernel::reliable_delivery::{
-  DeliveryAck, DeliveryEffect, DeliveryEvent, DeliveryPhase, DeliverySend, ReliableDeliverySupervisor, SupervisorConfig,
+  acked_delivery::DeliveryAck,
+  reliable_delivery_supervisor::{
+    DeliveryEffect, DeliveryEvent, DeliveryPhase, DeliverySend, ReliableDeliverySupervisor, SupervisorConfig,
+  },
 };
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
