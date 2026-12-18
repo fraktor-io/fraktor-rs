@@ -170,6 +170,7 @@ The bundle `fraktor-actor` enables the `std` feature by default and also offers 
 ## Documentation
 
 - Documentation site: [docs.fraktor.io](https://docs.fraktor.io/) (source in [website/docs/index.md](website/docs/index.md))
+- [Repository rules and verification records](docs/README.md)
 - Release notes: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
 - Developer guides (porting, coding rules, testing, Quint/MBT, Lean 4/Aeneas, GitHub workflow): [docs/guides/README.md](docs/guides/README.md)
 - Runnable examples: [examples/README.md](examples/README.md)

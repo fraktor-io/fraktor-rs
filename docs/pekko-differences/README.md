@@ -1,43 +1,43 @@
-# Pekko v2.0.0 との差の一覧
+# Differences from Apache Pekko v2.0.0
 
-原典 Apache Pekko v2.0.0（基準は `docs/baseline/README.md`）から fraktor がずれている点を、1件1ファイル（`docs/pekko-differences/<issue>-<slug>.yaml` または `<issue>.yaml`）に記録するディレクトリである。
+English | [日本語](README.ja.md)
 
-この一覧の決まりは4つである。
+Record each difference from the [Pekko baseline](../baseline/README.md) in its own YAML file.
 
-- 一覧に無いずれは入れない。
-- 一時的なずれは2段で数える。ケースの数はケース単位で、差を観測するケースと `#[ignore]` の残るケースだけを移植済みのケースに数えない。ノードの green はノード単位で、差を観測するケースか `#[ignore]` の残るケースが1件でもあるノードと、試す機能そのものに一時的なずれのあるノードは green にしない（オーナー決定、2026-12-06。#1243 の裁定「別ノードのずれはそのノードのずれに当たらない」と合う）。
-- 一時的なずれはほかの移植より先に戻す。
-- PR で新しいずれを入れるときは、issue を立ててこの一覧に足してから。
+1. List every difference here.
+2. Count temporary differences at two levels. Exclude only cases that observe the difference or still have `#[ignore]` from the ported case count. A node cannot be green if it contains any such case or if the feature it tests has a temporary difference. A difference in another node alone does not disqualify it (#1243).
+3. Fix temporary differences before porting more features.
+4. Before introducing a difference in a PR, open an issue and add the entry here.
 
-（前の3つはオーナー決定、2026-11-28。2つ目は 2026-12-06 に2段の形に直した。）
+The project adopted the first three rules on 2026-11-28 and clarified the two counting levels on 2026-12-06.
 
-## 形式と運用
+## File format
 
-並行 PR の競合を防ぐため、単一の `docs/pekko-differences.md` は置かない（#1827）。現在残っている一時的なずれ（`status: open`）と現行の環境の違い等（`status: —`）のみを、1差異につき1つの YAML ファイル（ファイル名は `[a-z0-9][a-z0-9-]*\.yaml`、例: `1511.yaml`・`336-no-std-catcher.yaml`）としてこのディレクトリ直下に置く。
+Keep only open temporary differences (`status: open`) and current differences such as environment constraints (`status: —`). To avoid conflicts between PRs, place each file directly in this directory instead of maintaining a single `docs/pekko-differences.md` (#1827). Names must match `[a-z0-9][a-z0-9-]*\.yaml`, for example `1511.yaml` or `336-no-std-catcher.yaml`.
 
 ```yaml
 category: 一時的（原典どおりに戻す）
-topic: 差異の話題
+topic: Description of the difference
 pekko_source: '`Actor.scala:123`'
-current_behavior: fraktor の今の振る舞い
+current_behavior: Current fraktor behavior
 issue: '#1234'
-resolution_plan: 戻す段・入る PR
+resolution_plan: Stage or PR that will restore compatibility
 status: open
 ```
 
-- 必須キーは `category`・`topic`・`pekko_source`・`current_behavior`・`issue`・`resolution_plan`・`status` の7つ（すべて文字列）。`pekko_source` と `resolution_plan` のみ空文字列を許す。
-- `category` が `一時的` で始まるエントリは、`status` を `open`、`issue` を `#N` 形式にする。
-- 一時的なずれを解消した PR では `status: closed` を残さず、該当 YAML ファイルを削除する（解消履歴は Git に任せる）。`status: closed` で始まるファイルが残っている場合は `scripts/check_pekko_differences.py` がエラーで落とす。
+All seven fields are required strings. Only `pekko_source` and `resolution_plan` may be empty. For a temporary difference, start `category` with the literal `一時的`, set `status` to `open`, and give the issue as `#N`.
 
-## 検証と一覧の表示
+Delete the YAML file in the PR that resolves the difference. Git retains the history. The checker rejects status values that start with `closed`.
 
-台帳との整合・形式検査:
+## Check and display entries
+
+Check the file format and consistency with the porting ledger.
 
 ```sh
 uv run --with pyyaml python3 scripts/check_pekko_differences.py
 ```
 
-全件を Markdown の表として標準出力へ描画（順序は issue 番号とファイル名で決定的）:
+Print a Markdown table sorted by issue number and filename.
 
 ```sh
 uv run --with pyyaml python3 scripts/check_pekko_differences.py --render
