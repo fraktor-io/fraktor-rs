@@ -478,7 +478,7 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
 }
 
 // The Lean proofs job keeps the timeout its runs were measured against and its reviewed steps, so
-// the thread cap cannot drift unnoticed (#1335, #1336).
+// neither the host Layer 1 fallback nor the thread cap can drift unnoticed (#1335, #1336).
 fn lean_proofs(doc: &Value) -> Check {
   let job = &doc["jobs"]["verify"];
   // `continue-on-error` would report a failed proof as success to the gate, and a job-level `env`

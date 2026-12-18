@@ -162,6 +162,8 @@ PR を積み重ねる必要はありません。各 PR を `main` に向けて�
 GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です。`Swatinem/rust-cache@v2` の保存を `push`（`refs/heads/main`）に限定することで、PR ごとの重複アップロードによるキャッシュ追い出しを防ぎつつ、PR やマージキューから温かいベースキャッシュを参照できます（`#230`）。
 また、複数アーキテクチャやシャード間でキャッシュが混線しないよう、固定した `j5ik2o/ci/actions/quint-verify` は Apalache のキャッシュキーに `${{ runner.arch }}` を含め、`ci.yml` の Quint MBT キャッシュはシャード単位（`quint-mbt-${{ matrix.shard }}`）で分離し、`lean-verify.yml` の Aeneas・Lean Layer 1・Layer 2 キャッシュは `${{ runner.arch }}` をキーに含め、`.github/actions/quint-evaluator/action.yml` は `${{ runner.os }}-${{ runner.arch }}` ごとにキャッシュと SHA-256 ダイジェストを分離しています。
 
+セルフホストランナーでは、`lean-verify.yml` の `Lean proofs` ジョブはまずランナーのホストが読み取り専用で `/opt/lean-layer1/<key>` に置く Lean Layer 1 を探します。キー（アーキテクチャ、Aeneas の固定値、`lean-toolchain` と `lake-manifest.json` から作る）と中身のダイジェストがどちらも一致したときだけそれを使い、そうでなければこれまでどおり Layer 1 のキャッシュを復元します（#1336）。
+
 `lean-verify.yml` の `Lean proofs` ジョブは `LEAN_NUM_THREADS` を cgroup の CPU 割り当ての整数部に合わせ、割り当てがなければ設定しません（#1336）。
 
 ### 6. セルフホストランナーのアーキテクチャ

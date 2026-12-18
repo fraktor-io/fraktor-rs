@@ -500,9 +500,27 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       lean,
+      "probe --store /opt/lean-layer1",
+      "probe --store /tmp/lean-layer1",
+      "expected reviewed step: Use the runner host's Lean Layer 1",
+    ),
+    (
+      lean,
       "threads --github-env",
       "threads --cpu-max /dev/null --github-env",
       "expected reviewed step: Cap Lean threads to the CPU quota",
+    ),
+    (
+      lean,
+      "Cache Lean Layer 1 (dependencies)\n        if: steps.layer1.outputs.hit != 'true'",
+      "Cache Lean Layer 1 (dependencies)\n        if: always()",
+      "expected reviewed step: Cache Lean Layer 1 (dependencies)",
+    ),
+    (
+      lean,
+      "Fetch the Mathlib cache\n        if: steps.layer1.outputs.hit != 'true'\n",
+      "Fetch the Mathlib cache\n",
+      "expected reviewed step: Fetch the Mathlib cache",
     ),
     (
       lean,

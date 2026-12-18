@@ -165,6 +165,8 @@ Two local and CI test suites validate workflow YAML before it lands:
 GitHub Actions enforces a 10 GiB per-repository cache limit. Saving `Swatinem/rust-cache@v2` only on `push` to `refs/heads/main` keeps warm base caches available to PRs while preventing per-PR uploads from evicting shared caches (`#230`).
 Where jobs run across `X64` and `ARM64` or multiple shards, caches are isolated by key: the pinned `j5ik2o/ci/actions/quint-verify` keys its Apalache cache with `${{ runner.arch }}`, `ci.yml` keys Quint MBT Rust caches per shard (`quint-mbt-${{ matrix.shard }}`), `lean-verify.yml` keys Aeneas and Lean Layer 1 and Layer 2 caches with `${{ runner.arch }}`, and `.github/actions/quint-evaluator/action.yml` keys its cache by `${{ runner.os }}-${{ runner.arch }}` with per-architecture SHA-256 verification.
 
+On a self-hosted runner, the `Lean proofs` job of `lean-verify.yml` first looks for Lean Layer 1 on the runner host, mounted read-only at `/opt/lean-layer1/<key>`. It uses that copy only when the key, derived from the architecture, the Aeneas pins, `lean-toolchain` and `lake-manifest.json`, and the content digest both match, and otherwise restores the Layer 1 cache as before (#1336).
+
 The `Lean proofs` job of `lean-verify.yml` sets `LEAN_NUM_THREADS` to the whole CPUs of its cgroup quota, and leaves it unset when the job has no quota (#1336).
 
 ### 6. Self-hosted runner architectures

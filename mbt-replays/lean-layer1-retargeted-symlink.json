@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/lean_layer1.qnt",
+  "source": "tools/xtask/xtask/tests/lean_layer1_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "lean-layer1-domain",
+  "target_files": [
+    "tools/xtask/lean-layer1-domain/src/lib.rs",
+    "tools/xtask/lean-layer1/src/main.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "lean_layer1_mbt",
+  "test": "retargeted_symlink_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/lean_layer1.json",
+  "generator": "tools/xtask/examples/lean_layer1_trace.rs"
+}
