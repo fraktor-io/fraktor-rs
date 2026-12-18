@@ -15,24 +15,29 @@
 // This file has been modified from the Apache Pekko original.
 
 //! StreamRef pairing (`impl/streamref`): the single-use materialization
-//! claim, the resolver's path round trip, and the termination exchange of a
-//! `SourceRef` stage and its `SinkRef` partner.
+//! claim, the resolver's path round trip, the termination exchange of a
+//! `SourceRef` stage and its `SinkRef` partner, and the `SinkRef` stage's
+//! demand and sequenced sends.
 
 #[cfg(test)]
 mod pairing_test;
 
 mod materialization_claim;
+mod sink_ref_stage;
 mod sink_ref_state;
 mod source_ref_state;
 mod stream_ref_command;
 mod stream_ref_message;
 mod stream_ref_resolver;
 mod stream_ref_timer;
+mod upstream_finish;
 
 pub use materialization_claim::MaterializationClaim;
+pub use sink_ref_stage::SinkRefStage;
 pub use sink_ref_state::SinkRefState;
 pub use source_ref_state::SourceRefState;
 pub use stream_ref_command::StreamRefCommand;
 pub use stream_ref_message::StreamRefMessage;
 pub use stream_ref_resolver::StreamRefResolver;
 pub use stream_ref_timer::StreamRefTimer;
+pub use upstream_finish::UpstreamFinish;
