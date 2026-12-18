@@ -18,11 +18,15 @@ extern crate std;
 
 use alloc::{
   boxed::Box,
+  format,
+  string::{String, ToString},
   sync::{Arc, Weak},
   vec::Vec,
 };
 use core::{
+  any::Any,
   future::Future,
+  mem::take,
   pin::Pin,
   sync::atomic::{AtomicBool, AtomicUsize, Ordering},
   task::{Context, Poll, Waker},
@@ -337,4 +341,290 @@ fn a_poll_that_panics_leaves_the_poller_done() {
   assert!(unwound.is_err(), "the poll did not panic");
   assert!(held.upgrade().is_none(), "the panicking poll left the future");
   assert_eq!(*poller.state.lock(), PipePollState::Done, "a panicking poll left the poller polling");
+}
+
+// The 1:1 replay of `specs/pipe_poller.qnt` from `tests/pipe_poller_traces.json`
+// (written by scripts/quint_run_fixtures.py). Each action is one call of the
+// poller's API; after each the test compares the poller's `PipePollState`,
+// the runs handed over and not yet run or dropped, the polls, whether the
+// future was released, and the results it sent. The negative control
+// replays each broken poller of the spec, which the poller must reject at
+// the step where it changes what the poller shows.
+
+/// What the replayed future does when it is polled.
+#[derive(Clone, Copy)]
+enum During {
+  Pending,
+  Wake,
+  Ready,
+  Stop,
+}
+
+struct Replayed {
+  polls: AtomicUsize,
+  sent: AtomicUsize,
+  during: Mutex<During>,
+  waker: Mutex<Option<Waker>>,
+  poller: Mutex<Option<Weak<PipePoller>>>,
+}
+
+struct ReplayedFuture {
+  replayed: Arc<Replayed>,
+  _held: Arc<()>,
+}
+
+impl Future for ReplayedFuture {
+  type Output = ();
+
+  fn poll(self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
+    let replayed = &self.replayed;
+    replayed.polls.fetch_add(1, Ordering::SeqCst);
+    *replayed.waker.lock() = Some(context.waker().clone());
+    let during = *replayed.during.lock();
+    match during {
+      | During::Pending => Poll::Pending,
+      | During::Wake => {
+        context.waker().wake_by_ref();
+        Poll::Pending
+      },
+      | During::Ready => {
+        replayed.sent.fetch_add(1, Ordering::SeqCst);
+        Poll::Ready(())
+      },
+      | During::Stop => {
+        let poller = replayed.poller.lock().as_ref().and_then(Weak::upgrade);
+        poller.expect("the poller outlives its poll").stop();
+        Poll::Pending
+      },
+    }
+  }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct PollerView {
+  st: String,
+  runs: usize,
+  polls: usize,
+  released: bool,
+  sent: usize,
+}
+
+struct PollerFrame {
+  action: String,
+  view: PollerView,
+}
+
+fn parse_poller_traces(json: &str) -> Vec<(String, Vec<PollerFrame>)> {
+  let mut traces = Vec::new();
+  for line in json.lines() {
+    let trimmed = line.trim().trim_end_matches(',');
+    let Some((name_part, frames_part)) = trimmed.split_once(":[") else {
+      continue;
+    };
+    let body = frames_part.strip_suffix(']').expect("a trace line ends with ]");
+    let frames = body.split("},{").map(parse_poller_frame).collect();
+    traces.push((name_part.trim_matches('"').to_string(), frames));
+  }
+  traces
+}
+
+fn parse_poller_frame(entry: &str) -> PollerFrame {
+  let clean = entry.trim_start_matches('{').trim_end_matches('}');
+  let mut frame = PollerFrame {
+    action: String::new(),
+    view: PollerView { st: String::new(), runs: 0, polls: 0, released: false, sent: 0 },
+  };
+  for field in clean.split(',') {
+    let (key, value) = field.split_once(':').expect("a key:value pair");
+    match key.trim_matches('"') {
+      | "action" => frame.action = value.trim_matches('"').to_string(),
+      | "st" => frame.view.st = value.trim_matches('"').to_string(),
+      | "runs" => frame.view.runs = value.parse().expect("runs is an integer"),
+      | "polls" => frame.view.polls = value.parse().expect("polls is an integer"),
+      | "released" => frame.view.released = value == "true",
+      | "sent" => frame.view.sent = value.parse().expect("sent is an integer"),
+      | other => panic!("unknown field {other}"),
+    }
+  }
+  frame
+}
+
+struct PollerReplay {
+  replayed: Arc<Replayed>,
+  held: Weak<()>,
+  poller: Arc<PipePoller>,
+  runs: Arc<Mutex<Vec<PipedRun>>>,
+}
+
+impl PollerReplay {
+  fn new() -> Self {
+    let replayed = Arc::new(Replayed {
+      polls: AtomicUsize::new(0),
+      sent: AtomicUsize::new(0),
+      during: Mutex::new(During::Pending),
+      waker: Mutex::new(None),
+      poller: Mutex::new(None),
+    });
+    let held = Arc::new(());
+    let runs: Arc<Mutex<Vec<PipedRun>>> = Arc::new(Mutex::new(Vec::new()));
+    let handed = Arc::clone(&runs);
+    let poller = PipePoller::new(
+      Box::pin(ReplayedFuture { replayed: Arc::clone(&replayed), _held: Arc::clone(&held) }),
+      Box::new(move |run: PipedRun| handed.lock().push(run)),
+    );
+    *replayed.poller.lock() = Some(Arc::downgrade(&poller));
+    runs.lock().push(PipedRun::new(Arc::clone(&poller)));
+    Self { replayed, held: Arc::downgrade(&held), poller, runs }
+  }
+
+  fn run(&self, during: During) -> Result<(), String> {
+    *self.replayed.during.lock() = during;
+    let run = {
+      let mut runs = self.runs.lock();
+      if runs.is_empty() {
+        return Err(String::from("no run is outstanding"));
+      }
+      runs.remove(0)
+    };
+    run.run();
+    Ok(())
+  }
+
+  fn step(&self, action: &str) -> Result<(), String> {
+    match action {
+      | "init" => Ok(()),
+      | "runPending" => self.run(During::Pending),
+      | "runWokenDuringPoll" => self.run(During::Wake),
+      | "runReady" => self.run(During::Ready),
+      | "runStoppedDuringPoll" => self.run(During::Stop),
+      | "wake" => {
+        let waker = self.replayed.waker.lock().clone().expect("a poll registered the waker");
+        waker.wake_by_ref();
+        Ok(())
+      },
+      | "stop" => {
+        self.poller.stop();
+        Ok(())
+      },
+      | "dropRun" => {
+        let run = self.runs.lock().pop().ok_or_else(|| String::from("no run is outstanding"))?;
+        drop(run);
+        Ok(())
+      },
+      | other => Err(format!("unknown action {other}")),
+    }
+  }
+
+  fn view(&self) -> PollerView {
+    PollerView {
+      st: format!("{:?}", *self.poller.state.lock()),
+      runs: self.runs.lock().len(),
+      polls: self.replayed.polls.load(Ordering::SeqCst),
+      released: self.held.upgrade().is_none(),
+      sent: self.replayed.sent.load(Ordering::SeqCst),
+    }
+  }
+}
+
+impl Drop for PollerReplay {
+  fn drop(&mut self) {
+    let runs = take(&mut *self.runs.lock());
+    drop(runs);
+  }
+}
+
+/// Where a replay departs from the poller: the run, the step, its action,
+/// why (the view differs, the step failed, or the poller panicked with its
+/// message), what the run expects, and what the poller shows.
+type PollerDeparture = (String, usize, String, String, PollerView, PollerView);
+
+fn replay_poller(json: &str) -> Result<(), Box<PollerDeparture>> {
+  let traces = parse_poller_traces(json);
+  assert!(!traces.is_empty(), "the fixture holds a run");
+  for (name, frames) in traces {
+    let replay = PollerReplay::new();
+    for (index, frame) in frames.into_iter().enumerate() {
+      let stepped = catch_unwind(AssertUnwindSafe(|| replay.step(&frame.action)));
+      let actual = replay.view();
+      let reason = match stepped {
+        | Ok(Ok(())) if actual == frame.view => continue,
+        | Ok(Ok(())) => String::from("view"),
+        | Ok(Err(error)) => error,
+        | Err(panic) => panic_message(&*panic),
+      };
+      return Err(Box::new((name, index, frame.action, reason, frame.view, actual)));
+    }
+  }
+  Ok(())
+}
+
+fn panic_message(panic: &(dyn Any + Send)) -> String {
+  match (panic.downcast_ref::<&str>(), panic.downcast_ref::<String>()) {
+    | (Some(message), _) => format!("panicked: {message}"),
+    | (_, Some(message)) => format!("panicked: {message}"),
+    | (None, None) => String::from("panicked"),
+  }
+}
+
+fn view(st: &str, runs: usize, polls: usize, released: bool, sent: usize) -> PollerView {
+  PollerView { st: String::from(st), runs, polls, released, sent }
+}
+
+#[test]
+fn pipe_poller_replays_the_runs() {
+  if let Err(departure) = replay_poller(include_str!("../../../tests/pipe_poller_traces.json")) {
+    let (run, step, action, reason, expected, actual) = *departure;
+    panic!("{run} departs at step {step} ({action}, {reason}): expected {expected:?}, the poller shows {actual:?}");
+  }
+}
+
+#[test]
+fn pipe_poller_rejects_each_broken_poller() {
+  let expected = [
+    // A second wake before the run hands a second run over.
+    (
+      include_str!("../../../tests/pipe_poller_BugWakeHandsOverTwice_traces.json"),
+      "wakeHandsOverOneRunTest",
+      3,
+      "wake",
+      view("Scheduled", 2, 1, false, 0),
+      view("Scheduled", 1, 1, false, 0),
+    ),
+    // The wake during the poll is lost, so the poller waits instead of
+    // handing another run over.
+    (
+      include_str!("../../../tests/pipe_poller_BugLoseWakeDuringPoll_traces.json"),
+      "wakeDuringPollHandsOverAnotherRunTest",
+      1,
+      "runWokenDuringPoll",
+      view("Idle", 0, 1, false, 0),
+      view("Scheduled", 1, 1, false, 0),
+    ),
+    // The stop of an idle poller keeps the future.
+    (
+      include_str!("../../../tests/pipe_poller_BugStopKeepsIdleFuture_traces.json"),
+      "stopReleasesAnIdleFutureTest",
+      2,
+      "stop",
+      view("Done", 0, 1, false, 0),
+      view("Done", 0, 1, true, 0),
+    ),
+    // The run handed over before the stop polls the done poller.
+    (
+      include_str!("../../../tests/pipe_poller_BugDoneRunPolls_traces.json"),
+      "stopBeforeTheRunReleasesTheFutureTest",
+      4,
+      "runPending",
+      view("Idle", 0, 2, true, 0),
+      view("Done", 0, 1, true, 0),
+    ),
+  ];
+  for (json, run, step, action, wanted, shown) in expected {
+    let departure = replay_poller(json).expect_err("the poller rejects the broken run");
+    assert_eq!(
+      *departure,
+      (String::from(run), step, String::from(action), String::from("view"), wanted, shown),
+      "{run}"
+    );
+  }
 }

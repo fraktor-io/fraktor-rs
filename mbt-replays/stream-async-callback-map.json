@@ -9,7 +9,8 @@
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
     "stream-async-callback-map-skip-flush-mutants",
-    "stream-async-callback-map-decider-twice-mutants"
+    "stream-async-callback-map-decider-twice-mutants",
+    "stream-async-callback-map-scan-emit-before-zero-mutants"
   ],
   "package": "fraktor-stream-kernel",
   "target": "async_callback_map_mbt_test",
