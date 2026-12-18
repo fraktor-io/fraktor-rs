@@ -40,6 +40,7 @@ xtask-domain = { path = "../xtask-domain" }
 selection-scope-domain = { path = "../selection-scope-domain" }
 xtask-release-domain = { path = "../xtask-release-domain" }
 semver = "1"
+spec-kind-domain = { path = "../spec-kind-domain" }
 sha2 = "0.10"
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
 
