@@ -20,8 +20,8 @@
 - 各ページの先頭に GitHub ネイティブな相対リンクで言語切替リンクを置きます。
   - 英語ページ: `English | [日本語](<name>.ja.md)`
   - 日本語ページ: `[English](<name>.md) | 日本語`
-- 言語切替以外のリンクは同じ言語のページへ向けます。ステージング後に両言語のリンク先を確認します。
-- ステージング時に `website/scripts/markdown_links.py` が `.md` および `.ja.md` の相対リンクを自動書き換えし、英語版を `/`、日本語版を `/ja/` に公開します。
+- リンクは同じ言語の中で張ります。日本語ページは `foo.ja.md` があればそちらへ張り、英語ページは `*.ja.md` へ張りません。例外は、自分の対訳ページへの言語切替リンクだけです。`cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links` が、リポジトリで追跡しているすべての Markdown について、この規則と、相対リンクが追跡中のファイルを指すことを検査します。
+- ステージング時に `website/scripts/markdown_links.py` が `.md` および `.ja.md` の相対リンクを自動書き換えし、英語版を `/`、日本語版を `/ja/` に公開します。ステージング後に両言語のリンク先を確認します。
 - 新しいページを追加したら、`website/zensical.toml` の `nav` に英語エントリを追加し、`website/scripts/build_site.py` の `JA_NAV_LABELS` に日本語ラベルを登録します。
 
 ## 公開前の確認

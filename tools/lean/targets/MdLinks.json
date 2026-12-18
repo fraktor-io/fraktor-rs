@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/md-links-domain/src/*",
+    "tools/xtask/xtask/src/md_links.rs",
+    "tools/xtask/specs/md_links.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/MdLinks.lean",
+    "tools/lean/MdLinks/*"
+  ],
+  "axioms_file": "MdLinks/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/md-links-domain",
+    "start_from": "crate::verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "MdLinks.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/MdLinks/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/MdLinks/Funs.lean"}
+    ]
+  }
+}

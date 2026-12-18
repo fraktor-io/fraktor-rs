@@ -767,6 +767,24 @@ pub const fn fraktor_remote_kernel_domain::handshake::HandshakePhase::retry_arme
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::is_enabled(stream: StreamId) -> bool	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::handshake::LivenessProbeInterval::nanos(quarantine_idle: u128, retry: u128) -> u128	remote-handshake-transport-settings
 pub const fn fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::admits_inbound(self, slot_occupied: bool) -> bool	remote-quarantine-admission
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_quarantined(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_reachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::NodeReachability::is_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::cleared_unreachable(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::applies_immediately(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::evaluate(watcher_stopped: bool, publishing_address_terminated: bool) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::is_deferred(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::emits_address_terminated(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::triggers_quarantine(&self) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_quarantined(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_reachable(&self) -> (Self, RecoveryDecision)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::mark_unreachable(&self, has_known_uid: bool) -> (Self, UnreachableDecision)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::new() -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::reachability(&self) -> NodeReachability	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::register_watch(&self) -> Self	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::should_send_heartbeat(&self, watcher_stopped: bool, publishing_address_terminated: bool) -> bool	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::unregister_watch(&self) -> (Self, bool)	remote-watcher-domain
+pub const fn fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState::watched_count(&self) -> u32	remote-watcher-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::accepts_offers(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_running(self) -> bool	remote-system-message-domain
 pub const fn fraktor_remote_kernel_domain::system_message::DeliveryPhase::is_stopped(self) -> bool	remote-system-message-domain
@@ -1663,6 +1681,10 @@ pub enum fraktor_remote_kernel_domain::handshake::HandshakeKind	data-value
 pub enum fraktor_remote_kernel_domain::handshake::HandshakePhase	data-value
 pub enum fraktor_remote_kernel_domain::handshake::InputDisposition	remote-handshake-phase
 pub enum fraktor_remote_kernel_domain::quarantine::QuarantineStreamState	data-value
+pub enum fraktor_remote_kernel_domain::remote_watcher::NodeReachability	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision	remote-watcher-domain
+pub enum fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision	remote-watcher-domain
 pub enum fraktor_remote_kernel_domain::system_message::DeliveryPhase	remote-system-message-domain
 pub enum fraktor_remote_kernel_domain::system_message::ReplyKind	data-value
 pub enum fraktor_remote_port::TimerKey	data-value
@@ -7000,6 +7022,19 @@ pub fraktor_remote_kernel_domain::handshake::InputDisposition::Retain	remote-han
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Active	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Idle	data-value
 pub fraktor_remote_kernel_domain::quarantine::QuarantineStreamState::Removed	data-value
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Quarantined	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Reachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::NodeReachability::Unreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::AlreadyReachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::BlockedByQuarantine	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::RecoveryDecision::Recovered	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::ApplyImmediately	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::DeferDuringPublication	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::ReentrancyDecision::RejectStopped	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyQuarantined	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::AlreadyUnreachable	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::EmitAddressTerminated { trigger_quarantine: bool }	remote-watcher-domain
+pub fraktor_remote_kernel_domain::remote_watcher::UnreachableDecision::IgnoredUnwatched	remote-watcher-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Draining	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Open	remote-system-message-domain
 pub fraktor_remote_kernel_domain::system_message::DeliveryPhase::Stopped	remote-system-message-domain
@@ -7677,6 +7712,7 @@ pub mod fraktor_remote_kernel_domain::envelope_header	namespace
 pub mod fraktor_remote_kernel_domain::framing	namespace
 pub mod fraktor_remote_kernel_domain::handshake	namespace
 pub mod fraktor_remote_kernel_domain::quarantine	namespace
+pub mod fraktor_remote_kernel_domain::remote_watcher	namespace
 pub mod fraktor_remote_kernel_domain::system_message	namespace
 pub mod fraktor_stream::dsl	namespace
 pub mod fraktor_stream_kernel::async_map	namespace
@@ -8301,6 +8337,7 @@ pub struct fraktor_remote_kernel_domain::framing::FrameLimits	data-value
 pub struct fraktor_remote_kernel_domain::framing::TcpMagic	data-value
 pub struct fraktor_remote_kernel_domain::handshake::HandshakeAcceptance	data-value
 pub struct fraktor_remote_kernel_domain::handshake::LivenessProbeInterval	remote-handshake-transport-settings
+pub struct fraktor_remote_kernel_domain::remote_watcher::WatchedNodeState	remote-watcher-domain
 pub struct fraktor_remote_kernel_domain::system_message::DeliveryWindow	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::ReceiptDecision	remote-system-message-domain
 pub struct fraktor_remote_kernel_domain::system_message::SeqNo	data-value

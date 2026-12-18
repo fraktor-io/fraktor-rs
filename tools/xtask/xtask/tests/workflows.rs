@@ -29,12 +29,18 @@ fn publish_requires_both_success_and_evidence() {
 }
 
 #[test]
-fn only_workflow_checker_runs_as_cargo() {
+fn only_xtask_checkers_run_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
+  let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
-  assert_eq!(calls, [invocation, &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#)]);
+  assert_eq!(calls, [
+    invocation,
+    links,
+    &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
+    &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+  ]);
 }
 
 #[test]
