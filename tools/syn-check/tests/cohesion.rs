@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Replay every Quint state through the production CLI in both roles.
 //!
-//! The base role is this binary judging a sandbox checkout against its embedded
-//! lock and the files of the checkout it was built from, as CI's base step does.
+//! The base checker embeds a fixed six-leaf checkout, as CI embeds the base commit.
 //! The candidate role is a checker whose lock is the candidate's own lock.
+mod cohesion_base;
+
 use std::{
-  collections::BTreeMap,
   env, fs,
   path::{Path, PathBuf},
   process::{Command, Output},
@@ -36,39 +36,20 @@ fn syn_check(root: &Path, args: &[&str]) -> Output {
   Command::new(env!("CARGO_BIN_EXE_syn-check")).current_dir(root).args(args).output().unwrap()
 }
 
-/// A real prefix row of the embedded lock: the only row of its directory, one step over the limit.
+/// The model starts one leaf above the prefix limit.
 struct Locked {
   dir: String,
   group: String,
   leaves: Vec<String>,
 }
 
-fn locked() -> Locked {
-  let home = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-  let mut rows = BTreeMap::<&str, Vec<Vec<&str>>>::new();
-  for line in include_str!("../cohesion.lock").lines() {
-    let fields: Vec<&str> = line.split_whitespace().collect();
-    rows.entry(fields[0]).or_default().push(fields);
-  }
-  rows
-    .into_iter()
-    .filter_map(|(dir, rows)| {
-      let [row] = rows.as_slice() else { return None };
-      let (group, cap) = (row[1], row[2]);
-      if group == "-" || group.contains('_') || cap != "6" {
-        return None;
-      }
-      let mut leaves: Vec<String> = fs::read_dir(home.join(dir))
-        .ok()?
-        .filter_map(|entry| entry.ok()?.file_name().into_string().ok())
-        .filter(|name| name.starts_with(&format!("{group}_")) && name.ends_with(".rs") && !name.ends_with("_test.rs"))
-        .filter(|name| !home.join(dir).join(name.trim_end_matches(".rs")).is_dir())
-        .collect();
-      leaves.sort();
-      (leaves.len() == 6).then(|| Locked { dir: dir.into(), group: group.into(), leaves })
-    })
-    .next()
-    .expect("the embedded lock has a single prefix row with cap 6")
+fn locked() -> &'static Locked {
+  static BASE: std::sync::OnceLock<Locked> = std::sync::OnceLock::new();
+  BASE.get_or_init(|| Locked {
+    dir: "crates/h1-base/src".into(),
+    group: "sample".into(),
+    leaves: (0..6).map(|i| format!("sample_{i}.rs")).collect(),
+  })
 }
 
 /// The files of a model state: base leaves of A in order, then new files, split between A and B.
@@ -140,7 +121,8 @@ fn observe(locked: &Locked, state: &Value, as_tests: bool) -> Value {
   let scan = ["--rules", "package-cohesion,no-compat-shim", &locked.dir, SPLIT, SHIM];
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), &rows).unwrap();
-  let base = verdicts(locked, &syn_check(&root, &scan));
+  let output = Command::new(cohesion_base::binary()).current_dir(&root).args(scan).output().unwrap();
+  let base = verdicts(locked, &output);
   fs::remove_dir_all(root.join("tools")).unwrap();
   fs::write(root.join("cand.lock"), &rows).unwrap();
   let candidate = verdicts(locked, &syn_check(&root, &[&["--cohesion-baseline", "cand.lock"], &scan[..]].concat()));
@@ -169,7 +151,7 @@ fn replay(as_tests: bool, broken: fn(&mut Value)) -> Option<Value> {
   for (index, trace) in traces.iter().enumerate() {
     assert!(!trace.is_empty());
     for (step, state) in trace.iter().enumerate() {
-      let mut observed = observe(&locked, state, as_tests);
+      let mut observed = observe(locked, state, as_tests);
       broken(&mut observed);
       if observed != expected(state) {
         return Some(json!([index, step, state["event"], expected(state), observed]));
@@ -368,7 +350,7 @@ fn external_workspace_uses_only_its_own_locks() {
   fs::write(outside.join("Cargo.toml"), "[workspace]\n").unwrap();
   fs::write(target.join("leaf.rs"), "").unwrap();
   let run = |cwd: &PathBuf, path: &PathBuf| {
-    Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    Command::new(cohesion_base::binary())
       .current_dir(cwd)
       .args(["--rules", "package-cohesion"])
       .arg(path)
@@ -379,7 +361,7 @@ fn external_workspace_uses_only_its_own_locks() {
   assert!(clean.status.success(), "{}", String::from_utf8_lossy(&clean.stdout));
   fs::create_dir_all(root.join("crates/sample")).unwrap();
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
-  let row = include_str!("../cohesion.lock").lines().find(|line| line.starts_with("crates/")).unwrap();
+  let row = format!("{} {} 6", locked().dir, locked().group);
   fs::write(root.join(LOCK), row).unwrap();
   assert!(run(&root, &target).status.success());
   assert!(run(&root, &outside).status.success());
@@ -399,7 +381,7 @@ fn external_workspace_uses_only_its_own_locks() {
 
 fn scan_tree(path: &Path) -> Value {
   let output =
-    Command::new(env!("CARGO_BIN_EXE_syn-check")).args(["--rules", "package-cohesion"]).arg(path).output().unwrap();
+    Command::new(cohesion_base::binary()).args(["--rules", "package-cohesion"]).arg(path).output().unwrap();
   assert_ne!(output.status.code(), Some(2), "{}", String::from_utf8_lossy(&output.stderr));
   serde_json::from_slice(&output.stdout).unwrap()
 }
