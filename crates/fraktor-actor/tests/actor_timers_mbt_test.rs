@@ -14,16 +14,22 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-// Replays the runs of `specs/actor_timers.qnt` (#1540) from the fixture
-// `actor_timers_traces.json` (written by scripts/quint_run_fixtures.py) on a
-// real `ActorSystem` with a clock the test moves.
+// Replays the runs of `specs/actor_timers.qnt` (#1540) and
+// `specs/actor_timers_cadence.qnt` (#1115) from the fixtures
+// `actor_timers_traces.json` and `actor_timers_cadence_traces.json` (written by
+// scripts/quint_run_fixtures.py) on a real `ActorSystem` with a clock the test
+// moves. The cadence spec's runs use the actions below that start repeating
+// timers with an initial delay, fire them late, and cancel them all, and its
+// fixture has the shape of the other one.
 //
 // The spec's actions other than `fireTimer` and `deliverNext` happen while
 // the actor handles a message, before the messages already queued for it. The
 // replay sends them as control messages to an actor with a control-aware
 // mailbox, so they go ahead of the timer messages already in the mailbox:
-// - `startSingle(k, p)`, `startRepeating(k, p)`, `cancelTimer(k)`: the actor
-//   calls its `timers()` (a repeating timer has a fixed delay).
+// - `startSingle(k, p)`, `startRepeating(k, p)`, `startFixedRate(k, p)`,
+//   `startFixedDelayWithInitial(k, p, i)`, `startFixedRateWithInitial(k, p, i)`,
+//   `cancelTimer(k)`, `cancelAll`: the actor calls its `timers()`
+//   (`startRepeating` is `start_timer_with_fixed_delay`).
 // - `triggerRestart`: the actor panics, and a further control message lets
 //   the restart finish before any queued timer message is handled.
 // - `deliverTimerAndFail`: the actor is told to panic on the next payload,
@@ -36,23 +42,30 @@
 // not pass the stash a restart puts back at the front of the mailbox either,
 // so in a run that restarts while it stashes the actor first stashes a marker
 // it ignores, and the drive that finishes the restart hands over the marker.
-// - `fireTimer(k)`: the clock moves past the delay of the timer, so it puts
-//   its message into the mailbox. Only one timer is active at that point.
-// - `deliverNext`: the system hands one message to the actor.
+// - `fireTimer(k)`: the clock moves a tick at a time to the cadence spec's
+//   `now`, or by DELAY in actor_timers.qnt, which has no clock, so the timer
+//   puts its message into the mailbox. Only one timer is active at that
+//   point. One tick before, an empty mailbox must still be empty.
+// - `fireTimerLate(k)`: as `fireTimer`, but the clock jumps from a tick before
+//   the timer is due to the spec's `now`, LAG later, before the scheduler runs.
+// - `deliverNext`: the system hands one message to the actor; on an empty
+//   mailbox the replay departs at the field `queued`.
 //
 // After each step the test compares the payloads the actor's receive took,
 // whether it is alive, its active timer keys, and what `pre_restart` and
 // `post_stop` saw. The spec keeps each of these records as their number and
 // the latest one, and so does the test: a step adds at most one, so comparing
 // them after every step compares the whole records.
-// The queued-single run drains the mailbox after the second clock advance.
+// The queued-single run drains the mailbox at its end.
 // The timeout runs sample `ReceiveTimeout` at its original deadline and, if
 // rearmed, at its new deadline. These observations end the replay.
 //
 // The negative control replays the runs of each broken mode of the spec, the
-// spec started in that mode, and of a copy whose restart drops the stash. The system must reject each at the step where the
-// mode changes what the actor shows.
+// spec started in that mode, and of a copy whose restart drops the stash. The
+// system must reject each at the step where the mode changes what the actor
+// shows, with the field, the value the run expects, and the value it shows.
 
+use core::fmt::Debug;
 use core::time::Duration;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -79,8 +92,12 @@ use fraktor_actor_kernel::kernel::actor::supervision;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::LoggingSettings;
 const TICK: Duration = Duration::from_millis(10);
-/// The delay of every timer, a multiple of the tick.
+/// The spec's unit of time, a multiple of the tick.
+const UNIT: Duration = Duration::from_millis(100);
+/// The spec's `DELAY`: the delay or interval of every timer.
 const DELAY: Duration = Duration::from_millis(200);
+/// The spec's `LAG`: how late a late scheduler runs a task.
+const LAG: Duration = UNIT;
 const RECEIVE_TIMEOUT: Duration = Duration::from_secs(1);
 const KEYS: [&str; 2] = ["A", "T"];
 const CONTROL_AWARE: &str = "pekko.actor.mailbox.unbounded-control-aware-queue-based";
@@ -138,7 +155,11 @@ impl NotInfluenceReceiveTimeout for TickWithoutTimeout {}
 enum Command {
   StartSingle(String, Option<Payload>),
   StartRepeating(String, Payload),
+  StartFixedRate(String, Payload),
+  StartFixedDelayWithInitial(String, Payload, Duration),
+  StartFixedRateWithInitial(String, Payload, Duration),
   Cancel(String),
+  CancelAll,
   Throw,
   FailOnNextPayload,
   Stop,
@@ -201,7 +222,17 @@ impl TimerActor {
       | Command::StartRepeating(key, payload) => {
         context.timers().start_timer_with_fixed_delay(key, payload.message(), DELAY)
       },
+      | Command::StartFixedRate(key, payload) => {
+        context.timers().start_timer_at_fixed_rate(key, payload.message(), DELAY)
+      },
+      | Command::StartFixedDelayWithInitial(key, payload, initial) => {
+        context.timers().start_timer_with_fixed_delay_with_initial(key, payload.message(), *initial, DELAY)
+      },
+      | Command::StartFixedRateWithInitial(key, payload, initial) => {
+        context.timers().start_timer_at_fixed_rate_with_initial(key, payload.message(), *initial, DELAY)
+      },
       | Command::Cancel(key) => context.timers().cancel(key),
+      | Command::CancelAll => context.timers().cancel_all(),
       | Command::Throw => panic!("the spec's triggerRestart"),
       | Command::FailOnNextPayload => self.fail_on_payload = true,
       | Command::Stop => {
@@ -282,6 +313,9 @@ impl Actor for TimerActor {
 
 #[derive(Deserialize)]
 struct State {
+  /// The cadence spec's clock; actor_timers.qnt has none.
+  #[serde(default)]
+  now: Option<u32>,
   delivered: Latest<String>,
   alive: bool,
   timers: Vec<String>,
@@ -323,6 +357,29 @@ struct Runs {
   supervision_passes_unwrapped_timer_msg_to_pre_restart_test: Option<Vec<Row>>,
   stash_unstashes_unwrapped_timer_message_test: Option<Vec<Row>>,
   restart_unstashes_stashed_timer_message_test: Option<Vec<Row>>,
+}
+
+/// The runs of the cadence fixture; a mutant keeps only the runs it changes.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CadenceRuns {
+  fixed_rate_keeps_its_cadence_after_a_late_run_test: Option<Vec<Row>>,
+  fixed_rate_waits_for_its_initial_delay_test: Option<Vec<Row>>,
+  fixed_delay_waits_for_its_initial_delay_test: Option<Vec<Row>>,
+  cancel_all_cancels_every_timer_test: Option<Vec<Row>>,
+}
+
+fn cadence_runs(json: &str) -> Vec<(&'static str, Vec<Row>)> {
+  let runs: CadenceRuns = itf::from_str(json).expect("decode the actor timers cadence traces");
+  [
+    ("fixedRateKeepsItsCadenceAfterALateRunTest", runs.fixed_rate_keeps_its_cadence_after_a_late_run_test),
+    ("fixedRateWaitsForItsInitialDelayTest", runs.fixed_rate_waits_for_its_initial_delay_test),
+    ("fixedDelayWaitsForItsInitialDelayTest", runs.fixed_delay_waits_for_its_initial_delay_test),
+    ("cancelAllCancelsEveryTimerTest", runs.cancel_all_cancels_every_timer_test),
+  ]
+  .into_iter()
+  .filter_map(|(name, rows)| rows.map(|rows| (name, rows)))
+  .collect()
 }
 
 fn runs(json: &str) -> Vec<(&'static str, Vec<Row>)> {
@@ -373,16 +430,41 @@ fn parse(action: &str) -> (&str, Vec<&str>) {
   }
 }
 
-/// `Tick(n)` or `Scheduled`; `None` stands for `PoisonPill`.
+/// `Tick(n)` (`n` in the cadence spec) or `Scheduled`; `None` stands for
+/// `PoisonPill`.
 fn payload(argument: &str) -> Option<Payload> {
   match argument {
     | "TickWithoutTimeout" => Some(Payload::TickWithoutTimeout),
     | "Scheduled" => Some(Payload::Scheduled),
     | "PoisonPill" => None,
     | tick => {
-      let n = tick.strip_prefix("Tick(").and_then(|rest| rest.strip_suffix(')'));
-      Some(Payload::Tick(n.and_then(|n| n.parse().ok()).unwrap_or_else(|| panic!("unknown payload `{tick}`"))))
+      let n = tick.strip_prefix("Tick(").and_then(|rest| rest.strip_suffix(')')).unwrap_or(tick);
+      Some(Payload::Tick(n.parse().unwrap_or_else(|_| panic!("unknown payload `{tick}`"))))
     },
+  }
+}
+
+/// A payload the spec's repeating timers carry.
+fn repeated(action: &str, argument: &str) -> Payload {
+  payload(argument).unwrap_or_else(|| panic!("`{action}` repeats a PoisonPill"))
+}
+
+/// An initial delay in the spec's units.
+fn initial(argument: &str) -> Duration {
+  UNIT * argument.parse::<u32>().unwrap_or_else(|_| panic!("unknown initial delay `{argument}`"))
+}
+
+/// A field at which the system shows another value than the run expects.
+#[derive(Debug, PartialEq, Eq)]
+struct Mismatch {
+  field: &'static str,
+  expected: String,
+  actual: String,
+}
+
+impl Mismatch {
+  fn new(field: &'static str, expected: impl Debug, actual: impl Debug) -> Self {
+    Self { field, expected: format!("{expected:?}"), actual: format!("{actual:?}") }
   }
 }
 
@@ -452,21 +534,69 @@ impl World {
     }
   }
 
-  fn apply(&mut self, action: &str) {
+  /// Moves the clock to `at` in one jump, so the scheduler runs late.
+  fn jump(&self, at: Duration) {
+    self.drain_ticks();
+    self.clock.0.store(at.as_nanos() as u64, Ordering::SeqCst);
+    self.drain_ticks();
+  }
+
+  /// Moves the clock to `at`, the spec's `now` after the timer fired, LAG
+  /// after it was due if `late`. One tick before it was due, an empty mailbox
+  /// must still be empty.
+  fn fire(&mut self, at: Duration, late: bool, empty: bool) -> Result<(), Mismatch> {
+    let now = self.clock.monotonic();
+    if at == now {
+      return Ok(());
+    }
+    let due = if late { at - LAG } else { at };
+    self.elapse(due - TICK - now);
+    if empty && self.system.run_one() {
+      return Err(Mismatch::new("queuedBeforeDue", 0, 1));
+    }
+    if late {
+      self.jump(at);
+    } else {
+      self.elapse(TICK);
+    }
+    Ok(())
+  }
+
+  /// Takes the step `action`, which ends at the spec's `now`, if it has a
+  /// clock; `queued` is how many messages the mailbox held before it.
+  fn apply(&mut self, action: &str, now: Option<u32>, queued: usize) -> Result<(), Mismatch> {
     let (name, arguments) = parse(action);
     match name {
       | "init" => {},
       | "startSingle" => self.command(Command::StartSingle(arguments[0].into(), payload(arguments[1]))),
       | "startRepeating" => {
-        let repeated = payload(arguments[1]).unwrap_or_else(|| panic!("`{action}` repeats a PoisonPill"));
-        self.command(Command::StartRepeating(arguments[0].into(), repeated));
+        self.command(Command::StartRepeating(arguments[0].into(), repeated(action, arguments[1])));
       },
+      | "startFixedRate" => {
+        self.command(Command::StartFixedRate(arguments[0].into(), repeated(action, arguments[1])));
+      },
+      | "startFixedDelayWithInitial" => self.command(Command::StartFixedDelayWithInitial(
+        arguments[0].into(),
+        repeated(action, arguments[1]),
+        initial(arguments[2]),
+      )),
+      | "startFixedRateWithInitial" => self.command(Command::StartFixedRateWithInitial(
+        arguments[0].into(),
+        repeated(action, arguments[1]),
+        initial(arguments[2]),
+      )),
       | "cancelTimer" => self.command(Command::Cancel(arguments[0].into())),
-      | "fireTimer" => {
+      | "cancelAll" => self.command(Command::CancelAll),
+      | "fireTimer" | "fireTimerLate" => {
         assert_eq!(self.observed.lock().unwrap().timers, vec![arguments[0]], "`{action}` fires the only timer");
-        self.elapse(DELAY);
+        let at = now.map_or_else(|| self.clock.monotonic() + DELAY, |now| UNIT * now);
+        self.fire(at, name == "fireTimerLate", queued == 0)?;
       },
-      | "deliverNext" => assert!(self.system.run_one(), "`{action}` hands a message to the actor"),
+      | "deliverNext" => {
+        if !self.system.run_one() {
+          return Err(Mismatch::new("queued", queued, 0));
+        }
+      },
       | "deliverTimerAndFail" => {
         self.command(Command::FailOnNextPayload);
         assert!(self.system.run_one(), "`{action}` hands the timer message to the actor");
@@ -497,6 +627,7 @@ impl World {
       | "stopStashingAndUnstashAll" => self.command(Command::UnstashAll),
       | other => panic!("unexpected step `{other}`"),
     }
+    Ok(())
   }
 
   fn observe(&self) -> Observed {
@@ -543,18 +674,45 @@ impl Drop for World {
   }
 }
 
-/// The first step at which the system differs from the run, with the action,
-/// what the run expects, and what the system shows.
-#[derive(Debug, PartialEq, Eq)]
-enum Observation {
-  Actor(Observed),
-  Queued(usize),
-  DeadlineRearmed(bool),
+/// The first field at which `actual` differs from `expected`.
+fn first_difference(expected: &Observed, actual: &Observed) -> Option<Mismatch> {
+  if expected.delivered != actual.delivered {
+    Some(Mismatch::new("delivered", &expected.delivered, &actual.delivered))
+  } else if expected.alive != actual.alive {
+    Some(Mismatch::new("alive", expected.alive, actual.alive))
+  } else if expected.timers != actual.timers {
+    Some(Mismatch::new("timers", &expected.timers, &actual.timers))
+  } else if expected.pre_restart != actual.pre_restart {
+    Some(Mismatch::new("preRestart", &expected.pre_restart, &actual.pre_restart))
+  } else if expected.post_stop != actual.post_stop {
+    Some(Mismatch::new("postStop", &expected.post_stop, &actual.post_stop))
+  } else if expected.timeouts != actual.timeouts {
+    Some(Mismatch::new("timeouts", expected.timeouts, actual.timeouts))
+  } else {
+    None
+  }
 }
 
-type Departure = Box<(usize, String, Observation, Observation)>;
+/// The first step at which the system differs from the run: its index, its
+/// action, and the field at which they differ.
+#[derive(Debug, PartialEq, Eq)]
+struct Departure {
+  step: usize,
+  action: String,
+  mismatch: Mismatch,
+}
 
-fn replay(run: &str, rows: Vec<Row>) -> Result<(), Departure> {
+impl Departure {
+  fn new(step: usize, action: &str, field: &'static str, expected: &str, actual: &str) -> Self {
+    Self {
+      step,
+      action: String::from(action),
+      mismatch: Mismatch { field, expected: String::from(expected), actual: String::from(actual) },
+    }
+  }
+}
+
+fn replay(run: &str, rows: Vec<Row>) -> Result<(), Box<Departure>> {
   let stashes = rows.iter().any(|row| row.action == "enterStashing");
   let restarts = rows.iter().any(|row| row.action == "triggerRestart");
   let checks_deadline = matches!(
@@ -566,8 +724,11 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Departure> {
   );
   let last_index = rows.len().checked_sub(1).expect("a run has an initial state");
   let mut world = World::new(if stashes { DEQUE } else { CONTROL_AWARE }, stashes && restarts, checks_deadline);
+  let mut queued = 0;
   for (index, row) in rows.into_iter().enumerate() {
-    world.apply(&row.action);
+    let departs = |mismatch| Box::new(Departure { step: index, action: row.action.clone(), mismatch });
+    world.apply(&row.action, row.w.now, queued).map_err(departs)?;
+    queued = row.w.queued;
     let observed = world.observe();
     let expected = Observed {
       delivered: row.w.delivered,
@@ -577,22 +738,21 @@ fn replay(run: &str, rows: Vec<Row>) -> Result<(), Departure> {
       post_stop: row.w.post_stop,
       timeouts: 0,
     };
-    if observed != expected {
-      return Err(Box::new((index, row.action, Observation::Actor(expected), Observation::Actor(observed))));
+    if let Some(mismatch) = first_difference(&expected, &observed) {
+      return Err(departs(mismatch));
     }
     if index == last_index {
       let check = match run {
         | "singleTaskCannotFireAgainWhileQueuedTest" => {
-          Some((Observation::Queued(row.w.queued), Observation::Queued(world.queued_deliveries())))
+          Some(Mismatch::new("queued", row.w.queued, world.queued_deliveries()))
         },
-        | _ if checks_deadline => Some((
-          Observation::DeadlineRearmed(row.w.timer_deadline_rearms > 0),
-          Observation::DeadlineRearmed(world.deadline_rearmed()),
-        )),
+        | _ if checks_deadline => {
+          Some(Mismatch::new("timerDeadlineRearms", row.w.timer_deadline_rearms > 0, world.deadline_rearmed()))
+        },
         | _ => None,
       };
-      if let Some((expected, actual)) = check.filter(|(expected, actual)| expected != actual) {
-        return Err(Box::new((index, row.action, expected, actual)));
+      if let Some(mismatch) = check.filter(|mismatch| mismatch.expected != mismatch.actual) {
+        return Err(departs(mismatch));
       }
     }
   }
@@ -611,38 +771,196 @@ fn actor_timers_replays_the_runs() {
 }
 
 #[test]
+fn actor_timers_cadence_replays_the_runs() {
+  let runs = cadence_runs(include_str!("actor_timers_cadence_traces.json"));
+  assert_eq!(runs.len(), 4, "the fixture holds every positive run");
+  for (run, rows) in runs {
+    if let Err(departure) = replay(run, rows) {
+      panic!("{run}: {departure:?}");
+    }
+  }
+}
+
+#[test]
 fn actor_timers_rejects_each_mutant() {
-  // Each broken mode with the step at which it departs from the system.
-  for (mutant, json, step) in [
-    ("BugIgnoreOwner", include_str!("actor_timers_BugIgnoreOwner_traces.json"), "deliverNext"),
-    ("BugIgnoreGen", include_str!("actor_timers_BugIgnoreGen_traces.json"), "deliverNext"),
-    ("BugKeepSingleActive", include_str!("actor_timers_BugKeepSingleActive_traces.json"), "deliverNext"),
-    ("BugSkipCancelOnRestart", include_str!("actor_timers_BugSkipCancelOnRestart_traces.json"), "triggerRestart"),
-    ("BugSkipCancelOnStop", include_str!("actor_timers_BugSkipCancelOnStop_traces.json"), "stopActor"),
-    ("BugPassWrappedOnFail", include_str!("actor_timers_BugPassWrappedOnFail_traces.json"), "deliverTimerAndFail"),
-    ("BugStashWrappedTimer", include_str!("actor_timers_BugStashWrappedTimer_traces.json"), "deliverNext"),
-    ("BugRefireSingleTask", include_str!("actor_timers_BugRefireSingleTask_traces.json"), "fireTimer(\"T\")"),
-    ("BugLoseTimeoutMarker", include_str!("actor_timers_BugLoseTimeoutMarker_traces.json"), "deliverNext"),
+  // Each run of each mutant, with the step at which it departs from the
+  // system: its index, its action, the field, the value the run expects, and
+  // the value the system shows.
+  let expected = [
+    // The mutant takes the tick of the old incarnation as the new timer's.
+    (
+      "BugIgnoreOwner",
+      include_str!("actor_timers_BugIgnoreOwner_traces.json"),
+      "restartDiscardsOldIncarnationSameKeySameGenAlt1Test",
+      Departure::new(
+        6,
+        "deliverNext",
+        "delivered",
+        "Latest { count: 1, latest: Some(\"Tick(2)\") }",
+        "Latest { count: 0, latest: None }",
+      ),
+    ),
+    (
+      "BugIgnoreGen",
+      include_str!("actor_timers_BugIgnoreGen_traces.json"),
+      "replaceTimerDiscardsEnqueuedOldGenTest",
+      Departure::new(
+        5,
+        "deliverNext",
+        "delivered",
+        "Latest { count: 1, latest: Some(\"Tick(2)\") }",
+        "Latest { count: 0, latest: None }",
+      ),
+    ),
+    // The mutant keeps the single timer registered after its message.
+    (
+      "BugKeepSingleActive",
+      include_str!("actor_timers_BugKeepSingleActive_traces.json"),
+      "singleTimerFiresOnceAndStopsTest",
+      Departure::new(3, "deliverNext", "timers", "[\"T\"]", "[]"),
+    ),
+    (
+      "BugSkipCancelOnRestart",
+      include_str!("actor_timers_BugSkipCancelOnRestart_traces.json"),
+      "restartCancelsActiveTimersTest",
+      Departure::new(
+        2,
+        "triggerRestart",
+        "preRestart",
+        "Latest { count: 1, latest: Some((true, true)) }",
+        "Latest { count: 1, latest: Some((false, true)) }",
+      ),
+    ),
+    (
+      "BugSkipCancelOnStop",
+      include_str!("actor_timers_BugSkipCancelOnStop_traces.json"),
+      "stopCancelsActiveTimersTest",
+      Departure::new(2, "stopActor", "timers", "[\"T\"]", "[]"),
+    ),
+    (
+      "BugPassWrappedOnFail",
+      include_str!("actor_timers_BugPassWrappedOnFail_traces.json"),
+      "supervisionPassesUnwrappedTimerMsgToPreRestartTest",
+      Departure::new(
+        3,
+        "deliverTimerAndFail",
+        "preRestart",
+        "Latest { count: 1, latest: Some((false, false)) }",
+        "Latest { count: 1, latest: Some((false, true)) }",
+      ),
+    ),
+    (
+      "BugStashWrappedTimer",
+      include_str!("actor_timers_BugStashWrappedTimer_traces.json"),
+      "stashUnstashesUnwrappedTimerMessageTest",
+      Departure::new(
+        6,
+        "deliverNext",
+        "delivered",
+        "Latest { count: 0, latest: None }",
+        "Latest { count: 1, latest: Some(\"Scheduled\") }",
+      ),
+    ),
+    // The mutant enqueues a second message of the single timer.
+    (
+      "BugRefireSingleTask",
+      include_str!("actor_timers_BugRefireSingleTask_traces.json"),
+      "singleTaskCannotFireAgainWhileQueuedTest",
+      Departure::new(3, "fireTimer(\"T\")", "queued", "2", "1"),
+    ),
+    // The mutant's tick rearms the receive timeout; the system's does not.
+    (
+      "BugLoseTimeoutMarker",
+      include_str!("actor_timers_BugLoseTimeoutMarker_traces.json"),
+      "nonInfluencingTimerKeepsDeadlineTest",
+      Departure::new(3, "deliverNext", "timerDeadlineRearms", "true", "false"),
+    ),
+    (
+      "BugLoseTimeoutMarker",
+      include_str!("actor_timers_BugLoseTimeoutMarker_traces.json"),
+      "discardedNonInfluencingTimerKeepsDeadlineTest",
+      Departure::new(4, "deliverNext", "timerDeadlineRearms", "true", "false"),
+    ),
     // The system hands the stashed message to the new incarnation, which the
     // copy that drops the stash on a restart never delivers.
-    ("RestartDropsStash", include_str!("actor_timers_RestartDropsStash_traces.json"), "stopActor"),
-  ] {
-    let runs = runs(json);
-    assert!(!runs.is_empty(), "{mutant}: the fixture holds runs of the mutant");
-    for (run, rows) in runs {
-      let Err(departure) = replay(run, rows) else {
-        panic!("{mutant} {run}: the system follows the mutant");
-      };
-      assert_eq!(departure.1, step, "{mutant} {run}: departs elsewhere: {departure:?}");
-      if mutant == "BugRefireSingleTask" {
-        assert_eq!((departure.2, departure.3), (Observation::Queued(2), Observation::Queued(1)), "{mutant} {run}");
-      } else if mutant == "BugLoseTimeoutMarker" {
-        assert_eq!(
-          (departure.2, departure.3),
-          (Observation::DeadlineRearmed(true), Observation::DeadlineRearmed(false)),
-          "{mutant} {run}"
-        );
-      }
-    }
+    (
+      "RestartDropsStash",
+      include_str!("actor_timers_RestartDropsStash_traces.json"),
+      "restartUnstashesStashedTimerMessageTest",
+      Departure::new(
+        6,
+        "stopActor",
+        "delivered",
+        "Latest { count: 0, latest: None }",
+        "Latest { count: 1, latest: Some(\"Scheduled\") }",
+      ),
+    ),
+  ];
+  let mut fixtures: Vec<&str> = expected.iter().map(|(_, json, _, _)| *json).collect();
+  fixtures.dedup();
+  let held: usize = fixtures.iter().map(|json| runs(json).len()).sum();
+  assert_eq!(held, expected.len(), "every run of every mutant has its departure");
+  for (mutant, json, run, departure) in expected {
+    let rows = runs(json).into_iter().find(|(name, _)| *name == run).map(|(_, rows)| rows);
+    let rows = rows.unwrap_or_else(|| panic!("{mutant}: the fixture holds the run {run}"));
+    assert_eq!(replay(run, rows).err(), Some(Box::new(departure)), "{mutant} {run}");
+  }
+}
+
+#[test]
+fn actor_timers_cadence_rejects_each_mutant() {
+  // Each mutant of the cadence spec with its run and the step at which it
+  // departs from the system: its index, its action, the field, the value the
+  // run expects, and the value the system shows.
+  let expected = [
+    // The mutant's cancelAll leaves the timer of "A" active.
+    (
+      "BugCancelAllKeepsOne",
+      include_str!("actor_timers_cadence_BugCancelAllKeepsOne_traces.json"),
+      "cancelAllCancelsEveryTimerTest",
+      Departure::new(4, "cancelAll", "timers", "[\"A\"]", "[]"),
+    ),
+    // The mutant's fixed-rate timer fires one interval in, before its 3-unit
+    // initial delay, so the system has nothing to deliver yet.
+    (
+      "BugRateIgnoresInitial",
+      include_str!("actor_timers_cadence_BugRateIgnoresInitial_traces.json"),
+      "fixedRateWaitsForItsInitialDelayTest",
+      Departure::new(3, "deliverNext", "queued", "1", "0"),
+    ),
+    // The system's fixed-delay timer fires after its 1-unit initial delay,
+    // before the mutant's, which waits a whole delay.
+    (
+      "BugDelayIgnoresInitial",
+      include_str!("actor_timers_cadence_BugDelayIgnoresInitial_traces.json"),
+      "fixedDelayWaitsForItsInitialDelayTest",
+      Departure::new(2, "fireTimer(\"T\")", "queuedBeforeDue", "0", "1"),
+    ),
+    // After the late run the system's fixed-rate timer fires one interval after
+    // the late message was due, LAG before the mutant's, which drifts.
+    (
+      "BugRateDrifts",
+      include_str!("actor_timers_cadence_BugRateDrifts_traces.json"),
+      "fixedRateKeepsItsCadenceAfterALateRunTest",
+      Departure::new(4, "fireTimer(\"T\")", "queuedBeforeDue", "0", "1"),
+    ),
+    // After the late run the mutant's fixed-delay timer fires one delay after
+    // the late message was due, LAG before the system's.
+    (
+      "BugDelayKeepsRate",
+      include_str!("actor_timers_cadence_BugDelayKeepsRate_traces.json"),
+      "fixedDelayWaitsForItsInitialDelayTest",
+      Departure::new(7, "deliverNext", "queued", "1", "0"),
+    ),
+  ];
+  for (mutant, json, run, departure) in expected {
+    let runs = cadence_runs(json);
+    assert_eq!(
+      runs.iter().map(|(name, _)| *name).collect::<Vec<_>>(),
+      vec![run],
+      "{mutant}: the fixture holds the run"
+    );
+    let (_, rows) = runs.into_iter().next().expect("the run");
+    assert_eq!(replay(run, rows).err(), Some(Box::new(departure)), "{mutant} {run}");
   }
 }

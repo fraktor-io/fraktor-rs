@@ -2,17 +2,17 @@
 
 English | [日本語](architecture.ja.md)
 
-`fraktor-rs` separates each subsystem into five distinct crate roles: `*-port`, `*-domain`, `*-kernel`, `*-adaptor-*`, and public facade bundles. This layout keeps the runtime `no_std`-compatible, isolates host I/O, and exposes pure decision logic to formal verification.
+The workspace separates runtime logic from host I/O. Actors, streams, and remoting use the five roles below. Persistence currently provides only a domain and a port crate.
 
 ## Layer overview
 
 | Layer | Examples | Dependencies | Environment |
 |:---|:---|:---|:---|
-| **Port (`*-port`)** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port` | Zero workspace or external dependencies | `no_std` |
-| **Domain (`*-domain`)** | `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain` | Zero workspace or external dependencies | `no_std` |
+| **Port (`*-port`)** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port`, `fraktor-persistence-port` | Zero workspace or external dependencies | `no_std` |
+| **Domain (`*-domain`)** | `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain`, `fraktor-persistence-domain` | Zero workspace or external dependencies | `no_std` |
 | **Kernel (`*-kernel`, `*-typed`)** | `fraktor-actor-kernel`, `fraktor-actor-typed`, `fraktor-stream-kernel`, `fraktor-stream-typed`, `fraktor-remote-kernel` | Corresponding `*-port` and `*-domain` crates, plus lower kernels (`fraktor-actor-typed` and `fraktor-stream-kernel` build on `fraktor-actor-kernel`, `fraktor-stream-typed` builds on the actor kernel, typed, and stream kernels, and `fraktor-remote-kernel` also uses `fraktor-actor-kernel-domain`) and minimal `no_std` sync crates where needed | `no_std` + `alloc` |
-| **Adaptor (`*-adaptor-*`)** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd` | Corresponding `*-port` crate and the target runtime or codec crate | `std` (except `deflate`, which is `no_std` + `alloc`) |
-| **Public facade / bundle** | `fraktor-actor`, `fraktor-stream` | `fraktor-actor`: actor kernel, port, and feature-gated actor adaptors (`std`, `tokio`). `fraktor-stream`: stream kernel, port, domain, and the `std`, `deflate`, and `zstd` stream adaptors, all unconditional | Optional `std` (`fraktor-actor`) / `std` (`fraktor-stream`) |
+| **Adaptor (`*-adaptor-*`)** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd`, `fraktor-remote-adaptor-std`, `fraktor-remote-adaptor-tokio` | Corresponding `*-port` crate and the target runtime or codec crate | `std` (except `deflate`, which is `no_std` + `alloc`) |
+| **Public facade / bundle** | `fraktor-actor`, `fraktor-stream`, `fraktor-remote` | Kernels and ports with feature-selected actor and remote adaptors or all stream adaptors | Optional `std` for actors and remoting, required for streams |
 
 ## Why each layer exists
 
@@ -34,7 +34,9 @@ Adaptor crates implement `*-port` traits for a concrete host environment or code
 
 ### Public facade bundles
 
-Facade crates (`fraktor-actor`, `fraktor-stream`) wire a kernel together with adaptors so applications have a single entry point for normal `std` or Tokio builds. `fraktor-actor` selects its actor adaptors through features (`std`, `tokio`). `fraktor-stream` links all three stream adaptors unconditionally. `fraktor-actor` defines the binary's execution host with `define_execution_host!` and declares `links = "fraktor_actor_execution_host"`. Cargo compares `links` values only among packages that declare one, so the declaration stops two `fraktor-actor` builds from being linked together. It does not stop a crate without that declaration from defining a second host. With two host definitions, the binary either fails to link on the duplicate symbol or links one of them.
+Facade crates (`fraktor-actor`, `fraktor-stream`, `fraktor-remote`) wire a kernel together with adaptors so applications have a single entry point for normal `std` or Tokio builds. `fraktor-actor` selects its actor adaptors through features (`std`, `tokio`). `fraktor-stream` links all three stream adaptors unconditionally. `fraktor-actor` defines the binary's execution host with `define_execution_host!` and declares `links = "fraktor_actor_execution_host"`. Cargo compares `links` values only among packages that declare one, so the declaration stops two `fraktor-actor` builds from being linked together. It does not stop a crate without that declaration from defining a second host. With two host definitions, the binary either fails to link on the duplicate symbol or links one of them.
+
+`fraktor-remote` enables the standard TCP adaptor by default. Its `tokio` feature also enables `std`, so both bundles are available. Disabling both features leaves neither bundle exported.
 
 ## Dependency direction
 
@@ -42,7 +44,7 @@ Dependencies always point inward toward `*-port` and `*-domain`, and never from 
 
 ```text
                  +-------------------+
-                 |  Public Facade    |  (fraktor-actor, fraktor-stream)
+                 |  Public Facade    |  (fraktor-actor, fraktor-stream, fraktor-remote)
                  +---------+---------+
                     /             \
                    v               v
@@ -65,7 +67,7 @@ Cross-subsystem dependencies follow the same rule:
 - `fraktor-stream-kernel` depends on `fraktor-actor-kernel`, `fraktor-actor-port`, `fraktor-stream-port`, and `fraktor-stream-kernel-domain`.
 - `fraktor-stream-typed` depends on `fraktor-actor-kernel`, `fraktor-actor-typed`, and `fraktor-stream-kernel`, connecting typed actors to stream stages.
 - `fraktor-remote-kernel` depends on `fraktor-remote-port`, `fraktor-remote-kernel-domain`, and `fraktor-actor-kernel-domain`, keeping the remote protocol sans-IO.
-- Testkits (`fraktor-testkit`, `fraktor-testkit-typed`, `fraktor-stream-testkit`) sit outside production crates so test-only helpers never leak into production builds.
+- Testkits (`fraktor-testkit`, `fraktor-testkit-typed`, `fraktor-stream-testkit`, and `fraktor-remote-testkit`) sit outside production crates so test-only helpers never leak into production builds.
 
 ## `no_std` vs `std` boundaries
 

@@ -12,19 +12,19 @@ use crate::{paths, position::Position, remediation::Remediation, run_error::RunE
 
 pub(crate) const ID: &str = "package-cohesion";
 pub(crate) const HELP: &str = "Group related files into a cohesive `<name>/` submodule with a `<name>.rs` entry point, migrate all callers directly with zero backward-compatibility re-export shims, and tighten or remove the corresponding row in `tools/syn-check/cohesion.lock`.";
-const LOCK: &str = "tools/syn-check/cohesion.lock";
+pub(crate) const LOCK: &str = "tools/syn-check/cohesion.lock";
 /// The Rust files of each locked directory of the checkout this checker was built from.
 const BASE_FILES: &[(&str, &str)] = include!(concat!(env!("OUT_DIR"), "/base_files.rs"));
 
 type Key = (PathBuf, String);
 
 #[derive(Clone, Copy)]
-struct Row {
+pub(crate) struct Row {
   cap: u32,
-  issue: Option<u32>,
+  pub(crate) issue: Option<u32>,
 }
 
-type Rows = BTreeMap<Key, Row>;
+pub(crate) type Rows = BTreeMap<Key, Row>;
 
 /// The rows a scan is judged against, and the files the base had in each locked directory.
 struct Ratchet {
@@ -40,7 +40,7 @@ struct Measure {
   leaves: BTreeMap<PathBuf, BTreeSet<String>>,
 }
 
-fn read_rows(path: &Path) -> Result<Rows, RunError> {
+pub(crate) fn read_rows(path: &Path) -> Result<Rows, RunError> {
   let text = fs::read_to_string(path).map_err(|error| RunError::Io(path.into(), error))?;
   parse(&text)
 }

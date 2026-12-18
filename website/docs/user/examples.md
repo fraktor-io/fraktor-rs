@@ -2,7 +2,7 @@
 
 English | [日本語](examples.ja.md)
 
-The `fraktor-examples` workspace crate (`examples/`) provides runnable examples covering typed actors, classic actors, reactive streams, execution adaptors, custom ports, `no_std` builds, and testkits.
+The `fraktor-examples` workspace crate (`examples/`) has 72 runnable examples covering typed and classic actors, reactive streams, execution adaptors, and custom ports. The `no_std` library checks and integration tests follow the tables.
 
 ## How to run examples
 
@@ -64,6 +64,10 @@ cargo test -p fraktor-examples
 | `typed_receptionist` | Register services and subscribe to listings | Applied |
 | `typed_routers` | Route messages through pools and groups | Applied |
 | `typed_iot_tutorial` | Multi-level IoT hierarchy (`IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, `DeviceGroupQuery`) | Applied |
+| `typed_scheduler` | Schedule a message with `ActorContext::schedule_once` | Applied |
+| `typed_receive_timeout` | Set and cancel a receive timeout | Applied |
+| `typed_graceful_stop` | Wait for a worker to terminate before stopping its parent | Applied |
+| `typed_coordinated_shutdown` | Register cancellable shutdown tasks | Applied |
 
 ## Classic actor examples
 
@@ -92,6 +96,16 @@ cargo test -p fraktor-examples
 | `classic_fault_handling_sample` | End-to-end fault-handling sample (`Listener`, `Worker`, `CounterService`, `Counter`, `Storage`) | Practical |
 | `classic_mini_rate_limiter` | Rate limiter actor with token replenishment and rejection | Applied |
 | `classic_custom_routing_logic` | Custom `RoutingLogic` (`RedundancyRoutingLogic`) | Advanced |
+| `classic_dispatcher_selection` | Select a dispatcher with `Props::with_dispatcher` | Applied |
+| `classic_mailbox_selection` | Select a mailbox with `Props::with_mailbox` | Applied |
+| `classic_logging` | Check log events with `EventFilter` | Applied |
+| `classic_aggregator` | Collect hotel quotes until a timeout | Applied |
+| `classic_per_session_child` | Create a child for each session | Applied |
+| `classic_pipe_to` | Send storage replies with `AskFuture::pipe_to` | Applied |
+| `classic_tail_chopping` | Try a backup replica when the primary is slow | Applied |
+| `classic_iot_tutorial` | Manage devices in groups | Applied |
+| `classic_mini_bank_account` | Keep an account balance in memory | Applied |
+| `classic_mini_chatroom` | Handle chat sessions | Applied |
 
 ## Stream examples
 
@@ -101,14 +115,22 @@ cargo test -p fraktor-examples
 | `stream_materializer_attributes_sample` | `StreamMaterializer`, `Attributes`, materialized value composition, fusing and async boundaries | Beginner |
 | `stream_custom_graph_stage_sample` | Custom `StageLogic` (`InHandler` and `OutHandler`), `GraphInterpreter`, `DetacherLogic` | Intermediate |
 
-## Adaptors, ports, and `no_std`
+## Adaptors and ports
 
 | Example | Topic | Command |
 | :--- | :--- | :--- |
 | `adaptor_std_hello` | Standard-library adaptor (`fraktor-actor-adaptor-std`) with `tell` and synchronous `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
 | `adaptor_tokio_hello` | Tokio adaptor (`fraktor-actor-adaptor-tokio`) with `spawn_system` and async `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | Custom `fraktor-actor-port` virtual clock and manual drive loop | `cargo run -p fraktor-examples --example custom_port_minimal` |
-| `no_std_minimal` | `no_std` + `alloc` embedded library check and host test | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
+
+## Check the `no_std` library
+
+`no_std_minimal` is a library module in `examples/src/no_std_minimal.rs`. Check the library for the embedded target, then run its integration tests on the host.
+
+```sh
+cargo check -p fraktor-examples --lib --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
 
 ## Integration test examples (`examples/tests/`)
 

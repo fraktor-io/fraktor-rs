@@ -2,7 +2,7 @@
 
 [English](examples.md) | 日本語
 
-ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、実行アダプター、独自ポート、`no_std` ビルド、テストキットを網羅する実行可能サンプルが収められています。
+ワークスペースクレート `fraktor-examples`（`examples/`）には、型付きアクター、クラシックアクター、リアクティブストリーム、実行アダプター、独自ポートを扱う実行可能なサンプルが 72 個あります。表の後に `no_std` ライブラリの確認方法と統合テストを紹介します。
 
 ## サンプルの実行方法
 
@@ -64,6 +64,10 @@ cargo test -p fraktor-examples
 | `typed_receptionist` | サービスの登録と一覧の購読 | 応用 |
 | `typed_routers` | プールとグループによるルーティング | 応用 |
 | `typed_iot_tutorial` | 多段 IoT 階層（`IotSupervisor`、`Device`、`DeviceGroup`、`DeviceManager`、`DeviceGroupQuery`） | 応用 |
+| `typed_scheduler` | `ActorContext::schedule_once` でメッセージ送信を予約する | 応用 |
+| `typed_receive_timeout` | 受信タイムアウトを設定・解除する | 応用 |
+| `typed_graceful_stop` | ワーカーの終了を待って親を停止する | 応用 |
+| `typed_coordinated_shutdown` | キャンセル可能な終了タスクを登録する | 応用 |
 
 ## クラシックアクターのサンプル
 
@@ -92,6 +96,16 @@ cargo test -p fraktor-examples
 | `classic_fault_handling_sample` | エンドツーエンド障害回復アプリ（`Listener`、`Worker`、`CounterService`、`Counter`、`Storage`） | 実践 |
 | `classic_mini_rate_limiter` | トークン補充と超過拒否を行うレートリミッター | 応用 |
 | `classic_custom_routing_logic` | 独自の `RoutingLogic`（`RedundancyRoutingLogic`） | 上級 |
+| `classic_dispatcher_selection` | `Props::with_dispatcher` でディスパッチャーを選ぶ | 応用 |
+| `classic_mailbox_selection` | `Props::with_mailbox` でメールボックスを選ぶ | 応用 |
+| `classic_logging` | `EventFilter` でログイベントを確認する | 応用 |
+| `classic_aggregator` | タイムアウトまでホテルの見積もりを集める | 応用 |
+| `classic_per_session_child` | セッションごとに子を作る | 応用 |
+| `classic_pipe_to` | `AskFuture::pipe_to` でストレージの応答を送る | 応用 |
+| `classic_tail_chopping` | 応答が遅いときに予備のレプリカへ問い合わせる | 応用 |
+| `classic_iot_tutorial` | デバイスをグループ単位で管理する | 応用 |
+| `classic_mini_bank_account` | 口座残高をメモリ上で管理する | 応用 |
+| `classic_mini_chatroom` | チャットセッションを処理する | 応用 |
 
 ## ストリームのサンプル
 
@@ -101,14 +115,22 @@ cargo test -p fraktor-examples
 | `stream_materializer_attributes_sample` | `StreamMaterializer`、`Attributes`、マテリアライズ値合成、フュージングと非同期境界 | 初級 |
 | `stream_custom_graph_stage_sample` | 独自の `StageLogic`（`InHandler` / `OutHandler`）、`GraphInterpreter`、`DetacherLogic` | 中級 |
 
-## アダプター・ポート・`no_std`
+## アダプターとポート
 
 | サンプル | 内容 | 実行コマンド |
 | :--- | :--- | :--- |
 | `adaptor_std_hello` | 標準ライブラリアダプター（`fraktor-actor-adaptor-std`）での `tell` と同期 `ask` | `cargo run -p fraktor-examples --example adaptor_std_hello` |
 | `adaptor_tokio_hello` | Tokio アダプター（`fraktor-actor-adaptor-tokio`）での `spawn_system` と非同期 `.await` | `cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio` |
 | `custom_port_minimal` | 仮想クロックと手動駆動ループによる独自 `fraktor-actor-port` 実装 | `cargo run -p fraktor-examples --example custom_port_minimal` |
-| `no_std_minimal` | `no_std` + `alloc` 組み込みチェックとホストテスト | `cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf`<br>`cargo test -p fraktor-examples --test integration no_std_minimal_test::` |
+
+## `no_std` ライブラリの確認
+
+`no_std_minimal` は `examples/src/no_std_minimal.rs` にあるライブラリモジュールです。組み込みターゲット向けにライブラリをチェックし、ホスト上で統合テストを実行します。
+
+```sh
+cargo check -p fraktor-examples --lib --no-default-features --target thumbv7em-none-eabihf
+cargo test -p fraktor-examples --test integration no_std_minimal_test::
+```
 
 ## 統合テスト形式のサンプル（`examples/tests/`）
 

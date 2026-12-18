@@ -14,14 +14,23 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Lazy and future stages (`LazySource.scala`, `Sinks.scala`).
+//! Lazy, future and resource stages (`LazySource.scala`, `Sinks.scala`,
+//! `UnfoldResourceSourceAsync.scala`, `AggregateWithBoundary.scala`).
 
+mod aggregate_with_boundary_stage;
+mod detached_task;
 mod eager_future_sink;
 mod lazy_source;
+mod unfold_resource_source_async;
 
+#[cfg(test)]
+mod lazy_future_unfold_mbt_test;
 #[cfg(test)]
 #[path = "lazy_future_unfold_test.rs"]
 mod tests;
 
+pub use aggregate_with_boundary_stage::AggregateWithBoundaryStage;
+use detached_task::DetachedTask;
 pub use eager_future_sink::{EagerFutureSink, EagerInnerSink};
 pub use lazy_source::{LazyInnerSource, LazySource};
+pub use unfold_resource_source_async::UnfoldResourceSourceAsync;
