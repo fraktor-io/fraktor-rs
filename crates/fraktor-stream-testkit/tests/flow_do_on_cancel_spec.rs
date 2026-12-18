@@ -28,7 +28,7 @@ use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
-  operators::{DoOnCancelStage, FlowStage, MapStage, OnCompleteSink},
+  operators::{sink::OnCompleteSink, DoOnCancelStage, FlowStage, MapStage},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, OutHandler, StageContext, StageLogic},
 };

@@ -31,7 +31,8 @@ use fraktor_stream_kernel::{
     stage::{CreateContext, MaterializationEnv},
   },
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeProbe, TestPromise};
+use fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe;
+use fraktor_stream_testkit::testkit::TestPromise;
 use serde::Deserialize;
 
 #[derive(Deserialize)]

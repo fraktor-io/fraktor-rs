@@ -2,8 +2,5 @@ crates/fraktor-actor-kernel/src/kernel/actor - 44 #1082
 crates/fraktor-actor-kernel/src/kernel/actor actor 7 #1082
 crates/fraktor-actor-kernel/src/kernel/actor/actor_system - 24 #1082
 crates/fraktor-actor-kernel/src/kernel/dispatch - 39 #1082
-crates/fraktor-actor-kernel/src/kernel/routing - 32 #1082
 crates/fraktor-stream-kernel/src/kernel/graph_ops - 41 #1083
-crates/fraktor-stream-kernel/src/kernel/operators - 31 #1083
 crates/fraktor-testkit/src/test_kit test 6 #1084
-crates/fraktor-testkit-typed/src/behavior_test_kit - 34 #1084

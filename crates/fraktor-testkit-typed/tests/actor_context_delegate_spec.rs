@@ -30,7 +30,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
-  behavior_test_kit::{BehaviorTestKit, StubbedActorContext},
+  behavior_test_kit::{stubbed::StubbedActorContext, BehaviorTestKit},
   FishingOutcome,
 };
 
