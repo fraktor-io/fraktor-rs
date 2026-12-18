@@ -27,7 +27,10 @@ extern crate fraktor_actor;
 use std::{sync::Arc, time::Duration};
 
 use fraktor_stream_kernel::{
-  async_time::{ManualClock, SharedClock, StageTimerRegistry, ThrottleMode::Shaping, ThrottleStage},
+  async_time::{
+    throttle::{ThrottleMode::Shaping, ThrottleStage},
+    ManualClock, SharedClock, StageTimerRegistry,
+  },
   kernel::{error::StreamError, io::IllegalArgumentError},
 };
 use fraktor_stream_testkit::testkit::AsyncTimeProbe;

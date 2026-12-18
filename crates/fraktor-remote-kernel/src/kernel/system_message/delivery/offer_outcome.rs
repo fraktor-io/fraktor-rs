@@ -18,7 +18,7 @@
 
 use fraktor_remote_kernel_domain::system_message::SeqNo;
 
-use super::SystemMessageEnvelope;
+use crate::kernel::system_message::SystemMessageEnvelope;
 
 /// Result of offering a system message to [`super::SystemMessageDelivery::offer`].
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]

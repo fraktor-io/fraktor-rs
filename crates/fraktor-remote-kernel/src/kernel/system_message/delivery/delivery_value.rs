@@ -24,9 +24,8 @@ use alloc::{
 
 use fraktor_remote_kernel_domain::system_message::{DeliveryPhase, DeliveryWindow, ReplyKind, SeqNo};
 
-use super::{
-  AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome, SystemMessageEnvelope, SystemMessageReply,
-};
+use super::{AdmittedReply, DeliveryCallback, DeliveryDecision, OfferOutcome};
+use crate::kernel::system_message::{SystemMessageEnvelope, SystemMessageReply};
 
 /// Sans-IO outbound state machine for Artery reliable system-message delivery.
 ///
