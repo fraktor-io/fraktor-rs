@@ -4004,9 +4004,18 @@
     ],
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
   },
+  "watcher-termination": {
+    "mbt": [
+      "watcher-termination"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/watcher_termination.qnt#invariant"
+    ],
+    "scope": "RemoteWatcher::terminated removes all observers of the target, forwards confirmation once per observer and suppresses notifications on address loss. The replay checks effects, active bindings and watch counts across two nodes."
+  },
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
-    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+    "reason": "Issue #464 tracks the remaining heartbeat, detector, statistics and RemoteDeathWatch coordinator scenarios. The termination replay covers the direct RemoteWatcher call."
   },
   "stream-scan-async": {
     "mbt": [

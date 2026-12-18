@@ -4331,7 +4331,7 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_hea
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::recover_reachable(&mut self, address: &Address) -> Option<RecoveryDecision>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stop(&mut self)	remote-watcher-runtime
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	watcher-termination
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::unwatch_remote(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> (ReentrancyDecision, bool, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remote(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> (ReentrancyDecision, Vec<WatcherEffect>)	remote-watcher-runtime
