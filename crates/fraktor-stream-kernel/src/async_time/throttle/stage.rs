@@ -25,10 +25,8 @@ use fraktor_stream_kernel_domain::{
   supervision::SupervisionOutcome,
 };
 
-use super::{
-  protocol_failure, RateExceededError, SharedClock, StageTimerRegistry, StageTimers, ThrottleMode, TimerHandler,
-  TimerKey,
-};
+use super::{RateExceededError, ThrottleMode};
+use crate::async_time::{protocol_failure, SharedClock, StageTimerRegistry, StageTimers, TimerHandler, TimerKey};
 use crate::kernel::{
   error::StreamError,
   io::IllegalArgumentError,

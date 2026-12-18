@@ -33,7 +33,10 @@ use std::{
 };
 
 use fraktor_stream_kernel::{
-  async_time::{ManualClock, SharedClock, StageTimerRegistry, ThrottleMode, ThrottleStage},
+  async_time::{
+    throttle::{ThrottleMode, ThrottleStage},
+    ManualClock, SharedClock, StageTimerRegistry,
+  },
   kernel::{
     attributes::Attributes,
     error::StreamError,

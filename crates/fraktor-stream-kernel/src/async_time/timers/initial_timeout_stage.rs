@@ -14,65 +14,60 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Initial delay operator (`Timers.DelayInitial`, `Timers.scala:211-236`).
+//! Initial timeout operator (`Timers.Initial`, `Timers.scala:54-82`).
 
 use alloc::{boxed::Box, vec};
 use core::time::Duration;
 
-use super::{protocol_failure, StageTimerRegistry, TimerHandler, TimerKey};
+use super::{StreamTimeoutError, StreamTimeoutKind};
+use crate::async_time::{protocol_failure, PullUpstream, StageTimerRegistry, TimerHandler, TimerKey};
 use crate::kernel::{
   error::StreamError,
   shape::{InletId, OutletId},
-  stage::{InHandler, OutHandler, StageContext, StageLogic},
+  stage::{InHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
 };
 
 const IN: InletId = InletId::new(0);
 const OUT: OutletId = OutletId::new(0);
 
-struct DelayIn;
+struct InitialIn {
+  initial_has_passed: Arc<LockCell<bool>>,
+}
 
-impl InHandler for DelayIn {
+impl InHandler for InitialIn {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let element = cx.grab_any(IN).ok_or_else(|| StreamError::from_message("initial delay: no element to grab"))?;
+    self.initial_has_passed.with(|passed| *passed = true);
+    let element = cx.grab_any(IN).ok_or_else(|| StreamError::from_message("initial timeout: no element to grab"))?;
     cx.push_any(OUT, element).map_err(protocol_failure)
   }
 }
 
-struct DelayGate {
-  open: Arc<LockCell<bool>>,
+struct InitialTimer {
+  timeout: Duration,
+  initial_has_passed: Arc<LockCell<bool>>,
 }
 
-impl OutHandler for DelayGate {
-  fn on_pull(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    if self.open.with(|open| *open) {
-      cx.pull(IN).map_err(protocol_failure)?;
-    }
-    Ok(())
-  }
-}
-
-impl TimerHandler for DelayGate {
+impl TimerHandler for InitialTimer {
   fn on_timer(&mut self, cx: &mut StageContext<'_>, _key: TimerKey) -> Result<(), StreamError> {
-    self.open.with(|open| *open = true);
-    if cx.is_available_out(OUT) {
-      cx.pull(IN).map_err(protocol_failure)?;
+    if !self.initial_has_passed.with(|passed| *passed) {
+      cx.fail_stage(StreamError::from_error(StreamTimeoutError::new(StreamTimeoutKind::Initial, self.timeout)));
     }
     Ok(())
   }
 }
 
-/// Holds back demand until `delay` has passed since the stage started (`initialDelay`).
+/// Fails the stream when its first element does not pass within `timeout` (`initialTimeout`).
 #[derive(Clone, Copy)]
-pub struct InitialDelayStage {
-  delay: Duration,
+pub struct InitialTimeoutStage {
+  timeout: Duration,
 }
 
-impl InitialDelayStage {
-  /// Creates the operator with `delay`.
+impl InitialTimeoutStage {
+  /// Creates the operator with `timeout`.
   #[must_use]
-  pub const fn new(delay: Duration) -> Self {
-    Self { delay }
+  pub const fn new(timeout: Duration) -> Self {
+    Self { timeout }
   }
 
   /// Builds the stage at `stage_id`, wired to `in_conn` and `out_conn`, with its timer in
@@ -85,23 +80,18 @@ impl InitialDelayStage {
     out_conn: usize,
     registry: &StageTimerRegistry,
   ) -> StageLogic {
-    let open = Arc::new(LockCell::new(false));
+    let passed = Arc::new(LockCell::new(false));
     let mut logic = StageLogic::new(vec![in_conn], vec![out_conn]);
-    logic.set_label("DelayTimer");
+    logic.set_label("InitialTimeout");
     let timers = registry.stage_timers(stage_id);
-    let delay = self.delay;
-    let start_open = open.clone();
+    let timeout = self.timeout;
     logic.set_pre_start(move |_cx| {
-      if delay.is_zero() {
-        start_open.with(|open| *open = true);
-      } else {
-        timers.schedule_once(TimerKey::STAGE, delay);
-      }
+      timers.schedule_once(TimerKey::STAGE, timeout);
       Ok(())
     });
-    logic.set_in_handler(IN.index(), Box::new(DelayIn));
-    logic.set_out_handler(OUT.index(), Box::new(DelayGate { open: open.clone() }));
-    registry.install(&mut logic, stage_id, Box::new(DelayGate { open }));
+    logic.set_in_handler(IN.index(), Box::new(InitialIn { initial_has_passed: passed.clone() }));
+    logic.set_out_handler(OUT.index(), Box::new(PullUpstream));
+    registry.install(&mut logic, stage_id, Box::new(InitialTimer { timeout, initial_has_passed: passed }));
     logic
   }
 }
