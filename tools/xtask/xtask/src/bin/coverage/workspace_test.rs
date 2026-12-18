@@ -124,3 +124,62 @@ fn verify_workspace_results_rejects_incomplete_or_mismatched_launches() {
 
   fs::remove_dir_all(root).unwrap();
 }
+
+fn build_events(artifacts: &[(&str, &Path)]) -> String {
+  let mut events: Vec<String> = artifacts
+    .iter()
+    .map(|(package, exe)| {
+      serde_json::json!({
+        "reason": "compiler-artifact",
+        "package_id": package,
+        "features": [],
+        "profile": {"test": true},
+        "target": {"kind": ["lib"], "name": package.replace('-', "_")},
+        "executable": exe,
+      })
+      .to_string()
+    })
+    .collect();
+  events.push(serde_json::json!({"reason": "build-finished", "success": true}).to_string());
+  events.join("\n")
+}
+
+fn workspace_metadata(packages: &[&str]) -> Value {
+  let packages: Vec<Value> = packages
+    .iter()
+    .map(|name| {
+      serde_json::json!({
+        "id": name,
+        "name": name,
+        "targets": [{"kind": ["lib"], "name": name.replace('-', "_"), "test": true}],
+      })
+    })
+    .collect();
+  serde_json::json!({ "packages": packages })
+}
+
+#[test]
+fn plan_accepts_a_build_without_the_unmapped_port_crate() {
+  let root = temp_dir("plan-port");
+  let demo = root.join("demo-bin");
+  fs::write(&demo, "").unwrap();
+  let events = build_events(&[("demo", &demo)]);
+
+  let expected = plan(&events, &workspace_metadata(&["demo", "fraktor-remote-port"])).expect("port crate is not built");
+
+  assert_eq!(expected, BTreeSet::from([demo.canonicalize().unwrap()]));
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn plan_still_requires_every_measured_test_target() {
+  let root = temp_dir("plan-missing");
+  let demo = root.join("demo-bin");
+  fs::write(&demo, "").unwrap();
+  let events = build_events(&[("demo", &demo)]);
+
+  let error = plan(&events, &workspace_metadata(&["demo", "other"])).unwrap_err();
+
+  assert!(error.to_string().contains(r#"missing Cargo target "other""#), "{error}");
+  fs::remove_dir_all(root).unwrap();
+}

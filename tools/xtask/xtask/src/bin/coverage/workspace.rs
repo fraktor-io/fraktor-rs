@@ -18,6 +18,10 @@ use std::{
 };
 
 const RUNNER_ENV: &str = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER";
+/// Bodiless traits and derives get no coverage mappings, so `llvm-cov`
+/// rejects this crate's test binary. Its source is outside the report anyway.
+const UNMAPPED: &str = "fraktor-remote-port";
+const TEST: [&str; 6] = ["test", "--locked", "--workspace", "--exclude", UNMAPPED, "--tests"];
 
 pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
   let status = Command::new(rustc)
@@ -94,6 +98,9 @@ fn plan(events: &str, metadata: &Value) -> Result<BTreeSet<PathBuf>> {
     return Err("incomplete Cargo build".into());
   }
   for package in metadata["packages"].as_array().ok_or("missing packages")? {
+    if package["name"] == UNMAPPED {
+      continue;
+    }
     let id = package["id"].to_string();
     for target in package["targets"].as_array().ok_or("missing targets")? {
       if target["test"] != true || target["kind"][0] == "custom-build" {
@@ -149,7 +156,7 @@ fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
   let cli = env::current_exe()?;
   let mut cargo = Command::new("cargo");
   cargo
-    .args(["test", "--locked", "--workspace", "--tests"])
+    .args(TEST)
     .env("CARGO_TARGET_DIR", target)
     .env("RUSTC_WORKSPACE_WRAPPER", &cli)
     .env("COVERAGE_RAW", raw)
@@ -164,7 +171,7 @@ fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
   let expected = plan(str::from_utf8(&build.stdout)?, metadata)?;
   let mut tests = Command::new("cargo");
   tests.envs(cargo.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))));
-  let output = tests.args(["test", "--locked", "--workspace", "--tests"]).output()?;
+  let output = tests.args(TEST).output()?;
   fs::write("diagnostics/tests.log", &output.stdout)?;
   fs::write("diagnostics/tests.stderr", &output.stderr)?;
   verify_workspace_results(output.status.success(), raw, &expected)
@@ -200,7 +207,7 @@ pub(super) fn verify_scope(lines: &super::report::Coverage) -> Result<()> {
   let mut roots = BTreeSet::new();
   for package in metadata["packages"].as_array().ok_or("missing packages")? {
     let name = package["name"].as_str().ok_or("missing name")?;
-    if matches!(name, "fraktor-examples" | "fraktor-remote-port") {
+    if matches!(name, "fraktor-examples" | UNMAPPED) {
       continue;
     }
     let src =

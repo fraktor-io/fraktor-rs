@@ -8,6 +8,7 @@ mod lock_callback;
 mod mod_file;
 mod module_examples;
 mod module_wiring;
+mod no_compat_shim;
 mod port_adaptor_boundary;
 mod rustdoc;
 mod tell_self_sender;
@@ -32,5 +33,6 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(inline_qualified_path::InlineQualifiedPath),
     Box::new(internal_pub_fn::InternalPubFn),
     Box::new(tell_self_sender::TellSelfSender),
+    Box::new(no_compat_shim::NoCompatShim),
   ]
 }

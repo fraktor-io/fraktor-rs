@@ -220,3 +220,128 @@ fn from_string_reads_numeric_uid_and_preserves_equality_and_serialization_format
   assert_eq!(child_of_uid.uid(), 0);
   assert_eq!(child_of_uid.to_serialization_format(), "pekko://system@host:2552/user/a/b");
 }
+
+// Pekko v2.0.0 does not promise that every parsed path renders back to an equal
+// path (#1069). `AddressFromURIString.unapply` (Address.scala:191-203) takes the
+// system name from `URI.getUserInfo`, which decodes %-escapes, and
+// `Address.toString` (Address.scala:88-95) appends that name with no escaping.
+// A `#uid` element with no name becomes a child named "" (`ActorPath./`,
+// ActorPath.scala:367-370, with `ActorCell.splitNameAndUid`), which renders as
+// its parent. The expected sets below were measured with `java.net.URI`.
+
+fn reparsed(path: &ActorPath) -> Option<ActorPath> {
+  ActorPath::from_string(&path.to_string())
+}
+
+#[test]
+fn the_fuzzed_input_parses_and_renders_a_system_name_that_does_not_parse_again() {
+  let path = ActorPath::from_string("k://eeeA;+-A:+%fe%0e!!@l:0").expect("Pekko accepts the fuzzed input");
+  let address = path.root().address();
+  assert_eq!(address.system(), "eeeA;+-A:+\u{FFFD}\u{0E}!!");
+  assert_eq!(address.host(), Some("l"));
+  assert_eq!(address.port(), Some(0));
+  assert_eq!(path.to_string(), "k://eeeA;+-A:+\u{FFFD}\u{0E}!!@l:0/");
+  assert!(reparsed(&path).is_none(), "the raw control character is not legal user info");
+}
+
+#[test]
+fn an_escaped_ascii_system_character_round_trips_only_when_user_info_holds_it_raw() {
+  let mut round_trip = Vec::new();
+  let mut reparse_none = Vec::new();
+  let mut reparse_different = Vec::new();
+  for byte in 0_u8..0x80 {
+    let input = format!("k://s%{byte:02X}s@h:1/a");
+    let path = ActorPath::from_string(&input).unwrap_or_else(|| panic!("Pekko accepts {input}"));
+    assert_eq!(path.root().address().system(), format!("s{}s", char::from(byte)));
+    match reparsed(&path) {
+      | Some(again) if again == path => round_trip.push(byte),
+      | Some(_) => reparse_different.push(byte),
+      | None => reparse_none.push(byte),
+    }
+  }
+  let raw_user_info: Vec<u8> =
+    (0_u8..0x80).filter(|byte| byte.is_ascii_alphanumeric() || b"!$&'()*+,-.:;=_~".contains(byte)).collect();
+  assert_eq!(round_trip, raw_user_info);
+  assert_eq!(reparse_different, b"#/?".to_vec());
+  let reparse_none_expected: Vec<u8> =
+    (0_u8..0x80).filter(|byte| !raw_user_info.contains(byte) && !b"#/?".contains(byte)).collect();
+  assert_eq!(reparse_none, reparse_none_expected);
+}
+
+#[test]
+fn an_escaped_non_ascii_system_character_round_trips_unless_it_is_a_control_or_space_character() {
+  for (escape, round_trips) in [
+    ("%C2%85", false),
+    ("%C2%A0", false),
+    ("%E2%80%A8", false),
+    ("%E3%80%80", false),
+    ("%E2%80%8B", true),
+    ("%C2%AD", true),
+  ] {
+    let input = format!("k://s{escape}s@h:1/a");
+    let path = ActorPath::from_string(&input).unwrap_or_else(|| panic!("Pekko accepts {input}"));
+    let expected = if round_trips { Some(path.clone()) } else { None };
+    assert_eq!(reparsed(&path), expected, "{input} renders as {path}");
+  }
+}
+
+#[test]
+fn a_decoded_separator_in_the_system_name_renders_a_different_path() {
+  let slash = ActorPath::from_string("k://s%2Fx@h:1/a").expect("Pekko accepts an escaped slash in user info");
+  assert_eq!(slash.to_string(), "k://s/x@h:1/a");
+  let again = reparsed(&slash).expect("the rendering reads as a local path");
+  assert_eq!(again.root().address().system(), "s");
+  assert_eq!(again.root().address().host(), None);
+  assert_eq!(again.elements(), vec![String::from("x@h:1"), String::from("a")]);
+
+  let query = ActorPath::from_string("k://s%3Fx@h:1/a").expect("Pekko accepts an escaped question mark in user info");
+  assert_eq!(query.to_string(), "k://s?x@h:1/a");
+  assert_eq!(reparsed(&query).expect("the rendering reads as a local root").to_string(), "k://s/");
+}
+
+#[test]
+fn an_escaped_percent_sign_decodes_one_level_per_parse() {
+  let twice = ActorPath::from_string("k://%252541@h:1/a").expect("Pekko accepts an escaped percent sign");
+  assert_eq!(twice.root().address().system(), "%2541");
+  let once = reparsed(&twice).expect("the rendering holds a well-formed escape");
+  assert_eq!(once.root().address().system(), "%41");
+  let plain = reparsed(&once).expect("the rendering holds a well-formed escape");
+  assert_eq!(plain.root().address().system(), "A");
+  assert_eq!(reparsed(&plain), Some(plain));
+}
+
+#[test]
+fn a_uid_element_with_no_name_renders_as_its_parent() {
+  let path = ActorPath::from_string("k://s/user/#5").expect("Pekko accepts a uid with no name");
+  assert_eq!(path.name(), "");
+  assert_eq!(path.uid(), 5);
+  assert_eq!(path.to_string(), "k://s/user/");
+  let again = reparsed(&path).expect("the rendering parses");
+  assert_eq!(again, built_from("k", "s", &["user"]));
+  assert_ne!(again, path);
+}
+
+#[test]
+fn a_well_formed_path_renders_to_an_equal_path() {
+  for input in [
+    "pekko://mysys/",
+    "pekko://mysys",
+    "pekko://mysys/user/a/b",
+    "pekko://my-sys_1@host.example:2552/user/a%20b/c#7",
+    "pekko://sys@127.0.0.1:0/user",
+    "pekko://sys@[::1]:65535/user",
+    "pekko://sys@h:00/user",
+    "PEKKO://a.b:c;d&e=f+g$h,i!j~k*l'm(n)o@h:1/user/-_.*$+:@&=,!~';",
+    "k://s%C3%A9@h:1/a",
+    "k://s%fe@h:1/a",
+    "k://s\u{00E9}@h:1/a",
+  ] {
+    let path = ActorPath::from_string(input).unwrap_or_else(|| panic!("{input} parses"));
+    assert_eq!(reparsed(&path), Some(path.clone()), "{input} renders as {path}");
+  }
+}
+
+fn built_from(protocol: &str, system: &str, names: &[&str]) -> ActorPath {
+  let root = ActorPath::from_root(RootActorPath::new(Address::new(protocol, system)));
+  names.iter().fold(root, |path, name| path.with_child(name))
+}

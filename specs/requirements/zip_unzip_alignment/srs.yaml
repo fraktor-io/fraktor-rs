@@ -14,7 +14,7 @@ requirements:
 - id: SRS-ZUA-001
   parent: SRS-ZUA-000
   title: Zip・ZipAll の全入力揃い条件と両側完了条件
-  description: Zip は全入力要素が揃ったときのみ放出し、ZipAll は双方の入力が完了するまでデフォルト補完で継続すること。
+  description: Zip は全入力要素が揃ったときのみ放出し、ZipAll は双方の入力が完了するまでデフォルト補完で継続し、双方の完了後は次の下流 pull で完了すること。
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1293-1362
