@@ -15,11 +15,13 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence,
-  MainCadenceFault, MainPushConcurrency, MainPushFault, Policy, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL,
-  MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS,
-  SMOKE_RUNNER, SONAR, TESTS,
+  accepts_workflow, action_allowed,
+  contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES},
+  main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
+  MainPushConcurrency, MainPushFault, Policy, CARGO_JOBS, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
+  FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
+  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
+  TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -246,6 +248,14 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   issue_readers(&ci, &caller)?;
+  let selector = &ci["jobs"]["pr-ci-jobs"];
+  let steps = selector["steps"].as_array().ok_or("missing CI selector steps")?;
+  if selector.get("continue-on-error").is_some()
+    || selector["timeout-minutes"] != SELECTOR_TIMEOUT_MINUTES
+    || digest(&json!(&steps[steps.len().saturating_sub(4)..])) != DRAFT_READINESS
+  {
+    return Err("Draft routing changed in ci.yml".into());
+  }
   main_cadence(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
@@ -297,14 +307,16 @@ fn validate(needs: Option<Value>) -> Check {
     if name == "ignored-tests.yml" {
       ignored_tests(&doc)?;
     }
+    ready_job(name, &doc)?;
     main_push_concurrency(name, &doc)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
+    draft_routing(name, &doc)?;
   }
-  for name in EVENTS.iter().map(|(file, _)| *file).chain(["ignored-tests.yml"]) {
+  for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
       return Err(format!("missing {name}").into());
     }
@@ -423,6 +435,42 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   }
   if readers != ISSUE_READERS {
     return Err(format!("lock-issues runs in jobs {readers:?}, expected {ISSUE_READERS:?}").into());
+  }
+  Ok(())
+}
+
+fn ready_job(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
+    let jobs = doc["jobs"].as_object().ok_or_else(error)?;
+    let job = jobs.get(expected.job).ok_or_else(error)?;
+    if jobs.len() != 1
+      || doc["name"] != expected.workflow
+      || job["name"].as_str().unwrap_or(expected.job) != expected.check
+      || digest(&doc["on"]) != expected.triggers
+      || job["if"] != READY_IF
+    {
+      return Err(error().into());
+    }
+  }
+  Ok(())
+}
+
+fn draft_routing(name: &str, doc: &Value) -> Check {
+  let error = || format!("Draft routing changed in {name}");
+  if let Some((_, expected)) = DRAFT_ROUTES.iter().find(|(file, _)| *file == name) {
+    let mut jobs = Map::new();
+    for (id, job) in doc["jobs"].as_object().ok_or_else(error)? {
+      let mut route = vec![&job["if"], &job["needs"], &job["outputs"]];
+      if name == "docs-ci.yml" && id == "gate" {
+        route.push(&job["steps"][0]["env"]["RUN_HYGIENE"]);
+      }
+      jobs.insert(id.clone(), json!(route));
+    }
+    let actual = digest(&json!([doc["on"], doc["run-name"], jobs]));
+    if actual != *expected {
+      return Err(error().into());
+    }
   }
   Ok(())
 }
