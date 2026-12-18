@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
 use crate::{
-  actor_ref::{actor_ref_resolver_id::ActorRefResolverId, ActorRef},
+  actor_ref::{resolver_id::ActorRefResolverId, ActorRef},
   internal::adapter::classic::ClassicRef,
 };
 
