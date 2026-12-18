@@ -46,6 +46,7 @@ bypass-merge-domain = { path = "bypass-merge-domain" }
 claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }
 fsm-timer-scan-domain = { path = "fsm-timer-scan-domain" }
+md-links-domain = { path = "md-links-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
 workflows-domain = { path = "workflows-domain" }
