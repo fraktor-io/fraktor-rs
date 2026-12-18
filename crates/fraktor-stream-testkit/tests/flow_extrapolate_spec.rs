@@ -30,7 +30,7 @@ use std::{collections::BTreeSet, error::Error, fmt, iter, sync::Arc};
 use fraktor_stream_kernel::kernel::traversal::NotUsed;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
-  operators::{ExpandStage, FlowStage, MapStage},
+  operators::{expand::ExpandStage, FlowStage, MapStage},
   supervision::SupervisionDecider,
 };
 use fraktor_stream_testkit::testkit::LinearStreamProbe;

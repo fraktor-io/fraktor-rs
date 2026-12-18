@@ -47,12 +47,7 @@ jobs:
     name: Detect Quint Changes
     if: github.event_name == 'pull_request' || github.event_name == 'merge_group'
     # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     # actions: read lists the recorded passes (#597).
     permissions:
@@ -372,12 +367,7 @@ jobs:
     permissions:
       pull-requests: read
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       # A pull_request requires the selected Quint Verify jobs to pass. A
@@ -468,19 +458,10 @@ jobs:
     permissions:
       contents: read
       actions: read
-    # Runs on the self-hosted runners, as the full job does; a PR from a
-    # fork, which cannot reach them, runs on GitHub's.
-    # Rendered by `xtask workflow-route render quint-full` from the routing table (#1319).
-    runs-on: >-
-      ${{ github.event_name == 'merge_group'
-        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name != 'pull_request'
-        && fromJSON('["self-hosted", "linux", "fraktor"]')
-        || github.event_name == 'pull_request'
-        && !github.event.pull_request.draft
-        && github.event.pull_request.head.repo.full_name == github.repository
-        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
-        || 'ubuntu-latest' }}
+    # It only reads the job logs, so it runs on GitHub's runners and never
+    # queues behind the Quint jobs on the self-hosted pools (#1319).
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

@@ -2,8 +2,8 @@
   "spec": "tools/xtask/specs/claude_review_gate.qnt",
   "main": "claude_review_gate",
   "invariant": "safe",
-  "max_steps": 13,
+  "max_steps": 9,
   "timeout_sec": 60,
-  "full_max_steps": 26,
+  "full_max_steps": 18,
   "full_timeout_sec": 120
 }

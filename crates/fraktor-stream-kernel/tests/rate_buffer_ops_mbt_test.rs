@@ -45,7 +45,7 @@ use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  operators::{BatchStage, BufferStage, ExpandStage, FlowStage, OverflowStrategy},
+  operators::{expand::ExpandStage, BatchStage, BufferStage, FlowStage, OverflowStrategy},
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   traversal::NotUsed,

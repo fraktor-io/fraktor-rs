@@ -41,7 +41,7 @@ use fraktor_stream_kernel::{
     stage::{InHandler, OutHandler, StageContext, StageLogic},
   },
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 
 type Try = Result<i32, &'static str>;
 

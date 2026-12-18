@@ -316,6 +316,8 @@ fn selection() {
     assert!(!std::path::Path::new("../../../scripts").join(name).exists())
   }
 }
+#[path = "pr_readiness/protection_pin.rs"]
+mod protection_pin;
 mod replay {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc};

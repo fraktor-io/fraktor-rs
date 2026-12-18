@@ -5,10 +5,10 @@
   "rust_paths": [
     "crates/fraktor-actor-kernel-domain/src/fsm.rs",
     "crates/fraktor-actor-kernel-domain/src/fsm/*",
-    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_machine_state.rs",
-    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_stop_kind.rs",
-    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_termination_decision.rs",
-    "crates/fraktor-actor-kernel-domain/src/fsm/fsm_transition_decision.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/machine_state.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/stop_kind.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/termination_decision.rs",
+    "crates/fraktor-actor-kernel-domain/src/fsm/transition_decision.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/fsm/make_transition.rs"
   ],
   "lean_paths": [

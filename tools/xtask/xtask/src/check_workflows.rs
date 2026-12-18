@@ -19,9 +19,9 @@ use workflows_domain::{
   contract::{pinned_files, DRAFT_READINESS, DRAFT_ROUTES, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES},
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS,
-  FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
-  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
-  TESTS,
+  FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE,
+  SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -66,6 +66,7 @@ fn validate_if_needed(gates: &str) -> Check {
   // The `python` gate is the one selected by MBT registrations and their replay sources.
   if python {
     crate::mbt_negative::enforce(Path::new("."))?;
+    crate::mbt_manifest::enforce(Path::new("."))?;
   }
   Ok(())
 }
@@ -314,6 +315,9 @@ fn validate(needs: Option<Value>) -> Check {
       return Err(format!("runner or event contract changed in {name}").into());
     }
     draft_routing(name, &doc)?;
+    if name == "lean-verify.yml" {
+      lean_proofs(&doc).map_err(|e| format!("{name}: {e}"))?;
+    }
   }
   for name in pinned_files() {
     if !Path::new(".github/workflows").join(name).is_file() {
@@ -470,6 +474,26 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
     if actual != *expected {
       return Err(error().into());
     }
+  }
+  Ok(())
+}
+
+// The Lean proofs job keeps the timeout its runs were measured against and its reviewed steps, so
+// the thread cap cannot drift unnoticed (#1335, #1336).
+fn lean_proofs(doc: &Value) -> Check {
+  let job = &doc["jobs"]["verify"];
+  // `continue-on-error` would report a failed proof as success to the gate, and a job-level `env`
+  // could override the thread cap: only these keys are reviewed.
+  let reviewed = ["name", "needs", "if", "runs-on", "timeout-minutes", "steps"];
+  let keys_reviewed = job.as_object().is_some_and(|keys| keys.keys().all(|k| reviewed.contains(&k.as_str())));
+  if job["name"] != "Lean proofs" || !keys_reviewed {
+    return Err("Lean proofs job keys changed".into());
+  }
+  if job["timeout-minutes"] != LEAN_PROOFS_TIMEOUT_MINUTES {
+    return Err(format!("Lean proofs timeout-minutes must be {LEAN_PROOFS_TIMEOUT_MINUTES}").into());
+  }
+  if !steps_match(job, LEAN_PROOFS) {
+    return Err("Lean proofs steps changed".into());
   }
   Ok(())
 }
