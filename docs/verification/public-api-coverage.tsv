@@ -3030,7 +3030,7 @@ pub fn fraktor_actor_kernel::kernel::io::dns::Message::questions(&self) -> &[Que
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordType::from_code(code: u16) -> Option<Self>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-nameserver-address
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::id_generator_policy(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::ndots(&self) -> NdotsSetting	stored-value
@@ -3048,11 +3048,11 @@ pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::id_ge
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::name_servers(&self) -> &[SocketAddr]	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::ndots(&self) -> i32	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::negative_cache_policy(&self) -> CachePolicy	stored-value
-pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::new<H: HostDnsConfiguration + ?Sized>(config: &DnsSettingsConfig, host: &H) -> Result<Self, DnsSettingsError>	dns-settings-values
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::positive_cache_policy(&self) -> CachePolicy	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::resolve_timeout(&self) -> Duration	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsValues::search_domains(&self) -> &[String]	stored-value
-pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-settings-validation
+pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::from_positive(value: Duration) -> Result<Self, NonPositiveTtlError>	dns-ttl
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::Ttl::value(&self) -> Duration	stored-value
 pub fn fraktor_actor_kernel::kernel::message::Message::consistent_hash_key(&self) -> Option<ConsistentHashKey>	gap-data-types
 pub fn fraktor_actor_kernel::kernel::message::Message::display_text(&self) -> String	gap-data-types
