@@ -35,7 +35,7 @@ use alloc::{
 };
 use core::{
   cmp::{Ordering, Reverse},
-  mem,
+  mem::ManuallyDrop,
   sync::atomic::{AtomicU64, AtomicU8},
   time::Duration,
 };
@@ -244,7 +244,7 @@ fn run_isolated<T, F: FnOnce() -> T>(f: F) -> Option<T> {
       if let Err(double_payload) = panic::catch_unwind(panic::AssertUnwindSafe(|| {
         drop(payload.take());
       })) {
-        mem::forget(double_payload);
+        let _leaked = ManuallyDrop::new(double_payload);
       }
       None
     },

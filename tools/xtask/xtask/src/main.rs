@@ -7,6 +7,7 @@ use std::{
 };
 mod check;
 mod check_workflows;
+mod claude_review;
 mod crate_boundary;
 mod envelope;
 mod fsm_timer_scan;
@@ -123,6 +124,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("quint-shards")) {
     return quint_shards::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("claude-review")) {
+    return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();

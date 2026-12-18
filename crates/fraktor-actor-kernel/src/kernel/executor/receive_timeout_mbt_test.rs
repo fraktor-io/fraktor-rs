@@ -45,7 +45,7 @@ use crate::kernel::{
     Actor, ActorContext, Fsm, FsmState, Identify, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
     StateTimeout,
   },
-  dispatch::{ClassifiedEnvelope, Mailbox, MessageQueue, MessageQueueFactory, UnboundedQueue},
+  dispatch::{mailbox::Mailbox, ClassifiedEnvelope, MessageQueue, MessageQueueFactory, UnboundedQueue},
   event::{EventClass, EventStreamBus},
   message::{Envelope, Message},
   sync::Arc,

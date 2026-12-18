@@ -19,7 +19,7 @@
 use alloc::{boxed::Box, collections::VecDeque, vec, vec::Vec};
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel_domain::compression::ZstdFinishDecision;
-use fraktor_stream_port::{ZstdCodecFactoryPort, ZstdDecompressContextPort};
+use fraktor_stream_port::zstd::{ZstdCodecFactoryPort, ZstdDecompressContextPort};
 
 use crate::kernel::{
   attributes::Attributes,

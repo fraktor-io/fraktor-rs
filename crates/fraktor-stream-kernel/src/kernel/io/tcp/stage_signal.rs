@@ -19,7 +19,8 @@
 
 use alloc::boxed::Box;
 
-use fraktor_stream_port::{PortIoError, TcpCloseCommand, TcpConnectionPort};
+use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionPort};
+use fraktor_stream_port::PortIoError;
 
 pub(super) enum TcpStageSignal {
   Connected(Option<Box<dyn TcpConnectionPort>>),

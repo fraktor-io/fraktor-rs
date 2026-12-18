@@ -190,7 +190,8 @@ pub trait BehaviorInterceptor<O: Send + 'static, I: Send + 'static = O>: Any + S
     None
   }
 
-  /// Returns whether this interceptor is a [`PoisonPillInterceptor`](crate::behavior::PoisonPillInterceptor).
+  /// Returns whether this interceptor is a
+  /// [`PoisonPillInterceptor`](crate::behavior::poison_pill::PoisonPillInterceptor).
   #[doc(hidden)]
   fn is_poison_pill_interceptor(&self) -> bool {
     false
