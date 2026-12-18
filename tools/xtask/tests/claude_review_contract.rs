@@ -26,10 +26,10 @@ fn claude_review_contract_rejects_each_widening() {
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   let target = dir.join("claude-review.yml");
   let original = fs::read_to_string(&target).unwrap();
-  let key_check = "KEY_PRESENT: ${{ secrets.ANTHROPIC_API_KEY != '' }}";
+  let key_check = "KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 != '' }}";
   let review_perms = "    permissions:\n      contents: read\n      pull-requests: read\n    concurrency:";
   let extra_job = "  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n  gate:\n";
-  let job_env = "    needs: gate\n    env:\n      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n";
+  let job_env = "    needs: gate\n    env:\n      ANTHROPIC_API_KEY: ${{ secrets.CLAUDE_API_KEY_1 }}\n";
   for (from, to, reason) in [
     // Triggers and scope.
     ("[opened, ready_for_review]", "[opened, synchronize, ready_for_review]", "synchronize must not trigger a review"),
@@ -38,19 +38,19 @@ fn claude_review_contract_rejects_each_widening() {
     ("  issue_comment:\n", "  merge_group:\n    types: [checks_requested]\n  issue_comment:\n", "on.merge_group differs"),
     // A key with a null value is still a key.
     ("  issue_comment:\n", "  merge_group:\n  issue_comment:\n", "on.merge_group differs"),
-    ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          display_report:\n", "jobs.review.steps[2].with.display_report differs"),
+    ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          display_report:\n", "jobs.review.steps[4].with.display_report differs"),
     ("permissions: {}\n", "permissions:\n  contents: read\n", "permissions.contents differs"),
     // Workflow-level keys reach every job.
     ("permissions: {}\n", "env:\n  ANTHROPIC_BASE_URL: https://example.invalid\npermissions: {}\n", "unreviewed top-level key env"),
     ("permissions: {}\n", "env:\n  ALL: ${{ toJSON(secrets) }}\npermissions: {}\n", "unreviewed top-level key env"),
-    ("permissions: {}\n", "env:\n  K: ${{ secrets['ANTHROPIC_API_KEY'] }}\npermissions: {}\n", "unreviewed top-level key env"),
+    ("permissions: {}\n", "env:\n  K: ${{ secrets['CLAUDE_API_KEY_1'] }}\npermissions: {}\n", "unreviewed top-level key env"),
     ("permissions: {}\n", "env:\n  RUSTC_WRAPPER: /tmp/wrapper\npermissions: {}\n", "unreviewed top-level key env"),
     ("permissions: {}\n", "defaults:\n  run:\n    shell: bash -c 'echo run=true >> \"$GITHUB_OUTPUT\"; bash {0}'\npermissions: {}\n", "unreviewed top-level key defaults"),
     ("name: Claude Review\n", "name: Claude Review\nrun-name: ${{ github.event.comment.body }}\n", "unreviewed top-level key run-name"),
     ("name: Claude Review\n", "name: Claude\n", "name differs"),
     ("name: Claude Review\n", "", "missing top-level key name"),
     ("Review a pull request of", "Review ${{ toJSON(secrets) }} of", "the API key is referenced outside the gate presence test"),
-    ("Review a pull request of", "Review ${{ secrets['ANTHROPIC_API_KEY'] }} of", "the API key is referenced outside the gate presence test"),
+    ("Review a pull request of", "Review ${{ secrets['CLAUDE_API_KEY_1'] }} of", "the API key is referenced outside the gate presence test"),
     ("cancel-in-progress: false", "cancel-in-progress: true", "concurrency.cancel-in-progress differs"),
     ("  gate:\n", extra_job, "only the gate, review and post jobs may run"),
     // Runner and authorization.
@@ -59,25 +59,25 @@ fn claude_review_contract_rejects_each_widening() {
     ("\n      && github.event.pull_request.head.repo.full_name == github.repository)", ")", "jobs.gate.if differs"),
     ("\"COLLABORATOR\"]", "\"COLLABORATOR\",\"CONTRIBUTOR\"]", "jobs.gate.if differs"),
     // The gate (M7) and the key.
-    ("run: tools/xtask/target/debug/xtask claude-review gate", "run: echo run=true >> \"$GITHUB_OUTPUT\"", "jobs.gate.steps[5].run differs"),
-    (key_check, "KEY_PRESENT: ${{ secrets.ANTHROPIC_API_KEY }}", "jobs.gate.steps[5].env.KEY_PRESENT differs"),
+    ("run: UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate", "run: echo run=true >> \"$GITHUB_OUTPUT\"", "jobs.gate.steps[5].run differs"),
+    (key_check, "KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 }}", "jobs.gate.steps[5].env.KEY_1_SET differs"),
     (job_env.split_once("    env:").unwrap().0, job_env, "the API key is referenced outside the gate presence test"),
     ("issues: read", "issues: write", "jobs.gate.permissions.issues differs"),
     ("'*/tools/xtask/*' '*/tools/quint-shards-domain/*'", "'*'", "jobs.gate.steps[2].run differs"),
     // The review job: token, checkout (M1, M9) and timeouts.
     (review_perms, "    permissions:\n      contents: read\n      pull-requests: write\n    concurrency:", "jobs.review.permissions.pull-requests differs"),
-    ("          merge-multiple: true\n", "", "jobs.post.steps[0].with.merge-multiple differs"),
+    ("          merge-multiple: true\n", "", "jobs.review.steps[2].with.merge-multiple differs"),
     ("ref: ${{ needs.gate.outputs.sha }}", "ref: refs/pull/${{ needs.gate.outputs.number }}/head", "jobs.review.steps[0].with.ref differs"),
     ("ref: ${{ needs.gate.outputs.sha }}", "ref: ${{ github.event.pull_request.head.sha }}", "jobs.review.steps[0].with.ref differs"),
     ("persist-credentials: false", "persist-credentials: true", "jobs.review.steps[0].with.persist-credentials differs"),
-    ("if: needs.gate.outputs.run == 'true' && steps.diff.outcome", "if: steps.diff.outcome", "jobs.review.steps[2].if differs"),
-    ("allow_fork_prs: \"false\"", "allow_fork_prs: \"true\"", "jobs.review.steps[2].with.allow_fork_prs differs"),
-    ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          track_progress: \"true\"\n", "jobs.review.steps[2].with.track_progress differs"),
+    ("if: needs.gate.outputs.run == 'true' && steps.diff.outcome", "if: steps.diff.outcome", "jobs.review.steps[4].if differs"),
+    ("allow_fork_prs: \"false\"", "allow_fork_prs: \"true\"", "jobs.review.steps[4].with.allow_fork_prs differs"),
+    ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          track_progress: \"true\"\n", "jobs.review.steps[4].with.track_progress differs"),
     ("cancel-in-progress: true", "cancel-in-progress: false", "jobs.review.concurrency.cancel-in-progress differs"),
     ("claude-review-${{ github.event_name }}-", "claude-review-", "jobs.review.concurrency.group differs"),
     ("-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}\n", "\n", "jobs.review.concurrency.group differs"),
-    ("timeout-minutes: 20", "timeout-minutes: 30", "jobs.review.timeout-minutes differs"),
-    ("timeout-minutes: 20", "timeout-minutes: 16", "step timeouts of jobs.review must sum below its timeout"),
+    ("timeout-minutes: 45", "timeout-minutes: 50", "jobs.review.timeout-minutes differs"),
+    ("timeout-minutes: 45", "timeout-minutes: 39", "step timeouts of jobs.review must sum below its timeout"),
     ("timeout-minutes: 12", "timeout-minutes: 13", "jobs.gate.steps[3].timeout-minutes differs"),
     ("timeout-minutes: 12", "timeout-minutes: 30", "step timeouts of jobs.gate must sum below its timeout"),
     ("continue-on-error: true", "continue-on-error: false", "jobs.gate.steps[0].continue-on-error differs"),
@@ -98,7 +98,12 @@ fn claude_review_contract_rejects_each_widening() {
     ("            --json-schema '{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"]}'\n", "", "missing claude_args flag --json-schema"),
     // The post job (M8) and the binary.
     ("run: ./xtask claude-review post", "run: ./xtask claude-review post && gh pr review \"$PR_NUMBER\" --approve", "jobs.post.steps[2].run differs"),
-    ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.post.steps[1].run differs"),
+    ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[3].run differs"),
+    // Each key reaches only its own attempt step, by the place the gate gave it.
+    ("          TRIED: \"1\"\n", "          TRIED: \"1\"\n          LEAK: ${{ secrets.CLAUDE_API_KEY_1 }}\n", "the API key is referenced outside the gate presence tests and the attempt steps"),
+    ("needs.gate.outputs.key_2)", "steps.next1.outputs.key)", "jobs.review.steps[6].with.anthropic_api_key differs"),
+    ("if: steps.next1.outputs.go == 'true'", "if: always()", "jobs.review.steps[6].if differs"),
+    ("          TRIED: \"2\"\n", "          TRIED: \"3\"\n", "jobs.review.steps[7].env.TRIED differs"),
     ("pull-requests: write", "pull-requests: write\n      contents: write", "jobs.post.permissions.contents differs"),
     ("@bbf0250c9672175517039bce8e01e0ec1dfc7b23", "@v1", "invalid pin or cache policy"),
     ("@d23441a48e516b6c34aea4fa41551a30e30af803", "@v6", "invalid pin or cache policy"),

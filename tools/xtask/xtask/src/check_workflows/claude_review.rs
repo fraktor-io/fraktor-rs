@@ -19,8 +19,15 @@ const AUTHORIZE: &str = "(github.event_name == 'pull_request' \
 const RUN: &str = "needs.gate.outputs.run == 'true'";
 /// Only runs the gate lets review share a group, so a skipping run cannot cancel a review.
 const REVIEWING: &str = "${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}";
-const KEY_CHECK: &str = "${{ secrets.ANTHROPIC_API_KEY != '' }}";
-const KEY: &str = "${{ secrets.ANTHROPIC_API_KEY }}";
+/// The secret an attempt step uses, by the place the gate gave it in the try order.
+fn key_for(place: u8) -> String {
+  format!("${{{{ secrets[format('CLAUDE_API_KEY_{{0}}', needs.gate.outputs.key_{place})] }}}}")
+}
+
+/// The gate reads only whether each secret is registered.
+fn registered(place: u8) -> String {
+  format!("${{{{ secrets.CLAUDE_API_KEY_{place} != '' }}}}")
+}
 const TOKEN: &str = "${{ github.token }}";
 const SHA: &str = "${{ needs.gate.outputs.sha }}";
 /// The only flags the model session gets, in order. No flag may use the `--flag=value` form,
@@ -84,6 +91,9 @@ fn step(timeout: u64, body: Value) -> Value {
 fn gate() -> Value {
   let outputs = ["run", "number", "sha", "base"].map(|key| (key, format!("${{{{ steps.gate.outputs.{key} }}}}")));
   let mut outputs: serde_json::Map<String, Value> = outputs.into_iter().map(|(k, v)| (k.to_owned(), json!(v))).collect();
+  for key in ["order", "key_1", "key_2", "key_3"] {
+    outputs.insert(key.into(), json!(format!("${{{{ steps.gate.outputs.{key} }}}}")));
+  }
   outputs.insert("artifact".into(), json!("${{ steps.package.outputs.artifact-id }}"));
   outputs.insert("digest".into(), json!("${{ steps.hash.outputs.digest }}"));
   json!({
@@ -100,8 +110,8 @@ fn gate() -> Value {
       step(12, json!({"run": "cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask"})),
       step(1, json!({"id": "hash",
         "run": "echo \"digest=$(sha256sum tools/xtask/target/debug/xtask | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\""})),
-      step(2, json!({"id": "gate", "run": "tools/xtask/target/debug/xtask claude-review gate",
-        "env": {"GH_TOKEN": TOKEN, "KEY_PRESENT": KEY_CHECK}})),
+      step(2, json!({"id": "gate", "run": "UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate",
+        "env": {"GH_TOKEN": TOKEN, "KEY_1_SET": registered(1), "KEY_2_SET": registered(2), "KEY_3_SET": registered(3)}})),
       step(2, json!({"id": "package", "if": "steps.gate.outputs.run == 'true'",
         "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
         "with": {"name": "claude-review-xtask-${{ github.run_id }}-${{ github.run_attempt }}",
@@ -110,15 +120,34 @@ fn gate() -> Value {
   })
 }
 
-/// The review job with the prompt and `claude_args` taken from `actual`, which `review_args` and
-/// `prompt` check on their own.
+/// One attempt: the review action with the key in `place` of the gate's try order.
+fn attempt(place: u8, condition: String, with: &Value) -> Value {
+  step(10, json!({"id": format!("attempt{place}"), "if": condition,
+    "uses": "anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23",
+    "with": {"anthropic_api_key": key_for(place), "github_token": TOKEN, "allow_fork_prs": "false",
+      "prompt": with["prompt"], "claude_args": with["claude_args"]}}))
+}
+
+/// After attempt `tried`, the trusted xtask decides whether the next attempt runs.
+fn next(tried: u8) -> Value {
+  step(1, json!({"id": format!("next{tried}"),
+    "if": format!("steps.attempt{tried}.outcome != 'skipped' && steps.verify.outcome == 'success'"),
+    "run": "\"$RUNNER_TEMP/claude-review-bin/xtask\" claude-review next",
+    "env": {"ORDER": "${{ needs.gate.outputs.order }}", "TRIED": tried.to_string(),
+      "CONCLUSION": format!("${{{{ steps.attempt{tried}.outputs.conclusion }}}}"),
+      "EXECUTION_FILE": format!("${{{{ steps.attempt{tried}.outputs.execution_file }}}}")}}))
+}
+
+/// The review job with the prompt and `claude_args` of the first attempt, which `review_args` and
+/// `prompt` check on their own; the other two attempts must carry the same.
 fn review(actual: &Value) -> Value {
-  let with = &actual["steps"][2]["with"];
+  let with = &actual["steps"][4]["with"];
+  let summary = "${{ steps.attempt1.outputs.structured_output || steps.attempt2.outputs.structured_output || steps.attempt3.outputs.structured_output }}";
   json!({
-    "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 20,
+    "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 45,
     "permissions": {"contents": "read", "pull-requests": "read"},
     "concurrency": {"group": format!("claude-review-${{{{ github.event_name }}}}-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
-    "outputs": {"summary": "${{ steps.review.outputs.structured_output }}"},
+    "outputs": {"summary": summary},
     "steps": [
       step(3, json!({"id": "checkout", "if": RUN,
         "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
@@ -126,10 +155,18 @@ fn review(actual: &Value) -> Value {
       step(1, json!({"id": "diff", "if": format!("{RUN} && steps.checkout.outcome == 'success'"),
         "run": "gh api -H \"Accept: application/vnd.github.diff\" \"repos/$GITHUB_REPOSITORY/compare/$BASE...$SHA\" > claude-review.diff",
         "env": {"BASE": "${{ needs.gate.outputs.base }}", "SHA": SHA, "GH_TOKEN": TOKEN}})),
-      step(12, json!({"id": "review", "if": format!("{RUN} && steps.diff.outcome == 'success'"),
-        "uses": "anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23",
-        "with": {"anthropic_api_key": KEY, "github_token": TOKEN, "allow_fork_prs": "false",
-          "prompt": with["prompt"], "claude_args": with["claude_args"]}})),
+      step(2, json!({"if": RUN, "uses": "actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093",
+        "with": {"artifact-ids": "${{ needs.gate.outputs.artifact }}", "path": "${{ runner.temp }}/claude-review-bin",
+          "merge-multiple": true}})),
+      step(1, json!({"id": "verify", "if": RUN, "working-directory": "${{ runner.temp }}/claude-review-bin",
+        "run": "echo \"$DIGEST  xtask\" | sha256sum --check --strict - && chmod +x xtask",
+        "env": {"DIGEST": "${{ needs.gate.outputs.digest }}"}})),
+      attempt(1, format!("{RUN} && steps.diff.outcome == 'success'"), with),
+      next(1),
+      attempt(2, "steps.next1.outputs.go == 'true'".into(), with),
+      next(2),
+      attempt(3, "steps.next2.outputs.go == 'true'".into(), with),
+      next(3),
     ],
   })
 }
@@ -215,8 +252,15 @@ pub(super) fn check(doc: &Value) -> Check {
   same("on", on, &triggers)?;
   let mut found = vec![];
   secrets("", doc, &mut found);
-  let allowed = [".jobs.gate.steps[5].env.KEY_PRESENT", ".jobs.review.steps[2].with.anthropic_api_key"];
-  ensure(found == allowed, "the API key is referenced outside the gate presence test and the review action")?;
+  let allowed = [
+    ".jobs.gate.steps[5].env.KEY_1_SET",
+    ".jobs.gate.steps[5].env.KEY_2_SET",
+    ".jobs.gate.steps[5].env.KEY_3_SET",
+    ".jobs.review.steps[4].with.anthropic_api_key",
+    ".jobs.review.steps[6].with.anthropic_api_key",
+    ".jobs.review.steps[8].with.anthropic_api_key",
+  ];
+  ensure(found == allowed, "the API key is referenced outside the gate presence tests and the attempt steps")?;
   same("permissions", &doc["permissions"], &json!({}))?;
   let group = format!("claude-review-event-{NUMBER}-${{{{ github.run_id }}}}");
   same("concurrency", &doc["concurrency"], &json!({"group": group, "cancel-in-progress": false}))?;
@@ -230,8 +274,8 @@ pub(super) fn check(doc: &Value) -> Check {
   }
   let actual = &doc["jobs"]["review"];
   same("jobs.gate", &doc["jobs"]["gate"], &gate())?;
+  review_args(actual["steps"][4]["with"]["claude_args"].as_str().ok_or_else(|| fail("missing claude_args"))?)?;
+  prompt(actual["steps"][4]["with"]["prompt"].as_str().ok_or_else(|| fail("missing prompt"))?)?;
   same("jobs.review", actual, &review(actual))?;
-  same("jobs.post", &doc["jobs"]["post"], &post())?;
-  review_args(actual["steps"][2]["with"]["claude_args"].as_str().ok_or_else(|| fail("missing claude_args"))?)?;
-  prompt(actual["steps"][2]["with"]["prompt"].as_str().ok_or_else(|| fail("missing prompt"))?)
+  same("jobs.post", &doc["jobs"]["post"], &post())
 }
