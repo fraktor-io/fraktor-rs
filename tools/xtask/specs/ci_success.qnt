@@ -9,7 +9,8 @@
 // changed ("fresh"), is a pull_request run from the canonical workflow file, and is not Draft-shaped.
 // Every counted run counts, not only the newest, so a Draft-time run created late, after Ready, never
 // masks the Ready-time run. A failed or cancelled run or core job is failure; anything unfinished or
-// uncounted is pending; a Draft is never success.
+// uncounted is pending; a Draft is never success. A published failure gives way once the head
+// recovers.
 module ci_success {
   // state: queued, running, success, failure or cancelled.
   // jobs (Main PR CI only): none (not created yet), running, passed, docs (skipped by a docs-only
@@ -137,6 +138,16 @@ module ci_success {
   action mainRunAgain = move(38, false, suites.append(suite("Main PR CI", false, "running", "running")))
   action mainJobFailsEarly = move(39, false, update(suites, "Main PR CI", "running", "failed"))
 
+  // Recovery: a Draft head whose Draft-time run is cancelled, then rerun, and a review thread that
+  // opens and is resolved. A published failure gives way once the head recovers.
+  action pushDraftAgain = move(40, true, created("queued", "none"))
+  action draftRunCancelled = move(41, true,
+    update(updateAll(suites, "success", "skipped"), "Main PR CI", "cancelled", "failed"))
+  action draftRerun = move(42, true, update(suites, "Main PR CI", "running", "running"))
+  action draftRerunPasses = move(43, true, update(suites, "Main PR CI", "success", "skipped"))
+  action threadOpens = go(44, true, 1, suites)
+  action threadResolved = go(45, true, 0, suites)
+
   action step = any {
     openDraft, draftRunPasses, promote, readyQueued, readyRunning, mainPasses, rerunMain, rerunFails,
     rerunPasses, push, pushPasses, pushDocs, docsPass, pushDraft, readyAgain, readyRunsPass,
@@ -144,7 +155,8 @@ module ci_success {
     readyMainRerunPasses, toDraft, pushDraftPasses, readyLateMainOnly, readyMainArrives, mainCancelled,
     mainRerunPasses, pushDispatchMain, pushForeignFileMain, mainArrives, forcePushBack, pushOwnRuns,
     mainFailsAgain, mainReopened, pushCheckMissing, checkRuns, checkPasses, mainRunAgain,
-    mainJobFailsEarly
+    mainJobFailsEarly,
+    pushDraftAgain, draftRunCancelled, draftRerun, draftRerunPasses, threadOpens, threadResolved
   }
 
   val safe = all {
@@ -157,8 +169,8 @@ module ci_success {
     draft implies status != "success",
     // A head whose blockers are cleared is never stuck at failure.
     (threads == 0 and ci(draft, suites) != "failure") implies status != "failure",
-    phase.in(Set(1, 2, 3, 4, 5, 7, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 25, 29, 30, 32, 36, 37, 39)) implies status == "pending",
-    phase.in(Set(8, 21, 27, 34, 35, 40)) implies status == "failure",
+    phase.in(Set(1, 2, 3, 4, 5, 7, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 25, 29, 30, 32, 36, 37, 39, 41, 43, 44, 46)) implies status == "pending",
+    phase.in(Set(8, 21, 27, 34, 35, 40, 42, 45)) implies status == "failure",
     phase.in(Set(6, 9, 11, 13, 16, 22, 26, 28, 31, 33, 38)) implies status == "success"
   }
 
@@ -202,5 +214,11 @@ module ci_success {
     .then(all { assert(status == "pending"), checkPasses })
     .then(all { assert(status == "success"), mainRunAgain })
     .then(all { assert(status == "pending"), mainJobFailsEarly })
-    .then(all { assert(safe and status == "failure"), init })
+    .then(all { assert(status == "failure"), pushDraftAgain })
+    .then(all { assert(status == "pending"), draftRunCancelled })
+    .then(all { assert(status == "failure"), draftRerun })
+    .then(all { assert(status == "pending"), draftRerunPasses })
+    .then(all { assert(status == "pending"), threadOpens })
+    .then(all { assert(status == "failure"), threadResolved })
+    .then(all { assert(safe and status == "pending"), init })
 }
