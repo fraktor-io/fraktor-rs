@@ -25,14 +25,20 @@ use std::{
   vec::Vec,
 };
 
-use core::{future::Future, pin::Pin, time::Duration};
+use core::{
+  future::{pending, ready, Future},
+  pin::Pin,
+  time::Duration,
+};
 
-use super::{EagerFutureSink, EagerInnerSink, LazyInnerSource, LazySource};
+use super::{
+  AggregateWithBoundaryStage, EagerFutureSink, EagerInnerSink, LazyInnerSource, LazySource, UnfoldResourceSourceAsync,
+};
 use crate::kernel::{
   attributes::Attributes,
   error::{NeverMaterializedError, StreamError},
   interpreter::{Connection, GraphInterpreter},
-  operators::{basic_sources_sinks::SinkValue, SinkStage, SourceStage},
+  operators::{basic_sources_sinks::SinkValue, FlowStage, SinkStage, SourceStage},
   shape::{InletId, OutletId},
   stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
   substream::{SubstreamEvent, SubstreamHandle},
@@ -337,4 +343,34 @@ fn eager_future_sink_defers_the_inner_cancel_under_the_inherited_cancellation_st
   settle(&mut eager.graph);
   assert!(!eager.upstream.lock().unwrap().cancelled);
   assert_eq!(eager.graph.pending_cancellation_timers().len(), 1);
+}
+
+#[test]
+fn unfold_resource_source_async_and_aggregate_with_boundary_take_the_inherited_cancellation_strategy() {
+  let (env, failing) =
+    (MaterializationEnv::empty(), Attributes::cancellation_strategy(CancellationStrategy::FailStage));
+  let cx = CreateContext::new(&failing, &env);
+  let source = UnfoldResourceSourceAsync::new(
+    || Box::pin(pending()),
+    |_: &u8| Box::pin(pending::<Result<Option<i32>, StreamError>>()),
+    |_| Box::pin(ready(Ok(()))),
+  );
+  let (logic, _) = source.create_logic_and_materialized_value(0, &cx).unwrap();
+  assert_eq!(logic.cancellation_strategy(), CancellationStrategy::FailStage);
+  let aggregate = AggregateWithBoundaryStage::new(|| Ok(0), |sum: i32, element: i32| Ok((sum + element, false)), Ok);
+  let (logic, _) = aggregate.create_logic_and_materialized_value(0, 1, &cx).unwrap();
+  assert_eq!(logic.cancellation_strategy(), CancellationStrategy::FailStage);
+}
+
+#[test]
+fn aggregate_with_boundary_defers_the_upstream_cancel_under_an_inherited_delay() {
+  let delayed = CancellationStrategy::after_delay(Duration::from_secs(1), CancellationStrategy::CompleteStage);
+  let (env, attributes) = (MaterializationEnv::empty(), Attributes::cancellation_strategy(delayed));
+  let aggregate = AggregateWithBoundaryStage::new(|| Ok(0), |sum: i32, element: i32| Ok((sum + element, false)), Ok);
+  let (logic, _) = aggregate.create_logic_and_materialized_value(0, 1, &CreateContext::new(&attributes, &env)).unwrap();
+  let (upstream, downstream) = (Arc::new(Mutex::new(Signals::default())), Arc::new(Mutex::new(Signals::default())));
+  let mut graph = started(vec![probe_source(&upstream), logic, probe_sink(1, &downstream)]);
+  cancel(&mut graph, 2);
+  assert!(!upstream.lock().unwrap().cancelled);
+  assert_eq!(graph.pending_cancellation_timers().len(), 1);
 }

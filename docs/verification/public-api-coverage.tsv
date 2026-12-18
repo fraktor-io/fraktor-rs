@@ -5164,8 +5164,10 @@ pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybePromi
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::is_completed(&self) -> bool	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::take_value(&self) -> Option<Result<T, StreamError>>	stream-basic-sources-sinks
 pub fn fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue::value(&self) -> Option<Result<T, StreamError>> where T: Clone	stream-basic-sources-sinks
+pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage::new(allocate: impl Fn() -> Result<Agg, StreamError> + Send + Sync + 'static, aggregate: impl Fn(Agg, In) -> Result<(Agg, bool), StreamError> + Send + Sync + 'static, harvest: impl Fn(Agg) -> Result<Out, StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink::new(future: impl Fn() -> StageFuture<EagerInnerSink<T, M>> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource::new(factory: impl Fn() -> Result<(LazyInnerSource<T>, M), StreamError> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
+pub fn fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync::new(create: impl Fn() -> StageFuture<R> + Send + Sync + 'static, read: impl Fn(&R) -> StageFuture<Option<T>> + Send + Sync + 'static, close: impl Fn(R) -> StageFuture<()> + Send + Sync + 'static) -> Self	stream-lazy-future-unfold
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::complete(&self)	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::fail(&self, error: StreamError)	stream-switch-map
 pub fn fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink::poll_pull(&self, cx: &mut Context<'_>) -> Poll<bool>	stream-switch-map
@@ -8564,8 +8566,10 @@ pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::MaybeS
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::NeverSink<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::SinkValue<T>	stream-basic-sources-sinks
 pub struct fraktor_stream_kernel::kernel::operators::basic_sources_sinks::TakeLastSink<T>	stream-basic-sources-sinks
+pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::AggregateWithBoundaryStage<In, Agg, Out>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::EagerFutureSink<T, M>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::LazySource<T, M>	stream-lazy-future-unfold
+pub struct fraktor_stream_kernel::kernel::operators::lazy_future_unfold::UnfoldResourceSourceAsync<R, T>	stream-lazy-future-unfold
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchStage<T>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::switch_map::SwitchSubSink<T>	stream-switch-map
 pub struct fraktor_stream_kernel::kernel::operators::windowing::GroupedAdjacentByWeightedStage<T, K>	stream-window-limit-ops
