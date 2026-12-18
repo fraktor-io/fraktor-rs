@@ -125,7 +125,11 @@ impl Probe {
         | StreamRefCommand::CompleteStage => self.stop(1),
         | StreamRefCommand::FailStage => self.stop(2),
         | StreamRefCommand::CancelStage => self.stop(3),
-        | other @ (StreamRefCommand::Schedule(_) | StreamRefCommand::CancelTimer(_)) => {
+        | other @ (StreamRefCommand::Schedule(_)
+        | StreamRefCommand::CancelTimer(_)
+        | StreamRefCommand::SendToPartner(StreamRefMessage::CumulativeDemand { .. })
+        | StreamRefCommand::BufferElement
+        | StreamRefCommand::PushDownstream) => {
           panic!("the sink stage never issues {other:?}")
         },
       }

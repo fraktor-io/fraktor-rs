@@ -2532,9 +2532,14 @@
     ],
     "scope": "SinkRef stage decisions from preStart to stop: partner discovery with the subscription timeout, cumulative demand that never decreases, sequence numbers that advance before the send and the re-entrant pull, completion or failure before the partner connected, partner cancellation with its Ack, the termination deadline, and late messages dropped after stop. A zero CumulativeDemand is unrepresentable because demand is a NonZeroU64."
   },
-  "stream-ref-pairing-pending": {
-    "exclude": "pending-issue:#707",
-    "reason": "No stream_ref_pairing.qnt run delivers Terminated(partner) to a running SourceRef stage or leaves elements buffered, so the UpstreamTerminated and UpstreamCompleted transitions are not replayed here. Unit tests cover them against SourceRefImpl.scala, and #707 replays them through the SourceRef stage."
+  "stream-ref-source-stage": {
+    "mbt": [
+      "stream-ref-source-stage"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_ref_source_stage.qnt#invariant"
+    ],
+    "scope": "SourceRef stage decisions from preStart to stop: the origin and remote roles with the subscription timeout that fails only an unsubscribed stage, sequence validation before the state, the receive buffer with watermark demand and its redelivery, completion that drains the buffer, the cancellation exchange with its Ack and deadline, partner termination with its deadline, remote failure, an unexpected sender, and late messages dropped after stop."
   },
   "stream-request": {
     "lean": [

@@ -35,6 +35,11 @@ pub enum StreamRefCommand {
   CancelTimer(StreamRefTimer),
   /// Pull the upstream port (`pull(in)`).
   PullUpstream,
+  /// Append the element just received to the receive buffer
+  /// (`receiveBuffer.enqueue`).
+  BufferElement,
+  /// Push the oldest buffered element downstream (`push(out, element)`).
+  PushDownstream,
   /// Complete the stage (`completeStage`).
   CompleteStage,
   /// Cancel the stage (`cancelStage`).

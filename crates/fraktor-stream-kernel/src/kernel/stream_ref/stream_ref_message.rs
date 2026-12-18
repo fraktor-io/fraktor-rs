@@ -22,6 +22,12 @@ pub enum StreamRefMessage {
   /// `OnSubscribeHandshake`: the `SinkRef` side tells its partner where to
   /// send demand.
   OnSubscribeHandshake,
+  /// `CumulativeDemand(seqNr)`: the `SourceRef` side asks for elements up to
+  /// this total.
+  CumulativeDemand {
+    /// The total number of elements demanded so far.
+    seq_nr: u64,
+  },
   /// `SequencedOnNext(seqNr, payload)`: the stage sends the element it
   /// grabbed with this sequence number.
   SequencedOnNext {
