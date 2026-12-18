@@ -14,6 +14,7 @@ use quint_connect::{
   *,
 };
 use serde_json::{json, Value};
+use workflows_domain::{contract::CI_SUCCESS_APP_ID, pinned};
 
 const SPEC: &str = "../specs/protection_pin.qnt";
 
@@ -35,6 +36,7 @@ struct StateView {
 struct Cli {
   state:    StateView,
   mutant:   Option<(usize, Mutant)>,
+  domain:   Option<fn(&str) -> &'static str>,
   observed: Rc<RefCell<(usize, &'static str)>>,
 }
 
@@ -59,6 +61,24 @@ fn checks(shape: &str) -> Value {
   json!({"strict": false, "contexts": contexts, "checks": checks})
 }
 
+/// The domain decision on the same shape. The positive replay hands it to the driver, which checks
+/// it at every unmutated step, so the replay also pins the CLI to the decision it calls.
+fn decided(shape: &str) -> &'static str {
+  let (only_ci_success, app_id) = match shape {
+    | "pinned" => (true, Some(CI_SUCCESS_APP_ID)),
+    | "unpinned" => (true, None),
+    | "other-app" => (true, Some(15368)),
+    | "any-app" => (true, Some(-1)),
+    | "extra-check" => (false, Some(CI_SUCCESS_APP_ID)),
+    | _ => (false, Some(15368)),
+  };
+  if pinned(only_ci_success, app_id) {
+    "pinned"
+  } else {
+    "rejected"
+  }
+}
+
 fn judge(shape: &str) -> String {
   static CALLS: AtomicUsize = AtomicUsize::new(0);
   let call = CALLS.fetch_add(1, Ordering::Relaxed);
@@ -80,11 +100,18 @@ impl Cli {
   fn advance(&mut self, action: &'static str, shape: &'static str) {
     let phase = if action == "init" { 0 } else { self.state.phase + 1 };
     *self.observed.borrow_mut() = (phase, action);
-    let shape = match self.mutant.filter(|(at, _)| *at == phase).map(|(_, m)| m) {
-      | Some(Mutant::RemovedReportedPinned | Mutant::OtherAppReportedPinned) => "pinned",
-      | None => shape,
+    let mutated = self.mutant.filter(|(at, _)| *at == phase).map(|(_, m)| m);
+    let verdict = match mutated {
+      | Some(Mutant::RemovedReportedPinned | Mutant::OtherAppReportedPinned) => judge("pinned"),
+      | None => {
+        let verdict = judge(shape);
+        if let Some(decide) = self.domain {
+          assert_eq!(verdict, decide(shape), "domain at step {phase} ({action})");
+        }
+        verdict
+      },
     };
-    self.state = StateView { phase, verdict: judge(shape) };
+    self.state = StateView { phase, verdict };
   }
 }
 
@@ -113,7 +140,7 @@ impl Driver for Cli {
 
 #[quint_run(spec = "../specs/protection_pin.qnt", max_samples = 1, max_steps = 6)]
 fn switch_over_and_drift() -> impl Driver {
-  Cli::default()
+  Cli { domain: Some(decided), ..Default::default() }
 }
 
 fn diverges(phase: usize, action: &'static str, mutant: Mutant) {

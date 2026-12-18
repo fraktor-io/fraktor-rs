@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask claude-review gate|post|next`: the trusted half of the advisory Claude review workflow.
-//! `gate` runs before any pull request code is checked out and never sees the API key, only
-//! whether it is set. `post` publishes the model's summary through `comment`, never verbatim.
+//! `xtask claude-review gate|prepare|post|next`: the trusted half of the advisory Claude review
+//! workflow. `gate` runs before any pull request code is checked out and never sees the API key,
+//! only whether it is set. `prepare` makes the checkout safe for the model and writes its diff.
+//! `post` publishes the model's summary through `comment`, never verbatim.
 //! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
 //! 60 seconds, and `next` decides after each attempt whether to try the next key.
 use claude_review_domain::{
@@ -14,7 +15,7 @@ use std::{
   error::Error,
   fs::{self, OpenOptions},
   io::{self, Write},
-  path::PathBuf,
+  path::{Path, PathBuf},
   process::Command,
 };
 
@@ -23,9 +24,10 @@ type Outcome = Result<(), Box<dyn Error>>;
 pub(super) fn execute(args: &[String]) -> Outcome {
   match args {
     | [mode] if mode == "gate" => gate(),
+    | [mode] if mode == "prepare" => prepare(),
     | [mode] if mode == "post" => post(),
     | [mode] if mode == "next" => next(),
-    | _ => Err("expected claude-review gate|post|next".into()),
+    | _ => Err("expected claude-review gate|prepare|post|next".into()),
   }
 }
 
@@ -49,7 +51,7 @@ fn pull_request_number(name: &str, event: &Value) -> Result<u64, Box<dyn Error>>
     | ("pull_request", Some("opened" | "ready_for_review")) => {
       Ok(event["pull_request"]["number"].as_u64().ok_or("no pull request number")?)
     },
-    | _ => Err(format!("unsupported event {name}").into()),
+    | (_, action) => Err(format!("unsupported event {name} {}", action.unwrap_or("without an action")).into()),
   }
 }
 
@@ -118,11 +120,62 @@ fn gate() -> Outcome {
   output(&lines)
 }
 
+const DIFF: &str = "claude-review.diff";
+
+/// Runs in the pull request checkout before the first attempt. The pull request controls every
+/// entry there, so this removes each symlink outside `.git`, which would otherwise let a write or
+/// the model's file tools reach outside the checkout, and then writes the diff to a new regular
+/// file. The diff is removed first, so a failed fetch leaves no stale diff for an attempt.
+fn prepare() -> Outcome {
+  let base = env::var("BASE")?;
+  let sha = env::var("SHA")?;
+  if !is_sha(&base) || !is_sha(&sha) {
+    return Err("BASE and SHA must be commit SHAs".into());
+  }
+  let removed = remove_symlinks(Path::new("."), true)?;
+  println!("removed {removed} symlinks from the checkout");
+  match fs::symlink_metadata(DIFF) {
+    | Ok(meta) if meta.is_dir() => fs::remove_dir_all(DIFF)?,
+    | Ok(_) => fs::remove_file(DIFF)?,
+    | Err(error) if error.kind() == io::ErrorKind::NotFound => (),
+    | Err(error) => return Err(error.into()),
+  }
+  let compare = format!("repos/{}/compare/{base}...{sha}", env::var("GITHUB_REPOSITORY")?);
+  let output = Command::new("gh").args(["api", "-H", "Accept: application/vnd.github.diff", &compare]).output()?;
+  if !output.status.success() {
+    return Err("gh api compare failed".into());
+  }
+  // `create_new` refuses any entry that appeared since, a symlink included.
+  OpenOptions::new().write(true).create_new(true).open(DIFF)?.write_all(&output.stdout)?;
+  Ok(())
+}
+
+/// Removes every symlink under `dir` without following any, skipping the root's `.git`, which
+/// checkout wrote and the pull request does not control. Returns how many it removed.
+fn remove_symlinks(dir: &Path, root: bool) -> Result<usize, Box<dyn Error>> {
+  let mut removed = 0;
+  for entry in fs::read_dir(dir)? {
+    let entry = entry?;
+    if root && entry.file_name() == ".git" {
+      continue;
+    }
+    let kind = entry.file_type()?;
+    if kind.is_symlink() {
+      fs::remove_file(entry.path())?;
+      removed += 1;
+    } else if kind.is_dir() {
+      removed += remove_symlinks(&entry.path(), false)?;
+    }
+  }
+  Ok(removed)
+}
+
 fn key_set(index: u8) -> Result<bool, Box<dyn Error>> {
   match env::var(format!("KEY_{index}_SET"))?.as_str() {
     | "true" => Ok(true),
     | "false" => Ok(false),
-    | other => Err(format!("KEY_{index}_SET must be true or false, not {other:?}").into()),
+    // The value is not echoed: a misconfigured step could hand the key itself here.
+    | _ => Err(format!("KEY_{index}_SET must be true or false").into()),
   }
 }
 

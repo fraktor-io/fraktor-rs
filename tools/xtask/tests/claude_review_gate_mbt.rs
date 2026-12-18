@@ -186,6 +186,31 @@ fn reviewable(root: &Path) {
 }
 
 #[test]
+fn gate_refuses_every_event_but_an_opened_or_ready_pull_request() {
+  // Each event carries a pull request number the gate could act on; only the trigger must differ.
+  for (name, action) in [
+    ("pull_request", "synchronize"),
+    ("pull_request", "reopened"),
+    ("pull_request_target", "opened"),
+    ("pull_request_target", "ready_for_review"),
+    ("issue_comment", "created"),
+    ("workflow_run", "completed"),
+  ] {
+    let dir = scratch();
+    let root = dir.as_path();
+    reviewable(root);
+    let event = json!({"action": action, "pull_request": {"number": 42}, "issue": {"number": 42, "pull_request": {}}});
+    let out = run_gate(root, name, &event, "true", "");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(!out.status.success(), "{name} {action} passed the gate");
+    assert!(stderr.contains(&format!("unsupported event {name} {action}")), "{name} {action}: {stderr}");
+    assert_eq!(fs::read_to_string(root.join("output")).unwrap(), "", "{name} {action} wrote gate outputs");
+    assert!(!root.join("calls").exists(), "{name} {action} queried the pull request");
+    fs::remove_dir_all(root).unwrap();
+  }
+}
+
+#[test]
 fn gate_passes_only_a_plain_model_name_to_the_review() {
   let decide = |model: &str| {
     let dir = scratch();
@@ -207,6 +232,18 @@ fn gate_passes_only_a_plain_model_name_to_the_review() {
     assert!(!ok && stderr.contains("CLAUDE_REVIEW_MODEL"), "{model:?}: {stderr}");
     assert!(!output.contains("run=true"), "{model:?}: {output}");
   }
+}
+
+#[test]
+fn gate_never_echoes_a_misplaced_key() {
+  let dir = scratch();
+  let root = dir.as_path();
+  reviewable(root);
+  let out = run_gate(root, "pull_request", &json!({"action": "opened", "pull_request": {"number": 42}}), "sk-ant-api03-LEAK", "");
+  let (stdout, stderr) = (String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+  assert!(!out.status.success() && stderr.contains("KEY_1_SET must be true or false"), "{stderr}");
+  assert!(!stdout.contains("LEAK") && !stderr.contains("LEAK"), "{stdout}{stderr}");
+  fs::remove_dir_all(root).unwrap();
 }
 
 /// A world in which the variable's value disagrees with the trace row on purpose.

@@ -36,7 +36,9 @@ use fraktor_actor_kernel::kernel::routing::consistent_hashing::{
   ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
   ConsistentHashingRoutingLogic,
 };
-use fraktor_actor_kernel::kernel::routing::{ConsistentHash, GetRoutees, MurmurHash, RemoveRoutee, Routee, Routees};
+use fraktor_actor_kernel::kernel::routing::{
+  management::GetRoutees, management::RemoveRoutee, management::Routees, ConsistentHash, MurmurHash, Routee,
+};
 use serde::Deserialize;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
