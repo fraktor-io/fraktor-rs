@@ -58,14 +58,14 @@
 // `name_servers`, `search_domains`, `ndots`, `positive_cache_policy`,
 // `negative_cache_policy` and `id_generator_policy`.
 //
-// The port's DNS settings types live in `fraktor_actor_kernel::kernel::io::dns`. Until
+// The port's DNS settings types live in `fraktor_actor_kernel::kernel::io::dns::settings`. Until
 // they exist the file does not compile: that compile error is the intended red
 // for this node.
 
 use core::net::{IpAddr, SocketAddr};
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::io::dns::{
+use fraktor_actor_kernel::kernel::io::dns::settings::{
   CachePolicy, DnsSettingsConfig, DnsSettingsValues, NameserversSetting, NdotsSetting, SearchDomainsSetting, Ttl,
   TtlSetting,
 };

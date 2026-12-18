@@ -55,6 +55,7 @@ fn workflow_and_local_drift_are_rejected() {
   let ci = ".github/workflows/ci.yml";
   let draft = ".github/workflows/draft-ready.yml";
   let agent = ".github/workflows/pr-agent.yml";
+  let signal = ".github/workflows/pr-agent-signal.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
@@ -72,9 +73,22 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
     (ci, "  check:\n", "  surprise: {}\n  check:\n", "layout=false"),
+    (
+      ci,
+      "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",
+      "    runs-on: [self-hosted, linux, fraktor, fraktor-pr]\n    timeout-minutes: 5\n    permissions:\n      contents: \
+       read\n    outputs:\n      matrix:",
+      "routing=false",
+    ),
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
     (".github/workflows/pr-agent.yml", "fraktor-pr-agent", "fraktor-pr", "runner or event contract changed"),
     (".github/workflows/pr-agent.yml", "needs: authorize", "needs: []", "runner or event contract changed"),
+    (signal, "[opened, reopened]", "[opened, reopened, ready_for_review]", "runner or event contract changed"),
+    (signal, "[opened, reopened]", "[opened, reopened, synchronize]", "runner or event contract changed"),
+    (agent, ".state == \"open\" and .base", ".base", "PR authorization changed"),
+    (agent, " and .base.ref == \"main\")", ")", "PR authorization changed"),
+    (agent, "\"$head_repo\" == \"$GITHUB_REPOSITORY\"", "-n \"$head_repo\"", "PR authorization changed"),
+    (agent, "\"open\" and .base", "\"open\" and .draft == false and .base", "PR authorization changed"),
     (agent, "--connect-timeout 3 --max-time 5 ", "", "missing preflight or isolation"),
     (agent, "exec >/dev/null 2>&1\n", "", "missing preflight or isolation"),
     (agent, "for attempt in 1 2; do", "for attempt in 1 2 3; do", "missing preflight or isolation"),

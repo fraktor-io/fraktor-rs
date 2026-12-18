@@ -277,7 +277,7 @@
   },
   "circuit-breaker-weak-handle": {
     "pbt": [
-      "crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/circuit_breaker_value_test.rs#weak_upgrade_tracks_live_owners_across_drop_sequences"
+      "crates/fraktor-actor-kernel/src/kernel/pattern/circuit_breaker/value_test.rs#weak_upgrade_tracks_live_owners_across_drop_sequences"
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
@@ -484,6 +484,10 @@
       "crates/fraktor-actor/specs/dispatcher_lifecycle.qnt#invariant"
     ],
     "scope": "スレッドプール dispatcher の住人の出入り、停止の予約（UNSCHEDULED・SCHEDULED・RESCHEDULED）、停止の予約の拒否、実行器の作り直し、系の終了。Rust の DispatcherLifecycle の各操作が Quint の遷移を詳細化することを Lean で証明し、本物の LazyDispatcherExecutor と scheduler で再生する。"
+  },
+  "dns-settings-validation": {
+    "exclude": "pending-issue:#1127",
+    "reason": "DNS の設定値を検査し、名前サーバのアドレスを解析する操作。PBT か Lean 4 による検証を #1127 で追う。"
   },
   "event-sink-replacement": {
     "mbt": [
@@ -2517,6 +2521,15 @@
       "crates/fraktor-stream-kernel/specs/substream_lifecycle.qnt#invariant"
     ],
     "scope": "SubSource and SubSink materialized at most once, SubSink commands scheduled before materialization with cancel overriding a pending pull, SubSource subscription timeout and late materialization, outlet commands dropped after close including re-entrant close, and parent stop closing open substream ports."
+  },
+  "stream-switch-map": {
+    "mbt": [
+      "stream-switch-map"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/switch_map.qnt#invariant"
+    ],
+    "scope": "Flow.switchMap's Switch stage, including switching to the latest inner source, cancelling the previous one, dropping its late events, sub-inlet demand, and completing only after the last inner source."
   },
   "stream-test-sink-probe": {
     "mbt": [

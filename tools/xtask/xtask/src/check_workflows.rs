@@ -60,6 +60,10 @@ fn validate_if_needed(gates: &str) -> Check {
   if should_run_workflows(python, docs, changed.unwrap_or(false), changed.is_some()) {
     validate(None)?;
   }
+  // The `python` gate is the one selected by MBT registrations and their replay sources.
+  if python {
+    crate::mbt_negative::enforce(Path::new("."))?;
+  }
   Ok(())
 }
 
@@ -321,6 +325,11 @@ fn events(name: &str, doc: &Value) -> bool {
     if on
       != &json!({"workflow_run":{"workflows":["PR-Agent Signal"],"types":["completed"]},"issue_comment":{"types":["created"]}})
     {
+      return false;
+    }
+  } else if name == "pr-agent-signal.yml" {
+    // A Draft is reviewed when opened, so promoting it to Ready must not review the same head again.
+    if on != &json!({"pull_request":{"branches":["main"],"types":["opened","reopened"]}}) {
       return false;
     }
   } else if expected.is_some() {

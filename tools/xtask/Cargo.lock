@@ -83,6 +83,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "72f5acc6cb2ba439de613abc23857ec3d78374d8ed5ac84e9d11336e87da8649"
 
 [[package]]
+name = "bypass-merge-domain"
+version = "0.0.0"
+
+[[package]]
 name = "cc"
 version = "1.10.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1336,6 +1340,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "bypass-merge-domain",
  "crate-boundary-domain",
  "pr-signal-yaml",
  "quint-shards-domain",
@@ -1361,6 +1366,7 @@ dependencies = [
  "proc-macro2",
  "quint-connect",
  "quint-shards-domain",
+ "quote",
  "rustc-demangle",
  "semver",
  "serde",
