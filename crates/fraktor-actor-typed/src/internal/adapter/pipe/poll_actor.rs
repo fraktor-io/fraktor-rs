@@ -37,7 +37,7 @@ use spin::Mutex;
 use crate::{
   context::PipedRun,
   internal::{
-    adapter::{DeferredPipedRun, PipeHandles, PollPiped},
+    adapter::{pipe::DeferredPipedRun, pipe::PipeHandles, pipe::PollPiped},
     context::HandOverMark,
   },
 };

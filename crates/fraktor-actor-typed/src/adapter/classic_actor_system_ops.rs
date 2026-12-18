@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::{actor_system::ActorSystem as ClassicAc
 
 use crate::{
   actor_ref::ActorRef, actor_system::ActorSystem, adapter::PropsAdapter, behavior::Behavior,
-  extension::TypedExtensionRegistry, internal::adapter::ClassicRef, props::Props,
+  extension::TypedExtensionRegistry, internal::adapter::classic::ClassicRef, props::Props,
 };
 
 /// Adapts a classic actor system and spawns typed actors in it.

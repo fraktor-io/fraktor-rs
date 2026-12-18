@@ -21,7 +21,7 @@ use alloc::sync::Arc;
 
 use spin::Mutex;
 
-use crate::internal::adapter::PipeHandles;
+use crate::internal::adapter::pipe::PipeHandles;
 
 /// Held by the poller actor's `Props` factory so that handles outlive a
 /// restart, while an abrupt system teardown or unstarted-actor abort that

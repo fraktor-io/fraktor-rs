@@ -18,7 +18,7 @@
 
 use core::ptr;
 
-use crate::internal::adapter::CarriedMessage;
+use crate::internal::adapter::carried::CarriedMessage;
 
 /// A message lent out of a [`CarriedMessage`] to be read without the
 /// envelope's lock.

@@ -50,7 +50,7 @@ use std::{
   vec::Vec,
 };
 
-use crate::internal::adapter::{CarriedMessage, CarriedSlot, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::CarriedSlot, carried::LentMessage};
 
 const IDLE: i64 = 0;
 const WAITING: i64 = 1;
@@ -447,7 +447,7 @@ fn row(text: &str) -> Row {
 
 #[test]
 fn event_message_lending_replays_the_selected_runs() {
-  let runs = runs(include_str!("../../../tests/event_message_lending_traces.json"));
+  let runs = runs(include_str!("../../../../tests/event_message_lending_traces.json"));
   assert_eq!(runs.len(), 10, "every run of the fixture is replayed");
   for (run, rows) in runs {
     if let Err(diverged) = replay(&rows) {
@@ -476,7 +476,7 @@ fn rejects(json: &str, run: &str, step: &str, parted: impl Fn(&Observed, &Observ
 #[test]
 fn event_message_lending_rejects_a_reader_that_reads_nothing_while_lent() {
   rejects(
-    include_str!("../../../tests/event_message_lending_reads_nothing_while_lent_traces.json"),
+    include_str!("../../../../tests/event_message_lending_reads_nothing_while_lent_traces.json"),
     "secondReaderStartsTest",
     "start(2)",
     |model, real| model.phase == [READING, READ_NONE] && real.phase == [READING, WAITING],
@@ -489,7 +489,7 @@ fn event_message_lending_rejects_a_reader_that_reads_nothing_while_lent() {
 #[test]
 fn event_message_lending_rejects_a_comparison_that_lends_its_own_envelope_first() {
   rejects(
-    include_str!("../../../tests/event_message_lending_lends_self_first_traces.json"),
+    include_str!("../../../../tests/event_message_lending_lends_self_first_traces.json"),
     "crossedComparisonsTest",
     "lendNext(4)",
     |model, real| model.holder == [1, 1] && real.holder == [1, 0],
@@ -501,7 +501,7 @@ fn event_message_lending_rejects_a_comparison_that_lends_its_own_envelope_first(
 #[test]
 fn event_message_lending_rejects_a_reader_that_keeps_the_message_on_panic() {
   rejects(
-    include_str!("../../../tests/event_message_lending_keeps_the_message_on_panic_traces.json"),
+    include_str!("../../../../tests/event_message_lending_keeps_the_message_on_panic_traces.json"),
     "readerPanicsAloneTest",
     "abort(1)",
     |model, real| model.holder == [1, 0] && real.holder == [0, 0] && real.phase == [ABORTED, IDLE],
@@ -513,7 +513,7 @@ fn event_message_lending_rejects_a_reader_that_keeps_the_message_on_panic() {
 #[test]
 fn event_message_lending_rejects_a_reader_that_waits_for_another_type() {
   rejects(
-    include_str!("../../../tests/event_message_lending_waits_for_another_type_traces.json"),
+    include_str!("../../../../tests/event_message_lending_waits_for_another_type_traces.json"),
     "otherTypeWhileLentTest",
     "startOther(2)",
     |model, real| model.phase == [READING, WAITING] && real.phase == [READING, OTHER_TYPE],
@@ -525,7 +525,7 @@ fn event_message_lending_rejects_a_reader_that_waits_for_another_type() {
 #[test]
 fn event_message_lending_rejects_a_comparison_that_returns_one_envelope_on_panic() {
   rejects(
-    include_str!("../../../tests/event_message_lending_returns_one_on_compare_panic_traces.json"),
+    include_str!("../../../../tests/event_message_lending_returns_one_on_compare_panic_traces.json"),
     "comparisonPanicsAloneTest",
     "compareAbort(3)",
     |model, real| model.holder == [1, 0] && real.holder == [0, 0],

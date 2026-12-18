@@ -31,7 +31,7 @@ use crate::{
   behavior::{Behavior, ExtensibleBehavior, Signal},
   context::ActorContext,
   internal::{
-    adapter::CarriedMessage,
+    adapter::carried::CarriedMessage,
     routing::{RoutingLogic, RoutingLogicLoan},
   },
   receptionist::{Listing, ServiceKey},

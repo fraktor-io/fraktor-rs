@@ -34,8 +34,9 @@ use crate::{
   context::ErasedMessageAdapter,
   internal::{
     adapter::{
+      pipe::PipeToSelfPoller,
       supervision::{PendingSupervisorSignals, SupervisionRecords},
-      PipeToSelfPoller, TypedChildren,
+      TypedChildren,
     },
     supervision::TypedActorFailedError,
     timer::{ActorTimers, ActorTimersHandle, ErasedTimerPayload},

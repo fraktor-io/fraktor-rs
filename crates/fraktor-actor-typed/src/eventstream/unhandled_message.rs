@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef as ClassicActorRef, actor::UnhandledMessage as ClassicUnhandledMessage,
 };
 
-use crate::internal::adapter::{CarriedMessage, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 /// An unhandled message observed on the system event stream, with typed payload
 /// inspection.

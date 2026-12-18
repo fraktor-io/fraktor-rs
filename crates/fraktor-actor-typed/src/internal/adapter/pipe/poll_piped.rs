@@ -21,7 +21,7 @@ use alloc::sync::Arc;
 
 use spin::Mutex;
 
-use crate::{context::PipedRun, internal::adapter::PipeHandles};
+use crate::{context::PipedRun, internal::adapter::pipe::PipeHandles};
 
 /// Carries one [`PipedRun`] to the system's poller actor, taken once.
 ///

@@ -27,7 +27,9 @@ use spin::Mutex;
 
 use crate::{
   context::PipeHandle,
-  internal::adapter::{PipeHandles, PipeHandlesReleaseGuard, PipePollActor, PipeToSelfPollerId},
+  internal::adapter::{
+    pipe::PipeHandles, pipe::PipeHandlesReleaseGuard, pipe::PipePollActor, pipe::PipeToSelfPollerId,
+  },
 };
 
 /// The mailbox of the poller actor, unbounded whatever the system's default

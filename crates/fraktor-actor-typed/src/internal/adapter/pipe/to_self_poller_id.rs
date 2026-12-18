@@ -21,7 +21,7 @@ use fraktor_actor_kernel::kernel::actor::{
   extension::{ExtensionError, ExtensionId},
 };
 
-use crate::internal::adapter::PipeToSelfPoller;
+use crate::internal::adapter::pipe::PipeToSelfPoller;
 
 /// Identifies [`PipeToSelfPoller`], one per system.
 pub(crate) struct PipeToSelfPollerId;
