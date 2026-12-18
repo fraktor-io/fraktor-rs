@@ -43,9 +43,9 @@ fn std_remote_bundle_wires_settings_and_real_loopback_socket() {
   let cfg = StdRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]));
   let rec = RecordingFlightRecorder::new();
   let listener = StdRemoteBundle::bind(&cfg, &rec).expect("bind");
-  let (addr, c_cfg) = (listener.local_addr(), cfg.clone());
+  let addr = listener.local_addr();
   let w = thread::spawn(move || {
-    let mut c = StdRemoteBundle::connect(addr, &c_cfg).expect("connect");
+    let mut c = StdRemoteBundle::connect(addr, &cfg).expect("connect");
     c.write(&[b"CUST\x02".as_slice(), &4i32.to_le_bytes(), b"ping"].concat());
     assert!(matches!(c.shutdown_write(), Ok(()) | Err(TcpTransportError::Closed)));
     c.close();
@@ -72,9 +72,9 @@ async fn tokio_remote_bundle_wires_settings_and_real_loopback_socket() {
   let cfg = TokioRemoteBundle::bind_config("127.0.0.1", 0, &ArterySettings::from_tcp_magic_strings(&["CUST", "PEKK"]));
   let rec = RecordingFlightRecorder::new();
   let listener = TokioRemoteBundle::bind(&cfg, &rec).await.expect("bind");
-  let (addr, c_cfg, limit) = (listener.local_addr(), cfg.clone(), dilated(Duration::from_secs(5)));
+  let (addr, limit) = (listener.local_addr(), dilated(Duration::from_secs(5)));
   let w = tokio::spawn(async move {
-    let mut c = TokioRemoteBundle::connect(addr, &c_cfg).await.expect("connect");
+    let mut c = TokioRemoteBundle::connect(addr, &cfg).await.expect("connect");
     c.write(&[b"CUST\x02".as_slice(), &4i32.to_le_bytes(), b"pong"].concat());
     assert!(matches!(c.shutdown_write().await, Ok(()) | Err(TokioTransportError::Closed)));
     c.close();
