@@ -21,7 +21,7 @@ use std::io::{self, Write};
 use hdrhistogram::Histogram;
 
 use super::file_descriptor::FileDescriptorGaugeKind;
-use super::{FileDescriptorValue, KnownOpsInTimespanTimer, Metric};
+use super::{file_descriptor::FileDescriptorValue, KnownOpsInTimespanTimer, Metric};
 
 #[cfg(test)]
 #[path = "console_reporter_test.rs"]

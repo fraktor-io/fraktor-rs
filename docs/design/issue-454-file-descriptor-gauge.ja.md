@@ -38,7 +38,7 @@ pub fn value(&self) -> std::io::Result<FileDescriptorValue>;
 pub fn report_metrics(&self) -> std::io::Result<()>;
 ```
 
-`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs)
+`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor/metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs)
 
 | OS と読み | open または max | ratio |
 |---|---|---|
@@ -46,7 +46,7 @@ pub fn report_metrics(&self) -> std::io::Result<()>;
 | プラットフォームが非対応 | Err(Unsupported) | Ok(Ratio(NaN)) |
 | Unix の実際の読み取りが失敗 | 要求した値の読みが失敗したときに、その io::Error を返す | open、max の順に必要な値を読み、最初の取得エラーを返す |
 
-プラットフォームの識別は OS 境界で行う。Unix で実際の getter が Unsupported 相当のエラーを返した場合も取得失敗である。比率の分母ゼロ判定は二つの読みが成功した後に行う。整数から f64 への変換は比率の計算時だけとする。上限は getrlimit の soft 値を u64 で受け、無制限を負数に変換しない。open は現行のディレクトリ探索順と列挙用の1本の控除を保つ。両方のディレクトリを開けなければ最後の open エラー、選んだディレクトリで各エントリの列挙に失敗したらそのエラーを返す。getrlimit の失敗時は直後の OS エラーを取得する。[現行の読み](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge.rs)
+プラットフォームの識別は OS 境界で行う。Unix で実際の getter が Unsupported 相当のエラーを返した場合も取得失敗である。比率の分母ゼロ判定は二つの読みが成功した後に行う。整数から f64 への変換は比率の計算時だけとする。上限は getrlimit の soft 値を u64 で受け、無制限を負数に変換しない。open は現行のディレクトリ探索順と列挙用の1本の控除を保つ。両方のディレクトリを開けなければ最後の open エラー、選んだディレクトリで各エントリの列挙に失敗したらそのエラーを返す。getrlimit の失敗時は直後の OS エラーを取得する。[現行の読み](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor/gauge.rs)
 
 ## 報告でどこまで出力し、誰にエラーを返すか
 
