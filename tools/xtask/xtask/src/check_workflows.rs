@@ -21,6 +21,8 @@ use workflows_domain::{
 
 type Check = Result<(), Box<dyn Error>>;
 
+mod claude_review;
+
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn xtask_changed() -> Option<bool> {
   let base = ["refs/remotes/origin/main", "refs/heads/main"].iter().find_map(|reference| {
@@ -291,6 +293,9 @@ fn validate(needs: Option<Value>) -> Check {
     let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
+    if name == "claude-review.yml" {
+      claude_review::check(&doc)?;
+    }
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }

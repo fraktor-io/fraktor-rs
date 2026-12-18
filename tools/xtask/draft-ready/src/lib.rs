@@ -70,6 +70,10 @@ fn optional_skip(name: &str) -> bool {
       | "Quint Verify (Full)"
       | "Quint Verify time margin"
       | "Quint Verify (PR, shard ${{ matrix.shard }}/7)"
+      // Advisory review (claude-review.yml): skipped for forks and while its secret is unset.
+      | "Claude review gate"
+      | "Claude review"
+      | "Claude review post"
   )
 }
 

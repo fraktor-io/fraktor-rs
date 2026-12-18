@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: Apache-2.0
+// Each row widens one line of .github/workflows/claude-review.yml and must fail
+// `xtask check-workflows` with its own diagnostic.
+use std::{fs, os::unix::fs::symlink, path::Path};
+use tempfile::tempdir;
+use workflow_verify::xtask_cli;
+
+#[test]
+fn claude_review_contract_rejects_each_widening() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let root = tempdir().unwrap();
+  let dir = root.path().join(".github/workflows");
+  fs::create_dir_all(&dir).unwrap();
+  for entry in fs::read_dir(repo.join(".github/workflows")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.path().is_file() {
+      fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
+    }
+  }
+  fs::create_dir(root.path().join("scripts")).unwrap();
+  symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
+  fs::copy(repo.join("scripts/check_pr.sh"), root.path().join("scripts/check_pr.sh")).unwrap();
+  let run =
+    || xtask_cli().current_dir(root.path()).arg("check-workflows").output().unwrap();
+  let baseline = run();
+  assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  let target = dir.join("claude-review.yml");
+  let original = fs::read_to_string(&target).unwrap();
+  let key_check = "KEY_PRESENT: ${{ secrets.ANTHROPIC_API_KEY != '' }}";
+  let review_perms = "    permissions:\n      contents: read\n      pull-requests: read\n    concurrency:";
+  let extra_job = "  extra:\n    runs-on: ubuntu-latest\n    steps:\n      - run: \"true\"\n  gate:\n";
+  let job_env = "    needs: gate\n    env:\n      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}\n";
+  for (from, to, reason) in [
+    // Triggers and scope.
+    ("[opened, ready_for_review]", "[opened, synchronize, ready_for_review]", "synchronize must not trigger a review"),
+    ("[opened, ready_for_review]", "[opened, reopened, ready_for_review]", "on.pull_request.types differs"),
+    ("\"crates/**/*.rs\"", "\"**\"", "paths differ from claude_review_domain::SCOPE"),
+    ("  issue_comment:\n", "  merge_group:\n    types: [checks_requested]\n  issue_comment:\n", "on.merge_group differs"),
+    // A key with a null value is still a key.
+    ("  issue_comment:\n", "  merge_group:\n  issue_comment:\n", "on.merge_group differs"),
+    ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          display_report:\n", "jobs.review.steps[2].with.display_report differs"),
+    ("permissions: {}\n", "permissions:\n  contents: read\n", "permissions.contents differs"),
+    // Workflow-level keys reach every job.
+    ("permissions: {}\n", "env:\n  ANTHROPIC_BASE_URL: https://example.invalid\npermissions: {}\n", "unreviewed top-level key env"),
+    ("permissions: {}\n", "env:\n  ALL: ${{ toJSON(secrets) }}\npermissions: {}\n", "unreviewed top-level key env"),
+    ("permissions: {}\n", "env:\n  K: ${{ secrets['ANTHROPIC_API_KEY'] }}\npermissions: {}\n", "unreviewed top-level key env"),
+    ("permissions: {}\n", "env:\n  RUSTC_WRAPPER: /tmp/wrapper\npermissions: {}\n", "unreviewed top-level key env"),
+    ("permissions: {}\n", "defaults:\n  run:\n    shell: bash -c 'echo run=true >> \"$GITHUB_OUTPUT\"; bash {0}'\npermissions: {}\n", "unreviewed top-level key defaults"),
+    ("name: Claude Review\n", "name: Claude Review\nrun-name: ${{ github.event.comment.body }}\n", "unreviewed top-level key run-name"),
+    ("name: Claude Review\n", "name: Claude\n", "name differs"),
+    ("name: Claude Review\n", "", "missing top-level key name"),
+    ("Review a pull request of", "Review ${{ toJSON(secrets) }} of", "the API key is referenced outside the gate presence test"),
+    ("Review a pull request of", "Review ${{ secrets['ANTHROPIC_API_KEY'] }} of", "the API key is referenced outside the gate presence test"),
+    ("cancel-in-progress: false", "cancel-in-progress: true", "concurrency.cancel-in-progress differs"),
+    ("  gate:\n", extra_job, "only the gate, review and post jobs may run"),
+    // Runner and authorization.
+    ("runs-on: ubuntu-latest", "runs-on: ubuntu-24.04", "jobs.gate.runs-on differs"),
+    ("runs-on: ubuntu-latest", "runs-on: [self-hosted, fraktor-pr]", "jobs.gate.runs-on differs"),
+    ("\n      && github.event.pull_request.head.repo.full_name == github.repository)", ")", "jobs.gate.if differs"),
+    ("\"COLLABORATOR\"]", "\"COLLABORATOR\",\"CONTRIBUTOR\"]", "jobs.gate.if differs"),
+    // The gate (M7) and the key.
+    ("run: tools/xtask/target/debug/xtask claude-review gate", "run: echo run=true >> \"$GITHUB_OUTPUT\"", "jobs.gate.steps[5].run differs"),
+    (key_check, "KEY_PRESENT: ${{ secrets.ANTHROPIC_API_KEY }}", "jobs.gate.steps[5].env.KEY_PRESENT differs"),
+    (job_env.split_once("    env:").unwrap().0, job_env, "the API key is referenced outside the gate presence test"),
+    ("issues: read", "issues: write", "jobs.gate.permissions.issues differs"),
+    ("'*/tools/xtask/*' '*/tools/quint-shards-domain/*'", "'*'", "jobs.gate.steps[2].run differs"),
+    // The review job: token, checkout (M1, M9) and timeouts.
+    (review_perms, "    permissions:\n      contents: read\n      pull-requests: write\n    concurrency:", "jobs.review.permissions.pull-requests differs"),
+    ("          merge-multiple: true\n", "", "jobs.post.steps[0].with.merge-multiple differs"),
+    ("ref: ${{ needs.gate.outputs.sha }}", "ref: refs/pull/${{ needs.gate.outputs.number }}/head", "jobs.review.steps[0].with.ref differs"),
+    ("ref: ${{ needs.gate.outputs.sha }}", "ref: ${{ github.event.pull_request.head.sha }}", "jobs.review.steps[0].with.ref differs"),
+    ("persist-credentials: false", "persist-credentials: true", "jobs.review.steps[0].with.persist-credentials differs"),
+    ("if: needs.gate.outputs.run == 'true' && steps.diff.outcome", "if: steps.diff.outcome", "jobs.review.steps[2].if differs"),
+    ("allow_fork_prs: \"false\"", "allow_fork_prs: \"true\"", "jobs.review.steps[2].with.allow_fork_prs differs"),
+    ("allow_fork_prs: \"false\"\n", "allow_fork_prs: \"false\"\n          track_progress: \"true\"\n", "jobs.review.steps[2].with.track_progress differs"),
+    ("cancel-in-progress: true", "cancel-in-progress: false", "jobs.review.concurrency.cancel-in-progress differs"),
+    ("claude-review-${{ github.event_name }}-", "claude-review-", "jobs.review.concurrency.group differs"),
+    ("timeout-minutes: 20", "timeout-minutes: 30", "jobs.review.timeout-minutes differs"),
+    ("timeout-minutes: 20", "timeout-minutes: 16", "step timeouts of jobs.review must sum below its timeout"),
+    ("timeout-minutes: 12", "timeout-minutes: 13", "jobs.gate.steps[3].timeout-minutes differs"),
+    ("timeout-minutes: 12", "timeout-minutes: 30", "step timeouts of jobs.gate must sum below its timeout"),
+    ("continue-on-error: true", "continue-on-error: false", "jobs.gate.steps[0].continue-on-error differs"),
+    ("Review a pull request of", "Review ${{ github.event.comment.body }} of", "the prompt may interpolate only the gate SHA"),
+    // claude_args (M2 to M6, M10 to M12).
+    ("--max-turns 8\n", "--max-turns 8\n            --allowedTools \"Bash,Read\"\n", "unreviewed claude_args flag --allowedTools"),
+    ("--max-turns 8\n", "--max-turns 8\n            --dangerously-skip-permissions\n", "unreviewed claude_args flag --dangerously-skip-permissions"),
+    ("--permission-mode default", "--permission-mode=bypassPermissions", "claude_args must not use --flag=value"),
+    ("--max-turns 8\n", "--max-turns 8\n            --max-turns=40\n", "claude_args must not use --flag=value"),
+    ("--max-turns 8\n", "--max-turns 8\n            --allowedTools \"Bash(gh api:*)\"\n", "unreviewed claude_args flag --allowedTools"),
+    ("--disallowedTools \"Bash,", "--disallowedTools \"", "claude_args --disallowedTools changed"),
+    ("Read(./.git/**),", "", "claude_args --disallowedTools changed"),
+    ("--max-turns 8", "--max-turns 40", "claude_args --max-turns changed"),
+    ("--max-turns 8\n", "--max-turns 8\n            --max-turns 8\n", "duplicate claude_args flag --max-turns"),
+    ("--max-budget-usd 5", "--max-budget-usd 5000", "claude_args --max-budget-usd changed"),
+    ("--setting-sources user", "--setting-sources user,project", "claude_args --setting-sources changed"),
+    ("            --json-schema", "            --add-dir /\n            --json-schema", "unreviewed claude_args flag --add-dir"),
+    ("            --json-schema '{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"]}'\n", "", "missing claude_args flag --json-schema"),
+    // The post job (M8) and the binary.
+    ("run: ./xtask claude-review post", "run: ./xtask claude-review post && gh pr review \"$PR_NUMBER\" --approve", "jobs.post.steps[2].run differs"),
+    ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.post.steps[1].run differs"),
+    ("pull-requests: write", "pull-requests: write\n      contents: write", "jobs.post.permissions.contents differs"),
+    ("@bbf0250c9672175517039bce8e01e0ec1dfc7b23", "@v1", "invalid pin or cache policy"),
+    ("@d23441a48e516b6c34aea4fa41551a30e30af803", "@v6", "invalid pin or cache policy"),
+    ("@ea165f8d65b6e75b540449e92b4886f43607fa02", "@v4", "invalid pin or cache policy"),
+    ("@d3f86a106a0bac45b974a628896c90dbdf5c8093", "@v4", "invalid pin or cache policy"),
+  ] {
+    assert!(original.contains(from), "{from}");
+    fs::write(&target, original.replacen(from, to, 1)).unwrap();
+    let output = run();
+    let error = String::from_utf8_lossy(&output.stderr);
+    assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
+  }
+}

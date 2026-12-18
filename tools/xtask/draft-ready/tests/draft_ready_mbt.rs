@@ -303,9 +303,17 @@ fn clean() -> Snapshot {
 #[test]
 fn draft_only_skips_are_optional_but_unsuccessful_runs_block() {
   assert!(clean().eligible());
-  for name in
-    ["Trivy", "cargo-audit", "CodSpeed benchmarks", "select", "Analyze (rust)", "Analyze (${{ matrix.language }})"]
-  {
+  for name in [
+    "Trivy",
+    "cargo-audit",
+    "CodSpeed benchmarks",
+    "select",
+    "Analyze (rust)",
+    "Analyze (${{ matrix.language }})",
+    "Claude review gate",
+    "Claude review",
+    "Claude review post",
+  ] {
     let mut s = clean();
     for result in ["SKIPPED", "SUCCESS", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
       let mut c = job(name, "optional");
