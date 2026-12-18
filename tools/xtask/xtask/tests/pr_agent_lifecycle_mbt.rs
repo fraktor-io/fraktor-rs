@@ -37,6 +37,8 @@ const SLEEP: &str = r#"echo "$1" >> "$MOCK/sleeps"
 struct Observed {
   exit: i64,
   diagnostics: Vec<String>,
+  // Commands the step started, in order of their first attempt.
+  ran: Vec<String>,
   attempts: Vec<i64>,
 }
 
@@ -46,7 +48,7 @@ fn int(value: &Value) -> i64 {
 
 fn commands(command: &str) -> Vec<&str> {
   if command == "auto" {
-    vec!["review", "improve"]
+    vec!["review"]
   } else {
     vec![command]
   }
@@ -132,11 +134,17 @@ fn execute(scenario: &Value, (shell, run): &(String, String)) -> Observed {
     assert_eq!(read("curl").trim_end().rsplit(' ').next(), Some("endpoint-sentinel/v1/models"));
   }
   let attempts = read("attempts");
-  let ran: Vec<&str> = names.into_iter().filter(|n| attempts.lines().any(|l| l == *n)).collect();
+  let mut ran: Vec<&str> = vec![];
+  for line in attempts.lines() {
+    if !ran.contains(&line) {
+      ran.push(line);
+    }
+  }
   let made = ran.iter().map(|n| attempts.lines().filter(|l| l == n).count() as i64).collect::<Vec<_>>();
   assert_eq!(read("sleeps").lines().count() as i64, made.iter().map(|m| m - 1).sum::<i64>());
+  let ran = ran.into_iter().map(str::to_owned).collect();
   fs::remove_dir_all(root).unwrap();
-  Observed { exit: i64::from(output.status.code().unwrap()), diagnostics, attempts: made }
+  Observed { exit: i64::from(output.status.code().unwrap()), diagnostics, ran, attempts: made }
 }
 
 // The production decision for the same scenario, from workflows-domain.
@@ -182,8 +190,9 @@ fn replay(mutation: Option<(&str, &str)>) -> Result<(), usize> {
     let attempts: Vec<i64> = state["attempts"].as_array().unwrap().iter().map(int).collect();
     let (exit, code, made) = decide(scenario);
     assert_eq!((exit, code.as_ref(), &made), (int(&state["exitCode"]), expected.first(), &attempts), "domain {index}");
-    let observed = execute(scenario, &step);
-    if observed.exit != exit || observed.diagnostics != expected || observed.attempts != attempts {
+    let ran = &commands(scenario["command"].as_str().unwrap())[..attempts.len()];
+    let seen = execute(scenario, &step);
+    if seen.exit != exit || seen.diagnostics != expected || seen.ran != ran || seen.attempts != attempts {
       return Err(index);
     }
   }
@@ -201,6 +210,11 @@ fn rejects_failing_advisory_outage() {
     replay(Some(("diagnose warning \"$reason\"\n  exit 0", "diagnose warning \"$reason\"\n  exit 1"))),
     Err(4)
   );
+}
+
+#[test]
+fn rejects_automatic_improve() {
+  assert_eq!(replay(Some(("auto) set -- review ;;", "auto) set -- review improve ;;"))), Err(0));
 }
 
 #[test]

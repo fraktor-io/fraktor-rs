@@ -261,8 +261,8 @@ class PrAgentWorkflowTest(unittest.TestCase):
             "PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS",
         ):
             self.assertEqual(env[key], "false")
-        self.assertEqual(env["PR_REVIEWER__INLINE_KEY_ISSUES"], "true")
-        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "8")
+        self.assertEqual(env["PR_REVIEWER__INLINE_KEY_ISSUES"], "false")
+        self.assertEqual(env["PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD"], "-1")
         self.assertEqual(env["PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT"], "true")
         self.assertEqual(env["CONFIG__FALLBACK_MODELS"], "[]")
 
@@ -278,7 +278,7 @@ class PrAgentWorkflowTest(unittest.TestCase):
         curl() { printf 200; }
         """
         for number, command, commands in [
-            ("42", "auto", ["review", "improve"]),
+            ("42", "auto", ["review"]),
             ("42", "review", ["review"]),
             ("42", "improve", ["improve"]),
             ("42", "describe", ["describe"]),

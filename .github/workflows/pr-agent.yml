@@ -85,41 +85,78 @@ jobs:
           CONFIG__RESTRICTED_MODE: 'true'
           CONFIG__PROPAGATE_TOOL_ERRORS: 'true'
           CONFIG__PUBLISH_OUTPUT_PROGRESS: 'false'
-          PR_REVIEWER__INLINE_KEY_ISSUES: 'true'
+          PR_REVIEWER__INLINE_KEY_ISSUES: 'false'
           PR_REVIEWER__ENABLE_REVIEW_LABELS_SECURITY: 'false'
           PR_REVIEWER__ENABLE_REVIEW_LABELS_EFFORT: 'false'
           PR_REVIEWER__PUBLISH_REVIEW_FAILURE_COMMENT: 'false'
           PR_CODE_SUGGESTIONS__COMMITTABLE_CODE_SUGGESTIONS: 'false'
-          PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD: '8'
+          PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD: '-1'
           PR_CODE_SUGGESTIONS__PUBLISH_FAILURE_COMMENT: 'false'
           PR_DESCRIPTION__PUBLISH_DESCRIPTION_AS_COMMENT: 'true'
           PR_DESCRIPTION__PUBLISH_LABELS: 'false'
-          PR_REVIEWER__EXTRA_INSTRUCTIONS: >-
-            Follow these rules for every finding.
-            1. Concrete static evidence: cite the exact file and line in this diff, and state the type
-            constraint, value range, or call path that makes the issue reachable. Omit any finding you
-            cannot support this way.
-            2. Static-only scope: this review does not run code, builds, or tests. Never state or invent
-            execution results, test outcomes, or measurements. Mark any risk that needs a run to confirm
-            with "hypothesis: requires empirical verification" inside the issue description text, not in
-            its header.
-            3. No unreachable or anti-pattern noise: do not report edge cases that type constraints or
-            caller invariants rule out, such as i64::MIN overflow on a value widened from i32. Do not
-            request defensive code that breaks the #![no_std] kernel boundary, mixes responsibilities
-            across layers, or adds backward-compatibility shims.
-          PR_CODE_SUGGESTIONS__EXTRA_INSTRUCTIONS: >-
-            Follow these rules for every suggestion.
-            1. Concrete static evidence: cite the exact file and line in this diff, and state the type
-            constraint, value range, or call path that makes the problem reachable. Omit any suggestion
-            you cannot support this way.
-            2. Static-only scope: these suggestions come from reading the diff, not from running code,
-            builds, or tests. Never state or invent execution results, test outcomes, or measurements.
-            Mark any risk that needs a run to confirm with "hypothesis: requires empirical verification"
-            inside the suggestion description text, not in its summary or label.
-            3. No unreachable or anti-pattern noise: do not suggest handling edge cases that type
-            constraints or caller invariants rule out, such as i64::MIN overflow on a value widened from
-            i32. Do not suggest defensive code that breaks the #![no_std] kernel boundary, mixes
-            responsibilities across layers, or adds backward-compatibility shims.
+          # Generated artifacts only: traces, replays, Lean extraction, lockfiles, ledger and generated docs.
+          IGNORE__GLOB: >-
+            ["**/*_traces.json", "mbt-replays/**", "quint-verify/**", "tools/lean/**/Funs.lean",
+            "tools/lean/**/Types.lean", "ledger/nodes.yaml", "**/Cargo.lock", "docs/verification/**",
+            "specs/requirements/**"]
+          PR_REVIEWER__EXTRA_INSTRUCTIONS: |-
+            Report a finding only if every rule below holds. Otherwise report nothing.
+            An empty list is the correct result for most pull requests.
+            1. You can name the input or state that fails, and every line your argument
+               uses is visible in this diff. If it depends on a function or file you
+               cannot see, omit it.
+               Bad: "Unless `run` handles `--needs` (not visible in this diff), the step will fail."
+            2. The finding states a defect. Do not ask the author to confirm, verify or
+               check anything. Do not report a guess. If you reason to "no bug", output nothing.
+               Bad: "Confirm this relaxation is intentional."
+               Bad: "Hypothesis: requires empirical verification."
+               Bad: "No clear bug found here."
+            3. This repository ports Apache Pekko. Code under a comment that cites an
+               upstream file and line, such as `Hub.scala:257-261`, copies upstream on
+               purpose. Do not report its ordering, buffering, counters or timeouts as
+               wrong. Do not state what Pekko does unless that comment states it.
+               Bad: "Pekko rejects an unknown stream id as soon as the stream id byte is read."
+            4. Quint specs, Lean proofs and trace fixtures define intended behavior.
+               Negative-control tests replay mutated traces against the real code on
+               purpose. Do not report either as a gap.
+               Bad: "they never run the oracle against a mutated production implementation."
+            5. The compiler, clippy with -D warnings, rustfmt and syn-check gate every
+               pull request. Do not report moved values, unused `mut`, import order,
+               visibility, or anything else they reject.
+               Bad: "verify no later use of `me` exists, otherwise keep the clone."
+            6. Do not request handling for states that types or callers rule out.
+               Bad: "`i64::MIN` overflow" on a value widened from `i32`.
+            7. The header names the defect in two to four words. Never "Possible Issue".
+          PR_CODE_SUGGESTIONS__EXTRA_INSTRUCTIONS: |-
+            Report a suggestion only if every rule below holds. Otherwise report nothing.
+            An empty list is the correct result for most pull requests.
+            1. You can name the input or state that fails, and every line your argument
+               uses is visible in this diff. If it depends on a function or file you
+               cannot see, omit it.
+               Bad: "Unless `run` handles `--needs` (not visible in this diff), the step will fail."
+            2. The suggestion states a defect. Do not ask the author to confirm, verify or
+               check anything. Do not report a guess. If you reason to "no bug", output nothing.
+               Bad: "Confirm this relaxation is intentional."
+               Bad: "Hypothesis: requires empirical verification."
+               Bad: "No clear bug found here."
+            3. This repository ports Apache Pekko. Code under a comment that cites an
+               upstream file and line, such as `Hub.scala:257-261`, copies upstream on
+               purpose. Do not report its ordering, buffering, counters or timeouts as
+               wrong. Do not state what Pekko does unless that comment states it.
+               Bad: "Pekko rejects an unknown stream id as soon as the stream id byte is read."
+            4. Quint specs, Lean proofs and trace fixtures define intended behavior.
+               Negative-control tests replay mutated traces against the real code on
+               purpose. Do not report either as a gap.
+               Bad: "they never run the oracle against a mutated production implementation."
+            5. The compiler, clippy with -D warnings, rustfmt and syn-check gate every
+               pull request. Do not report moved values, unused `mut`, import order,
+               visibility, or anything else they reject.
+               Bad: "verify no later use of `me` exists, otherwise keep the clone."
+            6. Do not request handling for states that types or callers rule out.
+               Bad: "`i64::MIN` overflow" on a value widened from `i32`.
+            7. The header names the defect in two to four words. Never "Possible Issue".
+            8. Do not suggest a change to test, example or benchmark code unless it
+               fixes an assertion that can pass when the code under test is wrong.
         run: |
           test -n "${OPENAI__API_BASE:-}"
           # $_ holds the endpoint just tested, so the runner-supplied variable is named only once.
@@ -140,7 +177,7 @@ jobs:
           fi
           [[ "$PR_NUMBER" =~ ^[1-9][0-9]*$ ]] || exit 0
           case "$COMMAND" in
-            auto) set -- review improve ;;
+            auto) set -- review ;;
             review|improve|describe) set -- "$COMMAND" ;;
             *) exit 0 ;;
           esac

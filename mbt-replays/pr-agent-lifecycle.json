@@ -11,6 +11,7 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
+    "pr-agent-lifecycle-automatic-improve",
     "pr-agent-lifecycle-failing-outage",
     "pr-agent-lifecycle-missing-retry"
   ],

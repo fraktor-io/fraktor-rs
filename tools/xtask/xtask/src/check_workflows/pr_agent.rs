@@ -16,12 +16,21 @@ const REQUIRED: &[&str] = &[
 ];
 // Commands that start a process which could write to the runner if it inherited fd 3.
 const CLIENTS: &[&str] = &["python3", "curl", "sleep"];
+// Settings that keep every finding in a summary comment, so no review thread can hold a pull request.
+const NON_BLOCKING: &[(&str, &str)] =
+  &[("PR_REVIEWER__INLINE_KEY_ISSUES", "false"), ("PR_CODE_SUGGESTIONS__DUAL_PUBLISHING_SCORE_THRESHOLD", "-1")];
+const AUTO_COMMANDS: &str = "auto) set -- review ;;\n";
 
 /// Keeps the agent step's preflight, bounded retry, fixed diagnostics, and advisory isolation in place.
 pub(super) fn check(doc: &Value) -> Result<(), Box<dyn Error>> {
   let step = &doc["jobs"]["agent"]["steps"][0];
   if step["shell"] != SHELL {
     return Err("pr-agent.yml: agent step must run without errexit until the endpoint check".into());
+  }
+  for (key, value) in NON_BLOCKING {
+    if step["env"][key] != *value {
+      return Err(format!("pr-agent.yml: output must not open review threads: {key} must be '{value}'").into());
+    }
   }
   let run = step["run"].as_str().ok_or("pr-agent.yml: agent step has no script")?;
   let lines: Vec<&str> = run.lines().map(str::trim).collect();
@@ -32,6 +41,9 @@ pub(super) fn check(doc: &Value) -> Result<(), Box<dyn Error>> {
     if !script.contains(fragment) {
       return Err(format!("pr-agent.yml: missing preflight or isolation: {}", fragment.trim()).into());
     }
+  }
+  if !script.contains(AUTO_COMMANDS) {
+    return Err("pr-agent.yml: automatic run must be review only".into());
   }
   for diagnostic in Diagnostic::ALL {
     let code = diagnostic.code();

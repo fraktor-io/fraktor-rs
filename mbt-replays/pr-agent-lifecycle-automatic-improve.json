@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/pr_agent_lifecycle.qnt",
+  "source": "tools/xtask/xtask/tests/pr_agent_lifecycle_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/pr_agent.rs",
+    "tools/xtask/xtask/src/check_workflows/pr_agent.rs",
+    ".github/workflows/pr-agent.yml"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "pr_agent_lifecycle_mbt",
+  "test": "rejects_automatic_improve",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/pr_agent_lifecycle.json",
+  "generator": "tools/xtask/examples/pr_agent_lifecycle_trace.rs"
+}

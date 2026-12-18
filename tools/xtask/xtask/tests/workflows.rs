@@ -79,6 +79,9 @@ fn workflow_and_local_drift_are_rejected() {
     (agent, "exec >/dev/null 2>&1\n", "", "missing preflight or isolation"),
     (agent, "for attempt in 1 2; do", "for attempt in 1 2 3; do", "missing preflight or isolation"),
     (agent, "-o pipefail {0}", "-eo pipefail {0}", "without errexit"),
+    (agent, "INLINE_KEY_ISSUES: 'false'", "INLINE_KEY_ISSUES: 'true'", "output must not open review threads"),
+    (agent, "SCORE_THRESHOLD: '-1'", "SCORE_THRESHOLD: '8'", "output must not open review threads"),
+    (agent, "auto) set -- review ;;", "auto) set -- review improve ;;", "automatic run must be review only"),
     (
       agent,
       "diagnose warning \"$reason\"\n            exit 0",

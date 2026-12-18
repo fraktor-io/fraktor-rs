@@ -16,9 +16,9 @@ module pr_agent_lifecycle {
 
   // `failing` holds, per command, how many leading attempts fail.
   pure val SCENARIOS: List[Scenario] = [
-    healthy("auto", [0, 0]),
+    healthy("auto", [0]),
     healthy("review", [1]),
-    healthy("auto", [2, 0]),
+    healthy("auto", [2]),
     healthy("describe", [2]),
     probed(7, 0, "auto"),
     probed(28, 0, "review"),
@@ -41,7 +41,7 @@ module pr_agent_lifecycle {
   pure def afterAttempt(attempt: int, succeeded: bool): str =
     if (succeeded) "succeeded" else if (attempt < MAX_ATTEMPTS) "retry" else "exhausted"
 
-  pure def commands(command: str): List[str] = if (command == "auto") ["review", "improve"] else [command]
+  pure def commands(command: str): List[str] = if (command == "auto") ["review"] else [command]
 
   // Runs one command until it succeeds or exhausts its attempts.
   pure def commandResult(failing: int): { made: int, exhausted: bool } = {
@@ -104,9 +104,9 @@ module pr_agent_lifecycle {
     every_command_runs,
   }
 
-  run retryTest = init.then(all { assert(attempts == [1, 1] and diagnostics == []), step })
+  run retryTest = init.then(all { assert(attempts == [1] and diagnostics == []), step })
     .then(all { assert(attempts == [2] and diagnostics == []), step })
-    .then(all { assert(attempts == [2, 1] and diagnostics == ["command_failed"] and exitCode == 0), step })
+    .then(all { assert(attempts == [2] and diagnostics == ["command_failed"] and exitCode == 0), step })
   run outageTest = init.then(visit(4))
     .then(all { assert(diagnostics == ["endpoint_conn_refused"] and exitCode == 0), visit(9) })
     .then(all { assert(diagnostics == ["missing_endpoint"] and exitCode == 1), visit(10) })
