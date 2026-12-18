@@ -9,6 +9,7 @@ members = [
     "crates/fraktor-actor-typed",
     "crates/fraktor-actor-typed-domain",
     "crates/fraktor-persistence-domain",
+    "crates/fraktor-persistence-port",
     "crates/fraktor-remote-adaptor-std",
     "crates/fraktor-remote-kernel",
     "crates/fraktor-remote-kernel-domain",
@@ -69,12 +70,14 @@ dropping_copy_types = "deny"
 [workspace.lints.clippy]
 bool_comparison = "deny"
 clone_on_copy = "deny"
+cloned_instead_of_copied = "deny"
 cmp_null = "deny"
 dbg_macro = "deny"
 empty_enums = "deny"
 eq_op = "deny"
 from_over_into = "deny"
 if_same_then_else = "deny"
+implicit_clone = "deny"
 len_without_is_empty = "deny"
 manual_assert = "deny"
 manual_let_else = "deny"
@@ -87,6 +90,7 @@ needless_bool = "deny"
 needless_borrow = "deny"
 no_effect = "deny"
 print_stdout = "deny"
+redundant_clone = "deny"
 redundant_field_names = "deny"
 redundant_pattern = "deny"
 redundant_static_lifetimes = "deny"

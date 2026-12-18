@@ -32,7 +32,10 @@ use serde::Deserialize;
 use super::{executor_with_reports, Reports, Sink};
 use crate::kernel::{
   actor::actor_ref::ActorRef,
-  actor::{DeadLetter, Props, SuppressedDeadLetter},
+  actor::{
+    dead_letter::{DeadLetter, SuppressedDeadLetter},
+    Props,
+  },
   dispatch::SystemMessage,
   event::EventStreamBus,
   executor::Executor,

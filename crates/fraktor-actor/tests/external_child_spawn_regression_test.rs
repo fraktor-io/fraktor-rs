@@ -31,7 +31,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::FailureCause;
 use fraktor_actor_kernel::kernel::actor::supervision::{Directive, SupervisorStrategy};
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorCreationError, PoolKind, Props, RouterConfig, SuppressedDeadLetter, Terminated,
+  dead_letter::SuppressedDeadLetter, Actor, ActorContext, ActorCreationError, PoolKind, Props, RouterConfig, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

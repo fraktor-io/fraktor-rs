@@ -14,17 +14,29 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The termination messages of `StreamRefsProtocol`.
+//! The messages of `StreamRefsProtocol`.
 
 /// A message one side of a stream reference sends its partner.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StreamRefMessage {
+  /// `OnSubscribeHandshake`: the `SinkRef` side tells its partner where to
+  /// send demand.
+  OnSubscribeHandshake,
+  /// `SequencedOnNext(seqNr, payload)`: the stage sends the element it
+  /// grabbed with this sequence number.
+  SequencedOnNext {
+    /// The sequence number of the element.
+    seq_nr: u64,
+  },
   /// `RemoteStreamCompleted(seqNr)`: the sender completed, or its downstream
   /// cancelled.
   RemoteStreamCompleted {
     /// The sequence number of the next element the sender would have handled.
     seq_nr: u64,
   },
+  /// `RemoteStreamFailure(msg)`: the sender's upstream failed; the stage
+  /// sends the failure's message with it.
+  RemoteStreamFailure,
   /// `Ack`: the `SinkRef` side saw the cancellation and stops.
   Ack,
 }

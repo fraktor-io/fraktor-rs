@@ -1,0 +1,77 @@
+name: Fuzz
+
+# Every night, each cargo-fuzz target of fuzz/ runs for 15 minutes on a
+# GitHub-hosted runner (#983). Fuzzing never runs on pull_request, merge_group,
+# or push, so it adds no time to a PR or the merge queue, and it is not a
+# required check. A crash fails the target's job and uploads the crashing input
+# as an artifact. fuzz/README.md describes how to minimize it and add a
+# regression test that stable `cargo test` runs.
+# `gh workflow run fuzz.yml` runs it on demand.
+on:
+  schedule:
+    # 04:13 JST, outside the hours the merge queue is busiest.
+    - cron: "13 19 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: fuzz-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  # The nightly and cargo-fuzz the targets were last checked with; bump both together.
+  FUZZ_TOOLCHAIN: nightly-2026-11-25
+  CARGO_FUZZ_VERSION: 0.13.2
+
+jobs:
+  targets:
+    name: List the fuzz targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      targets: ${{ steps.list.outputs.targets }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      # Every [[bin]] of fuzz/Cargo.toml is a target, so adding one needs no change here.
+      - name: List the [[bin]] targets of fuzz/Cargo.toml
+        id: list
+        shell: bash
+        run: |
+          targets="$(cargo metadata --no-deps --format-version 1 --manifest-path fuzz/Cargo.toml \
+            | jq -c '[.packages[].targets[] | select(.kind == ["bin"]) | .name] | sort')"
+          test "$targets" != "[]"
+          echo "targets=$targets" >> "$GITHUB_OUTPUT"
+
+  fuzz:
+    name: cargo fuzz (${{ matrix.target }})
+    needs: targets
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        target: ${{ fromJSON(needs.targets.outputs.targets) }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install the nightly toolchain and cargo-fuzz
+        run: |
+          rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
+          cargo install cargo-fuzz --locked --version "$CARGO_FUZZ_VERSION"
+      - name: Fuzz
+        env:
+          TARGET: ${{ matrix.target }}
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run "$TARGET" -- -max_total_time=900 -max_len=4096 -rss_limit_mb=2048 -timeout=10
+      - name: Upload the crashing input
+        if: ${{ failure() }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: fuzz-artifacts-${{ matrix.target }}
+          path: fuzz/artifacts/${{ matrix.target }}
+          if-no-files-found: ignore
+          retention-days: 14

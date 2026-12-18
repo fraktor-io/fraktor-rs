@@ -16,3 +16,10 @@ import PrReadiness
 #print axioms PrReadiness.only_observation_settles_loss
 #print axioms PrReadiness.no_repair_iff_settled
 #print axioms PrReadiness.next_run_may_repair
+#print axioms PrReadiness.read_timeout_raised
+#print axioms PrReadiness.write_never_retried
+#print axioms PrReadiness.fatal_never_retried
+#print axioms PrReadiness.reported_transient_not_retried
+#print axioms PrReadiness.third_attempt_is_last
+#print axioms PrReadiness.retry_schedule
+#print axioms PrReadiness.timed_out_write_needs_observation

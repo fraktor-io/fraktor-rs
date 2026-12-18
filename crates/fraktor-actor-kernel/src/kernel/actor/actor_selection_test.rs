@@ -31,13 +31,13 @@ use super::ActorSelection;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 use crate::kernel::actor::Actor;
 use crate::kernel::actor::ActorContext;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::PoolKind;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::RouterConfig;
-use crate::kernel::actor::SuppressedDeadLetter;
 use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Message;
@@ -53,8 +53,8 @@ mod selection_incarnation_mbt_test;
 mod temp_container_mbt_test;
 
 use crate::kernel::actor::actor_ref::SystemRoute;
+use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::DeadLetter;
 use crate::kernel::executor;
 use crate::kernel::executor::Executor;
 use crate::kernel::executor::NoOpBoundary;
@@ -283,10 +283,10 @@ fn a_string_path_with_a_fragment_to_a_missing_actor_reaches_dead_letters_without
   let recorded = Arc::clone(&recipients);
   let recorder = fixture.system.actor_of(Props::new(move || DeadLetterRecorder { recipients: Arc::clone(&recorded) }));
   assert!(
-    fixture
-      .system
-      .event_stream()
-      .subscribe(Some(recorder), crate::kernel::event::EventClass::of::<crate::kernel::actor::DeadLetter>()),
+    fixture.system.event_stream().subscribe(
+      Some(recorder),
+      crate::kernel::event::EventClass::of::<crate::kernel::actor::dead_letter::DeadLetter>()
+    ),
     "the recorder subscribes"
   );
   fixture.system.run_until_idle();
@@ -310,9 +310,10 @@ impl Generations {
     let recorded = Arc::clone(&dead);
     let dead_recorder = system.actor_of(Props::new(move || DeadLetterRecorder { recipients: Arc::clone(&recorded) }));
     assert!(
-      system
-        .event_stream()
-        .subscribe(Some(dead_recorder), crate::kernel::event::EventClass::of::<crate::kernel::actor::DeadLetter>()),
+      system.event_stream().subscribe(
+        Some(dead_recorder),
+        crate::kernel::event::EventClass::of::<crate::kernel::actor::dead_letter::DeadLetter>()
+      ),
       "the dead letter recorder subscribes"
     );
     system.run_until_idle();

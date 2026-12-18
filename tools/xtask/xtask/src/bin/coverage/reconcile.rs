@@ -4,9 +4,11 @@
 #[path = "reconcile_test.rs"]
 mod tests;
 
+use proc_macro2::{TokenStream, TokenTree};
 use rustc_demangle::demangle;
 use std::{
-  collections::BTreeMap,
+  cell::RefCell,
+  collections::{BTreeMap, BTreeSet},
   fs, io,
   path::{Path, PathBuf},
 };
@@ -55,8 +57,51 @@ fn decimal(value: &str) -> &str {
   value
 }
 
-fn physical_lines(file: &str, view: &str) -> Lines {
-  let mut lines = Lines::new();
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Count {
+  Zero,
+  Hit,
+  Wrapped,
+}
+
+// The file view is rendered with binary counters.
+fn binary(count: &str) -> Option<Count> {
+  match count {
+    | "0" => Some(Count::Zero),
+    | "1" => Some(Count::Hit),
+    | _ => None,
+  }
+}
+
+// The function view keeps real counts so wrapped ones stay visible. LLVM
+// abbreviates large counts with a decimal suffix, as in `1.01k` or `18.4E`.
+fn measured(count: &str) -> Option<Count> {
+  let digits = count.trim_end_matches(char::is_alphabetic);
+  let scale = match &count[digits.len()..] {
+    | "" => 0,
+    | "k" => 1,
+    | "M" => 2,
+    | "G" => 3,
+    | "T" => 4,
+    | "P" => 5,
+    | "E" => 6,
+    | _ => return None,
+  };
+  let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+  if whole.is_empty() || !whole.bytes().chain(fraction.bytes()).all(|b| b.is_ascii_digit()) {
+    return None;
+  }
+  Some(if coverage_domain::wrapped(3 * scale) {
+    Count::Wrapped
+  } else if count == "0" {
+    Count::Zero
+  } else {
+    Count::Hit
+  })
+}
+
+fn counted_lines(file: &str, view: &str, parse: fn(&str) -> Option<Count>) -> BTreeMap<usize, Count> {
+  let mut lines = BTreeMap::new();
   let mut previous = 0;
   for row in view.lines() {
     // LLVM indents instantiation headers, source rows and markers under this gutter.
@@ -78,15 +123,17 @@ fn physical_lines(file: &str, view: &str) -> Lines {
       .filter(|&n| n > previous && label.bytes().all(|b| b.is_ascii_digit()))
       .unwrap_or_else(|| panic!("{file}: {row:.120} (invalid or unordered line)"));
     previous = number;
-    let covered = match count.trim() {
+    let count = match count.trim() {
       | "" => continue,
-      | "0" => false,
-      | "1" => true,
-      | _ => panic!("{file}: {row:.120} (expected binary counter)"),
+      | count => parse(count).unwrap_or_else(|| panic!("{file}: {row:.120} (invalid counter)")),
     };
-    lines.insert(number, covered);
+    lines.insert(number, count);
   }
   lines
+}
+
+fn physical_lines(file: &str, view: &str) -> Lines {
+  counted_lines(file, view, binary).into_iter().map(|(number, count)| (number, count != Count::Zero)).collect()
 }
 
 fn instantiations(view: &str) -> impl Iterator<Item = &str> {
@@ -278,18 +325,26 @@ fn path_matches(path: &str, written: &str) -> bool {
   path.strip_suffix(written).is_some_and(|prefix| prefix.is_empty() || prefix.ends_with("::"))
 }
 
-fn in_macro(file: &str, line: usize) -> bool {
-  let Ok(text) = fs::read_to_string(file) else { return false };
-  let Ok(tokens) = text.parse::<proc_macro2::TokenStream>() else { return false };
-  macro_at(tokens, line)
+thread_local! {
+  // proc-macro2 appends every parsed text to a per-thread map addressed by u32
+  // offsets. Re-parsing a file for each object overflows it on a workspace run.
+  static SOURCE_TOKENS: RefCell<BTreeMap<String, Option<TokenStream>>> = const { RefCell::new(BTreeMap::new()) };
 }
 
-fn macro_at(tokens: proc_macro2::TokenStream, line: usize) -> bool {
+fn in_macro(file: &str, line: usize) -> bool {
+  source_tokens(file, |file| fs::read_to_string(file).ok()?.parse().ok()).is_some_and(|tokens| macro_at(tokens, line))
+}
+
+fn source_tokens(file: &str, parse: impl FnOnce(&str) -> Option<TokenStream>) -> Option<TokenStream> {
+  SOURCE_TOKENS.with_borrow_mut(|sources| sources.entry(file.to_owned()).or_insert_with(|| parse(file)).clone())
+}
+
+fn macro_at(tokens: TokenStream, line: usize) -> bool {
   let mut definition = false;
   for token in tokens {
     match token {
-      | proc_macro2::TokenTree::Ident(id) if id == "macro_rules" => definition = true,
-      | proc_macro2::TokenTree::Group(group) => {
+      | TokenTree::Ident(id) if id == "macro_rules" => definition = true,
+      | TokenTree::Group(group) => {
         if (group.span_open().start().line..=group.span_close().end().line).contains(&line) {
           return definition || macro_at(group.stream(), line);
         }
@@ -322,10 +377,13 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
   let last = rows.last().map_or("<empty function view>", |(name, _)| *name);
   assert_eq!(rows.len(), expected, "{file}: {last:.120} (function inventory)");
   let mut merged = Lines::new();
+  let mut wrapped = BTreeSet::new();
   let mut best = BTreeMap::new();
   for (index, (name, body)) in rows.iter().enumerate() {
-    let lines = physical_lines(file, body);
-    assert!(!lines.is_empty(), "{file}: {name:.120} (missing function lines)");
+    let counts = counted_lines(file, body, measured);
+    assert!(!counts.is_empty(), "{file}: {name:.120} (missing function lines)");
+    wrapped.extend(counts.iter().filter(|(_, &count)| count == Count::Wrapped).map(|(&number, _)| number));
+    let lines: Lines = counts.into_iter().map(|(number, count)| (number, count != Count::Zero)).collect();
     for (&number, &covered) in &lines {
       *merged.entry(number).or_default() |= covered;
     }
@@ -364,7 +422,11 @@ fn function_counts(record: &str, view: &str, functions: &str, physical: &Lines) 
   if let Some((name, _)) = instances.iter().find(|(_, n)| **n != 0) {
     panic!("{file}: {name:.120} (unmatched instantiation)");
   }
-  if let Some(number) = merged.keys().chain(physical.keys()).find(|n| merged.get(n) != physical.get(n)) {
+  if let Some(number) = merged
+    .keys()
+    .chain(physical.keys())
+    .find(|n| !coverage_domain::lines_agree(physical.get(n).copied(), merged.get(n).copied(), wrapped.contains(n)))
+  {
     let row = view
       .lines()
       .chain(functions.lines())

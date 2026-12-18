@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{InlineTaskExecutor, TaskExe
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext as ClassicActorContext, DeadLetter, Props as ClassicProps,
+  dead_letter::DeadLetter, Actor, ActorContext as ClassicActorContext, Props as ClassicProps,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

@@ -25,11 +25,11 @@ use std::sync::{Arc, Mutex};
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{ActorRef, ActorRefKind};
 use crate::kernel::actor::actor_system::ActorSystem;
+use crate::kernel::actor::dead_letter::AnyDeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetter;
+use crate::kernel::actor::dead_letter::DeadLetterLogLimit;
+use crate::kernel::actor::dead_letter::DeadLetterSettings;
 use crate::kernel::actor::logging::{Info, LogEvent, LogLevel, MdcValue};
-use crate::kernel::actor::AnyDeadLetter;
-use crate::kernel::actor::DeadLetter;
-use crate::kernel::actor::DeadLetterLogLimit;
-use crate::kernel::actor::DeadLetterSettings;
 use crate::kernel::actor::Dropped;
 use crate::kernel::actor::Props;
 use crate::kernel::actor::UnhandledMessage;
@@ -119,7 +119,7 @@ fn a_resume_dead_letter_is_logged_under_its_kind() {
 // does not subscribe to the suppressed channel.
 #[test]
 fn a_suppressed_system_message_is_not_logged() {
-  use crate::kernel::actor::SuppressedDeadLetter;
+  use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 
   let dead_letters = dead_letters_handle();
   let target = target();

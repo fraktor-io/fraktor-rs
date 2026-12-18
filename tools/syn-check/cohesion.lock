@@ -1,5 +1,5 @@
 crates/fraktor-actor-adaptor-std/src - 21
-crates/fraktor-actor-kernel/src/kernel/actor - 81
+crates/fraktor-actor-kernel/src/kernel/actor - 73
 crates/fraktor-actor-kernel/src/kernel/actor actor 7
 crates/fraktor-actor-kernel/src/kernel/actor fsm 12
 crates/fraktor-actor-kernel/src/kernel/actor timer 6

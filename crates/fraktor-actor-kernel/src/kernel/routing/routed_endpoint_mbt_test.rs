@@ -36,7 +36,7 @@ use super::super::RoutedEndpoint;
 use crate::kernel::{
   actor::actor_ref::{next_actor_ref, ActorRef, Endpoint},
   actor::actor_system::ActorSystem,
-  actor::{Actor, ActorContext, DeadLetter, Props},
+  actor::{dead_letter::DeadLetter, Actor, ActorContext, Props},
   event::EventClass,
   executor::{FunctionBoundary, NoOpBoundary},
   message::Message,

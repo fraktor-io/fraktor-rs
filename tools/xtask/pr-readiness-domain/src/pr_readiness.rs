@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{decide, unknown, Input, Row, Status};
+use crate::{decide, timeout_ms, unknown, Call, Input, Row, Status};
 use alloc::{
   collections::{BTreeMap, BTreeSet},
   format,
@@ -178,14 +178,25 @@ pub fn quota_allows(calls: usize, elapsed: u64, correction: bool) -> bool {
   }
 }
 
-/// One external call has a three second timeout and one second for local overhead.
+/// A write has a three second timeout and one second for local overhead. Reserved corrections and
+/// the reread estimate are counted in write slots.
 pub const SLOT_MS: u64 = 4000;
-pub const REQUEST_MS: u64 = 3000;
-pub fn admits(calls: usize, elapsed_ms: u64, reserve: usize, reread: usize, correction: bool) -> bool {
+/// Local overhead around one attempt: process start, output parsing and the poll interval.
+const OVERHEAD_MS: u64 = 1000;
+/// Worst-case wall time of one attempt, from its admission to its end: the wait before it, its
+/// timeout and the local overhead.
+pub fn slot_ms(call: Call, wait_ms: u64) -> u64 {
+  wait_ms.saturating_add(timeout_ms(call)).saturating_add(OVERHEAD_MS)
+}
+/// Admits one attempt that may take `slot` ms. Once admitted, the attempt, the reread after an
+/// ordinary write and `reserve` corrections still end before the deadline. A reread attempt is
+/// admitted against its own slot, so a slow reread is refused before it can use the reserve.
+pub fn admits(calls: usize, elapsed_ms: u64, slot: u64, reserve: usize, reread: usize, correction: bool) -> bool {
   let ordinary = 1usize.saturating_add(reread);
   let total = ordinary.saturating_add(reserve);
   let fits = |n: usize, max: usize, deadline: u64| {
-    calls.saturating_add(n) <= max && elapsed_ms.saturating_add((n as u64).saturating_mul(SLOT_MS)) <= deadline
+    let rest = ((n - 1) as u64).saturating_mul(SLOT_MS);
+    calls.saturating_add(n) <= max && elapsed_ms.saturating_add(slot).saturating_add(rest) <= deadline
   };
   quota_allows(calls, elapsed_ms / 1000, correction)
     && fits(total, 200, 480000)

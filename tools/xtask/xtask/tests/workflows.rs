@@ -53,6 +53,7 @@ fn workflow_and_local_drift_are_rejected() {
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   let script = "scripts/check_pr.sh";
   let ci = ".github/workflows/ci.yml";
+  let draft = ".github/workflows/draft-ready.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
@@ -73,6 +74,10 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/main-pr-ci.yml", "reopened, ready_for_review", "reopened", "invalid main PR gate triggers"),
     (".github/workflows/pr-agent.yml", "fraktor-pr-agent", "fraktor-pr", "runner or event contract changed"),
     (".github/workflows/pr-agent.yml", "needs: authorize", "needs: []", "runner or event contract changed"),
+    (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
+    (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),
+    (draft, "permission-contents: write", "permission-contents: read", "app token lacks contents: write"),
+    (draft, "actions/create-github-app-token@", "actions/other-token@", "draft-ready.yml: missing app token step"),
     (
       script,
       r#"cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings"#,

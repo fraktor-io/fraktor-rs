@@ -2,13 +2,14 @@
 //! Replay one complete Quint trace per fault with two independent objects.
 #[cfg(unix)]
 mod replay {
+  use coverage_domain::accept;
   use md5::{Digest, Md5};
   use serde_json::{json, Value};
   use std::{
     env, fs,
     os::unix::fs::symlink,
-    path::Path,
-    process::{self, Command},
+    path::{Path, PathBuf},
+    process::{self, Command, Output},
   };
 
   fn fixture(fault: &str, first: bool) -> (String, String, String, String) {
@@ -30,7 +31,14 @@ mod replay {
         let name =
           if line == 14 { format!("caller{}::REGISTRATION::{{closure#0}}", i % 5) } else { format!("fn{line}<{i}>") };
         raw += &format!("FN:{line},{name}\n");
-        funcs += &format!("{name}:\n{line}|{hit}|{source}\n");
+        // Line 3 is unhit in the file view. One instance hits it, and in
+        // "wrapped" another carries the -1 that cancelled that hit.
+        let count = match (fault, line, i) {
+          | ("wrapped" | "disagree", 3, 0) => "1".to_owned(),
+          | ("wrapped", 3, 1) => "18.4E".to_owned(),
+          | _ => hit.to_string(),
+        };
+        funcs += &format!("{name}:\n{line}|{count}|{source}\n");
         if size > 1 {
           view += &format!("  | {name}:\n");
         }
@@ -45,8 +53,9 @@ mod replay {
         raw += &format!("DA:{i},{}\n", covered(i));
       }
     }
-    let totals = "LF:14\nLH:12\nend_of_record\n";
-    (raw + totals, sf + totals, view, funcs)
+    let totals = if matches!(fault, "wrapped" | "disagree") { "LF:14\nLH:13\n" } else { "LF:14\nLH:12\n" };
+    let totals = format!("{totals}end_of_record\n");
+    (raw + &totals, sf + &totals, view, funcs)
   }
 
   fn tool(name: &str, args: &[String]) {
@@ -101,6 +110,73 @@ mod replay {
     }
   }
 
+  fn cases() -> Value {
+    serde_json::from_str(include_str!("data/coverage.json")).unwrap()
+  }
+
+  fn collect(root: &Path, name: &str, scenario: &str) -> (Value, Output, PathBuf) {
+    let dir = root.join(name);
+    fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
+    fs::write(
+      dir.join("crates/demo/src/library_extension.rs"),
+      format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(14)),
+    )
+    .unwrap();
+    fs::create_dir_all(dir.join("coverage-work/target")).unwrap();
+    fs::create_dir_all(dir.join("coverage-work/raw")).unwrap();
+    fs::create_dir(dir.join("diagnostics")).unwrap();
+    let manifest = dir.join("crates/demo/Cargo.toml");
+    fs::write(
+      dir.join("diagnostics/metadata.json"),
+      json!({"packages":[{"name":"demo","manifest_path":manifest}]}).to_string(),
+    )
+    .unwrap();
+    for (obj, id) in [("one", "aaaa"), ("two", "bbbb")] {
+      let bin = dir.join("coverage-work/target").join(obj);
+      fs::write(&bin, id).unwrap();
+      let raw = dir.join("coverage-work/raw").join(obj);
+      fs::create_dir(&raw).unwrap();
+      fs::write(raw.join("owner"), bin.to_str().unwrap()).unwrap();
+      fs::write(raw.join("completed"), "").unwrap();
+      let actual = if scenario == "swap" && obj == "one" { "bbbb" } else { id };
+      fs::write(raw.join(format!("{actual}-1-1.profraw")), actual).unwrap();
+      if scenario == "clean" && obj == "one" {
+        fs::write(raw.join("bbbb-2-2.profraw"), "bbbb").unwrap();
+        fs::write(dir.join("coverage-work/raw/aaaa-3-3.profraw"), "aaaa").unwrap();
+      }
+      if scenario == "child" && obj == "one" {
+        fs::write(raw.join("cccc-2-2.profraw"), "cccc").unwrap();
+      }
+    }
+    let run = Command::new(env!("CARGO_BIN_EXE_coverage"))
+      .arg("collect")
+      .current_dir(&dir)
+      .env("SCENARIO", scenario)
+      .env("PATH", root)
+      .output()
+      .unwrap();
+    let trace = fs::read_to_string(dir.join("diagnostics/trace.json")).unwrap();
+    (serde_json::from_str(&trace).unwrap(), run, dir)
+  }
+
+  fn rejects_swapped_profile(root: &Path) {
+    let cases = cases();
+    let (observed, ..) = collect(root, "swap-as-clean", "swap");
+    let expected = cases["clean"].as_array().unwrap();
+    let diverged = observed.as_array().unwrap().iter().zip(expected).position(|(row, model)| row != model);
+    assert_eq!(diverged, Some(1), "a swapped profile must leave the clean trace at `dense`");
+  }
+
+  // "disagree" is the "wrapped" fixture without the wrapped count. Replayed
+  // against the "wrapped" trace, it must first diverge at the gate.
+  fn rejects_unwrapped_disagreement(root: &Path) {
+    let cases = cases();
+    let (observed, ..) = collect(root, "disagree-as-wrapped", "disagree");
+    let expected = cases["wrapped"].as_array().unwrap();
+    let diverged = observed.as_array().unwrap().iter().zip(expected).position(|(row, model)| row != model);
+    assert_eq!(diverged, Some(4), "an unwrapped disagreement must leave the wrapped trace at `gate`");
+  }
+
   pub fn run() {
     let args: Vec<_> = env::args().collect();
     let name = Path::new(&args[0]).file_name().unwrap().to_str().unwrap();
@@ -114,48 +190,25 @@ mod replay {
     for tool in ["llvm-cov", "llvm-profdata", "readelf", "llvm-objcopy"] {
       symlink(env::current_exe().unwrap(), root.join(tool)).unwrap();
     }
-    let cases: Value = serde_json::from_str(include_str!("data/coverage.json")).unwrap();
-    assert_eq!(cases.as_object().unwrap().len(), 8);
+    let cases = cases();
+    assert_eq!(cases.as_object().unwrap().len(), 10);
     for (fault, expected) in cases.as_object().unwrap() {
-      let dir = root.join(fault);
-      fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
-      fs::write(
-        dir.join("crates/demo/src/library_extension.rs"),
-        format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(14)),
-      )
-      .unwrap();
-      fs::create_dir_all(dir.join("coverage-work/target")).unwrap();
-      fs::create_dir_all(dir.join("coverage-work/raw")).unwrap();
-      fs::create_dir(dir.join("diagnostics")).unwrap();
-      let manifest = dir.join("crates/demo/Cargo.toml");
-      fs::write(
-        dir.join("diagnostics/metadata.json"),
-        json!({"packages":[{"name":"demo","manifest_path":manifest}]}).to_string(),
-      )
-      .unwrap();
-      for (obj, id) in [("one", "aaaa"), ("two", "bbbb")] {
-        let bin = dir.join("coverage-work/target").join(obj);
-        fs::write(&bin, id).unwrap();
-        let raw = dir.join("coverage-work/raw").join(obj);
-        fs::create_dir(&raw).unwrap();
-        fs::write(raw.join("owner"), bin.to_str().unwrap()).unwrap();
-        fs::write(raw.join("completed"), "").unwrap();
-        let actual = if fault == "swap" && obj == "one" { "bbbb" } else { id };
-        fs::write(raw.join(format!("{actual}-1-1.profraw")), actual).unwrap();
-        if fault == "clean" && obj == "one" {
-          fs::write(raw.join("bbbb-2-2.profraw"), "bbbb").unwrap();
-          fs::write(dir.join("coverage-work/raw/aaaa-3-3.profraw"), "aaaa").unwrap();
-        }
-        if fault == "child" && obj == "one" {
-          fs::write(raw.join("cccc-2-2.profraw"), "cccc").unwrap();
+      let (observed, run, dir) = collect(&root, fault, fault);
+      assert_eq!(&observed, expected, "{fault} {}", String::from_utf8_lossy(&run.stderr));
+      for (step, model) in expected.as_array().unwrap().iter().enumerate() {
+        let gate = model[0] == "done" && accept(model[1] == true, model[2] == true, false, false);
+        assert_eq!(model[3] == true, gate, "{fault} step {step} publishes outside the coverage gate");
+      }
+      assert_eq!(run.status.success(), expected[5][3] == true);
+      if matches!(&fault[..], "wrapped" | "disagree") {
+        let agrees = coverage_domain::lines_agree(Some(false), Some(true), fault == "wrapped");
+        assert_eq!(run.status.success(), agrees, "{fault}: line 3 decision");
+        let log = dir.join("diagnostics/aaaa/reconciliation.log");
+        assert_eq!(log.exists(), !agrees, "{fault}: reconciliation log");
+        if !agrees {
+          assert!(fs::read_to_string(log).unwrap().contains("3|0|work() (function and file lines disagree)"));
         }
       }
-      let run =
-        Command::new(cli).arg("collect").current_dir(&dir).env("SCENARIO", fault).env("PATH", &root).output().unwrap();
-      let trace = fs::read_to_string(dir.join("diagnostics/trace.json")).unwrap();
-      let observed: Value = serde_json::from_str(&trace).unwrap();
-      assert_eq!(&observed, expected, "{fault} {}", String::from_utf8_lossy(&run.stderr));
-      assert_eq!(run.status.success(), expected[5][3] == true);
       assert_eq!(dir.join("llvm.info").exists(), run.status.success());
       assert!(dir.join("diagnostics/bbbb/status").exists());
       if fault == "mismatch" {
@@ -174,6 +227,8 @@ mod replay {
         assert!(lines.contains("LF:14\nLH:13"));
       }
     }
+    rejects_swapped_profile(&root);
+    rejects_unwrapped_disagreement(&root);
     let mut paths = Vec::new();
     for _ in 0..2 {
       let out = Command::new(cli)
@@ -218,7 +273,7 @@ mod replay {
       assert!(wf.find("cargo run").unwrap() < wf.find(artifact).unwrap());
     }
     fs::remove_dir_all(root).unwrap();
-    println!("{}", json!({"traces":8,"states":48}));
+    println!("{}", json!({"traces":10,"states":60}));
   }
 }
 fn main() {

@@ -36,7 +36,8 @@ use core::time::Duration;
 use std::sync::Arc;
 
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, Dropped, PoisonPill, Props, Terminated,
+  dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+  Actor, ActorContext, Dropped, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;

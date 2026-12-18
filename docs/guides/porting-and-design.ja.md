@@ -123,6 +123,7 @@
 ## 9. GPL 系のコードと依存を入れない
 
 - **根拠にしてよい資料**は、Apache Pekko v2.0.0（Apache-2.0）のソース・Spec・文書と、その公開の振る舞い、Rust の標準ライブラリと依存 crate の公開 API の文書に限る。Pekko v2.0.0 の `LICENSE` と `NOTICE` には GPL 系の第三者コードは無い（2026-12-13 に `git -C <pekko-repo> show v2.0.0:LICENSE` と `NOTICE` で GPL・Classpath の語が無いことを確かめた）。
+- **config 系 crate の例外（#974）**：`fraktor-config-*` の crate に限り、Lightbend `config` v1.4.9（Apache-2.0）の `HOCON.md`・`README.md`・`config/src/test` の試験も根拠にしてよい。Pekko v2.0.0 がこの版に依存しているためである。`config/src/main` 配下は読まない。原典の試験の本体や試験ベクタは写さず、各ケースが名指す振る舞いから試験を書き起こす。この例外はオーナーが 2026-12-18 に承認した。[config の設計](../design/config-hocon-architecture.ja.md#11-方針とライセンス)
 - 実装する担当は JDK や GPL 系の実装のソースを読まない。根拠は前の項の資料に限る。
 - **写さない・移さないコード**は、GPL・LGPL・AGPL のライセンスのコードである。OpenJDK のソース（GPLv2 に Classpath Exception を付けたもの）を含む。Classpath Exception は JDK にリンクするプログラムのための例外で、JDK のソースを写してよいという許可ではない。禁止する形は次のとおり。
   1. 文やコメントをそのまま写す。
@@ -135,5 +136,5 @@
   3. `@author` の行、Oracle や Sun Microsystems の著作権の行、GPL や Classpath Exception の文言がある。
   4. 出典として JDK のソースのファイル（`.java` のパスや URL）を指す注釈・コミットメッセージ・PR 本文がある。
 - 写したと分かったら、その差分を取り込まずにオーナーに知らせる。書き直しは、写したコードを見ていない担当が公開の仕様と観測できる振る舞いから行う。
-- **依存**。新しい外部 crate や npm パッケージに、GPL・LGPL・AGPL でしか使えないものを入れない。`MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように、`OR` で許容されるライセンスを選べる式は入れてよい。依存を足す PR と、既存の依存の版を上げる PR では、`Cargo.lock` と `package-lock.json` の差分で新しく入る版（間接依存を含む）ごとに、crates.io や npm の `license` の欄を確かめて PR 本文に書く。版を上げるとライセンスが変わることがあり、許容ライセンスの直接依存が GPL 系の間接依存を連れてくることもあるからである。MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り自分たちのコードに及ばないので、入れてよい。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は、改変にあたるので入れる前にオーナーに諮る。Rust 依存のライセンスは `deny.toml`（`licenses.allow` のみ検査、GPL・LGPL・AGPL は含まない）と `cargo deny check licenses`（`scripts/check_cargo_deny_licenses.py`、`scripts/check_pr.sh` / CI `fast-gates`）で、追跡している全 `Cargo.lock` に対して機械検査する（#2675）。npm 依存とパッチの改変有無はレビューで見る。
+- **依存**。新しい外部 crate や npm パッケージに、GPL・LGPL・AGPL でしか使えないものを入れない。`MIT OR Apache-2.0 OR LGPL-2.1-or-later` のように、`OR` で許容されるライセンスを選べる式は入れてよい。依存を足す PR と、既存の依存の版を上げる PR では、`Cargo.lock` と `package-lock.json` の差分で新しく入る版（間接依存を含む）ごとに、crates.io や npm の `license` の欄を確かめて PR 本文に書く。版を上げるとライセンスが変わることがあり、許容ライセンスの直接依存が GPL 系の間接依存を連れてくることもあるからである。MPL-2.0 はファイル単位のコピーレフトで、改変しない依存として使う限り自分たちのコードに及ばないので、入れてよい。`patches/`（patch-package）や Cargo の `[patch]` で手を入れる MPL-2.0 の依存は、改変にあたるので入れる前にオーナーに諮る。Rust 依存のライセンスは `deny.toml`（`licenses.allow` で検査、GPL・LGPL・AGPL は含まない。例外は 1 件だけで、LLVM の libFuzzer を同梱し独立ワークスペース `fuzz/` にだけリンクされる `libfuzzer-sys` に `NCSA` を許可する、#983）と `cargo deny check licenses`（`scripts/check_cargo_deny_licenses.py`、`scripts/check_pr.sh` / CI `fast-gates`）で、追跡している全 `Cargo.lock` に対して機械検査する（#2675）。npm 依存とパッチの改変有無はレビューで見る。
   - 出どころ：オーナー（2026-12-13「コーディングガイドラインに GPL 禁止と書けばレビューボットも助言してくれるかも」「新天地にはGPL依存は持ち越せません」）

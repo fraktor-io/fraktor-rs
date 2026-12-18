@@ -141,4 +141,31 @@ def delivery.must_repair (state : delivery.Delivery) : Result Bool := do
   | delivery.Delivery.Overtakable => ok true
   | delivery.Delivery.Blocked => ok true
 
+/-- [pr_readiness_domain::retry::timeout_ms]:
+    Source: 'pr-readiness-domain/src/retry.rs', lines 33:0-38:1
+    Visibility: public -/
+def retry.timeout_ms (call : retry.Call) : Result Std.U64 := do
+  match call with
+  | retry.Call.Read => ok 12000#u64
+  | retry.Call.Write => ok 3000#u64
+
+/-- [pr_readiness_domain::retry::retry]:
+    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-48:1
+    Visibility: public -/
+def retry.retry
+  (call : retry.Call) (failure : retry.Failure) (attempt : retry.Attempt) :
+  Result (Option (retry.Attempt × Std.U64))
+  := do
+  match call with
+  | retry.Call.Read =>
+    match failure with
+    | retry.Failure.TimedOut =>
+      match attempt with
+      | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
+      | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
+      | retry.Attempt.Third => ok none
+    | retry.Failure.Transient => ok none
+    | retry.Failure.Fatal => ok none
+  | retry.Call.Write => ok none
+
 end pr_readiness_domain

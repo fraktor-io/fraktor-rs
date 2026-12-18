@@ -29,7 +29,7 @@ pub use dead_letter_listener_command::DeadLetterListenerCommand;
 pub use demo_message::DemoMessage;
 use event_bridge::EventBridge;
 use fraktor_actor_kernel::kernel::{
-  actor::{AllDeadLetters, AnyDeadLetter, DeadLetter as ClassicDeadLetter},
+  actor::dead_letter::{AllDeadLetters, AnyDeadLetter, DeadLetter as ClassicDeadLetter},
   event::EventClass,
 };
 use fraktor_actor_typed::{

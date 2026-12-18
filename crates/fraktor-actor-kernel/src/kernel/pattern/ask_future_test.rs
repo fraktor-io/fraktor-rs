@@ -41,8 +41,8 @@ mod ask_await_test;
 mod ask_pipe_timeout_mbt_test;
 mod ask_start_mbt_test;
 
+use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::supervision::ActorError;
-use crate::kernel::actor::DeadLetter;
 use crate::kernel::event::EventClass;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::message::Envelope;

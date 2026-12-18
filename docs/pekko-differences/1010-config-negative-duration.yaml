@@ -1,0 +1,7 @@
+category: Intended difference (`core::time::Duration` cannot be negative)
+topic: Negative durations read through `get_duration` in `fraktor-config-kernel`
+pekko_source: ''
+current_behavior: Pekko v2.0.0 reads durations through Lightbend `config` v1.4.9, whose `getDuration` returns a `java.time.Duration` that may be negative. In fraktor, `get_duration` returns `core::time::Duration`, which has no negative values, so a negative duration such as `-5s` fails with a bad-value error. `get_duration_nanos` returns the signed value as `i128` for callers that need it.
+issue: '#1010'
+resolution_plan: Keep. The project owner approved this difference on 2026-12-18 (design decision OD-10 in `docs/design/config-hocon-architecture.md`).
+status: —

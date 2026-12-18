@@ -33,7 +33,10 @@ use crate::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::ActorSystem,
   actor::setup::ActorSystemSetup,
-  actor::{Actor, ActorContext, DeadLetterLogLimit, DeadLetterSettings, Props},
+  actor::{
+    dead_letter::{DeadLetterLogLimit, DeadLetterSettings},
+    Actor, ActorContext, Props,
+  },
   dispatch::Mailbox,
   executor::ActorCell,
   message::Message,

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/pr_readiness_budget.qnt",
+  "main": "pr_readiness_budget",
+  "invariant": "safe",
+  "max_steps": 4,
+  "timeout_sec": 30,
+  "full_max_steps": 8,
+  "full_timeout_sec": 60
+}

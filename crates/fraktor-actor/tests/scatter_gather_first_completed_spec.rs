@@ -23,7 +23,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::deploy::GroupKind;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, DeadLetter, GroupRouterConfig, PoolKind, Props, RouterConfig, Status, Terminated,
+  dead_letter::DeadLetter, Actor, ActorContext, GroupRouterConfig, PoolKind, Props, RouterConfig, Status, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
