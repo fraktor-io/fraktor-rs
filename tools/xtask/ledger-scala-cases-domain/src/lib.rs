@@ -15,6 +15,7 @@ mod chars;
 mod declarations;
 mod keywords;
 mod lexer;
+mod triple;
 
 use alloc::{string::String, vec::Vec};
 
@@ -27,10 +28,10 @@ pub use declarations::{count_declarations, LineDeclarations};
 /// interpolated expression, or names a case or heading).
 pub fn declaration_lines(text: &str) -> Result<Vec<LineDeclarations>, String> {
   let source: Vec<char> = text.chars().collect();
-  let blanked = lexer::blank_triple_quoted(&source)?;
+  let blanked = triple::blank_triple_quoted(&source)?;
   let mut in_block = false;
   let mut lines = Vec::new();
-  for raw in split_lines(&blanked.text) {
+  for raw in split_lines(&blanked) {
     let (code, still_in_block) = lexer::strip_line(raw, in_block);
     in_block = still_in_block;
     let rest: String = strip(&lexer::blank_strings(&code)).iter().collect();

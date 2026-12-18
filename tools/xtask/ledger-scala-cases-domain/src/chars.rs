@@ -9,9 +9,14 @@ pub(crate) fn is_space(c: char) -> bool {
   c.is_whitespace() || matches!(c, '\x1c'..='\x1f')
 }
 
+/// `str.isalnum()`.
+pub(crate) fn is_alnum(c: char) -> bool {
+  c.is_alphanumeric()
+}
+
 /// The `\w` class.
 pub(crate) fn is_word(c: char) -> bool {
-  c.is_alphanumeric() || c == '_'
+  is_alnum(c) || c == '_'
 }
 
 pub(crate) fn starts(s: &[char], i: usize, lit: &str) -> bool {
@@ -25,17 +30,8 @@ pub(crate) fn skip_space(s: &[char], mut i: usize) -> usize {
   i
 }
 
-/// A `\b` right after a word: the next character is not a word character.
-pub(crate) fn word_ends(s: &[char], i: usize) -> bool {
-  !s.get(i).is_some_and(|c| is_word(*c))
-}
-
 pub(crate) fn find(s: &[char], pat: &str, from: usize) -> Option<usize> {
   (from..s.len()).find(|&i| starts(s, i, pat))
-}
-
-pub(crate) fn count(s: &[char], c: char) -> usize {
-  s.iter().filter(|x| **x == c).count()
 }
 
 pub(crate) fn strip(s: &[char]) -> &[char] {

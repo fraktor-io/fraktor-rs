@@ -109,3 +109,13 @@ fn a_triple_quoted_string_the_lexer_cannot_place_is_unreadable() {
     assert_eq!(declaration_lines(source), Err(reason.to_owned()), "{source}");
   }
 }
+
+/// A file whose length grows with the number of triple-quoted strings in it. The lexer counted
+/// the line breaks from the start of the file for each of them (#1183).
+#[test]
+fn growing_files_of_triple_quoted_strings_are_read_within_the_bound() {
+  for k in [1, 10, 100, 1000] {
+    let source = "val a = \"\"\"a\"\"\"\n".repeat(k);
+    assert_eq!(declaration_lines(&source), Ok(vec![Counted(0); k]), "{k} triple-quoted strings");
+  }
+}
