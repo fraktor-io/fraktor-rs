@@ -167,3 +167,40 @@ fn claude_review_contract_rejects_each_widening() {
     assert!(!output.status.success() && error.contains(reason), "{from}: {error}");
   }
 }
+
+/// The local packages `xtask` builds from that lie outside every directory the gate's tar step
+/// extracts from the main tarball. A package outside them fails the gate's build, which skips
+/// every review with all checks green, so it must fail here instead.
+fn outside_tar_globs(workflow: &str) -> Vec<String> {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").canonicalize().unwrap();
+  let tar = workflow.lines().find(|line| line.contains("tar -xzf")).expect("the gate's tar step");
+  let dirs: Vec<PathBuf> =
+    tar.split('\'').filter_map(|word| word.strip_prefix("*/")?.strip_suffix("/*")).map(|dir| repo.join(dir)).collect();
+  let metadata = std::process::Command::new(env!("CARGO"))
+    .args(["metadata", "--locked", "--offline", "--format-version", "1", "--manifest-path"])
+    .arg(repo.join("tools/xtask/Cargo.toml"))
+    .output()
+    .unwrap();
+  assert!(metadata.status.success(), "{}", String::from_utf8_lossy(&metadata.stderr));
+  let metadata: serde_json::Value = serde_json::from_slice(&metadata.stdout).unwrap();
+  metadata["packages"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .filter(|package| package["source"].is_null())
+    .map(|package| PathBuf::from(package["manifest_path"].as_str().unwrap()))
+    .filter(|manifest| !dirs.iter().any(|dir| manifest.starts_with(dir)))
+    .map(|manifest| manifest.display().to_string())
+    .collect()
+}
+
+#[test]
+fn the_gate_extracts_every_local_package_xtask_builds_from() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let workflow = fs::read_to_string(repo.join(".github/workflows/claude-review.yml")).unwrap();
+  assert_eq!(outside_tar_globs(&workflow), Vec::<String>::new());
+  // Negative control: without the quint-shards-domain glob, that package is reported.
+  let narrowed = workflow.replacen(" '*/tools/quint-shards-domain/*'", "", 1);
+  let missing = outside_tar_globs(&narrowed);
+  assert!(missing.len() == 1 && missing[0].ends_with("tools/quint-shards-domain/Cargo.toml"), "{missing:?}");
+}
