@@ -43,8 +43,8 @@ use fraktor_stream_kernel::kernel::{
   traversal::NotUsed,
 };
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
-use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe};
 
 const LIMIT: usize = 10_000;
 
@@ -498,9 +498,10 @@ fn shared_kill_switch_must_allow_using_multiple_kill_switch_in_one_graph() {
   assert!(*completed.lock().unwrap());
 }
 
+// Upstream `FlowKillSwitchSpec.scala:309-316` is `pending`; this asserts `KillSwitch.scala:292,297`.
 #[test]
-#[ignore = "pending in Pekko v2.0.0 (toString of the flow), tracked by #77"]
-fn shared_kill_switch_must_use_its_name_on_the_flows_it_hands_out() {
+fn shared_kill_switch_names_itself_and_the_flows_it_hands_out() {
   let switch = KillSwitches::shared("mySwitchName");
   assert_eq!(switch.to_string(), "KillSwitch(mySwitchName)");
+  assert_eq!(switch.flow::<i32>().to_string(), "SharedKillSwitchFlow(switch: mySwitchName)");
 }

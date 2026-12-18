@@ -40,7 +40,7 @@ use std::{
   task::{Context, Poll},
 };
 
-use super::{MapAsyncStage, MapAsyncUnorderedStage, StageFuture};
+use super::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage, StageFuture};
 use crate::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},

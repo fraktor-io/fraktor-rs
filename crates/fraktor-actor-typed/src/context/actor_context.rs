@@ -42,7 +42,7 @@ use crate::{
   behavior::{Behavior, PartialReceive, Signal},
   context::{AskRequest, ChildBehavior, PipeToSelfRequest, ScheduleOncePayload},
   internal::{
-    context::{ErasedActorContext, TypedScheduleOncePayload},
+    context::{erased::ErasedActorContext, TypedScheduleOncePayload},
     supervision::SupervisorSignal,
   },
   logging::ActorLogger,

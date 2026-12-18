@@ -19,7 +19,7 @@
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 
 use crate::kernel::{
-  compression::{DataFormatError, ZstdError},
+  compression::{zstd::ZstdError, DataFormatError},
   error::StreamError,
   io::{IllegalArgumentError, IllegalStateError},
 };

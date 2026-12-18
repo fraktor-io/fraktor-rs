@@ -212,5 +212,5 @@ gaps:
 - id: GAP-FMV-001
   kind: missing-in-quint
   issue: '#74'
-  note: 原典 FlowMergeSpec:87,:92 および GraphMergeSpec:173,:178 の pending（非決定失敗レース）は段
-    5D で追跡する
+  note: 原典 FlowMergeSpec:87,:92 および GraphMergeSpec:173,:178 の pending（非決定失敗レース）は写さない。GraphMergeSpec
+    の 2 件は、失敗で終わる外枠を graph_merge_spec.rs の自前の試験で確かめる（#1234）

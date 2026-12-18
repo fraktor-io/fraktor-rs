@@ -7,7 +7,7 @@
   "mode": "fixture",
   "target_files": [
     "crates/fraktor-actor-typed/src/context/pipe_to_self_request.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs"
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs"
   ],
   "package": "fraktor-actor-typed",
   "target": "fraktor_actor_typed",

@@ -30,9 +30,7 @@ use fraktor_stream_testkit::testkit::graph::{
   GraphInterpreterSpecKit,
   InterpreterTestEvent::{self, Cancel, OnComplete, OnError, OnNext, RequestOne},
 };
-use fraktor_stream_testkit::testkit::graph::{
-  GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphTerminalSource, GraphVecSource,
-};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphTerminalSource, GraphVecSource};
 
 const LIMIT: usize = 1000;
 

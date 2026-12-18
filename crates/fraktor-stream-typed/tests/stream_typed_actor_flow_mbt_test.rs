@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behaviors, pattern::StatusReply};
 use fraktor_stream_kernel::{
-  async_map::{MapAsyncPartitionedStage, PartitionOrder},
+  async_map::map_async_partitioned::{MapAsyncPartitionedStage, PartitionOrder},
   kernel::{
     attributes::{Attributes, SupervisionStrategyAttribute},
     error::{StreamError, WatchedActorTerminatedError},
@@ -41,9 +41,9 @@ use fraktor_stream_kernel::{
     traversal::NotUsed,
   },
 };
-use fraktor_stream_testkit::testkit::graph::GraphSourceProbe;
 use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent;
 use fraktor_stream_testkit::testkit::TestPromise;
+use fraktor_stream_testkit::testkit::graph::GraphSourceProbe;
 use fraktor_stream_typed::actor_flow::ActorFlow;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;

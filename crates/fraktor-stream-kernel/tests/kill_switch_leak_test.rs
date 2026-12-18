@@ -32,7 +32,9 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::FlowStage,
   shape::InletId,
-  stage::{AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
+  stage::{
+    callback::AsyncCallback, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic,
+  },
 };
 use fraktor_stream_kernel_domain::{
   async_slots::AsyncCallbackPhase,
