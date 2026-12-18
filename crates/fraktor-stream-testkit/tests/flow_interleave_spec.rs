@@ -312,9 +312,24 @@ fn work_with_one_immediately_failed_and_one_nonempty_publisher() {
   assert_eq!(events[..error_at], [next(1), next(2)][..error_at]);
 }
 
+// Upstream leaves this case `pending` as nondeterministic. Interleave fails the stage on the failed input,
+// so the observable envelope is an in-order prefix of the nonempty input followed by the error.
+fn expect_prefix_then_error(events: Vec<InterpreterTestEvent>) {
+  let error_at = events.iter().position(|event| *event == error()).expect("error is signalled");
+  assert_eq!(error_at, events.len() - 1, "nothing follows the error: {events:?}");
+  let prefix: Vec<_> = (1..=4).map(next).take(error_at).collect();
+  assert_eq!(events[..error_at], prefix[..], "elements before the error come in order: {events:?}");
+}
+
 #[test]
-#[ignore = "pending in Pekko v2.0.0 (nondeterministic), tracked by #74"]
-fn work_with_one_delayed_failed_and_one_nonempty_publisher() {}
+fn one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix() {
+  expect_prefix_then_error(
+    Setup::new(Publisher::SoonToFail, Publisher::Nonempty(vec![1, 2, 3, 4]), fixture).request_n(4),
+  );
+  expect_prefix_then_error(
+    Setup::new(Publisher::Nonempty(vec![1, 2, 3, 4]), Publisher::SoonToFail, fixture).request_n(4),
+  );
+}
 
 #[test]
 fn pass_along_early_cancellation() {

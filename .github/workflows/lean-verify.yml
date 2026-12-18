@@ -44,7 +44,13 @@ env:
 jobs:
   changes:
     name: Detect Lean Changes
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     outputs:
       base: ${{ steps.filter.outputs.base }}
@@ -99,10 +105,15 @@ jobs:
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.
+    # Rendered by `xtask workflow-route render lean-proofs` from the routing table (#1319).
     runs-on: >-
-      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-          && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
-          || 'ubuntu-24.04' }}
+      ${{ github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || 'ubuntu-24.04' }}
     # Successful runs take up to about 19 min, and a run whose 2.1 GB Layer 1
     # restore fails after 10 min can take about 27 min (#1335).
     timeout-minutes: 45
@@ -304,7 +315,13 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
-    runs-on: ubuntu-latest
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
     timeout-minutes: 5
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A

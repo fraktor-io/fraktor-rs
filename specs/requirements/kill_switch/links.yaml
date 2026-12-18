@@ -316,7 +316,7 @@ gaps:
 - id: GAP-SKS-001
   kind: unported-stage8
   issue: '#77'
-  note: 原典で pending のケース。Rust でも ignore する。
+  note: 原典で pending のケース。写さず、原典の実装の toString（KillSwitch.scala:292,297）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#1234）。
 - id: GAP-SKS-002
   kind: unported-stage8
   issue: '#77'
