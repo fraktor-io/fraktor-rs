@@ -21,7 +21,10 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::any::Any;
 use core::fmt;
+use core::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Mutex;
+
+use fraktor_actor_port::supervision::RunOutcome;
 
 use super::FailureDescriptions;
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -34,7 +37,7 @@ use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 use crate::kernel::tests::{ChannelBoundary, UnwindCatcher};
 
-use crate::kernel::actor::supervision::ActorError;
+use crate::kernel::actor::supervision::{ActorError, DescribingCatcher};
 use core::error;
 use std::panic;
 #[derive(Debug)]
@@ -215,4 +218,58 @@ fn a_description_that_panics_leaves_the_caught_failure_undescribed() {
     system.downgrade().describe_failure(&caught).is_none(),
     "the panic of the description stays under the system's catcher"
   );
+}
+
+/// A panic payload that counts its drops on `drops` and, while `remaining`
+/// is above zero, panics with the next link when dropped.
+struct PanicChain {
+  remaining: usize,
+  drops: Arc<AtomicUsize>,
+}
+
+impl Drop for PanicChain {
+  fn drop(&mut self) {
+    self.drops.fetch_add(1, Ordering::SeqCst);
+    if self.remaining > 0 {
+      panic::panic_any(PanicChain { remaining: self.remaining - 1, drops: Arc::clone(&self.drops) });
+    }
+  }
+}
+
+/// A listed value whose description panics with a long chain of payloads
+/// counted on its field.
+#[derive(Debug)]
+struct ThrowsAChain(Arc<AtomicUsize>);
+
+impl fmt::Display for ThrowsAChain {
+  fn fmt(&self, _formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    panic::panic_any(PanicChain { remaining: 9, drops: Arc::clone(&self.0) })
+  }
+}
+
+#[test]
+fn the_system_drops_what_a_panicking_description_throws_three_times_and_leaks_the_rest() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let setup = ActorSystemSetup::empty().with_setup(FailureDescriptions::empty().with::<ThrowsAChain>());
+  let system = ActorSystem::with_setup("describe-chain", Arc::new(ChannelBoundary::new()), setup);
+  let caught = ActorError::from_panic_payload(Box::new(ThrowsAChain(Arc::clone(&drops))));
+  assert!(system.downgrade().describe_failure(&caught).is_none(), "the description panicked");
+  drop(caught);
+  assert_eq!(drops.load(Ordering::SeqCst), 3, "the thrown payloads are dropped three times");
+  assert_eq!(Arc::strong_count(&drops), 2, "the payload left after three drops is leaked, not dropped");
+}
+
+#[test]
+fn a_describing_catcher_drops_what_a_panicking_description_throws_three_times_and_leaks_the_rest() {
+  let drops = Arc::new(AtomicUsize::new(0));
+  let catcher = DescribingCatcher::wrap(Arc::new(UnwindCatcher), FailureDescriptions::empty().with::<ThrowsAChain>());
+  let thrown = Arc::clone(&drops);
+  let outcome = catcher.run(&mut || panic::panic_any(ThrowsAChain(Arc::clone(&thrown))));
+  assert!(
+    matches!(&outcome, RunOutcome::Failed { message: None, payload: Some(_), .. }),
+    "a failure whose description panics stays undescribed"
+  );
+  drop((outcome, thrown));
+  assert_eq!(drops.load(Ordering::SeqCst), 3, "the thrown payloads are dropped three times");
+  assert_eq!(Arc::strong_count(&drops), 2, "the payload left after three drops is leaked, not dropped");
 }
