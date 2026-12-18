@@ -42,7 +42,12 @@ use std::sync::{
 use fraktor_actor::{adaptor, adaptor::ChannelBoundary};
 use fraktor_actor_adaptor_std::UnwindCatcher;
 use fraktor_actor_kernel::kernel::{
-  actor::{actor_system::ActorSystem, setup::ActorSystemSetup, ActorContext, Fsm, FsmState, FsmView},
+  actor::{
+    actor_system::ActorSystem,
+    fsm::{Fsm, FsmState, FsmView},
+    setup::ActorSystemSetup,
+    ActorContext,
+  },
   dispatch::{DispatcherConfig, DispatcherKind, Dispatchers},
   message::Message,
 };
