@@ -63,6 +63,38 @@ def decision.classify
       else ok decision.Input.Fatal
   else ok decision.Input.Transient
 
+/-- [pr_readiness_domain::decision::refused_status]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 54:0-56:1
+    Visibility: public -/
+def decision.refused_status (status : Std.U16) : Result Bool := do
+  let b ←
+    if 200#u16 <= status
+    then if status <= 299#u16
+         then ok true
+         else ok false
+    else ok false
+  ok (¬ b)
+
+/-- [pr_readiness_domain::decision::retryable_status]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 59:0-61:1
+    Visibility: public -/
+def decision.retryable_status
+  (status : Std.U16) (secondary : Bool) : Result Bool := do
+  if status = 429#u16
+  then ok true
+  else
+    if status = 502#u16
+    then ok true
+    else
+      if status = 503#u16
+      then ok true
+      else
+        if status = 504#u16
+        then ok true
+        else if status = 403#u16
+             then ok secondary
+             else ok false
+
 /-- [pr_readiness_domain::delivery::posted]:
     Source: 'pr-readiness-domain/src/delivery.rs', lines 22:0-30:1
     Visibility: public -/
@@ -141,6 +173,50 @@ def delivery.must_repair (state : delivery.Delivery) : Result Bool := do
   | delivery.Delivery.Overtakable => ok true
   | delivery.Delivery.Blocked => ok true
 
+/-- [pr_readiness_domain::reconcile::reconcile_outcome]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 17:0-25:1
+    Visibility: public -/
+def reconcile.reconcile_outcome
+  (scan : reconcile.Scan) (fatal_request : Bool) (needs_repair : Bool) :
+  Result reconcile.Reconcile
+  := do
+  match scan with
+  | reconcile.Scan.Complete =>
+    if fatal_request
+    then ok reconcile.Reconcile.Failure
+    else
+      if needs_repair
+      then ok reconcile.Reconcile.Warning
+      else ok reconcile.Reconcile.Success
+  | reconcile.Scan.Deferred =>
+    if fatal_request
+    then ok reconcile.Reconcile.Failure
+    else ok reconcile.Reconcile.Warning
+  | reconcile.Scan.Failed => ok reconcile.Reconcile.Failure
+
+/-- [pr_readiness_domain::reconcile::check_refusal]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 35:0-43:1
+    Visibility: public -/
+def reconcile.check_refusal
+  (current : Bool) (all_observed : Bool) : Result reconcile.Refusal := do
+  if current
+  then ok reconcile.Refusal.Current
+  else
+    if all_observed
+    then ok reconcile.Refusal.Stale
+    else ok reconcile.Refusal.Unverified
+
+/-- [pr_readiness_domain::reconcile::refusal_fatal]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 45:0-47:1
+    Visibility: public -/
+def reconcile.refusal_fatal (refusal : reconcile.Refusal) : Result Bool := do
+  let b ←
+    match refusal with
+    | reconcile.Refusal.Unverified => ok false
+    | reconcile.Refusal.Current => ok false
+    | reconcile.Refusal.Stale => ok true
+  ok (¬ b)
+
 /-- [pr_readiness_domain::retry::timeout_ms]:
     Source: 'pr-readiness-domain/src/retry.rs', lines 33:0-38:1
     Visibility: public -/
@@ -150,7 +226,7 @@ def retry.timeout_ms (call : retry.Call) : Result Std.U64 := do
   | retry.Call.Write => ok 3000#u64
 
 /-- [pr_readiness_domain::retry::retry]:
-    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-48:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-51:1
     Visibility: public -/
 def retry.retry
   (call : retry.Call) (failure : retry.Failure) (attempt : retry.Attempt) :
@@ -164,8 +240,18 @@ def retry.retry
       | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
       | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
       | retry.Attempt.Third => ok none
+    | retry.Failure.RetryableRefusal => ok none
     | retry.Failure.Transient => ok none
     | retry.Failure.Fatal => ok none
-  | retry.Call.Write => ok none
+  | retry.Call.Write =>
+    match failure with
+    | retry.Failure.TimedOut => ok none
+    | retry.Failure.RetryableRefusal =>
+      match attempt with
+      | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
+      | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
+      | retry.Attempt.Third => ok none
+    | retry.Failure.Transient => ok none
+    | retry.Failure.Fatal => ok none
 
 end pr_readiness_domain

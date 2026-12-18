@@ -27,7 +27,7 @@ use crate::{
     error::StreamError,
     operators::{basic_sources_sinks::SinkValue, SinkStage},
     shape::InletId,
-    stage::{AsyncCallback, CreateContext, InHandler, StageContext, StageLogic, WakeGate},
+    stage::{callback::AsyncCallback, CreateContext, InHandler, StageContext, StageLogic, WakeGate},
     substream::{SubstreamControl, SubstreamHandle, SubstreamOutlet},
     sync::{Arc, LockCell},
   },
