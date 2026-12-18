@@ -115,10 +115,11 @@ impl EventStream {
   /// Pekko reads the class hierarchy from the JVM. Rust has none, so a
   /// subtype link is declared once per system before it is relied on, the
   /// way [`declare_subclass`](fraktor_actor_kernel::kernel::event::EventStream::declare_subclass)
-  /// declares one on the kernel stream. Links chain: after `C -> B` and
-  /// `B -> A`, a subscriber of `A` receives each `C`. The kernel's dead
-  /// letter events reach subscribers of their typed views without a
-  /// declaration.
+  /// declares one on the kernel stream (an environment difference,
+  /// `docs/pekko-differences/570-event-stream-declare-subclass.yaml`, #570).
+  /// Links chain: after `C -> B` and `B -> A`, a subscriber of `A` receives
+  /// each `C`. The kernel's dead letter events reach subscribers of their typed
+  /// views and `AllDeadLetters` without a declaration.
   pub fn declare_subclass<Child, Parent>() -> EventStreamCommand
   where
     Child: Clone + Send + 'static,
