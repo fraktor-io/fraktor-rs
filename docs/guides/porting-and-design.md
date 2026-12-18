@@ -45,6 +45,9 @@ For the foundational semantics-first rule and ownership model summary, see [port
 - Do not exclude upstream "throws exception" cases as JVM-specific; port them as `#[should_panic]` or `Err` assertions, or document why the type system makes the state unrepresentable (such as `Option` or unsigned integers).
   - Source: Owner (2026-12-06, 2026-12-07 on #1646), `j5ik2o/ai-tools` error-handling guidelines.
 
+- The `no_std` execution host cannot catch a typed message adapter's panic, so it cannot send `MessageAdaptionFailure` for that panic.
+  To let supervision handle a recoverable conversion failure, return a message that represents the failure and have the behavior return `Err`.
+
 ### 3.4 `Option` and `Result` at Public API Boundaries
 
 - Ensure `Option` and `Result` signatures across public API boundaries match upstream nullability and failure-reporting semantics.
