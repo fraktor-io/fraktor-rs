@@ -273,7 +273,7 @@ theorem claim_only_when_clean (l : lifecycle.Live) (h : lifecycle.next l = ok .C
     simp_all [lifecycle.next]
 
 /-- The intended effect of each action on the state read next. -/
-def effect (a : lifecycle.Action) (l : lifecycle.Live) : lifecycle.Live :=
+def apply_effect (a : lifecycle.Action) (l : lifecycle.Live) : lifecycle.Live :=
   match a with
   | .Claim => { l with hold := true, marker := true }
   | .DisableAutoMerge => { l with armed := false }
@@ -284,7 +284,7 @@ def effect (a : lifecycle.Action) (l : lifecycle.Live) : lifecycle.Live :=
   | .Stop => l
   | .Done => l
 
-def rank (l : lifecycle.Live) : Nat :=
+def live_rank (l : lifecycle.Live) : Nat :=
   let pending := (if l.armed then 1 else 0) + (if l.queued then 1 else 0) + (if l.line_busy then 1 else 0)
   if l.merged then (if l.marker then 1 else 0)
   else if l.admissible then (if l.marker then (if l.hold then 4 else 12) else 8) + pending
@@ -293,9 +293,9 @@ def rank (l : lifecycle.Live) : Nat :=
 /-- Convergence under the assumption that each action takes its intended effect. Whether GitHub
 honours an action is checked outside this proof. -/
 theorem step_decreases_rank (l : lifecycle.Live) (a : lifecycle.Action) (h : lifecycle.next l = ok a)
-    (hs : a ≠ .Stop) (hd : a ≠ .Done) : rank (effect a l) < rank l := by
+    (hs : a ≠ .Stop) (hd : a ≠ .Done) : live_rank (apply_effect a l) < live_rank l := by
   rcases l with ⟨m, ad, ho, k, ar, q, b⟩
   cases m <;> cases ad <;> cases ho <;> cases k <;> cases ar <;> cases q <;> cases b <;>
-    simp [lifecycle.next] at h <;> subst h <;> simp_all [effect, rank]
+    simp [lifecycle.next] at h <;> subst h <;> simp_all [apply_effect, live_rank]
 
 end BypassMerge

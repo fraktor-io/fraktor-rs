@@ -140,28 +140,28 @@ pub enum Verdict {
 
 /// The first core check, in declaration order, that is not `Success`.
 #[must_use]
-pub fn first_not_green(core: &CoreChecks) -> Option<Core> {
-  match core.check_tests {
+pub fn first_not_green(checks: &CoreChecks) -> Option<Core> {
+  match checks.check_tests {
     | Check::Success => {},
     | _ => return Some(Core::CheckTests),
   }
-  match core.check_lints {
+  match checks.check_lints {
     | Check::Success => {},
     | _ => return Some(Core::CheckLints),
   }
-  match core.fast_gates {
+  match checks.fast_gates {
     | Check::Success => {},
     | _ => return Some(Core::FastGates),
   }
-  match core.lean_gate {
+  match checks.lean_gate {
     | Check::Success => {},
     | _ => return Some(Core::LeanGate),
   }
-  match core.quint_gate {
+  match checks.quint_gate {
     | Check::Success => {},
     | _ => return Some(Core::QuintGate),
   }
-  match core.readiness {
+  match checks.readiness {
     | Check::Success => None,
     | _ => Some(Core::Readiness),
   }
@@ -205,8 +205,8 @@ pub fn judge(facts: &PrSnapshot, policy: &Policy) -> Verdict {
   if facts.any_failed {
     return Verdict::Reject(Rejection::CheckFailed);
   }
-  if let Some(core) = first_not_green(&facts.core) {
-    return Verdict::Reject(Rejection::CoreNotGreen(core));
+  if let Some(failing) = first_not_green(&facts.core) {
+    return Verdict::Reject(Rejection::CoreNotGreen(failing));
   }
   match facts.quint_full {
     | OptionalCheck::Success | OptionalCheck::Skipped | OptionalCheck::Absent => {},

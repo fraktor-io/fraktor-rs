@@ -25,18 +25,18 @@ namespace bypass_merge_domain
     Source: 'bypass-merge-domain/src/admission.rs', lines 143:0-168:1
     Visibility: public -/
 def admission.first_not_green
-  (core : admission.CoreChecks) : Result (Option admission.Core) := do
-  match core.check_tests with
+  (checks : admission.CoreChecks) : Result (Option admission.Core) := do
+  match checks.check_tests with
   | admission.Check.Success =>
-    match core.check_lints with
+    match checks.check_lints with
     | admission.Check.Success =>
-      match core.fast_gates with
+      match checks.fast_gates with
       | admission.Check.Success =>
-        match core.lean_gate with
+        match checks.lean_gate with
         | admission.Check.Success =>
-          match core.quint_gate with
+          match checks.quint_gate with
           | admission.Check.Success =>
-            match core.readiness with
+            match checks.readiness with
             | admission.Check.Success => ok none
             | admission.Check.Pending => ok (some admission.Core.Readiness)
             | admission.Check.Failed => ok (some admission.Core.Readiness)
@@ -183,9 +183,9 @@ def admission.judge
                       | admission.OptionalCheck.Failed =>
                         ok (admission.Verdict.Reject
                           admission.Rejection.QuintFullNotGreen)
-                    | some core =>
+                    | some failing =>
                       ok (admission.Verdict.Reject
-                        (admission.Rejection.CoreNotGreen core))
+                        (admission.Rejection.CoreNotGreen failing))
                 else
                   ok (admission.Verdict.Reject
                     admission.Rejection.EvidenceIncomplete)
@@ -222,7 +222,8 @@ def batch.tally
     Source: 'bypass-merge-domain/src/batch.rs', lines 89:0-104:1
     Visibility: public -/
 def batch.plan
-  (tally : batch.Tally) (queue : queue.QueueVerdict) (mode : batch.Mode) :
+  (tally : batch.Tally) (queue_verdict : queue.QueueVerdict)
+  (mode : batch.Mode) :
   Result batch.BatchPlan
   := do
   if tally.any_rejected
@@ -230,7 +231,7 @@ def batch.plan
   else
     if tally.any_admitted
     then
-      match queue with
+      match queue_verdict with
       | queue.QueueVerdict.Clear =>
         match mode with
         | batch.Mode.DryRun => ok batch.BatchPlan.WouldMerge

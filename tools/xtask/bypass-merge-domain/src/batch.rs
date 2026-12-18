@@ -86,14 +86,14 @@ pub fn tally(acc: Tally, verdict: Verdict) -> Tally {
 /// All or nothing: one rejection rejects the batch before any mutation, and a guarded queue
 /// defers it.
 #[must_use]
-pub fn plan(tally: Tally, queue: QueueVerdict, mode: Mode) -> BatchPlan {
+pub fn plan(tally: Tally, queue_verdict: QueueVerdict, mode: Mode) -> BatchPlan {
   if tally.any_rejected {
     return BatchPlan::Rejected;
   }
   if !tally.any_admitted {
     return BatchPlan::NothingToDo;
   }
-  match queue {
+  match queue_verdict {
     | QueueVerdict::Clear => {},
     | QueueVerdict::Defer(_) => return BatchPlan::Deferred,
   }
