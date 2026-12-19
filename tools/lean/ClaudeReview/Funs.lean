@@ -252,4 +252,13 @@ def choose_model (value : ModelValue) : Result ModelChoice := do
         then ok ModelChoice.Rejected
         else ok ModelChoice.Named
 
+/-- [claude_review_domain::literal_read]:
+    Source: 'claude-review-domain/src/lib.rs', lines 454:0-459:1
+    Visibility: public -/
+def literal_read (read : SecretRead) : Result Bool := do
+  match read.selector with
+  | SecretSelector.Property => ok (¬ read.serialized)
+  | SecretSelector.Quoted => ok (¬ read.serialized)
+  | SecretSelector.Other => ok false
+
 end claude_review_domain

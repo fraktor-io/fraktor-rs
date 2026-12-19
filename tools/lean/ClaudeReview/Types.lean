@@ -115,4 +115,20 @@ structure ModelValue where
   separator : Bool
   too_long : Bool
 
+/-- [claude_review_domain::SecretSelector]
+    Source: 'claude-review-domain/src/lib.rs', lines 436:0-443:1
+    Visibility: public -/
+@[discriminant isize]
+inductive SecretSelector where
+| Property : SecretSelector
+| Quoted : SecretSelector
+| Other : SecretSelector
+
+/-- [claude_review_domain::SecretRead]
+    Source: 'claude-review-domain/src/lib.rs', lines 447:0-451:1
+    Visibility: public -/
+structure SecretRead where
+  selector : SecretSelector
+  serialized : Bool
+
 end claude_review_domain

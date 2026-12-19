@@ -3,7 +3,7 @@
 //! wording. YAML comments and the spacing inside a `claude_args` line carry no meaning and are not
 //! compared.
 //! A change fails with the path of the first differing value, so a reviewer sees what moved.
-use claude_review_domain::SCOPE;
+use claude_review_domain::{literal_read, SecretRead, SecretSelector, SCOPE};
 use serde_json::{json, Value};
 use std::error::Error;
 
@@ -246,7 +246,10 @@ pub(super) fn check(doc: &Value) -> Check {
   }
   let mut read = vec![];
   expressions("", doc, &mut read);
-  ensure(read.iter().all(|expression| reads_secrets_literally(expression)), "may read a secret only by a literal name")?;
+  ensure(
+    read.iter().all(|expression| reads_secrets_literally(expression)),
+    "may read a secret only by a literal name and never inside toJSON",
+  )?;
   same("name", &doc["name"], &json!("Claude Review"))?;
   let on = &doc["on"];
   // A comment, `pull_request_target` or `workflow_run` event runs with the base branch's secrets
@@ -303,7 +306,7 @@ pub(super) fn other_workflow(name: &str, text: &str) -> Check {
   let mut found = vec![];
   expressions("", &doc, &mut found);
   if found.iter().any(|expression| !reads_secrets_literally(expression)) {
-    return Err(format!("{name}: may read a secret only by a literal name outside claude-review.yml").into());
+    return Err(format!("{name}: may read a secret only by a literal name and never inside toJSON").into());
   }
   Ok(())
 }
@@ -381,13 +384,35 @@ fn skip_space(chars: &[char], mut at: usize) -> usize {
   at
 }
 
+fn secret_selector(chars: &[char], at: usize) -> SecretSelector {
+  let next = skip_space(chars, at);
+  match chars.get(next) {
+    // A property name, never `*`, which selects every secret.
+    | Some('.') if chars.get(skip_space(chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') => {
+      SecretSelector::Property
+    },
+    | Some('[') => {
+      let quote = skip_space(chars, next + 1);
+      if chars.get(quote) == Some(&'\'') && chars.get(skip_space(chars, skip_literal(chars, quote))) == Some(&']') {
+        SecretSelector::Quoted
+      } else {
+        SecretSelector::Other
+      }
+    },
+    | _ => SecretSelector::Other,
+  }
+}
+
 /// Whether every use of the `secrets` context in `expression` is `secrets.NAME` or
-/// `secrets['NAME']`. Text inside quoted literals and properties such as `steps.secrets` do not
+/// `secrets['NAME']` outside `toJSON`. Quoted text and properties such as `steps.secrets` do not
 /// count; context names match without regard to case.
 fn reads_secrets_literally(expression: &str) -> bool {
   let chars: Vec<char> = expression.chars().collect();
   let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
   let (mut i, mut previous) = (0, ' ');
+  // The functions whose argument lists enclose the current position, `""` for a bare parenthesis.
+  let mut calls: Vec<String> = vec![];
+  let mut name = String::new();
   while i < chars.len() {
     let c = chars[i];
     if c == '\'' {
@@ -398,24 +423,21 @@ fn reads_secrets_literally(expression: &str) -> bool {
       while i < chars.len() && word(chars[i]) {
         i += 1;
       }
-      let name: String = chars[start..i].iter().collect();
+      name = chars[start..i].iter().collect();
       if previous != '.' && name.eq_ignore_ascii_case("secrets") {
-        let next = skip_space(&chars, i);
-        let literal = match chars.get(next) {
-          // A property name, never `*`, which selects every secret.
-          | Some('.') => chars.get(skip_space(&chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_'),
-          | Some('[') => {
-            let quote = skip_space(&chars, next + 1);
-            chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']')
-          },
-          | _ => false,
-        };
-        if !literal {
+        let selector = secret_selector(&chars, i);
+        let serialized = calls.iter().any(|call| call.eq_ignore_ascii_case("tojson"));
+        if !literal_read(SecretRead { selector, serialized }) {
           return false;
         }
       }
       previous = 'a';
     } else {
+      match c {
+        | '(' => calls.push(if previous == 'a' { std::mem::take(&mut name) } else { String::new() }),
+        | ')' => drop(calls.pop()),
+        | _ => (),
+      }
       if !c.is_whitespace() {
         previous = c;
       }
