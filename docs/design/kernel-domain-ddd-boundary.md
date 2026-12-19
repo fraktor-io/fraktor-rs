@@ -285,9 +285,9 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_not_found.rs:33` | `ActorNotFound` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_selection_value.rs:53` | `SelectionPathElement`, `ActorSelectionMessage`, `ActorSelectionInner`, `ActorSelection` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection.rs:74` | `SelectionPathElement`, `ActorSelectionMessage`, `ActorSelectionInner`, `ActorSelection` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:45` | `BeforeInstallToken`, `DeliveryToken`, `Actor` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
+| `crates/fraktor-actor-kernel/src/kernel/actor.rs:159` | `BeforeInstallToken`, `DeliveryToken`, `Actor` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/address.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/all_dead_letters.rs:28` | `AllDeadLetters` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref_value`, `message_value` |
@@ -376,7 +376,7 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_value.rs:36` | `ActorPath`, `PathCode` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Core VO with actor path validation (such as `find_invalid_path_element_char_position`). Top-priority candidate if Decision B passes (proposed theorems: `valid_element_chars_accepted`, `invalid_char_position_is_first`) |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:55` | `ActorPath`, `PathCode` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Core VO with actor path validation (such as `find_invalid_path_element_char_position`). Top-priority candidate if Decision B passes (proposed theorems: `valid_element_chars_accepted`, `invalid_char_position_is_first`) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 
 ### 8.4 `kernel/actor/actor_ref` (8 files)

@@ -23,7 +23,7 @@ use alloc::string::ToString;
 use alloc::vec::Vec;
 use core::fmt;
 
-use crate::kernel::actor::actor_path::actor_path_value::ActorPath;
+use crate::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel_domain::actor::Address;
 
 #[cfg(test)]

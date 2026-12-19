@@ -884,21 +884,21 @@ nodes:
     excluded:
     - name: preRestartWithScalaOptionShouldBeFinal
       reason: v2.0.0 AbstractActorPreRestartFinalTest.java:28-35。目的：Java サブクラスが Scala Option 版 preRestart
-        を誤オーバーライドして Optional 版と食い違う事故を防ぐ。Rust での達成：Actor::pre_restart（crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:153）は単一トレイトメソッドであり二重オーバーロード自体が型上存在しない
-      alternative: crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:153（単一 Actor::pre_restart
+        を誤オーバーライドして Optional 版と食い違う事故を防ぐ。Rust での達成：Actor::pre_restart（crates/fraktor-actor-kernel/src/kernel/actor.rs:263）は単一トレイトメソッドであり二重オーバーロード自体が型上存在しない
+      alternative: crates/fraktor-actor-kernel/src/kernel/actor.rs:263（単一 Actor::pre_restart
         定義）
       approved_by: j5ik2o（オーナー。2026-12-07「外してもPekko互換になるようにしてね」、オーナー承認）
       approved_at: '2026-12-07'
     - name: preRestartWithJavaOptionalShouldNotBeFinal
       reason: v2.0.0 AbstractActorPreRestartFinalTest.java:37-44。目的：利用者が preRestart をオーバーライドできることを保証する。Rust
-        での達成：Actor::pre_restart（crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:153）がデフォルト実装付きメソッドとして公開され、既存試験でオーバーライド動作を検証済み
+        での達成：Actor::pre_restart（crates/fraktor-actor-kernel/src/kernel/actor.rs:263）がデフォルト実装付きメソッドとして公開され、既存試験でオーバーライド動作を検証済み
       alternative: crates/fraktor-actor/tests/pre_restart_message_spec.rs:213（pre_restart_receives_typed_message_and_forwards_clone）、crates/fraktor-actor/tests/pre_restart_exception_spec.rs:419
       approved_by: j5ik2o（オーナー。2026-12-07「外してもPekko互換になるようにしてね」、オーナー承認）
       approved_at: '2026-12-07'
     - name: untypedAbstractActorShouldInheritFinalPreRestart
       reason: v2.0.0 AbstractActorPreRestartFinalTest.java:46-53。目的：UntypedAbstractActor でも Scala Option
         版 preRestart が final であることを保証する。Rust での達成：単一の Actor トレイトのみで別基底クラス・二重オーバーロードが存在しない
-      alternative: crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:153（単一 Actor::pre_restart
+      alternative: crates/fraktor-actor-kernel/src/kernel/actor.rs:263（単一 Actor::pre_restart
         定義）
       approved_by: j5ik2o（オーナー。2026-12-07「外してもPekko互換になるようにしてね」、オーナー承認）
       approved_at: '2026-12-07'

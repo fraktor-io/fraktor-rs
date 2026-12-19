@@ -9,5 +9,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_value::tests::temp_container_mbt_test::rust_rejects_traces_that_reach_an_ended_or_walked_address"
+  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_impl::tests::temp_container_mbt_test::rust_rejects_traces_that_reach_an_ended_or_walked_address"
 }
