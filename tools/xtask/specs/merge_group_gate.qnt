@@ -229,6 +229,13 @@ module merge_group_gate {
   run reportsDispatchTest = init.then(apply(scenarios[9], true, "quint", "failure")).expect(lastDownstreamNet and lastReport)
   run isolatesPrTest = init.then(apply(scenarios[4], true, "quint", "failure")).expect(not(lastDownstreamNet) and not(lastReport))
 
+  // A merge group has no Draft: draft must not change the Lean Verify Gate verdict (#1880).
+  run mergeGroupLeanGateIgnoresDraftTest =
+    init.then(apply(scenarios[0].with("draft", true).with("leanVerify", "skipped"), true, "quint", "success"))
+      .expect(lastEvent == "merge_group" and lastLeanGate == "fail"
+        and scenarios.indices().forall(i => scenarios[i].event != "merge_group"
+          or leanVerifyGate(scenarios[i].with("draft", true)) == leanVerifyGate(scenarios[i])))
+
   run retryTest = init.then(replay).then(replay).then(replay).then(replay).then(replay)
     .then(replay).then(replay)
     .expect(delivery.receipts == 1 and delivery.latest == "queued" and delivery.trigger == "human")
