@@ -2,6 +2,9 @@
 # Checks every crates/*/specs/*.qnt with the quint pinned in package-lock.json:
 # typecheck, every `run` as a test, and a short simulation of `invariant`.
 # Run from the repository root. CI runs it in the `quint` job of ci.yml.
+# Spec paths given as arguments are checked instead of every spec: on a pull
+# request, `quint-pr-specs` (tools/xtask/src/bin) passes the specs the pull
+# request adds or modifies (Refs #1352).
 # QUINT_CHECK_JOBS defaults to 4 and is capped at the number of CPUs.
 # QUINT_SHARD=k with QUINT_SHARDS=n checks shard k of n (#2541, #169). Shard k
 # checks the specs of ranks k, k+n, k+2n, ... (ranked by size, largest first),
@@ -94,7 +97,8 @@ check_job() {
   printf '%s\n' "$status" >"$dir/status"
 }
 
-specs=(crates/*/specs/*.qnt)
+specs=("$@")
+[ $# -gt 0 ] || specs=(crates/*/specs/*.qnt)
 if [ ${#specs[@]} -eq 0 ]; then
   echo '::error::No Quint spec matched crates/*/specs/*.qnt'
   exit 1
