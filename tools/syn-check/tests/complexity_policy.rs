@@ -178,6 +178,15 @@ fn the_checkout_rules_json_does_not_change_the_built_in_policy() {
     .unwrap();
   assert_eq!(outside.status.code(), Some(2), "{}", String::from_utf8_lossy(&outside.stdout));
   assert!(String::from_utf8_lossy(&outside.stderr).contains("--ledger is refused inside a checkout"));
+  // A path deeper in the checkout, where a crate's examples or a directory holding crates/ would
+  // otherwise look like the top of a checkout, is refused as well.
+  sandbox.write("crates/demo/examples/demo.rs", "fn main() {}");
+  sandbox.write("vendor/crates/inner/src/lib.rs", "fn inner() {}");
+  for path in ["crates/demo/examples", "vendor"] {
+    let nested = sandbox.scan(&["--ledger", OVERRIDE, path]);
+    assert_eq!(nested.status.code(), Some(2), "{path}: {}", String::from_utf8_lossy(&nested.stdout));
+    assert!(String::from_utf8_lossy(&nested.stderr).contains("--ledger is refused inside a checkout"), "{path}");
+  }
 }
 
 #[derive(Deserialize)]

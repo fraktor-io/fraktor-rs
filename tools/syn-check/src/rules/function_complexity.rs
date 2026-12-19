@@ -63,14 +63,14 @@ struct Ledger {
 }
 
 impl Policy {
-  /// Read the built-in rules.json, or `explicit` for scanned paths outside every checkout with its own
-  /// rules.json. The checkout of a path is the one `--cohesion-baseline` judges.
+  /// Read the built-in rules.json, or `explicit` for scanned paths with no rules.json of a checkout
+  /// above them. Every ancestor of each canonical path counts, however deep the path is.
   pub(crate) fn load(roots: &[PathBuf], explicit: Option<&Path>) -> Result<Self, RunError> {
     let mut checkout = None;
     for root in roots {
-      let ledger = cohesion::checkout_root(&cohesion::canonical(root)?).join(LEDGER);
-      if ledger.is_file() {
-        checkout = Some(ledger);
+      let absolute = cohesion::canonical(root)?;
+      checkout = absolute.ancestors().map(|dir| dir.join(LEDGER)).find(|ledger| ledger.is_file());
+      if checkout.is_some() {
         break;
       }
     }

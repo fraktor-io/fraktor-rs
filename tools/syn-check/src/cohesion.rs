@@ -176,7 +176,7 @@ fn limit(group: &Group) -> u32 {
   }
 }
 
-pub(crate) fn checkout_root(path: &Path) -> &Path {
+fn checkout_root(path: &Path) -> &Path {
   for dir in path.ancestors() {
     if dir.join("tools/syn-check").is_dir() {
       return dir;
