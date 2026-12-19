@@ -11,7 +11,7 @@
   "axioms_file": "WasmDeps/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/wasm-deps-domain",
-    "start_from": "crate::listed,crate::outcome",
+    "start_from": "crate::listed,crate::first,crate::outcome",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "WasmDeps.llbc",

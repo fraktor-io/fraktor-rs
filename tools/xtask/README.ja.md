@@ -43,4 +43,4 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 ## Wasm の実行
 
 - `xtask wasm deps <artifacts.jsonl> <target>`: `cargo build --message-format=json` が `<target>` 向けに書いた rlib の置き場を、重複なしで出力します。cargo 1.100 は依存の rlib を `deps/` ではなく `build/<package>/<hash>/out/` に置くので、`tools/wasm-registration/replay.sh` はこれを `rustc` の `-L dependency=` に渡します。
-- `wasm-deps-domain`: `deps` が並べるファイル（`listed`）と、並べた結果を通すか（`outcome`）の判定を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/WasmDeps.lean` で証明し、`xtask/tests/wasm_deps_mbt.rs` が `specs/wasm_deps.qnt` を CLI 経由で再生します。
+- `wasm-deps-domain`: `deps` が並べるファイル（`listed`: `compiler-artifact` の行で、名前が `.rlib` で終わり、パスに target が丸ごとの区切りとして入っているもの）、出力するディレクトリ（`first`: 1つずつ）、並べた結果を通すか（`outcome`）の判定を持つ、`alloc` 以外の外部依存がない `#![no_std]` ライブラリです。`tools/lean/WasmDeps.lean` で、出力するディレクトリに重複がなく、取りこぼしもないことを含めて証明し、`xtask/tests/wasm_deps_mbt.rs` が `specs/wasm_deps.qnt` を CLI 経由で再生します。
