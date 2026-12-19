@@ -16,6 +16,8 @@
 
 //! Replay child startup and both directions through a heterogeneous interceptor stack.
 
+use std::iter;
+
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
@@ -125,7 +127,7 @@ struct Trace {
 
 fn replay(json: &str) -> Result<(), (usize, Observation, Observation)> {
   let trace: Trace = serde_json::from_str(json).expect("Quint nested delivery trace");
-  let actual = std::iter::once(starting_child()).chain(nested_delivery());
+  let actual = iter::once(starting_child()).chain(nested_delivery());
   for (index, (expected, observed)) in trace.nested_delivery_test.into_iter().zip(actual).enumerate() {
     if expected != observed {
       return Err((index + 1, expected, observed));
