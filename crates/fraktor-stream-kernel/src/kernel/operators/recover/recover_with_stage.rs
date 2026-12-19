@@ -20,7 +20,7 @@ use alloc::{boxed::Box, vec};
 
 use fraktor_stream_kernel_domain::supervision::RecoverWithBudget;
 
-use super::{source::RecoverSourceKind, RecoverSource};
+use super::{recover_source::RecoverSourceKind, RecoverSource};
 use crate::kernel::operators::FlowStage;
 use crate::kernel::{
   attributes::Attributes,
