@@ -19,7 +19,7 @@ pub use ci::{
   combine, core, counted, counts, describe, gate, main_state, merge_core, merge_run, worse, Core, Count, Gate, Job, Run,
   Suite,
 };
-pub use decision::{decide, refused_status, request_failure, retryable_status, Input};
+pub use decision::{decide, refused_status, request_failure, retains, retryable_status, Input};
 pub use delivery::{may_send, must_repair, observed, posted, Delivery};
 pub use evidence::Evidence;
 pub use journal::Journal;

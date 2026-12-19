@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "test_kit::test_actor::tests::test_actor_ignore_mbt_test::rust_rejects_traces_whose_filter_installs_another_at_once"
+  "test": "test_kit::actor::tests::test_actor_ignore_mbt_test::rust_rejects_traces_whose_filter_installs_another_at_once"
 }
