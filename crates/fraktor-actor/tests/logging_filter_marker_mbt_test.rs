@@ -27,6 +27,7 @@
 //! (the events a subscriber of the stream received from a `LogMarkerAdapter`).
 
 use std::{
+  collections::BTreeSet,
   fmt, slice,
   sync::{
     atomic::{AtomicUsize, Ordering},
@@ -64,8 +65,8 @@ struct Published {
 struct Row {
   action: String,
   created: i64,
-  accepts: Vec<i64>,
-  accepts_with_marker: Vec<i64>,
+  accepts: BTreeSet<i64>,
+  accepts_with_marker: BTreeSet<i64>,
   published: Vec<Published>,
 }
 
@@ -92,7 +93,7 @@ fn runs(fixture: &str) -> Vec<(&'static str, Vec<Row>)> {
 const LEVELS: [(i64, LogLevel); 4] =
   [(1, LogLevel::Error), (2, LogLevel::Warning), (3, LogLevel::Info), (4, LogLevel::Debug)];
 
-fn accepts(filter: &dyn LoggingFilter, marker: Option<&LogMarker>) -> Vec<i64> {
+fn accepts(filter: &dyn LoggingFilter, marker: Option<&LogMarker>) -> BTreeSet<i64> {
   let enabled = |level: LogLevel| match (level, marker) {
     | (LogLevel::Error, None) => filter.is_error_enabled(None, SOURCE),
     | (LogLevel::Warning, None) => filter.is_warning_enabled(None, SOURCE),
@@ -261,7 +262,7 @@ fn event(level: i64, marker: &str, message: &str) -> Published {
   Published { level, marker: marker.to_owned(), message: message.to_owned() }
 }
 
-// Negative control: each mutant, written by scripts/quint_run_fixtures.py,
+// Negative control: each mutant, written by xtask quint-fixtures,
 // breaks one decision, and the real system departs from its run at the step,
 // action and field the mutant breaks, with the value the original reaches.
 #[test]
@@ -276,8 +277,8 @@ fn logging_filter_marker_rejects_each_mutant() {
         step: 0,
         action: "init".to_owned(),
         field: "accepts",
-        expected: format!("{:?}", [1_i64, 2]),
-        actual: format!("{:?}", [1_i64, 2, 3]),
+        expected: format!("{:?}", BTreeSet::from([1_i64, 2])),
+        actual: format!("{:?}", BTreeSet::from([1_i64, 2, 3])),
       },
     ),
     (

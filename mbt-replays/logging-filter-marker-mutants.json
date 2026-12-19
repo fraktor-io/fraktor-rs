@@ -1,15 +1,20 @@
 {
+  "spec": "crates/fraktor-actor/specs/logging_filter_marker.qnt",
   "source": "crates/fraktor-actor/tests/logging_filter_marker_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
   "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-actor/tests/logging_filter_marker_BugOffByOne_traces.json",
+    "crates/fraktor-actor/tests/logging_filter_marker_BugSetupIgnored_traces.json",
+    "crates/fraktor-actor/tests/logging_filter_marker_BugInfoUnfiltered_traces.json",
+    "crates/fraktor-actor/tests/logging_filter_marker_BugErrorDropsMarker_traces.json"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-actor",
   "target": "logging_filter_marker_mbt_test",
   "job": "check",
   "step": "cargo test",
-  "generator": "scripts/quint_run_fixtures.py",
-  "spec": "crates/fraktor-actor/specs/logging_filter_marker.qnt",
-  "test": "logging_filter_marker_rejects_each_mutant",
-  "fixture": "crates/fraktor-actor/tests/logging_filter_marker_BugOffByOne_traces.json"
+  "test": "logging_filter_marker_rejects_each_mutant"
 }
