@@ -1333,8 +1333,8 @@ pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::interp
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-testkit-state-pending
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-testkit-state-pending
+pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
@@ -8903,7 +8903,7 @@ pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blue
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-graph-terminal-source
 pub struct fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-testkit-state-pending
 pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering

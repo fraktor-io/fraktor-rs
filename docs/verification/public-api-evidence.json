@@ -2705,6 +2705,15 @@
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
+  "stream-graph-terminal-source": {
+    "mbt": [
+      "stream-graph-terminal-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt#invariant"
+    ],
+    "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
+  },
   "stream-io-result": {
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_file.qnt#ioResultCompletedOnce",
