@@ -17,9 +17,12 @@
 //! Pekko v2.0.0 `serialization/AsyncSerializeSpec.scala`.
 
 use std::{
-  future::{ready, Future},
+  future::{poll_fn, ready, Future},
   pin::Pin,
-  sync::{Arc, Weak},
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    mpsc, Arc, Weak,
+  },
   task::{Context, Poll, Wake, Waker},
   thread::{self, Thread},
   time::{Duration, Instant},
@@ -248,4 +251,112 @@ fn async_and_sync_operations_round_trip_every_payload() {
       assert_eq!(payload(&sync_back), payload(&message));
     }
   }
+}
+
+// AsyncSerializer.scala:52-70 waits for the future on both synchronous paths.
+const GATED_SERIALIZER: &str = "example.GatedAsyncSerializer";
+const GATED_ID: SerializerId = SerializerId::new(9001);
+
+#[derive(Clone)]
+struct GatedAsyncSerializer {
+  polled: mpsc::Sender<Waker>,
+  released: Arc<AtomicBool>,
+}
+
+impl GatedAsyncSerializer {
+  fn after_release<T: Send + 'static>(&self, result: T) -> Pin<Box<dyn Future<Output = T> + Send>> {
+    let gate = self.clone();
+    Box::pin(async move {
+      poll_fn(|cx| {
+        if gate.released.load(Ordering::Acquire) {
+          Poll::Ready(())
+        } else {
+          gate.polled.send(cx.waker().clone()).expect("the test awaits the pending poll");
+          Poll::Pending
+        }
+      })
+      .await;
+      result
+    })
+  }
+}
+
+impl AsyncSerializer for GatedAsyncSerializer {
+  fn to_binary_async(
+    &self,
+    _message: &Message,
+  ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>> {
+    self.after_release(Ok(b"late".to_vec()))
+  }
+
+  fn deserialize_binary_async(
+    &self,
+    _bytes: Vec<u8>,
+    _manifest: String,
+  ) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>> {
+    self.after_release(Err(unknown(String::from("late failure"))))
+  }
+}
+
+impl AsyncSerializerWithStringManifest for GatedAsyncSerializer {
+  fn identifier(&self) -> SerializerId {
+    GATED_ID
+  }
+
+  fn class_name(&self) -> &str {
+    GATED_SERIALIZER
+  }
+
+  fn manifest(&self, _message: &Message) -> String {
+    String::from("1")
+  }
+}
+
+fn gated_system(serializer: GatedAsyncSerializer) -> ActorSystem {
+  let serializers = SerializationSetup::new(|cx| {
+    cx.types().register::<Message1>(MESSAGE1);
+    Vec::new()
+  })
+  .with_named_factory(GATED_SERIALIZER, move |cx| {
+    Arc::new(AsyncDelegatingSerializer::new(cx.system(), serializer.clone()))
+  });
+  let config =
+    SerializationSettings::default().with_serializer("gated", GATED_SERIALIZER).with_binding(MESSAGE1, "gated");
+  let setup = ActorSystemSetup::empty().with_setup(config).with_setup(serializers);
+  ActorSystem::with_setup("AsyncSerializeSpecGated", Arc::new(ChannelBoundary::new()), setup)
+}
+
+fn through_pending_future<T: Send + 'static>(call: impl FnOnce(&Serialization) -> T + Send + 'static) -> T {
+  let (polled, pending) = mpsc::channel();
+  let released = Arc::new(AtomicBool::new(false));
+  let system = gated_system(GatedAsyncSerializer { polled, released: Arc::clone(&released) });
+  let settings = TestKitSettings::from_system(&system);
+  let limit = settings.dilated(Duration::from_secs(5));
+  let serializer = extension(&system);
+  let (finished, result) = mpsc::channel();
+  let caller = thread::spawn(move || finished.send(call(&serializer)).expect("the test awaits the result"));
+
+  let waker = pending.recv_timeout(limit).expect("the synchronous call polls its future");
+  let hold = settings.dilated(Duration::from_millis(200));
+  assert!(
+    matches!(result.recv_timeout(hold), Err(mpsc::RecvTimeoutError::Timeout)),
+    "the synchronous call returned while its future was pending"
+  );
+  released.store(true, Ordering::Release);
+  waker.wake();
+  let outcome = result.recv_timeout(limit).expect("the synchronous call finishes after the wake");
+  caller.join().expect("the caller does not panic");
+  outcome
+}
+
+#[test]
+fn a_sync_call_waits_for_a_pending_future_and_returns_its_value() {
+  let result = through_pending_future(|ser| ser.serialize(&Message::new(Message1(String::from("gated")))));
+  assert_eq!(result.expect("the completed value"), b"late");
+}
+
+#[test]
+fn a_sync_call_waits_for_a_pending_future_and_returns_its_failure() {
+  let result = through_pending_future(|ser| ser.deserialize(b"gated", GATED_ID, "1"));
+  assert_eq!(result.expect_err("the completed failure"), unknown(String::from("late failure")));
 }

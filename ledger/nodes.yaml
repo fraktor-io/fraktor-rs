@@ -1898,6 +1898,12 @@ nodes:
     - test: the_serializer_does_not_keep_its_system_alive
       kind: auxiliary
       reason: "#1759 W6 で足した、直列化器がイベントストリームを弱く持ち系を生かし続けないことの試験（CLAUDE.md の Arc 循環参照の行）。原典のケースではない。"
+    - test: a_sync_call_waits_for_a_pending_future_and_returns_its_value
+      kind: auxiliary
+      reason: "#1521 で足した、保留中の future を製品の StdExecutionHost で待ち、その値を返すことの試験（async_serializer_sync_call.qnt の waitPendingTest の事実を、バンドルの host で確かめる）。原典のケースではない。"
+    - test: a_sync_call_waits_for_a_pending_future_and_returns_its_failure
+      kind: auxiliary
+      reason: "#1521 で足した、保留中の future を製品の StdExecutionHost で待ち、その失敗を返すことの試験（async_serializer_sync_call.qnt の waitFailureTest の事実を、バンドルの host で確かめる）。原典のケースではない。"
   goal: null
   verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/pattern/BackoffOnRestartSupervisorSpec.scala
