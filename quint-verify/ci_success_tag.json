@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/ci_success_tag.qnt",
+  "main": "ci_success_tag",
+  "invariant": "safe",
+  "max_steps": 15,
+  "timeout_sec": 75,
+  "full_max_steps": 33,
+  "full_timeout_sec": 240
+}

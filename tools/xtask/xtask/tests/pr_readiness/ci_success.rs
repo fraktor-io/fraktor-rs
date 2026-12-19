@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-// Replays ci_success.qnt through the real `pr-readiness ci-success` (#1269). Each step rebuilds the
-// PR as the stubbed GitHub reports it (Draft state, Ready and force-push times, review threads, the
-// head's suites and their Main PR CI core jobs, the status already published) and reads the write.
+// Replays ci_success.qnt and ci_success_tag.qnt through the real `pr-readiness ci-success` (#1269).
+// Each step rebuilds the PR as the stubbed GitHub reports it: Draft state, Ready and force-push
+// times, review threads, the head's suites with their event and workflow file, the latest check runs
+// of each suite (the Main PR CI core jobs and the "CI Success tag #<PR>" job), and the status already
+// published. It reads the write. Each model leaves the other's workflows out, so the replay adds
+// them as passed runs on every head: Lean Verify and PR readiness tests to ci_success.qnt, Main PR CI
+// to ci_success_tag.qnt.
 use std::{cell::RefCell, fs, rc::Rc};
 
 use quint_connect::{
@@ -16,6 +20,7 @@ use crate::{block, graph, pr, Run, Value};
 mod recovery;
 
 const SPEC: &str = "../specs/ci_success.qnt";
+const TAG_SPEC: &str = "../specs/ci_success_tag.qnt";
 const CREATED: &str = "2026-12-18T10:00:00Z";
 const READY: &str = "2026-12-18T12:00:00Z";
 const STALE: &str = "2026-12-18T11:00:00Z";
@@ -43,12 +48,59 @@ enum Mutant {
   CheckReportedDone,
   /// The core job that failed while its run still goes is reported as still running.
   FailedJobStillRunning,
+  /// The newest Lean Verify run is reported successful while it still runs.
+  LeanDone,
+  /// The failed Ready-time Lean Verify run is hidden, so only the late Draft-time run shows.
+  HideReadyTimeLean,
+  /// The failed PR readiness tests run is reported green.
+  TestsGreen,
+  /// The runs of another PR on the same commit carry this PR's tag.
+  OtherTagged,
+  /// A late Draft-time run carries this PR's tag.
+  LateDraftTagged,
+}
+
+/// Which model a replay follows.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+enum Kind {
+  /// ci_success.qnt: the Main PR CI runs and their core jobs, Draft, review threads and recovery.
+  #[default]
+  Counting,
+  /// ci_success_tag.qnt: the Lean Verify and PR readiness tests runs, counted by their tag.
+  Tag,
+}
+
+impl Kind {
+  fn spec(self) -> &'static str {
+    match self {
+      | Kind::Counting => SPEC,
+      | Kind::Tag => TAG_SPEC,
+    }
+  }
+
+  /// The workflows whose runs the model describes.
+  fn workflows(self) -> &'static [&'static str] {
+    match self {
+      | Kind::Counting => &["Main PR CI"],
+      | Kind::Tag => &["Lean Verify", "PR readiness tests"],
+    }
+  }
+
+  /// The other model's workflows, as passed runs of this PR on every head.
+  fn passed(self) -> Vec<Suite> {
+    match self {
+      | Kind::Counting => vec![suite("Lean Verify", false, "success", "none"), suite("PR readiness tests", false, "success", "none")],
+      | Kind::Tag => vec![suite("Main PR CI", false, "success", "passed")],
+    }
+  }
 }
 
 #[derive(Clone, Copy, PartialEq)]
 struct Suite {
   wf:    &'static str,
   fresh: bool,
+  /// mine, draft (skipped), other (another PR's number) or none (not finished yet).
+  tag:   &'static str,
   file:  bool,
   pr:    bool,
   late:  bool,
@@ -56,15 +108,24 @@ struct Suite {
   jobs:  &'static str,
 }
 
-const WORKFLOWS: [&str; 1] = ["Main PR CI"];
+fn tagged(wf: &'static str, tag: &'static str, file: bool, pr: bool, late: bool, state: &'static str) -> Suite {
+  Suite { wf, fresh: true, tag, file, pr, late, state, jobs: "none" }
+}
 
-/// A run of this PR. A late one is a Draft-time run that GitHub created after the Ready event.
+/// A run of this PR. A late one is a Draft-time run that GitHub created after the Ready event, so
+/// its tag job was skipped.
 fn ran(wf: &'static str, file: bool, pr: bool, late: bool, state: &'static str, jobs: &'static str) -> Suite {
-  Suite { wf, fresh: true, file, pr, late, state, jobs: if wf == "Main PR CI" { jobs } else { "none" } }
+  let run = tagged(wf, if late { "draft" } else { "mine" }, file, pr, late, state);
+  Suite { jobs: if wf == "Main PR CI" { jobs } else { "none" }, ..run }
 }
 
 fn suite(wf: &'static str, late: bool, state: &'static str, jobs: &'static str) -> Suite {
   ran(wf, true, true, late, state, jobs)
+}
+
+/// A run of another PR on the same commit: its tag names that PR.
+fn foreign(wf: &'static str, state: &'static str) -> Suite {
+  tagged(wf, "other", true, true, false, state)
 }
 
 #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize)]
@@ -75,6 +136,7 @@ struct StateView {
 
 #[derive(Default)]
 struct Cli {
+  kind:      Kind,
   state:     StateView,
   suites:    Vec<Suite>,
   draft:     bool,
@@ -86,24 +148,35 @@ struct Cli {
   observed:  Rc<RefCell<(usize, &'static str)>>,
 }
 
-fn created(state: &'static str, jobs: &'static str) -> Vec<Suite> {
-  WORKFLOWS.map(|wf| suite(wf, false, state, jobs)).to_vec()
+fn created(k: Kind, state: &'static str, jobs: &'static str) -> Vec<Suite> {
+  k.workflows().iter().map(|wf| suite(wf, false, state, jobs)).collect()
+}
+
+/// Runs started while the PR is a Draft: their tag job is skipped.
+fn created_draft(k: Kind, state: &'static str, jobs: &'static str) -> Vec<Suite> {
+  created(k, state, jobs).into_iter().map(|s| Suite { tag: "draft", ..s }).collect()
 }
 
 /// Updates the newest run of `wf` this PR started from its own files, not a late Draft-time one,
 /// as the model does.
 fn update(mut suites: Vec<Suite>, wf: &str, state: &'static str, jobs: &'static str) -> Vec<Suite> {
-  let i = suites.iter().rposition(|s| s.wf == wf && s.file && s.pr && !s.late).unwrap();
+  let i = suites.iter().rposition(|s| s.wf == wf && s.tag != "other" && s.file && s.pr && !s.late).unwrap();
   suites[i].state = state;
   suites[i].jobs = if wf == "Main PR CI" { jobs } else { "none" };
   suites
 }
 
-fn update_all(suites: Vec<Suite>, state: &'static str, jobs: &'static str) -> Vec<Suite> {
-  WORKFLOWS.iter().fold(suites, |s, wf| update(s, wf, state, jobs))
+fn update_all(k: Kind, suites: Vec<Suite>, state: &'static str, jobs: &'static str) -> Vec<Suite> {
+  k.workflows().iter().fold(suites, |s, wf| update(s, wf, state, jobs))
 }
 
-const MAIN_PR_CI: &str = ".github/workflows/main-pr-ci.yml";
+fn path(wf: &str) -> &'static str {
+  match wf {
+    | "Main PR CI" => ".github/workflows/main-pr-ci.yml",
+    | "Lean Verify" => ".github/workflows/lean-verify.yml",
+    | _ => ".github/workflows/pr-readiness-tests.yml",
+  }
+}
 
 fn stale(suites: Vec<Suite>) -> Vec<Suite> {
   suites.into_iter().map(|s| Suite { fresh: false, ..s }).collect()
@@ -125,7 +198,8 @@ fn jobs(kind: &str) -> [&'static str; 5] {
 
 const CORE: [&str; 5] = ["Run CI / check-tests", "Run CI / check-lints", "Run CI / fast-gates", "Run CI / check", "Run CI / docs-check"];
 
-/// The latest check runs of one suite: the core jobs of a Main PR CI run.
+/// The latest check runs of one suite: the core jobs of a Main PR CI run, and the tag job of any
+/// run once it has started.
 fn check_runs(s: &Suite, kind: &str) -> Value {
   let run = |name: String, token: &str| match token {
     | "QUEUED" | "IN_PROGRESS" => json!({"name": name, "status": token, "conclusion": Value::Null}),
@@ -137,6 +211,14 @@ fn check_runs(s: &Suite, kind: &str) -> Value {
       runs.push(run((*name).to_owned(), token));
     }
   }
+  if s.state != "queued" {
+    runs.push(match s.tag {
+      | "mine" => run("CI Success tag #1".into(), "SUCCESS"),
+      | "draft" => run("CI Success tag #1".into(), "SKIPPED"),
+      | "none" => run("CI Success tag #1".into(), "IN_PROGRESS"),
+      | _ => run("CI Success tag #2".into(), "SUCCESS"),
+    });
+  }
   json!(runs)
 }
 
@@ -147,6 +229,7 @@ fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (Str
   let mut lines = String::new();
   let nodes = world
     .iter()
+    .chain(&cli.kind.passed())
     .enumerate()
     .map(|(i, s)| {
       let id = i + 1;
@@ -169,7 +252,7 @@ fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (Str
         | (true, false, _) if cli.promoted => READY,
         | (true, false, _) => "2026-12-18T12:00:07Z",
       };
-      let file = if s.file { MAIN_PR_CI } else { ".github/workflows/foreign.yml" };
+      let file = if s.file { path(s.wf) } else { ".github/workflows/foreign.yml" };
       let event = if s.pr { "pull_request" } else { "workflow_dispatch" };
       json!({"id":format!("S{id}"),"databaseId":id,"status":status,"conclusion":conclusion,
         "workflowRun":{"databaseId":id,"event":event,"createdAt":at,"file":{"path":file}}})
@@ -218,6 +301,12 @@ impl Cli {
         | "pushCheckMissing"
         | "pushDraftAgain"
         | "pushOwnRuns"
+        | "pushDispatchLean"
+        | "pushForeignFileTests"
+        | "pushWithForeign"
+        | "pushDraftRuns"
+        | "pushOtherPrLean"
+        | "pushGreen"
     ) {
       self.published = None;
     }
@@ -227,7 +316,7 @@ impl Cli {
     let mut world = suites.clone();
     match mutant {
       | Some(Mutant::BranchProtectionView) => {
-        world = world.into_iter().map(|s| Suite { fresh: true, ..s }).collect()
+        world = world.into_iter().map(|s| Suite { fresh: true, tag: "mine", ..s }).collect()
       },
       | Some(Mutant::QueuedReportedGreen) => {
         world = world.into_iter().map(|s| if s.fresh { Suite { state: "success", jobs: "passed", ..s } } else { s }).collect()
@@ -241,6 +330,18 @@ impl Cli {
       | Some(Mutant::CheckReportedDone) => world = update(world, "Main PR CI", "success", "passed"),
       | Some(Mutant::FailedJobStillRunning) => world = update(world, "Main PR CI", "running", "running"),
       | Some(Mutant::StillCancelled) => world = update(world, "Main PR CI", "cancelled", "failed"),
+      | Some(Mutant::LeanDone) => world = update(world, "Lean Verify", "success", "none"),
+      | Some(Mutant::HideReadyTimeLean) => {
+        let i = world.iter().rposition(|s| s.wf == "Lean Verify" && s.tag == "mine" && !s.late).unwrap();
+        world.remove(i);
+      },
+      | Some(Mutant::TestsGreen) => world = update(world, "PR readiness tests", "success", "none"),
+      | Some(Mutant::OtherTagged) => {
+        world = world.into_iter().map(|s| if s.tag == "other" { Suite { tag: "mine", ..s } } else { s }).collect()
+      },
+      | Some(Mutant::LateDraftTagged) => {
+        world = world.into_iter().map(|s| if s.late { Suite { tag: "mine", ..s } } else { s }).collect()
+      },
       | Some(Mutant::ThreadStillOpen) | None => {},
     }
     let open = self.threads || mutant == Some(Mutant::ThreadStillOpen);
@@ -267,36 +368,37 @@ impl Driver for Cli {
 
   fn step(&mut self, step: &Step) -> Result {
     let s = self.suites.clone();
+    let k = self.kind;
     switch!(step{
     init=>{
-      *self = Cli { mutant: self.mutant, observed: Rc::clone(&self.observed), ..Cli::default() };
+      *self = Cli { kind: k, mutant: self.mutant, observed: Rc::clone(&self.observed), ..Cli::default() };
       self.ready(true);
       self.advance("init", Vec::new())
     },
-    openDraft=>{ self.ready(true); self.advance("openDraft", created("queued", "none")) },
-    draftRunPasses=>self.advance("draftRunPasses", update_all(s, "success", "skipped")),
+    openDraft=>{ self.ready(true); self.advance("openDraft", created_draft(k, "queued", "none")) },
+    draftRunPasses=>self.advance("draftRunPasses", update_all(k, s, "success", "skipped")),
     promote=>{ self.ready(false); self.advance("promote", stale(s)) },
-    readyQueued=>self.advance("readyQueued", [s, created("queued", "none")].concat()),
-    readyRunning=>self.advance("readyRunning", update_all(s, "running", "running")),
+    readyQueued=>self.advance("readyQueued", [s, created(k, "queued", "none")].concat()),
+    readyRunning=>self.advance("readyRunning", update_all(k, s, "running", "running")),
     mainPasses=>self.advance("mainPasses", update(s, "Main PR CI", "success", "passed")),
     rerunMain=>self.advance("rerunMain", update(s, "Main PR CI", "running", "running")),
     rerunFails=>self.advance("rerunFails", update(s, "Main PR CI", "failure", "failed")),
     rerunPasses=>self.advance("rerunPasses", update(s, "Main PR CI", "success", "passed")),
-    push=>self.advance("push", created("queued", "none")),
-    pushPasses=>self.advance("pushPasses", update_all(s, "success", "passed")),
-    pushDocs=>self.advance("pushDocs", created("queued", "none")),
-    docsPass=>self.advance("docsPass", update_all(s, "success", "docs")),
-    pushDraft=>{ self.ready(true); self.advance("pushDraft", created("queued", "none")) },
+    push=>self.advance("push", created(k, "queued", "none")),
+    pushPasses=>self.advance("pushPasses", update_all(k, s, "success", "passed")),
+    pushDocs=>self.advance("pushDocs", created(k, "queued", "none")),
+    docsPass=>self.advance("docsPass", update_all(k, s, "success", "docs")),
+    pushDraft=>{ self.ready(true); self.advance("pushDraft", created_draft(k, "queued", "none")) },
     readyAgain=>{ self.ready(false); self.advance("readyAgain", stale(s)) },
-    readyRunsPass=>self.advance("readyRunsPass", [s, created("success", "passed")].concat()),
+    readyRunsPass=>self.advance("readyRunsPass", [s, created(k, "success", "passed")].concat()),
     convertedToDraft=>{ self.ready(true); self.advance("convertedToDraft", s) },
     readyOnceMore=>{ self.ready(false); self.advance("readyOnceMore", stale(s)) },
-    readyRunsQueued=>self.advance("readyRunsQueued", [s, created("queued", "none")].concat()),
-    lateDraftRuns=>self.advance("lateDraftRuns", [s, vec![suite("Main PR CI", true, "success", "skipped")]].concat()),
+    readyRunsQueued=>self.advance("readyRunsQueued", [s, created(k, "queued", "none")].concat()),
+    lateDraftRuns=>self.advance("lateDraftRuns", [s, k.workflows().iter().map(|wf| suite(wf, true, "success", "skipped")).collect()].concat()),
     readyMainFails=>self.advance("readyMainFails", update(s, "Main PR CI", "failure", "failed")),
     readyMainRerunPasses=>self.advance("readyMainRerunPasses", update(s, "Main PR CI", "success", "passed")),
     toDraft=>{ self.ready(true); self.advance("toDraft", s) },
-    pushDraftPasses=>self.advance("pushDraftPasses", created("success", "skipped")),
+    pushDraftPasses=>self.advance("pushDraftPasses", created(k, "success", "skipped")),
     readyLateMainOnly=>{
       self.ready(false);
       self.advance("readyLateMainOnly", [stale(s), vec![suite("Main PR CI", true, "success", "skipped")]].concat())
@@ -308,20 +410,58 @@ impl Driver for Cli {
     pushForeignFileMain=>self.advance("pushForeignFileMain", vec![ran("Main PR CI", false, true, false, "success", "passed")]),
     mainArrives=>self.advance("mainArrives", [s, vec![suite("Main PR CI", false, "success", "passed")]].concat()),
     forcePushBack=>{ self.forced = true; self.advance("forcePushBack", stale(s)) },
-    pushOwnRuns=>{ self.forced = false; self.advance("pushOwnRuns", created("success", "passed")) },
+    pushOwnRuns=>{ self.forced = false; self.advance("pushOwnRuns", created(k, "success", "passed")) },
     mainFailsAgain=>self.advance("mainFailsAgain", [s, vec![suite("Main PR CI", false, "failure", "failed")]].concat()),
     mainReopened=>self.advance("mainReopened", [s, vec![suite("Main PR CI", false, "success", "passed")]].concat()),
-    pushCheckMissing=>self.advance("pushCheckMissing", created("success", "nocheck")),
+    pushCheckMissing=>self.advance("pushCheckMissing", created(k, "success", "nocheck")),
     checkRuns=>self.advance("checkRuns", update(s, "Main PR CI", "success", "checkrunning")),
     checkPasses=>self.advance("checkPasses", update(s, "Main PR CI", "success", "passed")),
     mainRunAgain=>self.advance("mainRunAgain", [s, vec![suite("Main PR CI", false, "running", "running")]].concat()),
     mainJobFailsEarly=>self.advance("mainJobFailsEarly", update(s, "Main PR CI", "running", "failed")),
-    pushDraftAgain=>{ self.ready(true); self.advance("pushDraftAgain", created("queued", "none")) },
-    draftRunCancelled=>self.advance("draftRunCancelled", update(update_all(s, "success", "skipped"), "Main PR CI", "cancelled", "failed")),
+    pushDraftAgain=>{ self.ready(true); self.advance("pushDraftAgain", created_draft(k, "queued", "none")) },
+    draftRunCancelled=>self.advance("draftRunCancelled", update(update_all(k, s, "success", "skipped"), "Main PR CI", "cancelled", "failed")),
     draftRerun=>self.advance("draftRerun", update(s, "Main PR CI", "running", "running")),
     draftRerunPasses=>self.advance("draftRerunPasses", update(s, "Main PR CI", "success", "skipped")),
     threadOpens=>{ self.threads = true; self.advance("threadOpens", s) },
-    threadResolved=>{ self.threads = false; self.advance("threadResolved", s) }
+    threadResolved=>{ self.threads = false; self.advance("threadResolved", s) },
+    leanLags=>self.advance("leanLags", update(s, "PR readiness tests", "success", "none")),
+    leanPasses=>self.advance("leanPasses", update(s, "Lean Verify", "success", "none")),
+    readyLeanFails=>self.advance("readyLeanFails", update(update(s, "PR readiness tests", "success", "none"), "Lean Verify", "failure", "none")),
+    readyLeanRerunPasses=>self.advance("readyLeanRerunPasses", update(s, "Lean Verify", "success", "none")),
+    testsFail=>self.advance("testsFail", update(s, "PR readiness tests", "failure", "none")),
+    testsRerunPasses=>self.advance("testsRerunPasses", update(s, "PR readiness tests", "success", "none")),
+    leanCancelled=>self.advance("leanCancelled", update(s, "Lean Verify", "cancelled", "none")),
+    leanRerunPasses=>self.advance("leanRerunPasses", update(s, "Lean Verify", "success", "none")),
+    pushDispatchLean=>self.advance("pushDispatchLean", vec![
+      suite("PR readiness tests", false, "success", "none"),
+      ran("Lean Verify", true, false, false, "success", "none"),
+    ]),
+    pushForeignFileTests=>self.advance("pushForeignFileTests", vec![
+      suite("Lean Verify", false, "success", "none"),
+      ran("PR readiness tests", false, true, false, "success", "none"),
+    ]),
+    testsArrives=>self.advance("testsArrives", [s, vec![suite("PR readiness tests", false, "success", "none")]].concat()),
+    leanFailsAgain=>self.advance("leanFailsAgain", [s, vec![suite("Lean Verify", false, "failure", "none")]].concat()),
+    leanReopened=>self.advance("leanReopened", [s, vec![suite("Lean Verify", false, "success", "none")]].concat()),
+    pushWithForeign=>self.advance("pushWithForeign", vec![suite("PR readiness tests", false, "success", "none"), foreign("Lean Verify", "success")]),
+    ownVerifyArrives=>self.advance("ownVerifyArrives", [s, vec![suite("Lean Verify", false, "success", "none")]].concat()),
+    foreignFailure=>self.advance("foreignFailure", [s, vec![foreign("Lean Verify", "failure")]].concat()),
+    toDraftAgain=>{ self.ready(true); self.advance("toDraftAgain", s) },
+    pushDraftRuns=>self.advance("pushDraftRuns", created_draft(k, "success", "none")),
+    readyLateDraftLeanOnly=>{
+      self.ready(false);
+      self.advance("readyLateDraftLeanOnly", [stale(s), vec![
+        suite("PR readiness tests", false, "success", "none"),
+        suite("Lean Verify", true, "success", "none"),
+      ]].concat())
+    },
+    readyLeanArrives=>self.advance("readyLeanArrives", [s, vec![suite("Lean Verify", false, "success", "none")]].concat()),
+    pushOtherPrLean=>self.advance("pushOtherPrLean", vec![suite("PR readiness tests", false, "success", "none"), foreign("Lean Verify", "success")]),
+    ownLeanFails=>self.advance("ownLeanFails", [s, vec![suite("Lean Verify", false, "failure", "none")]].concat()),
+    ownLeanDeleted=>self.advance("ownLeanDeleted", s.into_iter().filter(|x| !(x.wf == "Lean Verify" && x.tag == "mine")).collect()),
+    ownLeanRerun=>self.advance("ownLeanRerun", [s, vec![suite("Lean Verify", false, "success", "none")]].concat()),
+    pushGreen=>self.advance("pushGreen", created(k, "success", "none")),
+    leanSecondRun=>self.advance("leanSecondRun", [s, vec![tagged("Lean Verify", "none", true, true, false, "running")]].concat())
     })
   }
 }
@@ -331,13 +471,22 @@ fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
 
+#[quint_run(spec = "../specs/ci_success_tag.qnt", max_samples = 1, max_steps = 33)]
+fn lean_verify_and_readiness_tests_counted_by_their_tag() -> impl Driver {
+  Cli { kind: Kind::Tag, ..Cli::default() }
+}
+
 fn diverges(phase: usize, action: &'static str, mutant: Mutant) {
-  let driver = Cli { mutant: Some((phase, mutant)), ..Default::default() };
+  diverges_in(Kind::Counting, phase, action, mutant)
+}
+
+fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant) {
+  let driver = Cli { kind, mutant: Some((phase, mutant)), ..Default::default() };
   let observed = Rc::clone(&driver.observed);
   let config = ReplayConfig {
-    test_name:  format!("{mutant:?}"),
+    test_name:  format!("{kind:?} {mutant:?}"),
     gen_config: RunConfig {
-      spec:        SPEC.into(),
+      spec:        kind.spec().into(),
       main:        None,
       init:        None,
       step:        None,
@@ -348,7 +497,7 @@ fn diverges(phase: usize, action: &'static str, mutant: Mutant) {
   };
   let err = run_test(driver, config).expect_err("mutant survived");
   assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on status: {err}");
-  assert_eq!(*observed.borrow(), (phase, action), "{mutant:?} must diverge at step {phase} ({action})");
+  assert_eq!(*observed.borrow(), (phase, action), "{mutant:?} must diverge at step {phase} ({action}) of {kind:?}");
 }
 
 #[test]
@@ -383,4 +532,32 @@ fn rejects_a_core_job_reported_in_a_state_it_is_not_in() {
 fn rejects_a_failure_that_outlives_its_rerun_or_its_blocker() {
   diverges(43, "draftRerun", Mutant::StillCancelled);
   diverges(46, "threadResolved", Mutant::ThreadStillOpen);
+}
+
+#[test]
+fn rejects_lean_verify_or_readiness_test_runs_reported_as_they_are_not() {
+  diverges_in(Kind::Tag, 3, "promote", Mutant::BranchProtectionView);
+  diverges_in(Kind::Tag, 7, "leanLags", Mutant::LeanDone);
+  diverges_in(Kind::Tag, 8, "readyLeanFails", Mutant::HideReadyTimeLean);
+  diverges_in(Kind::Tag, 10, "testsFail", Mutant::TestsGreen);
+}
+
+#[test]
+fn rejects_success_from_another_pr_on_the_same_commit() {
+  diverges_in(Kind::Tag, 21, "pushWithForeign", Mutant::OtherTagged);
+}
+
+#[test]
+fn rejects_a_draft_time_run_standing_in_for_an_absent_one() {
+  diverges_in(Kind::Tag, 26, "readyLateDraftLeanOnly", Mutant::LateDraftTagged);
+}
+
+#[test]
+fn rejects_another_prs_run_standing_in_for_an_absent_one() {
+  diverges_in(Kind::Tag, 28, "pushOtherPrLean", Mutant::OtherTagged);
+}
+
+#[test]
+fn rejects_another_prs_run_standing_in_for_a_deleted_one() {
+  diverges_in(Kind::Tag, 30, "ownLeanDeleted", Mutant::OtherTagged);
 }
