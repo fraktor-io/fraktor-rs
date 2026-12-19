@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_tcp_demand.qnt",
+  "main": "io_tcp_demand",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 48,
+  "full_max_steps": 10,
+  "full_timeout_sec": 90
+}

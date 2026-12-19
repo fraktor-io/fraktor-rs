@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Real-system typed ActorContext message adapters and ask (#1942),
 // from Pekko v2.0.0 only:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/ActorContextImpl.scala`

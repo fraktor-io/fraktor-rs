@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Clean-room model of composed `Behavior` (`orElse` fallthrough order,
 // per-handler state transition, and delegating `BehaviorInterceptor`) from
 // Pekko v2.0.0 `OrElseSpec.scala` and `BehaviorInterceptor.scala` (#1552).

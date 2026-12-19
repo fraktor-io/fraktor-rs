@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_handshake {
   // association.phase tracks fraktor_remote_kernel_domain::handshake::HandshakePhase.
   // Handshake.scala:81-219,242-335 and Association.scala:289-328.

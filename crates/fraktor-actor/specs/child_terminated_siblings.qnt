@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The children a parent's child-terminated hook receives (#709).
 //
 // Pekko v2.0.0 `dungeon/FaultHandling.scala:327-351`: the parent first removes

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the TCP connection stage: outbound connect,
 // write coalescing with a single in-flight write, half-close and full-close, abort on
 // failure and upstream finish before the connection exists

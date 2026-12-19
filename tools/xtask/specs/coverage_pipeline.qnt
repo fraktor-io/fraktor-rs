@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module coverage_pipeline {
   var fault: str
   var phase: str

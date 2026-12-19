@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The runner of each job of the contracted workflows that can take a self-hosted runner (#1319).
 // tools/xtask/workflows-domain/src/routing.rs is the Rust table; xtask workflow-route replays it 1:1.
 module workflow_routing {

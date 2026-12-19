@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Three arrivals A1, B2, B3 with demand. B2 completes before A1.
 module map_async_partitioned {
   var ordered: bool

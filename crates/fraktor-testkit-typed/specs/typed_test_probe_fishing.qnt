@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // How a typed TestProbe nests `within` blocks and fishes for messages
 // (#2297). Written from the Pekko v2.0.0 sources alone:

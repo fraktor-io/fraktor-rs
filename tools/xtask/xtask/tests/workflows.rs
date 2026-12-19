@@ -283,6 +283,50 @@ fn workflow_and_local_drift_are_rejected() {
       "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' && github.event_name != 'pull_request' }}\n",
       QUINT_CADENCE,
     ),
+    // The changed specs of a pull request (Refs #1352) left unchecked, made optional, or checked off
+    // a pull request too.
+    (
+      ci,
+      "      - name: quint typecheck, test, and a short run of the changed specs\n        if: ${{ github.event_name == \
+       'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        run: cargo run --locked --manifest-path \
+       tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1\n",
+      "",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "    if: ${{ github.event_name == 'schedule' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "    if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        \
+       continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (ci, "--bin quint-pr-specs -- --base HEAD^1\n", "--bin quint-pr-specs -- --base HEAD\n", QUINT_CADENCE),
+    // The hourly specs part given a spec list instead of checking every spec with no argument.
+    (
+      ci,
+      "        run: bash scripts/quint-check-specs.sh\n",
+      "        run: bash scripts/quint-check-specs.sh crates/fraktor-actor/specs/child_order.qnt\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          fetch-depth: \
+       2\n      # Only the MBT part builds Rust",
+      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n      # Only the MBT part builds Rust",
+      QUINT_CADENCE,
+    ),
     // The hourly Apalache shards made optional.
     (
       quint,

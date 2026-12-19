@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // The receive timeout of a typed actor (#2625): the message its behavior
 // sets, and what the actor does with each classic `ReceiveTimeout`. Written

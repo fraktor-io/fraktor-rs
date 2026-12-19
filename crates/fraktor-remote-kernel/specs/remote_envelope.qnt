@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_envelope {
   // decoder.phase tracks envelope::DecoderPhase.
   // EnvelopeBufferPool.scala:94-116,421-579 and ArteryControlFormats.proto:24-57,75-91.

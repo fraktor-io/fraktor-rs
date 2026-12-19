@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_idle_shutdown {
   // ordinary and control track shutdown::OutboundStreamState.
   // tPhase tracks shutdown::TransportShutdownPhase.

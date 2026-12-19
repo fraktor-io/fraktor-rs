@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the SourceRef receiving stage
 // (SourceRefStageImpl: handshake, sequenced elements, watermark demand,
 // cancellation exchange, partner termination deadline, subscription timeout)

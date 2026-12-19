@@ -1,3 +1,4 @@
+// spec-kind: impl
 // RoutedEndpoint (crates/fraktor-actor-kernel/src/kernel/routing/routed_endpoint.rs), #1365, #1859.
 //
 // A routed actor reference holds its router (the routing logic and the

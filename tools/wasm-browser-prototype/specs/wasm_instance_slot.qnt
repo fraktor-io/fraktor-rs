@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The generation slot of one Wasm instance (tools/wasm-browser-prototype/src/instance_slot.rs, #765).
 //
 // The host names a generation in every call. A system can be stopped and a

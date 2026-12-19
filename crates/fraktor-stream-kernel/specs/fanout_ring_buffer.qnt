@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of FixedSizeBuffer selection & modulo rebase,
 // ResizableMultiReaderRingBuffer multi-cursor tracking & doubling, and
 // FanoutPublisherBridgeStage subscriber lifecycle & subscription timeout

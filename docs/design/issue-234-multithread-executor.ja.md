@@ -1163,7 +1163,7 @@ bot の記録 `pr236-design-rereview3.md` にある。M1 と M2 はオーナー�
 
 | スレッド | 処理 | 変わった箇所 |
 |:---|:---|:---|
-| `mailbox_scheduling.qnt:303`（BUG）：空を確かめたあとに届いた system message を処理し始めても、前の確認が有効なまま通常のメッセージを取れる | 直す。指摘の筋書き（`drainDone`、`control(Resume)`、`control(Suspend)`、`processSystem`、`startInvoke`）は、前の版で通り、Suspend が残ったまま `receive` に入れた。原典の `processAllSystemMessages` は列が空になるまで処理するので、仕様の誤りである | 仕様：`processSystem` で `drained` を下ろす。幽霊の `drainMark` と不変条件 `noSystemSinceDrain` を足した。負の対照 `PartialDrain` と、正しい形の `startedDrainIsFinishedBeforeTheNextMessageTest` を足した（run は 22 本）。設計：§4.1 の I11、§5.2、§5.3。I11 の中身（追い越すのは多くても 1 件）は変えていない |
+| `mailbox_scheduling.qnt:304`（BUG）：空を確かめたあとに届いた system message を処理し始めても、前の確認が有効なまま通常のメッセージを取れる | 直す。指摘の筋書き（`drainDone`、`control(Resume)`、`control(Suspend)`、`processSystem`、`startInvoke`）は、前の版で通り、Suspend が残ったまま `receive` に入れた。原典の `processAllSystemMessages` は列が空になるまで処理するので、仕様の誤りである | 仕様：`processSystem` で `drained` を下ろす。幽霊の `drainMark` と不変条件 `noSystemSinceDrain` を足した。負の対照 `PartialDrain` と、正しい形の `startedDrainIsFinishedBeforeTheNextMessageTest` を足した（run は 22 本）。設計：§4.1 の I11、§5.2、§5.3。I11 の中身（追い越すのは多くても 1 件）は変えていない |
 | §3.2 の閉じる門（240 行）：満杯で待つ送信が門を持ったままだと、閉じる側も取り出しも止まる | 直す | §3.2：満杯で待つときは門を外して待ち、起きたら門の中で閉じたかを見直してから積む（段 5） |
 | §3.2 の `MailboxRun`（212 行）：`Again` のあとに adaptor が予約を取り直すと、立っている bit に阻まれる | 直す | §3.2：`Again` は予約に勝った状態で返す。adaptor は bit に触らず、列に積み直すだけ |
 | §3.9 の `run_one`（494 行）：system message だけの実行で `false` を返すと、testkit が待ちに入る | 直す | §3.9：`false` は実行待ちが空のときだけ。system message だけの実行のあとは、次のメールボックスを続けて回す。rustdoc の案に 1 文足した（1 件だけ配ることは変えていない） |
@@ -2701,7 +2701,7 @@ B の半分）では成り立たない。子を suspend して、残した子を
   送る。c の 2 つの suspend は、この 2 通の `Recreate` と 1 つずつ対になる（11.13.6 の最後の段落）。2 通目の `Recreate` まで、c は
   suspend されたままで、通常のメッセージを取らない（原典はコードの読み。実測していない）
 
-Quint の `failActor`（`actor_termination.qnt:370-379`）も同じ形である：`first = a.failed == ""` のときだけ張本人を `skip` に入れ、
+Quint の `failActor`（`actor_termination.qnt:371-380`）も同じ形である：`first = a.failed == ""` のときだけ張本人を `skip` に入れ、
 2 度目は `skip` が空で、子のすべてに `Suspend` を送る。
 
 **65c9ee1 の本番は、ここが原典と違っていた**（PR #300 のマージの前の読みの 2。main からの退行）：`handle_invoke_failure` が
@@ -3083,7 +3083,7 @@ fraktor の実装は短絡する `for` ループで書く（`children.for_each` 
 - 子を待つ間（`Recreation`）に作られた子（子の終了のフック、`WeakActorSystem::spawn_child`）
 
 入らないのは、`:286-288` の `newActor()` と `aroundPostRestart` で新しいインスタンスが作る子だけである。Quint の `finishRecreate`
-（`actor_termination.qnt:416-431`）も、`:429` の `sendTo(x3, a.children, Recreate)` で、後半の始めの時点の子のすべてに送る。
+（`actor_termination.qnt:417-432`）も、`:429` の `sendTo(x3, a.children, Recreate)` で、後半の始めの時点の子のすべてに送る。
 
 `pre_restart` の中で作った子は、suspend された親の下で作られる（前半を走らせる親は suspend されている。`:113` の assert）ので、親の
 suspend の数だけ `Suspend` を受ける（`dungeon/Children.scala:340-347`。11.13.7）。こう振る舞う：その子は `Create`、`Suspend` の順に

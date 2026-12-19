@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: ActorRef.scala:501-526 (IgnoreActorRef extends MinimalActorRef),
 // ActorRefProvider.scala:426 (ignoreRef), ActorSystemAdapter.scala:93-94
 // (cachedIgnoreRef / ignoreRef), and ActorRefIgnoreSpec.scala:31-156.

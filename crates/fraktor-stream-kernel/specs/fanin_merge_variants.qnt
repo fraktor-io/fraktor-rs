@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of fan-in merge variants: Merge, MergePreferred,
 // MergePrioritized, MergeLatest, MergeSequence, and MergeSorted
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).

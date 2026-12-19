@@ -1,3 +1,4 @@
+// spec-kind: interface
 // The stop of a test probe by PoisonPill (#1166), from Pekko v2.0.0 only:
 // `ActorCell.autoReceiveMessage` stops the actor on `PoisonPill`
 // (`ActorCell.scala:587-599`), and a test probe's ref is the plain

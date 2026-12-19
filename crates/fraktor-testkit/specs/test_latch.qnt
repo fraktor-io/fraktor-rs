@@ -1,3 +1,4 @@
+// spec-kind: interface
 // TestLatch (crates/fraktor-testkit/src/test_kit/test_latch.rs).
 //
 // One shared counter, and the moment it reached zero (under the same lock).
