@@ -124,9 +124,6 @@ impl Scan<'_> {
     let name = segment.ident.to_string();
     let local = path.path.get_ident().and_then(|_| self.binding(&name));
     let (f, mut scopes) = if let Some(i) = local {
-      if self.imported && self.locals[i + 1..].iter().any(|scope| scope.opaque) {
-        return false;
-      }
       let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
       (f, self.locals[..=i].to_vec())
     } else if name == "named_mbt_config"
@@ -135,9 +132,6 @@ impl Scan<'_> {
       return !self.imported && call.args.len() == 3 && self.spec_matches(&call.args[0]);
     } else {
       let Some(id) = path.path.get_ident() else { return false };
-      if self.imported && self.locals.iter().any(|scope| scope.opaque) {
-        return false;
-      }
       let Some(Some(f)) = self.index.functions.get(&id.to_string()) else { return false };
       (*f, Vec::new())
     };
@@ -145,7 +139,10 @@ impl Scan<'_> {
     if !prefix.iter().all(|s| matches!(s, Stmt::Item(_))) {
       return false;
     }
-    let mut scope = Scope::block(&f.block, self.macros(), self.imported);
+    let mut scope = Scope::block(&f.block, self.macros(), self.imported, &self.index.replaced);
+    if self.imported && scope.opaque {
+      return false;
+    }
     scope.visit_signature(&f.sig);
     scopes.push(scope);
     self.matches_config(config, &scopes)
@@ -194,9 +191,6 @@ impl Scan<'_> {
     let Some(name) = ident(expr) else { return false };
     let module = self.index.bindings.get(&name).and_then(|v| v.as_ref()?.1).is_some_and(|p| self.same_path(p));
     scopes.iter().fold(module, |outer, scope| {
-      // On the imported route, a glob or an unreadable statement in this scope may hide every outer
-      // definition of the name.
-      let outer = outer && !(self.imported && scope.opaque);
       let binding = if scope.configs.contains_key(&name) {
         Some(false)
       } else {

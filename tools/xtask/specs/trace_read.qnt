@@ -47,7 +47,9 @@ module trace_read {
                                 "andRightSkipped", "orRightSkipped", "falseMatchGuard", "matchSkippedArm",
                                 "matchSettledArm", "selfGroupRelative", "armCfgAttr", "armWildSettled", "cfgAndSkipped",
                                 "cfgMatchSkipped", "itemCfgConst", "itemCfgBuilder", "armUnitSettled",
-                                "armTupleSettled", "matchReturnBefore", "globSpec", "globRunner", "macroGlob")
+                                "armTupleSettled", "matchReturnBefore", "globSpec", "globRunner", "macroGlob", "macroUseModShadow",
+                                "parentMacroShadow", "macroUseExternCrate", "helperGlobFollow", "helperMacroFollow",
+                                "builderGlobBody", "unitStructSpec", "qualifiedMacroCall")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -227,6 +229,10 @@ module trace_read {
     .then(inspect("matchReturnSome", true)).then(inspect("matchReturnBefore", true))
     .then(inspect("globSibling", true)).then(inspect("globSpec", true)).then(inspect("globRunner", true))
     .then(inspect("macroGlobSibling", true)).then(inspect("stdMacroStatement", true)).then(inspect("macroGlob", true))
+    .then(inspect("macroUseModShadow", true)).then(inspect("parentMacroShadow", true))
+    .then(inspect("macroUseExternCrate", true))
+    .then(inspect("helperGlobFollow", true)).then(inspect("helperMacroFollow", true))
+    .then(inspect("builderGlobBody", true)).then(inspect("unitStructSpec", true)).then(inspect("qualifiedMacroCall", true))
     .then(inspect("cfgMatchLive", true)).then(inspect("cfgMatchSkipped", true))
     .expect(invariant and not(accepted))
 }

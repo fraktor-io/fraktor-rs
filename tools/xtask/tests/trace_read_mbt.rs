@@ -119,7 +119,75 @@ fn glob_source(route: &str, spec: &str) -> Option<String> {
   ))
 }
 
+/// A built-in expression macro that a crate item replaces: a `#[macro_use]` module, a parent's
+/// `macro_rules!`, or a `#[macro_use] extern crate`. The replacement expands to a glob that hides
+/// `SPEC`, so the block is not readable (#1435).
+fn builtin_shadow_source(route: &str, spec: &str) -> Option<String> {
+  let imports = "use quint_connect::runner::{run_test, Config, TestConfig};";
+  let shadow = r#"macro_rules! assert { ($($t:tt)*) => { use crate::other_spec::*; }; }"#;
+  let body = format!(
+    r#"#[test] fn replay() {{
+      assert!(true);
+      let config = Config {{ gen_config: TestConfig {{ spec: SPEC.to_string() }} }};
+      run_test(driver, config).unwrap();
+    }}"#
+  );
+  let other = r#"mod other_spec { pub const SPEC: &str = "other.qnt"; }"#;
+  let code = match route {
+    | "macroUseModShadow" => {
+      format!("{imports}\nconst SPEC: &str = \"{spec}\";\n{other}\n#[macro_use] mod shadow {{ {shadow} }}\n{body}")
+    },
+    | "parentMacroShadow" => {
+      format!("{other}\n{shadow}\nmod tests {{\n{imports}\nconst SPEC: &str = \"{spec}\";\n{body}\n}}")
+    },
+    | "macroUseExternCrate" => {
+      format!("#[macro_use] extern crate shadow_macros;\n{imports}\nconst SPEC: &str = \"{spec}\";\n{other}\n{body}")
+    },
+    | _ => return None,
+  };
+  Some(code)
+}
+
+/// A block or a config builder whose statements the imported route cannot read (#1435). Each row
+/// fails on its own when its condition is removed: a helper called from a block that a glob or a
+/// macro makes opaque, a builder whose body imports a glob, a unit struct that is also a value, and
+/// a qualified macro call the scan cannot resolve.
+fn opaque_source(route: &str, spec: &str) -> Option<String> {
+  let config = "let config = Config { gen_config: TestConfig { spec: SPEC.to_string() } };";
+  let run = "run_test(driver, config).unwrap();";
+  let body = match route {
+    | "helperGlobFollow" => "use other_checks::*; check();".to_owned(),
+    | "helperMacroFollow" => "bring_checks!(); check();".to_owned(),
+    | "builderGlobBody" => "run_test(driver, build()).unwrap();".to_owned(),
+    | "unitStructSpec" => format!(
+      r#"struct SPEC;
+      impl std::fmt::Display for SPEC {{
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {{ f.write_str("other.qnt") }}
+      }}
+      {config} {run}"#
+    ),
+    | "qualifiedMacroCall" => format!("shadow_macros::assert!(true); {config} {run}"),
+    | _ => return None,
+  };
+  Some(format!(
+    r#"use quint_connect::runner::{{run_test, Config, TestConfig}};
+    const SPEC: &str = "{spec}";
+    mod other_spec {{ pub const SPEC: &str = "other.qnt"; }}
+    mod other_checks {{ pub fn check() {{}} }}
+    macro_rules! bring_checks {{ () => {{ use other_checks::*; }}; }}
+    fn check() {{ {config} {run} }}
+    fn build() -> Config {{ use other_spec::*; Config {{ gen_config: TestConfig {{ spec: SPEC.to_string() }} }} }}
+    #[test] fn replay() {{ {body} }}"#
+  ))
+}
+
 fn import_source(route: &str, spec: &str) -> Option<String> {
+  if let Some(code) = opaque_source(route, spec) {
+    return Some(code);
+  }
+  if let Some(code) = builtin_shadow_source(route, spec) {
+    return Some(code);
+  }
   if let Some(code) = glob_source(route, spec) {
     return Some(code);
   }
@@ -644,6 +712,14 @@ fn imported_runner_scope_and_reachability() {
     ("globRunner", "importedConfig"),
     ("macroGlob", "macroGlobSibling"),
     ("macroGlob", "stdMacroStatement"),
+    ("macroUseModShadow", "stdMacroStatement"),
+    ("parentMacroShadow", "stdMacroStatement"),
+    ("macroUseExternCrate", "stdMacroStatement"),
+    ("helperGlobFollow", "stdMacroStatement"),
+    ("helperMacroFollow", "stdMacroStatement"),
+    ("builderGlobBody", "stdMacroStatement"),
+    ("unitStructSpec", "stdMacroStatement"),
+    ("qualifiedMacroCall", "stdMacroStatement"),
     ("selfGroupRelative", "selfGroupAbsolute"),
   ] {
     assert!(!reads(broken), "trace-read credited {broken}");
@@ -666,7 +742,15 @@ armTest[16] "inspect(\"matchReturnBefore\", true)" accepted=false
 armTest[18] "inspect(\"globSpec\", true)" accepted=false
 armTest[19] "inspect(\"globRunner\", true)" accepted=false
 armTest[22] "inspect(\"macroGlob\", true)" accepted=false
-armTest[24] "inspect(\"cfgMatchSkipped\", true)" accepted=false
+armTest[23] "inspect(\"macroUseModShadow\", true)" accepted=false
+armTest[24] "inspect(\"parentMacroShadow\", true)" accepted=false
+armTest[25] "inspect(\"macroUseExternCrate\", true)" accepted=false
+armTest[26] "inspect(\"helperGlobFollow\", true)" accepted=false
+armTest[27] "inspect(\"helperMacroFollow\", true)" accepted=false
+armTest[28] "inspect(\"builderGlobBody\", true)" accepted=false
+armTest[29] "inspect(\"unitStructSpec\", true)" accepted=false
+armTest[30] "inspect(\"qualifiedMacroCall\", true)" accepted=false
+armTest[32] "inspect(\"cfgMatchSkipped\", true)" accepted=false
 importTest[5] "inspect(\"importedDiscarded\", true)" accepted=false
 importTest[6] "inspect(\"importedUnchecked\", true)" accepted=false
 importTest[7] "inspect(\"importedPropagated\", true)" accepted=false
