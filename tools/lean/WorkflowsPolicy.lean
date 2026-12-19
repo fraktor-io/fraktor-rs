@@ -256,4 +256,206 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
   simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
   exact ⟨ok4.1.1.1, ok4.1.2⟩
 
+/-! The aggregate of the actor-kernel cargo-mutants workflow, translated from
+`tools/xtask/specs/workflows_policy.qnt` (`verdict`, `judged`, `cargoFault`, the `cm-*` cases).
+`shard_verdict` checks each shard artifact on its own, `start` reads the two job results, `absorb`
+adds one shard, and `fault` names the first failure. `adds_up` sums with `checked_add`, so its
+spec below covers a sum past `u64::MAX`. -/
+
+/-- `cargo_mutants.fault` names the first broken finding in the order of `cargoFault`. -/
+theorem cargo_mutants_fault_order (f : cargo_mutants.Findings) :
+    cargo_mutants.fault f = ok
+      (if !f.baseline_ok then some .BaselineFailed
+       else if !f.shards_ok then some .ShardJobFailed
+       else if f.shard_failed then some .ShardFailed
+       else if f.shard_missing then some .MissingShard
+       else if f.shard_unexpected then some .UnexpectedShard
+       else if f.unaccounted then some .Unaccounted
+       else if f.exit_mismatch then some .ExitMismatch
+       else if f.no_mutants then some .NoMutants
+       else if f.timeout then some .Timeout
+       else if f.missed then some .Missed
+       else none) := by
+  obtain ⟨b, so, sf, sm, su, un, em, nm, tmo, mi⟩ := f
+  cases b <;> cases so <;> cases sf <;> cases sm <;> cases su <;> cases un <;> cases em <;> cases nm <;>
+    cases tmo <;> cases mi <;> rfl
+
+/-- An accepted aggregate has both jobs succeeded, every clean precondition, and no missed or
+timed-out mutant. -/
+theorem cargo_mutants_accepted (f : cargo_mutants.Findings) (h : cargo_mutants.fault f = ok none) :
+    f.baseline_ok = true ∧ f.shards_ok = true ∧ f.shard_failed = false ∧ f.shard_missing = false ∧
+      f.shard_unexpected = false ∧ f.unaccounted = false ∧ f.exit_mismatch = false ∧
+      f.no_mutants = false ∧ f.timeout = false ∧ f.missed = false := by
+  unfold cargo_mutants.fault at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
+/-- A failed baseline is named first. -/
+theorem cargo_mutants_baseline_rejected (f : cargo_mutants.Findings) (h : f.baseline_ok = false) :
+    cargo_mutants.fault f = ok (some cargo_mutants.Fault.BaselineFailed) := by
+  simp [cargo_mutants.fault, h]
+
+/-- A shards job that did not succeed is named before anything its artifacts say. -/
+theorem cargo_mutants_shards_job_rejected (f : cargo_mutants.Findings)
+    (hb : f.baseline_ok = true) (hs : f.shards_ok = false) :
+    cargo_mutants.fault f = ok (some cargo_mutants.Fault.ShardJobFailed) := by
+  simp [cargo_mutants.fault, hb, hs]
+
+/-- `start` reads a job result as succeeded only when it is `Success`, and begins with no mutant. -/
+theorem cargo_mutants_start_spec (b s : cargo_mutants.JobResult) (f : cargo_mutants.Findings)
+    (h : cargo_mutants.start b s = ok f) :
+    (f.baseline_ok = true ↔ b = .Success) ∧ (f.shards_ok = true ↔ s = .Success) ∧
+      f.no_mutants = true ∧ f.shard_failed = false ∧ f.unaccounted = false ∧
+      f.exit_mismatch = false ∧ f.timeout = false ∧ f.missed = false := by
+  cases b <;> cases s <;> simp [cargo_mutants.start] at h <;> subst h <;> simp
+
+/-- `absorb` keeps both job results and the coverage facts, and never clears a fault. -/
+theorem cargo_mutants_absorb_keeps (f : cargo_mutants.Findings) (v : cargo_mutants.ShardVerdict)
+    (g : cargo_mutants.Findings) (h : cargo_mutants.absorb f v = ok g) :
+    g.baseline_ok = f.baseline_ok ∧ g.shards_ok = f.shards_ok ∧ g.shard_missing = f.shard_missing ∧
+      g.shard_unexpected = f.shard_unexpected ∧
+      (f.shard_failed = true → g.shard_failed = true) ∧ (f.unaccounted = true → g.unaccounted = true) ∧
+      (f.exit_mismatch = true → g.exit_mismatch = true) ∧ (f.no_mutants = false → g.no_mutants = false) ∧
+      (f.timeout = true → g.timeout = true) ∧ (f.missed = true → g.missed = true) := by
+  obtain ⟨b, so, sf, sm, su, un, em, nm, tmo, mi⟩ := f
+  cases v <;> cases tmo <;> cases mi <;> simp [cargo_mutants.absorb] at h <;> subst h <;> simp
+
+/-- A shard whose exit code cargo-mutants does not return after testing is a failed shard. -/
+theorem cargo_mutants_unfinished_failed (r : cargo_mutants.ShardRecord)
+    (h0 : r.exit ≠ 0#u32) (h2 : r.exit ≠ 2#u32) (h3 : r.exit ≠ 3#u32) :
+    cargo_mutants.shard_verdict r = ok cargo_mutants.ShardVerdict.Failed := by
+  simp [cargo_mutants.shard_verdict, cargo_mutants.finished, h0, h2, h3]
+
+/-- `adds_up` holds exactly when the four outcome counts sum to the total, with no wrap-around. -/
+theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
+    cargo_mutants.adds_up t =
+      ok (decide (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val)) := by
+  have s1 := U64.checked_add_bv_spec t.caught t.missed
+  unfold cargo_mutants.adds_up
+  simp only [lift, bind_tc_ok]
+  cases h1 : U64.checked_add t.caught t.missed with
+  | none =>
+    rw [h1] at s1
+    simp only at s1
+    have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
+      scalar_tac
+    simp [over]
+  | some a =>
+    rw [h1] at s1
+    obtain ⟨_, ha, _⟩ := s1
+    have s2 := U64.checked_add_bv_spec a t.timeout
+    cases h2 : U64.checked_add a t.timeout with
+    | none =>
+      rw [h2] at s2
+      simp only at s2
+      have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
+        scalar_tac
+      simp [h2, over]
+    | some b =>
+      rw [h2] at s2
+      obtain ⟨_, hb, _⟩ := s2
+      have s3 := U64.checked_add_bv_spec b t.unviable
+      cases h3 : U64.checked_add b t.unviable with
+      | none =>
+        rw [h3] at s3
+        simp only at s3
+        have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
+          scalar_tac
+        simp [h2, h3, over]
+      | some c =>
+        rw [h3] at s3
+        obtain ⟨_, hc, _⟩ := s3
+        have same : c = t.total ↔ c.val = t.total.val :=
+          ⟨fun h => h ▸ rfl, fun h => UScalar.eq_of_val_eq h⟩
+        simp [h2, h3, same, hc, hb, ha]
+
+/-- `expected_exit` is cargo-mutants 27.1.0's exit code: a timeout before a missed mutant. -/
+theorem cargo_mutants_expected_exit (t : cargo_mutants.Tally) :
+    cargo_mutants.expected_exit t =
+      ok (if t.timeout > 0#u64 then 3#u32 else if t.missed > 0#u64 then 2#u32 else 0#u32) := by
+  unfold cargo_mutants.expected_exit
+  split_ifs <;> rfl
+
+/-- A tested shard passed every per-shard check: its outcomes exist, its counts match the listed
+mutants and sum to the total, at least one mutant was viable, its exit code is the one cargo-mutants
+returns for them, and the verdict reports exactly its timeouts and missed mutants. So a short shard cannot offset a long one,
+and an exit code that disagrees with the counts is never read as tested. -/
+theorem cargo_mutants_tested_shard (r : cargo_mutants.ShardRecord) (tmo mi : Bool)
+    (h : cargo_mutants.shard_verdict r = ok (.Tested tmo mi)) :
+    ∃ t, r.tally = some t ∧ t.entries.val = r.listed.val ∧ t.total.val = r.listed.val ∧
+      t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val ∧
+      r.exit.val = (if 0 < t.timeout.val then 3 else if 0 < t.missed.val then 2 else 0) ∧
+      t.unviable ≠ t.total ∧ tmo = decide (0 < t.timeout.val) ∧ mi = decide (0 < t.missed.val) := by
+  unfold cargo_mutants.shard_verdict cargo_mutants.finished at h
+  cases ht : r.tally with
+  | none =>
+    simp only [ht] at h
+    repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
+    all_goals simp_all
+    all_goals (split_ifs at h <;> simp_all)
+  | some t =>
+    refine ⟨t, rfl, ?_⟩
+    simp only [ht, cargo_mutants.tally_verdict, cargo_mutants_adds_up_spec, cargo_mutants_expected_exit,
+      bind_tc_ok] at h
+    repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
+    all_goals simp_all
+    all_goals (split_ifs at h <;> simp_all)
+
+/-- An MBT run over every ignored replay, and a filter Cargo reads as an option, are refused. -/
+theorem cargo_mutants_filter_fault (mbt : Bool) (filter : cargo_mutants.Filter) :
+    cargo_mutants.filter_fault mbt filter = ok
+      (match filter with
+       | .Option => some .FilterIsOption
+       | .Absent => if mbt then some .UnfilteredMbt else none
+       | .Name => none) := by
+  cases filter <;> cases mbt <;> rfl
+
+/-- The measured baseline time is capped at the baseline job's 30-minute limit. -/
+theorem cargo_mutants_capped_secs (e : Std.U64) :
+    cargo_mutants.capped_secs e =
+      ok (if e > cargo_mutants.BASELINE_SECS_LIMIT then cargo_mutants.BASELINE_SECS_LIMIT else e) := by
+  unfold cargo_mutants.capped_secs
+  split <;> rfl
+
+/-- `largest_shard` always returns a value. -/
+theorem cargo_mutants_largest_shard_total (m s : Std.U64) : ∃ l, cargo_mutants.largest_shard m s = ok l := by
+  unfold cargo_mutants.largest_shard
+  simp only [lift, bind_tc_ok]
+  repeat' split
+  all_goals simp
+
+/-- A run that selects no mutant never starts the shards. -/
+theorem cargo_mutants_budget_no_mutants (e s : Std.U64) :
+    cargo_mutants.budget_fault e 0#u64 s = ok (some cargo_mutants.BaselineFault.NoMutants) := by
+  simp [cargo_mutants.budget_fault]
+
+/-- The shards start only when some mutant is selected and the largest shard, at the capped
+baseline time per mutant, fits in `SHARD_TEST_SECS`. A wide MBT filter whose baseline takes ten
+minutes therefore never takes the runners. -/
+theorem cargo_mutants_budget_accepted (e m s c l : Std.U64)
+    (hc : cargo_mutants.capped_secs e = ok c) (hl : cargo_mutants.largest_shard m s = ok l)
+    (h : cargo_mutants.budget_fault e m s = ok none) :
+    m ≠ 0#u64 ∧ l.val * c.val ≤ cargo_mutants.SHARD_TEST_SECS.val := by
+  by_cases hm : m = 0#u64
+  · simp [cargo_mutants.budget_fault, hm] at h
+  · refine ⟨hm, ?_⟩
+    unfold cargo_mutants.budget_fault at h
+    simp only [hm, ↓reduceIte, hc, hl, lift, bind_tc_ok] at h
+    have spec := U64.checked_mul_bv_spec l c
+    split at h
+    · simp at h
+    · rename_i needed heq
+      rw [heq] at spec
+      obtain ⟨_, hv, _⟩ := spec
+      split at h
+      · rename_i hle
+        rw [← hv]
+        first | exact hle | scalar_tac
+      · simp at h
+
+/-- A baseline that ran no test never yields a timeout. -/
+theorem cargo_mutants_no_tests (elapsed : Std.U64) :
+    cargo_mutants.mutant_timeout 0#u64 elapsed = ok (core.result.Result.Err .NoTests) := by
+  simp [cargo_mutants.mutant_timeout]
+
 end workflows_domain

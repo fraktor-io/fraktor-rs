@@ -7,8 +7,10 @@
     "tools/xtask/workflows-domain/src/lib.rs",
     "tools/xtask/workflows-domain/src/contract.rs",
     "tools/xtask/workflows-domain/src/makers.rs",
+    "tools/xtask/workflows-domain/src/cargo_mutants.rs",
     "tools/xtask/xtask/src/check_workflows.rs",
-    "tools/xtask/xtask/src/check_workflows/makers.rs"
+    "tools/xtask/xtask/src/check_workflows/makers.rs",
+    "tools/xtask/xtask/src/cargo_mutants.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -18,7 +20,14 @@
     "workflow-policy-cargo-negative",
     "workflow-policy-ignored-negative",
     "workflow-policy-makers-negative",
-    "workflow-policy-quint-fixtures-negative"
+    "workflow-policy-quint-fixtures-negative",
+    "workflow-policy-cargo-mutants-missed-negative",
+    "workflow-policy-cargo-mutants-timeout-negative",
+    "workflow-policy-cargo-mutants-shards-result-negative",
+    "workflow-policy-cargo-mutants-offset-negative",
+    "workflow-policy-cargo-mutants-exit-code-negative",
+    "workflow-policy-cargo-mutants-plan-over-budget-negative",
+    "workflow-policy-cargo-mutants-all-unviable-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",

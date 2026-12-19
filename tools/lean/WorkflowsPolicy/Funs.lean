@@ -21,6 +21,356 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_mutants::MINIMUM_TEST_TIMEOUT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 34:0-34:46
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS : Std.U64 := 20#u64
+
+/-- [workflows_domain::cargo_mutants::TEST_TIMEOUT_MULTIPLIER]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 36:0-36:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.TEST_TIMEOUT_MULTIPLIER : Std.U64 := 5#u64
+
+/-- [workflows_domain::cargo_mutants::BASELINE_SECS_LIMIT]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 38:0-38:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.BASELINE_SECS_LIMIT : Std.U64 := 1800#u64
+
+/-- [workflows_domain::cargo_mutants::MAXIMUM_TEST_TIMEOUT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 40:0-40:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS : Std.U64 := 9000#u64
+
+/-- [workflows_domain::cargo_mutants::filter_fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 45:0-57:1
+    Visibility: public -/
+def cargo_mutants.filter_fault
+  (mbt : Bool) (filter : cargo_mutants.Filter) :
+  Result (Option cargo_mutants.BaselineFault)
+  := do
+  match filter with
+  | cargo_mutants.Filter.Absent =>
+    if mbt
+    then ok (some cargo_mutants.BaselineFault.UnfilteredMbt)
+    else ok none
+  | cargo_mutants.Filter.Option =>
+    ok (some cargo_mutants.BaselineFault.FilterIsOption)
+  | cargo_mutants.Filter.Name => ok none
+
+/-- [workflows_domain::cargo_mutants::capped_secs]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 61:0-67:1
+    Visibility: public -/
+def cargo_mutants.capped_secs (elapsed_secs : Std.U64) : Result Std.U64 := do
+  if elapsed_secs > cargo_mutants.BASELINE_SECS_LIMIT
+  then ok cargo_mutants.BASELINE_SECS_LIMIT
+  else ok elapsed_secs
+
+/-- [workflows_domain::cargo_mutants::mutant_timeout]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 71:0-78:1
+    Visibility: public -/
+def cargo_mutants.mutant_timeout
+  (passed : Std.U64) (elapsed_secs : Std.U64) :
+  Result (core.result.Result Std.U64 cargo_mutants.BaselineFault)
+  := do
+  if passed = 0#u64
+  then ok (core.result.Result.Err cargo_mutants.BaselineFault.NoTests)
+  else
+    let secs ← cargo_mutants.capped_secs elapsed_secs
+    let o ← lift (U64.checked_mul secs cargo_mutants.TEST_TIMEOUT_MULTIPLIER)
+    let timeout ←
+      lift (core.option.Option.unwrap_or o
+        cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS)
+    if timeout < cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS
+    then ok (core.result.Result.Ok cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS)
+    else ok (core.result.Result.Ok timeout)
+
+/-- [workflows_domain::cargo_mutants::SHARD_TEST_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 82:0-82:40
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.SHARD_TEST_SECS : Std.U64 := 19800#u64
+
+/-- [workflows_domain::cargo_mutants::largest_shard]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 86:0-100:1
+    Visibility: public -/
+def cargo_mutants.largest_shard
+  (mutants : Std.U64) (shards : Std.U64) : Result Std.U64 := do
+  let o ← lift (U64.checked_div mutants shards)
+  match o with
+  | none => ok mutants
+  | some whole =>
+    let o1 ← lift (U64.checked_mul whole shards)
+    match o1 with
+    | none => ok whole
+    | some covered =>
+      if covered < mutants
+      then ok (core.num.U64.saturating_add whole 1#u64)
+      else ok whole
+
+/-- [workflows_domain::cargo_mutants::budget_fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 106:0-121:1
+    Visibility: public -/
+def cargo_mutants.budget_fault
+  (elapsed_secs : Std.U64) (mutants : Std.U64) (shards : Std.U64) :
+  Result (Option cargo_mutants.BaselineFault)
+  := do
+  if mutants = 0#u64
+  then ok (some cargo_mutants.BaselineFault.NoMutants)
+  else
+    let secs ← cargo_mutants.capped_secs elapsed_secs
+    let i ← cargo_mutants.largest_shard mutants shards
+    let o ← lift (U64.checked_mul i secs)
+    match o with
+    | none => ok (some cargo_mutants.BaselineFault.OverBudget)
+    | some needed =>
+      if needed <= cargo_mutants.SHARD_TEST_SECS
+      then ok none
+      else ok (some cargo_mutants.BaselineFault.OverBudget)
+
+/-- [workflows_domain::cargo_mutants::expected_exit]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 159:0-167:1
+    Visibility: public -/
+def cargo_mutants.expected_exit
+  (t : cargo_mutants.Tally) : Result Std.U32 := do
+  if t.timeout > 0#u64
+  then ok 3#u32
+  else if t.missed > 0#u64
+       then ok 2#u32
+       else ok 0#u32
+
+/-- [workflows_domain::cargo_mutants::adds_up]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 170:0-181:1 -/
+def cargo_mutants.adds_up (t : cargo_mutants.Tally) : Result Bool := do
+  let o ← lift (U64.checked_add t.caught t.missed)
+  match o with
+  | none => ok false
+  | some a =>
+    let o1 ← lift (U64.checked_add a t.timeout)
+    match o1 with
+    | none => ok false
+    | some b =>
+      let o2 ← lift (U64.checked_add b t.unviable)
+      match o2 with
+      | none => ok false
+      | some c => ok (c = t.total)
+
+/-- [workflows_domain::cargo_mutants::finished]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 185:0-187:1
+    Visibility: public -/
+def cargo_mutants.finished (exit : Std.U32) : Result Bool := do
+  if exit = 0#u32
+  then ok true
+  else if exit = 2#u32
+       then ok true
+       else ok (exit = 3#u32)
+
+/-- [workflows_domain::cargo_mutants::tally_verdict]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 189:0-199:1 -/
+def cargo_mutants.tally_verdict
+  (exit : Std.U32) (listed : Std.U64) (t : cargo_mutants.Tally) :
+  Result cargo_mutants.ShardVerdict
+  := do
+  if t.entries != listed
+  then ok cargo_mutants.ShardVerdict.Unaccounted
+  else
+    if t.total != listed
+    then ok cargo_mutants.ShardVerdict.Unaccounted
+    else
+      let b ← cargo_mutants.adds_up t
+      if b
+      then
+        let i ← cargo_mutants.expected_exit t
+        if i != exit
+        then ok cargo_mutants.ShardVerdict.ExitMismatch
+        else
+          if t.unviable = t.total
+          then ok cargo_mutants.ShardVerdict.Empty
+          else
+            ok (cargo_mutants.ShardVerdict.Tested (t.timeout > 0#u64) (
+              t.missed > 0#u64))
+      else ok cargo_mutants.ShardVerdict.Unaccounted
+
+/-- [workflows_domain::cargo_mutants::shard_verdict]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 203:0-217:1
+    Visibility: public -/
+def cargo_mutants.shard_verdict
+  (r : cargo_mutants.ShardRecord) : Result cargo_mutants.ShardVerdict := do
+  let b ← cargo_mutants.finished r.exit
+  if b
+  then
+    match r.tally with
+    | none =>
+      if r.exit = 0#u32
+      then
+        if r.listed = 0#u64
+        then ok cargo_mutants.ShardVerdict.Empty
+        else ok cargo_mutants.ShardVerdict.Unaccounted
+      else ok cargo_mutants.ShardVerdict.Unaccounted
+    | some t => cargo_mutants.tally_verdict r.exit r.listed t
+  else ok cargo_mutants.ShardVerdict.Failed
+
+/-- [workflows_domain::cargo_mutants::belongs]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 221:0-223:1
+    Visibility: public -/
+def cargo_mutants.belongs
+  (expected : Std.U64) (index : Std.U64) (count : Std.U64) : Result Bool := do
+  if count = expected
+  then ok (index < expected)
+  else ok false
+
+/-- [workflows_domain::cargo_mutants::start]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 242:0-255:1
+    Visibility: public -/
+def cargo_mutants.start
+  (baseline : cargo_mutants.JobResult) (shards : cargo_mutants.JobResult) :
+  Result cargo_mutants.Findings
+  := do
+  let b ←
+    match baseline with
+    | cargo_mutants.JobResult.Success => ok true
+    | cargo_mutants.JobResult.Failure => ok false
+    | cargo_mutants.JobResult.Cancelled => ok false
+    | cargo_mutants.JobResult.Skipped => ok false
+  match shards with
+  | cargo_mutants.JobResult.Success =>
+    ok
+      {
+        baseline_ok := b,
+        shards_ok := true,
+        shard_failed := false,
+        shard_missing := false,
+        shard_unexpected := false,
+        unaccounted := false,
+        exit_mismatch := false,
+        no_mutants := true,
+        timeout := false,
+        missed := false
+      }
+  | cargo_mutants.JobResult.Failure =>
+    ok
+      {
+        baseline_ok := b,
+        shards_ok := false,
+        shard_failed := false,
+        shard_missing := false,
+        shard_unexpected := false,
+        unaccounted := false,
+        exit_mismatch := false,
+        no_mutants := true,
+        timeout := false,
+        missed := false
+      }
+  | cargo_mutants.JobResult.Cancelled =>
+    ok
+      {
+        baseline_ok := b,
+        shards_ok := false,
+        shard_failed := false,
+        shard_missing := false,
+        shard_unexpected := false,
+        unaccounted := false,
+        exit_mismatch := false,
+        no_mutants := true,
+        timeout := false,
+        missed := false
+      }
+  | cargo_mutants.JobResult.Skipped =>
+    ok
+      {
+        baseline_ok := b,
+        shards_ok := false,
+        shard_failed := false,
+        shard_missing := false,
+        shard_unexpected := false,
+        unaccounted := false,
+        exit_mismatch := false,
+        no_mutants := true,
+        timeout := false,
+        missed := false
+      }
+
+/-- [workflows_domain::cargo_mutants::absorb]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 259:0-269:1
+    Visibility: public -/
+def cargo_mutants.absorb
+  (f : cargo_mutants.Findings) (v : cargo_mutants.ShardVerdict) :
+  Result cargo_mutants.Findings
+  := do
+  match v with
+  | cargo_mutants.ShardVerdict.Failed => ok { f with shard_failed := true }
+  | cargo_mutants.ShardVerdict.Unaccounted => ok { f with unaccounted := true }
+  | cargo_mutants.ShardVerdict.ExitMismatch =>
+    ok { f with exit_mismatch := true }
+  | cargo_mutants.ShardVerdict.Empty => ok f
+  | cargo_mutants.ShardVerdict.Tested timeout missed =>
+    let b ← if f.timeout
+              then ok true
+              else ok timeout
+    if f.missed
+    then ok { f with no_mutants := false, timeout := b }
+    else ok { f with no_mutants := false, timeout := b, missed }
+
+/-- [workflows_domain::cargo_mutants::coverage]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 274:0-276:1
+    Visibility: public -/
+def cargo_mutants.coverage
+  (f : cargo_mutants.Findings) (expected : Std.U64) (placed : Std.U64)
+  (stray : Bool) :
+  Result cargo_mutants.Findings
+  := do
+  if stray
+  then
+    ok
+      { f with shard_missing := (placed < expected), shard_unexpected := true }
+  else
+    ok
+      {
+        f
+          with
+          shard_missing := (placed < expected),
+          shard_unexpected := (placed > expected)
+      }
+
+/-- [workflows_domain::cargo_mutants::fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 296:0-320:1
+    Visibility: public -/
+def cargo_mutants.fault
+  (f : cargo_mutants.Findings) : Result (Option cargo_mutants.Fault) := do
+  if f.baseline_ok
+  then
+    if f.shards_ok
+    then
+      if f.shard_failed
+      then ok (some cargo_mutants.Fault.ShardFailed)
+      else
+        if f.shard_missing
+        then ok (some cargo_mutants.Fault.MissingShard)
+        else
+          if f.shard_unexpected
+          then ok (some cargo_mutants.Fault.UnexpectedShard)
+          else
+            if f.unaccounted
+            then ok (some cargo_mutants.Fault.Unaccounted)
+            else
+              if f.exit_mismatch
+              then ok (some cargo_mutants.Fault.ExitMismatch)
+              else
+                if f.no_mutants
+                then ok (some cargo_mutants.Fault.NoMutants)
+                else
+                  if f.timeout
+                  then ok (some cargo_mutants.Fault.Timeout)
+                  else
+                    if f.missed
+                    then ok (some cargo_mutants.Fault.Missed)
+                    else ok none
+    else ok (some cargo_mutants.Fault.ShardJobFailed)
+  else ok (some cargo_mutants.Fault.BaselineFailed)
+
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
     Visibility: public -/
@@ -46,7 +396,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 39:0-48:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +457,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Source: 'workflows-domain/src/lib.rs', lines 75:0-80:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +469,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 83:0-85:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +486,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 110:0-122:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +504,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-154:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do

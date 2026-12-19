@@ -17,8 +17,8 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, runs_both_modes, GateCall, Interpreter, Layers,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
-    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS,
+    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK,
@@ -364,6 +364,12 @@ fn validate(needs: Option<Value>) -> Check {
     main_push_concurrency(name, &doc)?;
     if name == "quint-net.yml" && digest(&doc) != QUINT_NET {
       return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
+    }
+    if name == CARGO_MUTANTS_FILE && digest(&doc) != CARGO_MUTANTS_WORKFLOW {
+      return Err(format!(
+        "{name}: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed"
+      )
+      .into());
     }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
