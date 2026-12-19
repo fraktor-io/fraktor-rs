@@ -398,7 +398,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
   EVENTS
     .iter()
     .map(|(file, _)| *file)
-    .chain(["ignored-tests.yml"])
+    .chain(["ignored-tests.yml", "heavy-dispatch.yml"])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
@@ -442,3 +442,26 @@ pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
   ("Assemble the Quint verify manifest", "a208abdb33b1cf76727acd6045a242572988b0d166b913a7407fd9943730d6d1"),
   ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
 ];
+/// The steps of heavy-dispatch.yml's `decide` job, which builds xtask with a read-only token (#1349).
+pub const HEAVY_DECIDE: &[(&str, &str)] = &[
+  ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("Decide whether the hourly heavy run is due", "f834cf050e8ce2d05f6812d5432c438ce20616febd78c4537854062168474423"),
+];
+/// The step of heavy-dispatch.yml's `dispatch` job, the only holder of `actions: write` (#1349). It
+/// dispatches ci.yml last: `xtask heavy-due` reads ci.yml's run, so a dispatch that fails earlier is retried.
+pub const HEAVY_DISPATCH: &[(&str, &str)] =
+  &[("Start the hourly heavy run", "773e58ee198d926c47cfbf1e13cfcd779444672e3f8cf976ed4b298279dccc86")];
+/// The steps of heavy-dispatch.yml's `settle` job, which holds the group until the dispatched run is listed (#1349).
+pub const HEAVY_SETTLE: &[(&str, &str)] = &[
+  ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("Wait until the hourly heavy run is listed", "ddfcf18cbdf02e3d7df102a2e69fbb339afdbb65f542d88f2892ddbe47706708"),
+];
+/// The `if` of quint-verify.yml's hourly shards. heavy-dispatch.yml dispatches Quint Verify without a
+/// `spec`, and this clause sends that run to the seven shards over every registered spec (#1349).
+pub const QUINT_VERIFY_HOURLY_IF: &str = "github.event_name == 'schedule' && github.event.schedule == '23 * * * *' \
+                                          || github.event_name == 'workflow_dispatch' && inputs.spec == ''";
+/// The run name of ci.yml. `xtask heavy-due` recognises the hourly run by the `CI hourly ` prefix, and
+/// an unrecognised run counts as no run, which makes the next run due (#1349).
+pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && inputs.hourly && format('CI hourly \
+                               {0}', github.sha) || github.event_name == 'workflow_dispatch' && format('CI branch \
+                               run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs) || '' }}";

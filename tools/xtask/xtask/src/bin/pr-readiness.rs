@@ -396,6 +396,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       incomplete_review(merge)
     },
     previous,
+    cleared: false,
   })
 }
 // A failed GraphQL batch has no trustworthy prior status. Read the same SHA
@@ -548,6 +549,8 @@ fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, Opti
         worse(review, unavailable(failure(err.as_ref()), false))
       },
       | (Some(r), _) => {
+        // Only a complete, clear review read with readable CI evidence may lift a published failure.
+        row.cleared = review.0 == "success";
         let none = BTreeMap::new();
         let named = |suite: u64| found.as_ref().ok().and_then(|f| f.get(&suite)).unwrap_or(&none);
         let suites = r
@@ -581,6 +584,7 @@ fn collect(repo: &Session) -> Result<Groups> {
           base: String::new(),
           status: unavailable(failure(err.as_ref()), false),
           previous: None,
+          cleared: false,
         }),
       }
       .unwrap_or_else(|| Row {
@@ -588,6 +592,7 @@ fn collect(repo: &Session) -> Result<Groups> {
         base: String::new(),
         status: unavailable(Input::Fatal, false),
         previous: None,
+        cleared: false,
       });
       if view.status.0 == "pending" && view.base.is_empty() {
         view.previous = prior_status(repo, head)?;

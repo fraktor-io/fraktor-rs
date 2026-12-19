@@ -16,10 +16,14 @@
     "ci-success-queued-negative",
     "ci-success-stale-negative",
     "ci-success-creation-race-negative",
-    "ci-success-core-job-state-negative"
+    "ci-success-core-job-state-negative",
+    "ci-success-recovery-negative"
   ],
   "target_files": [
     "tools/xtask/pr-readiness-domain/src/ci.rs",
+    "tools/xtask/pr-readiness-domain/src/decision.rs",
+    "tools/xtask/pr-readiness-domain/src/pr_readiness.rs",
+    "tools/xtask/pr-readiness-domain/src/row.rs",
     "tools/xtask/xtask/src/bin/pr-readiness.rs"
   ]
 }

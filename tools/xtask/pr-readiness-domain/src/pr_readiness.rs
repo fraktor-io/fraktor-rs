@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{decide, timeout_ms, unknown, Call, Input, Row, Status};
+use crate::{decide, retains, timeout_ms, unknown, Call, Input, Row, Status};
 use alloc::{
   collections::{BTreeMap, BTreeSet},
   format,
@@ -115,9 +115,8 @@ pub fn changes(groups: &Groups, written: &Written, digest: Digest) -> Written {
     .iter()
     .filter_map(|(head, rows)| {
       let result = aggregate(rows, digest);
-      if result.0 == "pending"
-        && (written.get(head).is_some_and(|last| last.0 == "failure") || rows.iter().any(Row::was_blocked))
-      {
+      let blocked = written.get(head).is_some_and(|last| last.0 == "failure") || rows.iter().any(Row::was_blocked);
+      if result.0 == "pending" && retains(blocked, rows.iter().all(|r| r.cleared)) {
         return None;
       }
       let changed = match written.get(head) {

@@ -11,6 +11,7 @@ mod claude_review;
 mod crate_boundary;
 mod envelope;
 mod fsm_timer_scan;
+mod heavy_dispatch;
 mod ledger_scala_cases;
 mod mbt_manifest;
 mod mbt_negative;
@@ -154,6 +155,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("claude-review")) {
     return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("heavy-due")) {
+    return heavy_dispatch::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("workflow-route")) {
     return workflow_route::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();

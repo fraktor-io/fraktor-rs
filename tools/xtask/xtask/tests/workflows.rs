@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+use sha2::{Digest, Sha256};
 use std::{
   env, fs,
   process::{id, Command},
 };
 use std::{os::unix::fs::symlink, path::Path};
-use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
 
@@ -127,6 +127,9 @@ fn only_xtask_checkers_run_as_cargo() {
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
+  let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
+  let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
+  assert!(script.contains(&format!("{install}\n      {destination}\n")));
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
   assert_eq!(calls, [
@@ -136,6 +139,8 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+    "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    install,
   ]);
 }
 
@@ -645,6 +650,23 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, " && github.triggering_actor == 'github-actions[bot]'", "", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
     (ci, " && github.ref == 'refs/heads/main' && github.triggering_actor", " && github.triggering_actor", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
     (ci, "github.event_name != 'schedule' && !inputs.hourly ||", "github.event_name != 'schedule' ||", "routing=false"),
+    (".github/workflows/heavy-dispatch.yml", "  group: heavy-dispatch\n", "  group: ${{ format('heavy-dispatch-{0}', github.run_id) }}\n", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "  queue: max\n", "", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "          gh workflow run lean-verify.yml --ref main\n          gh workflow run quint-verify.yml --ref main\n          gh workflow run ci.yml --ref main -f hourly=true\n", "          gh workflow run ci.yml --ref main -f hourly=true\n          gh workflow run lean-verify.yml --ref main\n          gh workflow run quint-verify.yml --ref main\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "gh workflow run ci.yml --ref main -f hourly=true", "gh workflow run ci.yml --ref main", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    branches: [main]\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "      actions: write\n", "      actions: write\n      contents: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    permissions:\n      actions: read\n", "    permissions:\n      actions: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '41 * * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    if: ${{ needs.decide.outputs.due == 'true' }}\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (ci, "format('CI hourly {0}', github.sha)", "format('CI Hourly {0}', github.sha)", "ci.yml: run-name differs from CI_RUN_NAME, which xtask heavy-due reads (#1349)"),
+    (ci, "        type: boolean\n        default: false\n", "        type: boolean\n        default: true\n", "ci.yml: the hourly dispatch input is missing or not a boolean that defaults to false (#1349)"),
+    (".github/workflows/lean-verify.yml", "  workflow_dispatch:\n", "", "lean-verify.yml: heavy-dispatch.yml cannot dispatch it without inputs (#1349)"),
+    (".github/workflows/main-smoke.yml", "name: Main Smoke\n", "name: Main smoke\n", "main-smoke.yml: heavy-dispatch.yml starts on a workflow named Main Smoke (#1349)"),
+    (quint, "        required: false\n        default: \"\"\n", "        required: false\n        default: \"all\"\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
+    (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == ''\n", "", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
     (
       quint,
       r#""linux", "fraktor-mq""#,
@@ -712,6 +734,15 @@ fn workflow_selection_uses_real_git_and_cli() {
       git init -q -b main
       mkdir -p scripts docs/design tools/xtask/{xtask/src,workflows-domain/src} .git/bin .github/workflows
       cp "$REPO"/scripts/{check_fast_gates.sh,select_fast_gates*.py,local_rust_pause_guard.py} scripts/
+      # Cargo.lock also selects Python. Its real selector checks these paths against the Git index.
+      PYTHONPATH=scripts python3 -B - <<'PY'
+from pathlib import Path
+from select_fast_gates_inputs import EXTRA_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS
+for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+PY
       touch docs/design/issue-206-file-origin.tsv
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
@@ -721,7 +752,10 @@ fn workflow_selection_uses_real_git_and_cli() {
       git -c user.name=Test -c user.email=test@example.invalid commit -qm base
       git switch -qc topic
       export PATH="$PWD/.git/bin:$PATH"
-      printf '%s\n' '#!/bin/sh' 'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
+      # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
+      mkdir -p pekko/.git
+      printf '%s\n' '#!/bin/sh' '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
+        'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.
