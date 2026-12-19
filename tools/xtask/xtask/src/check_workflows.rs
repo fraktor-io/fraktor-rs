@@ -787,6 +787,7 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
   fs::create_dir(&bin)?;
   fs::create_dir_all(root.join("crates/fraktor-actor"))?;
   fs::copy("scripts/check_pr.sh", scripts.join("check_pr.sh"))?;
+  fs::copy("scripts/syn_check.sh", scripts.join("syn_check.sh"))?;
   for file in
     ["check_fast_gates.sh", "syn_check_at_base.sh", "select_formal_targets.py", "check_cargo_deny_licenses.py"]
   {

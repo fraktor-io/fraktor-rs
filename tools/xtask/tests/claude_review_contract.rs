@@ -25,6 +25,7 @@ fn workflows() -> (TempDir, PathBuf) {
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   fs::copy(repo.join("scripts/check_pr.sh"), root.path().join("scripts/check_pr.sh")).unwrap();
+  fs::copy(repo.join("scripts/syn_check.sh"), root.path().join("scripts/syn_check.sh")).unwrap();
   fs::copy(repo.join("scripts/check_fast_gates.sh"), root.path().join("scripts/check_fast_gates.sh")).unwrap();
   let baseline = check(root.path());
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));

@@ -91,7 +91,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
   ("syn checker at the base", "2c85f3742ece21449b87cd46ba588d354748d63f486da99e3b651b1bcb4e9d66"),
-  ("syn checker", "7cac9591d7081bd6dce6dcf46573bc41cf49980bc1495d3fead41f5908a9a91d"),
+  ("syn checker", "fd909db721a008756946fefb8a9d64debab3602744ce74a7ee354164ff97beae"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
   ("Record lints evidence", "0c8ddfdb12e3c5649b804c58c83def0eba8b67c8200402537a14eadd33e044a1"),
@@ -221,6 +221,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
     "eb4c1b1bbb3d3ed2bb3fb41b0e1f25375f4104aba26c63ae570a98f8b5f57e29",
   ),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
+  ("syn checker (docs-only)", "84dd39a31414d6d7ba53d93731bf30221635e90252c6366218b2a84f12193d35"),
   ("Fast gates (docs-only)", "2865f0f9ff1d264079007b40136724c97de3c45329e0ee5aadf6a7e7fe59662f"),
 ];
 pub const EVENTS: &[(&str, &str)] = &[
