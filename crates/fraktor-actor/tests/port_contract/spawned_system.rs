@@ -22,8 +22,9 @@ use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
-use fraktor_actor::adaptor::spawn_system;
+use fraktor_actor::adaptor::{spawn_system, std_dispatcher_prerequisites};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
 use fraktor_actor_kernel::kernel::actor::scheduler::FnSchedulerTask;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
@@ -31,10 +32,15 @@ use fraktor_actor_kernel::kernel::actor::{
   system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
   Actor, ActorContext, Props,
 };
-use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_actor_kernel::kernel::dispatch::{
+  message_queue::MessageQueue, ClassifiedEnvelope, Dispatchers, MessageQueueFactory, UnboundedQueue,
+  DEFAULT_BLOCKING_IO_DISPATCHER_ID, INTERNAL_DISPATCHER_ID,
+};
+use fraktor_actor_kernel::kernel::message::{Envelope, Message};
 use fraktor_actor_kernel::kernel::pattern::calculate_delay;
+use fraktor_actor_port::sync::LockFactory;
 use tokio::runtime::Builder;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, oneshot};
 use tokio::time::{sleep_until, Instant};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
@@ -271,4 +277,199 @@ fn blocking_scheduler_callbacks_leave_the_runtime_worker_free() {
     eprintln!("scheduler callback: worst wake delay {worst:?}");
     assert!(worst < LATE_LIMIT, "scheduler callback delayed another task by {worst:?}");
   });
+}
+
+const FATAL_EXIT_CHILD: &str = "FRAKTOR_TEST_TOKIO_FATAL_EXIT_CHILD";
+const FAILING_MAILBOX: &str = "tokio-fatal-dequeue";
+
+struct ReportingActor(mpsc::UnboundedSender<(u32, String)>);
+
+impl Actor for ReportingActor {
+  fn receive(&mut self, _: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(value) = message.downcast_ref::<u32>() {
+      let name = thread::current().name().unwrap_or_default().to_string();
+      self.0.send((*value, name)).expect("the test receives the reply");
+    };
+    Ok(())
+  }
+}
+
+#[test]
+fn builtin_dispatchers_run_tasks_on_a_tokio_backed_system() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+  let (output, mut delivered) = mpsc::unbounded_channel();
+  let setup =
+    ActorSystemSetup::empty().with_setup(std_dispatcher_prerequisites()).with_setup(Dispatchers::with_defaults());
+  let (running, (internal_actor, blocking_actor, sender)) =
+    spawn_system(runtime.handle(), "TokioBuiltinDispatchers", setup, move |system| {
+      let internal_actor = system.actor_of(
+        Props::new({
+          let output = output.clone();
+          move || ReportingActor(output.clone())
+        })
+        .with_dispatcher(INTERNAL_DISPATCHER_ID),
+      );
+      let blocking_actor = system.actor_of(
+        Props::new(move || ReportingActor(output.clone())).with_dispatcher(DEFAULT_BLOCKING_IO_DISPATCHER_ID),
+      );
+      (internal_actor, blocking_actor, system.dead_letters())
+    });
+
+  runtime.block_on(async {
+    internal_actor.tell(1_u32, sender.clone());
+    blocking_actor.tell(2_u32, sender);
+    let mut replies = Vec::new();
+    for _ in 0..2 {
+      replies.push(
+        timeout(upper_bound(RECEIVE_LIMIT), delivered.recv())
+          .await
+          .expect("the dispatcher task completes within the limit")
+          .expect("the actor replies"),
+      );
+    }
+    let internal_thread = replies
+      .iter()
+      .find(|(value, _)| *value == 1)
+      .map(|(_, name)| name.as_str())
+      .expect("the internal dispatcher actor replies");
+    assert!(
+      internal_thread.starts_with(&format!("TokioBuiltinDispatchers-{INTERNAL_DISPATCHER_ID}-")),
+      "unexpected internal dispatcher thread: {internal_thread:?}"
+    );
+    let blocking_thread = replies
+      .iter()
+      .find(|(value, _)| *value == 2)
+      .map(|(_, name)| name.as_str())
+      .expect("the blocking dispatcher actor replies");
+    assert!(
+      blocking_thread.starts_with(&format!("TokioBuiltinDispatchers-{DEFAULT_BLOCKING_IO_DISPATCHER_ID}-")),
+      "unexpected blocking dispatcher thread: {blocking_thread:?}"
+    );
+    running.shutdown().await.expect("the driver joins").expect("the system terminates");
+  });
+}
+
+#[test]
+fn shutdown_completes_two_termination_observers() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+  let (running, (system_observer, first_callback, second_callback)) =
+    spawn_system(runtime.handle(), "TokioObservers", ActorSystemSetup::empty(), |system| {
+      let system_observer = system.when_terminated();
+      let (first_tx, first_rx) = oneshot::channel();
+      let (second_tx, second_rx) = oneshot::channel();
+      system
+        .register_on_termination(move || {
+          first_tx.send(()).expect("the test receives the first callback");
+        })
+        .expect("a live system accepts the first termination callback");
+      system
+        .register_on_termination(move || {
+          second_tx.send(()).expect("the test receives the second callback");
+        })
+        .expect("a live system accepts the second termination callback");
+      (system_observer, first_rx, second_rx)
+    });
+  let handle_observer = running.when_terminated();
+  let system_probe = system_observer.clone();
+  let handle_probe = handle_observer.clone();
+  let limit = upper_bound(SHUTDOWN_LIMIT);
+
+  runtime.block_on(async {
+    timeout(limit, running.shutdown())
+      .await
+      .expect("shutdown completes within the limit")
+      .expect("the driver joins")
+      .expect("the system terminates");
+    let system_observer = timeout(limit, system_observer).await.expect("the system observer completes");
+    assert!(system_observer.is_ok(), "the system observer reports termination");
+    let handle_observer = timeout(limit, handle_observer).await.expect("the handle observer completes");
+    assert!(handle_observer.is_ok(), "the handle observer reports termination");
+    first_callback.await.expect("the first callback receives the send");
+    second_callback.await.expect("the second callback receives the send");
+  });
+  assert!(system_probe.is_completed(), "the system observer completes after shutdown");
+  assert!(handle_probe.is_completed(), "the handle observer completes after shutdown");
+}
+
+struct FailingDequeueQueue {
+  inner: UnboundedQueue,
+}
+
+impl MessageQueue for FailingDequeueQueue {
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    self.inner.enqueue_classified(envelope)
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    panic!("the mailbox queue fails while delivering");
+  }
+
+  fn has_messages(&self) -> bool {
+    self.inner.has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    self.inner.number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    self.inner.drain()
+  }
+}
+
+struct FailingDequeueFactory;
+
+impl MessageQueueFactory for FailingDequeueFactory {
+  fn create_queue(&self, locks: &dyn LockFactory) -> Arc<dyn MessageQueue> {
+    Arc::new(FailingDequeueQueue { inner: UnboundedQueue::new(locks) })
+  }
+}
+
+struct SilentActor;
+
+impl Actor for SilentActor {
+  fn receive(&mut self, _: &mut ActorContext<'_>, _: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+fn run_fatal_exit_child() {
+  let runtime = Builder::new_current_thread().enable_time().build().expect("build Tokio runtime");
+  let mut settings = DispatchSettings::new();
+  settings.set_mailbox_kind(
+    FAILING_MAILBOX,
+    MailboxKind::Custom(Arc::new(FailingDequeueFactory), MailboxSemantics::Unbounded),
+  );
+  let setup = ActorSystemSetup::empty().with_setup(settings);
+  let (_running, (actor, sender)) = spawn_system(runtime.handle(), "TokioFatalExit", setup, |system| {
+    let actor = system.actor_of(Props::new(|| SilentActor).with_mailbox(FAILING_MAILBOX));
+    (actor, system.dead_letters())
+  });
+
+  runtime.block_on(async move {
+    actor.tell("deliver", sender);
+    let limit = upper_bound(SHUTDOWN_LIMIT);
+    let waited = timeout(limit, std::future::pending::<()>()).await;
+    panic!("the fatal delivery did not exit the process within {limit:?}: {waited:?}");
+  });
+}
+
+#[test]
+fn fatal_exit_is_reported_by_an_isolated_child_process() {
+  if env::var_os(FATAL_EXIT_CHILD).is_some() {
+    run_fatal_exit_child();
+    return;
+  }
+  let child = Command::new(env::current_exe().expect("the test executable has a path"))
+    .args(["--exact", "spawned_system::fatal_exit_is_reported_by_an_isolated_child_process", "--nocapture"])
+    .env(FATAL_EXIT_CHILD, "1")
+    .output()
+    .expect("run the fatal exit in a fresh process");
+  let stderr = String::from_utf8_lossy(&child.stderr);
+  let expected = if cfg!(windows) { -1 } else { 255 };
+  assert_eq!(child.status.code(), Some(expected), "unexpected fatal exit status\nchild stderr:\n{stderr}");
+  assert!(
+    stderr.contains("fraktor: exiting the process after a fatal actor system failure"),
+    "fatal exit diagnostic missing from child stderr:\n{stderr}"
+  );
 }
