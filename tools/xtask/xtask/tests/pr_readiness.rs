@@ -224,8 +224,10 @@ fn merge_group_contract_covers_required_check() {
     job["env"]["BINARY"],
     json!("pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}")
   );
-  assert!(writer.contains("\"./$BINARY\" merge-group"));
-  assert!(writer.find("sha256sum --check").unwrap() < writer.find(" merge-group\x27").unwrap());
+  let merge_group_job = &writer[writer.find("\n  merge-group:\n").expect("merge-group job")..];
+  let verify = merge_group_job.find("sha256sum --check").expect("merge-group verifies the binary digest");
+  let run = merge_group_job.find("\"./$BINARY\" merge-group").expect("merge-group runs the verified binary");
+  assert!(verify < run, "merge-group runs the binary only after verifying its digest");
 }
 #[test]
 fn closure_hides_blocker() {

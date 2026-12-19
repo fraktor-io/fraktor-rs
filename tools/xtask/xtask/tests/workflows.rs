@@ -647,6 +647,20 @@ fn workflow_and_local_drift_are_rejected() {
       "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: read\n",
       PR_READINESS_CONTRACT,
     ),
+    // The merge-group job runs the binary only after verifying its digest, like reconcile.
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      - run: echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -\n        env:\n          DIGEST: ${{ needs.trusted-build.outputs.digest }}\n      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
+      "      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
+      PR_READINESS_CONTRACT,
+    ),
+    // PR readiness follows PR Review Signal by its workflow name, so renaming the signal fails.
+    (
+      ".github/workflows/pr-review-signal.yml",
+      "name: PR Review Signal\n",
+      "name: PR Review Signals\n",
+      PR_READINESS_CONTRACT,
+    ),
     (
       ".github/workflows/pr-readiness.yml",
       "  cancel-in-progress: false",

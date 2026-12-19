@@ -624,9 +624,13 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
 
 // PR readiness must run on merge groups and keep reconciling PR heads on the other events.
 // The trigger and job conditions are pinned together so dropping merge_group, running reconcile
-// there, or publishing merge-group on other events cannot pass unnoticed.
+// there, or publishing merge-group on other events cannot pass unnoticed. The workflow_run
+// trigger names PR Review Signal by its `name`, so a rename there must fail here too. The
+// merge-group job runs reconcile's verified binary steps and differs only in its command.
 fn pr_readiness_contract(doc: &Value) -> Check {
   let error = || PR_READINESS_CONTRACT;
+  let signal: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/pr-review-signal.yml")?)?;
+  let signal_name = signal["name"].as_str().ok_or_else(error)?;
   let jobs = doc["jobs"].as_object().ok_or_else(error)?;
   let names: BTreeSet<&str> = jobs.keys().map(String::as_str).collect();
   let expected_names: BTreeSet<&str> = ["trusted-build", "reconcile", "merge-group"].into_iter().collect();
@@ -634,9 +638,15 @@ fn pr_readiness_contract(doc: &Value) -> Check {
   let reconcile = &doc["jobs"]["reconcile"];
   let merge_group = &doc["jobs"]["merge-group"];
   let trusted = &doc["jobs"]["trusted-build"];
+  let mut merge_group_steps = reconcile["steps"].clone();
+  let last = merge_group_steps.as_array_mut().and_then(|steps| steps.last_mut()).ok_or_else(error)?;
+  if last["run"] != "\"./$BINARY\" reconcile" {
+    return Err(error().into());
+  }
+  last["run"] = json!("\"./$BINARY\" merge-group");
   if doc["on"]
     != json!({
-      "workflow_run":{"workflows":["PR Review Signal"],"types":["completed"]},
+      "workflow_run":{"workflows":[signal_name],"types":["completed"]},
       "push":{"branches":["main"]},
       "schedule":[{"cron":"*/5 * * * *"}],
       "merge_group":{"types":["checks_requested"]},
@@ -650,6 +660,8 @@ fn pr_readiness_contract(doc: &Value) -> Check {
     || merge_group["if"] != "${{ github.event_name == 'merge_group' }}"
     || merge_group["needs"] != "trusted-build"
     || merge_group["permissions"] != writers
+    || merge_group["env"] != reconcile["env"]
+    || merge_group["steps"] != merge_group_steps
   {
     return Err(error().into());
   }
