@@ -1,0 +1,145 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{
+  collections::{BTreeMap, BTreeSet},
+  fs,
+  path::{Path, PathBuf},
+};
+
+use quint_fixtures_domain as domain;
+use serde_json::Value;
+
+use super::{Fixture, Output, Plan, Result, GENERATOR};
+
+fn identifiers(names: &[String]) -> Result<()> {
+  let mut seen = BTreeSet::new();
+  if names.is_empty() || names.iter().any(|n| !veil_domain::name(n.as_bytes()) || !seen.insert(n)) {
+    return Err(format!("empty, invalid or duplicate names: {names:?}").into());
+  }
+  Ok(())
+}
+
+fn safe(path: &str, suffix: &str) -> Result<()> {
+  let mut current = PathBuf::new();
+  for part in path.split('/') {
+    current.push(part);
+    if part.is_empty()
+      || part == "."
+      || part == ".."
+      || !part.bytes().all(|b| b.is_ascii_alphanumeric() || b"._-".contains(&b))
+      || current.is_symlink()
+    {
+      return Err(format!("invalid path: {path}").into());
+    }
+  }
+  if !path.ends_with(suffix) {
+    return Err(format!("expected {suffix}: {path}").into());
+  }
+  Ok(())
+}
+
+fn output(path: String, source: String, runs: &[String]) -> Result<Output> {
+  safe(&path, "_traces.json")?;
+  identifiers(runs)?;
+  let mut steps = Vec::new();
+  for run in runs {
+    steps.push((run.clone(), domain::actions(&source, run)?));
+  }
+  Ok(Output { path, source, runs: steps })
+}
+
+fn plan(fixture: Fixture) -> Result<Plan> {
+  safe(&fixture.spec, ".qnt")?;
+  identifiers(&fixture.fields)?;
+  if fixture.fields.iter().any(|f| f == "action") {
+    return Err("action is reserved".into());
+  }
+  match (&fixture.projection.keys, &fixture.projection.prefixes) {
+    | (None, None) => {},
+    | (Some(keys), None) | (None, Some(keys)) if fixture.fields.len() == 1 => identifiers(keys)?,
+    | _ => return Err("expected one field and either keys or prefixes".into()),
+  }
+  let source = fs::read_to_string(&fixture.spec).map_err(|e| format!("{}: {e}", fixture.spec))?;
+  let mut outputs = vec![output(fixture.out.clone(), source.clone(), &fixture.runs)?];
+  let base = fixture.out.strip_suffix("_traces.json").unwrap();
+  for mutant in &fixture.mutants {
+    identifiers(std::slice::from_ref(&mutant.name))?;
+    let mut edited = source.clone();
+    for edit in &mutant.edits {
+      edited = domain::replace(&edited, &edit.before, &edit.after).map_err(|e| format!("{}: {e}", mutant.name))?;
+    }
+    let path = format!("{base}_{}_traces.json", mutant.name);
+    outputs.push(output(path, domain::without_expects(&edited)?, &mutant.runs)?);
+  }
+  Ok(Plan { fixture, outputs })
+}
+
+fn files(directory: &str) -> Result<Vec<PathBuf>> {
+  if Path::new(directory).is_symlink() {
+    return Err(format!("invalid directory {directory}").into());
+  }
+  let mut paths = Vec::new();
+  for entry in fs::read_dir(directory)? {
+    let path = entry?.path();
+    if path.extension().is_some_and(|e| e == "json") {
+      if path.is_symlink() {
+        return Err(format!("unexpected link {}", path.display()).into());
+      }
+      paths.push(path);
+    }
+  }
+  paths.sort();
+  Ok(paths)
+}
+
+fn registrations(plans: &BTreeMap<String, Plan>) -> Result<()> {
+  let mut owners = BTreeMap::new();
+  for plan in plans.values() {
+    for (index, output) in plan.outputs.iter().enumerate() {
+      let role = if index == 0 { "positive" } else { "negative" };
+      if owners.insert(output.path.as_str(), (&plan.fixture.spec, role)).is_some() {
+        return Err(format!("duplicate output {}", output.path).into());
+      }
+    }
+  }
+  let mut seen = BTreeSet::new();
+  for path in files("mbt-replays")? {
+    let entry: Value = serde_json::from_slice(&fs::read(&path)?)?;
+    let ours = entry["generator"] == GENERATOR;
+    let single = entry.get("fixture");
+    let plural = entry.get("fixtures").and_then(Value::as_array);
+    let paths: Vec<_> = single.into_iter().chain(plural.into_iter().flatten()).collect();
+    if !ours && !paths.iter().any(|p| p.as_str().is_some_and(|s| owners.contains_key(s))) {
+      continue;
+    }
+    if single.is_some() == plural.is_some() || paths.is_empty() {
+      return Err(format!("invalid fixture list in {}", path.display()).into());
+    }
+    let mut unique = BTreeSet::new();
+    for p in paths {
+      let file = p.as_str().ok_or("invalid registered path")?;
+      let Some((spec, role)) = owners.get(file) else { return Err(format!("no producer for {file}").into()) };
+      if !unique.insert(file) || !domain::bound(entry["spec"] == **spec, entry["role"] == *role, ours) {
+        return Err(format!("wrong registration for {file} in {}", path.display()).into());
+      }
+      seen.insert(file.to_owned());
+    }
+  }
+  for path in owners.keys() {
+    if !seen.contains(*path) {
+      return Err(format!("unregistered output {path}").into());
+    }
+  }
+  Ok(())
+}
+
+pub(super) fn load() -> Result<BTreeMap<String, Plan>> {
+  let mut plans = BTreeMap::new();
+  for path in files("quint-fixtures")? {
+    let name = path.file_stem().and_then(|s| s.to_str()).ok_or("invalid fixture name")?.to_owned();
+    identifiers(std::slice::from_ref(&name))?;
+    let fixture = serde_json::from_slice(&fs::read(&path)?).map_err(|e| format!("{name}: {e}"))?;
+    plans.insert(name.clone(), plan(fixture).map_err(|e| format!("{name}: {e}"))?);
+  }
+  registrations(&plans)?;
+  Ok(plans)
+}

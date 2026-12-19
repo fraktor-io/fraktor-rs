@@ -1,0 +1,23 @@
+{
+  "spec": "tools/xtask/specs/quint_fixtures.qnt",
+  "source": "tools/xtask/xtask/tests/quint_fixtures_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-fixtures-domain",
+  "target_files": [
+    "tools/xtask/quint-fixtures-domain/src/lib.rs",
+    "tools/xtask/xtask/src/quint_fixtures.rs",
+    "tools/xtask/xtask/src/quint_fixtures/registry.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "quint-fixtures-changed-edit"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_fixtures_mbt",
+  "test": "replay_fixture_commands",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/quint_fixtures.json",
+  "generator": "tools/xtask/xtask/tests/quint_fixtures_mbt.rs"
+}

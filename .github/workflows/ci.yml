@@ -243,6 +243,12 @@ jobs:
       - name: cargo test (tracing logger)
         id: Tracing
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install pinned Quint for fixture replay
+        run: npm ci
       - name: Workflow replays
         id: Workflow
         run: |

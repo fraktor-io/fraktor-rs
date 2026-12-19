@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+import QuintFixtures
+
+#print axioms quint_fixtures_domain.complete_state
+#print axioms quint_fixtures_domain.repeat_only_after_state
+#print axioms quint_fixtures_domain.aligned_iff
+#print axioms quint_fixtures_domain.edit_iff
+#print axioms quint_fixtures_domain.key_iff
+#print axioms quint_fixtures_domain.binding_iff
+#print axioms quint_fixtures_domain.shard_zero
+#print axioms quint_fixtures_domain.shard_covers
+#print axioms quint_fixtures_domain.shard_disjoint

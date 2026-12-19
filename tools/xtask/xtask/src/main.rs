@@ -18,6 +18,7 @@ mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
 mod protection_pin;
+mod quint_fixtures;
 mod quint_shards;
 mod trace_read;
 mod veil;
@@ -198,6 +199,9 @@ fn run() -> Option<()> {
 
 fn main() -> ExitCode {
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "quint-fixtures") {
+    return quint_fixtures::execute(&args[1..]);
+  }
   if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
     return fsm_timer_scan::main(&args[1..]);
   }
