@@ -21,12 +21,12 @@ set_option maxRecDepth 2048
 
 namespace fraktor_actor_kernel
 
-/-- Trait declaration: [fraktor_actor_port::time::Clock]
-    Source: 'crates/fraktor-actor-port/src/time.rs', lines 31:0-31:28
-    Name pattern: [fraktor_actor_port::time::Clock]
+/-- Trait declaration: [fraktor_actor_port::clock::Clock]
+    Source: 'crates/fraktor-actor-port/src/clock.rs', lines 31:0-31:28
+    Name pattern: [fraktor_actor_port::clock::Clock]
     Visibility: public -/
-@[rust_trait "fraktor_actor_port::time::Clock"]
-structure fraktor_actor_port.time.Clock (Self : Type _) where
+@[rust_trait "fraktor_actor_port::clock::Clock"]
+structure fraktor_actor_port.clock.Clock (Self : Type _) where
   monotonic : Self → Result core.time.Duration
 
 /-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::TokenBucket]
