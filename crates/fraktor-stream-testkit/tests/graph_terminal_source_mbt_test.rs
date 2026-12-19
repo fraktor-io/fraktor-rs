@@ -22,9 +22,8 @@ use std::{
 };
 
 use fraktor_stream_kernel::kernel::{error::StreamError, graph_ops::GraphDsl, stage::MaterializationEnv};
-use fraktor_stream_testkit::testkit::graph::{
-  GraphInterpreterSpecKit, GraphSinkProbe, GraphTerminalSource, InterpreterTestEvent,
-};
+use fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource;
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, GraphSinkProbe, InterpreterTestEvent};
 use serde::Deserialize;
 
 #[derive(Deserialize, Debug, PartialEq, Eq)]

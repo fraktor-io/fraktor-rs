@@ -235,6 +235,12 @@ module merge_group_gate {
 
   run rejectHumanDispatchTest = init.expect(not(watchAllowed(delivery.with("actor", "human"))))
 
+  // A merge group has no Draft: draft must not change the Fraktor CI Gate verdict (#1803).
+  run mergeGroupGateIgnoresDraftTest = init.then(apply(scenarios[2].with("draft", true), true, "quint", "success"))
+    .expect(lastEvent == "merge_group" and lastFraktorGate == "fail"
+      and scenarios.indices().forall(i => scenarios[i].event != "merge_group"
+        or fraktorCiGate(scenarios[i].with("draft", true)) == fraktorCiGate(scenarios[i])))
+
   val safe = and {
     index > 0 implies (delivery.launches == 1 and delivery.url == "17"),
     index == 2 implies delivery.phase == "handoffFailed",

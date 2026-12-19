@@ -667,9 +667,15 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "erased-actor-context-effects": {
+    "mbt": [
+      "erased-context-effects"
+    ],
+    "scope": "The starting child exercises the watch_ref_with_eq default. A live watcher keeps the first equal registration and rejects a different one. send_to_dead_letters publishes two boxed payloads in order. schedule_supervisor_signal sends the restart and count reset to dead letters at separate deadlines after the watcher stops."
+  },
   "erased-actor-context-pending": {
     "exclude": "pending-issue:#1242",
-    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, take_behavior_on_failure_erased, and take_nested_behavior_on_failure_erased. #1242 adds replays with negative controls and moves these rows to evidence."
   },
   "erased-actor-context-replayed": {
     "mbt": [
@@ -1403,6 +1409,15 @@
       "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
+  },
+  "message-buffer": {
+    "mbt": [
+      "message-buffer"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/message_buffer.qnt#invariant"
+    ],
+    "scope": "MessageBuffer and MessageBufferMap: every case of Pekko's MessageBufferSpec plus a run for a sender predicate, add on a held buffer, removal of an absent id, an append that recreates a removed id, and sorted id iteration. After every step the replay compares the buffer's entries, size, is_empty and head, and the map's visited entries, size, is_empty, total_size, contains and get for every id."
   },
   "recency-list": {
     "mbt": [
@@ -2157,8 +2172,8 @@
   },
   "std-scaled-dispatcher-factories": {
     "pbt": [
-      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
-      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
     ],
     "scope": "ThreadPoolExecutorFactory::default_dispatcher and internal_dispatcher size their pools as Pekko v2.0.0 reference.conf sizes the default-dispatcher and the internal-dispatcher (parallelism-min 8 and 4, parallelism-factor 1.0, parallelism-max 64). One PBT checks the sizing for every processor count from 1 to 256 against that reference; the other checks the two public constructors on the processors of the running machine."
   },

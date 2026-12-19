@@ -18,9 +18,9 @@
 //! the size of the pool scaled by the number of processors.
 
 mod config;
-mod executor;
-mod executor_factory;
+mod thread_pool_executor;
+mod thread_pool_executor_factory;
 
 pub use config::scaled_pool_size;
-pub use executor::ThreadPoolExecutor;
-pub use executor_factory::ThreadPoolExecutorFactory;
+pub use thread_pool_executor::ThreadPoolExecutor;
+pub use thread_pool_executor_factory::ThreadPoolExecutorFactory;

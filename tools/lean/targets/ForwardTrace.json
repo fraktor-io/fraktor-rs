@@ -1,0 +1,22 @@
+{
+  "rust_paths": [
+    "tools/xtask/forward-trace-domain/src/*"
+  ],
+  "lean_paths": [
+    "tools/lean/ForwardTrace.lean",
+    "tools/lean/ForwardTrace/*"
+  ],
+  "axioms_file": "ForwardTrace/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/forward-trace-domain",
+    "start_from": "crate::check_status,crate::check_ref,crate::check_links,crate::anchor_byte,crate::suite_start,crate::ident_start,crate::ident_continue",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ForwardTrace.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ForwardTrace/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ForwardTrace/Funs.lean"}
+    ]
+  }
+}

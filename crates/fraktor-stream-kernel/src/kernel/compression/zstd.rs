@@ -18,18 +18,16 @@
 //! `ZstdCompressionSettings.scala`, `ZstdDecompressionSettings.scala`, `ZstdDictionary.scala`): the
 //! compressor, the decompressor stage, their settings, the dictionary, and the codec error.
 
-mod compression_settings;
-mod compressor;
-mod decompression_settings;
-mod decompressor_stage;
-mod dictionary;
 mod dictionary_bytes;
-mod error;
+pub mod stages;
+mod zstd_compression_settings;
+mod zstd_decompression_settings;
+mod zstd_dictionary;
+mod zstd_error;
 
-pub use compression_settings::ZstdCompressionSettings;
-pub use compressor::ZstdCompressor;
-pub use decompression_settings::ZstdDecompressionSettings;
-pub use decompressor_stage::ZstdDecompressorStage;
-pub use dictionary::ZstdDictionary;
 use dictionary_bytes::{dictionary_bytes, dictionary_shape};
-pub use error::ZstdError;
+
+pub use zstd_compression_settings::ZstdCompressionSettings;
+pub use zstd_decompression_settings::ZstdDecompressionSettings;
+pub use zstd_dictionary::ZstdDictionary;
+pub use zstd_error::ZstdError;

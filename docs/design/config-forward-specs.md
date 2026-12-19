@@ -19,9 +19,9 @@ Status values: `forward-draft` while the slice is open, `reviewed` after the sli
 Upstream source references take one of two forms:
 
 - `HOCON.md#<heading-anchor>@v1.4.9`, for example `HOCON.md#self-referential-substitutions@v1.4.9`.
-- `config/src/test/scala/com/typesafe/config/impl/<Suite>.scala::<case>@v1.4.9`, for example `ConfigSubstitutionTest.scala::substSelfReferenceAlongPath@v1.4.9`.
+- `<Suite>.scala::<case>@v1.4.9`, where `<Suite>` names a suite under `config/src/test/scala/com/typesafe/config/impl/`, for example `ConfigSubstitutionTest.scala::substSelfReferenceAlongPath@v1.4.9`.
 
-Line numbers are not used, because they make the reference brittle and add nothing the case name lacks.
+Line numbers and directories are not used, because they make the reference brittle and add nothing the case name lacks.
 
 ```yaml
 # specs/forward/config_resolution/links.yaml
@@ -208,7 +208,14 @@ Every spec is registered in `quint-verify/<name>.json` with `max_steps` 6, `time
 
 ## 5. Lean 4 theorems
 
-Each target has `tools/lean/targets/<Name>.json` with exact `rust_paths`, `start_from` listing every public function, and `aeneas_flags` `["-loops-to-rec", "-split-files"]`. Proofs live in `tools/lean/<Name>/Proofs.lean`. No `sorry`, `admit`, or `axiom`, and no new `omega`.
+Each target has `tools/lean/targets/<Name>.json` with exact `rust_paths`. One rule decides what a target extracts, and it applies to every target.
+
+- A decision, a table from facts to a verdict, is extracted and proven in Lean.
+- A function that converts or scans text is extracted and proven when it is written as a loop that Aeneas extracts with `-loops-to-rec`.
+- Any other text conversion stays out of `start_from`. Tests with negative controls cover it, and each control breaks one rule and fails a test.
+- `aeneas_flags` is `["-loops-to-rec", "-split-files"]` when an extracted function loops, and `["-split-files"]` otherwise.
+
+Proofs live in `tools/lean/<Name>/Proofs.lean`. No `sorry`, `admit`, or `axiom`, and no new `omega`.
 
 | Target | Theorems |
 |---|---|
@@ -221,7 +228,13 @@ Each target has `tools/lean/targets/<Name>.json` with exact `rust_paths`, `start
 | `ConfigEnv` | `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_len_le_input`, `mangle_deterministic`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
 | `ConfigInclude` | `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id` |
 
-`tools/xtask` targets in the tooling sub-issues add `CrateBoundary` (`outbound_family_closed`, `inbound_kernel_free`, `facade_optional_only`, `external_crates_rejected`) and `ForwardTrace` (`status_closed_set`, `upstream_ref_well_formed`, `scenario_links_total`).
+`tools/xtask` targets in the tooling sub-issues follow the same rule.
+
+- `CrateBoundary` (`outbound_family_closed`, `inbound_kernel_free`, `facade_optional_only`, `external_crates_rejected`) extracts its one decision, `boundary_verdict`, over package and dependency families. The `crate-boundary` command reads `cargo metadata` into those families.
+- The existing `MdLinks` target of `md-links-domain` extracts its one `verdict` over the facts of a link. The `md-links` command reads Markdown into those facts.
+- `ForwardTrace` (`status_closed_set`, `reverse_draft_rejected`, `upstream_ref_well_formed`, `unknown_form_rejected`, `anchor_excludes_delimiters`, `name_excludes_delimiters`, `scenario_links_total`, `unlinked_scenario_rejected`, `orphan_link_rejected`) extracts the decisions `check_status`, `check_ref`, and `check_links` and the byte classes of the reference parts. Its text conversions, `parse_status` and `upstream_ref`, scan with iterators, so tests with negative controls cover them.
+
+None of these extracted functions loops, so each target uses `["-split-files"]`.
 
 ## 6. Fuzz oracles
 
@@ -246,7 +259,7 @@ Each regression file links to its scenario in `links.yaml` under `fuzz_regressio
 | MBT registrations | 4 positive, 11 negative (resolution 5, include 2, sandbox 2, load layering 2). The other 3 fault-mode runs (`noCycleCheck`, `includedOverridesIncluder`, `rootOnlyLookup`) stay Quint-only in `negative_control_runs`. |
 | Lean targets (product) | 8, with 81 theorems |
 | Benchmarks | 1 CodSpeed case, `config/parse_resolve` |
-| Lean targets (tooling) | 2, with 7 theorems |
+| Lean targets (tooling) | 2, with 13 theorems |
 | Quint specs (tooling) | 2 (`crate_boundary`, `forward_trace`), each with MBT against the real command |
 | Fuzz targets | 3 |
 
