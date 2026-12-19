@@ -1,5 +1,0 @@
-[alias]
-clippy-public-docs = [
-    "run", "--quiet", "--locked", "--manifest-path", "tools/xtask/Cargo.toml",
-    "-p", "xtask", "--bin", "clippy-public-docs", "--", "clippy",
-]

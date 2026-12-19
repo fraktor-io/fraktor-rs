@@ -419,9 +419,12 @@ jobs:
 CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
 CI_YML = Path(check_workflows.WORKFLOWS) / "ci.yml"
 KERNEL_ALONE = (
-    "cargo clippy-public-docs -p fraktor-actor-kernel --all-targets -- -D warnings",
-    "cargo clippy-public-docs -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
-    "cargo clippy-public-docs -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
 )
 EXAMPLES_NO_STD = "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf"
 
