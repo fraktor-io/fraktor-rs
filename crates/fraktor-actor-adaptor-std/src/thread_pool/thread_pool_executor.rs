@@ -28,7 +28,7 @@ use std::thread;
 use fraktor_actor_port::{DispatcherExecutor, RejectedExecution};
 
 #[cfg(test)]
-#[path = "executor_test.rs"]
+#[path = "thread_pool_executor_test.rs"]
 mod tests;
 
 type Task = Box<dyn FnOnce() + Send>;

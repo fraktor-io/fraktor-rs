@@ -26,7 +26,7 @@ use std::time::Instant;
 use fraktor_actor_port::{ConditionTicket, QueueCondition};
 
 #[cfg(test)]
-#[path = "queue_condition_test.rs"]
+#[path = "condvar_queue_condition_test.rs"]
 mod tests;
 
 /// A [`QueueCondition`] whose waiters sleep on a [`Condvar`]. Signals reach

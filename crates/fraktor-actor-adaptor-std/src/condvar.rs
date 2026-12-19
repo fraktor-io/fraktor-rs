@@ -19,13 +19,13 @@
 //! their factories.
 
 mod completion_signal;
-mod queue_condition;
-mod queue_condition_factory;
-mod signal;
-mod signal_factory;
+mod condvar_queue_condition;
+mod condvar_queue_condition_factory;
+mod condvar_signal;
+mod condvar_signal_factory;
 
 pub(crate) use completion_signal::CondvarCompletionSignal;
-pub use queue_condition::CondvarQueueCondition;
-pub use queue_condition_factory::CondvarQueueConditionFactory;
-pub use signal::CondvarSignal;
-pub use signal_factory::CondvarSignalFactory;
+pub use condvar_queue_condition::CondvarQueueCondition;
+pub use condvar_queue_condition_factory::CondvarQueueConditionFactory;
+pub use condvar_signal::CondvarSignal;
+pub use condvar_signal_factory::CondvarSignalFactory;

@@ -2159,8 +2159,8 @@
   },
   "std-scaled-dispatcher-factories": {
     "pbt": [
-      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
-      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
     ],
     "scope": "ThreadPoolExecutorFactory::default_dispatcher and internal_dispatcher size their pools as Pekko v2.0.0 reference.conf sizes the default-dispatcher and the internal-dispatcher (parallelism-min 8 and 4, parallelism-factor 1.0, parallelism-max 64). One PBT checks the sizing for every processor count from 1 to 256 against that reference; the other checks the two public constructors on the processors of the running machine."
   },
