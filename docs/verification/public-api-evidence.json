@@ -184,6 +184,15 @@
     "exclude": "pending-issue:#1301",
     "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
   },
+  "behavior-test-kit-recorded-effects": {
+    "mbt": [
+      "behavior-test-kit-effects"
+    ],
+    "quint": [
+      "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt#invariant"
+    ],
+    "scope": "A real BehaviorTestKit replays the Quint runs of behavior_test_kit_effects.qnt: each command the behavior handles records, through StubbedActorContext, the Effect variant Pekko EffectfulActorContext records (Spawned with its child name, SpawnedAnonymous, Stopped, Watched, Unwatched, Scheduled, TimerScheduled with its key and overriding flag, TimerCancelled only for an active key, and one TimerCancelled per active key on cancel-all), checked step by step with negative controls."
+  },
   "bounded-control-aware-queue": {
     "mbt": [
       "control-aware-mailbox"

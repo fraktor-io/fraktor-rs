@@ -76,6 +76,10 @@ name = "logging_test_kit_mbt_test"
 path = "tests/logging_test_kit_mbt_test.rs"
 
 [[test]]
+name = "behavior_test_kit_effects_mbt_test"
+path = "tests/behavior_test_kit_effects_mbt_test.rs"
+
+[[test]]
 name = "manual_time_mbt_test"
 path = "tests/manual_time_mbt_test.rs"
 
