@@ -3,6 +3,10 @@ use std::{env, fs, io::Write, path::Path, process, thread, time::Duration};
 fn main() {
   let args: Vec<_> = env::args().skip(1).collect();
   assert_eq!(args[0], "api");
+  if args[1] == "graphql" && args.iter().any(|s| s.contains("runs:checkRuns(first:100")) {
+    checks(&args);
+    return;
+  }
   if args[1].contains("/commits/") {
     let sha = args[1].split('/').nth(4).unwrap();
     let page = args[1].split_once("&page=").unwrap().1;
@@ -122,4 +126,28 @@ fn main() {
     return;
   }
   println!("{response}");
+}
+
+// Answers the check-run read of fresh suites. A line `S<id> <JSON array>` of the file `checks` gives
+// the latest check runs of that suite; a suite without a line has none.
+fn checks(args: &[String]) {
+  writeln!(fs::OpenOptions::new().append(true).create(true).open("suites").unwrap(), "{}", args.join(" ")).unwrap();
+  if Path::new("suites-fail").exists() {
+    eprintln!("HTTP 502");
+    process::exit(1);
+  }
+  let checks = fs::read_to_string("checks").unwrap_or_default();
+  let nodes = args
+    .iter()
+    .filter_map(|a| a.strip_prefix("ids[]="))
+    .map(|id| {
+      let runs = checks.lines().find_map(|l| l.strip_prefix(&format!("{id} "))).unwrap_or("[]");
+      format!(
+        "{{\"databaseId\":{},\"runs\":{{\"totalCount\":{},\"nodes\":{runs}}}}}",
+        &id[1..],
+        runs.matches("\"name\"").count()
+      )
+    })
+    .collect::<Vec<_>>();
+  println!("{{\"data\":{{\"nodes\":[{}]}}}}", nodes.join(","));
 }

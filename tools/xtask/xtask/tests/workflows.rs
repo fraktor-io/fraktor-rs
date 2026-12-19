@@ -126,12 +126,15 @@ fn only_xtask_checkers_run_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
+  let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
   assert_eq!(calls, [
     invocation,
     links,
+    veil,
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
+    &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
   ]);
 }
@@ -450,21 +453,22 @@ fn workflow_and_local_drift_are_rejected() {
     // PLATFORM_SCHEDULE run on main (#1217); EVENTS pins each gate.
     (
       ci,
-      " && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}\n    runs-on: windows-latest",
+      " && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}\n    runs-on: \
+       windows-latest",
       " }}\n    runs-on: windows-latest",
       "routing=false",
     ),
     (
       ci,
       "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \
-       'schedule' || github.event.schedule == '17 3 * * *') }}",
+       'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}",
       "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}",
       "routing=false",
     ),
     (
       ci,
-      "github.event.schedule != '17 3 * * *' && 'macos-15-intel' || '' }}",
-      "github.event.schedule != '17 3 * * *' && 'macos-14' || '' }}",
+      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}",
+      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-14' || '' }}",
       "routing=false",
     ),
     (ci, "    - cron: '17 3 * * *'\n", "", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
@@ -517,13 +521,15 @@ fn workflow_and_local_drift_are_rejected() {
     // leg (#1319).
     (
       ci,
-      "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
+      "        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && \
+       github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
       "",
       "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)",
     ),
     (
       ci,
-      "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n        \
+      "        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && \
+       github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n        \
        || github.event_name == 'workflow_dispatch'",
       "        || github.event_name == 'workflow_dispatch'",
       "ci.yml: job quint runs-on is not the quint route of the workflow routing table (#1319)",
@@ -636,6 +642,9 @@ fn workflow_and_local_drift_are_rejected() {
       "      - run: \"true\"\n      - uses: actions/upload-artifact@",
       "lean-verify.yml: Lean proofs steps changed",
     ),
+    (ci, " && github.triggering_actor == 'github-actions[bot]'", "", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
+    (ci, " && github.ref == 'refs/heads/main' && github.triggering_actor", " && github.triggering_actor", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
+    (ci, "github.event_name != 'schedule' && !inputs.hourly ||", "github.event_name != 'schedule' ||", "routing=false"),
     (
       quint,
       r#""linux", "fraktor-mq""#,

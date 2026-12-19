@@ -94,9 +94,13 @@ impl Run {
   }
 
   fn exit_code(&self, name: &str, event: Value) -> i32 {
+    self.exit_code_of("reconcile", name, event)
+  }
+
+  fn exit_code_of(&self, command: &str, name: &str, event: Value) -> i32 {
     self.set("event", event);
     Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
-      .arg("reconcile")
+      .arg(command)
       .current_dir(&self.0)
       .env_clear()
       .env("PATH", &self.0)
@@ -114,6 +118,10 @@ impl Run {
 
   fn sweep(&self) -> bool {
     self.trigger("workflow_run", json!({"action":"completed"}))
+  }
+
+  fn ci_sweep(&self) -> bool {
+    self.exit_code_of("ci-success", "workflow_run", json!({"action":"completed"})) == 0
   }
 }
 #[test]
@@ -316,6 +324,8 @@ fn selection() {
     assert!(!std::path::Path::new("../../../scripts").join(name).exists())
   }
 }
+#[path = "pr_readiness/ci_success.rs"]
+mod ci_success;
 #[path = "pr_readiness/protection_pin.rs"]
 mod protection_pin;
 mod replay {

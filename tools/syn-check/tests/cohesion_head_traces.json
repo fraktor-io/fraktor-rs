@@ -1,0 +1,346 @@
+[
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "leaf",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 6,
+      "headKind": "leaf",
+      "members": 5,
+      "verdict": "overflow"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "moduleRoot",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 6,
+      "headKind": "moduleRoot",
+      "members": 5,
+      "verdict": "overflow"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "none",
+      "members": 5,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 6,
+      "headKind": "none",
+      "members": 6,
+      "verdict": "overflow"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "none",
+      "members": 5,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 6,
+      "headKind": "leaf",
+      "members": 5,
+      "verdict": "overflow"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "none",
+      "members": 5,
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "moduleRoot",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "removeMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "moduleRoot",
+      "members": 3,
+      "verdict": "clean"
+    },
+    {
+      "event": "removeMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 3,
+      "headKind": "moduleRoot",
+      "members": 2,
+      "verdict": "clean"
+    },
+    {
+      "event": "removeMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 2,
+      "headKind": "moduleRoot",
+      "members": 1,
+      "verdict": "clean"
+    },
+    {
+      "event": "removeMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 0,
+      "headKind": "moduleRoot",
+      "members": 0,
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "none",
+      "members": 5,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "mod",
+      "members": 5,
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "none",
+      "members": 5,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "crateRoot",
+      "members": 5,
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addMember",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "none",
+      "members": 5,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "test",
+      "members": 5,
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "moduleRoot",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "fill",
+      "fillers": 16,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "moduleRoot",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addFiller",
+      "fillers": 17,
+      "flatVerdict": "overflow",
+      "groupSize": 5,
+      "headKind": "moduleRoot",
+      "members": 4,
+      "verdict": "clean"
+    }
+  ],
+  [
+    {
+      "event": "init",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 4,
+      "headKind": "none",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "setHead",
+      "fillers": 0,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "leaf",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "fill",
+      "fillers": 15,
+      "flatVerdict": "clean",
+      "groupSize": 5,
+      "headKind": "leaf",
+      "members": 4,
+      "verdict": "clean"
+    },
+    {
+      "event": "addFiller",
+      "fillers": 16,
+      "flatVerdict": "overflow",
+      "groupSize": 5,
+      "headKind": "leaf",
+      "members": 4,
+      "verdict": "clean"
+    }
+  ]
+]

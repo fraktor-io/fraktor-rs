@@ -21,6 +21,268 @@ set_option maxRecDepth 2048
 
 namespace pr_readiness_domain
 
+/-- [pr_readiness_domain::ci::counts]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 72:0-78:1
+    Visibility: public -/
+def ci.counts (fresh : Bool) : Result ci.Count := do
+  if fresh
+  then ok ci.Count.Counted
+  else ok ci.Count.Ignored
+
+/-- [pr_readiness_domain::ci::merge_run]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 82:0-91:1
+    Visibility: public -/
+def ci.merge_run (a : ci.Run) (b : ci.Run) : Result ci.Run := do
+  match a with
+  | ci.Run.Missing =>
+    match b with
+    | ci.Run.Missing => ok b
+    | ci.Run.Running => ok b
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok b
+  | ci.Run.Running =>
+    match b with
+    | ci.Run.Missing => ok a
+    | ci.Run.Running => ok a
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok a
+  | ci.Run.Cancelled => ok a
+  | ci.Run.Failed => ok a
+  | ci.Run.Succeeded =>
+    match b with
+    | ci.Run.Missing => ok a
+    | ci.Run.Running => ok b
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok a
+
+/-- [pr_readiness_domain::ci::merge_core]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 96:0-107:1
+    Visibility: public -/
+def ci.merge_core (a : ci.Core) (b : ci.Core) : Result ci.Core := do
+  match a with
+  | ci.Core.Pending =>
+    match b with
+    | ci.Core.Pending => ok a
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok a
+    | ci.Core.Failed => ok b
+  | ci.Core.Passed =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok b
+    | ci.Core.Failed => ok b
+  | ci.Core.DocsOnly =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok b
+    | ci.Core.Failed => ok b
+  | ci.Core.Draft =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok b
+    | ci.Core.DocsOnly => ok b
+    | ci.Core.Draft => ok b
+    | ci.Core.Skipped => ok b
+    | ci.Core.Failed => ok b
+  | ci.Core.Skipped =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok a
+    | ci.Core.Failed => ok b
+  | ci.Core.Failed => ok a
+
+/-- [pr_readiness_domain::ci::seen]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 120:0-127:1 -/
+def ci.seen (job : ci.Job) : Result ci.Seen := do
+  match job with
+  | ci.Job.Missing => ok ci.Seen.Pending
+  | ci.Job.Running => ok ci.Seen.Pending
+  | ci.Job.Succeeded => ok ci.Seen.Succeeded
+  | ci.Job.Skipped => ok ci.Seen.Skipped
+  | ci.Job.Failed => ok ci.Seen.Failed
+
+/-- [pr_readiness_domain::ci::both]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 130:0-138:1 -/
+def ci.both (a : ci.Seen) (b : ci.Seen) : Result ci.Seen := do
+  match a with
+  | ci.Seen.Failed => ok ci.Seen.Failed
+  | ci.Seen.Pending =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Pending
+    | ci.Seen.Skipped => ok ci.Seen.Pending
+    | ci.Seen.Mixed => ok ci.Seen.Pending
+  | ci.Seen.Succeeded =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Succeeded
+    | ci.Seen.Skipped => ok ci.Seen.Mixed
+    | ci.Seen.Mixed => ok ci.Seen.Mixed
+  | ci.Seen.Skipped =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Mixed
+    | ci.Seen.Skipped => ok ci.Seen.Skipped
+    | ci.Seen.Mixed => ok ci.Seen.Mixed
+  | ci.Seen.Mixed =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Mixed
+    | ci.Seen.Skipped => ok ci.Seen.Mixed
+    | ci.Seen.Mixed => ok ci.Seen.Mixed
+
+/-- [pr_readiness_domain::ci::shape]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 143:0-159:1 -/
+def ci.shape
+  (trio : ci.Seen) (fast : ci.Seen) (docs : ci.Seen) : Result ci.Core := do
+  match trio with
+  | ci.Seen.Failed => ok ci.Core.Skipped
+  | ci.Seen.Pending => ok ci.Core.Skipped
+  | ci.Seen.Succeeded =>
+    match fast with
+    | ci.Seen.Failed => ok ci.Core.Skipped
+    | ci.Seen.Pending => ok ci.Core.Skipped
+    | ci.Seen.Succeeded => ok ci.Core.Passed
+    | ci.Seen.Skipped => ok ci.Core.Skipped
+    | ci.Seen.Mixed => ok ci.Core.Skipped
+  | ci.Seen.Skipped =>
+    match docs with
+    | ci.Seen.Failed => ok ci.Core.Skipped
+    | ci.Seen.Pending => ok ci.Core.Skipped
+    | ci.Seen.Succeeded =>
+      match fast with
+      | ci.Seen.Failed => ok ci.Core.Skipped
+      | ci.Seen.Pending => ok ci.Core.Skipped
+      | ci.Seen.Succeeded => ok ci.Core.Skipped
+      | ci.Seen.Skipped => ok ci.Core.DocsOnly
+      | ci.Seen.Mixed => ok ci.Core.Skipped
+    | ci.Seen.Skipped => ok ci.Core.Draft
+    | ci.Seen.Mixed => ok ci.Core.Skipped
+  | ci.Seen.Mixed => ok ci.Core.Skipped
+
+/-- [pr_readiness_domain::ci::core]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 162:0-169:1
+    Visibility: public -/
+def ci.core
+  (tests : ci.Job) (lints : ci.Job) (fast : ci.Job) (check : ci.Job)
+  (docs : ci.Job) :
+  Result ci.Core
+  := do
+  let s ← ci.seen tests
+  let s1 ← ci.seen lints
+  let s2 ← ci.both s s1
+  let s3 ← ci.seen check
+  let trio ← ci.both s2 s3
+  let s4 ← ci.seen fast
+  let s5 ← ci.both trio s4
+  let s6 ← ci.seen docs
+  let s7 ← ci.both s5 s6
+  match s7 with
+  | ci.Seen.Failed => ok ci.Core.Failed
+  | ci.Seen.Pending => ok ci.Core.Pending
+  | ci.Seen.Succeeded => ci.shape trio s4 s6
+  | ci.Seen.Skipped => ci.shape trio s4 s6
+  | ci.Seen.Mixed => ci.shape trio s4 s6
+
+/-- [pr_readiness_domain::ci::broken]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 171:0-173:1 -/
+def ci.broken (run : ci.Run) : Result Bool := do
+  match run with
+  | ci.Run.Missing => ok false
+  | ci.Run.Running => ok false
+  | ci.Run.Cancelled => ok true
+  | ci.Run.Failed => ok true
+  | ci.Run.Succeeded => ok false
+
+/-- [pr_readiness_domain::ci::finished]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 175:0-177:1 -/
+def ci.finished (run : ci.Run) : Result Bool := do
+  match run with
+  | ci.Run.Missing => ok false
+  | ci.Run.Running => ok false
+  | ci.Run.Cancelled => ok false
+  | ci.Run.Failed => ok false
+  | ci.Run.Succeeded => ok true
+
+/-- [pr_readiness_domain::ci::gate]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 181:0-193:1
+    Visibility: public -/
+def ci.gate
+  (draft : Bool) (runs : ci.Run) (core : ci.Core) : Result ci.Gate := do
+  let b ← ci.broken runs
+  if b
+  then ok ci.Gate.Failed
+  else
+    let b1 ←
+      match core with
+      | ci.Core.Pending => ok false
+      | ci.Core.Passed => ok false
+      | ci.Core.DocsOnly => ok false
+      | ci.Core.Draft => ok false
+      | ci.Core.Skipped => ok false
+      | ci.Core.Failed => ok true
+    if b1
+    then ok ci.Gate.Failed
+    else
+      let b2 ← ci.finished runs
+      if b2
+      then
+        let b3 ←
+          match core with
+          | ci.Core.Pending => ok true
+          | ci.Core.Passed => ok false
+          | ci.Core.DocsOnly => ok false
+          | ci.Core.Draft => ok true
+          | ci.Core.Skipped => ok false
+          | ci.Core.Failed => ok false
+        if b3
+        then ok ci.Gate.Waiting
+        else
+          if draft
+          then ok ci.Gate.Draft
+          else
+            let b4 ←
+              match core with
+              | ci.Core.Pending => ok false
+              | ci.Core.Passed => ok true
+              | ci.Core.DocsOnly => ok true
+              | ci.Core.Draft => ok false
+              | ci.Core.Skipped => ok false
+              | ci.Core.Failed => ok false
+            if b4
+            then ok ci.Gate.Ready
+            else ok ci.Gate.Skipped
+      else ok ci.Gate.Waiting
+
+/-- [pr_readiness_domain::ci::verdict]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 195:0-201:1
+    Visibility: public -/
+def ci.verdict (gate : ci.Gate) : Result verdict.Verdict := do
+  match gate with
+  | ci.Gate.Failed => ok verdict.Verdict.Failure
+  | ci.Gate.Waiting => ok verdict.Verdict.Pending
+  | ci.Gate.Draft => ok verdict.Verdict.Pending
+  | ci.Gate.Skipped => ok verdict.Verdict.Failure
+  | ci.Gate.Ready => ok verdict.Verdict.Success
+
 /-- [pr_readiness_domain::decision::decide]:
     Source: 'pr-readiness-domain/src/decision.rs', lines 12:0-19:1
     Visibility: public -/

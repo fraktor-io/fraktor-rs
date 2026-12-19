@@ -1,8 +1,11 @@
 name: CI
-# A manual run names its branch and commit; other events keep the default
-# name, which GitHub uses when this is blank.
+# A manual run names its branch and commit, and the hourly run dispatched on
+# main is `CI hourly <sha>`, the name its dispatcher looks for (#1349); other
+# events keep the default name, which GitHub uses when this is blank.
 run-name: >-
-  ${{ github.event_name == 'workflow_dispatch'
+  ${{ github.event_name == 'workflow_dispatch' && inputs.hourly
+    && format('CI hourly {0}', github.sha)
+    || github.event_name == 'workflow_dispatch'
     && format('CI branch run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs)
     || '' }}
 
@@ -66,6 +69,12 @@ on:
         type: choice
         options: [ubuntu-latest, fraktor]
         default: ubuntu-latest
+      hourly:
+        description: >-
+          The hourly heavy run of main, set only by the workflow that dispatches it. The routes accept it
+          only on main from GitHub Actions itself, so a manual or branch run stays on GitHub's runners (#1349).
+        type: boolean
+        default: false
 
 # Every run takes a group of its own and is never cancelled (#1217). A shared
 # group keeps one pending run and ends the replaced one as cancelled, and a call
@@ -104,7 +113,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -307,7 +316,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -564,7 +573,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -748,7 +757,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'workflow_dispatch'
         && inputs.runner == 'fraktor'
@@ -1008,7 +1017,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1068,7 +1077,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1117,7 +1126,7 @@ jobs:
   # qemu-user, on armv5te, which has no 64-bit atomics.
   id-allocator:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
     runs-on: ubuntu-latest
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
@@ -1171,14 +1180,14 @@ jobs:
         # leave the macOS row out and the daily run at 03:17 UTC keeps it
         # (#1217). The empty value matches no row.
         exclude:
-          - os: ${{ github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' && 'macos-15-intel' || '' }}
+          - os: ${{ (github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}
     # Rendered by `xtask workflow-route render host-link` from the routing table (#1319).
     runs-on: >-
       ${{ matrix.os != 'ubuntu-latest'
         && matrix.os
         || github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1235,7 +1244,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1269,7 +1278,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1311,7 +1320,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1347,7 +1356,7 @@ jobs:
   # and its real-host test runs only on Windows.
   windows:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
     runs-on: windows-latest
     # About 3x the slowest successful run in the 200 runs up to 2026-12-04
     # 06:00 UTC, 5.4 minutes (#221). The 6 minutes before left no room for the runner's
