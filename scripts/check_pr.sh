@@ -379,7 +379,20 @@ if $run_all; then
   scope=all
 else
   stage "select scope"
-  scope="$(python3 scripts/select_rust_scope.py)"
+  # A documentation-only change skips the Rust stages, as CI's docs-only
+  # classification does (#1656). The decision is the Rust selector in xtask;
+  # when it cannot read the changed paths, the regular scope selection below
+  # stays in charge, so no check is lost.
+  docs_only=""
+  if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+    docs_only="$(cargo run -j "$jobs" --quiet --locked --manifest-path "$repo_root/tools/xtask/Cargo.toml" -p xtask -- scope-select --root "$repo_root" || true)"
+  fi
+  if [ "$docs_only" = "docs-only" ]; then
+    echo "==> documentation-only change: skipping the Rust stages (#1656)"
+    scope=""
+  else
+    scope="$(python3 scripts/select_rust_scope.py)"
+  fi
 fi
 all_jobs="$(python3 scripts/select_check_pr_jobs.py --scope all)"
 selected_jobs="$(python3 scripts/select_check_pr_jobs.py --scope "$scope")"

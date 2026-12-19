@@ -22,6 +22,7 @@ mod protection_pin;
 mod quint_fixtures;
 mod quint_net;
 mod quint_shards;
+mod scope_select;
 mod script_tree;
 mod trace_read;
 mod veil;
@@ -177,6 +178,12 @@ fn run() -> Option<()> {
     Some("check-inventory" | "check-run" | "check-verify" | "install-nextest")
   ) {
     return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if args.first().is_some_and(|s| s == "scope-select") {
+    if scope_select::execute(&args[1..]) != 0 {
+      process::exit(1);
+    }
+    return Some(());
   }
   if let [mode, rev] = args.as_slice() {
     if mode == "inventory" {

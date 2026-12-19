@@ -917,6 +917,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
+name = "selection-scope-domain"
+version = "0.0.0"
+
+[[package]]
 name = "semver"
 version = "1.0.28"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1423,6 +1427,7 @@ dependencies = [
  "quint-fixtures-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
+ "selection-scope-domain",
  "serde",
  "serde_json",
  "tempfile",
@@ -1459,6 +1464,7 @@ dependencies = [
  "quint-shards-domain",
  "quote",
  "rustc-demangle",
+ "selection-scope-domain",
  "semver",
  "serde",
  "serde_json",
