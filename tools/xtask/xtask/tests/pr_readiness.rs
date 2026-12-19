@@ -634,6 +634,23 @@ fn recalculating_correction() {
   assert!(!journal.needs_correction("h"));
 }
 
+/// A recovery pending whose write response was lost replaces the published failure when the
+/// reread cannot confirm it but every row's review read is clear, and keeps it otherwise (#1269).
+#[test]
+fn lost_recovery_write_does_not_restore_failure() {
+  use pr_readiness_domain::*;
+  let failure = Status("failure", "#1 Main PR CI cancelled".into());
+  let pending = Status("pending", "#1 Main PR CI running".into());
+  for cleared in [false, true] {
+    let mut journal = Journal::default();
+    journal.record("h", failure.clone(), true, false);
+    journal.record("h", pending.clone(), false, false);
+    let row = Row { number: 1, base: sha(9), status: Status("pending", "Main PR CI running".into()), previous: None, cleared };
+    let correction = journal.correction("h", Some(&[row]), |_| unreachable!());
+    assert_eq!(correction, Some(if cleared { pending.clone() } else { failure.clone() }), "cleared={cleared}");
+  }
+}
+
 #[test]
 fn malformed_or_stale() {
   for scenario in 0..8 {
