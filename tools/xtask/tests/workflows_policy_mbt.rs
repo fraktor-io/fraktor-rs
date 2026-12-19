@@ -322,6 +322,38 @@ fn declared_fixture_routes() {
   }
 }
 
+/// The legs (label, timeout) and the specs output that scripts/ci_quint_parts.py prints for one event.
+fn quint_parts(repo: &Path, event: &str, base: &str) -> (Vec<(String, u64)>, String) {
+  let output = selector(repo, "scripts/ci_quint_parts.py", &["--event", event, "--base-ref", base]);
+  let matrix: Vec<Value> =
+    serde_json::from_str(output.lines().find_map(|line| line.strip_prefix("matrix=")).unwrap()).unwrap();
+  let legs = matrix.iter().map(|entry| (entry["label"].as_str().unwrap().to_owned(), entry["timeout"].as_u64().unwrap()));
+  (legs.collect(), output.lines().find_map(|line| line.strip_prefix("specs=")).unwrap().to_owned())
+}
+
+#[test]
+fn quint_parts_name_each_leg_and_keep_the_mbt_part_out_of_the_spec_parts() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let (legs, specs) = quint_parts(&repo, "push", "");
+  let expected = [
+    ("specs 1/2", 35),
+    ("specs 2/2", 35),
+    ("mbt 1/3", 30),
+    ("mbt 2/3", 30),
+    ("mbt 3/3", 30),
+    ("fixtures 1/3", 40),
+    ("fixtures 2/3", 40),
+    ("fixtures 3/3", 40),
+    ("mutants", 20),
+  ];
+  let expected: Vec<(String, u64)> = expected.iter().map(|(label, timeout)| (label.to_string(), *timeout)).collect();
+  assert_eq!((legs, specs.as_str()), (expected, "true"), "every leg of a push, each its own check");
+  // The mbt part runs in the job the MBT replays name and is no spec part, so a pull request reports specs=false.
+  let (legs, specs) = quint_parts(&repo, "pull_request", "main");
+  let labels: Vec<&str> = legs.iter().map(|(label, _)| label.as_str()).collect();
+  assert_eq!((labels, specs.as_str()), (vec!["mbt 1/3", "mbt 2/3", "mbt 3/3"], "false"), "a pull request");
+}
+
 #[test]
 fn workflow_policy() {
   assert_eq!(compare(None), Ok(()));

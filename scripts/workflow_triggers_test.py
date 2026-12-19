@@ -903,9 +903,6 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
             with self.subTest(event=event, base_ref=base_ref):
                 self.assertEqual(parts(event, base_ref, []), ALL_PARTS)
 
-    def test_the_mbt_part_keeps_the_job_id_the_replays_name(self):
-        self.assertNotIn("mbt", SPEC_PARTS)
-
     def test_every_matrix_holds_every_shard_of_each_chosen_part(self):
         # quint-ran comes from any one leg of the matrix, so a part must never run without one of its shards.
         cases = [
@@ -931,23 +928,6 @@ class QuintSpecPartsOnPullRequests(unittest.TestCase):
                 with self.subTest(label=entry["label"]):
                     self.assertEqual(unsharded_parts(matrix[:index] + matrix[index + 1 :]), [entry["part"]])
         self.assertEqual(unsharded_parts(matrix + matrix[:1]), [matrix[0]["part"], "duplicate labels"])
-
-    def test_each_shard_has_its_own_job_name_and_passes_its_shard_on(self):
-        legs = [(entry["label"], entry["timeout"]) for entry in choose("push", "", [])]
-        self.assertEqual(
-            legs,
-            [
-                ("specs 1/2", 35),
-                ("specs 2/2", 35),
-                ("mbt 1/3", 30),
-                ("mbt 2/3", 30),
-                ("mbt 3/3", 30),
-                ("fixtures 1/3", 40),
-                ("fixtures 2/3", 40),
-                ("fixtures 3/3", 40),
-                ("mutants", 20),
-            ],
-        )
 
     def test_the_script_reads_the_files_of_the_test_merge_commit(self):
         with tempfile.TemporaryDirectory() as repo:
