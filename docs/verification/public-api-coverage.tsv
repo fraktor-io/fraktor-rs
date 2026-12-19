@@ -2880,24 +2880,24 @@ pub fn fraktor_actor_kernel::kernel::collections::index::Index::remove_key(&self
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::remove_value(&self, value: &V)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::value_iterator(&self, key: &K) -> Vec<V>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::values(&self) -> Vec<V>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::append(&mut self, message: M, sender: S) -> &mut Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::drop_head(&mut self)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::empty() -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::filter_not<F>(&mut self, mut f: F) where F: FnMut(&M, &S) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::for_each<F>(&self, mut f: F) where F: FnMut(&M, &S)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::head(&self) -> Option<(&M, &S)>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::size(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::add(&mut self, id: I)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::append(&mut self, id: I, message: M, sender: S)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::contains<Q>(&self, id: &Q) -> bool where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::for_each<F>(&self, mut f: F) where F: FnMut(&I, &M, &S)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::get<Q>(&self, id: &Q) -> Option<&MessageBuffer<M, S>> where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::new() -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::remove<Q>(&mut self, id: &Q) where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::size(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::total_size(&self) -> usize	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::append(&mut self, message: M, sender: S) -> &mut Self	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::drop_head(&mut self)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::empty() -> Self	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::filter_not<F>(&mut self, mut f: F) where F: FnMut(&M, &S) -> bool	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::for_each<F>(&self, mut f: F) where F: FnMut(&M, &S)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::head(&self) -> Option<(&M, &S)>	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::is_empty(&self) -> bool	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::size(&self) -> usize	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::add(&mut self, id: I)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::append(&mut self, id: I, message: M, sender: S)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::contains<Q>(&self, id: &Q) -> bool where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::for_each<F>(&self, mut f: F) where F: FnMut(&I, &M, &S)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::get<Q>(&self, id: &Q) -> Option<&MessageBuffer<M, S>> where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::is_empty(&self) -> bool	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::new() -> Self	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::remove<Q>(&mut self, id: &Q) where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::size(&self) -> usize	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::total_size(&self) -> usize	message-buffer
 pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::contains(&self, value: &A) -> bool	recency-list
 pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::is_empty(&self) -> bool	recency-list
 pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::least_to_most_recent(&self) -> impl Iterator<Item = & A>	recency-list
@@ -8182,8 +8182,8 @@ pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHa
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::index::Index<K, V>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	gap-collections
+pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	message-buffer
+pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	message-buffer
 pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<A>	recency-list
 pub struct fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList<A>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	gap-collections
