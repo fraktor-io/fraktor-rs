@@ -22,7 +22,8 @@
 use core::num::NonZeroUsize;
 
 use super::super::{
-  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
+  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
+  PushTimeout,
 };
 use super::{DispatchSettings, DEFAULT_MAILBOX_ID};
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
@@ -410,4 +411,18 @@ fn the_typed_default_mailbox_is_a_builtin_unbounded_mailbox() {
   let id = "pekko.actor.typed.default-mailbox";
   assert_eq!(settings.resolve_mailbox(id), Ok(Some(MailboxDefinition::default())));
   assert!(matches!(settings.mailbox_kind(id), Some(MailboxKind::Unbounded)));
+}
+
+#[test]
+fn single_consumer_mailbox_types_match_pekko_queue_markers() {
+  let settings = DispatchSettings::new();
+  for (name, required, shareable) in [
+    ("org.apache.pekko.dispatch.SingleConsumerOnlyUnboundedMailbox", MailboxSemantics::Unbounded, false),
+    ("org.apache.pekko.dispatch.NonBlockingBoundedMailbox", MailboxSemantics::Bounded, true),
+  ] {
+    let kind = settings.mailbox_kind(name).expect("built-in mailbox type");
+    assert!(kind.semantics().satisfies(&MailboxRequirement::Semantics(required)));
+    assert_eq!(kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer), shareable);
+    assert!(!kind.semantics().satisfies(&MailboxRequirement::Deque));
+  }
 }
