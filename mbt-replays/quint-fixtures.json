@@ -6,7 +6,8 @@
   "target_files": [
     "tools/xtask/quint-fixtures-domain/src/lib.rs",
     "tools/xtask/xtask/src/quint_fixtures.rs",
-    "tools/xtask/xtask/src/quint_fixtures/registry.rs"
+    "tools/xtask/xtask/src/quint_fixtures/registry.rs",
+    "tools/xtask/xtask/src/quint_fixtures/simulation.rs"
   ],
   "role": "positive",
   "mode": "fixture",

@@ -41,6 +41,10 @@ name = "quint_fixtures_mbt"
 path = "xtask/tests/quint_fixtures_mbt.rs"
 
 [[test]]
+name = "quint_fixture_simulation_mbt"
+path = "xtask/tests/quint_fixture_simulation_mbt.rs"
+
+[[test]]
 name = "veil_registration_mbt"
 path = "xtask/tests/veil_registration_mbt.rs"
 
