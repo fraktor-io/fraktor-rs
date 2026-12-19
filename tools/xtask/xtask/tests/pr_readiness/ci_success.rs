@@ -14,7 +14,7 @@ use quint_connect::{
 };
 use serde_json::json;
 
-use crate::{block, graph, pr, Run, Value};
+use crate::{block, graph, pr, sha, Run, Value};
 
 #[path = "ci_success_recovery.rs"]
 mod recovery;
@@ -130,6 +130,13 @@ fn foreign(wf: &'static str, state: &'static str) -> Suite {
   tagged(wf, "other", true, true, false, state)
 }
 
+fn finish_suite(suite: &mut Suite) {
+  suite.state = if suite.tag == "failed" { "failure" } else { "success" };
+  if suite.tag == "none" {
+    suite.tag = "mine";
+  }
+}
+
 #[derive(Default, Clone, Debug, Eq, PartialEq, serde::Deserialize)]
 struct StateView {
   phase:  usize,
@@ -147,7 +154,7 @@ struct Cli {
   threads:   bool,
   published: Option<(String, String)>,
   mutant:    Option<(usize, Mutant)>,
-  observed:  Rc<RefCell<(usize, &'static str)>>,
+  observed:  Rc<RefCell<(StateView, &'static str)>>,
 }
 
 fn created(k: Kind, state: &'static str, jobs: &'static str) -> Vec<Suite> {
@@ -277,15 +284,39 @@ fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (Str
   r.set("graph-default", g);
   fs::write(r.0.join("checks"), lines).unwrap();
   assert!(r.ci_sweep(), "{}", r.log("stderr"));
-  let post = r.log("post");
-  let Some(write) = post.lines().last() else {
-    return cli.published.clone().expect("a head without a published status gets a write");
-  };
-  assert_eq!(post.lines().count(), 1, "at most one CI Success write per head");
-  assert!(write.contains("context=CI Success"), "{write}");
-  let state = write.split_whitespace().find_map(|field| field.strip_prefix("state=")).unwrap();
-  let description = write.split_once("description=").unwrap().1.split(" -f ").next().unwrap();
-  (state.to_owned(), description.to_owned())
+  let accepted = r.log("accepted");
+  let write = accepted_status(&r.log("post"), &accepted).unwrap_or_else(|reason| panic!("{reason}: {accepted}"));
+  write.or_else(|| cli.published.clone()).expect("a head without a published status needs an accepted write")
+}
+
+fn accepted_status(attempt: &str, accepted: &str) -> std::result::Result<Option<(String, String)>, &'static str> {
+  if attempt != accepted {
+    return Err("accepted status differs from the attempted write");
+  }
+  if accepted.is_empty() {
+    return Ok(None);
+  }
+  if accepted.lines().count() != 1 {
+    return Err("expected one accepted write per head");
+  }
+  let fields = accepted.strip_prefix(&format!("api repos/o/r/statuses/{} -f ", sha(1))).ok_or("wrong status destination")?;
+  let fields = fields.strip_prefix("context=CI Success -f state=").ok_or("wrong status context")?;
+  let (status, rest) = fields.split_once(" -f description=").ok_or("missing description")?;
+  let (description, _) = rest.split_once(" -f target_url=").ok_or("missing target URL")?;
+  Ok(Some((status.to_owned(), description.to_owned())))
+}
+
+#[test]
+fn checks_the_accepted_state_context_and_destination() {
+  let write = format!("api repos/o/r/statuses/{} -f context=CI Success -f state=pending -f description=waiting -f target_url=url\n", sha(1));
+  let wrong_head = write.replace(&sha(1), &sha(2));
+  let wrong_context = write.replace("CI Success", "CI Success extra");
+  assert_eq!(accepted_status(&write, &write), Ok(Some(("pending".into(), "waiting".into()))));
+  assert_eq!(accepted_status(&wrong_head, &wrong_head), Err("wrong status destination"));
+  assert_eq!(accepted_status(&wrong_context, &wrong_context), Err("wrong status context"));
+  assert_eq!(accepted_status(&write, &write.replace("pending", "failure")), Err("accepted status differs from the attempted write"));
+  assert_eq!(accepted_status(&write, ""), Err("accepted status differs from the attempted write"));
+  assert_eq!(accepted_status("", ""), Ok(None));
 }
 
 impl Cli {
@@ -314,7 +345,6 @@ impl Cli {
       self.published = None;
     }
     let phase = if action == "init" { 0 } else { self.state.phase + 1 };
-    *self.observed.borrow_mut() = (phase, action);
     let mutant = self.mutant.filter(|(at, _)| *at == phase).map(|(_, m)| m);
     let mut world = suites.clone();
     match mutant {
@@ -345,15 +375,13 @@ impl Cli {
       | Some(Mutant::LateDraftTagged) => {
         world = world.into_iter().map(|s| if s.late { Suite { tag: "mine", ..s } } else { s }).collect()
       },
-      | Some(Mutant::SuiteDone) => {
-        let last = world.last_mut().unwrap();
-        last.state = if last.tag == "failed" { "failure" } else { "success" };
-      },
+      | Some(Mutant::SuiteDone) => finish_suite(world.last_mut().unwrap()),
       | Some(Mutant::ThreadStillOpen) | None => {},
     }
     let open = self.threads || mutant == Some(Mutant::ThreadStillOpen);
     let published = publish(self, &world, open, mutant == Some(Mutant::BranchProtectionView));
     self.state = StateView { phase, status: published.0.clone() };
+    *self.observed.borrow_mut() = (self.state.clone(), action);
     self.published = Some(published);
     self.suites = suites;
   }
@@ -512,11 +540,32 @@ fn completed_tags_on_running_suites() {
   assert_eq!(actual, ["pending", "success", "pending", "success"], "failed and skipped tags, before and after suite completion");
 }
 
-fn diverges(phase: usize, action: &'static str, mutant: Mutant) {
-  diverges_in(Kind::Counting, phase, action, mutant)
+#[test]
+fn unfinished_suites_hold_prior_successes() {
+  let cli = Cli { kind: Kind::Tag, promoted: true, ..Cli::default() };
+  for &wf in Kind::Tag.workflows() {
+    for extra in [
+      suite(wf, false, "queued", "none"),
+      foreign(wf, "running"),
+      tagged(wf, "none", true, true, false, "running"),
+      suite(wf, false, "running", "none"),
+      suite(wf, true, "running", "none"),
+      tagged(wf, "failed", true, true, false, "running"),
+    ] {
+      let mut world = created(Kind::Tag, "success", "none");
+      world.push(extra);
+      assert_eq!(publish(&cli, &world, false, false).0, "pending", "{wf} {} {}", extra.state, extra.tag);
+      finish_suite(world.last_mut().unwrap());
+      assert_eq!(publish(&cli, &world, false, false).0, "success", "{wf} completed {}", extra.tag);
+    }
+  }
 }
 
-fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant) {
+fn diverges(phase: usize, action: &'static str, mutant: Mutant, expected: &str) {
+  diverges_in(Kind::Counting, phase, action, mutant, expected)
+}
+
+fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant, expected: &str) {
   let driver = Cli { kind, mutant: Some((phase, mutant)), ..Default::default() };
   let observed = Rc::clone(&driver.observed);
   let config = ReplayConfig {
@@ -533,71 +582,73 @@ fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant) {
   };
   let err = run_test(driver, config).expect_err("mutant survived");
   assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on status: {err}");
-  assert_eq!(*observed.borrow(), (phase, action), "{mutant:?} must diverge at step {phase} ({action}) of {kind:?}");
+  let state = StateView { phase, status: expected.into() };
+  assert_eq!(*observed.borrow(), (state, action), "{mutant:?} must produce {expected} at step {phase} ({action}) of {kind:?}");
 }
 
 #[test]
 fn rejects_success_from_draft_time_runs_only() {
-  diverges(3, "promote", Mutant::BranchProtectionView);
+  diverges(3, "promote", Mutant::BranchProtectionView, "success");
 }
 
 #[test]
 fn rejects_success_while_the_ready_time_run_is_queued() {
-  diverges(4, "readyQueued", Mutant::QueuedReportedGreen);
+  diverges(4, "readyQueued", Mutant::QueuedReportedGreen, "success");
 }
 
 #[test]
 fn rejects_stale_or_early_ci_evidence() {
-  diverges(5, "readyRunning", Mutant::MainDone);
-  diverges(10, "push", Mutant::PreviousHead);
+  diverges(5, "readyRunning", Mutant::MainDone, "success");
+  diverges(10, "push", Mutant::PreviousHead, "success");
 }
 
 #[test]
 fn rejects_success_from_a_late_draft_time_run() {
-  diverges(21, "readyMainFails", Mutant::HideReadyTimeMain);
+  diverges(21, "readyMainFails", Mutant::HideReadyTimeMain, "pending");
 }
 
 #[test]
 fn rejects_a_core_job_reported_in_a_state_it_is_not_in() {
-  diverges(36, "pushCheckMissing", Mutant::CheckReportedDone);
-  diverges(37, "checkRuns", Mutant::CheckReportedDone);
-  diverges(40, "mainJobFailsEarly", Mutant::FailedJobStillRunning);
+  diverges(36, "pushCheckMissing", Mutant::CheckReportedDone, "success");
+  diverges(37, "checkRuns", Mutant::CheckReportedDone, "success");
+  diverges(40, "mainJobFailsEarly", Mutant::FailedJobStillRunning, "pending");
 }
 
 #[test]
 fn rejects_a_failure_that_outlives_its_rerun_or_its_blocker() {
-  diverges(43, "draftRerun", Mutant::StillCancelled);
-  diverges(46, "threadResolved", Mutant::ThreadStillOpen);
+  diverges(43, "draftRerun", Mutant::StillCancelled, "failure");
+  diverges(46, "threadResolved", Mutant::ThreadStillOpen, "failure");
 }
 
 #[test]
 fn rejects_lean_verify_or_readiness_test_runs_reported_as_they_are_not() {
-  diverges_in(Kind::Tag, 3, "promote", Mutant::BranchProtectionView);
-  diverges_in(Kind::Tag, 7, "leanLags", Mutant::LeanDone);
-  diverges_in(Kind::Tag, 8, "readyLeanFails", Mutant::HideReadyTimeLean);
-  diverges_in(Kind::Tag, 10, "testsFail", Mutant::TestsGreen);
-  diverges_in(Kind::Tag, 34, "leanTagFailed", Mutant::SuiteDone);
-  diverges_in(Kind::Tag, 35, "leanSuiteFinished", Mutant::PreviousHead);
-  diverges_in(Kind::Tag, 36, "testsTagSkipped", Mutant::SuiteDone);
-  diverges_in(Kind::Tag, 37, "testsSuiteFinished", Mutant::PreviousHead);
+  diverges_in(Kind::Tag, 3, "promote", Mutant::BranchProtectionView, "success");
+  diverges_in(Kind::Tag, 7, "leanLags", Mutant::LeanDone, "success");
+  diverges_in(Kind::Tag, 8, "readyLeanFails", Mutant::HideReadyTimeLean, "pending");
+  diverges_in(Kind::Tag, 10, "testsFail", Mutant::TestsGreen, "success");
+  diverges_in(Kind::Tag, 33, "leanSecondRun", Mutant::SuiteDone, "success");
+  diverges_in(Kind::Tag, 34, "leanTagFailed", Mutant::SuiteDone, "success");
+  diverges_in(Kind::Tag, 35, "leanSuiteFinished", Mutant::PreviousHead, "pending");
+  diverges_in(Kind::Tag, 36, "testsTagSkipped", Mutant::SuiteDone, "success");
+  diverges_in(Kind::Tag, 37, "testsSuiteFinished", Mutant::PreviousHead, "pending");
 }
 
 #[test]
 fn rejects_success_from_another_pr_on_the_same_commit() {
-  diverges_in(Kind::Tag, 21, "pushWithForeign", Mutant::OtherTagged);
+  diverges_in(Kind::Tag, 21, "pushWithForeign", Mutant::OtherTagged, "success");
 }
 
 #[test]
 fn rejects_a_draft_time_run_standing_in_for_an_absent_one() {
-  diverges_in(Kind::Tag, 26, "readyLateDraftLeanOnly", Mutant::LateDraftTagged);
+  diverges_in(Kind::Tag, 26, "readyLateDraftLeanOnly", Mutant::LateDraftTagged, "success");
 }
 
 #[test]
 fn rejects_another_prs_run_standing_in_for_an_absent_one() {
-  diverges_in(Kind::Tag, 28, "pushOtherPrLean", Mutant::OtherTagged);
+  diverges_in(Kind::Tag, 28, "pushOtherPrLean", Mutant::OtherTagged, "success");
 }
 
 #[test]
 fn rejects_another_prs_run_standing_in_for_a_deleted_one() {
-  diverges_in(Kind::Tag, 30, "ownLeanDeleted", Mutant::OtherTagged);
+  diverges_in(Kind::Tag, 30, "ownLeanDeleted", Mutant::OtherTagged, "success");
 }
