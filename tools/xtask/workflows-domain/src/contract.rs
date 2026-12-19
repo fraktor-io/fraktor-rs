@@ -4,7 +4,7 @@ use crate::routing::Job;
 /// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
 /// protection pins the check to it.
 pub const CI_SUCCESS_APP_ID: i64 = 6226862;
-pub const GATE: &str = "a243b3965b036ecef8dd677c8788ac177f5c2d16da787c9dc7056888af251175";
+pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d3f6e62b6";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
 /// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "76243554c3994d07f652533d6e9b232576b11543f61649ea56b3ae0606d84fe0"),
+  ("Workflow replays", "8043da3222a4e338fe03931509fd56a49a1f6dff5147cbc049d17b44b0307154"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -186,7 +186,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "93e793c0e549ee438c9184f4300e85652b86d835eb9e251a4a82f189eb42757c"),
+  ("Workflow replays", "7531b2848bc53fed7a4396d9b74202080752603f83e86c7b4a9e21c7dd3e0edf"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -411,7 +411,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
   EVENTS
     .iter()
     .map(|(file, _)| *file)
-    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml"])
+    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml", "pr-readiness.yml", "pr-review-signal.yml"])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
@@ -444,6 +444,7 @@ pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("quint typecheck, test, and a short run", "f53b09783e919be8b4815766f27c447f13b9a7986c4bf4e2cc7a528b97aaf3dc"),
   ("quint mutants of condition_one_clones.qnt", "c85d1f78f0c299678474850e135cd301d89934ed4e283d155e31c5f48c21165c"),
   ("quint mutants of actor_termination.qnt", "8d32345a0ad87dc6e4d9999912028fbfb7603fcf559b161cfcbd8b23ccec6b67"),
+  ("Install the quint shim for the MBT part", "70c331d21da6e6d818ae2aec7deff089b2cc995837531d50de4627ff32dffc66"),
   ("Typed delivery MBT", "a0b164ccfe8c6d993d478308de5c1e8dddab339b19210459b18833984a144c38"),
   ("quint-connect MBT", "41a426c9cf0b75bb2ecd417af216fbb38db8fb330a8dc0caf4f523ea500cda3a"),
   ("MBT replays are selected", "e629b183626b924ad373b4056019bb3ea89d94007d7a1c880cf4c38779f96662"),

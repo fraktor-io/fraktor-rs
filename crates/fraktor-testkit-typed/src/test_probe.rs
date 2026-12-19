@@ -18,6 +18,7 @@
 
 mod probe_command;
 mod probe_ref;
-mod test_probe_value;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod test_probe;
 
-pub use test_probe_value::TestProbe;
+pub use test_probe::TestProbe;

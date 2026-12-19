@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The `veil` entry of one quint-verify/<spec>.json and the check Veil gives it (#1353).
 module veil_registration {
   // The facts the CLI reads from the entry and the tree: whether every value the entry gives Quint

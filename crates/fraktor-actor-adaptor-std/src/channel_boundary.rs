@@ -30,7 +30,7 @@ use fraktor_actor_port::{Clock, Transport, WakeSignal};
 use crate::{condvar::CondvarSignal, SystemClock};
 
 #[cfg(test)]
-#[path = "boundary_test.rs"]
+#[path = "channel_boundary_test.rs"]
 mod tests;
 
 /// Carries the values that have no mailbox to go to over a standard-library

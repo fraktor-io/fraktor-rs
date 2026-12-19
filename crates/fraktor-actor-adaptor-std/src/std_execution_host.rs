@@ -34,7 +34,7 @@ use fraktor_actor_port::{CompletionSignal, DeadlineTimer, ExecutionHost, PanicPa
 use crate::condvar::{CondvarCompletionSignal, CondvarSignal};
 
 #[cfg(test)]
-#[path = "host_test.rs"]
+#[path = "std_execution_host_test.rs"]
 mod tests;
 
 /// The next thread's name. It starts at 1 and only grows, so it never

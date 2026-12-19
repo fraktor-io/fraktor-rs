@@ -23,7 +23,7 @@ use std::sync::{Condvar, Mutex, PoisonError};
 use fraktor_actor_port::sync::{LockFactory, RawLock};
 
 #[cfg(test)]
-#[path = "sync_test.rs"]
+#[path = "std_lock_factory_test.rs"]
 mod tests;
 
 /// Makes locks that put a thread waiting for them to sleep.
