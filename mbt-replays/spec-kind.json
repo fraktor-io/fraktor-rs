@@ -7,6 +7,7 @@
     "tools/xtask/spec-kind-domain/src/lib.rs",
     "tools/xtask/xtask/src/spec_kind.rs",
     "tools/xtask/xtask/src/spec_kind/pair.rs",
+    "tools/xtask/xtask/src/spec_kind/pairing.rs",
     "tools/xtask/xtask/src/spec_kind/source.rs"
   ],
   "mode": "fixture",

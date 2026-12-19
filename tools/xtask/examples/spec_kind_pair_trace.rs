@@ -14,7 +14,7 @@ const RUNS: [&str; 1] = ["pairDeclarationTest"];
 const FIELDS: [&str; 3] = ["facts", "violations", "passes"];
 
 /// Each mutant: its name, the run it is replayed on, and the model text it replaces.
-const MUTANTS: [(&str, &str, &str, &str); 3] = [
+const MUTANTS: [(&str, &str, &str, &str); 5] = [
   (
     "undeclared_split_accepted",
     "pairDeclarationTest",
@@ -27,6 +27,8 @@ const MUTANTS: [(&str, &str, &str, &str); 3] = [
     "and contractLine(f) == \"x.qnt\" and not(f.contains(\"xDeclares\")))",
     "and false)",
   ),
+  ("kinds_accepted", "pairDeclarationTest", "if (mutual(f) and f.contains(\"contractImpl\"))", "if (false)"),
+  ("unmatched_accepted", "pairDeclarationTest", "if (f.contains(\"orphan\")) Set(", "if (false) Set("),
   (
     "dangling_accepted",
     "pairDeclarationTest",

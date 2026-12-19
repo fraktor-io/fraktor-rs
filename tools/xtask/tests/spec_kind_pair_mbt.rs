@@ -48,7 +48,8 @@ fn write(root: &Path, path: &str, body: &str) {
 fn spec(root: &Path, path: &str, kind: &str, pair: Option<&str>, body: &str) {
   let line = pair.map(|name| format!("// spec-pair: {name}\n")).unwrap_or_default();
   write(root, path, &format!("// spec-kind: {kind}\n{line}{body}"));
-  let registration = serde_json::json!({"spec": path, "main": "m", "invariant": "invariant"});
+  let main = path.rsplit('/').next().and_then(|name| name.strip_suffix(".qnt")).unwrap();
+  let registration = serde_json::json!({"spec": path, "main": main, "invariant": "invariant"});
   write(root, &format!("quint-verify/{}.json", path.replace('/', "-")), &registration.to_string());
 }
 
@@ -147,6 +148,28 @@ fn dangling_accepted() {
   assert_eq!(replay("dangling_accepted"), Err(expected));
 }
 
+/// A mutual declaration of two `impl` specs.
+#[test]
+fn kinds_accepted() {
+  let expected = Divergence {
+    run:        "pairDeclarationTest".to_owned(),
+    step:       4,
+    only_model: vec![],
+    only_cli:   vec![
+      "PAIR_KINDS crates/lib-a/specs/x.qnt".to_owned(),
+      "PAIR_KINDS crates/lib-a/specs/x_contract.qnt".to_owned(),
+    ],
+  };
+  assert_eq!(replay("kinds_accepted"), Err(expected));
+}
+
+/// A `<stem>_contract.qnt` with no `<stem>.qnt` beside it.
+#[test]
+fn unmatched_accepted() {
+  let expected = divergence(10, "PAIR_UNMATCHED crates/lib-a/specs/z_contract.qnt");
+  assert_eq!(replay("unmatched_accepted"), Err(expected));
+}
+
 #[test]
 fn spec_kind_pair_traces_cover_every_declaration_verdict() {
   let traces: BTreeMap<String, BTreeMap<String, Vec<Value>>> = serde_json::from_str(TRACES).unwrap();
@@ -189,6 +212,62 @@ fn spec_kind_reads_the_pair_line_strictly() {
     assert_eq!(output.status.code(), Some(1));
     assert_eq!(String::from_utf8(output.stderr).unwrap(), format!("[SPEC_KIND_INPUT] {X}: {reason}\n"), "{header}");
   }
+}
+
+/// A comment about `spec-pair` that is not the declaration is an input error, not a spec without
+/// one: a missing space, a missing colon, and a line after the first `module`.
+#[test]
+fn spec_kind_rejects_a_malformed_pair_line() {
+  for (text, reason) in [
+    (
+      format!("// spec-kind: impl\n//spec-pair: x_contract.qnt\n{MECHANISM}"),
+      "`//spec-pair: x_contract.qnt` is not written `// spec-pair: <file name>`",
+    ),
+    (
+      format!("// spec-kind: impl\n// spec-pair x_contract.qnt\n{MECHANISM}"),
+      "`// spec-pair x_contract.qnt` is not written `// spec-pair: <file name>`",
+    ),
+    (
+      format!("// spec-kind: impl\n{MECHANISM}// spec-pair: x_contract.qnt\n"),
+      "`// spec-pair: x_contract.qnt` comes after the first `module`; the declaration belongs in the header",
+    ),
+  ] {
+    let root = repository();
+    write(&root, X, &text);
+    let output = run_cli(&root);
+    fs::remove_dir_all(&root).unwrap();
+    assert_eq!(
+      (output.status.code(), String::from_utf8(output.stderr).unwrap()),
+      (Some(1), format!("[SPEC_KIND_INPUT] {X}: {reason}\n")),
+      "{text}"
+    );
+  }
+}
+
+/// A `<stem>_contract.qnt` beside `<stem>.qnt` that neither declares is still judged while it is
+/// reported: a contract that observes every state variable of the mechanism is undistinguished as
+/// well as undeclared.
+#[test]
+fn spec_kind_judges_an_undeclared_pair_by_its_names() {
+  let root = repository();
+  spec(&root, X, "impl", None, MECHANISM);
+  spec(
+    &root,
+    Y,
+    "interface",
+    None,
+    &CONTRACT.replace("var outcome: int", "var outcome: int\n  var held: bool\n  var depth: int"),
+  );
+  let output = run_cli(&root);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(stderr.contains(&format!("[PAIR_UNDISTINGUISHED] {Y}: {X} has no state variable of its own")), "{stderr}");
+  assert!(
+    stderr.contains(&format!(
+      "[PAIR_UNDECLARED] {Y}: {X} is beside it, but the two do not declare each other with `// spec-pair:`"
+    )),
+    "{stderr}"
+  );
 }
 
 /// A declared pair under any names is judged like a `<stem>_contract.qnt` pair: the contract

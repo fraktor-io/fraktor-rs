@@ -8,10 +8,24 @@ use std::collections::BTreeMap;
 
 use spec_kind_domain::{contract_name_verdict, pair_link_verdict, Declared, Kind, Link, Verdict};
 
+/// Whether a line is a comment about `spec-pair`, in whatever spacing: `//spec-pair:` and
+/// `// spec-pair x.qnt` are such lines too, so that a declaration written slightly wrong is an
+/// input error, not a spec without one.
+fn mentions_spec_pair(line: &str) -> bool {
+  line.trim().strip_prefix("//").is_some_and(|comment| comment.trim_start().starts_with("spec-pair"))
+}
+
 /// The `// spec-pair:` value of a spec, if any: one bare `.qnt` file name on the line right after
-/// the `// spec-kind:` line, before the first `module`.
+/// the `// spec-kind:` line, before the first `module`. Any other comment line about `spec-pair`,
+/// in the header or after it, is an input error.
 pub fn pair_line(text: &str) -> Result<Option<String>, String> {
   let header: Vec<&str> = text.lines().take_while(|line| !line.trim_start().starts_with("module ")).collect();
+  if let Some(line) = text.lines().skip(header.len()).find(|line| mentions_spec_pair(line)) {
+    return Err(format!("`{}` comes after the first `module`; the declaration belongs in the header", line.trim()));
+  }
+  if let Some(line) = header.iter().find(|line| mentions_spec_pair(line) && !line.trim().starts_with("// spec-pair:")) {
+    return Err(format!("`{}` is not written `// spec-pair: <file name>`", line.trim()));
+  }
   let pairs: Vec<usize> =
     header.iter().enumerate().filter(|(_, line)| line.trim().starts_with("// spec-pair:")).map(|(at, _)| at).collect();
   let [at] = pairs.as_slice() else {
@@ -79,9 +93,9 @@ pub fn pairing(specs: &BTreeMap<String, Declared>, lines: &BTreeMap<String, Stri
       found.judged.push((path.clone(), mechanism.clone()));
     }
     let detail = if beside {
-      format!("{mechanism} is beside it, but neither declares the other with `// spec-pair:`")
+      format!("{mechanism} is beside it, but the two do not declare each other with `// spec-pair:`")
     } else {
-      format!("no {mechanism} is beside it and it declares no `// spec-pair:`")
+      format!("no {mechanism} is beside it, and it is in no mutual `// spec-pair:` declaration")
     };
     found.findings.push((path.clone(), contract_name_verdict(declared, beside), detail));
   }
