@@ -35,27 +35,33 @@ def owner (unit : Package) : Result Std.U32 := do
   | Package.Actor => ok 3#u32
 
 /-- [quint_mbt_shards_domain::place]:
-    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 65:0-80:1
+    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 85:0-105:1
     Visibility: public -/
 def place (registration : Registration) : Result Placement := do
-  if registration.by_manifest
-  then ok Placement.KernelPool
-  else
+  match registration.origin with
+  | Origin.Package =>
     match registration.target with
     | Target.Lib =>
       match registration.unit with
-      | none => ok Placement.Elsewhere
+      | none => ok Placement.Unowned
       | some unit => let i ← owner unit
                      ok (Placement.Lib i)
     | Target.Test =>
       match registration.unit with
-      | none => ok Placement.Elsewhere
+      | none => ok Placement.Unowned
       | some unit => let i ← owner unit
                      ok (Placement.Test i)
     | Target.Absent => ok Placement.Missing
+  | Origin.OtherStep =>
+    match registration.target with
+    | Target.Lib => ok Placement.Elsewhere
+    | Target.Test => ok Placement.Elsewhere
+    | Target.Absent => ok Placement.Missing
+  | Origin.Kernel => ok Placement.KernelPool
+  | Origin.Malformed => ok Placement.Malformed
 
 /-- [quint_mbt_shards_domain::accepts]:
-    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 84:0-86:1
+    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 109:0-111:1
     Visibility: public -/
 def accepts (shard : Std.U32) (shards : Std.U32) : Result Bool := do
   if shards = SHARDS
@@ -65,7 +71,7 @@ def accepts (shard : Std.U32) (shards : Std.U32) : Result Bool := do
   else ok false
 
 /-- [quint_mbt_shards_domain::runs_on]:
-    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 90:0-96:1
+    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 115:0-121:1
     Visibility: public -/
 def runs_on (placement : Placement) (shard : Std.U32) : Result Bool := do
   match placement with
@@ -73,6 +79,8 @@ def runs_on (placement : Placement) (shard : Std.U32) : Result Bool := do
   | Placement.Lib owner1 => ok (owner1 = shard)
   | Placement.Test owner1 => ok (owner1 = shard)
   | Placement.Elsewhere => ok false
+  | Placement.Unowned => ok false
   | Placement.Missing => ok false
+  | Placement.Malformed => ok false
 
 end quint_mbt_shards_domain

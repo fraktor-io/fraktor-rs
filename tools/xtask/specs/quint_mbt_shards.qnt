@@ -4,17 +4,22 @@
 // registrations of job quint in mbt-replays/ and the targets cargo metadata reports. Every shard
 // runs its part of the kernel replays first. Every other registration runs in the shard that owns
 // its package, by the kind of target it names, one command per step, package and kind. A
-// registration naming a target cargo metadata does not report fails the run before anything runs.
-// The commands run in order and the first failure ends the run with its status.
+// registration naming a target cargo metadata does not report, or one the command cannot run as
+// written, fails the run before anything runs. The commands run in order and the first failure ends
+// the run with its status, the last command included.
 module quint_mbt_shards {
   pure val SHARDS = 3
 
   // One file of mbt-replays/ with job quint, numbered by `id` within its job.
-  // manifest: it names tools/kernel-source-tests/Cargo.toml instead of a package.
+  // origin: "package" (a package and no manifest), "otherStep" (a package whose step another step
+  //   of ci.yml runs, Typed delivery MBT), "kernel" (the manifest, target and step of the kernel
+  //   source tests) or "malformed" (an unknown or missing job, a missing field, both or neither of
+  //   package and manifest, or another manifest, target or step).
   // unit: its package, "testkit" (fraktor-testkit), "actor" (fraktor-actor) or "other" (a package
-  //   no shard owns, such as fraktor-testkit-typed of the Typed delivery MBT step).
+  //   no shard owns, such as fraktor-testkit-typed). A "package" registration of "other" is
+  //   "unowned" and fails the run.
   // kind: what cargo metadata reports for its target: "lib", "test" or "absent".
-  type Reg = { id: int, manifest: bool, unit: str, kind: str, step: str, name: str }
+  type Reg = { id: int, origin: str, unit: str, kind: str, step: str, name: str }
   // failing: the index of the command whose status is 1, or -1 when every command passes.
   type Run = { shard: int, shards: int, regs: List[Reg], failing: int }
   // One target that one command of the shard names.
@@ -30,14 +35,17 @@ module quint_mbt_shards {
   pure def owner(unit: str): int = if (unit == "testkit") 1 else if (unit == "actor") 3 else 0
 
   pure def placement(r: Reg): str =
-    if (r.manifest) "kernel"
+    if (r.origin == "kernel") "kernel"
+    else if (r.origin == "malformed") "malformed"
     else if (r.kind == "absent") "missing"
-    else if (owner(r.unit) == 0) "elsewhere"
+    else if (r.origin == "otherStep") "elsewhere"
+    else if (owner(r.unit) == 0) "unowned"
     else r.kind
 
   pure def accepted(job: Run): bool = job.shards == SHARDS and 1 <= job.shard and job.shard <= SHARDS
 
-  pure def missing(job: Run): bool = job.regs.foldl(false, (found, r) => found or placement(r) == "missing")
+  pure def missing(job: Run): bool =
+    job.regs.foldl(false, (found, r) => found or placement(r).in(Set("missing", "malformed", "unowned")))
 
   pure def picks(job: Run): Set[Pick] =
     if (not(accepted(job)) or missing(job)) Set()
@@ -51,21 +59,25 @@ module quint_mbt_shards {
     if (not(accepted(job)) or missing(job)) 0
     else 1 + picks(job).map(p => { step: p.step, unit: p.unit, lib: p.lib }).size()
 
-  pure def ran(job: Run): int =
-    if (job.failing >= 0 and job.failing < commands(job)) job.failing + 1 else commands(job)
+  // The failing command is one the shard runs.
+  pure def failsAt(job: Run): bool = job.failing >= 0 and job.failing < commands(job)
+
+  pure def ran(job: Run): int = if (failsAt(job)) job.failing + 1 else commands(job)
 
   pure def exitOf(job: Run): int =
     if (not(accepted(job)) or missing(job)) 1
-    else if (job.failing >= 0 and job.failing < commands(job)) 1
+    else if (failsAt(job)) 1
     else 0
 
-  pure val kernel = { id: 0, manifest: true, unit: "other", kind: "lib", step: "kernel", name: "kernel" }
-  pure val testkit = { id: 1, manifest: false, unit: "testkit", kind: "lib", step: "kernel", name: "testkit" }
-  pure val askPositive = { id: 2, manifest: false, unit: "actor", kind: "test", step: "ask", name: "ask" }
-  pure val askNegative = { id: 3, manifest: false, unit: "actor", kind: "test", step: "ask", name: "ask" }
-  pure val delivery = { id: 4, manifest: false, unit: "other", kind: "test", step: "delivery", name: "delivery" }
-  pure val switchPositive = { id: 5, manifest: false, unit: "actor", kind: "test", step: "switch", name: "switch" }
-  pure val switchNegative = { id: 6, manifest: false, unit: "actor", kind: "test", step: "switch", name: "switch" }
+  pure val kernel = { id: 0, origin: "kernel", unit: "other", kind: "lib", step: "kernel", name: "kernel" }
+  pure val testkit = { id: 1, origin: "package", unit: "testkit", kind: "lib", step: "kernel", name: "testkit" }
+  pure val askPositive = { id: 2, origin: "package", unit: "actor", kind: "test", step: "ask MBT", name: "ask" }
+  pure val askNegative = { id: 3, origin: "package", unit: "actor", kind: "test", step: "ask MBT", name: "ask" }
+  pure val delivery = { id: 4, origin: "otherStep", unit: "other", kind: "test", step: "delivery", name: "delivery" }
+  pure val switchPositive = { id: 5, origin: "package", unit: "actor", kind: "test", step: "contract MBT", name: "switch" }
+  pure val switchNegative = { id: 6, origin: "package", unit: "actor", kind: "test", step: "contract MBT", name: "switch" }
+  pure val malformed = { id: 5, origin: "malformed", unit: "other", kind: "lib", step: "kernel", name: "gone" }
+  pure val stray = { id: 5, origin: "package", unit: "other", kind: "test", step: "stray", name: "stray" }
   pure val mainRegs = [kernel, testkit, askPositive, askNegative, delivery]
   pure val withSwitch = mainRegs.concat([switchPositive, switchNegative])
 
@@ -77,7 +89,7 @@ module quint_mbt_shards {
     {
       shard: 3,
       shards: 3,
-      regs: mainRegs.concat([{ ...switchPositive, step: "ask" }, { ...switchNegative, step: "ask" }]),
+      regs: mainRegs.concat([{ ...switchPositive, step: "ask MBT" }, { ...switchNegative, step: "ask MBT" }]),
       failing: -1,
     },
     { shard: 3, shards: 3, regs: mainRegs.concat([{ ...switchPositive, kind: "absent" }]), failing: -1 },
@@ -87,6 +99,9 @@ module quint_mbt_shards {
     { shard: 1, shards: 3, regs: mainRegs, failing: 0 },
     { shard: 3, shards: 3, regs: withSwitch, failing: 1 },
     { shard: 3, shards: 3, regs: withSwitch, failing: 5 },
+    { shard: 3, shards: 3, regs: withSwitch, failing: 2 },
+    { shard: 2, shards: 3, regs: mainRegs.concat([malformed]), failing: -1 },
+    { shard: 1, shards: 3, regs: mainRegs.concat([stray]), failing: -1 },
   ]
 
   action init = all {
@@ -124,16 +139,18 @@ module quint_mbt_shards {
   val failClosed = index > 0 implies
     ((not(accepted(lastRun)) or missing(lastRun)) implies (lastExit == 1 and lastRan == 0))
 
-  // The run stops at the first failing command and passes only when every command passes.
+  // The run stops at the failing command, the last one included, and passes only when it runs
+  // every command and none fails.
   val stopsAtFailure = and {
     lastRan <= lastCommands,
-    index > 0 implies (lastExit == 0 iff (lastRan == lastCommands and lastCommands > 0)),
+    index > 0 implies (lastExit == 0 iff (lastCommands > 0 and lastRan == lastCommands and not(failsAt(lastRun)))),
+    (index > 0 and failsAt(lastRun)) implies (lastRan == lastRun.failing + 1 and lastExit == 1),
   }
 
   val safe = ownedOnly and everyOwned and failClosed and stopsAtFailure
 
   run shardThreeRunsAskOnceTest =
-    init.then(apply(runs[2])).expect(lastPicks == Set({ step: "ask", unit: "actor", lib: false, name: "ask" })
+    init.then(apply(runs[2])).expect(lastPicks == Set({ step: "ask MBT", unit: "actor", lib: false, name: "ask" })
       and lastCommands == 2 and lastExit == 0)
 
   run switchJoinsShardThreeTest =
@@ -147,6 +164,18 @@ module quint_mbt_shards {
 
   run shardFourFailsTest =
     init.then(apply(runs[7])).expect(lastExit == 1 and lastRan == 0)
+
+  run lastCommandFailsTest =
+    init.then(apply(runs[12])).expect(lastExit == 1 and lastRan == 3 and lastCommands == 3)
+
+  run malformedRegistrationFailsTest =
+    init.then(apply(runs[13])).expect(lastExit == 1 and lastRan == 0 and lastCommands == 0)
+
+  run unownedPackageFailsTest =
+    init.then(apply(runs[14])).expect(lastExit == 1 and lastRan == 0 and lastCommands == 0)
+
+  run otherStepRunsNowhereTest =
+    init.then(apply(runs[0])).expect(lastPicks.forall(p => p.unit != "other") and lastExit == 0)
 
   run stopsAtFirstFailureTest =
     init.then(apply(runs[10])).expect(lastExit == 1 and lastRan == 2 and lastCommands == 3)

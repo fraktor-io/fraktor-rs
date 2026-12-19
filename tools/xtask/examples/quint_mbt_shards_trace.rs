@@ -7,7 +7,7 @@ use std::{
 
 use serde_json::{json, Value};
 
-const STEPS: usize = 12;
+const STEPS: usize = 15;
 
 fn main() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR"));
@@ -55,7 +55,7 @@ fn state(s: &Value) -> Value {
     .map(|r| {
       json!({
         "id": int(&r["id"]),
-        "manifest": r["manifest"],
+        "origin": r["origin"],
         "unit": r["unit"],
         "kind": r["kind"],
         "step": r["step"],

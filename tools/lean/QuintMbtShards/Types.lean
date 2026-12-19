@@ -37,16 +37,26 @@ inductive Target where
 | Test : Target
 | Absent : Target
 
+/-- [quint_mbt_shards_domain::Origin]
+    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 42:0-55:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Origin where
+| Package : Origin
+| OtherStep : Origin
+| Kernel : Origin
+| Malformed : Origin
+
 /-- [quint_mbt_shards_domain::Registration]
-    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 42:0-48:1
+    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 59:0-64:1
     Visibility: public -/
 structure Registration where
-  by_manifest : Bool
+  origin : Origin
   unit : Option Package
   target : Target
 
 /-- [quint_mbt_shards_domain::Placement]
-    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 51:0-62:1
+    Source: 'quint-mbt-shards-domain/src/lib.rs', lines 67:0-82:1
     Visibility: public -/
 @[discriminant isize]
 inductive Placement where
@@ -54,6 +64,8 @@ inductive Placement where
 | Lib : Std.U32 → Placement
 | Test : Std.U32 → Placement
 | Elsewhere : Placement
+| Unowned : Placement
 | Missing : Placement
+| Malformed : Placement
 
 end quint_mbt_shards_domain

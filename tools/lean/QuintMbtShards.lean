@@ -4,28 +4,46 @@ import QuintMbtShards.Funs
 open Aeneas Aeneas.Std Result
 namespace quint_mbt_shards_domain
 
-/-- A registration by manifest is always split across the shards with the kernel replays. -/
-theorem manifest_in_kernel_pool (unit : Option Package) (target : Target) :
-    place ⟨true, unit, target⟩ = ok Placement.KernelPool := rfl
+/-- The kernel source tests are always split across the shards with the kernel replays. -/
+theorem kernel_in_kernel_pool (unit : Option Package) (target : Target) :
+    place ⟨Origin.Kernel, unit, target⟩ = ok Placement.KernelPool := rfl
 
-/-- A registration fails the run exactly when it names a package target that does not exist. -/
+/-- A registration the command cannot run as written is rejected, whatever it names. -/
+theorem malformed_rejected (unit : Option Package) (target : Target) :
+    place ⟨Origin.Malformed, unit, target⟩ = ok Placement.Malformed := rfl
+
+/-- A registration fails as missing exactly when it names a package target that does not exist. -/
 theorem missing_iff (r : Registration) :
-    place r = ok Placement.Missing ↔ r.by_manifest = false ∧ r.target = Target.Absent := by
-  obtain ⟨m, u, t⟩ := r
-  cases m <;> cases t <;> rcases u with _ | (_ | _) <;> simp [place, owner]
+    place r = ok Placement.Missing ↔
+      (r.origin = Origin.Package ∨ r.origin = Origin.OtherStep) ∧ r.target = Target.Absent := by
+  obtain ⟨o, u, t⟩ := r
+  cases o <;> cases t <;> rcases u with _ | (_ | _) <;> simp [place, owner]
 
-/-- A package no shard owns never runs in this job, whatever its target. -/
-theorem unowned_runs_nowhere (target : Target) (shard : Std.U32) :
-    ∃ p, place ⟨false, none, target⟩ = ok p ∧ runs_on p shard = ok false := by
+/-- A registration fails as unowned exactly when this command would run it, its target exists and
+no shard owns its package. -/
+theorem unowned_iff (r : Registration) :
+    place r = ok Placement.Unowned ↔
+      r.origin = Origin.Package ∧ r.unit = none ∧ r.target ≠ Target.Absent := by
+  obtain ⟨o, u, t⟩ := r
+  cases o <;> cases t <;> rcases u with _ | (_ | _) <;> simp [place, owner]
+
+/-- A registration that another step of ci.yml replays never runs in this job. -/
+theorem other_step_runs_nowhere (unit : Option Package) (target : Target) (shard : Std.U32) :
+    ∃ p, place ⟨Origin.OtherStep, unit, target⟩ = ok p ∧ runs_on p shard = ok false := by
   cases target
   · exact ⟨_, rfl, rfl⟩
   · exact ⟨_, rfl, rfl⟩
   · exact ⟨_, rfl, rfl⟩
 
+/-- A rejected registration never runs: the whole run fails instead. -/
+theorem rejected_never_runs (shard : Std.U32) :
+    runs_on Placement.Missing shard = ok false ∧ runs_on Placement.Malformed shard = ok false ∧
+      runs_on Placement.Unowned shard = ok false := ⟨rfl, rfl, rfl⟩
+
 /-- An owned package whose target exists runs in the shard that owns it, and in no other. -/
 theorem owned_runs_only_on_owner (unit : Package) (target : Target) (shard : Std.U32)
     (present : target ≠ Target.Absent) :
-    ∃ p o, place ⟨false, some unit, target⟩ = ok p ∧ owner unit = ok o ∧
+    ∃ p o, place ⟨Origin.Package, some unit, target⟩ = ok p ∧ owner unit = ok o ∧
       (runs_on p shard = ok true ↔ shard = o) := by
   have hLib (o : Std.U32) : runs_on (Placement.Lib o) shard = ok true ↔ shard = o := by
     constructor <;> intro h <;> simp_all [runs_on]
