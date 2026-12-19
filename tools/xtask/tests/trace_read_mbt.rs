@@ -47,7 +47,10 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
       r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "other.qnt".to_string(), seed: SPEC.to_string() } });"#
     },
     | "wrongType" => "run_test(driver, TestRunner { gen_config: Other { spec: SPEC.to_string() } });",
-    | _ => return (import_source(route, spec).unwrap_or_else(|| copy_source(route, spec)), Context::Quint),
+    | _ => {
+      let code = import_source(route, spec).or_else(|| helper_source(route, spec));
+      return (code.unwrap_or_else(|| copy_source(route, spec)), Context::Quint);
+    },
   };
   let (spec, shadow) = match route {
     | "shadowSpec" => (spec, r#"const SPEC: &str = "other.qnt";"#),
@@ -321,6 +324,65 @@ fn import_source(route: &str, spec: &str) -> Option<String> {
       {call}
     }}"#
   ))
+}
+
+/// A helper takes the spec as a parameter, and the registered test passes it the spec or another
+/// file (#1427).
+fn helper_source(route: &str, spec: &str) -> Option<String> {
+  let (helper, body) = match route {
+    | "helperParam" => (
+      "fn check(spec: &str) { run_test(driver, TestRunner { gen_config: TestConfig { spec: spec.into() } }); }",
+      "check(SPEC);",
+    ),
+    | "helperBuilt" => (
+      "fn config(spec: &str) -> Config { Config { gen_config: RunConfig { spec: spec.to_string() } } }",
+      "run_test(driver, config(SPEC));",
+    ),
+    | "helperImported" => (
+      r#"use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
+      fn reject(driver: D, spec: &str, name: &str) {
+        let config = ReplayConfig { test_name: name.into(), gen_config: RunConfig { spec: spec.into() } };
+        run_test(driver, config).expect_err("mutant survived");
+      }"#,
+      r#"reject(driver, SPEC, "replay");"#,
+    ),
+    | "helperDisabledArgument" => (
+      r#"use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
+      fn reject(driver: D, spec: &str) {
+        let config = ReplayConfig { gen_config: RunConfig { spec: spec.into() } };
+        run_test(driver, config).expect_err("mutant survived");
+      }"#,
+      r#"reject(driver, #[cfg(any())] SPEC, "other.qnt");"#,
+    ),
+    | "helperDisabledParam" => (
+      "fn check(#[cfg(any())] pad: &str, spec: &str, name: &str) {
+        run_test(driver, TestRunner { gen_config: TestConfig { spec: spec.into() } });
+      }",
+      r#"check("other.qnt", SPEC);"#,
+    ),
+    | "helperMutParam" => (
+      r#"fn check(mut spec: &str) {
+        if flip() { spec = "other.qnt"; }
+        run_test(driver, TestRunner { gen_config: TestConfig { spec: spec.into() } });
+      }"#,
+      "check(SPEC);",
+    ),
+    | "helperSwapped" => (
+      "fn check(spec: &str) { run_test(driver, TestRunner { gen_config: TestConfig { spec: spec.into() } }); }
+      #[test] fn sibling() { check(SPEC); }",
+      r#"check("other.qnt");"#,
+    ),
+    | "helperRebound" => (
+      r#"fn check(spec: &str) { let spec = "other.qnt"; run_test(driver, TestRunner { gen_config: TestConfig { spec: spec.into() } }); }"#,
+      "check(SPEC);",
+    ),
+    | "helperOtherParam" => (
+      "fn check(spec: &str, name: &str) { run_test(driver, TestRunner { gen_config: TestConfig { spec: name.into() } }); }",
+      r#"check(SPEC, "other.qnt");"#,
+    ),
+    | _ => return None,
+  };
+  Some(format!("const SPEC: &str = \"{spec}\";\n{helper}\n#[test] fn replay() {{ {body} }}"))
 }
 
 fn copy_source(route: &str, spec: &str) -> String {
@@ -712,6 +774,24 @@ fn rejects_owned_other_specs() {
     replay(include_str!("trace_read_owned_credit_other_traces.json")).unwrap_err(),
     r#"ownedTest[2] "inspect(\"owned\", false)" accepted=false
 ownedTest[4] "inspect(\"ownedImported\", false)" accepted=false"#
+  );
+}
+
+#[test]
+fn replays_helper_parameters() {
+  replay(include_str!("trace_read_helpers_traces.json")).unwrap();
+}
+
+#[test]
+fn rejects_unearned_helper_parameters() {
+  assert_eq!(
+    replay(include_str!("trace_read_helpers_credit_broken_traces.json")).unwrap_err(),
+    r#"helperTest[7] "inspect(\"helperSwapped\", true)" accepted=false
+helperTest[8] "inspect(\"helperRebound\", true)" accepted=false
+helperTest[9] "inspect(\"helperOtherParam\", true)" accepted=false
+helperTest[10] "inspect(\"helperDisabledArgument\", true)" accepted=false
+helperTest[11] "inspect(\"helperDisabledParam\", true)" accepted=false
+helperTest[12] "inspect(\"helperMutParam\", true)" accepted=false"#
   );
 }
 

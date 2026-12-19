@@ -270,4 +270,18 @@ def builtin_macro (binding : macro_binding.MacroBinding) : Result Bool := do
   | macro_binding.MacroBinding.Local => ok false
   | macro_binding.MacroBinding.Unresolved => ok false
 
+/-- [trace_read_domain::parameter_spec]:
+    Source: 'trace-read-domain/src/lib.rs', lines 169:0-174:1
+    Visibility: public -/
+def parameter_spec
+  (aligned : condition.Condition) (immutable : Bool) (argument : Bool) :
+  Result Bool
+  := do
+  match aligned with
+  | condition.Condition.Always => if immutable
+                                  then ok argument
+                                  else ok false
+  | condition.Condition.Never => ok false
+  | condition.Condition.Unknown => ok false
+
 end trace_read_domain

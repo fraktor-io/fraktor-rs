@@ -1,0 +1,29 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "source": "tools/xtask/tests/trace_read_mbt.rs",
+  "layer": "domain",
+  "target_crate": "trace-read-domain",
+  "target_files": [
+    "tools/xtask/trace-read-domain/src/lib.rs",
+    "tools/xtask/trace-read-domain/src/config_kind.rs",
+    "tools/xtask/trace-read-domain/src/spec_source.rs",
+    "tools/xtask/trace-read-domain/src/context.rs",
+    "tools/xtask/trace-read-domain/src/observation.rs",
+    "tools/xtask/trace-read-domain/src/condition.rs",
+    "tools/xtask/trace-read-domain/src/closure_site.rs",
+    "tools/xtask/trace-read-domain/src/callee.rs",
+    "tools/xtask/trace-read-domain/src/macro_binding.rs",
+    "tools/xtask/xtask/src/trace_read/runner.rs",
+    "tools/xtask/xtask/src/trace_read/reach.rs",
+    "tools/xtask/xtask/src/trace_read.rs"
+  ],
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "trace_read_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "role": "negative",
+  "test": "rejects_unearned_helper_parameters",
+  "fixture": "tools/xtask/tests/trace_read_helpers_credit_broken_traces.json"
+}
