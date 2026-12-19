@@ -183,6 +183,19 @@ fn single_layout_digests_match_the_split_steps() {
   assert!(checked.contains(&"syn-check tests"));
 }
 
+/// Both layouts install the pinned quint before `Workflow replays`, whose quint-connect replays spawn
+/// the bare `quint`, so no layout depends on a quint of the runner image (#1819).
+#[test]
+fn both_layouts_install_the_pinned_quint_before_the_replays() {
+  for (layout, steps) in [("CHECK_TESTS", CHECK_TESTS), ("SINGLE", SINGLE)] {
+    let position = |name: &str| steps.iter().position(|(step, _)| *step == name);
+    let replays = position("Workflow replays").unwrap_or_else(|| panic!("{layout}: no Workflow replays"));
+    for install in ["actions/setup-node", "npm ci", "./.github/actions/quint-evaluator"] {
+      assert!(position(install).is_some_and(|at| at < replays), "{layout}: {install} must precede Workflow replays");
+    }
+  }
+}
+
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
