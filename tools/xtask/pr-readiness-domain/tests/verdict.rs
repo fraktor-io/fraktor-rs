@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use pr_readiness_domain::{counts, gate, required, state, verdict, Core, Count, Job, Run, Suite, Threads, Workflow};
+use pr_readiness_domain::{combine, counts, gate, required, state, Core, Count, Job, Run, Status, Suite, Threads, Workflow};
 
 #[test]
 fn unknown_without_blockers_stays_pending() {
@@ -26,11 +26,8 @@ fn a_finished_tag_cannot_finish_its_suite() {
       let suites =
         [green(1, Workflow::Lean), green(2, Workflow::Tests), Suite { suite: 3, workflow, state: run, count }];
       let runs = required(Run::Succeeded, state(&suites, Workflow::Lean), state(&suites, Workflow::Tests));
-      assert_eq!(
-        (count, verdict(gate(false, runs, Core::Passed)).state()),
-        (expected, status),
-        "{workflow:?} {tag:?} {run:?}"
-      );
+      let observed = combine(Status("success", String::new()), gate(false, runs, Core::Passed));
+      assert_eq!((count, observed.0), (expected, status), "{workflow:?} {tag:?} {run:?}");
     }
   }
 }
