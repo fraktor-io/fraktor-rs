@@ -49,7 +49,10 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ActorCreationError, FromConfig, PoolKind, Props, RouterConfig,
   },
   message::Message,
-  routing::{AdjustPoolSize, DefaultOptimalSizeExploringResizer, GetRoutees, Resizer, Routee, Routees},
+  routing::{
+    management::AdjustPoolSize, management::GetRoutees, management::Routees, DefaultOptimalSizeExploringResizer,
+    Resizer, Routee,
+  },
 };
 
 /// The original's `TestLatch`, counted up instead of down.

@@ -1,21 +1,28 @@
-# 設計：actor_termination.qnt を Apalache の登録の対象外にする（#1743）
+# アクター停止の有界モデル検査（#1347）
 
 [English](./issue-1743-actor-termination-apalache.md) | 日本語
 
-[Issue #1743](https://github.com/fraktor-io/fraktor-rs/issues/1743) の結論の記録である。
+親が監視している子に停止を要求するところから検査する。子のメールボックスが空の場合と、ユーザーメッセージが 1 件残っている場合を調べる。
 
-次の 2 本は `quint-verify/` に登録せず、Apalache の有界モデル検査にはかけない。
+- [actor_termination.json](../../quint-verify/actor_termination.json) は `actor_termination_check` で `postStop` が成功する場合を検査する。
+- [actor_termination_tests.json](../../quint-verify/actor_termination_tests.json) は `actor_termination_tests_check` で `postStop` が例外を投げる場合を検査する。
 
-- `crates/fraktor-actor/specs/actor_termination.qnt`（モデル、約 88KB）
-- `crates/fraktor-actor/specs/actor_termination_tests.qnt`（`quint test` の 113 本の run）
+両方の検査で、停止要求により `Terminate` をキューに入れる。次に `finishTerminateWith` が子を閉じ、残ったメッセージをデッドレターに送り、例外があればログに記録し、親にシステムメッセージを送る。3 歩目で `tellRest` が監視者に通知する。閉鎖後に送ったユーザーメッセージと再度の停止要求がデッドレターに届くことも確認する。各ステップで統合モデルの不変条件を検査する。
 
-案 D では、統合モデルを残し、下の「代わりに受け持つ検証」で CI がこの仕様を検査する。
+## 負の対照
 
-`scripts/check_mbt_gate_scan.py` の `APALACHE_EXEMPT_QNT_SPECS` は、この 2 本の `quint-verify/` の未登録を `UNREGISTERED_QNT` から外す。外れるのは、この文書が実在してそれぞれのパスを書いている間だけである。
+次のコマンドでは順に、監視者への二重通知、エラーログの欠落、子の閉鎖漏れによる不変条件の反例が得られる。`--init` を省くと正常な実装を検査できる。
 
-## なぜ Apalache にかけないか
+```sh
+spec=crates/fraktor-actor/specs/actor_termination
+quint verify "$spec.qnt" --main=actor_termination_check --invariant=invariant --max-steps=5 --init=duplicateInit
+quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=unloggedInit
+quint verify "${spec}_tests.qnt" --main=actor_termination_tests_check --invariant=invariant --max-steps=5 --init=abortedInit
+```
 
-1 仕様の目安は 60 秒で、48 秒（目安の 80%）を超えると警告が出る。この仕様は、どう分けても、どう表し直しても、どの状態から始めても、48 秒に収まらなかった。
+## 統合モデルの過去の計測（#1743）
+
+以下の実験では 1 仕様の目安を 60 秒、警告の基準を 48 秒とした。今回登録した 2 本よりも広い範囲の遷移を計測した。
 
 実測の条件は次のとおり。
 
@@ -79,14 +86,14 @@ R1 は 4% しか縮まず、半分には届かなかった。
 
 `quint test` の run が通る具体的な状態を literal の初期状態にし、モデルの `step` を 1 歩だけ検査した。親の postRestart が失敗して SupervisorStop(ROOT) が積まれた状態（P2）の深さ 1 は、245.9 秒・8.00GiB（コンテナの上限）で `[ok]` になった。目安の約 5 倍である。
 
-## 代わりに受け持つ検証
+## その他の検証
 
 どれも CI の必須の経路で流れる。
 
 | 検証 | 中身 | CI で流れる所 |
 |:---|:---|:---|
 | `quint test` | `actor_termination.qnt` の smoke run 1 本と、`actor_termination_tests.qnt` の 113 本。後者にはフックの中と外で同名の子を作る別々の run（#1733）や、壊したモードで不変条件が破れることを確かめる run がある | `ci.yml` の `quint` ジョブの specs の段（`scripts/quint-check-specs.sh`）。件数が run の数と違えば落ちる |
-| `quint run` の正の対照 | 2 仕様をそれぞれ `--invariant=invariant --max-steps=20` で検査する。1 仕様あたり 10000 サンプルを分割間で分ける | 同じ段（`scripts/quint-check-specs.sh`） |
+| `quint run` の正の対照 | 2 仕様をそれぞれ `--invariant=invariant --max-steps=50` で検査する。1 仕様あたり 10000 サンプルを分割間で分ける | 同じ段（`scripts/quint-check-specs.sh`） |
 | `quint run` の負の対照 | `scripts/quint_actor_termination_evidence.py` の壊した写しのうち、不変条件を破るべき 9 本。seed を固定し、それぞれ `[violation]` を求める。反例（`--mbt` の ITF）に、仕様から外れる最初の歩み、つまり写しが変えた action（`runSysMode`・`receiveMode`・`stopMode`）でその写しの差が出る歩み（例：子の終了を待ち始めた actor の suspend が増えない、閉じたメールボックスにシステムメッセージが積まれる）があることも照合し、無ければ退けたと数えない。同じ組（action と差）を、元の仕様の `quint run` 100 本が 1 歩も取らないことも確かめる | 同じジョブの mutants の段の `quint mutants of actor_termination.qnt`（`scripts/quint_actor_termination_mutants.py`） |
 | fixture と仕様の一致 | `scripts/quint_fixtures/actor_termination.py` の run と 25 個の Mutant から、正の fixture 1 本と負の fixture 25 本を作り直す | 同じジョブの fixtures の段（`scripts/quint_run_fixtures.py --check`） |
 | 1:1 の Rust の MBT | `mbt-replays/actor-termination.json`（正）、`mbt-replays/actor-termination-mutants.json` と `mbt-replays/actor-termination-release-name-after-hook.json`（負）。kernel の実系で再生し、名前をフックの後で解放する変異はフックのステップで退ける | `kernel-no-std` ジョブ。今回と同様に `crates/fraktor-actor/tests/*` の fixture を変えた PR と main への push で流れ、`MBT replays are selected` が試験の選択を確かめる |
@@ -117,10 +124,6 @@ R1 は 4% しか縮まず、半分には届かなかった。
 
 ## 範囲と限界
 
-- Apalache の網羅は、上の焦点の仕様のそれぞれの中に限られる。この 2 本の状態空間（4 アクターの木で停止・監督・watch が交わるところ）を、有界の深さまで網羅する検査は無い。
+- 今回の 2 本では、親が生存している葉の停止を検査する。この 2 本の状態空間（4 アクターの木で停止・監督・watch が交わるところ）を、有界の深さまで網羅する検査は無い。
 - `quint test` は smoke run 1 本と 113 本の名前付き run で、選んだ経路を固定する。`quint run` は各仕様で 20 歩・1 万本を乱数で選ぶ。
 - 1:1 の MBT は、正の fixture の 26 run と負の fixture の経路を実系で確かめる。同名の子の再生成では、`handleChildTerminated` で新しい参照が得られたことと、名前の解放を遅らせた変異が最初に異なるステップを照合する。`runChildTermWithRespawn`（フックの中での同名の子の生成）は通常の `step` からは選ばれず、`quint run` の乱数の経路には現れない。この手は名前付きの run と、その fixture の MBT が受け持つ。
-
-## 再評価の条件
-
-Quint・Apalache か Veil のバックエンドが速くなって予算に収まる場合、または個々の仕様では拾えない横断の不変条件が出た場合は、`actor_termination.qnt` を縮めずに、専用の焦点の仕様を足す。

@@ -42,19 +42,81 @@ struct Divergence {
 
 const FIELDS: [&str; 7] = ["event", "draft", "origin", "phase", "dispatch", "os", "job"];
 
+fn pick<T: Copy>(names: &[(&str, T)], value: &Value) -> T {
+  let value = value.as_str().unwrap();
+  names.iter().find(|(name, _)| *name == value).map(|(_, v)| *v).unwrap_or_else(|| panic!("unknown value {value}"))
+}
+
+/// The runner `workflows_domain::route` chooses for the run of one trace state, in the trace's
+/// spelling.
+fn decide(state: &Value) -> &'static str {
+  let run = &state["current"];
+  let chosen = route(
+    Run {
+      event:    pick(
+        &[
+          ("pull_request", Event::PullRequest),
+          ("merge_group", Event::MergeGroup),
+          ("push", Event::Push),
+          ("schedule", Event::Schedule),
+          ("workflow_dispatch", Event::Dispatch),
+        ],
+        &run["event"],
+      ),
+      draft:    pick(&[("draft", Draft::Draft), ("ready", Draft::Ready)], &run["draft"]),
+      origin:   pick(&[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)], &run["origin"]),
+      phase:    pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &run["phase"]),
+      dispatch: pick(&[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)], &run["dispatch"]),
+      os:       pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &run["os"]),
+    },
+    pick(
+      &[
+        ("entry", Job::Entry),
+        ("gate", Job::Gate),
+        ("fast-gates", Job::FastGates),
+        ("heavy", Job::Heavy),
+        ("quint", Job::Quint),
+        ("host-link", Job::HostLink),
+        ("quint-full", Job::QuintFull),
+        ("lean-proofs", Job::LeanProofs),
+      ],
+      &run["job"],
+    ),
+  );
+  match chosen {
+    | Runner::UbuntuLatest => "ubuntu-latest",
+    | Runner::Ubuntu2404 => "ubuntu-24.04",
+    | Runner::MatrixOs => "matrix.os",
+    | Runner::PrPool => "fraktor-pr",
+    | Runner::QueuePool => "fraktor-mq",
+    | Runner::SharedPool => "fraktor",
+    | Runner::LeanPool => "fraktor-lean",
+  }
+}
+
 fn replay() -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 117);
   for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
+    let expected = state["runner"].as_str().unwrap();
+    let domain = decide(state);
+    if domain != expected {
+      return Err(Divergence {
+        step,
+        action,
+        field: "domain",
+        expected: expected.to_owned(),
+        actual: domain.to_owned(),
+      });
+    }
     let mut args = vec!["workflow-route".to_owned()];
     args.extend(FIELDS.iter().map(|field| format!("{field}={}", state["current"][*field].as_str().unwrap())));
     let output = xtask(Path::new("."), &args);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let actual = String::from_utf8(output.stdout).unwrap().trim().to_owned();
-    let expected = state["runner"].as_str().unwrap();
     if actual != expected {
-      let action = if step == 0 { "init" } else { "step" };
       return Err(Divergence { step, action, field: "runner", expected: expected.to_owned(), actual });
     }
   }

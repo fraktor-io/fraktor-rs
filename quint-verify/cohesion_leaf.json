@@ -1,0 +1,9 @@
+{
+  "spec": "tools/syn-check/specs/cohesion_leaf.qnt",
+  "main": "cohesion_leaf",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 60,
+  "full_max_steps": 3,
+  "full_timeout_sec": 600
+}

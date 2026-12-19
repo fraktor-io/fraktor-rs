@@ -8,7 +8,8 @@
   "fixture": "crates/fraktor-stream-kernel/tests/io_tls_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
-    "stream-io-tls-bug-runs"
+    "stream-io-tls-bug-runs",
+    "stream-io-tls-engine"
   ],
   "package": "fraktor-stream-kernel",
   "target": "fraktor_stream_kernel",

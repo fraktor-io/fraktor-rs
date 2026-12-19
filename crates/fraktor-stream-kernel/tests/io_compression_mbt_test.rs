@@ -740,7 +740,7 @@ fn io_compression_runs_replay_on_interpreter() {
 
 #[test]
 fn io_inflate_runs_replay_on_interpreter() {
-  assert_replays(include_str!("io_inflate_traces.json"), 8);
+  assert_replays(include_str!("io_inflate_traces.json"), 9);
 }
 
 #[test]

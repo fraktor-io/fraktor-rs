@@ -29,6 +29,8 @@ use workflows_domain::{
 
 type Check = Result<(), Box<dyn Error>>;
 
+mod claude_review;
+
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn xtask_changed() -> Option<bool> {
   let base = ["refs/remotes/origin/main", "refs/heads/main"].iter().find_map(|reference| {
@@ -303,11 +305,15 @@ fn validate(needs: Option<Value>) -> Check {
       continue;
     }
     let name = path.file_name().and_then(|s| s.to_str()).ok_or("workflow name")?;
+    let text = fs::read_to_string(&path)?;
+    if name != "claude-review.yml" {
+      claude_review::other_workflow(name, &text)?;
+    }
     if name == "ci.yml" {
       main_push_concurrency(name, &ci)?;
       continue;
     }
-    let doc: Value = pr_signal_yaml::parse(&fs::read(&path)?)?;
+    let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
     if name == "ignored-tests.yml" {
       ignored_tests(&doc)?;
     }
@@ -315,6 +321,9 @@ fn validate(needs: Option<Value>) -> Check {
     main_push_concurrency(name, &doc)?;
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
+    if name == "claude-review.yml" {
+      claude_review::check(&doc)?;
+    }
     if !events(name, &doc) {
       return Err(format!("runner or event contract changed in {name}").into());
     }
@@ -508,7 +517,7 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
 }
 
 // The Lean proofs job keeps the timeout its runs were measured against and its reviewed steps, so
-// the thread cap cannot drift unnoticed (#1335, #1336).
+// neither the host Layer 1 fallback nor the thread cap can drift unnoticed (#1335, #1336).
 fn lean_proofs(doc: &Value) -> Check {
   let job = &doc["jobs"]["verify"];
   // `continue-on-error` would report a failed proof as success to the gate, and a job-level `env`

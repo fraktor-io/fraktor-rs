@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module remote_framing {
+  // connection.phase tracks framing::FramingPhase.
   // TcpFraming.scala:59-72,92-140 and ArteryTcpTransport.scala:329-360.
   // A magic token represents four UTF-8 bytes. Body chunks retain their byte counts.
   type Phase = Magic | StreamId | Length | Body | Ready | Emitting | Closed | Failed
