@@ -14,12 +14,12 @@ use serde::Deserialize;
 use syn::{
   punctuated::Punctuated,
   visit::{self, Visit},
-  Block, Expr, ExprCall, ExprClosure, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat,
-  ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
+  BinOp, Block, Expr, ExprBinary, ExprCall, ExprClosure, ExprLit, ExprMatch, ExprPath, Item, ItemFn, Lit, LitStr,
+  Local, Macro, MetaNameValue, Pat, ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
 };
 use trace_read_domain::{
-  block_halts, branch_runs, builtin_macro, closure_runs, driver_read, reads, runner_call, statement_runs, Callee,
-  ClosureSite, Context, MacroBinding, Observation,
+  block_halts, branch_runs, builtin_macro, cfg_all, cfg_any, cfg_not, closure_runs, driver_read, imported_run, reads,
+  runner_call, statement_runs, Callee, ClosureSite, Condition, Context, MacroBinding, Observation,
 };
 
 #[derive(Deserialize)]
@@ -80,8 +80,12 @@ impl Entry {
       let trace = if self.mode == "fixture" { "fixture" } else { "Quint trace" };
       format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
     })?;
-    let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
-    index.collect(test_scope(&syntax.items, name)?);
+    let negative = self.role.as_deref() == Some("negative");
+    let scope = test_scope(&syntax.items, name)?;
+    let mut index = Index { negative, ..Index::default() };
+    index.collect(scope);
+    let mut strict = Index { negative, strict: true, ..Index::default() };
+    strict.collect(scope);
     match self.mode.as_str() {
       | "fixture" => {
         let fixtures = if self.fixtures.is_empty() { self.fixture.as_slice() } else { &self.fixtures };
@@ -91,7 +95,7 @@ impl Entry {
         let base = source.parent().ok_or("missing fixture source directory")?;
         for trace in fixtures {
           let target = file(root, trace, ".json")?;
-          if !index.loaded(name, Context::Fixture, base, &target) {
+          if !index.loaded(&strict, name, Context::Fixture, base, &target) {
             return Err(format!("`{name}` does not read fixture `{trace}`"));
           }
         }
@@ -103,7 +107,7 @@ impl Entry {
           .and_then(Path::parent)
           .or_else(|| source.ancestors().find(|dir| dir.join("Cargo.toml").is_file()))
           .unwrap_or(root);
-        if !index.loaded(name, Context::Quint, base, &spec) {
+        if !index.loaded(&strict, name, Context::Quint, base, &spec) {
           return Err(format!("`{name}` does not read Quint trace from `{}`", self.spec));
         }
       },
@@ -273,13 +277,60 @@ fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>)
   }
 }
 
+/// Whether a pattern takes a scrutinee whose value is the literal `known`.
+fn arm_takes(pat: &Pat, known: Condition) -> Condition {
+  match pat {
+    | Pat::Wild(_) => Condition::Always,
+    // A bare name binds a bool literal, but against any other scrutinee it may name a constant or a unit
+    // variant such as `None`.
+    | Pat::Ident(syn::PatIdent { subpat: None, .. }) if known != Condition::Unknown => Condition::Always,
+    | Pat::Lit(ExprLit { lit: Lit::Bool(value), .. }) => {
+      if value.value {
+        known
+      } else {
+        cfg_not(known)
+      }
+    },
+    | Pat::Paren(inner) => arm_takes(&inner.pat, known),
+    | Pat::Reference(inner) => arm_takes(&inner.pat, known),
+    // A tuple pattern takes every value when each element does; an element's value is never known.
+    | Pat::Tuple(tuple) => {
+      tuple.elems.iter().fold(Condition::Always, |acc, p| cfg_all(acc, arm_takes(p, Condition::Unknown)))
+    },
+    | Pat::Or(or) => or.cases.iter().fold(Condition::Never, |acc, case| cfg_any(acc, arm_takes(case, known))),
+    | _ => Condition::Unknown,
+  }
+}
+
 #[derive(Default)]
 struct Index<'a> {
-  negative:    bool,
-  functions:   BTreeMap<String, Option<&'a ItemFn>>,
-  bindings:    BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
-  renamed:     BTreeSet<String>,
-  item_macros: BTreeMap<String, Option<Macros>>,
+  negative:       bool,
+  /// An item whose `cfg` is not known true names nothing, like a name defined twice. The imported
+  /// route scans this index (#1435).
+  strict:         bool,
+  functions:      BTreeMap<String, Option<&'a ItemFn>>,
+  bindings:       BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
+  renamed:        BTreeSet<String>,
+  item_macros:    BTreeMap<String, Option<Macros>>,
+  runner_configs: BTreeSet<String>,
+  run_test:       bool,
+}
+
+fn runner_imports(tree: &UseTree, prefix: &[&str], index: &mut Index<'_>) {
+  match tree {
+    | UseTree::Path(path) if prefix.first().is_some_and(|part| path.ident == *part) => {
+      runner_imports(&path.tree, &prefix[1..], index);
+    },
+    | UseTree::Group(group) => group.items.iter().for_each(|item| runner_imports(item, prefix, index)),
+    | UseTree::Name(name) if prefix.is_empty() && name.ident == "run_test" => index.run_test = true,
+    | UseTree::Name(name) if prefix.is_empty() && name.ident == "Config" => {
+      index.runner_configs.insert(name.ident.to_string());
+    },
+    | UseTree::Rename(rename) if prefix.is_empty() && rename.ident == "Config" => {
+      index.runner_configs.insert(rename.rename.to_string());
+    },
+    | _ => {},
+  }
 }
 
 fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
@@ -293,15 +344,32 @@ fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
   }
 }
 
+fn binds_quint_root(tree: &UseTree, parent_is_quint_connect: bool) -> bool {
+  match tree {
+    | UseTree::Path(path) => binds_quint_root(&path.tree, path.ident == "quint_connect"),
+    | UseTree::Group(group) => group.items.iter().any(|item| binds_quint_root(item, parent_is_quint_connect)),
+    | UseTree::Name(name) => name.ident == "quint_connect" || (name.ident == "self" && parent_is_quint_connect),
+    | UseTree::Rename(rename) => rename.rename == "quint_connect",
+    | UseTree::Glob(_) => false,
+  }
+}
+
 impl<'a> Index<'a> {
   fn collect(&mut self, items: &'a [Item]) {
     let mut macros = Macros::default();
     macros.extend_imports(items);
+    let local_quint = items.iter().filter(|item| reach::compiled(reach::item_attrs(item))).any(|item| match item {
+      | Item::Mod(m) => m.ident == "quint_connect",
+      | Item::Use(u) => binds_quint_root(&u.tree, false),
+      | Item::ExternCrate(c) => c.rename.as_ref().is_some_and(|(_, name)| name == "quint_connect"),
+      | _ => false,
+    });
     for item in items.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
+      let undecided = self.strict && reach::cfg(reach::item_attrs(item)) != Condition::Always;
       match item {
         | Item::Fn(f) => {
           let name = f.sig.ident.to_string();
-          if self.functions.contains_key(&name) {
+          if undecided || self.functions.contains_key(&name) {
             self.functions.insert(name.clone(), None);
             self.item_macros.insert(name, None);
           } else {
@@ -309,17 +377,22 @@ impl<'a> Index<'a> {
             self.item_macros.insert(name, Some(macros.clone()));
           }
         },
-        | Item::Use(u) => renames(&u.tree, &mut self.renamed),
-        | Item::Const(c) => self.bind(c.ident.to_string(), (&c.expr, runner::string_const(c)), &macros),
-        | Item::Static(s) => self.bind(s.ident.to_string(), (&s.expr, None), &macros),
+        | Item::Use(u) => {
+          renames(&u.tree, &mut self.renamed);
+          if (!local_quint || u.leading_colon.is_some()) && reach::cfg(&u.attrs) == Condition::Always {
+            runner_imports(&u.tree, &["quint_connect", "runner"], self);
+          }
+        },
+        | Item::Const(c) => self.bind(c.ident.to_string(), (&c.expr, runner::string_const(c)), &macros, undecided),
+        | Item::Static(s) => self.bind(s.ident.to_string(), (&s.expr, None), &macros, undecided),
         | _ => {},
       }
       macros.define_macro(item);
     }
   }
 
-  fn bind(&mut self, name: String, binding: (&'a Expr, Option<&'a LitStr>), macros: &Macros) {
-    if self.bindings.contains_key(&name) {
+  fn bind(&mut self, name: String, binding: (&'a Expr, Option<&'a LitStr>), macros: &Macros, undecided: bool) {
+    if undecided || self.bindings.contains_key(&name) {
       self.bindings.insert(name.clone(), None);
       self.item_macros.insert(name, None);
     } else {
@@ -345,8 +418,17 @@ impl<'a> Index<'a> {
     }
   }
 
-  fn loaded(&self, name: &str, context: Context, base: &Path, target: &Path) -> bool {
+  fn loaded(&self, strict: &Index<'_>, name: &str, context: Context, base: &Path, target: &Path) -> bool {
     let Ok(target) = target.canonicalize() else { return false };
+    self.scan(name, context, base, &target, false)
+      || (context == Context::Quint
+        && strict.run_test
+        && !strict.runner_configs.is_empty()
+        && strict.scan(name, context, base, &target, true))
+  }
+
+  // Keep the two sets of config bindings separate. An imported config requires a checked call.
+  fn scan(&self, name: &str, context: Context, base: &Path, target: &Path, imported: bool) -> bool {
     let mut seen = BTreeSet::new();
     let mut pending = vec![(name.to_owned(), false)];
     while let Some((key, binding)) = pending.pop() {
@@ -357,18 +439,22 @@ impl<'a> Index<'a> {
       let mut scan = Scan {
         context,
         base,
-        target: &target,
+        target,
         index: self,
         pending: &mut pending,
         locals: Vec::new(),
         macros: vec![macros],
         found: false,
+        imported,
       };
       if binding {
         if let Some(Some((expr, _))) = self.bindings.get(&key) {
           scan.visit_expr(expr);
         }
       } else if let Some(Some(f)) = self.functions.get(&key) {
+        if imported && (f.sig.asyncness.is_some() || reach::cfg(&f.attrs) != Condition::Always) {
+          continue;
+        }
         if key == name {
           if let Some(attr) = f.attrs.iter().find(|a| a.path().segments.last().is_some_and(|s| s.ident == "quint_test"))
           {
@@ -411,14 +497,15 @@ struct Scope {
 }
 
 struct Scan<'a> {
-  context: Context,
-  base:    &'a Path,
-  target:  &'a Path,
-  index:   &'a Index<'a>,
-  pending: &'a mut Vec<(String, bool)>,
-  locals:  Vec<Scope>,
-  macros:  Vec<Macros>,
-  found:   bool,
+  context:  Context,
+  base:     &'a Path,
+  target:   &'a Path,
+  index:    &'a Index<'a>,
+  pending:  &'a mut Vec<(String, bool)>,
+  locals:   Vec<Scope>,
+  macros:   Vec<Macros>,
+  found:    bool,
+  imported: bool,
 }
 
 impl Scan<'_> {
@@ -460,7 +547,14 @@ impl Scan<'_> {
         self.visit_expr(&expr);
       }
     } else {
-      let function = scope.functions.get(&name).filter(|_| scope.visited.insert(name.clone())).cloned().flatten();
+      let imported = self.imported;
+      let function = scope
+        .functions
+        .get(&name)
+        .filter(|_| scope.visited.insert(name.clone()))
+        .cloned()
+        .flatten()
+        .filter(|f| !imported || (f.sig.asyncness.is_none() && reach::cfg(&f.attrs) == Condition::Always));
       let macros = scope.function_macros.get(&name).and_then(Option::as_ref).cloned();
       if let Some(f) = function {
         let mut args = Scope::default();
@@ -535,14 +629,17 @@ impl Scope {
     self.configs.insert(name, config);
   }
 
-  fn block(block: &Block, macros: &Macros) -> Self {
+  /// With `strict`, an item whose `cfg` is not known true names nothing in the block, like a name
+  /// defined twice (#1435).
+  fn block(block: &Block, macros: &Macros, strict: bool) -> Self {
     let mut locals = Scope::default();
     let mut macros = macros.clone();
     for stmt in block.stmts.iter().filter(|stmt| statement_runs(reach::statement_cfg(stmt), false)) {
+      let undecided = strict && reach::statement_cfg(stmt) != Condition::Always;
       let (name, expr, string) = match stmt {
         | Stmt::Item(Item::Fn(f)) => {
           let name = f.sig.ident.to_string();
-          if locals.functions.contains_key(&name) {
+          if undecided || locals.functions.contains_key(&name) {
             locals.functions.insert(name.clone(), None);
             locals.function_macros.insert(name, None);
           } else {
@@ -564,8 +661,8 @@ impl Scope {
           continue;
         },
       };
-      if let Some(slot) = locals.items.get_mut(&name.to_string()) {
-        *slot = None;
+      if undecided || locals.items.contains_key(&name.to_string()) {
+        locals.items.insert(name.to_string(), None);
         locals.strings.remove(&name.to_string());
         continue;
       }
@@ -579,17 +676,70 @@ impl Scope {
 }
 
 impl<'ast> Visit<'ast> for Scan<'_> {
+  fn visit_expr(&mut self, expr: &'ast Expr) {
+    if !self.imported || reach::cfg(reach::expr_attrs(expr)) == Condition::Always {
+      visit::visit_expr(self, expr);
+    }
+  }
+
+  fn visit_expr_binary(&mut self, expr: &'ast ExprBinary) {
+    if self.imported {
+      let right_runs = match &expr.op {
+        | BinOp::And(_) => branch_runs(reach::condition(&expr.left, self.macros()), true),
+        | BinOp::Or(_) => branch_runs(reach::condition(&expr.left, self.macros()), false),
+        | _ => true,
+      };
+      if !right_runs {
+        self.visit_expr(&expr.left);
+        return;
+      }
+    }
+    visit::visit_expr_binary(self, expr);
+  }
+
+  fn visit_expr_match(&mut self, expr: &'ast ExprMatch) {
+    if !self.imported {
+      visit::visit_expr_match(self, expr);
+      return;
+    }
+    let known = reach::condition(&expr.expr, self.macros());
+    self.visit_expr(&expr.expr);
+    // An arm runs like a statement: its `cfg` decides whether it exists, and an earlier arm that always
+    // takes the scrutinee ends the match like a diverging statement ends a block.
+    let mut settled = false;
+    for arm in &expr.arms {
+      let guard = arm.guard.as_ref().map_or(Condition::Always, |(_, guard)| reach::condition(guard, self.macros()));
+      let takes = cfg_all(cfg_all(reach::cfg(&arm.attrs), arm_takes(&arm.pat, known)), guard);
+      if statement_runs(takes, settled) {
+        self.visit_arm(arm);
+      }
+      settled |= block_halts(takes, true);
+    }
+  }
+
+  fn visit_field_value(&mut self, field: &'ast syn::FieldValue) {
+    if !self.imported || reach::cfg(&field.attrs) == Condition::Always {
+      visit::visit_field_value(self, field);
+    }
+  }
+
   fn visit_block(&mut self, block: &'ast Block) {
     let mut macros = self.macros().clone();
     macros.extend_block_imports(block);
     // Keep block items separate from sequential let bindings at their use sites.
-    self.locals.push(Scope::block(block, &macros));
+    self.locals.push(Scope::block(block, &macros, self.imported));
     self.locals.push(Scope::default());
     self.macros.push(macros);
     let mut diverged = false;
     for stmt in &block.stmts {
       let cfg = reach::statement_cfg(stmt);
       if !statement_runs(cfg, diverged) {
+        continue;
+      }
+      if self.imported && cfg == Condition::Unknown {
+        if let Stmt::Local(local) = stmt {
+          self.visit_pat(&local.pat);
+        }
         continue;
       }
       if let Stmt::Expr(Expr::Closure(_), Some(_)) = stmt {
@@ -599,7 +749,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       }
       self.visit_stmt(stmt);
       self.macros_mut().define_stmt(stmt);
-      diverged |= block_halts(cfg, reach::diverges(stmt, self.macros()));
+      let exits = reach::diverges(stmt, self.macros()) || self.imported && reach::branches_exit(stmt, self.macros());
+      diverged |= block_halts(cfg, exits);
     }
     self.macros.pop();
     self.locals.pop();
@@ -642,13 +793,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   }
 
   fn visit_expr_closure(&mut self, expr: &'ast syn::ExprClosure) {
+    if self.imported {
+      return;
+    }
     self.locals.push(Scope::default());
     visit::visit_expr_closure(self, expr);
     self.locals.pop();
   }
 
   fn visit_arm(&mut self, arm: &'ast syn::Arm) {
-    if !reach::compiled(&arm.attrs) {
+    if !reach::compiled(&arm.attrs) || self.imported && reach::cfg(&arm.attrs) != Condition::Always {
       return;
     }
     self.locals.push(Scope::default());
@@ -706,6 +860,33 @@ impl<'ast> Visit<'ast> for Scan<'_> {
 
   fn visit_item(&mut self, _: &'ast Item) {}
 
+  fn visit_expr_async(&mut self, expr: &'ast syn::ExprAsync) {
+    if !self.imported {
+      visit::visit_expr_async(self, expr);
+    }
+  }
+
+  fn visit_expr_method_call(&mut self, method: &'ast syn::ExprMethodCall) {
+    if self.imported {
+      if let Expr::Call(call) = unparen(&method.receiver) {
+        let runner = matches!(call.func.as_ref(), Expr::Path(path) if path.path.is_ident("run_test"))
+          && self.binding("run_test").is_none()
+          && matches!(self.index.callee("run_test"), Callee::Support);
+        let checked = matches!(
+          (method.method.to_string().as_str(), method.args.len()),
+          ("unwrap" | "unwrap_err", 0) | ("expect" | "expect_err", 1)
+        );
+        if reach::cfg(&call.attrs) == Condition::Always
+          && call.args.len() == 2
+          && call.args.iter().all(|arg| reach::cfg(reach::expr_attrs(arg)) == Condition::Always)
+        {
+          self.found |= imported_run(self.config_matches_target(&call.args[1]), runner, checked);
+        }
+      }
+    }
+    visit::visit_expr_method_call(self, method);
+  }
+
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
     if let Expr::Path(path) = call.func.as_ref() {
       let Some(segment) = path.path.segments.last() else { return };
@@ -718,6 +899,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
           visit::visit_expr_call(self, call);
           return;
         }
+      }
+      if self.imported {
+        visit::visit_expr_call(self, call);
+        return;
       }
       if name == "write" && path.path.segments.iter().rev().nth(1).is_some_and(|s| s.ident == "fs") {
         self.track_copy(call);
@@ -759,7 +944,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   }
 
   fn visit_macro(&mut self, mac: &'ast Macro) {
-    if mac.path.segments.last().is_some_and(|s| s.ident == "stringify") {
+    if self.imported || mac.path.segments.last().is_some_and(|s| s.ident == "stringify") {
       return;
     }
     let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else {

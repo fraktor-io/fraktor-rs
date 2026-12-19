@@ -1,8 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Read what the syntax alone says about whether code runs: `cfg` predicates, literal
 //! conditions and statements after a diverging one (#1329).
-use syn::{punctuated::Punctuated, Attribute, Expr, ExprLit, Item, Lit, Macro, Meta, Stmt, Token};
-use trace_read_domain::{builtin_macro, cfg_all, cfg_any, cfg_not, statement_runs, Condition};
+use syn::{punctuated::Punctuated, Attribute, Block, Expr, ExprLit, Item, Lit, Macro, Meta, Stmt, Token};
+use trace_read_domain::{
+  block_halts, branch_runs, builtin_macro, cfg_all, cfg_any, cfg_not, statement_runs, Condition,
+};
 
 use super::Macros;
 
@@ -38,7 +40,7 @@ fn names_cfg(tokens: proc_macro2::TokenStream) -> bool {
 }
 
 /// `cfg_attr` that can expand to a `cfg` makes the statement's compilation unknown.
-fn cfg(attrs: &[Attribute]) -> Condition {
+pub(super) fn cfg(attrs: &[Attribute]) -> Condition {
   attrs.iter().fold(Condition::Always, |acc, attr| {
     let value = match &attr.meta {
       | Meta::List(list) if attr.path().is_ident("cfg") => cfg_tokens(&list.tokens),
@@ -66,7 +68,7 @@ pub(super) fn item_attrs(item: &Item) -> &[Attribute] {
   }
 }
 
-fn expr_attrs(expr: &Expr) -> &[Attribute] {
+pub(super) fn expr_attrs(expr: &Expr) -> &[Attribute] {
   match expr {
     | Expr::Array(e) => &e.attrs,
     | Expr::Assign(e) => &e.attrs,
@@ -134,6 +136,33 @@ pub(super) fn diverges(stmt: &Stmt, macros: &Macros) -> bool {
     | Stmt::Macro(mac) => diverging_macro(&mac.mac, macros),
     | _ => false,
   }
+}
+
+fn block_exits(block: &Block, macros: &Macros) -> bool {
+  block.stmts.iter().any(|stmt| block_halts(statement_cfg(stmt), diverges(stmt, macros) || branches_exit(stmt, macros)))
+}
+
+fn expression_exits(expr: &Expr, macros: &Macros) -> bool {
+  match expr {
+    | Expr::Block(block) if block.label.is_none() => block_exits(&block.block, macros),
+    | Expr::Paren(paren) => expression_exits(&paren.expr, macros),
+    | Expr::Return(_) => true,
+    // A match exits when every arm it can compile exits.
+    | Expr::Match(m) => {
+      let mut arms = m.arms.iter().filter(|arm| cfg(&arm.attrs) != Condition::Never).peekable();
+      arms.peek().is_some() && arms.all(|arm| expression_exits(&arm.body, macros))
+    },
+    | Expr::If(branch) => {
+      let known = condition(&branch.cond, macros);
+      (!branch_runs(known, true) || block_exits(&branch.then_branch, macros))
+        && (!branch_runs(known, false) || branch.else_branch.as_ref().is_some_and(|(_, e)| expression_exits(e, macros)))
+    },
+    | _ => false,
+  }
+}
+
+pub(super) fn branches_exit(stmt: &Stmt, macros: &Macros) -> bool {
+  matches!(stmt, Stmt::Expr(expr, _) if expression_exits(expr, macros))
 }
 
 /// A literal `true` or `false`, or `cfg!(..)`, decides an `if` or `while` before it runs.
