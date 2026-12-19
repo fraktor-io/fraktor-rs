@@ -30,7 +30,7 @@
   丸ごと許す。旧 lint は rustc がコンパイルしたファイルだけを見ていたので、テストをビルドしない実行ではこれらのファイルを見ていなかった。
   またインラインの `#[cfg(test)] mod tests { ... }` は旧 lint でも許されていた。この例外が無いと、
   `<module>/tests.rs` に置くテスト（tests-location の規約）がすべて違反になる。親は `<dir>.rs`、`<dir>/mod.rs`、
-  `src` 直下なら `lib.rs` か `main.rs` を探す。ファイル直下の `mod` 宣言だけを見る
+  `src` 直下なら `lib.rs` か `main.rs` を探す。この段ではファイル直下の `mod` 宣言だけを見る（インラインの mod の中は下記）
 - 同じ例外を、sibling test hook にも適用した。`<module>_test.rs` は、隣の `<module>.rs` にある
   `#[cfg(test)] #[path = "<module>_test.rs"] mod tests;` で宣言されていれば丸ごと許す。tests-location が求める形が
   これなので、テストファイルはふつう自分の名前では宣言されない。`cfg(test)` の無い `#[path]` 宣言は例外にしない
@@ -38,6 +38,16 @@
   `#[path]` で読むファイルは、mod.rs と同じに、宣言した子を自分のディレクトリから読む。単体試験のファイルが MBT
   （`<name>_mbt_test.rs`）や補助のモジュールをこの形で宣言する。親の `<dir>.rs` に宣言が無いときだけ、同じディレクトリの
   `*_test.rs` のうち sibling test hook で読まれるものを探す。名前が `_test.rs` で終わるだけのファイルは例外にしない
+- インラインの mod の中の `mod <name>;`（`mod stage4a { mod x; }`）も、同じ例外の鎖でたどる（#1780）。上の 2 つで宣言が
+  見つからないときだけ、祖先のディレクトリのモジュールファイル（`<dir>.rs`、`<dir>/mod.rs`、`src` 直下の `lib.rs` か `main.rs`、
+  sibling test hook で読まれる `*_test.rs`）から前向きにたどり、ネストしたインラインの mod と `#[path]` を rustc と同じに解決する
+  （`#[path]` は、ファイル直下ではそのファイルのディレクトリから、インラインの mod の中ではその mod のディレクトリから読む）。
+  `cfg(test)` は `mod <name>;` の側、囲むインラインの mod の側、インラインの mod の `#![cfg(test)]` のどれに付いても例外になる
+- 鎖の途中で宣言するファイル自身に `#![cfg(test)]` があるときも、そこから先を丸ごと許す（#1780）
+- この前向きの解決は、ファイル直下の `#[path]` 付きの `mod x;` も読む。sibling test hook で読む `*_test.rs` の
+  `#[cfg(test)]` の鎖の下にある `#[path = "dir/x.rs"] mod x;` の `x.rs` も例外になる（#1780 より前は、名前で照合する段が
+  `#[path]` 付きの宣言を飛ばしていたので違反になっていた）
+- `#[path]` の値は正規化しない。`../` を含む `#[path]` で読むファイルは宣言が見つからず、違反のまま残る（安全な側に倒れる）
 - 旧 lint が `#[allow(cfg_std_forbid)]` を見たとき、その属性以降を囲むアイテムの終わりまで許していた挙動は写さない（下記）
 - lint レベルの近似で拾えないもの：`Cargo.toml` の `[lints]`、`RUSTFLAGS` や dylint の設定、`#![cfg_attr(..., deny(cfg_std_forbid))]`、
   親モジュールの `#[deny(cfg_std_forbid)] mod x;`、アイテムの外側属性の `#[deny]`。どれも 1 ファイルの構文からは決まらない

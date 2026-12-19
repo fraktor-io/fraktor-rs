@@ -6,6 +6,7 @@ use std::{
 
 use syn::{
   AttrStyle, Attribute, Expr, Item, ItemUse, Lit, Meta, MetaList, UseTree,
+  ext::IdentExt,
   visit::{self, Visit},
 };
 
@@ -165,12 +166,18 @@ fn attr_enables_lint(attr: &Attribute) -> bool {
 fn declared_only_for_tests(path: &Path, workspace: &Workspace) -> bool {
   let mut current = path.to_path_buf();
   while let Some((declaring_file, under_cfg_test)) = declaration_of(&current, workspace) {
-    if under_cfg_test {
+    if under_cfg_test || file_is_cfg_test(&declaring_file, workspace) {
       return true;
     }
     current = declaring_file;
   }
   false
+}
+
+/// Whether the file has `#![cfg(test)]`, which removes it and every module it
+/// declares from a build without tests.
+fn file_is_cfg_test(path: &Path, workspace: &Workspace) -> bool {
+  workspace.source(path).is_some_and(|source| source.ast().is_some_and(|ast| ast.attrs.iter().any(attr_is_cfg_test)))
 }
 
 /// The file that declares the module in `path`, and whether that declaration
@@ -179,7 +186,102 @@ fn declaration_of(path: &Path, workspace: &Workspace) -> Option<(PathBuf, bool)>
   if let Some(hook) = sibling_test_hook(path, workspace) {
     return Some(hook);
   }
-  declaration_in_parent(path, workspace).or_else(|| declaration_in_test_file(path, workspace))
+  declaration_in_parent(path, workspace)
+    .or_else(|| declaration_in_test_file(path, workspace))
+    .or_else(|| declaration_through_inline_modules(path, workspace))
+}
+
+/// The declaration of the module in `path` by a module file of an ancestor
+/// directory, resolved forward from that file through its inline modules
+/// (`mod stage { mod x; }`) and `#[path]` attributes (#1780).
+///
+/// The declaration is under `cfg(test)` when the `mod x;` item or any inline
+/// module around it is. An inline module's `#![cfg(test)]` is in its `attrs`.
+fn declaration_through_inline_modules(path: &Path, workspace: &Workspace) -> Option<(PathBuf, bool)> {
+  for children in path.ancestors().skip(1) {
+    for (file, scope) in module_files_with_children_in(children, workspace) {
+      if file.path() == path {
+        continue;
+      }
+      if let Some(under_cfg_test) = file.ast().and_then(|ast| scope.find(&ast.items, path, false)) {
+        return Some((file.path().to_path_buf(), under_cfg_test));
+      }
+    }
+    if children.file_name().is_some_and(|name| name == "src") {
+      break;
+    }
+  }
+  None
+}
+
+/// The module files whose `mod x;` items read `x` from `children`: the
+/// non-mod-rs `<children>.rs`, `<children>/mod.rs`, the crate root when
+/// `children` is `src`, and the `*_test.rs` files loaded by a sibling test hook.
+fn module_files_with_children_in(children: &Path, workspace: &Workspace) -> Vec<(Rc<SourceFile>, ModuleScope)> {
+  let own = |file: PathBuf| (file, ModuleScope { dir: children.to_path_buf(), children: children.to_path_buf() });
+  let mut files = Vec::new();
+  if let Some(parent) = children.parent() {
+    files.push((
+      children.with_extension("rs"),
+      ModuleScope { dir: parent.to_path_buf(), children: children.to_path_buf() },
+    ));
+  }
+  files.push(own(children.join("mod.rs")));
+  if children.file_name().is_some_and(|name| name == "src") {
+    files.extend(["lib.rs", "main.rs"].map(|root| own(children.join(root))));
+  }
+  let mut test_files: Vec<PathBuf> = fs::read_dir(children)
+    .into_iter()
+    .flatten()
+    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+    .filter(|file| file.to_str().is_some_and(|name| name.ends_with("_test.rs")))
+    .filter(|file| sibling_test_hook(file, workspace).is_some())
+    .collect();
+  test_files.sort();
+  files.extend(test_files.into_iter().map(own));
+  files.into_iter().filter_map(|(file, scope)| Some((workspace.source(&file)?, scope))).collect()
+}
+
+/// Where a module reads the files of its `mod x;` items, as rustc does
+/// (`rustc_expand::module`, mirrored by `ModuleDir` in module-wiring).
+struct ModuleScope {
+  /// The base of a `#[path]` on a declaration here.
+  dir: PathBuf,
+  /// Where `x.rs` and `x/mod.rs` are read from.
+  children: PathBuf,
+}
+
+impl ModuleScope {
+  /// Whether the declaration of `target` among `items`, or in an inline
+  /// module among them, is under `cfg(test)`. `None` when none declares it.
+  fn find(&self, items: &[Item], target: &Path, outer_cfg_test: bool) -> Option<bool> {
+    items.iter().find_map(|item| {
+      let Item::Mod(module) = item else {
+        return None;
+      };
+      let under_cfg_test = outer_cfg_test || module.attrs.iter().any(attr_is_cfg_test);
+      let name = module.ident.unraw().to_string();
+      let path = path_attribute(&module.attrs);
+      match &module.content {
+        | Some((_, items)) => {
+          let dir = match path {
+            | Some(path) => self.dir.join(path),
+            | None => self.children.join(name),
+          };
+          Self { dir: dir.clone(), children: dir }.find(items, target, under_cfg_test)
+        },
+        | None => {
+          let declares = match path {
+            | Some(path) => self.dir.join(path) == target,
+            | None => {
+              self.children.join(format!("{name}.rs")) == target || self.children.join(&name).join("mod.rs") == target
+            },
+          };
+          declares.then_some(under_cfg_test)
+        },
+      }
+    })
+  }
 }
 
 /// The declaration of the module in `path` in its parent module file.

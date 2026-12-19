@@ -133,3 +133,36 @@ fn ng_forbids_direct_alloc_sync_arc_in_kernel_except_sync_rs() {
   assert!(found[0].1.contains("crate::kernel::sync::{Arc, Weak}"), "{}", found[0].1);
   assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/sync.rs"), Vec::<usize>::new());
 }
+
+// `#[cfg(test)]` で読むテストファイルのインラインの `mod stage { mod x; }` が宣言した子も、試験のビルドでだけ
+// 組み込まれるので対象外（#1780）。ネストしたインラインの mod、インラインの mod の中の `#[path]`、インラインの mod
+// 自身の `#[path]`、ファイル直下の `#[path]` 付きの `mod x;` も同じ。
+#[test]
+fn ng_modules_declared_inside_inline_modules_of_a_test_file_are_exempt() {
+  for fixture in [
+    "crates/actor/src/kernel/stage/replay_mbt_test.rs",
+    "crates/actor/src/kernel/stage/deeper/nested_mbt_test.rs",
+    "crates/actor/src/kernel/stage/renamed/probe.rs",
+    "crates/actor/src/kernel/moved/leaf.rs",
+    "crates/actor/src/kernel/relocated/top.rs",
+  ] {
+    assert_eq!(lines(Layout::Ng, fixture), Vec::<usize>::new(), "{fixture}");
+  }
+}
+
+// 本番のファイルのインラインの mod が宣言した子は、cfg(test) が `mod x;` の側、インラインの mod の側、
+// インラインの mod の内側属性、宣言したファイルの内側属性のどれかに付くときだけ対象外（#1780）。
+#[test]
+fn ng_modules_declared_inside_inline_modules_follow_cfg_test_on_the_chain() {
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/plain/inline/leaf.rs"), vec![1]);
+  // cfg(test) の無い `#[path]` 宣言で読むファイルのインラインの mod も、名前が `_test.rs` で終わるだけでは例外にならない。
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/late/leaf.rs"), vec![1]);
+  for fixture in [
+    "crates/actor/src/kernel/plain/inline/gated_leaf.rs",
+    "crates/actor/src/kernel/plain/gated/leaf.rs",
+    "crates/actor/src/kernel/plain/inner_gated/leaf.rs",
+    "crates/actor/src/kernel/plain/test_only/inline/leaf.rs",
+  ] {
+    assert_eq!(lines(Layout::Ng, fixture), Vec::<usize>::new(), "{fixture}");
+  }
+}

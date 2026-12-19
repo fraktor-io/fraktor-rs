@@ -5,3 +5,7 @@ fn helper() -> Duration {
 }
 
 mod ungated_child_test;
+
+mod late {
+    mod leaf;
+}
