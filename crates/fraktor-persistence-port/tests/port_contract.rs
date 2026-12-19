@@ -19,7 +19,6 @@
 use std::{
   future::{ready, Future, Ready},
   pin::pin,
-  sync::{Arc, Mutex},
   task::{Context, Poll, Waker},
 };
 
@@ -29,14 +28,10 @@ use fraktor_persistence_port::{
     JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
   },
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
-  registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
-  PersistencePluginId, PersistencePluginRegistry, PortCompletion,
+  PersistencePluginId, PersistencePluginRegistry,
 };
-
-type Pc<T> = PortCompletion<T>;
-type Env = ReadJournalEnvelope;
-type RjErr = ReadJournalError;
 
 struct StubPlugins;
 
@@ -142,23 +137,22 @@ impl DurableStateStorePort for Offline {
 }
 
 impl ReadJournalPort for StubPlugins {
-  fn events_by_persistence_id(&self, _: &str, _: u64, _: u64, _: usize, cb: Pc<Result<Vec<Env>, RjErr>>) {
-    cb.complete(Ok(Vec::new()));
+  type EventsByIdFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
+  type EventsByTagFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
+  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
+  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
+
+  fn events_by_persistence_id<'a>(&'a self, _: &'a str, _: u64, _: u64, _: usize) -> Self::EventsByIdFuture<'a> {
+    ready(Ok(Vec::new()))
   }
-  fn events_by_tag(&self, _: &str, _: &ReadJournalOffset, _: usize, cb: Pc<Result<Vec<Env>, RjErr>>) {
-    cb.complete(Ok(Vec::new()));
+  fn events_by_tag<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::EventsByTagFuture<'a> {
+    ready(Ok(Vec::new()))
   }
-  fn persistence_ids(&self, _: Option<&str>, _: usize, cb: Pc<Result<Vec<String>, RjErr>>) {
-    cb.complete(Ok(Vec::new()));
+  fn persistence_ids<'a>(&'a self, _: Option<&'a str>, _: usize) -> Self::IdsFuture<'a> {
+    ready(Ok(Vec::new()))
   }
-  fn durable_state_changes(
-    &self,
-    _: &str,
-    _: &ReadJournalOffset,
-    _: usize,
-    cb: Pc<Result<Vec<ReadJournalChange>, RjErr>>,
-  ) {
-    cb.complete(Ok(Vec::new()));
+  fn durable_state_changes<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::ChangesFuture<'a> {
+    ready(Ok(Vec::new()))
   }
 }
 
@@ -234,18 +228,12 @@ impl PersistencePluginRegistry for StubRegistry {
   fn default_durable_state_store_id(&self) -> Option<&PersistencePluginId> {
     Some(&self.0)
   }
-  fn read_journal(&self, id: &PersistencePluginId) -> Option<&dyn ReadJournalPort> {
+  fn read_journal(&self, id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
     (id == &self.0).then_some(&self.1)
   }
   fn default_journal_id(&self) -> Option<&PersistencePluginId> {
     Some(&self.0)
   }
-}
-
-fn capture<T: Send + 'static>() -> (Arc<Mutex<Option<T>>>, PortCompletion<T>) {
-  let slot = Arc::new(Mutex::new(None));
-  let cb = Arc::clone(&slot);
-  (slot, PortCompletion::new(move |value| *cb.lock().expect("lock") = Some(value)))
 }
 
 fn immediate<F: Future>(op: F) -> F::Output {
@@ -269,7 +257,7 @@ fn plugin_id_trims_preserves_case_and_validates() {
 #[test]
 fn registry_selects_journals_and_preserves_partial_failures() {
   assert_send_sync_static::<dyn ErasedJournal>();
-  assert_send_sync_static::<dyn ReadJournalPort>();
+  assert_send_sync_static::<dyn ErasedReadJournal>();
   assert_send_sync_static::<dyn PersistencePluginRegistry>();
 
   let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
@@ -364,14 +352,21 @@ fn durable_lookup_preserves_tombstones_and_store_failures() {
 }
 
 #[test]
-fn read_journal_completes_through_a_callback() {
+fn read_journal_allows_overlapping_queries_through_shared_lookups() {
   let id = PersistencePluginId::new("fraktor.persistence.inmem").unwrap();
-  let reg = StubRegistry(id.clone(), StubPlugins, Offline);
-  let (q_slot, q_cb) = capture();
-  assert_eq!(format!("{q_cb:?}"), "PortCompletion(..)");
-  reg.read_journal(&id).expect("read").durable_state_changes("orders", &ReadJournalOffset::NoOffset, 10, q_cb);
-
-  assert!(q_slot.lock().expect("lock").take().expect("done").expect("ok").is_empty());
+  let reg: Box<dyn PersistencePluginRegistry> = Box::new(StubRegistry(id.clone(), StubPlugins, Offline));
+  assert!(reg.read_journal(&PersistencePluginId::new("missing").unwrap()).is_none());
+  let journal = reg.read_journal(&id).unwrap();
+  let offset = ReadJournalOffset::Sequence(5);
+  let key = String::from("orders");
+  let first = journal.events_by_persistence_id_erased(&key, 1, 9, 10);
+  let tags = journal.events_by_tag_erased(&key, &offset, 2);
+  let ids = journal.persistence_ids_erased(Some(&key), 1);
+  let changes = reg.read_journal(&id).unwrap().durable_state_changes_erased(&key, &offset, 10);
+  assert_eq!(immediate(changes), Ok(vec![]));
+  assert_eq!(immediate(ids), Ok(vec![]));
+  assert_eq!(immediate(tags), Ok(vec![]));
+  assert_eq!(immediate(first), Ok(vec![]));
 }
 
 #[test]

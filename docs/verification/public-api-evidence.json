@@ -1256,7 +1256,7 @@
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
-    "reason": "Read journal callback dispatch awaits kernel integration (#942). Journal, snapshot store and durable state store lookups have separate replay coverage."
+    "reason": "Plugin identifier validation and default ID selection await kernel integration (#942). Each storage lookup has separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -1276,8 +1276,13 @@
     "scope": "Drive concrete futures through pending polls, repeated or late wakes, shutdown, timeout and a single terminal result on a synchronous worker."
   },
   "persistence-read-journal-port": {
-    "exclude": "pending-issue:#951",
-    "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
+    "mbt": [
+      "persistence-read-journal-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry reads preserve bounded ranges, exclusive tag and change offsets, sorted ID pages, invalid offsets and cancellation through the kernel driver. The test plugin supplies the rows. Stream behavior is separate."
   },
   "persistence-recovery": {
     "lean": [

@@ -4039,10 +4039,8 @@ pub fn fraktor_persistence_port::PersistencePluginRegistry::default_read_journal
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_snapshot_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore>	persistence-durable-state-port
 pub fn fraktor_persistence_port::PersistencePluginRegistry::journal(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal>	persistence-journal-port
-pub fn fraktor_persistence_port::PersistencePluginRegistry::read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ReadJournalPort>	persistence-plugin-registry
+pub fn fraktor_persistence_port::PersistencePluginRegistry::read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal>	persistence-read-journal-port
 pub fn fraktor_persistence_port::PersistencePluginRegistry::snapshot_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore>	persistence-snapshot-port
-pub fn fraktor_persistence_port::PortCompletion::complete(self, value: T)	persistence-plugin-registry
-pub fn fraktor_persistence_port::PortCompletion::new<F>(callback: F) -> Self where F: FnOnce(T) + Send + 'static	persistence-plugin-registry
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::delete_object<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>) -> Self::DeleteFuture<'a>	persistence-durable-state-port
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::get_object<'a>(&'a self, persistence_id: &'a str) -> Self::GetFuture<'a>	persistence-durable-state-port
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_>	persistence-durable-state-port
@@ -4058,10 +4056,10 @@ pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>)	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>)	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>)	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids(&self, cursor: Option<&str>, limit: usize, completion: PortCompletion<Result<Vec<String>, ReadJournalError>>)	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::ChangesFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> Self::EventsByIdFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::delete_object_erased<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>) -> RegistryFuture<'a, Result<(), DurableStateError>>	persistence-durable-state-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::get_object_erased<'a>(&'a self, persistence_id: &'a str) -> RegistryFuture<'a, Result<(Option<DurableStateRecord>, u64), DurableStateError>>	persistence-durable-state-port
 pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::upsert_object_erased(&mut self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>	persistence-durable-state-port
@@ -4069,6 +4067,10 @@ pub fn fraktor_persistence_port::registry::ErasedJournal::delete_messages_to_era
 pub fn fraktor_persistence_port::registry::ErasedJournal::read_highest_sequence_nr_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> RegistryFuture<'a, Result<u64, JournalError>>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::write_messages_erased(&mut self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::durable_state_changes_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalChange>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_persistence_id_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_tag_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::persistence_ids_erased<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> RegistryFuture<'a, Result<Vec<String>, ReadJournalError>>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshot_erased<'a>(&'a mut self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshots_erased<'a>(&'a mut self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::load_snapshot_erased<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<Option<SnapshotRecord>, SnapshotError>>	persistence-snapshot-port
@@ -8417,7 +8419,6 @@ pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
-pub struct fraktor_persistence_port::PortCompletion<T>	persistence-plugin-registry
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
@@ -9068,6 +9069,7 @@ pub trait fraktor_persistence_port::journal::JournalPort: Send + Sync + 'static	
 pub trait fraktor_persistence_port::read_journal::ReadJournalPort: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::registry::ErasedDurableStateStore: Send + Sync + 'static	persistence-durable-state-port
 pub trait fraktor_persistence_port::registry::ErasedJournal: Send + Sync + 'static	persistence-journal-port
+pub trait fraktor_persistence_port::registry::ErasedReadJournal: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::registry::ErasedSnapshotStore: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
@@ -9143,6 +9145,10 @@ pub type fraktor_persistence_port::journal::JournalPort::ReplayFuture<'a>	persis
 pub type fraktor_persistence_port::journal::JournalPort::WriteFuture<'a>	persistence-journal-port
 pub type fraktor_persistence_port::journal::ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>	persistence-journal-port
 pub type fraktor_persistence_port::journal::WriteResult = Result<Vec<Result<(), JournalError>>, JournalError>	persistence-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::ChangesFuture<'a>	persistence-read-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::EventsByIdFuture<'a>	persistence-read-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::EventsByTagFuture<'a>	persistence-read-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::IdsFuture<'a>	persistence-read-journal-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteManyFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::LoadFuture<'a>	persistence-snapshot-port
