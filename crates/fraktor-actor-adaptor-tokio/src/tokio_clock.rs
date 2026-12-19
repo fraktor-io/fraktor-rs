@@ -23,7 +23,7 @@ use tokio::runtime::Handle;
 use tokio::time::Instant;
 
 #[cfg(test)]
-#[path = "time_test.rs"]
+#[path = "tokio_clock_test.rs"]
 mod tests;
 
 /// Reports monotonic time from the clock of one tokio runtime.

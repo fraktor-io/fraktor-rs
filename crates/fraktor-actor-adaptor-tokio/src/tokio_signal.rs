@@ -25,7 +25,7 @@ use tokio::sync::Notify;
 use crate::wait::{block_until, deadline_after};
 
 #[cfg(test)]
-#[path = "dispatch_test.rs"]
+#[path = "tokio_signal_test.rs"]
 mod tests;
 
 /// A [`WakeSignal`] whose waiter sleeps on a tokio [`Notify`].

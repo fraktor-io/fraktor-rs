@@ -35,7 +35,7 @@ use crate::{
 };
 
 #[cfg(test)]
-#[path = "boundary_test.rs"]
+#[path = "tokio_channel_test.rs"]
 mod tests;
 
 /// Carries values over a tokio unbounded queue, without looking inside them.
