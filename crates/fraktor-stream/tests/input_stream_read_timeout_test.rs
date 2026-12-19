@@ -17,7 +17,11 @@
 //! The read timeouts of `StreamConverters.asInputStream` (`InputStreamSinkStage.scala:171-175`,
 //! `:229-235`): a read gives up with the message of the wait it timed out in.
 
-use std::time::Duration;
+use std::{
+  sync::mpsc::{self, RecvTimeoutError},
+  thread,
+  time::Duration,
+};
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::StreamConverters;
@@ -54,4 +58,28 @@ fn a_read_before_the_stage_starts_times_out_waiting_for_initialized() {
   let error = stream.read_byte().unwrap_err();
   assert_eq!(error.to_string(), format!("Timeout after {timeout:?} waiting for Initialized message from stage"));
   drop(logic);
+}
+
+#[test]
+fn maximum_timeout_reads_data_then_eof() {
+  let sink = StreamConverters::as_input_stream_with(Duration::MAX);
+  let (mut probe, mut stream) =
+    LinearStreamProbe::<ByteString, ByteString>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
+  probe.send_next(ByteString::from_array(&[42], 0, 1));
+  probe.send_complete();
+  assert_eq!(stream.read_byte().unwrap(), Some(42));
+  assert_eq!(stream.read_byte().unwrap(), None);
+}
+
+#[test]
+fn maximum_timeout_waits_for_data() {
+  let sink = StreamConverters::as_input_stream_with(Duration::MAX);
+  let (mut probe, mut stream) =
+    LinearStreamProbe::<ByteString, ByteString>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
+  let (send, receive) = mpsc::channel();
+  let reader = thread::spawn(move || send.send(stream.read_byte().unwrap()).unwrap());
+  assert_eq!(receive.recv_timeout(read_timeout()), Err(RecvTimeoutError::Timeout));
+  probe.send_next(ByteString::from_array(&[42], 0, 1));
+  assert_eq!(receive.recv_timeout(TestTime::dilated(Duration::from_secs(2))).unwrap(), Some(42));
+  reader.join().unwrap();
 }

@@ -76,6 +76,7 @@ impl Adapter {
     let env = MaterializationEnv::empty();
     let cx = CreateContext::new(&attrs, &env);
     let sink = match run {
+      | "inputStreamReadsChunksTest" => StreamConverters::as_input_stream_with(Duration::MAX),
       | "inputStreamCapacityAfterInitTest" | "inputStreamAckWithoutCapacityTest" => {
         StreamConverters::as_input_stream_with(timeout())
       },
