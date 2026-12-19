@@ -6,7 +6,7 @@
 
 ## 最初のタスク（#1571）
 
-`check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行する。`xtask check-workflows` は、ルートの固定タスク、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/WorkflowsPolicy.lean` の `fixed_makers_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
+`check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行し、line count ワークフローの手順は `makers ci-line-count` と `makers ci-line-count-badges` を実行する。`xtask check-workflows` は、`cargo_make::TASKS` の審査済みルートタスク、`cargo_make::STEPS` の変換済み手順、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/WorkflowsPolicy.lean` の `fixed_cargo_make_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
 
 手元では `makers` 0.37.24 が検索パスにある状態で、リポジトリのルートから実行する。取得先には毎回新しいディレクトリを使う。GitHub Actions ではランナーがディレクトリとパスの記録先を用意する。
 

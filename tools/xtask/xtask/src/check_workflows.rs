@@ -30,8 +30,8 @@ use workflows_domain::{
 
 type Check = Result<(), Box<dyn Error>>;
 
+mod cargo_make;
 mod claude_review;
-mod makers;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn workflow_inputs_changed() -> Option<bool> {
@@ -291,7 +291,7 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   if matches!(kind, Layout::B2) {
-    makers::validate(&ci)?;
+    cargo_make::validate(&ci)?;
   }
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
