@@ -142,6 +142,8 @@ class BaseCandidates(unittest.TestCase):
             [2, 5],
         )
         self.assertEqual(base_candidates([pr(1, in_queue=True), pr(2)], stage=SERIAL), [])
+        self.assertEqual(base_candidates([pr(1), pr(2, checks=PENDING)], stage=PARALLEL), [])
+        self.assertEqual(base_candidates([pr(1), pr(2, checks=PENDING)], stage=PARALLEL, queue_enabled=False), [1])
 
 
 class Parallel(unittest.TestCase):
@@ -171,6 +173,22 @@ class Parallel(unittest.TestCase):
 
     def test_a_green_mergeable_pr_behind_main_is_armed_because_its_merge_group_tests_it_on_main(self):
         self.assertEqual(acts(pr(1, current=False), stage=PARALLEL), [("arm", 1)])
+
+    def test_a_pr_behind_main_is_not_armed_when_the_merge_queue_is_disabled(self):
+        decision = decide([pr(1), pr(2, current=False)], queue_enabled=False)
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("arm", 1)])
+        self.assertIn("#2 skipped: behind main and the merge queue is disabled", decision.waits)
+        behind = decide([pr(1, current=False)], queue_enabled=False)
+        self.assertEqual(behind.actions, ())
+        self.assertIn("#1 skipped: behind main and the merge queue is disabled", behind.waits)
+
+    def test_an_old_ejection_is_not_used_when_the_merge_queue_is_disabled(self):
+        pulls = [pr(1, current=False, ejected_at="2026-12-15T08:00:00Z", ejected_label=True)]
+        decision = decide(pulls, queue_enabled=False)
+        self.assertEqual([(a.kind, a.pr) for a in decision.actions], [("unlabel_ejected", 1)])
+        self.assertIn("#1 skipped: behind main and the merge queue is disabled", decision.waits)
+        armed = decide([pr(1, ejected_at="2026-12-15T08:00:00Z", ejected_label=True)], queue_enabled=False)
+        self.assertEqual([(a.kind, a.pr) for a in armed.actions], [("arm", 1), ("unlabel_ejected", 1)])
 
     def test_a_pr_not_ready_on_github_is_not_armed(self):
         pulls = [pr(2, mergeable="UNKNOWN"), pr(3, merge_state="BLOCKED"), pr(4)]
@@ -393,6 +411,23 @@ class AdaptorRequiredNames(unittest.TestCase):
         (call,) = [args for args in fake.calls if self.RULES in " ".join(args)]
         self.assertIn("--paginate", call)
         self.assertIn("--slurp", call)
+
+
+class AdaptorProtectionState(AdaptorRequiredNames):
+    def state(self, classic, rules):
+        return io.protection_state(FakeGh({self.CLASSIC: classic, self.RULES: rules}), REPO)
+
+    def test_an_active_merge_queue_rule_is_read_alongside_required_checks(self):
+        self.assertEqual(
+            self.state(["CI Gate"], [[{"type": "merge_queue", "parameters": {}}], [status_rule("Lean Gate")]]),
+            ({"CI Gate", "Lean Gate"}, True),
+        )
+        self.assertEqual(self.state(sorted(REQUIRED), [[]]), (REQUIRED, False))
+        self.assertEqual(self.state([], [[status_rule(*sorted(REQUIRED))]]), (REQUIRED, False))
+
+    def test_malformed_rules_still_fail_closed(self):
+        with self.assertRaises(RuntimeError):
+            self.state(sorted(REQUIRED), [[{"type": "merge_queue"}, "bad"]])
 
 
 class AdaptorRequiredChecks(unittest.TestCase):
@@ -687,7 +722,7 @@ class AdaptorReadLine(unittest.TestCase):
                 "pullRequests(states:OPEN": page(nodes[:2], after="c1"),
                 "p1:pullRequest": {"data": {"repository": {"p1": p1, "p2": p2}}},
                 f"{REPO}/branches/main": sorted(REQUIRED),
-                f"{REPO}/rules/branches/main": [[]],
+                f"{REPO}/rules/branches/main": [[{"type": "merge_queue", "parameters": {}}]],
                 "commits/main": {"sha": "m" * 40},
                 "compare/": {"behind_by": 0},
             }
@@ -895,6 +930,18 @@ class AdaptorReadLine(unittest.TestCase):
         decision = decide(line.pulls, line.queued_outside, stage=SERIAL)
         self.assertEqual(decision.actions, ())
         self.assertIn("#4", decision.waits[0])
+
+    def test_a_disabled_merge_queue_reads_main_before_arming(self):
+        fake = self.fake()
+        fake.routes[f"{REPO}/rules/branches/main"] = [[]]
+        fake.routes["compare/"] = {"behind_by": 3}
+        line = io.read_line(fake, REPO)
+        self.assertFalse(line.queue_enabled)
+        self.assertFalse(line.pulls[0].current)
+        decision = decide(line.pulls, line.queued_outside, stage=PARALLEL, queue_enabled=line.queue_enabled)
+        self.assertEqual(decision.actions, ())
+        self.assertIn("#1 skipped: behind main and the merge queue is disabled", decision.waits)
+        self.assertTrue(any("compare/" in " ".join(args) for args in fake.calls))
 
     def test_a_fork_pr_in_the_merge_queue_does_not_stop_the_line_in_stage_2(self):
         fake = self.fake(fork_queued=True)
@@ -1241,7 +1288,7 @@ class AdaptorOverlaps(unittest.TestCase):
                     }
                 },
                 f"{REPO}/branches/main": sorted(REQUIRED),
-                f"{REPO}/rules/branches/main": [[]],
+                f"{REPO}/rules/branches/main": [[{"type": "merge_queue", "parameters": {}}]],
                 "pulls/1/files": Raw("src/a.rs\nsrc/b.rs\n"),
                 "pulls/2/files": Raw("src/b.rs\nsrc/c.rs\n"),
                 "pulls/3/files": Raw("src/a.rs\n"),
