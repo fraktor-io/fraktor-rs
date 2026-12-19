@@ -13,9 +13,18 @@ use serde_json::{json, Value};
 use crate::{block, graph, Run};
 
 const SPEC: &str = "../specs/pr_readiness_merge_group.qnt";
-const ACTIONS: [&str; 6] =
-  ["invalidEvent", "unreadableEvidence", "clearQueued", "settledQueued", "blockedQueued", "pendingQueued"];
+const ACTIONS: [&str; 7] = [
+  "invalidEvent",
+  "unreadableEvidence",
+  "clearQueued",
+  "settledQueued",
+  "blockedQueued",
+  "pendingQueued",
+  "errorQueued",
+];
 const CLEAR: &str = "refs/heads/gh-readonly-queue/main/pr-1-";
+const UNREADABLE: &str = "Readiness unavailable: PR evidence could not be read";
+const STILL_PENDING: &str = "Readiness unavailable: still pending after";
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -26,8 +35,9 @@ struct Wire {
   posted:        bool,
   event_valid:   bool,
   evidence_read: bool,
-  blocked:       bool,
-  still_pending: bool,
+  verdict:       String,
+  reads:         u64,
+  read_step:     String,
 }
 
 impl Wire {
@@ -39,18 +49,24 @@ impl Wire {
       posted:        false,
       event_valid:   false,
       evidence_read: false,
-      blocked:       false,
-      still_pending: false,
+      verdict:       "none".into(),
+      reads:         0,
+      read_step:     "none".into(),
     }
   }
 }
 
-/// How the queued PR's mergeability reads across the run's bounded re-reads.
+/// The queued PR as each read sees it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Mergeability {
-  Settled,
+enum Queued {
+  Clear,
+  Blocked,
+  /// GitHub recalculates mergeability for the first read only.
   RecalculatingOnce,
+  /// GitHub recalculates mergeability for every read.
   RecalculatingThroughout,
+  /// Mergeability is a value the readiness verdict treats as an error.
+  Broken,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -65,6 +81,8 @@ enum Mutant {
   ClearFails,
   /// A PR still recalculating after every re-read leaves `pending` on the group head.
   PendingPublished,
+  /// An error verdict is published and the run still exits successfully.
+  ErrorVerdictSucceeds,
 }
 
 struct Cli {
@@ -96,24 +114,27 @@ fn event() -> Value {
 impl Cli {
   /// Runs one merge group command. `event_valid` chooses between an event that names the queued
   /// PR and an unrelated payload; `evidence_read` chooses between readable PR evidence and a
-  /// GraphQL error; `blocked` opens a review thread on that PR; `mergeability` keeps GitHub
-  /// recalculating the PR's mergeability for the first read or for every read.
-  fn observe(&mut self, event_valid: bool, evidence_read: bool, blocked: bool, mergeability: Mergeability) {
+  /// GraphQL error; `queued` is the PR as each read sees it.
+  fn observe(&mut self, event_valid: bool, evidence_read: bool, queued: Queued) {
     let r = Run::new(1);
     if event_valid && evidence_read {
       let mut body = graph(1);
-      if blocked {
+      if queued == Queued::Blocked {
         block(&mut body, 1);
       }
       let mut recalculating = body.clone();
       recalculating["data"]["repository"]["p1"]["mergeable"] = json!("UNKNOWN");
-      match mergeability {
-        | Mergeability::Settled => r.set("graph-default", body),
-        | Mergeability::RecalculatingOnce => {
+      match queued {
+        | Queued::Clear | Queued::Blocked => r.set("graph-default", body),
+        | Queued::RecalculatingOnce => {
           r.set("graph0", recalculating);
           r.set("graph-default", body);
         },
-        | Mergeability::RecalculatingThroughout => r.set("graph-default", recalculating),
+        | Queued::RecalculatingThroughout => r.set("graph-default", recalculating),
+        | Queued::Broken => {
+          body["data"]["repository"]["p1"]["mergeable"] = json!("BOGUS");
+          r.set("graph-default", body);
+        },
       }
     } else if event_valid {
       r.set("graph-default", json!({"errors": [{"message": "partial response"}]}));
@@ -123,10 +144,17 @@ impl Cli {
     let log = r.log("post");
     let line = log.lines().last();
     let status = line.map_or_else(|| "none".to_owned(), |line| field(line, "state="));
+    let description = line.map_or_else(String::new, |line| field(line, "description="));
     let outcome = match line {
       | None => "refuse",
-      | Some(_) if status == "error" => "publishError",
+      | Some(_) if description.starts_with(UNREADABLE) => "publishError",
       | Some(_) => "publish",
+    };
+    let published = outcome == "publish";
+    let verdict = match outcome {
+      | "publish" if description.starts_with(STILL_PENDING) => "pending".to_owned(),
+      | "publish" => status.clone(),
+      | _ => "none".to_owned(),
     };
     let mut wire = Wire {
       outcome: outcome.into(),
@@ -134,22 +162,26 @@ impl Cli {
       exit_ok: code == 0,
       posted: line.is_some(),
       event_valid,
-      evidence_read: evidence_read && mergeability != Mergeability::RecalculatingThroughout,
-      blocked,
-      still_pending: mergeability == Mergeability::RecalculatingThroughout,
+      evidence_read,
+      verdict,
+      reads: if published { r.log("graph").lines().count() as u64 } else { 0 },
+      read_step: match (published, code == 0) {
+        | (false, _) => "none",
+        | (true, true) => "publish",
+        | (true, false) => "fail",
+      }
+      .into(),
     };
-    match (self.mutant, outcome, blocked) {
-      | (Some(Mutant::RefuseWrites), "refuse", _) => {
+    match (self.mutant, queued, outcome) {
+      | (Some(Mutant::RefuseWrites), _, "refuse") => {
         wire.status = "error".into();
         wire.posted = true;
       },
-      | (Some(Mutant::ErrorSucceeds), "publishError", _) => wire.exit_ok = true,
-      | (Some(Mutant::BlockedSucceeds), "publish", true) => wire.status = "success".into(),
-      | (Some(Mutant::ClearFails), "publish", false) => wire.exit_ok = false,
-      | (Some(Mutant::PendingPublished), "publishError", _) if wire.still_pending => {
-        wire.status = "pending".into();
-        wire.exit_ok = true;
-      },
+      | (Some(Mutant::ErrorSucceeds), _, "publishError") => wire.exit_ok = true,
+      | (Some(Mutant::BlockedSucceeds), Queued::Blocked, "publish") => wire.status = "success".into(),
+      | (Some(Mutant::ClearFails), Queued::Clear, "publish") => wire.exit_ok = false,
+      | (Some(Mutant::PendingPublished), Queued::RecalculatingThroughout, "publish") => wire.status = "pending".into(),
+      | (Some(Mutant::ErrorVerdictSucceeds), Queued::Broken, "publish") => wire.exit_ok = true,
       | _ => {},
     }
     self.wire = wire;
@@ -169,12 +201,13 @@ impl Driver for Cli {
   fn step(&mut self, step: &Step) -> Result {
     switch!(step {
       init => self.wire = Wire::idle(),
-      invalidEvent => self.observe(false, false, false, Mergeability::Settled),
-      unreadableEvidence => self.observe(true, false, false, Mergeability::Settled),
-      clearQueued => self.observe(true, true, false, Mergeability::Settled),
-      settledQueued => self.observe(true, true, false, Mergeability::RecalculatingOnce),
-      blockedQueued => self.observe(true, true, true, Mergeability::Settled),
-      pendingQueued => self.observe(true, true, false, Mergeability::RecalculatingThroughout),
+      invalidEvent => self.observe(false, false, Queued::Clear),
+      unreadableEvidence => self.observe(true, false, Queued::Clear),
+      clearQueued => self.observe(true, true, Queued::Clear),
+      settledQueued => self.observe(true, true, Queued::RecalculatingOnce),
+      blockedQueued => self.observe(true, true, Queued::Blocked),
+      pendingQueued => self.observe(true, true, Queued::RecalculatingThroughout),
+      errorQueued => self.observe(true, true, Queued::Broken),
     })
   }
 }
@@ -205,24 +238,18 @@ fn replays_merge_group_decisions() {
   }
 }
 
-fn wire(
-  outcome: &str,
-  status: &str,
-  exit_ok: bool,
-  posted: bool,
-  event_valid: bool,
-  evidence_read: bool,
-  blocked: bool,
-) -> Wire {
+/// The state of a run that read the queued PR and published on the group head.
+fn published(status: &str, verdict: &str, reads: u64, read_step: &str, exit_ok: bool) -> Wire {
   Wire {
-    outcome: outcome.into(),
+    outcome: "publish".into(),
     status: status.into(),
     exit_ok,
-    posted,
-    event_valid,
-    evidence_read,
-    blocked,
-    still_pending: false,
+    posted: true,
+    event_valid: true,
+    evidence_read: true,
+    verdict: verdict.into(),
+    reads,
+    read_step: read_step.into(),
   }
 }
 
@@ -231,24 +258,24 @@ fn wire(
 #[test]
 fn rejects_merge_group_mutants() {
   for (action, mutant, changed, expected) in [
-    (
-      "invalidEvent",
-      Mutant::RefuseWrites,
-      "status and posted",
-      wire("refuse", "error", false, true, false, false, false),
-    ),
-    (
-      "unreadableEvidence",
-      Mutant::ErrorSucceeds,
-      "exitOk",
-      wire("publishError", "error", true, true, true, false, false),
-    ),
-    ("blockedQueued", Mutant::BlockedSucceeds, "status", wire("publish", "success", true, true, true, true, true)),
-    ("clearQueued", Mutant::ClearFails, "exitOk", wire("publish", "success", false, true, true, true, false)),
-    ("pendingQueued", Mutant::PendingPublished, "status and exitOk", Wire {
-      still_pending: true,
-      ..wire("publishError", "pending", true, true, true, false, false)
+    ("invalidEvent", Mutant::RefuseWrites, "status and posted", Wire {
+      outcome: "refuse".into(),
+      status: "error".into(),
+      exit_ok: false,
+      posted: true,
+      ..Wire::idle()
     }),
+    ("unreadableEvidence", Mutant::ErrorSucceeds, "exitOk", Wire {
+      outcome: "publishError".into(),
+      status: "error".into(),
+      posted: true,
+      event_valid: true,
+      ..Wire::idle()
+    }),
+    ("blockedQueued", Mutant::BlockedSucceeds, "status", published("success", "failure", 1, "publish", true)),
+    ("clearQueued", Mutant::ClearFails, "exitOk", published("success", "success", 1, "publish", false)),
+    ("pendingQueued", Mutant::PendingPublished, "status", published("pending", "pending", 4, "fail", false)),
+    ("errorQueued", Mutant::ErrorVerdictSucceeds, "exitOk", published("error", "error", 1, "fail", true)),
   ] {
     let clean = Rc::default();
     replay(action, None, Rc::clone(&clean)).unwrap_or_else(|err| panic!("{action} baseline: {err}"));

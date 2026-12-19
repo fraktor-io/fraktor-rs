@@ -746,22 +746,31 @@ fn merge_group_target(event: &Value) -> Result<(String, u64)> {
   Ok((head.to_owned(), number))
 }
 
-const MERGE_GROUP_READS: u32 = 4;
 const MERGE_GROUP_READ_INTERVAL: Duration = Duration::from_secs(5);
 
-// No later run writes the group head, so a pending verdict would hold the queue until it times
-// out. Read again while GitHub recalculates mergeability, then fail instead of waiting.
-fn merge_group_status(repo: &Session, number: u64) -> Result<Status> {
-  for read in 1..=MERGE_GROUP_READS {
+fn verdict_of(state: &str) -> Verdict {
+  match state {
+    | "success" => Verdict::Success,
+    | "failure" => Verdict::Failure,
+    | "pending" => Verdict::Pending,
+    | _ => Verdict::Error,
+  }
+}
+
+// No later run writes the group head, so the run reads the PR again while GitHub recalculates
+// mergeability and stops at the step `merge_group_after_read` settles on.
+fn merge_group_status(repo: &Session, number: u64) -> Result<(Status, MergeGroupRead)> {
+  let mut read = 1;
+  loop {
     let status = merge_group_read(repo, number)?;
-    if status.0 != "pending" {
-      return Ok(status);
-    }
-    if read < MERGE_GROUP_READS {
-      thread::sleep(MERGE_GROUP_READ_INTERVAL);
+    match merge_group_after_read(verdict_of(status.0), read) {
+      | MergeGroupRead::ReadAgain => {
+        thread::sleep(MERGE_GROUP_READ_INTERVAL);
+        read += 1;
+      },
+      | next => return Ok((status, next)),
     }
   }
-  Err("merge group PR readiness still pending".into())
 }
 
 fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
@@ -787,7 +796,7 @@ fn merge_group(repo: &Session) -> Result<()> {
         | Some(Err(err)) => err,
         | _ => "merge group PR evidence unavailable".into(),
       };
-      let failed = Status("error", "Readiness unavailable: PR evidence unreadable or still pending".into());
+      let failed = Status("error", "Readiness unavailable: PR evidence could not be read".into());
       if publish(repo, &head, &failed, false).is_err() {
         eprintln!("could not publish unavailable PR readiness for {head}");
       }
@@ -795,15 +804,24 @@ fn merge_group(repo: &Session) -> Result<()> {
     },
     | MergeGroupOutcome::Publish => {
       let (head, number) = target?;
-      let status = match read {
-        | Some(Ok(status)) => status,
+      let (status, next) = match read {
+        | Some(Ok(settled)) => settled,
         | _ => return Err("merge group PR evidence unavailable".into()),
+      };
+      let status = match (next, status.0) {
+        | (MergeGroupRead::Fail, "pending") => {
+          Status("error", format!("Readiness unavailable: still pending after {MERGE_GROUP_READS} reads"))
+        },
+        | _ => status,
       };
       publish(repo, &head, &status, false)?;
       let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
       writeln!(output, "## PR readiness merge group {head} (#{number})")?;
       writeln!(output, "- #{number} observed {} / {}", status.0, status.1)?;
-      Ok(())
+      match next {
+        | MergeGroupRead::Publish => Ok(()),
+        | _ => Err(format!("merge group PR readiness {}: {}", status.0, status.1).into()),
+      }
     },
   }
 }

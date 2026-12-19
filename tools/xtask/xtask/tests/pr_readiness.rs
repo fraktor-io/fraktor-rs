@@ -208,6 +208,23 @@ fn merge_group_never_leaves_pending_on_the_group_head() {
     log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))) && !log.contains("state=pending"),
     "no later run refreshes the group head, so a verdict still pending fails the merge group: {log}"
   );
+  assert_eq!(r.log("graph").lines().count(), 4, "the run reads the queued PR at most 4 times");
+}
+
+#[test]
+fn merge_group_error_verdict_fails_the_run() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+  let mut unknown = graph(1);
+  pr(&mut unknown, 1)["mergeable"] = json!("BOGUS");
+  let r = Run::new(1);
+  r.set("graph-default", unknown);
+  assert!(!r.merge_group(event), "an error verdict on the group head never exits successfully");
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))),
+    "the error verdict is still published on the group head: {log}"
+  );
+  assert_eq!(r.log("graph").lines().count(), 1, "an error verdict is not read again");
 }
 
 #[test]

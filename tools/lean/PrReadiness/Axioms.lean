@@ -54,3 +54,9 @@ import PrReadiness
 #print axioms PrReadiness.merge_group_unreadable_evidence_publishes_error
 #print axioms PrReadiness.merge_group_publish_iff
 #print axioms PrReadiness.merge_group_invalid_event_never_publishes
+#print axioms PrReadiness.merge_group_read_limit
+#print axioms PrReadiness.merge_group_pending_reads_again
+#print axioms PrReadiness.merge_group_pending_fails_at_limit
+#print axioms PrReadiness.merge_group_error_verdict_fails
+#print axioms PrReadiness.merge_group_settled_verdict_publishes
+#print axioms PrReadiness.merge_group_never_reads_again_at_limit
