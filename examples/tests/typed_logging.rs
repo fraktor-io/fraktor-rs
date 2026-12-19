@@ -20,8 +20,8 @@ use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::actor::logging::LogLevel as KernelLogLevel;
 use fraktor_examples::typed_logging::{
-  ascii_validator, backend_manager_with_mdc, logging_actor, named_logger_actor, placeholder_actor, tagged_parent,
-  traced_backend_manager, BackendCommand, NonAsciiInput, BACKEND_LOGGER_NAME, PROCESSING_TAG, VALIDATION_MARKER,
+  ascii_validator, backend_worker_with_mdc, logging_actor, named_logger_actor, placeholder_actor, tagged_parent,
+  traced_backend_worker, BackendCommand, NonAsciiInput, BACKEND_LOGGER_NAME, PROCESSING_TAG, VALIDATION_MARKER,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
@@ -78,7 +78,7 @@ fn fills_placeholders_with_info2_and_info_n() {
 #[test]
 fn log_messages_logs_each_command_at_trace() {
   let mut kit = debug_kit("typed-logging-log-messages");
-  let actor = kit.spawn_named(traced_backend_manager(), "traced-backend");
+  let actor = kit.spawn_named(traced_backend_worker(), "traced-backend");
   let expected = format!("actor [{}] received message: BackendCommand(id-1)", actor.path());
 
   LoggingTestKit::trace(expected).expect(kit.system(), || actor.tell(BackendCommand::new("id-1")));
@@ -89,7 +89,7 @@ fn log_messages_logs_each_command_at_trace() {
 #[test]
 fn with_mdc_adds_static_and_per_message_entries() {
   let mut kit = ActorTestKit::new("typed-logging-with-mdc");
-  let actor = kit.spawn_named(backend_manager_with_mdc("t0".to_owned()), "mdc-backend");
+  let actor = kit.spawn_named(backend_worker_with_mdc("t0".to_owned()), "mdc-backend");
 
   for identifier in ["id-1", "id-2"] {
     LoggingTestKit::info(format!("Handling {identifier}"))

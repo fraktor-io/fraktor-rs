@@ -29,7 +29,8 @@
 //!
 //! Based on Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/LoggingDocExamples.scala`.
-//! `#logger-factory` has no counterpart: it logs through SLF4J outside any actor.
+//! `#logger-factory` is not ported: it creates a named SLF4J logger outside any actor, and the
+//! nearest fraktor API is the system logger `ActorSystem::log`.
 //!
 //! Run with `cargo run -p fraktor-examples --example typed_logging`.
 
@@ -43,8 +44,8 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_examples::{
   run_example,
   typed_logging::{
-    ascii_validator, backend_manager_with_mdc, logging_actor, named_logger_actor, placeholder_actor, tagged_parent,
-    traced_backend_manager, BackendCommand, NonAsciiInput, BACKEND_LOGGER_NAME, PROCESSING_TAG, VALIDATION_MARKER,
+    ascii_validator, backend_worker_with_mdc, logging_actor, named_logger_actor, placeholder_actor, tagged_parent,
+    traced_backend_worker, BackendCommand, NonAsciiInput, BACKEND_LOGGER_NAME, PROCESSING_TAG, VALIDATION_MARKER,
   },
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
@@ -71,14 +72,14 @@ fn check_placeholders(kit: &mut ActorTestKit) -> String {
 }
 
 fn check_log_messages(kit: &mut ActorTestKit) -> String {
-  let actor = kit.spawn_named(traced_backend_manager(), "traced-backend");
+  let actor = kit.spawn_named(traced_backend_worker(), "traced-backend");
   let expected = format!("actor [{}] received message: BackendCommand(id-1)", actor.path());
   LoggingTestKit::trace(expected).expect(kit.system(), || actor.tell(BackendCommand::new("id-1")));
   "Matched TRACE: received message: BackendCommand(id-1)".to_owned()
 }
 
 fn check_with_mdc(kit: &mut ActorTestKit) -> String {
-  let actor = kit.spawn_named(backend_manager_with_mdc("t0".to_owned()), "mdc-backend");
+  let actor = kit.spawn_named(backend_worker_with_mdc("t0".to_owned()), "mdc-backend");
   let mdc = BTreeMap::from([("startTime".to_owned(), "t0".to_owned()), ("identifier".to_owned(), "id-2".to_owned())]);
   LoggingTestKit::info("Handling id-2").with_mdc(mdc).expect(kit.system(), || actor.tell(BackendCommand::new("id-2")));
   "Matched INFO with MDC startTime=t0 identifier=id-2: Handling id-2".to_owned()

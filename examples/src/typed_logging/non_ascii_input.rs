@@ -2,7 +2,7 @@
 
 //! Error recorded as the cause of a rejected non-ASCII message in the typed logging example.
 
-use core::fmt;
+use core::{error::Error, fmt};
 
 /// The input that the ASCII validator rejected.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -24,4 +24,4 @@ impl fmt::Display for NonAsciiInput {
   }
 }
 
-impl core::error::Error for NonAsciiInput {}
+impl Error for NonAsciiInput {}

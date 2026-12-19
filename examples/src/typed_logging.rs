@@ -77,28 +77,28 @@ pub fn placeholder_actor() -> Behavior<String> {
 
 /// Logs the identifier of each command it handles.
 #[must_use]
-pub fn backend_manager() -> Behavior<BackendCommand> {
+pub fn backend_worker() -> Behavior<BackendCommand> {
   Behaviors::receive(|ctx, command: BackendCommand| {
     ctx.log().info(&format!("Handling {}", command.identifier()));
     Behaviors::same()
   })
 }
 
-/// Logs every message and signal of [`backend_manager`] at TRACE (`#logMessages`).
+/// Logs every message and signal of [`backend_worker`] at TRACE (`#logMessages`).
 #[must_use]
-pub fn traced_backend_manager() -> Behavior<BackendCommand> {
-  Behaviors::log_messages_with_options(LogOptions::new().with_level(LogLevel::Trace), backend_manager())
+pub fn traced_backend_worker() -> Behavior<BackendCommand> {
+  Behaviors::log_messages_with_options(LogOptions::new().with_level(LogLevel::Trace), backend_worker())
 }
 
 /// Adds a static `startTime` entry and a per-message `identifier` entry to the MDC of
-/// [`backend_manager`] (`#withMdc`).
+/// [`backend_worker`] (`#withMdc`).
 #[must_use]
-pub fn backend_manager_with_mdc(start_time: String) -> Behavior<BackendCommand> {
+pub fn backend_worker_with_mdc(start_time: String) -> Behavior<BackendCommand> {
   let static_mdc = BTreeMap::from([("startTime".to_owned(), start_time)]);
   Behaviors::with_mdc(
     static_mdc,
     |command: &BackendCommand| BTreeMap::from([("identifier".to_owned(), command.identifier().to_owned())]),
-    backend_manager(),
+    backend_worker(),
   )
 }
 

@@ -14,7 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Command protocol of the backend manager in the typed logging example.
+//! Command protocol of the backend worker in the typed logging example.
 
 use core::fmt;
 
