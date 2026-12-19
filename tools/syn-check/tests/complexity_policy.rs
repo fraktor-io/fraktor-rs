@@ -98,6 +98,40 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
 }
 
 #[test]
+fn optional_type_file_name_key_is_accepted_and_unknown_keys_fail() {
+  let sandbox = Sandbox::new();
+  sandbox.write(SOURCE, &source(16, 16));
+  let without = sandbox.scan(&["crates"]);
+  assert_eq!(without.status.code(), Some(0));
+  let expected = report(&without)["warnings"].clone();
+
+  let mut ledger: Value = serde_json::from_str(PRODUCTION_LEDGER).unwrap();
+  ledger["type-file-name"] = json!({"severity": "warn"});
+  sandbox.write(LEDGER, &ledger.to_string());
+  let accepted = sandbox.scan(&["crates"]);
+  assert_eq!(accepted.status.code(), Some(0), "{}", String::from_utf8_lossy(&accepted.stderr));
+  assert_eq!(report(&accepted)["warnings"], expected);
+
+  let mut unknown_top_level = ledger.clone();
+  unknown_top_level["unknown-rule"] = json!({"severity": "warn"});
+  let mut unknown_nested = ledger.clone();
+  unknown_nested["type-file-name"]["extra"] = json!(true);
+  let mut invalid_severity = ledger.clone();
+  invalid_severity["type-file-name"]["severity"] = json!("ignore");
+  for (label, invalid) in [
+    ("unknown top-level key", unknown_top_level),
+    ("unknown nested key", unknown_nested),
+    ("invalid severity", invalid_severity),
+  ] {
+    sandbox.write(LEDGER, &invalid.to_string());
+    let output = sandbox.scan(&["crates"]);
+    assert_eq!(output.status.code(), Some(2), "{label}: {invalid}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("rules.json"), "{label}: {stderr}");
+  }
+}
+
+#[test]
 fn invalid_or_missing_ledger_and_empty_scan_fail() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(15, 15));
