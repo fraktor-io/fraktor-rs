@@ -27,14 +27,25 @@ For exact local and CI verification commands, see the [Rule-to-Enforcement Mappi
   - `9: CI Tooling: Rust xtask, Quint, MBT & Lean 4`
   - Attach a milestone with `gh issue create --milestone <title>` or `gh issue edit <N> --milestone <title>` using the exact repository milestone title.
   - Source: Owner (2026-12-05).
-- **Pre-work issue matching and splitting follow-ups**:
-  - Even for CI or configuration changes, match an existing GitHub Issue before starting work (or open one) and include `Closes #<N>` in the PR body.
-  - Any leftover work, out-of-scope item, deferred review comment, or unmeasured check must be tracked in a new GitHub Issue (with reproduction conditions, remaining checks, and `Refs` to the original PR) rather than left only in notes.
+- **Match work to an issue before starting.**
+  - Search for an existing GitHub issue before starting any change, including CI and configuration changes. Open one if none covers the work.
+  - Track unfinished work, out-of-scope items, deferred review findings, and checks still to run in an issue for the follow-up. Reuse an existing issue that covers the work. Record reproduction conditions and remaining checks, and link the original pull request with `Refs`.
   - Source: Owner (2026-12-03, #711; 2026-12-04).
 - **Parent/child issues**: Fetch the child issue's numeric ID with `gh api repos/fraktor-io/fraktor-rs/issues/<child-number> --jq .id`. Register it under the parent via `gh api -X POST repos/fraktor-io/fraktor-rs/issues/<parent-number>/sub_issues -F sub_issue_id=<child-id>`, and verify with a `GET` request to the same endpoint. See the [GitHub Sub-issues API](https://docs.github.com/en/rest/issues/sub-issues).
 - **Clickable links**:
   - When referencing a PR or issue, include a clickable link rather than only a bare number (for example, `[fraktor-io/fraktor-rs#123](https://github.com/fraktor-io/fraktor-rs/pull/123)`).
   - Source: Owner (2026-11-25).
+
+### Warnings in changed areas
+
+Contributors and bots must fix warnings in the changed area as part of each change. The rule covers existing warnings and every warning type. Examples, when reported by a check, include missing Rustdoc on public items, cyclomatic and cognitive complexity, and continuous integration or tool logic outside `xtask`.
+
+1. Before editing, look for an issue covering the warning and reuse it. If none exists, open a focused issue for each fix that can be delivered independently. Track larger, independent cleanups in separate issues with named owners.
+2. Coordinate the claim with the maintainers. In the issue body, name the contributor or bot doing the work, the affected paths and symbols or workflow steps, and the working branch.
+   Add `inprogress`, then reread the issue and check other claims and reservations. Each area has one owner across warning types. If claims overlap, leave them intact and ask the maintainers to designate a single owner. Confirm sole ownership before editing.
+3. After the fix, run the usual lint check that reported the warning and confirm that the warning is gone. Correct the cause and keep the existing lint checks in force. Do not suppress warnings, grant exemptions, or add a warning baseline. The rule applies to the changed area without a repository-wide zero-warning requirement. Pull requests already open when the rule takes effect do not need a new before-and-after comparison of all warnings.
+4. Remove `inprogress` when the work is complete or the claim is withdrawn. For a handoff, confirm that the outgoing owner has stopped work and that any reservation to resume it has been canceled.
+   Update the issue body with the incoming owner and branch. Confirm the updated claim before the new owner starts.
 
 ## 2. PR Creation, Language, and Commits
 
@@ -46,12 +57,15 @@ For exact local and CI verification commands, see the [Rule-to-Enforcement Mappi
   - Open PRs only to merge them. Do not open PRs purely for probing, RED confirmation, benchmarking, or experiments.
   - Keep work-in-progress or unmergeable PRs in draft state; never mark them ready for review prematurely.
   - Source: Owner (2026-12-04).
+- **Issue links in the pull request body.** A pull request can address multiple issues. A feature or fix can include [warning fixes in the changed area](#warnings-in-changed-areas). Link each issue the pull request addresses.
+  - Use `Closes #<N>` for each issue the pull request fully resolves.
+  - Use `Part of #<N>` for each issue the pull request addresses in part. Keep that issue open for the remaining work.
 - **Finalize the PR body at `gh pr create` time**:
   - Editing a PR body after creation can interfere with CI triggers or required check rollups (#1210, #1221, #1251). If edits are needed, make them before the next push, and do not edit the PR body after CI turns green. If an edit stalls CI, push a new `HEAD` commit once without touching the body again.
   - If `Bug PR MBT evidence` fails on shift-left formatting, fix the body per [Bug Shift-Left](testing-and-verification.md#4-bug-shift-left). Rerun the failed jobs for the current `HEAD` with `gh run rerun <run> --failed`.
   - Source: Development log (2026-11-28, 2026-12-05; #785, #1210, #1221).
 - **Commit messages and code comments**:
-  - Reference issues in commit messages as `(#N)` without closing keywords such as `Closes` (put `Closes #<N>` in the PR body instead).
+  - Reference issues in commit messages as `(#N)`. Use closing keywords only in the pull request body for fully resolved issues.
   - Never record review progress in code comments; record it in design docs or the PR discussion.
   - Source: Repository guidelines (`AGENTS.md`, `docs/guides/coding-rules.md`).
 - **Push in one consolidated batch**:
