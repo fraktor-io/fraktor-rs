@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::port::{PortChaseState, PortChaseTransition, PortEvent, PortProtocolError};
+use crate::port::transitions::PortChaseTransition;
+use crate::port::{PortChaseState, PortEvent, PortProtocolError};
 
 fn outlet_with_demand() -> PortChaseState {
   let pulled = PortChaseState::new().pull_in_chased().unwrap();
