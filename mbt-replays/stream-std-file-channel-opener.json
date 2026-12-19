@@ -14,5 +14,5 @@
     "stream-std-file-channel-opener-negative"
   ],
   "fixture": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_traces.json",
-  "generator": "scripts/quint_run_fixtures.py"
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }
