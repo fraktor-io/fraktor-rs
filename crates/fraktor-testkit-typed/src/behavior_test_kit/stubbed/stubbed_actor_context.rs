@@ -46,7 +46,7 @@ use crate::behavior_test_kit::{
   actor_thread_guard::ActorThreadGuard,
   adapt_piped::AdaptPiped,
   any_inbox_ref::AnyInboxRef,
-  behavior_test_kit_value::BehaviorTestKit,
+  behavior_test_kit::BehaviorTestKit,
   captured_log_event::CapturedLogEvent,
   effect::spawned::Spawned,
   effect::spawned::SpawnedAdapter,
