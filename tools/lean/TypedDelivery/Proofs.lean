@@ -9,7 +9,7 @@ consumer opens its window at the first unconfirmed sequence, and the
 producer keeps the highest requested limit from any consumer. -/
 namespace TypedDelivery.Proofs
 
-open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery
+open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
 
 private theorem cast_u64_2 : UScalar.cast .U64 2#u32 = 2#u64 := by
   apply UScalar.eq_of_val_eq
