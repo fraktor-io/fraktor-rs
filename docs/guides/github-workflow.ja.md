@@ -1,8 +1,8 @@
-# Issue・PR・CI・マージキュー・ローカル検査の作法
+# Issue・PR・CI・ローカル検査の作法
 
 [English](github-workflow.md) | 日本語
 
-`fraktor-rs` リポジトリにおける GitHub 運用（Issue・PR・レビュー・CI・マージキュー）とローカル検査の共通規約をまとめる。
+`fraktor-rs` の Issue・PR・レビュー・CI・`main` へのマージとローカル検査の共通規約をまとめる。
 ローカルと CI の検査コマンドは [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
 ## 1. Issue の作成と管理
@@ -27,14 +27,25 @@
   - `9: CI Tooling: Rust xtask, Quint, MBT & Lean 4`
   - `gh issue create --milestone <題>` または `gh issue edit <N> --milestone <題>` で付与する。
   - 出どころ：オーナー（2026-12-05「gh issueにマイルストーンがないな。作ってほしい」）
-- **着手前の Issue 照合と積み残しの切り出し**：
-  - CI や設定の変更であっても着手前に対応する GitHub Issue を照合し、無ければ起票して PR 本文に `Closes #<N>` を書く。
-  - PR で直しきれないもの・範囲外・後回しにしたレビュー指摘・未測の確認は、その都度 GitHub Issue を作成し（再現条件・残す検査・元 PR への `Refs`）、メモだけに残して終わりにしない。
+- **着手前に Issue を探す。**
+  - 継続的インテグレーションや設定を変えるときも、着手前に対応する GitHub Issue を探す。該当する Issue がなければ起票する。
+  - 積み残した作業、変更範囲外の作業、後回しにしたレビュー指摘、未実施の検査は、別の Issue で追跡する。該当する Issue があれば使う。再現条件と残りの検査を書き、元のプルリクエストへのリンクを `Refs` で示す。
   - 出どころ：オーナー（2026-12-03、#711）、オーナー（2026-12-04「積み残しが発生するならissue作って」）
 - **親子 Issue**。子 Issue の数値 ID を `gh api repos/fraktor-io/fraktor-rs/issues/<子の番号> --jq .id` で取得する。`gh api -X POST repos/fraktor-io/fraktor-rs/issues/<親の番号>/sub_issues -F sub_issue_id=<子のID>` で親の Sub-issues に登録し、同じエンドポイントの GET で確認する。[GitHub の Sub-issues API](https://docs.github.com/en/rest/issues/sub-issues)
 - **リンク表記**：
   - PR や issue に言及するときは番号だけでなく開けるリンクを付ける（例：`[fraktor-io/fraktor-rs#123](https://github.com/fraktor-io/fraktor-rs/pull/123)`）。
   - 出どころ：オーナー（2026-11-25）
+
+### 変更範囲の警告を直す
+
+作業者とボットは、変更する範囲の警告をその作業で直す。以前から出ていた警告も対象に含み、警告の種類は問わない。たとえば、公開項目の Rustdoc の欠落、循環的複雑度や認知的複雑度、`xtask` の外にある継続的インテグレーションや開発ツールの処理について検査が出す警告も対象になる。
+
+1. 編集前に、その警告を扱う既存の Issue を探す。見つかれば使い、なければ単独で反映できる修正ごとに起票する。独立した大きな修正は、担当を決めて別の Issue で追跡する。
+2. メンテナーと担当を調整する。Issue 本文に作業者かボットの名前、対象のパスと関数名やワークフローの手順、作業ブランチを書く。
+   `inprogress` を付けたら本文を読み返し、ほかの担当や再開予約も確認する。同じ箇所は、警告の種類が違っても一人で担当する。重複が見つかったら、既存の担当を書き換えず、メンテナーへ担当の一本化を依頼する。単独で担当することを確かめてから編集する。
+3. 修正後に、警告を出した通常のリント検査を実行し、警告が消えたことを確かめる。原因を直し、既存のリント検査には引き続き従う。警告の抑制や免除、警告件数を許容する基準値は追加しない。この規約では変更範囲の警告を扱い、リポジトリ全体の警告ゼロは求めない。導入前から開いているプルリクエストに、全警告の修正前後の比較を新たに求めない。
+4. 作業が完了したときや担当を取り下げたときは、`inprogress` を外す。引き継ぐときは、前の担当者が作業を止め、再開予約も取り消されたことを確かめる。
+   Issue 本文を新しい担当と作業ブランチに更新する。新しい担当者は着手前に担当を確認する。
 
 ## 2. PR の作成・言語・コミット
 
@@ -46,12 +57,15 @@
   - PR はマージするためだけに作る。検証（probe・RED・計測・試験）のための PR は作らない。
   - マージされて困る変更や保留中の PR は draft のままにし、ready（draft 解除）にしない。
   - 出どころ：オーナー（2026-12-04「マージされて困るものは、draft解除するな」「検証のためにPRを使うな」）
+- **プルリクエスト本文の Issue リンク。** 1 本のプルリクエストで複数の Issue に対応してよい。機能追加や修正と一緒に、[変更範囲の警告](#変更範囲の警告を直す)を直してよい。対応するすべての Issue へのリンクを本文に書く。
+  - すべての対応が完了する Issue ごとに `Closes #<N>` を書く。
+  - 一部だけ対応する Issue ごとに `Part of #<N>` を書く。残りの作業がある Issue は開いたままにする。
 - **本文は `gh pr create` 時点で書き切る**：
   - PR 作成後に本文を編集すると、CI の起動や必須チェックの rollup に影響することがある（#1210・#1221・#1251）。修正が必要なら次の push の前に行い、CI が緑になった後に本文を触らない。編集によって CI が始まらなくなった場合は、本文を触らず新しい HEAD を 1 回 push する。
-  - `Bug PR MBT evidence` がシフトレフトの書式で失敗した場合は、[バグ修正 PR の書式](testing-and-verification.ja.md#4-バグのシフトレフト)に沿って本文を直す。PR がマージキューに入っていなければ、その HEAD の失敗した run を `gh run rerun <run> --failed` で実行し直す。
+  - `Bug PR MBT evidence` がシフトレフトの書式で失敗した場合は、[バグ修正 PR の書式](testing-and-verification.ja.md#4-バグのシフトレフト)に沿って本文を直す。現在の `HEAD` で失敗したジョブを `gh run rerun <run> --failed` で実行し直す。
   - 出どころ：開発記録（2026-11-28・2026-12-05、#785・#1210・#1221）
 - **コミットメッセージとコードコメント**：
-  - コミットメッセージでは issue 番号を `(#N)` の形にし、`Closes` 等の閉じる語を付けない（閉じる指定は PR 本文の `Closes #<N>` に書く）。
+  - コミットメッセージでは Issue 番号を `(#N)` の形で参照する。Issue を閉じる指定は、全対応が完了する場合に限り、プルリクエスト本文に書く。
   - レビューの経過はコードのコメントに書かず、設計文書または PR に書く。
   - 出どころ：開発規約（`AGENTS.md`・`docs/guides/coding-rules.md`）
 - **push はまとめて 1 回**：
@@ -63,8 +77,7 @@
 レビュー返信の手元での検査は [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
 - **順序は「直す → 検査 → push → 返信して解決」**：
-  - GitHub のブランチ保護で会話の解決を必須にしている。修正を push する前にスレッドを解決すると、古い HEAD のままマージキューに入り、修正が漏れた状態で squash される（#1258・#1298・#1321）。必ず push してから返信・解決する。
-  - 出どころ：開発事故からの再発防止（2026-12-06、#1340）
+  - 修正を push してから返信し、スレッドを解決する。先に最後のスレッドを解決すると、修正が入っていない `HEAD` のままマージされるおそれがある。
 - **解決するスレッドへの返信形式**：
   - 直した場合は英語の修正語（`Fixed`・`Resolved`・`Addressed`・`Updated`・`Implemented`・`Applied`）で始め、最初の文に push 済みの修正コミットの SHA を書く。続く文で修正内容と検証結果を英語で説明する（旧形式の日本語語句はチェッカー側で後方互換として許容されるのみで、新規返信には使わない）。
   - 説明だけで済む場合は英語の説明語（`Acknowledged`・`Confirmed`・`Verified`・`Explained`・`Kept as-is`・`No change`・`Out of scope`・`Deferred`）で始める（旧形式の `確認しました` はチェッカーの後方互換のみ）。別 issue に切り出した場合は番号を添える。
@@ -77,8 +90,7 @@
 ## 4. CI・ブランチ CI・probe ブランチ・API 制限
 
 - **必須チェック失敗時の即応**：
-  - 必須チェック（`Fraktor CI Gate`・`Quint Verify Gate`・`Lean Verify Gate`）が失敗したら、そのジョブのログを確認して修正する。
-  - 出どころ：オーナー（2026-11-26、PR #222）
+  - 必須チェックが失敗したら、そのジョブのログを確認して修正する。チェックの一覧は「[main へのマージ](#5-main-へのマージ)」を参照する。
 - **probe ブランチとブランチ CI**：
   - 修正前の RED 確認のためだけの `probe/*` ブランチは作らない（オーナー指示 2026-12-05）。状態遷移・順序・ロック・再入・並行処理に関わる修正では、同一 PR に Rust の MBT 再生と負の対照（修正前の振る舞いを表す壊した版を退ける）を入れることが必須であり（[docs/guides/testing-and-verification.ja.md](testing-and-verification.ja.md) §3）、状態を持たない修正は通常の回帰試験で示す（詳細は [docs/design/ci-branch-run.md](../design/ci-branch-run.md)）。
   - やむを得ず PR 前にブランチ CI（`gh workflow run ci.yml --ref <ブランチ>`）を使う場合は原則 `jobs=all` にせず、確認したい 1 ジョブだけに `-f jobs=<ジョブ名>` で絞り、同じブランチで同じ `jobs` を再実行した古い run は最新を残して取り消す（異なる `jobs` の run は取り消さない）。ただし、crate 分割等で `scripts/compare_test_runs.py` による試験一覧比較を行う場合は [docs/design/ci-branch-run.md](../design/ci-branch-run.md) に従い `jobs=all` を使う。
@@ -92,30 +104,37 @@
 
 ### CI の検査を変更する場合
 
-- 変更する経路を実際に通る条件で検査する。マージキューの検査を変えるときは、同じ種類のランナーでキャッシュなしの実行を確かめる。実行したジョブ、所要時間、時間の上限を PR 本文に書く。実行時間が上限の 80% を超える場合は、検査の内容か時間の配分を見直す。
-- 新しく PR を落とす検査は、マージキューにある差分と開いている PR にも当てる。影響を受ける PR があれば、先に直すか扱いを決める。検査を外す場合は、どの経路で引き続き実行するかを PR 本文に書く。
-- 同じ CI 経路の変更は 1 本ずつ入れる。前後の merge group を 10 本ずつ比較し、キューから外れた理由を数える。集計に使う道具は、理由が確認済みの過去の失敗を検出できることを先に確かめる。[文書差分の CI を変更したときの検証計画](../design/ci-md-only-skip-design.md#7-規則-a-の伺い経路ごとに-1-本)
+- 変更する経路を実際に通る条件で検査する。実行したジョブ、所要時間、時間の上限を PR 本文に書く。実行時間が上限の 80% を超える場合は、検査の内容か時間の配分を見直す。
+- マージの条件に新しい検査を加えるときは、開いている PR にも当てる。影響を受ける PR があれば、先に直すか扱いを決める。検査を外す場合は、どの経路で引き続き実行するかを PR 本文に書く。
+- 同じ CI 経路の変更は 1 本ずつ入れる。変更の前後で検査の失敗を比較する。比較に使う方法で過去の既知の失敗を検出できることを先に確かめる。
 
-## 5. マージキューと auto-merge
+## 5. main へのマージ
 
-- **auto-merge を外さない**：
-  - 本番 PR は作成後すぐ `gh pr merge <N> --auto --squash` を入れる（緑になるのを待たない）。
-  - 保留・待機・停止の指示があっても `gh pr merge --disable-auto` で auto-merge を外さない。
-  - 出どころ：オーナー（2026-12-04「auto-merge OFFするな」）
-- **`main` 取り込みの基準**：
-  - マージキューがキュー投入時点の `main` と合わせて `merge_group` CI を流すため、`main` が進んだだけでは PR に `main` を取り込まない。取り込むのは競合（`DIRTY`・`UNMERGEABLE`）が出たときのみ。
-  - 出どころ：オーナー（2026-12-06）
-- **キュー内で競合（`UNMERGEABLE`）したときの直し方**：
-  1. 先行 PR の失敗による一時的な `UNMERGEABLE` もあるため、まず `git merge-tree` で `origin/main` と本当に競合しているか確認する。
-  2. キューにいる間は push が拒否されるため、GraphQL の `dequeuePullRequest` で外す（直すための dequeue は auto-merge を外す禁止の対象外）。
-  3. 最新の `origin/main` を取り込んで競合を解消し（`docs/design/issue-206-file-origin.tsv` は `main` 側を採る）、検査を通して 1 回 push する。
-  4. `gh pr view <N> --json headRefOid` で修正後の HEAD が届いたことを確認してから、`gh pr merge <N> --auto --squash` を入れ直す。
-  - 出どころ：開発記録（2026-12-06、#1297・#1320）
-- **PR の担当範囲**。CI の失敗・レビューの追加指摘・競合に対応し、未解決スレッドがなくなり、PR がマージキューに入るまで担当する。GitHub 上でキューのエントリか `MERGED` を確認する。
+Draft を解除した PR は、必須チェックがすべて通り、すべてのレビュースレッドが解決し、競合がなければ `main` に直接マージできる。PR で auto-merge が有効なら、条件がそろった時点で GitHub が自動的にマージする。
+
+`main` のブランチ保護は管理者にも適用される。PR には次のチェックが必須となる。
+
+- `Fraktor CI Gate`
+- `Lean Verify Gate`
+- `Run CI / check-tests`
+- `Run CI / check-lints`
+- `Run CI / fast-gates`
+- `PR readiness`
+
+`main` のマージキューは無効で、マージ前に `merge_group` で検査をやり直すことはない。[Main PR CI](../../.github/workflows/main-pr-ci.yml) にはこのトリガーが、[CI](../../.github/workflows/ci.yml) にはマージグループ用に `fraktor-mq` ランナーを選ぶ分岐が残っている。Merge Line は無効だが、定義ファイル `merge-line.yml` は残っている。これらの撤去は [Issue #1244](https://github.com/fraktor-io/fraktor-rs/issues/1244) で追跡している。
+
+ブランチ保護は PR ブランチを最新の `main` に合わせることを求めていない。競合を解消するときか、`main` の変更が原因で検査が失敗したときだけ、`main` を取り込む。
+
+1. `git fetch origin main` の後に `git merge-tree --write-tree origin/main HEAD` で競合の有無を確認する。
+2. 取り込みが必要なら `origin/main` をマージし、競合があれば解消する。`docs/design/issue-206-file-origin.tsv` が競合した場合は `main` 側を採る。
+3. 影響範囲の検査を実行し、まとめて 1 回 push する。
+4. `gh pr view <N> --json headRefOid` で push したコミットが反映されたことを確認する。
+
+`gh pr view <N> --json state` で `MERGED` を確認するまで、CI の失敗、レビューの追加指摘、競合に対応する。
 
 ## 6. ローカル検査と作業環境の衛生
 
-- **PR 前のローカル検査**。新しい PR を作る前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。重い検査（`scripts/check_pr.sh` の全体・Lean の証明の検査）は PR の CI で流す。PR を Draft で開き、CI が緑になったら `gh pr ready` を実行する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
+- **PR 前のローカル検査**。新しい PR を作る前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書のみの変更には `bash scripts/check_fast_gates.sh` を使う。重い検査（`scripts/check_pr.sh` の全体・Lean の証明の検査）は PR の CI で流す。PR は Draft で開き、レビューに進む前に CI の結果を確認する。[PR 前の検査](enforcement.ja.md#pr-前の検査)
 - **開いている PR の修正**。push 前に、変更箇所に絞った `cargo test`、変更した仕様の `quint test`、Lean の対象の Rust を変えたときの抽出の再生成など、該当する試験を実行する。差分の `check_fast_gates.sh` も通す。PR 全体の検査は更新後の CI で確認する。
 - **重い検査は PR の CI で流す**：
   - Lean の抽出の再生成（Charon・Aeneas）は `tools/lean/scripts/build.sh` か対象の `extract.sh` から流す。機械全体で1つのロックを取るので、2本目の Lean は1本目が終わるまで待つ。Lean の証明の検査（`lake build`・公理の監査）は手元では流さず、Draft の PR の CI で流す（#632）。変えた `.qnt` の `quint verify`（Apalache）は時間の上限を付けて流す（`timeout 300 ...`）。重い処理を裏で流しっぱなしにしない。

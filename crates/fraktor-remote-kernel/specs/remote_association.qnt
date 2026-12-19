@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_association {
   // Pure association state model (`ArteryTransport.scala:107-221,775-800`,
   // `Association.scala:289-330,1184-1204`, `InboundQuarantineCheck.scala:31-55`).

@@ -31,6 +31,7 @@ theorem optional_cases : optionalPass .absent = true ∧ optionalPass .skipped =
 theorem external_cases : externalPass .success = true ∧ externalPass .failed = false ∧
     externalPass .pending = false := by decide
 
+-- Quint Verify runs hourly on main, not on a pull request, so promotion does not read it (#1352).
 structure View where
   isOpen : Bool
   draft : Bool
@@ -39,7 +40,6 @@ structure View where
   held : Bool
   returned : Bool
   fraktorSuccess : Bool
-  quintSuccess : Bool
   leanSuccess : Bool
   docsSuccess : Bool
   bugSuccess : Bool
@@ -55,7 +55,7 @@ structure View where
 
 def eligible (v : View) : Bool :=
   v.isOpen && v.draft && v.main && v.sameRepo && !v.held && !v.returned &&
-  v.fraktorSuccess && v.quintSuccess && v.leanSuccess && v.lightPassed &&
+  v.fraktorSuccess && v.leanSuccess && v.lightPassed &&
   v.docsSuccess && v.bugSuccess && decide (v.merge = .mergeable) &&
   optionalPass v.optional && externalPass v.external && latestPass v.prior v.latest v.tied &&
   v.complete && v.current
@@ -82,7 +82,7 @@ theorem writes_iff (act stopped same : Bool) (v : View) :
     decide act stopped (.snapshot v same) = .write ↔
       stopped = false ∧ act = true ∧ same = true ∧ v.isOpen = true ∧
       v.draft = true ∧ v.main = true ∧ v.sameRepo = true ∧ v.held = false ∧
-      v.returned = false ∧ v.fraktorSuccess = true ∧ v.quintSuccess = true ∧
+      v.returned = false ∧ v.fraktorSuccess = true ∧
       v.leanSuccess = true ∧ v.lightPassed = true ∧
       v.docsSuccess = true ∧ v.bugSuccess = true ∧ v.merge = .mergeable ∧
       optionalPass v.optional = true ∧ externalPass v.external = true ∧

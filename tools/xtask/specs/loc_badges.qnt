@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // `loc-badges` reads one tokei Rust report per step (#937). `segments` is the
 // lexed path: "testkit" is a name containing `-testkit`, and "test_module" is
 // `tests.rs` or a name ending in `_test.rs`, `_tests.rs`, `_spec.rs`, `_test` or `_tests`.

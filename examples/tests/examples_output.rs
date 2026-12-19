@@ -197,6 +197,8 @@ fn typed_behavior_examples_are_deterministic_across_repeated_runs() {
     "typed_adapted_response",
     "typed_actor_ask",
     "typed_actor_ask_with_status",
+    "typed_standalone_ask",
+    "typed_standalone_ask_with_status",
     "typed_supervision_strategies",
     "typed_supervision_lifecycle",
     "typed_supervision_backoff",

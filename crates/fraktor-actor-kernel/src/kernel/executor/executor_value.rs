@@ -91,6 +91,7 @@ use crate::kernel::{
     actor_ref::{
       next_actor_id, next_actor_ref, next_actor_uid, ActorRef, ActorRefKind, DeadLettersEndpoint, SystemRoute,
     },
+    actor_selection::{ActorSelection, ActorSelectionMessage},
     actor_system::{
       FatalErrorSettings, RejectedExecutionException, TerminationFailure, TerminationFuture, TerminationOutcome,
     },
@@ -109,10 +110,9 @@ use crate::kernel::{
     },
     system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
     timer::TimerSchedulerImpl,
-    ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, ActorSelection, ActorSelectionMessage,
-    BehaviorStack, DebugSettings, FunctionRef, Identify, IllegalStateException, InvalidActorNameException, Kill,
-    PoisonPill, Props, ReceiveTimeoutState, SharedTrampoline, Terminated, UnhandledMessage,
-    UnsupportedOperationException, WatchNotice,
+    ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, BehaviorStack, DebugSettings, FunctionRef,
+    Identify, IllegalStateException, InvalidActorNameException, Kill, PoisonPill, Props, ReceiveTimeoutState,
+    SharedTrampoline, Terminated, UnhandledMessage, UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
     calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},

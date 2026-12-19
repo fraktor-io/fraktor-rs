@@ -34,7 +34,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::consistent_hashing::{
   ConsistentHashKey, ConsistentHashMapping, ConsistentHashable, ConsistentHashableEnvelope,
 };
-use fraktor_actor_kernel::kernel::routing::{Broadcast, ConsistentHash, GetRoutees, Routees};
+use fraktor_actor_kernel::kernel::routing::{management::GetRoutees, management::Routees, Broadcast, ConsistentHash};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 struct EchoActor;

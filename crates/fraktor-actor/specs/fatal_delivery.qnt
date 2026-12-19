@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // A fatal failure that no one catches (#393), read from Pekko v2.0.0 only.
 //
 // `pekko.jvm-exit-on-fatal-error` (`reference.conf:88-90`, default on)

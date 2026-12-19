@@ -28,6 +28,8 @@
 
 | .qnt | 種別 | 項目名 | 状態 | Lean 定理 / Rust 対象 | 追跡 / 根拠 |
 |---|---|---|---|---|---|
+| `crates/fraktor-actor/specs/single_consumer_mailbox.qnt` | `action` | `selectKind` | L | `tools/lean/DispatcherResolution/Proofs.lean::fifo_capacity_refines`, `tools/lean/DispatcherResolution/Proofs.lean::fifo_unbounded_refines`, `tools/lean/DispatcherResolution/Proofs.lean::fifo_sharing_refines` | Extracted FIFO capacity and consumer requirements |
+| `crates/fraktor-actor/specs/single_consumer_mailbox.qnt` | `val` | `invariant` | L | `tools/lean/DispatcherResolution/Proofs.lean::single_consumer_unbounded_markers`, `tools/lean/DispatcherResolution/Proofs.lean::non_blocking_bounded_markers` | Queue markers only. MBT checks delivery, overflow and termination. |
 | `crates/fraktor-actor/specs/restart_permission.qnt` | `action` | `requestWith` | L | `tools/lean/RestartHistory/Proofs.lean::request_permission_refines`, `tools/lean/RestartHistory/Proofs.lean::retries_in_window_okay_refines` | Aeneas 抽出＋洗練証明 |
 | `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `belowOneDenies` | L | `tools/lean/RestartHistory/Proofs.lean::below_one_denies` | Aeneas 抽出＋不変条件証明 |
 | `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `noLimitNoWindowPermits` | L | `tools/lean/RestartHistory/Proofs.lean::no_limit_no_window_permits` | Aeneas 抽出＋不変条件証明 |

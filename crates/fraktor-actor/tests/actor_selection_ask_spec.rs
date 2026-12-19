@@ -35,7 +35,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, ActorIdentity, Identify, PoisonPill, Props, ResolveOneError, ResolveOneFuture, Terminated,
+  actor_selection::{ResolveOneError, ResolveOneFuture},
+  Actor, ActorContext, ActorIdentity, Identify, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0 Address.scala:38-116,122-145,186-211; AddressSpec.scala:26-35;
 // AddressTest.java:23-27; ActorPathSpec.scala:41-48,195-221;
 // ActorPath.scala:73-76,318-320; ActorCell.scala:399-403.

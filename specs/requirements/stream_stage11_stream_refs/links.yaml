@@ -115,6 +115,8 @@ scenarios:
     quint_runs:
     - stream_ref_sink_stage::sinkDemandFlowTest
     - stream_ref_sink_stage::sinkEagerDemandAfterCompleteTest
+    # The pairing replay checks the wait for Terminated immediately after completion.
+    - stream_ref_pairing::bugStayRunningAfterCompletionTest
     quint_invariants:
     - stream_ref_sink_stage::consumedWithinDemand
     - stream_ref_sink_stage::demandMonotone
@@ -124,11 +126,15 @@ scenarios:
     - stream_ref_sink_stage::receiveDemand
     - stream_ref_sink_stage::upstreamPush
     - stream_ref_sink_stage::upstreamFinish
+    - stream_ref_pairing::snkUpstreamComplete
     - stream_ref_sink_stage::partnerTerminates
     - stream_ref_sink_stage::lateMessageDropped
-    mbt_replays: [mbt-replays/stream-ref-sink-stage.json]
+    mbt_replays:
+    - mbt-replays/stream-ref-sink-stage.json
+    - mbt-replays/stream-ref-pairing-mutants.json
     rust_tests:
     - crates/fraktor-stream-kernel/src/kernel/stream_ref/sink_ref_stage_test.rs::replays_stream_ref_sink_stage
+    - crates/fraktor-stream-kernel/src/kernel/stream_ref/pairing_test.rs::rejects_stream_ref_pairing_defects
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:165-207
     - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:233-303

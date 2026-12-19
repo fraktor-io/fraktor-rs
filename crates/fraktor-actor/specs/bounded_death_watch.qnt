@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // One watcher, one watchee, and one ordinary mailbox slot. At push timeout
 // zero, a full slot refuses Terminated (Pekko v2.0.0 dispatch/Mailbox.scala:581-595).
 // The first value survives refusal, until receipt or Unwatch

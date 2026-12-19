@@ -28,7 +28,8 @@ use std::time::Instant;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::{
-  dead_letter::DeadLetter, Actor, ActorContext, ActorIdentity, ActorSelection, Identify, PoisonPill, Props, Terminated,
+  actor_selection::ActorSelection, dead_letter::DeadLetter, Actor, ActorContext, ActorIdentity, Identify, PoisonPill,
+  Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

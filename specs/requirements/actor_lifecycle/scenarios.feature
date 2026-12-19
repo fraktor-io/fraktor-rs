@@ -139,3 +139,22 @@
     前提 SIGINT が無視され、最初の終了フック登録時にパイプを作成できない
     もし 次の登録で監視を開始し、アプリケーションが SIGINT の設定を変更してから SIGTERM を受け取る
     ならば 両フックの実行後に元の SIGTERM ハンドラーが呼ばれ、変更後の SIGINT 設定が残り、追加登録を試みても監視は再開しない
+
+  @SCN-LC-024 @EARS-LC-020 @status:reverse-draft
+  シナリオ: 不正な名前では ActorSystem を作成できない
+    前提 名前が空、先頭が記号、または途中に使用できない文字が含まれている
+    もし その名前で ActorSystem を作成しようとする
+    ならば 名前が拒否され ActorSystem は作成されない
+
+  @SCN-LC-025 @EARS-LC-020 @status:reverse-draft
+  シナリオ: 先頭の英数字に続けてハイフンやアンダースコアを使える
+    前提 名前が ASCII 英数字 1 文字だけか、その後に ASCII 英数字やハイフン、アンダースコアが続く
+    もし その名前で ActorSystem を作成する
+    ならば 名前が受理され ActorSystem が作成される
+
+  @SCN-LC-026 @EARS-LC-021 @status:reverse-draft
+  シナリオ: スコープを抜けると ActorSystem の終了が完了する
+    前提 ActorSystem が未使用か、アクターが存在し処理が保留されている
+    もし 明示的に close を呼ばずに所有元のスコープを抜ける
+    ならば whenTerminated が完了しアクターも保留中の処理も残らない
+    かつ 終了後に送信しても新たな処理は保留されない

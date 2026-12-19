@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 Aggregator.scala:29-61 and AggregatorSpec.scala:86-123.
 // Two hotels, #1 costs 100 and #2 costs 95. A receive timeout spans two
 // observation intervals. A reply restarts the idle period. Queued replies

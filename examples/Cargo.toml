@@ -34,6 +34,10 @@ path = "tests/typed_receptionist_test.rs"
 name = "typed_routers_test"
 path = "tests/typed_routers_test.rs"
 
+[[test]]
+name = "typed_standalone_ask_test"
+path = "tests/typed_standalone_ask_test.rs"
+
 [lints]
 workspace = true
 

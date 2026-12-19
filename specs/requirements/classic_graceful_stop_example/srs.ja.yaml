@@ -1,0 +1,24 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: classic_graceful_stop_example
+domain_code: CGS
+requirements:
+- id: SRS-CGS-000
+  parent: null
+  title: Classic gracefulStop の使用例
+  description: 子を監視するコーディネーターを gracefulStop で停止し、子が停止した後にコーディネーターが自身を停止することを検証する。
+  status: reverse-draft
+- id: SRS-CGS-001
+  parent: SRS-CGS-000
+  title: 実行中にジョブを転送する
+  description: 実行中のコーディネーターは、受信したジョブを子ワーカーに渡す。
+  status: reverse-draft
+  sources:
+  - docs/src/test/scala/docs/actor/ActorDocSpec.scala:241-244
+- id: SRS-CGS-002
+  parent: SRS-CGS-000
+  title: Shutdown 後にジョブを拒否し、子を待ってから停止する
+  description: コーディネーターは Shutdown 後に到着したジョブを拒否し、子の Terminated を受信した後に自身を停止する。その後、gracefulStop は true で完了する。
+  status: reverse-draft
+  sources:
+  - docs/src/test/scala/docs/actor/ActorDocSpec.scala:245-253
+  - docs/src/test/scala/docs/actor/ActorDocSpec.scala:660-675

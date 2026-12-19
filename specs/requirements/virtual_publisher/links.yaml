@@ -69,6 +69,19 @@ scenarios:
       - crates/fraktor-stream-testkit/tests/source_spec.rs::single_source_must_reject_later_subscriber
     pekko_sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+  SCN-SVP-006:
+    quint_runs: [noopBeforeRegisterTest, noopBeforeCancelTest, noopBeforeWarnTest]
+    quint_invariants: [timeoutRecorded, noRealSubscriberAfterCancelTimeout, realSubscriberRequiresPublisher, inertAfterRealSubscription]
+    quint_actions: [timeoutNoop, registerPublisherFirst, userSubscribeAfterRegister, timeoutCancelEmpty, registerPublisherAfterSubscribe, timeoutWarn]
+    mbt_replays:
+      - mbt-replays/stream-virtual-publisher.json
+      - mbt-replays/stream-virtual-publisher-noop-negative.json
+    rust_tests:
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_runs_replay
+      - crates/fraktor-stream-kernel/tests/virtual_publisher_mbt_test.rs::virtual_publisher_rejects_noop_side_effects
+    pekko_sources:
+      - stream/src/main/scala/org/apache/pekko/stream/impl/StreamLayout.scala:520-533
+      - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:98-104
 
 negative_control_runs:
   bugAcceptSecondSubscriberTest:

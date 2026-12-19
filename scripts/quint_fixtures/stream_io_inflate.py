@@ -6,6 +6,7 @@ from quint_fixtures import Mutant, stream_fixture
 FIXTURE = stream_fixture(
     "io_inflate",
     runs=(
+        "gzipMemberBoundaryTest",
         "gzipConcatenatedMembersTest",
         "gzipTruncatedInputFailsTest",
         "deflateTruncationCompletesTest",
@@ -17,6 +18,24 @@ FIXTURE = stream_fixture(
     ),
     fields=("st",),
     mutants=(
+        Mutant(
+            name="skip_trailer",
+            edits=(("st' = { ...st, decPhase: 2 },", "st' = { ...st, decPhase: 0 },"),),
+            runs=("gzipTruncatedInputFailsTest",),
+            violates=("phaseMatchesFraming", "decInflateEnd"),
+        ),
+        Mutant(
+            name="skip_next_header",
+            edits=(
+                (
+                    "decPhase: 0, decAcceptFinish: true, memberOutput: 0,\n            trailerVerdict: gzipTrailerDecision(7, 7",
+                    "decPhase: 1, decAcceptFinish: true, memberOutput: 0,\n            trailerVerdict: gzipTrailerDecision(7, 7",
+                ),
+            ),
+            runs=("gzipMemberBoundaryTest",),
+            violates=("phaseMatchesFraming", "decTrailerOk"),
+            skips=(("gzipMemberBoundaryTest", ("decHeaderCorrupt(1)",)),),
+        ),
         Mutant(
             name="gzip_truncation_completes",
             edits=(

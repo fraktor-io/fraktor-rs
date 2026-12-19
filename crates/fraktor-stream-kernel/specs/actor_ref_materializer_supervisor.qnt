@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // The stage reference registration of an actor-backed stage on the stream supervisor's cell,
 // raced with the supervisor's stop, the system's end and the materializer's shutdown (#1898).

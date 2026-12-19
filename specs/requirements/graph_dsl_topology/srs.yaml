@@ -4,9 +4,9 @@ domain_code: GDT
 requirements:
 - id: SRS-GDT-000
   parent: null
-  title: Pekko v2.0.0 との GraphDSL 配線・Shape 整合・逆向き配線・部分グラフ・SourceSink 互換
-  description: GraphDSL.Builder によるポート接続・~> / <~ 自動割当・未接続ポート検出・fromGraph 変換・SourceSink
-    購読タイムアウトが Apache Pekko v2.0.0 と同じであること。
+  title: Compatibility with Pekko v2.0.0 for GraphDSL wiring, Shape conformance, reverse wiring, partial graphs, and SourceSink
+  description: Match Apache Pekko v2.0.0 for port connections in GraphDSL.Builder, automatic port allocation with ~> / <~,
+    unwired port detection, fromGraph conversion, and SourceSink subscription timeouts.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1683-1980
@@ -14,8 +14,8 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/SourceSink.scala:38-118
 - id: SRS-GDT-001
   parent: SRS-GDT-000
-  title: GraphDSL.Builder のポート配線・二重接続拒否・空きポート自動割当
-  description: Builder は未接続ポートを管理し、二重接続や非公開未接続ポート残存を拒否し、~> / <~ の暗黙配線で最小未接続ポートを割り当てること。
+  title: GraphDSL.Builder port wiring, duplicate connection rejection, and automatic allocation of open ports
+  description: The Builder manages unwired ports, rejects duplicate connections and any remaining non-public unwired port, and allocates the lowest unwired port for implicit ~> / <~ wiring.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Graph.scala:1702-1975
@@ -23,9 +23,9 @@ requirements:
   - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/ReverseArrowSpec.scala:30-260
 - id: SRS-GDT-002
   parent: SRS-GDT-000
-  title: 部分グラフ変換と SourceSink 購読タイムアウト制御
-  description: Flow/Source/Sink/RunnableGraph.fromGraph は Shape 整合を保ち、SourceSink は購読前タイムアウト
-    3 モードを原典どおり処理すること。
+  title: Partial graph conversion and SourceSink subscription timeout control
+  description: Flow/Source/Sink/RunnableGraph.fromGraph preserves Shape conformance, and SourceSink handles the 3
+    pre-subscription timeout modes as in the original.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:514

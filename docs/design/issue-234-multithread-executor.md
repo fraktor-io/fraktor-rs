@@ -1179,7 +1179,7 @@ low items are fixed when opening each stage issue:
 
 | Thread | Action | Sections Changed |
 |:---|:---|:---|
-| `mailbox_scheduling.qnt:303` (BUG): starting to process a system message arriving after confirming empty still lets a normal message run under the old confirmation | Fix. The reported trace (`drainDone`, `control(Resume)`, `control(Suspend)`, `processSystem`, `startInvoke`) passed on the prior spec, entering `receive` with `Suspend` pending. Upstream `processAllSystemMessages` drains until empty, so the spec was wrong | Spec: clear `drained` in `processSystem`; added ghost `drainMark`, invariant `noSystemSinceDrain`, negative control `PartialDrain`, and fixed `startedDrainIsFinishedBeforeTheNextMessageTest` (22 runs). Design: §4.1 I11, §5.2, §5.3 (I11's "at most 1 overtake" unchanged) |
+| `mailbox_scheduling.qnt:304` (BUG): starting to process a system message arriving after confirming empty still lets a normal message run under the old confirmation | Fix. The reported trace (`drainDone`, `control(Resume)`, `control(Suspend)`, `processSystem`, `startInvoke`) passed on the prior spec, entering `receive` with `Suspend` pending. Upstream `processAllSystemMessages` drains until empty, so the spec was wrong | Spec: clear `drained` in `processSystem`; added ghost `drainMark`, invariant `noSystemSinceDrain`, negative control `PartialDrain`, and fixed `startedDrainIsFinishedBeforeTheNextMessageTest` (22 runs). Design: §4.1 I11, §5.2, §5.3 (I11's "at most 1 overtake" unchanged) |
 | §3.2 closing gate (line 240): full-queue blocking send holding the gate stalls close and dequeue | Fix | §3.2: release gate while waiting, re-check closed state inside gate on wake before enqueuing (Stage 5) |
 | §3.2 `MailboxRun` (line 212): adaptor re-acquiring reservation after `Again` is blocked by its own set bit | Fix | §3.2: return `Again` with reservation already won; adaptor does not touch bit and simply re-submits |
 | §3.9 `run_one` (line 494): returning `false` on a system-message-only run makes testkit enter wait | Fix | §3.9: return `false` only when ready queue is empty; keep driving subsequent mailboxes after system-message-only runs; added 1 sentence to rustdoc draft (still delivers 1 normal message) |
@@ -2665,7 +2665,7 @@ all children not in `exceptFor`, so on the 2nd failure the prior perpetrator chi
 - When `p`'s parent restarts `p` twice, `p`'s `finishRecreate` (`:293-294`) sends 2 `Recreate`s to surviving `c`, pairing 1-for-1
   with `c`'s 2 suspends (11.13.6 final paragraph); `c` stays suspended until the 2nd `Recreate` (verified from upstream code)
 
-Quint `failActor` (`actor_termination.qnt:370-379`) matches: `skip` holds perpetrator only when `first = a.failed == ""`,
+Quint `failActor` (`actor_termination.qnt:371-380`) matches: `skip` holds perpetrator only when `first = a.failed == ""`,
 otherwise empty.
 
 **Production at `65c9ee1` diverged here** (PR #300 pre-merge reading item 2; regression from `main`): `handle_invoke_failure`
@@ -2969,7 +2969,7 @@ Second half (upstream `finishRecreate`, `FaultHandling.scala:278-303`):
 the new actor instance creates new ones") runs at the start of `finishRecreate` after `aroundPreRestart` (`:104`), capturing
 pre-existing unstopped children, children created inside `pre_restart`, and children created during `Recreation` wait, while
 excluding only children created in `newActor()`/`aroundPostRestart` (`:286-288`). Quint `finishRecreate`
-(`actor_termination.qnt:416-431`) matches at `:429` (`sendTo(x3, a.children, Recreate)`).
+(`actor_termination.qnt:417-432`) matches at `:429` (`sendTo(x3, a.children, Recreate)`).
 
 Children created inside `pre_restart` inherit parent's suspend count (`dungeon/Children.scala:340-347`, 11.13.7), handle
 `Create` then `Suspend`, wait suspended, and are recreated and resumed by step 4's `Recreate` (`:293-294`) before handling

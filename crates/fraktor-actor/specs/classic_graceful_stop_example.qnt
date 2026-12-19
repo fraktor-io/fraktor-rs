@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 docs/src/test/scala/docs/actor/ActorDocSpec.scala:234-256
 // (#gracefulStop-actor) and 660-675 (#gracefulStop): the coordinator (Pekko's
 // Manager) passes each job to its watched worker. On Shutdown it stops the

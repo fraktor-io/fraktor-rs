@@ -41,8 +41,6 @@ pub mod typed_aggregator;
 #[cfg(feature = "std")]
 pub mod typed_coordinated_shutdown;
 #[cfg(feature = "std")]
-mod typed_dispatcher_selection;
-#[cfg(feature = "std")]
 pub mod typed_event_stream;
 #[cfg(feature = "std")]
 pub mod typed_graceful_stop;
@@ -50,8 +48,6 @@ pub mod typed_graceful_stop;
 pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]
 mod typed_logging;
-#[cfg(feature = "std")]
-mod typed_mailbox_selection;
 #[cfg(feature = "std")]
 pub mod typed_mini_bank_account;
 #[cfg(feature = "std")]
@@ -63,6 +59,8 @@ pub mod typed_per_session_child;
 #[cfg(feature = "std")]
 pub mod typed_pipe_to_self;
 #[cfg(feature = "std")]
+pub mod typed_props;
+#[cfg(feature = "std")]
 pub mod typed_receive_timeout;
 #[cfg(feature = "std")]
 pub mod typed_receptionist;
@@ -70,6 +68,8 @@ pub mod typed_receptionist;
 pub mod typed_routers;
 #[cfg(feature = "std")]
 pub mod typed_scheduler;
+#[cfg(feature = "std")]
+pub mod typed_standalone_ask;
 #[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]
@@ -79,11 +79,7 @@ pub mod typed_timer_buncher;
 use std::io::{self, Write};
 
 #[cfg(feature = "std")]
-pub use typed_dispatcher_selection::observe_dispatcher_selection;
-#[cfg(feature = "std")]
 pub use typed_logging::logging_actor;
-#[cfg(feature = "std")]
-pub use typed_mailbox_selection::{mailbox_selection_parent, mailbox_selection_setup};
 
 /// Runs an example entry point against locked standard output without using `println!`.
 ///

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 
 // The poller of one piped future, `PipePoller`
 // (crates/fraktor-actor-typed/src/internal/context/pipe_poller.rs), whose state

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Interpreter-level `tryAbort` on `StreamSupervisor` stop (`ActorGraphInterpreter.scala:887-942,1074-1079`).
 //

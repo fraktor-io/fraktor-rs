@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for `RevolverSchedulerDriver`
 // (`crates/fraktor-actor-adaptor-std/src/scheduler.rs`), the thread that
 // drives a scheduler's wheel through the `SchedulerTick` port (#2176).

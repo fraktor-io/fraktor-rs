@@ -202,8 +202,8 @@ fn next(dir: &Path, order: &str, tried: usize, conclusion: &str) -> (String, Str
 fn final_code(reason: &str) -> &'static str {
   match reason {
     | "reviewed" => "reviewed",
-    | r if r.starts_with("stopped") => "stopped",
-    | r if r.contains("every registered key failed") => "exhausted",
+    | "stopped after all attempts (authentication, rate limit, or billing)" => "exhausted",
+    | "stopped: the review failed without a retryable API error" => "stopped",
     | r if r.contains("no CLAUDE_API_KEY_1") => "unconfigured",
     | _ => "unknown",
   }

@@ -1,0 +1,23 @@
+{
+  "spec": "tools/xtask/specs/mbt_gate_layers.qnt",
+  "source": "tools/xtask/tests/mbt_gate_layers_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/mbt_gate.rs",
+    "tools/xtask/xtask/src/check_workflows.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "mbt-gate-layers-old-label",
+    "mbt-gate-layers-dropped-flag"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "mbt_gate_layers_mbt",
+  "test": "replays_mbt_gate_layers_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/mbt_gate_layers.json",
+  "generator": "tools/xtask/examples/mbt_gate_layers_trace.rs"
+}

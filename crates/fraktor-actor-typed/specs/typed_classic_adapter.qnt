@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The typed and classic adapter (#1882), modeling the contract of Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/adapter/package.scala`
 //   (`toClassic`, `toTyped`, `spawn`, `watch`, `stop`, `actorOf`)

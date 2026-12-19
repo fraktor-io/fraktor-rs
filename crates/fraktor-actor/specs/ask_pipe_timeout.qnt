@@ -1,3 +1,4 @@
+// spec-kind: interface
 // One ask with a deadline from outside the actor system, to a recipient that
 // replies only when told to, and two recipients its result is piped to. Each
 // action ends after what it sends has arrived; nobody waits on the ask.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // The slots of the executors of a system's dispatchers, as pinned actors come
 // and go (#1565; crates/fraktor-actor-kernel/src/kernel/dispatch/dispatcher_pool.rs,
 // `DispatcherPool::add`, `park` and `remove`).

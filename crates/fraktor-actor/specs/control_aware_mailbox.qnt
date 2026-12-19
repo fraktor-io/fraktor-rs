@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0: dispatch/Mailbox.scala (ControlAwareMessageQueueSemantics L897-916,
 // UnboundedControlAwareMailbox L934-951, BoundedControlAwareMailbox L957-1055) and
 // actor-tests/src/test/scala/org/apache/pekko/actor/ActorMailboxSpec.scala (L292-316).

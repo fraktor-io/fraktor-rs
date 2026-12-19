@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::Value;
 use workflows_domain::{
-  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner,
+  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
 };
 
 // The CI workflow replay package and xtask both run this test.
@@ -40,21 +40,84 @@ struct Divergence {
   actual:   String,
 }
 
-const FIELDS: [&str; 7] = ["event", "draft", "origin", "phase", "dispatch", "os", "job"];
+const FIELDS: [&str; 8] = ["event", "draft", "origin", "phase", "dispatch", "os", "hourly", "job"];
+
+fn pick<T: Copy>(names: &[(&str, T)], value: &Value) -> T {
+  let value = value.as_str().unwrap();
+  names.iter().find(|(name, _)| *name == value).map(|(_, v)| *v).unwrap_or_else(|| panic!("unknown value {value}"))
+}
+
+/// The runner `workflows_domain::route` chooses for the run of one trace state, in the trace's
+/// spelling.
+fn decide(state: &Value) -> &'static str {
+  let run = &state["current"];
+  let chosen = route(
+    Run {
+      event:    pick(
+        &[
+          ("pull_request", Event::PullRequest),
+          ("merge_group", Event::MergeGroup),
+          ("push", Event::Push),
+          ("schedule", Event::Schedule),
+          ("workflow_dispatch", Event::Dispatch),
+        ],
+        &run["event"],
+      ),
+      draft:    pick(&[("draft", Draft::Draft), ("ready", Draft::Ready)], &run["draft"]),
+      origin:   pick(&[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)], &run["origin"]),
+      phase:    pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &run["phase"]),
+      dispatch: pick(&[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)], &run["dispatch"]),
+      os:       pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &run["os"]),
+      hourly:   pick(&[("none", Hourly::Absent), ("trusted", Hourly::Trusted)], &run["hourly"]),
+    },
+    pick(
+      &[
+        ("entry", Job::Entry),
+        ("gate", Job::Gate),
+        ("fast-gates", Job::FastGates),
+        ("heavy", Job::Heavy),
+        ("quint", Job::Quint),
+        ("host-link", Job::HostLink),
+        ("quint-full", Job::QuintFull),
+        ("lean-proofs", Job::LeanProofs),
+      ],
+      &run["job"],
+    ),
+  );
+  match chosen {
+    | Runner::UbuntuLatest => "ubuntu-latest",
+    | Runner::Ubuntu2404 => "ubuntu-24.04",
+    | Runner::MatrixOs => "matrix.os",
+    | Runner::PrPool => "fraktor-pr",
+    | Runner::QueuePool => "fraktor-mq",
+    | Runner::SharedPool => "fraktor",
+    | Runner::LeanPool => "fraktor-lean",
+  }
+}
 
 fn replay() -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 117);
+  assert_eq!(states.len(), 126);
   for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
+    let expected = state["runner"].as_str().unwrap();
+    let domain = decide(state);
+    if domain != expected {
+      return Err(Divergence {
+        step,
+        action,
+        field: "domain",
+        expected: expected.to_owned(),
+        actual: domain.to_owned(),
+      });
+    }
     let mut args = vec!["workflow-route".to_owned()];
     args.extend(FIELDS.iter().map(|field| format!("{field}={}", state["current"][*field].as_str().unwrap())));
     let output = xtask(Path::new("."), &args);
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
     let actual = String::from_utf8(output.stdout).unwrap().trim().to_owned();
-    let expected = state["runner"].as_str().unwrap();
     if actual != expected {
-      let action = if step == 0 { "init" } else { "step" };
       return Err(Divergence { step, action, field: "runner", expected: expected.to_owned(), actual });
     }
   }
@@ -79,6 +142,10 @@ fn reject(file: &str, job: &str, edit: impl Fn(&str) -> String) -> (Option<i32>,
     if path.is_file() {
       fs::copy(&path, workflows.join(path.file_name().unwrap())).unwrap();
     }
+  }
+  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
+  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
   symlink(repo.join("scripts"), root.path().join("scripts")).unwrap();
   let baseline = xtask(root.path(), &["check-workflows".to_owned()]);
@@ -109,6 +176,50 @@ fn trace_runner(draft: &str, origin: &str, job: &str) -> String {
     })
     .unwrap_or_else(|| panic!("no trace state for {draft} {origin} {job}"));
   state["runner"].as_str().unwrap().to_owned()
+}
+
+/// The runner the Quint trace expects for a heavy job of the manual run with this `hourly`.
+fn trace_dispatch_runner(hourly: &str) -> String {
+  let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
+  let state = trace["states"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|state| {
+      let run = &state["current"];
+      run["event"] == "workflow_dispatch" && run["hourly"] == hourly && run["job"] == "heavy"
+    })
+    .unwrap_or_else(|| panic!("no trace state for a {hourly} dispatch"));
+  state["runner"].as_str().unwrap().to_owned()
+}
+
+// A person can set `inputs.hourly` on main, so the route also asks who started the run.
+#[test]
+fn rejects_an_hourly_route_that_trusts_any_actor() {
+  assert_eq!(trace_dispatch_runner("none"), "ubuntu-latest", "an untrusted dispatch stays hosted in the model");
+  assert_eq!(trace_dispatch_runner("trusted"), "fraktor-pr", "the trusted hourly dispatch takes the pool in the model");
+  let actor_guard = " && github.triggering_actor == 'github-actions[bot]'";
+  assert_eq!(
+    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(actor_guard, "", 1)),
+    (
+      Some(1),
+      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+    ),
+  );
+}
+
+// GitHub Actions can dispatch a branch, so the route also asks for main.
+#[test]
+fn rejects_an_hourly_route_that_trusts_any_ref() {
+  assert_eq!(trace_dispatch_runner("none"), "ubuntu-latest", "an untrusted dispatch stays hosted in the model");
+  let ref_guard = " && github.ref == 'refs/heads/main'";
+  assert_eq!(
+    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(ref_guard, "", 1)),
+    (
+      Some(1),
+      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+    ),
+  );
 }
 
 #[test]
@@ -179,7 +290,9 @@ fn runs() -> Vec<Run> {
         for phase in [Phase::BeforeReady, Phase::AfterReady] {
           for dispatch in [DispatchRunner::Hosted, DispatchRunner::Pool] {
             for os in [Os::Linux, Os::Macos] {
-              all.push(Run { event, draft, origin, phase, dispatch, os });
+              for hourly in [Hourly::Absent, Hourly::Trusted] {
+                all.push(Run { event, draft, origin, phase, dispatch, os, hourly });
+              }
             }
           }
         }
@@ -225,6 +338,7 @@ fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_t
     phase:    Phase::AfterReady,
     dispatch: DispatchRunner::Hosted,
     os:       Os::Macos,
+    hourly:   Hourly::Absent,
   };
   assert_eq!(route(ready, Job::HostLink), Runner::MatrixOs);
 }

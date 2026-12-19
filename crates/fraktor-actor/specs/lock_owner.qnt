@@ -1,3 +1,4 @@
+// spec-kind: impl
 // The owner record of the kernel's locks (#1294): `LockCell`
 // (crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs) and
 // `ReentrantMonitor` (kernel/sync/reentrant_monitor.rs) share one

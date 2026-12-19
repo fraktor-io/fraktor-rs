@@ -20,6 +20,7 @@
 mod bounded;
 mod bounded_control_aware;
 mod bounded_priority;
+mod single_consumer;
 
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -31,6 +32,7 @@ use crate::kernel::message::Envelope;
 pub use bounded::BoundedQueue;
 pub use bounded_control_aware::BoundedControlAwareQueue;
 pub use bounded_priority::BoundedPriorityQueue;
+pub(crate) use single_consumer::SingleConsumerQueue;
 
 #[cfg(test)]
 #[path = "message_queue_test.rs"]

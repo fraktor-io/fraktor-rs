@@ -1,187 +1,187 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: ReceiveTimeout の設定・再予約・発火・停止・再起動・子終了フック・0 遅延起動・typed の通知
-  receive_timeout.qnt と typed_receive_timeout.qnt の不変条件・遷移・証人からリバースで起こした受け入れの具体例（reverse-draft）。
-  壊した版で不変条件が破れる run（負の対照）はシナリオにせず、links.yaml の negative_control_runs で EARS に結ぶ。
+# language: en
+Feature: ReceiveTimeout setting, rescheduling, firing, stop, restart, child termination hooks, zero-delay startup, and typed notifications
+  Acceptance examples derived in reverse from the invariants, transitions, and witnesses of receive_timeout.qnt and typed_receive_timeout.qnt (reverse-draft).
+  Runs in which a mutated version breaks an invariant (negative controls) are not scenarios and are linked to EARS in links.yaml under negative_control_runs.
 
   @SCN-RT-001 @EARS-RT-001 @EARS-RT-002 @status:reverse-draft
-  シナリオ: 有限タイムアウトを設定すると予約され、無限または未指定へ戻すと取り消される
-    前提 アクターセルの受信タイムアウトは未指定でタスクは空である
-    もし 受信タイムアウトを正の有限時間に設定するメッセージの処理を終える（処理の後の検査を含む）
-    ならば タイムアウトタスクは予約状態になり世代が 1 つ進む
-    もし 受信タイムアウトを無限または未指定へ変えるメッセージの処理を終える（処理の後の検査を含む）
-    ならば タイムアウトタスクは空に戻る
+  Scenario: Setting a finite timeout schedules it, and returning to infinite or unspecified cancels it
+    Given the actor cell's receive timeout is unspecified and the task is empty
+    When the actor cell finishes processing a message that sets the receive timeout to a positive finite duration (including the check after processing)
+    Then the timeout task is scheduled and the generation advances by one
+    When the actor cell finishes processing a message that changes the receive timeout to infinite or unspecified (including the check after processing)
+    Then the timeout task becomes empty again
 
   @SCN-RT-002 @EARS-RT-003 @status:reverse-draft
-  シナリオ: 通常メッセージを処理すると有限タイムアウトの期限が予約し直される
-    前提 アクターセルに有限の受信タイムアウトが予約されている
-    もし タイムアウトに影響する通常メッセージを処理する（そのハンドラは受信タイムアウト設定を変えない）
-    ならば タイムアウトタスクは新しい世代の予約状態へ更新される
+  Scenario: Processing a regular message schedules the finite timeout deadline again
+    Given a finite receive timeout is scheduled on the actor cell
+    When processing a regular message that affects the timeout (its handler does not change the receive timeout setting)
+    Then the timeout task is updated to a new-generation scheduled state
 
   @SCN-RT-003 @EARS-RT-004 @status:reverse-draft
-  シナリオ: NotInfluenceReceiveTimeout メッセージは予約済みの期限も発火済みタスクも動かさず ReceiveTimeout 処理後に再予約される
-    前提 アクターセルに有限の受信タイムアウトの期限が予約されている
-    もし NotInfluenceReceiveTimeout メッセージを設定変更なしで処理する
-    ならば 予約済みの期限は動かない
-    もし 期限が到達して ReceiveTimeout が積まれ、さらに NotInfluenceReceiveTimeout メッセージを設定変更なしで処理する
-    ならば タイムアウトタスクは発火済みのまま維持される
-    もし キューに積まれた ReceiveTimeout を処理する（そのハンドラは受信タイムアウト設定を変えない）
-    ならば ReceiveTimeout が 1 回配送されタイムアウトタスクが予約状態に戻る
+  Scenario: NotInfluenceReceiveTimeout messages leave both the scheduled deadline and the fired task unchanged, and the timeout is rescheduled after ReceiveTimeout processing
+    Given a finite receive timeout deadline is scheduled on the actor cell
+    When processing a NotInfluenceReceiveTimeout message without changing the setting
+    Then the scheduled deadline does not move
+    When the deadline is reached and ReceiveTimeout is queued, and then a NotInfluenceReceiveTimeout message is processed without changing the setting
+    Then the timeout task remains in the fired state
+    When processing the queued ReceiveTimeout (its handler does not change the receive timeout setting)
+    Then ReceiveTimeout is delivered once and the timeout task returns to the scheduled state
 
   @SCN-RT-004 @EARS-RT-005 @EARS-RT-006 @status:reverse-draft
-  シナリオ: 期限到達で発火した ReceiveTimeout は送信元なし（noSender）で 1 回だけ積まれる
-    前提 アクターセルに有限の受信タイムアウトが予約されている
-    もし 予約された期限が到達する
-    ならば タイムアウトタスクは発火済みになり送信元なしの ReceiveTimeout が 1 件だけ積まれる
+  Scenario: ReceiveTimeout fired on deadline arrival is queued exactly once without a sender (noSender)
+    Given a finite receive timeout is scheduled on the actor cell
+    When the scheduled deadline is reached
+    Then the timeout task becomes fired and exactly one senderless ReceiveTimeout is queued
 
   @SCN-RT-005 @EARS-RT-007 @status:reverse-draft
-  シナリオ: 発火後にタイムアウトを解除しても既にキューへ積まれた ReceiveTimeout は配送される
-    前提 有限の受信タイムアウトが発火し ReceiveTimeout が 1 件メールボックスに積まれている
-    もし 受信タイムアウトを未指定へ変えるメッセージの処理を終えて（処理の後の検査を含む）から積まれた ReceiveTimeout を処理する（そのハンドラは受信タイムアウト設定を変えない）
-    ならば タイムアウトタスクは空になり ReceiveTimeout は 1 件配送される
+  Scenario: Clearing the timeout after firing still delivers the ReceiveTimeout already queued
+    Given a finite receive timeout fired and one ReceiveTimeout is queued in the mailbox
+    When the actor cell finishes processing a message that changes the receive timeout to unspecified (including the check after processing) and then processes the queued ReceiveTimeout (its handler does not change the receive timeout setting)
+    Then the timeout task becomes empty and one ReceiveTimeout is delivered
 
   @SCN-RT-006 @EARS-RT-001 @EARS-RT-005 @EARS-RT-007 @status:reverse-draft
-  シナリオ: ReceiveTimeout 待機中に再度有限設定すると新しい期限が予約され 2 回分の配送が保存される
-    前提 有限の受信タイムアウトが発火し ReceiveTimeout が 1 件メールボックスに積まれている
-    もし 受信タイムアウトを再度正の有限時間に設定するメッセージの処理を終えて（処理の後の検査を含む）新しい期限が到達する
-    ならば メールボックスに ReceiveTimeout が 2 件積まれる
-    もし 2 件の ReceiveTimeout を順に処理する（そのハンドラは受信タイムアウト設定を変えない）
-    ならば ReceiveTimeout は 2 件とも配送される
+  Scenario: Setting a finite timeout again while a ReceiveTimeout waits schedules a new deadline and preserves two deliveries
+    Given a finite receive timeout fired and one ReceiveTimeout is queued in the mailbox
+    When the actor cell finishes processing a message that sets the receive timeout again to a positive finite duration (including the check after processing) and the new deadline is then reached
+    Then two ReceiveTimeout messages are queued in the mailbox
+    When processing the two ReceiveTimeout messages in order (their handler does not change the receive timeout setting)
+    Then both ReceiveTimeout messages are delivered
 
   @SCN-RT-007 @EARS-RT-008 @status:reverse-draft
-  シナリオ: アクターを停止すると予約済みタイムアウトが取り消され発火しない
-    前提 アクターセルに有限の受信タイムアウトが予約されている
-    もし アクターセルを停止する
-    ならば タイムアウトタスクは空になり以降の期限到達は起こらない
+  Scenario: Stopping the actor cancels the scheduled timeout so it does not fire
+    Given a finite receive timeout is scheduled on the actor cell
+    When the actor cell is stopped
+    Then the timeout task becomes empty and no subsequent deadline arrival occurs
 
   @SCN-RT-008 @EARS-RT-009 @status:reverse-draft
-  シナリオ: 生成処理とライフサイクルフックが設定を変えなければ、再起動しても受信タイムアウト設定と待機中 ReceiveTimeout が保持され期限が再予約される
-    前提 有限の受信タイムアウトが発火し ReceiveTimeout が 1 件メールボックスに残っている
-    かつ 生成処理（コンストラクタ・factory）とライフサイクルフック（既定の postRestart が呼ぶ preStart を含む）は受信タイムアウト設定を変えない
-    もし アクターセルが失敗後に再起動する
-    ならば 受信タイムアウトは有限設定のまま新しい期限が予約され待機中の ReceiveTimeout も 1 件残る
+  Scenario: If creation processing and lifecycle hooks do not change the setting, restart preserves the receive timeout setting and the pending ReceiveTimeout and reschedules the deadline
+    Given a finite receive timeout fired and one ReceiveTimeout remains in the mailbox
+    And creation processing (constructor and factory) and lifecycle hooks (including preStart called by the default postRestart) do not change the receive timeout setting
+    When the actor cell restarts after failure
+    Then the receive timeout remains finite, a new deadline is scheduled, and one pending ReceiveTimeout also remains
 
   @SCN-RT-009 @EARS-RT-010 @status:reverse-draft
-  シナリオ: 子アクター終了フックが設定を変えない場合、親のタイムアウト期限は移動せず維持される
-    前提 親アクターセルに有限の受信タイムアウトが予約されている
-    かつ 子の終了は保留中の再起動・生成・停止を完了させない
-    もし 子アクター終了フックが設定を変えずに実行される
-    ならば 親のタイムアウトタスクと世代は変更されず維持される
+  Scenario: If the child actor termination hook does not change the setting, the parent's timeout deadline stays in place
+    Given a finite receive timeout is scheduled on the parent actor cell
+    And child termination does not complete a pending restart, creation, or stop
+    When the child actor termination hook runs without changing the setting
+    Then the parent's timeout task and generation remain unchanged
 
   @SCN-RT-010 @EARS-RT-010 @status:reverse-draft
-  シナリオ: 子アクター終了フックがタイムアウトを解除しても既存の期限は残り発火と配送の後に取り消される
-    前提 親アクターセルに有限の受信タイムアウトが予約されている
-    かつ 子の終了は保留中の再起動・生成・停止を完了させない
-    もし 子アクター終了フックが受信タイムアウトを未指定へ変更する
-    ならば 既存のタイムアウトタスクは予約状態のまま残る
-    もし その期限が到達し積まれた ReceiveTimeout を処理する（そのハンドラは受信タイムアウト設定を変えない）
-    ならば ReceiveTimeout は 1 件配送され処理後の検査でタイムアウトタスクが空になる
+  Scenario: Even if the child actor termination hook clears the timeout, the existing deadline remains and is cleared after firing and delivery
+    Given a finite receive timeout is scheduled on the parent actor cell
+    And child termination does not complete a pending restart, creation, or stop
+    When the child actor termination hook changes the receive timeout to unspecified
+    Then the existing timeout task remains in the scheduled state
+    When that deadline is reached and the queued ReceiveTimeout is processed (its handler does not change the receive timeout setting)
+    Then one ReceiveTimeout is delivered and the check after processing leaves the timeout task empty
 
   @SCN-RT-011 @EARS-RT-010 @status:reverse-draft
-  シナリオ: 子アクター終了フックでの設定変更は次の通常または NotInfluenceReceiveTimeout メッセージ処理時に反映される
-    前提 親アクターセルの受信タイムアウトは未指定でタスクは空である
-    かつ 子の終了は保留中の再起動・生成・停止を完了させない
-    もし 子アクター終了フックが正の有限時間の受信タイムアウトを設定する
-    ならば その時点ではタスクは空のままである
-    もし 次の通常メッセージか NotInfluenceReceiveTimeout メッセージを処理する（そのハンドラは受信タイムアウト設定を変えない）
-    ならば その処理の後の検査で期限が予約される
+  Scenario: A setting change in the child actor termination hook takes effect when the next regular or NotInfluenceReceiveTimeout message is processed
+    Given the parent actor cell's receive timeout is unspecified and the task is empty
+    And child termination does not complete a pending restart, creation, or stop
+    When the child actor termination hook sets a receive timeout to a positive finite duration
+    Then the task remains empty at that point
+    When the next regular message or NotInfluenceReceiveTimeout message is processed (its handler does not change the receive timeout setting)
+    Then the deadline is scheduled at the check after that processing
 
   @SCN-RT-012 @EARS-RT-011 @status:reverse-draft
-  シナリオ: preStart の 0 遅延タイムアウト起動時に PoisonPill が先着すると 2 回の 0 遅延タイムアウトはいずれも deadLetters へ破棄される
-    前提 preStart で 0 遅延の受信タイムアウトを設定するアクターへ起動前から PoisonPill が積まれている
-    かつ PoisonPill が最初に処理されるメッセージである
-    もし 起動と PoisonPill 処理が完了する
-    ならば アクターは停止し PoisonPill 処理前後の 2 件の 0 遅延 ReceiveTimeout は配送されず破棄される
+  Scenario: If a PoisonPill arrives first at startup with a zero-delay timeout in preStart, both zero-delay timeouts are discarded to deadLetters
+    Given a PoisonPill has been queued before startup for an actor that sets a zero-delay receive timeout in preStart
+    And the PoisonPill is the first message processed
+    When startup and PoisonPill processing complete
+    Then the actor stops and both zero-delay ReceiveTimeout messages, one sent before processing the PoisonPill and one after, are discarded without delivery
 
   @SCN-RT-013 @EARS-RT-012 @status:reverse-draft
-  シナリオ: 投入順に実行するディスパッチャで先行メッセージが無く停止もしなければ、FSM の 0 遅延 StateTimeout と 0 遅延 ReceiveTimeout が重なると StateTimeout が先に届き続けて ReceiveTimeout も届く
-    前提 ディスパッチャは 0 遅延の送信を投入順に実行する
-    かつ 起動前に FSM アクターへ他のメッセージは積まれていない
-    かつ StateTimeout のハンドラはアクターを停止しない
-    かつ FSM アクターが 0 遅延の StateTimeout と 0 遅延の受信タイムアウトを同時に設定して起動する
-    もし 起動時の 0 遅延メッセージが配送される
-    ならば StateTimeout が ReceiveTimeout より先に届き続けて 0 遅延の ReceiveTimeout も届く
+  Scenario: With a dispatcher that executes in submission order, no prior messages, and no stop, when the FSM's zero-delay StateTimeout and zero-delay ReceiveTimeout overlap, StateTimeout arrives first, followed by ReceiveTimeout
+    Given the dispatcher executes zero-delay sends in submission order
+    And no other messages were queued for the FSM actor before startup
+    And the StateTimeout handler does not stop the actor
+    And the FSM actor starts with both a zero-delay StateTimeout and a zero-delay receive timeout set
+    When the zero-delay messages at startup are delivered
+    Then StateTimeout arrives first, followed by the zero-delay ReceiveTimeout
 
   @SCN-RT-014 @EARS-RT-001 @status:reverse-draft
-  シナリオ: NotInfluenceReceiveTimeout メッセージのハンドラで設定を変えると、変えた設定で期限が予約し直される
-    前提 アクターセルの受信タイムアウトは未指定か、正の有限時間の期限が予約されている
-    もし NotInfluenceReceiveTimeout メッセージのハンドラが受信タイムアウトを正の有限時間に設定する
-    ならば ハンドラの後の検査でタイムアウトタスクは新しい世代の予約状態になる
+  Scenario: Changing the setting in a NotInfluenceReceiveTimeout message handler schedules the deadline again with the changed setting
+    Given the actor cell's receive timeout is unspecified or a positive finite deadline is scheduled
+    When the NotInfluenceReceiveTimeout message handler sets the receive timeout to a positive finite duration
+    Then the timeout task enters the new-generation scheduled state at the check after the handler
 
   @SCN-RT-015 @EARS-RT-013 @status:reverse-draft
-  シナリオ: typed の behavior が設定した受信タイムアウトは、期限ごとに保持している通知を届ける
-    前提 typed のアクターは受信タイムアウトを設定していない
-    もし behavior が通知 a で受信タイムアウトを設定し、ほかのメッセージを処理したあと、期限が過ぎる
-    ならば behavior は通知 a を受け取る
-    もし さらに期限が過ぎる
-    ならば behavior は通知 a をもう一度受け取る
-    もし behavior が通知 b で設定し直してから期限が過ぎる
-    ならば behavior は通知 b を受け取る
+  Scenario: A receive timeout set by a typed behavior delivers its retained notification on each deadline
+    Given the typed actor has not set a receive timeout
+    When the behavior sets a receive timeout with notification a, processes other messages, and then the deadline passes
+    Then the behavior receives notification a
+    When the deadline passes again
+    Then the behavior receives notification a once more
+    When the behavior sets it again with notification b and then the deadline passes
+    Then the behavior receives notification b
 
   @SCN-RT-016 @EARS-RT-013 @status:reverse-draft
-  シナリオ: 期限と競合した設定し直しが先に処理されると、ReceiveTimeout は新しい通知を届ける
-    前提 typed の behavior は通知 a で受信タイムアウトを設定している
-    もし 通知 b での設定し直しがメールボックスに積まれたまま期限が過ぎ、ReceiveTimeout がその後ろに積まれる
-    ならば behavior は通知 a ではなく通知 b を受け取る
+  Scenario: When a reset that races the deadline is processed first, ReceiveTimeout delivers the new notification
+    Given the typed behavior has set a receive timeout with notification a
+    When the reset with notification b remains queued in the mailbox as the deadline passes, and ReceiveTimeout is queued behind it
+    Then the behavior receives notification b rather than notification a
 
   @SCN-RT-020 @EARS-RT-013 @status:reverse-draft
-  シナリオ: 期限と競合したほかのメッセージが先に処理されても、ReceiveTimeout は保持している通知を届ける
-    前提 typed の behavior は通知 a で受信タイムアウトを設定している
-    もし 設定を変えないメッセージがメールボックスに積まれたまま期限が過ぎ、ReceiveTimeout がその後ろに積まれる
-    ならば behavior はそのメッセージのあとに通知 a を受け取る
+  Scenario: Even if another message racing the deadline is processed first, ReceiveTimeout delivers the retained notification
+    Given the typed behavior has set a receive timeout with notification a
+    When a message that does not change the setting remains queued in the mailbox as the deadline passes, and ReceiveTimeout is queued behind it
+    Then the behavior receives notification a after that message
 
   @SCN-RT-017 @EARS-RT-014 @status:reverse-draft
-  シナリオ: 解除したあとに届いた ReceiveTimeout は捨てられる
-    前提 typed の behavior は通知 a で受信タイムアウトを設定している
-    もし behavior が受信タイムアウトを解除し、そのあとに classic の ReceiveTimeout がアクターへ届く
-    ならば behavior は何も受け取らず、アクターはほかのメッセージに応え続ける
+  Scenario: A ReceiveTimeout arriving after cancellation is discarded
+    Given the typed behavior has set a receive timeout with notification a
+    When the behavior cancels the receive timeout and a classic ReceiveTimeout then arrives at the actor
+    Then the behavior receives nothing, and the actor continues answering other messages
 
   @SCN-RT-021 @EARS-RT-014 @status:reverse-draft
-  シナリオ: 解除の後ろに積まれた ReceiveTimeout は捨てられる
-    前提 typed の behavior は通知 a で受信タイムアウトを設定し、その期限は有効なままである
-    もし 解除がメールボックスに積まれたまま期限が過ぎ、ReceiveTimeout がその後ろに積まれる
-    ならば behavior は何も受け取らない
+  Scenario: A ReceiveTimeout queued behind cancellation is discarded
+    Given the typed behavior has set a receive timeout with notification a and its deadline remains active
+    When the cancellation remains queued in the mailbox as the deadline passes, and ReceiveTimeout is queued behind it
+    Then the behavior receives nothing
 
   @SCN-RT-018 @EARS-RT-014 @status:reverse-draft
-  シナリオ: 通知を処理する behavior がその場で解除すると、そのあとは何も届かない
-    前提 typed の behavior は通知 a で受信タイムアウトを設定し、通知 a の処理の中で受信タイムアウトを解除する
-    もし 期限が過ぎて通知 a を受け取ったあと、classic の ReceiveTimeout がもう一度アクターへ届く
-    ならば behavior は通知 a を 1 回だけ受け取る
+  Scenario: If the behavior cancels the timeout while processing the notification, nothing arrives afterward
+    Given the typed behavior has set a receive timeout with notification a and cancels the receive timeout while processing notification a
+    When the deadline passes and notification a is received, then a classic ReceiveTimeout arrives at the actor once more
+    Then the behavior receives notification a exactly once
 
   @SCN-RT-019 @EARS-RT-015 @status:reverse-draft
-  シナリオ: 停止の後ろに積まれた ReceiveTimeout は届かない
-    前提 typed の behavior は通知 a で受信タイムアウトを設定している
-    もし 停止の命令がメールボックスに積まれたまま期限が過ぎ、ReceiveTimeout がその後ろに積まれる
-    ならば アクターは停止し、behavior は通知 a を受け取らない
+  Scenario: A ReceiveTimeout queued behind a stop does not arrive
+    Given the typed behavior has set a receive timeout with notification a
+    When the stop command remains queued in the mailbox as the deadline passes, and ReceiveTimeout is queued behind it
+    Then the actor stops and the behavior does not receive notification a
 
   @SCN-RT-022 @EARS-RT-003 @EARS-RT-004 @status:reverse-draft
-  シナリオ: Identify と NotInfluenceReceiveTimeout は期限を動かさず、通常メッセージは期限を予約し直す
-    前提 アクターセルに有限の受信タイムアウトが予約されている
-    もし Identify と NotInfluenceReceiveTimeout メッセージを設定変更なしで順に処理する
-    ならば 予約済みの期限と世代は変わらない
-    もし 通常メッセージを設定変更なしで処理する
-    ならば タイムアウトタスクは新しい世代の予約状態へ更新される
+  Scenario: Identify and NotInfluenceReceiveTimeout do not move the deadline, and a regular message schedules the deadline again
+    Given a finite receive timeout is scheduled on the actor cell
+    When Identify and NotInfluenceReceiveTimeout messages are processed in sequence without changing the setting
+    Then the scheduled deadline and generation do not change
+    When a regular message is processed without changing the setting
+    Then the timeout task is updated to a new-generation scheduled state
 
   @SCN-RT-023 @EARS-RT-001 @EARS-RT-005 @status:reverse-draft
-  シナリオ: 発火した ReceiveTimeout は設定された有限タイムアウトの Duration を運ぶ
-    前提 アクターセルの受信タイムアウトは未指定である
-    もし 受信タイムアウトを特定の有限時間に設定し、予約された期限が到達する
-    ならば 発火した ReceiveTimeout は設定された有限時間と同じ Duration を保持する
+  Scenario: A fired ReceiveTimeout carries the Duration of the configured finite timeout
+    Given the actor cell's receive timeout is unspecified
+    When the receive timeout is set to a specific finite duration and the scheduled deadline is reached
+    Then the fired ReceiveTimeout holds the same Duration as the configured finite duration
 
   @SCN-RT-024 @EARS-RT-004 @status:reverse-draft
-  シナリオ: Timers で定期送信された NotInfluenceReceiveTimeout メッセージは受信タイムアウトの期限を維持する
-    前提 アクターセルに有限の受信タイムアウトが予約されている
-    もし Timers 経由で送信された NotInfluenceReceiveTimeout メッセージを処理する
-    ならば 予約済みの期限と世代は変わらず、期限到達時に設定された Duration の ReceiveTimeout が積まれる
+  Scenario: A NotInfluenceReceiveTimeout message sent periodically by Timers preserves the receive timeout deadline
+    Given a finite receive timeout is scheduled on the actor cell
+    When processing a NotInfluenceReceiveTimeout message sent via Timers
+    Then the scheduled deadline and generation do not change, and on deadline arrival a ReceiveTimeout with the configured Duration is queued
 
   @SCN-RT-025 @EARS-RT-001 @status:reverse-draft
-  シナリオ: NotInfluenceReceiveTimeout ハンドラ内でタイムアウトを複数回変更しても最後の設定で 1 回だけ再予約される
-    前提 アクターセルに有限の受信タイムアウトが予約されている
-    もし 1 回の NotInfluenceReceiveTimeout ハンドラの中で受信タイムアウトを別の値へ変えてから元の有限時間へ戻す
-    ならば ハンドラの後の検査で最後の設定の Duration を持つ新しい世代の期限が予約される
+  Scenario: Even if the timeout is changed multiple times within a NotInfluenceReceiveTimeout handler, it is rescheduled exactly once with the last setting
+    Given a finite receive timeout is scheduled on the actor cell
+    When the receive timeout is changed to another value and then returned to the original finite duration within one NotInfluenceReceiveTimeout handler
+    Then the check after the handler schedules a new-generation deadline with the Duration of the last setting
 
   @SCN-RT-026 @EARS-RT-001 @EARS-RT-009 @status:reverse-draft
-  シナリオ: 再起動の preStart で初めて設定した受信タイムアウトは finishRecreate の検査で即座に予約される
-    前提 アクターセルの受信タイムアウトは未指定でタスクは空である
-    もし アクターセルが失敗後に再起動し、再起動時の preStart で初めて有限の受信タイムアウトを設定する
-    ならば finishRecreate の検査で期限が予約され、期限到達時に設定された Duration の ReceiveTimeout が積まれる
+  Scenario: A receive timeout first set in preStart during restart is scheduled immediately at the finishRecreate check
+    Given the actor cell's receive timeout is unspecified and the task is empty
+    When the actor cell restarts after failure and first sets a finite receive timeout in preStart during restart
+    Then the deadline is scheduled at the finishRecreate check, and on deadline arrival a ReceiveTimeout with the configured Duration is queued

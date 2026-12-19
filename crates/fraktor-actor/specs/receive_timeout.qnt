@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Receive timeout of one actor cell (issue #200).
 //
 // The model of the design docs/design/issue-200-receive-timeout.md,

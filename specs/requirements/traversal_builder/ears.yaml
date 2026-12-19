@@ -5,7 +5,7 @@ requirements:
   - id: EARS-STB-001
     parent: SRS-STB-001
     pattern: unwanted
-    text: もし未配線の出力ポートが残った状態で traversal を取得しようとした場合、TraversalBuilder は IllegalStateException で拒否しなければならない。
+    text: If a caller requests a traversal while any output port remains unwired, then the TraversalBuilder shall reject the request with IllegalStateException.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
@@ -13,7 +13,7 @@ requirements:
   - id: EARS-STB-002
     parent: SRS-STB-001
     pattern: event_driven
-    text: すべての出力ポートが相対オフセットへ割り当てられたとき、TraversalBuilder は完了ビルダーへ遷移して有効な Traversal を生成しなければならない。
+    text: When all output ports are assigned to relative offsets, the TraversalBuilder shall transition to the completed builder and produce a valid Traversal.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:657-676
@@ -21,7 +21,7 @@ requirements:
   - id: EARS-STB-003
     parent: SRS-STB-001
     pattern: ubiquitous
-    text: LinearTraversalBuilder は、常に線形連結時の既定相対配線 -1 を保ち、埋め込み composite により入力オフセットがずれる場合のみ先頭 MaterializeAtomic を rewireFirstTo で再配線しなければならない。
+    text: The LinearTraversalBuilder shall always preserve the default relative wiring -1 for linear concatenation, and rewire the leading MaterializeAtomic with rewireFirstTo only when an embedded composite shifts the input offset.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:816-821
@@ -29,7 +29,7 @@ requirements:
   - id: EARS-STB-004
     parent: SRS-STB-002
     pattern: event_driven
-    text: LinearTraversalBuilder の addMatCompose が Keep 合成関数を受け取ったとき、生成される MaterializedValueOp 列は逆順連結されたスタック上で左・右・NotUsed・Compose の順で評価されなければならない。
+    text: When LinearTraversalBuilder's addMatCompose receives a Keep composition function, the generated MaterializedValueOp sequence shall be evaluated in the order left, right, NotUsed, and Compose on the reverse-concatenated stack.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:175-183
@@ -38,7 +38,7 @@ requirements:
   - id: EARS-STB-005
     parent: SRS-STB-002
     pattern: ubiquitous
-    text: PhasedFusingActorMaterializer の materialize は、常に各 MaterializeAtomic 後にスタックへ 1 値を積み、完了時点で matValueStack の頂上にちょうど 1 つの最終 materialized value を残さなければならない。
+    text: The materialize method of PhasedFusingActorMaterializer shall always push 1 value onto the stack after each MaterializeAtomic and leave exactly 1 final materialized value on top of matValueStack on completion.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566
@@ -46,7 +46,7 @@ requirements:
   - id: EARS-STB-006
     parent: SRS-STB-002
     pattern: event_driven
-    text: mapMaterializedValue の Transform が適用されて最終値が破棄されるとき、マテリアライザは変換関数を 1 回評価して副作用を実行しなければならない。
+    text: When the Transform of mapMaterializedValue is applied and the final value is discarded, the materializer shall evaluate the transformation function exactly 1 time to execute its side effect.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:556-560
@@ -54,7 +54,7 @@ requirements:
   - id: EARS-STB-007
     parent: SRS-STB-003
     pattern: event_driven
-    text: setAttributes に isAsync が真の属性が渡されたとき、TraversalBuilder は PushAttributes の内側に EnterIsland と ExitIsland を挟みその外側に PopAttributes を配置しなければならない。
+    text: When an attribute with isAsync true is passed to setAttributes, the TraversalBuilder shall place EnterIsland and ExitIsland inside PushAttributes and place PopAttributes outside them.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481
