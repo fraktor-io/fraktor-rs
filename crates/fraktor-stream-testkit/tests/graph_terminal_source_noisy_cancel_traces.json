@@ -1,0 +1,3 @@
+{
+"noisyCancelTest":[{"action":"init","eagerEmpty":{"closed":true,"events":["complete"]},"eagerError":{"closed":true,"events":["error:early"]},"lazyEmpty":{"closed":false,"events":[]},"lazyError":{"closed":false,"events":[]}},{"action":"noisyCancel","eagerEmpty":{"closed":true,"events":["complete"]},"eagerError":{"closed":true,"events":["error:early"]},"lazyEmpty":{"closed":true,"events":["complete"]},"lazyError":{"closed":true,"events":[]}}]
+}

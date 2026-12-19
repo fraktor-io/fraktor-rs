@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // How a typed actor runs its stop callback, takes a PoisonPill and scopes
 // its logging MDC (#425). Written from the Pekko v2.0.0 sources alone:

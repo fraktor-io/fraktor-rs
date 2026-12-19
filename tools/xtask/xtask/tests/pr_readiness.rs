@@ -94,9 +94,13 @@ impl Run {
   }
 
   fn exit_code(&self, name: &str, event: Value) -> i32 {
+    self.exit_code_of("reconcile", name, event)
+  }
+
+  fn exit_code_of(&self, command: &str, name: &str, event: Value) -> i32 {
     self.set("event", event);
     Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
-      .arg("reconcile")
+      .arg(command)
       .current_dir(&self.0)
       .env_clear()
       .env("PATH", &self.0)
@@ -115,6 +119,132 @@ impl Run {
   fn sweep(&self) -> bool {
     self.trigger("workflow_run", json!({"action":"completed"}))
   }
+
+  fn ci_sweep(&self) -> bool {
+    self.exit_code_of("ci-success", "workflow_run", json!({"action":"completed"})) == 0
+  }
+
+  fn merge_group(&self, event: Value) -> bool {
+    self.exit_code_of("merge-group", "merge_group", event) == 0
+  }
+}
+
+fn merge_group_event(head_ref: &str) -> Value {
+  json!({
+    "merge_group": {
+      "head_sha": sha(777),
+      "base_sha": sha(999),
+      "head_ref": head_ref,
+    }
+  })
+}
+
+#[test]
+fn merge_group_publishes_pr_readiness_on_the_group_head() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+  for blocked in [false, true] {
+    let r = Run::new(1);
+    let mut g = graph(1);
+    if blocked {
+      block(&mut g, 1);
+    }
+    r.set("graph-default", g);
+    assert!(r.merge_group(event.clone()));
+    let log = r.log("post");
+    let state = if blocked { "failure" } else { "success" };
+    assert!(
+      log.contains(&format!("/statuses/{} -f context=PR readiness -f state={state}", sha(777))),
+      "{blocked}: {log}"
+    );
+    assert!(!log.contains(&sha(1)), "merge group publishes only on its head: {log}");
+    assert!(r.log("list").is_empty(), "merge group reads the PR by number, not every open PR");
+  }
+}
+
+#[test]
+fn merge_group_rejects_other_events_and_refs_and_reports_unavailable_evidence() {
+  let r = Run::new(1);
+  assert_eq!(r.exit_code_of("merge-group", "workflow_run", json!({})), 1);
+  assert!(r.log("post").is_empty());
+  for head_ref in [
+    "",
+    "refs/heads/feature/pr-1-aaaa",
+    "refs/heads/gh-readonly-queue/main/pr-x-aaaa",
+    "refs/heads/gh-readonly-queue/main/pr-1-",
+  ] {
+    assert!(!r.merge_group(merge_group_event(head_ref)), "{head_ref:?}");
+    assert!(r.log("post").is_empty(), "{head_ref:?}");
+  }
+  let r = Run::new(1);
+  r.set("graph-default", json!({"errors":[{"message":"partial response"}]}));
+  assert!(!r.merge_group(merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)))));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))),
+    "unreadable evidence fails the merge group instead of waiting: {log}"
+  );
+}
+
+#[test]
+fn merge_group_never_leaves_pending_on_the_group_head() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+  let mut recalculating = graph(1);
+  pr(&mut recalculating, 1)["mergeable"] = json!("UNKNOWN");
+
+  let r = Run::new(1);
+  r.set("graph0", recalculating.clone());
+  assert!(r.merge_group(event.clone()));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=success", sha(777))) && !log.contains("state=pending"),
+    "a recalculating PR is read again until its verdict settles: {log}"
+  );
+
+  let r = Run::new(1);
+  r.set("graph-default", recalculating);
+  assert!(!r.merge_group(event));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))) && !log.contains("state=pending"),
+    "no later run refreshes the group head, so a verdict still pending fails the merge group: {log}"
+  );
+  assert_eq!(r.log("graph").lines().count(), 4, "the run reads the queued PR at most 4 times");
+}
+
+#[test]
+fn merge_group_error_verdict_fails_the_run() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+  let mut unknown = graph(1);
+  pr(&mut unknown, 1)["mergeable"] = json!("BOGUS");
+  let r = Run::new(1);
+  r.set("graph-default", unknown);
+  assert!(!r.merge_group(event), "an error verdict on the group head never exits successfully");
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))),
+    "the error verdict is still published on the group head: {log}"
+  );
+  assert_eq!(r.log("graph").lines().count(), 1, "an error verdict is not read again");
+}
+
+#[test]
+fn merge_group_contract_covers_required_check() {
+  let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
+  let workflow: Value = pr_signal_yaml::parse(writer.as_bytes()).unwrap();
+  assert_eq!(workflow["on"]["merge_group"]["types"], json!(["checks_requested"]));
+  assert_eq!(workflow["jobs"]["reconcile"]["if"], json!("${{ github.event_name != 'merge_group' }}"));
+  let job = &workflow["jobs"]["merge-group"];
+  assert_eq!(job["if"], json!("${{ github.event_name == 'merge_group' }}"));
+  assert_eq!(job["needs"], json!("trusted-build"));
+  assert_eq!(job["permissions"]["statuses"], json!("write"));
+  assert_eq!(
+    job["env"]["BINARY"],
+    json!("pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}")
+  );
+  let merge_group_job = &writer[writer.find("\n  merge-group:\n").expect("merge-group job")..];
+  let verify = merge_group_job.find("sha256sum --check").expect("merge-group verifies the binary digest");
+  let run = merge_group_job.find("\"./$BINARY\" merge-group").expect("merge-group runs the verified binary");
+  assert!(verify < run, "merge-group runs the binary only after verifying its digest");
 }
 #[test]
 fn closure_hides_blocker() {
@@ -316,6 +446,10 @@ fn selection() {
     assert!(!std::path::Path::new("../../../scripts").join(name).exists())
   }
 }
+#[path = "pr_readiness/ci_success.rs"]
+mod ci_success;
+#[path = "pr_readiness/protection_pin.rs"]
+mod protection_pin;
 mod replay {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc};
@@ -595,7 +729,13 @@ fn recalculating_shared_head() {
   let states = ["error", "failure", "pending", "success"];
   for (i, a) in states.iter().enumerate() {
     for (k, b) in states.iter().enumerate() {
-      let row = |number, state| Row { number, base: sha(9), status: Status(state, "detail".into()), previous: None };
+      let row = |number, state| Row {
+        number,
+        base: sha(9),
+        status: Status(state, "detail".into()),
+        previous: None,
+        cleared: false,
+      };
       assert_eq!(aggregate(&[row(1, a), row(2, b)], |_| unreachable!()).0, states[i.min(k)]);
     }
   }
@@ -613,13 +753,31 @@ fn recalculating_correction() {
   journal.record("p", pending.clone(), true, false);
   assert_eq!(compensate(&journal.acknowledged), Written::from([("h".into(), unknown())]));
   journal.record("h", pending.clone(), false, false);
-  let row = |status| Row { number: 1, base: sha(9), status, previous: None };
+  let row = |status| Row { number: 1, base: sha(9), status, previous: None, cleared: false };
   assert_eq!(journal.correction("h", Some(&[row(success)]), |_| unreachable!()), Some(unknown()));
   let correction = journal.correction("h", Some(&[row(pending)]), |_| unreachable!()).unwrap();
   assert_eq!(correction.0, "pending");
   journal.record("h", correction, true, true);
   assert!(journal.needs_repair() && journal.outstanding() == 0);
   assert!(!journal.needs_correction("h"));
+}
+
+/// A recovery pending whose write response was lost replaces the published failure when the
+/// reread cannot confirm it but every row's review read is clear, and keeps it otherwise (#1269).
+#[test]
+fn lost_recovery_write_does_not_restore_failure() {
+  use pr_readiness_domain::*;
+  let failure = Status("failure", "#1 Main PR CI cancelled".into());
+  let pending = Status("pending", "#1 Main PR CI running".into());
+  for cleared in [false, true] {
+    let mut journal = Journal::default();
+    journal.record("h", failure.clone(), true, false);
+    journal.record("h", pending.clone(), false, false);
+    let row =
+      Row { number: 1, base: sha(9), status: Status("pending", "Main PR CI running".into()), previous: None, cleared };
+    let correction = journal.correction("h", Some(&[row]), |_| unreachable!());
+    assert_eq!(correction, Some(if cleared { pending.clone() } else { failure.clone() }), "cleared={cleared}");
+  }
 }
 
 #[test]
@@ -952,11 +1110,12 @@ fn race_before_after_and_lag() {
   }
 }
 #[test]
-fn display_only_contract() {
+fn readiness_docs_contract() {
   let docs = fs::read_to_string("../../../.github/workflows/README.md").unwrap();
-  assert!(docs.contains("Never add it to required checks"));
+  assert!(docs.contains("`PR readiness` is a required check on `main`"));
+  assert!(!docs.contains("Never add it to required checks"));
   let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
-  assert!(!writer.contains("merge_group:") && !writer.contains("merge-line"));
+  assert!(writer.contains("merge_group:") && !writer.contains("merge-line"));
 }
 #[test]
 fn limits_and_origin() {
@@ -978,8 +1137,9 @@ fn limits_and_origin() {
     build.contains("commits/main") && build.contains("tarball/$SOURCE") && build.contains("steps.source.outputs.main")
   );
   assert!(
-    !build.contains("statuses: write")
-      && !yaml.contains("merge_group:")
+    build.contains("commits/main")
+      && !build.contains("statuses: write")
+      && yaml.contains("merge_group:")
       && !yaml.contains("workflow_run.id")
       && !yaml.contains("head_sha")
   );
@@ -1076,6 +1236,7 @@ fn lean_vectors() {
         base: sha(9),
         status: Status(state, "detail".into()),
         previous: echo.then(|| (state.to_owned(), "#1 detail".into())),
+        cleared: false,
       };
       let mut j = Journal::default();
       j.record("h", Status(state, "#1 detail".into()), false, false);
@@ -1644,6 +1805,7 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
 
 mod support {
   mod delivery;
+  mod merge_group;
   mod publication;
   mod reconcile;
   mod retry;

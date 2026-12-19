@@ -334,6 +334,7 @@ fn assert_rust_rejects(step: &str, differs: fn(&EventStreamInitState, &EventStre
     None,
     differs,
     |step| step.nondet_picks.get("b").is_some(),
+    Some(SAMPLES),
     |observed| run_test(observed, config),
   )]);
 }

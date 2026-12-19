@@ -4,8 +4,8 @@ domain_code: REN
 requirements:
 - id: SRS-REN-000
   parent: null
-  title: Artery エンベロープのワイヤ互換性
-  description: 28バイトの固定ヘッダと可変部を読み分け、ヘッダの serializer ID と manifest に対応するペイロードを取り出す。
+  title: Artery envelope wire compatibility
+  description: Read the 28-byte fixed header and variable part separately, and extract the payload corresponding to the header's serializer ID and manifest.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:94-116
@@ -13,16 +13,16 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/MessageSerializer.scala:81-112
 - id: SRS-REN-001
   parent: SRS-REN-000
-  title: 固定ヘッダと可変部
-  description: 固定ヘッダ内の各フィールドと、続くメタデータ、literal、ペイロードの境界を保つ。
+  title: Fixed header and variable part
+  description: Preserve the boundaries of each field in the fixed header and the following metadata, literal, and payload.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:421-559
   - remote/src/test/scala/org/apache/pekko/remote/artery/EnvelopeBufferSpec.scala:77-224
 - id: SRS-REN-002
   parent: SRS-REN-000
-  title: 基本の Artery 制御メッセージ
-  description: HandshakeReq、HandshakeRsp、圧縮広告と ACK を、指定の serializer ID、manifest、Protobuf フィールドで識別する。
+  title: Basic Artery control messages
+  description: Identify HandshakeReq, HandshakeRsp, compression advertisements, and ACKs by the specified serializer ID, manifest, and Protobuf fields.
   status: reverse-draft
   sources:
   - remote/src/main/resources/reference.conf:120
@@ -31,8 +31,8 @@ requirements:
   - remote/src/main/protobuf/ArteryControlFormats.proto:24-57
 - id: SRS-REN-003
   parent: SRS-REN-000
-  title: 受信バッファの寿命
-  description: ペイロードへ渡すバッファの内容を保ち、失敗やキャンセル時には処理中のバッファを手放す。
+  title: Receive buffer lifetime
+  description: Preserve the contents of the buffer passed to the payload, and release the buffer being processed on failure or cancellation.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54

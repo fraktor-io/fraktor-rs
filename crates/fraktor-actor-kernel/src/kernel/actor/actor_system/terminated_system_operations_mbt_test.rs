@@ -38,7 +38,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, ScheduleError};
 use crate::kernel::actor::{
-  dead_letter::DeadLetter, Actor, ActorContext, IllegalStateException, Props, ResolveOneError,
+  actor_selection::ResolveOneError, dead_letter::DeadLetter, Actor, ActorContext, IllegalStateException, Props,
 };
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;

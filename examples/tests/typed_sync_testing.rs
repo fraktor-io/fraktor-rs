@@ -15,7 +15,7 @@
 //!   `#test-contextual-ask`)
 //!
 //! Run:
-//! `cargo test -p fraktor-examples --test typed_sync_testing`
+//! `cargo test -p fraktor-examples --test integration typed_sync_testing`
 
 use std::time::Duration;
 

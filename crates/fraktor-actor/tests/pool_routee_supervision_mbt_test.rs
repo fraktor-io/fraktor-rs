@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ActorKilledException, FromConfig, Kill, PoolKind, Props, RouterConfig, Terminated,
   },
   message::Message,
-  routing::{AdjustPoolSize, GetRoutees, Routee, Routees},
+  routing::{management::AdjustPoolSize, management::GetRoutees, management::Routees, Routee},
 };
 use fraktor_testkit::{
   test_kit::{ReceiveWhile, TestProbe},

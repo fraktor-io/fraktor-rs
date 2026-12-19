@@ -174,4 +174,202 @@ theorem timed_out_write_needs_observation (attempt : pr_readiness_domain.retry.A
       pr_readiness_domain.delivery.posted state false false = ok Delivery.InFlight := by
   rcases clean with rfl | rfl <;> cases attempt <;> exact ⟨rfl, rfl⟩
 
+/-! CI Success (#1269), the one required check. A run counts when it is fresh (created at or after
+the PR last became Ready or its head last changed) and belongs to the PR. Every counted run of a
+workflow counts, folded worst first. The three required workflows are combined by `required`, in
+which a missing workflow holds success back. -/
+
+theorem stale_run_never_counts (main : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.counts main false tag state = ok pr_readiness_domain.ci.Count.Ignored := by
+  cases main <;> cases tag <;> cases state <;> rfl
+
+/-- A Lean Verify or PR readiness tests run counts only through its tag job
+for this PR. The decision reads no branch and no repository, so a fork PR's tagged runs count like
+any PR's. -/
+theorem counted_iff_tagged (fresh : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Counted ↔ fresh = true ∧ tag = .Succeeded := by
+  cases fresh <;> cases tag <;> cases state <;> simp [pr_readiness_domain.ci.counts]
+
+/-- A finished run without this PR's tag (a Draft-time run, another PR's run, or what is left
+after this PR's own run was deleted) never stands in for this PR's run. -/
+theorem untagged_finished_run_ignored (fresh : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run)
+    (untagged : tag ≠ .Succeeded) (finished : state ≠ .Running) :
+    pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Ignored := by
+  cases fresh <;> cases tag <;> cases state <;> simp_all [pr_readiness_domain.ci.counts]
+
+theorem untagged_running_run_holds (tag : pr_readiness_domain.ci.Job) (waiting : tag ≠ .Succeeded) :
+    pr_readiness_domain.ci.counts false true tag .Running = ok pr_readiness_domain.ci.Count.Running := by
+  cases tag <;> simp_all [pr_readiness_domain.ci.counts]
+
+theorem second_suite_verdict (lean tests : pr_readiness_domain.ci.Run) (expected : Verdict)
+    (scenario : (lean = .Running ∧ tests = .Missing ∧ expected = .Pending) ∨
+      (lean = .Missing ∧ tests = .Running ∧ expected = .Pending) ∨
+      (lean = .Missing ∧ tests = .Missing ∧ expected = .Success)) :
+    (do
+      let l ← pr_readiness_domain.ci.merge_run .Succeeded lean
+      let t ← pr_readiness_domain.ci.merge_run .Succeeded tests
+      let runs ← pr_readiness_domain.ci.required .Succeeded l t
+      let gate ← pr_readiness_domain.ci.gate false runs .Passed
+      pr_readiness_domain.ci.verdict gate) = ok expected := by
+  rcases scenario with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
+    simp [pr_readiness_domain.ci.merge_run, pr_readiness_domain.ci.required, pr_readiness_domain.ci.require, pr_readiness_domain.ci.gate,
+      pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished, pr_readiness_domain.ci.verdict, bind_ok]
+
+/-- Folding in another counted run never hides a failed or cancelled one, so a Draft-time run
+that GitHub created after the Ready event cannot mask the Ready-time run. -/
+theorem late_run_never_masks (a b : pr_readiness_domain.ci.Run)
+    (broke : a = .Failed ∨ a = .Cancelled) :
+    pr_readiness_domain.ci.merge_run a b = ok a ∨ pr_readiness_domain.ci.merge_run a b = ok b ∧ (b = .Failed ∨ b = .Cancelled) := by
+  rcases broke with rfl | rfl <;> cases b <;> simp [pr_readiness_domain.ci.merge_run]
+
+theorem merge_run_success_iff (a b : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.merge_run a b = ok pr_readiness_domain.ci.Run.Succeeded ↔
+      (a = .Succeeded ∨ a = .Missing) ∧ (b = .Succeeded ∨ b = .Missing) ∧
+        (a = .Succeeded ∨ b = .Succeeded) := by
+  cases a <;> cases b <;> simp [pr_readiness_domain.ci.merge_run]
+
+theorem required_success_iff (a b : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.require a b = ok pr_readiness_domain.ci.Run.Succeeded ↔ a = .Succeeded ∧ b = .Succeeded := by
+  cases a <;> cases b <;> simp [pr_readiness_domain.ci.require]
+
+theorem gate_ready_iff (draft : Bool) (runs : pr_readiness_domain.ci.Run) (core : pr_readiness_domain.ci.Core) :
+    pr_readiness_domain.ci.gate draft runs core = ok pr_readiness_domain.ci.Gate.Ready ↔
+      draft = false ∧ runs = .Succeeded ∧ (core = .Passed ∨ core = .DocsOnly) := by
+  cases draft <;> cases runs <;> cases core <;>
+    simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+theorem draft_never_success (runs : pr_readiness_domain.ci.Run) (core : pr_readiness_domain.ci.Core) :
+    pr_readiness_domain.ci.gate true runs core ≠ ok pr_readiness_domain.ci.Gate.Ready := by
+  cases runs <;> cases core <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+/-- Negative control (a): the Draft-time shape of the core jobs never counts as passed. -/
+theorem draft_shaped_core_never_passes (fast : pr_readiness_domain.ci.Job) (draft : Bool) (runs : pr_readiness_domain.ci.Run) :
+    (pr_readiness_domain.ci.core .Skipped .Skipped fast .Skipped .Skipped = ok pr_readiness_domain.ci.Core.Draft ∨
+        pr_readiness_domain.ci.core .Skipped .Skipped fast .Skipped .Skipped = ok pr_readiness_domain.ci.Core.Failed ∨
+        pr_readiness_domain.ci.core .Skipped .Skipped fast .Skipped .Skipped = ok pr_readiness_domain.ci.Core.Pending) ∧
+      pr_readiness_domain.ci.gate draft runs .Draft ≠ ok pr_readiness_domain.ci.Gate.Ready := by
+  refine ⟨by cases fast <;> simp [pr_readiness_domain.ci.core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.shape], ?_⟩
+  cases draft <;> cases runs <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+/-- Negative control (b): a queued Ready-time run whose jobs do not exist yet gives pending. -/
+theorem queued_ready_run_waits (draft : Bool) :
+    pr_readiness_domain.ci.core .Missing .Missing .Missing .Missing .Missing = ok pr_readiness_domain.ci.Core.Pending ∧
+      pr_readiness_domain.ci.gate draft .Running .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
+      pr_readiness_domain.ci.gate draft .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting := by
+  refine ⟨by simp [pr_readiness_domain.ci.core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.shape], ?_, ?_⟩ <;>
+    cases draft <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+theorem cancelled_required_run (other : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.require .Cancelled other = ok pr_readiness_domain.ci.Run.Cancelled := by
+  simp [pr_readiness_domain.ci.require]
+
+theorem cancelled_run_fails (draft : Bool) (core : pr_readiness_domain.ci.Core) (other : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.gate draft .Cancelled core = ok pr_readiness_domain.ci.Gate.Failed ∧
+      pr_readiness_domain.ci.merge_run .Cancelled other = ok pr_readiness_domain.ci.Run.Cancelled := by
+  cases draft <;> cases core <;> cases other <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.merge_run]
+
+/-- A cancelled run does not leave a head stuck: its failure is not retained once the review read is
+clear, a rerun or a push gives pending, and passing Ready-time runs give success. -/
+theorem cancelled_run_recovers (blocked : Bool) :
+    pr_readiness_domain.ci.gate true .Cancelled .Failed = ok pr_readiness_domain.ci.Gate.Failed ∧
+      pr_readiness_domain.decision.retains blocked true = ok false ∧
+      pr_readiness_domain.ci.gate true .Running .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
+      pr_readiness_domain.ci.gate false .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
+      pr_readiness_domain.ci.gate false .Succeeded .Passed = ok pr_readiness_domain.ci.Gate.Ready :=
+  ⟨(cancelled_run_fails true .Failed .Cancelled).1,
+    by cases blocked <;> simp [pr_readiness_domain.decision.retains],
+    (queued_ready_run_waits true).2.1,
+    (queued_ready_run_waits false).2.2,
+    (gate_ready_iff false .Succeeded .Passed).mpr ⟨rfl, rfl, Or.inl rfl⟩⟩
+
+theorem ci_success_iff_ready (gate : pr_readiness_domain.ci.Gate) :
+    pr_readiness_domain.ci.verdict gate = ok Verdict.Success ↔ gate = .Ready := by
+  cases gate <;> simp [pr_readiness_domain.ci.verdict]
+
+theorem ci_failure_iff_broken (gate : pr_readiness_domain.ci.Gate) :
+    pr_readiness_domain.ci.verdict gate = ok Verdict.Failure ↔ gate = .Failed ∨ gate = .Skipped := by
+  cases gate <;> simp [pr_readiness_domain.ci.verdict]
+
+/-! Recovery. A pending result keeps a published failure only while the review evidence is
+incomplete. A cleared head with no failed or cancelled run and no failed or wrongly skipped core
+job publishes pending or success, so it is never stuck at failure. -/
+
+theorem unknown_evidence_keeps_blocker :
+    pr_readiness_domain.decision.retains true false = ok true := by
+  simp [pr_readiness_domain.decision.retains]
+
+theorem cleared_head_never_stuck_at_failure (blocked draft : Bool) (runs : pr_readiness_domain.ci.Run)
+    (core : pr_readiness_domain.ci.Core)
+    (ran : runs ≠ .Failed ∧ runs ≠ .Cancelled ∧ core ≠ .Failed ∧ core ≠ .Skipped) :
+    pr_readiness_domain.decision.retains blocked true = ok false ∧
+      (pr_readiness_domain.ci.gate draft runs core >>= pr_readiness_domain.ci.verdict) ≠ ok Verdict.Failure := by
+  obtain ⟨r1, r2, c1, c2⟩ := ran
+  refine ⟨by cases blocked <;> simp [pr_readiness_domain.decision.retains], ?_⟩
+  cases draft <;> cases runs <;> cases core <;>
+    simp_all [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished, pr_readiness_domain.ci.verdict, bind_ok]
+
+/-! Merge group publication. An invalid merge group event publishes nothing, unreadable PR
+evidence publishes `error` and fails the run, and a valid event with readable evidence publishes
+the review verdict. -/
+
+theorem merge_group_invalid_event_refuses (evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide false evidence_read = ok pr_readiness_domain.merge_group.MergeGroupOutcome.Refuse := by
+  cases evidence_read <;> rfl
+
+theorem merge_group_unreadable_evidence_publishes_error :
+    pr_readiness_domain.merge_group.decide true false = ok pr_readiness_domain.merge_group.MergeGroupOutcome.PublishError := by
+  rfl
+
+theorem merge_group_publish_iff (event_valid evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide event_valid evidence_read = ok pr_readiness_domain.merge_group.MergeGroupOutcome.Publish ↔
+      event_valid = true ∧ evidence_read = true := by
+  cases event_valid <;> cases evidence_read <;> simp [pr_readiness_domain.merge_group.decide]
+
+theorem merge_group_invalid_event_never_publishes (evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide false evidence_read ≠ ok pr_readiness_domain.merge_group.MergeGroupOutcome.Publish := by
+  cases evidence_read <;> simp [pr_readiness_domain.merge_group.decide]
+
+/-! Merge group re-reads. No later run writes the merge group head, so a pending verdict is read
+again only while reads remain, a pending verdict on the last read fails the run, an error verdict
+fails the run, and success or failure is published. -/
+
+theorem merge_group_read_limit :
+    pr_readiness_domain.merge_group.MERGE_GROUP_READS = 4#u32 := by
+  unfold pr_readiness_domain.merge_group.MERGE_GROUP_READS
+  rfl
+
+theorem merge_group_pending_reads_again (read : Std.U32)
+    (h : read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
+    pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Pending read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.ReadAgain := by
+  simp only [pr_readiness_domain.merge_group.after_read]
+  rw [if_pos h]
+
+theorem merge_group_pending_fails_at_limit (read : Std.U32)
+    (h : ¬ read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
+    pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Pending read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.Fail := by
+  simp only [pr_readiness_domain.merge_group.after_read]
+  rw [if_neg h]
+
+theorem merge_group_error_verdict_fails (read : Std.U32) :
+    pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Error read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.Fail := by
+  simp only [pr_readiness_domain.merge_group.after_read]
+
+theorem merge_group_settled_verdict_publishes (read : Std.U32) (v : pr_readiness_domain.verdict.Verdict)
+    (hv : v = pr_readiness_domain.verdict.Verdict.Success ∨ v = pr_readiness_domain.verdict.Verdict.Failure) :
+    pr_readiness_domain.merge_group.after_read v read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.Publish := by
+  rcases hv with rfl | rfl <;> simp only [pr_readiness_domain.merge_group.after_read]
+
+theorem merge_group_never_reads_again_at_limit (read : Std.U32) (v : pr_readiness_domain.verdict.Verdict)
+    (h : ¬ read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
+    pr_readiness_domain.merge_group.after_read v read ≠
+      ok pr_readiness_domain.merge_group.MergeGroupRead.ReadAgain := by
+  cases v
+  · rw [merge_group_pending_fails_at_limit read h]
+    simp
+  all_goals simp [pr_readiness_domain.merge_group.after_read]
+
 end PrReadiness

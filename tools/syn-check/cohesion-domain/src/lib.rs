@@ -6,7 +6,7 @@ use core::iter;
 
 /// Maximum direct leaves without a directory lock.
 pub const FLAT_LIMIT: u32 = 20;
-/// Six or more leaves with a common prefix require a lock.
+/// Six or more files of one prefix group (its leaves and a joined head) require a lock.
 pub const PREFIX_LIMIT: u32 = 5;
 
 /// Everything the ratchet needs to know about one metric of one directory.
@@ -99,13 +99,28 @@ pub fn track(issue: Option<u32>, first: u32, last: u32, closed: bool) -> Trackin
 }
 
 /// Whether a direct Rust file counts. Tests, build output, Cargo target roots,
-/// module roots with a sibling directory, and `mod.rs` do not.
-pub fn is_leaf(test_or_output: bool, target_root: bool, module_root: bool, mod_file: bool) -> bool {
-  !test_or_output && !target_root && !module_root && !mod_file
+/// crate roots (`src/lib.rs`, `src/main.rs`, `build.rs` of a package), module roots
+/// with a sibling directory, and `mod.rs` do not.
+pub fn is_leaf(test_or_output: bool, target_root: bool, crate_root: bool, module_root: bool, mod_file: bool) -> bool {
+  !test_or_output && !target_root && !crate_root && !module_root && !mod_file
 }
 
-/// Metric keys contributed by one leaf. The dash denotes the whole directory.
-pub fn contributions(stem: &str, leaf: bool) -> impl Iterator<Item = &str> {
-  let prefixes = stem.match_indices('_').filter(|(end, _)| *end > 0).map(|(end, _)| &stem[..end]);
-  iter::once("-").chain(prefixes).filter(move |_| leaf)
+/// Whether `foo.rs` joins the `foo_` group. `candidate` says the file would be a leaf if it
+/// had no sibling `foo/` directory, and `members` counts the leaves named `foo_*`. A head
+/// joins only a group that has a member.
+pub fn head_joins(candidate: bool, members: u32) -> bool {
+  candidate && members > 0
+}
+
+/// One counted metric of a directory: all its leaves, or the files sharing one filename prefix.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Metric<'a> {
+  Flat,
+  Prefix(&'a str),
+}
+
+/// Metrics contributed by one leaf.
+pub fn contributions(stem: &str, leaf: bool) -> impl Iterator<Item = Metric<'_>> {
+  let prefixes = stem.match_indices('_').filter(|(end, _)| *end > 0).map(|(end, _)| Metric::Prefix(&stem[..end]));
+  iter::once(Metric::Flat).chain(prefixes).filter(move |_| leaf)
 }

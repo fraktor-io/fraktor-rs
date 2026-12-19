@@ -9,7 +9,12 @@
     "tools/xtask/trace-read-domain/src/spec_source.rs",
     "tools/xtask/trace-read-domain/src/context.rs",
     "tools/xtask/trace-read-domain/src/observation.rs",
+    "tools/xtask/trace-read-domain/src/condition.rs",
+    "tools/xtask/trace-read-domain/src/closure_site.rs",
+    "tools/xtask/trace-read-domain/src/callee.rs",
+    "tools/xtask/trace-read-domain/src/macro_binding.rs",
     "tools/xtask/xtask/src/trace_read/runner.rs",
+    "tools/xtask/xtask/src/trace_read/reach.rs",
     "tools/xtask/xtask/src/trace_read.rs"
   ],
   "mode": "fixture",

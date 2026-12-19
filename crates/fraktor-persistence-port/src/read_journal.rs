@@ -20,10 +20,10 @@ mod change;
 mod envelope;
 mod error;
 mod offset;
-mod port;
+mod read_journal_port;
 
 pub use change::ReadJournalChange;
 pub use envelope::ReadJournalEnvelope;
 pub use error::ReadJournalError;
 pub use offset::ReadJournalOffset;
-pub use port::ReadJournalPort;
+pub use read_journal_port::ReadJournalPort;

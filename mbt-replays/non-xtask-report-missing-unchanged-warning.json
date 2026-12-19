@@ -1,0 +1,13 @@
+{
+  "spec": "tools/xtask/specs/non_xtask_report.qnt",
+  "source": "tools/xtask/tests/non_xtask_report_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "non_xtask_report_mbt",
+  "test": "rejects_missing_unchanged_warning",
+  "job": "check",
+  "step": "Workflow replays",
+  "role": "negative"
+}

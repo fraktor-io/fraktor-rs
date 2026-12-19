@@ -65,6 +65,8 @@ struct TraceState {
   uid_state1: String,
   uid_state2: String,
   last_status: String,
+  last_is_quarantined: bool,
+  last_is_harmless: bool,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -77,6 +79,8 @@ struct Snapshot {
   last_sent_quarantined: bool,
   uid_state: [String; 2],
   last_status: String,
+  last_is_quarantined: bool,
+  last_is_harmless: bool,
 }
 
 impl Snapshot {
@@ -90,6 +94,8 @@ impl Snapshot {
       ("last_sent_quarantined", self.last_sent_quarantined == expected.last_sent_quarantined),
       ("uid_state", self.uid_state == expected.uid_state),
       ("last_status", self.last_status == expected.last_status),
+      ("last_is_quarantined", self.last_is_quarantined == expected.last_is_quarantined),
+      ("last_is_harmless", self.last_is_harmless == expected.last_is_harmless),
     ]
     .into_iter()
     .find_map(|(field, equal)| (!equal).then_some(field))
@@ -134,6 +140,7 @@ impl RuntimeHarness {
   fn snapshot(&self) -> Snapshot {
     let a1 = self.registry.association(1).expect("association 1 exists");
     let a2 = self.registry.association(2).expect("association 2 exists");
+    let status = self.last_status();
     Snapshot {
       inc: [a1.incarnation(), a2.incarnation()],
       peer: [a1.peer_uid().unwrap_or(0), a2.peer_uid().unwrap_or(0)],
@@ -142,7 +149,9 @@ impl RuntimeHarness {
       last_delivery: self.last_delivery.to_owned(),
       last_sent_quarantined: self.last_sent_quarantined,
       uid_state: [format!("{:?}", a1.uid_state()), format!("{:?}", a2.uid_state())],
-      last_status: format!("{:?}", self.last_status()),
+      last_status: format!("{status:?}"),
+      last_is_quarantined: status.is_quarantined(),
+      last_is_harmless: status.is_harmless(),
     }
   }
 
@@ -216,6 +225,8 @@ fn replay_run(steps: &[TraceState]) -> Result<(), Divergence> {
       last_sent_quarantined: step.last_sent_quarantined,
       uid_state: [step.uid_state1.clone(), step.uid_state2.clone()],
       last_status: step.last_status.clone(),
+      last_is_quarantined: step.last_is_quarantined,
+      last_is_harmless: step.last_is_harmless,
     };
     if let Some(field) = actual.first_difference(&expected) {
       let detail = format!("actual={actual:?}, expected={expected:?}");
@@ -258,6 +269,16 @@ fn remote_association_rejects_mutants() {
     (
       include_str!("remote_association_harmless_is_plain_traces.json"),
       (3, "quarantineUid(1, 10, true)", "last_status"),
+    ),
+    // The broken `is_quarantined` misses a harmless quarantine.
+    (
+      include_str!("remote_association_harmless_not_quarantined_traces.json"),
+      (3, "quarantineUid(1, 10, true)", "last_is_quarantined"),
+    ),
+    // The broken `is_harmless` calls a plain quarantine harmless.
+    (
+      include_str!("remote_association_plain_is_harmless_traces.json"),
+      (3, "quarantineUid(1, 10, false)", "last_is_harmless"),
     ),
   ];
   for (raw_json, (step, action, field)) in mutants {

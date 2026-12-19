@@ -1,9 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the SinkRef sending stage
 // (SinkRefStageImpl: partner discovery, cumulative demand, sequenced sends,
 // completion before the partner connected, awaiting partner termination,
 // partner cancellation with Ack, subscription timeout)
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+//
+// SinkRefStage.termination maps SinkRefState to st, awaiting and termTimer.
+// The stop command distinguishes completion, failure and cancellation.
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SinkRefImpl.scala:34-346

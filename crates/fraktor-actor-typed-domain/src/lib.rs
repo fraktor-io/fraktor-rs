@@ -35,8 +35,12 @@
 
 extern crate alloc;
 
+mod delivery_window;
+
 pub mod behavior;
 pub mod context;
 pub mod eventstream;
 pub mod receptionist;
 pub mod routing;
+
+pub use delivery_window::DeliveryWindow;

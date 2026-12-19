@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 //
 // Licensed to the Apache Software Foundation (ASF) under one or more
 // license agreements; and to You under the Apache License, version 2.0:
@@ -1556,24 +1557,26 @@ module actor_termination_core {
 
   action initWithRestartBudget(md: Mode, afo: bool, fnRoot: bool, restarts: int): bool = all {
     mode' = md,
-    w' = {
-      actors: ACTORS.mapBy(_ => fresh(0)),
-      rootChildren: Set(),
-      notices: Map(),
-      parentNotices: Map(),
-      afo: afo,
-      fnRoot: fnRoot,
-      guardianDown: false,
-      unwinding: "",
-      g: {
-        flags: Set(),
-        thrown: Set(), staleFailedSkipped: Set(),
-        postRestartDecisions: 0, deepestRestart: 0, asked: Set(),
-        lostChildTerm: 0, guardianDowns: 0, sysDead: 0, deadLettered: 0,
-        childSends: [], postStopFailures: 0, postStopErrorsLogged: 0,
-      },
-      b: { spawns: SPAWNS, stops: STOPS, fails: FAILS, messages: MESSAGES, restarts: restarts },
+    w' = initialWorld(afo, fnRoot, restarts),
+  }
+
+  pure def initialWorld(afo: bool, fnRoot: bool, restarts: int): World = {
+    actors: ACTORS.mapBy(_ => fresh(0)),
+    rootChildren: Set(),
+    notices: Map(),
+    parentNotices: Map(),
+    afo: afo,
+    fnRoot: fnRoot,
+    guardianDown: false,
+    unwinding: "",
+    g: {
+      flags: Set(),
+      thrown: Set(), staleFailedSkipped: Set(),
+      postRestartDecisions: 0, deepestRestart: 0, asked: Set(),
+      lostChildTerm: 0, guardianDowns: 0, sysDead: 0, deadLettered: 0,
+      childSends: [], postStopFailures: 0, postStopErrorsLogged: 0,
     },
+    b: { spawns: SPAWNS, stops: STOPS, fails: FAILS, messages: MESSAGES, restarts: restarts },
   }
 
   action step = {
@@ -1621,4 +1624,65 @@ module actor_termination {
   run smokeSpawnTest =
     initWithRoot(Fixed, false, false).then(spawn("p")).then(sysStep("p", true))
       .expect(phaseOf("p") == Alive and invariant)
+}
+
+// Stop a watched leaf, process Terminate, then notify the watcher. A user
+// message and a second stop sent after closure must go to dead letters.
+module actor_termination_leaf {
+  import actor_termination_core.*
+
+  var stage: int
+
+  action leaf(md: Mode): bool = {
+    nondet queued = Bool.oneOf()
+    val x = initialWorld(false, false, RESTARTS)
+    val live = { ...fresh(1), phase: Alive, inst: true, instance: 1, handledCreate: true }
+    val parent = { ...live, children: Set(WATCHED) }
+    val child = { ...live, created: 1, queue: if (queued) [Plain] else [] }
+    all {
+      stage' = 0,
+      mode' = md,
+      w' = { ...x, actors: x.actors.set(WATCHER, parent).set(WATCHED, child), rootChildren: Set(WATCHER),
+        b: { ...x.b, spawns: SPAWNS - 2, messages: MESSAGES - child.queue.length() } },
+    }
+  }
+
+  action fixed = leaf(Fixed)
+  action duplicate = leaf(NotifyTwice)
+  action unlogged = leaf(PostStopFailureUnlogged)
+  action aborted = leaf(PostStopFailureAbortsTerminate)
+
+  action finish(ok: bool): bool = all {
+    stage' = stage + 1,
+    if (stage == 1) {
+      val x = updA(w, WATCHED, a => { ...a, sys: a.sys.tail() })
+      setWorld(finishTerminateWith(mode, x, WATCHED, ok))
+    } else if (stage == 2) tellRest(WATCHED)
+    else if (stage == 3) send(WATCHED)
+    else stopMode(Fixed, WATCHED),
+  }
+
+  def closedOnce(ok: bool): bool = {
+    val r = refOf(w, WATCHED)
+    val parent = act(w, WATCHER)
+    val child = act(w, WATCHED)
+    invariant and (if (stage == 0) true
+    else if (stage == 1) child.phase == Alive and child.sys == [Terminate]
+    else all {
+      child.phase == Closed, child.postStops == 1, child.queue == [],
+      w.g.deadLettered == MESSAGES - w.b.messages,
+      child.sys == [], w.g.sysDead == (if (stage == 5) 1 else 0),
+      w.g.postStopFailures == (if (ok) 0 else 1),
+      parent.sys == [ChildTerm(r)],
+      parent.queue == (if (stage == 2) [] else [TermOf(r)]),
+    })
+  }
+}
+
+module actor_termination_check {
+  import actor_termination_leaf.*
+  action init = fixed
+  action duplicateInit = duplicate
+  action step = finish(true)
+  val invariant = closedOnce(true)
 }

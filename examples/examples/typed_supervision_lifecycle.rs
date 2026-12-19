@@ -21,75 +21,22 @@
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/supervision/SupervisionCompileOnly.scala`
 //! (`#restart-stop-children`, `#restart-keep-children`, `#restart-PreRestart-signal`).
 //!
+//! The actors live in `fraktor_examples::typed_supervision_lifecycle`, so this example and its
+//! tests run the same code.
+//!
 //! Run with `cargo run -p fraktor-examples --example typed_supervision_lifecycle`.
 
 use std::io::{self, Write};
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behavior};
+use fraktor_examples::{
+  run_example,
+  typed_supervision_lifecycle::{
+    parent_that_keeps_children, parent_that_recreates_children, ChildCommand, Fail, ParentEvent,
+  },
 };
-use fraktor_examples::run_example;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
-
-enum ChildCommand {
-  Increment,
-  Read(ActorRef<u64>),
-}
-
-struct Fail;
-
-#[derive(Debug, PartialEq, Eq)]
-enum ParentEvent {
-  Started(ActorRef<ChildCommand>),
-  PreRestart,
-  PostStop,
-}
-
-fn child_counter(count: u64) -> Behavior<ChildCommand> {
-  Behaviors::receive_message(move |command| match command {
-    | ChildCommand::Increment => child_counter(count + 1),
-    | ChildCommand::Read(reply_to) => {
-      reply_to.tell(count);
-      Behaviors::same()
-    },
-  })
-}
-
-fn parent(child: ActorRef<ChildCommand>, events: ActorRef<ParentEvent>) -> Behavior<Fail> {
-  Behaviors::setup(move |_| {
-    events.tell(ParentEvent::Started(child.clone()));
-    let events = events.clone();
-    Behaviors::try_receive_with_signal(
-      |_, Fail| Err(io::Error::other("parent interrupted").into()),
-      move |_, signal| {
-        match signal {
-          | Signal::PreRestart => events.tell(ParentEvent::PreRestart),
-          | Signal::PostStop => events.tell(ParentEvent::PostStop),
-          | _ => return Ok(Behaviors::unhandled()),
-        }
-        Ok(Behaviors::same())
-      },
-    )
-  })
-}
-
-fn parent_that_recreates_children(events: ActorRef<ParentEvent>) -> Behavior<Fail> {
-  Behaviors::supervise(Behaviors::setup(move |ctx| {
-    let child = ctx.spawn(child_counter(0), "counter");
-    parent(child, events.clone())
-  }))
-  .on_failure::<io::Error>(SupervisorStrategy::restart())
-}
-
-fn parent_that_keeps_children(events: ActorRef<ParentEvent>) -> Behavior<Fail> {
-  Behaviors::setup(move |ctx| {
-    let child = ctx.spawn(child_counter(0), "counter");
-    Behaviors::supervise(parent(child, events.clone()))
-      .on_failure::<io::Error>(SupervisorStrategy::restart().with_stop_children(false))
-  })
-}
 
 fn started_child(events: &TestProbe<ParentEvent>) -> ActorRef<ChildCommand> {
   let ParentEvent::Started(child) = events.receive_message() else {

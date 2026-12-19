@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Models one top-level actor that ActorSystem.actorOf attaches below /user
 // (Pekko v2.0.0 ActorSystem.scala:944-958, dungeon/Children.scala:63-66).

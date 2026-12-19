@@ -21,48 +21,23 @@
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/supervision/SupervisionCompileOnly.scala`
 //! (`#restart`, `#resume`, `#restart-limit`, `#multiple`, `#wrap`, `#top-level`).
 //!
+//! The counter and its supervision strategies live in `fraktor_examples::typed_supervision_strategies`,
+//! so this example and its tests run the same code.
+//!
 //! Run with `cargo run -p fraktor-examples --example typed_supervision_strategies`.
 
 use std::{
   io::{self, Write},
-  num::TryFromIntError,
   time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, SupervisorStrategy},
+use fraktor_actor_typed::actor_ref::ActorRef;
+use fraktor_examples::{
+  run_example,
+  typed_supervision_strategies::{limited_counter, restarting_counter, resuming_counter, Command},
 };
-use fraktor_examples::run_example;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
-
-enum Command {
-  Increment(i32),
-  Read(ActorRef<u64>),
-  Fail,
-}
-
-fn counter(count: u64) -> Behavior<Command> {
-  Behaviors::try_receive_message(move |command| match command {
-    | Command::Increment(amount) => {
-      let amount = u64::try_from(amount)?;
-      let next = count.checked_add(amount).ok_or_else(|| io::Error::other("counter overflow"))?;
-      Ok(counter(next))
-    },
-    | Command::Read(reply_to) => {
-      reply_to.tell(count);
-      Ok(Behaviors::same())
-    },
-    | Command::Fail => Err(io::Error::other("counter interrupted").into()),
-  })
-}
-
-fn restarting_counter() -> Behavior<Command> {
-  Behaviors::supervise(counter(1))
-    .on_failure::<io::Error>(SupervisorStrategy::restart())
-    .on_failure::<TryFromIntError>(SupervisorStrategy::stop())
-}
 
 fn read_count(actor: &ActorRef<Command>, replies: &TestProbe<u64>) -> u64 {
   actor.tell(Command::Read(replies.actor_ref().clone()));
@@ -84,8 +59,7 @@ fn show_failure(
 
 fn restart_limit(out: &mut dyn Write, kit: &ActorTestKit, replies: &TestProbe<u64>) -> io::Result<()> {
   let window = kit.test_kit_settings().dilated(Duration::from_secs(10));
-  let strategy = SupervisorStrategy::restart().with_limit(2, window);
-  let limited = kit.spawn_named(Behaviors::supervise(counter(1)).on_failure::<io::Error>(strategy), "limited");
+  let limited = kit.spawn_named(limited_counter(window), "limited");
 
   for retry in 1..=2 {
     limited.tell(Command::Increment(3));
@@ -102,8 +76,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let mut kit = ActorTestKit::with_setup("typed-supervision-strategies", setup);
   let replies = kit.create_test_probe::<u64>();
   let restarting = kit.spawn_named(restarting_counter(), "restarting");
-  let resuming =
-    kit.spawn_named(Behaviors::supervise(counter(1)).on_failure::<io::Error>(SupervisorStrategy::resume()), "resuming");
+  let resuming = kit.spawn_named(resuming_counter(), "resuming");
 
   show_failure(out, &restarting, &replies, "restart")?;
   show_failure(out, &resuming, &replies, "resume")?;

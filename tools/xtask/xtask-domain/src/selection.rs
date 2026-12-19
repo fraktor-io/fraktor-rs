@@ -63,7 +63,8 @@ fn product(path: &str) -> Option<u8> {
   })
 }
 
-fn docs_path(p: &str) -> bool {
+/// True when `p` is a documentation path the Clippy selection may skip (#1656).
+pub fn docs_path(p: &str) -> bool {
   if p.starts_with("website/") || p.starts_with("tools/doc-semantic-verify/") {
     return !p.ends_with(".qnt");
   }

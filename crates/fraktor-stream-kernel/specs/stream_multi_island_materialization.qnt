@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Quint specification of multi-island actor hosting in StreamMaterializer::materialize_graph (#888).
 // Sources (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
 //   - PhasedFusingActorMaterializer.scala:475-596,795-875; ActorGraphInterpreter.scala:944-1082

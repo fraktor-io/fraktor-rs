@@ -20,6 +20,10 @@ use core::num::NonZeroUsize;
 
 use super::ExecutorKind;
 
+#[cfg(test)]
+#[path = "executor_settings_test.rs"]
+mod tests;
+
 const DEFAULT_FORK_JOIN_MIN: usize = 8;
 const DEFAULT_FORK_JOIN_FACTOR: f64 = 1.0;
 const DEFAULT_FORK_JOIN_MAX: usize = 64;

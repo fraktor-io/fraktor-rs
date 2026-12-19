@@ -40,3 +40,24 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSource.scala:95-100
+- id: EARS-SLF-006
+  parent: SRS-SLF-003
+  pattern: event_driven
+  text: 下流の要求と Future の成功値がそろったとき、ソースは値を一度だけ出力して完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala:54-77
+- id: EARS-SLF-007
+  parent: SRS-SLF-003
+  pattern: event_driven
+  text: Future が失敗するか null を返したとき、ソースは要求を待たずに同じ失敗を伝えるか空で完了しなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
+- id: EARS-SLF-008
+  parent: SRS-SLF-003
+  pattern: event_driven
+  text: 購読者が要素を受け取る前にキャンセルしたとき、ソースはその購読者への以後の通知を破棄しなければならない。
+  status: reverse-draft
+  sources:
+  - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala:97-112

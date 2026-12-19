@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Observable lifecycle of a temporary reply address, Pekko's PromiseActorRef
 // (pattern/AskSupport.scala), with one watcher. The address is an ask's, piped
 // to one recipient and without a deadline, or a scatter-gather request's, with

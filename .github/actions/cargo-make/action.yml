@@ -1,0 +1,26 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Install makers 0.37.24
+description: Verify the pinned release archive before adding makers to PATH.
+runs:
+  using: composite
+  steps:
+    - name: Install makers on Linux X64
+      if: ${{ runner.os == 'Linux' && runner.arch == 'X64' }}
+      uses: step-security/action-install-gh-release@6c3978a857c9507ec944b7300ad27b70bed06154 # v4.0.0
+      with:
+        repo: sagiegurari/cargo-make
+        tag: '0.37.24'
+        asset-name: cargo-make-v0.37.24-x86_64-unknown-linux-musl.zip
+        digest: ff76969f0caab39c56d168b94b2540fde34609aa6562d555081818ece387b005
+        binaries-location: cargo-make-v0.37.24-x86_64-unknown-linux-musl
+    - name: Install makers on Linux ARM64
+      if: ${{ runner.os == 'Linux' && runner.arch == 'ARM64' }}
+      uses: step-security/action-install-gh-release@6c3978a857c9507ec944b7300ad27b70bed06154 # v4.0.0
+      with:
+        repo: cargo-bins/cargo-quickinstall
+        tag: cargo-make-0.37.24
+        asset-name: cargo-make-0.37.24-aarch64-unknown-linux-musl.tar.gz
+        digest: c9a54221f4007f7f4e9eff4c1ae3df4a62d8e417a7301dd6bdee747bdfc23a0d
+    - name: Verify makers version on PATH
+      shell: bash
+      run: makers --version | grep -Fx 'cargo-make 0.37.24'

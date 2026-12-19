@@ -26,6 +26,7 @@ use alloc::collections::BTreeSet;
 use core::any::TypeId;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 #[cfg(feature = "test-support")]
@@ -33,7 +34,6 @@ use crate::kernel::actor::logging::EventSink;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
 use crate::kernel::actor::ActorIdentity;
-use crate::kernel::actor::ActorSelectionMessage;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;
@@ -276,7 +276,7 @@ impl DeadLettersShared {
 
   /// Answers `identify` with `ActorIdentity(_, None)` from the dead letters
   /// handle, as Pekko's dead letter and empty references do.
-  fn reply_identity(identify: &Identify, reply_to: &ActorRef, dead_letters: &ActorRef) {
+  pub(crate) fn reply_identity(identify: &Identify, reply_to: &ActorRef, dead_letters: &ActorRef) {
     reply_to.tell(ActorIdentity::from_message(identify.message_id().clone(), None), dead_letters.clone());
   }
 

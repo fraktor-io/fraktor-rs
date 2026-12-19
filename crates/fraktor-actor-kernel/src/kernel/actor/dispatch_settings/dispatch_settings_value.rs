@@ -42,6 +42,8 @@ pub(crate) const DEFAULT_MAILBOX_ID: &str = "pekko.actor.default-mailbox";
 /// The `mailbox-capacity` of `default-mailbox` in Pekko's `reference.conf`.
 pub(crate) const DEFAULT_BOUNDED_MAILBOX_CAPACITY: usize = 1000;
 
+const SINGLE_CONSUMER: &str = "org.apache.pekko.dispatch.SingleConsumerOnlyUnboundedMailbox";
+const NON_BLOCKING: &str = "org.apache.pekko.dispatch.NonBlockingBoundedMailbox";
 const UNBOUNDED_QUEUE: &str = "pekko.actor.mailbox.unbounded-queue-based";
 const BOUNDED_QUEUE: &str = "pekko.actor.mailbox.bounded-queue-based";
 const UNBOUNDED_DEQUE: &str = "pekko.actor.mailbox.unbounded-deque-based";
@@ -54,6 +56,8 @@ const TYPED_DEFAULT_MAILBOX: &str = "pekko.actor.typed.default-mailbox";
 static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   ("unbounded", MailboxKind::Unbounded),
   ("bounded", MailboxKind::Bounded),
+  (SINGLE_CONSUMER, MailboxKind::SingleConsumerOnlyUnboundedMailbox),
+  (NON_BLOCKING, MailboxKind::NonBlockingBoundedMailbox),
   (UNBOUNDED_QUEUE, MailboxKind::Unbounded),
   (BOUNDED_QUEUE, MailboxKind::Bounded),
   (UNBOUNDED_DEQUE, MailboxKind::UnboundedDeque),
@@ -63,7 +67,7 @@ static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   (LOGGER_QUEUE, MailboxKind::Logger),
   // `pekko.actor.typed.default-mailbox` of actor-typed's `reference.conf`,
   // a `SingleConsumerOnlyUnboundedMailbox`.
-  (TYPED_DEFAULT_MAILBOX, MailboxKind::Unbounded),
+  (TYPED_DEFAULT_MAILBOX, MailboxKind::SingleConsumerOnlyUnboundedMailbox),
 ];
 
 /// The original's `MaxDispatcherAliasDepth`.
@@ -220,7 +224,8 @@ impl DispatchSettings {
     self.mailbox_kinds.get(name).or_else(|| Self::builtin_mailbox_kind(name))
   }
 
-  fn builtin_mailbox_kind(name: &str) -> Option<&'static MailboxKind> {
+  /// Resolves a built-in mailbox name or single-consumer `mailbox-type` class name.
+  pub fn builtin_mailbox_kind(name: &str) -> Option<&'static MailboxKind> {
     BUILTIN_MAILBOX_KINDS.iter().find_map(|(id, kind)| (*id == name).then_some(kind))
   }
 
@@ -382,6 +387,7 @@ impl DispatchSettings {
         Some(UNBOUNDED_CONTROL_AWARE)
       },
       | MailboxRequirement::Semantics(MailboxSemantics::BoundedControlAware) => Some(BOUNDED_CONTROL_AWARE),
+      | MailboxRequirement::Semantics(MailboxSemantics::SingleConsumerUnbounded) => Some(SINGLE_CONSUMER),
       | MailboxRequirement::Semantics(MailboxSemantics::Logger) => Some(LOGGER_QUEUE),
       | MailboxRequirement::Semantics(MailboxSemantics::Custom(_)) => None,
     }
@@ -462,7 +468,7 @@ impl DispatchSettings {
     };
     let mut definition = definition.unwrap_or_default();
     let kind = self.mailbox_kinds.get(name).unwrap_or(builtin_kind);
-    if matches!(kind, MailboxKind::Bounded | MailboxKind::BoundedDeque | MailboxKind::BoundedControlAware) {
+    if kind.is_bounded_builtin() {
       let default_mailbox = self.mailboxes.get(DEFAULT_MAILBOX_ID);
       if definition.mailbox_capacity.is_none() {
         let capacity = default_mailbox

@@ -1,6 +1,9 @@
+// spec-kind: interface
 // Local selection ask and resolveOne (#569, #1892).
 // Live targets hold replies until delivered explicitly; missing targets fail
-// resolveOne with ActorNotFound (Pekko ActorSelectionSpec.scala:331).
+// resolveOne with ActorNotFound (Pekko ActorSelectionSpec.scala:331) at once,
+// with no drive of the system: the empty reference answers the Identify on the
+// sender's thread (ActorSelection.scala:232-235, ActorRef.scala:676-681, #1748).
 // Replacing the actor clock past the timeout does not expire a timed ask on the
 // host monotonic clock; only host deadline elapse reaches DeadlineExpired
 // (Pekko AskSpec.scala:153,169).
@@ -17,7 +20,7 @@ module actor_selection_ask {
     | AskTimed({ seconds: int }) | AskTimedShort({ millis: int }) | AskUntimed | ReplaceClock({ seconds: int })
     | ReplyTimed({ message: str }) | ReplyUntimed({ message: str }) | PollTimed | ExpireTimed
     | Resolve({ seconds: int }) | ResolveMissing({ seconds: int }) | PollResolve
-    | DeliverIdentify | DeliverMissingIdentify
+    | DeliverIdentify
 
   pure val InitialClock = 10
   pure val ReplacementClock = 120
@@ -87,7 +90,7 @@ module actor_selection_ask {
     actorClock == InitialClock,
     observed.timed == NoAsk and observed.untimed == NoAsk and observed.resolution == NoResolve,
     command' = ResolveMissing({ seconds: AskTimeout }),
-    observed' = { ...observed, resolution: IdentifyQueued },
+    observed' = { ...observed, resolution: ActorNotFound },
     actorClock' = actorClock,
     targetPresent' = false,
     deadlineElapsed' = deadlineElapsed,
@@ -144,12 +147,6 @@ module actor_selection_ask {
     record(DeliverIdentify, { ...observed, resolution: IdentifiedTarget }),
   }
 
-  action deliverMissingIdentify = all {
-    not(targetPresent),
-    observed.resolution == IdentifyQueued or observed.resolution == WaitLimitWithIdentifyQueued,
-    record(DeliverMissingIdentify, { ...observed, resolution: ActorNotFound }),
-  }
-
   // After the clock is replaced (or a terminal outcome is reached), stay idle.
   action idle = all {
     observed.untimed != AwaitingReply,
@@ -165,7 +162,7 @@ module actor_selection_ask {
 
   action step = any {
     askTimed, askTimedShort, askUntimed, resolve, resolveMissing, replaceClock,
-    replyUntimed, pollTimed, replyTimed, expireTimed, pollResolve, deliverIdentify, deliverMissingIdentify,
+    replyUntimed, pollTimed, replyTimed, expireTimed, pollResolve, deliverIdentify,
     idle,
   }
 
@@ -189,16 +186,32 @@ module actor_selection_ask {
     record(ReplyTimed({ message: TimedReply }), { ...observed, timed: Reply(TimedReply) }),
   }
 
-  action deliverMissingBugIdentifiesTarget = all {
-    not(targetPresent),
-    observed.resolution == IdentifyQueued or observed.resolution == WaitLimitWithIdentifyQueued,
-    record(DeliverIdentify, { ...observed, resolution: IdentifiedTarget }),
+  action resolveMissingBugIdentifiesTarget = all {
+    actorClock == InitialClock,
+    observed.timed == NoAsk and observed.untimed == NoAsk and observed.resolution == NoResolve,
+    command' = ResolveMissing({ seconds: AskTimeout }),
+    observed' = { ...observed, resolution: IdentifiedTarget },
+    actorClock' = actorClock,
+    targetPresent' = false,
+    deadlineElapsed' = deadlineElapsed,
+  }
+
+  // The Identify of a selection that matched no actor waits for a drive of the
+  // system, so resolveOne fails only at its timeout (#1748).
+  action resolveMissingBugQueuesIdentify = all {
+    actorClock == InitialClock,
+    observed.timed == NoAsk and observed.untimed == NoAsk and observed.resolution == NoResolve,
+    command' = ResolveMissing({ seconds: AskTimeout }),
+    observed' = { ...observed, resolution: IdentifyQueued },
+    actorClock' = actorClock,
+    targetPresent' = false,
+    deadlineElapsed' = deadlineElapsed,
   }
 
   action deliverLiveBugReturnsNotFound = all {
     targetPresent,
     observed.resolution == IdentifyQueued or observed.resolution == WaitLimitWithIdentifyQueued,
-    record(DeliverMissingIdentify, { ...observed, resolution: ActorNotFound }),
+    record(DeliverIdentify, { ...observed, resolution: ActorNotFound }),
   }
 
   val invariant = all {
@@ -210,6 +223,7 @@ module actor_selection_ask {
     observed.resolution.in(Set(NoResolve, IdentifyQueued, WaitLimitWithIdentifyQueued, IdentifiedTarget, ActorNotFound)),
     (observed.resolution == IdentifiedTarget) implies targetPresent,
     (observed.resolution == ActorNotFound) implies not(targetPresent),
+    observed.resolution.in(Set(IdentifyQueued, WaitLimitWithIdentifyQueued)) implies targetPresent,
     (observed.resolution != NoResolve) implies (observed.timed == NoAsk and observed.untimed == NoAsk),
   }
 
@@ -238,10 +252,6 @@ module actor_selection_ask {
 
   run resolveMissingActorNotFoundTest = init
     .then(resolveMissing)
-    .then(replaceClock)
-    .then(pollResolve)
-    .expect(observed.resolution == WaitLimitWithIdentifyQueued)
-    .then(deliverMissingIdentify)
     .expect(invariant and observed.resolution == ActorNotFound)
 
   // Negative-control tests: each defect action must break invariant.
@@ -263,8 +273,11 @@ module actor_selection_ask {
     .expect(not(invariant))
 
   run missingTargetBugIdentifiesTargetTest = init
-    .then(resolveMissing)
-    .then(deliverMissingBugIdentifiesTarget)
+    .then(resolveMissingBugIdentifiesTarget)
+    .expect(not(invariant))
+
+  run missingTargetBugQueuesIdentifyTest = init
+    .then(resolveMissingBugQueuesIdentify)
     .expect(not(invariant))
 
   run liveTargetBugReturnsNotFoundTest = init

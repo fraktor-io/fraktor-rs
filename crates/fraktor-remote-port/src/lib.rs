@@ -33,18 +33,18 @@
   clippy::needless_doctest_main
 )]
 
-mod clock_port;
-mod flight_recorder_port;
 mod frame_sink_port;
-mod serializer_port;
+mod remote_clock_port;
+mod remote_flight_recorder_port;
+mod remote_serializer_port;
+mod remote_timer_port;
+mod remote_transport_port;
 mod timer_key;
-mod timer_port;
-mod transport_port;
 
-pub use clock_port::RemoteClockPort;
-pub use flight_recorder_port::RemoteFlightRecorderPort;
 pub use frame_sink_port::FrameSinkPort;
-pub use serializer_port::RemoteSerializerPort;
+pub use remote_clock_port::RemoteClockPort;
+pub use remote_flight_recorder_port::RemoteFlightRecorderPort;
+pub use remote_serializer_port::RemoteSerializerPort;
+pub use remote_timer_port::RemoteTimerPort;
+pub use remote_transport_port::RemoteTransportPort;
 pub use timer_key::TimerKey;
-pub use timer_port::RemoteTimerPort;
-pub use transport_port::RemoteTransportPort;

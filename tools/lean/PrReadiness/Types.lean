@@ -20,15 +20,69 @@ set_option maxRecDepth 2048
 
 namespace pr_readiness_domain
 
-/-- [pr_readiness_domain::decision::Input]
-    Source: 'pr-readiness-domain/src/decision.rs', lines 5:0-10:1
+/-- [pr_readiness_domain::ci::Run]
+    Source: 'pr-readiness-domain/src/ci.rs', lines 15:0-23:1
     Visibility: public -/
 @[discriminant isize]
-inductive decision.Input where
-| Transient : decision.Input
-| Fatal : decision.Input
-| Recalculating : decision.Input
-| Clear : decision.Input
+inductive ci.Run where
+| Missing : ci.Run
+| Running : ci.Run
+| Cancelled : ci.Run
+| Failed : ci.Run
+| Succeeded : ci.Run
+
+/-- [pr_readiness_domain::ci::Job]
+    Source: 'pr-readiness-domain/src/ci.rs', lines 27:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ci.Job where
+| Missing : ci.Job
+| Running : ci.Job
+| Succeeded : ci.Job
+| Skipped : ci.Job
+| Failed : ci.Job
+
+/-- [pr_readiness_domain::ci::Core]
+    Source: 'pr-readiness-domain/src/ci.rs', lines 39:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ci.Core where
+| Pending : ci.Core
+| Passed : ci.Core
+| DocsOnly : ci.Core
+| Draft : ci.Core
+| Skipped : ci.Core
+| Failed : ci.Core
+
+/-- [pr_readiness_domain::ci::Gate]
+    Source: 'pr-readiness-domain/src/ci.rs', lines 53:0-63:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ci.Gate where
+| Failed : ci.Gate
+| Waiting : ci.Gate
+| Draft : ci.Gate
+| Skipped : ci.Gate
+| Ready : ci.Gate
+
+/-- [pr_readiness_domain::ci::Count]
+    Source: 'pr-readiness-domain/src/ci.rs', lines 67:0-72:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ci.Count where
+| Counted : ci.Count
+| Running : ci.Count
+| Ignored : ci.Count
+
+/-- [pr_readiness_domain::ci::Seen]
+    Source: 'pr-readiness-domain/src/ci.rs', lines 148:0-154:1 -/
+@[discriminant isize]
+inductive ci.Seen where
+| Failed : ci.Seen
+| Pending : ci.Seen
+| Succeeded : ci.Seen
+| Skipped : ci.Seen
+| Mixed : ci.Seen
 
 /-- [pr_readiness_domain::verdict::Verdict]
     Source: 'pr-readiness-domain/src/verdict.rs', lines 3:0-8:1
@@ -40,6 +94,16 @@ inductive verdict.Verdict where
 | Error : verdict.Verdict
 | Success : verdict.Verdict
 
+/-- [pr_readiness_domain::decision::Input]
+    Source: 'pr-readiness-domain/src/decision.rs', lines 5:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive decision.Input where
+| Transient : decision.Input
+| Fatal : decision.Input
+| Recalculating : decision.Input
+| Clear : decision.Input
+
 /-- [pr_readiness_domain::delivery::Delivery]
     Source: 'pr-readiness-domain/src/delivery.rs', lines 8:0-19:1
     Visibility: public -/
@@ -50,6 +114,24 @@ inductive delivery.Delivery where
 | InFlight : delivery.Delivery
 | Overtakable : delivery.Delivery
 | Blocked : delivery.Delivery
+
+/-- [pr_readiness_domain::merge_group::MergeGroupOutcome]
+    Source: 'pr-readiness-domain/src/merge_group.rs', lines 8:0-15:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge_group.MergeGroupOutcome where
+| Refuse : merge_group.MergeGroupOutcome
+| PublishError : merge_group.MergeGroupOutcome
+| Publish : merge_group.MergeGroupOutcome
+
+/-- [pr_readiness_domain::merge_group::MergeGroupRead]
+    Source: 'pr-readiness-domain/src/merge_group.rs', lines 37:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge_group.MergeGroupRead where
+| ReadAgain : merge_group.MergeGroupRead
+| Publish : merge_group.MergeGroupRead
+| Fail : merge_group.MergeGroupRead
 
 /-- [pr_readiness_domain::reconcile::Scan]
     Source: 'pr-readiness-domain/src/reconcile.rs', lines 4:0-8:1

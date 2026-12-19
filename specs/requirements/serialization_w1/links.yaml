@@ -47,20 +47,20 @@ scenarios:
     rust_tests:
       - crates/fraktor-actor/tests/serialization_setup_spec.rs::startup_fails_when_the_configured_factory_name_cannot_be_found
   SCN-SER-005:
-    quint_excluded_reason: 固定された設定で、具象型に割り当てられた直列化器の戻り値を照合する。
+    quint_excluded_reason: Checks the return value of the serializer bound to a concrete type under a fixed configuration.
     rust_tests:
       - crates/fraktor-actor/tests/serialization_setup_spec.rs::looks_up_the_programmatic_binding
       - crates/fraktor-actor/tests/serialization_setup_spec.rs::resolves_a_configured_binding_to_the_programmatic_alias
       - crates/fraktor-actor/tests/serialization_contract_test.rs::a_shadowed_alias_keeps_the_id_of_its_bound_serializer
   SCN-SER-006:
-    quint_excluded_reason: バイト配列の内容と ByteBuffer のカーソルを原典の具体例と照合する。
+    quint_excluded_reason: Checks byte array contents and the ByteBuffer cursor against concrete examples from the original.
     rust_tests:
       - crates/fraktor-actor/tests/serialize_spec.rs::byte_array_serializer_round_trips_bytes_and_rejects_other_values
       - crates/fraktor-actor/tests/serialize_spec.rs::byte_array_serializer_writes_at_the_buffer_position_and_reads_the_remainder
       - crates/fraktor-actor/tests/serialize_spec.rs::reference_configuration_binds_byte_arrays
       - crates/fraktor-actor/tests/serialize_spec.rs::byte_array_binding_is_independent_of_java_serialization
   SCN-SER-007:
-    quint_excluded_reason: 一度の読み取りで型の割り当ての失敗を照合する。
+    quint_excluded_reason: Checks the type binding failure in one lookup.
     rust_tests:
       - crates/fraktor-actor/tests/serialize_spec.rs::does_not_serialize_actor_cell
       - crates/fraktor-actor/tests/serialize_spec.rs::rejects_a_type_without_a_binding
@@ -73,15 +73,15 @@ scenarios:
     quint_actions: [serialization_extension_creation::startCreation, serialization_extension_creation::factoryPanics]
     mbt_replays: [mbt-replays/serialization-extension-creation.json]
   SCN-SER-009:
-    quint_excluded_reason: 起動前の名前と TypeId の照合を入力の組ごとに Rust の試験で確かめる。
+    quint_excluded_reason: Rust tests check each name and TypeId pair before startup.
     rust_tests:
       - crates/fraktor-actor/tests/serialization_contract_test.rs::a_direct_binding_requires_its_name_and_type_in_the_system_registry
   SCN-SER-010:
-    quint_excluded_reason: 値の欠如と単位型の値の選択と往復を Rust の試験で照合する。
+    quint_excluded_reason: Rust tests check selection and round-trips of absent values and unit-type values.
     rust_tests:
       - crates/fraktor-actor/tests/serialization_contract_test.rs::null_and_unit_use_distinct_serializers
   SCN-SER-011:
-    quint_excluded_reason: 割り当ての表を既定の設定で一度引き、返った直列化器の名前と識別子を照合する。
+    quint_excluded_reason: Looks up the binding table once under the default configuration and checks the names and identifiers of the returned serializers.
     rust_tests:
       - crates/fraktor-actor/tests/serialize_spec.rs::reference_configuration_binds_primitives
       - crates/fraktor-actor/tests/serialize_spec.rs::primitive_bindings_are_independent_of_java_serialization
@@ -97,7 +97,7 @@ scenarios:
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_has_right_serializer_id
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
   SCN-SER-012:
-    quint_excluded_reason: 値の変換で状態を持たない。原典の値と乱数の値の往復を Rust の試験で照合する。
+    quint_excluded_reason: Value conversion is stateless. Rust tests check round-trips of values from the original and random values.
     rust_tests:
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::long_serializer_serializes_and_deserializes_each_value
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::long_serializer_serializes_and_deserializes_each_value_using_byte_buffers
@@ -109,7 +109,7 @@ scenarios:
     quint_runs: [primitive_serializer_bounds_and_null::shortArrayReturnsArrayUnderflowTest]
     quint_invariants: [primitive_serializer_bounds_and_null::arrayUnderflowDistinctFromBuffer]
     quint_actions: [primitive_serializer_bounds_and_null::checkFixedDecode]
-    mbt_excluded_reason: 状態を持たない固定長読み取りの境界判定のため MBT は不要とし、公開契約試験で実経路を照合する。
+    mbt_excluded_reason: MBT is not needed because this is a stateless boundary decision for fixed-length reads. Public contract tests check the real path.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::serialization_bounds_tsv_rows_match_arrays_and_little_endian_buffers_built_by_allocate_put_slice_flip
@@ -117,21 +117,21 @@ scenarios:
     quint_runs: [primitive_serializer_bounds_and_null::booleanFlagByteBoundaryTest]
     quint_invariants: [primitive_serializer_bounds_and_null::booleanOnlyZeroOrOne]
     quint_actions: [primitive_serializer_bounds_and_null::checkFixedDecode]
-    mbt_excluded_reason: 状態を持たない 1 バイトのフラグ判定のため MBT は不要とし、全 256 値の独立公開契約試験で実経路を照合する。
+    mbt_excluded_reason: MBT is not needed because this is a stateless 1-byte flag decision. An independent public contract test over all 256 values checks the real path.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::boolean_flag_bytes_cover_all_256_values_with_signed_byte_diagnostics_for_arrays_and_buffers
   SCN-SER-015:
-    quint_excluded_reason: 値の変換で状態を持たない。原典の 4 つの値の往復を Rust の試験で照合する。
+    quint_excluded_reason: Value conversion is stateless. Rust tests check round-trips of the 4 values from the original.
     rust_tests:
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::boolean_serializer_serializes_and_deserializes_each_value
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::boolean_serializer_serializes_and_deserializes_each_value_using_byte_buffers
   SCN-SER-016:
-    quint_excluded_reason: 値の変換で状態を持たない。原典の 4 つの文字列と不正な UTF-8 を Rust の試験で照合する。
+    quint_excluded_reason: Value conversion is stateless. Rust tests check the 4 strings from the original and invalid UTF-8.
     rust_tests:
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::string_serializer_serializes_and_deserializes_each_scenario
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::string_serializer_serializes_and_deserializes_each_scenario_using_byte_buffers
   SCN-SER-017:
-    quint_excluded_reason: 値の変換で状態を持たない。原典の 6 つの ByteString の往復を Rust の試験で照合する。
+    quint_excluded_reason: Value conversion is stateless. Rust tests check round-trips of the 6 ByteStrings from the original.
     rust_tests:
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_and_deserializes_each_scenario
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_and_deserializes_each_scenario_using_byte_buffers
@@ -139,37 +139,37 @@ scenarios:
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_deserializes_bytes_to_an_equal_byte_string
       - crates/fraktor-actor/tests/primitives_serialization_spec.rs::byte_string_serializer_serializes_and_deserializes_byte_string2_using_byte_buffers
   SCN-SER-018:
-    quint_excluded_reason: 一度の書き込みのバッファの残りだけで決まる。容量ごとの位置と中身を Rust の試験で照合する。
+    quint_excluded_reason: Determined solely by the buffer's remaining space in a single write. Rust tests check the position and contents for each capacity.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::vectors_tsv_rows_match_buffer_writes_up_to_the_limit_including_fragmented_byte_strings
   SCN-SER-019:
-    quint_excluded_reason: 割り当ての表を一度引き、出た警告の数を EventFilter で数える。
+    quint_excluded_reason: The test looks up the binding table once and uses EventFilter to count the warnings emitted.
     rust_tests:
       - crates/fraktor-actor/tests/serialize_spec.rs::resolving_a_java_lang_class_logs_no_java_serializer_warning
   SCN-SER-020:
-    quint_excluded_reason: 一度の書き込みの値の型だけで決まる。5 つの直列化器を Rust の試験で照合する。
+    quint_excluded_reason: Determined solely by the value's type in a single write. Rust tests check the 5 serializers.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::wrong_type_tsv_rows_reject_a_foreign_value_and_leave_the_buffer_up_to_the_limit_unchanged
   SCN-SER-021:
-    quint_excluded_reason: 起動のたびに設定から一度だけ読む値で、識別子の表の重なりの判定は SCN-SER-001 の Quint が受け持つ。差し替えた識別子と重なりを Rust の試験で照合する。
+    quint_excluded_reason: These values are read from configuration once at each startup, and the Quint model for SCN-SER-001 handles the identifier table overlap decision. Rust tests check the substituted identifiers and the overlap.
     rust_tests:
       - crates/fraktor-actor/tests/serialization_identifiers_test.rs::configured_identifiers_replace_the_reference_ids
       - crates/fraktor-actor/tests/serialization_identifiers_test.rs::a_configured_identifier_that_collides_fails_startup
       - crates/fraktor-actor/tests/serialization_identifiers_test.rs::factories_read_identifiers_from_the_configuration
   SCN-SER-022:
-    quint_excluded_reason: 割り当ての表を一度引いて決まる。具象の割り当ての有無で選ばれる直列化器を Rust の試験で照合する。親子の並べ替えは W2 の Quint が受け持つ。
+    quint_excluded_reason: Determined by a single lookup in the binding table. Rust tests check the serializer selected by the presence or absence of concrete bindings. The Quint model for W2 handles parent-child reordering.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::abstract_byte_string_binding_selects_configured_serializer_when_concrete_bindings_are_cleared
   SCN-SER-023:
-    quint_excluded_reason: 一度の読み取りの入力だけで決まる。JVM の公開 API で観測した表と有効な UTF-8 の往復を Rust の試験で照合し、Rust の from_utf8_lossy の置き換えを負の対照にする。
+    quint_excluded_reason: Determined solely by the input to a single read. Rust tests check the table observed through the JVM's public API and round-trips of valid UTF-8, and the replacement behavior of Rust's from_utf8_lossy is a negative control.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::cases_tsv_rows_match_builtin_serializers_with_buffers_built_by_allocate_put_slice_flip
   SCN-SER-024:
     quint_runs: [primitive_serializer_bounds_and_null::nullEncodingBySerializerTest]
     quint_invariants: [primitive_serializer_bounds_and_null::nullHandlingMatchesContract]
     quint_actions: [primitive_serializer_bounds_and_null::checkNullEncode]
-    mbt_excluded_reason: 状態を持たない組み込み直列化器の欠損値判定のため MBT は不要とし、公開契約試験で実経路を照合する。
+    mbt_excluded_reason: MBT is not needed because this is a stateless missing-value decision for built-in serializers. Public contract tests check the real path.
     rust_tests:
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::null_value_tsv_rows_match_the_null_message_given_to_builtin_and_null_serializers
       - crates/fraktor-actor/tests/primitive_serializers_public_contract_test.rs::null_and_empty_string_share_empty_bytes_and_are_told_apart_by_serializer_id
@@ -185,31 +185,31 @@ negative_control_runs:
   primitive_serializer_bounds_and_null::mutantShortArrayAsBufferUnderflowTest:
     ears_ids: [EARS-SER-012]
     breaks: [primitive_serializer_bounds_and_null::arrayUnderflowDistinctFromBuffer]
-    mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
+    mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
   primitive_serializer_bounds_and_null::mutantLenientBooleanFlagTest:
     ears_ids: [EARS-SER-013]
     breaks: [primitive_serializer_bounds_and_null::booleanOnlyZeroOrOne]
-    mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
+    mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
   primitive_serializer_bounds_and_null::mutantNullStringAsEmptyTest:
     ears_ids: [EARS-SER-023]
     breaks: [primitive_serializer_bounds_and_null::nullHandlingMatchesContract]
-    mbt_excluded_reason: 状態を持たない純粋判定の負の対照であり、MBT は不要。
+    mbt_excluded_reason: This is a negative control for a stateless pure decision. MBT is not needed.
 gaps:
   - id: GAP-SER-LATER-WAVES
     issue: '#65'
-    reason: 段の表で W2・W5 または承認済みの JVM 固有差の記録に割り当てられたケース。
+    reason: Cases assigned in the stage table to W2, W5, or the approved record of JVM-specific differences.
   - id: GAP-SER-PRIMITIVE-FORMATS
     issue: '#65'
     ears_ids: [EARS-SER-010, EARS-SER-011, EARS-SER-014, EARS-SER-015, EARS-SER-016, EARS-SER-017, EARS-SER-018, EARS-SER-019, EARS-SER-020, EARS-SER-021, EARS-SER-022]
-    reason: ArrayUnderflow・Boolean フラグ・欠損値の純粋判定は primitive_serializer_bounds_and_null.qnt で検証する。残る段 W3 の状態を持たない値の往復・割り当て表照合は primitive_serializers_public_contract_test.rs の公開契約試験で検証する。
+    reason: The pure decisions for ArrayUnderflow, Boolean flags, and missing values are verified in primitive_serializer_bounds_and_null.qnt. The remaining stateless value round-trips and binding table checks for stage W3 are verified by the public contract tests in primitive_serializers_public_contract_test.rs.
   - id: GAP-SER-STATELESS
     issue: '#65'
     ears_ids: [EARS-SER-004, EARS-SER-005, EARS-SER-006, EARS-SER-008, EARS-SER-009]
-    reason: 型の割り当て、名前と型の照合、ペイロードとバッファの値は、原典由来の試験と Rust の性質の試験で確かめる。
+    reason: Type bindings, name and type checks, and payload and buffer values are verified by tests derived from the original and Rust property tests.
   - id: GAP-SER-FACTORY-FAILURES
     issue: '#65'
     ears_ids: [EARS-SER-003, EARS-SER-007]
-    reason: 未登録のファクトリ名とパニックは正のトレースで公開経路を照合する。変異は識別子の上書きと再入時の公開を検査する。
+    reason: Unregistered factory names and panics are checked against the public path with positive traces. Mutation tests check for identifier overwrites and publication during reentry.
 source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializationSetupSpec.scala
     case: "allow for programmatic configuration of serializers"
@@ -283,7 +283,7 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "look for various constructors"
     excluded:
-      reason: 反射による構築子の選択を型つきのファクトリで置き換える（オーナー承認。
+      reason: The owner approved replacing reflective constructor selection with a typed factory.
       approval: docs/pekko-differences/1759.yaml
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/SerializeSpec.scala
     case: "verify config"

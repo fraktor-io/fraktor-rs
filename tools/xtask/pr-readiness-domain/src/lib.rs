@@ -3,10 +3,12 @@
 
 extern crate alloc;
 
+mod ci;
 mod decision;
 mod delivery;
 mod evidence;
 mod journal;
+mod merge_group;
 mod pr_readiness;
 mod reconcile;
 mod retry;
@@ -14,10 +16,18 @@ mod row;
 mod status;
 mod verdict;
 
-pub use decision::{decide, refused_status, request_failure, retryable_status, Input};
+pub use ci::{
+  combine, core, counted, counts, describe, gate, main_state, merge_core, merge_run, require, required, state, worse,
+  Core, Count, Gate, Job, Run, Suite, Workflow,
+};
+pub use decision::{decide, refused_status, request_failure, retains, retryable_status, Input};
 pub use delivery::{may_send, must_repair, observed, posted, Delivery};
 pub use evidence::Evidence;
 pub use journal::Journal;
+pub use merge_group::{
+  after_read as merge_group_after_read, decide as merge_group_decide, MergeGroupOutcome, MergeGroupRead,
+  MERGE_GROUP_READS,
+};
 pub use pr_readiness::{
   admits, aggregate, changes, compensate, confirmed, incomplete_review, next_status, quota_allows, relevant, slot_ms,
   valid_oid, Digest, Groups, Heads, Threads, Written, GRAPH_BATCH, LIST_ATTEMPTS, SLOT_MS, WRITE_LIMIT,

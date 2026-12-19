@@ -20,7 +20,8 @@
 //! Mirrors `org/apache/pekko/actor/testkit/typed/Effect.scala`.
 
 mod ask_initiated;
-mod effect_value;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod effect;
 mod message_adapter;
 mod receive_timeout_set;
 mod scheduled;
@@ -29,7 +30,7 @@ mod timer_scheduled;
 mod watched_with_erased;
 
 pub use ask_initiated::AskInitiated;
-pub use effect_value::Effect;
+pub use effect::Effect;
 pub use message_adapter::MessageAdapter;
 pub use receive_timeout_set::ReceiveTimeoutSet;
 pub use scheduled::Scheduled;

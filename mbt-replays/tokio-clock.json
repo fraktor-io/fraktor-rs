@@ -9,7 +9,7 @@
     "tokio-clock-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/time.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_clock.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",

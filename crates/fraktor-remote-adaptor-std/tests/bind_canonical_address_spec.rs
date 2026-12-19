@@ -19,7 +19,10 @@
 
 use std::net::TcpListener;
 
-use fraktor_remote_adaptor_std::{RecordingFlightRecorder, StdTcpListener, TcpBindConfig, TcpTransportError};
+use fraktor_remote_adaptor_std::{
+  tcp::{StdTcpListener, TcpBindConfig, TcpTransportError},
+  RecordingFlightRecorder,
+};
 
 fn bind_with_explicit_port(rec: &RecordingFlightRecorder) -> (u16, StdTcpListener) {
   for _ in 0..16 {

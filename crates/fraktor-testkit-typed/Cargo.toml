@@ -76,12 +76,20 @@ name = "logging_test_kit_mbt_test"
 path = "tests/logging_test_kit_mbt_test.rs"
 
 [[test]]
+name = "behavior_test_kit_effects_mbt_test"
+path = "tests/behavior_test_kit_effects_mbt_test.rs"
+
+[[test]]
 name = "manual_time_mbt_test"
 path = "tests/manual_time_mbt_test.rs"
 
 [[test]]
 name = "message_adaption_failure_mbt_test"
 path = "tests/message_adaption_failure_mbt_test.rs"
+
+[[test]]
+name = "nested_failure_mbt_test"
+path = "tests/nested_failure_mbt_test.rs"
 
 [[test]]
 name = "spawn_protocol_mbt_test"
@@ -227,6 +235,14 @@ path = "tests/typed_context_delegate_resolver_mbt_test.rs"
 name = "erased_failure_mbt_test"
 path = "tests/erased_failure_mbt_test.rs"
 
+[[test]]
+name = "classic_typed_watch_mbt_test"
+path = "tests/classic_typed_watch_mbt_test.rs"
+
+[[test]]
+name = "reliable_delivery_spec"
+path = "tests/reliable_delivery_spec.rs"
+
 [lints]
 workspace = true
 
@@ -239,6 +255,8 @@ fraktor-testkit = { workspace = true }
 regex-lite = "=0.1.9"
 
 [dev-dependencies]
+quint-connect = "0.1.2"
+tempfile = "3"
 fraktor-actor-port = { path = "../fraktor-actor-port" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"

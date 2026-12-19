@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: ActorCell.scala:641-702 binds context before construction.
 // Children.scala:313-351 reserves the name before starting the child.
 // FaultHandling.scala:158-178,180-212,247-303 waits for child termination

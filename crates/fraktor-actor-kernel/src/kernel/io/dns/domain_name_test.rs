@@ -106,6 +106,16 @@ fn the_0x80_label_type_is_reserved_too() {
 }
 
 #[test]
+fn the_0x40_label_type_is_reserved() {
+  assert_eq!(parse(&[0x40, b'a', 0]), Err(WireFormatError::ReservedLabelType(1)));
+}
+
+#[test]
+fn an_empty_message_is_truncated() {
+  assert_eq!(parse(&[]), Err(WireFormatError::Truncated));
+}
+
+#[test]
 fn a_label_that_runs_past_the_end_is_truncated() {
   assert_eq!(parse(&[5, b'a', b'b']), Err(WireFormatError::Truncated));
 }

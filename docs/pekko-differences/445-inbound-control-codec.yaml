@@ -1,0 +1,13 @@
+category: Temporary
+topic: Serializer dispatch for Artery control envelopes
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-686'
+current_behavior: >-
+  The connection handles handshakes through ControlCodec and reserves other
+  Artery control frames for the control pipeline. Only user frames pass through
+  the injected serializer. Pekko uses its registered Artery message serializer.
+issue: '#445'
+resolution_plan: >-
+  Integrate the Artery message serializer with the control pipeline and verify
+  the control manifests and wire encodings without delivering control frames
+  to the user recipient.
+status: open

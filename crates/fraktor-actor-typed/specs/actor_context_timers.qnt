@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Typed ActorContext timers (`Behaviors.withTimers` / `TimerScheduler`) and
 // `scheduleOnce` in BehaviorTestKit (#1335), from Pekko v2.0.0 only:
 // - `actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/EffectfulActorContext.scala`

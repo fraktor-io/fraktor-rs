@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       # Every [[bin]] of fuzz/Cargo.toml is a target, so adding one needs no change here.
       - name: List the [[bin]] targets of fuzz/Cargo.toml
         id: list
@@ -59,6 +60,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       - name: Install the nightly toolchain and cargo-fuzz
         run: |
           rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal
@@ -66,7 +68,7 @@ jobs:
       - name: Fuzz
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run "$TARGET" -- -max_total_time=900 -max_len=4096 -rss_limit_mb=2048 -timeout=10
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run --sanitizer address --debug-assertions "$TARGET" -- -max_total_time=900 -max_len=4096 -rss_limit_mb=2048 -timeout=10
       - name: Upload the crashing input
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

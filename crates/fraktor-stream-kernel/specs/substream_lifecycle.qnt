@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Clean-room Quint specification of SubSink / SubSource / SubSinkInlet / SubSourceOutlet
 // lifecycle, pre-materialization command buffering, subscription timeout (including late
 // subscription after timeout), parent shutdown delegation, and Rust 3-perspective abnormal
 // transitions (in-flight, unexecuted Drop, re-entry)
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+//
+// The lifecycle replay reads sinkState from SubSinkPhase and srcState from SubSourcePhase.
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/StreamOfStreams.scala:777-977
@@ -233,8 +236,8 @@ module substream_lifecycle {
     reentrantCloseHandled' = reentrantCloseHandled,
   }
 
-  // StreamOfStreams.scala:933-937 & GraphStage.scala:1811-1812 — subscription timeout aborts unmaterialized SubSource
-  action subSourceSubscriptionTimeout: bool = all {
+  // Failure and subscription timeout both close an unmaterialized outlet.
+  action closeBeforeMaterialization(outcome: int): bool = all {
     not(parentTerminated),
     srcState == SRC_UNINIT,
     sinkState' = sinkState,
@@ -242,7 +245,7 @@ module substream_lifecycle {
     sinkDoubleMatFailed' = sinkDoubleMatFailed,
     sinkPendingDelivered' = sinkPendingDelivered,
     sinkInletClosed' = sinkInletClosed,
-    srcState' = nextSubSourceTerminal(srcState, SRC_TIMED_OUT),
+    srcState' = nextSubSourceTerminal(srcState, outcome),
     srcMatCount' = srcMatCount,
     srcDoubleMatFailed' = srcDoubleMatFailed,
     srcTimeoutDeliveredOnMat' = srcTimeoutDeliveredOnMat,
@@ -253,6 +256,11 @@ module substream_lifecycle {
     deliveredWhileClosedCount' = deliveredWhileClosedCount,
     reentrantCloseHandled' = reentrantCloseHandled,
   }
+
+  // StreamOfStreams.scala:933-937 & GraphStage.scala:1811-1812
+  action subSourceSubscriptionTimeout: bool = closeBeforeMaterialization(SRC_TIMED_OUT)
+  action subSourceFailBeforeMat: bool = closeBeforeMaterialization(SRC_FAILED)
+  action bugFailureAsCompletion: bool = closeBeforeMaterialization(SRC_COMPLETED)
 
   // Perspective 1: enqueue in-flight async callback while SubSourceOutlet is open
   action enqueueInFlightCallback: bool = all {
@@ -368,6 +376,7 @@ module substream_lifecycle {
     subSourceMaterializeAfterTimeout,
     subSourceSecondMaterializeFails,
     subSourceSubscriptionTimeout,
+    subSourceFailBeforeMat,
     enqueueInFlightCallback,
     deliverInFlightCallbackSafe,
     reentrantCallbackCloseOutlet,
@@ -544,7 +553,18 @@ module substream_lifecycle {
         parentTerminated,
       })
 
+  run subSourceFailBeforeMatTest =
+    init
+      .then(subSourceFailBeforeMat)
+      .then(parentStageTerminateClosesChildren)
+      .expect(invariant and srcState == SRC_FAILED and srcOutletClosed)
+
   // --- Negative-control runs ---
+  run bugFailureAsCompletionTest =
+    init
+      .then(bugFailureAsCompletion)
+      .expect(srcState == SRC_COMPLETED and srcOutletClosed)
+
   run bugAllowSecondMaterializationTest =
     init
       .then(subSourceMaterialize)

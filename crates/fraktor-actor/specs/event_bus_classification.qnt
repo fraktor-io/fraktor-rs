@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: EventBus.scala:117-126, 244-263, 304-430 and
 // EventBusSpec.scala:61-159, 201-279, 301-311, 331-342.
 // Each transition describes a completed operation. A subscriber stop includes

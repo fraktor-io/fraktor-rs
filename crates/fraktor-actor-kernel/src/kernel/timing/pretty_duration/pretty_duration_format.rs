@@ -41,37 +41,49 @@ pub(crate) fn format_g(value: f64, precision: usize) -> String {
   // working as well.
   let scientific = format!("{value:e}");
   let (mantissa, exponent_text) = scientific.split_once('e').unwrap_or((scientific.as_str(), "0"));
-  let mut exponent = decimal_exponent(exponent_text);
-  let mut digits: Vec<u8> = mantissa.bytes().filter(|byte| *byte != b'.').collect();
-
-  if digits.len() > precision {
-    let dropped = digits[precision];
-    digits.truncate(precision);
-    if dropped >= b'5' {
-      // HALF_UP on the shortest digits: a dropped part starting at 5 or
-      // more rounds up, whatever follows it.
-      let mut index = precision;
-      loop {
-        if index == 0 {
-          digits.insert(0, b'1');
-          digits.truncate(precision);
-          exponent += 1;
-          break;
-        }
-        index -= 1;
-        if digits[index] == b'9' {
-          digits[index] = b'0';
-        } else {
-          digits[index] += 1;
-          break;
-        }
-      }
-    }
-  } else {
-    digits.resize(precision, b'0');
-  }
+  let exponent = decimal_exponent(exponent_text);
+  let digits: Vec<u8> = mantissa.bytes().filter(|byte| *byte != b'.').collect();
+  let (digits, exponent) = round_digits(digits, exponent, precision);
 
   render(&digits, exponent, precision)
+}
+
+/// Rounds the shortest decimal `digits` to `precision` digits HALF_UP,
+/// carrying into `exponent` when the rounding overflows the leading digit.
+fn round_digits(mut digits: Vec<u8>, mut exponent: i32, precision: usize) -> (Vec<u8>, i32) {
+  if digits.len() <= precision {
+    digits.resize(precision, b'0');
+    return (digits, exponent);
+  }
+  let dropped = digits[precision];
+  digits.truncate(precision);
+  // HALF_UP on the shortest digits: a dropped part starting at 5 or more
+  // rounds up, whatever follows it.
+  if dropped >= b'5' {
+    round_up(&mut digits, &mut exponent, precision);
+  }
+  (digits, exponent)
+}
+
+/// Adds one to `precision` digits in place, carrying leftward; an overflow
+/// inserts a leading `1` and advances `exponent`.
+fn round_up(digits: &mut Vec<u8>, exponent: &mut i32, precision: usize) {
+  let mut index = precision;
+  loop {
+    if index == 0 {
+      digits.insert(0, b'1');
+      digits.truncate(precision);
+      *exponent += 1;
+      return;
+    }
+    index -= 1;
+    if digits[index] == b'9' {
+      digits[index] = b'0';
+    } else {
+      digits[index] += 1;
+      return;
+    }
+  }
 }
 
 /// Renders exactly `precision` significant `digits`, whose first digit has
@@ -80,45 +92,64 @@ fn render(digits: &[u8], exponent: i32, precision: usize) -> String {
   let digits_text_string: String = digits.iter().copied().map(char::from).collect();
   let digits_text = digits_text_string.as_str();
   if exponent < -4 || exponent >= precision as i32 {
-    // Exponential form: one digit, then the rest after a point (unless the
-    // precision is 1), then `e`, a sign, and at least two exponent digits.
-    let mut out = String::new();
-    out.push(digits_text.as_bytes()[0] as char);
-    if precision > 1 {
-      out.push('.');
-      out.push_str(&digits_text[1..]);
-    }
-    out.push('e');
-    out.push(if exponent < 0 { '-' } else { '+' });
-    let magnitude = exponent.unsigned_abs();
-    if magnitude < 10 {
-      out.push('0');
-    }
-    out.push_str(&format!("{magnitude}"));
-    return out;
+    return render_exponential(digits_text, exponent, precision);
   }
+  render_fixed(digits_text, exponent, precision)
+}
 
+/// Renders `precision` significant digits in Java's exponential form: one
+/// digit, then the rest after a point (unless the precision is 1), then `e`,
+/// a sign, and at least two exponent digits.
+fn render_exponential(digits_text: &str, exponent: i32, precision: usize) -> String {
+  let mut out = String::new();
+  out.push(digits_text.as_bytes()[0] as char);
+  if precision > 1 {
+    out.push('.');
+    out.push_str(&digits_text[1..]);
+  }
+  out.push('e');
+  out.push(if exponent < 0 { '-' } else { '+' });
+  let magnitude = exponent.unsigned_abs();
+  if magnitude < 10 {
+    out.push('0');
+  }
+  out.push_str(&format!("{magnitude}"));
+  out
+}
+
+/// Renders exactly `precision` significant digits in fixed decimal form.
+fn render_fixed(digits_text: &str, exponent: i32, precision: usize) -> String {
   let point = exponent + 1;
   if point <= 0 {
-    let mut out = String::from("0.");
-    for _ in 0..(-point) {
-      out.push('0');
-    }
-    out.push_str(digits_text);
-    out
-  } else if point as usize >= precision {
-    let mut out = String::from(digits_text);
-    for _ in 0..(point as usize - precision) {
-      out.push('0');
-    }
-    out
-  } else {
-    let point = point as usize;
-    let mut out = String::from(&digits_text[..point]);
-    out.push('.');
-    out.push_str(&digits_text[point..]);
-    out
+    return render_leading_fraction(digits_text, -point);
   }
+  if point as usize >= precision {
+    return render_padded_integer(digits_text, point as usize - precision);
+  }
+  let point = point as usize;
+  let mut out = String::from(&digits_text[..point]);
+  out.push('.');
+  out.push_str(&digits_text[point..]);
+  out
+}
+
+/// Renders a value below 1 with `leading_zeros` zeros after the decimal point.
+fn render_leading_fraction(digits_text: &str, leading_zeros: i32) -> String {
+  let mut out = String::from("0.");
+  for _ in 0..leading_zeros {
+    out.push('0');
+  }
+  out.push_str(digits_text);
+  out
+}
+
+/// Renders an integer by appending `trailing_zeros` zeros.
+fn render_padded_integer(digits_text: &str, trailing_zeros: usize) -> String {
+  let mut out = String::from(digits_text);
+  for _ in 0..trailing_zeros {
+    out.push('0');
+  }
+  out
 }
 
 /// The value of an exponent that `{:e}` writes: an optional `-`, then

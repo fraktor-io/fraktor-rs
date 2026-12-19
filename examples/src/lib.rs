@@ -37,11 +37,15 @@ pub mod classic_pipe_to;
 pub mod classic_tail_chopping;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
+pub mod typed_actor_ask;
+#[cfg(feature = "std")]
+pub mod typed_actor_ask_with_status;
+#[cfg(feature = "std")]
+pub mod typed_adapted_response;
+#[cfg(feature = "std")]
 pub mod typed_aggregator;
 #[cfg(feature = "std")]
 pub mod typed_coordinated_shutdown;
-#[cfg(feature = "std")]
-mod typed_dispatcher_selection;
 #[cfg(feature = "std")]
 pub mod typed_event_stream;
 #[cfg(feature = "std")]
@@ -49,9 +53,9 @@ pub mod typed_graceful_stop;
 #[cfg(feature = "std")]
 pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]
-mod typed_logging;
+pub mod typed_logging;
 #[cfg(feature = "std")]
-mod typed_mailbox_selection;
+pub mod typed_manual_time;
 #[cfg(feature = "std")]
 pub mod typed_mini_bank_account;
 #[cfg(feature = "std")]
@@ -63,6 +67,10 @@ pub mod typed_per_session_child;
 #[cfg(feature = "std")]
 pub mod typed_pipe_to_self;
 #[cfg(feature = "std")]
+pub mod typed_props;
+#[cfg(feature = "std")]
+pub mod typed_pubsub_topic;
+#[cfg(feature = "std")]
 pub mod typed_receive_timeout;
 #[cfg(feature = "std")]
 pub mod typed_receptionist;
@@ -71,19 +79,22 @@ pub mod typed_routers;
 #[cfg(feature = "std")]
 pub mod typed_scheduler;
 #[cfg(feature = "std")]
+pub mod typed_standalone_ask;
+#[cfg(feature = "std")]
+pub mod typed_supervision_backoff;
+#[cfg(feature = "std")]
+pub mod typed_supervision_bubbling;
+#[cfg(feature = "std")]
+pub mod typed_supervision_lifecycle;
+#[cfg(feature = "std")]
+pub mod typed_supervision_strategies;
+#[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]
 pub mod typed_timer_buncher;
 
 #[cfg(feature = "std")]
 use std::io::{self, Write};
-
-#[cfg(feature = "std")]
-pub use typed_dispatcher_selection::observe_dispatcher_selection;
-#[cfg(feature = "std")]
-pub use typed_logging::logging_actor;
-#[cfg(feature = "std")]
-pub use typed_mailbox_selection::{mailbox_selection_parent, mailbox_selection_setup};
 
 /// Runs an example entry point against locked standard output without using `println!`.
 ///

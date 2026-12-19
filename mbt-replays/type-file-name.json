@@ -1,0 +1,19 @@
+{
+  "spec": "tools/syn-check/specs/type_file_name.qnt",
+  "source": "tools/syn-check/tests/type_file_name.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "type_file_name",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "positive",
+  "negative_controls": [
+    "type-file-name-parent-prefix",
+    "type-file-name-missing-count"
+  ],
+  "test": "replay_type_file_name",
+  "fixture": "tools/syn-check/tests/type_file_name_traces.json"
+}
