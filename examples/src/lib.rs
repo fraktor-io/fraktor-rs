@@ -49,6 +49,8 @@ pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]
 mod typed_logging;
 #[cfg(feature = "std")]
+pub mod typed_manual_time;
+#[cfg(feature = "std")]
 pub mod typed_mini_bank_account;
 #[cfg(feature = "std")]
 pub mod typed_mini_chatroom;
@@ -60,6 +62,8 @@ pub mod typed_per_session_child;
 pub mod typed_pipe_to_self;
 #[cfg(feature = "std")]
 pub mod typed_props;
+#[cfg(feature = "std")]
+pub mod typed_pubsub_topic;
 #[cfg(feature = "std")]
 pub mod typed_receive_timeout;
 #[cfg(feature = "std")]

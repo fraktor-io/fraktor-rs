@@ -84,7 +84,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | ロギング | [`classic_logging`](examples/classic_logging.rs) | [`typed_logging`](examples/typed_logging.rs) | `Props::diagnostic`・`EventFilter` と `ActorContext::log()`・`LoggingTestKit` |
 | メールボックス選択 | [`classic_mailbox_selection`](examples/classic_mailbox_selection.rs) | [`typed_mailbox_selection`](examples/typed_mailbox_selection.rs) | `Props::with_mailbox` と `spawn_with_props` によるメールボックス指定 |
 | ディスパッチャー選択 | [`classic_dispatcher_selection`](examples/classic_dispatcher_selection.rs) | [`typed_dispatcher_selection`](examples/typed_dispatcher_selection.rs) | `Props::with_dispatcher` と `spawn_with_props` によるディスパッチャー指定 |
-| テスト（TestKit） | [`classic_testkit_guide`](tests/classic_testkit_guide.rs)（結合試験） | [`typed_sync_testing`](tests/typed_sync_testing.rs), [`typed_async_testing`](tests/typed_async_testing.rs)（結合試験） | `FraktorSpec`・`TestProbe`・`TestActorRef` と `BehaviorTestKit`・`ActorTestKit` |
+| テスト（TestKit） | [`classic_testkit_guide`](tests/classic_testkit_guide.rs)（結合試験） | [`typed_sync_testing`](tests/typed_sync_testing.rs), [`typed_async_testing`](tests/typed_async_testing.rs), [`typed_manual_time_test`](tests/typed_manual_time_test.rs)（結合試験） | `FraktorSpec`・`TestProbe`・`TestActorRef` と `BehaviorTestKit`・`ActorTestKit`、および `ManualTime` による決定的な時刻制御 |
 | ミニアプリ：レートリミッター | [`classic_mini_rate_limiter`](examples/classic_mini_rate_limiter.rs) | [`typed_mini_rate_limiter`](examples/typed_mini_rate_limiter.rs) | トークン補充・FIFO 待機キュー・満杯時の拒否 |
 | ミニアプリ：銀行口座 | [`classic_mini_bank_account`](examples/classic_mini_bank_account.rs) | [`typed_mini_bank_account`](examples/typed_mini_bank_account.rs) | メモリ上の開設・入金・出金・照会・閉鎖と残高・上限チェック |
 | ミニアプリ：チャットルーム | [`classic_mini_chatroom`](examples/classic_mini_chatroom.rs) | [`typed_mini_chatroom`](examples/typed_mini_chatroom.rs) | `ChatRoom`・`Session`・`Gabbler` のブロードキャストプロトコル |
@@ -97,7 +97,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 概念 | Classic | Typed | 備考 |
 |---|---|---|---|
 | アクター発見 | [`classic_03_selection_identify`](examples/classic_03_selection_identify.rs)（`ActorSelection` / `Identify`） | [`typed_receptionist`](examples/typed_receptionist.rs)（`Receptionist`） | Typed ではパス検索の代わりに型付きサービス登録・購読を使う |
-| Publish-Subscribe | [`classic_event_bus`](examples/classic_event_bus.rs)（`EventBus`） | 型付き PubSub `Topic`（サンプル未追加） | Classic は `EventBus` で分類し、Typed は型付き `Topic` アクターを使う |
+| Publish-Subscribe | [`classic_event_bus`](examples/classic_event_bus.rs)（`EventBus`） | [`typed_pubsub_topic`](examples/typed_pubsub_topic.rs)（`Topic`） | Classic は `EventBus` で分類し、Typed は型付き `Topic` アクターを使う |
 | プロトコル変換 | 不要（型なし `AnyMessage` を受信） | [`typed_adapted_response`](examples/typed_adapted_response.rs)（`message_adapter`） | 外部アクターの応答型を自分のコマンド enum に変換する |
 | 振る舞いのインターセプト | なし（Classic は `Actor` トレイトのメソッドで実装） | [`typed_behavior_interceptor`](examples/typed_behavior_interceptor.rs)（`Behaviors::intercept`） | 再利用可能な部分ハンドラで型付き `Behavior` をラップする（fraktor の拡張） |
 | Typed スタイルガイド | なし（Typed 固有） | [`typed_style_guide`](examples/typed_style_guide.rs) | enum プロトコル設計・可視性境界・ファクトリ関数・関数型スタイル |
@@ -182,6 +182,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 73 | `classic_iot_tutorial` | IoT チュートリアル（階層・`IotSupervisor`・`Device`・`DeviceGroup`・`DeviceManager`・`DeviceGroupQuery`） | 応用 | classic | `docs/src/test/scala/docs/tutorial_1/`〜`tutorial_5/` |
 | 74 | `typed_standalone_ask` | アクターシステムの外部からスタンドアロン `AskPattern::ask` で型付き応答を問い合わせ、成功応答と拒否応答を扱う | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#standalone-ask`） |
 | 75 | `typed_standalone_ask_with_status` | アクターシステムの外部からスタンドアロン `AskPattern::ask_with_status` で `StatusReply` の成功値と `ErrorMessage` 拒否理由を取り出す | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#standalone-ask-with-status`） |
+| 76 | `typed_pubsub_topic` | 型付き PubSub `Topic`（`Topic::create`・`Topic::subscribe`・`Topic::unsubscribe`・`Topic::publish`・`Topic::get_topic_stats`・`Receptionist` 経由の複数インスタンス配信） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/pubsub/PubSubExample.scala`（`#start-topic`, `#subscribe`, `#publish`） |
 
 ### テスト例（`examples/tests/`）
 
@@ -208,6 +209,8 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_graceful_stop` は `Shutdown` 前の仕事転送、停止中の仕事拒否、ワーカー終了後のコーディネーター停止、および `Shutdown` を無視するアクターでの `AskError::AskTimedOut` を確かめる（`cargo test -p fraktor-examples --test integration typed_graceful_stop`）。
 - `typed_receive_timeout` は初期タイムアウト設定、`Hello` での更新、`Ping` でのリセット、`IdleTimeout` 発火とキャンセル、および `cancel_receive_timeout` 後の古い `ReceiveTimeout` 破棄を確かめる（`cargo test -p fraktor-examples --test integration typed_receive_timeout`）。
 - `typed_standalone_ask_test` は `ActorTestKit` 上で `cookie_fabric` と `cookie_fabric_with_status` を起動し、スタンドアロン `AskPattern::ask` と `AskPattern::ask_with_status` の成功応答に加え、上限（5 件以上）での拒否と無応答アクターでの `AskError::AskTimedOut` を負の対照として確かめる（`cargo test -p fraktor-examples --test typed_standalone_ask_test`）。
+- `typed_pubsub_topic_test` は実行例と同じ `topic_behavior` と `subscriber` を `ActorTestKit` 上で起動し、ローカルの複数購読者への配信、複数トピックインスタンス間の配信、別トピック隔離、および `Topic::unsubscribe` を確かめる（`cargo test -p fraktor-examples --test typed_pubsub_topic_test`）。
+- `typed_manual_time_test` は `ManualTime::config()` を設定した `ActorTestKit` 上で `single_tick_actor`・`repeated_tick_actor`・`replaceable_timer_actor` を起動し、単発ティック、固定遅延の繰り返しティック、およびタイマー置換時の古いティック破棄を確かめる（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimerExampleSpec.scala`、`cargo test -p fraktor-examples --test typed_manual_time_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
