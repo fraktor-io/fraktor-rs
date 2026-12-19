@@ -237,9 +237,10 @@ fn unclassified_package_fails_the_plan() {
 const PORT: &str = "fraktor-probe-port";
 
 /// Bundles and testkits follow their dependencies, not their names or feature names. A `std`
-/// feature that brings in only layers, as in `fraktor-examples`, checks; an unconditional host
-/// adaptor, as in `fraktor-stream`, excludes the default mode while the bundle still checks without
-/// it. A testkit that depends only on a port, as `fraktor-remote-testkit` does, checks in both
+/// feature that brings in only layers, as in `fraktor-examples`, checks. An unconditional host
+/// adaptor, as in `fraktor-stream`, excludes the default mode; the mode without default features
+/// reaches the same host adaptor and is still checked, so checking it compiles that adaptor too. A
+/// testkit that depends only on a port, as `fraktor-remote-testkit` does, checks in both
 /// modes, and one that depends on a host adaptor is excluded in both.
 #[test]
 fn bundles_and_testkits_follow_their_dependencies() {
