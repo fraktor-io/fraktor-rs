@@ -78,6 +78,7 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
   assert_eq!(second.status.code(), Some(0));
   let warnings = report(&first)["warnings"].clone();
   assert_eq!(report(&second)["warnings"], warnings);
+  assert_eq!(report(&first)["summary"]["warnings_by_rule"], json!({"function-complexity": 3}));
   assert_eq!(warnings.as_array().unwrap().len(), 3);
   assert_eq!(warnings[0]["path"], SOURCE);
   assert_eq!(warnings[0]["line"], 3);
@@ -87,7 +88,9 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
   assert_eq!(warnings[2]["message"], "route cyclomatic 16, limit 15");
   assert!(!warnings[0]["help"].as_str().unwrap().is_empty());
   let text = sandbox.scan(&["--format", "text", "crates"]);
-  assert!(String::from_utf8_lossy(&text.stdout).contains("warning[function-complexity]: Worker::sample"));
+  let stdout = String::from_utf8_lossy(&text.stdout);
+  assert!(stdout.contains("warning[function-complexity]: Worker::sample"));
+  assert!(stdout.contains("warnings by rule: function-complexity=3"));
 
   sandbox.write(LEDGER, &PRODUCTION_LEDGER.replace("\"warn\"", "\"error\""));
   let changed = sandbox.scan(&["crates"]);
@@ -169,10 +172,13 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
   let severity = if matches!(fault, Fault::ErrorOnWarning) { "error" } else { &scan.cyclomatic_policy };
   sandbox.write(
     LEDGER,
-    &json!({"function-complexity": {
-      "cyclomatic": {"limit": limit, "severity": severity},
-      "cognitive": {"limit": 15, "severity": scan.cognitive_policy}
-    }})
+    &json!({
+      "function-complexity": {
+        "cyclomatic": {"limit": limit, "severity": severity},
+        "cognitive": {"limit": 15, "severity": scan.cognitive_policy}
+      },
+      "type-file-name": {"severity": "warn"}
+    })
     .to_string(),
   );
   let output = sandbox.scan(&["crates"]);

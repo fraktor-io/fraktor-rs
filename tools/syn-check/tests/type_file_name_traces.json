@@ -9,8 +9,12 @@
         "short": "port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "journal_port.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": false
@@ -24,8 +28,12 @@
         "short": "port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "port.rs",
       "multiple": false,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -39,8 +47,12 @@
         "short": "port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "port.rs",
       "multiple": false,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -54,8 +66,12 @@
         "short": "port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "read_journal_port.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": false
@@ -69,8 +85,12 @@
         "short": "store_port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "store_port.rs",
       "multiple": false,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -84,8 +104,12 @@
         "short": "store_port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "durable_state_store_port.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": false
@@ -99,8 +123,12 @@
         "short": "store_port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "store_port.rs",
       "multiple": false,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -114,8 +142,12 @@
         "short": "store_port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "snapshot_store_port.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": false
@@ -129,8 +161,12 @@
         "short": "server.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "server.rs",
       "multiple": false,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -144,8 +180,12 @@
         "short": "server.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "http_server.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": false
@@ -159,8 +199,12 @@
         "short": "id.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "id.rs",
       "multiple": false,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -174,8 +218,12 @@
         "short": "id.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "value2_id.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": false
@@ -189,8 +237,12 @@
         "short": "port.rs"
       },
       "extra": false,
+      "extraFinding": "clean",
       "leaf": "port.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "pub(crate)",
       "wrongExtra": false,
       "wrongName": false
@@ -204,8 +256,12 @@
         "short": "port.rs"
       },
       "extra": true,
+      "extraFinding": "warn",
       "leaf": "port.rs",
       "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
       "visibility": "",
       "wrongExtra": true,
       "wrongName": false
@@ -219,8 +275,12 @@
         "short": "port.rs"
       },
       "extra": true,
+      "extraFinding": "warn",
       "leaf": "journal_port.rs",
       "multiple": true,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 1,
       "visibility": "pub",
       "wrongExtra": true,
       "wrongName": false
@@ -234,8 +294,12 @@
         "short": "port.rs"
       },
       "extra": true,
+      "extraFinding": "clean",
       "leaf": "extra.rs",
       "multiple": true,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 1,
       "visibility": "pub",
       "wrongExtra": false,
       "wrongName": true
@@ -249,11 +313,91 @@
         "short": "port.rs"
       },
       "extra": true,
+      "extraFinding": "warn",
       "leaf": "other.rs",
       "multiple": true,
+      "nameFinding": "warn",
+      "severity": "warn",
+      "status": 1,
       "visibility": "pub",
       "wrongExtra": true,
       "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "extraFinding": "clean",
+      "leaf": "port.rs",
+      "multiple": false,
+      "nameFinding": "error",
+      "severity": "error",
+      "status": 1,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "extraFinding": "clean",
+      "leaf": "journal_port.rs",
+      "multiple": false,
+      "nameFinding": "clean",
+      "severity": "error",
+      "status": 0,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": true,
+      "extraFinding": "error",
+      "leaf": "port.rs",
+      "multiple": false,
+      "nameFinding": "clean",
+      "severity": "error",
+      "status": 1,
+      "visibility": "",
+      "wrongExtra": true,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": true,
+      "extraFinding": "warn",
+      "leaf": "port.rs",
+      "multiple": false,
+      "nameFinding": "clean",
+      "severity": "warn",
+      "status": 0,
+      "visibility": "",
+      "wrongExtra": true,
+      "wrongName": false
     }
   ]
 ]
