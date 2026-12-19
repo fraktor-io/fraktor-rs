@@ -14,13 +14,16 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage and destination replacement.
+//! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage, relative producer and
+//! consumer speeds, and destination replacement.
 
 use std::{
   cell::RefCell,
+  collections::BTreeSet,
   fs, io, mem,
   rc::Rc,
   sync::{Arc, Mutex},
+  time::Duration,
 };
 
 use fraktor_actor_typed::{
@@ -229,6 +232,188 @@ fn window_of_two_grants_no_demand_after_the_first_window_as_in_pekko() {
   kit.stop(&producer);
   kit.stop(&consumer);
   kit.shutdown_test_kit();
+}
+
+const CONSUMER_DELAY: Duration = Duration::from_millis(10);
+
+// ReliableDeliverySpec.scala L125-127: "work with slow producer and fast consumer"
+#[test]
+fn work_with_slow_producer_and_fast_consumer() {
+  test_with_delays("ReliableDeliverySlowProducer", Duration::from_millis(30), Duration::ZERO);
+}
+
+// ReliableDeliverySpec.scala L129-131: "work with fast producer and slow consumer"
+#[test]
+fn work_with_fast_producer_and_slow_consumer() {
+  test_with_delays("ReliableDeliverySlowConsumer", Duration::ZERO, Duration::from_millis(30));
+}
+
+// ReliableDeliverySpec.scala L133-135: "work with fast producer and fast consumer"
+#[test]
+fn work_with_fast_producer_and_fast_consumer() {
+  test_with_delays("ReliableDeliveryFastPair", Duration::ZERO, Duration::ZERO);
+}
+
+// ReliableDeliverySpec.scala L105-123: `testWithDelays`.
+fn test_with_delays(name: &str, producer_delay: Duration, consumer_delay: Duration) {
+  let mut kit = ActorTestKit::new(name);
+  let settings = kit.test_kit_settings();
+  // TestConsumer.scala L108-112 confirms after a fixed 10 ms whenever the consumer delay is non-zero.
+  let confirm_delay = if consumer_delay.is_zero() { Duration::ZERO } else { settings.dilated(CONSUMER_DELAY) };
+  let end = kit.create_test_probe::<Collected>();
+  let violations = kit.create_test_probe::<String>();
+  let consumer = kit.spawn(ConsumerController::with_window(20));
+  kit.spawn(test_consumer(
+    confirm_delay,
+    42,
+    end.actor_ref().clone(),
+    violations.actor_ref().clone(),
+    consumer.clone(),
+  ));
+  let producer_controller = kit.spawn(ProducerController::create("p-1"));
+  let producer = kit.spawn(test_producer(
+    settings.dilated(producer_delay),
+    violations.actor_ref().clone(),
+    producer_controller.clone(),
+  ));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer_controller.clone()));
+
+  let collected = end.receive_message_within(Duration::from_secs(5));
+  assert_eq!(collected, Collected { producer_ids: BTreeSet::from(["p-1".to_owned()]), message_count: 42 });
+  violations.expect_no_message();
+
+  kit.stop(&producer);
+  kit.stop(&producer_controller);
+  kit.stop(&consumer);
+  kit.shutdown_test_kit();
+}
+
+#[derive(Clone, Debug)]
+enum TestProducerCommand {
+  RequestNext(ActorRef<u64>),
+  Tick,
+}
+
+// TestProducer.scala L31-86: a timer-paced producer, or one that answers every
+// request at once when the delay is zero.
+fn test_producer(
+  delay: Duration,
+  violations: ActorRef<String>,
+  controller: ActorRef<ProducerController<u64>>,
+) -> Behavior<TestProducerCommand> {
+  Behaviors::setup(move |ctx| {
+    let request_next =
+      ctx.message_adapter(|request: RequestNext<u64>| TestProducerCommand::RequestNext(request.send_next_to));
+    controller.tell(ProducerController::start(request_next));
+    if delay.is_zero() {
+      producer_without_delay(1)
+    } else {
+      let violations = violations.clone();
+      Behaviors::with_timers(move |timers| {
+        timers.start_timer_with_fixed_delay("tick", TestProducerCommand::Tick, delay);
+        producer_idle(0, violations.clone())
+      })
+    }
+  })
+}
+
+fn producer_idle(n: u64, violations: ActorRef<String>) -> Behavior<TestProducerCommand> {
+  Behaviors::receive_message(move |command| match command {
+    | TestProducerCommand::Tick => Behaviors::same(),
+    | TestProducerCommand::RequestNext(send_to) => producer_active(n + 1, send_to, violations.clone()),
+  })
+}
+
+fn producer_active(n: u64, send_to: ActorRef<u64>, violations: ActorRef<String>) -> Behavior<TestProducerCommand> {
+  Behaviors::receive_message(move |command| match command {
+    | TestProducerCommand::Tick => {
+      send_to.tell(n);
+      producer_idle(n, violations.clone())
+    },
+    | TestProducerCommand::RequestNext(_) => {
+      violations.tell(format!("unexpected RequestNext before sending {n}"));
+      Behaviors::same()
+    },
+  })
+}
+
+fn producer_without_delay(n: u64) -> Behavior<TestProducerCommand> {
+  Behaviors::receive_message(move |command| match command {
+    | TestProducerCommand::RequestNext(send_to) => {
+      send_to.tell(n);
+      producer_without_delay(n + 1)
+    },
+    | TestProducerCommand::Tick => Behaviors::unhandled(),
+  })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Collected {
+  producer_ids: BTreeSet<String>,
+  message_count: usize,
+}
+
+#[derive(Clone, Debug)]
+enum TestConsumerCommand {
+  JobDelivery(Delivery<u64>),
+  SomeAsyncJob(Delivery<u64>),
+}
+
+// TestConsumer.scala L75-131: confirms each delivery asynchronously, after
+// `confirm_delay` when it is non-zero, and stops at `end_seq_nr`.
+fn test_consumer(
+  confirm_delay: Duration,
+  end_seq_nr: u64,
+  end: ActorRef<Collected>,
+  violations: ActorRef<String>,
+  controller: ActorRef<ConsumerController<u64>>,
+) -> Behavior<TestConsumerCommand> {
+  Behaviors::setup(move |ctx| {
+    let deliver_to = ctx.message_adapter(TestConsumerCommand::JobDelivery);
+    controller.tell(ConsumerController::start(deliver_to));
+    consumer_active(confirm_delay, end_seq_nr, end.clone(), violations.clone(), BTreeSet::new(), 0)
+  })
+}
+
+fn consumer_active(
+  confirm_delay: Duration,
+  end_seq_nr: u64,
+  end: ActorRef<Collected>,
+  violations: ActorRef<String>,
+  processed: BTreeSet<(String, u64)>,
+  message_count: usize,
+) -> Behavior<TestConsumerCommand> {
+  Behaviors::receive(move |ctx, command| match command {
+    | TestConsumerCommand::JobDelivery(delivery) => {
+      let job = TestConsumerCommand::SomeAsyncJob(delivery);
+      if confirm_delay.is_zero() {
+        ctx.self_ref().tell(job);
+      } else {
+        let self_ref = ctx.self_ref();
+        ctx.schedule_once(confirm_delay, &self_ref, job);
+      }
+      Behaviors::same()
+    },
+    | TestConsumerCommand::SomeAsyncJob(delivery) => {
+      let key = (delivery.producer_id.clone(), delivery.seq_nr);
+      let mut processed = processed.clone();
+      if delivery.seq_nr == 1 {
+        processed.retain(|(producer_id, _)| *producer_id != delivery.producer_id);
+      }
+      if processed.contains(&key) {
+        violations.tell(format!("received duplicate {key:?}"));
+      }
+      delivery.confirm_to.tell(Confirmed);
+      if delivery.seq_nr >= end_seq_nr {
+        let producer_ids = processed.iter().map(|(producer_id, _)| producer_id.clone()).collect();
+        end.tell(Collected { producer_ids, message_count: message_count + 1 });
+        Behaviors::stopped()
+      } else {
+        processed.insert(key);
+        consumer_active(confirm_delay, end_seq_nr, end.clone(), violations.clone(), processed, message_count + 1)
+      }
+    },
+  })
 }
 
 fn collecting_destination(end: ActorRef<Vec<u64>>, end_seq: u64) -> Behavior<Delivery<u64>> {
