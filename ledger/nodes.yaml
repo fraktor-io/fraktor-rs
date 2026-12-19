@@ -9533,7 +9533,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は未実装（#60、#139）のため DispatchSettings の unbounded mailbox として定義する。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
+    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は DispatchSettings の SingleConsumerOnlyUnboundedMailbox として定義する（#60、#139）。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9602,6 +9602,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/mailbox_selector_spec.rs
+    tests_not_counted:
+    - test: typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_override_succeed
+      kind: auxiliary
+      reason: 'The four Pekko MailboxSelectorSpec cases cover mailbox selection and capacity. This additional regression checks balancing dispatcher rejection of the typed default and acceptance of explicit selections and overrides (#139).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/MailboxSelectorSpec.scala

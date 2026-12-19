@@ -67,7 +67,7 @@ static BUILTIN_MAILBOX_KINDS: &[(&str, MailboxKind)] = &[
   (LOGGER_QUEUE, MailboxKind::Logger),
   // `pekko.actor.typed.default-mailbox` of actor-typed's `reference.conf`,
   // a `SingleConsumerOnlyUnboundedMailbox`.
-  (TYPED_DEFAULT_MAILBOX, MailboxKind::Unbounded),
+  (TYPED_DEFAULT_MAILBOX, MailboxKind::SingleConsumerOnlyUnboundedMailbox),
 ];
 
 /// The original's `MaxDispatcherAliasDepth`.
