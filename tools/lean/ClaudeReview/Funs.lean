@@ -315,8 +315,56 @@ def diagnose
   | ApiError.Unrecognized => ok Diagnosis.NotAuthentication
   | ApiError.Absent => ok Diagnosis.NotAuthentication
 
+/-- [claude_review_domain::failure_observation]:
+    Source: 'claude-review-domain/src/lib.rs', lines 618:0-623:1
+    Visibility: public -/
+def failure_observation
+  (error : ApiError) (check : KeyCheck) (source : KeySource) :
+  Result (ApiError × (Option Diagnosis))
+  := do
+  match error with
+  | ApiError.AuthenticationFailed =>
+    let d ← diagnose check source ApiError.AuthenticationFailed
+    ok (ApiError.AuthenticationFailed, some d)
+  | ApiError.OauthOrgNotAllowed =>
+    let d ← diagnose check source ApiError.OauthOrgNotAllowed
+    ok (ApiError.OauthOrgNotAllowed, some d)
+  | ApiError.AccountOnHold =>
+    let d ← diagnose check source ApiError.AccountOnHold
+    ok (ApiError.AccountOnHold, some d)
+  | ApiError.VerificationRequired =>
+    let d ← diagnose check source ApiError.VerificationRequired
+    ok (ApiError.VerificationRequired, some d)
+  | ApiError.BillingError =>
+    let d ← diagnose check source ApiError.BillingError
+    ok (ApiError.BillingError, some d)
+  | ApiError.RateLimit =>
+    let d ← diagnose check source ApiError.RateLimit
+    ok (ApiError.RateLimit, some d)
+  | ApiError.Overloaded =>
+    let d ← diagnose check source ApiError.Overloaded
+    ok (ApiError.Overloaded, some d)
+  | ApiError.InvalidRequest =>
+    let d ← diagnose check source ApiError.InvalidRequest
+    ok (ApiError.InvalidRequest, some d)
+  | ApiError.ModelNotFound =>
+    let d ← diagnose check source ApiError.ModelNotFound
+    ok (ApiError.ModelNotFound, some d)
+  | ApiError.ServerError =>
+    let d ← diagnose check source ApiError.ServerError
+    ok (ApiError.ServerError, some d)
+  | ApiError.Unknown => ok (ApiError.Unknown, none)
+  | ApiError.MaxOutputTokens =>
+    let d ← diagnose check source ApiError.MaxOutputTokens
+    ok (ApiError.MaxOutputTokens, some d)
+  | ApiError.CloudCredentialError =>
+    let d ← diagnose check source ApiError.CloudCredentialError
+    ok (ApiError.CloudCredentialError, some d)
+  | ApiError.Unrecognized => ok (ApiError.Unknown, none)
+  | ApiError.Absent => ok (ApiError.Unknown, none)
+
 /-- [claude_review_domain::report_failure]:
-    Source: 'claude-review-domain/src/lib.rs', lines 642:0-644:1
+    Source: 'claude-review-domain/src/lib.rs', lines 650:0-652:1
     Visibility: public -/
 def report_failure (step : Step) : Result Bool := do
   match step with
@@ -327,7 +375,7 @@ def report_failure (step : Step) : Result Bool := do
   | Step.Unconfigured => ok false
 
 /-- [claude_review_domain::literal_read]:
-    Source: 'claude-review-domain/src/lib.rs', lines 666:0-671:1
+    Source: 'claude-review-domain/src/lib.rs', lines 674:0-679:1
     Visibility: public -/
 def literal_read (read : SecretRead) : Result Bool := do
   match read.selector with

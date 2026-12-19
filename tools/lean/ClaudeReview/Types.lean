@@ -178,7 +178,7 @@ inductive Diagnosis where
 | BillingRejected : Diagnosis
 
 /-- [claude_review_domain::SecretSelector]
-    Source: 'claude-review-domain/src/lib.rs', lines 648:0-655:1
+    Source: 'claude-review-domain/src/lib.rs', lines 656:0-663:1
     Visibility: public -/
 @[discriminant isize]
 inductive SecretSelector where
@@ -187,7 +187,7 @@ inductive SecretSelector where
 | Other : SecretSelector
 
 /-- [claude_review_domain::SecretRead]
-    Source: 'claude-review-domain/src/lib.rs', lines 659:0-663:1
+    Source: 'claude-review-domain/src/lib.rs', lines 667:0-671:1
     Visibility: public -/
 structure SecretRead where
   selector : SecretSelector
