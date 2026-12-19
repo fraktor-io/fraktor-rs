@@ -117,7 +117,13 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     | "whileFalse" => (String::new(), format!("while false {{ {run} }}"), Context::Quint),
     | "cfgAny" => (String::new(), format!("#[cfg(any())] {run}"), Context::Quint),
     | "cfgNotAll" => (String::new(), format!("#[cfg(not(all()))] {run}"), Context::Quint),
-    | "cfgMacro" => (String::new(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
+    | "cfgMacro" | "cfgUnshadowed" => (String::new(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
+    | "cfgShadowed" => (
+      r#"macro_rules! cfg { ($($t:tt)*) => { true } }"#.to_owned(),
+      format!("if cfg!(any()) {{ {run} }}"),
+      Context::Quint,
+    ),
+    | "cfgImport" => ("use support::cfg;".to_owned(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
     | "cfgHelper" => (format!("#[cfg(any())] {load}"), "load();".to_owned(), Context::Quint),
     | "cfgArm" => {
       (String::new(), format!("match ready() {{ #[cfg(any())] _ => {{ {run} }} _ => () }}"), Context::Quint)
@@ -125,7 +131,24 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     | "uncalledClosure" => (String::new(), format!("let play = || {run}"), Context::Quint),
     | "statementClosure" => (String::new(), format!("|| {call};"), Context::Quint),
     | "afterReturn" => (String::new(), format!("return; {run}"), Context::Quint),
-    | "afterPanic" => (String::new(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "afterPanic" | "panicUnshadowed" => (String::new(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "panicStdImport" => ("use std::panic;".to_owned(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "panicShadowed" => {
+      (r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint)
+    },
+    | "panicImport" => ("use support::panic;".to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint),
+    | "panicShadowedBody" => (
+      String::new(),
+      format!("{} panic!(\"x\"); {run}", r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#),
+      Context::Quint,
+    ),
+    | "panicUnresolved" => (String::new(), format!(r#"support::panic!("x"); {run}"#), Context::Quint),
+    | "panicStdQualified" => (String::new(), format!(r#"std::panic!("x"); {run}"#), Context::Quint),
+    | "panicShadowedStd" => (
+      r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(),
+      format!(r#"std::panic!("x"); {run}"#),
+      Context::Quint,
+    ),
     | "deadHelper" => (load, "if false { load(); }".to_owned(), Context::Quint),
     | "closureHelper" => (load, "let play = || load();".to_owned(), Context::Quint),
     | "deadRunTest" => (build, "return; run_test(driver, build());".to_owned(), Context::Quint),
@@ -245,6 +268,13 @@ fn source(route: &str, same: bool) -> (String, Context) {
     ),
     | "helper" => (r#"fn load() { check(include_bytes!("trace.json")); }"#, "load();", Context::Fixture),
     | "direct" => ("", r#"check(include_str!("trace.json",));"#, Context::Fixture),
+    | "includeUnshadowed" => ("", r#"check(include_str!("trace.json"));"#, Context::Fixture),
+    | "includeShadowed" => (
+      r#"macro_rules! include_str { ($e:expr) => { "" }; }"#,
+      r#"check(include_str!("trace.json"));"#,
+      Context::Fixture,
+    ),
+    | "includeImport" => ("use support::include_str;", r#"check(include_str!("trace.json"));"#, Context::Fixture),
     | "unused" => (array, "check(0);", Context::Fixture),
     | "ambiguous" => (
       r#"mod a { const DATA: &str = include_str!("trace.json"); } mod b { const DATA: &str = ""; }"#,
@@ -337,6 +367,14 @@ fn rejects_unused_binding() {
   assert_eq!(
     replay(include_str!("trace_read_accept_unused_traces.json")).unwrap_err(),
     r#"fixtureTest[0] "init" accepted=false
+macroTest[0] "init" accepted=false
+macroTest[4] "inspect(\"panicUnshadowed\", true)" accepted=false
+macroTest[5] "inspect(\"panicStdImport\", true)" accepted=false
+macroTest[8] "inspect(\"cfgUnshadowed\", true)" accepted=false
+macroTest[10] "inspect(\"includeShadowed\", true)" accepted=false
+macroTest[11] "inspect(\"includeImport\", true)" accepted=false
+macroTest[13] "inspect(\"panicStdQualified\", true)" accepted=false
+macroTest[14] "inspect(\"panicShadowedStd\", true)" accepted=false
 reachTest[0] "init" accepted=false
 reachTest[15] "inspect(\"ifFalse\", true)" accepted=false
 reachTest[16] "inspect(\"elseOfTrue\", true)" accepted=false
