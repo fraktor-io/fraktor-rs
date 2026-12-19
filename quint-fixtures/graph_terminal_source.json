@@ -1,0 +1,29 @@
+{
+  "spec": "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt",
+  "out": "crates/fraktor-stream-testkit/tests/graph_terminal_source_traces.json",
+  "fields": ["eagerEmpty", "eagerError", "lazyEmpty", "lazyError"],
+  "projection": {"bigint": "integer"},
+  "runs": ["demandTest", "cancellationTest"],
+  "mutants": [
+    {
+      "name": "premature",
+      "runs": ["prematureTest"],
+      "edits": []
+    },
+    {
+      "name": "wrong_error",
+      "runs": ["wrongErrorTest"],
+      "edits": []
+    },
+    {
+      "name": "duplicate",
+      "runs": ["duplicateTest"],
+      "edits": []
+    },
+    {
+      "name": "noisy_cancel",
+      "runs": ["noisyCancelTest"],
+      "edits": []
+    }
+  ]
+}
