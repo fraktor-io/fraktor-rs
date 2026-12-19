@@ -15,9 +15,9 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed,
+  accepts_workflow, action_allowed, runs_both_modes, GateCall, Interpreter, Layers,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
@@ -31,9 +31,11 @@ use workflows_domain::{
 type Check = Result<(), Box<dyn Error>>;
 
 mod claude_review;
+mod makers;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
-fn xtask_changed() -> Option<bool> {
+fn workflow_inputs_changed() -> Option<bool> {
+  let inputs = ["tools/xtask", "Makefile.toml"];
   let base = ["refs/remotes/origin/main", "refs/heads/main"].iter().find_map(|reference| {
     let result = Command::new("git").args(["merge-base", "HEAD", reference]).output().ok()?;
     if !result.status.success() {
@@ -45,7 +47,8 @@ fn xtask_changed() -> Option<bool> {
     let result = Command::new("git")
       .args(["diff", "--quiet", "--no-renames"])
       .args(options)
-      .args([base.trim(), "--", "tools/xtask"])
+      .args([base.trim(), "--"])
+      .args(inputs)
       .output()
       .ok()?;
     match result.status.code() {
@@ -54,10 +57,8 @@ fn xtask_changed() -> Option<bool> {
       | _ => return None,
     }
   }
-  let result = Command::new("git")
-    .args(["ls-files", "-z", "--others", "--exclude-standard", "--", "tools/xtask"])
-    .output()
-    .ok()?;
+  let result =
+    Command::new("git").args(["ls-files", "-z", "--others", "--exclude-standard", "--"]).args(inputs).output().ok()?;
   result.status.success().then_some(!result.stdout.is_empty())
 }
 
@@ -65,7 +66,7 @@ fn validate_if_needed(gates: &str) -> Check {
   let selected = |name| gates.split_whitespace().any(|gate| gate == name);
   let python = selected("python");
   let docs = selected("docs");
-  let changed = if python || docs { Some(false) } else { xtask_changed() };
+  let changed = if python || docs { Some(false) } else { workflow_inputs_changed() };
   if should_run_workflows(python, docs, changed.unwrap_or(false), changed.is_some()) {
     validate(None)?;
   }
@@ -245,13 +246,53 @@ fn app_token(name: &str, doc: &Value) -> Check {
   Ok(())
 }
 
+/// Reads one fast-gates line that names the MBT gate. A call is the task `queue_task "mbt"`
+/// labelled with the gate's command line, under `uv run python3` or the `python3` fallback, with no
+/// flag, `--io-adaptor` or `--trace-rules`; any other text is `Layers::Other`.
+fn gate_call(line: &str) -> GateCall {
+  let interpreter = if line.contains("uv run ") { Interpreter::Uv } else { Interpreter::Python3 };
+  let command = match interpreter {
+    | Interpreter::Uv => "uv run python3 scripts/check_mbt_gate.py",
+    | Interpreter::Python3 => "python3 scripts/check_mbt_gate.py",
+  };
+  let layers = [("", Layers::Every), (" --io-adaptor", Layers::IoAdaptor), (" --trace-rules", Layers::TraceRules)]
+    .into_iter()
+    .find(|(flag, _)| line == format!(r#"queue_task "mbt" "scripts/check_mbt_gate.py{flag}" {command}{flag}"#))
+    .map_or(Layers::Other, |(_, layers)| layers);
+  GateCall { interpreter, layers }
+}
+
+// The default mode checks every layer; `--io-adaptor` keeps the io-adaptor rules the default mode
+// does not run until the gate's port to xtask (#1225, #1226).
+fn mbt_gate_modes() -> Check {
+  let script =
+    fs::read_to_string("scripts/check_fast_gates.sh").map_err(|e| format!("scripts/check_fast_gates.sh: {e}"))?;
+  let lines: Vec<_> =
+    script.lines().map(str::trim).filter(|l| !l.starts_with('#') && l.contains("scripts/check_mbt_gate.py")).collect();
+  let calls: Vec<_> = lines.iter().map(|line| gate_call(line)).collect();
+  if !runs_both_modes(&calls) {
+    return Err(
+      format!(
+        "check_fast_gates.sh must run the MBT gate on every layer and with --io-adaptor, under uv and under python3, \
+         found {lines:?}"
+      )
+      .into(),
+    );
+  }
+  Ok(())
+}
+
 fn validate(needs: Option<Value>) -> Check {
+  mbt_gate_modes()?;
   let ci: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/ci.yml")?)?;
   let caller: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
   let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
+  if matches!(kind, Layout::B2) {
+    makers::validate(&ci)?;
+  }
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];
@@ -321,6 +362,9 @@ fn validate(needs: Option<Value>) -> Check {
     }
     ready_job(name, &doc)?;
     main_push_concurrency(name, &doc)?;
+    if name == "quint-net.yml" && digest(&doc) != QUINT_NET {
+      return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
+    }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
@@ -446,7 +490,7 @@ fn heavy_dispatch(ci: &Value) -> Check {
     && doc["permissions"] == json!({})
     && doc.get("env").is_none()
     && doc.get("defaults").is_none()
-    && jobs.len() == 3
+    && jobs.len() == 5
     && decide["if"] == "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'push' }}"
     && decide["runs-on"] == "ubuntu-latest"
     && decide["permissions"] == json!({"actions":"read","contents":"read"})
@@ -457,12 +501,16 @@ fn heavy_dispatch(ci: &Value) -> Check {
     && dispatch["if"] == "${{ needs.decide.outputs.due == 'true' }}"
     && dispatch["runs-on"] == "ubuntu-latest"
     && dispatch["permissions"] == json!({"actions":"write"})
-    && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && dispatch["outputs"] == json!({"started":"${{ steps.ci.outputs.started }}","quint":"${{ steps.quint.outputs.quint }}","ci":"${{ steps.ci.outputs.ci }}"})
+    && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
     && steps_match(dispatch, HEAVY_DISPATCH)
+    && digest(&doc["jobs"]["notify-quint"]) == HEAVY_NOTIFY[0]
+    && digest(&doc["jobs"]["notify-ci"]) == HEAVY_NOTIFY[1]
     && settle["needs"] == "dispatch"
+    && settle["if"] == "${{ !cancelled() && needs.dispatch.outputs.started == 'true' }}"
     && settle["runs-on"] == "ubuntu-latest"
     && settle["permissions"] == json!({"actions":"read","contents":"read"})
-    && only(settle, &["needs", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && only(settle, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
     && steps_match(settle, HEAVY_SETTLE);
   if !pinned {
     return Err(error().into());
@@ -495,6 +543,9 @@ fn heavy_dispatch(ci: &Value) -> Check {
           .into(),
       );
     }
+  }
+  if !Path::new(".github/workflows/quint-net.yml").is_file() {
+    return Err("missing quint-net.yml".into());
   }
   let smoke: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-smoke.yml")?)?;
   if smoke["name"] != "Main Smoke" {
@@ -750,6 +801,7 @@ fn local_calls() -> Result<String, Box<dyn Error>> {
   fs::create_dir(&bin)?;
   fs::create_dir_all(root.join("crates/fraktor-actor"))?;
   fs::copy("scripts/check_pr.sh", scripts.join("check_pr.sh"))?;
+  fs::copy("scripts/syn_check.sh", scripts.join("syn_check.sh"))?;
   for file in
     ["check_fast_gates.sh", "syn_check_at_base.sh", "select_formal_targets.py", "check_cargo_deny_licenses.py"]
   {

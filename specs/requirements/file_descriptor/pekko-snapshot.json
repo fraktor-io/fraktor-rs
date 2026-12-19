@@ -1,0 +1,18 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala": {
+      "lines": 65
+    },
+    "testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala": {
+      "cases": [
+        {
+          "line": 30,
+          "name": "read file descriptor counts through the public management interface"
+        }
+      ],
+      "lines": 42
+    }
+  },
+  "ref": "v2.0.0"
+}

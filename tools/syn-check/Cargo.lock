@@ -7,6 +7,10 @@ name = "cohesion-domain"
 version = "0.1.0"
 
 [[package]]
+name = "complexity-domain"
+version = "0.1.0"
+
+[[package]]
 name = "heck"
 version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -49,6 +53,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4148590afebada386688f18773da617792bf2ef03ffc1e4cbd2b1d45b023e0ba"
 dependencies = [
  "serde_core",
+ "serde_derive",
 ]
 
 [[package]]
@@ -111,9 +116,11 @@ name = "syn-check"
 version = "0.1.0"
 dependencies = [
  "cohesion-domain",
+ "complexity-domain",
  "heck",
  "proc-macro2",
  "quote",
+ "serde",
  "serde_json",
  "syn 2.0.119",
  "syn-check-judge",

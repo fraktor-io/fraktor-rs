@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{Status, Verdict};
 
+/// A workflow whose `pull_request` runs on the head CI Success requires (#1269).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Workflow {
+  Main,
+  Lean,
+  /// PR readiness tests, which replays the CI Success decision itself.
+  Tests,
+}
+
 /// The `pull_request` runs of one workflow that count for the head, folded worst first.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Run {
@@ -57,23 +66,37 @@ pub enum Gate {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Count {
   Counted,
+  /// Still going without its tag: it holds the head at pending until it shows whose it is.
+  Running,
   Ignored,
 }
 
-/// One Main PR CI run on the head commit and how it counts.
+/// One GitHub Actions workflow run on the head commit and how it counts.
 pub struct Suite {
   pub suite:    u64,
+  pub workflow: Workflow,
   pub state:    Run,
   pub count:    Count,
 }
 
-/// Whether a run counts for the PR: it must be fresh, created at or after the moment the PR last
-/// became Ready or its head last changed. A Draft-shaped Main PR CI run is left out by `main_state`.
-pub fn counts(fresh: bool) -> Count {
-  if fresh {
+/// Whether a run counts for the PR. It must be fresh: created at or after the moment the PR last
+/// became Ready or its head last changed. A Main PR CI run then counts; its Draft-time shape is left
+/// out by `main_state`, and another PR's run on its head tested the same code. Others count only when
+/// its "CI Success tag #<PR>" job for this PR succeeded. That job is skipped in a Draft-time run and
+/// names another PR in that PR's run, so neither stands in for this PR's absent run, and a fork PR's
+/// runs count without a branch to match. A run still going without its tag holds the head
+/// at pending.
+pub fn counts(main: bool, fresh: bool, tag: Job, state: Run) -> Count {
+  if !fresh {
+    Count::Ignored
+  } else if main {
     Count::Counted
   } else {
-    Count::Ignored
+    match (tag, state) {
+      | (Job::Succeeded, _) => Count::Counted,
+      | (_, Run::Running) => Count::Running,
+      | _ => Count::Ignored,
+    }
   }
 }
 
@@ -90,6 +113,19 @@ pub fn merge_run(a: Run, b: Run) -> Run {
   }
 }
 
+/// What two required workflows need together: success only when both succeeded, and a missing
+/// workflow holds the pair back like a running one.
+pub fn require(a: Run, b: Run) -> Run {
+  match (a, b) {
+    | (Run::Cancelled | Run::Failed, _) => a,
+    | (_, Run::Cancelled | Run::Failed) => b,
+    | (Run::Running, _) => a,
+    | (_, Run::Running) => b,
+    | (Run::Missing, _) => a,
+    | (_, Run::Missing) => b,
+    | (Run::Succeeded, Run::Succeeded) => Run::Succeeded,
+  }
+}
 
 /// The worse of the core jobs of two counted Main PR CI runs: failed, then pending, then wrongly
 /// skipped, then passed. A Draft-shaped run adds nothing.
@@ -176,8 +212,15 @@ fn finished(run: Run) -> bool {
   matches!(run, Run::Succeeded)
 }
 
-/// CI Success for one head. `runs` is the fold of the counted Main PR CI runs, and `core` the fold
-/// of their core jobs.
+/// The three required workflows together: Main PR CI, Lean Verify and PR readiness tests, each the
+/// fold of its counted runs. Quint Verify runs on main only (#1352); the MBT replays run in Main PR
+/// CI behind Fraktor CI Gate.
+pub fn required(main: Run, lean: Run, tests: Run) -> Run {
+  require(require(main, lean), tests)
+}
+
+/// CI Success for one head. `runs` is `required` of the three workflows, and `core` the fold of the
+/// core jobs of the counted Main PR CI runs.
 pub fn gate(draft: bool, runs: Run, core: Core) -> Gate {
   if broken(runs) || matches!(core, Core::Failed) {
     Gate::Failed
@@ -200,11 +243,19 @@ pub fn verdict(gate: Gate) -> Verdict {
   }
 }
 
-/// The counted runs.
-pub fn counted(suites: &[Suite]) -> impl Iterator<Item = &Suite> {
-  suites.iter().filter(|s| s.count == Count::Counted)
+/// The counted runs of `workflow`.
+pub fn counted(suites: &[Suite], workflow: Workflow) -> impl Iterator<Item = &Suite> {
+  suites.iter().filter(move |s| s.workflow == workflow && s.count == Count::Counted)
 }
 
+/// The fold of the runs of `workflow` that count or are still going without their tag.
+pub fn state(suites: &[Suite], workflow: Workflow) -> Run {
+  suites.iter().filter(|s| s.workflow == workflow).fold(Run::Missing, |acc, s| match s.count {
+    | Count::Counted => merge_run(acc, s.state),
+    | Count::Running => merge_run(acc, Run::Running),
+    | Count::Ignored => acc,
+  })
+}
 
 /// The fold of the counted Main PR CI runs and their core jobs. A Draft-shaped run is left out.
 pub fn main_state(runs: &[(Run, Core)]) -> (Run, Core) {
@@ -217,7 +268,7 @@ pub fn main_state(runs: &[(Run, Core)]) -> (Run, Core) {
 pub fn describe(gate: Gate) -> &'static str {
   match gate {
     | Gate::Failed => "A run or core job failed or was cancelled on this head, rerun it or push",
-    | Gate::Waiting => "Awaiting this PR's Main PR CI runs since Ready or a push",
+    | Gate::Waiting => "Awaiting this PR's Main PR CI, Lean Verify and readiness test runs since Ready or a push",
     | Gate::Draft => "Draft, CI Success passes only after Ready",
     | Gate::Skipped => "Main PR CI skipped a core job outside a docs-only change",
     | Gate::Ready => "CI complete",

@@ -52,6 +52,7 @@ JSON の出力は次の形である。
 
 | id | 旧 lint | 何を違反にするか | 配置で変わるか | 移植メモ |
 |---|---|---|---|---|
+| `function-complexity` | — | 本番関数の循環的複雑度または認知的複雑度が設定上限を超える | 変わらない | [設定と実行方法](notes/function-complexity.md) |
 | `mod-file` | mod-file-lint | `mod.rs` という名前のファイル | 変わらない | [notes/mod-file.md](notes/mod-file.md) |
 | `module-examples` | module-examples-lint | ライブラリのクレートの `examples/` に置いた example | 変わる | [notes/module-examples.md](notes/module-examples.md) |
 | `type-per-file` | type-per-file-lint | 1 ファイルに 2 つ以上ある `pub` の struct、enum、trait | 変わらない | [notes/type-per-file.md](notes/type-per-file.md) |

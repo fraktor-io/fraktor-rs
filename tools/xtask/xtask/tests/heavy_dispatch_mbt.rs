@@ -157,6 +157,10 @@ fn reject(from: &str, to: &str) -> (Option<i32>, String) {
       fs::copy(&path, workflows.join(path.file_name().unwrap())).unwrap();
     }
   }
+  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
+  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
   symlink(repo.join("scripts"), root.path().join("scripts")).unwrap();
   let baseline = xtask(root.path(), &["check-workflows".to_owned()]);
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));

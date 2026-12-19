@@ -780,6 +780,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quint-fixtures-domain"
+version = "0.1.0"
+
+[[package]]
 name = "quint-pr-specs-domain"
 version = "0.1.0"
 
@@ -911,6 +915,10 @@ name = "scopeguard"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
+
+[[package]]
+name = "selection-scope-domain"
+version = "0.0.0"
 
 [[package]]
 name = "semver"
@@ -1415,13 +1423,18 @@ dependencies = [
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
+ "quint-connect",
+ "quint-fixtures-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
+ "selection-scope-domain",
+ "serde",
  "serde_json",
  "tempfile",
  "trace-read-domain",
  "veil-domain",
  "workflows-domain",
+ "xtask-domain",
 ]
 
 [[package]]
@@ -1447,9 +1460,11 @@ dependencies = [
  "proc-macro2",
  "pulldown-cmark",
  "quint-connect",
+ "quint-fixtures-domain",
  "quint-shards-domain",
  "quote",
  "rustc-demangle",
+ "selection-scope-domain",
  "semver",
  "serde",
  "serde_json",

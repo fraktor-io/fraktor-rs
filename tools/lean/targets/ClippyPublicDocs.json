@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/workflows-domain/src/clippy_docs.rs",
+    "tools/xtask/xtask/src/bin/clippy-public-docs.rs",
+    "tools/xtask/specs/clippy_public_docs.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ClippyPublicDocs.lean",
+    "tools/lean/ClippyPublicDocs/*"
+  ],
+  "axioms_file": "ClippyPublicDocs/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/workflows-domain",
+    "start_from": "crate::clippy_docs::doc_advisory",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ClippyPublicDocs.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ClippyPublicDocs/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ClippyPublicDocs/Funs.lean"}
+    ]
+  }
+}

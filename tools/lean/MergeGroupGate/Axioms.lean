@@ -18,3 +18,7 @@ import MergeGroupGate
 #print axioms MergeGroupGate.schedule_runs_quint_verify_full
 #print axioms MergeGroupGate.merge_group_triggers_no_downstream
 #print axioms MergeGroupGate.downstream_event_isolation
+#print axioms MergeGroupGate.dispatch_reaches_net
+#print axioms MergeGroupGate.hourly_report_exact
+#print axioms MergeGroupGate.wait_only_for_first
+#print axioms MergeGroupGate.hourly_source_exact

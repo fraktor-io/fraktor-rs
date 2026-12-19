@@ -77,4 +77,13 @@ theorem pinned_assets :
       toStr "0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8"⟩) :=
   ⟨rfl, rfl, rfl⟩
 
+theorem valid_control_iff (listed found negative sameSpec : Bool) :
+    replay_control.classify listed found negative sameSpec = ok .Valid ↔
+      listed = true ∧ found = true ∧ negative = true ∧ sameSpec = true := by
+  cases listed <;> cases found <;> cases negative <;> cases sameSpec <;> simp [replay_control.classify]
+
+theorem missing_control_iff (listed found negative sameSpec : Bool) :
+    replay_control.classify listed found negative sameSpec = ok .Missing ↔ listed = false := by
+  cases listed <;> cases found <;> cases negative <;> cases sameSpec <;> simp [replay_control.classify]
+
 end CheckRunner

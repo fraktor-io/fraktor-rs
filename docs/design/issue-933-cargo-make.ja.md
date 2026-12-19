@@ -4,26 +4,41 @@
 
 状態：#933 でオーナーが決定した（2026-12-18）。段 1 は、xtask を 1 行で呼ぶ step を移す。
 
+## 最初のタスク（#1571）
+
+`check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行する。`xtask check-workflows` は、ルートの固定タスク、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/WorkflowsPolicy.lean` の `fixed_makers_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
+
+手元では `makers` 0.37.24 が検索パスにある状態で、リポジトリのルートから実行する。取得先には毎回新しいディレクトリを使う。GitHub Actions ではランナーがディレクトリとパスの記録先を用意する。
+
+```sh
+nextest_dir=$(mktemp -d)
+touch "$nextest_dir/github-path"
+CARGO_MAKE_DISABLE_UPDATE_CHECK=true RUNNER_TEMP="$nextest_dir" GITHUB_PATH="$nextest_dir/github-path" \
+  makers ci-check-workflows-download
+```
+
+タスクは `nextest.tar.gz` を取得し、`nextest-bin` を作ってそのパスを `GITHUB_PATH` に追記する。`makers` は自身のログを加える。失敗時は Cargo の診断と子プロセスの終了値をログに出し、自身も非ゼロで終了する。
+
 ## 1. 決定
 
-workflow の step は `cargo make <task>` の 1 行だけを流す。task はルートの `Makefile.toml` に置き、決まった命令と決まった引数だけを持つ。step からは引数を渡さない。`Makefile.toml` には判断を書かない。分岐、ループ、条件、スクリプト、関数のどれも置かない。判断が要る step は xtask を呼ぶ。純粋な判定は `*-domain` クレートに置いて Lean 4 で証明し、状態遷移は Quint で書き、CLI は負の対照つきの 1:1 MBT で再生する。
+ワークフローからは `makers ci-<task>` の 1 行で呼び出す。タスクには固定コマンドと順序付きの固定引数を記述する。判定は xtask が行う。純粋な判定を `*-domain` クレートに置いて Lean 4 で証明し、状態遷移は Quint で記述する。コマンドラインは負の対照を含むモデルベーステストで再生する。
 
 ## 2. `xtask check-workflows` が守らせること
 
-`check-workflows` は、workflow を検査するたびに `Makefile.toml`・cargo-make のアクション・すべての workflow を読む。CI では `check` ジョブの毎回の実行で、fast gates では `tools/xtask` か `Makefile.toml` が変わったときと Python の検査が選ばれたとき（`.github/` の変更で選ばれる）に読む。TOML と YAML を読むのは xtask で、読んだものを小さな列挙型で名付ける。判定は `workflows_domain::cargo_make` の関数が下す。
+以下の表は後続タスクにも適用する方針を記す。`check-workflows` は `check` ジョブで実行する。手元の検査では `tools/xtask` か `Makefile.toml` の変更がある場合と、Python の検査が選ばれた場合に実行する。
 
 | 判定 | 退けるもの |
 |---|---|
 | `field_fault(table, key, value)` | 最上位の `config` と `tasks` 以外のキー、task の中の入れ子の表、`[config]` の `skip_core_tasks`・`default_to_workspace`・3 つの `skip_*_env_info` 以外のキー、真偽値でないフラグ、`true` でない `skip_core_tasks`、`false` でない `default_to_workspace`、task の `description`・`command`・`args` 以外のキー（`script`・`condition`・`run_task`・`dependencies`・`env`・`cwd`・プラットフォーム別の上書きを含む）、`cargo` 以外の `command`。 |
 | `makefile_fault` | 項目の判定のあとで、`skip_core_tasks` か `default_to_workspace` が無いこと、`command` の欄が無い task。cargo-make はそうした task で何も流さずに成功する。`command` と `args` を 1 行につないで読む検査は、`cargo` を `args` へ移しても `cargo run ...` と読んでしまう。そこで欄を必須にし、2 つを別々に比べる。 |
 | `argument_allowed(actual, reviewed)` | 同じ位置の審査済みの引数と種類が違う引数。受け入れるのは決まった文字列と `${RUNNER_TEMP}/<path>` だけで、ランナーのパスは審査済みの task がその位置に持つときだけ受け入れる。`${OTHER_SUBCOMMAND}`・`${@}`・`@@` の関数は退ける。 |
-| `invocation_fault` | 審査済みの名前の step の `run` が `cargo make <その task>` の 1 行でないこと。`run` が無いこと（その名前でアクションを流す）、2 行目、二重や末尾の空白、別の命令、別の task、引数のどれも退ける。step は `run` を読む前に名前で引き当てる。 |
+| `invocation_fault` | 審査済みの手順の `run` が固定の `makers ci-<task>` と異なること。手順名で引き当て、コマンドの欠落、余分な行や空白、別のタスク、追加引数を検出する。 |
 
 これらの判定のほかに、CLI は審査済みの契約とデータを照合する。
 
 - `cargo_make::TASKS` は、審査済みの task ごとに xtask のサブコマンドと引数を持つ（パスのテンプレートを含む）。task の `command` は `cargo` で、`args` はちょうど `cargo_make::XTASK` にこれらを続けたものでなければならない。命令と引数は別々に、順序つきで比べる。審査済みの名前のまま別の検査を走らせることはできない。
 - `cargo_make::STEPS` は、移した step（workflow、ジョブ、step 名）ごとに、その task と、step の写像全体のダイジェストを結び付ける。ダイジェストは条件・失敗時の方針・id・環境を固定する。step はジョブの中に 1 回だけ現れ、その前に飾りのない `uses: ./.github/actions/cargo-make` の step が 1 回だけなければならない。`STEPS` にない step が `cargo make`・`cargo +<toolchain> make`・`cargo-make`・`makers` を呼ぶと退ける。
-- `cargo_make::ACTION` は、読み取った `.github/actions/cargo-make/action.yml` のダイジェストである。固定したアクションのリビジョン、版、`fallback: none` は、審査なしには変えられない。
+- `.github/actions/cargo-make/action.yml` のダイジェストで、アクションのコミット、ツールの版、アーカイブのダイジェストを固定する。
 - これらの検査は、`ci.yml` と `scripts/check_pr.sh` の照合より前に走る。照合は、移した step を審査済みの引数の配列として扱う。
 
 裏付け：
@@ -35,14 +50,7 @@ workflow の step は `cargo make <task>` の 1 行だけを流す。task はル
 
 ## 3. cargo-make の導入
 
-`.github/actions/cargo-make` は cargo-make 0.37.24 を入れ、ソースからはビルドしない。
-
-- X64 では、固定した `taiki-e/install-action` が上流のリリースのバイナリを取得し、アクションがこの版について固定したダイジェストと照合する。`fallback: none` なので、バイナリが無ければ step が落ちる。
-- cargo-make には Linux の ARM64 のバイナリが無い。自前ランナーには ARM64 の枠があり、ランナーはジョブごとに作り直される（名前に時刻が入る）。ARM64 では、`xtask install-cargo-make` が cargo-quickinstall のビルド `cargo-make-0.37.24-aarch64-unknown-linux-musl.tar.gz` を取得し、展開する前に `cargo_make::ARM64_SHA256` と照合する。アーカイブが無い・合わないときは落ちる。このリポジトリはアーカイブをダイジェストで審査した。quickinstall の署名は検証していない。
-- ほかのアーキテクチャではどちらの step も流れず、最初の `cargo make` の step が落ちる。
-- cargo-make を自前ランナーのイメージに焼けば、各ジョブの取得が要らなくなる。これは #1470 で扱う。
-
-手元では、同じ版を `cargo install cargo-make --version 0.37.24 --locked` で入れる。
+複合アクション `.github/actions/cargo-make` は、コミット識別子で固定した `step-security/action-install-gh-release` を呼び出す。Linux の X64 では上流のアーカイブ、ARM64 では cargo-quickinstall のアーカイブを選ぶ。展開前に SHA-256 ダイジェストを照合し、`makers` 0.37.24 が検索パスにあることを確認する。ランナーのイメージへの組み込みは #1470 で扱う。
 
 `Makefile.toml` は `skip_git_env_info`・`skip_rust_env_info`・`skip_crate_env_info` を立てる。これらの調査が埋める変数を読む task は無い。手元では、`cargo make md-links` が調査ありで 0.90 秒、調査なしで 0.57 秒だった。`cargo run` だけなら 0.53 秒である。
 
@@ -52,15 +60,15 @@ cargo-make は自分のログを stdout に書く。`--quiet` と `--silent` は
 
 ## 5. 段 1
 
-段 1 は、`run` 全体が `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- <subcommand>` の 1 行で、PR の CI で流れる step を移す。PR は 2 本に分け、それぞれが検査器・証明・再生・回帰の例を持つ。
+段 1 は、`run` 全体が `cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- <subcommand>` の 1 行で、継続的インテグレーションで実行される手順を移す。最初は `ci-check-workflows-download` を移す。後続の変更にも、それぞれ対応する検査、証明、モデルの再生を含める。
 
 - **1a.** GitHub 提供の X64 ランナーで流れる Docs のリンク検査。X64 の導入、`workflows_domain::cargo_make` の共通のモデル、検査器の全体を入れる。
-- **1b.** ARM64 の導入（`xtask install-cargo-make`）と、自前ランナーの `check-tests`・`check-lints`・`check` の 9 step。結び付け、受領、照合も入れる。
+- **1b.** 自前ランナーの `check-tests`、`check-lints`、`check` にある手順の移行。各タスクとの結び付け、実行記録、照合を含める。
 
 | PR | ジョブ | step | task |
 |---|---|---|---|
 | 1a | `docs-ci.yml` の `docs-hygiene` | `Markdown links (#1124)` | `md-links` |
-| 1b | `ci.yml` の `check-tests` | `Download nextest archive` | `check-workflows-download` |
+| 最初の変更 | `ci.yml` の `check-tests` | `Download nextest archive` | `ci-check-workflows-download` |
 | 1b | | `install-nextest` | `install-nextest` |
 | 1b | | `check-inventory` | `check-inventory` |
 | 1b | | `check-run` | `check-run` |
@@ -70,7 +78,7 @@ cargo-make は自分のログを stdout に書く。`--quiet` と `--silent` は
 | 1b | `ci.yml` の `check` | `Validate workflow and dependencies` | `check-workflows-needs` |
 | 1b | | `Publish verified completion` | `check-workflows-publish` |
 
-これらのジョブは、条件も失敗時の方針も付けない `./.github/actions/cargo-make` を、最初の `cargo make` の step の前に 1 回だけ流す。`cargo_make::STEPS` は、移した step の写像全体を固定する。
+どのジョブも、最初の `makers` の前に `./.github/actions/cargo-make` を 1 回実行する。ワークフロー検査は、移行した手順の設定全体を照合する。
 
 ## 6. 後の段
 

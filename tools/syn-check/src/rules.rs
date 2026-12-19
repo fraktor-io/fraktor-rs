@@ -2,6 +2,7 @@ use crate::rule::Rule;
 
 mod ambiguous_suffix;
 mod cfg_std_forbid;
+pub(crate) mod function_complexity;
 mod inline_qualified_path;
 pub(crate) mod internal_pub_fn;
 mod lock_callback;

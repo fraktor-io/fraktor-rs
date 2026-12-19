@@ -10,7 +10,7 @@
   "test": "reject_byte_reader_le_mutants",
   "job": "check",
   "step": "cargo test",
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "fixtures": [
     "crates/fraktor-stream-kernel/tests/byte_reader_le_advance_on_short_input_traces.json",
     "crates/fraktor-stream-kernel/tests/byte_reader_le_swapped_short_traces.json",

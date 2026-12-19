@@ -101,9 +101,11 @@ def run_check_pr_with_oversized_python(check_pr_text: str) -> subprocess.Complet
         (repo / "docs" / "design").mkdir(parents=True)
         (repo / "docs" / "design" / "issue-206-file-origin.tsv").write_text("path\t走査範囲\n", encoding="utf-8")
         (repo / "scripts").mkdir()
+        (repo / "crates" / "demo").mkdir(parents=True)
         (repo / "scripts" / "check_pr.sh").write_text(check_pr_text, encoding="utf-8")
         for name in (
             "check_fast_gates.sh",
+            "syn_check.sh",
             "local_rust_pause_guard.py",
             "select_fast_gates.py",
             "select_fast_gates_inputs.py",

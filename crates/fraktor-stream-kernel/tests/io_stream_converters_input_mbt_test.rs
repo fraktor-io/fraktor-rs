@@ -116,13 +116,21 @@ impl Adapter {
     }
   }
 
-  fn read_through_failure(&mut self) -> Result<(), String> {
+  fn read_through_failure(&mut self, progress: bool) -> Result<(), String> {
     let mut array = [0_u8; CHUNK];
     let before = self.queued();
-    let poll = self.reader.poll_read(&mut Context::from_waker(Waker::noop()), &mut array, 0, CHUNK);
+    let mut cx = Context::from_waker(Waker::noop());
+    let poll = if progress {
+      self.reader.poll_read_with_progress(&mut cx, &mut array, 0, CHUNK)
+    } else {
+      self.reader.poll_read(&mut cx, &mut array, 0, CHUNK).map_err(|error| (0, error))
+    };
     self.acks_sent += self.queued().saturating_sub(before);
     match poll {
-      | Poll::Ready(Err(error)) if error.to_string() == "upstream failed" => {
+      | Poll::Ready(Err((n, error))) if error.to_string() == "upstream failed" => {
+        if progress && n != self.remaining {
+          return Err(format!("expected {} copied bytes, got {n}", self.remaining));
+        }
         assert_eq!(&array[..self.remaining], &chunk_bytes(self.pushed)[CHUNK - self.remaining..]);
         self.reader_result = 2;
         self.chunks_dropped += 1;
@@ -162,7 +170,7 @@ impl Adapter {
     self.interpreter.execute(EVENTS);
   }
 
-  fn apply(&mut self, action: &str) -> Result<(), String> {
+  fn apply(&mut self, action: &str, progress: bool) -> Result<(), String> {
     match action {
       | "init" => {
         self.interpreter.init();
@@ -194,7 +202,7 @@ impl Adapter {
         },
         | result => Err(format!("expected abrupt stage termination, got {result:?}")),
       },
-      | "readerReadThroughFailure" => self.read_through_failure(),
+      | "readerReadThroughFailure" => self.read_through_failure(progress),
       | "readerInit" => {
         match self.reader.poll_initialized(&mut Context::from_waker(Waker::noop())) {
           | Poll::Ready(Err(_)) => self.reader_result = 2,
@@ -211,6 +219,7 @@ impl Adapter {
         Ok(())
       },
       | "readerSeeMarker" | "readerAfterFailure" => {
+        self.reader_result = 0;
         self.read(CHUNK);
         Ok(())
       },
@@ -237,9 +246,14 @@ impl Adapter {
       pulled: self.interpreter.with_stage_context(SINK, |cx| cx.has_been_pulled(InletId::new(0))).unwrap_or(false),
       init_pending: !self.reader.is_initialized(),
       stage_alive: !self.interpreter.is_finished() && !self.interpreter.stage(SINK).is_finalized(),
-      reader_result: self.reader_result,
+      reader_result: ReaderResult { kernel: self.reader_result },
     }
   }
+}
+
+#[derive(Debug, Clone, Default, Deserialize, PartialEq)]
+struct ReaderResult {
+  kernel: u8,
 }
 
 #[derive(Debug, Clone, Default, Deserialize, PartialEq)]
@@ -253,7 +267,7 @@ struct State {
   pulled: bool,
   init_pending: bool,
   stage_alive: bool,
-  reader_result: u8,
+  reader_result: ReaderResult,
 }
 
 impl State {
@@ -267,7 +281,7 @@ impl State {
       ("pulled", self.pulled.to_string()),
       ("initPending", self.init_pending.to_string()),
       ("stageAlive", self.stage_alive.to_string()),
-      ("readerResult", self.reader_result.to_string()),
+      ("readerResult", self.reader_result.kernel.to_string()),
     ]
   }
 }
@@ -289,6 +303,10 @@ struct Divergence {
 }
 
 fn replay(json: &str, count: usize) -> Result<(), Divergence> {
+  replay_path(json, count, false)
+}
+
+fn replay_path(json: &str, count: usize, progress: bool) -> Result<(), Divergence> {
   let traces: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
   assert_eq!(traces.len(), count);
   for (run, steps) in traces {
@@ -303,7 +321,7 @@ fn replay(json: &str, count: usize) -> Result<(), Divergence> {
       previous = st.clone();
       let expected =
         State { acks_sent: st.acks_sent - unreachable_acks, pending_acks: st.pending_acks - unreachable_acks, ..st };
-      if let Err(failure) = adapter.apply(&action) {
+      if let Err(failure) = adapter.apply(&action, progress) {
         return Err(Divergence { run, step, action, field: "action", expected: "accepted".into(), actual: failure });
       }
       let actual = adapter.observe();
@@ -318,9 +336,9 @@ fn replay(json: &str, count: usize) -> Result<(), Divergence> {
 
 #[test]
 fn input_stream_adapter_replays_reader_runs() {
-  if let Err(divergence) = replay(include_str!("io_stream_converters_input_traces.json"), 10) {
-    panic!("the real stage diverged from the model: {divergence:?}");
-  }
+  let json = include_str!("io_stream_converters_input_traces.json");
+  replay(json, 10).unwrap();
+  replay_path(json, 10, true).unwrap();
 }
 
 #[test]

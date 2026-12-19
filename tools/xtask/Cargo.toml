@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain"]
 resolver = "2"
 
 [package]
@@ -29,8 +29,16 @@ name = "md_links_mbt"
 path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
+name = "clippy_public_docs"
+path = "xtask/tests/clippy_public_docs.rs"
+
+[[test]]
 name = "ledger_scala_cases_mbt"
 path = "xtask/tests/ledger_scala_cases_mbt.rs"
+
+[[test]]
+name = "quint_fixtures_mbt"
+path = "xtask/tests/quint_fixtures_mbt.rs"
 
 [[test]]
 name = "veil_registration_mbt"
@@ -57,6 +65,10 @@ name = "heavy_dispatch_mbt"
 path = "xtask/tests/heavy_dispatch_mbt.rs"
 
 [[test]]
+name = "scope_select_mbt"
+path = "xtask/tests/scope_select_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -71,6 +83,7 @@ quint-pr-specs-domain = { path = "quint-pr-specs-domain" }
 serde_json = "1"
 
 [dev-dependencies]
+quint-fixtures-domain = { path = "quint-fixtures-domain" }
 trace-read-domain = { path = "trace-read-domain" }
 bypass-merge-domain = { path = "bypass-merge-domain" }
 claude-review-domain = { path = "claude-review-domain" }
@@ -79,7 +92,11 @@ ledger-scala-cases-domain = { path = "ledger-scala-cases-domain" }
 fsm-timer-scan-domain = { path = "fsm-timer-scan-domain" }
 md-links-domain = { path = "md-links-domain" }
 lean-layer1-domain = { path = "lean-layer1-domain" }
+quint-connect = "=0.1.2"
 quint-shards-domain = { path = "../quint-shards-domain" }
+serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 veil-domain = { path = "veil-domain" }
 workflows-domain = { path = "workflows-domain" }
+xtask-domain = { path = "xtask-domain" }
+selection-scope-domain = { path = "selection-scope-domain" }
