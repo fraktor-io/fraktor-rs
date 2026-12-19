@@ -18,7 +18,7 @@ fn identifiers(names: &[String]) -> Result<()> {
   Ok(())
 }
 
-fn safe(path: &str, suffix: &str) -> Result<()> {
+fn safe_stem<'a>(path: &'a str, suffix: &str) -> Result<&'a str> {
   let mut current = PathBuf::new();
   for part in path.split('/') {
     current.push(part);
@@ -31,14 +31,10 @@ fn safe(path: &str, suffix: &str) -> Result<()> {
       return Err(format!("invalid path: {path}").into());
     }
   }
-  if !path.ends_with(suffix) {
-    return Err(format!("expected {suffix}: {path}").into());
-  }
-  Ok(())
+  path.strip_suffix(suffix).ok_or_else(|| format!("expected {suffix}: {path}").into())
 }
 
 fn output(path: String, source: String, runs: &[String]) -> Result<Output> {
-  safe(&path, "_traces.json")?;
   identifiers(runs)?;
   let mut steps = Vec::new();
   for run in runs {
@@ -48,7 +44,7 @@ fn output(path: String, source: String, runs: &[String]) -> Result<Output> {
 }
 
 fn plan(fixture: Fixture) -> Result<Plan> {
-  safe(&fixture.spec, ".qnt")?;
+  safe_stem(&fixture.spec, ".qnt")?;
   identifiers(&fixture.fields)?;
   if fixture.fields.iter().any(|f| f == "action") {
     return Err("action is reserved".into());
@@ -59,8 +55,8 @@ fn plan(fixture: Fixture) -> Result<Plan> {
     | _ => return Err("expected one field and either keys or prefixes".into()),
   }
   let source = fs::read_to_string(&fixture.spec).map_err(|e| format!("{}: {e}", fixture.spec))?;
+  let base = safe_stem(&fixture.out, "_traces.json")?;
   let mut outputs = vec![output(fixture.out.clone(), source.clone(), &fixture.runs)?];
-  let base = fixture.out.strip_suffix("_traces.json").unwrap();
   for mutant in &fixture.mutants {
     identifiers(std::slice::from_ref(&mutant.name))?;
     let mut edited = source.clone();
@@ -68,6 +64,7 @@ fn plan(fixture: Fixture) -> Result<Plan> {
       edited = domain::replace(&edited, &edit.before, &edit.after).map_err(|e| format!("{}: {e}", mutant.name))?;
     }
     let path = format!("{base}_{}_traces.json", mutant.name);
+    safe_stem(&path, "_traces.json")?;
     outputs.push(output(path, domain::without_expects(&edited)?, &mutant.runs)?);
   }
   Ok(Plan { fixture, outputs })

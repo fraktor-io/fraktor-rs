@@ -164,7 +164,7 @@ impl Projection {
   }
 }
 
-fn ascii_json(value: &Value) -> String {
+fn ascii_json(value: &Value) -> Result<String> {
   use std::fmt::Write;
   let mut out = String::new();
   for c in value.to_string().chars() {
@@ -172,11 +172,11 @@ fn ascii_json(value: &Value) -> String {
       out.push(c);
     } else {
       for unit in c.encode_utf16(&mut [0; 2]) {
-        write!(out, "\\u{unit:04x}").unwrap();
+        write!(out, "\\u{unit:04x}")?;
       }
     }
   }
-  out
+  Ok(out)
 }
 
 fn rows(fixture: &Fixture, run: &str, steps: &[String], states: &[Value]) -> Result<String> {
@@ -187,17 +187,21 @@ fn rows(fixture: &Fixture, run: &str, steps: &[String], states: &[Value]) -> Res
   let mut previous = None;
   for (i, (step, state)) in steps.iter().zip(states).enumerate() {
     let missing = fixture.fields.iter().find(|k| state.get(k).is_none());
-    let state = match domain::state_source(missing.is_none(), previous.is_some()) {
-      | StateSource::Current => state,
-      | StateSource::Previous => previous.unwrap(),
-      | StateSource::Missing => return Err(format!("{run} step {i} {step}: missing {}", missing.unwrap()).into()),
+    let source = domain::state_source(missing.is_none(), previous.is_some());
+    let state = match (source, previous, missing) {
+      | (StateSource::Current, _, None) => state,
+      | (StateSource::Previous, Some(prior), Some(_)) => prior,
+      | (StateSource::Missing, None, Some(field)) => {
+        return Err(format!("{run} step {i} {step}: missing {field}").into())
+      },
+      | _ => return Err(format!("{run} step {i} {step}: inconsistent state source").into()),
     };
     previous = Some(state);
-    let mut row = format!("{{\"action\":{}", ascii_json(&json!(step)));
+    let mut row = format!("{{\"action\":{}", ascii_json(&json!(step))?);
     for field in &fixture.fields {
       let value =
         fixture.projection.project(state[field].clone()).map_err(|e| format!("{run} step {i} {field}: {e}"))?;
-      row.push_str(&format!(",\"{field}\":{}", ascii_json(&value)));
+      row.push_str(&format!(",\"{field}\":{}", ascii_json(&value)?));
     }
     row.push('}');
     rows.push(row);
@@ -253,7 +257,7 @@ fn process(name: &str, plan: &Plan, mode: Mode) -> Result<bool> {
         matches = false;
       }
     } else {
-      let parent = Path::new(&output.path).parent().unwrap();
+      let parent = Path::new(&output.path).parent().ok_or_else(|| format!("invalid output path: {}", output.path))?;
       let mut tmp =
         tempfile::NamedTempFile::new_in(if parent.as_os_str().is_empty() { Path::new(".") } else { parent })?;
       tmp.write_all(text.as_bytes())?;

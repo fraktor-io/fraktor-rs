@@ -94,20 +94,23 @@ fn mask(source: &str) -> Result<String, String> {
 }
 
 fn balanced(text: &str) -> Result<usize, String> {
+  let (open, close, error) = match text.as_bytes().first() {
+    | Some(b'(') => (b'(', b')', "unbalanced parentheses"),
+    | Some(b'{') => (b'{', b'}', "unbalanced braces"),
+    | _ => return Err("expected a delimited expression".into()),
+  };
   let mut depth = 0;
   for (i, b) in text.bytes().enumerate() {
-    match b {
-      | b'(' => depth += 1,
-      | b')' => {
-        depth -= 1;
-        if depth == 0 {
-          return Ok(i + 1);
-        }
-      },
-      | _ => {},
+    if b == open {
+      depth += 1;
+    } else if b == close {
+      depth -= 1;
+      if depth == 0 {
+        return Ok(i + 1);
+      }
     }
   }
-  Err("unbalanced parentheses".into())
+  Err(error.into())
 }
 
 pub fn without_expects(source: &str) -> Result<String, String> {
@@ -133,11 +136,14 @@ fn declaration<'a>(code: &'a str, keyword: &str, name: &str) -> Option<&'a str> 
       continue;
     }
     let start = offset - body.len();
+    let balance = |s: &str| s.matches('{').count() as isize - s.matches('}').count() as isize;
+    let mut depth = balance(body);
     for next in lines {
       let token = next.split_whitespace().next().unwrap_or_default();
-      if matches!(token, "run" | "action" | "val" | "def" | "pure" | "var" | "type" | "temporal" | "}") {
+      if depth == 0 && matches!(token, "run" | "action" | "val" | "def" | "pure" | "var" | "type" | "temporal" | "}") {
         break;
       }
+      depth += balance(next);
       offset += next.len();
     }
     return Some(&code[start..offset]);
@@ -151,8 +157,9 @@ fn expand(source: &str, code: &str, body: &str, stack: &mut Vec<String>, out: &m
   if end == 0 {
     return Err("expected initial action".into());
   }
-  if part[end..].starts_with('(') {
-    end += balanced(&part[end..])?;
+  let args = part[end..].trim_start();
+  if args.starts_with(['(', '{']) {
+    end = part.len() - args.len() + balanced(args)?;
   }
   let mut action = &part[..end];
   loop {
@@ -169,9 +176,10 @@ fn expand(source: &str, code: &str, body: &str, stack: &mut Vec<String>, out: &m
       out.push(step);
     }
     part = part[end..].trim_start();
-    while part.starts_with(".expect(") || part.starts_with(".fail(") {
-      let open = part.find('(').unwrap();
-      part = part[open + balanced(&part[open..])?..].trim_start();
+    while let Some(args) =
+      part.strip_prefix(".expect").or_else(|| part.strip_prefix(".fail")).filter(|s| s.starts_with('('))
+    {
+      part = args[balanced(args)?..].trim_start();
     }
     if part.is_empty() {
       return Ok(());
