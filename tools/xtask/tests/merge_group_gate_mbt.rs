@@ -335,6 +335,17 @@ fn only_the_bound_hourly_attempt_can_publish() {
   assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
 }
 
+#[test]
+fn rejected_url_does_not_require_reading_metadata() {
+  let mut metadata = run_metadata(&json!({
+    "main": true, "source": "quint", "event": "workflow_dispatch", "conclusion": "failure"
+  }));
+  metadata["padding"] = json!("x".repeat(1 << 20));
+  let out = net_cli("https://github.com/fork/r/actions/runs/17", &metadata);
+  assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
+  assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
+}
+
 /// The failed hourly shard ended at 08:28:07 UTC. The earlier skipped Quint Net
 /// run at 08:16:44 could not have reported this attempt (#1349).
 #[test]
