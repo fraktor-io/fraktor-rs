@@ -7,7 +7,7 @@
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-testkit-typed/tests/erased_context_effects_overwrite_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
