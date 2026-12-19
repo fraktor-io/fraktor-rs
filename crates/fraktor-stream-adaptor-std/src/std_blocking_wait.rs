@@ -31,20 +31,28 @@ use crate::thread_unparker::ThreadUnparker;
 pub struct StdBlockingWait;
 
 impl StdBlockingWait {
-  /// Polls `poll` until it is ready and returns its value, or returns `None` once `deadline`
-  /// passed without it becoming ready.
-  pub fn until<T>(deadline: Instant, mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>) -> Option<T> {
+  /// Returns the first ready value, or `None` if the deadline expires while pending.
+  /// Pass `None` to wait without a deadline.
+  pub fn until<T>(
+    deadline: impl Into<Option<Instant>>,
+    mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>,
+  ) -> Option<T> {
+    let deadline = deadline.into();
     let waker = Waker::from(Arc::new(ThreadUnparker::new(thread::current())));
     let mut cx = Context::from_waker(&waker);
     loop {
       if let Poll::Ready(value) = poll(&mut cx) {
         return Some(value);
       }
-      let now = Instant::now();
-      if now >= deadline {
-        return None;
+      if let Some(deadline) = deadline {
+        let now = Instant::now();
+        if now >= deadline {
+          return None;
+        }
+        thread::park_timeout(deadline - now);
+      } else {
+        thread::park();
       }
-      thread::park_timeout(deadline - now);
     }
   }
 }

@@ -74,11 +74,10 @@ impl InputStream {
     let adapter = &mut self.adapter;
     loop {
       let initialized = adapter.is_initialized();
-      let waited = StdBlockingWait::until(Instant::now() + self.read_timeout, |cx| {
-        match adapter.poll_read(cx, array, begin, length) {
-          | Poll::Pending if adapter.is_initialized() != initialized => Poll::Ready(None),
-          | poll => poll.map(Some),
-        }
+      let deadline = Instant::now().checked_add(self.read_timeout);
+      let waited = StdBlockingWait::until(deadline, |cx| match adapter.poll_read(cx, array, begin, length) {
+        | Poll::Pending if adapter.is_initialized() != initialized => Poll::Ready(None),
+        | poll => poll.map(Some),
       });
       // The wait for the stage's start and the wait for data each get the whole timeout.
       match waited {

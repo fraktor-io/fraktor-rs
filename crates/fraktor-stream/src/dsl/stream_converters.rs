@@ -86,6 +86,7 @@ impl StreamConverters {
 
   /// A sink whose materialized [`InputStream`](crate::dsl::InputStream) reads the bytes it receives,
   /// waiting at most `read_timeout` per read (`asInputStream(readTimeout)`).
+  /// If the deadline exceeds the range of the system clock, the read waits without a timeout.
   #[must_use]
   pub fn as_input_stream_with(read_timeout: Duration) -> InputStreamSink {
     InputStreamSink::new(read_timeout)
