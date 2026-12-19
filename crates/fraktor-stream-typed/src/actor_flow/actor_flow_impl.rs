@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use super::ActorFlow;
 use alloc::string::ToString;
 
 use fraktor_actor_kernel::kernel::{pattern::AskError, routing::TimeoutException, timing::timeout::Timeout};
@@ -30,9 +31,6 @@ use fraktor_stream_kernel::{
 };
 
 type ContextFlow<I, A, C> = GraphFlow<(I, C), (A, C), NotUsed>;
-
-/// Builds ordered request/reply flows (Pekko `ActorFlow.scala:31-214`).
-pub struct ActorFlow;
 
 impl ActorFlow {
   /// Asks at most `parallelism` questions at once and emits replies in input order.

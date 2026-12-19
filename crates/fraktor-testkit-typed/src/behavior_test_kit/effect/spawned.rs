@@ -19,13 +19,27 @@
 //! Mirrors `Effect.Spawned`, `Effect.SpawnedAnonymous` and
 //! `Effect.SpawnedAnonymousAdapter` of Pekko's `Effect.scala`.
 
-#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
-mod spawned;
+use fraktor_actor_typed::{actor_ref::ActorRef, context::ChildBehavior, props::Props};
+use std::convert::Infallible;
+
 mod spawned_adapter;
 mod spawned_anonymous;
 mod spawned_anonymous_adapter;
+mod spawned_impl;
 
-pub use spawned::Spawned;
 pub use spawned_adapter::SpawnedAdapter;
 pub use spawned_anonymous::SpawnedAnonymous;
 pub use spawned_anonymous_adapter::SpawnedAnonymousAdapter;
+
+/// A named child the behavior spawned.
+///
+/// Mirrors `Effect.Spawned`. Two of them are equal when they spawned the same
+/// behavior under the same name with equal [`Props`]; the reference of the
+/// child does not count, as in Pekko.
+#[derive(Clone, Debug)]
+pub struct Spawned {
+  behavior: ChildBehavior,
+  child_name: String,
+  props: Props,
+  child: Option<ActorRef<Infallible>>,
+}

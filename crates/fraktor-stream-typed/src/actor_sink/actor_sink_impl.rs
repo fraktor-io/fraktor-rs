@@ -16,15 +16,13 @@
 
 //! Typed `ActorSink` builders (`ActorSink.scala:24-114`).
 
+use super::ActorSink;
 use core::any::Any;
 
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_stream_kernel::kernel::{error::StreamError, operators::sink::ForeachSink};
 
 use super::{TypedActorRefBackpressureSink, TypedActorRefSink};
-
-/// `SinkStage` builders integrating with typed actors (`ActorSink.scala:24-114`).
-pub struct ActorSink;
 
 impl ActorSink {
   /// Sends only element commands for protocols without terminal messages, even after target stop.

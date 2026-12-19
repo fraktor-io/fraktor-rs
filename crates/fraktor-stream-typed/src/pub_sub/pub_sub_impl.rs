@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use super::PubSub;
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   pubsub::topic::{Topic, TopicCommand},
@@ -22,9 +23,6 @@ use fraktor_stream_kernel::kernel::operators::OverflowStrategy;
 
 use super::{TopicSink, TopicSource};
 use crate::{actor_sink::ActorSink, actor_source::ActorSource};
-
-/// Connects streams to a typed topic (Pekko `PubSub.scala`).
-pub struct PubSub;
 
 impl PubSub {
   /// Subscribes a fresh actor on each materialization. Messages published before the

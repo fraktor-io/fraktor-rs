@@ -18,6 +18,7 @@
 
 //! The typed actor test kit.
 
+use super::ActorTestKit;
 use std::{
   fmt::Debug,
   panic::{self, AssertUnwindSafe},
@@ -55,18 +56,6 @@ use crate::{
   test_kit_settings::TestKitSettings,
   test_probe::TestProbe,
 };
-
-/// A test kit that runs typed actors in an actor system of its own.
-///
-/// Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.ActorTestKit`. The
-/// system's guardian is the test kit's guardian, which spawns and stops the
-/// actors under test as the test asks. The test kit waits for the guardian
-/// by delivering the system's messages on the test thread.
-pub struct ActorTestKit {
-  system: ActorSystem<TestKitCommand>,
-  driver: SystemDriver,
-  settings: TestKitSettings,
-}
 
 impl ActorTestKit {
   /// Creates a test kit whose system is named after `name`, with the

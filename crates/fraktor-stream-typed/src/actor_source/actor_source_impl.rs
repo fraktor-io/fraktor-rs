@@ -16,6 +16,7 @@
 
 //! Typed `ActorSource` builders (`ActorSource.scala:24-108`).
 
+use super::ActorSource;
 use core::any::Any;
 
 use fraktor_actor_typed::actor_ref::ActorRef;
@@ -24,9 +25,6 @@ use fraktor_stream_kernel::kernel::{
 };
 
 use super::{TypedActorRefBackpressureSource, TypedActorRefSource};
-
-/// `SourceStage` builders integrating with typed actors (`ActorSource.scala:24-108`).
-pub struct ActorSource;
 
 impl ActorSource {
   /// Creates a `SourceStage` materializing a typed [`ActorRef<T>`] (`ActorSource.actorRef`).

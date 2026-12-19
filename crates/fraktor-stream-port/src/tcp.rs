@@ -17,10 +17,10 @@
 //! TCP connection port: the connection the connection stage drives, the events it reports, and
 //! the close commands it accepts (`TcpStages.scala`).
 
-mod close_command;
-mod connection_event;
-mod connection_port;
+mod tcp_close_command;
+mod tcp_connection_event;
+mod tcp_connection_port;
 
-pub use close_command::TcpCloseCommand;
-pub use connection_event::TcpConnectionEvent;
-pub use connection_port::TcpConnectionPort;
+pub use tcp_close_command::TcpCloseCommand;
+pub use tcp_connection_event::TcpConnectionEvent;
+pub use tcp_connection_port::TcpConnectionPort;
