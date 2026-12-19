@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for `SenderThreadTrampoline`
 // (`crates/fraktor-actor-adaptor-std/src/dead_letter.rs`), the dead letter
 // trampoline that keeps its queue in thread-local state (#2176).

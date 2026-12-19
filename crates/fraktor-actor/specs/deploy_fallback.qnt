@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: a deployment given in code is layered over the props, and the
 // deployment section of the path is layered over the props' router at the spawn.
 // Layering in code (`withDeploy`):

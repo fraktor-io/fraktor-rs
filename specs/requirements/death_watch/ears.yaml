@@ -5,7 +5,7 @@ requirements:
   - id: EARS-DW-001
     parent: SRS-DW-001
     pattern: ubiquitous
-    text: アクターは、常に自分自身を監視対象および被監視者一覧に登録しないようにしなければならない。
+    text: The actor shall never register itself as a watch target or add itself to its list of watchers.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-47
@@ -13,7 +13,7 @@ requirements:
   - id: EARS-DW-002
     parent: SRS-DW-001
     pattern: event_driven
-    text: 生存中のアクターが別アクターシステムの生存アクターを監視登録したとき、システムは対象セルへ監視メッセージを送り対象が停止するまで終了通知を出さないようにしなければならない。
+    text: When a live actor registers a watch on a live actor in another actor system, the system shall send a watch message to the monitored cell and shall not emit a termination notice until the target stops.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-66
@@ -22,7 +22,7 @@ requirements:
   - id: EARS-DW-003
     parent: SRS-DW-002
     pattern: event_driven
-    text: 監視者が監視を解除したとき、システムはその後に届く終了の知らせから監視者への終了通知を作らないようにしなければならない。
+    text: When a watcher unwatches, the system shall not create a termination notice for that watcher from death notices arriving afterward.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-80
@@ -31,7 +31,7 @@ requirements:
   - id: EARS-DW-004
     parent: SRS-DW-002
     pattern: state_driven
-    text: アクターが停止処理中または停止済みの状態の間、アクターは監視対象一覧および未配送の終了通知予約を空に保ち監視先へ監視解除を送らなければならない。
+    text: While an actor is in the stopping or stopped state, the actor shall keep its watch target set and undelivered termination notice reservations empty and shall send unwatch to its watch targets.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:180-212
@@ -39,7 +39,7 @@ requirements:
   - id: EARS-DW-005
     parent: SRS-DW-002
     pattern: unwanted
-    text: もし監視していないアクターに対する終了通知を受け取った場合、アクターは終了通知を通常キューへ積まず配送しないようにしなければならない。
+    text: If the actor receives a termination notice for an actor it is not watching, then the actor shall not enqueue the termination notice into the normal queue and shall not deliver it.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-120
@@ -47,7 +47,7 @@ requirements:
   - id: EARS-DW-006
     parent: SRS-DW-003
     pattern: event_driven
-    text: 被監視アクターが停止を完了したとき、システムは停止の時点で監視していたすべての監視者へ終了の知らせを送らなければならない。
+    text: When a watched actor completes stopping, the system shall send a death notice to every watcher that was watching at the time of the stop.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:134-164
@@ -56,7 +56,7 @@ requirements:
   - id: EARS-DW-007
     parent: SRS-DW-004
     pattern: event_driven
-    text: 子アクターが停止を完了したとき、システムは親への終了通知を他の監視者より先に送り親の子管理解放を親自身の終了通知受信より前に完了させなければならない。
+    text: When a child actor completes stopping, the system shall send the termination notice to the parent before sending it to other watchers and shall finish removing the child from the parent's records before the parent receives the termination notice.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:247-276
@@ -65,7 +65,7 @@ requirements:
   - id: EARS-DW-008
     parent: SRS-DW-004
     pattern: event_driven
-    text: 親が子アクターを監視していない状態で子が停止したとき、システムは親へ終了通知を通常配送せずに親の子管理だけを解放しなければならない。
+    text: When a child stops while the parent is not watching it, the system shall only remove the child from the parent's records and shall not deliver a termination notice to the parent through the normal delivery path.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:100-120
@@ -73,7 +73,7 @@ requirements:
   - id: EARS-DW-009
     parent: SRS-DW-004
     pattern: event_driven
-    text: 親アクターが既定の再起動前処理を実行するとき、親は停止する各子アクターの監視を解除し再監視するまで子の監視登録および終了通知予約を保持しないようにしなければならない。
+    text: When a parent actor runs the default pre-restart processing, the parent shall unwatch each child actor it stops and shall not retain the child's watch registration or termination notice reservations until it rewatches the child.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/Actor.scala:627-633
@@ -81,7 +81,7 @@ requirements:
   - id: EARS-DW-010
     parent: SRS-DW-005
     pattern: event_driven
-    text: 閉じたメールボックス（deadLetters 以外）が監視要求を受けたとき、システムは存在未確認のシステム終了通知を監視者へ返答し、破棄・通常キュー直接投入・DeadLetter 化を行わないようにしなければならない。
+    text: When a closed mailbox (other than deadLetters) receives a watch request, the system shall reply to the watcher with a system termination notice that leaves the target's existence unconfirmed and shall not drop the request, enqueue the notice directly in the normal queue, or produce a DeadLetter.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:651-654
@@ -92,7 +92,7 @@ requirements:
   - id: EARS-DW-011
     parent: SRS-DW-005
     pattern: event_driven
-    text: 閉じたメールボックスまたは deadLetters が監視解除要求を受けたとき、システムは DeadLetter も SuppressedDeadLetter も発行せず無音で破棄しなければならない。
+    text: When a closed mailbox or deadLetters receives an unwatch request, the system shall silently discard it without issuing either a DeadLetter or a SuppressedDeadLetter.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:671-671
@@ -100,14 +100,14 @@ requirements:
   - id: EARS-DW-012
     parent: SRS-DW-005
     pattern: event_driven
-    text: deadLetters が監視要求を受けたとき、システムは終了通知も DeadLetter も発行せず無音で破棄しなければならない。
+    text: When deadLetters receives a watch request, the system shall silently discard it without issuing either a termination notice or a DeadLetter.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:717-722
   - id: EARS-DW-013
     parent: SRS-DW-005
     pattern: unwanted
-    text: もし閉じた監視者へ終了通知が到着した場合、システムは通常の DeadLetter ではなく SuppressedDeadLetter として抑止しなければならない。
+    text: If a termination notice arrives at a closed watcher, then the system shall suppress it as a SuppressedDeadLetter rather than a normal DeadLetter.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:688-690
@@ -116,7 +116,7 @@ requirements:
   - id: EARS-DW-014
     parent: SRS-DW-006
     pattern: unwanted
-    text: もし同名で再作成された新世代の子アクターを監視中に旧世代の遅延終了通知が到着した場合、監視者は UID の不一致により旧通知を破棄し新世代への誤った終了通知を配送しないようにしなければならない。
+    text: If a delayed termination notice for an older generation arrives while the watcher is watching a child actor recreated with the same name, then the watcher shall discard the old notice because the UIDs differ and shall not deliver it as a termination notice for the new generation.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala:67-112
@@ -124,7 +124,7 @@ requirements:
   - id: EARS-DW-015
     parent: SRS-DW-003
     pattern: event_driven
-    text: 被監視アクターが停止を完了したとき、システムは各監視者への終了通知を1監視サイクルにつき1回までに抑えなければならない。
+    text: When a watched actor completes stopping, the system shall deliver at most 1 termination notice to each watcher in any 1 watch cycle.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:134-164
@@ -132,7 +132,7 @@ requirements:
   - id: EARS-DW-016
     parent: SRS-DW-002
     pattern: event_driven
-    text: 監視者が監視を解除したとき、システムは既に通常のキューに積まれた終了通知を処理の時に捨てなければならない。
+    text: When a watcher unwatches, the system shall discard any termination notice already in the normal queue when it processes that notice.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-94
@@ -140,7 +140,7 @@ requirements:
   - id: EARS-DW-017
     parent: SRS-DW-003
     pattern: event_driven
-    text: 被監視アクターが停止を完了したとき、システムは各監視者が終了通知を受け取るまで届けなければならない。
+    text: When a watched actor completes stopping, the system shall deliver the termination notice to each watcher until each watcher receives it.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:134-164
@@ -148,7 +148,7 @@ requirements:
   - id: EARS-DW-018
     parent: SRS-DW-003
     pattern: event_driven
-    text: 被監視アクターが監督によって再起動されたとき、システムは監視を維持し、その監視者に終了通知を送らないようにしなければならない。
+    text: When a watched actor is restarted by supervision, the system shall keep the watch and shall not send a termination notice to that watcher.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:194-213

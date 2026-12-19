@@ -1,3 +1,4 @@
+// spec-kind: impl
 // A model of crates/fraktor-actor/src/kernel/double_linked_list (PR #178, HEAD 6c267a1).
 //
 // Two lists live side by side so that a handle of one list can be used on the

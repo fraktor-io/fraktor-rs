@@ -1,3 +1,4 @@
+// spec-kind: impl
 // One ordinary parent's decision over two existing children. Rank 0 is a, 1 is b.
 // The count snapshot is taken before children process any stop request.
 module child_order {

@@ -4,6 +4,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use std::{
   cell::Cell,
+  collections::BTreeMap,
   env,
   error::Error,
   fmt::{Debug, Display, Formatter, Result as FmtResult},
@@ -119,8 +120,31 @@ impl Debug for TimedOut {
   }
 }
 impl Error for TimedOut {}
+/// What the run publishes: the review status (`PR readiness`) or the required aggregate
+/// (`CI Success`, #1269), which adds the head's Ready-time runs to the review status.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+  Readiness,
+  CiSuccess,
+}
+impl Mode {
+  fn context(self) -> &'static str {
+    match self {
+      | Mode::Readiness => "PR readiness",
+      | Mode::CiSuccess => "CI Success",
+    }
+  }
+
+  fn fields(self) -> &'static str {
+    match self {
+      | Mode::Readiness => FIELDS,
+      | Mode::CiSuccess => CI_FIELDS,
+    }
+  }
+}
 struct Session {
   name: String,
+  mode: Mode,
   started: Instant,
   calls: Cell<usize>,
   held: Cell<usize>,
@@ -132,9 +156,10 @@ struct Session {
   waited: Cell<u64>,
 }
 impl Session {
-  fn new(name: String) -> Self {
+  fn new(name: String, mode: Mode) -> Self {
     Self {
       name,
+      mode,
       started: Instant::now(),
       calls: Cell::new(0),
       held: Cell::new(0),
@@ -280,10 +305,11 @@ fn heads(repo: &Session) -> Result<Heads> {
   Err("listing did not stabilize".into())
 }
 const FIELDS:&str="number state headRefOid baseRefName baseRef{target{oid}} mergeable reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}}}}}";
+const CI_FIELDS:&str="number state isDraft createdAt headRefOid baseRefName baseRef{target{oid}} mergeable ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{...on ReadyForReviewEvent{createdAt}}} pushed:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{...on HeadRefForcePushedEvent{createdAt}}} reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}} checkSuites(first:100,filterBy:{appId:15368}){totalCount nodes{id databaseId status conclusion workflowRun{databaseId event createdAt file{path}}}}}}}";
 fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>) -> Result<Value> {
   let (owner, name) = repo.name.split_once('/').ok_or("invalid repo")?;
   let fields =
-    numbers.iter().map(|n| format!("p{n}:pullRequest(number:{n}){{{FIELDS}}}")).collect::<Vec<_>>().join(" ");
+    numbers.iter().map(|n| format!("p{n}:pullRequest(number:{n}){{{}}}", repo.mode.fields())).collect::<Vec<_>>().join(" ");
   let query=format!("query=query($owner:String!,$name:String!,$cursor:String){{repository(owner:$owner,name:$name){{main:ref(qualifiedName:\"refs/heads/main\"){{target{{oid}}}} {fields}}}}}");
   let owner = format!("owner={owner}");
   let name = format!("name={name}");
@@ -331,7 +357,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       }
       let status = commit.get("status")?;
       if next.is_none() && !status.is_null() {
-        if let Some(c) = status["contexts"].as_array()?.iter().find(|v| v["context"] == "PR readiness") {
+        if let Some(c) = status["contexts"].as_array()?.iter().find(|v| v["context"] == repo.mode.context()) {
           previous = Some((c["state"].as_str()?.to_ascii_lowercase(), c["description"].as_str()?.into()))
         }
       }
@@ -370,6 +396,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       incomplete_review(merge)
     },
     previous,
+    cleared: false,
   })
 }
 // A failed GraphQL batch has no trustworthy prior status. Read the same SHA
@@ -383,7 +410,7 @@ fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> 
       return Err("Cannot verify prior status SHA".into());
     }
     let items = body["statuses"].as_array().ok_or("Missing prior statuses")?;
-    if let Some(item) = items.iter().find(|s| s["context"] == "PR readiness") {
+    if let Some(item) = items.iter().find(|s| s["context"] == repo.mode.context()) {
       let state = item["state"].as_str().ok_or("Missing prior state")?;
       return Ok(Some((state.to_ascii_lowercase(), item["description"].as_str().unwrap_or_default().into())));
     }
@@ -394,11 +421,176 @@ fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> 
   }
 }
 
+/// A required workflow, by its file path. A run from any other file, such as one a PR added
+/// under a required workflow's name, is not counted.
+fn workflow(path: &str) -> Option<Workflow> {
+  match path {
+    | ".github/workflows/main-pr-ci.yml" => Some(Workflow::Main),
+    | ".github/workflows/lean-verify.yml" => Some(Workflow::Lean),
+    | ".github/workflows/pr-readiness-tests.yml" => Some(Workflow::Tests),
+    | _ => None,
+  }
+}
+/// One pull_request run of a required workflow on the head.
+struct Seen {
+  workflow:    Workflow,
+  suite:       u64,
+  node:        String,
+  state:       Run,
+  fresh:       bool,
+}
+/// The CI evidence of one PR: its Draft state and the runs of the required workflows on its head.
+struct Runs {
+  draft: bool,
+  seen:  Vec<Seen>,
+}
+/// A GitHub timestamp, `YYYY-MM-DDTHH:MM:SSZ`, whose text order is its time order.
+fn moment(value: &Value) -> Option<&str> {
+  value.as_str().filter(|t| t.len() == 20 && t.ends_with('Z') && t.as_bytes()[10] == b'T')
+}
+fn runs(pr: &Value) -> Option<Runs> {
+  let mut since = moment(&pr["createdAt"])?;
+  for key in ["ready", "pushed"] {
+    if let Some(event) = pr[key]["nodes"].as_array()?.last() {
+      since = since.max(moment(&event["createdAt"])?);
+    }
+  }
+  let [node] = pr["commits"]["nodes"].as_array()?.as_slice() else {
+    return None;
+  };
+  let page = &node["commit"]["checkSuites"];
+  let nodes = page["nodes"].as_array()?;
+  if page["totalCount"].as_u64()? != nodes.len() as u64 {
+    return None;
+  }
+  let mut seen = Vec::new();
+  for node in nodes {
+    let run = &node["workflowRun"];
+    if run.is_null() || run["event"].as_str()? != "pull_request" {
+      continue;
+    }
+    let Some(workflow) = workflow(run["file"]["path"].as_str()?) else { continue };
+    let state = match (node["status"].as_str()?, node["conclusion"].as_str()) {
+      | ("COMPLETED", Some("SUCCESS")) => Run::Succeeded,
+      | ("COMPLETED", Some("CANCELLED")) => Run::Cancelled,
+      | ("COMPLETED", _) => Run::Failed,
+      | _ => Run::Running,
+    };
+    seen.push(Seen {
+      workflow,
+      suite: node["databaseId"].as_u64()?,
+      node: node["id"].as_str()?.to_owned(),
+      state,
+      fresh: moment(&run["createdAt"])? >= since,
+    });
+  }
+  Some(Runs { draft: pr["isDraft"].as_bool()?, seen })
+}
+const CHECKS: &str = "query=query($ids:[ID!]!){nodes(ids:$ids){... on CheckSuite{databaseId runs:checkRuns(first:100,filterBy:{checkType:LATEST}){totalCount nodes{name status conclusion}}}}}";
+/// The latest check runs of each of `suites`, by name, read in one query per 100 suites.
+fn checks(repo: &Session, suites: &[(u64, String)]) -> Result<BTreeMap<u64, BTreeMap<String, Job>>> {
+  let mut found = BTreeMap::new();
+  for chunk in suites.chunks(100) {
+    let ids = chunk.iter().map(|(_, id)| format!("ids[]={id}")).collect::<Vec<_>>();
+    let mut args = vec!["graphql", "-f", CHECKS];
+    for id in &ids {
+      args.extend(["-f", id.as_str()]);
+    }
+    let body = repo.gh(&args, Call::Read, false, 0)?;
+    if body.get("errors").is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty())) {
+      return Err("partial GraphQL".into());
+    }
+    let nodes = body["data"]["nodes"].as_array().filter(|n| n.len() == chunk.len()).ok_or("bad suite page")?;
+    for ((suite, _), node) in chunk.iter().zip(nodes) {
+      let runs = node["runs"]["nodes"].as_array().ok_or("missing check runs")?;
+      if node["databaseId"].as_u64() != Some(*suite) || node["runs"]["totalCount"].as_u64() != Some(runs.len() as u64) {
+        return Err("suite mismatch or more check runs than one page".into());
+      }
+      let mut named = BTreeMap::new();
+      for run in runs {
+        let name = run["name"].as_str().ok_or("missing check run name")?;
+        named.insert(name.to_owned(), job(run).ok_or("bad check run")?);
+      }
+      found.insert(*suite, named);
+    }
+  }
+  Ok(found)
+}
+fn job(run: &Value) -> Option<Job> {
+  Some(if run["status"] != "COMPLETED" {
+    Job::Running
+  } else {
+    match run["conclusion"].as_str()? {
+      | "SUCCESS" => Job::Succeeded,
+      | "SKIPPED" => Job::Skipped,
+      | _ => Job::Failed,
+    }
+  })
+}
+/// A successful suite still needs its own terminal Fraktor CI Gate. A missing job holds the run
+/// open, even beside a second run whose gate passed.
+fn main_run(state: Run, named: &BTreeMap<String, Job>) -> (Run, Core) {
+  let read = |name: &str| named.get(name).copied().unwrap_or(Job::Missing);
+  let gate = match read("Fraktor CI Gate") {
+    | Job::Missing | Job::Running => Run::Running,
+    | Job::Skipped | Job::Failed => Run::Failed,
+    | Job::Succeeded => Run::Succeeded,
+  };
+  let jobs = core(
+    read("Run CI / check-tests"),
+    read("Run CI / check-lints"),
+    read("Run CI / fast-gates"),
+    read("Run CI / check"),
+    read("Run CI / docs-check"),
+  );
+  (require(state, gate), jobs)
+}
+/// Folds the CI Success gate of each validated row's head into its review status.
+fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, Option<Runs>)]) {
+  let fresh = evidence
+    .iter()
+    .filter_map(|(_, _, r)| r.as_ref())
+    .flat_map(|r| r.seen.iter().filter(|s| s.fresh).map(|s| (s.suite, s.node.clone())))
+    .collect::<Vec<_>>();
+  let found = if fresh.is_empty() { Ok(BTreeMap::new()) } else { checks(repo, &fresh) };
+  for (head, n, evidence) in evidence {
+    let Some(row) = groups.get_mut(head).and_then(|rows| rows.iter_mut().find(|r| r.number == *n)) else {
+      continue;
+    };
+    let review = row.status.clone();
+    row.status = match (evidence, &found) {
+      | (Some(r), Err(err)) if r.seen.iter().any(|s| s.fresh) => worse(review, unavailable(failure(err.as_ref()), false)),
+      | (Some(r), _) => {
+        // Only a complete, clear review read with readable CI evidence may lift a published failure.
+        row.cleared = review.0 == "success";
+        let none = BTreeMap::new();
+        let named = |suite: u64| found.as_ref().ok().and_then(|f| f.get(&suite)).unwrap_or(&none);
+        let tag = format!("CI Success tag #{n}");
+        let suites = r
+          .seen
+          .iter()
+          .map(|s| {
+            let tagged = named(s.suite).get(&tag).copied().unwrap_or(Job::Missing);
+            let count = counts(s.workflow == Workflow::Main, s.fresh, tagged, s.state);
+            Suite { suite: s.suite, workflow: s.workflow, state: s.state, count }
+          })
+          .collect::<Vec<_>>();
+        let main = counted(&suites, Workflow::Main).map(|s| main_run(s.state, named(s.suite))).collect::<Vec<_>>();
+        let (main, core) = main_state(&main);
+        let runs = required(main, state(&suites, Workflow::Lean), state(&suites, Workflow::Tests));
+        combine(review, gate(r.draft, runs, core))
+      },
+      | (None, _) => combine(review, Gate::Waiting),
+    };
+  }
+}
+
 fn collect(repo: &Session) -> Result<Groups> {
   let before = repo.calls.get();
   repo.limited.set(false);
   let all = heads(repo)?;
   let mut groups = Groups::new();
+  let mut evidence = Vec::new();
   for batch in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH) {
     let data = graph(repo, batch, None);
     for &n in batch {
@@ -410,6 +602,7 @@ fn collect(repo: &Session) -> Result<Groups> {
           base: String::new(),
           status: unavailable(failure(err.as_ref()), false),
           previous: None,
+          cleared: false,
         }),
       }
       .unwrap_or_else(|| Row {
@@ -417,12 +610,19 @@ fn collect(repo: &Session) -> Result<Groups> {
         base: String::new(),
         status: unavailable(Input::Fatal, false),
         previous: None,
+        cleared: false,
       });
       if view.status.0 == "pending" && view.base.is_empty() {
         view.previous = prior_status(repo, head)?;
       }
+      if let (Ok(body), false, Mode::CiSuccess) = (&data, view.base.is_empty(), repo.mode) {
+        evidence.push((head.clone(), n, runs(&body[&format!("p{n}")])));
+      }
       groups.entry(head.clone()).or_default().push(view);
     }
+  }
+  if repo.mode == Mode::CiSuccess {
+    gate_rows(repo, &mut groups, &evidence);
   }
   if repo.limited.get() {
     return Err(NotSent::Budget.into());
@@ -440,7 +640,7 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
     &[
       &format!("repos/{}/statuses/{head}", repo.name),
       "-f",
-      "context=PR readiness",
+      &format!("context={}", repo.mode.context()),
       "-f",
       &format!("state={}", status.0),
       "-f",
@@ -453,7 +653,7 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
     correcting,
     if correcting { 0 } else { repo.read_cost.get() },
   )?;
-  if response["state"] != status.0 || response["context"] != "PR readiness" || response["description"] != status.1 {
+  if response["state"] != status.0 || response["context"] != repo.mode.context() || response["description"] != status.1 {
     return Err("Unconfirmed status response".into());
   }
   Ok(())
@@ -531,7 +731,10 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
 }
 fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
-  writeln!(output, "## PR readiness (display only, never a required gate)")?;
+  writeln!(output, "{}", match repo.mode {
+    | Mode::Readiness => "## PR readiness (display only, never a required gate)",
+    | Mode::CiSuccess => "## CI Success (the required check)",
+  })?;
   let mut j = Journal::default();
   let (groups, result) = match collect(repo) {
     | Ok(mut groups) => {
@@ -593,10 +796,16 @@ fn reconcile(repo: &Session) -> Result<()> {
   }
 }
 fn main() -> Result<()> {
-  if env::args().skip(1).collect::<Vec<_>>() != ["reconcile"] {
-    return Err("expected reconcile".into());
-  }
+  let mode = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+    | [command] if command == "reconcile" => Mode::Readiness,
+    | [command] if command == "ci-success" => Mode::CiSuccess,
+    | _ => return Err("expected reconcile or ci-success".into()),
+  };
   match env::var("GITHUB_EVENT_NAME")?.as_str() {
+    // CI Success runs only from workflow_run and reads nothing from its payload: a relayed
+    // pull_request run executes the workflow file of the PR's own head.
+    | "workflow_run" if mode == Mode::CiSuccess => {},
+    | _ if mode == Mode::CiSuccess => return Err("CI Success runs on workflow_run only".into()),
     | "pull_request_target" => {
       let e: Value = serde_json::from_slice(&fs::read(env::var("GITHUB_EVENT_PATH")?)?)?;
       if !relevant(
@@ -610,5 +819,5 @@ fn main() -> Result<()> {
     | "workflow_run" | "push" | "schedule" => {},
     | _ => return Err("unrecognized event".into()),
   }
-  reconcile(&Session::new(env::var("GITHUB_REPOSITORY")?))
+  reconcile(&Session::new(env::var("GITHUB_REPOSITORY")?, mode))
 }

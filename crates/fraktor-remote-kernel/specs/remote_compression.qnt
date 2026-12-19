@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_compression {
   // InboundCompressions.scala:305-374,422-487,523-592 and ArteryTransport.scala:528-578.
   // One ActorRef or manifest table per direction and peer UID. Symbols stand for table entries.

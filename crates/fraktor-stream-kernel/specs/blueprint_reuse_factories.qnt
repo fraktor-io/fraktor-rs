@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of factory invocation timing on reused
 // stream blueprints (IO pre_start, unstarted 0 calls, recoverWith switch,
 // and RecoverSource IterOutHandler supervision/retry bounds) (#107).

@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // How a typed watcher registers, cancels and receives the termination of
 // one target (#2297). Written from the Pekko v2.0.0 sources alone:

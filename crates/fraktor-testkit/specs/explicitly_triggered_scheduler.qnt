@@ -1,3 +1,4 @@
+// spec-kind: interface
 // ExplicitlyTriggeredScheduler / ManualScheduler
 // (crates/fraktor-testkit/src/manual_scheduler.rs), clean-room model from
 // Pekko v2.0.0 ExplicitlyTriggeredSchedulerSpec.scala:24-105 and the Rust

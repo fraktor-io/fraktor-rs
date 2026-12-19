@@ -1,3 +1,4 @@
+// spec-kind: interface
 // The scheduled-report thread of MetricsKit (crates/fraktor-testkit/src/
 // metrics_kit/metrics_kit_value.rs; design docs/design/issue-183-metrics-kit.md
 // §2 "レポーターと報告の形" and §6).

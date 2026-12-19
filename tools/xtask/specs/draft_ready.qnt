@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module draft_ready {
   type View = { open: bool, draft: bool, main: bool, local: bool, held: bool,
     returned: bool, fraktor: bool, quint: bool, lean: bool, light: bool,

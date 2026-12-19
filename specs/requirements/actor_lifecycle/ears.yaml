@@ -161,3 +161,17 @@ requirements:
   # Pekko delegates registration. The Unix lifecycle implements that contract in #593.
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+- id: EARS-LC-020
+  parent: SRS-LC-009
+  pattern: event_driven
+  text: ActorSystemの作成を要求されたとき、システムは先頭がASCII英数字で、残りがすべてASCII英数字、ハイフン、アンダースコアのいずれかである場合に限り、その名前を受理しなければならない。
+  status: reverse-draft
+  sources:
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-165
+- id: EARS-LC-021
+  parent: SRS-LC-010
+  pattern: event_driven
+  text: ActorSystemを所有するスコープを抜けたとき、ActorSystemはアクターの有無にかかわらず終了し、アクターと保留中の処理を残さずにwhenTerminatedを完了しなければならない。
+  status: reverse-draft
+  sources:
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351

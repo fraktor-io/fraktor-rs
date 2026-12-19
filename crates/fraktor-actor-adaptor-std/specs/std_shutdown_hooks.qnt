@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Clean-room boundary specification of the process-wide shutdown hook registry
 // (`crates/fraktor-actor-adaptor-std/src/shutdown_hooks/shutdown_hook_registry.rs`
 // and `unix_signal_handler.rs`, #143):

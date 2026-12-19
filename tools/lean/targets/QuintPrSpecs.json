@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/quint-pr-specs-domain/src/*",
+    "tools/xtask/src/bin/quint-pr-specs.rs",
+    "tools/xtask/specs/quint_pr_specs.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/QuintPrSpecs.lean",
+    "tools/lean/QuintPrSpecs/*"
+  ],
+  "axioms_file": "QuintPrSpecs/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/quint-pr-specs-domain",
+    "start_from": "crate::verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "QuintPrSpecs.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/QuintPrSpecs/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/QuintPrSpecs/Funs.lean"}
+    ]
+  }
+}

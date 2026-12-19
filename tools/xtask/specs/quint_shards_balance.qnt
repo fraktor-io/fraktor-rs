@@ -1,3 +1,4 @@
+// spec-kind: boundary
 // The balance of a split by measured weights (#1065), the model of
 // tools/quint-shards-domain/src/domain/shard_balance.rs and its report,
 // `xtask quint-shards`. A run sets the shards, workers per shard and budget,

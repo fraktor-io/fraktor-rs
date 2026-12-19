@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of Future/Lazy Source/Flow/Sink,
 // Unfold/UnfoldAsync/UnfoldResourceSource/UnfoldResourceSourceAsync,
 // MapWithResource, and AggregateWithBoundary

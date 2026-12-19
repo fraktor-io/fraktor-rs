@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: byte_reader_integers
+domain_code: BRI
+requirements:
+- id: SRS-BRI-000
+  parent: null
+  title: ByteReader fixed-width integer decoding
+  description: Decode unsigned big-endian shorts, signed big-endian ints and signed longs in either byte order with Pekko cursor semantics.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264

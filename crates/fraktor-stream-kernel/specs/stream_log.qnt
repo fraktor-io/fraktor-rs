@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the log / logWithMarker operators
 // (per-event log levels from Attributes with defaults, Off suppression, extract / marker evaluation,
 // failure record form, supervision on extract failure, log source selection)

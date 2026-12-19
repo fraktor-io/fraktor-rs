@@ -178,4 +178,15 @@ def mutantIgnoresOwnThroughput (_own builtin defaultOwn defaultRegistered : Opti
     (manualDefault : Nat) : Nat :=
   resolveFallbackThroughput none builtin defaultOwn defaultRegistered manualDefault
 
+/-- Capacity and queue requirements after `selectKind(limit)` in
+`crates/fraktor-actor/specs/single_consumer_mailbox.qnt`. -/
+structure FifoMarkers where
+  bounded : Bool
+  acceptsUnbounded : Bool
+  acceptsBounded : Bool
+  rejectsSharing : Bool
+
+def selectKind (limit : Bool) : FifoMarkers :=
+  ⟨limit, !limit, limit, !limit⟩
+
 end DispatcherResolution.Spec

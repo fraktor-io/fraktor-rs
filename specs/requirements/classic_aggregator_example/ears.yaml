@@ -5,7 +5,7 @@ requirements:
 - id: EARS-CAG-001
   parent: SRS-CAG-001
   pattern: event_driven
-  text: 予定した件数の応答がそろうか受信タイムアウトが発生したとき、アクターはそれまでに届いた見積もりを価格順に一度だけ返して停止しなければならない。
+  text: When the expected number of replies arrives or a receive timeout occurs, the actor shall return the quotes received so far in price order exactly once and stop.
   status: reverse-draft
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala:29-61

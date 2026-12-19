@@ -32,6 +32,8 @@ FIXTURE = Fixture(
         "inputStreamCapacityAfterInitTest",
         "inputStreamAckWithoutCapacityTest",
         "inputStreamAbruptStopWakesReaderTest",
+        "inputStreamDroppedBeforeStartTest",
+        "inputStreamReadThroughFailureTest",
         "inputStreamCloseCompletesStageTest",
         "inputStreamCloseDropsDetachedChunkTest",
     ),

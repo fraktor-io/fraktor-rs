@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 //
 // #2193 (PR 1 of #2191): dual-path failure convergence for ActorError and
 // std catch_unwind panics across std (hasCatcher) and no_std (noCatcher).

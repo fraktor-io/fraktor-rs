@@ -1,3 +1,4 @@
+// spec-kind: interface
 // The typed StashBuffer (#1200), from Pekko v2.0.0 only:
 // `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala`.
 //

@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0 ActorWithStashSpec.scala:30-45,62-77,121-139.
 // One batch enters the mailbox before its first delivery. Each receive is
 // atomic from the next delivery's perspective: unstashAll queues work and the

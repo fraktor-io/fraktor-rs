@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/workflows_policy.qnt",
+  "source": "tools/xtask/tests/workflows_policy_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/makers.rs",
+    "tools/xtask/xtask/src/check_workflows/makers.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_policy_mbt",
+  "test": "rejects_rebound_makers_task",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/workflows_policy.json",
+  "generator": "tools/xtask/examples/workflows_policy_trace.rs"
+}

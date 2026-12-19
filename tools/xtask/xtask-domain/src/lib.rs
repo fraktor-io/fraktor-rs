@@ -15,4 +15,6 @@ extern crate alloc;
 pub mod derive;
 pub mod evidence;
 pub mod graph;
+pub mod script_report;
+pub mod script_source;
 pub mod selection;

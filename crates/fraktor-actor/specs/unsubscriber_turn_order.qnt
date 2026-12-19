@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 //
 // unsubscriber_turn_order: a Terminated that reaches the event stream's
 // unsubscriber while a Register sent to it before the death is not handled

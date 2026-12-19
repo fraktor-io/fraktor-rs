@@ -6,6 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
+    "crates/fraktor-stream-kernel/tests/kill_switch_overwrite_signal_traces.json",
     "crates/fraktor-stream-kernel/tests/kill_switch_late_materialize_runs_traces.json",
     "crates/fraktor-stream-kernel/tests/kill_switch_abort_completes_traces.json",
     "crates/fraktor-stream-kernel/tests/kill_switch_snapshot_misses_listener_traces.json",

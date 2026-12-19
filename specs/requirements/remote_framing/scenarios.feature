@@ -1,75 +1,75 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: Artery TCP の接続ヘッダとフレーム
+# language: en
+Feature: Artery TCP connection header and frames
 
   @SCN-RFR-001 @EARS-RFR-001 @EARS-RFR-002 @status:reverse-draft
-  シナリオ: 設定済みの接続 magic を受理する
-    前提 既定の tcp-magic が PEKK と AKKA で、別の接続では TEST を設定している
-    もし 既定設定で PEKK または AKKA、カスタム設定で TEST または PEKK を受信する
-    ならば 設定に含まれる magic の3つの接続がヘッダを受理し、カスタム設定で PEKK を受けた接続は失敗し、送信側の既定の magic は PEKK になる
+  Scenario: Accept configured connection magic values
+    Given the default tcp-magic is PEKK and AKKA, and another connection is configured with TEST
+    When PEKK or AKKA is received with the default configuration, and TEST or PEKK with the custom configuration
+    Then the 3 connections with configured magic values accept the header, the custom connection receiving PEKK fails, and the sender's default magic is PEKK
 
   @SCN-RFR-002 @EARS-RFR-003 @EARS-RFR-004 @status:reverse-draft
-  シナリオ: 接続ヘッダからレーンを選ぶ
-    前提 接続の magic は設定に合っている
-    もし streamId 1 を受け取り、その接続から長さ 0 のフレームを受信する
-    ならば 制御レーンに空フレームを1件渡し、同じ接続の後続フレームにも同じ streamId を付ける
+  Scenario: Select a lane from the connection header
+    Given the connection magic matches the configuration
+    When the receiver reads streamId 1 followed by a frame of length 0 on that connection
+    Then 1 empty frame is passed to the control lane, and subsequent frames on the same connection are also given the same streamId
 
   @SCN-RFR-003 @EARS-RFR-002 @EARS-RFR-003 @status:reverse-draft
-  シナリオ: 未知の magic と streamId を拒否する
-    前提 設定外の magic または streamId 4 を持つ接続がある
-    もし TCP 入力を処理する
-    ならば 設定外の magic を読んだ時点で失敗する。streamId 4 ではヘッダだけの EOF を正常終了、本体途中の EOF を切断、完成フレームを未知レーンとして区別し、どのレーンにも配送しない
+  Scenario: Reject unknown magic and streamId
+    Given a connection with an unconfigured magic value or streamId 4
+    When processing TCP input
+    Then an unconfigured magic value causes immediate failure when read. For streamId 4, EOF just after the header ends the connection normally, EOF during the body indicates a disconnect, and a complete frame is classified as an unknown lane. No lane receives a frame
 
   @SCN-RFR-004 @EARS-RFR-004 @status:reverse-draft
-  シナリオ: レーン別の最大長を適用する
-    前提 通常レーンと大メッセージレーンは異なる上限を持つ
-    もし 負数、上限ちょうど、上限を1だけ超えた長さを4バイトの長さ欄で受け取る
-    ならば 負数と該当レーンの上限超過を本体の前に拒否し、上限ちょうどの本体は受理する
+  Scenario: Apply lane-specific maximum lengths
+    Given the ordinary lane and the large-message lane have different limits
+    When the receiver reads a negative length, the exact limit, and a length 1 above the limit in the 4-byte length field
+    Then negative lengths and lengths exceeding the relevant lane's maximum are rejected before the body, and a body exactly at the maximum is accepted
 
   @SCN-RFR-005 @EARS-RFR-003 @EARS-RFR-005 @status:reverse-draft
-  シナリオ: 分割入力からフレームを順に渡す
-    前提 大メッセージレーンの長さ欄と本体が複数のチャンクに分かれている
-    もし 長さ 5 の本体と、続く長さ 1 の本体が順にそろう
-    ならば 途中のチャンクは渡さず、長さ 5 と長さ 1 のフレームを同じ streamId で順に渡す
+  Scenario: Pass frames in order from split input
+    Given the large-message lane's length field and body are split across multiple chunks
+    When a body of length 5 and a following body of length 1 become complete in order
+    Then intermediate chunks are not passed, and the length-5 and length-1 frames are passed in order with the same streamId
 
   @SCN-RFR-006 @EARS-RFR-005 @EARS-RFR-006 @status:reverse-draft
-  シナリオ: 未完成の入力を接続終了で解放する
-    前提 空の接続、magic だけを読み切った接続、magic や長さ欄や本体の途中まで読んだ接続がある
-    もし 入力が完了するか、途中で受信をキャンセルする
-    ならば 空の接続と magic だけの接続は正常終了し、途中のデータがある接続では EOF を失敗として扱い、いずれも未完成のフレームを残さない
+  Scenario: Release incomplete input on connection termination
+    Given an empty connection, a connection with only a complete magic value, and connections with a partial magic value, length field, or body
+    When input completes or reception is cancelled partway
+    Then the empty connection and the connection with only the magic value finish normally, EOF with partial data causes failure, and no connection retains an incomplete frame
 
   @SCN-RFR-008 @EARS-RFR-006 @status:reverse-draft
-  シナリオ: EOF までに届いた完全なフレームを受信順に渡す
-    前提 完成した A と、完全な B または B の途中までが同じチャンクにある
-    もし A を渡す前か受け渡し中に入力が終わる
-    ならば 完全な B があれば A、B の順に一度ずつ渡して正常終了する。B の長さ欄か本体が途中なら A を渡してから切り詰めを報告する
+  Scenario: Pass complete frames received before EOF in receive order
+    Given the same chunk contains all of frame A and either all or part of frame B
+    When input ends before A is passed or during its handoff
+    Then if B is complete, the receiver delivers A and B once each in order and finishes normally. If the length field or body of B is incomplete, the receiver delivers A before reporting truncation
 
   @SCN-RFR-007 @EARS-RFR-005 @EARS-RFR-007 @status:reverse-draft
-  シナリオ: 受け渡し中の読み直しを保留する
-    前提 最初のフレームの受け渡しが処理中である
-    もし 受け渡しのコールバックから次の読み取りが要求される
-    ならば 受け渡しが終わるまで次の長さ欄を消費しない
+  Scenario: Defer a read requested during handoff
+    Given handoff of the first frame is in progress
+    When the next read is requested from the handoff callback
+    Then the next length field is not consumed until the handoff ends
 
   @SCN-RFR-009 @EARS-RFR-001 @EARS-RFR-008 @status:reverse-draft
-  シナリオ: レーンの上限を超えた封筒を捨て、次の封筒を送る
-    前提 tcp-magic を ["TEST", "PEKK"] の順に設定し、制御、通常、大容量の各レーンで送信接続を開く
-    もし 上限を超える通常メッセージと上限ちょうどの通常メッセージを順に渡す
-    ならば 超過した 1 通を数え、最初に送る封筒の直前にだけ TEST と1バイトの streamId を接続ヘッダとして書き、以後は受理した封筒を順に送る
+  Scenario: Discard an envelope exceeding the lane limit and send the next envelope
+    Given tcp-magic is configured in the order ["TEST", "PEKK"] and outbound connections are opened on the control, ordinary, and large-message lanes
+    When an ordinary message over the limit and an ordinary message exactly at the limit are submitted in that order
+    Then the sender counts the 1 oversized message, writes TEST and a 1-byte streamId as the connection header only immediately before the first envelope it sends, and sends accepted envelopes in order thereafter
 
   @SCN-RFR-010 @EARS-RFR-001 @EARS-RFR-009 @status:reverse-draft
-  シナリオ: tcp-magic を切り詰めて設定順に重複なく受理する
-    前提 tcp-magic に AKKA と PEKK、または PEKK と AKKA と PEKK、または PEKKO と PEKK と ÄÖ を設定する
-    もし 設定を読み込む
-    ならば 先頭要素の4バイトを送信側の magic とし、各要素の UTF-8 先頭4バイトを設定順に、重複は最初の出現だけ残して受理する
+  Scenario: Truncate tcp-magic and accept it in configuration order without duplicates
+    Given tcp-magic is set to AKKA and PEKK, or PEKK and AKKA and PEKK, or PEKKO and PEKK and ÄÖ
+    When loading the configuration
+    Then the first 4 bytes of the first element become the sender's magic, and the receiver accepts each element's UTF-8 prefix of 4 bytes in configuration order, keeping only the first occurrence of each value
 
   @SCN-RFR-011 @EARS-RFR-010 @status:reverse-draft
-  シナリオ: 空の tcp-magic と4バイトに満たない値を拒否する
-    前提 tcp-magic が空か、PEK のように UTF-8 で4バイトに満たない値を含む
-    もし 設定を読み込む
-    ならば 読み込みは失敗し、4バイトに満たない値ではその値と実際のバイト数を示す
+  Scenario: Reject empty tcp-magic and values shorter than 4 bytes
+    Given tcp-magic is empty or contains a value whose UTF-8 encoding is shorter than 4 bytes, such as PEK
+    When loading the configuration
+    Then loading fails, and for a value shorter than 4 bytes it shows that value and the actual byte count
 
   @SCN-RFR-012 @EARS-RFR-001 @EARS-RFR-009 @status:reverse-draft
-  シナリオ: 既定の tcp-magic は PEKK と AKKA の順になる
-    前提 tcp-magic を設定しない
-    もし 既定の設定を使う
-    ならば 送信側の magic は PEKK になり、受理する magic は PEKK と AKKA をこの順に持ち、設定 ["PEKK", "AKKA"] を読み込んだ結果と一致する
+  Scenario: The default tcp-magic is PEKK then AKKA
+    Given tcp-magic is not configured
+    When using the default configuration
+    Then the sender's magic is PEKK, the accepted magic values are PEKK and AKKA in that order, and the result matches loading ["PEKK", "AKKA"]

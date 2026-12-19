@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0 testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala
 // 150-157 (EventFilter.doMatch) and 332-337 (ErrorFilter.matches), with
 // actor/src/main/scala/org/apache/pekko/event/Logging.scala:765 (a message may

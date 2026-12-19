@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0, LocalReceptionist.scala:163-253 and
 // ReceptionistMessages.scala:75-100, in actor-typed's internal/receptionist package.
 //

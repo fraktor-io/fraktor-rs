@@ -1,3 +1,4 @@
+// spec-kind: impl
 // The delivery of the calling-thread dispatcher to one actor (#259, design
 // docs/design/issue-234-multithread-executor.md, section 11.15), from Pekko
 // v2.0.0's testkit/CallingThreadDispatcher.scala only.

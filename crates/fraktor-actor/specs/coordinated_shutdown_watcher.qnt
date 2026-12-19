@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // CoordinatedShutdown duplicate task re-registration, post-termination
 // extension access, and actor termination watcher tasks (#2097), from
