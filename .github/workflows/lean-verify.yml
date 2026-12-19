@@ -310,6 +310,7 @@ jobs:
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A
       # Draft PR passes with the self-hosted proofs skipped and says so (#640).
+      # Only a pull_request takes the Draft branches (#1880), as lean_verify_gate does.
       - name: Require Lean Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
@@ -318,9 +319,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ format('repos/{0}/pulls/{1}', github.repository, github.event.pull_request.number) }}
           ATTEMPT: ${{ github.run_attempt }}
+          EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
-          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
             if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
               echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
               exit 1
@@ -334,7 +336,7 @@ jobs:
             printf 'Lean change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$DRAFT" == true && "$SHOULD_RUN" == true ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$SHOULD_RUN" == true ]]; then
             if [[ "$VERIFY_RESULT" != skipped ]]; then
               printf 'A Draft run must skip the self-hosted Lean proofs: verify=%s\n' "${VERIFY_RESULT:-<missing>}" >&2
               exit 1

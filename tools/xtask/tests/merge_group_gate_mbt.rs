@@ -673,6 +673,52 @@ fn bash_gate_ok(script: &str, envs: &[(&str, &str)]) -> bool {
   cmd.output().unwrap().status.success()
 }
 
+/// Runs the real Lean Verify Gate script with no tool on `PATH` and returns its exit status and
+/// first stderr line.
+fn lean_gate_run(event: &str, draft: &str, attempt: &str, verify: &str) -> (Option<i32>, Option<String>) {
+  let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
+  let empty = tempfile::tempdir().unwrap();
+  let out = Command::new("/bin/bash")
+    .args(["-e", "-c", &lean])
+    .env("PATH", empty.path())
+    .env("GITHUB_STEP_SUMMARY", "")
+    .env("EVENT", event)
+    .env("DRAFT", draft)
+    .env("ATTEMPT", attempt)
+    .env("CHANGES_RESULT", "success")
+    .env("SHOULD_RUN", "true")
+    .env("VERIFY_RESULT", verify)
+    .output()
+    .unwrap();
+  (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next().map(str::to_owned))
+}
+
+/// Only a pull_request has a Draft, so a stray `DRAFT=true` must not let the real Lean
+/// Verify Gate pass a merge group whose proofs were skipped (#1880).
+#[test]
+fn lean_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
+  let workflow = fs::read_to_string(repo_root().join(".github/workflows/lean-verify.yml")).unwrap();
+  let step = workflow.split_once("- name: Require Lean Verify success").unwrap().1.split_once("run: |").unwrap().0;
+  assert!(
+    step.contains("EVENT: ${{ github.event_name }}"),
+    "the Lean Verify Gate step must pass the event to its script"
+  );
+  assert_eq!(run_cli(&["merge-group-gate", "lean-gate", "merge_group", "true", "success", "true", "skipped"]), "fail");
+  for attempt in ["1", "2"] {
+    assert_eq!(
+      lean_gate_run("merge_group", "true", attempt, "skipped"),
+      (Some(1), Some("Lean proofs required but returned skipped".to_owned())),
+      "attempt {attempt}: the real Lean gate took the Draft branch in a merge group"
+    );
+  }
+  assert_eq!(run_cli(&["merge-group-gate", "lean-gate", "pull_request", "true", "success", "true", "skipped"]), "pass");
+  assert_eq!(
+    lean_gate_run("pull_request", "true", "1", "skipped"),
+    (Some(0), None),
+    "a Draft pull request must still pass with the Lean proofs skipped"
+  );
+}
+
 #[test]
 fn real_workflow_gate_scripts_match_domain() {
   let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
@@ -705,6 +751,7 @@ fn real_workflow_gate_scripts_match_domain() {
     ("FULL_RESULT", "skipped"),
   ],));
   assert!(bash_gate_ok(&lean, &[
+    ("EVENT", "merge_group"),
     ("DRAFT", "false"),
     ("ATTEMPT", "1"),
     ("CHANGES_RESULT", "success"),
