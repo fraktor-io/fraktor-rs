@@ -21,22 +21,33 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::delivery::DeliveryWindow]
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 22:0-27:1
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 22:0-30:1
     Visibility: public -/
 structure delivery.DeliveryWindow where
   confirmed : Std.U64
   through : Std.U64
+  first : Std.U64
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::open]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 35:2-37:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 38:2-40:3
     Visibility: public -/
 def delivery.DeliveryWindow.open
   (size : Std.U32) : Result delivery.DeliveryWindow := do
   let i ← lift (UScalar.cast .U64 size)
-  ok { confirmed := 0#u64, through := i }
+  ok { confirmed := 0#u64, through := i, first := 1#u64 }
+
+/-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::open_at]:
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 44:2-46:3
+    Visibility: public -/
+def delivery.DeliveryWindow.open_at
+  (first : Std.U64) (size : Std.U32) : Result delivery.DeliveryWindow := do
+  let i ← lift (core.num.U64.saturating_sub first 1#u64)
+  let i1 ← lift (UScalar.cast .U64 size)
+  let i2 ← lift (core.num.U64.saturating_add i i1)
+  ok { confirmed := 0#u64, through := i2, first }
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::next]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 41:2-47:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 50:2-56:3
     Visibility: public -/
 def delivery.DeliveryWindow.next
   (self : delivery.DeliveryWindow) (sent : Std.U64) :
@@ -48,7 +59,7 @@ def delivery.DeliveryWindow.next
   else ok none
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::confirm]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 52:2-61:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 61:2-70:3
     Visibility: public -/
 def delivery.DeliveryWindow.confirm
   (self : delivery.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
@@ -56,20 +67,48 @@ def delivery.DeliveryWindow.confirm
   := do
   let i ← size / 2#u32
   let half ← lift (UScalar.cast .U64 i)
-  if seq <= self.through
+  if seq = self.first
   then
-    let i1 ← self.through - seq
-    if i1 = half
+    if seq <= self.through
+    then ok { self with confirmed := seq }
+    else
+      if seq <= self.through
+      then
+        let i1 ← self.through - seq
+        if i1 = half
+        then
+          let i2 ← lift (UScalar.cast .U64 size)
+          let i3 ← i2 - half
+          let i4 ← lift (core.num.U64.saturating_add self.through i3)
+          ok { self with confirmed := seq, through := i4 }
+        else ok self
+      else ok self
+  else
+    if seq <= self.through
     then
-      let i2 ← lift (UScalar.cast .U64 size)
-      let i3 ← i2 - half
-      let i4 ← lift (core.num.U64.saturating_add self.through i3)
-      ok { confirmed := seq, through := i4 }
-    else if seq = 1#u64
-         then ok { self with confirmed := seq }
-         else ok self
-  else if seq = 1#u64
-       then ok { self with confirmed := seq }
-       else ok self
+      let i1 ← self.through - seq
+      if i1 = half
+      then
+        let i2 ← lift (UScalar.cast .U64 size)
+        let i3 ← i2 - half
+        let i4 ← lift (core.num.U64.saturating_add self.through i3)
+        ok { self with confirmed := seq, through := i4 }
+      else ok self
+    else ok self
+
+/-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::apply_request]:
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 75:2-79:3
+    Visibility: public -/
+def delivery.DeliveryWindow.apply_request
+  (self : delivery.DeliveryWindow) (request : delivery.DeliveryWindow) :
+  Result delivery.DeliveryWindow
+  := do
+  let confirmed ←
+    if request.confirmed > self.confirmed
+    then ok request.confirmed
+    else ok self.confirmed
+  if request.through > self.through
+  then ok { request with confirmed }
+  else ok { self with confirmed, first := request.first }
 
 end fraktor_actor_typed_domain

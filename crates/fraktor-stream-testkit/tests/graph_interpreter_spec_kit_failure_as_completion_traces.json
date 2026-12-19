@@ -1,0 +1,3 @@
+{
+"failWhilePulledTest":[{"action":"init","events":[],"pulled":false,"upstream":"open","downstream":"open"},{"action":"requestDownstream","events":[{"kind":"RequestOne","label":"upstream","value":0}],"pulled":true,"upstream":"open","downstream":"open"},{"action":"failUpstream","events":[{"kind":"OnError","label":"downstream","value":0}],"pulled":false,"upstream":"completed","downstream":"open"}]
+}

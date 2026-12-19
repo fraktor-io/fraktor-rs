@@ -992,9 +992,28 @@
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
   },
-  "logging-filter-stdout-marker-pending": {
-    "exclude": "pending-issue:#1160",
-    "reason": "No evidence profile maps to the level and marker decisions of LoggingFilter, the factory of LoggingFilterSetup, the standard-output line format of StdOutLogger, or the marked events LogMarkerAdapter publishes. #1160 maps the existing stdout-logger and tracing-logger-marker replays where they drive these operations and adds PBT or MBT evidence for the rest."
+  "log-marker-adapter-info": {
+    "mbt": [
+      "logging-filter-marker",
+      "tracing-logger-marker"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/logging_filter_marker.qnt#invariant",
+      "crates/fraktor-actor/specs/tracing_logger_marker.qnt#invariant"
+    ],
+    "scope": "LogMarkerAdapter::info publishes an Info event with the marker attached exactly when the default filter enables Info, and the tracing logger turns the marker's name and properties into fields. The logging-filter-marker MBT drives it at several stream levels; the tracing-logger-marker MBT drives it on the enabled path through TracingLogger."
+  },
+  "logging-filter-marker": {
+    "mbt": [
+      "logging-filter-marker"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/logging_filter_property_test.rs#logging_filter_enables_a_level_exactly_when_pekko_does"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/logging_filter_marker.qnt#invariant"
+    ],
+    "scope": "The LoggingFilter level decisions, with and without a marker, of the DefaultLoggingFilter that a LoggingFilterSetup builds once with the system's event stream and that the system then asks: a level is enabled exactly when it is at most the stream's level, whatever the log class, source, and marker, and Off enables none. LogMarkerAdapter::info_with_args and LogMarkerAdapter::error publish one event with the marker attached exactly when the default filter enables the level. The logging-filter-marker MBT replays logging_filter_marker.qnt on a real actor system, and its negative control rejects an off-by-one level, an ignored setup, an unfiltered info, and an error without its marker. A fixed-seed PBT draws stream levels, log classes, sources, and markers and compares all eight methods of the system's filter and of a DefaultLoggingFilter with Pekko's DefaultLoggingFilter."
   },
   "message-adaption-failure": {
     "mbt": [
@@ -1101,6 +1120,10 @@
     ],
     "scope": "サイズ変更後の提案値を設定上の下限と上限の範囲に収める。"
   },
+  "optimal-resizer-default-exploration": {
+    "exclude": "pending-issue:#1728",
+    "reason": "The optimal-resizer-stop-exploring replay checks the ten constructor defaults and replays only resizes whose outcome needs no random draw: the initial resize, the action interval boundary, an optimize clamped at the upper bound, and a downsize, with exploration stopped whenever the performance log is non-empty. The default explore branch at explorationProbability 0.4 is not verified, because resize draws its rolls from the host's random source and the resizer has no way to inject one."
+  },
   "optimal-resizer-downsize": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#should_downsize_refines",
@@ -1147,6 +1170,13 @@
     ],
     "scope": "連続して全 routee が利用中で、正の処理件数を測れた観測だけを性能ログの候補にする。"
   },
+  "optimal-resizer-stop-exploring": {
+    "mbt": [
+      "optimal-resizer-stop-exploring"
+    ],
+    "scope": "set_stop_exploring under a manual clock and a seeded performance log in a real pool. With explorationProbability 1 and chanceOfScalingDownWhenFull 1, resizes optimize while the flag is set, explore one routee down once it is cleared, and optimize again when it is set again. The probabilistic explore branch is not replayed: a probability strictly between 0 and 1 draws from the host's random source (#1728)."
+  },
+
   "optimal-resizer-streak": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_clears_when_full",
@@ -1160,10 +1190,6 @@
       "optimal-size-exploring-resizer"
     ],
     "scope": "The configured resizer uses a manual clock and seeded performance samples for optimization and restores its previous record when the initial resize fails."
-  },
-  "optimal-resizer-test-inputs": {
-    "exclude": "pending-issue:#1472",
-    "reason": "The replay supplies explicit settings and never toggles exploration. Constructor defaults and set_stop_exploring still need coverage."
   },
   "optimal-resizer-time": {
     "lean": [
@@ -1183,8 +1209,13 @@
     "scope": "Issue consecutive delivery ids under the unconfirmed cap and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
   "persistence-durable-state-port": {
-    "exclude": "pending-issue:#943",
-    "reason": "Sans-IO durable state store plugin SPI contract; optimistic revision CAS and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#943) and Plugin TCK (#944)."
+    "mbt": [
+      "persistence-state-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_state_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry calls preserve state records, tags, revision conflicts, checked and unchecked deletion and tombstone revisions through the kernel driver. A controlled store supplies the revision policy."
   },
   "persistence-durable-state-revision": {
     "lean": [
@@ -1232,7 +1263,7 @@
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
-    "reason": "Durable state and read journal callback dispatch await kernel integration (#942). Journal and snapshot store lookup have separate replay coverage."
+    "reason": "Plugin identifier validation and default ID selection await kernel integration (#942). Each storage lookup has separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -1252,8 +1283,13 @@
     "scope": "Drive concrete futures through pending polls, repeated or late wakes, shutdown, timeout and a single terminal result on a synchronous worker."
   },
   "persistence-read-journal-port": {
-    "exclude": "pending-issue:#951",
-    "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
+    "mbt": [
+      "persistence-read-journal-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry reads preserve bounded ranges, exclusive tag and change offsets, sorted ID pages, invalid offsets and cancellation through the kernel driver. The test plugin supplies the rows. Stream behavior is separate."
   },
   "persistence-recovery": {
     "lean": [
@@ -2093,6 +2129,13 @@
     ],
     "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
   },
+  "std-out-logger-format": {
+    "pbt": [
+      "crates/fraktor-actor/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",
+      "crates/fraktor-actor/tests/std_out_logger_property_test.rs#std_out_logger_level_methods_print_their_own_tag_and_timestamp_follows_the_zone"
+    ],
+    "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error a cause in the NoStackTrace form that docs/pekko-differences/304-stdout-logger-cause.yaml records. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
+  },
   "std-scaled-dispatcher-factories": {
     "pbt": [
       "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
@@ -2708,7 +2751,16 @@
     "quint": [
       "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt#invariant"
     ],
-    "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
+    "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
+  },
+  "stream-graph-seq-sink": {
+    "mbt": [
+      "stream-graph-seq-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt#invariant"
+    ],
+    "scope": "GraphSeqSink and its clone materialize independent results. Each requests an element on startup and after each push, preserves input order and retains its own terminal outcome and prefix after completion or failure."
   },
   "stream-graph-terminal-source": {
     "mbt": [
@@ -3819,11 +3871,17 @@
       "tools/lean/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
       "tools/lean/TypedDelivery/Proofs.lean#initial_request",
       "tools/lean/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
-      "tools/lean/TypedDelivery/Proofs.lean#half_window_renews_demand"
+      "tools/lean/TypedDelivery/Proofs.lean#half_window_renews_demand",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
+      "tools/lean/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
+      "tools/lean/TypedDelivery/Proofs.lean#request_advances_confirmation"
     ],
     "mbt": ["typed-delivery"],
     "quint": ["crates/fraktor-actor-typed/specs/typed_delivery.qnt#invariant"],
-    "scope": "Register a local producer and consumer, fill a bounded window, and observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation."
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, and replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence."
   },
   "typed-pubsub-topic": {
     "mbt": [
@@ -4105,6 +4163,8 @@
     "quint": [
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidStateFollowsPeerAndQuarantine",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessStatusIsHarmless",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedPredicateFollowsQuarantine",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessPredicateFollowsHarmless",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",

@@ -16,24 +16,33 @@
 
 //! Cumulative demand and acknowledgements for a single local producer.
 
-/// Highest sequence accepted by the consumer and the last acknowledgement
-/// advertised to the producer. Before the first delivery only sequence one is allowed.
+/// Highest sequence requested from the producer and the last acknowledgement
+/// advertised to it. Before the first delivery only sequence one is allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeliveryWindow {
   /// Last sequence confirmed to the producer.
   pub confirmed: u64,
   /// Inclusive upper bound on the producer's sequence numbers.
   pub through: u64,
+  /// First sequence of the current consumer session. A restarted consumer starts at
+  /// the first unconfirmed sequence instead of one.
+  pub first: u64,
 }
 
 impl DeliveryWindow {
   /// The producer may send one initial message before receiving a request.
-  pub const INITIAL: Self = Self { confirmed: 0, through: 1 };
+  pub const INITIAL: Self = Self { confirmed: 0, through: 1, first: 1 };
 
   /// Opens the configured window when the consumer receives the first message.
   #[must_use]
   pub const fn open(size: u32) -> Self {
-    Self { confirmed: 0, through: size as u64 }
+    Self { confirmed: 0, through: size as u64, first: 1 }
+  }
+
+  /// Opens the configured window for a restarted consumer whose first unconfirmed sequence is `first`.
+  #[must_use]
+  pub const fn open_at(first: u64, size: u32) -> Self {
+    Self { confirmed: 0, through: first.saturating_sub(1).saturating_add(size as u64), first }
   }
 
   /// Returns the next sequence only while demand remains.
@@ -51,12 +60,21 @@ impl DeliveryWindow {
   #[must_use]
   pub const fn confirm(self, seq: u64, size: u32) -> Self {
     let half = (size / 2) as u64;
-    if seq <= self.through && self.through - seq == half {
-      Self { confirmed: seq, through: self.through.saturating_add(size as u64 - half) }
-    } else if seq == 1 {
-      Self { confirmed: seq, through: self.through }
+    if seq == self.first && seq <= self.through {
+      Self { confirmed: seq, through: self.through, first: self.first }
+    } else if seq <= self.through && self.through - seq == half {
+      Self { confirmed: seq, through: self.through.saturating_add(size as u64 - half), first: self.first }
     } else {
       self
     }
+  }
+
+  /// Applies a consumer request, keeping the highest confirmation and the highest
+  /// requested limit, so a late request from a replaced consumer never lowers demand.
+  #[must_use]
+  pub const fn apply_request(self, request: Self) -> Self {
+    let confirmed = if request.confirmed > self.confirmed { request.confirmed } else { self.confirmed };
+    let through = if request.through > self.through { request.through } else { self.through };
+    Self { confirmed, through, first: request.first }
   }
 }

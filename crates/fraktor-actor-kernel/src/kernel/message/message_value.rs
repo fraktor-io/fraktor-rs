@@ -253,52 +253,64 @@ impl Message {
     if (**self.payload).has_display() {
       return format!("{}", DisplayAdapter(&**self.payload));
     }
+    self.primitive_display_text().unwrap_or_else(|| self.payload_type_name().to_string())
+  }
+
+  fn primitive_display_text(&self) -> Option<String> {
+    self
+      .text_display_text()
+      .or_else(|| self.signed_integer_display_text())
+      .or_else(|| self.unsigned_integer_display_text())
+      .or_else(|| self.boolean_display_text())
+  }
+
+  fn text_display_text(&self) -> Option<String> {
     if let Some(text) = self.downcast_ref::<&'static str>() {
-      return (*text).to_string();
+      return Some((*text).to_string());
     }
-    if let Some(text) = self.downcast_ref::<String>() {
-      return text.clone();
-    }
+    self.downcast_ref::<String>().cloned()
+  }
+
+  fn signed_integer_display_text(&self) -> Option<String> {
     if let Some(value) = self.downcast_ref::<i32>() {
-      return value.to_string();
+      return Some(value.to_string());
     }
     if let Some(value) = self.downcast_ref::<i64>() {
-      return value.to_string();
-    }
-    if let Some(value) = self.downcast_ref::<u32>() {
-      return value.to_string();
-    }
-    if let Some(value) = self.downcast_ref::<u64>() {
-      return value.to_string();
+      return Some(value.to_string());
     }
     if let Some(value) = self.downcast_ref::<i8>() {
-      return value.to_string();
+      return Some(value.to_string());
     }
     if let Some(value) = self.downcast_ref::<i16>() {
-      return value.to_string();
-    }
-    if let Some(value) = self.downcast_ref::<u8>() {
-      return value.to_string();
-    }
-    if let Some(value) = self.downcast_ref::<u16>() {
-      return value.to_string();
+      return Some(value.to_string());
     }
     if let Some(value) = self.downcast_ref::<i128>() {
-      return value.to_string();
+      return Some(value.to_string());
+    }
+    self.downcast_ref::<isize>().map(ToString::to_string)
+  }
+
+  fn unsigned_integer_display_text(&self) -> Option<String> {
+    if let Some(value) = self.downcast_ref::<u32>() {
+      return Some(value.to_string());
+    }
+    if let Some(value) = self.downcast_ref::<u64>() {
+      return Some(value.to_string());
+    }
+    if let Some(value) = self.downcast_ref::<u8>() {
+      return Some(value.to_string());
+    }
+    if let Some(value) = self.downcast_ref::<u16>() {
+      return Some(value.to_string());
     }
     if let Some(value) = self.downcast_ref::<u128>() {
-      return value.to_string();
+      return Some(value.to_string());
     }
-    if let Some(value) = self.downcast_ref::<isize>() {
-      return value.to_string();
-    }
-    if let Some(value) = self.downcast_ref::<usize>() {
-      return value.to_string();
-    }
-    if let Some(value) = self.downcast_ref::<bool>() {
-      return value.to_string();
-    }
-    self.payload_type_name().to_string()
+    self.downcast_ref::<usize>().map(ToString::to_string)
+  }
+
+  fn boolean_display_text(&self) -> Option<String> {
+    self.downcast_ref::<bool>().map(ToString::to_string)
   }
 
   /// Returns the payload as the given type, or `None` if it has another type.

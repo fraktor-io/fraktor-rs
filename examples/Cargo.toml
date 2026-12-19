@@ -11,6 +11,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "no_std_minimal_test"
+path = "tests/no_std_minimal_test.rs"
+
+[[test]]
 name = "typed_aggregator_test"
 path = "tests/typed_aggregator_test.rs"
 

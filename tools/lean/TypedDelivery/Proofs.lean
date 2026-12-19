@@ -1,8 +1,12 @@
 import TypedDelivery.Generated
 
 /-! Demand and confirmation boundaries of the extracted DeliveryWindow.
-The four-slot examples follow typed_delivery.qnt and the twenty-slot
-examples cover the window used by ReliableDeliverySpec. -/
+Translated from `crates/fraktor-actor-typed/specs/typed_delivery.qnt`
+(actions `send`, `confirm`, `restart` and `replaced`; invariant `invariant`).
+The four-slot examples follow the Quint model and the twenty-slot
+examples cover the window used by ReliableDeliverySpec. A replacement
+consumer opens its window at the first unconfirmed sequence, and the
+producer keeps the highest requested limit from any consumer. -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery
@@ -37,16 +41,6 @@ private theorem div_u32_20_2 : (20#u32 / 2#u32 : Result U32) = ok 10#u32 := by
   have hq2 : q = 10#u32 := UScalar.eq_of_val_eq (by rw [hval]; decide)
   rw [hq, hq2]
 
-private theorem sub_u64_4_1 : (4#u64 - 1#u64 : Result U64) = ok 3#u64 := by
-  change UScalar.sub 4#u64 1#u64 = ok 3#u64
-  unfold UScalar.sub
-  have hnot : ¬ (4#u64).val < (1#u64).val := by decide
-  simp only [hnot, ↓reduceIte]
-  apply congrArg ok
-  apply UScalar.eq_of_val_eq
-  simp only [UScalar.val, BitVec.toNat_ofNat]
-  norm_num
-
 private theorem sub_u64_4_2 : (4#u64 - 2#u64 : Result U64) = ok 2#u64 := by
   change UScalar.sub 4#u64 2#u64 = ok 2#u64
   unfold UScalar.sub
@@ -77,6 +71,26 @@ private theorem sub_u64_20_10 : (20#u64 - 10#u64 : Result U64) = ok 10#u64 := by
   simp only [UScalar.val, BitVec.toNat_ofNat]
   norm_num
 
+private theorem sub_u64_60_42 : (60#u64 - 42#u64 : Result U64) = ok 18#u64 := by
+  change UScalar.sub 60#u64 42#u64 = ok 18#u64
+  unfold UScalar.sub
+  have hnot : ¬ (60#u64).val < (42#u64).val := by decide
+  simp only [hnot, ↓reduceIte]
+  apply congrArg ok
+  apply UScalar.eq_of_val_eq
+  simp only [UScalar.val, BitVec.toNat_ofNat]
+  norm_num
+
+private theorem sub_u64_60_50 : (60#u64 - 50#u64 : Result U64) = ok 10#u64 := by
+  change UScalar.sub 60#u64 50#u64 = ok 10#u64
+  unfold UScalar.sub
+  have hnot : ¬ (60#u64).val < (50#u64).val := by decide
+  simp only [hnot, ↓reduceIte]
+  apply congrArg ok
+  apply UScalar.eq_of_val_eq
+  simp only [UScalar.val, BitVec.toNat_ofNat]
+  norm_num
+
 private theorem sat_add_4_2 : core.num.U64.saturating_add 4#u64 2#u64 = 6#u64 := by
   apply UScalar.eq_of_val_eq
   have hm : UScalar.max UScalarTy.U64 = 2 ^ 64 - 1 := by simp [U64.max_eq]
@@ -91,40 +105,103 @@ private theorem sat_add_20_10 : core.num.U64.saturating_add 20#u64 10#u64 = 30#u
   rw [hm]
   norm_num
 
+private theorem sat_sub_41_1 : core.num.U64.saturating_sub 41#u64 1#u64 = 40#u64 := by
+  apply UScalar.eq_of_val_eq
+  simp only [UScalar.val, core.num.U64.saturating_sub, UScalar.saturating_sub, BitVec.toNat_ofNat]
+  norm_num
+
+private theorem sat_add_40_20 : core.num.U64.saturating_add 40#u64 20#u64 = 60#u64 := by
+  apply UScalar.eq_of_val_eq
+  have hm : UScalar.max UScalarTy.U64 = 2 ^ 64 - 1 := by simp [U64.max_eq]
+  simp only [UScalar.val, core.num.U64.saturating_add, UScalar.saturating_add, BitVec.toNat_ofNat]
+  rw [hm]
+  norm_num
+
+private theorem sat_add_60_10 : core.num.U64.saturating_add 60#u64 10#u64 = 70#u64 := by
+  apply UScalar.eq_of_val_eq
+  have hm : UScalar.max UScalarTy.U64 = 2 ^ 64 - 1 := by simp [U64.max_eq]
+  simp only [UScalar.val, core.num.U64.saturating_add, UScalar.saturating_add, BitVec.toNat_ofNat]
+  rw [hm]
+  norm_num
+
 theorem exhausted_has_no_demand (w : DeliveryWindow) (sent : U64)
     (h : ¬ sent < w.through) :
     w.next sent = ok none := by
   simp [DeliveryWindow.next, h]
 
 theorem initial_request :
-    DeliveryWindow.next ⟨0#u64, 1#u64⟩ 0#u64 = ok (some 1#u64) := by
+    DeliveryWindow.next ⟨0#u64, 1#u64, 1#u64⟩ 0#u64 = ok (some 1#u64) := by
   unfold DeliveryWindow.next
   have hlt : (0#u64 : U64) < 1#u64 := by decide
   simp [hlt, add_zero_one, bind_ok]
 
 theorem first_delivery_opens_window :
-    DeliveryWindow.open 4#u32 = ok ⟨0#u64, 4#u64⟩ := by
+    DeliveryWindow.open 4#u32 = ok ⟨0#u64, 4#u64, 1#u64⟩ := by
   unfold DeliveryWindow.open
   simp [lift, bind_ok, cast_u64_4]
 
 theorem first_confirmation_preserves_limit :
-    DeliveryWindow.confirm ⟨0#u64, 4#u64⟩ 1#u64 4#u32 = ok ⟨1#u64, 4#u64⟩ := by
+    DeliveryWindow.confirm ⟨0#u64, 4#u64, 1#u64⟩ 1#u64 4#u32 = ok ⟨1#u64, 4#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
-  simp [lift, bind_ok, div_u32_4_2, cast_u64_2, sub_u64_4_1]
+  simp [lift, bind_ok, div_u32_4_2]
 
 theorem half_window_renews_demand :
-    DeliveryWindow.confirm ⟨1#u64, 4#u64⟩ 2#u64 4#u32 = ok ⟨2#u64, 6#u64⟩ := by
+    DeliveryWindow.confirm ⟨1#u64, 4#u64, 1#u64⟩ 2#u64 4#u32 = ok ⟨2#u64, 6#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
   simp [lift, bind_ok, div_u32_4_2, cast_u64_2, cast_u64_4, sub_u64_4_2, sat_add_4_2]
 
 theorem before_half_no_renewal :
-    DeliveryWindow.confirm ⟨1#u64, 20#u64⟩ 9#u64 20#u32 = ok ⟨1#u64, 20#u64⟩ := by
+    DeliveryWindow.confirm ⟨1#u64, 20#u64, 1#u64⟩ 9#u64 20#u32 = ok ⟨1#u64, 20#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
   simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_20_9]
 
 theorem tenth_confirmation_extends_to_thirty :
-    DeliveryWindow.confirm ⟨1#u64, 20#u64⟩ 10#u64 20#u32 = ok ⟨10#u64, 30#u64⟩ := by
+    DeliveryWindow.confirm ⟨1#u64, 20#u64, 1#u64⟩ 10#u64 20#u32 = ok ⟨10#u64, 30#u64, 1#u64⟩ := by
   unfold DeliveryWindow.confirm
   simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_20_10, sat_add_20_10]
+
+theorem restarted_window_opens_at_first_unconfirmed :
+    DeliveryWindow.open_at 41#u64 20#u32 = ok ⟨0#u64, 60#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.open_at
+  simp [lift, bind_ok, cast_u64_20, sat_sub_41_1, sat_add_40_20]
+
+theorem restarted_first_confirmation_acknowledges :
+    DeliveryWindow.confirm ⟨0#u64, 60#u64, 41#u64⟩ 41#u64 20#u32 = ok ⟨41#u64, 60#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.confirm
+  simp [lift, bind_ok, div_u32_20_2]
+
+theorem restarted_next_confirmation_preserves_limit :
+    DeliveryWindow.confirm ⟨41#u64, 60#u64, 41#u64⟩ 42#u64 20#u32 = ok ⟨41#u64, 60#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.confirm
+  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, sub_u64_60_42]
+
+theorem restarted_half_window_renews_demand :
+    DeliveryWindow.confirm ⟨41#u64, 60#u64, 41#u64⟩ 50#u64 20#u32 = ok ⟨50#u64, 70#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.confirm
+  simp [lift, bind_ok, div_u32_20_2, cast_u64_10, cast_u64_20, sub_u64_60_50, sub_u64_20_10, sat_add_60_10]
+
+theorem request_keeps_latest_confirmation :
+    DeliveryWindow.apply_request ⟨40#u64, 60#u64, 1#u64⟩ ⟨0#u64, 60#u64, 41#u64⟩ =
+      ok ⟨40#u64, 60#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.apply_request
+  simp
+
+theorem request_advances_confirmation :
+    DeliveryWindow.apply_request ⟨40#u64, 60#u64, 1#u64⟩ ⟨41#u64, 60#u64, 41#u64⟩ =
+      ok ⟨41#u64, 60#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.apply_request
+  simp
+
+theorem late_request_raises_limit :
+    DeliveryWindow.apply_request ⟨1#u64, 5#u64, 2#u64⟩ ⟨2#u64, 6#u64, 1#u64⟩ =
+      ok ⟨2#u64, 6#u64, 1#u64⟩ := by
+  unfold DeliveryWindow.apply_request
+  simp
+
+theorem lower_request_keeps_limit :
+    DeliveryWindow.apply_request ⟨2#u64, 6#u64, 1#u64⟩ ⟨1#u64, 5#u64, 2#u64⟩ =
+      ok ⟨2#u64, 6#u64, 2#u64⟩ := by
+  unfold DeliveryWindow.apply_request
+  simp
 
 end TypedDelivery.Proofs

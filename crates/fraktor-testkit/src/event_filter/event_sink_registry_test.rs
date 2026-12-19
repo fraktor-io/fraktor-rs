@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use fraktor_actor_kernel::kernel::actor::logging::{empty_mdc, Mdc};
 use fraktor_actor_kernel::kernel::actor::Props;
 
 use super::*;
@@ -33,5 +34,78 @@ fn testkit_dead_letter_warning_uses_recipient_log_class() {
       registry.unfiltered_dead_letter_warning(&letter, DeadLetterKind::WithoutSender, CountSource::Sink).unwrap();
     assert_eq!(warning.log_source(), recipient.path().to_string());
     assert_eq!(warning.log_class(), log_class);
+  }
+}
+
+#[test]
+fn testkit_event_output_keeps_level_marker_mdc_message_and_error_cause() {
+  let error = FormattedEvent {
+    level: LogLevel::Error,
+    marker: Some("AUDIT"),
+    mdc: Mdc::from([("requestId".into(), 7_i32.into()), ("user".into(), "alice".into())]),
+    message: Some("request failed"),
+    cause_name: Some("DiagnosticCause"),
+    cause_message: Some("permission denied"),
+  };
+  let mut output = String::new();
+  EventSinkRegistry::format_event(&error, &mut output).unwrap();
+  assert_eq!(
+    output,
+    "[ERROR] [AUDIT] [sample][requestId:7][user:alice] request failed\nDiagnosticCause: permission denied"
+  );
+
+  let warning = FormattedEvent {
+    level: LogLevel::Warning,
+    marker: None,
+    mdc: empty_mdc(),
+    message: None,
+    cause_name: Some("IgnoredCause"),
+    cause_message: Some("ignored"),
+  };
+  let mut output = String::new();
+  EventSinkRegistry::format_event(&warning, &mut output).unwrap();
+  assert_eq!(output, "[WARN] [sample] null");
+}
+
+struct FormattedEvent {
+  level: LogLevel,
+  marker: Option<&'static str>,
+  mdc: Mdc,
+  message: Option<&'static str>,
+  cause_name: Option<&'static str>,
+  cause_message: Option<&'static str>,
+}
+
+impl LogEvent for FormattedEvent {
+  fn level(&self) -> LogLevel {
+    self.level
+  }
+
+  fn log_source(&self) -> &str {
+    "sample"
+  }
+
+  fn log_class(&self) -> i32 {
+    0
+  }
+
+  fn message(&self) -> Option<&str> {
+    self.message
+  }
+
+  fn mdc(&self) -> &Mdc {
+    &self.mdc
+  }
+
+  fn marker_name(&self) -> Option<&str> {
+    self.marker
+  }
+
+  fn cause_name(&self) -> Option<&str> {
+    self.cause_name
+  }
+
+  fn cause_message(&self) -> Option<&str> {
+    self.cause_message
   }
 }

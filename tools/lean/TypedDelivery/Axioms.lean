@@ -7,3 +7,11 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.half_window_renews_demand
 #print axioms TypedDelivery.Proofs.before_half_no_renewal
 #print axioms TypedDelivery.Proofs.tenth_confirmation_extends_to_thirty
+#print axioms TypedDelivery.Proofs.restarted_window_opens_at_first_unconfirmed
+#print axioms TypedDelivery.Proofs.restarted_first_confirmation_acknowledges
+#print axioms TypedDelivery.Proofs.restarted_next_confirmation_preserves_limit
+#print axioms TypedDelivery.Proofs.restarted_half_window_renews_demand
+#print axioms TypedDelivery.Proofs.request_keeps_latest_confirmation
+#print axioms TypedDelivery.Proofs.request_advances_confirmation
+#print axioms TypedDelivery.Proofs.late_request_raises_limit
+#print axioms TypedDelivery.Proofs.lower_request_keeps_limit
