@@ -188,6 +188,7 @@ class PrReadinessTriggers(unittest.TestCase):
                 "workflow_run": {"workflows": [self.signal["name"]], "types": ["completed"]},
                 "push": {"branches": ["main"]},
                 "schedule": [{"cron": "*/5 * * * *"}],
+                "merge_group": {"types": ["checks_requested"]},
             },
         )
 
