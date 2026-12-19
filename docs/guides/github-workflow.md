@@ -126,6 +126,8 @@ The `main merge queue` ruleset (`29422058`) can be enabled or disabled without c
 - **Disabled (current default):** the required checks run on the `pull_request` event, including `ready_for_review`; `PR readiness` is published on PR heads by the five-minute reconcile sweep. Auto-merge or the merge button lands the PR directly once the checks pass.
 - **Enabled:** each `merge_group` entry runs the same required checks on the queue's tree (`main` plus the queued PRs). `Main PR CI` provides `Fraktor CI Gate` and the three `Run CI` checks, `Lean Verify` provides `Lean Verify Gate`, and the `merge_group` job of `pr-readiness.yml` publishes `PR readiness` on `merge_group.head_sha`. `Main PR CI` skips `quint-parts` and `quint` on `merge_group` (#959); PR runs still run the MBT part, and the hourly run on `main` runs the full Quint suite. Docs CI, Bug PR MBT, Requirements trace, PR readiness tests, and Merge Group Sweep also run on `merge_group`.
 
+Do not enable the ruleset until [Issue #1811](https://github.com/fraktor-io/fraktor-rs/issues/1811) is fixed. `PR readiness` is written on a merge group head once, when the entry is created, and no later run refreshes it, so a review thread opened or a conflict found while the PR waits in the queue does not block the merge.
+
 Branch protection does not require an up-to-date branch. Merge `main` into the PR branch only to resolve a conflict or fix a check failure caused by a change on `main`.
 
 1. Run `git fetch origin main` and then `git merge-tree --write-tree origin/main HEAD` to check for conflicts.
