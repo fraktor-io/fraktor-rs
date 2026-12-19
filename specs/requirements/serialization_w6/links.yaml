@@ -34,7 +34,7 @@ scenarios:
     quint_runs: [noWaitReadyTest, noWaitPendingTest]
     quint_invariants: [noFabricatedValue, noWaitBuildNeverParks, droppedFutureStaysUnfinished]
     quint_actions: [callSync, pollOnce]
-    mbt_replays: [mbt-replays/async-serializer-sync-call.json]
+    mbt_replays: [mbt-replays/async-serializer-sync-call-without-blocking-waits.json]
 negative_control_runs:
   waitPendingTest:
     ears_ids: [EARS-ASER-002, EARS-ASER-003]
@@ -43,7 +43,7 @@ negative_control_runs:
   noWaitPendingTest:
     ears_ids: [EARS-ASER-002, EARS-ASER-004]
     breaks: [oneWarningPerCall, noFabricatedValue]
-    mbt_replays: [mbt-replays/async-serializer-sync-call-mutants.json]
+    mbt_replays: [mbt-replays/async-serializer-sync-call-without-blocking-waits-mutants.json]
 gaps:
   - id: GAP-ASER-STATELESS
     issue: '#65'

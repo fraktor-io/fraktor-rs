@@ -1,0 +1,28 @@
+{
+  "spec": "crates/fraktor-actor/specs/async_serializer_sync_call.qnt",
+  "source": "crates/fraktor-actor-kernel/tests/async_serializer_sync_call_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/serialization/async_delegating_serializer.rs",
+    "crates/fraktor-actor-kernel/src/kernel/serialization/serialization_value.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "async-serializer-sync-call-without-blocking-waits-mutants"
+  ],
+  "package": "fraktor-actor-kernel",
+  "target": "async_serializer_sync_call_mbt_test",
+  "test": "async_serializer_sync_call_replays_runs_without_waiting",
+  "excluded_runs": {
+    "waitReadyTest": "初めに待てる構成（kernel の blocking-api あり）を選ぶ run。async-serializer-sync-call が再生する",
+    "waitPendingTest": "初めに待てる構成（kernel の blocking-api あり）を選ぶ run。async-serializer-sync-call が再生する",
+    "waitFailureTest": "初めに待てる構成（kernel の blocking-api あり）を選ぶ run。async-serializer-sync-call が再生する",
+    "roundTripTest": "初めに待てる構成（kernel の blocking-api あり）を選ぶ run。async-serializer-sync-call が再生する"
+  },
+  "job": "check",
+  "step": "cargo test (kernel without blocking waits)",
+  "fixture": "crates/fraktor-actor/tests/async_serializer_sync_call_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

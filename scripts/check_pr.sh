@@ -628,6 +628,9 @@ if in_scope fraktor-actor; then
   mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract
   mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
 fi
+if in_scope fraktor-actor-kernel; then
+  mbt_run check "cargo test (kernel without blocking waits)" cargo test -j "$jobs" --locked -p fraktor-actor-kernel --test async_serializer_sync_call_mbt_test
+fi
 cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows

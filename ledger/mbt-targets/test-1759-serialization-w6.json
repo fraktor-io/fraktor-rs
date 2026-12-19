@@ -8,9 +8,9 @@
   "replay": "async-serializer-sync-call",
   "evidence": {
     "operation": "Quint が生成したトレースの呼び出しを SerializationExtension の serialize と deserialize に渡し、AsyncDelegatingSerializer を通す。保留中の future は再生が完了させる。",
-    "observation": "警告の数と向き、future の作成・poll・完了・破棄、呼び出しの結果を照合する。警告を出さない変異と、待てない構成で値を返す変異は、それぞれ最初の食い違いで退ける。",
+    "observation": "警告の数と向き、future の作成・poll・完了・破棄、呼び出しの結果を照合する。警告を出さない変異と待つのをやめる変異は async-serializer-sync-call-mutants が、待てない構成で値を返す変異は async-serializer-sync-call-without-blocking-waits-mutants が、それぞれ最初の食い違いで退ける。",
     "pending": {
-      "reach": "起票後に、no_std と std の両方の構成で公開の経路を再生した CI ジョブを登録する。",
+      "reach": "起票後に、kernel の blocking-api の無い構成とある構成の両方で公開の経路を再生した CI ジョブを登録する。",
       "quint": "起票後に、正仕様の検査と変異の反例を掲載した CI ジョブを登録する。",
       "rust": "起票後に、正負両方のフィクスチャを再生した CI ジョブを登録する。"
     }
