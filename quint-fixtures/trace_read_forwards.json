@@ -3,12 +3,12 @@
   "out": "tools/xtask/tests/trace_read_forwards_traces.json",
   "fields": ["route", "same", "accepted"],
   "projection": { "bigint": "integer" },
-  "runs": ["forwardTest"],
+  "runs": ["forwardTest", "unresolvedTest"],
   "mutants": [
     {
       "name": "credit_broken",
-      "runs": ["forwardTest"],
-      "edits": [{ "before": "forwardLive.contains(r)\n", "after": "forwardLive.contains(r) or forwardBroken.contains(r)\n" }]
+      "runs": ["forwardTest", "unresolvedTest"],
+      "edits": [{ "before": "forwardLive.contains(r)\n", "after": "forwardLive.contains(r) or forwardBroken.contains(r) or unresolvedBroken.contains(r)\n" }]
     }
   ]
 }

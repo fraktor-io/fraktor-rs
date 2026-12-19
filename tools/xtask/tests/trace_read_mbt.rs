@@ -133,16 +133,18 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     | "afterReturn" => (String::new(), format!("return; {run}"), Context::Quint),
     | "afterPanic" | "panicUnshadowed" => (String::new(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
     | "panicStdImport" => ("use std::panic;".to_owned(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    // A block that invokes a macro other than a standard one as a statement resolves no runner name
+    // (#1825), so the shapes that reach past a `panic!` that is not the standard one read a fixture.
     | "panicShadowed" => {
-      (r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint)
+      (r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(), format!(r#"panic!("x"); {read}"#), Context::Fixture)
     },
-    | "panicImport" => ("use support::panic;".to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint),
+    | "panicImport" => ("use support::panic;".to_owned(), format!(r#"panic!("x"); {read}"#), Context::Fixture),
     | "panicShadowedBody" => (
       String::new(),
-      format!("{} panic!(\"x\"); {run}", r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#),
-      Context::Quint,
+      format!("{} panic!(\"x\"); {read}", r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#),
+      Context::Fixture,
     ),
-    | "panicUnresolved" => (String::new(), format!(r#"support::panic!("x"); {run}"#), Context::Quint),
+    | "panicUnresolved" => (String::new(), format!(r#"support::panic!("x"); {read}"#), Context::Fixture),
     | "panicStdQualified" => (String::new(), format!(r#"std::panic!("x"); {run}"#), Context::Quint),
     | "panicShadowedStd" => (
       r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(),
@@ -299,7 +301,7 @@ fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
       format!("#[test]\nfn replay() {{ {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
     },
     | "panicNestedBlock" => {
-      format!("#[test]\nfn replay() {{ {{ {panic_macro} panic!(\"x\"); {call}; }} }}")
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} panic!(\"x\"); {read}; }} }}")
     },
     | "cfgSiblingMacro" => {
       format!("fn other() {{ {cfg_macro} }}\n#[test]\nfn replay() {{ if cfg!(any()) {{ {call}; }} }}")
@@ -323,13 +325,14 @@ fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
       format!("#[cfg(any())]\nmod other {{ use support::panic; }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
     },
     | "cfgEnabledPanicMacro" => {
-      format!("#[cfg(all())]\n{panic_macro}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+      format!("#[cfg(all())]\n{panic_macro}\n#[test]\nfn replay() {{ panic!(\"x\"); {read}; }}")
     },
     | _ => return None,
   };
   Some((
     code,
-    if route == "includeSiblingMacro" || route == "cfgDisabledIncludeModule" {
+    if matches!(route, "includeSiblingMacro" | "cfgDisabledIncludeModule" | "panicNestedBlock" | "cfgEnabledPanicMacro")
+    {
       Context::Fixture
     } else {
       Context::Quint
@@ -337,7 +340,105 @@ fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
   ))
 }
 
+/// Shapes that reach a runner name through a glob, an alias, a `<T>::` path or a raw rename in one
+/// file (#1825).
+fn forward_source(route: &str, same: bool) -> Option<(String, Context)> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let run = format!(r#"run_mbt("{spec}");"#);
+  let stub = "mod stub { pub fn run_mbt(_: &str) {} pub fn run_test(_: &str) {} }";
+  let define = "macro_rules! define { ($name:ident) => { fn $name(_: &str) {} }; }";
+  let (items, body) = match route {
+    | "globSelfStub" => (format!("{stub} use self::stub::*;"), run),
+    | "bodyGlobStub" => (stub.to_owned(), format!("use stub::*; {run}")),
+    | "wrapperGlobStub" => (format!("{stub} fn run_mbt(spec: &str) {{ use stub::*; run_test(spec); }}"), run),
+    | "aliasStub" => (format!("{stub} use stub as s;"), format!("s::{run}")),
+    | "qselfStub" => ("struct S; impl S { fn run_mbt(_: &str) {} }".to_owned(), format!("<S>::{run}")),
+    | "rawRename" => ("fn helper(_: &str) {} use self::helper as r#run_mbt;".to_owned(), run),
+    | "modRenameExtern" => ("mod m { pub use support::noop as run_mbt; }".to_owned(), format!("m::{run}")),
+    | "globRenameExtern" => ("mod m { pub use support::noop as run_mbt; } use self::m::*;".to_owned(), run),
+    | "foreignFn" => (r#"extern "C" { fn run_mbt(_: &str); }"#.to_owned(), format!("unsafe {{ {run} }}")),
+    | "missingGlob" => ("mod gone; use self::gone::*;".to_owned(), run),
+    | "bareMissing" => (String::new(), run),
+    | "undeclaredCrate" => (String::new(), format!("nodep::{run}")),
+    | "workspaceLive" => (String::new(), format!("helper::{run}")),
+    | "workspaceStub" => (String::new(), format!("helper::stub::{run}")),
+    | "macroStmtTest" => (define.to_owned(), format!("define!(run_mbt); {run}")),
+    | "macroStmtWrapper" => {
+      (format!("{define} fn run_mbt(spec: &str) {{ define!(replay_mbt); replay_mbt(spec); }}"), run)
+    },
+    | "primitiveTrait" => ("trait R { fn run_mbt(_: &str) {} } impl R for u8 {}".to_owned(), format!("u8::{run}")),
+    | "typeParamWrapper" => (
+      "trait R { fn run_mbt(_: &str); } fn replay_mbt<T: R>(spec: &str) { T::run_mbt(spec); }".to_owned(),
+      format!(r#"replay_mbt::<u8>("{spec}");"#),
+    ),
+    | "rawBlockConst" => (String::new(), format!("const r#run_mbt: fn(&str) = noop; {run}")),
+    | "macroStub" => ("macro_rules! stub { () => { fn run_mbt(_: &str) {} }; } stub!();".to_owned(), run),
+    | "externSelfStub" => (format!("extern crate self as me; {stub}"), format!("me::stub::{run}")),
+    | "globSelfLive" => ("mod live { pub use support::run_mbt; } use self::live::*;".to_owned(), run),
+    | _ => return None,
+  };
+  Some((format!("{items}\n#[test]\nfn replay() {{ {body} }}"), Context::Quint))
+}
+
+/// Shapes that reach a runner name through `crate::` or `use super::*` in a crate laid out as
+/// `src/lib.rs` with a `support` module that reaches the runner of another crate, a `stubs`
+/// module that does not, and the test module `test` (#1825).
+fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let run = format!(r#"run_mbt("{spec}");"#);
+  let named = |module: &str| {
+    format!(r#"quint_connect::runner::run_test(driver, crate::{module}::named_mbt_config("{spec}", "run", "s"));"#)
+  };
+  let (root, items, body) = match route {
+    | "crateDeepCall" => ("", "", format!("crate::stubs::{run}")),
+    | "crateDeepImport" => ("", "use crate::stubs::run_mbt;", run),
+    | "crateDeepWrapper" => ("", "fn run_mbt(spec: &str) { crate::stubs::run_test(spec); }", run),
+    | "crateAliasStub" => ("", "use crate::stubs as s;", format!("s::{run}")),
+    | "crateConfigStub" => ("", "", named("stubs")),
+    | "superGlobStub" => ("fn run_mbt(_: &str) {}", "use super::*;", run),
+    | "crateRenamedExtern" => ("", "", format!("crate::stubs::renamed::{run}")),
+    | "crateMacroStmt" => ("", "", format!("crate::stubs::hidden::{run}")),
+    | "crateStringify" => ("", "", format!("crate::stubs::quoted::{run}")),
+    | "crateAliasLive" => ("", "use crate::support as s;", format!("s::{run}")),
+    | "crateDeadClosure" => ("", "", format!(r#"crate::stubs::replay_mbt("{spec}");"#)),
+    | "crateDeepLive" => ("", "", format!("crate::support::{run}")),
+    | "crateImportLive" => ("", "use crate::support::run_mbt;", run),
+    | "crateConfigLive" => ("", "", named("support")),
+    | "superGlobLive" => ("use support::run_mbt;", "use super::*;", run),
+    | _ => return None,
+  };
+  let config = "Config<TestConfig> { Config { test_name: run.to_string(), gen_config: TestConfig";
+  Some([
+    ("lib.rs", format!("mod stubs; mod support; mod test; {root}")),
+    (
+      "support.rs",
+      format!(
+        "use quint_connect::runner::{{run_test, Config, TestConfig}};
+        pub fn run_mbt(spec: &str) {{ if let Err(err) = replay(spec) {{ panic!(\"{{err}}\"); }} }}
+        fn replay(spec: &str) -> Result {{ run_test(spec) }}
+        pub fn named_mbt_config(spec: &str, run: &str, _: &str) -> {config} {{ spec: spec.to_string() }} }} }}"
+      ),
+    ),
+    (
+      "stubs.rs",
+      format!(
+        r#"pub fn run_mbt(_: &str) {{}} pub fn run_test(_: &str) {{}}
+        pub fn replay_mbt(spec: &str) {{ let _play = || quint_connect::runner::run_test(spec); }}
+        pub mod renamed {{ use quint_connect::runner::noop as run_test; pub fn run_mbt(spec: &str) {{ run_test(spec); }} }}
+        macro_rules! hide {{ () => {{ fn run_test(_: &str) {{}} }}; }}
+        pub mod hidden {{ use quint_connect::runner::run_test; pub fn run_mbt(spec: &str) {{ hide!(); run_test(spec); }} }}
+        pub mod quoted {{ pub fn run_mbt(spec: &str) {{ let _ = stringify!(quint_connect::runner::run_test(spec)); }} }}
+        pub fn named_mbt_config(_: &str, run: &str, _: &str) -> {config} {{ spec: "other.qnt".to_string() }} }} }}"#
+      ),
+    ),
+    ("test.rs", format!("{items}\n#[test]\nfn replay() {{ {body} }}")),
+  ])
+}
+
 fn source(route: &str, same: bool) -> (String, Context) {
+  if let Some(found) = forward_source(route, same) {
+    return found;
+  }
   if route == "superStub" {
     // `super::` from the test's module names its parent, whose stub the test module does not see
     // (#1825).
@@ -428,10 +529,21 @@ fn observe(root: &Path, state: &Value) -> bool {
   } else {
     "positive"
   };
-  let (code, context) = source(route, state["same"].as_bool().unwrap());
+  let same = state["same"].as_bool().unwrap();
+  let (source, context) = if let Some(files) = crate_source(route, same) {
+    fs::create_dir_all(root.join("tools/src")).unwrap();
+    for (name, code) in files {
+      fs::write(root.join("tools/src").join(name), code).unwrap();
+    }
+    ("tools/src/test.rs", Context::Quint)
+  } else {
+    let (code, context) = source(route, same);
+    let code = if NO_PRELUDE.contains(&route) { code } else { format!("{PRELUDE}\n{code}") };
+    fs::write(root.join("tools/test.rs"), code).unwrap();
+    ("tools/test.rs", context)
+  };
   let mode = if context == Context::Fixture { "fixture" } else { "quint-connect" };
-  fs::write(root.join("tools/test.rs"), code).unwrap();
-  let entry = json!({"role":role, "source":"tools/test.rs", "spec":"tools/trace.qnt", "test":"replay",
+  let entry = json!({"role":role, "source":source, "spec":"tools/trace.qnt", "test":"replay",
     "manifest":"tools/Cargo.toml", "mode":mode, "fixture":"tools/trace.json"});
   fs::write(root.join("entry.json"), entry.to_string()).unwrap();
   let result = xtask_cli().arg("trace-read").arg(root).arg("entry.json").output().unwrap();
@@ -445,13 +557,42 @@ fn observe(root: &Path, state: &Value) -> bool {
   }
 }
 
+const MANIFEST: &str = r#"[package]
+name = "tools"
+[dependencies]
+support = "1"
+helper = { path = "helper" }
+[dev-dependencies]
+quint-connect = "0.1"
+"#;
+const HELPER_MANIFEST: &str = "[package]\nname = \"helper\"\n[dependencies]\nquint-connect = \"0.1\"\n";
+const HELPER: &str = "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }
+pub mod stub { pub fn run_mbt(_: &str) {} }";
+
+/// The runner names every one-file shape imports from `support` through a glob, which the file's
+/// own items and imports shadow (#1825).
+const PRELUDE: &str = "mod prelude { pub use support::{run_mbt, run_mbt_with_step, run_test, replay_mbt,
+  assert_rejects_mutants, assert_rejects_mutants_at, assert_rejects_mutants_at_with_start,
+  assert_rejects_mutants_with_start, assert_rejects_run_mutants, named_mbt_config}; pub use quint_connect::runner; }
+use self::prelude::*;";
+
+/// Shapes that test a module-level glob or a missing name, which the prelude glob would change.
+const NO_PRELUDE: [&str; 6] =
+  ["globSelfStub", "globSelfLive", "globRenameExtern", "missingGlob", "macroStub", "bareMissing"];
+
 fn replay(traces: &str) -> Result<(), String> {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path();
   fs::create_dir(root.join("tools")).unwrap();
-  for file in ["trace.json", "trace.qnt", "other.json", "other.qnt", "Cargo.toml"] {
+  for file in ["trace.json", "trace.qnt", "other.json", "other.qnt"] {
     fs::write(root.join("tools").join(file), "").unwrap();
   }
+  // `support` and `quint_connect` are crates outside the workspace; `helper` is a workspace crate
+  // whose `run_mbt` reaches quint_connect's and whose `stub::run_mbt` does not (#1825).
+  fs::write(root.join("tools/Cargo.toml"), MANIFEST).unwrap();
+  fs::create_dir_all(root.join("tools/helper/src")).unwrap();
+  fs::write(root.join("tools/helper/Cargo.toml"), HELPER_MANIFEST).unwrap();
+  fs::write(root.join("tools/helper/src/lib.rs"), HELPER).unwrap();
   let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(traces).unwrap();
   let mut failures = Vec::new();
   for (run, states) in runs {
@@ -507,7 +648,37 @@ forwardTest[21] "inspect(\"wrapperModStub\", true)" accepted=false
 forwardTest[22] "inspect(\"modStubCall\", true)" accepted=false
 forwardTest[23] "inspect(\"modStubImport\", true)" accepted=false
 forwardTest[24] "inspect(\"assocStub\", true)" accepted=false
-forwardTest[25] "inspect(\"crateStub\", true)" accepted=false"#
+forwardTest[25] "inspect(\"crateStub\", true)" accepted=false
+forwardTest[36] "inspect(\"globSelfStub\", true)" accepted=false
+forwardTest[37] "inspect(\"bodyGlobStub\", true)" accepted=false
+forwardTest[38] "inspect(\"wrapperGlobStub\", true)" accepted=false
+forwardTest[39] "inspect(\"aliasStub\", true)" accepted=false
+forwardTest[40] "inspect(\"qselfStub\", true)" accepted=false
+forwardTest[41] "inspect(\"rawRename\", true)" accepted=false
+forwardTest[42] "inspect(\"crateDeepCall\", true)" accepted=false
+forwardTest[43] "inspect(\"crateDeepImport\", true)" accepted=false
+forwardTest[44] "inspect(\"crateDeepWrapper\", true)" accepted=false
+forwardTest[45] "inspect(\"crateAliasStub\", true)" accepted=false
+forwardTest[46] "inspect(\"crateConfigStub\", true)" accepted=false
+forwardTest[47] "inspect(\"superGlobStub\", true)" accepted=false
+forwardTest[48] "inspect(\"macroStub\", true)" accepted=false
+forwardTest[49] "inspect(\"externSelfStub\", true)" accepted=false
+forwardTest[50] "inspect(\"crateDeadClosure\", true)" accepted=false
+forwardTest[53] "inspect(\"modRenameExtern\", true)" accepted=false
+forwardTest[54] "inspect(\"globRenameExtern\", true)" accepted=false
+forwardTest[55] "inspect(\"foreignFn\", true)" accepted=false
+forwardTest[56] "inspect(\"missingGlob\", true)" accepted=false
+forwardTest[57] "inspect(\"crateRenamedExtern\", true)" accepted=false
+unresolvedTest[3] "inspect(\"bareMissing\", true)" accepted=false
+unresolvedTest[4] "inspect(\"undeclaredCrate\", true)" accepted=false
+unresolvedTest[5] "inspect(\"workspaceStub\", true)" accepted=false
+unresolvedTest[6] "inspect(\"macroStmtTest\", true)" accepted=false
+unresolvedTest[7] "inspect(\"macroStmtWrapper\", true)" accepted=false
+unresolvedTest[8] "inspect(\"crateMacroStmt\", true)" accepted=false
+unresolvedTest[9] "inspect(\"primitiveTrait\", true)" accepted=false
+unresolvedTest[10] "inspect(\"typeParamWrapper\", true)" accepted=false
+unresolvedTest[11] "inspect(\"crateStringify\", true)" accepted=false
+unresolvedTest[12] "inspect(\"rawBlockConst\", true)" accepted=false"#
   );
 }
 

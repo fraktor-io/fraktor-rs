@@ -15,6 +15,8 @@
     "tools/xtask/trace-read-domain/src/macro_binding.rs",
     "tools/xtask/xtask/src/trace_read/runner.rs",
     "tools/xtask/xtask/src/trace_read/reach.rs",
+    "tools/xtask/xtask/src/trace_read/modules.rs",
+    "tools/xtask/xtask/src/trace_read/manifest.rs",
     "tools/xtask/xtask/src/trace_read.rs"
   ],
   "mode": "fixture",
