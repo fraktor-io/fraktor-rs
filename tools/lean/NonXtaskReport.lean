@@ -31,15 +31,18 @@ theorem python_suffix_handles_case :
     script_source.python_suffix 46#u8 112#u8 89#u8 = ok true ∧
     script_source.python_suffix 46#u8 80#u8 121#u8 = ok true ∧
     script_source.python_suffix 46#u8 80#u8 89#u8 = ok true := by
+  have bind_true (letter : Result Bool) (finish : Bool → Result Bool)
+      (hLetter : letter = ok true) (hFinish : finish true = ok true) :
+      (do
+        let accepted ← letter
+        finish accepted) = ok true := by
+    rw [hLetter, bind_tc_ok, hFinish]
   refine ⟨?_, ?_, ?_, ?_⟩
   all_goals
-    simp only [script_source.python_suffix, if_pos (rfl : (46#u8 : U8) = 46#u8)]
-    -- Reduce the first byte match before applying the successful bind rule.
-    conv =>
-      lhs
-      arg 1
-      change (ok true : Result Bool)
-    simp only [bind_tc_ok, if_pos (rfl : true = true)] <;> rfl
+    simp [script_source.python_suffix]
+    apply bind_true
+    · rfl
+    · simp <;> rfl
 
 theorem python_suffix_requires_dot (dot : U8) (h : dot ≠ 46#u8) (p y : U8) :
     script_source.python_suffix dot p y = ok false := by
