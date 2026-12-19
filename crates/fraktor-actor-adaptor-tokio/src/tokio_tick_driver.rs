@@ -25,7 +25,7 @@ use tokio::sync::{Mutex, Notify};
 use tokio::task::{JoinError, JoinHandle};
 
 #[cfg(test)]
-#[path = "scheduler_test.rs"]
+#[path = "tokio_tick_driver_test.rs"]
 mod tests;
 
 /// The shortest sleep between two steps, so a wheel that reports no wait does

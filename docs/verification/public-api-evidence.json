@@ -2753,6 +2753,15 @@
     ],
     "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
+  "stream-graph-seq-sink": {
+    "mbt": [
+      "stream-graph-seq-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt#invariant"
+    ],
+    "scope": "GraphSeqSink and its clone materialize independent results. Each requests an element on startup and after each push, preserves input order and retains its own terminal outcome and prefix after completion or failure."
+  },
   "stream-graph-terminal-source": {
     "mbt": [
       "stream-graph-terminal-source"
@@ -2779,9 +2788,14 @@
     ],
     "scope": "StdBlockingByteSource construction, interrupted and short reads, permission errors, recovery, EOF and idempotent close."
   },
-  "stream-io-std-boundary": {
-    "exclude": "pending-issue:#79",
-    "reason": "The file and converter replays use in-memory ports. Standard file opening, seeking, partial reads and writes and error conversion need adaptor coverage."
+  "stream-std-file-channel-opener": {
+    "mbt": [
+      "stream-std-file-channel-opener"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt#invariant"
+    ],
+    "scope": "StdFileChannelOpener distinguishes missing files and directories on read, applies creation, truncation, seek and append options, and preserves file contents on rejected opens."
   },
   "stream-io-tcp": {
     "mbt": [

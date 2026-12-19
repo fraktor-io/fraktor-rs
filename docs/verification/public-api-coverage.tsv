@@ -8569,7 +8569,7 @@ pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-std-blocking-b
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
 pub struct fraktor_stream_adaptor_std::StdBlockingWait	stream-converter-input-sink
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-std-file-channel
-pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-std-file-channel-opener
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
@@ -8907,7 +8907,7 @@ pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeChain	stream-te
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blueprint-test-harness
-pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-graph-seq-sink
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-graph-terminal-source

@@ -24,7 +24,7 @@
 - `now` が 0 ではない。模型の時計は 1 から始まる。
 - 保存済みの窓の始まりも 0 ではない（`StartNonZero h`）。定理はこれを次の状態にも保つので、`now` が一度も 0 でなければ成り立つ。時刻 0 で窓を開いた履歴では、次の `now` が 0 でなくてもこの前提を満たさない。
 
-証明はこの3つが成り立つときに限る。Pekko は窓の始まりの 0 を「窓が無い」の印に使う（`FaultHandling.scala:73`）ので、時刻 0 で開いた窓は、Pekko では次の要求で開き直し、fraktor では `Some(0)` として残る。時計は 0 を返しうる（一時停止したテストの実行時の `TokioClock` は、起動の直後に `Duration::ZERO` を返す。`crates/fraktor-actor-adaptor-tokio/src/time_test.rs`）ので、この場合は原典と答えが食い違いうる。
+証明はこの3つが成り立つときに限る。Pekko は窓の始まりの 0 を「窓が無い」の印に使う（`FaultHandling.scala:73`）ので、時刻 0 で開いた窓は、Pekko では次の要求で開き直し、fraktor では `Some(0)` として残る。時計は 0 を返しうる（一時停止したテストの実行時の `TokioClock` は、起動の直後に `Duration::ZERO` を返す。`crates/fraktor-actor-adaptor-tokio/src/tokio_clock_test.rs`）ので、この場合は原典と答えが食い違いうる。
 
 ## 流し方
 
