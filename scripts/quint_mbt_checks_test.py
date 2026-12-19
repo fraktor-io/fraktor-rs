@@ -31,6 +31,20 @@ def suite_coverage(shards: int, unsharded_suites) -> tuple[list[str], list[str]]
     return sorted(k for k, n in counts.items() if n == 0), sorted(k for k, n in counts.items() if n > 1)
 
 
+def libtest_thread_cap(command) -> int | None:
+    start = command.index("cargo")
+    args = list(command[command.index("--", start) + 1 :])
+    if "--test-threads" not in args:
+        return None
+    index = args.index("--test-threads")
+    return int(args[index + 1]) if index + 1 < len(args) else None
+
+
+def within_thread_cap(command, limit: int) -> bool:
+    cap = libtest_thread_cap(command)
+    return cap is not None and 1 <= cap <= limit
+
+
 class MbtShardsTests(unittest.TestCase):
     def test_shards_match_ci_quint_parts_matrix(self):
         shards = quint_mbt_checks.SHARDS
@@ -41,6 +55,26 @@ class MbtShardsTests(unittest.TestCase):
 
     def test_shards_cover_each_suite_once(self):
         self.assertEqual(suite_coverage(quint_mbt_checks.SHARDS, quint_mbt_checks.UNSHARDED_SUITES), ([], []))
+
+    def test_every_mbt_command_caps_libtest_threads_to_the_runner_budget(self):
+        self.assertLessEqual(quint_mbt_checks.MBT_TEST_THREADS, 4)
+        for shard in range(1, quint_mbt_checks.SHARDS + 1):
+            for command in quint_mbt_checks.run_commands_of(shard):
+                with self.subTest(command=command):
+                    self.assertEqual(libtest_thread_cap(command), quint_mbt_checks.MBT_TEST_THREADS)
+                    self.assertTrue(within_thread_cap(command, 4))
+        uncapped = (
+            "cargo",
+            "test",
+            "-p",
+            "fraktor-actor",
+            "--test",
+            "actor_selection_ask_mbt",
+            "--",
+            "--ignored",
+        )
+        self.assertIsNone(libtest_thread_cap(uncapped))
+        self.assertFalse(within_thread_cap(uncapped, 4))
 
     def test_negative_controls_catch_dropped_or_duplicated_suites(self):
         shards = quint_mbt_checks.SHARDS

@@ -31,6 +31,13 @@ SHARDS = 3
 UNIT_OWNERS: dict[str, int] = {"fraktor-testkit": 1, "fraktor-actor": 3}
 
 KERNEL_STEP = "quint-connect MBT"
+# Each libtest thread starts a Node.js `quint` process with a Rust evaluator
+# child. Self-hosted runner containers have 7 GiB of memory and a 3.5 CPU
+# quota (#1311), while libtest defaults to the 16 visible CPUs. Running 16
+# Quint processes at once exhausted memory and killed one mid-test with an
+# empty stderr. Cap libtest near the CPU quota to bound the peak.
+MBT_TEST_THREADS = 4
+LIBTEST_THREADS: tuple[str, ...] = ("--test-threads", str(MBT_TEST_THREADS))
 KERNEL_CARGO_CMD: tuple[str, ...] = (
     "cargo",
     "test",
@@ -44,14 +51,29 @@ KERNEL_CARGO_CMD: tuple[str, ...] = (
     "_mbt_test::",
     "--",
     "--ignored",
+    *LIBTEST_THREADS,
 )
 
 UNSHARDED_SUITES: tuple[tuple[int, str, tuple[str, ...]], ...] = (
-    (1, "quint-connect MBT", ("cargo", "test", "-p", "fraktor-testkit", "--lib", "_mbt_test::", "--", "--ignored")),
+    (
+        1,
+        "quint-connect MBT",
+        ("cargo", "test", "-p", "fraktor-testkit", "--lib", "_mbt_test::", "--", "--ignored", *LIBTEST_THREADS),
+    ),
     (
         3,
         "ActorSelection ask and resolve_one MBT",
-        ("cargo", "test", "-p", "fraktor-actor", "--test", "actor_selection_ask_mbt", "--", "--ignored"),
+        (
+            "cargo",
+            "test",
+            "-p",
+            "fraktor-actor",
+            "--test",
+            "actor_selection_ask_mbt",
+            "--",
+            "--ignored",
+            *LIBTEST_THREADS,
+        ),
     ),
 )
 
