@@ -17,9 +17,11 @@ mod mbt_manifest;
 mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
+mod non_xtask_report;
 mod protection_pin;
 mod quint_fixtures;
 mod quint_shards;
+mod script_tree;
 mod trace_read;
 mod veil;
 mod workflow_route;
@@ -199,6 +201,9 @@ fn run() -> Option<()> {
 
 fn main() -> ExitCode {
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "non-xtask-report") {
+    return non_xtask_report::execute(&args[1..]);
+  }
   if args.first().is_some_and(|s| s == "quint-fixtures") {
     return quint_fixtures::execute(&args[1..]);
   }

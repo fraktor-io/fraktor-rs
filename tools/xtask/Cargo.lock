@@ -1419,14 +1419,17 @@ dependencies = [
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
+ "quint-connect",
  "quint-fixtures-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
+ "serde",
  "serde_json",
  "tempfile",
  "trace-read-domain",
  "veil-domain",
  "workflows-domain",
+ "xtask-domain",
 ]
 
 [[package]]

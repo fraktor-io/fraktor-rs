@@ -88,7 +88,10 @@ ledger-scala-cases-domain = { path = "ledger-scala-cases-domain" }
 fsm-timer-scan-domain = { path = "fsm-timer-scan-domain" }
 md-links-domain = { path = "md-links-domain" }
 lean-layer1-domain = { path = "lean-layer1-domain" }
+quint-connect = "=0.1.2"
 quint-shards-domain = { path = "../quint-shards-domain" }
+serde = { version = "1", features = ["derive"] }
 tempfile = "3"
 veil-domain = { path = "veil-domain" }
 workflows-domain = { path = "workflows-domain" }
+xtask-domain = { path = "xtask-domain" }
