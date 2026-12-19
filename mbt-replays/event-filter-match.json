@@ -10,5 +10,5 @@
   "step": "quint-connect MBT",
   "role": "positive",
   "negative_controls": ["event-filter-match-mutants"],
-  "test": "event_filter::event_filter_value::tests::event_filter_match_mbt_test::event_filter_match_matches_quint_spec"
+  "test": "event_filter::event_filter::tests::event_filter_match_mbt_test::event_filter_match_matches_quint_spec"
 }

@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "metrics_kit::metrics_kit_value::tests::metrics_registry_mbt_test::rejects_each_registry_mutant_at_its_first_difference"
+  "test": "metrics_kit::metrics_kit::tests::metrics_registry_mbt_test::rejects_each_registry_mutant_at_its_first_difference"
 }

@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "event_filter::event_filter_value::tests::event_filter_match_mbt_test::event_filter_match_rejects_the_pre_null_matching"
+  "test": "event_filter::event_filter::tests::event_filter_match_mbt_test::event_filter_match_rejects_the_pre_null_matching"
 }

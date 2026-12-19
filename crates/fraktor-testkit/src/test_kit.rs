@@ -25,8 +25,9 @@ mod receive_while;
 mod received_message;
 mod set_auto_pilot;
 mod set_ignore;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod test_kit;
 mod test_kit_base;
-mod test_kit_value;
 mod test_latch;
 mod test_probe;
 
@@ -36,7 +37,7 @@ pub use auto_pilot::AutoPilot;
 pub use auto_pilot_control::AutoPilotControl;
 pub use receive_while::ReceiveWhile;
 pub use received_message::ReceivedMessage;
+pub use test_kit::TestKit;
 pub(crate) use test_kit_base::TestKitBase;
-pub use test_kit_value::TestKit;
 pub use test_latch::TestLatch;
 pub use test_probe::TestProbe;

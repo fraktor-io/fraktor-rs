@@ -31,8 +31,9 @@ mod known_ops_in_timespan_timer;
 mod metric;
 mod metric_key;
 mod metrics_error;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod metrics_kit;
 mod metrics_kit_settings;
-mod metrics_kit_value;
 mod metrics_reporter_kind;
 
 pub use averaging_gauge::AveragingGauge;
@@ -45,6 +46,6 @@ pub use known_ops_in_timespan_timer::KnownOpsInTimespanTimer;
 pub use metric::Metric;
 pub use metric_key::MetricKey;
 pub use metrics_error::MetricsError;
+pub use metrics_kit::MetricsKit;
 pub use metrics_kit_settings::MetricsKitSettings;
-pub use metrics_kit_value::MetricsKit;
 pub use metrics_reporter_kind::MetricsReporterKind;

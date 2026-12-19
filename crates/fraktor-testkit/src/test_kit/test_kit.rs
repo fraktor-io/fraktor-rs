@@ -38,7 +38,7 @@ use crate::test_kit::TestKitBase;
 use crate::test_kit_extension::TestKitSettings;
 
 #[cfg(test)]
-#[path = "test_kit_value_test.rs"]
+#[path = "test_kit_test.rs"]
 mod tests;
 
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;

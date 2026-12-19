@@ -17,13 +17,14 @@
 //! The predicate that a test uses to mute an expected log event.
 
 mod cause_hierarchy;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod event_filter;
 mod event_filter_listener;
-mod event_filter_value;
 mod event_sink_registry;
 
 pub use cause_hierarchy::CauseHierarchy;
+pub use event_filter::EventFilter;
 pub(crate) use event_filter_listener::{install_listener, EventFilterListenerScope};
-pub use event_filter_value::EventFilter;
 pub use event_sink_registry::EventSinkRegistry;
 
 use std::{slice, sync::Arc};

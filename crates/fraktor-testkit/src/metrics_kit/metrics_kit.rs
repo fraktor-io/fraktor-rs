@@ -28,7 +28,7 @@ use super::{
 };
 
 #[cfg(test)]
-#[path = "metrics_kit_value_test.rs"]
+#[path = "metrics_kit_test.rs"]
 mod tests;
 
 enum ReporterThreadState {

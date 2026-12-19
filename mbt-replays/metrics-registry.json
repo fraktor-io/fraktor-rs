@@ -12,5 +12,5 @@
   "negative_controls": [
     "metrics-registry-mutants"
   ],
-  "test": "metrics_kit::metrics_kit_value::tests::metrics_registry_mbt_test::reports_the_registry_until_cleared"
+  "test": "metrics_kit::metrics_kit::tests::metrics_registry_mbt_test::reports_the_registry_until_cleared"
 }

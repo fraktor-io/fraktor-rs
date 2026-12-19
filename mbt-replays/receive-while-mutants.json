@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "test_kit::test_kit_value::tests::receive_while_mbt_test::rust_rejects_traces_that_take_one_message_past_the_limit"
+  "test": "test_kit::test_kit::tests::receive_while_mbt_test::rust_rejects_traces_that_take_one_message_past_the_limit"
 }

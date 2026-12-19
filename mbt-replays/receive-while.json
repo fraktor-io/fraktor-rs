@@ -14,5 +14,5 @@
     "receive-while-fish-keeps-non-matching",
     "receive-while-expect-no-message-keeps-head"
   ],
-  "test": "test_kit::test_kit_value::tests::receive_while_mbt_test::receive_while_matches_quint_spec"
+  "test": "test_kit::test_kit::tests::receive_while_mbt_test::receive_while_matches_quint_spec"
 }

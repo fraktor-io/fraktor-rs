@@ -17,7 +17,7 @@
 //! The predicate that decides whether a log event is expected.
 
 #[cfg(test)]
-#[path = "event_filter_value_test.rs"]
+#[path = "event_filter_test.rs"]
 mod tests;
 
 use core::any::{type_name, Any, TypeId};
