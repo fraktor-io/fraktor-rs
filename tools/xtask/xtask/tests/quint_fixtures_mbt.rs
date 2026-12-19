@@ -32,19 +32,28 @@ const MODEL: &str = r#"module sample {
   var st: { values: List[int], omitted: int }
   action init = st' = { values: [0], omitted: 1 }
   action recordValue(n: int): bool = st' = { ...st, values: [n] }
-  run sampleTest = init.then(recordValue(9007199254740993))
+  action disabled = all { false, st' = st }
+  action drive = all {
+    init,
+  }
+    .then(recordValue(9007199254740993))
+  run sampleTest = drive
     .expect(and {
       st.values == [9007199254740993],
       st.omitted == 1,
-    })
+    }
+    )
     .then(recordValue(2))
+    .then(disabled).fail()
+  run laterTest = init.then(recordValue(45))
 }"#;
 
 fn expected(n: i64) -> String {
   format!(
-    "{{\n\"sampleTest\":[{{\"action\":\"init\",\"st\":{{\"values\":[0]}}}},\
+    "{{\n\"sampleTest\":[{{\"action\":\"all {{ init, }}\",\"st\":{{\"values\":[0]}}}},\
     {{\"action\":\"recordValue({n})\",\"st\":{{\"values\":[{n}]}}}},\
-    {{\"action\":\"recordValue(2)\",\"st\":{{\"values\":[2]}}}}]\n}}\n"
+    {{\"action\":\"recordValue(2)\",\"st\":{{\"values\":[2]}}}},\
+    {{\"action\":\"disabled\",\"st\":{{\"values\":[2]}}}}]\n}}\n"
   )
 }
 
@@ -225,8 +234,12 @@ fn scan_only_named_links() {
     run chosenLonger = wrong
     action pair = init.then(emit("λ)", inner(1)))
     run chosen = pair.then(last).expect(ok)
-    run later = wrong
+    run later = all {
+      init,
+    }
+      .then(last)
   }"#;
+  assert_eq!(actions(source, "later").unwrap(), ["all { init, }", "last"]);
   assert_eq!(actions(source, "chosen").unwrap(), ["init", r#"emit("λ)", inner(1))"#, "last"]);
   assert_eq!(replace("aaa", "aa", "aa!").unwrap(), "aa!a");
   assert_eq!(replace("aaa", "a", "b"), Err("must match \"a\" exactly once".into()));
@@ -336,6 +349,29 @@ fn partitions(duplicate: bool) -> Result<(), (usize, Vec<String>)> {
 #[test]
 fn repeated_first_shard_diverges() {
   assert_eq!(partitions(true), Err((2, vec!["one_traces.json".into(), "one_flip_traces.json".into()])));
+}
+
+#[test]
+fn failed_generation_preserves_the_destination() {
+  let dir = evaluator_tree();
+  let root = dir.path();
+  setup(root, "write", -7, Some("one"));
+  fs::write(root.join("one_traces.json"), "original").unwrap();
+  let input = "quint-fixtures/one.json";
+  let mut declaration: Value = serde_json::from_slice(&fs::read(root.join(input)).unwrap()).unwrap();
+  declaration["fields"] = json!(["absent"]);
+  write(root, input, declaration.clone());
+  let run = || Command::new(cli()).current_dir(root).args(["quint-fixtures", "one"]).output().unwrap();
+  let missing = run();
+  assert_eq!(missing.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&missing.stderr).contains("sampleTest step 0 all { init, }: missing absent"));
+  declaration["out"] = json!("one.json");
+  write(root, input, declaration);
+  let invalid = run();
+  assert_eq!(invalid.status.code(), Some(2));
+  assert!(String::from_utf8_lossy(&invalid.stderr).contains("expected _traces.json: one.json"));
+  assert_eq!(fs::read_to_string(root.join("one_traces.json")).unwrap(), "original");
+  assert!(!root.join("one.json").exists());
 }
 
 #[test]
