@@ -1120,6 +1120,10 @@
     ],
     "scope": "サイズ変更後の提案値を設定上の下限と上限の範囲に収める。"
   },
+  "optimal-resizer-default-exploration": {
+    "exclude": "pending-issue:#1728",
+    "reason": "The optimal-resizer-stop-exploring replay checks the ten constructor defaults and replays only resizes whose outcome needs no random draw: the initial resize, the action interval boundary, an optimize clamped at the upper bound, and a downsize, with exploration stopped whenever the performance log is non-empty. The default explore branch at explorationProbability 0.4 is not verified, because resize draws its rolls from the host's random source and the resizer has no way to inject one."
+  },
   "optimal-resizer-downsize": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#should_downsize_refines",
@@ -1166,6 +1170,13 @@
     ],
     "scope": "連続して全 routee が利用中で、正の処理件数を測れた観測だけを性能ログの候補にする。"
   },
+  "optimal-resizer-stop-exploring": {
+    "mbt": [
+      "optimal-resizer-stop-exploring"
+    ],
+    "scope": "set_stop_exploring under a manual clock and a seeded performance log in a real pool. With explorationProbability 1 and chanceOfScalingDownWhenFull 1, resizes optimize while the flag is set, explore one routee down once it is cleared, and optimize again when it is set again. The probabilistic explore branch is not replayed: a probability strictly between 0 and 1 draws from the host's random source (#1728)."
+  },
+
   "optimal-resizer-streak": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_clears_when_full",
@@ -1179,10 +1190,6 @@
       "optimal-size-exploring-resizer"
     ],
     "scope": "The configured resizer uses a manual clock and seeded performance samples for optimization and restores its previous record when the initial resize fails."
-  },
-  "optimal-resizer-test-inputs": {
-    "exclude": "pending-issue:#1472",
-    "reason": "The replay supplies explicit settings and never toggles exploration. Constructor defaults and set_stop_exploring still need coverage."
   },
   "optimal-resizer-time": {
     "lean": [

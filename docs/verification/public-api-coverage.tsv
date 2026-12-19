@@ -3177,13 +3177,13 @@ pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_str(&self
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::remove(&self, node: &T) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send(&self, message: Message, sender: ActorRef)	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send_with_dead_letters(&self, message: Message, sender: ActorRef, _dead_letters: &ActorRef)	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::defaults() -> Self	optimal-resizer-test-inputs
+pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::defaults() -> Self	optimal-resizer-default-exploration
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::from_section(section: &OptimalSizeExploringResizerSection) -> Result<Self, DeployError>	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::performance_log(&self) -> BTreeMap<i32, Duration>	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::record(&self) -> ResizeRecord	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_performance_log(&self, log: BTreeMap<i32, Duration>)	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_record(&self, record: ResizeRecord)	optimal-resizer-replay
-pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_stop_exploring(&self, stop: bool)	optimal-resizer-test-inputs
+pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_stop_exploring(&self, stop: bool)	optimal-resizer-stop-exploring
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::stop_exploring(&self) -> bool	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::with_clock(mut self, clock: Arc<dyn Clock>) -> Self	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::MurmurHash::array_hash(bytes: &[u8]) -> i32	gap-actor-routing
