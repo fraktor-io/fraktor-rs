@@ -6,7 +6,7 @@ use check_domain::merge_group_gate::{
 };
 use std::{fs, path::Path};
 
-fn parse_event(raw: &str) -> Result<TriggerEvent, String> {
+pub(super) fn parse_event(raw: &str) -> Result<TriggerEvent, String> {
   match raw {
     | "pull_request" => Ok(TriggerEvent::PullRequest),
     | "merge_group" => Ok(TriggerEvent::MergeGroup),
@@ -25,7 +25,7 @@ fn parse_bool(raw: &str) -> Result<bool, String> {
   }
 }
 
-fn parse_outcome(raw: &str) -> Result<JobOutcome, String> {
+pub(super) fn parse_outcome(raw: &str) -> Result<JobOutcome, String> {
   match raw {
     | "success" => Ok(JobOutcome::Success),
     | "failure" => Ok(JobOutcome::Failure),
@@ -80,13 +80,17 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
       "name: Quint Verify Gate",
       "github.event_name == 'pull_request'\n      && needs.changes.outputs.should_run == 'true'",
       "if: github.event_name == 'pull_request' && needs.changes.outputs.full_count != ''",
-      "if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'",
+      "github.event_name == 'schedule' && github.event.schedule == '0 18 * * 6'\n      || github.event_name == 'workflow_dispatch' && inputs.spec != ''",
       "github.event_name != 'merge_group'",
     ],
   )?;
   check_wf(root, "lean-verify.yml", &["name: Lean Verify Gate", "merge_group:"])?;
   check_wf(root, "quint-result-record.yml", &["github.event.workflow_run.event == 'pull_request'"])?;
-  check_wf(root, "quint-net.yml", &["github.event.workflow_run.event == 'push'"])?;
+  check_wf(root, "quint-net.yml", &[
+    "github.event.workflow_run.event == 'schedule'",
+    "github.event.workflow_run.event == 'workflow_dispatch'",
+    "quint-net watch",
+  ])?;
   check_wf(root, "pr-readiness.yml", &["workflows: [PR Review Signal]"])
 }
 

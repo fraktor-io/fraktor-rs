@@ -1,0 +1,61 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2019-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Consumer controller entry points.
+
+use super::{Confirmed, Consumer, ConsumerCommand, Delivery, ProducerController};
+use crate::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors},
+};
+
+/// The command protocol and behavior factory for a local consumer controller.
+#[derive(Clone, Debug)]
+pub struct ConsumerController<T>(pub(super) ConsumerCommand<T>);
+
+impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
+  /// Uses the default Pekko flow-control window of 50.
+  #[must_use]
+  pub fn create() -> Behavior<Self> {
+    Self::with_window(50)
+  }
+
+  /// Creates a controller with a bounded number of outstanding messages.
+  ///
+  /// # Panics
+  ///
+  /// Panics if the window is zero.
+  #[must_use]
+  pub fn with_window(size: u32) -> Behavior<Self> {
+    assert!(size > 0, "delivery requires a positive window");
+    Behaviors::setup(move |ctx| {
+      let confirm_to = ctx.message_adapter(|_: Confirmed| Self(ConsumerCommand::Confirm));
+      Consumer::new(size, confirm_to).behavior()
+    })
+  }
+
+  /// Connects the destination that confirms deliveries one at a time.
+  #[must_use]
+  pub const fn start(consumer: ActorRef<Delivery<T>>) -> Self {
+    Self(ConsumerCommand::Start(consumer))
+  }
+
+  /// Connects to the producer controller once the destination is available.
+  #[must_use]
+  pub const fn register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self {
+    Self(ConsumerCommand::Register(producer))
+  }
+}

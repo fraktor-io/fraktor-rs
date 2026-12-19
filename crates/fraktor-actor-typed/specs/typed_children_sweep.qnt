@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The typed children a typed actor remembers for its supervisor strategy
 // (#2367), modeling the contract of Pekko v2.0.0
 // `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala`

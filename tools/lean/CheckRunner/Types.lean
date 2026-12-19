@@ -32,7 +32,7 @@ def attempt.Attempt := Std.U32
 def commit_sha.CommitSha := Std.U128 × Std.U32
 
 /-- [check_domain::event_kind::EventKind]
-    Source: 'check-domain/src/event_kind.rs', lines 3:0-8:1
+    Source: 'check-domain/src/event_kind.rs', lines 3:0-10:1
     Visibility: public -/
 @[discriminant isize]
 inductive event_kind.EventKind where
@@ -40,6 +40,7 @@ inductive event_kind.EventKind where
 | MergeGroup : event_kind.EventKind
 | Push : event_kind.EventKind
 | Dispatch : event_kind.EventKind
+| Schedule : event_kind.EventKind
 
 /-- [check_domain::evidence::Run]
     Source: 'check-domain/src/evidence.rs', lines 4:0-9:1
@@ -174,5 +175,16 @@ inductive platform.Platform where
 structure release.NextestReleaseAsset where
   target : Str
   sha256 : Str
+
+/-- [check_domain::replay_control::ControlLink]
+    Source: 'check-domain/src/replay_control.rs', lines 6:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replay_control.ControlLink where
+| Missing : replay_control.ControlLink
+| Unknown : replay_control.ControlLink
+| WrongRole : replay_control.ControlLink
+| DifferentSpec : replay_control.ControlLink
+| Valid : replay_control.ControlLink
 
 end check_domain

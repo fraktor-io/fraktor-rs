@@ -39,7 +39,8 @@ use fraktor_stream_kernel::kernel::{
   interpreter::{Connection, GraphInterpreter},
   operators::{
     basic_sources_sinks::{HeadOptionSink, HeadSink, MaybeSource, NeverSink, TakeLastSink},
-    RecoverSource, SinkStage, SourceStage,
+    recover::RecoverSource,
+    SinkStage, SourceStage,
   },
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},

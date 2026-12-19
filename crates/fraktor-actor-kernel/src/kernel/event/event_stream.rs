@@ -38,7 +38,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, next_actor_ref};
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDeadline;
+use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::actor::Status;
 use crate::kernel::executor::FunctionBoundary;
 #[cfg(feature = "blocking-api")]
@@ -539,15 +539,7 @@ impl EventStream {
         if *stale == stdout || loggers.contains(stale) {
           continue;
         }
-        for candidate in LOG_LEVELS {
-          let class = candidate.event_class();
-          if self.bus.unsubscribe(stale, class) {
-            removed.push(stale.clone());
-            if self.debug {
-              notes.push(format!("unsubscribing {} from channel {}", stale.path(), class));
-            }
-          }
-        }
+        self.unsubscribe_from_all_levels(stale, &mut removed, &mut notes);
       }
       (added, removed, notes, replaced)
     };
@@ -579,6 +571,32 @@ impl EventStream {
     }
   }
 
+  /// Unsubscribes `stale` from every channel, recording each removal and its
+  /// debug note.
+  fn unsubscribe_from_all_levels(&self, stale: &ActorRef, removed: &mut Vec<ActorRef>, notes: &mut Vec<String>) {
+    for candidate in LOG_LEVELS {
+      let class = candidate.event_class();
+      if self.bus.unsubscribe(stale, class) {
+        removed.push(stale.clone());
+        self.note_unsubscribed(notes, stale, class);
+      }
+    }
+  }
+
+  /// Records that `logger` subscribed to `class` when debugging is on.
+  fn note_subscribed(&self, notes: &mut Vec<String>, logger: &ActorRef, class: EventClass) {
+    if self.debug {
+      notes.push(format!("subscribing {} to channel {}", logger.path(), class));
+    }
+  }
+
+  /// Records that `logger` unsubscribed from `class` when debugging is on.
+  fn note_unsubscribed(&self, notes: &mut Vec<String>, logger: &ActorRef, class: EventClass) {
+    if self.debug {
+      notes.push(format!("unsubscribing {} from channel {}", logger.path(), class));
+    }
+  }
+
   /// Reconciles every logger's bus subscriptions to `level` without running
   /// synchronous callbacks before the saved logger list and level are updated.
   fn reconcile_loggers(&self, loggers: &[ActorRef], level: LogLevel) -> (Vec<ActorRef>, Vec<ActorRef>, Vec<String>) {
@@ -586,24 +604,33 @@ impl EventStream {
     let mut removed = Vec::new();
     let mut notes = Vec::new();
     for logger in loggers {
-      for candidate in LOG_LEVELS {
-        let class = candidate.event_class();
-        if candidate <= level {
-          if self.bus.subscribe(Some(logger.clone()), class) {
-            added.push(logger.clone());
-            if self.debug {
-              notes.push(format!("subscribing {} to channel {}", logger.path(), class));
-            }
-          }
-        } else if self.bus.unsubscribe(logger, class) {
-          removed.push(logger.clone());
-          if self.debug {
-            notes.push(format!("unsubscribing {} from channel {}", logger.path(), class));
-          }
-        }
-      }
+      self.reconcile_logger_levels(logger, level, &mut added, &mut removed, &mut notes);
     }
     (added, removed, notes)
+  }
+
+  /// Subscribes `logger` to `level` and unsubscribes it from every other
+  /// level, appending each subscription change and its debug note.
+  fn reconcile_logger_levels(
+    &self,
+    logger: &ActorRef,
+    level: LogLevel,
+    added: &mut Vec<ActorRef>,
+    removed: &mut Vec<ActorRef>,
+    notes: &mut Vec<String>,
+  ) {
+    for candidate in LOG_LEVELS {
+      let class = candidate.event_class();
+      if candidate <= level {
+        if self.bus.subscribe(Some(logger.clone()), class) {
+          added.push(logger.clone());
+          self.note_subscribed(notes, logger, class);
+        }
+      } else if self.bus.unsubscribe(logger, class) {
+        removed.push(logger.clone());
+        self.note_unsubscribed(notes, logger, class);
+      }
+    }
   }
 
   /// Asks `logger` to initialize and subscribes it to `level` and every more

@@ -24,7 +24,10 @@ use core::time::Duration;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::Arc;
 
-use fraktor_actor_kernel::kernel::actor::{ActorContext, Fsm, FsmState, FsmView, Props};
+use fraktor_actor_kernel::kernel::actor::{
+  fsm::{Fsm, FsmState, FsmView},
+  ActorContext, Props,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 

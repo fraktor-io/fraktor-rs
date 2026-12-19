@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pure stateless decision rules for built-in serializer length boundaries
 // (ArrayUnderflow vs BufferUnderflow), Boolean flag bytes, and null-message
 // handling across Long, Int, Boolean, String, ByteString, and ByteArray.

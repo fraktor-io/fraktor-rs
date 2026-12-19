@@ -1,147 +1,147 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: 直列化拡張の生成と既定のバイト配列の割り当て
+# language: en
+Feature: Creation of the serialization extension and default byte array bindings
 
   @SCN-SER-001 @EARS-SER-001 @status:reverse-draft
-  シナリオ: 別のインスタンスが同じ識別子を要求する
-    前提 同じ識別子を返す別々のファクトリを設定する
-    もし 系を起動する
-    ならば 重複した識別子を示す失敗を返す
+  Scenario: A different instance requests the same identifier
+    Given separate factories are configured that return the same identifier
+    When the system is started
+    Then a failure indicating the duplicate identifier is returned
 
   @SCN-SER-002 @EARS-SER-001 @status:reverse-draft
-  シナリオ: 同じインスタンスを別名で登録する
-    前提 同じインスタンスを二つの別名に登録する
-    もし 系を起動する
-    ならば 起動が成功し、識別子から元の直列化器を引ける
+  Scenario: Register the same instance under aliases
+    Given the same instance is registered under two aliases
+    When the system is started
+    Then startup succeeds and the original serializer can be looked up by identifier
 
   @SCN-SER-003 @EARS-SER-002 @status:reverse-draft
-  シナリオ: 生成中の拡張を取得する
-    前提 直列化器のファクトリが実行中である
-    もし ファクトリがその系の SerializationExtension を二度引く
-    ならば 二度とも同じ失敗が返り、起動が失敗する
+  Scenario: Obtain the extension while it is being created
+    Given a serializer factory is running
+    When the factory looks up the system's SerializationExtension twice
+    Then the same failure is returned both times and startup fails
 
   @SCN-SER-004 @EARS-SER-003 @status:reverse-draft
-  シナリオ: 未登録のファクトリ名を設定する
-    前提 設定したファクトリ名が型つきの設定にない
-    もし 系を起動する
-    ならば ファクトリ名を示す失敗を返す
+  Scenario: Configure an unregistered factory name
+    Given the configured factory name is not in the typed configuration
+    When the system is started
+    Then a failure indicating the factory name is returned
 
   @SCN-SER-005 @EARS-SER-004 @status:reverse-draft
-  シナリオ: 型の割り当てから直列化器を引く
-    前提 設定とプログラムの両方が型を同じ直列化器に割り当てている
-    もし どちらの型についても直列化器を要求する
-    ならば 型からも識別子からも同じ直列化器が返る
+  Scenario: Look up a serializer from a type binding
+    Given configuration binds one type and program code binds another type to the same serializer
+    When the serializer is requested for each type
+    Then lookups by type and by identifier return the same serializer
 
   @SCN-SER-006 @EARS-SER-005 @status:reverse-draft
-  シナリオ: バイト配列を往復する
-    前提 既定の設定を使う
-    もし バイト配列をバイト列と ByteBuffer の両方で往復させる
-    ならば 同じバイト列が得られ、バッファの位置が読んだ長さだけ進む
+  Scenario: Round-trip a byte array
+    Given the default configuration is used
+    When the byte array is round-tripped through both a byte sequence and a ByteBuffer
+    Then the same byte sequence is obtained and the buffer position advances by the number of bytes read
 
   @SCN-SER-007 @EARS-SER-006 @status:reverse-draft
-  シナリオ: 対応する割り当てがない
-    前提 アクターの値と割り当てのない型がある
-    もし それらのメッセージを直列化しようとする
-    ならば NotSerializable が返る
+  Scenario: No matching binding exists
+    Given an actor value and a type without a binding
+    When an attempt is made to serialize messages of those types
+    Then NotSerializable is returned
 
   @SCN-SER-008 @EARS-SER-007 @status:reverse-draft
-  シナリオ: ファクトリがパニックする
-    前提 直列化器のファクトリを登録する
-    もし 生成中のファクトリがパニックする
-    ならば 呼び出し元にパニックが伝わり、系が返らない
+  Scenario: A factory panics
+    Given a serializer factory is registered
+    When the factory panics during creation
+    Then the panic propagates to the caller and the system is not returned
 
   @SCN-SER-009 @EARS-SER-008 @status:reverse-draft
-  シナリオ: 型の直接割り当てが起動時の登録表と合わない
-    前提 別の表で作った型の記述子を直接割り当てに使う
-    もし 系の登録表に名前がないか、その名前で別の型を登録して起動する
-    ならば 型の名前を示す失敗を返す
+  Scenario: A direct type binding does not match the startup registry
+    Given a type descriptor constructed from another registry is used as a direct binding
+    When the system is started with a name absent from its registry or that name bound to a different type
+    Then a failure indicating the type's name is returned
 
   @SCN-SER-010 @EARS-SER-009 @status:reverse-draft
-  シナリオ: 値の欠如と単位型の値を往復する
-    前提 単位型の値に識別子 0 以外の直列化器を割り当てる
-    もし 値が欠けたメッセージと単位型の値をそれぞれ往復させる
-    ならば 識別子 0 では値の欠如が返り、単位型の値は割り当てた識別子で返る
+  Scenario: Round-trip an absent value and a unit-type value
+    Given a unit-type value is bound to a serializer with an identifier other than 0
+    When a message with an absent value and a unit-type value are each round-tripped
+    Then identifier 0 yields the absent value and the unit-type value is yielded with its bound identifier
 
   @SCN-SER-011 @EARS-SER-010 @status:reverse-draft
-  シナリオ: 既定の割り当てでプリミティブの直列化器を引く
-    前提 既定の設定か、Java の直列化を許す試験の設定で系を起動する
-    もし reference.conf の型の名前から直列化器を引く
-    ならば 名前に割り当てた識別子 18・19・20・21・35 の直列化器が返る
+  Scenario: Look up primitive serializers with the default bindings
+    Given the system is started with the default configuration or a test configuration that allows Java serialization
+    When serializers are looked up by the type names in reference.conf
+    Then serializers with identifiers 18, 19, 20, 21, and 35 bound to those names are returned
 
   @SCN-SER-012 @EARS-SER-011 @status:reverse-draft
-  シナリオ: 整数を往復する
-    前提 Long と Int の境界の値と乱数の値がある
-    もし バイト配列と、両方のバイト順のバッファで往復させる
-    ならば 配列は little-endian で、バッファはそのバイト順で書かれ、同じ値が返る
+  Scenario: Round-trip integers
+    Given Long and Int boundary values and random values exist
+    When they are round-tripped through a byte array and buffers in both byte orders
+    Then the array is written little-endian, the buffers are written in their byte order, and the same values are returned
 
   @SCN-SER-013 @EARS-SER-012 @status:reverse-draft
-  シナリオ: 短いバイト配列から整数を読む
-    前提 固定長より短いバイト配列と、長いバイト配列がある
-    もし Long・Int・Boolean の直列化器で読む
-    ならば 短い配列は失敗し、長い配列は先頭だけを読む
+  Scenario: Read an integer from a short byte array
+    Given one byte array is shorter than the fixed length and another is longer than that length
+    When they are read by the Long, Int, and Boolean serializers
+    Then reading the short array fails and the serializers read only the leading bytes of the long array
 
   @SCN-SER-014 @EARS-SER-013 @status:reverse-draft
-  シナリオ: 0 でも 1 でもないフラグのバイトを読む
-    前提 1 バイトのすべての値がある
-    もし Boolean の直列化器でバイト配列とバッファから読む
-    ならば 0 と 1 だけが値になり、ほかは符号つきのバイトを示す失敗になる
+  Scenario: Read a flag byte that is neither 0 nor 1
+    Given all possible 1-byte values
+    When they are read from byte arrays and buffers by the Boolean serializer
+    Then only 0 and 1 become values and the others produce a failure indicating the signed byte
 
   @SCN-SER-015 @EARS-SER-014 @status:reverse-draft
-  シナリオ: 真偽値を往復する
-    前提 false と true がある
-    もし バイト配列とバッファで往復させる
-    ならば 1 バイトのフラグで書かれ、同じ値が返る
+  Scenario: Round-trip booleans
+    Given false and true exist
+    When they are round-tripped through byte arrays and buffers
+    Then each value is written as a 1-byte flag and read back unchanged
 
   @SCN-SER-016 @EARS-SER-015 @status:reverse-draft
-  シナリオ: 文字列を往復する
-    前提 空・ASCII・アクセントつき・乱数の文字列がある
-    もし バイト配列とバッファで往復させる
-    ならば UTF-8 で書かれ、同じ文字列が返る
+  Scenario: Round-trip strings
+    Given empty, ASCII, accented, and random strings exist
+    When they are round-tripped through byte arrays and buffers
+    Then they are written in UTF-8 and the same strings are returned
 
   @SCN-SER-017 @EARS-SER-016 @status:reverse-draft
-  シナリオ: ByteString を往復する
-    前提 空・単一・二つの断片・連結・切り出し・大きい連結の ByteString がある
-    もし バイト配列とバッファで往復させる
-    ならば 連続したバイト列で書かれ、等しい ByteString が返る
+  Scenario: Round-trip ByteString
+    Given empty, single-fragment, two-fragment, concatenated, sliced, and large concatenated ByteStrings exist
+    When they are round-tripped through byte arrays and buffers
+    Then they are written as a contiguous byte sequence and equal ByteStrings are returned
 
   @SCN-SER-018 @EARS-SER-017 @status:reverse-draft
-  シナリオ: 小さいバッファに ByteString を書く
-    前提 残りが ByteString より小さいバッファがある
-    もし ByteString をバッファに書く
-    ならば 入る分だけ書かれ、BufferOverflow が返る
+  Scenario: Write a ByteString to a small buffer
+    Given a buffer whose remaining space is smaller than the ByteString exists
+    When the ByteString is written to the buffer
+    Then only the part that fits is written and BufferOverflow is returned
 
   @SCN-SER-019 @EARS-SER-018 @status:reverse-draft
-  シナリオ: java.lang.String の直列化器を引く
-    前提 Java の直列化を許す試験の設定で系を起動し、警告を数える
-    もし java.lang.String の直列化器を引く
-    ならば StringSerializer が返り、Java の直列化器の警告は出ない
+  Scenario: Look up the java.lang.String serializer
+    Given the system is started with a test configuration that allows Java serialization and warnings are counted
+    When the java.lang.String serializer is looked up
+    Then StringSerializer is returned and no Java serializer warning is emitted
 
   @SCN-SER-020 @EARS-SER-019 @status:reverse-draft
-  シナリオ: 別の型の値を渡す
-    前提 プリミティブの直列化器と、どれも受け持たない型の値がある
-    もし バイト配列とバッファに書く
-    ならば Long・Int・String・ByteString は ClassCast、Boolean は IllegalArgument が返り、バッファの位置は動かない
+  Scenario: Pass a value of a different type
+    Given a set of primitive serializers and a value of a type that none of them handles
+    When the serializers attempt to write the value to byte arrays and buffers
+    Then Long, Int, String, and ByteString return ClassCast, Boolean returns IllegalArgument, and the buffer position does not move
 
   @SCN-SER-021 @EARS-SER-020 @status:reverse-draft
-  シナリオ: 識別子を設定で差し替える
-    前提 serialization-identifiers で組み込みの直列化器と、ファクトリが読む名前に識別子を設定する
-    もし 系を起動する
-    ならば 設定した識別子で直列化器が登録され、重なる識別子なら起動が止まる
+  Scenario: Override identifiers through configuration
+    Given identifiers are configured in serialization-identifiers for built-in serializers and for a name read by a factory
+    When the system is started
+    Then serializers are registered with the configured identifiers and startup stops if identifiers overlap
 
   @SCN-SER-022 @EARS-SER-021 @status:reverse-draft
-  シナリオ: 抽象のクラスの名前で ByteString を割り当てる
-    前提 org.apache.pekko.util.ByteString に別の直列化器を割り当てる
-    もし 具象の表現の割り当てがあるときと無いときに ByteString の直列化器を引く
-    ならば 具象の割り当てがあればそれが、無ければ抽象の名前の割り当てが選ばれる
+  Scenario: Bind ByteString by its abstract class name
+    Given a different serializer is bound to org.apache.pekko.util.ByteString
+    When the ByteString serializer is looked up with and without a binding for the concrete representation
+    Then the concrete binding is selected when present and the abstract-name binding when absent
 
   @SCN-SER-023 @EARS-SER-022 @status:reverse-draft
-  シナリオ: 不正な UTF-8 を読む
-    前提 符号化したサロゲートや途中で切れた列などの不正な UTF-8 と、JVM の公開 API で観測した文字列がある
-    もし バイト配列とバッファから読む
-    ならば JVM の公開 API と同じ文字列が返る
+  Scenario: Read invalid UTF-8
+    Given invalid UTF-8 inputs such as encoded surrogates and truncated sequences and the corresponding strings observed through the JVM's public API
+    When the serializer reads the inputs from byte arrays and buffers
+    Then each result matches the string returned by the JVM's public API
 
   @SCN-SER-024 @EARS-SER-023 @status:reverse-draft
-  シナリオ: 値の欠如を渡す
-    前提 プリミティブの直列化器と値の欠如がある
-    もし バイト配列とバッファに書く
-    ならば Long と Int は 0 を書き、String と ByteString は NullPointer、Boolean は IllegalArgument を返す
+  Scenario: Pass an absent value
+    Given primitive serializers and an absent value exist
+    When the serializers attempt to write the absent value to byte arrays and buffers
+    Then Long and Int write 0, String and ByteString return NullPointer, and Boolean returns IllegalArgument

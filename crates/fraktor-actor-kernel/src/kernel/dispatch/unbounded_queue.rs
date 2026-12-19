@@ -19,8 +19,8 @@
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
 
+use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::ClassifiedEnvelope;
-use crate::kernel::dispatch::MessageQueue;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::LockCell;
 use fraktor_actor_port::sync::LockFactory;

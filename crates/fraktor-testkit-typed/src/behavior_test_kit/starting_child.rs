@@ -29,7 +29,7 @@ use fraktor_actor_typed::{
   actor_system::ActorSystemView,
   behavior::Behavior,
   context::{ActorContext, AskRequest, ChildBehavior, ErasedMessageAdapter, PipeToSelfRequest, ScheduleOncePayload},
-  internal::{context::ErasedActorContext, timer::TimerSchedulerImpl},
+  internal::{context::erased::ErasedActorContext, timer::TimerSchedulerImpl},
   logging::ActorLogger,
   props::Props,
 };
@@ -39,7 +39,7 @@ use crate::behavior_test_kit::{
   actor_thread_guard::ActorThreadGuard,
   behavior_test_kit_value::BehaviorTestKit,
   message_queue::MessageQueue,
-  stubbed_actor_context::StubbedActorContext,
+  stubbed::StubbedActorContext,
   test_inbox::{next_uid, TestInbox},
 };
 

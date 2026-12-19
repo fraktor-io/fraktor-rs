@@ -58,3 +58,9 @@
     前提 zstd の圧縮と復号の設定がある
     もし level・windowLog・maxBytesPerChunk・windowLogMax・辞書の offset と length を渡す
     ならば 範囲の中の値と揃った offset と length だけでステージが作られる
+
+  @SCN-SCO-010 @EARS-SCO-016 @status:reverse-draft
+  シナリオ: ByteReader は分割された入力から値を読み、不足時には未読部分を保つ
+    前提 gzip のフィールドを含むバイト列を任意の位置で分割して連結した
+    もし 1 バイト値とリトルエンディアンの 2 バイト値、4 バイト値を読む
+    ならば 読めた場合は値を返してその幅だけ進み、足りない場合は NeedMoreData を返して位置と未読部分を保つ

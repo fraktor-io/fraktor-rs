@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of reusable blueprint materialized-value
 // evaluation, discarded branch side effects, and cross-run isolation (#107).
 //

@@ -7,7 +7,6 @@ from __future__ import annotations
 import contextlib
 import io
 import json
-import subprocess
 import sys
 import tempfile
 import unittest
@@ -18,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_mbt_gate as gate  # noqa: E402
 from check_mbt_gate_scan import ReplayEntry  # noqa: E402
 from check_mbt_gate_test import VALID_SAMPLE_MBT_RS, build_valid_repo, write_json, write_text  # noqa: E402
-from check_mbt_gate_traces import BASELINE_CEILING, BASELINE_REL, check_trace_rules  # noqa: E402
+from check_mbt_gate_traces import check_trace_rules  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE_SOURCE = "crates/fraktor-actor/tests/sample_mbt_test.rs"
@@ -82,7 +81,7 @@ class TraceRulesOnSyntheticRepo(unittest.TestCase):
         write_text(self.root, positive, f"{preamble}\n#[test]\nfn sample_replays_positive() {{\n  {body}\n}}\n")
         data = json.loads((self.root / "mbt-replays/sample.json").read_text(encoding="utf-8"))
         write_json(self.root, "mbt-replays/sample.json", {**data, "source": positive})
-        violations, _ = check_trace_rules(self.root, gate.load_replays(self.root, []))
+        violations = check_trace_rules(self.root, gate.load_replays(self.root, []))
         return [(v.code, v.path) for v in violations]
 
     def test_fixture_counts_only_as_a_read_argument(self) -> None:
@@ -147,7 +146,7 @@ class TraceRulesOnSyntheticRepo(unittest.TestCase):
                 call += "\n  let _ = SETTINGS;" if reader.startswith("const SETTINGS") else ""
                 text = reader + no_trace.replace(test_fn, attribute + test_fn + call)
                 write_text(self.root, SAMPLE_SOURCE, text)
-                violations, _ = check_trace_rules(self.root, gate.load_replays(self.root, []))
+                violations = check_trace_rules(self.root, gate.load_replays(self.root, []))
                 found = ("TRACE_NOT_LOADED", "mbt-replays/sample-mutants.json") in [
                     (v.code, v.path) for v in violations
                 ]
@@ -161,7 +160,7 @@ class TraceRulesOnSyntheticRepo(unittest.TestCase):
         generated = "macro_rules! hidden { () => { #[test] fn sample_rejects_mutant() {} }; }\nhidden!();\n"
         unrelated = '#[quint_connect::quint_test(spec = "s.qnt")]\nfn unrelated() {}\n'
         write_text(self.root, SAMPLE_SOURCE, generated + unrelated)
-        violations, _ = check_trace_rules(self.root, gate.load_replays(self.root, []))
+        violations = check_trace_rules(self.root, gate.load_replays(self.root, []))
         self.assertIn(("TRACE_NOT_LOADED", "mbt-replays/sample-mutants.json"), [(v.code, v.path) for v in violations])
 
     def test_removing_the_negative_control_fails(self) -> None:
@@ -194,65 +193,24 @@ class TraceRulesOnSyntheticRepo(unittest.TestCase):
         write_json(self.root, "mbt-replays/sample-mutants.json", data)
         self.assert_trace_failure("SPEC_WITHOUT_NEGATIVE_CONTROL", "crates/fraktor-actor/specs/sample.qnt")
 
-    def test_baseline_row_with_issue_accepts_only_that_violation(self) -> None:
+    def test_a_baseline_file_does_not_excuse_a_violation(self) -> None:
         (self.root / "mbt-replays/sample-mutants.json").unlink()
         data = json.loads((self.root / "mbt-replays/sample.json").read_text(encoding="utf-8"))
         del data["negative_controls"]
         write_json(self.root, "mbt-replays/sample.json", data)
-        row = {
-            "code": "SPEC_WITHOUT_NEGATIVE_CONTROL",
-            "path": "crates/fraktor-actor/specs/sample.qnt",
-            "issue": "#2175",
-            "reason": "r",
-        }
-        write_text(self.root, BASELINE_REL, json.dumps([row]))
-        rc, err = run_trace_cli(self.root)
-        self.assertEqual(rc, 0, err)
-        write_text(self.root, "crates/fraktor-actor/tests/handwritten_mbt_test.rs", "#[test]\nfn handwritten() {}\n")
-        self.assert_trace_failure("MBT_FILE_WITHOUT_TRACE", "crates/fraktor-actor/tests/handwritten_mbt_test.rs")
-
-    def test_baseline_row_without_issue_fails(self) -> None:
-        row = {"code": "SPEC_WITHOUT_NEGATIVE_CONTROL", "path": "crates/fraktor-actor/specs/sample.qnt", "reason": "r"}
-        write_text(self.root, BASELINE_REL, json.dumps([row]))
-        self.assert_trace_failure("INVALID_TRACE_BASELINE", BASELINE_REL)
-
-    def test_baseline_cannot_take_a_new_issue_or_grow_past_its_ceiling(self) -> None:
-        row = {"code": "MBT_FILE_WITHOUT_TRACE", "path": SAMPLE_SOURCE, "issue": "#9999", "reason": "new gap"}
-        write_text(self.root, BASELINE_REL, json.dumps([row]))
-        self.assert_trace_failure("INVALID_TRACE_BASELINE", BASELINE_REL)
-        rows = [{**row, "issue": "#2175", "path": f"x/{index}.rs"} for index in range(BASELINE_CEILING + 1)]
-        write_text(self.root, BASELINE_REL, json.dumps(rows))
-        self.assert_trace_failure("INVALID_TRACE_BASELINE", BASELINE_REL)
-
-    def test_baseline_cannot_swap_a_row_for_a_new_key(self) -> None:
-        old = {"code": "MBT_FILE_WITHOUT_TRACE", "path": "x/old.rs", "issue": "#2175", "reason": "r"}
-        write_text(self.root, BASELINE_REL, json.dumps([old]))
-        git = ["git", "-C", str(self.root), "-c", "user.name=t", "-c", "user.email=t@example.invalid"]
-        for args in (["init", "-q"], ["add", "-A"], ["commit", "-qm", "base"]):
-            subprocess.run([*git, *args], check=True)
-        replays = gate.load_replays(self.root, [])
-        write_text(self.root, BASELINE_REL, json.dumps([{**old, "path": "x/new.rs"}]))
-        violations, _ = check_trace_rules(self.root, replays, base_ref="HEAD")
-        self.assertIn(("INVALID_TRACE_BASELINE", BASELINE_REL), [(v.code, v.path) for v in violations])
-        write_text(self.root, BASELINE_REL, json.dumps([]))
-        self.assertEqual(check_trace_rules(self.root, replays, base_ref="HEAD")[0], [])
-
-    def test_stale_baseline_row_is_reported_without_failing(self) -> None:
-        row = {"code": "MBT_FILE_WITHOUT_TRACE", "path": SAMPLE_SOURCE, "issue": "#2175", "reason": "fixed since"}
-        write_text(self.root, BASELINE_REL, json.dumps([row]))
-        rc, err = run_trace_cli(self.root)
-        self.assertEqual(rc, 0, err)
-        self.assertIn(f"[STALE_TRACE_BASELINE] MBT_FILE_WITHOUT_TRACE {SAMPLE_SOURCE}", err)
+        row = {"code": "SPEC_WITHOUT_NEGATIVE_CONTROL", "path": "crates/fraktor-actor/specs/sample.qnt", "issue": "#2175"}
+        write_text(self.root, "scripts/mbt-trace-gate-baseline.json", json.dumps([row]))
+        self.assert_trace_failure("SPEC_WITHOUT_NEGATIVE_CONTROL", "crates/fraktor-actor/specs/sample.qnt")
 
 
 class TraceRulesOnThisRepository(unittest.TestCase):
-    """The real registry holds no violation outside the baseline, and real regressions are caught."""
+    """The real registry holds no violation, and real regressions are caught."""
 
     def setUp(self) -> None:
         self.replays = gate.load_replays(ROOT, [])
 
-    def test_repository_has_no_violation_outside_the_baseline(self) -> None:
-        violations, _ = check_trace_rules(ROOT, self.replays)
+    def test_repository_has_no_violation(self) -> None:
+        violations = check_trace_rules(ROOT, self.replays)
         self.assertEqual([v.format() for v in violations], [])
 
     def test_dropping_a_real_negative_control_is_caught(self) -> None:
@@ -262,7 +220,7 @@ class TraceRulesOnThisRepository(unittest.TestCase):
             positive.replay_id, positive.path, {**positive.data, "negative_controls": []}
         )
         del replays["actor-system-close-mutants"]
-        violations, _ = check_trace_rules(ROOT, replays)
+        violations = check_trace_rules(ROOT, replays)
         self.assertIn("crates/fraktor-actor/specs/actor_system_close.qnt", [v.path for v in violations])
 
     def test_pointing_a_real_replay_at_an_unread_fixture_is_caught(self) -> None:
@@ -273,7 +231,7 @@ class TraceRulesOnThisRepository(unittest.TestCase):
             entry.path,
             {**entry.data, "fixture": "crates/fraktor-actor/tests/never_loaded_traces.json"},
         )
-        violations, _ = check_trace_rules(ROOT, replays)
+        violations = check_trace_rules(ROOT, replays)
         self.assertIn(
             ("TRACE_NOT_LOADED", "mbt-replays/actor-system-close.json"), [(v.code, v.path) for v in violations]
         )

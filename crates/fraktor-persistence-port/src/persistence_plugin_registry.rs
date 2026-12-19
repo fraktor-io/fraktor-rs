@@ -16,18 +16,44 @@
 
 //! Type-safe registry contract for resolving persistence plugins by identifier.
 
-use crate::{DurableStateStorePort, JournalPort, PersistencePluginId, ReadJournalPort, SnapshotStorePort};
+use crate::{
+  durable_state::DurableStateStorePort,
+  read_journal::ReadJournalPort,
+  registry::{ErasedJournal, ErasedSnapshotStore},
+  PersistencePluginId,
+};
 
 /// Resolves registered persistence plugins by [`PersistencePluginId`].
 ///
 /// Lookup returns borrowed trait objects rather than `Arc` so the port remains compatible with
 /// `no_std` targets that lack pointer-sized atomics.
 pub trait PersistencePluginRegistry: Send + Sync + 'static {
-  /// Returns the journal plugin registered under `plugin_id`, if any.
-  fn journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn JournalPort>;
+  /// Lends the journal registered under `plugin_id` to its owner for exclusive dispatch.
+  /// The owner can borrow the selected journal immutably for concurrent reads.
+  ///
+  /// The owner cannot select another plugin while the write future is live.
+  ///
+  /// ```compile_fail,E0499
+  /// use fraktor_persistence_port::{PersistencePluginId, PersistencePluginRegistry};
+  /// fn overlap(registry: &mut dyn PersistencePluginRegistry, id: &PersistencePluginId) {
+  ///   let write = registry.journal(id).unwrap().write_messages_erased(Vec::new());
+  ///   drop(registry.journal(id));
+  ///   drop(write);
+  /// }
+  /// ```
+  fn journal(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal>;
 
-  /// Returns the snapshot store plugin registered under `plugin_id`, if any.
-  fn snapshot_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn SnapshotStorePort>;
+  /// Lends the selected snapshot store to its owner. The owner can share it for loads.
+  ///
+  /// ```compile_fail,E0499
+  /// use fraktor_persistence_port::{PersistencePluginId, PersistencePluginRegistry};
+  /// fn overlap(registry: &mut dyn PersistencePluginRegistry, id: &PersistencePluginId) {
+  ///   let delete = registry.snapshot_store(id).unwrap().delete_snapshot_erased("orders", 1, None);
+  ///   drop(registry.snapshot_store(id));
+  ///   drop(delete);
+  /// }
+  /// ```
+  fn snapshot_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore>;
 
   /// Returns the durable state store plugin registered under `plugin_id`, if any.
   fn durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort>;

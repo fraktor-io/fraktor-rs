@@ -48,7 +48,8 @@ use fraktor_actor_kernel::kernel::actor::logging::{EventSink, LogEvent, LogLevel
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
 use fraktor_actor_kernel::kernel::actor::{
-  ActorContext, CurrentState, Fsm, FsmState, FsmStopReason, FsmView, Props, SubscribeTransitionCallBack, Transition,
+  fsm::{CurrentState, Fsm, FsmState, FsmStopReason, FsmView, SubscribeTransitionCallBack, Transition},
+  ActorContext, Props,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::message::Message;

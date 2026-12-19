@@ -285,8 +285,8 @@ Output of `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --ex
 | kernel/actor_system/wait_drivers.rs | 2 | 1 | 1 | 0 | 0 | 2 | 0 | 2 (0) | yes |  |  |
 | kernel/actor_system/weak_actor_system.rs | 2 | 0 | 0 | 0 | 0 | 0 | 0 | 0 (0) |  |  |  |
 | kernel/dispatch/blocking_bounded_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 9 | 9 (0) |  |  |  |
-| kernel/dispatch/bounded_control_aware_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
-| kernel/dispatch/bounded_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
+| kernel/dispatch/message_queue/bounded_control_aware.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
+| kernel/dispatch/message_queue/bounded.rs | 0 | 0 | 0 | 1 | 0 | 0 | 4 | 4 (0) |  |  |  |
 | kernel/dispatch/control_aware_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 5 | 5 (0) |  |  |  |
 | kernel/dispatch/logger_queue.rs | 0 | 0 | 0 | 1 | 0 | 0 | 3 | 3 (0) |  |  |  |
 | kernel/dispatch/mailbox.rs | 0 | 0 | 0 | 1 | 0 | 0 | 17 | 17 (0) |  |  |  |
@@ -304,8 +304,8 @@ Output of `cargo run --manifest-path tools/lock-discipline-trial/Cargo.toml --ex
 | kernel/index/index_value.rs | 1 | 1 | 0 | 0 | 0 | 10 | 0 | 10 (10) |  | yes |  |
 | kernel/pattern/ask_protocol.rs | 2 | 1 | 0 | 0 | 0 | 8 | 0 | 6 (0) |  |  |  |
 | kernel/routing/routed_endpoint.rs | 1 | 1 | 0 | 0 | 0 | 6 | 0 | 6 (0) |  |  |  |
-| kernel/routing/scatter_gather_reply.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
-| kernel/routing/scatter_gather_request.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
+| kernel/routing/scatter_gather/reply.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
+| kernel/routing/scatter_gather/request.rs | 0 | 0 | 0 | 0 | 1 | 0 | 2 | 2 (0) |  |  |  |
 | kernel/scheduler/atomic_cancellable.rs | 1 | 1 | 0 | 0 | 0 | 3 | 0 | 3 (1) |  | yes |  |
 | kernel/scheduler/light_array_revolver_scheduler.rs | 1 | 5 | 0 | 0 | 0 | 19 | 0 | 14 (0) |  |  |  |
 | kernel/scheduler/task_holder.rs | 1 | 1 | 0 | 0 | 0 | 4 | 0 | 4 (0) |  |  |  |

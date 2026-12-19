@@ -34,7 +34,8 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::{CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
 };
-use fraktor_stream_port::{IoErrorKind, PortIoError, TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
+use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 const IN: InletId = InletId::new(0);
@@ -76,6 +77,7 @@ struct PortRecord {
   writes: Vec<Vec<u8>>,
   closes: Vec<TcpCloseCommand>,
   resume_readings: usize,
+  polls: usize,
   events: VecDeque<TcpConnectionEvent>,
   in_flight_writes: usize,
 }
@@ -106,6 +108,7 @@ impl TcpConnectionPort for RecordingTcpPort {
 
   fn poll_event(&mut self) -> Option<TcpConnectionEvent> {
     let mut rec = self.record.lock().unwrap();
+    rec.polls += 1;
     let event = rec.events.pop_front()?;
     match &event {
       | TcpConnectionEvent::WriteAck => {
@@ -125,6 +128,7 @@ impl TcpConnectionPort for RecordingTcpPort {
 
 #[derive(Debug, Default)]
 struct EndpointRecord {
+  chunks: Vec<Vec<u8>>,
   outlet_completed: bool,
   downstream_cancelled: bool,
   failed: bool,
@@ -153,8 +157,9 @@ struct ProbeSink {
 
 impl InHandler for ProbeSink {
   fn on_push(&mut self, cx: &mut StageContext<'_>) -> Result<(), StreamError> {
-    let _bytes = cx.grab::<ByteString>(IN)?;
-    cx.pull(IN).map_err(StreamError::from_protocol)
+    let bytes = cx.grab::<ByteString>(IN)?;
+    self.endpoints.lock().unwrap().chunks.push(bytes.to_vec());
+    Ok(())
   }
 
   fn on_upstream_finish(&mut self, _: &mut StageContext<'_>) -> Result<(), StreamError> {
@@ -412,4 +417,107 @@ fn io_tcp_duplicate_and_late_connect_abort_rejected_ports() {
   let late_record = Arc::new(Mutex::new(PortRecord::default()));
   harness.handle.connect(Box::new(RecordingTcpPort { record: late_record.clone() }));
   assert_eq!(late_record.lock().unwrap().closes, vec![TcpCloseCommand::Abort]);
+}
+
+#[derive(Debug, Deserialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct DemandOutput {
+  bound: bool,
+  buffered: bool,
+  finished: bool,
+  resumes: usize,
+  polls: usize,
+  chunks: Vec<Vec<u8>>,
+  writes: Vec<Vec<u8>>,
+  closes: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct DemandRow {
+  action: String,
+  st: DemandOutput,
+}
+
+impl Harness {
+  fn poll_batch(&mut self, events: impl IntoIterator<Item = TcpConnectionEvent>) {
+    self.port_record.lock().unwrap().events.extend(events);
+    self.handle.poll_events();
+    self.drain();
+  }
+
+  fn demand_output(&mut self, sent: usize) -> DemandOutput {
+    let finished = self.graph.with_stage_context(1, |cx| cx.is_closed_in(IN)).unwrap();
+    let rec = self.port_record.lock().unwrap();
+    DemandOutput {
+      bound: self.handle.is_bound(),
+      buffered: sent > rec.writes.iter().map(Vec::len).sum::<usize>(),
+      finished,
+      resumes: rec.resume_readings,
+      polls: rec.polls,
+      chunks: self.endpoints.lock().unwrap().chunks.clone(),
+      writes: rec.writes.clone(),
+      closes: rec.closes.iter().map(|command| format!("{command:?}")).collect(),
+    }
+  }
+}
+
+fn replay_demand(fixture: &str) -> Result<(), Box<(usize, DemandOutput, DemandOutput)>> {
+  let mut traces: BTreeMap<String, Vec<DemandRow>> = serde_json::from_str(fixture).unwrap();
+  let mut harness = Harness::new(true);
+  let mut sent = 0;
+  let rows = traces.remove("partialReadsTest").unwrap();
+  assert_eq!(rows.len(), 11);
+  for (step, row) in rows.into_iter().enumerate() {
+    match row.action.as_str() {
+      | "pull" => {
+        harness.graph.with_stage_context(2, |cx| cx.pull(IN).unwrap()).unwrap();
+        harness.drain();
+      },
+      | "pollEmpty" => harness.poll_batch([]),
+      | "receivePrefix" => harness.poll_batch([TcpConnectionEvent::Received(b"ab".to_vec())]),
+      | "receiveSuffixAndAck" => {
+        harness.poll_batch([TcpConnectionEvent::Received(b"c".to_vec()), TcpConnectionEvent::WriteAck])
+      },
+      | "pushFirst" | "bufferSecond" => {
+        let bytes = if row.action == "pushFirst" { b"x" } else { b"y" };
+        harness.graph.with_stage_context(0, |cx| cx.push(OUT, ByteString::from_array(bytes, 0, 1)).unwrap()).unwrap();
+        sent += bytes.len();
+        harness.drain();
+      },
+      | action => harness.apply_action(action),
+    }
+    let actual = harness.demand_output(sent);
+    if actual != row.st {
+      return Err(Box::new((step, actual, row.st)));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn io_tcp_demand_replay() {
+  replay_demand(include_str!("io_tcp_demand_traces.json")).unwrap();
+}
+
+#[test]
+fn io_tcp_demand_rejects_missed_poll() {
+  let (step, actual, expected) = *replay_demand(include_str!("io_tcp_demand_missed_poll_traces.json")).unwrap_err();
+  assert_eq!((step, actual.polls, expected.polls), (2, 1, 0));
+}
+
+#[test]
+fn io_tcp_demand_rejects_short_read() {
+  let (step, actual, expected) = *replay_demand(include_str!("io_tcp_demand_short_read_traces.json")).unwrap_err();
+  assert_eq!(step, 4);
+  assert_eq!(actual.chunks, [b"ab"]);
+  assert_eq!(expected.chunks, [b"a"]);
+}
+
+#[test]
+fn io_tcp_demand_rejects_early_close() {
+  let (step, actual, expected) = *replay_demand(include_str!("io_tcp_demand_early_close_traces.json")).unwrap_err();
+  assert_eq!(step, 7);
+  assert_eq!(actual.closes, Vec::<String>::new());
+  assert_eq!(expected.closes, ["ConfirmedClose"]);
+  assert!(actual.buffered);
 }

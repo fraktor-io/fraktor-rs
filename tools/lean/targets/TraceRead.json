@@ -1,0 +1,25 @@
+{
+  "rust_paths": [
+    "tools/xtask/trace-read-domain/src/*",
+    "tools/xtask/xtask/src/trace_read/runner.rs",
+    "tools/xtask/xtask/src/trace_read.rs",
+    "tools/xtask/specs/trace_read.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/TraceRead.lean",
+    "tools/lean/TraceRead/*"
+  ],
+  "axioms_file": "TraceRead/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/trace-read-domain",
+    "start_from": "crate::resolve,crate::reads,crate::configured_read,crate::driver_read,crate::mutant_read,crate::cfg_all,crate::cfg_any,crate::cfg_not,crate::statement_runs,crate::block_halts,crate::branch_runs,crate::closure_runs,crate::runner_call,crate::builtin_macro",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "TraceRead.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/TraceRead/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/TraceRead/Funs.lean"}
+    ]
+  }
+}

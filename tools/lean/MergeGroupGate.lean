@@ -72,8 +72,12 @@ theorem pr_ready_runs_quint_verify_pr :
     quint_verify_pr_runs .PullRequest true false = ok true := by
   rfl
 
-theorem push_main_runs_ci_quint (docs_only draft disp : Bool) :
-    ci_quint_runs .PushMain docs_only draft disp = ok true := by
+theorem push_main_runs_no_ci_quint (docs_only draft disp : Bool) :
+    ci_quint_runs .PushMain docs_only draft disp = ok false := by
+  rfl
+
+theorem schedule_runs_ci_quint (docs_only draft disp : Bool) :
+    ci_quint_runs .Schedule docs_only draft disp = ok true := by
   rfl
 
 theorem schedule_runs_quint_verify_full :
@@ -86,7 +90,26 @@ theorem merge_group_triggers_no_downstream (w : DownstreamWorkflow) :
 
 theorem downstream_event_isolation (w : DownstreamWorkflow) (e : TriggerEvent)
     (h : downstream_workflow_run_triggered w e = ok true) :
-    (w = .QuintResultRecord ∧ e = .PullRequest) ∨ (w = .QuintNet ∧ e = .PushMain) := by
+    (w = .QuintResultRecord ∧ e = .PullRequest) ∨ (w = .QuintNet ∧ (e = .Schedule ∨ e = .WorkflowDispatch)) := by
   cases w <;> cases e <;> simp [downstream_workflow_run_triggered] at h ⊢
+
+theorem dispatch_reaches_net :
+    downstream_workflow_run_triggered .QuintNet .WorkflowDispatch = ok true := by rfl
+
+theorem hourly_report_exact (e : TriggerEvent) (main trusted : Bool) (result : JobOutcome) :
+    report_hourly_quint e main trusted result = ok true ↔
+      e = .WorkflowDispatch ∧ main = true ∧ trusted = true ∧ (result = .Failure ∨ result = .Cancelled) := by
+  cases e <;> cases main <;> cases trusted <;> cases result <;> simp [report_hourly_quint]
+
+theorem wait_only_for_first (first completed : Bool) :
+    wait_for_first first completed = ok true ↔ first = true ∧ completed = false := by
+  cases first <;> cases completed <;> simp [wait_for_first]
+
+theorem hourly_source_exact (ci ciTitle quint quintTitle shard actor trigger : Bool) :
+    hourly_source ci ciTitle quint quintTitle shard actor trigger = ok true ↔
+      actor = true ∧ trigger = true ∧
+        ((ci = true ∧ ciTitle = true) ∨ (quint = true ∧ quintTitle = true ∧ shard = true)) := by
+  cases actor <;> cases trigger <;> cases ci <;> cases ciTitle <;> cases quint <;>
+    cases quintTitle <;> cases shard <;> simp [hourly_source]
 
 end MergeGroupGate

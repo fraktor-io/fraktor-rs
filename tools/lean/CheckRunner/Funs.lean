@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::evidence::cache_write_allowed]:
-    Source: 'check-domain/src/evidence.rs', lines 11:0-13:1
+    Source: 'check-domain/src/evidence.rs', lines 12:0-14:1
     Visibility: public -/
 def evidence.cache_write_allowed
   (event : event_kind.EventKind) (main : Bool) : Result Bool := do
@@ -32,12 +32,13 @@ def evidence.cache_write_allowed
     | event_kind.EventKind.MergeGroup => ok false
     | event_kind.EventKind.Push => ok true
     | event_kind.EventKind.Dispatch => ok false
+    | event_kind.EventKind.Schedule => ok true
   if b
   then ok main
   else ok false
 
 /-- [check_domain::evidence::evidence_verdict]:
-    Source: 'check-domain/src/evidence.rs', lines 15:0-20:1
+    Source: 'check-domain/src/evidence.rs', lines 16:0-21:1
     Visibility: public -/
 def evidence.evidence_verdict
   (tests : status.Status) (lints : status.Status) :
@@ -57,7 +58,7 @@ def evidence.evidence_verdict
   | status.Status.Stale => ok evidence_verdict.EvidenceVerdict.Reject
 
 /-- [check_domain::evidence::bind]:
-    Source: 'check-domain/src/evidence.rs', lines 22:0-39:1
+    Source: 'check-domain/src/evidence.rs', lines 23:0-41:1
     Visibility: public -/
 def evidence.bind
   (expected : evidence.Run) (actual : evidence.Run)
@@ -88,30 +89,41 @@ def evidence.bind
               | event_kind.EventKind.MergeGroup => ok false
               | event_kind.EventKind.Push => ok false
               | event_kind.EventKind.Dispatch => ok false
+              | event_kind.EventKind.Schedule => ok false
             | event_kind.EventKind.MergeGroup =>
               match actual.event with
               | event_kind.EventKind.PullRequest => ok false
               | event_kind.EventKind.MergeGroup => ok true
               | event_kind.EventKind.Push => ok false
               | event_kind.EventKind.Dispatch => ok false
+              | event_kind.EventKind.Schedule => ok false
             | event_kind.EventKind.Push =>
               match actual.event with
               | event_kind.EventKind.PullRequest => ok false
               | event_kind.EventKind.MergeGroup => ok false
               | event_kind.EventKind.Push => ok true
               | event_kind.EventKind.Dispatch => ok false
+              | event_kind.EventKind.Schedule => ok false
             | event_kind.EventKind.Dispatch =>
               match actual.event with
               | event_kind.EventKind.PullRequest => ok false
               | event_kind.EventKind.MergeGroup => ok false
               | event_kind.EventKind.Push => ok false
               | event_kind.EventKind.Dispatch => ok true
+              | event_kind.EventKind.Schedule => ok false
+            | event_kind.EventKind.Schedule =>
+              match actual.event with
+              | event_kind.EventKind.PullRequest => ok false
+              | event_kind.EventKind.MergeGroup => ok false
+              | event_kind.EventKind.Push => ok false
+              | event_kind.EventKind.Dispatch => ok false
+              | event_kind.EventKind.Schedule => ok true
           if b
           then ok current_status
           else ok status.Status.Stale
 
 /-- [check_domain::evidence::advance]:
-    Source: 'check-domain/src/evidence.rs', lines 41:0-55:1
+    Source: 'check-domain/src/evidence.rs', lines 43:0-57:1
     Visibility: public -/
 def evidence.advance
   (current_phase : phase.Phase) (msg : notification.Notification) :
@@ -303,5 +315,25 @@ def release.release
             "0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8")
       })
   | platform.Platform.Unsupported => ok none
+
+/-- [check_domain::replay_control::classify]:
+    Source: 'check-domain/src/replay_control.rs', lines 20:0-32:1
+    Visibility: public -/
+def replay_control.classify
+  (listed : Bool) (found : Bool) (negative : Bool) (same_spec : Bool) :
+  Result replay_control.ControlLink
+  := do
+  if listed
+  then
+    if found
+    then
+      if negative
+      then
+        if same_spec
+        then ok replay_control.ControlLink.Valid
+        else ok replay_control.ControlLink.DifferentSpec
+      else ok replay_control.ControlLink.WrongRole
+    else ok replay_control.ControlLink.Unknown
+  else ok replay_control.ControlLink.Missing
 
 end check_domain

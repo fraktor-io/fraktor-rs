@@ -20,14 +20,14 @@ theorem inventory_parity {ι : Type} (cargo nextest : ι → Presence)
 
 theorem cache_write_allowed (e : EventKind) (main : Bool)
     (h : evidence.cache_write_allowed e main = ok true) :
-    e = .Push ∧ main = true := by
+    (e = .Push ∨ e = .Schedule) ∧ main = true := by
   cases e <;> cases main <;> simp [evidence.cache_write_allowed] at h ⊢
 
 theorem cache_ref (event : EventKind) (refName : String)
     (h : evidence.cache_write_allowed event (decide (refName = "refs/heads/main")) = ok true) :
-    event = .Push ∧ refName = "refs/heads/main" := by
-  obtain ⟨push, main⟩ := cache_write_allowed _ _ h
-  exact ⟨push, of_decide_eq_true main⟩
+    (event = .Push ∨ event = .Schedule) ∧ refName = "refs/heads/main" := by
+  obtain ⟨onMain, main⟩ := cache_write_allowed _ _ h
+  exact ⟨onMain, of_decide_eq_true main⟩
 
 theorem passes (t l : Status) (h : evidence.evidence_verdict t l = ok .Accept) :
     t = .Pass ∧ l = .Pass := by
@@ -76,5 +76,14 @@ theorem pinned_assets :
     release.release .Darwin = ok (some ⟨toStr "universal-apple-darwin",
       toStr "0418664e66de28e13d9e2cf8c3e0db947b2f59c6d5133c593538aef4e23f4ca8"⟩) :=
   ⟨rfl, rfl, rfl⟩
+
+theorem valid_control_iff (listed found negative sameSpec : Bool) :
+    replay_control.classify listed found negative sameSpec = ok .Valid ↔
+      listed = true ∧ found = true ∧ negative = true ∧ sameSpec = true := by
+  cases listed <;> cases found <;> cases negative <;> cases sameSpec <;> simp [replay_control.classify]
+
+theorem missing_control_iff (listed found negative sameSpec : Bool) :
+    replay_control.classify listed found negative sameSpec = ok .Missing ↔ listed = false := by
+  cases listed <;> cases found <;> cases negative <;> cases sameSpec <;> simp [replay_control.classify]
 
 end CheckRunner

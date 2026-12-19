@@ -1,0 +1,24 @@
+{
+  "spec": "tools/wasm-browser-prototype/specs/wasm_host_signal.qnt",
+  "source": "tools/wasm-browser-prototype/tests/host_signal_mbt.rs",
+  "layer": "runtime",
+  "target_crate": "wasm-browser-prototype",
+  "target_files": [
+    "tools/wasm-browser-prototype/src/signal.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "wasm-browser-host-signal-loses-early-raise",
+    "wasm-browser-host-signal-keeps-ended-timer",
+    "wasm-browser-host-signal-wakes-dropped-wait",
+    "wasm-browser-host-signal-arms-twice"
+  ],
+  "manifest": "tools/wasm-browser-prototype/Cargo.toml",
+  "target": "host_signal_mbt",
+  "job": "no-std-reentry",
+  "step": "wasm browser host verify (#765)",
+  "generator": "tools/wasm-browser-prototype/examples/quint_trace.rs",
+  "test": "replays_every_host_signal_run",
+  "fixture": "tools/wasm-browser-prototype/tests/host_signal_traces.json"
+}

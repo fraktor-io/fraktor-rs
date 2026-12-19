@@ -32,7 +32,7 @@ use std::sync::{
 };
 
 use fraktor_stream_kernel::{
-  async_map::{MapAsyncStage, MapAsyncUnorderedStage},
+  async_map::{map_async::MapAsyncStage, map_async_unordered::MapAsyncUnorderedStage},
   kernel::{
     actor_interop::{ActorRefSource, CompletionMatcher, FailureMatcher},
     attributes::Attributes,
@@ -42,7 +42,7 @@ use fraktor_stream_kernel::{
     graph_ops::{Broadcast, FlowShape, GraphDsl, GraphStage, Inlet, Outlet, PartialGraph, StageRef, TypedFlow},
     interpreter::{Connection, GraphInterpreter},
     materializer::StreamMaterializer,
-    operators::{ExpandStage, FlowStage, MapStage, OverflowStrategy, RecoverSource, SourceStage},
+    operators::{expand::ExpandStage, recover::RecoverSource, FlowStage, MapStage, OverflowStrategy, SourceStage},
     shape::{InletId, OutletId},
     stage::{CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler, StageContext, StageLogic},
     supervision::SupervisionDecider,

@@ -1,0 +1,8 @@
+[start-topic] name=my-topic
+[subscribe] local_subscribers=2 topic_instances=1
+[publish] subscriber=sub-1 message=hello pubsub
+[publish] subscriber=sub-2 message=hello pubsub
+[publish:peer-topic] subscriber=sub-1 message=cross-instance broadcast
+[publish:peer-topic] subscriber=sub-2 message=cross-instance broadcast
+[unsubscribe] local_subscribers=1
+[publish:after-unsubscribe] subscriber=sub-1 message=only sub-1

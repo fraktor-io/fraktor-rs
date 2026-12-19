@@ -18,7 +18,7 @@
 
 use std::sync::Arc;
 
-use fraktor_actor_adaptor_std::{CondvarSignalFactory, StdLockFactory};
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, StdLockFactory};
 use fraktor_actor_kernel::kernel::dispatch::DispatcherPrerequisites;
 
 /// Returns the prerequisites of a system whose dispatchers run on the

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // selection_incarnation: which incarnation a selection delivers to when the
 // actor at a path is stopped and created again (Issues #1434, #1503, #1306

@@ -2,7 +2,9 @@
 
 English | [日本語](./mbt-definition-and-gate.ja.md)
 
-- Related issues: parent `#2173`, stage 1 `#2174`, stage 2 `#2175`, stage 3 `#2176`, merge targets `#2163`, `#2164`
+> **Issue numbers.** References written `legacy-N` are issue or pull request numbers from the tracker used before this repository was re-created on 2026-12-14. They do not resolve here and are kept only as labels.
+
+- Related issues: parent legacy-2173, stage 1 legacy-2174, stage 2 legacy-2175, stage 3 legacy-2176, merge targets legacy-2163, legacy-2164
 - Role: authoritative specification for Model-Based Testing (MBT) criteria, the extended `mbt-replays` schema, and the strict structural gate `scripts/check_mbt_gate.py`.
 
 ## 1. Option B: layer separation between Lean 4 and MBT
@@ -11,7 +13,7 @@ Responsibilities for formal verification and MBT are separated by architectural 
 
 | `layer` value | Target crates | Lean 4 theorem proving | Quint `.qnt` + MBT | Notes |
 |---|---|---|---|---|
-| `domain` | `fraktor-actor-kernel-domain` (and future `*-domain`) | **Required** (`#2163`, `#2164`) | Optional (allowed only for stateful transition models) | Value objects without state transitions are not required to have MBT |
+| `domain` | `fraktor-actor-kernel-domain` (and future `*-domain`) | **Required** | Optional (allowed only for stateful transition models) | Value objects without state transitions are not required to have MBT |
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | Required after extracting pure decision logic | **Required** | Primary scope for runtime behavior, concurrency, reentrancy, and lifecycles |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | Pure calculations only | **Required** (all files with state or concurrency primitives) | Determined mechanically from source structure with no free-form exclusion list (Section 4) |
 
@@ -72,6 +74,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 | `generator` | `string` | Required when `mode == "fixture"` | Existing generator script path |
 | `target_files` | `string[]` | Optional | Explicit list of production source files covered by this replay (primarily used in `io-adaptor` to declare coverage; all paths must exist) |
 | `excluded_runs` | `object` | Optional | Every value is a non-empty reason string |
+| `fidelity` | `object` | Optional | `operations` and `comparators` are non-empty arrays whose names identify a called operation and a function in the replay source. The registered positive replay and every linked negative control must reach all declared operations and comparators. Each comparator must compare observed values and diverge on a difference, and each negative control must assert a concrete divergence through the same calls (`REPLAY_OPERATION_NOT_REACHED`, `REPLAY_COMPARATOR_NOT_REACHED`, `REPLAY_COMPARISON_MISSING`, `NEGATIVE_CONTROL_MISSING_DIVERGENCE`). |
 
 ### `layer` and `target_crate` consistency rules
 
@@ -103,15 +106,15 @@ Under `--io-adaptor`, when multiple files in the same crate share a stem or publ
 
 Files containing none of the listed primitives (module wiring and re-exports, error types, stateless thin factories, pure functions, or OS FFI wrappers) are automatically exempt from MBT.
 
-### 4.2 Mechanical classification of library `.qnt` and tool-input `.qnt`
+### 4.2 Mechanical classification of library `.qnt`
 
 - **Library `.qnt`.**
   - Instead of a filename exclusion list, a `.qnt` file is classified as a library only when **both** conditions hold:
     1. Another `.qnt` file references it via `import ... from "..."`.
     2. The file itself defines neither `run` nor `action` (pure types, functions, and constants).
   - Conversely, a `.qnt` file that is imported elsewhere but also defines `action` or `run` (for example, `mailbox_selection.qnt`) is treated as an executable spec and requires registration.
-- **Tool-input `.qnt`.**
-  - Specs read directly by dedicated verification scripts under `scripts/` rather than `mbt-replays` (for example, `crates/fraktor-actor/specs/condition_one_clones.qnt`, read by `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py`) are distinguished from unregistered specs only after verifying that the referencing scripts exist.
+- **No tool-input exemption.**
+  - A spec that dedicated scripts under `scripts/` also read still needs its `mbt-replays` and `quint-verify` registrations. `crates/fraktor-actor/specs/condition_one_clones.qnt`, which `scripts/condition_one_clones_sections.py` and `scripts/condition_one_coverage.py` read, has a call-level replay (#1158). Its per-step clone counts are tracked in #1291.
 
 ## 5. Strict gate `scripts/check_mbt_gate.py` and violation codes
 
@@ -126,7 +129,7 @@ The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation
 | 5 | `DEAD_REGISTRATION` | Missing `spec`, `source`, `fixture`, `fixtures`, `generator`, or `test` function in `mbt-replays`; missing `spec` in `quint-verify`; or missing `spec`, `replay`, or `run` in `ledger/mbt-targets` |
 | 6 | `DUPLICATE_REPLAY_TEST` | Duplicate `(package\|manifest, target, test)` tuple across `mbt-replays/*.json` |
 | 7 | `UNREGISTERED_MBT_FILE` | `*mbt*.rs` or `*_replay_test.rs` containing test functions is not registered in `mbt-replays/*.json` |
-| 8 | `UNREGISTERED_QNT` | Executable `.qnt` (excluding library `.qnt` and verified tool-input `.qnt`) is missing from `mbt-replays` or `quint-verify` |
+| 8 | `UNREGISTERED_QNT` | Executable `.qnt` (excluding library `.qnt`) is missing from `mbt-replays` or `quint-verify` |
 | 9 | `STRAY_QNT_LOCATION` | `.qnt` placed outside `crates/*/specs/` or `tools/*/specs/` (such as under `docs/`) |
 | 10 | `NO_PRODUCTION_CRATE_IMPORT` | Registered MBT test `source` imports neither `crate::` nor any `fraktor_*` production crate |
 | 11 | `SWALLOWED_ACTION_WILDCARD` | Registered MBT test `source` swallows unknown actions via `_ => {}`, `_ => Ok(())`, or `_ => continue` |
@@ -135,18 +138,25 @@ The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation
 | 14 | `INVALID_SCHEMA` | Missing or unknown `role`/`mode`, violation of `package` vs. `manifest` mutual exclusion, or missing/empty required string field (`spec`, `source`, `target`, `test`, `job`, `step`) |
 | 15 | `SPEC_WITHOUT_POSITIVE_REPLAY` | In default mode, a spec has only negative-control replays across all registrations. In `--io-adaptor`, a spec with negative controls must have a `layer: "io-adaptor"` positive replay; a `runtime` positive replay on a shared spec does not count |
 | 16 | `TARGET_REPLAY_SPEC_MISMATCH` | `spec` in a `ledger/mbt-targets` entry selected by `--io-adaptor` does not match the `spec` of its referenced replay |
+| 17 | `REPLAY_OPERATION_NOT_REACHED` | A selected `fidelity` registration or linked negative control does not reach a declared operation |
+| 18 | `REPLAY_COMPARATOR_NOT_REACHED` | A selected `fidelity` registration or linked negative control does not reach a declared comparator |
+| 19 | `REPLAY_COMPARISON_MISSING` | A declared comparator does not compare observed values and diverge on a difference |
+| 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | A linked negative control does not assert a concrete divergence through the declared calls and comparators |
+
+The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scripts/check_mbt_gate.py` runs it only when the selected registrations declare a `fidelity` object, and `--io-adaptor` keeps the same layer selection. Other registrations are not checked by this rule yet (#1570 keeps the operation-level prototype).
 
 ## 6. Phased rollout (Stage 1 -> Stage 2 -> Stage 3)
 
-- **Stage 1 (`#2174`).** Introduce this specification, `scripts/check_mbt_gate.py`, and fail-first negative-control unit tests in `scripts/check_mbt_gate_test.py`, requiring unit-test execution in `check_fast_gates.sh` via `scripts/select_fast_gates.py`.
-- **Stage 2 (`#2175`).** Clean up existing registry debris (dead registrations, duplicates, `.qnt` files under `docs/design`, 30 unregistered files), migrate all `mbt-replays/*.json` to the extended schema in one wave, and enable unconditional `scripts/check_mbt_gate.py` in `scripts/check_fast_gates.sh`.
-- **Stage 3 (`#2176`).** Add `layer: "io-adaptor"` Quint specs, MBT replays, and negative controls for all stateful/concurrent files in `adaptor-tokio` and `adaptor-std`. Run `scripts/check_mbt_gate.py --io-adaptor` unconditionally in `scripts/check_fast_gates.sh` and drive `io-adaptor` violations to zero.
+- **Stage 1.** Introduce this specification, `scripts/check_mbt_gate.py`, and fail-first negative-control unit tests in `scripts/check_mbt_gate_test.py`, requiring unit-test execution in `check_fast_gates.sh` via `scripts/select_fast_gates.py`.
+- **Stage 2.** Clean up existing registry debris (dead registrations, duplicates, `.qnt` files under `docs/design`, 30 unregistered files), migrate all `mbt-replays/*.json` to the extended schema in one wave, and enable unconditional `scripts/check_mbt_gate.py` in `scripts/check_fast_gates.sh`.
+- **Stage 3.** Add `layer: "io-adaptor"` Quint specs, MBT replays, and negative controls for all stateful/concurrent files in `adaptor-tokio` and `adaptor-std`. Run `scripts/check_mbt_gate.py --io-adaptor` unconditionally in `scripts/check_fast_gates.sh` and drive `io-adaptor` violations to zero.
+- **#1225.** Both CI paths run `scripts/check_fast_gates.sh`, including `--docs-only`. Each runs `scripts/check_mbt_gate.py` on every layer and again with `--io-adaptor` to keep the extra io-adaptor rules until the xtask port (#1226). `xtask check-workflows` checks the two command lines for each interpreter through `workflows_domain::runs_both_modes`. See the model in `tools/xtask/specs/mbt_gate_layers.qnt`, the proofs in `tools/lean/WorkflowsPolicy.lean`, and the replay in `tools/xtask/tests/mbt_gate_layers_mbt.rs`.
 
-`--io-adaptor` checks replays in that layer, their referenced negative controls, `.qnt`/MBT/stateful files under both adaptors, and `quint-verify/` and `ledger/mbt-targets/` entries pointing to them. The 6 Tokio specs in `crates/fraktor-actor/specs/` scheduled for relocation in #2574 are included regardless of replay registration.
+`--io-adaptor` checks replays in that layer, their referenced negative controls, `.qnt`/MBT/stateful files under both adaptors, and `quint-verify/` and `ledger/mbt-targets/` entries pointing to them. The 6 Tokio specs in `crates/fraktor-actor/specs/` scheduled for relocation in legacy-2574 are included regardless of replay registration.
 
 Both modes validate JSON syntax and top-level object structure across all three registry directories. Ledger target existence and duplicate-test checks for targeted replays are evaluated against all replay registrations. A `runtime` replay for a shared spec counts as valid if it replays the spec named by the ledger.
 
-## 7. Trace-loading and negative-control rules (`#2306`)
+## 7. Trace-loading and negative-control rules
 
 Rules that verify Principles 2 and 4 against MBT source code rather than registry metadata live in `scripts/check_mbt_gate_traces.py`. They run as part of default `python3 scripts/check_mbt_gate.py`, or standalone with `--trace-rules`.
 
@@ -155,12 +165,11 @@ Rules that verify Principles 2 and 4 against MBT source code rather than registr
 | `TRACE_NOT_LOADED` | For a replay in `mbt-replays/*.json`: `source` is missing, registered `test` cannot be resolved as a function in `source` (for example, hidden inside a macro body; scanning the whole file does not substitute), or neither `test` nor any helper function or constant it calls loads the registered `fixture`/`fixtures` via `include_str!`, `read_to_string`, `fs::read`, or `File::open`. Arguments decode Rust string literals, follow constants and `use ... as` aliases, and resolve full paths to compare against the registered path (matching filenames alone is insufficient, matching `NEGATIVE_CONTROL_MISSING_TRACE`). For `mode: quint-connect` (no fixtures), loading `.json` does not substitute; the registered `test` must call a `quint-connect` runner (such as `run_test` or `run_mbt`) or carry `#[quint_run]`/`#[quint_test]` (resolved through `use ... as` aliases). String literals and unused `quint_connect` imports do not count |
 | `MBT_FILE_WITHOUT_TRACE` | Any `*mbt*.rs` or `*_replay_test.rs` with test functions (registered or not) has neither an `include_str!`/file read taking a `.json` argument in any function or constant nor a `quint-connect` runner call or `#[quint_run]`/`#[quint_test]` attribute (uses the same argument resolution as `TRACE_NOT_LOADED`) |
 | `SPEC_WITHOUT_NEGATIVE_CONTROL` | A `spec` with a non-negative replay has no `role: "negative"` replay. Merely appearing in `negative_controls` does not count (prevents a positive replay from citing itself or another positive replay) |
-| `INVALID_TRACE_BASELINE` | A baseline row lacks a known `code`, `path`, or `#N` `issue`; names an issue not allowed at introduction; exceeds `BASELINE_CEILING`; or adds a `(code, path)` row absent from the base commit's baseline |
 
-Known violations live one per line in `scripts/mbt-trace-gate-baseline.json`, each citing its remediation issue (stages 4-11: `#1889`, `#1891`, `#1893`, `#1895`, `#1896`, `#1898`, `#1900`, `#1901`; legacy schema `#2175`). Any violation outside the baseline fails the gate. Resolved baseline entries are reported as `[STALE_TRACE_BASELINE]` without failing, so earlier PRs fixing known violations do not break `main`. The baseline can only shrink: adding a row absent from the base commit fails (including swapping one removed row for one new violation). `BASELINE_CEILING` and allowed `BASELINE_ISSUES` are pinned in `scripts/check_mbt_gate_traces.py`; raising the ceiling or adding issues counts as adding an exclusion and requires human judgment.
+Every trace-rule violation fails the gate. The trace rules have no baseline, allow list or exemption list: `scripts/mbt-trace-gate-baseline.json` and its loader were deleted once it held no rows (#1225).
 
 A negative control reading the same fixture as a positive replay is valid. Replaying positive traces against a broken implementation to verify divergence (for example, `tokio-*-controls`) is a legitimate negative control.
 
-`scripts/check_mbt_gate_traces_test.py` verifies fail-first behavior on synthetic repositories (adding a trace-less MBT, removing fixture loads, comment-only mentions, removing or flipping negative controls, baseline handling) and confirms zero non-baseline violations on the real repository. The latter runs in every fast-gates Python check.
+`scripts/check_mbt_gate_traces_test.py` verifies fail-first behavior on synthetic repositories (adding a trace-less MBT, removing fixture loads, comment-only mentions, removing or flipping negative controls, and a reintroduced baseline file that must not excuse a violation) and confirms zero violations on the real repository. The latter runs in every fast-gates Python check.
 
-`--io-adaptor` scopes Section 7 diagnostics to the targeted replays, specs, and adaptor files. Baseline integrity and full-layer trace checks are handled by `scripts/check_mbt_gate_traces_test.py` and `--trace-rules`.
+`--io-adaptor` scopes Section 7 diagnostics to the targeted replays, specs, and adaptor files. Full-layer trace checks are handled by `scripts/check_mbt_gate_traces_test.py` and `--trace-rules`.

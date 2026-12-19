@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Condition 1 of the ownership model: the handle clones of one message
 // (docs/design/issue-234-multithread-executor.md section 11.11.7, #985).
 //
@@ -83,6 +84,54 @@ module condition_one_clones {
 
   action step = any { advance, nextSection }
 
+  // The calls of the kernel, each of which takes several steps at once
+  // (#1158). A send (`tell` with a clone of the sender) takes every step
+  // before the delivery. A delivery (a run of the mailbox) drops the
+  // envelope, and also the run when the send reserved one. A refused send
+  // ends its section inside the sending call. A test reads strong counts only
+  // between calls, so the replay of these actions compares `live` after each
+  // call, while `clones` and `upgrades` also count what a call makes and
+  // drops before it returns.
+  pure def deliverySteps(path: Path): int = match path {
+    | Queued => 1
+    | Wins => 2
+    | Refused => 0
+  }
+
+  pure def sendSteps(path: Path): int = steps(path).length() - deliverySteps(path)
+
+  pure def stepsBetween(path: Path, first: int, last: int): Step =
+    steps(path).slice(first, last).foldl(
+      { clones: 0, upgrades: 0, releases: 0 },
+      (acc, s) => { clones: acc.clones + s.clones, upgrades: acc.upgrades + s.upgrades, releases: acc.releases + s.releases }
+    )
+
+  action takeTo(target: int): bool = {
+    val taken = stepsBetween(path, pc, target)
+    all {
+      pc < target,
+      target <= steps(path).length(),
+      path' = path,
+      pc' = target,
+      clones' = clones + taken.clones,
+      upgrades' = upgrades + taken.upgrades,
+      live' = live + taken.clones - taken.releases,
+      sections' = sections,
+    }
+  }
+
+  action send = all { pc == 0, takeTo(sendSteps(path)) }
+  action deliver = all { pc == sendSteps(path), takeTo(steps(path).length()) }
+
+  action initAs(p: Path): bool = all { begin(p), sections' = 0 }
+  action nextSectionAs(p: Path): bool = all { pc == steps(path).length(), begin(p), sections' = sections + 1 }
+  action initWins = initAs(Wins)
+  action initQueued = initAs(Queued)
+  action initRefused = initAs(Refused)
+  action nextWins = nextSectionAs(Wins)
+  action nextQueued = nextSectionAs(Queued)
+  action nextRefused = nextSectionAs(Refused)
+
   val withinTheTable = clones <= cloneBound(path) and clones + upgrades <= atomicBound(path)
   val releasedAtTheEnd = pc == steps(path).length() implies live == 0
   val neverNegative = live >= 0
@@ -97,6 +146,36 @@ module condition_one_clones {
     assert(totals(Wins) == (3, 1, 0)),
     assert(totals(Refused) == (4, 0, 0)),
   }
+
+  // The runs the kernel-source replay takes call by call.
+  run winsSectionsTest =
+    initWins
+      .then(send).expect(invariant and live == 3)
+      .then(deliver).expect(invariant and live == 0 and clones == 3 and upgrades == 1)
+      .then(nextWins)
+      .then(send).expect(invariant and live == 3)
+      .then(deliver).expect(invariant and live == 0 and sections == 1)
+
+  run queuedSectionTest =
+    initQueued
+      .then(send).expect(invariant and live == 2)
+      .then(deliver).expect(invariant and live == 0 and clones == 2)
+
+  run refusedSectionsTest =
+    initRefused
+      .then(send).expect(invariant and live == 0 and clones == 4)
+      .then(nextRefused)
+      .then(send).expect(invariant and live == 0 and sections == 1)
+
+  run everyPathTest =
+    initWins
+      .then(send)
+      .then(deliver)
+      .then(nextQueued)
+      .then(send)
+      .then(deliver)
+      .then(nextRefused)
+      .then(send).expect(invariant and live == 0 and sections == 2)
 
   run winsSectionTest =
     all { begin(Wins), sections' = 0 }

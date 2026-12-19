@@ -1,3 +1,4 @@
+// spec-kind: interface
 // How LoggingTestKit counts the log events of a system (#1395).
 //
 // Pekko v2.0.0's `TestAppender` keeps a list of filters per Logback logger:

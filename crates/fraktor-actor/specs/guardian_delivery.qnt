@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Each input before drain is one delivery turn, except tell_child, stop_child
 // and stop_user, which are calls from outside the actors. The child is a
 // top-level actor that is already running (and has resumed from a failure in

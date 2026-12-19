@@ -38,7 +38,7 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
-use fraktor_actor_typed::{actor_system::ActorSystem, adapter::TypedActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed::{actor_system::ActorSystem, adapter::typed::TypedActorRefOps, behavior::Behaviors};
 use fraktor_examples::{
   run_example,
   typed_coordinated_shutdown::{record_event, worker_guardian, UserInitiatedShutdown, WorkerCommand},

@@ -3,6 +3,9 @@
 //! must name the divergence it caught. A control that asserts only that replay
 //! failed (`replay(..).is_err()`, a non-zero exit) also passes when replay fails
 //! for an unrelated reason, so it proves nothing about the mutant.
+//! Each positive replay must also reference negative controls of its own spec (#1225).
+mod registrations;
+
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
@@ -11,7 +14,6 @@ use std::{
 
 use proc_macro2::TokenStream;
 use quote::ToTokens;
-use serde_json::Value;
 use syn::{
   parse::ParseStream,
   punctuated::Punctuated,
@@ -41,14 +43,19 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   Ok(())
 }
 
-/// Print every failure-only assertion under `root` and fail if there is one.
+/// Reject broken control links and failure-only assertions under `root`.
 pub fn enforce(root: &Path) -> Result<(), String> {
-  let violations = check(root)?;
+  let entries = registrations::load(root)?;
+  let links = registrations::violations(&entries);
+  for link in &links {
+    eprintln!("{link}");
+  }
+  let violations = check(root, &entries)?;
   for violation in &violations {
     eprintln!("{violation}");
   }
   if violations.is_empty() {
-    return Ok(());
+    return if links.is_empty() { Ok(()) } else { Err(format!("{} invalid MBT control link(s)", links.len())) };
   }
   Err(format!(
     "{} negative MBT control(s) assert only failure; assert the diverging step, action or field (#1119)",
@@ -57,10 +64,10 @@ pub fn enforce(root: &Path) -> Result<(), String> {
 }
 
 /// Return one message per failure-only assertion in a negative control.
-fn check(root: &Path) -> Result<Vec<String>, String> {
+fn check(root: &Path, entries: &registrations::Entries) -> Result<Vec<String>, String> {
   let mut sources: BTreeMap<String, File> = BTreeMap::new();
   let mut violations = vec![];
-  for (registration, source, test) in negative_registrations(root)? {
+  for (registration, source, test) in registrations::negative_tests(entries) {
     if !sources.contains_key(&source) {
       let path = root.join(&source);
       let text = fs::read_to_string(&path).map_err(|err| format!("{registration}: read {source}: {err}"))?;
@@ -69,7 +76,8 @@ fn check(root: &Path) -> Result<Vec<String>, String> {
     }
     let mut functions = Functions::new();
     free_functions(&sources[&source].items, &[], &mut functions);
-    // The registered path starts at the test target or crate root; the file's own path is its longest matching tail.
+    // The registered path starts at the test target or crate root; the file's own path is its
+    // longest matching tail.
     let registered: Vec<String> = test.split("::").map(str::to_owned).collect();
     let Some(test_path) = functions.keys().filter(|key| registered.ends_with(key)).max_by_key(|key| key.len()) else {
       violations.push(format!("{registration}: `{test}` is not a function in `{source}`"));
@@ -85,31 +93,6 @@ fn check(root: &Path) -> Result<Vec<String>, String> {
     }
   }
   Ok(violations)
-}
-
-fn negative_registrations(root: &Path) -> Result<Vec<(String, String, String)>, String> {
-  let directory = root.join("mbt-replays");
-  let mut paths: Vec<_> = fs::read_dir(&directory)
-    .map_err(|err| format!("read {}: {err}", directory.display()))?
-    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-    .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
-    .collect();
-  paths.sort();
-  let mut registrations = vec![];
-  for path in paths {
-    let name = format!("mbt-replays/{}", path.file_name().unwrap_or_default().to_string_lossy());
-    let text = fs::read_to_string(&path).map_err(|err| format!("read {name}: {err}"))?;
-    let entry: Value = serde_json::from_str(&text).map_err(|err| format!("parse {name}: {err}"))?;
-    if entry["role"] != "negative" {
-      continue;
-    }
-    if let (Some(source), Some(test)) = (entry["source"].as_str(), entry["test"].as_str()) {
-      if source.ends_with(".rs") {
-        registrations.push((name, source.to_owned(), test.to_owned()));
-      }
-    }
-  }
-  Ok(registrations)
 }
 
 fn free_functions<'a>(items: &'a [Item], scope: &[String], functions: &mut Functions<'a>) {

@@ -1,3 +1,4 @@
+// spec-kind: interface
 // What an operation on an actor system does before and after the system
 // terminates, as Pekko v2.0.0 does it (observed against pekko-actor_3 2.0.0
 // on 2026-12-08, and read from the source):

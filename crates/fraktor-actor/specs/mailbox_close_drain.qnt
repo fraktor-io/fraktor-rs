@@ -1,3 +1,4 @@
+// spec-kind: impl
 // #323: one bounded mailbox, one consumer, finite input and lossless publication.
 // The overflow and normal input are fixed by the reproduction. Only system
 // message placement and the stop/close boundary vary. IDs model distinct

@@ -35,12 +35,10 @@ use fraktor_stream_adaptor_std::{StdFileChannel, StdFileChannelOpener};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   io::{FileSinkStage, FileSourceStage, InputStreamSourceStage, IoResultFuture, OutputStreamSinkStage},
-  operators::ForeachSink,
+  operators::sink::ForeachSink,
 };
-use fraktor_stream_port::{
-  BlockingByteSinkPort, BlockingByteSourcePort, FileChannelOpenerPort, FileChannelPort, FileWriteOptions, IoErrorKind,
-  PortIoError,
-};
+use fraktor_stream_port::file::{FileChannelOpenerPort, FileChannelPort, FileWriteOptions};
+use fraktor_stream_port::{BlockingByteSinkPort, BlockingByteSourcePort, IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 struct EndThenFailingClose;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_inbound_connection {
   // Codecs.scala:420-425,560-564,671-711; TcpFraming.scala:98,116,123-126;
   // EnvelopeBufferPool.scala:528-536; Handshake.scala:283-289; Association.scala:333-340.

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_watcher {
   // Pure RemoteWatcher node-tracking, unreachability, recovery, quarantine, and
   // callback-reentrancy model (`RemoteWatcher.scala:60-61,152-288`).
@@ -29,10 +30,13 @@ module remote_watcher {
   pure def reachOf(n: int, r1: str, r2: str): str = if (n == 1) r1 else r2
   pure def emittedOf(n: int, e1: int, e2: int): int = if (n == 1) e1 else e2
 
-  pure def evalReentrancy(isStopped: bool, isPub: bool, allowReentrant: bool): str =
-    if (isStopped) "reject_stopped"
+  pure def evalReentrancyWith(isStopped: bool, isPub: bool, allowReentrant: bool, allowStopped: bool): str =
+    if (isStopped and not(allowStopped)) "reject_stopped"
     else if (isPub and not(allowReentrant)) "defer"
     else "apply"
+
+  pure def evalReentrancy(isStopped: bool, isPub: bool, allowReentrant: bool): str =
+    evalReentrancyWith(isStopped, isPub, allowReentrant, false)
 
   action init: bool = all {
     watched1' = 0, watched2' = 0, reach1' = "reachable", reach2' = "reachable",
@@ -43,8 +47,8 @@ module remote_watcher {
     lastRemovedLast' = false, lastTriggeredQuarantine' = false,
   }
 
-  action watchWith(node: int, allowReentrant: bool): bool = {
-    val dec = evalReentrancy(stopped, publishing, allowReentrant)
+  action watchGuarded(node: int, allowReentrant: bool, allowStopped: bool): bool = {
+    val dec = evalReentrancyWith(stopped, publishing, allowReentrant, allowStopped)
     val nextW = if (dec == "apply") watchedOf(node, watched1, watched2) + 1 else watchedOf(node, watched1, watched2)
     all {
       node.in(NODES),
@@ -57,6 +61,8 @@ module remote_watcher {
       lastRemovedLast' = false, lastTriggeredQuarantine' = false,
     }
   }
+
+  action watchWith(node: int, allowReentrant: bool): bool = watchGuarded(node, allowReentrant, false)
 
   action watch(node: int): bool = watchWith(node, false)
 
@@ -243,4 +249,20 @@ module remote_watcher {
       .then(watch(2)).expect(lastReentrancyDec == "apply" and watched2 == 1)
       .then(stopWatcher).expect(stopped).then(watch(1)).expect(lastReentrancyDec == "reject_stopped")
       .then(heartbeatTick(2)).expect(not(lastHeartbeatSent))
+
+  run bugHeartbeatUnwatchedTest = init.then(heartbeatTickWith(1, true)).expect(not(zeroWatchedExcludedFromHeartbeats))
+
+  run bugDuplicateAddressTerminatedTest =
+    init.then(watch(1)).then(reapUnreachable(1, true)).then(finishPublication)
+      .then(reapUnreachableWith(1, true, true)).expect(not(singleAddressTerminated))
+
+  run bugRecoverQuarantinedTest =
+    init.then(watch(1)).then(reapUnreachable(1, true)).then(finishPublication).then(quarantineNode(1))
+      .then(recoverReachableWith(1, true)).expect(not(quarantineBlocksRecovery))
+
+  run bugWatchAppliedDuringPublicationTest =
+    init.then(watch(1)).then(reapUnreachable(1, false)).then(watchWith(2, true)).expect(not(publicationSerialized))
+
+  run bugWatchAppliedAfterStopTest =
+    init.then(stopWatcher).then(watchGuarded(1, false, true)).expect(not(stoppedRejectsCommands))
 }

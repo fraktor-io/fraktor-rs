@@ -30,12 +30,13 @@ use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler;
 use fraktor_actor_kernel::kernel::actor::setup::{ActorSystemSetup, SchedulerSetup};
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{
-  Actor, ActorContext, Fsm, FsmState, FsmTimeout, FsmView, NotInfluenceReceiveTimeout, PoolKind, Props, ReceiveTimeout,
-  ReceiveTimeoutSetting, RouterConfig, StateTimeout, Status,
+  fsm::{Fsm, FsmState, FsmTimeout, FsmView, StateTimeout},
+  Actor, ActorContext, NotInfluenceReceiveTimeout, PoolKind, Props, ReceiveTimeout, ReceiveTimeoutSetting,
+  RouterConfig, Status,
 };
 use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::{Envelope, Message};
-use fraktor_actor_kernel::kernel::routing::{AddRoutee, AskTimeoutException, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Routee};
 use fraktor_actor_port::Clock;
 use fraktor_testkit::manual_scheduler::ManualScheduler;
 

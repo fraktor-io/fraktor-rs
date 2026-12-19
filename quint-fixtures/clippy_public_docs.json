@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/clippy_public_docs.qnt",
+  "out": "tools/xtask/xtask/tests/data/clippy_public_docs_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["profilesTest"],
+  "mutants": [
+    {
+      "name": "strict_library",
+      "runs": ["profilesTest"],
+      "edits": [{ "before": "else c.profile", "after": "else \"strict\"" }]
+    }
+  ]
+}

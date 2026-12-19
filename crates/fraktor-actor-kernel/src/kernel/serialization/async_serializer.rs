@@ -37,8 +37,7 @@ pub trait AsyncSerializer: Send + Sync + 'static {
   ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>;
 
   /// Deserializes bytes, given the manifest, once the returned future completes.
-  #[expect(clippy::wrong_self_convention, reason = "matches the Pekko AsyncSerializer operation")]
-  fn from_binary_async(
+  fn deserialize_binary_async(
     &self,
     bytes: Vec<u8>,
     manifest: String,

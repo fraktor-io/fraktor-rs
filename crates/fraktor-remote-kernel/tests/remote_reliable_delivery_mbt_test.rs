@@ -22,20 +22,18 @@ mod support {
 }
 
 use fraktor_remote_kernel::kernel::reliable_delivery::{
-  DeliveryAck, DeliveryEffect, DeliveryEvent, DeliveryPhase, DeliverySend, ReliableDeliverySupervisor, SupervisorConfig,
+  acked_delivery::DeliveryAck,
+  reliable_delivery_supervisor::{
+    DeliveryEffect, DeliveryEvent, DeliveryPhase, DeliverySend, ReliableDeliverySupervisor, SupervisorConfig,
+  },
 };
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
 
-fn strip_ghost(v: &mut Value) {
-  if let Some(m) = v.get_mut("st").and_then(Value::as_object_mut) {
-    for k in ["ackedWithWrongUid", "droppedOnReconnect", "ungatedPastBailout"] {
-      m.remove(k);
-    }
-  }
-}
-
 struct Harness {
+  acked_with_wrong_uid: bool,
+  dropped_on_reconnect: bool,
+  ungated_past_bailout: bool,
   sup: ReliableDeliverySupervisor,
   now_ms: u64,
   next_id: u64,
@@ -53,6 +51,9 @@ impl Harness {
     let (sup, _) = ReliableDeliverySupervisor::new((uid != 0).then_some(uid), None, cfg).expect("init");
     Self {
       sup,
+      acked_with_wrong_uid: false,
+      dropped_on_reconnect: false,
+      ungated_past_bailout: false,
       now_ms: 0,
       next_id: 1,
       last_forwarded: Vec::new(),
@@ -100,6 +101,10 @@ impl Harness {
       | other => panic!("unexpected Quint action {other}"),
     };
     if let Some(ev) = event {
+      let before = self.sup.resend_buffer.non_acked.len();
+      let stale =
+        matches!(&ev, DeliveryEvent::AckFromReader(uid, _) if !self.sup.uid_confirmed || self.sup.uid != Some(*uid));
+      let overdue = self.sup.bailout_at_ms.is_some_and(|deadline| self.now_ms >= deadline);
       match self.sup.handle(ev) {
         | Ok(effects) => {
           for effect in effects {
@@ -112,6 +117,10 @@ impl Harness {
         },
         | Err(_) => self.quarantined = true,
       }
+      let after = self.sup.resend_buffer.non_acked.len();
+      self.acked_with_wrong_uid |= stale && after < before;
+      self.dropped_on_reconnect |= name == "reconnect" && before > 0 && after == 0;
+      self.ungated_past_bailout |= name == "ungate" && overdue && self.sup.phase == DeliveryPhase::Active;
     }
     let (phase, wt, eu) = match self.sup.phase {
       | DeliveryPhase::Active => ("Active", false, false),
@@ -124,6 +133,9 @@ impl Harness {
     };
     let non_acked: Vec<u64> = self.sup.resend_buffer.non_acked.iter().filter_map(|s| s.seq).collect();
     json!({ "st": {
+      "ackedWithWrongUid": self.acked_with_wrong_uid,
+      "droppedOnReconnect": self.dropped_on_reconnect,
+      "ungatedPastBailout": self.ungated_past_bailout,
       "phase": phase, "writerTerminated": wt, "earlyUngate": eu, "writerId": self.sup.writer_id,
       "uid": self.sup.uid.unwrap_or(0), "uidConfirmed": self.sup.uid_confirmed, "hasHandle": self.sup.has_handle,
       "seqCounter": self.sup.seq_counter, "nonAcked": non_acked, "lastForwarded": self.last_forwarded,
@@ -136,17 +148,15 @@ impl Harness {
 
 #[test]
 fn reliable_delivery_replay() {
-  for (run, mut rows) in load::<Value>(include_str!("remote_reliable_delivery_traces.json")) {
-    rows.iter_mut().for_each(|r| strip_ghost(&mut r.state));
+  for (run, rows) in load::<Value>(include_str!("remote_reliable_delivery_traces.json")) {
     let mut h = Harness::new(1);
     assert_eq!(mismatch(&rows, |a| h.apply(a)), None, "{run}");
   }
 }
 
 fn check_mutant(fixture: &str, run: &str, at: (usize, &str), diff_val: (&str, Value, Value)) {
-  let mut traces = load::<Value>(fixture);
-  let rows = traces.get_mut(run).expect(run);
-  rows.iter_mut().for_each(|r| strip_ghost(&mut r.state));
+  let traces = load::<Value>(fixture);
+  let rows = traces.get(run).expect(run);
   let mut h = Harness::new(1);
   let diff = mismatch(rows, |a| h.apply(a)).expect(run);
   assert_eq!((diff.step, diff.action.as_str()), at, "{run}");
@@ -155,6 +165,19 @@ fn check_mutant(fixture: &str, run: &str, at: (usize, &str), diff_val: (&str, Va
 
 #[test]
 fn reliable_delivery_reject_mutants() {
+  for (run, step, action, field, actual, mutant) in [
+    ("activeFlushWaitTest", 2, "flushAndStop", "phase", json!("FlushWait"), json!("Stopped")),
+    ("resumeReadingIdleAndGatedTest", 4, "resumeReading", "earlyUngate", json!(true), json!(false)),
+    ("resumeReadingIdleAndGatedTest", 5, "writerTerminatedEvent", "writerTerminated", json!(true), json!(false)),
+  ] {
+    let mut traces = load::<Value>(include_str!("remote_reliable_delivery_traces.json"));
+    let rows = traces.get_mut(run).unwrap();
+    rows[step].state["st"][field] = mutant.clone();
+    let mut h = Harness::new(1);
+    let diff = mismatch(rows, |a| h.apply(a)).expect("delivery mutant must diverge");
+    assert_eq!((diff.step, diff.action.as_str()), (step, action), "{run}");
+    assert_eq!((&diff.actual["st"][field], &diff.expected["st"][field]), (&actual, &mutant), "{run} {field}");
+  }
   check_mutant(
     include_str!("remote_reliable_delivery_stale_ack_traces.json"),
     "staleAckIgnoredTest",

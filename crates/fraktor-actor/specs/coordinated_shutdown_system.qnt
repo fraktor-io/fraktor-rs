@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // The coordinated shutdown wired to its actor system (#1261, #1866), from Pekko
 // v2.0.0: `ActorSystem.Settings` configuration validation
@@ -131,6 +132,8 @@ module coordinated_shutdown_system {
       {
         ...s,
         terminated: nowTerminated,
+        // Termination stops every actor of the system.
+        actorAlive: s.actorAlive and not(nowTerminated),
         systemHookRegistered: if (nowTerminated) hookAfterTermination(s) else s.systemHookRegistered,
         processExited: s.processExited or willExit,
         exitedCode: if (not(s.processExited) and willExit) s.exitCode else s.exitedCode,
@@ -474,6 +477,8 @@ module coordinated_shutdown_system {
     (system.runDone and system.terminateActorSystem) implies system.terminated,
     // When terminate-actor-system=off, a shutdown run alone never ends the system.
     not(system.terminateActorSystem) implies (system.terminated implies system.directTerminated),
+    // A terminated system has stopped its actors.
+    system.terminated implies not(system.actorAlive),
     // Direct termination ends the system and stops its actors.
     system.directTerminated implies (system.terminated and not(system.actorAlive)),
     // A run waits for the actor its task names.

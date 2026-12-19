@@ -6,14 +6,14 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_adapter_state.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/adapter.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/adapter_state.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/classic/message_ref.rs",
-    "crates/fraktor-actor-typed/src/adapter/classic_actor_ref_ops.rs",
-    "crates/fraktor-actor-typed/src/adapter/classic_actor_system_ops.rs",
+    "crates/fraktor-actor-typed/src/adapter/classic/ref_ops.rs",
+    "crates/fraktor-actor-typed/src/adapter/classic/system_ops.rs",
     "crates/fraktor-actor-typed/src/adapter/props_adapter.rs",
-    "crates/fraktor-actor-typed/src/adapter/typed_actor_context_ops.rs"
+    "crates/fraktor-actor-typed/src/adapter/typed/context_ops.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "typed_classic_adapter_mbt_test",

@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_byte_cursor.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/io_byte_cursor_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "package": "fraktor-stream-kernel",
+  "target": "io_byte_cursor_mbt_test",
+  "test": "byte_cursor_replays_skip",
+  "job": "check",
+  "step": "cargo test",
+  "negative_controls": [
+    "stream-io-byte-cursor-negative"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "fixture": "crates/fraktor-stream-kernel/tests/io_byte_cursor_traces.json"
+}

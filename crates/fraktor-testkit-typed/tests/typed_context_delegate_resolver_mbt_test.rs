@@ -41,12 +41,12 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_typed::{
   actor_ref::{ActorRef, ActorRefResolver},
   actor_system::ActorSystem,
-  adapter::ClassicActorRefOps,
+  adapter::classic::ClassicActorRefOps,
   behavior::{Behavior, Behaviors, PartialReceive, SupervisorStrategy},
   context::ActorContext,
 };
 use fraktor_testkit_typed::{
-  actor_test_kit::ActorTestKit, behavior_test_kit::StubbedActorContext, test_probe::TestProbe, FishingOutcome,
+  actor_test_kit::ActorTestKit, behavior_test_kit::stubbed::StubbedActorContext, test_probe::TestProbe, FishingOutcome,
 };
 use serde::Deserialize;
 

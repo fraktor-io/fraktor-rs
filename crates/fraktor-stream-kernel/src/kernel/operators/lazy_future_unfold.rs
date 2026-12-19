@@ -20,6 +20,7 @@
 mod aggregate_with_boundary_stage;
 mod detached_task;
 mod eager_future_sink;
+mod future_source;
 mod lazy_source;
 mod unfold_resource_source_async;
 
@@ -32,5 +33,6 @@ mod tests;
 pub use aggregate_with_boundary_stage::AggregateWithBoundaryStage;
 use detached_task::DetachedTask;
 pub use eager_future_sink::{EagerFutureSink, EagerInnerSink};
+pub use future_source::FutureSource;
 pub use lazy_source::{LazyInnerSource, LazySource};
 pub use unfold_resource_source_async::UnfoldResourceSourceAsync;

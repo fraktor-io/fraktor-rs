@@ -379,7 +379,20 @@ if $run_all; then
   scope=all
 else
   stage "select scope"
-  scope="$(python3 scripts/select_rust_scope.py)"
+  # A documentation-only change skips the Rust stages, as CI's docs-only
+  # classification does (#1656). The decision is the Rust selector in xtask;
+  # when it cannot read the changed paths, the regular scope selection below
+  # stays in charge, so no check is lost.
+  docs_only=""
+  if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
+    docs_only="$(cargo run -j "$jobs" --quiet --locked --manifest-path "$repo_root/tools/xtask/Cargo.toml" -p xtask -- scope-select --root "$repo_root" || true)"
+  fi
+  if [ "$docs_only" = "docs-only" ]; then
+    echo "==> documentation-only change: skipping the Rust stages (#1656)"
+    scope=""
+  else
+    scope="$(python3 scripts/select_rust_scope.py)"
+  fi
 fi
 all_jobs="$(python3 scripts/select_check_pr_jobs.py --scope all)"
 selected_jobs="$(python3 scripts/select_check_pr_jobs.py --scope "$scope")"
@@ -516,7 +529,6 @@ rust_stages=(
 syn_check_stages=(
   "[rust 6/7] syn-check tests"
   "[rust 6/7] syn checker at the base"
-  "[rust 7/7] syn checker"
   "[rust 6/7] cohesion.lock issues"
 )
 
@@ -527,22 +539,15 @@ all_pass() {
   exit 0
 }
 
+stage "[rust 7/7] syn checker"
+CARGO_BUILD_JOBS="$jobs" bash scripts/syn_check.sh
+
 if [ -z "$scope" ]; then
   for name in "${rust_stages[@]}" "${syn_check_stages[@]}"; do
     skip "$name" "no Rust input changed"
   done
   all_pass "no Rust input changed; ALL PASS (run with --all to check the whole workspace)"
 fi
-
-syn_checker() {
-  stage "[rust 7/7] syn checker"
-  for dir in "${crate_dirs[@]+"${crate_dirs[@]}"}"; do
-    if ! output="$(cargo run -j "$jobs" --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}" 2>&1)"; then
-      printf '%s\n' "$output" >&2
-      exit 1
-    fi
-  done
-}
 
 # Every cohesion.lock row names an open burn-down issue, read with gh (#1172). Without network,
 # run `lock-issues --offline` by hand: it skips only the closed-issue check.
@@ -566,15 +571,13 @@ syn_checker_at_base() {
 }
 
 if [ "$scope" = syn-check ]; then
-  # Only tools/syn-check changed: its tests, then its checks of every crate and examples.
-  crate_dirs=(crates/*/ examples)
+  # Only tools/syn-check changed: run its tests and base-checker safeguards.
   for name in "${rust_stages[@]}"; do
     skip "$name" "only tools/syn-check changed"
   done
   stage "[rust 6/7] syn-check tests"
   cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
-  syn_checker
   lock_issues
   all_pass "ALL PASS (scope: syn-check)"
 fi
@@ -584,25 +587,24 @@ cargo fmt --all -- --check
 
 if [ "$scope" = all ]; then
   packages=(--workspace)
-  crate_dirs=(crates/*/ examples)
 else
   echo "==> scope: $scope (run with --all to check the whole workspace)"
   packages=()
-  crate_dirs=()
   for package in $scope; do
     packages+=(-p "$package")
   done
-  syn_dirs="$(python3 scripts/select_rust_scope.py --syn-check-dirs $scope)"
-  while IFS= read -r dir; do
-    [ -n "$dir" ] && crate_dirs+=("$dir")
-  done <<< "$syn_dirs"
 fi
 
+clippy_public_docs() {
+  CARGO_BUILD_JOBS="$jobs" cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+    clippy -j "$jobs" "$@"
+}
+
 stage "[rust 2/7] cargo clippy"
-cargo clippy -j "$jobs" "${packages[@]}" --all-targets -- -D warnings
+clippy_public_docs "${packages[@]}" --all-targets -- -D warnings
 if in_scope fraktor-actor; then
-  cargo clippy -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
-  cargo clippy -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+  clippy_public_docs --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+  clippy_public_docs --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
 fi
 
 # The kernel crate is one a user can depend on alone (#950); the clippy above
@@ -610,9 +612,9 @@ fi
 # user can select (#1956).
 if in_scope fraktor-actor-kernel; then
   stage "[rust 2/7] cargo clippy (kernel crate alone, #950)"
-  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings
-  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
-  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+  clippy_public_docs -p fraktor-actor-kernel --all-targets -- -D warnings
+  clippy_public_docs -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+  clippy_public_docs -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
 else
   skip "${rust_stages[2]}" "fraktor-actor-kernel is not in the scope"
 fi
@@ -628,6 +630,8 @@ if in_scope fraktor-actor; then
 fi
 cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
 # The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).
@@ -711,6 +715,8 @@ if in_scope fraktor-actor; then
   mbt_run no-std-reentry "no-std reentry verify (#689)" cargo test -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
   mbt_run no-std-reentry "no-std reentry verify (#689)" cargo test -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
   cargo check -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
+  mbt_run no-std-reentry "wasm browser host verify (#765)" cargo test -j "$jobs" --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
+  cargo build -j "$jobs" --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
   mbt_check no-std-reentry
 else
   skip "${rust_stages[6]}" "fraktor-actor is not in the scope"
@@ -722,9 +728,7 @@ if [ "$scope" = all ]; then
   lock_issues
 else
   skip "${syn_check_stages[1]}" "tools/syn-check did not change"
-  skip "${syn_check_stages[3]}" "tools/syn-check did not change"
+  skip "${syn_check_stages[2]}" "tools/syn-check did not change"
 fi
-
-syn_checker
 
 all_pass "ALL PASS (scope: $scope)"

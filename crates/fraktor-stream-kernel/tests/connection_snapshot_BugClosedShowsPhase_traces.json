@@ -1,0 +1,3 @@
+{
+"cancelWhilePullingTest":[{"action":"init","phase":"InReady","inClosed":false,"outClosed":false,"snapshot":"ShouldPull"},{"action":"pullIn","phase":"Pulling","inClosed":false,"outClosed":false,"snapshot":"ShouldPush"},{"action":"cancelIn","phase":"Pulling","inClosed":true,"outClosed":false,"snapshot":"ShouldPush"}]
+}

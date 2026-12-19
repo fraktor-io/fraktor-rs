@@ -1,0 +1,3 @@
+{
+"wakeDuringPollHandsOverAnotherRunTest":[{"action":"init","st":"Scheduled","runs":1,"polls":0,"released":false,"sent":0},{"action":"runWokenDuringPoll","st":"Idle","runs":0,"polls":1,"released":false,"sent":0},{"action":"runReady","st":"Idle","runs":0,"polls":1,"released":false,"sent":0}]
+}

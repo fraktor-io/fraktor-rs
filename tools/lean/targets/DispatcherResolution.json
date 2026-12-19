@@ -3,6 +3,9 @@
     "RestartHistory"
   ],
   "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/dispatch_settings/mailbox_kind.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/dispatch_settings/mailbox_semantics.rs",
+    "crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs",
     "crates/fraktor-actor-kernel-domain/src/dispatch/actor_executor_placement.rs",
     "crates/fraktor-actor-kernel-domain/src/dispatch/default_dispatcher_policy.rs",
     "crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_kind_tag.rs",

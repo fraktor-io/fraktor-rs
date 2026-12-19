@@ -21,7 +21,7 @@ use core::error::Error;
 use core::future::Future;
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::actor::{ActorSelection, Status};
+use crate::kernel::actor::{actor_selection::ActorSelection, Status};
 use crate::kernel::message::Message;
 
 /// Awaits `future` and sends its value or a [`Status::failure`] to `recipient`.

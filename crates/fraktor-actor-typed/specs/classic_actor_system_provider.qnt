@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // `ClassicActorSystemProvider` reached from a classic and from a typed actor
 // system (#1881), modeling Pekko v2.0.0:
 // - `actor/src/main/scala/org/apache/pekko/actor/ClassicActorSystemProvider.scala`

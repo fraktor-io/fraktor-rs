@@ -202,6 +202,9 @@ fn bound_subscriber_lag_while_readers_join_and_oldest_readers_cancel() {
 #[test]
 fn shut_down_late_subscribers_normally_after_buffered_active_subscribers_drain_completed_upstream() {
   let bridge = FanoutPublisherBridge::<i32>::new(4, 16, SubscriptionTimeoutMode::Cancel).unwrap();
+  let slow = TestSubscriber::probe();
+  bridge.subscribe(slow.clone());
+  slow.expect_subscription();
   let active = TestSubscriber::probe();
   bridge.subscribe(active.clone());
   active.expect_subscription();
@@ -211,10 +214,17 @@ fn shut_down_late_subscribers_normally_after_buffered_active_subscribers_drain_c
   bridge.complete_upstream();
   assert!(!bridge.is_stage_completed(), "stage must stay open until active subscriber drains");
 
+  slow.request(1);
+  slow.expect_next(10);
   active.request(2);
   active.expect_next(10);
   active.expect_next(20);
   active.expect_complete();
+  assert!(!bridge.is_stage_completed());
+
+  slow.request(1);
+  slow.expect_next(20);
+  slow.expect_complete();
   assert!(bridge.is_stage_completed());
 
   let late = TestSubscriber::probe();

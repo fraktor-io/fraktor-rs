@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // A top-level actor suspends itself and sends Failed to /user
 // (Pekko v2.0.0 ActorRefProvider.scala:565-590, dungeon/FaultHandling.scala:215-233).
 // /user handles Failed on its own turn, checks the child, and asks its configured

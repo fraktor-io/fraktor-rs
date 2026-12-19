@@ -36,7 +36,7 @@ use crate::behavior_test_kit::{
   effect::Effect,
   piped_run_envelope::PipedRunEnvelope,
   reply_inbox::ReplyInbox,
-  stubbed_actor_context::StubbedActorContext,
+  stubbed::StubbedActorContext,
   test_inbox::{next_uid, TestInbox},
 };
 

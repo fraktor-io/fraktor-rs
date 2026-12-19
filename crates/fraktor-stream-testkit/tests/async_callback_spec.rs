@@ -35,11 +35,15 @@ use fraktor_stream_kernel::{
     error::{StreamDetachedError, StreamError},
     operators::SourceStage,
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, AsyncFeedback, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{
+      callback::{AsyncCallback, AsyncFeedback},
+      CreateContext, InHandler, OutHandler, StageContext, StageLogic,
+    },
     traversal::NotUsed,
   },
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, LinearStreamProbe};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe};
+use fraktor_stream_testkit::testkit::LinearStreamProbe;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 enum Event {

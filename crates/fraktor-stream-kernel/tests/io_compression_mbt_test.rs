@@ -38,8 +38,11 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   compression::{
-    Compressor, CompressorStage, InflateDecoderStep, ZipError, ZstdCompressionSettings, ZstdCompressor,
-    ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary, ZstdError,
+    zstd::{
+      ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary,
+      ZstdError,
+    },
+    Compressor, CompressorStage, InflateDecoderStep, ZipError,
   },
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
@@ -53,10 +56,11 @@ use fraktor_stream_kernel_domain::compression::{
   CompressedOutput, Crc32, DictionaryShape, GzipFlags, GzipHeaderDecision, GzipTrailerDecision, ZstdFinishDecision,
   ZstdParameterBounds,
 };
-use fraktor_stream_port::{
-  InflateProgress, InflaterPort, IoErrorKind, PortIoError, ZstdCodecFactoryPort, ZstdCompressContextPort,
-  ZstdCompressProgress, ZstdDecompressContextPort, ZstdDecompressProgress, ZstdDictCompressPort, ZstdEndDirective,
+use fraktor_stream_port::zstd::{
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress, ZstdDecompressContextPort,
+  ZstdDecompressProgress, ZstdDictCompressPort, ZstdEndDirective,
 };
+use fraktor_stream_port::{InflateProgress, InflaterPort, IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 const LIMIT: usize = 10_000;
@@ -736,7 +740,7 @@ fn io_compression_runs_replay_on_interpreter() {
 
 #[test]
 fn io_inflate_runs_replay_on_interpreter() {
-  assert_replays(include_str!("io_inflate_traces.json"), 8);
+  assert_replays(include_str!("io_inflate_traces.json"), 9);
 }
 
 #[test]

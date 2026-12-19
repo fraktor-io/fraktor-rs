@@ -85,9 +85,6 @@ pub(crate) fn define_non_blocking_bounded_mailbox(settings: &mut DispatchSetting
 }
 
 /// Defines the mailbox `name` as Pekko's `SingleConsumerOnlyUnboundedMailbox`.
-///
-/// The port has no single-consumer queue yet (#60, #139), so the mailbox is
-/// the unbounded one, which holds the same messages.
 pub(crate) fn define_single_consumer_only_unbounded_mailbox(settings: &mut DispatchSettings, name: &str) {
-  settings.set_mailbox_kind(name, MailboxKind::Unbounded);
+  settings.set_mailbox_kind(name, MailboxKind::SingleConsumerOnlyUnboundedMailbox);
 }

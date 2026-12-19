@@ -44,7 +44,7 @@ use portable_atomic::{AtomicU64, Ordering};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, ActorRef, SystemRoute};
-use crate::kernel::actor::actor_system::{SignalWaker, WaitDeadline, WaitDrivers};
+use crate::kernel::actor::actor_system::blocking::{SignalWaker, WaitDeadline, WaitDrivers};
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::{ActorKilledException, Status};
 use crate::kernel::dispatch::SystemMessage;
@@ -53,7 +53,10 @@ use crate::kernel::executor::{
   guardian::TempActorRegistration, timing::SystemBoundDeadline, FunctionBoundary, ShardBoundary, SharedTables,
 };
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ReplyOutcome, ReplySink, ReplyWatchers, StopOnUnwind, TemporaryReply};
+use crate::kernel::pattern::{
+  temporary_reply::ReplyOutcome, temporary_reply::ReplySink, temporary_reply::ReplyWatchers,
+  temporary_reply::TemporaryReply, StopOnUnwind,
+};
 use crate::kernel::routing::AskTimeoutException;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use crate::kernel::timing::timeout::Timeout;

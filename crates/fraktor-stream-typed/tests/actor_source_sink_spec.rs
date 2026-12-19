@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
   timing::timeout::Timeout,
 };
-use fraktor_actor_typed::{actor_ref::ActorRef, adapter::ClassicActorRefOps, behavior::Behaviors};
+use fraktor_actor_typed::{actor_ref::ActorRef, adapter::classic::ClassicActorRefOps, behavior::Behaviors};
 use fraktor_stream_kernel::kernel::{
   actor_interop::CompletionStrategy,
   attributes::Attributes,
@@ -48,7 +48,8 @@ use fraktor_stream_kernel::kernel::{
   stage_actor::StreamSupervisor,
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::{GraphInterpreterSpecKit, GraphSeqResult, GraphSeqSink};
+use fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit;
+use fraktor_stream_testkit::testkit::graph::{GraphSeqResult, GraphSeqSink};
 use fraktor_stream_typed::{actor_sink::ActorSink, actor_source::ActorSource};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;

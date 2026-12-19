@@ -70,7 +70,7 @@ impl Serializer for ByteArraySerializer {
     Self::payload(message).cloned()
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     _manifest: Option<&SerializableType>,
@@ -92,7 +92,7 @@ impl ByteBufferSerializer for ByteArraySerializer {
     buffer.put_slice(Self::payload(message)?).map_err(SerializationError::from)
   }
 
-  fn from_binary_buffer(
+  fn deserialize_binary_buffer(
     &self,
     buffer: &mut ByteBuffer,
     _manifest: &str,

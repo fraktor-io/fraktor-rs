@@ -1,0 +1,180 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Resolve the second argument of run_test without treating unrelated fields as paths.
+use syn::{visit::Visit, Expr, ExprCall, ExprLit, ExprStruct, ItemConst, Lit, LitStr, Member, Stmt, Type};
+use trace_read_domain::{configured_read, mutant_read, resolve, runner_call, ConfigKind, SpecSource};
+
+use super::{Scan, Scope};
+
+pub(super) fn string_const(item: &ItemConst) -> Option<&LitStr> {
+  let Type::Reference(reference) = item.ty.as_ref() else { return None };
+  let Type::Path(ty) = reference.elem.as_ref() else { return None };
+  if reference.mutability.is_some() || !ty.path.is_ident("str") {
+    return None;
+  }
+  literal(&item.expr)
+}
+
+fn literal(expr: &Expr) -> Option<&LitStr> {
+  match expr {
+    | Expr::Lit(ExprLit { lit: Lit::Str(path), .. }) => Some(path),
+    | _ => None,
+  }
+}
+
+fn field<'a>(expr: &'a ExprStruct, name: &str) -> Option<&'a Expr> {
+  expr.fields.iter().find(|field| matches!(&field.member, Member::Named(id) if id == name)).map(|field| &field.expr)
+}
+
+fn spec_value(expr: &Expr) -> &Expr {
+  match expr {
+    | Expr::MethodCall(m) if (m.method == "to_string" || m.method == "into") && m.args.is_empty() => &m.receiver,
+    | Expr::Call(c) if c.args.len() == 1 => {
+      let Expr::Path(path) = c.func.as_ref() else { return expr };
+      let segments = &path.path.segments;
+      if segments.len() == 2 && segments[0].ident == "String" && segments[1].ident == "from" {
+        &c.args[0]
+      } else {
+        expr
+      }
+    },
+    | _ => expr,
+  }
+}
+
+pub(super) fn ident(expr: &Expr) -> Option<String> {
+  match expr {
+    | Expr::Reference(r) => ident(&r.expr),
+    | Expr::Path(p) => p.path.get_ident().map(ToString::to_string),
+    | _ => None,
+  }
+}
+
+impl Scan<'_> {
+  pub(super) fn spec_matches(&self, expr: &Expr) -> bool {
+    self.matches_path(expr, &self.locals)
+  }
+
+  pub(super) fn reads_original(&self, expr: &Expr) -> bool {
+    let Expr::MethodCall(result) = expr else { return false };
+    let Expr::Call(read) = result.receiver.as_ref() else { return false };
+    let Expr::Path(path) = read.func.as_ref() else { return false };
+    let mut parts = path.path.segments.iter().rev();
+    result.method == "expect"
+      && parts.next().is_some_and(|s| s.ident == "read_to_string")
+      && parts.next().is_some_and(|s| s.ident == "fs")
+      && read.args.len() == 1
+      && self.spec_matches(&read.args[0])
+  }
+
+  pub(super) fn track_copy(&mut self, write: &ExprCall) {
+    let Some(dest) = write.args.first().and_then(ident) else { return };
+    let Some(i) = self.binding(&dest) else { return };
+    self.locals[i].copies.remove(&dest);
+    let Some(Expr::Call(edit)) = write.args.get(1) else { return };
+    if matches!(edit.func.as_ref(), Expr::Path(p) if p.path.is_ident("without_expects"))
+      && edit
+        .args
+        .first()
+        .and_then(ident)
+        .is_some_and(|name| self.binding(&name).is_some_and(|j| self.locals[j].sources.contains(&name)))
+    {
+      self.locals[i].copies.insert(dest);
+    }
+  }
+
+  fn copied_path(expr: &Expr, scopes: &[Scope]) -> bool {
+    let Expr::MethodCall(expect) = expr else { return false };
+    let Expr::MethodCall(path) = expect.receiver.as_ref() else { return false };
+    expect.method == "expect"
+      && path.method == "to_str"
+      && ident(&path.receiver).is_some_and(|name| {
+        scopes.iter().rev().find(|s| s.defines(&name)).is_some_and(|scope| scope.copies.contains(&name))
+      })
+  }
+
+  pub(super) fn config_matches_target(&self, expr: &Expr) -> bool {
+    match expr {
+      | Expr::Path(p) => p.path.get_ident().is_some_and(|id| {
+        let name = id.to_string();
+        self.locals.iter().fold(false, |outer, scope| {
+          let binding = scope.configs.get(&name).copied().or_else(|| scope.items.contains_key(&name).then_some(false));
+          resolve(outer, binding)
+        })
+      }),
+      | Expr::Call(call) => self.call_config(call),
+      | Expr::Struct(config) => self.matches_config(config, &self.locals),
+      | _ => false,
+    }
+  }
+
+  pub(super) fn call_config(&self, call: &ExprCall) -> bool {
+    let Expr::Path(path) = call.func.as_ref() else { return false };
+    let Some(segment) = path.path.segments.last() else { return false };
+    let name = segment.ident.to_string();
+    let local = path.path.get_ident().and_then(|_| self.binding(&name));
+    let (f, mut scopes) = if let Some(i) = local {
+      let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
+      (f, self.locals[..=i].to_vec())
+    } else if name == "named_mbt_config"
+      && (local.is_none() && path.path.get_ident().is_none() || runner_call(self.index.callee(&name)))
+    {
+      return call.args.len() == 3 && self.spec_matches(&call.args[0]);
+    } else {
+      let Some(id) = path.path.get_ident() else { return false };
+      let Some(Some(f)) = self.index.functions.get(&id.to_string()) else { return false };
+      (*f, Vec::new())
+    };
+    let Some((Stmt::Expr(Expr::Struct(config), None), prefix)) = f.block.stmts.split_last() else { return false };
+    if !prefix.iter().all(|s| matches!(s, Stmt::Item(_))) {
+      return false;
+    }
+    let mut scope = Scope::block(&f.block, self.macros());
+    scope.visit_signature(&f.sig);
+    scopes.push(scope);
+    self.matches_config(config, &scopes)
+  }
+
+  fn matches_config(&self, config: &ExprStruct, scopes: &[Scope]) -> bool {
+    let Some(Expr::Struct(generator)) = field(config, "gen_config") else { return false };
+    let Some(spec) = field(generator, "spec") else { return false };
+    let Some(runner) = config.path.segments.last() else { return false };
+    let Some(kind) = generator.path.segments.last() else { return false };
+    let runner = match runner.ident.to_string().as_str() {
+      | "TestRunner" => ConfigKind::Test,
+      | "Config" => ConfigKind::Run,
+      | _ => ConfigKind::Other,
+    };
+    let kind = match kind.ident.to_string().as_str() {
+      | "TestConfig" => ConfigKind::Test,
+      | "RunConfig" => ConfigKind::Run,
+      | _ => ConfigKind::Other,
+    };
+    let value = spec_value(spec);
+    if matches!((runner, kind), (ConfigKind::Run, ConfigKind::Test)) {
+      let derived = Self::copied_path(value, scopes);
+      return mutant_read(self.context, self.index.negative, derived);
+    }
+    let source = match value {
+      | Expr::Path(_) => SpecSource::ConstStr,
+      | Expr::Lit(_) => SpecSource::Literal,
+      | _ => SpecSource::Other,
+    };
+    configured_read(self.context, runner, kind, source, self.matches_path(value, scopes))
+  }
+
+  fn matches_path(&self, expr: &Expr, scopes: &[Scope]) -> bool {
+    if let Some(path) = literal(expr) {
+      return self.same_path(path);
+    }
+    let Some(name) = ident(expr) else { return false };
+    let module = self.index.bindings.get(&name).and_then(|v| v.as_ref()?.1).is_some_and(|p| self.same_path(p));
+    scopes.iter().fold(module, |outer, scope| {
+      let binding = if scope.configs.contains_key(&name) {
+        Some(false)
+      } else {
+        scope.items.get(&name).map(|_| scope.strings.get(&name).is_some_and(|p| self.same_path(p)))
+      };
+      resolve(outer, binding)
+    })
+  }
+}

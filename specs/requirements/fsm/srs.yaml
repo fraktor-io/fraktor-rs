@@ -4,8 +4,8 @@ domain_code: FSM
 requirements:
   - id: SRS-FSM-000
     parent: null
-    title: Pekko v2.0.0 との FSM 振る舞い互換
-    description: Classic FSM アクター（状態遷移・終了・タイマー・結果変換・構築時初期化・ハンドル再入）について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること（testkit の TestFSMRefSpec・test_fsm_ref*.qnt は別領域扱い）。
+    title: FSM behavior compatibility with Pekko v2.0.0
+    description: The Classic FSM actor must match the externally observable behavior of Apache Pekko v2.0.0 for state transitions, termination, timers, result transformation, initialization during construction, and handle re-entry. The testkit's TestFSMRefSpec and test_fsm_ref*.qnt belong to a separate domain.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:432-960
@@ -14,8 +14,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:81-204
   - id: SRS-FSM-001
     parent: SRS-FSM-000
-    title: 終了処理と onTermination フック
-    description: 状態関数からの停止・外部停止・未定義状態への遷移において、停止理由ごとに 1 回だけ onTermination を正しい状態とデータで呼び出し、停止後は状態を保持しないこと。
+    title: Termination processing and the onTermination hook
+    description: When the state function requests a stop, an external stop occurs, or a transition targets an undefined state, call onTermination exactly once per stop reason with the correct state and data. Retain no state after stopping.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:518-529
@@ -24,8 +24,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:171-222
   - id: SRS-FSM-002
     parent: SRS-FSM-000
-    title: 状態結果の変換と未処理イベントの処理
-    description: transform で包んだ状態関数が受理したイベントの結果だけを using で変換すること。状態関数が処理しないイベントには最新の whenUnhandled ハンドラか既定の処理を使うこと。
+    title: State result transformation and unhandled events
+    description: Apply the using function only to the results of events that the state function wrapped in transform accepts. For events the state function does not handle, use the latest whenUnhandled handler or the default behavior.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:530-536
@@ -35,8 +35,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:335-352
   - id: SRS-FSM-003
     parent: SRS-FSM-000
-    title: 遷移通知・購読者管理・nextStateData・Stash 連携・返信
-    description: goto と stay の通知差異、購読・再購読への CurrentState 応答、停止済み購読者の除去、onTransition 中の前後データ参照と遷移後クリア、遷移時の unstashAll の新状態配送を守ること。適用した遷移や停止に添えた返信は登録順に送ること。
+    title: Transition notifications, subscriber management, nextStateData, Stash integration, and replies
+    description: Preserve the different notification rules for goto and stay. Send CurrentState on subscription and resubscription, and remove stopped subscribers. Expose the previous and next state data during onTransition and clear nextStateData after the transition. Process messages released by unstashAll during a transition in the new state. Send replies attached to an applied transition or stop in registration order.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:303-310
@@ -48,8 +48,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala:83-204
   - id: SRS-FSM-004
     parent: SRS-FSM-000
-    title: 状態タイムアウトと名前付きタイマーの世代・寿命・上限管理
-    description: 初期遷移と後続の遷移での既定の状態タイムアウト、forMax 上書き・無限大解除、単発・繰り返し名前付きタイマー、世代・インスタンス識別、遅延上限、停止・再起動時のクリーンアップが Pekko v2.0.0 と一致すること。
+    title: Generations, lifetimes, and limits for state timeouts and named timers
+    description: Match Pekko v2.0.0 for default state timeouts on initial and subsequent transitions, forMax overrides and cancellation with infinity, one-shot and repeating named timers, generation and instance identifiers, delay limits, and cleanup on stop and restart.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:284-300
@@ -61,8 +61,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:354-386
   - id: SRS-FSM-005
     parent: SRS-FSM-000
-    title: 構築時の初期化順序とタイマー予約
-    description: コンストラクタ構築中・preStart の initialize 順序と終了ハンドラの可視性、構築中に開始したタイマーの有効性、失敗・上限超過・停止時の予約整合を保つこと。初期遷移には initialize を呼んだ時点の設定を使うこと。
+    title: Initialization order and timer reservation during construction
+    description: Preserve the order of calls to initialize and the visibility of termination handlers in the constructor and in preStart. Keep timers started during construction active and maintain consistent reservations on failure, when a delay exceeds the limit, and on stop. Use the settings in effect when initialize was called for the initial transition.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:487-489
@@ -72,14 +72,14 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:924-950
   - id: SRS-FSM-006
     parent: SRS-FSM-000
-    title: ハンドル再入時のロック解放とスナップショット隔離
-    description: FSM 状態ハンドルに対する読み書きでロック保持中にユーザーコードを実行せず、更新中の再入読み取りには更新前のスナップショットを返すこと。
+    title: Lock release and snapshot isolation on handle re-entry
+    description: The FSM state handle must run user code outside the lock on both reads and writes. Reentrant reads during an update must return the snapshot from before the update.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:707-721
   - id: SRS-FSM-007
     parent: SRS-FSM-000
-    text: LoggingFSM は設定に従ってデバッグログを出し、指定した深さのイベント履歴を読み出せる。
+    text: LoggingFSM emits debug logs according to its settings and lets callers read the event history up to the configured depth.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:263-333
