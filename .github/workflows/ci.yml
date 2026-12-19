@@ -1127,9 +1127,13 @@ jobs:
         run: |
           printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile chrome-for-testing %s/chrome-for-testing/chrome-linux*/chrome flags=(unconfined) {\n  userns,\n}\n' "$RUNNER_TEMP" | sudo tee /etc/apparmor.d/chrome-for-testing
           sudo apparmor_parser -r /etc/apparmor.d/chrome-for-testing
+      - name: place a zip that is not the pinned build (red control)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bad-chrome"
+          printf "not the pinned build" > "$RUNNER_TEMP/bad-chrome/chrome-linux64.zip"
       - name: wasm browser artifact in Node and headless Chrome (#1718)
         env:
-          CHROME_FOR_TESTING: ${{ runner.temp }}/chrome-for-testing
+          CHROME_FOR_TESTING: ${{ runner.temp }}/bad-chrome
           # Chrome's profile goes under the job's own temporary directory.
           TMPDIR: ${{ runner.temp }}
         run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run "$WASM_PROTOTYPE" "$WASM_MODULE" "$RUNNER_TEMP/wasm-artifact"
