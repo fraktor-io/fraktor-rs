@@ -333,9 +333,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          fetch-depth: \
-       2\n      # Only the MBT part builds Rust",
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n      # Only the MBT part builds Rust",
+      "        with:\n          fetch-depth: 2\n      - uses: ./.github/actions/workspace-rust\n",
+      "      - uses: ./.github/actions/workspace-rust\n",
       QUINT_CADENCE,
     ),
     // The hourly Apalache shards made optional.
