@@ -10,7 +10,7 @@
     "crates/fraktor-stream-testkit/tests/graph_seq_sink_shared_traces.json",
     "crates/fraktor-stream-testkit/tests/graph_seq_sink_lost_failure_traces.json"
   ],
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-stream-testkit",
   "target": "integration",
   "job": "check",
