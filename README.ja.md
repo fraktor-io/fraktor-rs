@@ -205,7 +205,7 @@ fn main() {
 
 ## ドキュメント
 
-- ドキュメントサイト: [docs.fraktor.io](https://docs.fraktor.io/)（ソースは [website/docs/index.ja.md](website/docs/index.ja.md)）
+- ドキュメント: [website/docs/index.ja.md](website/docs/index.ja.md)
 - [リポジトリ内の規約と検証記録の案内](docs/README.ja.md)
 - リリースノート: 製品のリリースはまだありません。方針は[リリース方針](docs/guides/releasing.ja.md)を参照してください。
 - 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)
