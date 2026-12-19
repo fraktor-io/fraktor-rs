@@ -30,16 +30,17 @@ structure Report where
   pumps_drained : Bool
 
 /-- [wasm_reports_domain::Pair]
-    Source: 'wasm-reports-domain/src/lib.rs', lines 23:0-31:1
+    Source: 'wasm-reports-domain/src/lib.rs', lines 23:0-34:1
     Visibility: public -/
 structure Pair where
   node : Report
+  browser_run : Bool
   browser : Report
   same_artifact : Bool
   same_counts : Bool
 
 /-- [wasm_reports_domain::Verdict]
-    Source: 'wasm-reports-domain/src/lib.rs', lines 34:0-43:1
+    Source: 'wasm-reports-domain/src/lib.rs', lines 37:0-48:1
     Visibility: public -/
 @[discriminant isize]
 inductive Verdict where
@@ -50,5 +51,6 @@ inductive Verdict where
 | OpenTimers : Verdict
 | PendingPumps : Verdict
 | CountMismatch : Verdict
+| BrowserNotRun : Verdict
 
 end wasm_reports_domain

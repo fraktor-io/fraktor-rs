@@ -12,7 +12,7 @@ fn main() {
   let path = env::temp_dir().join(format!("wasm-reports-{}.itf.json", id()));
   let status = Command::new("quint")
     .current_dir(root)
-    .args(["run", "specs/wasm_reports.qnt", "--max-samples=1", "--max-steps=11", "--invariant=safe", "--out-itf"])
+    .args(["run", "specs/wasm_reports.qnt", "--max-samples=1", "--max-steps=14", "--invariant=safe", "--out-itf"])
     .arg(&path)
     .status()
     .unwrap();

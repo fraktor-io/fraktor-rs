@@ -10,7 +10,7 @@ use std::{
   collections::BTreeSet,
   env,
   fs::{self, OpenOptions},
-  io::Write,
+  io::{ErrorKind, Write},
   path::Path,
   process::{self, Command, Stdio},
 };
@@ -61,39 +61,59 @@ fn load(path: &str, version_key: &str) -> Result<Read, String> {
   Ok(read(&doc, version_key))
 }
 
-fn decide(node: &Read, browser: &Read) -> Verdict {
+/// The browser report, or `None` when Chrome did not run and left no report file.
+fn load_browser(path: &str) -> Result<Option<Read>, String> {
+  match fs::metadata(path) {
+    | Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+    | _ => load(path, "browser").map(Some),
+  }
+}
+
+fn decide(node: &Read, browser: Option<&Read>) -> Verdict {
   let same = |a: &Option<_>, b: &Option<_>| a.is_some() && a == b;
-  let same_counts = match (&node.generations, &browser.generations) {
-    | (Some(n), Some(b)) => same_counts(n, b),
-    | _ => false,
-  };
-  let pair = Pair {
-    node: node.facts,
-    browser: browser.facts,
-    same_artifact: same(&node.artifact, &browser.artifact),
-    same_counts,
+  let unread = Report { complete: false, ok: false, timers_closed: false, pumps_drained: false };
+  let pair = match browser {
+    | None => Pair {
+      node:          node.facts,
+      browser_run:   false,
+      browser:       unread,
+      same_artifact: false,
+      same_counts:   false,
+    },
+    | Some(browser) => Pair {
+      node:          node.facts,
+      browser_run:   true,
+      browser:       browser.facts,
+      same_artifact: same(&node.artifact, &browser.artifact),
+      same_counts:   match (&node.generations, &browser.generations) {
+        | (Some(n), Some(b)) => same_counts(n, b),
+        | _ => false,
+      },
+    },
   };
   verdict(pair)
 }
 
 /// The step summary: the runtime versions, the artifact each ran and the verdict.
-fn summary(node: &Read, browser: &Read, verdict: Verdict) -> String {
-  let digest = |r: &Read| r.artifact.clone().unwrap_or_else(|| "missing".into());
+fn summary(node: &Read, browser: Option<&Read>, verdict: Verdict) -> String {
+  let digest = |r: &Read| format!("`{}`", r.artifact.as_deref().unwrap_or("missing"));
+  let (version, artifact) = match browser {
+    | Some(b) => (b.version.clone(), digest(b)),
+    | None => ("**NOT RUN**".to_string(), "none".to_string()),
+  };
   format!(
-    "### Browser Wasm artifact (#1718)\n\n| Runtime | Version | Artifact SHA-256 |\n|---|---|---|\n| Node | {} | `{}` |\n| \
-     Chrome | {} | `{}` |\n\nVerdict: `{}`\n",
+    "### Browser Wasm artifact (#1718)\n\n| Runtime | Version | Artifact SHA-256 |\n|---|---|---|\n| Node | {} | {} |\n| \
+     Chrome | {version} | {artifact} |\n\nVerdict: `{}`\n",
     node.version,
     digest(node),
-    browser.version,
-    digest(browser),
     verdict.code()
   )
 }
 
 fn reports(node: &str, browser: &str) -> Result<(), String> {
-  let (node, browser) = (load(node, "node")?, load(browser, "browser")?);
-  let verdict = decide(&node, &browser);
-  let text = summary(&node, &browser, verdict);
+  let (node, browser) = (load(node, "node")?, load_browser(browser)?);
+  let verdict = decide(&node, browser.as_ref());
+  let text = summary(&node, browser.as_ref(), verdict);
   print!("{text}");
   if let Ok(path) = env::var("GITHUB_STEP_SUMMARY") {
     let mut file = OpenOptions::new().append(true).create(true).open(&path).map_err(|e| format!("{path}: {e}"))?;
@@ -120,11 +140,17 @@ fn node(script: &Path, args: &[&str], report: Option<&Path>) -> Result<Option<i3
   Ok(status.code())
 }
 
+const NOT_RUN: &str = "\
+=====================================================================
+NOT RUN: headless Chrome. CHROME is not set, so only Node ran and
+this check fails. Set CHROME to a Chrome binary and run it again.
+=====================================================================";
+
 /// The README sequence of the prototype: approve the module, run it in Node and in headless Chrome,
-/// and check the two reports. Both runners always run, so a failing one still leaves its report,
-/// and both must exit 0 besides.
+/// and check the two reports. Both runners run, so a failing one still leaves its report, and both
+/// must exit 0 besides. Without `CHROME` only Node runs, the banner says so, and the run fails.
 fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
-  let chrome = env::var("CHROME").map_err(|_| "CHROME: set it to the headless Chrome binary to run".to_string())?;
+  let chrome = env::var("CHROME").ok();
   fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
   let (dir, out) = (Path::new(prototype), Path::new(out));
   let inventory = dir.join("extensions.json");
@@ -136,8 +162,20 @@ fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
     return Err(format!("approve.mjs exited with {approved:?}"));
   }
   let in_node = node(&dir.join("run-node.mjs"), &[module, &inventory, &approval], Some(&node_report))?;
-  let args = [chrome.as_str(), module, &inventory, &approval];
-  let in_browser = node(&dir.join("run-browser.mjs"), &args, Some(&browser_report))?;
+  let in_browser = match &chrome {
+    | Some(chrome) => {
+      let args = [chrome.as_str(), module, &inventory, &approval];
+      node(&dir.join("run-browser.mjs"), &args, Some(&browser_report))?
+    },
+    | None => {
+      match fs::remove_file(&browser_report) {
+        | Err(e) if e.kind() != ErrorKind::NotFound => return Err(format!("{}: {e}", browser_report.display())),
+        | _ => {},
+      }
+      eprintln!("{NOT_RUN}");
+      None
+    },
+  };
   reports(&node_report.to_string_lossy(), &browser_report.to_string_lossy())?;
   if (in_node, in_browser) != (Some(0), Some(0)) {
     return Err(format!("wasm run: run-node.mjs exited with {in_node:?}, run-browser.mjs with {in_browser:?}"));

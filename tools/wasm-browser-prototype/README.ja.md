@@ -41,6 +41,17 @@ node run-browser.mjs "/path/to/chrome" "$WASM" extensions.json "$RESULTS/approva
 
 どちらの実行も、シナリオのすべての確認が成り立ったときだけ終了コード 0 で終わる。CI は `no-std-reentry` ジョブでこの手順を実行し、続けて `xtask wasm reports` で2つの報告が一致することを確かめる（#1718）。
 
+`scripts/check_pr.sh` は同じ手順を `xtask wasm run` で実行し、Chrome の実行ファイルを `CHROME` から読む。スクリプトを実行する前に、たとえば次のように設定する。
+
+```bash
+# macOS
+export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# Linux（Chrome か Chrome for Testing が PATH にある場合）
+export CHROME="$(command -v google-chrome || command -v chrome)"
+```
+
+CI は Chrome 159.0.8154.112 に固定している。`CHROME` がなくても Node の実行は行い、Chrome を実行しなかったことを `NOT RUN: headless Chrome` という目立つ表示で示して、終了コード 1 で終わる。
+
 MBT の fixture が仕様と一致するかは、版を固定した Quint で確かめる。
 
 ```bash

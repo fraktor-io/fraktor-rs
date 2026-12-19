@@ -21,10 +21,9 @@ set_option maxRecDepth 2048
 
 namespace wasm_reports_domain
 
-/-- [wasm_reports_domain::verdict]:
-    Source: 'wasm-reports-domain/src/lib.rs', lines 47:0-67:1
-    Visibility: public -/
-def verdict (pair : Pair) : Result Verdict := do
+/-- [wasm_reports_domain::both]:
+    Source: 'wasm-reports-domain/src/lib.rs', lines 77:0-97:1 -/
+def both (pair : Pair) : Result Verdict := do
   if pair.node.complete
   then
     if pair.browser.complete
@@ -55,5 +54,30 @@ def verdict (pair : Pair) : Result Verdict := do
       else ok Verdict.Failed
     else ok Verdict.Incomplete
   else ok Verdict.Incomplete
+
+/-- [wasm_reports_domain::alone]:
+    Source: 'wasm-reports-domain/src/lib.rs', lines 61:0-75:1
+    Visibility: public -/
+def alone (node : Report) : Result Verdict := do
+  if node.complete
+  then
+    if node.ok
+    then
+      if node.timers_closed
+      then
+        if node.pumps_drained
+        then ok Verdict.BrowserNotRun
+        else ok Verdict.PendingPumps
+      else ok Verdict.OpenTimers
+    else ok Verdict.Failed
+  else ok Verdict.Incomplete
+
+/-- [wasm_reports_domain::verdict]:
+    Source: 'wasm-reports-domain/src/lib.rs', lines 53:0-58:1
+    Visibility: public -/
+def verdict (pair : Pair) : Result Verdict := do
+  if pair.browser_run
+  then both pair
+  else alone pair.node
 
 end wasm_reports_domain

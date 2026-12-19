@@ -6,12 +6,23 @@ module wasm_reports {
   // `ok` is true, and `openTimers` and `pendingPumps` are 0.
   type Report = { complete: bool, ok: bool, timersClosed: bool, pumpsDrained: bool }
 
-  // Both reports, whether they name the same artifact SHA-256, and whether they list the same
-  // generations with equal pongs and ticks.
-  type Pair = { node: Report, browser: Report, sameArtifact: bool, sameCounts: bool }
+  // Both reports, whether headless Chrome ran at all (without a Chrome binary only Node runs),
+  // whether they name the same artifact SHA-256, and whether they list the same generations with
+  // equal pongs and ticks.
+  type Pair = { node: Report, browserRun: bool, browser: Report, sameArtifact: bool, sameCounts: bool }
+
+  // The Node report alone, when Chrome did not run: what it lacks first, else that Chrome did not
+  // run. It never agrees.
+  pure def alone(r: Report): str =
+    if (not(r.complete)) "incomplete"
+    else if (not(r.ok)) "failed"
+    else if (not(r.timersClosed)) "open-timers"
+    else if (not(r.pumpsDrained)) "pending-pumps"
+    else "browser-not-run"
 
   pure def verdict(p: Pair): str =
-    if (not(p.node.complete and p.browser.complete)) "incomplete"
+    if (not(p.browserRun)) alone(p.node)
+    else if (not(p.node.complete and p.browser.complete)) "incomplete"
     else if (not(p.node.ok and p.browser.ok)) "failed"
     else if (not(p.sameArtifact)) "digest-mismatch"
     else if (not(p.node.timersClosed and p.browser.timersClosed)) "open-timers"
@@ -26,7 +37,12 @@ module wasm_reports {
   pure val clean = report(true, true, true, true)
 
   pure def pair(node: Report, browser: Report, sameArtifact: bool, sameCounts: bool): Pair = {
-    node: node, browser: browser, sameArtifact: sameArtifact, sameCounts: sameCounts,
+    node: node, browserRun: true, browser: browser, sameArtifact: sameArtifact, sameCounts: sameCounts,
+  }
+
+  // Only Node ran: the CLI reads no browser report, so it compares nothing.
+  pure def nodeOnly(node: Report): Pair = {
+    node: node, browserRun: false, browser: incomplete, sameArtifact: false, sameCounts: false,
   }
 
   // A report the CLI can meet: an incomplete one reads as not passed, and a failed runner may still
@@ -49,6 +65,9 @@ module wasm_reports {
     pair(incomplete, report(true, false, false, false), false, false),
     pair(report(true, true, false, false), clean, true, false),
     pair(clean, clean, false, false),
+    nodeOnly(clean),
+    nodeOnly(report(true, false, true, true)),
+    nodeOnly(incomplete),
     pair(clean, clean, true, true),
   ]
 
@@ -68,6 +87,7 @@ module wasm_reports {
   // left nothing behind, and they name the same artifact and count the same pongs and ticks.
   pure def passed(r: Report): bool = and { r.complete, r.ok, r.timersClosed, r.pumpsDrained }
   val accepted = and {
+    current.browserRun,
     passed(current.node),
     passed(current.browser),
     current.sameArtifact,
@@ -75,12 +95,14 @@ module wasm_reports {
   }
   val covered = Set(
     "agree", "incomplete", "failed", "digest-mismatch", "open-timers", "pending-pumps", "count-mismatch",
+    "browser-not-run",
   ).forall(v => cases.indices().exists(i => verdict(cases[i]) == v))
   val safe = and {
     covered,
     realizable(current.node),
     realizable(current.browser),
     (result == "agree") == accepted,
+    (result == "browser-not-run") == and { not(current.browserRun), passed(current.node) },
   }
 
   run verdictsTest = init

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use wasm_reports_domain::{same_counts, verdict, Generation, Pair, Report, Verdict};
+use wasm_reports_domain::{alone, same_counts, verdict, Generation, Pair, Report, Verdict};
 
 fn report(bits: u8) -> Report {
   Report {
@@ -13,6 +13,7 @@ fn report(bits: u8) -> Report {
 fn pair(bits: u16) -> Pair {
   Pair {
     node:          report((bits & 15) as u8),
+    browser_run:   bits & 1024 == 1024,
     browser:       report(((bits >> 4) & 15) as u8),
     same_artifact: bits & 256 == 256,
     same_counts:   bits & 512 == 512,
@@ -21,10 +22,10 @@ fn pair(bits: u16) -> Pair {
 
 #[test]
 fn agrees_only_when_every_fact_holds() {
-  for bits in 0..1024 {
+  for bits in 0..2048 {
     let p = pair(bits);
     let clean = |r: Report| r.complete && r.ok && r.timers_closed && r.pumps_drained;
-    let all = clean(p.node) && clean(p.browser) && p.same_artifact && p.same_counts;
+    let all = p.browser_run && clean(p.node) && clean(p.browser) && p.same_artifact && p.same_counts;
     assert_eq!(verdict(p) == Verdict::Agree, all, "{p:?}");
   }
 }
@@ -32,7 +33,8 @@ fn agrees_only_when_every_fact_holds() {
 #[test]
 fn names_the_first_missing_fact() {
   let clean = Report { complete: true, ok: true, timers_closed: true, pumps_drained: true };
-  let base = Pair { node: clean, browser: clean, same_artifact: true, same_counts: true };
+  let base =
+    Pair { node: clean, browser_run: true, browser: clean, same_artifact: true, same_counts: true };
   let cases = [
     (Pair { browser: Report { complete: false, ok: false, ..clean }, ..base }, Verdict::Incomplete),
     (Pair { node: Report { ok: false, ..clean }, same_artifact: false, ..base }, Verdict::Failed),
@@ -41,9 +43,22 @@ fn names_the_first_missing_fact() {
     (Pair { browser: Report { pumps_drained: false, ..clean }, ..base }, Verdict::PendingPumps),
     (Pair { same_counts: false, ..base }, Verdict::CountMismatch),
     (base, Verdict::Agree),
+    (Pair { browser_run: false, ..base }, Verdict::BrowserNotRun),
+    (Pair { browser_run: false, node: Report { ok: false, ..clean }, ..base }, Verdict::Failed),
   ];
   for (p, expected) in cases {
     assert_eq!(verdict(p), expected, "{p:?}");
+  }
+}
+
+/// Without Chrome the Node report alone decides: it names what Node lacks first, and never agrees.
+#[test]
+fn node_alone_never_agrees() {
+  for bits in 0..16 {
+    let node = report(bits);
+    let clean = node.complete && node.ok && node.timers_closed && node.pumps_drained;
+    assert_ne!(alone(node), Verdict::Agree, "{node:?}");
+    assert_eq!(alone(node) == Verdict::BrowserNotRun, clean, "{node:?}");
   }
 }
 

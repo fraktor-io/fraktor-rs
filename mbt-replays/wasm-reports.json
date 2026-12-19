@@ -11,7 +11,8 @@
   "mode": "fixture",
   "negative_controls": [
     "wasm-reports-node-not-ok",
-    "wasm-reports-other-artifact"
+    "wasm-reports-other-artifact",
+    "wasm-reports-no-chrome"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "wasm_reports_mbt",

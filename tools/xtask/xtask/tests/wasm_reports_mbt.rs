@@ -41,6 +41,8 @@ enum Mutant {
   NodeNotOk,
   /// Chrome ran other bytes than Node, so its report names another artifact SHA-256.
   OtherArtifact,
+  /// No Chrome binary was given, so only Node ran and no browser report exists.
+  NoChrome,
 }
 
 #[derive(Debug, PartialEq)]
@@ -69,6 +71,7 @@ fn facts(state: &Value) -> Pair {
   let flag = |name: &str| state["current"][name].as_bool().unwrap();
   Pair {
     node:          report(state, "node"),
+    browser_run:   flag("browserRun"),
     browser:       report(state, "browser"),
     same_artifact: flag("sameArtifact"),
     same_counts:   flag("sameCounts"),
@@ -94,15 +97,17 @@ fn document(runtime: &str, facts: Report, artifact: &str, first_pongs: u64) -> V
   })
 }
 
-/// Writes the two reports of one trace state and returns the verdict code the CLI printed, with
-/// whether its exit agreed with it.
+/// Writes the reports of one trace state, the browser one only when Chrome ran, and returns the
+/// verdict code the CLI printed, with whether its exit agreed with it.
 fn observe(pair: Pair, mutant: Mutant, root: &Path) -> String {
   let node = Report { ok: pair.node.ok && mutant != Mutant::NodeNotOk, ..pair.node };
   let browser_artifact = if pair.same_artifact && mutant != Mutant::OtherArtifact { ARTIFACT } else { OTHER };
   let browser_pongs = if pair.same_counts { 5 } else { 4 };
   fs::write(root.join("node.json"), document("node", node, ARTIFACT, 5).to_string()).unwrap();
-  let browser = document("browser", pair.browser, browser_artifact, browser_pongs);
-  fs::write(root.join("browser.json"), browser.to_string()).unwrap();
+  if pair.browser_run && mutant != Mutant::NoChrome {
+    let browser = document("browser", pair.browser, browser_artifact, browser_pongs);
+    fs::write(root.join("browser.json"), browser.to_string()).unwrap();
+  }
   let output = run_cli(root, &["reports", "node.json", "browser.json"]);
   let stdout = String::from_utf8_lossy(&output.stdout);
   let code = stdout.lines().find_map(|l| l.strip_prefix("Verdict: `").and_then(|v| v.strip_suffix('`')));
@@ -117,7 +122,7 @@ fn observe(pair: Pair, mutant: Mutant, root: &Path) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/wasm_reports.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 12);
+  assert_eq!(states.len(), 15);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap();
@@ -150,6 +155,18 @@ fn node_not_ok_diverges() {
     actual:   "failed".to_string(),
   };
   assert_eq!(replay(Mutant::NodeNotOk), Err(divergence));
+}
+
+#[test]
+fn no_chrome_diverges() {
+  let divergence = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "result",
+    expected: "agree".to_string(),
+    actual:   "browser-not-run".to_string(),
+  };
+  assert_eq!(replay(Mutant::NoChrome), Err(divergence));
 }
 
 #[test]
@@ -258,6 +275,9 @@ fn run_with_stub(node_exit: i32, browser_exit: i32, chrome: Option<&str>) -> (Op
   let root = dir.path().to_path_buf();
   let bin = root.join("bin");
   fs::create_dir(&bin).unwrap();
+  // A report an earlier run left in the output directory; a run without Chrome must not read it.
+  fs::create_dir(root.join("out")).unwrap();
+  fs::write(root.join("out/browser.json"), document("browser", clean, ARTIFACT, 5).to_string()).unwrap();
   fs::write(root.join("node-report.json"), document("node", clean, ARTIFACT, 5).to_string()).unwrap();
   fs::write(root.join("browser-report.json"), document("browser", clean, ARTIFACT, 5).to_string()).unwrap();
   let stub = format!(
@@ -296,10 +316,14 @@ fn run_fails_on_a_failing_runner() {
   assert_eq!(stderr, "wasm run: run-node.mjs exited with Some(0), run-browser.mjs with Some(3)");
 }
 
-/// Without `CHROME` there is no browser to run, so the run fails naming the variable.
+/// Without `CHROME` only Node runs: the run names Chrome as not run, keeps the Node report, and
+/// fails, so a missing browser never passes quietly.
 #[test]
-fn run_needs_chrome() {
-  let (code, stderr, _) = run_with_stub(0, 0, None);
+fn run_without_chrome_fails_after_node() {
+  let (code, stderr, root) = run_with_stub(0, 0, None);
   assert_eq!(code, Some(1), "{stderr}");
-  assert_eq!(stderr, "CHROME: set it to the headless Chrome binary to run");
+  assert!(stderr.contains("NOT RUN: headless Chrome. CHROME is not set"), "{stderr}");
+  assert!(stderr.ends_with("wasm reports: browser-not-run"), "{stderr}");
+  let out = root.path().join("out");
+  assert!(out.join("node.json").is_file() && !out.join("browser.json").exists());
 }

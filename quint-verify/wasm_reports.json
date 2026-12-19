@@ -2,8 +2,8 @@
   "spec": "tools/xtask/specs/wasm_reports.qnt",
   "main": "wasm_reports",
   "invariant": "safe",
-  "max_steps": 11,
+  "max_steps": 14,
   "timeout_sec": 30,
-  "full_max_steps": 12,
+  "full_max_steps": 15,
   "full_timeout_sec": 60
 }

@@ -22,6 +22,9 @@ pub struct Report {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Pair {
   pub node:          Report,
+  /// Headless Chrome ran and left a report. Without a Chrome binary only Node runs, and the run
+  /// can never pass.
+  pub browser_run:   bool,
   pub browser:       Report,
   /// Both reports name the same artifact SHA-256, so both runtimes ran the same bytes.
   pub same_artifact: bool,
@@ -40,11 +43,38 @@ pub enum Verdict {
   OpenTimers,
   PendingPumps,
   CountMismatch,
+  /// Node passed, but headless Chrome did not run.
+  BrowserNotRun,
 }
 
-/// The two reports agree only when both are complete and passed, name the same artifact, leave no
-/// timer and no pump behind, and count the same pongs and ticks.
+/// The two reports agree only when Chrome ran, both reports are complete and passed, name the same
+/// artifact, leave no timer and no pump behind, and count the same pongs and ticks. When Chrome did
+/// not run, the Node report alone decides, and it never agrees.
 pub fn verdict(pair: Pair) -> Verdict {
+  if !pair.browser_run {
+    return alone(pair.node);
+  }
+  both(pair)
+}
+
+/// The Node report alone: what it lacks first, else that Chrome did not run.
+pub fn alone(node: Report) -> Verdict {
+  if !node.complete {
+    return Verdict::Incomplete;
+  }
+  if !node.ok {
+    return Verdict::Failed;
+  }
+  if !node.timers_closed {
+    return Verdict::OpenTimers;
+  }
+  if !node.pumps_drained {
+    return Verdict::PendingPumps;
+  }
+  Verdict::BrowserNotRun
+}
+
+fn both(pair: Pair) -> Verdict {
   if !pair.node.complete || !pair.browser.complete {
     return Verdict::Incomplete;
   }
@@ -77,6 +107,7 @@ impl Verdict {
       | Verdict::OpenTimers => "open-timers",
       | Verdict::PendingPumps => "pending-pumps",
       | Verdict::CountMismatch => "count-mismatch",
+      | Verdict::BrowserNotRun => "browser-not-run",
     }
   }
 }
