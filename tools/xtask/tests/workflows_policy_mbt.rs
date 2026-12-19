@@ -23,22 +23,27 @@ const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
 
-fn cli(root: &Path) -> Command {
+fn xtask_binary() -> PathBuf {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
-  let binary = BINARY.get_or_init(|| {
-    let output = Command::new(env!("CARGO"))
-      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
-      .output()
-      .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8(output.stdout)
-      .unwrap()
-      .lines()
-      .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-      .find_map(|row| row["executable"].as_str().map(PathBuf::from))
-      .unwrap()
-  });
-  let mut command = Command::new(binary);
+  BINARY
+    .get_or_init(|| {
+      let output = Command::new(env!("CARGO"))
+        .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
+        .output()
+        .unwrap();
+      assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+      String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|row| row["executable"].as_str().map(PathBuf::from))
+        .unwrap()
+    })
+    .clone()
+}
+
+fn cli(root: &Path) -> Command {
+  let mut command = Command::new(xtask_binary());
   command
     .current_dir(root)
     .arg("check-workflows")
@@ -79,7 +84,7 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
   match case {
     | "make-script" => {
       mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
-      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download task"
+      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download and cargo-mutants tasks"
     },
     | "make-core" => {
       mutate(makefile, "skip_core_tasks = true", "skip_core_tasks = false");
@@ -251,17 +256,139 @@ fn replay(root: &Path, case: &str) -> bool {
   result.status.success()
 }
 
+fn int(value: &Value) -> u64 {
+  value["#bigint"].as_str().unwrap().parse().unwrap()
+}
+
+/// Runs the real baseline and plan steps with the trace's inputs, and returns whether the shards
+/// may start and what was printed: the per-mutant timeout, or the one error line. The baseline runs
+/// in an empty directory, so a filter it accepts fails only later, at the missing kernel manifest.
+fn plan_replay(root: &Path, plan: &Value) -> (bool, String) {
+  let mbt = plan["mbt"].as_bool().unwrap().to_string();
+  let filter = match plan["filter"].as_str().unwrap() {
+    | "option" => "--help",
+    | "name" => "kernel",
+    | _ => "",
+  };
+  let baseline = Command::new(xtask_binary())
+    .args(["cargo-mutants", "baseline"])
+    .current_dir(root)
+    .env_remove("GITHUB_OUTPUT")
+    .env("CARGO_MUTANTS_MBT", &mbt)
+    .env("CARGO_MUTANTS_TEST_FILTER", filter)
+    .output()
+    .unwrap();
+  let refused = String::from_utf8_lossy(&baseline.stderr).lines().last().unwrap_or("").to_owned();
+  if refused.starts_with("cargo-mutants baseline:") {
+    return (false, refused);
+  }
+  let tests: Vec<Value> = plan["tests"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|test| json!({"selected": test["selected"], "wait": int(&test["wait"])}))
+    .collect();
+  fs::write(root.join("tests.json"), Value::Array(tests).to_string()).unwrap();
+  let output = Command::new(xtask_binary())
+    .args(["cargo-mutants", "plan"])
+    .current_dir(root)
+    .env_remove("GITHUB_OUTPUT")
+    .env("FRAKTOR_TEST_TIME_FACTOR", int(&plan["factor"]).to_string())
+    .env("CARGO_MUTANTS_BASELINE_PASSED", int(&plan["passed"]).to_string())
+    .env("CARGO_MUTANTS_BASELINE_SECS", int(&plan["secs"]).to_string())
+    .env("CARGO_MUTANTS_TESTS", root.join("tests.json"))
+    .output()
+    .unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
+  if output.status.success() {
+    (true, String::from_utf8_lossy(&output.stdout).trim_end().to_owned())
+  } else {
+    (false, stderr.lines().last().unwrap_or("").to_owned())
+  }
+}
+
+/// A fault put into a copy of the plan decision, named after the negative control that must catch it.
+#[derive(Clone, Copy)]
+enum PlanFault {
+  /// The baseline lets an unfiltered MBT run through.
+  UnfilteredMbtAllowed,
+  /// The floor drops the selected tests' longest wait.
+  FloorDropped,
+  /// The floor counts the waits of tests the run does not select.
+  FloorFromUnselected,
+}
+
+/// The baseline and plan decisions with `fault` put in, for a negative control: the same domain
+/// functions and messages as the real steps, with one input or check replaced.
+fn faulty_plan(plan: &Value, fault: PlanFault) -> (bool, String) {
+  use workflows_domain::cargo_mutants::{filter_fault, mutant_timeout, raise_wait, BaselineFault, Filter, TestWait};
+  let mbt = plan["mbt"].as_bool().unwrap();
+  let filter = match plan["filter"].as_str().unwrap() {
+    | "option" => Filter::Option,
+    | "name" => Filter::Name,
+    | _ => Filter::Absent,
+  };
+  let name = |fault: BaselineFault| match fault {
+    | BaselineFault::FilterIsOption => "test_filter starts with '-', so Cargo would read it as an option",
+    | BaselineFault::UnfilteredMbt => "mbt=true needs a test_filter: every ignored replay takes about ten minutes",
+    | BaselineFault::NoTests => "the baseline ran no test, so every mutant would be missed",
+  };
+  let filtered = filter_fault(mbt && !matches!(fault, PlanFault::UnfilteredMbtAllowed), filter);
+  if let Some(refused) = filtered {
+    return (false, format!("cargo-mutants baseline: {}", name(refused)));
+  }
+  let waits = plan["tests"].as_array().unwrap().iter().map(|test| TestWait {
+    selected: test["selected"].as_bool().unwrap() || matches!(fault, PlanFault::FloorFromUnselected),
+    wait_secs: int(&test["wait"]),
+  });
+  let longest = if matches!(fault, PlanFault::FloorDropped) { 0 } else { waits.fold(0, raise_wait) };
+  let planned = mutant_timeout(int(&plan["passed"]), int(&plan["secs"]), longest, int(&plan["factor"]));
+  match planned {
+    | Ok(timeout) => (true, format!("timeout={timeout}")),
+    | Err(refused) => (false, format!("cargo-mutants plan: {}", name(refused))),
+  }
+}
+
+/// Replaces one state's input `var` with another state's, to show the replay diverges.
+fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: &str) -> &'a Value {
+  let source = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
+  &states.iter().find(|state| state["scenario"] == source).unwrap()[var]
+}
+
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
+  compare_with(mask, None)
+}
+
+/// Replays every state; with `fault`, the plan states go through [`faulty_plan`] instead of the real
+/// binary, so the result names the first state where the faulty decision diverges from the model.
+fn compare_with(mask: Option<(&str, &str)>, fault: Option<PlanFault>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 41);
+  assert_eq!(states.len(), 47);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-    let actual =
-      replay(root.path(), mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement));
+    let (actual, observed, expected) = if case.starts_with("cp-") {
+      let plan = masked(states, case, mask, "plan");
+      let (accepted, printed) = match fault {
+        | Some(fault) => faulty_plan(plan, fault),
+        | None => plan_replay(root.path(), plan),
+      };
+      let expected = match state["planned"].as_str().unwrap() {
+        | "none" => format!("timeout={}", int(&state["timeout"])),
+        | fault => fault.to_owned(),
+      };
+      (accepted, Some(printed), expected)
+    } else {
+      let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
+      (replay(root.path(), effective), None, String::new())
+    };
     if actual != state["accepted"].as_bool().unwrap() {
+      return Err(index);
+    }
+    if observed.is_some_and(|observed| observed != expected) {
       return Err(index);
     }
   }
@@ -371,6 +498,33 @@ fn rejects_rebound_makers_task() {
     compare(Some(("make-rebound", "valid"))),
     Err(31),
     "state 31 must diverge if the replay accepts a rebound download task"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_unfiltered_mbt_started() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::UnfilteredMbtAllowed)),
+    Err(43),
+    "state 43 (cp-unfiltered-mbt) must diverge if the baseline lets an unfiltered MBT run start"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_short_mbt_timeout() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::FloorDropped)),
+    Err(44),
+    "state 44 (cp-mbt-wait) must diverge if the floor drops a selected test's 600s wait"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_floor_from_unselected() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::FloorFromUnselected)),
+    Err(46),
+    "state 46 (cp-unselected-wait) must diverge if the floor counts the 600s wait of a test the run does not select"
   );
 }
 

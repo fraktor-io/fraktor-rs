@@ -267,7 +267,8 @@ jobs:
         run: |
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
           python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p workflows-domain
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
@@ -1496,14 +1497,33 @@ jobs:
         if: ${{ inputs.cargo_mutants_mbt == true }}
         with:
           token: ${{ github.token }}
+      - uses: ./.github/actions/cargo-make
+      - name: Measure the baseline
+        id: baseline
+        run: makers ci-cargo-mutants-baseline
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+          CARGO_MUTANTS_MBT: ${{ inputs.cargo_mutants_mbt }}
+          CARGO_MUTANTS_TEST_FILTER: 'kernel::collections::frequency_sketch::'
+          CARGO_MUTANTS_TESTS: ${{ runner.temp }}/cargo-mutants-tests.json
+      - name: Plan the mutants from the baseline
+        id: plan
+        run: makers ci-cargo-mutants-plan
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+          CARGO_MUTANTS_BASELINE_PASSED: ${{ steps.baseline.outputs.passed }}
+          CARGO_MUTANTS_BASELINE_SECS: ${{ steps.baseline.outputs.secs }}
+          CARGO_MUTANTS_TESTS: ${{ runner.temp }}/cargo-mutants-tests.json
       - name: Test the baseline and CounterMatrix mutants
         if: ${{ inputs.cargo_mutants_mbt != true }}
         shell: bash
+        env:
+          CARGO_MUTANTS_TIMEOUT: ${{ steps.plan.outputs.timeout }}
         run: |
           output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
           status=0
           /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
-            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
+            --timeout "$CARGO_MUTANTS_TIMEOUT" --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
             --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
             -f counter_matrix.rs \
             --output "$output" -- kernel::collections::frequency_sketch:: \
@@ -1514,12 +1534,14 @@ jobs:
       - name: Test the baseline and CounterMatrix mutants with Quint MBT replays
         if: ${{ inputs.cargo_mutants_mbt == true }}
         shell: bash
+        env:
+          CARGO_MUTANTS_TIMEOUT: ${{ steps.plan.outputs.timeout }}
         run: |
           export PATH="$PWD/node_modules/.bin:$PATH"
           output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
           status=0
           /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
-            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
+            --timeout "$CARGO_MUTANTS_TIMEOUT" --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
             --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
             -f counter_matrix.rs \
             --output "$output" -- kernel::collections::frequency_sketch:: -- --include-ignored \

@@ -256,4 +256,73 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
   simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
   exact ⟨ok4.1.1.1, ok4.1.2⟩
 
+/-! The start-side rules of the actor-kernel cargo-mutants job, translated from
+`tools/xtask/specs/workflows_policy.qnt` (`filterFault`, `planFault`, `planTimeout`, the `cp-*`
+cases). `filter_fault` refuses a filter Cargo reads as an option and an unfiltered MBT run,
+and `mutant_timeout` raises five times the baseline to the longest dilated wait of the selected
+tests (`raise_wait`). -/
+
+/-- The measured baseline time is capped at the baseline job's 30-minute limit. -/
+theorem cargo_mutants_capped_secs (e : Std.U64) :
+    cargo_mutants.capped_secs e =
+      ok (if e > cargo_mutants.BASELINE_SECS_LIMIT then cargo_mutants.BASELINE_SECS_LIMIT else e) := by
+  unfold cargo_mutants.capped_secs
+  split <;> rfl
+
+/-- `at_least` is the larger of a value and its floor. -/
+theorem cargo_mutants_at_least_spec (v fl : Std.U64) :
+    cargo_mutants.at_least v fl = ok (if v < fl then fl else v) := by
+  unfold cargo_mutants.at_least
+  split <;> rfl
+
+/-- The chosen timeout is at least the floor and at least the measured timeout. -/
+theorem cargo_mutants_at_least_bounds (v fl : Std.U64) :
+    fl.val ≤ (if v < fl then fl else v).val ∧ v.val ≤ (if v < fl then fl else v).val := by
+  split <;> constructor <;> scalar_tac
+
+/-- With tests run, the per-mutant timeout is the measured timeout raised to the floor that
+covers the longest wait among the selected tests. -/
+theorem cargo_mutants_mutant_timeout_spec (p e w f : Std.U64) (hp : p ≠ 0#u64) :
+    cargo_mutants.mutant_timeout p e w f = (do
+      let v ← cargo_mutants.measured_timeout e
+      let fl ← cargo_mutants.minimum_timeout w f
+      let t ← cargo_mutants.at_least v fl
+      ok (core.result.Result.Ok t)) := by
+  unfold cargo_mutants.mutant_timeout
+  simp [hp]
+
+/-- The floor is the longest selected wait times the factor plus cargo-mutants' 20 seconds, when
+that product fits in a `u64`. -/
+theorem cargo_mutants_minimum_timeout_spec (w f d : Std.U64) (hd : U64.checked_mul w f = some d) :
+    cargo_mutants.minimum_timeout w f =
+      ok (core.num.U64.saturating_add d cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS) := by
+  unfold cargo_mutants.minimum_timeout
+  simp [lift, hd]
+
+/-- An MBT run over every ignored replay, and a filter Cargo reads as an option, are refused. -/
+theorem cargo_mutants_filter_fault (mbt : Bool) (filter : cargo_mutants.Filter) :
+    cargo_mutants.filter_fault mbt filter = ok
+      (match filter with
+       | .Option => some .FilterIsOption
+       | .Absent => if mbt then some .UnfilteredMbt else none
+       | .Name => none) := by
+  cases filter <;> cases mbt <;> rfl
+
+/-- A baseline that ran no test never yields a timeout. -/
+theorem cargo_mutants_no_tests (elapsed w f : Std.U64) :
+    cargo_mutants.mutant_timeout 0#u64 elapsed w f = ok (core.result.Result.Err .NoTests) := by
+  simp [cargo_mutants.mutant_timeout]
+
+/-- The floor takes only the selected tests' waits: an unselected test leaves it unchanged, and a
+selected one raises it to at least its own wait. -/
+theorem cargo_mutants_raise_wait_bounds (l : Std.U64) (t : cargo_mutants.TestWait) :
+    ∃ r, cargo_mutants.raise_wait l t = ok r ∧ l.val ≤ r.val ∧
+      (t.selected = true → t.wait_secs.val ≤ r.val) ∧ (t.selected = false → r = l) := by
+  obtain ⟨sel, w⟩ := t
+  cases sel
+  · exact ⟨l, by simp [cargo_mutants.raise_wait], le_refl _, by simp, fun _ => rfl⟩
+  · by_cases h : w > l
+    · exact ⟨w, by simp [cargo_mutants.raise_wait, h], by scalar_tac, fun _ => le_refl _, by simp⟩
+    · exact ⟨l, by simp [cargo_mutants.raise_wait, h], le_refl _, fun _ => by scalar_tac, by simp⟩
+
 end workflows_domain

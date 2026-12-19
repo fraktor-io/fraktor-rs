@@ -126,3 +126,31 @@ fn heavy_run_due_truth_table() {
   assert!(interval_elapsed(55));
   assert!(interval_elapsed(u64::MAX));
 }
+
+#[test]
+fn cargo_mutants_baseline_rules() {
+  use workflows_domain::cargo_mutants::{
+    filter_fault, minimum_timeout, mutant_timeout, raise_wait, BaselineFault, Filter, TestWait, BASELINE_SECS_LIMIT,
+    MAXIMUM_TEST_TIMEOUT_SECS,
+  };
+  assert_eq!(filter_fault(false, Filter::Absent), None);
+  assert_eq!(filter_fault(true, Filter::Name), None);
+  assert_eq!(filter_fault(true, Filter::Absent), Some(BaselineFault::UnfilteredMbt));
+  assert_eq!(filter_fault(false, Filter::Option), Some(BaselineFault::FilterIsOption));
+  assert_eq!(filter_fault(true, Filter::Option), Some(BaselineFault::FilterIsOption));
+  let waits = [
+    TestWait { selected: true, wait_secs: 60 },
+    TestWait { selected: false, wait_secs: 600 },
+    TestWait { selected: true, wait_secs: 5 },
+  ];
+  assert_eq!(waits.into_iter().fold(0, raise_wait), 60, "an unselected 600s wait is not charged");
+  assert_eq!(raise_wait(30, TestWait { selected: false, wait_secs: 900 }), 30);
+  assert_eq!(raise_wait(30, TestWait { selected: true, wait_secs: 10 }), 30);
+  assert_eq!(mutant_timeout(0, 10, 60, 3), Err(BaselineFault::NoTests));
+  assert_eq!(mutant_timeout(1657, 0, 60, 1), Ok(80), "the longest wait plus the cargo-mutants minimum");
+  assert_eq!(mutant_timeout(1657, 25, 60, 3), Ok(200), "the 60s wait dilated three times, plus 20s");
+  assert_eq!(mutant_timeout(1657, 41, 60, 3), Ok(205), "five times a long baseline");
+  assert_eq!(mutant_timeout(30, 12, 0, 3), Ok(60), "no selected wait leaves five times the baseline");
+  assert_eq!(mutant_timeout(1, u64::MAX, 0, 1), Ok(BASELINE_SECS_LIMIT * 5), "a long baseline does not overflow");
+  assert_eq!(minimum_timeout(60, u64::MAX), MAXIMUM_TEST_TIMEOUT_SECS, "a huge factor does not overflow");
+}

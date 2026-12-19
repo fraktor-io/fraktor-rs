@@ -31,6 +31,18 @@ gh run download <run ID> -R fraktor-io/fraktor-rs -n cargo-mutants-counter-matri
 gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=cargo-mutants -f cargo_mutants_mbt=true
 ```
 
+変異を流す前に、ジョブは 2 つの段を通る。
+
+`makers ci-cargo-mutants-baseline` が同じフィルタで基準の試験を 1 度流し、通った試験の件数と秒数を出す。あわせて、カーネルの試験の一覧を書き出す。一覧の各試験には、このフィルタで選ばれるか（`mbt=true` なら無視された試験も含む）と、その試験の関数を定義するソースの最も長い `dilated` の待ちが付く。
+
+`makers ci-cargo-mutants-plan` は、それを `workflows_domain::cargo_mutants` で判定する。試験 0 件、`-` で始まるフィルタ、フィルタなしの MBT は拒む。通れば、変異 1 件ごとの制限時間を決める。
+
+- 制限時間は、基準の 5 倍（cargo-mutants が自分で基準を流すときと同じ）にする。
+- ただし、「選ばれた試験の最も長い待ち × `FRAKTOR_TEST_TIME_FACTOR` + 20 秒」を下回らない（`raise_wait` と `minimum_timeout`）。変異が入った試験は、待ちを使い切ってから落ちることがある。基準が測る、試験が通る経路では、その待ちは見えない。
+- 選ばれない試験の待ちは数えない。このため、`kernel::collections::frequency_sketch::` に絞ったこのジョブは、`mbt=true` でも MBT の 600 秒の待ちを背負わない。
+
+判定は `tools/lean/WorkflowsPolicy.lean` で証明する。`tools/xtask/tests/workflows_policy_mbt.rs` は、`tools/xtask/specs/workflows_policy.qnt` の `cp-*` の状態を、実際の `baseline` と `plan` の段に流して再生する。
+
 成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
 
 ## 結果の読み方

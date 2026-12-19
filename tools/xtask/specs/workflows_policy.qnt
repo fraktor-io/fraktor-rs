@@ -1,6 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
 module workflows_policy {
+  // The baseline's measurements, as the plan step reads them.
+  // tests: every listed test with whether this run selects it and its longest dilated wait.
+  pure val cpRun = { mbt: false, filter: "absent", factor: 3, passed: 1657, secs: 11,
+    tests: [{ selected: true, wait: 60 }] }
   pure val clean = { scenario: "valid", steps: 24, distinct: 24, skipped: 0, write: true,
     push: true, main: true, digits: 40, pr: "pr", mq: "mq", fork: "hosted",
     gate: true, outputs: true, needs: 2, guard: true, tests: "success", lints: "success",
@@ -9,7 +13,7 @@ module workflows_policy {
     heavyOnPush: false, heavyHourly: true, smokeShape: true, smokeSha: true,
     makePlain: true, makeCore: true, makeRoot: true, makeCargo: true,
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
-    makeFailure: true, makeCwd: true }
+    makeFailure: true, makeCwd: true, cp: cpRun }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -46,11 +50,41 @@ module workflows_policy {
     clean.with("scenario","make-no-run").with("makeRun",false),
     clean.with("scenario","make-dropped-flag").with("makeArgs",false),
     clean.with("scenario","make-swallowed-failure").with("makeFailure",false),
-    clean.with("scenario","make-working-directory").with("makeCwd",false)
+    clean.with("scenario","make-working-directory").with("makeCwd",false),
+    clean.with("scenario","cp-no-tests").with("cp", cpRun.with("passed", 0)),
+    clean.with("scenario","cp-filter-option").with("cp", cpRun.with("filter", "option")),
+    clean.with("scenario","cp-unfiltered-mbt").with("cp", cpRun.with("mbt", true)),
+    clean.with("scenario","cp-mbt-wait").with("cp", cpRun.with("mbt", true).with("filter", "name")
+      .with("passed", 12).with("secs", 30).with("tests", [{ selected: true, wait: 600 }])),
+    clean.with("scenario","cp-long-baseline").with("cp", cpRun.with("secs", 41)),
+    clean.with("scenario","cp-unselected-wait").with("cp", cpRun.with("mbt", true).with("filter", "name")
+      .with("passed", 30).with("secs", 12).with("tests", [{ selected: true, wait: 0 }, { selected: false, wait: 600 }]))
   ]
   var index: int
   var scenario: str
   var accepted: bool
+  pure def baselineSecs(p) = if (p.secs > 1800) 1800 else p.secs
+  pure def filterFault(p) =
+    if (p.filter == "option")
+      "cargo-mutants baseline: test_filter starts with '-', so Cargo would read it as an option"
+    else if (p.mbt and p.filter == "absent")
+      "cargo-mutants baseline: mbt=true needs a test_filter: every ignored replay takes about ten minutes"
+    else "none"
+  pure def planFault(v) = {
+    val p = v.cp
+    if (filterFault(p) != "none") filterFault(p)
+    else if (p.passed == 0) "cargo-mutants plan: the baseline ran no test, so every mutant would be missed"
+    else "none"
+  }
+  // The longest wait among the tests the run selects; an unselected test never raises it.
+  pure def selectedWait(p) = p.tests.foldl(0, (longest, t) => if (t.selected and t.wait > longest) t.wait else longest)
+  // Five times the baseline, but at least the longest selected dilated wait times the time factor,
+  // plus cargo-mutants' 20s minimum.
+  pure def planTimeout(v) = {
+    val p = v.cp
+    val floor = selectedWait(p) * p.factor + 20
+    if (baselineSecs(p) * 5 < floor) floor else baselineSecs(p) * 5
+  }
   pure def accepts(v) = and {
     v.steps == 24, v.distinct == v.steps, v.skipped == 0, v.write implies (v.push and v.main),
     v.digits == 40, v.pr == "pr", v.mq == "mq", v.fork == "hosted", v.gate, v.outputs,
@@ -59,10 +93,17 @@ module workflows_policy {
     v.block, v.sha, v.cancelReviewed, v.groupReviewed,
     not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha,
     v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
-    v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd
+    v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd,
+    planFault(v) == "none"
   }
+  // The plan step's inputs and what it decides: a fault, or the per-mutant timeout.
+  var plan: { mbt: bool, filter: str, factor: int, passed: int, secs: int,
+    tests: List[{ selected: bool, wait: int }] }
+  var planned: str
+  var timeout: int
   action visit(i: int): bool = all {
-    index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])
+    index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i]),
+    plan' = cases[i].cp, planned' = planFault(cases[i]), timeout' = planTimeout(cases[i])
   }
   action init = visit(0)
   action step = visit((index+1) % cases.length())
@@ -73,6 +114,7 @@ module workflows_policy {
       shouldRun(python, docs, changed, readable) ==
         (if (python) true else if (docs) false else not(readable and not(changed)))))))
   run selectionTest = init.then(all { assert(selectionSafe), step })
-  val safe = selectionSafe and (accepted == Set("valid", "complete").contains(scenario))
+  val safe = selectionSafe and (accepted == Set("valid", "complete", "cp-mbt-wait", "cp-long-baseline", "cp-unselected-wait")
+      .contains(scenario))
   run validTest = init.then(all {assert(accepted), step}).then(all {assert(not(accepted)), step})
 }

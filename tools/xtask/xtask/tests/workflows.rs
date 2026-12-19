@@ -262,6 +262,18 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (sonar, "    runs-on:", "    permissions: write-all\n    runs-on:", contract),
     (sonar, "secrets.SONAR_TOKEN != ''", "true", contract),
+    (
+      "Makefile.toml",
+      "[tasks.ci-cargo-mutants-plan]\ncommand = \"cargo\"\n",
+      "[tasks.ci-cargo-mutants-plan]\n",
+      "Makefile.toml: ci-cargo-mutants-plan must run cargo",
+    ),
+    (
+      "Makefile.toml",
+      "\"cargo-mutants\", \"plan\"",
+      "\"cargo-mutants\", \"baseline\"",
+      "Makefile.toml: ci-cargo-mutants-plan must keep the reviewed ordered cargo arguments",
+    ),
     (sonar, "exit 1", "exit 0", &step("Require token for dispatch")),
     (sonar, "::notice::Skipping", "::error::Skipping", &step("Skip automatic analysis")),
     (sonar, "fetch-depth: 0", "fetch-depth: 1", &step("actions/checkout")),
