@@ -379,6 +379,7 @@ fn forward_source(route: &str, same: bool) -> Option<(String, Context)> {
       format!("{define} mod helper {{ pub mod core {{ pub(crate) use super::super::define; }} }} use helper::core::define as assert;"),
       format!("assert!(run_mbt); {run}"),
     ),
+    | "coreSelfImport" => ("use helper::core::{self};".to_owned(), format!("core::assert!(true); {run}")),
     | "rawMacroRename" => (format!("{define} use define as r#assert;"), format!("assert!(run_mbt); {run}")),
     | "coreAliasMacro" => ("mod helper {} use helper as core;".to_owned(), format!("core::assert!(true); {run}")),
     | "toolchainPath" => (String::new(), format!("std::primitive::u8::{run}")),
@@ -401,6 +402,7 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
   let named = |module: &str| {
     format!(r#"quint_connect::runner::run_test(driver, crate::{module}::named_mbt_config("{spec}", "run", "s"));"#)
   };
+  let entry = format!(r#"#[path = "real"] mod m {{ pub mod support; #[test] fn replay() {{ support::{run} }} }}"#);
   let (root, items, body) = match route {
     | "crateDeepCall" => ("", "", format!("crate::stubs::{run}")),
     | "crateDeepImport" => ("", "use crate::stubs::run_mbt;", run),
@@ -411,6 +413,7 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
     | "crateRenamedExtern" => ("", "", format!("crate::stubs::renamed::{run}")),
     | "inlinePathModule" => (r#"#[path = "real"] mod m { pub mod support; }"#, "", format!("crate::m::support::{run}")),
     | "inlinePathMacro" => (r#"#[path = "real"] mod m {}"#, "", format!("assert!(true); crate::support::{run}")),
+    | "inlinePathEntry" => ("", "", String::new()),
     | "crateUnreadableMacro" => {
       (r#"#[cfg_attr(all(), path = "defs.rs")] mod defs;"#, "", format!("assert!(true); crate::support::{run}"))
     },
@@ -451,7 +454,16 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
         pub fn named_mbt_config(_: &str, run: &str, _: &str) -> {config} {{ spec: "other.qnt".to_string() }} }} }}"#
       ),
     ),
-    ("test.rs", format!("{items}\n#[test]\nfn replay() {{ {body} }}")),
+    (
+      "test.rs",
+      if route == "inlinePathEntry" {
+        // The test itself sits in the inline `#[path]` module, whose `support` rustc reads from
+        // `src/test/real/`, not the `src/test/m/support.rs` that reaches the runner (#1825).
+        entry
+      } else {
+        format!("{items}\n#[test]\nfn replay() {{ {body} }}")
+      },
+    ),
   ])
 }
 
@@ -616,6 +628,7 @@ fn replay(traces: &str) -> Result<(), String> {
   // Under `#[path = "real"] mod m { pub mod support; }` rustc reads `src/real/support.rs`, a stub;
   // `src/m/support.rs` reaches the runner (#1825).
   for (dir, code) in [
+    ("test/m", "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }"),
     ("m", "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }"),
     ("real", "pub fn run_mbt(_: &str) {}"),
   ] {
@@ -717,7 +730,9 @@ unresolvedTest[18] "inspect(\"toolchainType\", true)" accepted=false
 unresolvedTest[19] "inspect(\"stdRenamedCrate\", true)" accepted=false
 unresolvedTest[20] "inspect(\"nestedCoreImport\", true)" accepted=false
 unresolvedTest[21] "inspect(\"inlinePathModule\", true)" accepted=false
-unresolvedTest[22] "inspect(\"inlinePathMacro\", true)" accepted=false"#
+unresolvedTest[22] "inspect(\"inlinePathMacro\", true)" accepted=false
+unresolvedTest[23] "inspect(\"inlinePathEntry\", true)" accepted=false
+unresolvedTest[24] "inspect(\"coreSelfImport\", true)" accepted=false"#
   );
 }
 

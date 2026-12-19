@@ -427,6 +427,11 @@ fn imported_macros(tree: &UseTree, from_std: Option<bool>, names: &mut BTreeSet<
   match tree {
     | UseTree::Path(path) => {
       let from_std = from_std.unwrap_or_else(|| matches!(key(&path.ident).as_str(), "std" | "core" | "alloc"));
+      // `use helper::core::{self};` imports the name `core` itself.
+      let itself = |item: &UseTree| matches!(item, UseTree::Name(n) if n.ident == "self");
+      if !from_std && matches!(path.tree.as_ref(), UseTree::Group(g) if g.items.iter().any(itself)) {
+        names.insert(key(&path.ident));
+      }
       imported_macros(&path.tree, Some(from_std), names);
     },
     | UseTree::Name(name) if from_std != Some(true) => {

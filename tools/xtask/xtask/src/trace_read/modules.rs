@@ -423,10 +423,13 @@ impl Resolver<'_> {
     let mut items = parsed.items.as_slice();
     for name in &module.inline {
       let mut found = compiled(items).filter_map(|item| match item {
-        | Item::Mod(m) if key(&m.ident) == *name => m.content.as_ref().map(|(_, inner)| inner.as_slice()),
+        // An inline module under `#[path]` is not read through, even when the test is inside it.
+        | Item::Mod(m) if key(&m.ident) == *name => {
+          Some(m.content.as_ref().filter(|_| path_attr(m) == Ok(None)).map(|(_, inner)| inner.as_slice()))
+        },
         | _ => None,
       });
-      items = found.next()?;
+      items = found.next().flatten()?;
       if found.next().is_some() {
         return None;
       }
