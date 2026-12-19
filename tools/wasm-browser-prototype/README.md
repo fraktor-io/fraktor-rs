@@ -39,7 +39,7 @@ node run-node.mjs "$WASM" extensions.json "$RESULTS/approval.json" > "$RESULTS/n
 node run-browser.mjs "/path/to/chrome" "$WASM" extensions.json "$RESULTS/approval.json" > "$RESULTS/browser.json"
 ```
 
-Each runner exits with status 0 only when every check of the scenario held.
+Each runner exits with status 0 only when every check of the scenario held. CI runs this sequence in the `no-std-reentry` job, and `xtask wasm reports` then checks that the two reports agree (#1718).
 
 To check that the MBT fixtures match the specs, run the pinned Quint:
 

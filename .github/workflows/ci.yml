@@ -1069,10 +1069,17 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    # A first measured run sets a tighter bound (#221).
-    timeout-minutes: 15
+    # A first measured run sets a tighter bound (#221). On the loaded Mac the prototype's wasm32
+    # build took 6 minutes, the two runners 45 s, and the #751 replay 4 to 5 minutes for both LTO
+    # settings (#1718).
+    timeout-minutes: 35
     permissions:
       contents: read
+    # The browser Wasm prototype and its built module, the one place their paths are written in
+    # this job (#1718).
+    env:
+      WASM_PROTOTYPE: tools/wasm-browser-prototype
+      WASM_MODULE: tools/wasm-browser-prototype/target/wasm32-unknown-unknown/debug/wasm_browser_prototype.wasm
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
@@ -1083,7 +1090,8 @@ jobs:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: |
             tools/no-std-reentry-verify
-            tools/wasm-browser-prototype
+            ${{ env.WASM_PROTOTYPE }}
+            tools/xtask
       - name: no-std reentry verify (#689)
         run: |
           step="no-std reentry verify (#689)"
@@ -1096,8 +1104,35 @@ jobs:
         run: |
           rustup toolchain install nightly-2026-11-25 --profile minimal --target wasm32-unknown-unknown
           step="wasm browser host verify (#765)"
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
-          cargo build -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path "$WASM_PROTOTYPE/Cargo.toml"
+          cargo build -j2 --locked --manifest-path "$WASM_PROTOTYPE/Cargo.toml" --target wasm32-unknown-unknown
+      # The built module runs on a real Wasm engine in Node and in a pinned headless Chrome, and the
+      # two reports must agree (#1718).
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      - uses: browser-actions/setup-chrome@48ad923757ca74d66703209fe939badbdf80f2f4 # v2.2.0
+        id: chrome
+        with:
+          chrome-version: 159.0.8154.112
+      - name: wasm browser artifact in Node and headless Chrome (#1718)
+        env:
+          CHROME: ${{ steps.chrome.outputs.chrome-path }}
+        run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run "$WASM_PROTOTYPE" "$WASM_MODULE" "$RUNNER_TEMP/wasm-artifact"
+      # The #751 regression for named Wasm extension registration, at both LTO settings (#1718).
+      - name: wasm registration replay (#751)
+        if: ${{ !cancelled() }}
+        run: |
+          RESULTS="$RUNNER_TEMP/wasm-registration" bash tools/wasm-registration/replay.sh off
+          RESULTS="$RUNNER_TEMP/wasm-registration" bash tools/wasm-registration/replay.sh fat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() }}
+        with:
+          name: wasm-browser-and-registration
+          if-no-files-found: ignore
+          path: |
+            ${{ runner.temp }}/wasm-artifact/*.json
+            ${{ runner.temp }}/wasm-registration/*/*.log
       - name: MBT replays are selected
         if: ${{ !cancelled() }}
         run: python3 scripts/mbt_test_selection.py --job no-std-reentry check
