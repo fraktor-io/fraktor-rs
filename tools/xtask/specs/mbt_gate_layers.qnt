@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module mbt_gate_layers {
   // One line of `scripts/check_fast_gates.sh` that names `scripts/check_mbt_gate.py` (#1225).
   // `interpreter` is "uv" or "python3"; `layers` is "every", "io-adaptor", "trace-rules" or "other".
