@@ -378,7 +378,8 @@ jobs:
       # A pull_request requires the selected Quint Verify jobs to pass. A
       # merge_group skips the duplicate Quint Verify re-runs (#959) after
       # verifying merge group parents in changes. A Draft PR passes with the
-      # self-hosted jobs skipped and says so (#640).
+      # self-hosted jobs skipped and says so (#640). Only a pull_request takes
+      # the Draft branches (#1889), as quint_verify_gate does.
       - name: Require Quint Verify success
         env:
           EVENT: ${{ github.event_name }}
@@ -393,7 +394,7 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
-          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
             if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
               echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
               exit 1
@@ -418,7 +419,7 @@ jobs:
             if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
             exit 0
           fi
-          if [[ "$DRAFT" == true && ( "$SHOULD_RUN" == true || ( -n "$FULL_COUNT" && "$FULL_COUNT" != 0 ) ) ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && ( "$SHOULD_RUN" == true || ( -n "$FULL_COUNT" && "$FULL_COUNT" != 0 ) ) ]]; then
             if [[ "$VERIFY_RESULT" != skipped || "$FULL_RESULT" != skipped ]]; then
               printf 'A Draft run must skip the self-hosted jobs: pr=%s full=%s\n' \
                 "${VERIFY_RESULT:-<missing>}" "${FULL_RESULT:-<missing>}" >&2

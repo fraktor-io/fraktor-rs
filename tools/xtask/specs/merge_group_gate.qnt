@@ -177,6 +177,14 @@ module merge_group_gate {
       leanShouldRun: false, leanVerify: "skipped" }
   ]
 
+  // Only a pull_request has a Draft: draft must not change the Quint Verify Gate verdict on any
+  // other event (#1889).
+  run quintGateIgnoresDraftOutsidePullRequestTest =
+    init.then(apply(scenarios[7].with("draft", true), true, "quint", "success"))
+      .expect(lastEvent == "push_main" and lastQuintGate == "fail"
+        and scenarios.indices().forall(i => scenarios[i].event == "pull_request"
+          or quintVerifyGate(scenarios[i].with("draft", true)) == quintVerifyGate(scenarios[i])))
+
   action init = all {
     index' = 0,
     lastEvent' = "merge_group",

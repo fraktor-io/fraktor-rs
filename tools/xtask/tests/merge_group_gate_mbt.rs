@@ -681,6 +681,58 @@ fn rejects_merge_group_gate_mutants() {
   fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Runs the real Quint Verify Gate script with no tool on `PATH`, both Quint Verify jobs skipped
+/// and no Full spec needed, and returns its exit status and first stderr line.
+fn quint_gate_run(event: &str, draft: &str, attempt: &str) -> (Option<i32>, Option<String>) {
+  let quint = extract_gate_script("quint-verify.yml", "Require Quint Verify success");
+  let empty = tempfile::tempdir().unwrap();
+  let out = Command::new("/bin/bash")
+    .args(["-e", "-c", &quint])
+    .env("PATH", empty.path())
+    .env("GITHUB_STEP_SUMMARY", "")
+    .env("EVENT", event)
+    .env("DRAFT", draft)
+    .env("ATTEMPT", attempt)
+    .env("CHANGES_RESULT", "success")
+    .env("SHOULD_RUN", "true")
+    .env("PR_SHARDS", "[1]")
+    .env("FULL_COUNT", "0")
+    .env("VERIFY_RESULT", "skipped")
+    .env("FULL_RESULT", "skipped")
+    .output()
+    .unwrap();
+  (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next().map(str::to_owned))
+}
+
+/// Only a pull_request has a Draft, so a stray `DRAFT=true` must neither send a merge group to the
+/// Draft replay check nor let another event pass with Quint Verify skipped (#1889).
+#[test]
+fn quint_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
+  let gate = |event: &str| {
+    run_cli(&["merge-group-gate", "quint-gate", event, "true", "success", "true", "false", "skipped", "skipped"])
+  };
+  assert_eq!(gate("merge_group"), "pass");
+  assert_eq!(
+    quint_gate_run("merge_group", "true", "2"),
+    (Some(0), None),
+    "the real Quint gate ran the Draft replay check in a merge group"
+  );
+  for (event, domain) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")] {
+    assert_eq!(gate(domain), "fail");
+    assert_eq!(
+      quint_gate_run(event, "true", "1"),
+      (Some(1), Some("Quint Verify (PR) required but returned skipped".to_owned())),
+      "{event}: the real Quint gate took the Draft branch outside a pull_request"
+    );
+  }
+  assert_eq!(gate("pull_request"), "pass");
+  assert_eq!(
+    quint_gate_run("pull_request", "true", "1"),
+    (Some(0), None),
+    "a Draft pull request must still pass with Quint Verify skipped"
+  );
+}
+
 fn extract_gate_script(workflow_file: &str, step_name: &str) -> String {
   let content = fs::read_to_string(repo_root().join(".github/workflows").join(workflow_file)).unwrap();
   let after_run = content.split_once(&format!("- name: {step_name}")).unwrap().1.split_once("run: |\n").unwrap().1;
