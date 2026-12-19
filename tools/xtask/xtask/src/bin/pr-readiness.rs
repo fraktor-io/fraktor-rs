@@ -421,17 +421,25 @@ fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> 
   }
 }
 
-/// The workflow file of Main PR CI. A run from any other file, such as one a PR added under its
-/// name, is not counted.
-const MAIN_PR_CI: &str = ".github/workflows/main-pr-ci.yml";
-/// One pull_request run of Main PR CI on the head.
+/// A required workflow, by its file path. A run from any other file, such as one a PR added
+/// under a required workflow's name, is not counted.
+fn workflow(path: &str) -> Option<Workflow> {
+  match path {
+    | ".github/workflows/main-pr-ci.yml" => Some(Workflow::Main),
+    | ".github/workflows/lean-verify.yml" => Some(Workflow::Lean),
+    | ".github/workflows/pr-readiness-tests.yml" => Some(Workflow::Tests),
+    | _ => None,
+  }
+}
+/// One pull_request run of a required workflow on the head.
 struct Seen {
+  workflow:    Workflow,
   suite:       u64,
   node:        String,
   state:       Run,
   fresh:       bool,
 }
-/// The CI evidence of one PR: its Draft state and the Main PR CI runs on its head.
+/// The CI evidence of one PR: its Draft state and the runs of the required workflows on its head.
 struct Runs {
   draft: bool,
   seen:  Vec<Seen>,
@@ -461,9 +469,7 @@ fn runs(pr: &Value) -> Option<Runs> {
     if run.is_null() || run["event"].as_str()? != "pull_request" {
       continue;
     }
-    if run["file"]["path"].as_str()? != MAIN_PR_CI {
-      continue;
-    }
+    let Some(workflow) = workflow(run["file"]["path"].as_str()?) else { continue };
     let state = match (node["status"].as_str()?, node["conclusion"].as_str()) {
       | ("COMPLETED", Some("SUCCESS")) => Run::Succeeded,
       | ("COMPLETED", Some("CANCELLED")) => Run::Cancelled,
@@ -471,6 +477,7 @@ fn runs(pr: &Value) -> Option<Runs> {
       | _ => Run::Running,
     };
     seen.push(Seen {
+      workflow,
       suite: node["databaseId"].as_u64()?,
       node: node["id"].as_str()?.to_owned(),
       state,
@@ -545,21 +552,25 @@ fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, Opti
     };
     let review = row.status.clone();
     row.status = match (evidence, &found) {
-      | (Some(r), Err(err)) if r.seen.iter().any(|s| s.fresh) => {
-        worse(review, unavailable(failure(err.as_ref()), false))
-      },
+      | (Some(r), Err(err)) if r.seen.iter().any(|s| s.fresh) => worse(review, unavailable(failure(err.as_ref()), false)),
       | (Some(r), _) => {
         // Only a complete, clear review read with readable CI evidence may lift a published failure.
         row.cleared = review.0 == "success";
         let none = BTreeMap::new();
         let named = |suite: u64| found.as_ref().ok().and_then(|f| f.get(&suite)).unwrap_or(&none);
+        let tag = format!("CI Success tag #{n}");
         let suites = r
           .seen
           .iter()
-          .map(|s| Suite { suite: s.suite, state: s.state, count: counts(s.fresh) })
+          .map(|s| {
+            let tagged = named(s.suite).get(&tag).copied().unwrap_or(Job::Missing);
+            let count = counts(s.workflow == Workflow::Main, s.fresh, tagged, s.state);
+            Suite { suite: s.suite, workflow: s.workflow, state: s.state, count }
+          })
           .collect::<Vec<_>>();
-        let main = counted(&suites).map(|s| (s.state, core_of(named(s.suite)))).collect::<Vec<_>>();
-        let (runs, core) = main_state(&main);
+        let main = counted(&suites, Workflow::Main).map(|s| (s.state, core_of(named(s.suite)))).collect::<Vec<_>>();
+        let (main, core) = main_state(&main);
+        let runs = required(main, state(&suites, Workflow::Lean), state(&suites, Workflow::Tests));
         combine(review, gate(r.draft, runs, core))
       },
       | (None, _) => combine(review, Gate::Waiting),

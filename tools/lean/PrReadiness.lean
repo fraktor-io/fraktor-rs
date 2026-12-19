@@ -174,12 +174,32 @@ theorem timed_out_write_needs_observation (attempt : pr_readiness_domain.retry.A
       pr_readiness_domain.delivery.posted state false false = ok Delivery.InFlight := by
   rcases clean with rfl | rfl <;> cases attempt <;> exact ⟨rfl, rfl⟩
 
-/-! CI Success (#1269), the one required check. A Main PR CI run counts when it is fresh (created at
-or after the PR last became Ready or its head last changed). Every counted run counts, folded worst
-first. -/
+/-! CI Success (#1269), the one required check. A run counts when it is fresh (created at or after
+the PR last became Ready or its head last changed) and belongs to the PR. Every counted run of a
+workflow counts, folded worst first. The three required workflows are combined by `required`, in
+which a missing workflow holds success back. -/
 
-theorem stale_run_never_counts :
-    pr_readiness_domain.ci.counts false = ok pr_readiness_domain.ci.Count.Ignored := rfl
+theorem stale_run_never_counts (main : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.counts main false tag state = ok pr_readiness_domain.ci.Count.Ignored := by
+  cases main <;> cases tag <;> cases state <;> rfl
+
+/-- A Lean Verify or PR readiness tests run counts only through its tag job
+for this PR. The decision reads no branch and no repository, so a fork PR's tagged runs count like
+any PR's. -/
+theorem counted_iff_tagged (fresh : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Counted ↔ fresh = true ∧ tag = .Succeeded := by
+  cases fresh <;> cases tag <;> cases state <;> simp [pr_readiness_domain.ci.counts]
+
+/-- A finished run without this PR's tag (a Draft-time run, another PR's run, or what is left
+after this PR's own run was deleted) never stands in for this PR's run. -/
+theorem untagged_finished_run_ignored (fresh : Bool) (tag : pr_readiness_domain.ci.Job) (state : pr_readiness_domain.ci.Run)
+    (untagged : tag ≠ .Succeeded) (finished : state ≠ .Running) :
+    pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Ignored := by
+  cases fresh <;> cases tag <;> cases state <;> simp_all [pr_readiness_domain.ci.counts]
+
+theorem untagged_running_run_holds (tag : pr_readiness_domain.ci.Job) (waiting : tag = .Missing ∨ tag = .Running) :
+    pr_readiness_domain.ci.counts false true tag .Running = ok pr_readiness_domain.ci.Count.Running := by
+  rcases waiting with rfl | rfl <;> rfl
 
 /-- Folding in another counted run never hides a failed or cancelled one, so a Draft-time run
 that GitHub created after the Ready event cannot mask the Ready-time run. -/
@@ -193,6 +213,10 @@ theorem merge_run_success_iff (a b : pr_readiness_domain.ci.Run) :
       (a = .Succeeded ∨ a = .Missing) ∧ (b = .Succeeded ∨ b = .Missing) ∧
         (a = .Succeeded ∨ b = .Succeeded) := by
   cases a <;> cases b <;> simp [pr_readiness_domain.ci.merge_run]
+
+theorem required_success_iff (a b : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.require a b = ok pr_readiness_domain.ci.Run.Succeeded ↔ a = .Succeeded ∧ b = .Succeeded := by
+  cases a <;> cases b <;> simp [pr_readiness_domain.ci.require]
 
 theorem gate_ready_iff (draft : Bool) (runs : pr_readiness_domain.ci.Run) (core : pr_readiness_domain.ci.Core) :
     pr_readiness_domain.ci.gate draft runs core = ok pr_readiness_domain.ci.Gate.Ready ↔
@@ -220,6 +244,10 @@ theorem queued_ready_run_waits (draft : Bool) :
       pr_readiness_domain.ci.gate draft .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting := by
   refine ⟨by simp [pr_readiness_domain.ci.core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.shape], ?_, ?_⟩ <;>
     cases draft <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+theorem cancelled_required_run (other : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.require .Cancelled other = ok pr_readiness_domain.ci.Run.Cancelled := by
+  simp [pr_readiness_domain.ci.require]
 
 theorem cancelled_run_fails (draft : Bool) (core : pr_readiness_domain.ci.Core) (other : pr_readiness_domain.ci.Run) :
     pr_readiness_domain.ci.gate draft .Cancelled core = ok pr_readiness_domain.ci.Gate.Failed ∧
