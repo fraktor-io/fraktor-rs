@@ -371,6 +371,14 @@ fn forward_source(route: &str, same: bool) -> Option<(String, Context)> {
       "trait R { fn run_mbt(_: &str); } fn replay_mbt<T: R>(spec: &str) { T::run_mbt(spec); }".to_owned(),
       format!(r#"replay_mbt::<u8>("{spec}");"#),
     ),
+    | "stdRenamedCrate" => (
+      format!("{define} mod alloc {{ pub(crate) use define; }} use alloc::define as assert;"),
+      format!("assert!(run_mbt); {run}"),
+    ),
+    | "nestedCoreImport" => (
+      format!("{define} mod helper {{ pub mod core {{ pub(crate) use super::super::define; }} }} use helper::core::define as assert;"),
+      format!("assert!(run_mbt); {run}"),
+    ),
     | "rawMacroRename" => (format!("{define} use define as r#assert;"), format!("assert!(run_mbt); {run}")),
     | "coreAliasMacro" => ("mod helper {} use helper as core;".to_owned(), format!("core::assert!(true); {run}")),
     | "toolchainPath" => (String::new(), format!("std::primitive::u8::{run}")),
@@ -401,6 +409,8 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
     | "crateConfigStub" => ("", "", named("stubs")),
     | "superGlobStub" => ("fn run_mbt(_: &str) {}", "use super::*;", run),
     | "crateRenamedExtern" => ("", "", format!("crate::stubs::renamed::{run}")),
+    | "inlinePathModule" => (r#"#[path = "real"] mod m { pub mod support; }"#, "", format!("crate::m::support::{run}")),
+    | "inlinePathMacro" => (r#"#[path = "real"] mod m {}"#, "", format!("assert!(true); crate::support::{run}")),
     | "crateUnreadableMacro" => {
       (r#"#[cfg_attr(all(), path = "defs.rs")] mod defs;"#, "", format!("assert!(true); crate::support::{run}"))
     },
@@ -603,6 +613,15 @@ fn replay(traces: &str) -> Result<(), String> {
   fs::create_dir_all(root.join("tools/helper/src")).unwrap();
   fs::write(root.join("tools/helper/Cargo.toml"), HELPER_MANIFEST).unwrap();
   fs::write(root.join("tools/helper/src/lib.rs"), HELPER).unwrap();
+  // Under `#[path = "real"] mod m { pub mod support; }` rustc reads `src/real/support.rs`, a stub;
+  // `src/m/support.rs` reaches the runner (#1825).
+  for (dir, code) in [
+    ("m", "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }"),
+    ("real", "pub fn run_mbt(_: &str) {}"),
+  ] {
+    fs::create_dir_all(root.join("tools/src").join(dir)).unwrap();
+    fs::write(root.join("tools/src").join(dir).join("support.rs"), code).unwrap();
+  }
   let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(traces).unwrap();
   let mut failures = Vec::new();
   for (run, states) in runs {
@@ -694,7 +713,11 @@ unresolvedTest[14] "inspect(\"crateUnreadableMacro\", true)" accepted=false
 unresolvedTest[15] "inspect(\"coreAliasMacro\", true)" accepted=false
 unresolvedTest[16] "inspect(\"crateMacroArgument\", true)" accepted=false
 unresolvedTest[17] "inspect(\"toolchainPath\", true)" accepted=false
-unresolvedTest[18] "inspect(\"toolchainType\", true)" accepted=false"#
+unresolvedTest[18] "inspect(\"toolchainType\", true)" accepted=false
+unresolvedTest[19] "inspect(\"stdRenamedCrate\", true)" accepted=false
+unresolvedTest[20] "inspect(\"nestedCoreImport\", true)" accepted=false
+unresolvedTest[21] "inspect(\"inlinePathModule\", true)" accepted=false
+unresolvedTest[22] "inspect(\"inlinePathMacro\", true)" accepted=false"#
   );
 }
 

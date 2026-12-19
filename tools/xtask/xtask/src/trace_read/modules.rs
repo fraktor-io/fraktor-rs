@@ -121,7 +121,7 @@ impl Visit<'_> for MacroNames {
   }
 
   fn visit_item_use(&mut self, item: &syn::ItemUse) {
-    super::imported_macros(&item.tree, false, &mut self.0);
+    super::imported_macros(&item.tree, None, &mut self.0);
   }
 
   fn visit_item_extern_crate(&mut self, item: &syn::ItemExternCrate) {
@@ -260,8 +260,11 @@ impl Crates {
       while let Some((at, items)) = stack.pop() {
         for item in compiled(items) {
           let Item::Mod(declared) = item else { continue };
-          if let Some((_, inner)) = &declared.content {
+          if let (Some((_, inner)), Ok(None)) = (&declared.content, path_attr(declared)) {
             stack.push((at.child(key(&declared.ident)), inner));
+          } else if declared.content.is_some() {
+            // An inline module under `#[path]` moves where its out-of-line children are read from.
+            unreadable = true;
           } else if let Some(child) = mod_file(&at, declared) {
             if child.file == root || files.contains_key(&child.file) {
               files.insert(child.file.clone(), None);
@@ -337,7 +340,8 @@ impl Names {
     for item in compiled(items) {
       let hit = match item {
         | Item::Mod(m) if ns == Namespace::Type && key(&m.ident) == name => Some(match &m.content {
-          | Some(_) => Hit::Target(Target::Module(at.child(name.to_owned()))),
+          | Some(_) if path_attr(m) == Ok(None) => Hit::Target(Target::Module(at.child(name.to_owned()))),
+          | Some(_) => Hit::Unknown,
           | None => mod_file(at, m).map_or(Hit::Unknown, |module| Hit::Target(Target::Module(module))),
         }),
         | Item::Fn(f) if ns == Namespace::Value && key(&f.sig.ident) == name => {
@@ -477,6 +481,10 @@ impl Resolver<'_> {
           names.0.insert("*".to_owned());
         },
       }
+    }
+    // A crate that gives `std`, `core` or `alloc` to anything else may import any macro through it.
+    if SYSROOT.iter().any(|krate| names.0.contains(*krate)) {
+      names.0.insert("*".to_owned());
     }
     let found = Rc::new(names.0);
     self.crates.shadows.borrow_mut().insert(scope, Rc::clone(&found));

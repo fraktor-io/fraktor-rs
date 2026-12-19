@@ -387,7 +387,7 @@ impl Macros {
     for item in items {
       if let Item::Use(u) = item {
         if reach::compiled(&u.attrs) {
-          imported_macros(&u.tree, false, &mut self.shadowed);
+          imported_macros(&u.tree, None, &mut self.shadowed);
         }
       }
     }
@@ -397,7 +397,7 @@ impl Macros {
     for stmt in &block.stmts {
       if let Stmt::Item(Item::Use(u)) = stmt {
         if reach::compiled(&u.attrs) {
-          imported_macros(&u.tree, false, &mut self.shadowed);
+          imported_macros(&u.tree, None, &mut self.shadowed);
         }
       }
     }
@@ -420,16 +420,19 @@ impl Macros {
   }
 }
 
-fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
+/// The macro names a `use` imports from outside `std`, `core` and `alloc`. Only the first name of
+/// the path says where it comes from (`None` until it is read), so `helper::core::assert` is not
+/// standard (#1825).
+fn imported_macros(tree: &UseTree, from_std: Option<bool>, names: &mut BTreeSet<String>) {
   match tree {
     | UseTree::Path(path) => {
-      let from_std = from_std || matches!(key(&path.ident).as_str(), "std" | "core" | "alloc");
-      imported_macros(&path.tree, from_std, names);
+      let from_std = from_std.unwrap_or_else(|| matches!(key(&path.ident).as_str(), "std" | "core" | "alloc"));
+      imported_macros(&path.tree, Some(from_std), names);
     },
-    | UseTree::Name(name) if !from_std => {
+    | UseTree::Name(name) if from_std != Some(true) => {
       names.insert(key(&name.ident));
     },
-    | UseTree::Rename(rename) if !from_std => {
+    | UseTree::Rename(rename) if from_std != Some(true) => {
       names.insert(key(&rename.rename));
     },
     | UseTree::Group(group) => {
