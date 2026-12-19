@@ -2739,7 +2739,7 @@
     "quint": [
       "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt#invariant"
     ],
-    "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
+    "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
   },
   "stream-graph-terminal-source": {
     "mbt": [
