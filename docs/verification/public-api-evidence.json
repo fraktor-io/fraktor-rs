@@ -4142,6 +4142,16 @@
     ],
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
   },
+  "death-watch-heartbeat": {
+    "mbt": [
+      "death-watch-heartbeat"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt#heartbeatRecipients",
+      "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt#firstHeartbeatTimers"
+    ],
+    "scope": "RemoteDeathWatch heartbeat ticks send one SendHeartbeat per watched peer and schedule first heartbeats until monitoring begins. The replay compares the complete WatcherEffect sequence across two peers, timer delivery, removal and resubscription."
+  },
   "remote-death-watch": {
     "mbt": [
       "remote-death-watch"
