@@ -14,6 +14,7 @@ extraction of `tools/xtask/spec-kind-domain`.
 | `replay_surface_spec`, `one_internal_item_denies_interface` | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | `everySpecDeclared` |
 | `run_passes_spec` | `passesIffClean` (`Check` mode only) |
+| `test_support_not_counted`, `support_verdict_iff`, `undeclared_support_counts`, `misdeclared_support_counts` | `supportNotCounted`, `misdeclaredReported` (`spec_kind_support.qnt`) |
 | `hint_total` | every code `found` reports has one `fix:` line |
 -/
 open Aeneas Aeneas.Std Result
@@ -121,6 +122,27 @@ it found. An input the command cannot read never reaches this decision. -/
 theorem run_passes_spec (clean : Bool) :
     run_passes .Check clean = ok clean ∧ run_passes .Warn clean = ok true := by
   simp [run_passes]
+
+/-- A test-support crate does not count against an external replay of an interface spec. -/
+theorem test_support_not_counted : package_surface .TestSupport = ok .Public := rfl
+
+/-- A test-support declaration holds exactly when the crate is unpublished, a dev-dependency only,
+and free of library crates. -/
+theorem support_verdict_iff (f : support.Support) :
+    support_verdict f = ok .Allowed ↔
+      (f.unpublished = true ∧ f.dev_only = true ∧ f.no_product_dependency = true) := by
+  rcases f with ⟨u, d, n⟩
+  cases u <;> cases d <;> cases n <;> simp [support_verdict]
+
+/-- A package that does not declare the role counts as any other package. -/
+theorem undeclared_support_counts : support_class none = ok .Other := rfl
+
+/-- A declaration that does not hold leaves the crate counted as any other package. -/
+theorem misdeclared_support_counts (f : support.Support)
+    (h : ¬ (f.unpublished = true ∧ f.dev_only = true ∧ f.no_product_dependency = true)) :
+    support_class (some f) = ok .Other := by
+  rcases f with ⟨u, d, n⟩
+  cases u <;> cases d <;> cases n <;> simp_all [support_class, support_verdict]
 
 /-- `Allowed` has no hint and every rejection has one. -/
 theorem hint_total (v : verdict.Verdict) :

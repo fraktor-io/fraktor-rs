@@ -10,4 +10,6 @@ pub enum Remedy {
   DeclareKind,
   /// Declare the kind the replays prove, `interface`.
   DeclareInterface,
+  /// Keep a test-support crate unpublished, a dev-dependency only, and free of library crates.
+  KeepTestSupportApart,
 }

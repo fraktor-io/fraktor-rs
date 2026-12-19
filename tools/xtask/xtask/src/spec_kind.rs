@@ -5,6 +5,7 @@
 //! Reading the files is tested; every decision on what they yield is in `spec-kind-domain`
 //! (docs/design/spec-kind.md).
 mod source;
+mod support;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -17,8 +18,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use source::Reach;
 use spec_kind_domain::{
-  header_verdict, hint, package_surface, replay_surface, replay_verdict, run_passes, Declared, Host, Kind, Mode,
-  Package, Remedy, Verdict,
+  header_verdict, hint, package_surface, replay_surface, replay_verdict, run_passes, support_class, support_verdict,
+  Declared, Host, Kind, Mode, Package, Remedy, Verdict,
 };
 
 #[derive(Deserialize)]
@@ -54,6 +55,8 @@ struct Replay {
 struct Workspace {
   libraries: BTreeMap<String, PathBuf>,
   imported:  BTreeMap<String, String>,
+  /// The packages that declare the test-support role, by package name.
+  support:   BTreeMap<String, support::Declaration>,
 }
 
 /// What the replays are judged against: the workspace, the hidden names of each library crate,
@@ -76,6 +79,7 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::InterfaceReplayOffSurface => "INTERFACE_REPLAY_OFF_SURFACE",
     | Verdict::KindUndeclared => "KIND_UNDECLARED",
     | Verdict::KindUnderstated => "KIND_UNDERSTATED",
+    | Verdict::TestSupportMisdeclared => "TEST_SUPPORT_MISDECLARED",
   }
 }
 
@@ -90,6 +94,10 @@ fn advice(remedy: Remedy) -> &'static str {
     },
     | Remedy::DeclareKind => {
       "add `// spec-kind: interface`, `boundary` or `impl` before the first `module` of the file"
+    },
+    | Remedy::KeepTestSupportApart => {
+      "keep a test-support crate `publish = false`, a dev-dependency of every package that uses it, and free of \
+       library crates under crates/; otherwise drop the role, and the crate counts as a tool"
     },
     | Remedy::DeclareInterface => {
       "set the header to `// spec-kind: interface`: the replay drives the spec through public API only"
@@ -163,7 +171,7 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
   }
   let metadata: Metadata = serde_json::from_slice(&output.stdout).map_err(|err| input("cargo metadata", err))?;
   let crates = metadata.workspace_root.join("crates");
-  let mut found = Workspace { libraries: BTreeMap::new(), imported: BTreeMap::new() };
+  let mut found = Workspace { libraries: BTreeMap::new(), imported: BTreeMap::new(), support: BTreeMap::new() };
   let mut members = BTreeSet::new();
   for package in metadata.packages {
     let directory = package.manifest_path.parent().map(Path::to_path_buf).unwrap_or_default();
@@ -176,17 +184,26 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
       found.libraries.insert(package.name, local);
     }
   }
+  let mut paths = vec![];
+  every_manifest(root, &mut paths);
   let mut manifests = vec![];
-  every_manifest(root, &mut manifests);
-  for manifest in manifests {
+  for path in paths {
+    let shown = path.display().to_string();
+    let text = fs::read_to_string(&path).map_err(|err| input(&shown, err))?;
+    let parsed: toml::Table = toml::from_str(&text).map_err(|err| input(&shown, err))?;
+    manifests.push((path, parsed));
+  }
+  for (manifest, parsed) in &manifests {
     let directory = manifest.parent().and_then(|dir| dir.strip_prefix(root).ok()).unwrap_or(Path::new(""));
     if members.contains(directory) {
       continue;
     }
-    if let Some((lib, package)) = library_of(&manifest)? {
+    if let Some((lib, package)) = library_of(manifest, parsed) {
       found.imported.entry(lib).or_insert(package);
     }
   }
+  found.support =
+    support::declarations(root, &manifests, &found.libraries).map_err(|err| input("test-support declaration", err))?;
   Ok(found)
 }
 
@@ -207,18 +224,12 @@ fn every_manifest(directory: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// The crate name and package name of a manifest with a library target.
-fn library_of(manifest: &Path) -> Result<Option<(String, String)>, String> {
-  let shown = manifest.display();
-  let text = fs::read_to_string(manifest).map_err(|err| input(&shown, err))?;
-  let parsed: toml::Table = toml::from_str(&text).map_err(|err| input(&shown, err))?;
-  let Some(package) = parsed.get("package").and_then(|package| package.get("name")).and_then(|name| name.as_str())
-  else {
-    return Ok(None);
-  };
+fn library_of(manifest: &Path, parsed: &toml::Table) -> Option<(String, String)> {
+  let package = parsed.get("package").and_then(|package| package.get("name")).and_then(|name| name.as_str())?;
   let lib = parsed.get("lib");
   let has_lib = lib.is_some() || manifest.with_file_name("src").join("lib.rs").is_file();
   let name = lib.and_then(|lib| lib.get("name")).and_then(|name| name.as_str()).map(str::to_owned);
-  Ok(has_lib.then(|| (name.unwrap_or_else(|| package.replace('-', "_")), package.to_owned())))
+  has_lib.then(|| (name.unwrap_or_else(|| package.replace('-', "_")), package.to_owned()))
 }
 
 /// A directory on the repository-relative path is `src`, `tests` below it included.
@@ -289,7 +300,11 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
     let named: BTreeMap<String, Package> = named
       .into_iter()
       .map(|package| {
-        let class = if workspace.libraries.contains_key(package) { Package::Library } else { Package::Other };
+        let class = if workspace.libraries.contains_key(package) {
+          Package::Library
+        } else {
+          support_class(workspace.support.get(package).map(|declaration| declaration.facts))
+        };
         (package.to_owned(), class)
       })
       .collect();
@@ -318,7 +333,7 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
         | Verdict::KindUnderstated => {
           "runs from an external test crate and names library crates only, with no hidden item".to_owned()
         },
-        | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared => {
+        | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared | Verdict::TestSupportMisdeclared => {
           format!("names {}", off_surface(replay).join(", "))
         },
       };
@@ -342,8 +357,33 @@ fn listing(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Re
 }
 
 /// The report: `[CODE] <path>: <detail>` and its `fix:` line, one pair per finding.
-fn findings(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Replay>>) -> Vec<String> {
-  let mut found: Vec<(String, Verdict, String)> = vec![];
+/// Each declared test-support crate whose declaration does not hold, with the facts that fail.
+fn support_findings(workspace: &Workspace) -> Vec<(String, Verdict, String)> {
+  workspace
+    .support
+    .iter()
+    .map(|(name, declaration)| {
+      let facts = declaration.facts;
+      let failed: Vec<&str> = [
+        (facts.unpublished, "is published"),
+        (facts.dev_only, "is a normal or build dependency of a package"),
+        (facts.no_product_dependency, "depends on a library crate under crates/"),
+      ]
+      .into_iter()
+      .filter_map(|(holds, what)| (!holds).then_some(what))
+      .collect();
+      let detail = format!("{name} declares the test-support role but {}", failed.join(", and "));
+      (declaration.manifest.clone(), support_verdict(facts), detail)
+    })
+    .collect()
+}
+
+fn findings(
+  specs: &BTreeMap<String, Declared>,
+  replays: &BTreeMap<String, Vec<Replay>>,
+  workspace: &Workspace,
+) -> Vec<String> {
+  let mut found: Vec<(String, Verdict, String)> = support_findings(workspace);
   for (path, declared) in specs {
     let mine = replays.get(path).map(Vec::as_slice).unwrap_or_default();
     found.extend(replay_findings(*declared, mine).into_iter().map(|(verdict, detail)| (path.clone(), verdict, detail)));
@@ -375,11 +415,12 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   };
   let root = Path::new(root);
   let specs = specs(root)?;
-  let replays = replays(root, &workspace(root)?)?;
+  let workspace = workspace(root)?;
+  let replays = replays(root, &workspace)?;
   if list {
     print!("{}", listing(&specs, &replays));
   }
-  let found = findings(&specs, &replays);
+  let found = findings(&specs, &replays, &workspace);
   let passes = run_passes(mode, found.is_empty());
   if found.is_empty() {
     println!("spec-kind: ok ({} specs)", specs.len());

@@ -10,4 +10,8 @@ import SpecKind
 #print axioms spec_kind_domain.one_internal_item_denies_interface
 #print axioms spec_kind_domain.undeclared_rejected
 #print axioms spec_kind_domain.run_passes_spec
+#print axioms spec_kind_domain.test_support_not_counted
+#print axioms spec_kind_domain.support_verdict_iff
+#print axioms spec_kind_domain.undeclared_support_counts
+#print axioms spec_kind_domain.misdeclared_support_counts
 #print axioms spec_kind_domain.hint_total
