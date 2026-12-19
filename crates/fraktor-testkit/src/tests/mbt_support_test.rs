@@ -328,15 +328,18 @@ pub(crate) fn assert_rejected_as_named<D: Driver>(
   assert_rejected_with_expectation(name, driver, expectation, replay);
 }
 
-/// [`assert_rejected_as_named`] with an explicit trace-start predicate.
+/// [`assert_rejected_as_named`] with an explicit trace-start predicate. When
+/// `expected_traces` is `Some(count)`, the replay must observe at least
+/// `count` trace starts.
 pub(crate) fn assert_rejected_as_named_with_start<D: Driver>(
   name: &str,
   driver: D,
   differs: fn(&D::State, &D::State) -> bool,
   is_trace_start: fn(&Step) -> bool,
+  expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) {
-  let expectation = RejectionExpectation { at: None, differs, is_trace_start, expected_traces: None };
+  let expectation = RejectionExpectation { at: None, differs, is_trace_start, expected_traces };
   assert_rejected_with_expectation(name, driver, expectation, replay);
 }
 
