@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/wasm_deps.qnt",
+  "source": "tools/xtask/xtask/tests/wasm_deps_mbt.rs",
+  "layer": "domain",
+  "target_crate": "wasm-deps-domain",
+  "target_files": [
+    "tools/xtask/wasm-deps-domain/src/lib.rs",
+    "tools/xtask/xtask/src/wasm.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "wasm_deps_mbt",
+  "test": "host_rlib_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/wasm_deps.json",
+  "generator": "tools/xtask/examples/wasm_deps_trace.rs"
+}
