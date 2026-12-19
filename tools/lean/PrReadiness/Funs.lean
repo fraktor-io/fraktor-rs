@@ -52,14 +52,14 @@ def ci.counts
       | ci.Job.Skipped =>
         match state with
         | ci.Run.Missing => ok ci.Count.Ignored
-        | ci.Run.Running => ok ci.Count.Ignored
+        | ci.Run.Running => ok ci.Count.Running
         | ci.Run.Cancelled => ok ci.Count.Ignored
         | ci.Run.Failed => ok ci.Count.Ignored
         | ci.Run.Succeeded => ok ci.Count.Ignored
       | ci.Job.Failed =>
         match state with
         | ci.Run.Missing => ok ci.Count.Ignored
-        | ci.Run.Running => ok ci.Count.Ignored
+        | ci.Run.Running => ok ci.Count.Running
         | ci.Run.Cancelled => ok ci.Count.Ignored
         | ci.Run.Failed => ok ci.Count.Ignored
         | ci.Run.Succeeded => ok ci.Count.Ignored

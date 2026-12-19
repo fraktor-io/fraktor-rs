@@ -46,6 +46,7 @@ enum Mutant {
   HideReadyTimeMain,
   /// The Main PR CI check job is reported passed while it has no check run yet or still runs.
   CheckReportedDone,
+  GateReportedDone,
   /// The core job that failed while its run still goes is reported as still running.
   FailedJobStillRunning,
   /// The newest Lean Verify run is reported successful while it still runs.
@@ -198,7 +199,9 @@ fn jobs(kind: &str) -> [&'static str; 5] {
   match kind {
     | "none" => ["none", "none", "none", "none", "none"],
     | "running" => ["IN_PROGRESS", "IN_PROGRESS", "IN_PROGRESS", "none", "SKIPPED"],
-    | "passed" => ["SUCCESS", "SUCCESS", "SUCCESS", "SUCCESS", "SKIPPED"],
+    | "passed" | "nogate" | "gaterunning" | "gatecancelled" | "gateskipped" => {
+      ["SUCCESS", "SUCCESS", "SUCCESS", "SUCCESS", "SKIPPED"]
+    },
     | "docs" => ["SKIPPED", "SKIPPED", "SKIPPED", "SKIPPED", "SUCCESS"],
     | "skipped" => ["SKIPPED", "SKIPPED", "SUCCESS", "SKIPPED", "SKIPPED"],
     | "nocheck" => ["SUCCESS", "SUCCESS", "SUCCESS", "none", "SKIPPED"],
@@ -221,6 +224,13 @@ fn check_runs(s: &Suite, kind: &str) -> Value {
   if s.wf == "Main PR CI" {
     for (name, token) in CORE.iter().zip(jobs(kind)).filter(|(_, t)| *t != "none") {
       runs.push(run((*name).to_owned(), token));
+    }
+    match kind {
+      | "none" | "nogate" => {},
+      | "gaterunning" => runs.push(run("Fraktor CI Gate".into(), "IN_PROGRESS")),
+      | "gatecancelled" => runs.push(run("Fraktor CI Gate".into(), "CANCELLED")),
+      | "gateskipped" => runs.push(run("Fraktor CI Gate".into(), "SKIPPED")),
+      | _ => runs.push(run("Fraktor CI Gate".into(), "SUCCESS")),
     }
   }
   if s.state != "queued" {
@@ -372,7 +382,9 @@ impl Cli {
         let i = world.iter().rposition(|s| s.wf == "Main PR CI" && !s.late).unwrap();
         world.remove(i);
       },
-      | Some(Mutant::CheckReportedDone) => world = update(world, "Main PR CI", "success", "passed"),
+      | Some(Mutant::CheckReportedDone | Mutant::GateReportedDone) => {
+        world = update(world, "Main PR CI", "success", "passed")
+      },
       | Some(Mutant::FailedJobStillRunning) => world = update(world, "Main PR CI", "running", "running"),
       | Some(Mutant::StillCancelled) => world = update(world, "Main PR CI", "cancelled", "failed"),
       | Some(Mutant::LeanDone) => world = update(world, "Lean Verify", "success", "none"),
@@ -471,6 +483,11 @@ impl Driver for Cli {
     draftRerunPasses=>self.advance("draftRerunPasses", update(s, "Main PR CI", "success", "skipped")),
     threadOpens=>{ self.threads = true; self.advance("threadOpens", s) },
     threadResolved=>{ self.threads = false; self.advance("threadResolved", s) },
+    gateAbsent=>{ self.ready(false); self.advance("gateAbsent", [stale(s), created(k, "success", "nogate")].concat()) },
+    gateInProgress=>self.advance("gateInProgress", update_all(k, s, "success", "gaterunning")),
+    gateCancelled=>self.advance("gateCancelled", update_all(k, s, "success", "gatecancelled")),
+    gateSkipped=>self.advance("gateSkipped", update_all(k, s, "success", "gateskipped")),
+    gatePassed=>self.advance("gatePassed", update_all(k, s, "success", "passed")),
     leanLags=>self.advance("leanLags", update(s, "PR readiness tests", "success", "none")),
     leanPasses=>self.advance("leanPasses", update(s, "Lean Verify", "success", "none")),
     readyLeanFails=>self.advance("readyLeanFails", update(update(s, "PR readiness tests", "success", "none"), "Lean Verify", "failure", "none")),
@@ -525,7 +542,7 @@ impl Driver for Cli {
   }
 }
 
-#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 46)]
+#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 51)]
 fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
@@ -533,6 +550,21 @@ fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
 #[quint_run(spec = "../specs/ci_success_tag.qnt", max_samples = 1, max_steps = 37)]
 fn lean_verify_and_readiness_tests_counted_by_their_tag() -> impl Driver {
   Cli { kind: Kind::Tag, ..Cli::default() }
+}
+
+#[test]
+fn ready_gate_must_finish_even_when_the_suite_passed() {
+  let cli = Cli { promoted: true, ..Cli::default() };
+  let observed = ["nogate", "gaterunning", "gatecancelled", "gateskipped", "passed"].map(|jobs| {
+    let mut world = stale(created_draft(Kind::Counting, "success", "skipped"));
+    world.push(suite("Main PR CI", false, "success", jobs));
+    publish(&cli, &world, false, false).0
+  });
+  assert_eq!(
+    observed,
+    ["pending", "pending", "failure", "failure", "success"],
+    "missing, running, cancelled, skipped, passed"
+  );
 }
 
 #[test]
@@ -636,6 +668,10 @@ fn rejects_a_core_job_reported_in_a_state_it_is_not_in() {
   diverges(36, "pushCheckMissing", Mutant::CheckReportedDone, "success");
   diverges(37, "checkRuns", Mutant::CheckReportedDone, "success");
   diverges(40, "mainJobFailsEarly", Mutant::FailedJobStillRunning, "pending");
+  diverges(47, "gateAbsent", Mutant::GateReportedDone, "success");
+  diverges(48, "gateInProgress", Mutant::GateReportedDone, "success");
+  diverges(49, "gateCancelled", Mutant::GateReportedDone, "success");
+  diverges(50, "gateSkipped", Mutant::GateReportedDone, "success");
 }
 
 #[test]

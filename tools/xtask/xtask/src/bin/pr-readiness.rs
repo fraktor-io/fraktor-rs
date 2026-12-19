@@ -527,16 +527,23 @@ fn job(run: &Value) -> Option<Job> {
     }
   })
 }
-/// The core jobs of a Main PR CI run, from its latest check runs.
-fn core_of(named: &BTreeMap<String, Job>) -> Core {
+/// A successful suite still needs its own terminal Fraktor CI Gate. A missing job holds the run
+/// open, even beside a second run whose gate passed.
+fn main_run(state: Run, named: &BTreeMap<String, Job>) -> (Run, Core) {
   let read = |name: &str| named.get(name).copied().unwrap_or(Job::Missing);
-  core(
+  let gate = match read("Fraktor CI Gate") {
+    | Job::Missing | Job::Running => Run::Running,
+    | Job::Skipped | Job::Failed => Run::Failed,
+    | Job::Succeeded => Run::Succeeded,
+  };
+  let jobs = core(
     read("Run CI / check-tests"),
     read("Run CI / check-lints"),
     read("Run CI / fast-gates"),
     read("Run CI / check"),
     read("Run CI / docs-check"),
-  )
+  );
+  (require(state, gate), jobs)
 }
 /// Folds the CI Success gate of each validated row's head into its review status.
 fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, Option<Runs>)]) {
@@ -568,7 +575,7 @@ fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, Opti
             Suite { suite: s.suite, workflow: s.workflow, state: s.state, count }
           })
           .collect::<Vec<_>>();
-        let main = counted(&suites, Workflow::Main).map(|s| (s.state, core_of(named(s.suite)))).collect::<Vec<_>>();
+        let main = counted(&suites, Workflow::Main).map(|s| main_run(s.state, named(s.suite))).collect::<Vec<_>>();
         let (main, core) = main_state(&main);
         let runs = required(main, state(&suites, Workflow::Lean), state(&suites, Workflow::Tests));
         combine(review, gate(r.draft, runs, core))
