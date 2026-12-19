@@ -63,7 +63,7 @@ inductive package.Package where
 | TestSupport : package.Package
 
 /-- [spec_kind_domain::verdict::Verdict]
-    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-18:1
+    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-21:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
@@ -73,6 +73,7 @@ inductive verdict.Verdict where
 | KindUndeclared : verdict.Verdict
 | KindUnderstated : verdict.Verdict
 | TestSupportMisdeclared : verdict.Verdict
+| PairUndistinguished : verdict.Verdict
 
 /-- [spec_kind_domain::support::Support]
     Source: 'spec-kind-domain/src/support.rs', lines 4:0-11:1
@@ -90,8 +91,16 @@ inductive mode.Mode where
 | Check : mode.Mode
 | Warn : mode.Mode
 
+/-- [spec_kind_domain::seen::Seen]
+    Source: 'spec-kind-domain/src/seen.rs', lines 4:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive seen.Seen where
+| Shared : seen.Seen
+| Own : seen.Seen
+
 /-- [spec_kind_domain::remedy::Remedy]
-    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-15:1
+    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-17:1
     Visibility: public -/
 @[discriminant isize]
 inductive remedy.Remedy where
@@ -100,5 +109,6 @@ inductive remedy.Remedy where
 | DeclareKind : remedy.Remedy
 | DeclareInterface : remedy.Remedy
 | KeepTestSupportApart : remedy.Remedy
+| SeparateObservations : remedy.Remedy
 
 end spec_kind_domain

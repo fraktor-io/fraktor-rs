@@ -12,4 +12,6 @@ pub enum Remedy {
   DeclareInterface,
   /// Keep a test-support crate unpublished, a dev-dependency only, and free of library crates.
   KeepTestSupportApart,
+  /// Keep the mechanism's own state in the `impl` spec and its replay, out of the contract.
+  SeparateObservations,
 }
