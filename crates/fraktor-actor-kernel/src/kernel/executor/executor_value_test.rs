@@ -4406,6 +4406,123 @@ mod stage4a {
     assert!(log.contains(&String::from("a:post_restart")), "{log:?}");
   }
 
+  // ----- the child's termination held while the restart is pending (#1413)
+
+  struct HeldRestart {
+    system: ActorSystem,
+    log: Log,
+    parent: ActorRef,
+    child: ActorRef,
+  }
+
+  // Fails a parent with one live child, then runs one mailbox task at a time
+  // until the parent's restart waits for the child (Pekko's
+  // `setChildrenTerminationReason(Recreation)`). The child's `Terminate` is
+  // still queued, so its termination is held.
+  fn hold_the_child_until_the_restart_is_pending(name: &str) -> HeldRestart {
+    let mut system = with_catcher(name);
+    let log = new_log();
+    let guardian = system.actor_of(Props::empty());
+    let parent =
+      spawn(&system, &guardian, &Node::new("parent", &log).failing_on("boom"), SupervisorStrategy::default_strategy());
+    let child = spawn(&system, &parent, &Node::new("child", &log), SupervisorStrategy::default_strategy());
+    system.run_until_idle();
+
+    parent.tell("boom", parent.clone());
+    let pending = |system: &ActorSystem| {
+      system.executor_for_test().with_parent_entry(&parent, |entry| entry.waits_for_children()) == Some(true)
+    };
+    for _ in 0..16 {
+      if pending(&system) {
+        break;
+      }
+      assert!(run_one_task(&system), "the parent's restart never waited for its child");
+    }
+    assert!(pending(&system), "the parent's restart is not pending");
+    assert!(!system.is_actor_terminated(&child), "the child's termination is not held");
+    assert_eq!(system.executor_for_test().suspend_count_of(&parent), Some(1));
+    assert_eq!(entries(&log), ["parent:pre_start", "child:pre_start", "parent:pre_restart", "parent:post_stop"]);
+    HeldRestart { system, log, parent, child }
+  }
+
+  #[test]
+  fn a_restart_pending_on_a_held_child_starts_the_replacement_once_after_the_child_ends() {
+    let HeldRestart { mut system, log, parent, child } =
+      hold_the_child_until_the_restart_is_pending("Issue1413ReplacementOnce");
+
+    system.run_until_idle();
+    system.run_until_idle();
+
+    assert!(system.is_actor_terminated(&child));
+    assert!(!system.is_actor_terminated(&parent));
+    assert_eq!(system.executor_for_test().with_parent_entry(&parent, |entry| entry.waits_for_children()), Some(false));
+    assert_eq!(system.executor_for_test().suspend_count_of(&parent), Some(0));
+    assert_eq!(
+      entries(&log),
+      [
+        "parent:pre_start",
+        "child:pre_start",
+        "parent:pre_restart",
+        "parent:post_stop",
+        "child:post_stop",
+        "parent:post_restart"
+      ]
+    );
+  }
+
+  #[test]
+  fn a_probe_sent_while_the_restart_is_pending_reaches_the_replacement_once() {
+    let HeldRestart { mut system, log, parent, child } =
+      hold_the_child_until_the_restart_is_pending("Issue1413ProbeOnce");
+
+    parent.tell("probe", parent.clone());
+    assert!(!entries(&log).contains(&String::from("parent:probe")), "the suspended parent took the probe");
+    system.run_until_idle();
+
+    assert!(system.is_actor_terminated(&child));
+    assert_eq!(
+      entries(&log),
+      [
+        "parent:pre_start",
+        "child:pre_start",
+        "parent:pre_restart",
+        "parent:post_stop",
+        "child:post_stop",
+        "parent:post_restart",
+        "parent:probe",
+      ]
+    );
+  }
+
+  #[test]
+  fn a_stop_while_the_restart_is_pending_starts_no_replacement() {
+    let HeldRestart { mut system, log, parent, child } =
+      hold_the_child_until_the_restart_is_pending("Issue1413StopWhilePending");
+    let dead = dead_letters_of(&mut system);
+
+    parent.tell("probe", parent.clone());
+    system.stop(&parent);
+    system.run_until_idle();
+
+    // Pekko's `terminate` turns the `Recreation` wait into `Termination`, and
+    // `finishTerminate` runs `postStop` on the failed instance once the child
+    // has gone (`dungeon/FaultHandling.scala`).
+    assert!(system.is_actor_terminated(&child));
+    assert!(system.is_actor_terminated(&parent));
+    assert_eq!(
+      entries(&log),
+      [
+        "parent:pre_start",
+        "child:pre_start",
+        "parent:pre_restart",
+        "parent:post_stop",
+        "child:post_stop",
+        "parent:post_stop"
+      ]
+    );
+    assert_eq!(entries(&dead), ["probe"]);
+  }
+
   // ----- one suspend per failure, undone once (section 11.12.6)
 
   #[test]
