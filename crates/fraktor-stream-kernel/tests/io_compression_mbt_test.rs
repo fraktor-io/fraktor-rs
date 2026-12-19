@@ -35,13 +35,11 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
+use fraktor_stream_kernel::kernel::compression::zstd::stages::{ZstdCompressor, ZstdDecompressorStage};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   compression::{
-    zstd::{
-      ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary,
-      ZstdError,
-    },
+    zstd::{ZstdCompressionSettings, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
     Compressor, CompressorStage, InflateDecoderStep, ZipError,
   },
   error::StreamError,

@@ -17,8 +17,8 @@
 //! `mapAsyncUnordered` (`MapAsyncUnordered`, `Ops.scala:1495-1602`): the stage and its
 //! read-only status view.
 
-mod stage;
-mod status;
+mod map_async_unordered_stage;
+mod map_async_unordered_status;
 
-pub use stage::MapAsyncUnorderedStage;
-pub use status::MapAsyncUnorderedStatus;
+pub use map_async_unordered_stage::MapAsyncUnorderedStage;
+pub use map_async_unordered_status::MapAsyncUnorderedStatus;
