@@ -673,30 +673,72 @@ fn bash_gate_ok(script: &str, envs: &[(&str, &str)]) -> bool {
   cmd.output().unwrap().status.success()
 }
 
-/// Runs the real Lean Verify Gate script with no tool on `PATH` and change detection passed, and
-/// returns its exit status and first stderr line.
-fn lean_gate_run(
-  event: &str,
-  draft: &str,
-  attempt: &str,
-  should_run: &str,
-  verify: &str,
-) -> (Option<i32>, Option<String>) {
+/// The exit status and first stderr line of a real gate script run.
+type GateRun = (Option<i32>, Option<String>);
+
+/// Runs the real Lean Verify Gate script with no tool on `PATH` and the given env.
+fn lean_gate_exec(envs: &[(&str, &str)]) -> GateRun {
   let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
   let empty = tempfile::tempdir().unwrap();
-  let out = Command::new("/bin/bash")
-    .args(["-e", "-c", &lean])
-    .env("PATH", empty.path())
-    .env("GITHUB_STEP_SUMMARY", "")
-    .env("EVENT", event)
-    .env("DRAFT", draft)
-    .env("ATTEMPT", attempt)
-    .env("CHANGES_RESULT", "success")
-    .env("SHOULD_RUN", should_run)
-    .env("VERIFY_RESULT", verify)
-    .output()
-    .unwrap();
+  let mut cmd = Command::new("/bin/bash");
+  cmd.args(["-e", "-c", &lean]).env("PATH", empty.path()).env("GITHUB_STEP_SUMMARY", "");
+  for (k, v) in envs {
+    cmd.env(k, v);
+  }
+  let out = cmd.output().unwrap();
   (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next().map(str::to_owned))
+}
+
+/// Runs the real Lean Verify Gate script with change detection passed.
+fn lean_gate_run(event: &str, draft: &str, attempt: &str, should_run: &str, verify: &str) -> GateRun {
+  lean_gate_exec(&[
+    ("EVENT", event),
+    ("DRAFT", draft),
+    ("ATTEMPT", attempt),
+    ("CHANGES_RESULT", "success"),
+    ("SHOULD_RUN", should_run),
+    ("VERIFY_RESULT", verify),
+  ])
+}
+
+/// A pull_request and a merge group pass on the same terms (#576): outside a Draft, the real Lean
+/// Verify Gate requires change detection, a valid should_run, and the proofs when they should run.
+#[test]
+fn lean_gate_script_requires_the_proofs_on_a_pull_request_and_a_merge_group() {
+  let pass = (Some(0), None);
+  let fail = |line: &str| (Some(1), Some(line.to_owned()));
+  for event in ["pull_request", "merge_group"] {
+    let run = |changes: &str, should_run: &str, verify: &str| {
+      lean_gate_exec(&[
+        ("EVENT", event),
+        ("DRAFT", "false"),
+        ("ATTEMPT", "1"),
+        ("CHANGES_RESULT", changes),
+        ("SHOULD_RUN", should_run),
+        ("VERIFY_RESULT", verify),
+      ])
+    };
+    let cases: [(&str, &str, &str, GateRun); 9] = [
+      ("success", "false", "skipped", pass.clone()),
+      ("success", "true", "success", pass.clone()),
+      ("success", "true", "failure", fail("Lean proofs required but returned failure")),
+      ("success", "true", "cancelled", fail("Lean proofs required but returned cancelled")),
+      ("success", "true", "skipped", fail("Lean proofs required but returned skipped")),
+      ("success", "true", "", fail("Lean proofs required but returned <missing>")),
+      ("success", "false", "failure", fail("Lean proofs returned failure")),
+      ("failure", "false", "skipped", fail("Lean change detection returned failure")),
+      ("success", "", "skipped", fail("Lean change detection returned unexpected should_run=<missing>")),
+    ];
+    for (changes, should_run, verify, expected) in cases {
+      let label = format!("{event}: changes={changes} should_run={should_run:?} verify={verify:?}");
+      assert_eq!(run(changes, should_run, verify), expected, "{label}");
+      if !should_run.is_empty() && !verify.is_empty() {
+        let domain = run_cli(&["merge-group-gate", "lean-gate", event, "false", changes, should_run, verify]);
+        let script = if expected.0 == Some(0) { "pass" } else { "fail" };
+        assert_eq!(domain, script, "{label}: lean_verify_gate disagrees with the real script");
+      }
+    }
+  }
 }
 
 /// Only a pull_request has a Draft, so a stray `DRAFT=true` must not let the real Lean

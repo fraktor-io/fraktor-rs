@@ -336,23 +336,6 @@ class DiffSyncAxiomsAndGateTests(unittest.TestCase):
             lean_verify_ci.check_axioms_output("'Foo.bar' depends on axioms: [propext, CustomAxiom]\n"), []
         )
 
-    def test_gate_step_semantics(self) -> None:
-        wf = yaml.safe_load((ROOT / ".github/workflows/lean-verify.yml").read_text(encoding="utf-8"))
-        script = wf["jobs"]["gate"]["steps"][0]["run"]
-
-        def run_gate(changes: str, should_run: str, verify: str) -> int:
-            env = {**os.environ, "CHANGES_RESULT": changes, "SHOULD_RUN": should_run, "VERIFY_RESULT": verify}
-            return subprocess.run(["bash", "-c", script], env=env, capture_output=True, check=False).returncode
-
-        # A pull_request and a merge group pass on the same terms (#576).
-        self.assertEqual(run_gate("success", "false", "skipped"), 0)
-        self.assertEqual(run_gate("success", "true", "success"), 0)
-        for verify in ("failure", "cancelled", "skipped", ""):
-            self.assertNotEqual(run_gate("success", "true", verify), 0, verify)
-        self.assertNotEqual(run_gate("success", "false", "failure"), 0)
-        self.assertNotEqual(run_gate("failure", "false", "skipped"), 0)
-        self.assertNotEqual(run_gate("success", "", "skipped"), 0)
-
     def test_merge_group_proves_the_selected_targets(self) -> None:
         # Negative control (#576): the verify job used to skip every merge group.
         wf = yaml.safe_load((ROOT / ".github/workflows/lean-verify.yml").read_text(encoding="utf-8"))
