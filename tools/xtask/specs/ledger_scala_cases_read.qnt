@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module ledger_scala_cases_read {
   // A Scala original the replay writes: `class S {`, the binding `val kind = "K"`, then a heading
   // line of the given kind (none for no heading) holding the given case, read with or without

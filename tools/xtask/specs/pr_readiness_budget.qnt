@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module pr_readiness_budget {
   var phase: int
   var sent: int

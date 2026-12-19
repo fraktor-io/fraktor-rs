@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_flush_and_large_stream {
   // phase tracks flush::flush_on_shutdown::FlushShutdownState.
   // Pekko v2.0.0 Artery FlushOnShutdown (FlushOnShutdown.scala:43-101) and

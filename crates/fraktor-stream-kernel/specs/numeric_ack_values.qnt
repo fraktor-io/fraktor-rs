@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The value rule of a numeric acknowledgement of Classic `Sink.actorRefWithBackpressure` (#1898).
 // `ackMessage == msg` (`ActorRefBackpressureSinkStage.scala:56`) compares two boxed numbers with
 // `BoxesRunTime.equalsNumNum`, in the wider of their types. A value is a class that every kind

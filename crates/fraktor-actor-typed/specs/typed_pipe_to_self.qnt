@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // `pipe_to_self` of the typed `ActorContext` (#2468), modeling the contract of Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:331-338`
 //   (`pipeToSelf`: the result of the future, adapted by the function, is sent

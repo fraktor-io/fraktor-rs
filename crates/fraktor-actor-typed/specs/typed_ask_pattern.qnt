@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: AskPattern.scala:118-183, AskSpec.scala:73-303.
 module typed_ask_pattern {
   var targetAlive: bool

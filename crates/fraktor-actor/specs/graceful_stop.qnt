@@ -1,3 +1,4 @@
+// spec-kind: interface
 // One gracefulStop of a target actor, from outside the actor system, with a
 // stop message the target does not stop on by itself, so that its stop, the
 // deadline, and other messages to the temporary watcher can come in any order.

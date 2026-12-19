@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_framing {
   // connection.phase tracks framing::FramingPhase.
   // TcpFraming.scala:59-72,92-140 and ArteryTcpTransport.scala:329-360.

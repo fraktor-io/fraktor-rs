@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Lazy fallback executor allocation and own-settings precedence for config-only
 // dispatchers and deployment `pool-dispatcher` sections (#1753, #1754, #88;
 // crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox.rs,

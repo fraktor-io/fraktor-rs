@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of AsyncCallback and MapAsync / MapAsyncUnordered /
 // MapAsyncPartitioned / FoldAsync / ScanAsync / Sink.foreachAsync
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).

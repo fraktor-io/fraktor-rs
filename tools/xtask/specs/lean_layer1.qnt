@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The Lean proofs job's use of the runner host's Lean Layer 1 and its Lean thread count (#1336).
 module lean_layer1 {
   // What the job finds at `<store>/<key>`: the seal files, the sealed key, and the files since the seal.

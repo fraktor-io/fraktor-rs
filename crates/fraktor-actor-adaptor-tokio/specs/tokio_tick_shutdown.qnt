@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The runtime stays alive and each step can return. A scheduler shutdown
 // wakes the driver and joins its last step. Cancelling an idle actor driver
 // lets another task on the runtime reply to a termination callback.

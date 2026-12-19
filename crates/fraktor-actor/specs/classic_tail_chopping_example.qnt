@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 TailChopping.scala:28-66 with two replicas.
 // One tick is a 100 ms observation interval. The backup starts on tick 2,
 // then the final deadline falls three ticks later. A queued reply or timer

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // `terminate()` called from an actor's `receive` (#708), read from Pekko
 // v2.0.0 only.
 //

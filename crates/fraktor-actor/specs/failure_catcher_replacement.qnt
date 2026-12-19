@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Replacing the failure catcher of a scheduler while the drop of the catcher
 // it replaces calls back into the scheduler (#1433;
 // crates/fraktor-actor-kernel/src/kernel/scheduler/light_array_revolver_scheduler.rs,

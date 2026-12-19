@@ -1,3 +1,4 @@
+// spec-kind: impl
 // The mailbox of one actor and the dispatcher that schedules it on a pool of
 // worker threads (docs/design/issue-234-multithread-executor.md, section 5).
 //

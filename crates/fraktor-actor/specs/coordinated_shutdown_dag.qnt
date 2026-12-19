@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // CoordinatedShutdown phase DAG sorting, cycle detection, config defaults,
 // pre-defined phases, and exit-code overrides (#2097), from Pekko v2.0.0:

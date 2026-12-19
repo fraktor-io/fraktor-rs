@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Formal state-machine model of the lockstep topological release
 // pipeline for fraktor-rs (Issue #280, Part of #241).
 //
