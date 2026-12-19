@@ -27,6 +27,7 @@ mod scope_select;
 mod script_tree;
 mod trace_read;
 mod veil;
+mod wasm;
 mod workflow_route;
 use xtask_domain::selection::{select, Change};
 
@@ -142,6 +143,10 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("veil")) {
     veil::execute(&args[1..]);
+    return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("wasm")) {
+    wasm::execute(&args[1..]);
     return Some(());
   }
   if matches!(args.first().map(String::as_str), Some("crate-boundary")) {

@@ -20,6 +20,7 @@ git rev-parse HEAD
 rustc -Vv
 cargo -V
 node --version
+cargo fetch --locked
 for kind in actor stream; do
   cargo check --locked --offline -j1 -p "fraktor-$kind-kernel" --no-default-features --target "$target"
 done
@@ -37,8 +38,11 @@ PY
 kernel=$(artifact_file fraktor_actor_kernel)
 port=$(artifact_file fraktor_actor_port)
 stream=$(artifact_file fraktor_stream_kernel)
+deps=$(env -u RUSTFLAGS -u CARGO_TARGET_DIR -u CARGO_INCREMENTAL -u CARGO_PROFILE_DEV_DEBUG -u CARGO_PROFILE_TEST_DEBUG \
+  cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm deps "$out/artifacts.jsonl" "$target")
 flags=(--target "$target" --edition 2021 -C opt-level=2 -C codegen-units=16 -C panic=abort
-       -L "dependency=$CARGO_TARGET_DIR/$target/debug/deps" --extern "fraktor_actor_kernel=$kernel")
+       --extern "fraktor_actor_kernel=$kernel")
+while IFS= read -r dir; do flags+=(-L "dependency=$dir"); done <<<"$deps"
 for lib in first second lost; do
   cfg=(--cfg "$lib")
   crate=$lib

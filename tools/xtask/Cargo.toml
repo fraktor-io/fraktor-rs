@@ -45,6 +45,10 @@ name = "veil_registration_mbt"
 path = "xtask/tests/veil_registration_mbt.rs"
 
 [[test]]
+name = "wasm_deps"
+path = "xtask/tests/wasm_deps.rs"
+
+[[test]]
 name = "workflow_routing_mbt"
 path = "xtask/tests/workflow_routing_mbt.rs"
 
