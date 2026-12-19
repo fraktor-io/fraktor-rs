@@ -3321,6 +3321,8 @@ mod stage4a {
   mod failure_cause_mbt_test;
   // Replays specs/post_restart_supervision.qnt on a parent and its child (#739).
   mod post_restart_supervision_mbt_test;
+  // Replays crates/fraktor-actor/specs/restart_pending_child.qnt on a parent and its held child (#1413).
+  mod restart_pending_child_mbt_test;
 
   type Log = Arc<Mutex<Vec<String>>>;
   type Hook = Arc<dyn Fn(&mut ActorContext<'_>) + Send + Sync>;
