@@ -2,7 +2,8 @@
 
 The reader is ``xtask ledger-scala-cases read`` (tools/xtask/ledger-scala-cases-domain). The serial
 warm-up of scripts/check_fast_gates.sh installs the binary under a root no other cargo command
-writes; this module only runs it, and #1226 removes it when the callers move to Rust.
+writes, so no parallel gate task rewrites it under a caller; a caller outside the fast gates
+installs it there when it is missing. #1226 removes this module when the callers move to Rust.
 """
 
 import json
@@ -11,6 +12,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 _XTASK = Path(__file__).resolve().parents[2] / "tools/xtask/target/ledger-scala-cases/bin/xtask"
+_INSTALL = ["cargo", "install", "--locked", "--debug", "--path", str(_XTASK.parents[3] / "xtask"), "--bin", "xtask"]
+_INSTALL += ["--root", str(_XTASK.parents[1]), "--target-dir", str(_XTASK.parents[2])]
 
 
 class ScalaCases(NamedTuple):
@@ -25,6 +28,8 @@ class ScalaCases(NamedTuple):
 
 def read_scala_cases(path, *, require_heading=False):
     """Run ``xtask ledger-scala-cases read`` on path; removed by #1226."""
+    if not _XTASK.exists():
+        subprocess.run(_INSTALL, check=True, stdout=subprocess.DEVNULL)
     args = [str(_XTASK), "ledger-scala-cases", "read", str(path)] + ["--require-heading"] * require_heading
     out = json.loads(subprocess.run(args, check=True, capture_output=True, text=True, encoding="utf-8").stdout)
     headings, cases = out["headings"], out["cases"]
