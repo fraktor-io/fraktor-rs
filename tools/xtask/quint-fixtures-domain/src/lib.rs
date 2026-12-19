@@ -211,3 +211,23 @@ pub fn status(requested: usize, failed: bool) -> u8 {
     0
   }
 }
+
+/// The original spec's invariant must hold before any mutant is checked.
+pub fn violation_baseline_holds(baseline_failed: bool) -> bool {
+  !baseline_failed
+}
+
+/// A named term or the invariant satisfies `violates` only when it fails at the declared action.
+pub fn violation_action_ok(trace_fails: bool, action_matches: bool) -> bool {
+  trace_fails && action_matches
+}
+
+/// When both traces fail, the term must fail on the same states as the invariant.
+pub fn violation_traces_agree(both_fail: bool, same_trace: bool) -> bool {
+  !both_fail || same_trace
+}
+
+/// All four checks of one `violates` validation pass.
+pub fn violation_clean(baseline_holds: bool, invariant_ok: bool, term_ok: bool, traces_agree: bool) -> bool {
+  baseline_holds && invariant_ok && term_ok && traces_agree
+}

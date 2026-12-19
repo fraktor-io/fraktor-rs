@@ -8,7 +8,7 @@ use std::{
 use quint_fixtures_domain as domain;
 use serde_json::Value;
 
-use super::{Fixture, Output, Plan, Result, GENERATOR};
+use super::{Fixture, Output, Plan, Result, ViolationCheck, GENERATOR};
 
 fn identifiers(names: &[String]) -> Result<()> {
   let mut seen = BTreeSet::new();
@@ -43,6 +43,17 @@ fn output(path: String, source: String, runs: &[String]) -> Result<Output> {
   Ok(Output { path, source, runs: steps })
 }
 
+fn violates(name: &str, value: &Value) -> Result<(String, String)> {
+  let invalid = || format!("{name}: violates must be [term, action], got {value}");
+  let parts = value.as_array().filter(|parts| parts.len() == 2).ok_or_else(invalid)?;
+  let term = parts[0].as_str().ok_or_else(invalid)?;
+  let action = parts[1].as_str().ok_or_else(invalid)?;
+  if term.is_empty() || action.is_empty() {
+    return Err(format!("{name}: violates term and action must be non-empty").into());
+  }
+  Ok((term.to_owned(), action.to_owned()))
+}
+
 fn plan(fixture: Fixture) -> Result<Plan> {
   safe_stem(&fixture.spec, ".qnt")?;
   identifiers(&fixture.fields)?;
@@ -57,17 +68,22 @@ fn plan(fixture: Fixture) -> Result<Plan> {
   let source = fs::read_to_string(&fixture.spec).map_err(|e| format!("{}: {e}", fixture.spec))?;
   let base = safe_stem(&fixture.out, "_traces.json")?;
   let mut outputs = vec![output(fixture.out.clone(), source.clone(), &fixture.runs)?];
+  let mut violations = Vec::new();
   for mutant in &fixture.mutants {
     identifiers(std::slice::from_ref(&mutant.name))?;
     let mut edited = source.clone();
     for edit in &mutant.edits {
       edited = domain::replace(&edited, &edit.before, &edit.after).map_err(|e| format!("{}: {e}", mutant.name))?;
     }
+    if let Some(value) = &mutant.violates {
+      let (term, action) = violates(&mutant.name, value)?;
+      violations.push(ViolationCheck { mutant: mutant.name.clone(), term, action, source: edited.clone() });
+    }
     let path = format!("{base}_{}_traces.json", mutant.name);
     safe_stem(&path, "_traces.json")?;
     outputs.push(output(path, domain::without_expects(&edited)?, &mutant.runs)?);
   }
-  Ok(Plan { fixture, outputs })
+  Ok(Plan { fixture, source, outputs, violations })
 }
 
 fn files(directory: &str) -> Result<Vec<PathBuf>> {

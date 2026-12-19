@@ -13,3 +13,7 @@ import QuintFixtures
 #print axioms quint_fixtures_domain.empty_request
 #print axioms quint_fixtures_domain.empty_shard
 #print axioms quint_fixtures_domain.difference_fails
+#print axioms quint_fixtures_domain.violation_baseline_iff
+#print axioms quint_fixtures_domain.violation_action_ok_iff
+#print axioms quint_fixtures_domain.violation_traces_agree_iff
+#print axioms quint_fixtures_domain.violation_clean_iff
