@@ -97,6 +97,16 @@
 | `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `observe` | M | - | 観測値から判定を記録する遷移。Quint Verify と MBT `replay_violation_checks` が実 CLI を再生する |
 | `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `init` | M | - | 初期状態。Quint Verify と MBT `replay_violation_checks` が再生する |
 | `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `step` | M | - | 全真偽値組み合わせを探索する遷移。Quint Verify が不変条件を検査し、MBT が固定実行を再生する |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `def` | `outcomeOk` | L | `tools/lean/QuintFixtures.lean::simulation_outcome_ok_iff` | Aeneas 抽出＋判定証明 (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `def` | `hasRows` | L | `tools/lean/QuintFixtures.lean::simulation_has_rows_iff` | Aeneas 抽出＋判定証明 (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `def` | `roleOk` | L | `tools/lean/QuintFixtures.lean::role_carried_iff` | Aeneas 抽出＋判定証明。`roleOk` は `role_carried` の固定実行を運ぶ出力の場合 (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `def` | `verdict` | M | - | 3つの判定から終了コードを決める組み立て。MBT `replay_simulation_verdicts` が実 CLI の終了コードと突き合わせる (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `def` | `judged` | M | - | 再生シナリオの入力を作る補助。MBT `replay_simulation_verdicts` が Quint 自体で入力の事実を確かめる (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `val` | `cases` | M | - | 再生シナリオの一覧。MBT `replay_simulation_verdicts` が各シナリオを見本 spec で再生する (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `val` | `invariant` | M | - | 判定順に依らない規則。Quint Verify（`invariant`）と MBT `replay_simulation_verdicts` で検証する (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `action` | `visit` | M | - | シナリオを1つ記録する遷移。MBT `replay_simulation_verdicts` が実 CLI を再生する (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `action` | `init` | M | - | 初期状態。Quint Verify と MBT `replay_simulation_verdicts` が再生する (#1746) |
+| `tools/xtask/specs/quint_fixture_simulation.qnt` | `action` | `step` | M | - | 次のシナリオへの遷移。Quint Verify が不変条件を検査し、MBT が固定実行を再生する (#1746) |
 
 ## Quint 外の Lean 証明モジュール
 

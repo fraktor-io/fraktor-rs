@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/quint_fixture_simulation.qnt",
+  "source": "tools/xtask/xtask/tests/quint_fixture_simulation_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-fixtures-domain",
+  "target_files": [
+    "tools/xtask/quint-fixtures-domain/src/lib.rs",
+    "tools/xtask/xtask/src/quint_fixtures.rs",
+    "tools/xtask/xtask/src/quint_fixtures/registry.rs",
+    "tools/xtask/xtask/src/quint_fixtures/simulation.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_fixture_simulation_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "test": "rows_unchecked_diverges",
+  "fixture": "tools/xtask/xtask/tests/data/quint_fixture_simulation_rows_unchecked_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

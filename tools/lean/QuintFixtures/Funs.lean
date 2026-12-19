@@ -100,7 +100,8 @@ def violation_baseline_holds (baseline_failed : Bool) : Result Bool := do
 /-- [quint_fixtures_domain::violation_action_ok]:
     Source: 'quint-fixtures-domain/src/lib.rs', lines 221:0-223:1
     Visibility: public -/
-def violation_action_ok (trace_fails : Bool) (action_matches : Bool) : Result Bool := do
+def violation_action_ok
+  (trace_fails : Bool) (action_matches : Bool) : Result Bool := do
   if trace_fails
   then ok action_matches
   else ok false
@@ -108,7 +109,8 @@ def violation_action_ok (trace_fails : Bool) (action_matches : Bool) : Result Bo
 /-- [quint_fixtures_domain::violation_traces_agree]:
     Source: 'quint-fixtures-domain/src/lib.rs', lines 226:0-228:1
     Visibility: public -/
-def violation_traces_agree (both_fail : Bool) (same_trace : Bool) : Result Bool := do
+def violation_traces_agree
+  (both_fail : Bool) (same_trace : Bool) : Result Bool := do
   if both_fail
   then ok same_trace
   else ok true
@@ -118,15 +120,49 @@ def violation_traces_agree (both_fail : Bool) (same_trace : Bool) : Result Bool 
     Visibility: public -/
 def violation_clean
   (baseline_holds : Bool) (invariant_ok : Bool) (term_ok : Bool)
-  (traces_agree : Bool) : Result Bool := do
+  (traces_agree : Bool) :
+  Result Bool
+  := do
   if baseline_holds
   then
     if invariant_ok
-    then
-      if term_ok
-      then ok traces_agree
-      else ok false
+    then if term_ok
+         then ok traces_agree
+         else ok false
     else ok false
   else ok false
+
+/-- [quint_fixtures_domain::simulation_outcome_ok]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 237:0-243:1
+    Visibility: public -/
+def simulation_outcome_ok
+  (counterexample : Bool) (exit_code : Std.I32) (observed : Bool)
+  (violated : Bool) :
+  Result Bool
+  := do
+  if counterexample
+  then if exit_code = 1#i32
+       then ok violated
+       else ok false
+  else if exit_code = 0#i32
+       then ok observed
+       else ok false
+
+/-- [quint_fixtures_domain::simulation_has_rows]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 246:0-248:1
+    Visibility: public -/
+def simulation_has_rows (states : Std.Usize) : Result Bool := do
+  ok (states > 1#usize)
+
+/-- [quint_fixtures_domain::role_carried]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 252:0-258:1
+    Visibility: public -/
+def role_carried
+  (negative : Bool) (carries_fixed : Bool) (carries_counterexamples : Bool) :
+  Result Bool
+  := do
+  if negative
+  then ok carries_counterexamples
+  else ok carries_fixed
 
 end quint_fixtures_domain

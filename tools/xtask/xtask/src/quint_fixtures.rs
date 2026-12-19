@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! xtask quint-fixtures [--check|--inspect] [--shard=K/N] [NAME ...]
 mod registry;
+mod simulation;
 
 use std::{
   collections::BTreeMap,
@@ -31,7 +32,7 @@ struct Fixture {
   mutants:    Vec<Mutant>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Projection {
   bigint:   Bigint,
@@ -39,7 +40,7 @@ struct Projection {
   prefixes: Option<Vec<String>>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Bigint {
   Integer,
@@ -73,10 +74,17 @@ struct Edit {
   after:  String,
 }
 
+enum Generator {
+  Tests { fields: Vec<String>, projection: Projection, runs: Vec<(String, Vec<String>)> },
+  Simulation(simulation::Simulation),
+}
+
 struct Output {
-  path:   String,
-  source: String,
-  runs:   Vec<(String, Vec<String>)>,
+  path:                    String,
+  source:                  String,
+  generator:               Generator,
+  carries_fixed:           bool,
+  carries_counterexamples: bool,
 }
 
 struct ViolationCheck {
@@ -87,7 +95,7 @@ struct ViolationCheck {
 }
 
 struct Plan {
-  fixture:    Fixture,
+  spec:       String,
   source:     String,
   outputs:    Vec<Output>,
   violations: Vec<ViolationCheck>,
@@ -200,14 +208,14 @@ fn ascii_json(value: &Value) -> Result<String> {
   Ok(out)
 }
 
-fn rows(fixture: &Fixture, run: &str, steps: &[String], states: &[Value]) -> Result<String> {
+fn rows(fields: &[String], projection: &Projection, run: &str, steps: &[String], states: &[Value]) -> Result<String> {
   if !domain::aligned(steps.len(), states.len()) {
     return Err(format!("{run}: {} actions but {} states", steps.len(), states.len()).into());
   }
   let mut rows = Vec::new();
   let mut previous = None;
   for (i, (step, state)) in steps.iter().zip(states).enumerate() {
-    let missing = fixture.fields.iter().find(|k| state.get(k).is_none());
+    let missing = fields.iter().find(|k| state.get(k).is_none());
     let source = domain::state_source(missing.is_none(), previous.is_some());
     let state = match (source, previous, missing) {
       | (StateSource::Current, _, None) => state,
@@ -219,9 +227,8 @@ fn rows(fixture: &Fixture, run: &str, steps: &[String], states: &[Value]) -> Res
     };
     previous = Some(state);
     let mut row = format!("{{\"action\":{}", ascii_json(&json!(step))?);
-    for field in &fixture.fields {
-      let value =
-        fixture.projection.project(state[field].clone()).map_err(|e| format!("{run} step {i} {field}: {e}"))?;
+    for field in fields {
+      let value = projection.project(state[field].clone()).map_err(|e| format!("{run} step {i} {field}: {e}"))?;
       row.push_str(&format!(",\"{field}\":{}", ascii_json(&value)?));
     }
     row.push('}');
@@ -230,12 +237,12 @@ fn rows(fixture: &Fixture, run: &str, steps: &[String], states: &[Value]) -> Res
   Ok(format!("\"{run}\":[{}]", rows.join(",")))
 }
 
-fn spec_copy(fixture: &Fixture, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
+fn spec_copy(spec_path: &str, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
   let dir = tempfile::tempdir()?;
-  let file = Path::new(&fixture.spec).file_name().ok_or("missing spec")?;
+  let file = Path::new(spec_path).file_name().ok_or("missing spec")?;
   let spec = dir.path().join(file);
   fs::write(&spec, source)?;
-  let parent = Path::new(&fixture.spec).parent().unwrap_or(Path::new(""));
+  let parent = Path::new(spec_path).parent().unwrap_or(Path::new(""));
   let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
   if let Ok(entries) = fs::read_dir(parent) {
     for entry in entries.flatten() {
@@ -255,9 +262,13 @@ fn spec_copy(fixture: &Fixture, source: &str) -> Result<(tempfile::TempDir, Path
   Ok((dir, spec))
 }
 
-fn generate(fixture: &Fixture, output: &Output) -> Result<String> {
-  let (dir, spec) = spec_copy(fixture, &output.source)?;
-  let names = output.runs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>();
+fn generate(spec_path: &str, output: &Output) -> Result<String> {
+  let (fields, projection, runs) = match &output.generator {
+    | Generator::Tests { fields, projection, runs } => (fields, projection, runs),
+    | Generator::Simulation(simulation) => return simulation.generate(spec_path),
+  };
+  let (dir, spec) = spec_copy(spec_path, &output.source)?;
+  let names = runs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>();
   let child = Command::new("node_modules/.bin/quint")
     .args(["test", "--seed=0x739"])
     .arg(format!("--out-itf={}/{{test}}.itf.json", dir.path().display()))
@@ -277,11 +288,11 @@ fn generate(fixture: &Fixture, output: &Output) -> Result<String> {
     );
   }
   let mut lines = Vec::new();
-  for (run, actions) in &output.runs {
+  for (run, actions) in runs {
     let bytes = fs::read(dir.path().join(format!("{run}.itf.json"))).map_err(|e| format!("{run}: {e}"))?;
     let itf: Value = serde_json::from_slice(&bytes)?;
     let states = itf["states"].as_array().ok_or("ITF without states")?;
-    lines.push(rows(fixture, run, actions, states)?);
+    lines.push(rows(fields, projection, run, actions, states)?);
   }
   Ok(format!("{{\n{}\n}}\n", lines.join(",\n")))
 }
@@ -291,8 +302,8 @@ fn trace_action(states: &[Value]) -> Result<&str> {
   last.get("mbt::actionTaken").and_then(Value::as_str).ok_or_else(|| "violation trace has no mbt::actionTaken".into())
 }
 
-fn failing_trace(fixture: &Fixture, source: &str, invariant: &str) -> Result<Option<Vec<Value>>> {
-  let (dir, spec) = spec_copy(fixture, source)?;
+fn failing_trace(spec_path: &str, source: &str, invariant: &str) -> Result<Option<Vec<Value>>> {
+  let (dir, spec) = spec_copy(spec_path, source)?;
   let itf = dir.path().join("violation.itf.json");
   let invariant_arg = format!("--invariant={invariant}");
   let itf_arg = format!("--out-itf={}", itf.display());
@@ -314,15 +325,15 @@ fn failing_trace(fixture: &Fixture, source: &str, invariant: &str) -> Result<Opt
   let stderr = String::from_utf8_lossy(&output.stderr);
   let text = format!("{stdout}{stderr}");
   if text.contains("[violation]") {
-    let bytes = fs::read(&itf).map_err(|e| format!("{}: {e}", fixture.spec))?;
+    let bytes = fs::read(&itf).map_err(|e| format!("{spec_path}: {e}"))?;
     let value: Value = serde_json::from_slice(&bytes)?;
-    let states = value["states"].as_array().ok_or_else(|| format!("{}: ITF without states", fixture.spec))?.clone();
+    let states = value["states"].as_array().ok_or_else(|| format!("{spec_path}: ITF without states"))?.clone();
     return Ok(Some(states));
   }
   if output.status.success() && text.contains("[ok]") {
     return Ok(None);
   }
-  Err(format!("quint run --invariant={invariant} on {} gave no result:\n{text}", fixture.spec).into())
+  Err(format!("quint run --invariant={invariant} on {spec_path} gave no result:\n{text}").into())
 }
 
 fn trace_outcome(action: Option<&str>) -> String {
@@ -336,24 +347,18 @@ fn violation_errors(plan: &Plan) -> Result<Vec<String>> {
   if plan.violations.is_empty() {
     return Ok(Vec::new());
   }
-  let fixture = &plan.fixture;
-  let baseline = failing_trace(fixture, &plan.source, "invariant")?;
-  let baseline_action =
-    baseline.as_deref().map(trace_action).transpose().map_err(|e| format!("{}: {e}", fixture.spec))?;
+  let spec = &plan.spec;
+  let baseline = failing_trace(spec, &plan.source, "invariant")?;
+  let baseline_action = baseline.as_deref().map(trace_action).transpose().map_err(|e| format!("{spec}: {e}"))?;
   let mut errors = Vec::new();
   if !domain::violation_baseline_holds(baseline.is_some()) {
-    errors.push(format!(
-      "{}: invariant must hold, but fails after {}",
-      fixture.spec,
-      baseline_action.unwrap_or_default()
-    ));
+    errors.push(format!("{}: invariant must hold, but fails after {}", spec, baseline_action.unwrap_or_default()));
   }
   for check in &plan.violations {
-    let invariant = failing_trace(fixture, &check.source, "invariant")?;
-    let term = failing_trace(fixture, &check.source, &check.term)?;
-    let invariant_action =
-      invariant.as_deref().map(trace_action).transpose().map_err(|e| format!("{}: {e}", fixture.spec))?;
-    let term_action = term.as_deref().map(trace_action).transpose().map_err(|e| format!("{}: {e}", fixture.spec))?;
+    let invariant = failing_trace(spec, &check.source, "invariant")?;
+    let term = failing_trace(spec, &check.source, &check.term)?;
+    let invariant_action = invariant.as_deref().map(trace_action).transpose().map_err(|e| format!("{spec}: {e}"))?;
+    let term_action = term.as_deref().map(trace_action).transpose().map_err(|e| format!("{spec}: {e}"))?;
     let invariant_fails = invariant.is_some();
     let term_fails = term.is_some();
     let invariant_matches = invariant_action == Some(check.action.as_str());
@@ -363,7 +368,7 @@ fn violation_errors(plan: &Plan) -> Result<Vec<String>> {
       errors.push(format!(
         "mutant {} of {}: invariant must fail after {}, but {}",
         check.mutant,
-        fixture.spec,
+        spec,
         check.action,
         trace_outcome(invariant_action)
       ));
@@ -372,7 +377,7 @@ fn violation_errors(plan: &Plan) -> Result<Vec<String>> {
       errors.push(format!(
         "mutant {} of {}: {} must fail after {}, but {}",
         check.mutant,
-        fixture.spec,
+        spec,
         check.term,
         check.action,
         trace_outcome(term_action)
@@ -383,7 +388,7 @@ fn violation_errors(plan: &Plan) -> Result<Vec<String>> {
       let term_step = term.as_ref().map_or(0, |states| states.len().saturating_sub(1));
       errors.push(format!(
         "mutant {} of {}: {} fails at step {} on a different state than invariant (step {})",
-        check.mutant, fixture.spec, check.term, term_step, invariant_step
+        check.mutant, spec, check.term, term_step, invariant_step
       ));
     }
   }
@@ -395,13 +400,19 @@ fn process(name: &str, plan: &Plan, mode: Mode) -> Result<bool> {
   let mut matches = true;
   for output in &plan.outputs {
     if mode == Mode::Inspect {
-      println!("{}", json!({"name":name,"spec":plan.fixture.spec,"out":output.path,"runs":output.runs}));
+      let line = match &output.generator {
+        | Generator::Tests { runs, .. } => json!({"name":name,"spec":plan.spec,"out":output.path,"runs":runs}),
+        | Generator::Simulation(simulation) => {
+          json!({"name":name,"spec":plan.spec,"out":output.path,"simulation":simulation})
+        },
+      };
+      println!("{line}");
       continue;
     }
-    let text = generate(&plan.fixture, output)?;
+    let text = generate(&plan.spec, output)?;
     if mode == Mode::Check {
       if fs::read(&output.path).ok().as_deref() != Some(text.as_bytes()) {
-        eprintln!("{} differs from {}; rerun xtask quint-fixtures {name}", output.path, plan.fixture.spec);
+        eprintln!("{} differs from {}; rerun xtask quint-fixtures {name}", output.path, plan.spec);
         matches = false;
       }
     } else {
