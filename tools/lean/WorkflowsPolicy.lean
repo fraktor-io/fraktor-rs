@@ -367,7 +367,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
         obtain ⟨_, hc, _⟩ := s3
         have same : c = t.total ↔ c.val = t.total.val :=
           ⟨fun h => h ▸ rfl, fun h => UScalar.eq_of_val_eq h⟩
-        simp only [h2, h3, same, hc, hb, ha]
+        simp [h2, h3, same, hc, hb, ha]
 
 /-- `expected_exit` is cargo-mutants 27.1.0's exit code: a timeout before a missed mutant. -/
 theorem cargo_mutants_expected_exit (t : cargo_mutants.Tally) :
