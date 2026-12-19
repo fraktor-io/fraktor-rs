@@ -64,6 +64,7 @@ module io_tls {
     plaintext: int,
     outboundDone: bool,
     inboundDone: bool,
+    closeInboundCalls: int,
     userInDepleted: bool,
     userOutCancelled: bool,
     transportOutCancelled: bool,
@@ -81,7 +82,7 @@ module io_tls {
 
   action init: bool = st' = {
     phase: BIDIRECTIONAL, ignoreCancel: false, ignoreComplete: false, sessionEstablished: false,
-    accepted: 0, wrapped: 0, plaintext: 0, outboundDone: false, inboundDone: false, userInDepleted: false,
+    accepted: 0, wrapped: 0, plaintext: 0, outboundDone: false, inboundDone: false, closeInboundCalls: 0, userInDepleted: false,
     userOutCancelled: false, transportOutCancelled: false, truncationPending: false,
     truncationReported: false, stageClosed: false, failed: false, reentries: 0, bufferReleases: 0,
   }
@@ -167,6 +168,15 @@ module io_tls {
             outboundDone: st.outboundDone or st.phase == OUTBOUND_CLOSED,
             phase: if (st.phase == OUTBOUND_CLOSED) (if (st.outboundDone) COMPLETED else FLUSHING_OUTBOUND)
                    else st.phase },
+  }
+
+  // Transport EOF after the handshake. Without close_notify the engine rejects close_inbound.
+  action transportInFinish: bool = all {
+    running, st.sessionEstablished, not(st.userOutCancelled), st.accepted == 0,
+    st.phase == BIDIRECTIONAL or st.phase == OUTBOUND_CLOSED,
+    if (st.inboundDone) st' = st
+    else st' = { ...st, closeInboundCalls: st.closeInboundCalls + 1, truncationReported: true,
+                 outboundDone: true, phase: if (not(st.outboundDone)) FLUSHING_OUTBOUND else COMPLETED },
   }
 
   // TlsGraphStage.scala:409-410 — the transport output cancels
@@ -259,6 +269,7 @@ module io_tls {
     drainFinished,
     flushCloseNotify,
     peerCloseNotify,
+    transportInFinish,
     transportOutCancel,
     runTransportOutputCancelled,
     deliverTruncation,
@@ -279,11 +290,13 @@ module io_tls {
   // --- Invariants ---
   val acceptedPlaintextDrainedBeforeClose = (st.outboundDone and not(st.failed)) implies st.accepted == 0
   val ignoreCancelKeepsOutboundOpen =
-    (st.ignoreCancel and st.userOutCancelled and not(st.userInDepleted) and not(st.failed)) implies not(st.outboundDone)
+    (st.ignoreCancel and st.userOutCancelled and not(st.userInDepleted) and not(st.failed)
+      and not(st.transportOutCancelled)) implies not(st.outboundDone)
   val ignoreCompleteKeepsOutboundOpen =
     (st.ignoreComplete and st.phase == OUTBOUND_CLOSED and not(st.userOutCancelled)) implies not(st.outboundDone)
   val truncationOnlyForEstablishedSession = (st.truncationPending or st.truncationReported) implies st.sessionEstablished
   val noCompletionWithPendingTruncation = (st.stageClosed and not(st.failed)) implies not(st.truncationPending)
+  val closeInboundAttemptReportsTruncation = st.closeInboundCalls == 0 or st.truncationReported
   val buffersReleasedOnce = st.bufferReleases <= 1 and (st.stageClosed implies st.bufferReleases == 1)
   val reentriesBounded = st.reentries <= MAX_REENTRIES
 
@@ -294,6 +307,8 @@ module io_tls {
     truncationOnlyForEstablishedSession,
     noCompletionWithPendingTruncation,
     buffersReleasedOnce,
+    st.closeInboundCalls <= 1,
+    closeInboundAttemptReportsTruncation,
     reentriesBounded,
   }
 
@@ -357,6 +372,21 @@ module io_tls {
       .then(userPush)
       .then(wrapAccepted)
       .expect(and { invariant, not(st.outboundDone), st.wrapped == 1, st.phase == INBOUND_CLOSED })
+
+  run transportEofFirstTest =
+    init.then(handshakeFinished).then(transportInFinish)
+      .then(flushCloseNotify).then(completeStage)
+      .expect(and { invariant, st.truncationReported, st.closeInboundCalls == 1, st.stageClosed })
+
+  run transportEofAfterLocalCloseTest =
+    init.then(handshakeFinished).then(userInFinish).then(closeOutboundOnUserFinish)
+      .then(transportInFinish).then(completeStage)
+      .expect(and { invariant, st.truncationReported, st.closeInboundCalls == 1, st.stageClosed })
+
+  run transportEofAfterPeerCloseTest =
+    init.then(handshakeFinished).then(peerCloseNotify).then(transportInFinish)
+      .then(userInFinish).then(closeOutboundOnUserFinish).then(completeStage)
+      .expect(and { invariant, not(st.truncationReported), st.closeInboundCalls == 0, st.stageClosed })
 
   run userFinishClosesOutboundTest =
     init
@@ -538,6 +568,17 @@ module io_tls {
       })
 
   // --- Negative-control runs ---
+  action bugCompleteBeforeFlush: bool =
+    st' = { ...st, closeInboundCalls: 1, truncationReported: true, outboundDone: true, phase: COMPLETED }
+
+  action bugCloseAfterPeerNotify: bool = st' = { ...st, closeInboundCalls: 1 }
+
+  run bugCompleteBeforeFlushTest =
+    init.then(handshakeFinished).then(bugCompleteBeforeFlush)
+
+  run bugCloseAfterPeerNotifyTest =
+    init.then(handshakeFinished).then(peerCloseNotify).then(bugCloseAfterPeerNotify)
+
   run bugCloseOutboundDroppingAcceptedTest =
     init
       .then(handshakeFinished)

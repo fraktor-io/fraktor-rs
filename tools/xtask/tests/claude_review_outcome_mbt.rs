@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-// Replays claude_review_diagnosis.qnt through the real `xtask claude-review gate` and `next`, the
-// way `.github/workflows/claude-review.yml` wires them: the gate writes `checks` from the shape
-// flags of each secret, and every `next` writes the attempt's `error` and `diagnosis`.
+// Replays claude_review_diagnosis.qnt through `xtask claude-review gate`, `next` and `post`.
 use claude_review_domain::ApiError;
 use serde_json::{json, Value};
 #[cfg(unix)]
@@ -17,6 +15,8 @@ use workflow_verify::xtask_cli;
 const REPO: &str = "org/project";
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BASE: &str = "89abcdef0123456789abcdef0123456789abcdef";
+const EXHAUSTED: &str = "stopped after all attempts (authentication, rate limit, or billing)";
+const STOPPED: &str = "stopped: the review failed without a retryable API error";
 const GH: &str = r#"#!/bin/sh
 case "$*" in
   "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
@@ -65,7 +65,7 @@ fn session_log(source: &str, error: &str) -> Value {
   ])
 }
 
-fn post(dir: &Path, report: &str) -> (usize, bool) {
+fn post(dir: &Path, report: &str, failure: &str) -> (usize, String) {
   let out = xtask_cli()
     .args(["claude-review", "post"])
     .env_clear()
@@ -76,21 +76,71 @@ fn post(dir: &Path, report: &str) -> (usize, bool) {
     .env("PR_NUMBER", "42")
     .env("SHA", SHA)
     .env("REPORT", report)
+    .env("FAILURE", failure)
     .env("SUMMARY", r#"{"summary":"synthetic review"}"#)
     .output()
     .unwrap();
   assert!(out.status.success(), "post exit {:?}: {}", out.status.code(), String::from_utf8_lossy(&out.stderr));
   let count = fs::read_to_string(dir.join("count")).unwrap_or_default().lines().count();
   let body = fs::read_to_string(dir.join("posted")).unwrap_or_default();
-  if report == "failed" {
-    assert_eq!(body, "Claude Review could not complete this review. See the workflow job summary for details.");
-  }
-  (count, body.starts_with(&format!("<!-- claude-review sha={SHA} -->")))
+  (count, body)
 }
 
-/// Runs `next` after attempt 1 of `order` with the gate's `checks`, as the workflow does, and
-/// returns its outputs.
-fn next(dir: &Path, order: &str, checks: Option<&str>, conclusion: &str, log: Option<Value>) -> Vec<(String, String)> {
+fn expected_failure(reason: &str, error: &str, diagnosis: &str) -> String {
+  format!(
+    "Claude Review could not complete this review.\n\n\
+     | End reason | Last API error | Diagnosis |\n\
+     | --- | --- | --- |\n\
+     | {reason} | `{error}` | `{diagnosis}` |\n"
+  )
+}
+
+#[test]
+fn failure_comment_names_the_terminal_evidence() {
+  let dir = scratch();
+  let checks = Some("prefix_match,prefix_match,unset");
+  let auth = session_log("ANTHROPIC_API_KEY", "authentication_failed");
+  let first = next(&dir, ("1,2,none", 1), checks, "failure", Some(auth));
+  assert_eq!(get(&first, "go"), "true");
+  assert_eq!(get(&first, "failure"), "");
+  assert_eq!(post(&dir, &get(&first, "report"), &get(&first, "failure")), (0, String::new()));
+  let billing = session_log("ANTHROPIC_API_KEY", "billing_error");
+  let last = next(&dir, ("1,2,none", 2), checks, "failure", Some(billing));
+  let publication = post(&dir, &get(&last, "report"), &get(&last, "failure"));
+  let summary = fs::read_to_string(dir.join("summary.md")).unwrap();
+  fs::remove_dir_all(&dir).unwrap();
+  assert_eq!(get(&last, "go"), "false");
+  assert_eq!(publication, (1, expected_failure(EXHAUSTED, "billing_error", "billing_rejected")));
+  assert!(summary.contains("API error `authentication_failed`") && summary.contains("API error `billing_error`"));
+  assert!(summary.ends_with(&format!("Claude Review: {EXHAUSTED}\n")));
+}
+
+#[test]
+fn unknown_failure_values_stay_out_of_the_summary_and_comment() {
+  let dir = scratch();
+  let mut log = session_log("synthetic_key_source", "synthetic_error_code");
+  log[2]["result"] = json!("synthetic_raw_output");
+  let lines = next(&dir, ("1,none,none", 1), None, "failure", Some(log));
+  let publication = post(&dir, &get(&lines, "report"), &get(&lines, "failure"));
+  let summary = fs::read_to_string(dir.join("summary.md")).unwrap();
+  fs::remove_dir_all(&dir).unwrap();
+  assert_eq!(publication, (1, expected_failure(STOPPED, "unknown", "unknown")));
+  assert!(summary.contains("API error `unrecognized`"));
+  assert!(summary.ends_with(&format!("Claude Review: {STOPPED}\n")));
+  for raw in ["synthetic_key_source", "synthetic_error_code", "synthetic_raw_output"] {
+    assert!(!summary.contains(raw), "job summary copied {raw}");
+  }
+}
+
+/// Runs `next` after an attempt with the gate's `checks`, and returns its outputs.
+fn next(
+  dir: &Path,
+  attempt: (&str, u8),
+  checks: Option<&str>,
+  conclusion: &str,
+  log: Option<Value>,
+) -> Vec<(String, String)> {
+  let (order, tried) = attempt;
   let out_file = dir.join("next.out");
   fs::write(&out_file, "").unwrap();
   let execution_file = dir.join("claude-execution-output.json");
@@ -102,7 +152,7 @@ fn next(dir: &Path, order: &str, checks: Option<&str>, conclusion: &str, log: Op
     .args(["claude-review", "next"])
     .env_clear()
     .env("ORDER", order)
-    .env("TRIED", "1")
+    .env("TRIED", tried.to_string())
     .env("CONCLUSION", conclusion)
     .env("EXECUTION_FILE", &execution_file)
     .env("GITHUB_OUTPUT", &out_file)
@@ -134,6 +184,7 @@ enum DiagnosisMutant {
   /// The SDK reports a billing rejection as a rate limit.
   BillingAsRateLimit,
   MarkFailure,
+  DropFailureEvidence,
 }
 
 /// What the real `gate` and `next` reported for one trace row.
@@ -145,6 +196,7 @@ struct Observed {
   /// The job summary names the attempt's error code.
   journal_names_error: bool,
   publication: (usize, bool),
+  failure_comment: String,
 }
 
 /// Runs the gate with the row's shape flags and returns its `checks`.
@@ -201,23 +253,44 @@ fn diagnose_row(row: &Value, mutant: Option<DiagnosisMutant>) -> Observed {
   } else {
     ("failure", session_log(source, error))
   };
-  let lines = next(&dir, &order, Some(&checks), conclusion, Some(log));
+  let lines = next(&dir, (&order, 1), Some(&checks), conclusion, Some(log));
   let journal = fs::read_to_string(dir.join("summary.md")).unwrap_or_default();
   let report = if mutant == Some(DiagnosisMutant::MarkFailure) { "reviewed".to_owned() } else { get(&lines, "report") };
-  let publication = post(&dir, &report);
+  let failure = match mutant {
+    | Some(DiagnosisMutant::DropFailureEvidence) => String::new(),
+    | _ => get(&lines, "failure"),
+  };
+  let (count, body) = post(&dir, &report, &failure);
   fs::remove_dir_all(&dir).unwrap();
   let error = get(&lines, "error");
   let journal_names_error =
     if success { journal.ends_with("reviewed\n") } else { journal.contains(&format!("API error `{error}`")) };
-  Observed { checks, diagnosis: get(&lines, "diagnosis"), journal_names_error, error, publication }
+  let marked = body.starts_with(&format!("<!-- claude-review sha={SHA} -->"));
+  let failure_comment = if marked { String::new() } else { body };
+  Observed {
+    checks,
+    diagnosis: get(&lines, "diagnosis"),
+    journal_names_error,
+    error,
+    publication: (count, marked),
+    failure_comment,
+  }
 }
 
 fn replay_diagnosis(mutation: Option<(usize, DiagnosisMutant)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("claude_review_diagnosis.json")).unwrap();
-  assert_eq!(states.len(), 18);
+  assert_eq!(states.len(), 20);
   for (i, state) in states.iter().enumerate() {
     let mutant = mutation.filter(|(at, _)| *at == i).map(|(_, m)| m);
     let expected_checks: Vec<&str> = state["checks"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
+    let failure_comment = match state["failure"]["end"].as_str().unwrap() {
+      | "" => String::new(),
+      | end => expected_failure(
+        end,
+        state["failure"]["error"].as_str().unwrap(),
+        state["failure"]["diagnosis"].as_str().unwrap(),
+      ),
+    };
     let expected = Observed {
       checks: expected_checks.join(","),
       diagnosis: state["diagnosis"].as_str().unwrap().to_owned(),
@@ -227,6 +300,7 @@ fn replay_diagnosis(mutation: Option<(usize, DiagnosisMutant)>) -> Result<(), us
         state["comments"]["#bigint"].as_str().unwrap().parse().unwrap(),
         state["marked"].as_bool().unwrap(),
       ),
+      failure_comment,
     };
     if diagnose_row(&state["row"], mutant) != expected {
       return Err(i);
@@ -278,15 +352,29 @@ fn rejects_claude_review_diagnosis_mutants() {
     ),
   ] {
     assert_eq!(replay_diagnosis(Some((index, mutant))), Err(index));
+    let failure_comment = match mutant {
+      | DiagnosisMutant::MarkFailure => String::new(),
+      | DiagnosisMutant::UnknownCode => expected_failure(STOPPED, "unknown", "unknown"),
+      | _ => expected_failure(EXHAUSTED, error, diagnosis),
+    };
     let expected = Observed {
       checks: checks.into(),
       diagnosis: diagnosis.into(),
       error: error.into(),
       journal_names_error: true,
       publication: (1, mutant == DiagnosisMutant::MarkFailure),
+      failure_comment,
     };
     assert_eq!(diagnose_row(&row(index), Some(mutant)), expected);
   }
+  assert_eq!(replay_diagnosis(Some((8, DiagnosisMutant::DropFailureEvidence))), Err(8), "row 8 lost terminal evidence");
+  let omitted = diagnose_row(&row(8), Some(DiagnosisMutant::DropFailureEvidence));
+  assert_eq!(omitted.publication, (1, false), "row 8 still posts one unmarked failure");
+  assert_eq!(
+    omitted.failure_comment,
+    expected_failure("unknown", "unknown", "unknown"),
+    "row 8 has no usable comment evidence",
+  );
 }
 
 #[test]
@@ -301,7 +389,7 @@ fn rejection_reports_evidence_without_guessing_key_identity_or_balance() {
     let shape = json!({"registered": true, "checked": true, "apiPrefix": prefix, "whitespace": false});
     let checks = gate_checks(&dir, &[shape.clone(), shape.clone(), shape], None);
     let log = session_log("ANTHROPIC_API_KEY", error);
-    let lines = next(&dir, "1,none,none", Some(&checks), "failure", Some(log));
+    let lines = next(&dir, ("1,none,none", 1), Some(&checks), "failure", Some(log));
     let summary = fs::read_to_string(dir.join("summary.md")).unwrap();
     fs::remove_dir_all(&dir).unwrap();
     let observed = if prefix { "prefix_match" } else { "prefix_mismatch" };
@@ -361,9 +449,13 @@ fn every_documented_sdk_error_keeps_its_own_code() {
 #[test]
 fn a_review_after_a_failed_key_stays_in_the_job_summary() {
   let dir = scratch();
-  next(&dir, "1,2,none", None, "failure", Some(session_log("ANTHROPIC_API_KEY", "rate_limit")));
-  next(&dir, "1,2,none", None, "success", Some(json!([{"type": "result", "is_error": false}])));
+  next(&dir, ("1,2,none", 1), None, "failure", Some(session_log("ANTHROPIC_API_KEY", "rate_limit")));
+  let last = next(&dir, ("1,2,none", 2), None, "success", Some(json!([{"type": "result", "is_error": false}])));
+  let (count, body) = post(&dir, &get(&last, "report"), &get(&last, "failure"));
   let summary = fs::read_to_string(dir.join("summary.md")).unwrap();
   fs::remove_dir_all(&dir).unwrap();
   assert!(summary.contains("API error `rate_limit`") && summary.ends_with("Claude Review: reviewed\n"), "{summary}");
+  assert_eq!(get(&last, "failure"), "");
+  assert_eq!(count, 1);
+  assert!(body.starts_with(&format!("<!-- claude-review sha={SHA} -->\n")) && body.ends_with("synthetic review\n"));
 }

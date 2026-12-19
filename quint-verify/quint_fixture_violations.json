@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/quint_fixture_violations.qnt",
+  "main": "quint_fixture_violations",
+  "invariant": "invariant",
+  "max_steps": 2,
+  "timeout_sec": 30,
+  "full_max_steps": 3,
+  "full_timeout_sec": 60
+}

@@ -2,13 +2,14 @@
 //! `xtask claude-review gate|prepare|post|next`: the trusted half of the advisory Claude review
 //! workflow. `gate` runs before any pull request code is checked out and never sees the API key,
 //! only boolean flags. `prepare` makes the checkout safe for the model and writes its diff.
-//! `post` publishes the model's summary through `comment`, never verbatim.
+//! `post` publishes a sanitized review or a failure comment built from fixed observations.
 //! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
 //! 60 seconds, and a verdict on each secret's shape from flags the workflow computes; `next` decides
 //! whether to try the next key and records fixed observations.
 use claude_review_domain::{
-  check_key, classify, comment, decide, diagnose, in_scope, is_sha, marks, model, next_step, report_failure, try_order, ApiError,
-  Decision, Diagnosis, KeyCheck, KeyChoice, KeyOrder, KeyShape, KeySource, Request, Step, Tried,
+  check_key, classify, comment, decide, diagnose, failure_observation, in_scope, is_sha, marks, model, next_step,
+  report_failure, try_order, ApiError, Decision, Diagnosis, KeyCheck, KeyChoice, KeyOrder, KeyShape, KeySource,
+  Request, Step, Tried,
 };
 use serde_json::{Deserializer, Value};
 use std::{
@@ -291,8 +292,8 @@ fn take_log(execution_file: &str) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 /// After attempt `TRIED`, decides from its `CONCLUSION` and `EXECUTION_FILE` whether to try the
-/// next key. Writes `go`, `key`, `reason`, `report`, `error` and `diagnosis`, and records each failed
-/// attempt and why a run ends in the job summary.
+/// next key. Records each failed attempt and why a run ends in the job summary. Only a terminal
+/// failure supplies the `failure` output for the comment writer.
 fn next() -> Outcome {
   let order = parse_order(&env::var("ORDER")?)?;
   let tried = match env::var("TRIED")?.as_str() {
@@ -320,6 +321,11 @@ fn next() -> Outcome {
     | Step::Try(key) => ("true", key, "try"),
     | step => ("false", KeyChoice::NoKey, step.reason()),
   };
+  let failure = if report == "failed" {
+    [reason, attempt.error.code(), attempt.check.code(), attempt.source.code()].join("|")
+  } else {
+    String::new()
+  };
   output(&[
     ("report", report.into()),
     ("go", go.into()),
@@ -327,6 +333,7 @@ fn next() -> Outcome {
     ("reason", reason.into()),
     ("error", attempt.error.code().into()),
     ("diagnosis", attempt.diagnosis.code().into()),
+    ("failure", failure),
   ])
 }
 
@@ -391,14 +398,40 @@ const fn tried_index(tried: Tried) -> usize {
   }
 }
 
+fn failure_comment(evidence: &str) -> String {
+  let fields: Vec<_> = evidence.split('|').collect();
+  let (reason, error, diagnosis) = match fields.as_slice() {
+    | [reason, error, check, source] if [Step::Stopped.reason(), Step::Exhausted.reason()].contains(reason) => {
+      let source = match *source {
+        | "env" => KeySource::Environment,
+        | "none" => KeySource::Absent,
+        | _ => KeySource::Other,
+      };
+      let (error, diagnosis) = failure_observation(ApiError::parse(error), KeyCheck::parse(check), source);
+      (*reason, error, diagnosis)
+    },
+    | _ => ("unknown", ApiError::Unknown, None),
+  };
+  let error = error.code();
+  let diagnosis = diagnosis.map_or("unknown", Diagnosis::code);
+  format!(
+    "Claude Review could not complete this review.\n\n\
+     | End reason | Last API error | Diagnosis |\n\
+     | --- | --- | --- |\n\
+     | {reason} | `{error}` | `{diagnosis}` |\n"
+  )
+}
+
 fn post() -> Outcome {
   let number: u64 = env::var("PR_NUMBER")?.parse()?;
   let sha = env::var("SHA")?;
-  let raw = env::var("SUMMARY").unwrap_or_default();
-  let summary = serde_json::from_str::<Value>(&raw).ok().and_then(|v| v["summary"].as_str().map(str::to_owned));
   let body = match env::var("REPORT").as_deref() {
-    | Ok("failed") if is_sha(&sha) => Some("Claude Review could not complete this review. See the workflow job summary for details.".to_owned()),
-    | Ok("reviewed") | Err(env::VarError::NotPresent) => comment(&sha, summary.as_deref().unwrap_or_default()),
+    | Ok("failed") if is_sha(&sha) => Some(failure_comment(&env::var("FAILURE").unwrap_or_default())),
+    | Ok("reviewed") | Err(env::VarError::NotPresent) => {
+      let raw = env::var("SUMMARY").unwrap_or_default();
+      let summary = serde_json::from_str::<Value>(&raw).ok().and_then(|v| v["summary"].as_str().map(str::to_owned));
+      comment(&sha, summary.as_deref().unwrap_or_default())
+    },
     | _ => None,
   };
   let Some(body) = body else {

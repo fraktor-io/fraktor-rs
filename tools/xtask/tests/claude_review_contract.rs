@@ -210,8 +210,10 @@ fn claude_review_contract_rejects_each_widening() {
     ("            --json-schema", "            --add-dir /\n            --json-schema", "unreviewed claude_args flag --add-dir"),
     ("            --json-schema '{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"]}'\n", "", "missing claude_args flag --json-schema"),
     ("REPORT: ${{ needs.review.outputs.report }}", "REPORT: reviewed", "jobs.post.steps[2].env.REPORT differs"),
+    ("FAILURE: ${{ needs.review.outputs.failure }}", "FAILURE: ${{ needs.review.outputs.summary }}", "jobs.post.steps[2].env.FAILURE differs"),
     ("steps.next3.outputs.report || ", "", "jobs.review.outputs.report differs"),
     ("steps.next1.outputs.report == 'reviewed' && ", "", "jobs.review.outputs.summary differs"),
+    ("steps.next3.outputs.report == 'failed' && steps.next3.outputs.failure", "steps.next3.outputs.report == 'failed' && steps.next1.outputs.failure", "jobs.review.outputs.failure differs"),
     // The post job (M8) and the binary.
     ("run: ./xtask claude-review post", "run: ./xtask claude-review post && gh pr review \"$PR_NUMBER\" --approve", "jobs.post.steps[2].run differs"),
     ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[2].run differs"),

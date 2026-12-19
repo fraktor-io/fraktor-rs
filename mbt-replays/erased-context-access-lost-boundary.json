@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_context_access.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/erased_context_access_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "role": "negative",
+  "test": "erased_context_access_mbt_test::rejects_lost_boundary",
+  "fixture": "crates/fraktor-testkit-typed/tests/erased_context_access_lost_boundary_traces.json"
+}

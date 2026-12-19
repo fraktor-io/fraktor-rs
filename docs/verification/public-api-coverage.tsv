@@ -835,7 +835,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
-pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
+pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
@@ -1333,8 +1333,8 @@ pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::interp
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-testkit-state-pending
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-testkit-state-pending
+pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
@@ -3790,15 +3790,15 @@ pub fn fraktor_actor_typed::internal::actor_ref::ActorRefImpl::uid(&self) -> i32
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::ask_erased(&mut self, request: AskRequest<Box<dyn Any + Send>>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::cancel_all_timers(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::cancel_receive_timeout(&mut self)	typed-receive-timeout
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-actor-context-pending
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-actor-context-pending
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::log(&self) -> &dyn ActorLogger	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-actor-context-pending
@@ -5483,7 +5483,7 @@ pub fn fraktor_stream_port::PortIoError::new(kind: IoErrorKind, message: impl In
 pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_read(&self, path: &str) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_write(&self, path: &str, options: FileWriteOptions, start_position: u64) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::close(&mut self) -> Result<(), PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-file-force
+pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-std-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::close(&mut self, command: TcpCloseCommand)	stream-io-tcp
@@ -5491,7 +5491,7 @@ pub fn fraktor_stream_port::tcp::TcpConnectionPort::poll_event(&mut self) -> Opt
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::resume_reading(&mut self)	stream-io-tcp
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::write(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-io-tcp
 pub fn fraktor_stream_port::tls::TlsEnginePort::begin_handshake(&mut self) -> Result<(), PortIoError>	stream-io-tls
-pub fn fraktor_stream_port::tls::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-tls-port
+pub fn fraktor_stream_port::tls::TlsEnginePort::close_inbound(&mut self) -> Result<(), PortIoError>	stream-io-tls
 pub fn fraktor_stream_port::tls::TlsEnginePort::close_outbound(&mut self)	stream-io-tls
 pub fn fraktor_stream_port::tls::TlsEnginePort::handshake_status(&self) -> TlsHandshakeStatus	stream-io-tls
 pub fn fraktor_stream_port::tls::TlsEnginePort::is_inbound_done(&self) -> bool	stream-io-tls
@@ -8561,7 +8561,7 @@ pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-code
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-std-blocking-byte-sink
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
 pub struct fraktor_stream_adaptor_std::StdBlockingWait	stream-converter-input-sink
-pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-std-file-channel
 pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
@@ -8903,7 +8903,7 @@ pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blue
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-graph-terminal-source
 pub struct fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-testkit-state-pending
 pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering

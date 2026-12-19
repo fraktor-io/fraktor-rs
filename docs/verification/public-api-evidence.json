@@ -665,7 +665,7 @@
   },
   "erased-actor-context-pending": {
     "exclude": "pending-issue:#1242",
-    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: current_behavior_erased, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
   },
   "erased-actor-context-replayed": {
     "mbt": [
@@ -681,6 +681,12 @@
       "typed-watch-lifecycle"
     ],
     "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
+  },
+  "erased-context-access": {
+    "mbt": [
+      "erased-context-access"
+    ],
+    "scope": "ErasedActorContext::child resolves a named child after spawn and rejects an unknown name. has_heterogeneous_boundary stays true inside a same-type monitor nested under a message transformation. lend_classic invokes the callback once with the same actor and child visibility in the runtime and declines the loan in BehaviorTestKit."
   },
   "event-sink-replacement": {
     "mbt": [
@@ -2613,9 +2619,14 @@
     ],
     "scope": "属性に指定した dispatcher を優先し、指定が空の場合は blocking I/O の既定値を使う。"
   },
-  "stream-file-force": {
-    "exclude": "pending-issue:#79",
-    "reason": "The in-memory file replay never calls FileChannelPort::force. A replay must check persistence failures and close ordering."
+  "stream-std-file-channel": {
+    "mbt": [
+      "stream-std-file-channel"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt#invariant"
+    ],
+    "scope": "StdFileChannel preserves the write position across positional reads, exposes written bytes on reopen, reports force failures before close and rejects operations after close."
   },
   "stream-file-read": {
     "lean": [
@@ -2699,6 +2710,15 @@
     ],
     "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
   },
+  "stream-graph-terminal-source": {
+    "mbt": [
+      "stream-graph-terminal-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt#invariant"
+    ],
+    "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
+  },
   "stream-io-result": {
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_file.qnt#ioResultCompletedOnce",
@@ -2736,7 +2756,7 @@
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_tls.qnt#invariant"
     ],
-    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound truncation reporting on transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
+    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound close attempts on transport EOF before and after local or peer close, truncation reporting on EOF and transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
   },
   "stream-iterator-completion": {
     "lean": [
@@ -3220,7 +3240,7 @@
   },
   "stream-tls-port": {
     "exclude": "pending-issue:#79",
-    "reason": "The TLS replay does not call close_inbound or query is_outbound_done."
+    "reason": "The TLS replay does not query is_outbound_done."
   },
   "stream-typed-actor-flow": {
     "mbt": [

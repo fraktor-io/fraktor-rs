@@ -115,6 +115,7 @@ jobs:
       cancel-in-progress: true
     outputs:
       report: ${{ steps.next3.outputs.report || steps.next2.outputs.report || steps.next1.outputs.report }}
+      failure: ${{ steps.next3.outputs.report == 'failed' && steps.next3.outputs.failure || steps.next2.outputs.report == 'failed' && steps.next2.outputs.failure || steps.next1.outputs.report == 'failed' && steps.next1.outputs.failure }}
       summary: ${{ steps.next1.outputs.report == 'reviewed' && steps.attempt1.outputs.structured_output || steps.next2.outputs.report == 'reviewed' && steps.attempt2.outputs.structured_output || steps.next3.outputs.report == 'reviewed' && steps.attempt3.outputs.structured_output }}
     steps:
       - id: checkout
@@ -329,4 +330,5 @@ jobs:
           PR_NUMBER: ${{ needs.gate.outputs.number }}
           SHA: ${{ needs.gate.outputs.sha }}
           REPORT: ${{ needs.review.outputs.report }}
+          FAILURE: ${{ needs.review.outputs.failure }}
           SUMMARY: ${{ needs.review.outputs.summary }}

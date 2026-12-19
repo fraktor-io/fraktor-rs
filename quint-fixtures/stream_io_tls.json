@@ -1,0 +1,91 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_tls.qnt",
+  "out": "crates/fraktor-stream-kernel/tests/io_tls_traces.json",
+  "fields": [
+    "st"
+  ],
+  "projection": {
+    "bigint": "integer"
+  },
+  "runs": [
+    "eagerCloseDrainsAcceptedPlaintextTest",
+    "ignoreCancelKeepsSendingTest",
+    "transportEofFirstTest",
+    "transportEofAfterLocalCloseTest",
+    "transportEofAfterPeerCloseTest",
+    "userFinishClosesOutboundTest",
+    "ignoreCompleteKeepsOutboundTest",
+    "ignoreCompletePeerCloseAfterUserFinishTest",
+    "transportCancelReportsTruncationTest",
+    "transportCancelBeforeHandshakeTest",
+    "ignoreCancelThenUserFinishClosesOutboundTest",
+    "peerCloseBeforeUserFinishCompletesTest",
+    "ignoreCompletePeerCloseFirstTest",
+    "cancelWhileTruncationPendingTest",
+    "unwrapReentryBoundTest",
+    "unwrapReentryResetTest",
+    "unwrapResetAfterCancelTest",
+    "partialOkTest",
+    "partialUnderflowTest",
+    "underflowWithPlaintextTest",
+    "bufferOverflowTest",
+    "needUnwrapTest",
+    "needTaskTest",
+    "peerClosePhaseTest",
+    "engineSelectionTest"
+  ],
+  "mutants": [
+    {
+      "name": "engine",
+      "runs": [
+        "partialUnderflowTest",
+        "underflowWithPlaintextTest",
+        "bufferOverflowTest",
+        "needUnwrapTest",
+        "needTaskTest",
+        "peerClosePhaseTest"
+      ],
+      "edits": [
+        {
+          "before": "partialUnderflow: bool = all { canUnwrap, st' = { ...st, reentries: 0 } }",
+          "after": "partialUnderflow: bool = partialOk"
+        },
+        {
+          "before": "underflowWithPlaintext: bool = deliverPlaintext",
+          "after": "underflowWithPlaintext: bool = idle"
+        },
+        {
+          "before": "canUnwrap, failTls",
+          "after": "canUnwrap, idle"
+        },
+        {
+          "before": "needUnwrap: bool = deliverPlaintext",
+          "after": "needUnwrap: bool = st' = { ...st, reentries: 0, plaintext: st.plaintext + 1, sessionEstablished: true }"
+        },
+        {
+          "before": "needTask: bool = deliverPlaintext",
+          "after": "needTask: bool = st' = { ...st, reentries: 0, plaintext: st.plaintext + 1, sessionEstablished: true }"
+        },
+        {
+          "before": "if (st.outboundDone) COMPLETED else FLUSHING_OUTBOUND",
+          "after": "FLUSHING_OUTBOUND"
+        }
+      ]
+    },
+    {
+      "name": "bug_runs",
+      "runs": [
+        "bugCompleteBeforeFlushTest",
+        "bugCloseAfterPeerNotifyTest",
+        "bugCloseOutboundDroppingAcceptedTest",
+        "bugIgnoreCancelClosesOutboundTest",
+        "bugIgnoreCompleteClosesOutboundTest",
+        "bugTruncationBeforeHandshakeTest",
+        "bugCompleteWithPendingTruncationTest",
+        "bugReleaseBuffersTwiceTest",
+        "bugUnboundedUnwrapReentryTest"
+      ],
+      "edits": []
+    }
+  ]
+}
