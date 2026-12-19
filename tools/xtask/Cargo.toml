@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "quint-mbt-shards-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain"]
 resolver = "2"
 
 [package]
@@ -80,6 +80,7 @@ path = "src/bin/loc_badges.rs"
 coverage-badge-domain = { path = "coverage-badge-domain" }
 loc-badges-domain = { path = "loc-badges-domain" }
 quint-pr-specs-domain = { path = "quint-pr-specs-domain" }
+quint-mbt-shards-domain = { path = "quint-mbt-shards-domain" }
 serde_json = "1"
 
 [dev-dependencies]

@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/quint_mbt_shards.qnt",
+  "source": "tools/xtask/tests/quint_mbt_shards_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-mbt-shards-domain",
+  "target_files": [
+    "tools/xtask/quint-mbt-shards-domain/src/lib.rs",
+    "tools/xtask/src/bin/quint-mbt-shards.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "quint-mbt-shards-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_mbt_shards_mbt",
+  "test": "quint_mbt_shards_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/quint_mbt_shards.json",
+  "generator": "tools/xtask/examples/quint_mbt_shards_trace.rs"
+}

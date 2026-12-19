@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/quint_mbt_shards.qnt",
+  "main": "quint_mbt_shards",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 12,
+  "full_timeout_sec": 90
+}

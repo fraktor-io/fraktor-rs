@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/quint-mbt-shards-domain/src/*",
+    "tools/xtask/src/bin/quint-mbt-shards.rs",
+    "tools/xtask/specs/quint_mbt_shards.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/QuintMbtShards.lean",
+    "tools/lean/QuintMbtShards/*"
+  ],
+  "axioms_file": "QuintMbtShards/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/quint-mbt-shards-domain",
+    "start_from": "crate::owner,crate::place,crate::accepts,crate::runs_on",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "QuintMbtShards.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/QuintMbtShards/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/QuintMbtShards/Funs.lean"}
+    ]
+  }
+}

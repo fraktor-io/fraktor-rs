@@ -784,6 +784,10 @@ name = "quint-fixtures-domain"
 version = "0.1.0"
 
 [[package]]
+name = "quint-mbt-shards-domain"
+version = "0.1.0"
+
+[[package]]
 name = "quint-pr-specs-domain"
 version = "0.1.0"
 
@@ -1425,6 +1429,7 @@ dependencies = [
  "pr-signal-yaml",
  "quint-connect",
  "quint-fixtures-domain",
+ "quint-mbt-shards-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
  "selection-scope-domain",
