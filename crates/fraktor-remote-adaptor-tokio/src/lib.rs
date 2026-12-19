@@ -19,18 +19,16 @@
 #![deny(missing_docs, clippy::missing_errors_doc, clippy::doc_markdown)]
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
-mod bind_config;
-mod remote_clock;
-mod remote_timer;
-mod tcp_connection;
-mod tcp_listener;
-mod transport_error;
-mod transport_kind;
+pub mod tcp;
 
-pub use bind_config::TokioBindConfig;
-pub use remote_clock::TokioRemoteClock;
-pub use remote_timer::TokioRemoteTimer;
-pub use tcp_connection::TokioTcpConnection;
-pub use tcp_listener::TokioTcpListener;
-pub use transport_error::TokioTransportError;
-pub use transport_kind::TokioTransportKind;
+mod tokio_bind_config;
+mod tokio_remote_clock;
+mod tokio_remote_timer;
+mod tokio_transport_error;
+mod tokio_transport_kind;
+
+pub use tokio_bind_config::TokioBindConfig;
+pub use tokio_remote_clock::TokioRemoteClock;
+pub use tokio_remote_timer::TokioRemoteTimer;
+pub use tokio_transport_error::TokioTransportError;
+pub use tokio_transport_kind::TokioTransportKind;
