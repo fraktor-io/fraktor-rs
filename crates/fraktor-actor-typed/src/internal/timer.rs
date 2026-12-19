@@ -26,7 +26,7 @@ mod generation;
 mod intercept_decision;
 mod key_inner;
 mod msg;
-mod scheduler_impl;
+mod timer_scheduler_impl;
 
 pub(crate) use erased_timer_adapter::ErasedTimerAdapter;
 pub(crate) use erased_timer_payload::ErasedTimerPayload;
@@ -34,4 +34,4 @@ pub(crate) use generation::TimerGeneration;
 pub(crate) use intercept_decision::TimerInterceptDecision;
 pub(crate) use key_inner::TimerKeyInner;
 pub(crate) use msg::TimerMsg;
-pub use scheduler_impl::TimerSchedulerImpl;
+pub use timer_scheduler_impl::TimerSchedulerImpl;
