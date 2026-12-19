@@ -7,6 +7,9 @@
 //! spec's status and diagnostic, and `quint_fixtures_domain` must give the spec's verdict.
 //! The negative traces are the spec's mutants, and each replay names the step, the field
 //! and the two values that diverged.
+//!
+//! Quint 0.35.0 exits 0 on `--observation` only after printing `Observed complete`, so a
+//! fixed step that exits 0 without it is covered by the spec and Lean, not replayed here.
 use std::{
   fs,
   path::{Path, PathBuf},
@@ -177,6 +180,7 @@ fn assert_facts(root: &Path, case: &Case, index: usize) {
     .current_dir(root)
     .args(["run", "sample.qnt", "--backend=typescript", "--seed=0x1", "--max-steps=32"])
     .args(["--invariant=invariant", "--observation=complete", &format!("--step={step}"), "--out-itf=facts.json"])
+    .env_remove("FORCE_COLOR")
     .env("NO_COLOR", "1")
     .output()
     .unwrap();
