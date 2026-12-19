@@ -16,10 +16,11 @@
 
 //! Use standalone `AskPattern::ask` to request a typed reply from an actor from outside
 //! the actor system and handle both granted and rejected responses deterministically.
+//! Then send a request whose reply goes to `ActorSystem::ignore_ref` when the reply is not needed.
 //!
 //! Pekko v2.0.0 source is
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`
-//! (`#standalone-ask` and `#standalone-ask-fail-future`).
+//! (`#standalone-ask`, `#standalone-ask-fail-future`, and `#ignore-reply`).
 //!
 //! Run with `cargo run -p fraktor-examples --example typed_standalone_ask`.
 
@@ -32,7 +33,7 @@ use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemS
 use fraktor_actor_typed::pattern::AskPattern;
 use fraktor_examples::{
   run_example,
-  typed_standalone_ask::{cookie_fabric, CookieJarReply, GiveMeCookies},
+  typed_standalone_ask::{cookie_fabric, request_cookies_ignoring_reply, CookieJarReply, GiveMeCookies},
 };
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
 
@@ -52,6 +53,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
       | Err(error) => writeln!(out, "Boo! didn't get cookies: {error}")?,
     }
   }
+
+  request_cookies_ignoring_reply(&cookie_fabric, kit.system(), 3);
+  writeln!(out, "Asked for 3 cookies and ignored the reply")?;
 
   kit.shutdown_test_kit();
   Ok(())
