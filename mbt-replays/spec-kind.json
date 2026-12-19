@@ -22,7 +22,9 @@
     "spec-kind-interface-accepts-non-library",
     "spec-kind-undeclared-accepted",
     "spec-kind-understated-accepted",
-    "spec-kind-pair-accepted"
+    "spec-kind-pair-accepted",
+    "spec-kind-contract-invariant-accepted",
+    "spec-kind-contract-invariant-empty-accepted"
   ],
   "test": "spec_kind_replay"
 }

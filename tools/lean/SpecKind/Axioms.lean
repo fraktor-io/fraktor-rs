@@ -16,4 +16,10 @@ import SpecKind
 #print axioms spec_kind_domain.pair_verdict_loop_spec
 #print axioms spec_kind_domain.pair_verdict_spec
 #print axioms spec_kind_domain.one_own_variable_distinguishes
+#print axioms spec_kind_domain.contract_invariant_verdict_loop_spec
+#print axioms spec_kind_domain.contract_invariant_verdict_spec
+#print axioms spec_kind_domain.one_impl_variable_rejects_the_contract_invariant
+#print axioms spec_kind_domain.contract_invariant_scope_loop_spec
+#print axioms spec_kind_domain.contract_invariant_scope_spec
+#print axioms spec_kind_domain.empty_invariant_rejected
 #print axioms spec_kind_domain.hint_total

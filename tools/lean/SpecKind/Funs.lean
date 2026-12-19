@@ -62,6 +62,8 @@ def support_class
     | verdict.Verdict.KindUnderstated => ok package.Package.Other
     | verdict.Verdict.TestSupportMisdeclared => ok package.Package.Other
     | verdict.Verdict.PairUndistinguished => ok package.Package.Other
+    | verdict.Verdict.ContractInvariantReadsImpl => ok package.Package.Other
+    | verdict.Verdict.ContractInvariantEmpty => ok package.Package.Other
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
     Source: 'spec-kind-domain/src/lib.rs', lines 60:2-66:3
@@ -159,8 +161,67 @@ partial_fixpoint
 def pair_verdict (items : Slice seen.Seen) : Result verdict.Verdict := do
   pair_verdict_loop items verdict.Verdict.PairUndistinguished 0#usize
 
+/-- [spec_kind_domain::contract_invariant_verdict]: loop 0:
+    Source: 'spec-kind-domain/src/lib.rs', lines 115:2-121:3
+    Visibility: public -/
+@[rust_loop]
+def contract_invariant_verdict_loop
+  (items : Slice seen.Seen) (outcome : verdict.Verdict) (i : Std.Usize) :
+  Result verdict.Verdict
+  := do
+  let i1 := Slice.len items
+  if i < i1
+  then
+    let s ← Slice.index_usize items i
+    let outcome1 ←
+      match s with
+      | seen.Seen.Shared => ok verdict.Verdict.ContractInvariantReadsImpl
+      | seen.Seen.Own => ok outcome
+    let i2 ← i + 1#usize
+    contract_invariant_verdict_loop items outcome1 i2
+  else ok outcome
+partial_fixpoint
+
+/-- [spec_kind_domain::contract_invariant_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 112:0-123:1
+    Visibility: public -/
+@[reducible]
+def contract_invariant_verdict
+  (items : Slice seen.Seen) : Result verdict.Verdict := do
+  contract_invariant_verdict_loop items verdict.Verdict.Allowed 0#usize
+
+/-- [spec_kind_domain::contract_invariant_scope]: loop 0:
+    Source: 'spec-kind-domain/src/lib.rs', lines 130:2-136:3
+    Visibility: public -/
+@[rust_loop]
+def contract_invariant_scope_loop
+  (items : Slice seen.Seen) (outcome : verdict.Verdict) (i : Std.Usize) :
+  Result verdict.Verdict
+  := do
+  let i1 := Slice.len items
+  if i < i1
+  then
+    let s ← Slice.index_usize items i
+    let outcome1 ←
+      match s with
+      | seen.Seen.Shared => ok outcome
+      | seen.Seen.Own => ok verdict.Verdict.Allowed
+    let i2 ← i + 1#usize
+    contract_invariant_scope_loop items outcome1 i2
+  else ok outcome
+partial_fixpoint
+
+/-- [spec_kind_domain::contract_invariant_scope]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 127:0-138:1
+    Visibility: public -/
+@[reducible]
+def contract_invariant_scope
+  (items : Slice seen.Seen) : Result verdict.Verdict := do
+  contract_invariant_scope_loop items verdict.Verdict.ContractInvariantEmpty
+    0#usize
+
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 110:0-120:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 141:0-153:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -175,5 +236,9 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
     ok (some remedy.Remedy.KeepTestSupportApart)
   | verdict.Verdict.PairUndistinguished =>
     ok (some remedy.Remedy.SeparateObservations)
+  | verdict.Verdict.ContractInvariantReadsImpl =>
+    ok (some remedy.Remedy.InvariantOverContractState)
+  | verdict.Verdict.ContractInvariantEmpty =>
+    ok (some remedy.Remedy.ConstrainContractState)
 
 end spec_kind_domain

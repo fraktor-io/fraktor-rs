@@ -70,7 +70,8 @@ const CONTRACT: &str = "crates/lib-b/specs/c_contract.qnt";
 
 /// The body of a spec. The pair `c.qnt` and `c_contract.qnt` share `on` and an invariant named
 /// `bounded`; the impl spec has `held` and `mark` as state of its own, its invariant reads `depth`,
-/// and its replay compares `mark`. A merged dimension gives the contract all of them.
+/// and its replay compares `mark`. A merged dimension gives the contract all of them, and `leak`
+/// makes the contract's invariant read `held`.
 fn module_body(path: &str, merged: &BTreeSet<&str>) -> String {
   let has = |dimension: &str| merged.contains(dimension);
   match path {
@@ -78,8 +79,12 @@ fn module_body(path: &str, merged: &BTreeSet<&str>) -> String {
                <= 2\n  val invariant = bounded\n}\n"
       .to_owned(),
     | CONTRACT => {
-      let own = if has("state") { "  var held: bool\n  var mark: int\n" } else { "" };
-      let bound = if has("invariant") { "depth <= 2 and outcome <= 2" } else { "outcome <= 2" };
+      let held = if has("state") || has("leak") { "  var held: bool\n" } else { "" };
+      let mark = if has("state") { "  var mark: int\n" } else { "" };
+      let depth = if has("invariant") { "depth <= 2 and " } else { "" };
+      let leak = if has("leak") { " and held" } else { "" };
+      let bound = if has("empty") { "true".to_owned() } else { format!("{depth}outcome <= 2{leak}") };
+      let own = format!("{held}{mark}");
       format!(
         "module c_contract {{\n  var on: bool\n  var outcome: int\n  var depth: int\n{own}  val bounded = {bound}\n  val \
          invariant = bounded\n}}\n"
@@ -223,6 +228,18 @@ fn understated_accepted() {
 }
 
 #[test]
+fn contract_invariant_empty_accepted() {
+  let expected = divergence("pairTest", 13, "CONTRACT_INVARIANT_EMPTY crates/lib-b/specs/c_contract.qnt");
+  assert_eq!(replay("contract_invariant_empty_accepted"), Err(expected));
+}
+
+#[test]
+fn contract_invariant_accepted() {
+  let expected = divergence("pairTest", 9, "CONTRACT_INVARIANT_READS_IMPL crates/lib-b/specs/c_contract.qnt");
+  assert_eq!(replay("contract_invariant_accepted"), Err(expected));
+}
+
+#[test]
 fn pair_accepted() {
   let expected = divergence("pairTest", 5, "PAIR_UNDISTINGUISHED crates/lib-b/specs/c_contract.qnt");
   assert_eq!(replay("pair_accepted"), Err(expected));
@@ -237,6 +254,8 @@ fn code(verdict: Verdict) -> Option<&'static str> {
     | Verdict::KindUnderstated => Some("KIND_UNDERSTATED"),
     | Verdict::TestSupportMisdeclared => Some("TEST_SUPPORT_MISDECLARED"),
     | Verdict::PairUndistinguished => Some("PAIR_UNDISTINGUISHED"),
+    | Verdict::ContractInvariantReadsImpl => Some("CONTRACT_INVARIANT_READS_IMPL"),
+    | Verdict::ContractInvariantEmpty => Some("CONTRACT_INVARIANT_EMPTY"),
   }
 }
 
@@ -254,6 +273,8 @@ fn spec_kind_traces_cover_every_verdict() {
     Verdict::KindUndeclared,
     Verdict::KindUnderstated,
     Verdict::PairUndistinguished,
+    Verdict::ContractInvariantReadsImpl,
+    Verdict::ContractInvariantEmpty,
   ] {
     assert!(code(verdict).is_none_or(|label| reported.contains(label)), "{verdict:?} is never replayed");
   }
@@ -644,11 +665,22 @@ fn spec_kind_tells_pair_variables_apart_by_name() {
     stdout,
     "crates/lib-b/specs/c.qnt impl\n  c.qnt in-crate non-library:-\ncrates/lib-b/specs/c_contract.qnt interface\n  pair \
      crates/lib-b/specs/c.qnt state own:depth,held,mark shared:on\n  pair crates/lib-b/specs/c.qnt invariant own:depth \
-     shared:-\n  pair crates/lib-b/specs/c.qnt compared own:mark shared:on\n  c_contract.qnt external non-library:-\nspec-kind: ok (2 specs)\n"
+     shared:-\n  pair crates/lib-b/specs/c.qnt compared own:mark shared:on\n  pair crates/lib-b/specs/c.qnt \
+     contract-invariant own:sections shared:-\n  pair crates/lib-b/specs/c.qnt contract-scope own:sections shared:-\n  \
+     c_contract.qnt external non-library:-\nspec-kind: ok (2 specs)\n"
   );
 }
 
-/// Each dimension alone erases the distinction, and the report names it.
+fn reads_impl(names: &str) -> String {
+  format!(
+    "[CONTRACT_INVARIANT_READS_IMPL] {CONTRACT}: its invariant reads state variables of {IMPL}: {names}\n  fix: state \
+     the contract's invariant over what a user observes, with none of the impl spec's state variables; the \
+     mechanism's invariant belongs in the impl spec\n"
+  )
+}
+
+/// Each dimension alone erases the distinction, and the report names it. A contract invariant that
+/// reads the impl spec's variables is also reported on its own.
 #[test]
 fn spec_kind_names_each_undistinguished_dimension() {
   let rejected = |line: &str| {
@@ -659,37 +691,41 @@ fn spec_kind_names_each_undistinguished_dimension() {
     )
   };
   let separate = "  var outcome: int\n";
-  for (contract, state, line) in [
+  for (contract, state, expected) in [
     (
-      contract_module("  var held: bool\n  var depth: int\n  var mark: int\n", "outcome <= 2"),
+      contract_module("  var outcome: int\n  var held: bool\n  var depth: int\n  var mark: int\n", "outcome <= 2"),
       CONTRACT_STATE,
-      "state variable of its own; the contract observes every one: depth, held, mark, on",
+      rejected("state variable of its own; the contract observes every one: depth, held, mark, on"),
     ),
     (
       contract_module("  var outcome: int\n  var depth: int\n", "depth <= 2"),
       CONTRACT_STATE,
-      "variable its invariant reads of its own; the contract observes every one: depth",
+      rejected("variable its invariant reads of its own; the contract observes every one: depth")
+        + &reads_impl("depth"),
     ),
     (
       contract_module(separate, "outcome <= 2"),
       "#[derive(Deserialize)]\nstruct S {\n  on: bool,\n  mark: i64,\n}\n",
-      "field its positive replays compare of its own; the contract observes every one: mark, on",
+      rejected("field its positive replays compare of its own; the contract observes every one: mark, on"),
     ),
+    (contract_module("  var outcome: int\n  var held: bool\n", "held and on"), CONTRACT_STATE, reads_impl("held, on")),
   ] {
     let (code, _, stderr) = run_pair(&contract, state);
-    assert_eq!((code, stderr), (Some(1), rejected(line)), "{contract}");
+    assert_eq!((code, stderr), (Some(1), expected), "{contract}");
   }
 }
 
-/// Sharing some of the impl spec's variables is allowed while it keeps one of its own in every
-/// dimension: the rule cannot tell a leaked variable from a rollback check such as `on` without a
-/// list, and it keeps none.
+/// The limit names alone cannot close (docs/design/spec-kind.md section 3.4): a contract that
+/// leaks some of the impl spec's variables into its state and compared fields, but not into its
+/// invariant, passes while the impl spec keeps one of its own in every dimension. Review checks it.
 #[test]
-fn spec_kind_admits_a_pair_that_shares_part_of_the_mechanism() {
-  let contract = contract_module("  var held: bool\n  var depth: int\n", "held or on");
-  let (code, stdout, stderr) = run_pair(&contract, CONTRACT_STATE);
+fn spec_kind_admits_a_leak_outside_the_contract_invariant() {
+  let contract = contract_module("  var outcome: int\n  var held: bool\n  var depth: int\n", "outcome <= 2");
+  let state = "#[derive(Deserialize)]\nstruct S {\n  on: bool,\n  outcome: i64,\n  held: bool,\n}\n";
+  let (code, stdout, stderr) = run_pair(&contract, state);
   assert_eq!((code, stderr.as_str()), (Some(0), ""));
   assert!(stdout.contains("state own:mark shared:depth,held,on\n"), "{stdout}");
+  assert!(stdout.contains("contract-invariant own:outcome shared:-\n"), "{stdout}");
 }
 
 /// What the pair reader cannot read is an input error, not a pass.
@@ -757,5 +793,25 @@ fn spec_kind_follows_a_definition_called_after_a_dot() {
        every one: depth\n"
     )),
     "{stderr}"
+  );
+}
+
+/// The contract's invariant may not read a state variable of the impl spec even when the contract
+/// does not declare it, and an invariant that reads none of the contract's state variables, such as
+/// `true`, constrains nothing.
+#[test]
+fn spec_kind_rejects_an_undeclared_read_and_an_empty_contract_invariant() {
+  let (code, _, stderr) = run_pair(&contract_module("  var outcome: int\n", "outcome <= 2 and held"), CONTRACT_STATE);
+  assert_eq!((code, stderr), (Some(1), reads_impl("held")));
+  let (code, stdout, stderr) = run_pair(&contract_module("  var outcome: int\n", "true"), CONTRACT_STATE);
+  assert_eq!(code, Some(1));
+  assert!(stdout.contains("  pair crates/lib-b/specs/c.qnt contract-scope own:- shared:-\n"), "{stdout}");
+  assert_eq!(
+    stderr,
+    format!(
+      "[CONTRACT_INVARIANT_EMPTY] {CONTRACT}: its invariant reads none of its state variables, so it constrains \
+       nothing\n  fix: state the contract's invariant over its own state variables, what a user observes; an invariant \
+       that reads none of them, such as `true`, checks nothing\n"
+    )
   );
 }

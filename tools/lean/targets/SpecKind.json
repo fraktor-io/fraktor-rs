@@ -11,7 +11,7 @@
   "axioms_file": "SpecKind/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/spec-kind-domain",
-    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::support_verdict,crate::support_class,crate::pair_verdict,crate::hint",
+    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::support_verdict,crate::support_class,crate::pair_verdict,crate::contract_invariant_verdict,crate::contract_invariant_scope,crate::hint",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "SpecKind.llbc",
