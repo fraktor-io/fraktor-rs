@@ -39291,7 +39291,6 @@ nodes:
     class: PubSubSpec
     test_cases_approx: 2
   status: red
-  verified_against: v2.0.0
   triage:
     kind: pending
     reason: "Both PubSubSpec cases are ported. Runtime verification is pending (#260)."
