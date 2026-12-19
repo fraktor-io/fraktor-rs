@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: Apache-2.0
-# receive_timeout の結び（#2084）。読むのは tools/requirements-trace/requirements_trace.py。
-# classic の receive_timeout.qnt と typed の typed_receive_timeout.qnt（#2625）を持つため、
-# シンボル名は <spec stem>::<symbol> で修飾する。
-# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+# Links for receive_timeout (#2084). Read by tools/requirements-trace/requirements_trace.py.
+# This domain covers receive_timeout.qnt (classic) and typed_receive_timeout.qnt (typed, #2625), so
+# symbol names are qualified as <spec stem>::<symbol>.
+# Scenario-to-EARS links are authoritative in the scenarios.feature tags and are not written here.
 domain: receive_timeout
 domain_code: RT
 quint:
@@ -55,7 +55,7 @@ scenarios:
     quint_runs: [receive_timeout::notInfluencingDoesNotRearmFiredTest]
     quint_invariants: [receive_timeout::notInfluencingKeepsDeadline]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processNotInfluencing, receive_timeout::processReceiveTimeout]
-    mbt_excluded_reason: receive_timeout_mbt のランダム探索と mbt-replays/receive-timeout-mutants.json の not-influencing-cancels が見る。単独の正の再生登録は無い
+    mbt_excluded_reason: Observed by the random exploration in receive_timeout_mbt and not-influencing-cancels in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_not_influence_messages
       - crates/fraktor-actor/tests/receive_timeout_spec.rs::gets_timeout_while_receiving_only_not_influence_messages
@@ -67,7 +67,7 @@ scenarios:
     quint_runs: [receive_timeout::deadlineHasNoSenderTest]
     quint_invariants: [receive_timeout::oneMessagePerFiring, receive_timeout::receiveTimeoutHasNoSender]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes]
-    mbt_excluded_reason: receive_timeout_sender_mbt と mbt-replays/receive-timeout-mutants.json の self-sender / keeps-the-deadline が見る。単独の正の再生登録は無い
+    mbt_excluded_reason: Observed by receive_timeout_sender_mbt and self-sender / keeps-the-deadline in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::receive_timeout_has_no_sender_and_a_reply_to_it_is_a_dead_letter
     pekko_sources:
@@ -77,14 +77,14 @@ scenarios:
     quint_runs: [receive_timeout::firedIsDeliveredAfterTurnOffTest]
     quint_invariants: [receive_timeout::firedAreDeliveredOrQueued, receive_timeout::liveActorDropsNothing]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
-    mbt_excluded_reason: receive_timeout_mbt と mbt-replays/receive-timeout-mutants.json の discards-after-turn-off が見る。単独の正の再生登録は無い
+    mbt_excluded_reason: Observed by receive_timeout_mbt and discards-after-turn-off in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:56-78
   SCN-RT-006:
     quint_runs: [receive_timeout::twoDeliveriesAreAllowedTest]
     quint_invariants: [receive_timeout::setTimeoutMatchesTask, receive_timeout::oneMessagePerFiring, receive_timeout::firedAreDeliveredOrQueued]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
-    mbt_excluded_reason: quint test と receive_timeout_mbt のランダム探索が見る
+    mbt_excluded_reason: Observed by quint test and the random exploration in receive_timeout_mbt
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-78
   SCN-RT-007:
@@ -101,14 +101,14 @@ scenarios:
     quint_runs: [receive_timeout::restartKeepsTheSettingTest, receive_timeout::restartKeepsTheRecordTest]
     quint_invariants: [receive_timeout::scheduledOnlyWhenFinite, receive_timeout::firedAreDeliveredOrQueued, receive_timeout::unarmedHasNoState]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::deadlineComes, receive_timeout::restart, receive_timeout::processInfluencing]
-    mbt_excluded_reason: receive_timeout_record_mbt（restartKeepsTheRecordTest）と mbt-replays/receive-timeout-mutants.json の restart-forgets-the-record が見る。単独の正の再生登録は無い
+    mbt_excluded_reason: Observed by receive_timeout_record_mbt (restartKeepsTheRecordTest) and restart-forgets-the-record in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:287-291
   SCN-RT-009:
     quint_runs: [receive_timeout::childStopKeepsDeadlineTest]
     quint_invariants: [receive_timeout::childTerminatedKeepsTask]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated]
-    mbt_excluded_reason: receive_timeout_child_stop_mbt と mbt-replays/receive-timeout-mutants.json の hook-checks-rearm が見る
+    mbt_excluded_reason: Observed by receive_timeout_child_stop_mbt and hook-checks-rearm in mbt-replays/receive-timeout-mutants.json
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::child_stop_keeps_the_parent_deadline_with_a_child_terminated_hook
     pekko_sources:
@@ -117,7 +117,7 @@ scenarios:
     quint_runs: [receive_timeout::hookTurnOffKeepsDeadlineTest, receive_timeout::hookTurnOffStillFiresTest]
     quint_invariants: [receive_timeout::childTerminatedKeepsTask, receive_timeout::scheduledOnlyWhenFinite, receive_timeout::firedAreDeliveredOrQueued]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated, receive_timeout::deadlineComes, receive_timeout::processReceiveTimeout]
-    mbt_excluded_reason: receive_timeout_child_stop_mbt と mbt-replays/receive-timeout-mutants.json の hook-checks-cancel が見る
+    mbt_excluded_reason: Observed by receive_timeout_child_stop_mbt and hook-checks-cancel in mbt-replays/receive-timeout-mutants.json
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::timeout_turned_off_in_a_child_terminated_hook_still_fires_the_scheduled_deadline
     pekko_sources:
@@ -127,7 +127,7 @@ scenarios:
     quint_runs: [receive_timeout::hookSetIsScheduledByTheNextMessageTest, receive_timeout::hookSetIsScheduledByANotInfluencingMessageTest, receive_timeout::hookTurnOffIsCancelledByANotInfluencingMessageTest]
     quint_invariants: [receive_timeout::childTerminatedKeepsTask, receive_timeout::scheduledOnlyWhenFinite]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::childTerminated, receive_timeout::processNotInfluencing]
-    mbt_excluded_reason: quint test と receive_timeout_mbt のランダム探索が見る
+    mbt_excluded_reason: Observed by quint test and the random exploration in receive_timeout_mbt
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::timeout_set_in_a_child_terminated_hook_is_scheduled_by_the_next_message
     pekko_sources:
@@ -137,7 +137,7 @@ scenarios:
     quint_runs: [receive_timeout::poisonPillAtZeroTimeoutTest]
     quint_invariants: [receive_timeout::poisonPillDropsBothZeroTimeouts]
     quint_actions: [receive_timeout::poisonPillAtZeroTimeout]
-    mbt_excluded_reason: receive_timeout_zero_poison_pill_mbt と mbt-replays/receive-timeout-mutants.json の poison-pill-drops-one-timeout / both-timeouts-before-poison-pill が見る
+    mbt_excluded_reason: Observed by receive_timeout_zero_poison_pill_mbt and poison-pill-drops-one-timeout / both-timeouts-before-poison-pill in mbt-replays/receive-timeout-mutants.json
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::poison_pill_fires_the_due_receive_timeout_into_dead_letters
     pekko_sources:
@@ -148,7 +148,7 @@ scenarios:
     quint_runs: [receive_timeout::fsmWithZeroTimeoutsTest]
     quint_invariants: [receive_timeout::fsmStartupStateTimeoutFirst]
     quint_actions: [receive_timeout::fsmWithZeroTimeouts]
-    mbt_excluded_reason: receive_timeout_zero_fsm_mbt と mbt-replays/receive-timeout-mutants.json の fsm-loses-state-timeout が見る
+    mbt_excluded_reason: Observed by receive_timeout_zero_fsm_mbt and fsm-loses-state-timeout in mbt-replays/receive-timeout-mutants.json
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_lifecycle_test.rs::zero_state_timeout_arrives_before_a_zero_receive_timeout_set_at_start
     pekko_sources:
@@ -159,7 +159,7 @@ scenarios:
     quint_runs: [receive_timeout::notInfluencingSetReschedulesTest, receive_timeout::firstSetInNotInfluencingTest]
     quint_invariants: [receive_timeout::setTimeoutMatchesTask, receive_timeout::unarmedHasNoState]
     quint_actions: [receive_timeout::setTimeout, receive_timeout::setTimeoutNotInfluencing]
-    mbt_excluded_reason: receive_timeout_record_mbt（notInfluencingSetReschedulesTest・firstSetInNotInfluencingTest）と mbt-replays/receive-timeout-mutants.json の not-influencing-set-ignores-the-version が見る。単独の正の再生登録は無い
+    mbt_excluded_reason: Observed by receive_timeout_record_mbt (notInfluencingSetReschedulesTest and firstSetInNotInfluencingTest) and not-influencing-set-ignores-the-version in mbt-replays/receive-timeout-mutants.json. There is no standalone positive replay registration
     rust_tests:
       - crates/fraktor-actor/tests/receive_timeout_spec.rs::can_turn_on_timeout_in_not_influence_handler
     pekko_sources:
@@ -293,7 +293,7 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:287-291
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:330-341
 
-# 壊した版で不変条件が破れる run。シナリオにせず EARS に直接結ぶ。
+# Runs in which a mutated version breaks an invariant. They are linked directly to EARS rather than to scenarios.
 negative_control_runs:
   receive_timeout::bugHookReschedulesTest:
     ears_ids: [EARS-RT-010]
@@ -330,7 +330,7 @@ negative_control_runs:
   receive_timeout::bugFiresTheCurrentDeadlineTwiceTest:
     ears_ids: [EARS-RT-005]
     breaks: [receive_timeout::oneMessagePerFiring]
-    mbt_excluded_reason: 壊れたモード（同期限の二重発火）。quint test が破れを見る
+    mbt_excluded_reason: Mutant mode (double firing of the same deadline). quint test catches the violation
   receive_timeout::bugInfluencingKeepsTheDeadlineTest:
     ears_ids: [EARS-RT-003]
     breaks: [receive_timeout::influencingReschedules]
@@ -389,28 +389,28 @@ negative_control_runs:
     mbt_replays: [mbt-replays/receive-timeout-mutants.json]
   typed_receive_timeout::setRacingDeadlineTest:
     ears_ids: [EARS-RT-013]
-    # reads_message_at_firing の変異が deadlineRacing で発散する（期限の時点の通知を渡す）。
+    # The reads_message_at_firing mutation diverges in deadlineRacing (it passes the notification from the moment the deadline fires).
     breaks: [typed_receive_timeout::handsTheMessageKeptWhenHandled]
     mbt_replays: [mbt-replays/typed-receive-timeout-reads-message-at-firing.json]
   typed_receive_timeout::cancelRacingDeadlineTest:
     ears_ids: [EARS-RT-014]
-    # cancel_keeps_message の変異が deadlineRacing で発散する（解除が通知を残す）。
+    # The cancel_keeps_message mutation diverges in deadlineRacing (cancellation keeps the notification).
     breaks: [typed_receive_timeout::cancelledDeliversNothing]
     mbt_replays: [mbt-replays/typed-receive-timeout-cancel-keeps-message.json]
   typed_receive_timeout::cancelFromHandlerTest:
     ears_ids: [EARS-RT-014]
-    # handler_cancel_ignored の変異が staleTimeout で発散する（処理の中の解除を無視する）。
+    # The handler_cancel_ignored mutation diverges in staleTimeout (it ignores cancellation within processing).
     breaks: [typed_receive_timeout::cancelFromHandlerKeepsNothing]
     mbt_replays: [mbt-replays/typed-receive-timeout-handler-cancel-ignored.json]
   typed_receive_timeout::stopRacingDeadlineTest:
     ears_ids: [EARS-RT-015]
-    # stopped_takes_queued の変異が deadlineRacing で発散する（停止のあとに受け取る）。
+    # The stopped_takes_queued mutation diverges in deadlineRacing (it receives after stop).
     breaks: [typed_receive_timeout::stoppedDeliversNothing]
     mbt_replays: [mbt-replays/typed-receive-timeout-stopped-takes-queued.json]
 
-# 原典のケース（ReceiveTimeoutSpec.scala の全 15 件、CancelReceiveTimeoutSpec.scala の全 1 件、
-# ActorContextSpec.scala の受信タイムアウトの 2 件）。台帳のノードの id とケース名で名指しする。
-# ActorContextSpec のほかのケースは受信タイムアウトの領域ではないため、ノードは ledger.nodes に載せない。
+# Source cases (all 15 in ReceiveTimeoutSpec.scala, the 1 case in CancelReceiveTimeoutSpec.scala,
+# and the 2 receive timeout cases in ActorContextSpec.scala). They are identified by ledger node id and case name.
+# Other ActorContextSpec cases are not in the receive timeout domain, so the node is not included in ledger.nodes.
 source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala
     case: classify messages that do not influence the timeout
