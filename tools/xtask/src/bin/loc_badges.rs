@@ -6,7 +6,7 @@
 //! Any malformed input exits 1 before either file is written.
 use loc_badges_domain::{abbreviate, category, step, Category, Scale, Scope, Segment};
 use serde_json::{Map, Value};
-use std::{env, fs, io::ErrorKind, path::Path, process::ExitCode};
+use std::{env, fs, io::{ErrorKind, Write}, path::Path, process::ExitCode};
 
 /// Indexed by `Category as usize`.
 const LABELS: [&str; 7] = [
@@ -85,7 +85,7 @@ fn tally(rust: &Value) -> Result<[(u64, u64); 7], String> {
 }
 
 fn render(source: &Path, out: &Path) -> Result<String, String> {
-  if !out.is_dir() {
+  if out.exists() && !out.is_dir() {
     return Err(format!("{} is not a directory", out.display()));
   }
   let text = fs::read_to_string(source).map_err(|err| match err.kind() {
@@ -104,6 +104,7 @@ fn render(source: &Path, out: &Path) -> Result<String, String> {
     return Err(format!("Rust.code is {rust} but its reports sum to {classified}"));
   }
   let product = rows[Category::Product as usize].1;
+  fs::create_dir_all(out).map_err(|err| format!("cannot create {}: {err}", out.display()))?;
   fs::write(out.join("loc.json"), badge("lines of code", total, "blue")).map_err(|err| err.to_string())?;
   fs::write(out.join("loc-rust.json"), badge("Rust lines of product code", product, "orange"))
     .map_err(|err| err.to_string())?;
@@ -128,9 +129,24 @@ fn main() -> ExitCode {
     return ExitCode::from(2);
   };
   match render(Path::new(source), Path::new(out)) {
-    | Ok(summary) => {
-      print!("{summary}");
-      ExitCode::SUCCESS
+    | Ok(summary) => match env::var("GITHUB_STEP_SUMMARY") {
+      | Ok(path) if !path.is_empty() => match fs::OpenOptions::new().append(true).create(true).open(&path) {
+        | Ok(mut file) => match file.write_all(summary.as_bytes()) {
+          | Ok(()) => ExitCode::SUCCESS,
+          | Err(err) => {
+            eprintln!("loc-badges: cannot write {path}: {err}");
+            ExitCode::FAILURE
+          },
+        },
+        | Err(err) => {
+          eprintln!("loc-badges: cannot open {path}: {err}");
+          ExitCode::FAILURE
+        },
+      },
+      | _ => {
+        print!("{summary}");
+        ExitCode::SUCCESS
+      },
     },
     | Err(err) => {
       eprintln!("loc-badges: {err}");

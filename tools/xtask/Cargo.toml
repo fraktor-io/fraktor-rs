@@ -76,6 +76,10 @@ path = "xtask/tests/quint_shards_balance_mbt.rs"
 name = "loc-badges"
 path = "src/bin/loc_badges.rs"
 
+[[bin]]
+name = "line-count"
+path = "src/bin/line_count.rs"
+
 [dependencies]
 coverage-badge-domain = { path = "coverage-badge-domain" }
 loc-badges-domain = { path = "loc-badges-domain" }

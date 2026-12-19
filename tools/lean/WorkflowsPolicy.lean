@@ -36,10 +36,10 @@ theorem unreadable_diff_runs (changed : Bool) :
   rw [workflow_selection]
   cases changed <;> rfl
 
-theorem fixed_makers_task (fields skipCore rootOnly cargo args : Bool) :
-    makers.makefile_fault fields skipCore rootOnly cargo args = ok none ↔
+theorem fixed_cargo_make_task (fields skipCore rootOnly cargo args : Bool) :
+    cargo_make.makefile_fault fields skipCore rootOnly cargo args = ok none ↔
       fields = true ∧ skipCore = true ∧ rootOnly = true ∧ cargo = true ∧ args = true := by
-  cases fields <;> cases skipCore <;> cases rootOnly <;> cases cargo <;> cases args <;> simp [makers.makefile_fault]
+  cases fields <;> cases skipCore <;> cases rootOnly <;> cases cargo <;> cases args <;> simp [cargo_make.makefile_fault]
 
 /-- `main_push_fault` names the first missing property, in this order, and accepts only when all hold (#1217). -/
 theorem main_push_fault_order (c : MainPushConcurrency) :

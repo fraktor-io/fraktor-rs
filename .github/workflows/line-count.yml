@@ -50,47 +50,11 @@ jobs:
           printf '%s\n' "$bin_dir" >> "$GITHUB_PATH"
           "$bin_dir/tokei" --version
 
+      - uses: ./.github/actions/cargo-make
       - name: Count lines and write step summary
-        shell: bash
-        run: |
-          set -euo pipefail
-          loc_json="$RUNNER_TEMP/loc.json"
-          # Respect .gitignore and exclude non-source lockfiles.
-          tokei \
-            --exclude Cargo.lock \
-            --exclude package-lock.json \
-            --exclude uv.lock \
-            --output json > "$loc_json"
-          jq -e '.Total.code > 0' "$loc_json" > /dev/null
-
-          # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
-          {
-            printf '## Line Count Report (`tokei`)\n\n'
-            printf -- '- Commit: `%s` (`%s`)\n' "$GITHUB_SHA" "$GITHUB_REF_NAME"
-            printf -- '- Tool: `%s`\n' "$(tokei --version)"
-            printf -- '- Exclusions: `.gitignore`, `Cargo.lock`, `package-lock.json`, `uv.lock`\n\n'
-            printf '| Language | Files | Lines | Code | Comments | Blanks |\n'
-            printf '|---|---:|---:|---:|---:|---:|\n'
-            jq -r '
-              def blob_sum(f): (f // 0) + ([.blobs[]? | blob_sum(f)] | add // 0);
-              [to_entries[] | select(.key != "Total") |
-                (.value.code + ([.value.children[]?[]?.stats | blob_sum(.code)] | add // 0)) as $c |
-                (.value.comments + ([.value.children[]?[]?.stats | blob_sum(.comments)] | add // 0)) as $m |
-                (.value.blanks + ([.value.children[]?[]?.stats | blob_sum(.blanks)] | add // 0)) as $b |
-                {
-                  lang: .key,
-                  files: (.value.reports | length),
-                  code: $c,
-                  comments: $m,
-                  blanks: $b,
-                  lines: ($c + $m + $b)
-                }
-              ]
-              | sort_by(-.lines, .lang)
-              | (map("| \(.lang) | \(.files) | \(.lines) | \(.code) | \(.comments) | \(.blanks) |")[]),
-                ("| **Total** | **\(map(.files) | add // 0)** | **\(map(.lines) | add // 0)** | **\(map(.code) | add // 0)** | **\(map(.comments) | add // 0)** | **\(map(.blanks) | add // 0)** |")
-            ' "$loc_json"
-          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+        run: makers ci-line-count
 
       - name: Upload loc.json artifact
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
@@ -120,12 +84,11 @@ jobs:
           name: line-count-loc-json
           path: ${{ runner.temp }}/tokei
 
+      - uses: ./.github/actions/cargo-make
       - name: Render badges
-        shell: bash
-        run: |
-          set -euo pipefail
-          mkdir "$RUNNER_TEMP/badges"
-          cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin loc-badges -- "$RUNNER_TEMP/tokei/loc.json" "$RUNNER_TEMP/badges" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+        run: makers ci-line-count-badges
 
       - name: Publish badges branch
         shell: bash

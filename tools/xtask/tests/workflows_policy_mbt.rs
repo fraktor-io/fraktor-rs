@@ -16,6 +16,7 @@ const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
 // A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
 const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
+const LINE_COUNT: &str = include_str!("../../../.github/workflows/line-count.yml");
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
@@ -79,7 +80,7 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
   match case {
     | "make-script" => {
       mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
-      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download task"
+      "Makefile.toml: expected only the reviewed config and tasks"
     },
     | "make-core" => {
       mutate(makefile, "skip_core_tasks = true", "skip_core_tasks = false");
@@ -216,6 +217,7 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
+  fs::write(root.join(".github/workflows/line-count.yml"), LINE_COUNT).unwrap();
   #[cfg(unix)]
   symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
   let result = cmd.output().unwrap();

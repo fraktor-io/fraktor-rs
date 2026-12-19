@@ -2823,7 +2823,10 @@ class LineCountWorkflowTests(unittest.TestCase):
         uses_steps = [step for job in self.workflow["jobs"].values() for step in job["steps"] if "uses" in step]
         self.assertGreaterEqual(len(uses_steps), 4)
         for step in uses_steps:
-            self.assertRegex(step["uses"], sha_pin)
+            if step["uses"].startswith("./"):
+                self.assertEqual(step["uses"], "./.github/actions/cargo-make")
+            else:
+                self.assertRegex(step["uses"], sha_pin)
             if step["uses"].startswith("actions/checkout@"):
                 self.assertIs(step.get("with", {}).get("persist-credentials"), False)
         env = self.workflow["env"]
@@ -2832,8 +2835,9 @@ class LineCountWorkflowTests(unittest.TestCase):
         install_step = next(s for s in self.job["steps"] if s.get("name") == "Install pinned tokei binary")
         self.assertIn("sha256sum -c -", install_step["run"])
 
-    def test_summary_script_renders_markdown_table_including_embedded_blobs(self):
+    def test_line_count_task_renders_markdown_table_including_embedded_blobs(self):
         step = next(s for s in self.job["steps"] if s.get("name") == "Count lines and write step summary")
+        self.assertEqual(step["run"], "makers ci-line-count")
         sample = {
             "Rust": {
                 "blanks": 2,
@@ -2879,7 +2883,18 @@ class LineCountWorkflowTests(unittest.TestCase):
                 "GITHUB_REF_NAME": "main",
             }
             res = subprocess.run(
-                ["bash", "-c", step["run"]],
+                [
+                    "cargo",
+                    "run",
+                    "--locked",
+                    "--manifest-path",
+                    "tools/xtask/Cargo.toml",
+                    "--bin",
+                    "line-count",
+                    "--",
+                    str(root / "loc.json"),
+                ],
+                cwd=ROOT,
                 env=env,
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
@@ -2887,6 +2902,7 @@ class LineCountWorkflowTests(unittest.TestCase):
                 check=False,
             )
             self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+            self.assertTrue((root / "loc.json").is_file())
             text = summary.read_text(encoding="utf-8")
             self.assertIn("| Rust | 1 | 23 | 12 | 8 | 3 |", text)
             self.assertIn("| **Total** | **1** | **23** | **12** | **8** | **3** |", text)
@@ -2921,8 +2937,8 @@ class LineCountWorkflowTests(unittest.TestCase):
         return next(s for s in self.publish["steps"] if s.get("name") == "Render badges")
 
     def test_badges_are_rendered_in_a_step_without_the_token(self):
-        self.assertNotIn("env", self.render_step())
-        self.assertIn("--bin loc-badges", self.render_step()["run"])
+        self.assertEqual(self.render_step()["env"], {"CARGO_MAKE_DISABLE_UPDATE_CHECK": "true"})
+        self.assertEqual(self.render_step()["run"], "makers ci-line-count-badges")
         self.assertNotIn("loc-badges", self.publish_step()["run"])
 
     def test_askpass_helper_answers_username_and_password_from_the_environment(self):
@@ -2946,7 +2962,10 @@ class LineCountWorkflowTests(unittest.TestCase):
     def test_token_reaches_git_only_through_askpass(self):
         step = self.publish_step()
         self.assertEqual(step["env"], {"BADGES_TOKEN": "${{ github.token }}"})
-        self.assertEqual([s["name"] for s in self.publish["steps"] if "env" in s], ["Publish badges branch"])
+        self.assertEqual(
+            [s["name"] for s in self.publish["steps"] if "BADGES_TOKEN" in (s.get("env") or {})],
+            ["Publish badges branch"],
+        )
         run = step["run"]
         self.assertNotIn("${{", run)
         self.assertNotIn("x-access-token:", run)
@@ -3000,19 +3019,37 @@ class LineCountWorkflowTests(unittest.TestCase):
             "GITHUB_SHA": sha,
         }
         shutil.rmtree(root / "badges", ignore_errors=True)
-        steps = [(self.render_step(), {}), (self.publish_step(), {"BADGES_TOKEN": TOKEN})]
-        for step, step_env in steps:
-            res = subprocess.run(
-                ["bash", "-c", step["run"]],
-                cwd=ROOT,
-                env={**env, **step_env},
-                stdin=subprocess.DEVNULL,
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-            if res.returncode != 0:
-                return res
+        res = subprocess.run(
+            [
+                "cargo",
+                "run",
+                "--locked",
+                "--manifest-path",
+                "tools/xtask/Cargo.toml",
+                "--bin",
+                "loc-badges",
+                "--",
+                str(root / "tokei" / "loc.json"),
+                str(root / "badges"),
+            ],
+            cwd=ROOT,
+            env={**env, "CARGO_MAKE_DISABLE_UPDATE_CHECK": "true"},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode != 0:
+            return res
+        res = subprocess.run(
+            ["bash", "-c", self.publish_step()["run"]],
+            cwd=ROOT,
+            env={**env, "BADGES_TOKEN": TOKEN},
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            check=False,
+        )
         argv = (root / "git-argv.log").read_text(encoding="utf-8")
         self.assertNotIn(TOKEN, argv + res.stdout + res.stderr)
         return res

@@ -119,8 +119,14 @@ fn rejects_bad_arguments_and_missing_paths() {
   assert!(String::from_utf8_lossy(&missing.stderr).contains("cannot read"));
   let source = dir.path().join("tokei.json");
   fs::write(&source, tokei(json!(1), json!(0), json!([])).to_string()).unwrap();
-  let absent =
-    Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(dir.path().join("x/y")).output().unwrap();
-  assert_eq!(absent.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&absent.stderr).contains("not a directory"));
+  let nested = dir.path().join("x/y");
+  let created = Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(&nested).output().unwrap();
+  assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
+  assert!(nested.join("loc.json").is_file());
+  let file = dir.path().join("not-a-directory");
+  fs::write(&file, "x").unwrap();
+  let rejected =
+    Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(&file).output().unwrap();
+  assert_eq!(rejected.status.code(), Some(1));
+  assert!(String::from_utf8_lossy(&rejected.stderr).contains("not a directory"));
 }

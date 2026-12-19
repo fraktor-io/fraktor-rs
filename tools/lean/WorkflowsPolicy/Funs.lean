@@ -21,6 +21,36 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_make::makefile_fault]:
+    Source: 'workflows-domain/src/cargo_make.rs', lines 112:0-127:1
+    Visibility: public -/
+def cargo_make.makefile_fault
+  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
+  (args : Bool) :
+  Result (Option cargo_make.MakefileFault)
+  := do
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || fields)))))
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || skip_core)))))
+  if fields
+  then
+    if skip_core
+    then
+      if root_only
+      then
+        if cargo
+        then
+          if args
+          then massert root_only
+               massert cargo
+               ok none
+          else ok (some cargo_make.MakefileFault.Arguments)
+        else ok (some cargo_make.MakefileFault.Command)
+      else ok (some cargo_make.MakefileFault.Workspace)
+    else ok (some cargo_make.MakefileFault.CoreTasks)
+  else ok (some cargo_make.MakefileFault.Fields)
+
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
     Visibility: public -/
@@ -167,36 +197,6 @@ def main_cadence_fault
       then ok none
       else ok (some MainCadenceFault.SmokeGrown)
     else ok (some MainCadenceFault.NoHourlySchedule)
-
-/-- [workflows_domain::makers::makefile_fault]:
-    Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
-    Visibility: public -/
-def makers.makefile_fault
-  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
-  (args : Bool) :
-  Result (Option makers.MakefileFault)
-  := do
-  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
-    ((¬ args) || fields)))))
-  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
-    ((¬ args) || skip_core)))))
-  if fields
-  then
-    if skip_core
-    then
-      if root_only
-      then
-        if cargo
-        then
-          if args
-          then massert root_only
-               massert cargo
-               ok none
-          else ok (some makers.MakefileFault.Arguments)
-        else ok (some makers.MakefileFault.Command)
-      else ok (some makers.MakefileFault.Workspace)
-    else ok (some makers.MakefileFault.CoreTasks)
-  else ok (some makers.MakefileFault.Fields)
 
 /-- [workflows_domain::mbt_gate::is_call]:
     Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/
