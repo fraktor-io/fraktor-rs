@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use pr_readiness_domain::{combine, counts, gate, required, state, Core, Count, Job, Run, Status, Suite, Threads, Workflow};
+use pr_readiness_domain::{
+  combine, counts, gate, required, state, Core, Count, Job, Run, Status, Suite, Threads, Workflow,
+};
 
 #[test]
 fn unknown_without_blockers_stays_pending() {
