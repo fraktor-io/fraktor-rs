@@ -228,30 +228,32 @@ pub fn reach(root: &Path, source: &str) -> Result<Reach, String> {
     found.roots.extend(scanned.roots);
     found.segments.extend(scanned.segments);
     for decl in &scanned.modules {
-      if let Some(next) = candidates(&file, crate_root, decl).into_iter().find(|path| root.join(path).is_file()) {
-        queue.push((next, false));
+      for path in candidates(&file, crate_root, decl) {
+        if super::paths::is_file(&root.join(&path))? {
+          queue.push((path, false));
+          break;
+        }
       }
     }
   }
   Ok(found)
 }
 
-fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) {
-  let Ok(entries) = fs::read_dir(directory) else { return };
-  for entry in entries.flatten() {
-    let path = entry.path();
-    if path.is_dir() {
-      rust_files(&path, out);
-    } else if path.extension().is_some_and(|ext| ext == "rs") {
-      out.push(path);
+fn rust_files(directory: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+  for path in super::paths::listing(directory)? {
+    match super::paths::entry(&path)? {
+      | super::paths::Entry::Directory => rust_files(&path, out)?,
+      | super::paths::Entry::File if path.extension().is_some_and(|ext| ext == "rs") => out.push(path),
+      | super::paths::Entry::File | super::paths::Entry::Missing => {},
     }
   }
+  Ok(())
 }
 
 /// The files that a `#[path]` in `<package>/src` pulls into the library, repository-relative.
 pub fn included_by_src(root: &Path, package: &Path) -> Result<BTreeMap<String, String>, String> {
   let mut files = vec![];
-  rust_files(&root.join(package).join("src"), &mut files);
+  rust_files(&root.join(package).join("src"), &mut files)?;
   let mut included = BTreeMap::new();
   for file in files {
     let text = fs::read_to_string(&file).map_err(|err| format!("{}: {err}", file.display()))?;
@@ -351,7 +353,7 @@ fn declared_items(items: &[Item], out: &mut Declared) {
 /// The non-test sources under `<package>/src`, parsed.
 fn parsed_sources(root: &Path, package: &Path) -> Result<Vec<syn::File>, String> {
   let mut files = vec![];
-  rust_files(&root.join(package).join("src"), &mut files);
+  rust_files(&root.join(package).join("src"), &mut files)?;
   let mut parsed = vec![];
   for file in files {
     if file.file_name().is_some_and(|name| name.to_string_lossy().ends_with("_test.rs")) {

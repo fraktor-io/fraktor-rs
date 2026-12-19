@@ -7,6 +7,7 @@
 //! (docs/design/spec-kind.md).
 mod pair;
 mod pairing;
+mod paths;
 mod source;
 mod support;
 
@@ -180,12 +181,14 @@ fn header(path: &str, text: &str) -> Result<Declared, String> {
   }
 }
 
-/// The entries of `directory`: none when it does not exist, an input error when it cannot be read.
-fn entries(directory: &Path) -> Result<Vec<fs::DirEntry>, String> {
-  match fs::read_dir(directory) {
-    | Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
-    | listing => listing.and_then(Iterator::collect).map_err(|err| input(directory.display(), err)),
-  }
+/// An input the command cannot read, from `paths`.
+fn unreadable(reason: String) -> String {
+  format!("[SPEC_KIND_INPUT] {reason}")
+}
+
+/// The file name of a listed path.
+fn name_of(path: &Path) -> String {
+  path.file_name().map(|name| name.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
 /// The headers of every spec: its kind, and its `// spec-pair:` value where it has one.
@@ -198,14 +201,17 @@ struct Headers {
 fn specs(root: &Path) -> Result<Headers, String> {
   let mut found = Headers { kinds: BTreeMap::new(), pairs: BTreeMap::new() };
   for family in ["crates", "tools"] {
-    for package in entries(&root.join(family))?.into_iter().filter(|entry| entry.path().is_dir()) {
-      for file in entries(&package.path().join("specs"))? {
-        let name = file.file_name().to_string_lossy().into_owned();
+    for package in paths::listing(&root.join(family)).map_err(unreadable)? {
+      if paths::entry(&package).map_err(unreadable)? != paths::Entry::Directory {
+        continue;
+      }
+      for file in paths::listing(&package.join("specs")).map_err(unreadable)? {
+        let name = name_of(&file);
         if !name.ends_with(".qnt") {
           continue;
         }
-        let path = format!("{family}/{}/specs/{name}", package.file_name().to_string_lossy());
-        let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
+        let path = format!("{family}/{}/specs/{name}", name_of(&package));
+        let text = fs::read_to_string(&file).map_err(|err| input(&path, err))?;
         found.kinds.insert(path.clone(), header(&path, &text)?);
         if let Some(pair) = pairing::pair_line(&text).map_err(|err| input(&path, err))? {
           found.pairs.insert(path, pair);
@@ -241,10 +247,10 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
       found.libraries.insert(package.name, local);
     }
   }
-  let mut paths = vec![];
-  every_manifest(root, &mut paths);
+  let mut found_manifests = vec![];
+  every_manifest(root, &mut found_manifests).map_err(unreadable)?;
   let mut manifests = vec![];
-  for path in paths {
+  for path in found_manifests {
     let shown = path.display().to_string();
     let text = fs::read_to_string(&path).map_err(|err| input(&shown, err))?;
     let parsed: toml::Table = toml::from_str(&text).map_err(|err| input(&shown, err))?;
@@ -255,7 +261,7 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
     if members.contains(directory) {
       continue;
     }
-    if let Some((lib, package)) = library_of(manifest, parsed) {
+    if let Some((lib, package)) = library_of(manifest, parsed).map_err(unreadable)? {
       found.imported.entry(lib).or_insert(package);
     }
   }
@@ -265,28 +271,31 @@ fn workspace(root: &Path) -> Result<Workspace, String> {
 }
 
 /// Every `Cargo.toml` outside build output, hidden directories and `node_modules`.
-fn every_manifest(directory: &Path, out: &mut Vec<PathBuf>) {
-  let Ok(entries) = fs::read_dir(directory) else { return };
-  for entry in entries.flatten() {
-    let path = entry.path();
-    let name = entry.file_name().to_string_lossy().into_owned();
-    if path.is_dir() {
-      if !name.starts_with('.') && name != "target" && name != "node_modules" {
-        every_manifest(&path, out);
-      }
-    } else if name == "Cargo.toml" {
-      out.push(path);
+fn every_manifest(directory: &Path, out: &mut Vec<PathBuf>) -> Result<(), String> {
+  for path in paths::listing(directory)? {
+    let name = name_of(&path);
+    if name.starts_with('.') || name == "target" || name == "node_modules" {
+      continue;
+    }
+    match paths::entry(&path)? {
+      | paths::Entry::Directory => every_manifest(&path, out)?,
+      | paths::Entry::File if name == "Cargo.toml" => out.push(path),
+      | paths::Entry::File | paths::Entry::Missing => {},
     }
   }
+  Ok(())
 }
 
 /// The crate name and package name of a manifest with a library target.
-fn library_of(manifest: &Path, parsed: &toml::Table) -> Option<(String, String)> {
-  let package = parsed.get("package").and_then(|package| package.get("name")).and_then(|name| name.as_str())?;
+fn library_of(manifest: &Path, parsed: &toml::Table) -> Result<Option<(String, String)>, String> {
+  let Some(package) = parsed.get("package").and_then(|package| package.get("name")).and_then(|name| name.as_str())
+  else {
+    return Ok(None);
+  };
   let lib = parsed.get("lib");
-  let has_lib = lib.is_some() || manifest.with_file_name("src").join("lib.rs").is_file();
+  let has_lib = lib.is_some() || paths::is_file(&manifest.with_file_name("src").join("lib.rs"))?;
   let name = lib.and_then(|lib| lib.get("name")).and_then(|name| name.as_str()).map(str::to_owned);
-  has_lib.then(|| (name.unwrap_or_else(|| package.replace('-', "_")), package.to_owned()))
+  Ok(has_lib.then(|| (name.unwrap_or_else(|| package.replace('-', "_")), package.to_owned())))
 }
 
 /// A directory on the repository-relative path is `src`, `tests` below it included.
@@ -295,8 +304,13 @@ fn under_src(path: &str) -> bool {
 }
 
 /// The nearest directory above `source` with a `Cargo.toml`, repository-relative.
-fn package_of(root: &Path, source: &str) -> Option<PathBuf> {
-  Path::new(source).ancestors().skip(1).find(|dir| root.join(dir).join("Cargo.toml").is_file()).map(Path::to_path_buf)
+fn package_of(root: &Path, source: &str) -> Result<Option<PathBuf>, String> {
+  for dir in Path::new(source).ancestors().skip(1) {
+    if paths::is_file(&root.join(dir).join("Cargo.toml"))? {
+      return Ok(Some(dir.to_path_buf()));
+    }
+  }
+  Ok(None)
 }
 
 impl Reader<'_> {
@@ -311,7 +325,7 @@ impl Reader<'_> {
     if let Some(file) = reach.files.iter().find(|file| under_src(file)) {
       return Ok(Some(if file == source { format!("runs from {source}") } else { format!("compiles {file}") }));
     }
-    if let Some(package) = package_of(self.root, source) {
+    if let Some(package) = package_of(self.root, source).map_err(unreadable)? {
       if !self.included.contains_key(&package) {
         let included = source::included_by_src(self.root, &package).map_err(|err| input("replay source", err))?;
         self.included.insert(package.clone(), included);
@@ -335,12 +349,15 @@ fn field<'a>(entry: &'a Value, name: &str, file: &str) -> Result<&'a str, String
 
 /// The positive replays of `mbt-replays/*.json`, by spec.
 fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Replay>>, String> {
-  let directory = fs::read_dir(root.join("mbt-replays")).map_err(|err| input("mbt-replays", err))?;
+  if paths::entry(&root.join("mbt-replays")).map_err(unreadable)? == paths::Entry::Missing {
+    return Err(input("mbt-replays", "no such directory"));
+  }
+  let directory = paths::listing(&root.join("mbt-replays")).map_err(unreadable)?;
   let mut by_spec: BTreeMap<String, Vec<Replay>> = BTreeMap::new();
   let hidden = source::hidden_names(root, &workspace.libraries).map_err(|err| input("library source", err))?;
   let mut reader = Reader { root, workspace, hidden, included: BTreeMap::new() };
-  for file in directory.flatten() {
-    let name = file.file_name().to_string_lossy().into_owned();
+  for file in directory {
+    let name = name_of(&file);
     let Some(id) = name.strip_suffix(".json") else { continue };
     let file = format!("mbt-replays/{name}");
     let text = fs::read_to_string(root.join(&file)).map_err(|err| input(&file, err))?;
@@ -420,10 +437,9 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
 
 /// The invariant each `quint-verify/*.json` registers, by spec.
 fn invariants(root: &Path) -> Result<BTreeMap<String, Vec<(String, String)>>, String> {
-  let Ok(directory) = fs::read_dir(root.join("quint-verify")) else { return Ok(BTreeMap::new()) };
   let mut found = BTreeMap::new();
-  for file in directory.flatten() {
-    let name = file.file_name().to_string_lossy().into_owned();
+  for file in paths::listing(&root.join("quint-verify")).map_err(unreadable)? {
+    let name = name_of(&file);
     if !name.ends_with(".json") {
       continue;
     }

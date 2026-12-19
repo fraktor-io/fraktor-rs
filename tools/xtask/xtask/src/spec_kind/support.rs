@@ -89,7 +89,7 @@ fn reaches_a_library(
   }
   let source = path.with_file_name("src").join("lib.rs");
   let Ok(relative) = source.strip_prefix(root) else { return Ok(false) };
-  if !source.is_file() {
+  if !super::paths::is_file(&source)? {
     return Ok(false);
   }
   let reach = super::source::reach(root, &relative.display().to_string())?;

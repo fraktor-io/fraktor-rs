@@ -970,3 +970,74 @@ fn spec_kind_contract_invariant_reads_through_every_followed_form() {
     assert!(stderr.contains(&format!("[CONTRACT_INVARIANT_READS_IMPL] {CONTRACT}: its invariant reads state variables of {IMPL}: held\n")), "{contract}: {stderr}");
   }
 }
+
+/// Sets `mode` on `path`, runs the command, restores `0o755`, removes the repository, and returns
+/// the exit code and stderr.
+#[cfg(unix)]
+fn run_with_mode(root: PathBuf, path: &str, mode: u32) -> (Option<i32>, String) {
+  use std::os::unix::fs::PermissionsExt;
+  let target = root.join(path);
+  fs::set_permissions(&target, fs::Permissions::from_mode(mode)).unwrap();
+  let output = run_cli(&root);
+  fs::set_permissions(&target, fs::Permissions::from_mode(0o755)).unwrap();
+  fs::remove_dir_all(&root).unwrap();
+  (output.status.code(), String::from_utf8(output.stderr).unwrap())
+}
+
+/// Every path the command cannot read is an input error naming it, never an absent one: a broken
+/// `specs` symlink, a `crates` directory whose entries cannot be stat'ed (`0444`), a `specs`
+/// directory that cannot be listed (`0000`), and an `mbt-replays/` file that cannot be read.
+#[cfg(unix)]
+#[test]
+fn spec_kind_fails_closed_on_every_unreadable_path() {
+  let root = fresh_root();
+  std::os::unix::fs::symlink(root.join("nowhere"), root.join("crates/lib-a/specs")).unwrap();
+  let output = run_cli(&root);
+  let specs = root.join("crates/lib-a/specs").display().to_string();
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {specs}: ")), "broken symlink: {stderr}");
+  let root = fresh_root();
+  let crates = root.join("crates/lib-a").display().to_string();
+  let (code, stderr) = run_with_mode(root, "crates", 0o444);
+  assert_eq!(code, Some(1), "{stderr}");
+  assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {crates}: ")), "0444 crates: {stderr}");
+  let root = fresh_root();
+  write(&root, "crates/lib-a/specs/a.qnt", "// spec-kind: impl\nmodule m {}\n");
+  let specs = root.join("crates/lib-a/specs").display().to_string();
+  let (code, stderr) = run_with_mode(root, "crates/lib-a/specs", 0o000);
+  assert_eq!(code, Some(1), "{stderr}");
+  assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {specs}: ")), "unlisted specs: {stderr}");
+  let root = fresh_root();
+  write(&root, SPEC, "// spec-kind: impl\nmodule m {}\n");
+  write(&root, "mbt-replays/r.json", "{}");
+  let (code, stderr) = run_with_mode(root, "mbt-replays/r.json", 0o000);
+  assert_eq!(code, Some(1), "{stderr}");
+  assert!(stderr.starts_with("[SPEC_KIND_INPUT] mbt-replays/r.json: "), "unreadable registration: {stderr}");
+}
+
+/// The replay and hidden-item readers use the same checks: a module file of a replay that is a
+/// broken symlink and a library `src` directory that cannot be listed. The manifest walk meets both
+/// paths first and names them.
+#[cfg(unix)]
+#[test]
+fn spec_kind_fails_closed_on_unreadable_source_paths() {
+  let root = fresh_root();
+  write(&root, "crates/lib-a/tests/r.rs", "mod helper;\n");
+  std::os::unix::fs::symlink(root.join("nowhere.rs"), root.join("crates/lib-a/tests/helper.rs")).unwrap();
+  write(&root, SPEC, "// spec-kind: interface\nmodule m {}\n");
+  let entry =
+    serde_json::json!({"spec": SPEC, "source": "crates/lib-a/tests/r.rs", "target_crate": "lib-a", "role": "positive"});
+  write(&root, "mbt-replays/r.json", &entry.to_string());
+  let output = run_cli(&root);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(stderr.starts_with("[SPEC_KIND_INPUT] "), "broken module symlink: {stderr}");
+  assert!(stderr.contains("crates/lib-a/tests/helper.rs: "), "{stderr}");
+  let root = fresh_root();
+  write(&root, "crates/lib-a/src/inner/x.rs", "");
+  let inner = root.join("crates/lib-a/src/inner").display().to_string();
+  let (code, stderr) = run_with_mode(root, "crates/lib-a/src/inner", 0o000);
+  assert_eq!(code, Some(1), "{stderr}");
+  assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {inner}: ")), "unlisted library source: {stderr}");
+}
