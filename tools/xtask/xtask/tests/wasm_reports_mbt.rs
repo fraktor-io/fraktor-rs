@@ -288,6 +288,16 @@ fn summary_names_both_versions() {
 /// Runs `xtask wasm run` with a stand-in `node` that prints the given reports and exits with the
 /// given codes, and returns the CLI's exit and stderr.
 fn run_with_stub(node_exit: i32, browser_exit: i32, chrome: Option<&str>) -> (Option<i32>, String, TempDir) {
+  run_with_stub_env(node_exit, browser_exit, chrome, &[])
+}
+
+/// `run_with_stub` with `env` added, each value a path under the run's directory.
+fn run_with_stub_env(
+  node_exit: i32,
+  browser_exit: i32,
+  chrome: Option<&str>,
+  env: &[(&str, &str)],
+) -> (Option<i32>, String, TempDir) {
   let clean = Report { complete: true, ok: true, timers_closed: true, pumps_drained: true };
   let dir = tempdir().unwrap();
   let root = dir.path().to_path_buf();
@@ -312,6 +322,9 @@ fn run_with_stub(node_exit: i32, browser_exit: i32, chrome: Option<&str>) -> (Op
   command.env_remove("GITHUB_STEP_SUMMARY").env_remove("CHROME").env_remove("CHROME_FOR_TESTING").current_dir(&root);
   if let Some(chrome) = chrome {
     command.env("CHROME", chrome);
+  }
+  for (name, relative) in env {
+    command.env(name, root.join(relative));
   }
   let output = command.output().unwrap();
   (output.status.code(), String::from_utf8_lossy(&output.stderr).trim().to_string(), dir)
@@ -350,4 +363,21 @@ fn run_without_chrome_fails_after_node() {
     let out = root.path().join("out");
     assert!(out.join("node.json").is_file() && !out.join("browser.json").exists(), "{chrome:?}");
   }
+}
+
+/// With `CHROME_FOR_TESTING` set, the pinned build is the only Chrome: a zip that is not that build
+/// fails the run before anything runs, even when `CHROME` names a binary that would run.
+#[test]
+fn chrome_for_testing_never_falls_back_to_chrome() {
+  let dir = tempdir().unwrap();
+  let pinned = dir.path().join("cft");
+  fs::create_dir(&pinned).unwrap();
+  for name in ["linux64", "linux-arm64", "mac-arm64", "mac-x64"] {
+    fs::write(pinned.join(format!("chrome-{name}.zip")), b"not the pinned build").unwrap();
+  }
+  let cft = pinned.to_str().unwrap().to_string();
+  let (code, stderr, root) = run_with_stub_env(0, 0, Some("chrome"), &[("CHROME_FOR_TESTING", cft.as_str())]);
+  assert_eq!(code, Some(1), "{stderr}");
+  assert!(stderr.ends_with("is not the pinned one, so it was removed"), "{stderr}");
+  assert!(!root.path().join("out/node.json").exists(), "Node must not run before Chrome for Testing installs");
 }

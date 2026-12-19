@@ -149,6 +149,16 @@ fn reports(node: &str, browser: &str) -> Result<(), String> {
 
 /// Runs `node <script> <args>` with its stdout written to `report`, and returns its exit.
 fn node(script: &Path, args: &[&str], report: Option<&Path>) -> Result<Option<i32>, String> {
+  node_with(script, args, report, &[])
+}
+
+/// Runs `node <script> <args>` as `node` does, with `env` added to its environment.
+fn node_with(
+  script: &Path,
+  args: &[&str],
+  report: Option<&Path>,
+  env: &[(&str, &Path)],
+) -> Result<Option<i32>, String> {
   let stdout = match report {
     | Some(path) => Stdio::from(fs::File::create(path).map_err(|e| format!("{}: {e}", path.display()))?),
     | None => Stdio::inherit(),
@@ -156,6 +166,7 @@ fn node(script: &Path, args: &[&str], report: Option<&Path>) -> Result<Option<i3
   let status = Command::new("node")
     .arg(script)
     .args(args)
+    .envs(env.iter().copied())
     .stdout(stdout)
     .status()
     .map_err(|e| format!("node {}: {e}", script.display()))?;
@@ -172,8 +183,8 @@ binary, and run it again.
 
 /// The README sequence of the prototype: approve the module, run it in Node and in headless Chrome,
 /// and check the two reports. Both runners run, so a failing one still leaves its report, and both
-/// must exit 0 besides. Without `CHROME_FOR_TESTING` or `CHROME` only Node runs, the banner says
-/// so, and the run fails.
+/// must exit 0 besides. All of Chrome's stderr goes to `chrome-stderr.log` beside the reports.
+/// Without `CHROME_FOR_TESTING` or `CHROME` only Node runs, the banner says so, and the run fails.
 fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
   let set = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
   let chrome = match set("CHROME_FOR_TESTING") {
@@ -186,6 +197,7 @@ fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
   let (inventory, approval) = (inventory.to_string_lossy(), out.join("approval.json"));
   let approval = approval.to_string_lossy();
   let (node_report, browser_report) = (out.join("node.json"), out.join("browser.json"));
+  let chrome_log = out.join("chrome-stderr.log");
   let approved = node(&dir.join("approve.mjs"), &[module, &inventory, &approval], None)?;
   if approved != Some(0) {
     return Err(format!("approve.mjs exited with {approved:?}"));
@@ -194,7 +206,7 @@ fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
   let in_browser = match &chrome {
     | Some(chrome) => {
       let args = [chrome.as_str(), module, &inventory, &approval];
-      node(&dir.join("run-browser.mjs"), &args, Some(&browser_report))?
+      node_with(&dir.join("run-browser.mjs"), &args, Some(&browser_report), &[("CHROME_STDERR_LOG", &chrome_log)])?
     },
     | None => {
       match fs::remove_file(&browser_report) {

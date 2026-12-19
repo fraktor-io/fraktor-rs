@@ -1119,6 +1119,14 @@ jobs:
       # The built module runs on a real Wasm engine in Node and in headless Chrome for Testing
       # 159.0.8154.112, which `xtask wasm run` downloads and installs only when the zip's SHA-256 is
       # the one pinned in chrome-pin-domain. The two reports must agree (#1718).
+      # Ubuntu restricts unprivileged user namespaces through AppArmor, so Chrome for Testing aborts
+      # with "No usable sandbox!". This profile lets only its binary, which `wasm run` installs under
+      # the path below after checking its SHA-256, create the namespaces its sandbox needs; the
+      # sandbox stays on. It is what Chromium documents for such systems (#1718).
+      - name: allow Chrome for Testing its sandbox (#1718)
+        run: |
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile chrome-for-testing %s/chrome-for-testing/chrome-linux*/chrome flags=(unconfined) {\n  userns,\n}\n' "$RUNNER_TEMP" | sudo tee /etc/apparmor.d/chrome-for-testing
+          sudo apparmor_parser -r /etc/apparmor.d/chrome-for-testing
       - name: wasm browser artifact in Node and headless Chrome (#1718)
         env:
           CHROME_FOR_TESTING: ${{ runner.temp }}/chrome-for-testing
@@ -1139,6 +1147,7 @@ jobs:
           overwrite: true
           path: |
             ${{ runner.temp }}/wasm-artifact/*.json
+            ${{ runner.temp }}/wasm-artifact/*.log
             ${{ runner.temp }}/wasm-registration/*/*.log
       - name: MBT replays are selected
         if: ${{ !cancelled() }}
