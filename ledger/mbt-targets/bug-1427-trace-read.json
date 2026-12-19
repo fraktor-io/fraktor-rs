@@ -1,0 +1,18 @@
+{
+  "issue": 1427,
+  "behavior": "xtask trace-read follows a spec passed through a helper's parameter: a parameter names the registered spec only when the call it is scanned from passes the registered spec in that position and the helper does not rebind it",
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "module": "trace_read",
+  "run": "helperTest",
+  "replay": "trace-read-helpers",
+  "evidence": {
+    "operation": "Each helperTest state writes a Rust test that passes SPEC or another file to a helper whose runner, config builder or imported ReplayConfig reads the spec from a parameter, and runs xtask trace-read on its registration.",
+    "observation": "The CLI exits 0 exactly when the state is accepted, and otherwise exits 1 naming the test and the trace it does not read",
+    "pending": {
+      "reach": "The CI job URL is known once the PR runs.",
+      "quint": "The CI job URL is known once the PR runs.",
+      "rust": "The CI job URL is known once the PR runs.",
+      "before_fix": "On the #1426 fix a689e2c7 the CLI rejects xtask-recovery-negative, xtask-recovery-substitution-negative, xtask-release-negative and xtask-release-replay-completed-negative, and helperTest steps 1, 3 and 5 are accepted=false."
+    }
+  }
+}

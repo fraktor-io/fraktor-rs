@@ -162,3 +162,13 @@ pub fn builtin_macro(binding: MacroBinding) -> bool {
     | MacroBinding::Local | MacroBinding::Unresolved => false,
   }
 }
+
+/// A helper parameter names the registered spec at a call only when every parameter and argument of
+/// the call is compiled unconditionally, so their positions line up, the parameter cannot be
+/// reassigned, and its argument names the registered spec.
+pub fn parameter_spec(aligned: Condition, immutable: bool, argument: bool) -> bool {
+  match aligned {
+    | Condition::Always => immutable && argument,
+    | Condition::Never | Condition::Unknown => false,
+  }
+}
