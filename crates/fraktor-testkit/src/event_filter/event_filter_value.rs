@@ -258,26 +258,35 @@ impl EventFilter {
       return false;
     }
     if self.level == LogLevel::Error {
-      let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
-      if let Some(cause_name) = &self.cause_name {
-        if cause_name != Error::NO_CAUSE_NAME && !hierarchy.is_instance(actual, cause_name.as_str()) {
-          return false;
-        }
+      if !self.error_cause_matches(event, hierarchy) {
+        return false;
       }
-      if let Some(cause_type) = &self.cause_type {
-        if event.cause_type_id() != Some(cause_type.id) {
-          return false;
-        }
-      }
-      if event.message().is_none() && event.cause_message().is_none() && hierarchy.is_instance(actual, NO_STACK_TRACE) {
+      if Self::is_fast_throw(event, hierarchy) {
         return true;
       }
     }
-    if let Some(source) = &self.source {
-      if event.log_source() != source.as_str() {
-        return false;
-      }
+    if self.source.as_ref().is_some_and(|source| event.log_source() != source.as_str()) {
+      return false;
     }
+    self.matches_text(event)
+  }
+
+  fn error_cause_matches(&self, event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
+    let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
+    let cause_name_matches = self.cause_name.as_ref().is_none_or(|cause_name| {
+      cause_name == Error::NO_CAUSE_NAME || hierarchy.is_instance(actual, cause_name.as_str())
+    });
+    let cause_type_matches =
+      self.cause_type.as_ref().is_none_or(|cause_type| event.cause_type_id() == Some(cause_type.id));
+    cause_name_matches && cause_type_matches
+  }
+
+  fn is_fast_throw(event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
+    let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
+    event.message().is_none() && event.cause_message().is_none() && hierarchy.is_instance(actual, NO_STACK_TRACE)
+  }
+
+  fn matches_text(&self, event: &dyn LogEvent) -> bool {
     self.text.matches(event.message()) || (self.level == LogLevel::Error && self.text.matches(event.cause_message()))
   }
 }
