@@ -78,11 +78,16 @@ scenarios:
     - transportCancelReportsTruncationTest
     - transportCancelBeforeHandshakeTest
     - cancelWhileTruncationPendingTest
+    - transportEofFirstTest
+    - transportEofAfterLocalCloseTest
+    - transportEofAfterPeerCloseTest
     quint_invariants:
     - truncationOnlyForEstablishedSession
     - noCompletionWithPendingTruncation
+    - closeInboundAttemptReportsTruncation
     quint_actions:
     - handshakeFinished
+    - transportInFinish
     - transportOutCancel
     - runTransportOutputCancelled
     - deliverTruncation
@@ -140,6 +145,18 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/scaladsl/TLS.scala:94-107
 negative_control_runs:
+  bugCompleteBeforeFlushTest:
+    ears_ids:
+    - EARS-STL-003
+    breaks:
+    - noCompletionWithPendingTruncation
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
+  bugCloseAfterPeerNotifyTest:
+    ears_ids:
+    - EARS-STL-003
+    breaks:
+    - closeInboundAttemptReportsTruncation
+    mbt_replays: [mbt-replays/stream-io-tls-bug-runs.json]
   bugCloseOutboundDroppingAcceptedTest:
     ears_ids:
     - EARS-STL-001

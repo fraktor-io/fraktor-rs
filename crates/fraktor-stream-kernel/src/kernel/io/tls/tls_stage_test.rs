@@ -78,6 +78,7 @@ struct TlsState {
   plaintext: usize,
   outbound_done: bool,
   inbound_done: bool,
+  close_inbound_calls: u8,
   user_in_depleted: bool,
   user_out_cancelled: bool,
   transport_out_cancelled: bool,
@@ -108,6 +109,7 @@ struct EngineRecord {
   plaintext_wraps: usize,
   close_outbound_calls: usize,
   inbound_done: bool,
+  close_inbound_calls: u8,
   drops: usize,
 }
 
@@ -176,7 +178,9 @@ impl TlsEnginePort for ScriptedEngine {
   }
 
   fn close_inbound(&mut self) -> Result<(), PortIoError> {
-    if self.record.lock().unwrap().inbound_done {
+    let mut record = self.record.lock().unwrap();
+    record.close_inbound_calls += 1;
+    if record.inbound_done {
       Ok(())
     } else {
       Err(PortIoError::new(IoErrorKind::Other, "inbound closed before close_notify"))
@@ -338,6 +342,9 @@ impl Harness {
         self.receive(Unwrap::Plaintext(TlsEngineStatus::BufferUnderflow, TlsHandshakeStatus::NotHandshaking));
       },
       | "bufferOverflow" => self.receive(Unwrap::Overflow),
+      | "transportInFinish" | "bugCompleteBeforeFlush" | "bugCloseAfterPeerNotify" => {
+        self.on_probe(CIPHER_SOURCE, |cx| cx.complete(OUT));
+      },
       | "peerCloseNotify" => self.receive(Unwrap::CloseNotify),
       | "unwrapNeedsWrap" | "bugUnboundedUnwrapReentry" => self.receive_need_wrap(),
       | "userPush" => self.on_probe(PLAIN_SOURCE, |cx| cx.push(OUT, ByteString::from_array(b"x", 0, 1)).unwrap()),
@@ -381,6 +388,7 @@ impl Harness {
           plaintext: plain.plaintext.iter().filter(|event| matches!(event, TlsInbound::SessionBytes(_))).count(),
           outbound_done: engine.close_outbound_calls > 0,
           inbound_done: engine.inbound_done,
+          close_inbound_calls: engine.close_inbound_calls,
           user_in_depleted: core.user_in_finished,
           user_out_cancelled: core.user_out_cancelled,
           transport_out_cancelled: core.transport_out_cancelled,
@@ -431,7 +439,7 @@ fn diverge(bug_runs: &str, run: &str) -> Divergence {
 fn io_tls_runs_replay() {
   let traces = include_str!("../../../../tests/io_tls_traces.json");
   let runs: BTreeMap<String, Vec<Row>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 22);
+  assert_eq!(runs.len(), 25);
   for run in runs.keys() {
     replay(traces, run).unwrap_or_else(|(step, actual, expected)| {
       panic!("io_tls run {run} diverged at step {step}: actual={actual:?}, expected={expected:?}");
@@ -442,6 +450,14 @@ fn io_tls_runs_replay() {
 #[test]
 fn io_tls_rejects_bug_runs() {
   let bug_runs = include_str!("../../../../tests/io_tls_bug_runs_traces.json");
+  let (step, stage, spec) = diverge(bug_runs, "bugCompleteBeforeFlushTest");
+  assert_eq!((step, spec.phase, spec.close_inbound_calls), (2, 6, 1));
+  assert_eq!(stage, TlsState { phase: 1, ..spec });
+
+  let (step, stage, spec) = diverge(bug_runs, "bugCloseAfterPeerNotifyTest");
+  assert_eq!((step, spec.inbound_done, spec.close_inbound_calls), (3, true, 1));
+  assert_eq!(stage, TlsState { close_inbound_calls: 0, ..spec });
+
   let (step, stage, spec) = diverge(bug_runs, "bugCloseOutboundDroppingAcceptedTest");
   assert_eq!((step, spec.phase, spec.outbound_done, spec.accepted), (3, 1, true, 1));
   assert_eq!(stage, TlsState { phase: 4, outbound_done: false, ..spec });
