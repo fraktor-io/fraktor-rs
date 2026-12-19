@@ -77,9 +77,9 @@ impl Adapter {
     let cx = CreateContext::new(&attrs, &env);
     let sink = match run {
       | "inputStreamReadsChunksTest" => StreamConverters::as_input_stream_with(Duration::MAX),
-      | "inputStreamCapacityAfterInitTest" | "inputStreamAckWithoutCapacityTest" => {
-        StreamConverters::as_input_stream_with(timeout())
-      },
+      | "inputStreamCapacityAfterInitTest"
+      | "inputStreamAckWithoutCapacityTest"
+      | "inputStreamReadThroughFailureTest" => StreamConverters::as_input_stream_with(timeout()),
       | "inputStreamAbruptStopWakesReaderTest" => {
         StreamConverters::as_input_stream_with(TestTime::dilated(Duration::from_secs(5)))
       },
@@ -152,12 +152,14 @@ impl Adapter {
   }
 
   fn marker(&mut self, action: &str) -> Result<(), String> {
+    let start = Instant::now();
     let result = match self.abrupt.take() {
       | Some(error) => Err(error),
       | None => self.reader.read_byte(),
     };
     self.result = match result {
       | Ok(None) => 1,
+      | Err(e) if e.to_string() == "Timeout on waiting for new data" && start.elapsed() >= timeout() => 3,
       | Err(e) if e.to_string() == "upstream failed" => 2,
       | Err(e)
         if e
@@ -172,7 +174,7 @@ impl Adapter {
     Ok(())
   }
 
-  fn apply(&mut self, run: &str, action: &str) -> Result<(), String> {
+  fn apply(&mut self, run: &str, action: &str, std_read: bool) -> Result<(), String> {
     match action {
       | "init" => {
         if run == "inputStreamCapacityAfterInitTest" {
@@ -212,13 +214,23 @@ impl Adapter {
       | "readerReadThroughFailure" => {
         let mut bytes = [0; CHUNK + 1];
         let suffix = &chunk_bytes(self.pushed)[self.consumed % CHUNK..];
-        match self.reader.read_range(&mut bytes, 1, CHUNK) {
-          | Err(e) if e.to_string() == "upstream failed" && bytes[1..=suffix.len()] == *suffix && bytes[0] == 0 => {
-            self.result = 2;
-            Ok(())
-          },
-          | result => Err(format!("expected suffix {suffix:?} then failure, got {bytes:?} {result:?}")),
+        self.result = if std_read {
+          let n = self.reader.read(&mut bytes[1..]).map_err(|e| e.to_string())?;
+          if n != suffix.len() {
+            return Err(format!("expected {} copied bytes, got {n}", suffix.len()));
+          }
+          4
+        } else {
+          match self.reader.read_range(&mut bytes, 1, CHUNK) {
+            | Err(e) if e.to_string() == "upstream failed" => {},
+            | result => return Err(format!("expected upstream failure, got {result:?}")),
+          }
+          2
+        };
+        if bytes[0] != 0 || bytes[1..=suffix.len()] != *suffix {
+          return Err(format!("expected suffix {suffix:?}, got {bytes:?}"));
         }
+        Ok(())
       },
       | "stageOnAck" | "stageOnAckWithoutCapacity" | "stageOnAckWhilePulled" => {
         self.interpreter.run_async_inputs(1, EVENTS);
@@ -238,15 +250,16 @@ impl Adapter {
     }
   }
 
-  fn check(&mut self, st: &State, unreachable: usize) -> Result<(), String> {
+  fn check(&mut self, st: &State, unreachable: usize, std_read: bool) -> Result<(), String> {
     let pulled = self.interpreter.with_stage_context(SINK, |cx| cx.has_been_pulled(InletId::new(0))).unwrap_or(false);
     let alive = !self.interpreter.is_finished() && !self.interpreter.stage(SINK).is_finalized();
+    let result = if std_read { st.reader_result.std_read } else { st.reader_result.range_read };
     for (name, expected, actual) in [
       ("acksSent", st.acks_sent - unreachable, self.acks),
       ("pendingAcks", st.pending_acks - unreachable, self.queued()),
       ("stageAlive", usize::from(st.stage_alive), usize::from(alive)),
       ("pulled", usize::from(st.pulled), usize::from(pulled)),
-      ("readerResult", usize::from(st.reader_result), usize::from(self.result)),
+      ("readerResult", usize::from(result), usize::from(self.result)),
       ("chunksTaken", st.chunks_taken, self.consumed.div_ceil(CHUNK)),
     ] {
       if expected != actual {
@@ -264,8 +277,15 @@ struct State {
   pending_acks: usize,
   stage_alive: bool,
   pulled: bool,
-  reader_result: u8,
+  reader_result: ReaderResult,
   chunks_taken: usize,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ReaderResult {
+  range_read: u8,
+  std_read: u8,
 }
 
 #[derive(Deserialize)]
@@ -274,11 +294,9 @@ struct Step {
   st: State,
 }
 
-fn replay(json: &str, count: usize) -> Result<(), String> {
+fn replay(json: &str, count: usize, std_read: bool) -> Result<(), String> {
   let traces: BTreeMap<String, Vec<Step>> = serde_json::from_str(json).unwrap();
-  if traces.len() != count {
-    return Err(format!("expected {count} runs, got {}", traces.len()));
-  }
+  assert_eq!(traces.len(), count);
   for (run, steps) in traces {
     let mut adapter = Adapter::new(&run);
     let mut stopped_at = None;
@@ -286,8 +304,8 @@ fn replay(json: &str, count: usize) -> Result<(), String> {
       // A finalized stage rejects callbacks. Only acknowledgements sent before it stopped arrive.
       let unreachable = st.acks_sent - stopped_at.unwrap_or(st.acks_sent);
       adapter
-        .apply(&run, &action)
-        .and_then(|()| adapter.check(&st, unreachable))
+        .apply(&run, &action, std_read)
+        .and_then(|()| adapter.check(&st, unreachable, std_read))
         .map_err(|e| format!("{run} step {step} {action}: {e}"))?;
       if !st.stage_alive {
         stopped_at.get_or_insert(st.acks_sent);
@@ -299,7 +317,9 @@ fn replay(json: &str, count: usize) -> Result<(), String> {
 
 #[test]
 fn public_input_stream_replays_reader_runs() {
-  replay(include_str!("../../fraktor-stream-kernel/tests/io_stream_converters_input_traces.json"), 10).unwrap();
+  let json = include_str!("../../fraktor-stream-kernel/tests/io_stream_converters_input_traces.json");
+  replay(json, 10, false).unwrap();
+  replay(json, 10, true).unwrap();
 }
 
 #[test]
@@ -320,6 +340,6 @@ fn public_input_stream_rejects_ack_mutants() {
       "bugAckPartialChunkTest step 5 bugAckPartialChunk: acksSent expected 1, got 0",
     ),
   ] {
-    assert_eq!(replay(json, 1).unwrap_err(), expected);
+    assert_eq!(replay(json, 1, false).unwrap_err(), expected);
   }
 }

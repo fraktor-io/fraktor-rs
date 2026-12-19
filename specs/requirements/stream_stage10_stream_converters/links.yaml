@@ -68,6 +68,7 @@ scenarios:
     - inputStreamCloseDropsDetachedChunkTest
     quint_invariants:
     - stoppedStageWakesReader
+    - blockingTimeoutAfterCopy
     - ackOnlyAfterChunkConsumed
     quint_actions:
     - sinkAbruptStop
@@ -89,9 +90,12 @@ scenarios:
     - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_error_when_reactive_stream_is_closed
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_from_inputstream_read_if_terminated_abruptly
+    - crates/fraktor-stream/tests/input_stream_read_timeout_test.rs::a_failure_after_copying_data_leaves_the_next_read_waiting_for_data
+    - crates/fraktor-stream/tests/input_stream_read_timeout_test.rs::partial_read_defers_the_original_error_once
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-207
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:240-251
   SCN-SSC-003:
     quint_runs:
     - outputStreamWritesAndClosesTest

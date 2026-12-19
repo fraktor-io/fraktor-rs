@@ -5117,6 +5117,7 @@ pub fn fraktor_stream_kernel::kernel::io::ParseStep::parse(&mut self, reader: &m
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::close(&mut self)	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_initialized(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, StreamError>>	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read_with_progress(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, (usize, StreamError)>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage::new() -> Self	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp

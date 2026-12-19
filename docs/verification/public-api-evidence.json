@@ -2484,6 +2484,7 @@
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkAbruptStop",
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#queueWithinCapacity",
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#ackOnlyAfterChunkConsumed",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#blockingTimeoutAfterCopy",
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#stoppedStageWakesReader"
     ],
     "scope": "asInputStream の段は待ち行列に空きが 2 つ以上あるときだけ pull し、読み手は読み切ったチャンクだけを知らせ、close は途中のチャンクを知らせずに捨てて段を完了させ、止まった段は読み手を失敗で起こす。"

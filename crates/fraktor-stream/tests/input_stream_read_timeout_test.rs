@@ -18,15 +18,17 @@
 //! `:229-235`): a read gives up with the message of the wait it timed out in.
 
 use std::{
+  io::{ErrorKind, Read},
   sync::mpsc::{self, RecvTimeoutError},
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream::dsl::StreamConverters;
+use fraktor_stream::dsl::{InputStream, StreamConverters};
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
+  error::StreamError,
   operators::SinkStage,
   stage::{CreateContext, MaterializationEnv},
 };
@@ -38,11 +40,23 @@ fn read_timeout() -> Duration {
   TestTime::dilated(Duration::from_millis(100))
 }
 
+fn materialize(timeout: Duration) -> (LinearStreamProbe<ByteString, ByteString>, InputStream) {
+  LinearStreamProbe::manual_to_sink(Vec::new(), &StreamConverters::as_input_stream_with(timeout), &Attributes::none())
+}
+
+fn failed(timeout: Duration, data: &[u8]) -> (InputStream, StreamError) {
+  let (mut probe, stream) = materialize(timeout);
+  if !data.is_empty() {
+    probe.send_next(ByteString::from_array(data, 0, data.len()));
+  }
+  let failure = StreamError::from_message("original");
+  probe.send_error(failure.clone());
+  (stream, failure)
+}
+
 #[test]
 fn a_read_without_data_times_out_waiting_for_new_data() {
-  let sink = StreamConverters::as_input_stream_with(read_timeout());
-  let (_probe, mut stream) =
-    LinearStreamProbe::<ByteString, ByteString>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
+  let (_probe, mut stream) = materialize(read_timeout());
   let error = stream.read_byte().unwrap_err();
   assert_eq!(error.to_string(), "Timeout on waiting for new data");
 }
@@ -62,9 +76,7 @@ fn a_read_before_the_stage_starts_times_out_waiting_for_initialized() {
 
 #[test]
 fn maximum_timeout_reads_data_then_eof() {
-  let sink = StreamConverters::as_input_stream_with(Duration::MAX);
-  let (mut probe, mut stream) =
-    LinearStreamProbe::<ByteString, ByteString>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
+  let (mut probe, mut stream) = materialize(Duration::MAX);
   probe.send_next(ByteString::from_array(&[42], 0, 1));
   probe.send_complete();
   assert_eq!(stream.read_byte().unwrap(), Some(42));
@@ -73,13 +85,73 @@ fn maximum_timeout_reads_data_then_eof() {
 
 #[test]
 fn maximum_timeout_waits_for_data() {
-  let sink = StreamConverters::as_input_stream_with(Duration::MAX);
-  let (mut probe, mut stream) =
-    LinearStreamProbe::<ByteString, ByteString>::manual_to_sink(Vec::new(), &sink, &Attributes::none());
+  let (mut probe, mut stream) = materialize(Duration::MAX);
   let (send, receive) = mpsc::channel();
   let reader = thread::spawn(move || send.send(stream.read_byte().unwrap()).unwrap());
   assert_eq!(receive.recv_timeout(read_timeout()), Err(RecvTimeoutError::Timeout));
   probe.send_next(ByteString::from_array(&[42], 0, 1));
   assert_eq!(receive.recv_timeout(TestTime::dilated(Duration::from_secs(2))).unwrap(), Some(42));
   reader.join().unwrap();
+}
+
+#[test]
+fn a_failure_after_copying_data_leaves_the_next_read_waiting_for_data() {
+  let (mut stream, _) = failed(read_timeout(), &[42]);
+  let mut bytes = [42, 0];
+  assert_eq!(stream.read_range(&mut bytes, 0, 2).unwrap_err().to_string(), "original");
+  assert_eq!(bytes, [42, 0]);
+  assert_eq!(stream.read_byte().unwrap_err().to_string(), "Timeout on waiting for new data");
+}
+
+#[test]
+fn a_failure_before_copying_data_leaves_the_next_read_at_eof() {
+  let (mut stream, _) = failed(read_timeout(), &[]);
+  assert_eq!(stream.read_byte().unwrap_err().to_string(), "original");
+  assert_eq!(stream.read_byte().unwrap(), None);
+}
+
+#[test]
+fn partial_read_defers_the_original_error_once() {
+  let (mut stream, failure) = failed(read_timeout(), &[42]);
+  let mut bytes = [42, 7];
+  assert_eq!(stream.read(&mut bytes).unwrap(), 1);
+  assert_eq!(bytes, [42, 7]);
+  assert_eq!(stream.read_range(&mut bytes, 0, 0).unwrap(), Some(0));
+  assert_eq!(stream.read_range(&mut bytes, 2, 1).unwrap_err().kind(), ErrorKind::InvalidInput);
+  let error = stream.read_byte().unwrap_err();
+  assert!(failure.same_instance(error.get_ref().unwrap().downcast_ref::<StreamError>().unwrap()));
+  for _ in 0..2 {
+    let start = Instant::now();
+    assert_eq!(stream.read(&mut bytes).unwrap_err().to_string(), "Timeout on waiting for new data");
+    assert!(start.elapsed() >= read_timeout());
+  }
+  stream.close();
+  assert_eq!(stream.read_range(&mut bytes, 0, 0).unwrap(), Some(0));
+  assert_eq!(stream.read_byte().unwrap_err().to_string(), "Reactive stream is terminated, no reads are possible");
+}
+
+#[test]
+fn close_discards_a_deferred_error() {
+  let (mut stream, _) = failed(Duration::MAX, &[1]);
+  assert_eq!(stream.read(&mut [0; 2]).unwrap(), 1);
+  stream.close();
+  assert_eq!(stream.read_byte().unwrap_err().to_string(), "Reactive stream is terminated, no reads are possible");
+}
+
+#[test]
+fn exact_read_leaves_the_failure_at_the_head() {
+  let (mut stream, _) = failed(Duration::MAX, &[42]);
+  assert_eq!(stream.read(&mut [0]).unwrap(), 1);
+  assert_eq!(stream.read(&mut [0]).unwrap_err().to_string(), "original");
+  assert_eq!(stream.read_byte().unwrap(), None);
+}
+
+#[test]
+fn partial_read_with_zero_timeout_reports_error_before_expiry() {
+  let (mut stream, _) = failed(Duration::ZERO, &[10, 20]);
+  let mut bytes = [0; 3];
+  assert_eq!(stream.read(&mut bytes).unwrap(), 2);
+  assert_eq!(bytes, [10, 20, 0]);
+  assert_eq!(stream.read(&mut bytes).unwrap_err().to_string(), "original");
+  assert_eq!(stream.read(&mut bytes).unwrap_err().to_string(), "Timeout on waiting for new data");
 }
