@@ -2513,9 +2513,10 @@
   },
   "stream-converter-stop": {
     "mbt": [
-      "stream-io-stream-converters"
+      "stream-io-stream-converters",
+      "stream-std-blocking-byte-sink"
     ],
-    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush."
+    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush. The standard sink replay also checks explicit flush, failure and retry before close."
   },
   "stream-converter-input-sink": {
     "lean": [
@@ -4314,5 +4315,14 @@
       "crates/fraktor-stream-kernel/specs/async_callback_map.qnt#invariant"
     ],
     "scope": "ScanAsyncStage emits its zero on the first pull, then scans one element at a time and pushes each result from its future callback (MBT replays the zero, the slot fields and the emitted values). Stop fails the stage, Resume skips the element, and Restart skips it and starts again from the zero (FlowScanAsyncSpec)."
+  },
+  "stream-std-blocking-byte-sink": {
+    "mbt": [
+      "stream-std-blocking-byte-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt#invariant"
+    ],
+    "scope": "The standard byte sink finishes short writes, maps write and flush errors, and releases the writer after the final flush even when it fails."
   }
 }

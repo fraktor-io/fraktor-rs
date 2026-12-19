@@ -4476,7 +4476,7 @@ pub fn fraktor_stream::dsl::StreamConverters::from_input_stream_with<R: Read + S
 pub fn fraktor_stream::dsl::StreamConverters::from_output_stream<W: Write + Send + 'static>(factory: impl Fn() -> io::Result<W> + Send + Sync + 'static, auto_flush: bool) -> OutputStreamSinkStage	stream-compression-stage
 pub fn fraktor_stream_adaptor_deflate::MinizDeflater::new(level: i32, nowrap: bool) -> Result<Self, PortIoError>	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	stream-compression-codec-adaptor
-pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-io-std-boundary
+pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-std-blocking-byte-sink
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-blocking-source
 pub fn fraktor_stream_adaptor_std::StdBlockingWait::until<T>(deadline: impl Into<Option<Instant>>, mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>) -> Option<T>	stream-converter-input-sink
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
@@ -8528,7 +8528,7 @@ pub struct fraktor_stream::dsl::StreamConverters	namespace-type
 pub struct fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_deflate::MinizDeflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-codec-adaptor
-pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-std-blocking-byte-sink
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
 pub struct fraktor_stream_adaptor_std::StdBlockingWait	stream-converter-input-sink
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
