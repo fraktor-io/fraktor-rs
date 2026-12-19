@@ -18,6 +18,9 @@ translated from `crates/fraktor-actor/specs/dispatcher_inheritance.qnt`:
 | `unexpandedSameAsParentRejected`     | `unexpanded_same_as_parent_rejected`           |
 | `inheritedNeverUnexpanded`           | `inherited_from_parent_never_same_as_parent`   |
 | `userGuardianNeverSameAsParent`      | `user_guardian_never_same_as_parent`           |
+| `crates/fraktor-actor/specs/single_consumer_mailbox.qnt` | |
+| `selectKind` | `fifo_capacity_refines`, `fifo_unbounded_refines`, `fifo_sharing_refines` |
+| `invariant` (queue markers) | `single_consumer_unbounded_markers`, `non_blocking_bounded_markers` |
 | `default_pinned_dispatcher.qnt`      | `kind_after_registration_refines`              |
 | `kindMatchesRegistration`            | `pinned_default_resolves_to_pinned`            |
 | `kindMatchesRegistration`            | `reregister_shared_default_restores_default`   |
@@ -451,5 +454,40 @@ theorem refutes_mutant_ignores_own_throughput :
     mutantIgnoresOwnThroughput (some 11) none none (some 5) 5 ≠
       resolveFallbackThroughput (some 11) none none (some 5) 5 := by
   decide
+
+open dispatch.fifo_policy
+
+/-- The two inputs to the extracted policy, indexed by the Quint selector. -/
+def selectedFifo (limit : Bool) : FifoPolicy :=
+  if limit then .Bounded else .SingleConsumerUnbounded
+
+/- Split on the selected kind. Each extracted match returns successfully,
+and the marker tests reduce to the corresponding fields of selectKind. -/
+theorem fifo_capacity_refines (limit : Bool) :
+    FifoPolicy.is_bounded (selectedFifo limit) = ok (selectKind limit).bounded ∧
+    FifoPolicy.is_bounded (selectedFifo limit) = ok (selectKind limit).acceptsBounded := by
+  cases limit <;> constructor <;> rfl
+
+theorem fifo_unbounded_refines (limit : Bool) :
+    FifoPolicy.accepts_unbounded (selectedFifo limit) = ok (selectKind limit).acceptsUnbounded := by
+  cases limit <;> rfl
+
+theorem fifo_sharing_refines (limit : Bool) :
+    FifoPolicy.supports_multiple_consumers (selectedFifo limit) = ok (!(selectKind limit).rejectsSharing) := by
+  cases limit <;> rfl
+
+/- Specialize the three judgments to each constructor so the two sides of
+the sharing invariant are checked independently of the selector. -/
+theorem single_consumer_unbounded_markers :
+    FifoPolicy.is_bounded .SingleConsumerUnbounded = ok false ∧
+    FifoPolicy.accepts_unbounded .SingleConsumerUnbounded = ok true ∧
+    FifoPolicy.supports_multiple_consumers .SingleConsumerUnbounded = ok false :=
+  ⟨(fifo_capacity_refines false).1, fifo_unbounded_refines false, fifo_sharing_refines false⟩
+
+theorem non_blocking_bounded_markers :
+    FifoPolicy.is_bounded .Bounded = ok true ∧
+    FifoPolicy.accepts_unbounded .Bounded = ok false ∧
+    FifoPolicy.supports_multiple_consumers .Bounded = ok true :=
+  ⟨(fifo_capacity_refines true).1, fifo_unbounded_refines true, fifo_sharing_refines true⟩
 
 end DispatcherResolution.Proofs

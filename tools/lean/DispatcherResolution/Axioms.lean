@@ -42,3 +42,13 @@ import DispatcherResolution.Proofs
 #print axioms DispatcherResolution.Proofs.own_throughput_precedes_default
 #print axioms DispatcherResolution.Proofs.builtin_throughput_precedes_default
 #print axioms DispatcherResolution.Proofs.refutes_mutant_ignores_own_throughput
+#print axioms DispatcherResolution.Spec.selectKind
+#print axioms DispatcherResolution.Proofs.selectedFifo
+#print axioms fraktor_actor_kernel_domain.dispatch.fifo_policy.FifoPolicy.is_bounded
+#print axioms fraktor_actor_kernel_domain.dispatch.fifo_policy.FifoPolicy.accepts_unbounded
+#print axioms fraktor_actor_kernel_domain.dispatch.fifo_policy.FifoPolicy.supports_multiple_consumers
+#print axioms DispatcherResolution.Proofs.fifo_capacity_refines
+#print axioms DispatcherResolution.Proofs.fifo_unbounded_refines
+#print axioms DispatcherResolution.Proofs.fifo_sharing_refines
+#print axioms DispatcherResolution.Proofs.single_consumer_unbounded_markers
+#print axioms DispatcherResolution.Proofs.non_blocking_bounded_markers

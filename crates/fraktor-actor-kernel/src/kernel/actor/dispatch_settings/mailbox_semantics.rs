@@ -17,6 +17,7 @@
 //! The message-queue semantics a mailbox produces.
 
 use alloc::borrow::Cow;
+use fraktor_actor_kernel_domain::dispatch::FifoPolicy;
 
 use super::MailboxRequirement;
 
@@ -51,22 +52,33 @@ pub enum MailboxSemantics {
 }
 
 impl MailboxSemantics {
+  fn fifo_policy(&self) -> Option<FifoPolicy> {
+    match self {
+      | Self::SingleConsumerUnbounded => Some(FifoPolicy::SingleConsumerUnbounded),
+      | Self::Bounded => Some(FifoPolicy::Bounded),
+      | _ => None,
+    }
+  }
+
   pub(crate) fn satisfies(&self, requirement: &MailboxRequirement) -> bool {
+    if let Some(policy) = self.fifo_policy() {
+      match requirement {
+        | MailboxRequirement::Semantics(Self::Unbounded) => return policy.accepts_unbounded(),
+        | MailboxRequirement::Semantics(Self::Bounded) => return policy.is_bounded(),
+        | MailboxRequirement::MultipleConsumer => return policy.supports_multiple_consumers(),
+        | _ => {},
+      }
+    }
     match requirement {
       | MailboxRequirement::Semantics(required) if self == required => true,
       | MailboxRequirement::Semantics(Self::Unbounded) => {
-        matches!(
-          self,
-          Self::SingleConsumerUnbounded | Self::UnboundedDeque | Self::UnboundedControlAware | Self::Logger
-        )
+        matches!(self, Self::UnboundedDeque | Self::UnboundedControlAware | Self::Logger)
       },
-      | MailboxRequirement::Semantics(Self::Bounded) => {
-        matches!(self, Self::BoundedDeque | Self::BoundedControlAware)
-      },
+      | MailboxRequirement::Semantics(Self::Bounded) => matches!(self, Self::BoundedDeque | Self::BoundedControlAware),
       | MailboxRequirement::Semantics(_) => false,
       | MailboxRequirement::Deque => matches!(self, Self::UnboundedDeque | Self::BoundedDeque),
       | MailboxRequirement::ControlAware => matches!(self, Self::UnboundedControlAware | Self::BoundedControlAware),
-      | MailboxRequirement::MultipleConsumer => !matches!(self, Self::Custom(_) | Self::SingleConsumerUnbounded),
+      | MailboxRequirement::MultipleConsumer => !matches!(self, Self::Custom(_)),
     }
   }
 }

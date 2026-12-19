@@ -18,7 +18,7 @@
 
 use core::fmt;
 
-use super::MailboxSemantics;
+use super::{MailboxRequirement, MailboxSemantics};
 use crate::kernel::dispatch::MessageQueueFactory;
 use crate::kernel::sync::Arc;
 
@@ -54,7 +54,8 @@ pub enum MailboxKind {
 
 impl MailboxKind {
   pub(crate) fn is_bounded_builtin(&self) -> bool {
-    matches!(self, Self::NonBlockingBoundedMailbox | Self::Bounded | Self::BoundedDeque | Self::BoundedControlAware)
+    !matches!(self, Self::Custom(_, _))
+      && self.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Bounded))
   }
 
   /// Returns the [`MailboxSemantics`] produced by this mailbox kind.

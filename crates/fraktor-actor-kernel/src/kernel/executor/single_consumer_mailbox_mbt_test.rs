@@ -47,6 +47,8 @@ const SEED: &str = "0x60";
 #[serde(rename_all = "camelCase")]
 struct Observation {
   bounded: bool,
+  accepts_unbounded: bool,
+  accepts_bounded: bool,
   rejects_sharing: bool,
   received: Vec<i32>,
   overflow: Vec<i32>,
@@ -94,7 +96,10 @@ impl Replay {
     let shared =
       settings.select_mailbox(None, dispatcher, None, requirement, CapacityLimit::from_count(1), PushTimeout::DEFAULT);
     self.observed.lock().rejects_sharing = shared.is_err();
-    self.observed.lock().bounded =
+    self.observed.lock().bounded = kind.is_bounded_builtin();
+    self.observed.lock().accepts_unbounded =
+      kind.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Unbounded));
+    self.observed.lock().accepts_bounded =
       kind.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Bounded));
     drop(shared);
     let setup = ActorSystemSetup::empty().with_setup(settings);
@@ -171,6 +176,22 @@ fn single_consumer_rejects_each_mutant() {
     SPEC,
     SEED,
     &[
+      RunMutant {
+        name: "missing-unbounded-marker",
+        from: "acceptsUnbounded' = not(limit)",
+        to: "acceptsUnbounded' = false",
+        run: "unboundedTest",
+        at: "Unbounded",
+        differs: |model, rust| model.accepts_unbounded != rust.accepts_unbounded,
+      },
+      RunMutant {
+        name: "unbounded-capacity",
+        from: "bounded' = limit,",
+        to: "bounded' = false,",
+        run: "boundedTest",
+        at: "Bounded",
+        differs: |model, rust| model.bounded != rust.bounded,
+      },
       RunMutant {
         name: "sharing",
         from: "rejectsSharing' = not(limit)",
