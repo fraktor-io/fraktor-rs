@@ -430,10 +430,11 @@ pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
 /// Every step of ci.yml's quint job, so that no step, the MBT one included, can continue on error or
 /// gain an `if` that skips it on a pull request while the part still reports quint-ran. The second
 /// MBT shard of a pull request runs `quint-pr-specs`, which checks the `crates/*/specs/*.qnt` files
-/// the pull request adds or modifies and nothing else (Refs #1352).
+/// the pull request adds or modifies and nothing else (Refs #1352). Declared fixtures use the MBT shards
+/// on pull requests and the fixture shards on scheduled and manual runs.
 pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("actions/checkout", "f91402906065745c8e0b38812b3b265ee88d9f7c8925be74d0c26b84202f1389"),
-  ("./.github/actions/workspace-rust", "129c08a59ff7fed4baebd173747922d64154576b36a44a632fc702ab3d50fb7c"),
+  ("./.github/actions/workspace-rust", "832c58aed4d8b8f10af48a8e8a29cd7a893d02ce7222a46a34ea073579751e79"),
   ("Swatinem/rust-cache", "a62e1f1e5eabea477b3a83e4e2cc98e984d75f185d1702125d43d47e16eb03d5"),
   ("Swatinem/rust-cache", "cd1e83def4554f0cc270838d57602f58c36e3f9a23128908bc46f22bc07d4d4f"),
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
@@ -447,6 +448,7 @@ pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("Report candidate MBT replay selection", "02923e30b5a7ee1fc658143540940c23e2adb91aea48f50764dc3752c6f919f7"),
   ("quint run fixtures match the specs", "4d812952f9314decf0ac7ef0de7663f580dbf6b13cfb7d088eb33e6a3bd4aac0"),
   ("quint typecheck, test, and a short run of the changed specs", "2e51fc2f5cb1ccc6c067bcbb846d3a78c908f04a381ef79b3842378d7fd06ff4"),
+  ("quint declared fixtures match the specs", "d53969d53d8441c0e2f978d1a1f42400cc989ba63493735a8c0cdffcf42a2e03"),
   ("Report that the part ran", "5228c22577e89947cb003c5665a3f131b00b8869bffcaa11056f40a22208c2e8"),
 ];
 /// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.

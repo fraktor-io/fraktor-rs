@@ -798,11 +798,10 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           fetch-depth: 2
-      # Only the MBT part builds Rust; the others would save an empty cache.
       - uses: ./.github/actions/workspace-rust
-        if: matrix.part == 'mbt'
-      # Cache per shard so shards never contend, and omit the root workspace
-      # on Shard 2 (which builds only tools/kernel-source-tests) (#127, #168).
+        if: matrix.part == 'mbt' || matrix.part == 'fixtures'
+      # Cache the MBT builds per shard so they never contend. Shard 2 caches
+      # only tools/kernel-source-tests (#127, #168).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
         with:
@@ -864,7 +863,7 @@ jobs:
             merge_parent=(--prefer-merge-parent)
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job quint | tee -a "$GITHUB_STEP_SUMMARY"
-      # The traces, sections and fixtures generated from the specs (#689,
+      # The legacy traces, sections and fixtures generated from the specs (#689,
       # #739, #1158); a spec change without a new fixture fails here.
       # scripts/quint_fixture_checks.py gives each check to one shard.
       - name: quint run fixtures match the specs
@@ -877,6 +876,12 @@ jobs:
       - name: quint typecheck, test, and a short run of the changed specs
         if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
+      - name: quint declared fixtures match the specs
+        if: ${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}
+        env:
+          QUINT_SHARD: ${{ matrix.shard }}
+          QUINT_SHARDS: ${{ matrix.shards }}
+        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS"
       # Keep this step last and without an `if`: it runs only when every
       # step before it passed, and Fraktor CI Gate fails a run without it.
       - name: Report that the part ran

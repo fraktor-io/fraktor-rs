@@ -2313,6 +2313,12 @@
     ],
     "scope": "ByteReader starts at offset zero. The cursor replay checks the consumed prefix, unread bytes and offset after each skip, including a short skip followed by a retry."
   },
+  "stream-byte-reader-integers": {
+    "mbt": [
+      "stream-byte-reader-integers"
+    ],
+    "scope": "ByteReader decodes big-endian shorts and ints and both long byte orders across split inputs. Short reads leave the cursor and unread bytes unchanged."
+  },
   "stream-byte-reader": {
     "exclude": "pending-issue:#79",
     "reason": "The inflate fixtures omit optional gzip fields. Cursor queries, slicing, zero-terminated strings and the remaining integer widths and byte orders need direct replay coverage."

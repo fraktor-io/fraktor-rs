@@ -19,6 +19,9 @@ const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
+const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
+const DECLARED_FIXTURES_IF: &str =
+  "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
 
 fn cli(root: &Path) -> Command {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
@@ -265,9 +268,96 @@ fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   Ok(())
 }
 
+fn selector(repo: &Path, script: &str, args: &[&str]) -> String {
+  let output =
+    Command::new("python3").current_dir(repo).arg(script).args(args).env_remove("GITHUB_OUTPUT").output().unwrap();
+  assert_eq!(output.status.code(), Some(0), "{script} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8(output.stdout).unwrap()
+}
+
+fn declared_fixture_routes() {
+  let ci: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
+  let steps = ci["jobs"]["quint"]["steps"].as_array().unwrap();
+  let checks: Vec<_> = steps.iter().enumerate().filter(|(_, step)| step["name"] == DECLARED_FIXTURES).collect();
+  let [(index, check)] = checks.as_slice() else {
+    panic!("expected one declared fixture check in the Quint job, found {}", checks.len());
+  };
+  let setup = steps[..*index].iter().find(|step| step["uses"] == "./.github/actions/workspace-rust").unwrap();
+  assert_eq!(setup["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures'", "Rust setup for the fixture shards");
+  assert_eq!(check["if"], DECLARED_FIXTURES_IF, "declared fixture event routing");
+  assert_eq!(
+    check["env"],
+    json!({"QUINT_SHARD": "${{ matrix.shard }}", "QUINT_SHARDS": "${{ matrix.shards }}"}),
+    "declared fixture shard arguments",
+  );
+  assert_eq!(
+    check["run"],
+    r#"cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS""#,
+    "required freshness command",
+  );
+
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  for (event, base, input, part) in [
+    ("pull_request", "main", Some("quint-fixtures/stream_byte_reader_le.json"), "mbt"),
+    ("pull_request", "main", Some("tools/xtask/xtask/src/quint_fixtures.rs"), "mbt"),
+    ("schedule", "", None, "fixtures"),
+    ("workflow_dispatch", "", None, "fixtures"),
+  ] {
+    if let Some(path) = input {
+      let selected =
+        selector(&repo, "scripts/select_pr_ci_jobs.py", &["--event", event, "--base-ref", base, "--files", path]);
+      let selected: Value = serde_json::from_str(&selected).unwrap();
+      assert_eq!(selected["docs-only"].as_bool(), Some(false), "{path} must reach the Quint job");
+    }
+    let output = selector(&repo, "scripts/ci_quint_parts.py", &["--event", event, "--base-ref", base]);
+    let matrix: Vec<Value> =
+      serde_json::from_str(output.lines().find_map(|line| line.strip_prefix("matrix=")).unwrap()).unwrap();
+    let shards: Vec<_> = matrix
+      .iter()
+      .filter(|entry| entry["part"] == part)
+      .map(|entry| (entry["shard"].as_u64().unwrap(), entry["shards"].as_u64().unwrap()))
+      .collect();
+    assert_eq!(shards, [(1, 3), (2, 3), (3, 3)], "{event} {input:?} must check every {part} shard once");
+    eprintln!("{event} {input:?}: {part} {shards:?}");
+  }
+}
+
 #[test]
 fn workflow_policy() {
   assert_eq!(compare(None), Ok(()));
+  declared_fixture_routes();
+}
+
+#[test]
+fn rejects_declared_fixture_workflow_drift() {
+  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
+  let states = trace["states"].as_array().unwrap();
+  let valid = &states[0];
+  let root = tempfile::tempdir().unwrap();
+  fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid Quint workflow");
+
+  let marker = format!("      - name: {DECLARED_FIXTURES}\n");
+  let next = "      # Keep this step last";
+  let (before, tail) = CI.split_once(&marker).unwrap();
+  let (body, after) = tail.split_once(next).unwrap();
+  for (scenario, replacement) in [
+    ("missing", String::new()),
+    ("skip", format!("{marker}{}", body.replacen(DECLARED_FIXTURES_IF, "false", 1))),
+    ("failed", format!("{marker}        continue-on-error: true\n{body}")),
+  ] {
+    let state = states.iter().find(|state| state["scenario"] == scenario).unwrap();
+    fs::write(root.path().join(".github/workflows/ci.yml"), format!("{before}{replacement}{next}{after}")).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let reason = format!("expected reviewed step: {DECLARED_FIXTURES}");
+    assert_eq!(
+      (output.status.code(), output.status.success(), stderr.lines().next()),
+      (Some(1), state["accepted"].as_bool().unwrap(), Some(reason.as_str())),
+      "{scenario} declared fixture check drift: {stderr}",
+    );
+    eprintln!("{scenario}: {reason}");
+  }
 }
 
 #[test]
