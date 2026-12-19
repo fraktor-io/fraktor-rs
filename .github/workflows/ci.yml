@@ -1118,6 +1118,8 @@ jobs:
       - name: wasm browser artifact in Node and headless Chrome (#1718)
         env:
           CHROME: ${{ steps.chrome.outputs.chrome-path }}
+          # Chrome's profile goes under the job's own temporary directory.
+          TMPDIR: ${{ runner.temp }}
         run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run "$WASM_PROTOTYPE" "$WASM_MODULE" "$RUNNER_TEMP/wasm-artifact"
       # The #751 regression for named Wasm extension registration, at both LTO settings (#1718).
       - name: wasm registration replay (#751)
@@ -1130,6 +1132,7 @@ jobs:
         with:
           name: wasm-browser-and-registration
           if-no-files-found: ignore
+          overwrite: true
           path: |
             ${{ runner.temp }}/wasm-artifact/*.json
             ${{ runner.temp }}/wasm-registration/*/*.log

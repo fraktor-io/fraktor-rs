@@ -43,6 +43,8 @@ enum Mutant {
   OtherArtifact,
   /// No Chrome binary was given, so only Node ran and no browser report exists.
   NoChrome,
+  /// The Node report lacks `openTimers`, which must make it incomplete rather than read as 0.
+  MissingField,
 }
 
 #[derive(Debug, PartialEq)]
@@ -103,7 +105,11 @@ fn observe(pair: Pair, mutant: Mutant, root: &Path) -> String {
   let node = Report { ok: pair.node.ok && mutant != Mutant::NodeNotOk, ..pair.node };
   let browser_artifact = if pair.same_artifact && mutant != Mutant::OtherArtifact { ARTIFACT } else { OTHER };
   let browser_pongs = if pair.same_counts { 5 } else { 4 };
-  fs::write(root.join("node.json"), document("node", node, ARTIFACT, 5).to_string()).unwrap();
+  let mut node = document("node", node, ARTIFACT, 5);
+  if mutant == Mutant::MissingField {
+    node.as_object_mut().unwrap().remove("openTimers");
+  }
+  fs::write(root.join("node.json"), node.to_string()).unwrap();
   if pair.browser_run && mutant != Mutant::NoChrome {
     let browser = document("browser", pair.browser, browser_artifact, browser_pongs);
     fs::write(root.join("browser.json"), browser.to_string()).unwrap();
@@ -170,6 +176,18 @@ fn no_chrome_diverges() {
 }
 
 #[test]
+fn missing_field_diverges() {
+  let divergence = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "result",
+    expected: "agree".to_string(),
+    actual:   "incomplete".to_string(),
+  };
+  assert_eq!(replay(Mutant::MissingField), Err(divergence));
+}
+
+#[test]
 fn other_artifact_diverges() {
   let divergence = Divergence {
     step:     0,
@@ -204,6 +222,31 @@ fn missing_or_mistyped_fields_are_incomplete() {
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert_eq!(output.status.code(), Some(1), "{pointer} {value}: {stderr}");
     assert_eq!(stderr.trim(), "wasm reports: incomplete", "{pointer} {value}");
+  }
+}
+
+/// A runner that printed nothing, or something that is not JSON, leaves an incomplete report, and
+/// the summary says why.
+#[test]
+fn empty_or_unreadable_browser_report_is_incomplete() {
+  let clean = Report { complete: true, ok: true, timers_closed: true, pumps_drained: true };
+  let cases = [
+    ("", "the runner printed no JSON report"),
+    ("Chrome did not start", "the runner printed no JSON report"),
+    (
+      r#"{"runtime":"browser","ok":false,"error":"Chrome did not start: spawn /nonexistent/chrome ENOENT"}"#,
+      "Chrome did not start: spawn /nonexistent/chrome ENOENT",
+    ),
+  ];
+  for (browser, reason) in cases {
+    let root = tempdir().unwrap();
+    fs::write(root.path().join("node.json"), document("node", clean, ARTIFACT, 5).to_string()).unwrap();
+    fs::write(root.path().join("browser.json"), browser).unwrap();
+    let output = run_cli(root.path(), &["reports", "node.json", "browser.json"]);
+    let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert_eq!(output.status.code(), Some(1), "{browser}: {stderr}");
+    assert_eq!(stderr.trim(), "wasm reports: incomplete", "{browser}");
+    assert!(stdout.contains(&format!("Chrome error:\n\n```text\n{reason}\n```")), "{browser}: {stdout}");
   }
 }
 

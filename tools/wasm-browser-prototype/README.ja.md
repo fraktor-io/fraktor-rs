@@ -39,7 +39,7 @@ node run-node.mjs "$WASM" extensions.json "$RESULTS/approval.json" > "$RESULTS/n
 node run-browser.mjs "/path/to/chrome" "$WASM" extensions.json "$RESULTS/approval.json" > "$RESULTS/browser.json"
 ```
 
-どちらの実行も、シナリオのすべての確認が成り立ったときだけ終了コード 0 で終わる。CI は `no-std-reentry` ジョブでこの手順を実行し、続けて `xtask wasm reports` で2つの報告が一致することを確かめる（#1718）。
+どちらの実行も、シナリオのすべての確認が成り立ったときだけ終了コード 0 で終わる。CI は `no-std-reentry` ジョブで `xtask wasm run` を通してこの手順を実行し、続けて2つの報告が一致することを確かめる（#1718）。
 
 `scripts/check_pr.sh` は同じ手順を `xtask wasm run` で実行し、Chrome の実行ファイルを `CHROME` から読む。スクリプトを実行する前に、たとえば次のように設定する。
 

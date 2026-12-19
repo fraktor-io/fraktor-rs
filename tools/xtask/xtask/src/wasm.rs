@@ -24,6 +24,8 @@ struct Read {
   version:     String,
   artifact:    Option<String>,
   generations: Option<Vec<Generation>>,
+  /// Why the report cannot pass on its own, for the log: the runner's `error`, or what is missing.
+  error:       Option<String>,
 }
 
 fn sha256(value: &Value) -> Option<String> {
@@ -52,7 +54,13 @@ fn read(doc: &Value, version_key: &str) -> Read {
     pumps_drained: complete && pumps == Some(0),
   };
   let version = doc[version_key].as_str().unwrap_or("unknown").to_string();
-  Read { facts, version, artifact, generations }
+  let error = match (doc["error"].as_str(), complete) {
+    | (Some(error), _) => Some(error.to_string()),
+    | (None, false) if doc.is_null() => Some("the runner printed no JSON report".to_string()),
+    | (None, false) => Some("a field the check reads is missing or of another type".to_string()),
+    | (None, true) => None,
+  };
+  Read { facts, version, artifact, generations, error }
 }
 
 fn load(path: &str, version_key: &str) -> Result<Read, String> {
@@ -94,16 +102,25 @@ fn decide(node: &Read, browser: Option<&Read>) -> Verdict {
   verdict(pair)
 }
 
-/// The step summary: the runtime versions, the artifact each ran and the verdict.
+/// The step summary: the runner's platform, the runtime versions, the artifact each ran, why a
+/// report cannot pass, and the verdict last.
 fn summary(node: &Read, browser: Option<&Read>, verdict: Verdict) -> String {
   let digest = |r: &Read| format!("`{}`", r.artifact.as_deref().unwrap_or("missing"));
   let (version, artifact) = match browser {
     | Some(b) => (b.version.clone(), digest(b)),
     | None => ("**NOT RUN**".to_string(), "none".to_string()),
   };
+  let mut errors = String::new();
+  for (runtime, read) in [("Node", Some(node)), ("Chrome", browser)] {
+    if let Some(error) = read.and_then(|r| r.error.as_deref()) {
+      errors += &format!("{runtime} error:\n\n```text\n{}\n```\n\n", error.trim_end());
+    }
+  }
   format!(
-    "### Browser Wasm artifact (#1718)\n\n| Runtime | Version | Artifact SHA-256 |\n|---|---|---|\n| Node | {} | {} |\n| \
-     Chrome | {version} | {artifact} |\n\nVerdict: `{}`\n",
+    "### Browser Wasm artifact (#1718)\n\nRunner: {}/{}\n\n| Runtime | Version | Artifact SHA-256 |\n|---|---|---|\n| \
+     Node | {} | {} |\n| Chrome | {version} | {artifact} |\n\n{errors}Verdict: `{}`\n",
+    env::consts::OS,
+    env::consts::ARCH,
     node.version,
     digest(node),
     verdict.code()
@@ -142,15 +159,15 @@ fn node(script: &Path, args: &[&str], report: Option<&Path>) -> Result<Option<i3
 
 const NOT_RUN: &str = "\
 =====================================================================
-NOT RUN: headless Chrome. CHROME is not set, so only Node ran and
-this check fails. Set CHROME to a Chrome binary and run it again.
+NOT RUN: headless Chrome. CHROME is not set or empty, so only Node
+ran and this check fails. Set CHROME to a Chrome binary and run it again.
 =====================================================================";
 
 /// The README sequence of the prototype: approve the module, run it in Node and in headless Chrome,
 /// and check the two reports. Both runners run, so a failing one still leaves its report, and both
 /// must exit 0 besides. Without `CHROME` only Node runs, the banner says so, and the run fails.
 fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
-  let chrome = env::var("CHROME").ok();
+  let chrome = env::var("CHROME").ok().filter(|chrome| !chrome.is_empty());
   fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
   let (dir, out) = (Path::new(prototype), Path::new(out));
   let inventory = dir.join("extensions.json");
