@@ -663,9 +663,15 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "erased-actor-context-effects": {
+    "mbt": [
+      "erased-context-effects"
+    ],
+    "scope": "The starting child exercises the watch_ref_with_eq default. A live watcher keeps the first equal registration and rejects a different one. send_to_dead_letters publishes two boxed payloads in order. schedule_supervisor_signal sends the restart and count reset to dead letters at separate deadlines after the watcher stops."
+  },
   "erased-actor-context-pending": {
     "exclude": "pending-issue:#1242",
-    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, take_behavior_on_failure_erased, and take_nested_behavior_on_failure_erased. #1242 adds replays with negative controls and moves these rows to evidence."
   },
   "erased-actor-context-replayed": {
     "mbt": [
