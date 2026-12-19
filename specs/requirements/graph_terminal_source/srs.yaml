@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_terminal_source
+domain_code: GTS
+requirements:
+- id: SRS-GTS-000
+  parent: null
+  title: Terminal publishers
+  description: Match the subscription and first-request timing of Pekko TestPublisher empty, error, lazyEmpty and lazyError.
+  status: reverse-draft
+  sources:
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:56-80
+- id: SRS-GTS-001
+  parent: SRS-GTS-000
+  title: Signal completion or failure once
+  description: A terminal source emits no elements and preserves the supplied failure. Lazy sources wait for demand and stay silent on cancellation before demand.
+  status: reverse-draft
+  sources:
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:56-80
