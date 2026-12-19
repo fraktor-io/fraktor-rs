@@ -808,7 +808,6 @@ SPEC_INPUT_PATHS = [
     "scripts/quint_fixtures/death_watch.py",
     "scripts/fsm_timing_clock_plan.py",
     "scripts/boundary_close_traces.py",
-    "scripts/mailbox_selection_fixtures.py",
     "tools/xtask/draft-ready/generate.sh",
     "tools/xtask/draft-ready/tests/decisions.json",
     "scripts/condition_one_clones_sections.py",
