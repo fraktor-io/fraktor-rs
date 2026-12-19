@@ -19,10 +19,12 @@
 use std::time::Duration;
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_typed::behavior::Behaviors;
 use fraktor_examples::typed_aggregator::{
-  aggregate_quotes, aggregator, hotel, silent_hotel, AggregatedQuotes, Quote, RequestQuote,
+  aggregate_quotes, aggregator, hotel, hotel_customer, price_hotel, silent_hotel, AggregatedQuotes, Quote,
+  RequestPrice, RequestQuote,
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 fn quiet_kit(name: &str) -> ActorTestKit {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
@@ -227,6 +229,51 @@ fn aggregator_with_zero_expected_replies_and_no_replies_waits_for_receive_timeou
   reply_probe.expect_no_message_within(no_message_window);
   reply_probe.expect_message_within(reply_wait, AggregatedQuotes { quotes: Vec::new() });
   reply_probe.expect_terminated(&agg);
+
+  kit.shutdown_test_kit();
+}
+
+fn expect_best_quote(quote_price: u32, price_price: u32, expected: &str) {
+  let mut kit = ActorTestKit::new("typed-aggregator-hotel-customer");
+  let quote_hotel = kit.spawn_named(hotel("Quote Hotel", quote_price), "quote-hotel");
+  let price_hotel = kit.spawn_named(price_hotel("Price Hotel", price_price), "price-hotel");
+  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+
+  LoggingTestKit::info(expected)
+    .expect(kit.system(), || kit.spawn_named(hotel_customer(quote_hotel, price_hotel, timeout), "customer"));
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn hotel_customer_picks_the_cheapest_offer_across_both_hotel_protocols() {
+  expect_best_quote(120, 95, "Best quote: Price Hotel at 95");
+  expect_best_quote(80, 95, "Best quote: Quote Hotel at 80");
+}
+
+#[test]
+fn hotel_customer_uses_the_replies_that_arrive_before_the_timeout() {
+  let mut kit = ActorTestKit::new("typed-aggregator-hotel-customer-partial");
+  let quote_hotel = kit.spawn_named(hotel("Quote Hotel", 120), "quote-hotel");
+  let silent_price_hotel = kit.spawn_named(Behaviors::ignore::<RequestPrice>(), "silent-price-hotel");
+  let timeout = kit.test_kit_settings().dilated(Duration::from_millis(200));
+
+  LoggingTestKit::info("Best quote: Quote Hotel at 120")
+    .expect(kit.system(), || kit.spawn_named(hotel_customer(quote_hotel, silent_price_hotel, timeout), "customer"));
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn hotel_customer_reports_no_offer_when_no_hotel_answers() {
+  let mut kit = ActorTestKit::new("typed-aggregator-hotel-customer-empty");
+  let silent_quote_hotel = kit.spawn_named(silent_hotel(), "silent-quote-hotel");
+  let silent_price_hotel = kit.spawn_named(Behaviors::ignore::<RequestPrice>(), "silent-price-hotel");
+  let timeout = kit.test_kit_settings().dilated(Duration::from_millis(200));
+
+  LoggingTestKit::info("Best quote: N/A").expect(kit.system(), || {
+    kit.spawn_named(hotel_customer(silent_quote_hotel, silent_price_hotel, timeout), "customer")
+  });
 
   kit.shutdown_test_kit();
 }
