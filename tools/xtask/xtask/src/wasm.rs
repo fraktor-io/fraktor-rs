@@ -1,10 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask wasm deps`: lists the directories of the rlibs a cargo build wrote for one target, read
-//! from its `--message-format=json` output, for the `-L dependency=` flags of
-//! `tools/wasm-registration/replay.sh`, the #751 registration replay (#1718).
-use std::{fs, path::Path, process};
+//! `xtask wasm deps|chrome` (#1718). `deps` lists the directories of the rlibs a cargo build wrote
+//! for one target, read from its `--message-format=json` output, for the `-L dependency=` flags of
+//! `tools/wasm-registration/replay.sh`, the #751 registration replay. `chrome` installs the pinned
+//! Chrome for Testing build for the runner into a directory and prints its binary, after checking
+//! the zip's SHA-256 against the digest pinned in `chrome-pin-domain`.
+use std::{
+  env, fs,
+  path::Path,
+  process::{self, Command},
+};
 
+use chrome_pin_domain::{platform, verified, Arch, Os, Platform};
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use wasm_deps_domain::{first, listed, outcome, Outcome};
 
 /// The directories of the rlibs built for `target`, each once and in order.
@@ -34,10 +42,73 @@ fn deps(artifacts: &str, target: &str) -> Result<(), String> {
   Ok(())
 }
 
+const CHROME_VERSION: &str = "159.0.8154.112";
+
+/// The build pinned for the runner, from its OS and architecture.
+fn runner_platform() -> Result<Platform, String> {
+  let os = match env::consts::OS {
+    | "linux" => Os::Linux,
+    | "macos" => Os::Macos,
+    | _ => Os::Other,
+  };
+  let arch = match env::consts::ARCH {
+    | "x86_64" => Arch::X86_64,
+    | "aarch64" => Arch::Aarch64,
+    | _ => Arch::Other,
+  };
+  platform(os, arch).ok_or_else(|| {
+    format!("Chrome for Testing {CHROME_VERSION} has no pinned build for {}/{}", env::consts::OS, env::consts::ARCH)
+  })
+}
+
+/// Chrome for Testing's name for the build, and the binary's path inside its zip.
+fn layout(platform: Platform) -> (&'static str, &'static str) {
+  match platform {
+    | Platform::Linux64 => ("linux64", "chrome-linux64/chrome"),
+    | Platform::LinuxArm64 => ("linux-arm64", "chrome-linux-arm64/chrome"),
+    | Platform::MacArm64 => {
+      ("mac-arm64", "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+    },
+    | Platform::MacX64 => {
+      ("mac-x64", "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+    },
+  }
+}
+
+/// Installs the pinned Chrome for Testing build into `dir` and returns its binary. The zip is
+/// downloaded unless `dir` already holds it, and it is extracted only when its SHA-256 is the
+/// pinned one, as `wasm_reports_domain::verified` decides.
+fn install_chrome(dir: &str) -> Result<String, String> {
+  let platform = runner_platform()?;
+  let (name, binary) = layout(platform);
+  fs::create_dir_all(dir).map_err(|e| format!("{dir}: {e}"))?;
+  let zip = Path::new(dir).join(format!("chrome-{name}.zip"));
+  if !zip.exists() {
+    let url =
+      format!("https://storage.googleapis.com/chrome-for-testing-public/{CHROME_VERSION}/{name}/chrome-{name}.zip");
+    let status = Command::new("curl").args(["-sSfL", "-o"]).arg(&zip).arg(&url).status();
+    if !status.map_err(|e| format!("curl: {e}"))?.success() {
+      return Err(format!("{url}: download failed"));
+    }
+  }
+  let bytes = fs::read(&zip).map_err(|e| format!("{}: {e}", zip.display()))?;
+  let digest: [u8; 32] = Sha256::digest(&bytes).into();
+  if !verified(platform, &digest) {
+    let hex: String = digest.iter().map(|b| format!("{b:02x}")).collect();
+    return Err(format!("{}: SHA-256 {hex} is not the pinned one", zip.display()));
+  }
+  let status = Command::new("unzip").args(["-q", "-o"]).arg(&zip).args(["-d", dir]).status();
+  if !status.map_err(|e| format!("unzip: {e}"))?.success() {
+    return Err(format!("{}: extraction failed", zip.display()));
+  }
+  Ok(Path::new(dir).join(binary).display().to_string())
+}
+
 pub(super) fn execute(args: &[String]) {
   let result = match args {
     | [mode, artifacts, target] if mode == "deps" => deps(artifacts, target),
-    | _ => Err("expected wasm deps <artifacts.jsonl> <target>".into()),
+    | [mode, dir] if mode == "chrome" => install_chrome(dir).map(|binary| println!("{binary}")),
+    | _ => Err("expected wasm deps <artifacts.jsonl> <target> | wasm chrome <dir>".into()),
   };
   if let Err(e) = result {
     eprintln!("{e}");

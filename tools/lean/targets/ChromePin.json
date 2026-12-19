@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/chrome-pin-domain/src/*",
+    "tools/xtask/xtask/src/wasm.rs",
+    "tools/xtask/specs/chrome_pin.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ChromePin.lean",
+    "tools/lean/ChromePin/*"
+  ],
+  "axioms_file": "ChromePin/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/chrome-pin-domain",
+    "start_from": "crate::platform,crate::verified",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ChromePin.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ChromePin/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ChromePin/Funs.lean"}
+    ]
+  }
+}
