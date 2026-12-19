@@ -35,6 +35,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.runs_both_modes_keeps_io_adaptor
 #print axioms workflows_domain.runs_both_modes_keeps_every_layer
 #print axioms workflows_domain.cargo_mutants_capped_secs
+#print axioms workflows_domain.cargo_mutants_largest_shard_total
 #print axioms workflows_domain.cargo_mutants_at_least_spec
 #print axioms workflows_domain.cargo_mutants_at_least_bounds
 #print axioms workflows_domain.cargo_mutants_mutant_timeout_spec
@@ -42,3 +43,11 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cargo_mutants_filter_fault
 #print axioms workflows_domain.cargo_mutants_no_tests
 #print axioms workflows_domain.cargo_mutants_raise_wait_bounds
+#print axioms workflows_domain.cargo_mutants_budget_without_start
+#print axioms workflows_domain.cargo_mutants_budget_future_start
+#print axioms workflows_domain.cargo_mutants_budget_from_start
+#print axioms workflows_domain.cargo_mutants_mutant_cost_spec
+#print axioms workflows_domain.cargo_mutants_budget_no_mutants
+#print axioms workflows_domain.cargo_mutants_budget_unreadable_clock
+#print axioms workflows_domain.cargo_mutants_timeout_over_budget
+#print axioms workflows_domain.cargo_mutants_budget_accepted

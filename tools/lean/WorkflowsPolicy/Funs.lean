@@ -22,31 +22,31 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::cargo_mutants::MINIMUM_TEST_TIMEOUT_SECS]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 23:0-23:46
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 27:0-27:46
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS : Std.U64 := 20#u64
 
 /-- [workflows_domain::cargo_mutants::TEST_TIMEOUT_MULTIPLIER]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 25:0-25:43
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 29:0-29:43
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.TEST_TIMEOUT_MULTIPLIER : Std.U64 := 5#u64
 
 /-- [workflows_domain::cargo_mutants::BASELINE_SECS_LIMIT]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 27:0-27:43
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 31:0-31:43
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.BASELINE_SECS_LIMIT : Std.U64 := 1800#u64
 
 /-- [workflows_domain::cargo_mutants::MAXIMUM_TEST_TIMEOUT_SECS]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 29:0-29:49
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 33:0-33:49
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS : Std.U64 := 9000#u64
 
 /-- [workflows_domain::cargo_mutants::filter_fault]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 34:0-46:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 38:0-50:1
     Visibility: public -/
 def cargo_mutants.filter_fault
   (mbt : Bool) (filter : cargo_mutants.Filter) :
@@ -62,7 +62,7 @@ def cargo_mutants.filter_fault
   | cargo_mutants.Filter.Name => ok none
 
 /-- [workflows_domain::cargo_mutants::capped_secs]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 50:0-56:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 54:0-60:1
     Visibility: public -/
 def cargo_mutants.capped_secs (elapsed_secs : Std.U64) : Result Std.U64 := do
   if elapsed_secs > cargo_mutants.BASELINE_SECS_LIMIT
@@ -70,7 +70,7 @@ def cargo_mutants.capped_secs (elapsed_secs : Std.U64) : Result Std.U64 := do
   else ok elapsed_secs
 
 /-- [workflows_domain::cargo_mutants::raise_wait]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 70:0-76:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 74:0-80:1
     Visibility: public -/
 def cargo_mutants.raise_wait
   (longest : Std.U64) (test : cargo_mutants.TestWait) : Result Std.U64 := do
@@ -81,7 +81,7 @@ def cargo_mutants.raise_wait
   else ok longest
 
 /-- [workflows_domain::cargo_mutants::minimum_timeout]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 81:0-86:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 85:0-90:1
     Visibility: public -/
 def cargo_mutants.minimum_timeout
   (longest_wait_secs : Std.U64) (time_factor : Std.U64) : Result Std.U64 := do
@@ -93,7 +93,7 @@ def cargo_mutants.minimum_timeout
       cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS)
 
 /-- [workflows_domain::cargo_mutants::measured_timeout]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 90:0-92:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 94:0-96:1
     Visibility: public -/
 def cargo_mutants.measured_timeout
   (elapsed_secs : Std.U64) : Result Std.U64 := do
@@ -102,7 +102,7 @@ def cargo_mutants.measured_timeout
   ok (core.option.Option.unwrap_or o cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS)
 
 /-- [workflows_domain::cargo_mutants::at_least]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 96:0-102:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 100:0-106:1
     Visibility: public -/
 def cargo_mutants.at_least
   (value : Std.U64) (floor : Std.U64) : Result Std.U64 := do
@@ -111,7 +111,7 @@ def cargo_mutants.at_least
   else ok value
 
 /-- [workflows_domain::cargo_mutants::mutant_timeout]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 106:0-116:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 110:0-120:1
     Visibility: public -/
 def cargo_mutants.mutant_timeout
   (passed : Std.U64) (elapsed_secs : Std.U64) (longest_wait_secs : Std.U64)
@@ -125,6 +125,91 @@ def cargo_mutants.mutant_timeout
     let i1 ← cargo_mutants.minimum_timeout longest_wait_secs time_factor
     let i2 ← cargo_mutants.at_least i i1
     ok (core.result.Result.Ok i2)
+
+/-- [workflows_domain::cargo_mutants::UPLOAD_MARGIN_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 123:0-123:40
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.UPLOAD_MARGIN_SECS : Std.U64 := 300#u64
+
+/-- [workflows_domain::cargo_mutants::test_budget_secs]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 129:0-143:1
+    Visibility: public -/
+def cargo_mutants.test_budget_secs
+  (job_minutes : Std.U64) (started : Option Std.U64) (now : Std.U64) :
+  Result (Option Std.U64)
+  := do
+  match started with
+  | none => ok none
+  | some started1 =>
+    let o ← lift (U64.checked_sub now started1)
+    match o with
+    | none => ok none
+    | some used =>
+      let o1 ← lift (U64.checked_mul job_minutes 60#u64)
+      match o1 with
+      | none => ok none
+      | some limit =>
+        let o2 ← lift (U64.checked_sub limit used)
+        match o2 with
+        | none => ok none
+        | some left =>
+          let i ←
+            lift (core.num.U64.saturating_sub left
+              cargo_mutants.UPLOAD_MARGIN_SECS)
+          ok (some i)
+
+/-- [workflows_domain::cargo_mutants::mutant_cost]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 148:0-150:1
+    Visibility: public -/
+def cargo_mutants.mutant_cost
+  (baseline_secs : Std.U64) (rebuild_secs : Std.U64) : Result Std.U64 := do
+  let i ← cargo_mutants.capped_secs baseline_secs
+  let i1 ← cargo_mutants.capped_secs rebuild_secs
+  ok (core.num.U64.saturating_add i i1)
+
+/-- [workflows_domain::cargo_mutants::largest_shard]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 154:0-168:1
+    Visibility: public -/
+def cargo_mutants.largest_shard
+  (mutants : Std.U64) (shards : Std.U64) : Result Std.U64 := do
+  let o ← lift (U64.checked_div mutants shards)
+  match o with
+  | none => ok mutants
+  | some whole =>
+    let o1 ← lift (U64.checked_mul whole shards)
+    match o1 with
+    | none => ok whole
+    | some covered =>
+      if covered < mutants
+      then ok (core.num.U64.saturating_add whole 1#u64)
+      else ok whole
+
+/-- [workflows_domain::cargo_mutants::budget_fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 176:0-199:1
+    Visibility: public -/
+def cargo_mutants.budget_fault
+  (cost : Std.U64) (mutants : Std.U64) (shards : Std.U64)
+  (budget : Option Std.U64) (timeout : Std.U64) :
+  Result (Option cargo_mutants.BaselineFault)
+  := do
+  if mutants = 0#u64
+  then ok (some cargo_mutants.BaselineFault.NoMutants)
+  else
+    match budget with
+    | none => ok (some cargo_mutants.BaselineFault.UnreadableClock)
+    | some budget1 =>
+      if timeout > budget1
+      then ok (some cargo_mutants.BaselineFault.TimeoutOverBudget)
+      else
+        let i ← cargo_mutants.largest_shard mutants shards
+        let o ← lift (U64.checked_mul i cost)
+        match o with
+        | none => ok (some cargo_mutants.BaselineFault.OverBudget)
+        | some needed =>
+          if needed <= budget1
+          then ok none
+          else ok (some cargo_mutants.BaselineFault.OverBudget)
 
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43

@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
 module workflows_policy {
-  // The baseline's measurements, as the plan step reads them.
+  // The baseline's measurements and the job the plan step guards, as the plan step reads them.
   // tests: every listed test with whether this run selects it and its longest dilated wait.
-  pure val cpRun = { mbt: false, filter: "absent", factor: 3, passed: 1657, secs: 11,
-    tests: [{ selected: true, wait: 60 }] }
+  // start: when the job started, seen from the plan step ("ago" or "ahead" by secs, or "missing").
+  pure val cpRun = { mbt: false, filter: "absent", factor: 3, passed: 1657, secs: 11, rebuild: 60, mutants: 10713,
+    shards: 64, jobMinutes: 360, start: { kind: "ago", secs: 300 }, tests: [{ selected: true, wait: 60 }] }
+  // The mbt=true CounterMatrix run measured on ubuntu-latest: 30 tests in a 29s baseline, a 9s rebuild,
+  // 36 mutants, and 135s of the 40-minute job used before the plan.
+  pure val cmMbt = cpRun.with("mbt", true).with("filter", "name").with("passed", 30).with("secs", 29)
+    .with("rebuild", 9).with("mutants", 36).with("shards", 1).with("jobMinutes", 40)
+    .with("start", { kind: "ago", secs: 135 }).with("tests", [{ selected: true, wait: 0 }, { selected: false, wait: 600 }])
   pure val clean = { scenario: "valid", steps: 24, distinct: 24, skipped: 0, write: true,
     push: true, main: true, digits: 40, pr: "pr", mq: "mq", fork: "hosted",
     gate: true, outputs: true, needs: 2, guard: true, tests: "success", lints: "success",
@@ -51,18 +57,38 @@ module workflows_policy {
     clean.with("scenario","make-dropped-flag").with("makeArgs",false),
     clean.with("scenario","make-swallowed-failure").with("makeFailure",false),
     clean.with("scenario","make-working-directory").with("makeCwd",false),
+    clean.with("scenario","cp-over-budget").with("cp", cpRun.with("passed", 1840).with("secs", 600)),
+    clean.with("scenario","cp-edge-fits").with("cp", cpRun.with("secs", 64)),
+    clean.with("scenario","cp-edge-over").with("cp", cpRun.with("secs", 66)),
     clean.with("scenario","cp-no-tests").with("cp", cpRun.with("passed", 0)),
+    clean.with("scenario","cp-no-mutants").with("cp", cpRun.with("mutants", 0)),
     clean.with("scenario","cp-filter-option").with("cp", cpRun.with("filter", "option")),
     clean.with("scenario","cp-unfiltered-mbt").with("cp", cpRun.with("mbt", true)),
     clean.with("scenario","cp-mbt-wait").with("cp", cpRun.with("mbt", true).with("filter", "name")
       .with("passed", 12).with("secs", 30).with("tests", [{ selected: true, wait: 600 }])),
     clean.with("scenario","cp-long-baseline").with("cp", cpRun.with("secs", 41)),
-    clean.with("scenario","cp-unselected-wait").with("cp", cpRun.with("mbt", true).with("filter", "name")
-      .with("passed", 30).with("secs", 12).with("tests", [{ selected: true, wait: 0 }, { selected: false, wait: 600 }]))
+    clean.with("scenario","cp-job-fits").with("cp", cmMbt),
+    clean.with("scenario","cp-job-limit").with("cp", cmMbt.with("mutants", 52)),
+    clean.with("scenario","cp-unselected-wait").with("cp", cmMbt.with("secs", 12)),
+    clean.with("scenario","cp-timeout-over-budget").with("cp", cmMbt.with("tests", [{ selected: true, wait: 600 }])
+      .with("start", { kind: "ago", secs: 600 })),
+    clean.with("scenario","cp-rebuild-over").with("cp", cmMbt.with("rebuild", 60)),
+    clean.with("scenario","cp-clock-missing").with("cp", cmMbt.with("start", { kind: "missing", secs: 0 })),
+    clean.with("scenario","cp-clock-future").with("cp", cmMbt.with("start", { kind: "ahead", secs: 3600 })),
+    clean.with("scenario","cp-clock-expired").with("cp", cmMbt.with("start", { kind: "ago", secs: 2500 }))
   ]
   var index: int
   var scenario: str
   var accepted: bool
+  pure def largestShard(p) =
+    if (p.shards == 0) p.mutants else (p.mutants + p.shards - 1) / p.shards
+  // A job's limit less 30 minutes for checkout, the toolchain, the baseline and the upload.
+  // The job's limit less the time used before the plan and 300s for the upload; -1 when the start
+  // cannot be trusted (missing, in the future, or before the limit).
+  pure def testBudget(p) =
+    if (p.start.kind != "ago" or p.start.secs > p.jobMinutes * 60) -1
+    else if (p.jobMinutes * 60 - p.start.secs > 300) p.jobMinutes * 60 - p.start.secs - 300 else 0
+  pure def cost(p) = (if (p.secs > 1800) 1800 else p.secs) + (if (p.rebuild > 1800) 1800 else p.rebuild)
   pure def baselineSecs(p) = if (p.secs > 1800) 1800 else p.secs
   pure def filterFault(p) =
     if (p.filter == "option")
@@ -74,6 +100,12 @@ module workflows_policy {
     val p = v.cp
     if (filterFault(p) != "none") filterFault(p)
     else if (p.passed == 0) "cargo-mutants plan: the baseline ran no test, so every mutant would be missed"
+    else if (p.mutants == 0) "cargo-mutants plan: the files select no mutant"
+    else if (testBudget(p) < 0)
+      "cargo-mutants plan: the job's start time is missing, in the future, or past the job's limit"
+    else if (planTimeout(v) > testBudget(p)) "cargo-mutants plan: one mutant's timeout alone exceeds the job's limit"
+    else if (largestShard(p) * cost(p) > testBudget(p))
+      "cargo-mutants plan: the largest shard cannot finish within the job's limit even if each mutant only reran the baseline tests"
     else "none"
   }
   // The longest wait among the tests the run selects; an unselected test never raises it.
@@ -97,8 +129,8 @@ module workflows_policy {
     planFault(v) == "none"
   }
   // The plan step's inputs and what it decides: a fault, or the per-mutant timeout.
-  var plan: { mbt: bool, filter: str, factor: int, passed: int, secs: int,
-    tests: List[{ selected: bool, wait: int }] }
+  var plan: { mbt: bool, filter: str, factor: int, passed: int, secs: int, rebuild: int, mutants: int, shards: int,
+    jobMinutes: int, start: { kind: str, secs: int }, tests: List[{ selected: bool, wait: int }] }
   var planned: str
   var timeout: int
   action visit(i: int): bool = all {
@@ -114,7 +146,8 @@ module workflows_policy {
       shouldRun(python, docs, changed, readable) ==
         (if (python) true else if (docs) false else not(readable and not(changed)))))))
   run selectionTest = init.then(all { assert(selectionSafe), step })
-  val safe = selectionSafe and (accepted == Set("valid", "complete", "cp-mbt-wait", "cp-long-baseline", "cp-unselected-wait")
+  val safe = selectionSafe and (accepted == Set("valid", "complete", "cp-edge-fits", "cp-mbt-wait", "cp-long-baseline", "cp-job-fits",
+      "cp-unselected-wait")
       .contains(scenario))
   run validTest = init.then(all {assert(accepted), step}).then(all {assert(not(accepted)), step})
 }

@@ -30,16 +30,20 @@ inductive cargo_mutants.Filter where
 | Name : cargo_mutants.Filter
 
 /-- [workflows_domain::cargo_mutants::BaselineFault]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 16:0-20:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 16:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive cargo_mutants.BaselineFault where
 | FilterIsOption : cargo_mutants.BaselineFault
 | UnfilteredMbt : cargo_mutants.BaselineFault
 | NoTests : cargo_mutants.BaselineFault
+| NoMutants : cargo_mutants.BaselineFault
+| UnreadableClock : cargo_mutants.BaselineFault
+| TimeoutOverBudget : cargo_mutants.BaselineFault
+| OverBudget : cargo_mutants.BaselineFault
 
 /-- [workflows_domain::cargo_mutants::TestWait]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 61:0-65:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 65:0-69:1
     Visibility: public -/
 structure cargo_mutants.TestWait where
   selected : Bool

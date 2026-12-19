@@ -33,13 +33,29 @@ gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=car
 
 変異を流す前に、ジョブは 2 つの段を通る。
 
-`makers ci-cargo-mutants-baseline` が同じフィルタで基準の試験を 1 度流し、通った試験の件数と秒数を出す。あわせて、カーネルの試験の一覧を書き出す。一覧の各試験には、このフィルタで選ばれるか（`mbt=true` なら無視された試験も含む）と、その試験の関数を定義するソースの最も長い `dilated` の待ちが付く。
+`makers ci-cargo-mutants-baseline` が同じフィルタで基準の試験を 1 度流し、通った試験の件数と秒数、`cargo mutants --list` の変異の件数を出す。あわせて、カーネルの試験の一覧を書き出す。一覧の各試験には、このフィルタで選ばれるか（`mbt=true` なら無視された試験も含む）と、その試験の関数を定義するソースの最も長い `dilated` の待ちが付く。
 
 `makers ci-cargo-mutants-plan` は、それを `workflows_domain::cargo_mutants` で判定する。試験 0 件、`-` で始まるフィルタ、フィルタなしの MBT は拒む。通れば、変異 1 件ごとの制限時間を決める。
 
 - 制限時間は、基準の 5 倍（cargo-mutants が自分で基準を流すときと同じ）にする。
 - ただし、「選ばれた試験の最も長い待ち × `FRAKTOR_TEST_TIME_FACTOR` + 20 秒」を下回らない（`raise_wait` と `minimum_timeout`）。変異が入った試験は、待ちを使い切ってから落ちることがある。基準が測る、試験が通る経路では、その待ちは見えない。
 - 選ばれない試験の待ちは数えない。このため、`kernel::collections::frequency_sketch::` に絞ったこのジョブは、`mbt=true` でも MBT の 600 秒の待ちを背負わない。
+
+制限時間が決まったら、ジョブの時間に収まるかを `budget_fault` で判定する。
+
+- **時間枠。** ジョブの `timeout-minutes` から、計画を立てる時点までに使った時間と、成果物のアップロードの余白 5 分を引いた値である（`test_budget_secs`）。
+  - `timeout-minutes` は、`CARGO_MUTANTS_BUDGET_JOB` が名指すジョブのものを、`GITHUB_WORKFLOW_REF` が指す workflow から読む。ジョブの時間は 1 か所にしか書かない。
+  - 使った時間は、ジョブの最初の段 `Record the job's start` が `CARGO_MUTANTS_JOB_STARTED` に残した時刻から測る。
+  - 開始の時刻が無いとき、未来のとき、ジョブの上限より前のときは、時刻を信用できないので計画を拒む。
+- **変異 1 件の費用。** 基準の秒数に、基準の段が実測した増分の再ビルドの秒数を足した値である（`mutant_cost`）。基準の段は、試験の crate のルートの更新時刻を進めてから、`cargo test --no-run` の再ビルドを計る。
+- **拒む起動。** 次のどれかに当たる起動は、変異を 1 件も流す前に拒む。
+  - 変異 0 件。
+  - 開始の時刻を信用できない。
+  - 変異 1 件の制限時間だけで時間枠を超える。
+  - 最大のシャードの変異数 × 変異 1 件の費用が時間枠を超える。
+- **「制限時間 × 変異数」は規則にしない。** 制限時間を使い切るのは止まった変異だけで、ふつうの変異は再ビルドと基準の試験の時間で終わるからである。
+
+`ubuntu-latest` で、このジョブを `mbt=true` で流して実測した値は、試験 30 件、基準 29 秒、変異 36 件、計画の前に使った時間 135 秒である。再ビルドを 9 秒とすると、36 × 38 秒 = 1368 秒で、時間枠の 2400 − 135 − 300 = 1965 秒に収まるので通る。同じ条件で変異が 52 件なら 1976 秒になり、40 分を超えるので拒まれる。この境目は `tools/xtask/xtask/tests/cargo_mutants.rs` と Quint の `cp-job-fits` と `cp-job-limit` で確かめる。
 
 判定は `tools/lean/WorkflowsPolicy.lean` で証明する。`tools/xtask/tests/workflows_policy_mbt.rs` は、`tools/xtask/specs/workflows_policy.qnt` の `cp-*` の状態を、実際の `baseline` と `plan` の段に流して再生する。
 

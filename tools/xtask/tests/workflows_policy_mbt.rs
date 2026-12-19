@@ -6,6 +6,7 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
   sync::OnceLock,
+  time::{SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{json, Value};
@@ -289,16 +290,34 @@ fn plan_replay(root: &Path, plan: &Value) -> (bool, String) {
     .map(|test| json!({"selected": test["selected"], "wait": int(&test["wait"])}))
     .collect();
   fs::write(root.join("tests.json"), Value::Array(tests).to_string()).unwrap();
-  let output = Command::new(xtask_binary())
+  fs::write(
+    root.join(".github/workflows/plan.yml"),
+    format!("jobs:\n  budget:\n    runs-on: ubuntu-latest\n    timeout-minutes: {}\n", int(&plan["jobMinutes"])),
+  )
+  .unwrap();
+  let mut command = Command::new(xtask_binary());
+  command
     .args(["cargo-mutants", "plan"])
     .current_dir(root)
     .env_remove("GITHUB_OUTPUT")
     .env("FRAKTOR_TEST_TIME_FACTOR", int(&plan["factor"]).to_string())
     .env("CARGO_MUTANTS_BASELINE_PASSED", int(&plan["passed"]).to_string())
     .env("CARGO_MUTANTS_BASELINE_SECS", int(&plan["secs"]).to_string())
+    .env("CARGO_MUTANTS_BASELINE_REBUILD", int(&plan["rebuild"]).to_string())
+    .env("CARGO_MUTANTS_MUTANTS", int(&plan["mutants"]).to_string())
+    .env("CARGO_MUTANTS_SHARDS", int(&plan["shards"]).to_string())
     .env("CARGO_MUTANTS_TESTS", root.join("tests.json"))
-    .output()
-    .unwrap();
+    .env("CARGO_MUTANTS_BUDGET_JOB", "budget")
+    .env("GITHUB_WORKFLOW_REF", "fraktor-io/fraktor-rs/.github/workflows/plan.yml@refs/heads/replay")
+    .env_remove("CARGO_MUTANTS_JOB_STARTED");
+  let now = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_secs();
+  let start = &plan["start"];
+  match start["kind"].as_str().unwrap() {
+    | "ago" => command.env("CARGO_MUTANTS_JOB_STARTED", (now - int(&start["secs"])).to_string()),
+    | "ahead" => command.env("CARGO_MUTANTS_JOB_STARTED", (now + int(&start["secs"])).to_string()),
+    | _ => &mut command,
+  };
+  let output = command.output().unwrap();
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
   if output.status.success() {
@@ -317,12 +336,27 @@ enum PlanFault {
   FloorDropped,
   /// The floor counts the waits of tests the run does not select.
   FloorFromUnselected,
+  /// One mutant's timeout is never compared with the job's budget.
+  TimeoutOverBudgetIgnored,
+  /// The largest shard's cost is never compared with the job's budget.
+  OverBudgetIgnored,
+  /// The budget is the 360-minute shard job's, whatever job runs the plan.
+  JobLimitIgnored,
+  /// A job start it cannot trust is taken as the moment the plan runs.
+  ClockTrusted,
+  /// A mutant costs only its baseline run, not its rebuild.
+  RebuildIgnored,
 }
 
 /// The baseline and plan decisions with `fault` put in, for a negative control: the same domain
-/// functions and messages as the real steps, with one input or check replaced.
+/// functions and messages as the real steps, with one input or check replaced. The clock is the
+/// state's own: `now` is fixed and the start is `now` shifted as the state says.
 fn faulty_plan(plan: &Value, fault: PlanFault) -> (bool, String) {
-  use workflows_domain::cargo_mutants::{filter_fault, mutant_timeout, raise_wait, BaselineFault, Filter, TestWait};
+  use workflows_domain::cargo_mutants::{
+    budget_fault, filter_fault, mutant_cost, mutant_timeout, raise_wait, test_budget_secs, BaselineFault, Filter,
+    TestWait,
+  };
+  let is = |f: PlanFault| std::mem::discriminant(&fault) == std::mem::discriminant(&f);
   let mbt = plan["mbt"].as_bool().unwrap();
   let filter = match plan["filter"].as_str().unwrap() {
     | "option" => Filter::Option,
@@ -333,17 +367,38 @@ fn faulty_plan(plan: &Value, fault: PlanFault) -> (bool, String) {
     | BaselineFault::FilterIsOption => "test_filter starts with '-', so Cargo would read it as an option",
     | BaselineFault::UnfilteredMbt => "mbt=true needs a test_filter: every ignored replay takes about ten minutes",
     | BaselineFault::NoTests => "the baseline ran no test, so every mutant would be missed",
+    | BaselineFault::NoMutants => "the files select no mutant",
+    | BaselineFault::UnreadableClock => "the job's start time is missing, in the future, or past the job's limit",
+    | BaselineFault::TimeoutOverBudget => "one mutant's timeout alone exceeds the job's limit",
+    | BaselineFault::OverBudget => {
+      "the largest shard cannot finish within the job's limit even if each mutant only reran the baseline tests"
+    },
   };
-  let filtered = filter_fault(mbt && !matches!(fault, PlanFault::UnfilteredMbtAllowed), filter);
-  if let Some(refused) = filtered {
+  if let Some(refused) = filter_fault(mbt && !is(PlanFault::UnfilteredMbtAllowed), filter) {
     return (false, format!("cargo-mutants baseline: {}", name(refused)));
   }
   let waits = plan["tests"].as_array().unwrap().iter().map(|test| TestWait {
-    selected: test["selected"].as_bool().unwrap() || matches!(fault, PlanFault::FloorFromUnselected),
+    selected: test["selected"].as_bool().unwrap() || is(PlanFault::FloorFromUnselected),
     wait_secs: int(&test["wait"]),
   });
-  let longest = if matches!(fault, PlanFault::FloorDropped) { 0 } else { waits.fold(0, raise_wait) };
-  let planned = mutant_timeout(int(&plan["passed"]), int(&plan["secs"]), longest, int(&plan["factor"]));
+  let longest = if is(PlanFault::FloorDropped) { 0 } else { waits.fold(0, raise_wait) };
+  let secs = int(&plan["secs"]);
+  let minutes = if is(PlanFault::JobLimitIgnored) { 360 } else { int(&plan["jobMinutes"]) };
+  let now = 1_000_000;
+  let start = &plan["start"];
+  let started = match start["kind"].as_str().unwrap() {
+    | "ago" => Some(now - int(&start["secs"])),
+    | "ahead" => Some(now + int(&start["secs"])),
+    | _ => None,
+  };
+  let budget = test_budget_secs(minutes, started, now)
+    .or_else(|| is(PlanFault::ClockTrusted).then(|| test_budget_secs(minutes, Some(now), now)).flatten());
+  let rebuild = if is(PlanFault::RebuildIgnored) { 0 } else { int(&plan["rebuild"]) };
+  let cost = if is(PlanFault::OverBudgetIgnored) { 0 } else { mutant_cost(secs, rebuild) };
+  let planned = mutant_timeout(int(&plan["passed"]), secs, longest, int(&plan["factor"])).and_then(|timeout| {
+    let checked = if is(PlanFault::TimeoutOverBudgetIgnored) { 0 } else { timeout };
+    budget_fault(cost, int(&plan["mutants"]), int(&plan["shards"]), budget, checked).map_or(Ok(timeout), Err)
+  });
   match planned {
     | Ok(timeout) => (true, format!("timeout={timeout}")),
     | Err(refused) => (false, format!("cargo-mutants plan: {}", name(refused))),
@@ -365,7 +420,7 @@ fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
 fn compare_with(mask: Option<(&str, &str)>, fault: Option<PlanFault>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 47);
+  assert_eq!(states.len(), 58);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -505,8 +560,8 @@ fn rejects_rebound_makers_task() {
 fn rejects_cargo_mutant_unfiltered_mbt_started() {
   assert_eq!(
     compare_with(None, Some(PlanFault::UnfilteredMbtAllowed)),
-    Err(43),
-    "state 43 (cp-unfiltered-mbt) must diverge if the baseline lets an unfiltered MBT run start"
+    Err(47),
+    "state 47 (cp-unfiltered-mbt) must diverge if the baseline lets an unfiltered MBT run start"
   );
 }
 
@@ -514,8 +569,8 @@ fn rejects_cargo_mutant_unfiltered_mbt_started() {
 fn rejects_cargo_mutant_short_mbt_timeout() {
   assert_eq!(
     compare_with(None, Some(PlanFault::FloorDropped)),
-    Err(44),
-    "state 44 (cp-mbt-wait) must diverge if the floor drops a selected test's 600s wait"
+    Err(48),
+    "state 48 (cp-mbt-wait) must diverge if the floor drops a selected test's 600s wait"
   );
 }
 
@@ -523,8 +578,54 @@ fn rejects_cargo_mutant_short_mbt_timeout() {
 fn rejects_cargo_mutant_floor_from_unselected() {
   assert_eq!(
     compare_with(None, Some(PlanFault::FloorFromUnselected)),
-    Err(46),
-    "state 46 (cp-unselected-wait) must diverge if the floor counts the 600s wait of a test the run does not select"
+    Err(50),
+    "state 50 (cp-job-fits, the measured mbt=true CounterMatrix run) must diverge if the floor counts the 600s wait \
+     of a test the run does not select"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_timeout_over_budget_started() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::TimeoutOverBudgetIgnored)),
+    Err(53),
+    "state 53 (cp-timeout-over-budget) must diverge if one mutant's 1820s timeout is not compared with the 600s budget"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_plan_over_budget_started() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::OverBudgetIgnored)),
+    Err(41),
+    "state 41 (cp-over-budget) must diverge if the plan starts shards that need 600s x 168 mutants"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_job_limit_ignored() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::JobLimitIgnored)),
+    Err(51),
+    "state 51 (cp-job-limit) must diverge if the plan measures a 40-minute job against the 360-minute shard budget"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_untrusted_clock_accepted() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::ClockTrusted)),
+    Err(55),
+    "state 55 (cp-clock-missing) must diverge if a missing job start is taken as the plan's own time"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_rebuild_ignored() {
+  assert_eq!(
+    compare_with(None, Some(PlanFault::RebuildIgnored)),
+    Err(43),
+    "state 43 (cp-edge-over) must diverge if 168 mutants cost only 66s each, without their 60s rebuild"
   );
 }
 

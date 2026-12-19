@@ -259,8 +259,9 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
 /-! The start-side rules of the actor-kernel cargo-mutants job, translated from
 `tools/xtask/specs/workflows_policy.qnt` (`filterFault`, `planFault`, `planTimeout`, the `cp-*`
 cases). `filter_fault` refuses a filter Cargo reads as an option and an unfiltered MBT run,
-and `mutant_timeout` raises five times the baseline to the longest dilated wait of the selected
-tests (`raise_wait`). -/
+`mutant_timeout` raises five times the baseline to the longest dilated wait of the selected
+tests (`raise_wait`), and `budget_fault` refuses one mutant's timeout or a largest shard that does
+not fit its job's limit. -/
 
 /-- The measured baseline time is capped at the baseline job's 30-minute limit. -/
 theorem cargo_mutants_capped_secs (e : Std.U64) :
@@ -268,6 +269,16 @@ theorem cargo_mutants_capped_secs (e : Std.U64) :
       ok (if e > cargo_mutants.BASELINE_SECS_LIMIT then cargo_mutants.BASELINE_SECS_LIMIT else e) := by
   unfold cargo_mutants.capped_secs
   split <;> rfl
+
+/-- `largest_shard` always returns a value. -/
+theorem cargo_mutants_largest_shard_total (m s : Std.U64) : ∃ l, cargo_mutants.largest_shard m s = ok l := by
+  unfold cargo_mutants.largest_shard
+  cases hd : U64.checked_div m s with
+  | none => simp [lift, hd]
+  | some w =>
+    cases hm : U64.checked_mul w s with
+    | none => simp [lift, hd, hm]
+    | some c => by_cases hlt : c.val < m.val <;> simp [lift, hd, hm, hlt]
 
 /-- `at_least` is the larger of a value and its floor. -/
 theorem cargo_mutants_at_least_spec (v fl : Std.U64) :
@@ -324,5 +335,81 @@ theorem cargo_mutants_raise_wait_bounds (l : Std.U64) (t : cargo_mutants.TestWai
   · by_cases h : w > l
     · exact ⟨w, by simp [cargo_mutants.raise_wait, h], by scalar_tac, fun _ => le_refl _, by simp⟩
     · exact ⟨l, by simp [cargo_mutants.raise_wait, h], le_refl _, fun _ => by scalar_tac, by simp⟩
+
+/-- With no recorded start the plan has no budget, so it refuses. -/
+theorem cargo_mutants_budget_without_start (jm now : Std.U64) :
+    cargo_mutants.test_budget_secs jm none now = ok none := by
+  simp [cargo_mutants.test_budget_secs]
+
+/-- A start after the plan's own time is not trusted. -/
+theorem cargo_mutants_budget_future_start (jm s now : Std.U64) (h : now.val < s.val) :
+    cargo_mutants.test_budget_secs jm (some s) now = ok none := by
+  have spec := U64.checked_sub_bv_spec now s
+  unfold cargo_mutants.test_budget_secs
+  cases hs : U64.checked_sub now s with
+  | none => simp [lift, hs]
+  | some used =>
+    rw [hs] at spec
+    obtain ⟨le, _, _⟩ := spec
+    scalar_tac
+
+/-- A trusted start leaves the job's limit less the time used, less 300 seconds for the upload. -/
+theorem cargo_mutants_budget_from_start (jm s now used limit left : Std.U64)
+    (hu : U64.checked_sub now s = some used) (hl : U64.checked_mul jm 60#u64 = some limit)
+    (hr : U64.checked_sub limit used = some left) :
+    cargo_mutants.test_budget_secs jm (some s) now =
+      ok (some (core.num.U64.saturating_sub left cargo_mutants.UPLOAD_MARGIN_SECS)) := by
+  unfold cargo_mutants.test_budget_secs
+  simp [lift, hu, hl, hr]
+
+/-- A mutant costs its capped baseline run plus its capped incremental rebuild. -/
+theorem cargo_mutants_mutant_cost_spec (b r cb cr : Std.U64)
+    (hb : cargo_mutants.capped_secs b = ok cb) (hr : cargo_mutants.capped_secs r = ok cr) :
+    cargo_mutants.mutant_cost b r = ok (core.num.U64.saturating_add cb cr) := by
+  unfold cargo_mutants.mutant_cost
+  simp [hb, hr]
+
+/-- A run that selects no mutant never starts the shards. -/
+theorem cargo_mutants_budget_no_mutants (c s t : Std.U64) (budget : Option Std.U64) :
+    cargo_mutants.budget_fault c 0#u64 s budget t = ok (some cargo_mutants.BaselineFault.NoMutants) := by
+  simp [cargo_mutants.budget_fault]
+
+/-- A job whose start cannot be trusted is refused: the plan fails closed. -/
+theorem cargo_mutants_budget_unreadable_clock (c m s t : Std.U64) (hm : m ≠ 0#u64) :
+    cargo_mutants.budget_fault c m s none t = ok (some cargo_mutants.BaselineFault.UnreadableClock) := by
+  simp [cargo_mutants.budget_fault, hm]
+
+/-- One mutant's timeout over the time left is refused before the shard's cost is weighed. -/
+theorem cargo_mutants_timeout_over_budget (c m s t b : Std.U64) (hm : m ≠ 0#u64) (ht : t > b) :
+    cargo_mutants.budget_fault c m s (some b) t = ok (some cargo_mutants.BaselineFault.TimeoutOverBudget) := by
+  simp [cargo_mutants.budget_fault, hm, ht]
+
+/-- The shards start only when some mutant is selected, the job's start is trusted, one mutant's
+timeout fits the time left, and the largest shard at one rebuild and one baseline run per mutant
+fits it too. The measured mbt=true CounterMatrix run (36 x 38s of 1965s) passes; a plan that would
+run past the job's limit does not. -/
+theorem cargo_mutants_budget_accepted (c m s t l : Std.U64) (budget : Option Std.U64)
+    (hl : cargo_mutants.largest_shard m s = ok l) (h : cargo_mutants.budget_fault c m s budget t = ok none) :
+    m ≠ 0#u64 ∧ ∃ b, budget = some b ∧ t.val ≤ b.val ∧ l.val * c.val ≤ b.val := by
+  by_cases hm : m = 0#u64
+  · simp [cargo_mutants.budget_fault, hm] at h
+  · refine ⟨hm, ?_⟩
+    cases budget with
+    | none => simp [cargo_mutants.budget_fault, hm] at h
+    | some b =>
+      refine ⟨b, rfl, ?_⟩
+      by_cases ht : t > b
+      · simp [cargo_mutants.budget_fault, hm, ht] at h
+      · refine ⟨by scalar_tac, ?_⟩
+        unfold cargo_mutants.budget_fault at h
+        have spec := U64.checked_mul_bv_spec l c
+        cases hmul : U64.checked_mul l c with
+        | none => simp [lift, hm, hl, hmul, ht] at h
+        | some needed =>
+          simp [lift, hm, hl, hmul, ht] at h
+          rw [hmul] at spec
+          obtain ⟨_, hv, _⟩ := spec
+          rw [← hv]
+          first | exact h | scalar_tac | simp_all
 
 end workflows_domain

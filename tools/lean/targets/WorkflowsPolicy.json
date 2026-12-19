@@ -13,7 +13,7 @@
   "axioms_file": "WorkflowsPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/workflows-domain",
-    "start_from": "crate::accepts_workflow,crate::should_run_workflows,crate::main_push_fault,crate::main_cadence_fault,crate::routing::route,crate::pinned,crate::heavy::heavy_run_due,crate::mbt_gate::runs_both_modes,crate::makers::makefile_fault,crate::cargo_mutants::filter_fault,crate::cargo_mutants::mutant_timeout,crate::cargo_mutants::capped_secs,crate::cargo_mutants::minimum_timeout,crate::cargo_mutants::measured_timeout,crate::cargo_mutants::at_least,crate::cargo_mutants::raise_wait",
+    "start_from": "crate::accepts_workflow,crate::should_run_workflows,crate::main_push_fault,crate::main_cadence_fault,crate::routing::route,crate::pinned,crate::heavy::heavy_run_due,crate::mbt_gate::runs_both_modes,crate::makers::makefile_fault,crate::cargo_mutants::filter_fault,crate::cargo_mutants::mutant_timeout,crate::cargo_mutants::budget_fault,crate::cargo_mutants::capped_secs,crate::cargo_mutants::largest_shard,crate::cargo_mutants::minimum_timeout,crate::cargo_mutants::measured_timeout,crate::cargo_mutants::at_least,crate::cargo_mutants::test_budget_secs,crate::cargo_mutants::raise_wait,crate::cargo_mutants::mutant_cost",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "WorkflowsPolicy.llbc",

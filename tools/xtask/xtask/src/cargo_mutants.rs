@@ -9,11 +9,14 @@ use std::{
   process::{Command, ExitStatus, Stdio},
   sync::mpsc,
   thread,
-  time::Instant,
+  time::{Duration, Instant, SystemTime, UNIX_EPOCH},
 };
 
 use serde_json::{json, Value};
-use workflows_domain::cargo_mutants::{filter_fault, mutant_timeout, raise_wait, BaselineFault, Filter, TestWait};
+use workflows_domain::cargo_mutants::{
+  budget_fault, filter_fault, mutant_cost, mutant_timeout, raise_wait, test_budget_secs, BaselineFault, Filter,
+  TestWait,
+};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -37,6 +40,15 @@ fn mbt() -> Result<bool, Box<dyn Error>> {
     | Ok(value) => Err(format!("CARGO_MUTANTS_MBT must be true or false, got {value:?}").into()),
     | Err(error) => Err(format!("CARGO_MUTANTS_MBT: {error}").into()),
   }
+}
+
+fn files() -> Result<Vec<String>, Box<dyn Error>> {
+  let Some(raw) = optional_env("CARGO_MUTANTS_FILES")? else { return Ok(Vec::new()) };
+  let files: Vec<_> = raw.split(',').map(str::trim).map(str::to_owned).collect();
+  if files.iter().any(String::is_empty) {
+    return Err("CARGO_MUTANTS_FILES contains an empty glob".into());
+  }
+  Ok(files)
 }
 
 fn with_node_on_path(command: &mut Command) -> Result<(), Box<dyn Error>> {
@@ -105,6 +117,29 @@ fn run_streamed(command: &mut Command, console: Option<&Path>) -> Result<(ExitSt
   Ok((child.wait()?, String::from_utf8_lossy(&captured).into_owned()))
 }
 
+/// `cargo mutants` over the production sources of fraktor-actor-kernel, narrowed to `files`.
+fn mutants_command(files: &[String]) -> Command {
+  let mut command = Command::new("cargo");
+  command.args([
+    "mutants",
+    "--dir",
+    "tools/kernel-source-tests",
+    "--no-default-features",
+    "--features",
+    "test-support,blocking-api",
+  ]);
+  for file in files {
+    command.arg("--file").arg(file);
+  }
+  command
+}
+
+fn listed_mutants(files: &[String]) -> Result<u64, Box<dyn Error>> {
+  let listing = capture(mutants_command(files).args(["--list", "--json"]))?;
+  let listed: Value = serde_json::from_str(&listing)?;
+  Ok(listed.as_array().ok_or("cargo mutants --list --json is not an array")?.len() as u64)
+}
+
 fn write_outputs(pairs: &[(&str, u64)]) -> Check {
   let text: String = pairs.iter().map(|(key, value)| format!("{key}={value}\n")).collect();
   print!("{text}");
@@ -128,6 +163,12 @@ fn baseline_fault_name(fault: BaselineFault) -> &'static str {
     | BaselineFault::FilterIsOption => "test_filter starts with '-', so Cargo would read it as an option",
     | BaselineFault::UnfilteredMbt => "mbt=true needs a test_filter: every ignored replay takes about ten minutes",
     | BaselineFault::NoTests => "the baseline ran no test, so every mutant would be missed",
+    | BaselineFault::NoMutants => "the files select no mutant",
+    | BaselineFault::UnreadableClock => "the job's start time is missing, in the future, or past the job's limit",
+    | BaselineFault::TimeoutOverBudget => "one mutant's timeout alone exceeds the job's limit",
+    | BaselineFault::OverBudget => {
+      "the largest shard cannot finish within the job's limit even if each mutant only reran the baseline tests"
+    },
   }
 }
 
@@ -214,6 +255,22 @@ fn write_tests(path: &Path, filter: Option<&str>, mbt: bool) -> Check {
   Ok(())
 }
 
+fn whole_secs(elapsed: Duration) -> u64 {
+  elapsed.as_secs() + u64::from(elapsed.subsec_nanos() > 0)
+}
+
+/// Seconds of the incremental rebuild one mutant forces: cargo-mutants edits a source of the test
+/// crate, so this marks the crate root as changed and times `cargo test --no-run`.
+fn rebuild_secs(filter: Option<&str>) -> Result<u64, Box<dyn Error>> {
+  File::options().append(true).open("tools/kernel-source-tests/src/lib.rs")?.set_modified(SystemTime::now())?;
+  let started = Instant::now();
+  let rebuilt = kernel_test(&["--no-run"], filter, &[]).status()?;
+  if !rebuilt.success() {
+    return Err(format!("baseline rebuild failed: {rebuilt}").into());
+  }
+  Ok(whole_secs(started.elapsed()))
+}
+
 fn baseline() -> Check {
   let mbt = mbt()?;
   let test_filter = optional_env("CARGO_MUTANTS_TEST_FILTER")?;
@@ -227,6 +284,7 @@ fn baseline() -> Check {
     return Err(format!("baseline build failed: {built}").into());
   }
   write_tests(&tests, test_filter.as_deref(), mbt)?;
+  let rebuild_secs = rebuild_secs(test_filter.as_deref())?;
   let mut run = kernel_test(&[], test_filter.as_deref(), libtest);
   if mbt {
     with_node_on_path(&mut run)?;
@@ -238,8 +296,9 @@ fn baseline() -> Check {
     return Err(format!("baseline tests failed: {status}").into());
   }
   let passed = passed_tests(&stdout);
-  let elapsed_secs = elapsed.as_secs() + u64::from(elapsed.subsec_nanos() > 0);
-  write_outputs(&[("passed", passed), ("secs", elapsed_secs)])
+  let elapsed_secs = whole_secs(elapsed);
+  let mutants = listed_mutants(&files()?)?;
+  write_outputs(&[("passed", passed), ("secs", elapsed_secs), ("rebuild", rebuild_secs), ("mutants", mutants)])
 }
 
 fn number_env(name: &str) -> Result<u64, Box<dyn Error>> {
@@ -268,12 +327,40 @@ fn selected_wait(path: &Path) -> Result<u64, Box<dyn Error>> {
   })
 }
 
+/// The `timeout-minutes` of CARGO_MUTANTS_BUDGET_JOB in the running workflow, read from the file
+/// GITHUB_WORKFLOW_REF names, so the limit is written once.
+fn budget_job_minutes() -> Result<u64, Box<dyn Error>> {
+  let job = env_value("CARGO_MUTANTS_BUDGET_JOB")?;
+  let workflow = env_value("GITHUB_WORKFLOW_REF")?;
+  let path = workflow
+    .split_once('@')
+    .and_then(|(path, _)| path.splitn(3, '/').nth(2))
+    .ok_or_else(|| format!("GITHUB_WORKFLOW_REF is not owner/repo/path@ref: {workflow:?}"))?;
+  let doc: Value = pr_signal_yaml::parse(&fs::read(path)?)?;
+  doc["jobs"][job.as_str()]["timeout-minutes"]
+    .as_u64()
+    .ok_or_else(|| format!("{path}: job {job} has no whole timeout-minutes").into())
+}
+
+/// CARGO_MUTANTS_JOB_STARTED, the Unix second the job's first step recorded, or `None` when it is
+/// absent or not a number, so the budget refuses the plan.
+fn job_started() -> Option<u64> {
+  env::var("CARGO_MUTANTS_JOB_STARTED").ok()?.trim().parse::<u64>().ok()
+}
+
 fn plan_step() -> Check {
   let passed = number_env("CARGO_MUTANTS_BASELINE_PASSED")?;
   let secs = number_env("CARGO_MUTANTS_BASELINE_SECS")?;
+  let rebuild = number_env("CARGO_MUTANTS_BASELINE_REBUILD")?;
+  let mutants = number_env("CARGO_MUTANTS_MUTANTS")?;
+  let shards = number_env("CARGO_MUTANTS_SHARDS")?;
   let longest_wait = selected_wait(Path::new(&env_value("CARGO_MUTANTS_TESTS")?))?;
-  let timeout = mutant_timeout(passed, secs, longest_wait, time_factor())
-    .map_err(|fault| format!("cargo-mutants plan: {}", baseline_fault_name(fault)))?;
+  let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+  let budget = test_budget_secs(budget_job_minutes()?, job_started(), now);
+  let planned = mutant_timeout(passed, secs, longest_wait, time_factor()).and_then(|timeout| {
+    budget_fault(mutant_cost(secs, rebuild), mutants, shards, budget, timeout).map_or(Ok(timeout), Err)
+  });
+  let timeout = planned.map_err(|fault| format!("cargo-mutants plan: {}", baseline_fault_name(fault)))?;
   write_outputs(&[("timeout", timeout)])
 }
 

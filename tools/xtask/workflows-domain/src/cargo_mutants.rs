@@ -17,6 +17,10 @@ pub enum BaselineFault {
   FilterIsOption,
   UnfilteredMbt,
   NoTests,
+  NoMutants,
+  UnreadableClock,
+  TimeoutOverBudget,
+  OverBudget,
 }
 
 /// cargo-mutants' own minimum test timeout, in seconds, added to the longest dilated wait.
@@ -113,4 +117,83 @@ pub fn mutant_timeout(
     return Err(BaselineFault::NoTests);
   }
   Ok(at_least(measured_timeout(elapsed_secs), minimum_timeout(longest_wait_secs, time_factor)))
+}
+
+/// Seconds kept at the end of a job for uploading the artifact.
+pub const UPLOAD_MARGIN_SECS: u64 = 300;
+
+/// Seconds a job of `job_minutes` that started at `started` (Unix seconds) has left for testing
+/// mutants when the plan runs at `now`, less [`UPLOAD_MARGIN_SECS`]; or `None` when the start
+/// cannot be trusted: absent, in the future, or longer ago than the job's limit.
+#[must_use]
+pub fn test_budget_secs(job_minutes: u64, started: Option<u64>, now: u64) -> Option<u64> {
+  match started {
+    | None => None,
+    | Some(started) => match now.checked_sub(started) {
+      | None => None,
+      | Some(used) => match job_minutes.checked_mul(60) {
+        | None => None,
+        | Some(limit) => match limit.checked_sub(used) {
+          | None => None,
+          | Some(left) => Some(left.saturating_sub(UPLOAD_MARGIN_SECS)),
+        },
+      },
+    },
+  }
+}
+
+/// What one mutant costs at least: a rerun of the baseline tests after an incremental rebuild,
+/// both measured by the baseline step and capped at the baseline job's limit.
+#[must_use]
+pub fn mutant_cost(baseline_secs: u64, rebuild_secs: u64) -> u64 {
+  capped_secs(baseline_secs).saturating_add(capped_secs(rebuild_secs))
+}
+
+/// The mutants of the largest shard when `mutants` are sliced into `shards` shards.
+#[must_use]
+pub fn largest_shard(mutants: u64, shards: u64) -> u64 {
+  match mutants.checked_div(shards) {
+    | None => mutants,
+    | Some(whole) => match whole.checked_mul(shards) {
+      | Some(covered) => {
+        if covered < mutants {
+          whole.saturating_add(1)
+        } else {
+          whole
+        }
+      },
+      | None => whole,
+    },
+  }
+}
+
+/// Refuses a run that selects no mutant, a job whose start cannot be trusted, a per-mutant
+/// `timeout` that alone exceeds the job's `budget` (see [`test_budget_secs`]), and a run whose
+/// largest shard cannot finish in that budget even if every mutant cost only its rebuild and one
+/// baseline run ([`mutant_cost`]), so a run bound to hit the job limit never takes the runners.
+/// `timeout` times the mutants is not the rule: a timeout runs out only on a hung mutant.
+#[must_use]
+pub fn budget_fault(cost: u64, mutants: u64, shards: u64, budget: Option<u64>, timeout: u64) -> Option<BaselineFault> {
+  if mutants == 0 {
+    return Some(BaselineFault::NoMutants);
+  }
+  match budget {
+    | None => Some(BaselineFault::UnreadableClock),
+    | Some(budget) => {
+      if timeout > budget {
+        Some(BaselineFault::TimeoutOverBudget)
+      } else {
+        match largest_shard(mutants, shards).checked_mul(cost) {
+          | Some(needed) => {
+            if needed <= budget {
+              None
+            } else {
+              Some(BaselineFault::OverBudget)
+            }
+          },
+          | None => Some(BaselineFault::OverBudget),
+        }
+      }
+    },
+  }
 }

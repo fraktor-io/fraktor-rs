@@ -154,3 +154,32 @@ fn cargo_mutants_baseline_rules() {
   assert_eq!(mutant_timeout(1, u64::MAX, 0, 1), Ok(BASELINE_SECS_LIMIT * 5), "a long baseline does not overflow");
   assert_eq!(minimum_timeout(60, u64::MAX), MAXIMUM_TEST_TIMEOUT_SECS, "a huge factor does not overflow");
 }
+
+#[test]
+fn cargo_mutants_plan_refuses_a_run_that_cannot_finish() {
+  use workflows_domain::cargo_mutants::{
+    budget_fault, largest_shard, mutant_cost, mutant_timeout, test_budget_secs, BaselineFault,
+  };
+  let now = 1_000_000;
+  assert_eq!(test_budget_secs(40, Some(now - 135), now), Some(1965), "2400 - 135 used - 300 for the upload");
+  assert_eq!(test_budget_secs(360, Some(now - 300), now), Some(21_000));
+  assert_eq!(test_budget_secs(40, None, now), None, "no recorded start");
+  assert_eq!(test_budget_secs(40, Some(now + 1), now), None, "a start in the future");
+  assert_eq!(test_budget_secs(40, Some(now - 2_401), now), None, "a start before the job's limit");
+  assert_eq!(test_budget_secs(40, Some(now - 2_200), now), Some(0), "less than the upload margin left");
+  assert_eq!(test_budget_secs(u64::MAX, Some(now), now), None, "an overflowing limit");
+  assert_eq!(mutant_cost(29, 9), 38);
+  assert_eq!(mutant_cost(u64::MAX, u64::MAX), 3_600, "both capped at the baseline job's 30 minutes");
+  let budget = test_budget_secs(40, Some(now - 135), now);
+  assert_eq!(budget_fault(38, 36, 1, budget, 145), None, "the measured mbt=true CounterMatrix run: 36 x 38s fits");
+  assert_eq!(budget_fault(38, 52, 1, budget, 145), Some(BaselineFault::OverBudget), "52 x 38s runs past 40 minutes");
+  assert_eq!(budget_fault(38, 36, 1, budget, 1_966), Some(BaselineFault::TimeoutOverBudget));
+  assert_eq!(budget_fault(38, 36, 1, None, 145), Some(BaselineFault::UnreadableClock));
+  assert_eq!(budget_fault(38, 0, 1, None, 145), Some(BaselineFault::NoMutants), "no mutants is named first");
+  assert_eq!(budget_fault(u64::MAX, 2, 1, budget, 145), Some(BaselineFault::OverBudget), "a huge product does not wrap");
+  assert_eq!(largest_shard(10713, 64), 168);
+  assert_eq!(largest_shard(128, 64), 2);
+  assert_eq!(largest_shard(129, 64), 3);
+  assert_eq!(largest_shard(5, 0), 5);
+  assert_eq!(mutant_timeout(0, 11, 60, 1), Err(BaselineFault::NoTests));
+}
