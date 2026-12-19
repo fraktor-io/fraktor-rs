@@ -332,7 +332,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       ok (decide (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val)) := by
   have s1 := U64.checked_add_bv_spec t.caught t.missed
   unfold cargo_mutants.adds_up
-  simp only [bind_tc_ok]
+  try simp only [bind_tc_ok]
   cases h1 : U64.checked_add t.caught t.missed with
   | none =>
     rw [h1] at s1
@@ -385,22 +385,24 @@ verdict reports exactly its timeouts and missed mutants. So a short shard cannot
 and an exit code that disagrees with the counts is never read as tested. -/
 theorem cargo_mutants_tested_shard (r : cargo_mutants.ShardRecord) (tmo mi : Bool)
     (h : cargo_mutants.shard_verdict r = ok (.Tested tmo mi)) :
-    ∃ t, r.tally = some t ∧ t.entries = r.listed ∧ t.total = r.listed ∧
+    ∃ t, r.tally = some t ∧ t.entries.val = r.listed.val ∧ t.total.val = r.listed.val ∧
       t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val ∧
-      r.exit = (if t.timeout > 0#u64 then 3#u32 else if t.missed > 0#u64 then 2#u32 else 0#u32) ∧
-      t.total ≠ 0#u64 ∧ tmo = decide (t.timeout > 0#u64) ∧ mi = decide (t.missed > 0#u64) := by
+      r.exit.val = (if 0 < t.timeout.val then 3 else if 0 < t.missed.val then 2 else 0) ∧
+      t.total.val ≠ 0 ∧ tmo = decide (0 < t.timeout.val) ∧ mi = decide (0 < t.missed.val) := by
   unfold cargo_mutants.shard_verdict cargo_mutants.finished at h
   cases ht : r.tally with
   | none =>
     simp only [ht] at h
     repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
     all_goals simp_all
+    all_goals (split_ifs at h <;> simp_all)
   | some t =>
     refine ⟨t, rfl, ?_⟩
     simp only [ht, cargo_mutants.tally_verdict, cargo_mutants_adds_up_spec, cargo_mutants_expected_exit,
       bind_tc_ok] at h
     repeat' first | contradiction | split at h | simp only [bind_tc_ok] at h
     all_goals simp_all
+    all_goals (split_ifs at h <;> simp_all)
 
 /-- An MBT run over every ignored replay, and a filter Cargo reads as an option, are refused. -/
 theorem cargo_mutants_filter_fault (mbt : Bool) (filter : cargo_mutants.Filter) :
