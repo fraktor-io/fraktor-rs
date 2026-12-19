@@ -117,10 +117,15 @@ dependencies = [
  "serde_json",
  "syn 2.0.119",
  "syn-check-judge",
+ "type-file-name-domain",
 ]
 
 [[package]]
 name = "syn-check-judge"
+version = "0.1.0"
+
+[[package]]
+name = "type-file-name-domain"
 version = "0.1.0"
 
 [[package]]

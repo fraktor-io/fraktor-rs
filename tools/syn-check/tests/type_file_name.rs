@@ -83,16 +83,37 @@ fn full_names_in_text_and_json() {
 }
 
 #[test]
+fn every_byte_of_the_full_leaf_matters() {
+  let source = "pub trait JournalPort {}";
+  for leaf in ["Journal_port.rs", "journal-port.rs", "journal_pors.rs", "journal_ports.rs"] {
+    let output = check(&format!("journal/{leaf}"), source, "json", RULE);
+    assert_eq!(output.status.code(), Some(1), "{leaf}: {output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["summary"]["parse_failures"], 0);
+    assert_eq!(report["summary"]["violations"], 1);
+    let finding = &report["violations"][0];
+    assert_eq!(finding["rule"], RULE);
+    assert!(finding["message"].as_str().unwrap().contains("`journal_port.rs`"), "{finding}");
+  }
+  let exact = check("journal/journal_port.rs", source, "json", RULE);
+  assert_eq!(exact.status.code(), Some(0), "{exact:?}");
+}
+
+#[test]
 fn multi_type_and_name_findings_are_independent() {
   let output = check(
     "journal/journal_port.rs",
-    "pub trait JournalPort {} pub enum Extra {}",
+    "pub trait JournalPort {}\npub enum Extra {}",
     "json",
     "type-per-file,type-file-name",
   );
   assert_eq!(output.status.code(), Some(1), "{output:?}");
   let report: Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(report["summary"]["violations_by_rule"], serde_json::json!({"type-per-file":1,"type-file-name":1}));
+  for finding in report["violations"].as_array().unwrap() {
+    assert_eq!(finding["line"], 2, "{finding}");
+    assert!(finding["message"].as_str().unwrap().contains("`Extra`"), "{finding}");
+  }
 }
 
 #[derive(Clone, Copy, PartialEq)]

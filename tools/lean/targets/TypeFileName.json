@@ -1,5 +1,9 @@
 {
   "rust_paths": [
+    "tools/syn-check/Cargo.toml",
+    "tools/syn-check/Cargo.lock",
+    "tools/syn-check/type-file-name-domain/Cargo.toml",
+    "tools/syn-check/type-file-name-domain/src/lib.rs",
     "tools/syn-check/src/rules/type_per_file.rs",
     "tools/syn-check/src/paths.rs",
     "tools/syn-check/specs/type_file_name.qnt"
@@ -9,6 +13,16 @@
     "tools/lean/TypeFileName/*"
   ],
   "axioms_file": "TypeFileName/Axioms.lean",
-  "extract": null,
+  "extract": {
+    "crate_dir": "tools/syn-check/type-file-name-domain",
+    "start_from": "crate::wrong_name",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "Comparison.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec"],
+    "generated_files": [
+      {"generated": "Comparison.lean", "committed": "tools/lean/TypeFileName/Comparison.lean"}
+    ]
+  },
   "depends_on": []
 }

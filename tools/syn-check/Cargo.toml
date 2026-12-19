@@ -13,6 +13,7 @@ quote = "1"
 serde_json = "1"
 syn-check-judge = { path = "judge" }
 cohesion-domain = { path = "cohesion-domain" }
+type-file-name-domain = { path = "type-file-name-domain" }
 syn = { version = "2", features = ["full", "visit"] }
 
 # 独立したワークスペースにする。ライブラリのワークスペースができても、そこには入らない。

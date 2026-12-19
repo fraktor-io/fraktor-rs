@@ -43,8 +43,11 @@ The other 12 were in `examples`. The scan had no parse failures.
 [The Quint model](../specs/type_file_name.qnt) supplies full spellings independently of the Rust converter.
 [The CLI replay](../tests/type_file_name.rs) checks both rules at every step.
 The negative controls supply a missing prefix and omit the count rule, respectively.
-[The Lean model](../../lean/TypeFileName/Spec.lean) takes the normalized name as input.
-[Its theorems](../../lean/TypeFileName/Proofs.lean) cover exact matches, shortened names, visibility, and independent diagnostics for a second declaration.
+The CLI passes the leaf and the complete expected filename, including the extension, to [`wrong_name`](../type-file-name-domain/src/lib.rs) as byte slices.
+The [Lean target](../../lean/targets/TypeFileName.json) selects this function for extraction.
+The [refinement](../../lean/TypeFileName/Proofs.lean) compares its result with [the model](../../lean/TypeFileName/Spec.lean) on those bytes.
+Visibility and the second declaration are modeled separately.
+The CLI tests cover path selection, Rust parsing, raw identifiers, `heck` conversion, and diagnostic rendering outside the extraction boundary.
 
 Regenerate the fixture from the repository root with the pinned Quint version.
 

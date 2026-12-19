@@ -1,4 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
+import TypeFileName.Comparison
 import TypeFileName.Spec
 
 /-! Source: tools/syn-check/specs/type_file_name.qnt, inspect and invariant.
@@ -10,20 +11,20 @@ variable (full leaf visibility : String) (extra : Bool)
 
 theorem publicAcceptedIffFull :
     (inspect full leaf "pub" extra).wrongName = false ↔ leaf = full := by
-  simp [inspect]
+  simp [inspect, wrongName]
 
 theorem shortenedRejected (short : String) (different : short ≠ full) :
     (inspect full short "pub" extra).wrongName = true := by
-  simp [inspect, different]
+  simp [inspect, wrongName, different]
 
 theorem restrictedSkipped (restricted : visibility ≠ "pub") :
     (inspect full leaf visibility extra).wrongName = false ∧
     (inspect full leaf visibility extra).multiple = false := by
-  simp [inspect, restricted]
+  simp [inspect, wrongName, restricted]
 
 theorem secondNameIndependent :
     (inspect full leaf visibility extra).wrongExtra = true ↔ extra = true ∧ leaf ≠ "extra.rs" := by
-  simp [inspect]
+  simp [inspect, wrongName]
 
 theorem multipleIndependent :
     (inspect full leaf visibility extra).multiple = true ↔ visibility = "pub" ∧ extra = true := by
@@ -32,5 +33,79 @@ theorem multipleIndependent :
 theorem journalPort :
     (inspect "journal_port.rs" "port.rs" "pub" false).wrongName = true := by
   decide
+
+open Aeneas Aeneas.Std Result type_file_name_domain
+
+theorem loopMatches (leaf full : Slice U8) (hlen : leaf.length = full.length) :
+    ∀ (n : Nat) (i : Usize), leaf.length - i.val = n →
+      wrong_name_loop leaf full i ⦃ r =>
+        (r = false ↔ ∀ j, i.val ≤ j → (h : j < leaf.length) →
+          leaf.val[j] = full.val[j]'(by scalar_tac)) ⦄ := by
+  intro n
+  induction n with
+  | zero =>
+    intro i hn
+    rw [wrong_name_loop]
+    have hnot : ¬ (i < Slice.len leaf) := by scalar_tac
+    simp only [hnot, ↓reduceIte, WP.spec_ok]
+    exact ⟨fun _ j hj hlt => by scalar_tac, fun _ => rfl⟩
+  | succ k ih =>
+    intro i hn
+    rw [wrong_name_loop]
+    have hlt : i < Slice.len leaf := by scalar_tac
+    simp only [hlt, ↓reduceIte]
+    step as ⟨ x, hx ⟩
+    step as ⟨ y, hy ⟩
+    by_cases heq : x = y
+    · have hb : (x != y) = false := by simp [heq]
+      simp only [hb, Bool.false_eq_true, ↓reduceIte]
+      step as ⟨ i1, hi1 ⟩
+      refine WP.spec_mono (ih i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hr]
+      constructor
+      · intro rest j hji hjl
+        rcases Nat.lt_or_ge i.val j with hgt | hle
+        · exact rest j (by scalar_tac) hjl
+        · have hji' : j = i.val := Nat.le_antisymm hle hji
+          subst hji'
+          rw [← hx, ← hy, heq]
+      · intro hall j hji hjl
+        exact hall j (by scalar_tac) hjl
+    · have hb : (x != y) = true := by simp [heq]
+      simp only [hb, ↓reduceIte, WP.spec_ok, Bool.true_eq_false, false_iff]
+      intro hall
+      apply heq
+      rw [hx, hy]
+      exact hall i.val (le_refl _) (by scalar_tac)
+
+theorem wrongNameRefines (leaf full : Slice U8) :
+    wrong_name leaf full ⦃ r => (r = false ↔ leaf.val = full.val) ⦄ := by
+  unfold wrong_name
+  split
+  · rename_i hlen
+    have hl : leaf.length = full.length := by scalar_tac
+    refine WP.spec_mono (loopMatches leaf full hl _ 0#usize rfl) ?_
+    intro r hr
+    rw [hr]
+    constructor
+    · intro hall
+      apply List.ext_getElem (by simpa using hl)
+      intro j h1 h2
+      exact hall j (by simp) h1
+    · intro heq j _ hj
+      exact List.getElem_of_eq heq hj
+  · rename_i hlen
+    simp only [WP.spec_ok, Bool.true_eq_false, false_iff]
+    intro heq
+    apply hlen
+    apply UScalar.eq_of_val_eq
+    simp [heq]
+
+theorem publicComparison (leaf full : Slice U8) :
+    wrong_name leaf full ⦃ r => r = wrongName full.val leaf.val ⦄ := by
+  refine WP.spec_mono (wrongNameRefines leaf full) ?_
+  intro r hr
+  cases r <;> simp_all [wrongName]
 
 end TypeFileName

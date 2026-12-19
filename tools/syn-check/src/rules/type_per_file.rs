@@ -1,4 +1,4 @@
-use std::{collections::HashSet, ffi::OsStr};
+use std::collections::HashSet;
 
 use heck::ToSnakeCase;
 use quote::ToTokens;
@@ -6,6 +6,7 @@ use syn::{
   Ident, Visibility,
   visit::{self, Visit},
 };
+use type_file_name_domain::wrong_name;
 
 use crate::{
   ast, check_context::CheckContext, paths, position::Position, rule::Rule, sink::Sink, source_file::SourceFile,
@@ -56,10 +57,11 @@ impl Rule for TypeFileName {
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
+    let leaf = file.path().file_name().unwrap_or_default().as_encoded_bytes();
     for record in public_types(file) {
       let name = record.name.strip_prefix("r#").unwrap_or(&record.name);
       let expected = format!("{}.rs", name.to_snake_case());
-      if file.path().file_name() != Some(OsStr::new(&expected)) {
+      if wrong_name(leaf, expected.as_bytes()) {
         sink.report(record.at, format!("Move public {} to `{expected}`.", record.describe()));
       }
     }

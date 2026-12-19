@@ -7,3 +7,6 @@ import TypeFileName
 #print axioms TypeFileName.secondNameIndependent
 #print axioms TypeFileName.multipleIndependent
 #print axioms TypeFileName.journalPort
+#print axioms TypeFileName.loopMatches
+#print axioms TypeFileName.wrongNameRefines
+#print axioms TypeFileName.publicComparison
