@@ -19,7 +19,7 @@ cargo build --release --locked
 | オプション | 意味 |
 |---|---|
 | `--layout <ng\|legacy>` | パスで適用範囲を決めるルールが仮定する配置。既定は `ng` |
-| `--rules <id,id,...>` | 実行するルールを限定する。既定は全ルール |
+| `--rules <id,id,...>` | Select rules by ID. Run `--list-rules` to see which rules are off by default. |
 | `--format <json\|text>` | 出力の形式。既定は `json` |
 | `--list-rules` | ルールの id を出して終わる |
 
@@ -55,6 +55,7 @@ JSON の出力は次の形である。
 | `mod-file` | mod-file-lint | `mod.rs` という名前のファイル | 変わらない | [notes/mod-file.md](notes/mod-file.md) |
 | `module-examples` | module-examples-lint | ライブラリのクレートの `examples/` に置いた example | 変わる | [notes/module-examples.md](notes/module-examples.md) |
 | `type-per-file` | type-per-file-lint | 1 ファイルに 2 つ以上ある `pub` の struct、enum、trait | 変わらない | [notes/type-per-file.md](notes/type-per-file.md) |
+| `type-file-name` | #1605 | The filename must match the full snake_case name of each public struct, enum, or trait. Off by default. | No | [notes/type-file-name.md](notes/type-file-name.md) |
 | `tests-location` | tests-location-lint | 本番ファイルの中のテスト（`mod tests { }`、試験のビルドかどうかで有無が変わる cfg のアイテム、`#[test]`）。抑制できない | 変わらない | [notes/tests-location.md](notes/tests-location.md) |
 | `use-placement` | use-placement-lint | ファイルやモジュールの冒頭に無い `use` と `mod`、関数内の `use`。テスト、ベンチ、example のファイルは対象外 | 変わらない | [notes/use-placement.md](notes/use-placement.md) |
 | `ambiguous-suffix` | ambiguous-suffix-lint | Manager、Util、Facade、Service、Runtime、Engine で終わる名前 | 変わらない | [notes/ambiguous-suffix.md](notes/ambiguous-suffix.md) |

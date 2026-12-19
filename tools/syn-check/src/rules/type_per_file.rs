@@ -1,5 +1,6 @@
-use std::collections::HashSet;
+use std::{collections::HashSet, ffi::OsStr};
 
+use heck::ToSnakeCase;
 use quote::ToTokens;
 use syn::{
   Ident, Visibility,
@@ -24,42 +25,60 @@ impl Rule for TypePerFile {
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
-    if paths::is_test_or_build_output(file.path()) {
-      return;
-    }
-    let Some(ast) = file.ast() else {
-      return;
-    };
-    let mut collector = Collector::default();
-    collector.visit_file(ast);
-
-    let mut counted: Vec<&TypeRecord> = Vec::new();
-    let mut seen = HashSet::new();
-    for record in &collector.records {
-      // 例外規定：同じスコープに同名の型が複数あるなら、cfg で排他になっている。
-      // 旧 lint は cfg 展開後の 1 つだけを見ていたので、ここでも 1 つとして数える。
-      if !seen.insert((&record.scope, &record.name)) {
-        continue;
-      }
-      if let Some(first) = counted.first() {
-        let list: Vec<String> = counted.iter().chain([&record]).map(|record| record.describe()).collect();
-        sink.report(
-                    record.at,
-                    format!(
-                        "構造体・列挙型・トレイトはファイルごとに1つまでにしてください。このファイルでは既に {} が定義されています。検出された型一覧: {}",
-                        first.describe(),
-                        list.join(", ")
-                    ),
-                );
-      }
-      counted.push(record);
+    let records = public_types(file);
+    for (index, record) in records.iter().enumerate().skip(1) {
+      let list: Vec<_> = records[..=index].iter().map(TypeRecord::describe).collect();
+      sink.report(
+        record.at,
+        format!(
+          "構造体・列挙型・トレイトはファイルごとに1つまでにしてください。このファイルでは既に {} が定義されています。検出された型一覧: {}",
+          records[0].describe(),
+          list.join(", ")
+        ),
+      );
     }
   }
 }
 
+pub(crate) struct TypeFileName;
+
+impl Rule for TypeFileName {
+  fn id(&self) -> &'static str {
+    "type-file-name"
+  }
+
+  fn help(&self) -> &'static str {
+    "Use the full snake_case type name for the file, including any prefix shared with its parent module. Update the module declaration and callers."
+  }
+
+  fn default_enabled(&self) -> bool {
+    false
+  }
+
+  fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
+    for record in public_types(file) {
+      let name = record.name.strip_prefix("r#").unwrap_or(&record.name);
+      let expected = format!("{}.rs", name.to_snake_case());
+      if file.path().file_name() != Some(OsStr::new(&expected)) {
+        sink.report(record.at, format!("Move public {} to `{expected}`.", record.describe()));
+      }
+    }
+  }
+}
+
+fn public_types(file: &SourceFile) -> Vec<TypeRecord> {
+  if paths::is_test_or_build_output(file.path()) {
+    return Vec::new();
+  }
+  let Some(ast) = file.ast() else {
+    return Vec::new();
+  };
+  let mut collector = Collector::default();
+  collector.visit_file(ast);
+  collector.records
+}
+
 struct TypeRecord {
-  /// The inline modules and blocks that enclose the type, outermost first.
-  scope: Vec<String>,
   name: String,
   kind: &'static str,
   at: Position,
@@ -73,6 +92,8 @@ impl TypeRecord {
 
 #[derive(Default)]
 struct Collector {
+  // Mutually exclusive cfg declarations with the same name in one scope count once.
+  seen: HashSet<(Vec<String>, String)>,
   scope: Vec<String>,
   blocks: usize,
   records: Vec<TypeRecord>,
@@ -80,13 +101,12 @@ struct Collector {
 
 impl Collector {
   fn record<T: ToTokens>(&mut self, vis: &Visibility, ident: &Ident, kind: &'static str, node: &T) {
-    if matches!(vis, Visibility::Public(_)) {
-      self.records.push(TypeRecord {
-        scope: self.scope.clone(),
-        name: ident.to_string(),
-        kind,
-        at: ast::decl_start(node),
-      });
+    if !matches!(vis, Visibility::Public(_)) {
+      return;
+    }
+    let name = ident.to_string();
+    if self.seen.insert((self.scope.clone(), name.clone())) {
+      self.records.push(TypeRecord { name, kind, at: ast::decl_start(node) });
     }
   }
 }

@@ -1,0 +1,14 @@
+{
+  "rust_paths": [
+    "tools/syn-check/src/rules/type_per_file.rs",
+    "tools/syn-check/src/paths.rs",
+    "tools/syn-check/specs/type_file_name.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/TypeFileName.lean",
+    "tools/lean/TypeFileName/*"
+  ],
+  "axioms_file": "TypeFileName/Axioms.lean",
+  "extract": null,
+  "depends_on": []
+}

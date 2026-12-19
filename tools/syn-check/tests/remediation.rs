@@ -94,7 +94,7 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 16, "expected 16 registered rules (15 AST/path rules + package-cohesion)");
+  assert_eq!(ids.len(), 17, "expected 17 registered rules (16 AST/path rules + package-cohesion)");
   assert_eq!(helps.len(), ids.len());
 
   for ((id, _), (help_id, help)) in ids.iter().zip(helps.iter()) {
@@ -204,7 +204,8 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",
   );
 
-  let options = Options { layout: Layout::Ng, rules: None };
+  let rules = syn_check::rule_ids().into_iter().map(|(id, _)| id.to_owned()).collect();
+  let options = Options { layout: Layout::Ng, rules: Some(rules) };
   let report = syn_check::run_with_baseline(&[root.join("crates")], &options, Some(&lock)).expect("run syn-check");
   assert!(report.parse_failures.is_empty(), "{:?}", report.parse_failures);
   assert_report_has_valid_help(&report);
