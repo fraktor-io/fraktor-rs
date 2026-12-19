@@ -531,7 +531,7 @@ jobs:
       # Every spec of all 372 in 32 shards: one job per spec exceeded GitHub's
       # 256 jobs per matrix, so the all-spec run never started (runs
       # 50358754132, 50360389892). The registered-weight split leaves each
-      # shard at most 36 minutes of full_timeout_sec. A named spec is one job.
+      # shard at most 38 minutes of full_timeout_sec. A named spec is one job.
       - name: List the Full shards
         id: specs
         env:
@@ -570,7 +570,7 @@ jobs:
       max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.quint-full-specs.outputs.matrix) }}
-    # 36 minutes of full_timeout_sec at most per shard, plus the setup.
+    # 38 minutes of full_timeout_sec at most per shard, plus the setup.
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
