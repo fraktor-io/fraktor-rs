@@ -1,0 +1,12 @@
+category: Environment difference (Rust error handling in no_std)
+topic: How an inbound serializer signals a rejected message
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:671-711'
+current_behavior: >-
+  Pekko catches nonfatal deserialization exceptions and pulls the next frame.
+  RemoteSerializerPort returns None for a rejected payload. InboundConnection
+  reports InvalidUserPayload to the drop callback and continues reading.
+  A Rust panic is outside this error contract. The kernel cannot assume unwinding
+  is available because a no_std host can abort on panic.
+issue: '#1471'
+resolution_plan: Keep explicit rejection at the port boundary. Serializers must return None on decode failure.
+status: —

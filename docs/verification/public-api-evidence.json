@@ -1708,9 +1708,18 @@
     ],
     "scope": "転送の設定からレーンごとのハンドシェイクの設定を作る。生存確認の間隔は制御レーンだけに max(quarantine-idle-outbound-after / 10, handshake-retry-interval) を渡し、通常と large のレーンには渡さない。"
   },
-  "remote-inbound-deserialization-pending": {
-    "exclude": "pending-issue:#1471",
-    "reason": "The inbound connection replay returns an envelope without calling RemoteSerializerPort::deserialize or observing delivery after decoding."
+  "remote-inbound-deserialization": {
+    "mbt": [
+      "remote-inbound-deserialization"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs#two_systems_complete_the_handshake_over_bytes"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_inbound_deserialization.qnt#singleDelivery",
+      "crates/fraktor-remote-kernel/specs/remote_inbound_deserialization.qnt#rejectsUndecodable"
+    ],
+    "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
   },
   "remote-outbound-size-limit": {
     "lean": [
@@ -4172,6 +4181,15 @@
       "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#onceOnly"
     ],
     "scope": "Two peers exercise first-heartbeat scheduling and firing, ReWatch after a UID change, detector expiry with known and unknown UIDs, address publication and unknown-host fan-out. The replay checks ordered effects and events, per-peer watches, total subscriptions and distinct watched nodes."
+  },
+  "remote-death-watch-replies": {
+    "mbt": [
+      "remote-death-watch-replies"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_death_watch_replies.qnt#invariant"
+    ],
+    "scope": "RemoteDeathWatch correlates Identify replies by peer and ID, emits ReWatch on the first and changed UID, and forwards NotifyTerminated to each observer once. The replay compares event payloads, watch counts, pending replies and quarantine UIDs across two peers."
   },
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
