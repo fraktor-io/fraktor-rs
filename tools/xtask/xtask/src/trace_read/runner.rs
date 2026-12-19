@@ -128,7 +128,7 @@ impl Scan<'_> {
     if !prefix.iter().all(|s| matches!(s, Stmt::Item(_))) {
       return false;
     }
-    let mut scope = Scope::block(&f.block);
+    let mut scope = Scope::block(&f.block, self.macros());
     scope.visit_signature(&f.sig);
     scopes.push(scope);
     self.matches_config(config, &scopes)

@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: file_descriptor
+domain_code: FDG
+requirements:
+- id: EARS-FDG-001
+  parent: SRS-FDG-001
+  pattern: event_driven
+  text: When a caller reads the open, max and ratio gauges, the metric set shall expose the counts and their ratio or the first error for each reading.
+  status: reverse-draft
+  sources:
+  - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala:31-41
+  - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala:30-40

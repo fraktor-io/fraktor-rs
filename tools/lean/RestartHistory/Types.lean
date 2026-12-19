@@ -186,6 +186,14 @@ inductive dispatch.dispatcher_selection.DispatcherSelection where
 | FromProps : dispatch.dispatcher_selection.DispatcherSelection
 | UseDefault : dispatch.dispatcher_selection.DispatcherSelection
 
+/-- [fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.fifo_policy.FifoPolicy where
+| SingleConsumerUnbounded : dispatch.fifo_policy.FifoPolicy
+| Bounded : dispatch.fifo_policy.FifoPolicy
+
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle]
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/observer_lifecycle.rs', lines 31:0-44:1
     Visibility: public -/

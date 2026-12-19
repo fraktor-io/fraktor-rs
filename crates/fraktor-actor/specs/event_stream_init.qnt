@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 //
 // event_stream_init: concurrent single-winner initialization of the EventStream
 // unsubscriber (Issue #462, Pekko EventStream.scala:104-136).

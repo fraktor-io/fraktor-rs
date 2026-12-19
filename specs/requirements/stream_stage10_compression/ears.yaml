@@ -113,3 +113,10 @@ requirements:
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/ZstdDecompressionSettings.scala:36-39
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDecompressor.scala:52-62
+- id: EARS-SCO-016
+  parent: SRS-SCO-002
+  pattern: event_driven
+  text: gzip のフィールドを読むとき、ByteReader は符号なしの 1 バイト値、リトルエンディアンの符号なし 16 ビット値と符号付き 32 ビット値を読み、入力が足りない場合は位置を変えずに NeedMoreData を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264

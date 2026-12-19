@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // ZstdDecompressor.scala:79-139 (Pekko v2.0.0). The decoder owns its context and
 // pending output until it terminates or is stopped. Compression settings are
 // validated separately in io_compression.qnt.

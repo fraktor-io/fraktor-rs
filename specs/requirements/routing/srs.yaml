@@ -4,8 +4,8 @@ domain_code: ROU
 requirements:
   - id: SRS-ROU-000
     parent: null
-    title: Pekko v2.0.0 との Routing 振る舞い互換
-    description: Pool・Group・Resizer・起動ハンドオフ・選択再入・メールボックス選択・Listeners について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    title: Routing behavior compatibility with Pekko v2.0.0
+    description: Externally observable behavior matches Apache Pekko v2.0.0 for Pool, Group, Resizer, startup handoff, selection reentry, mailbox selection, and Listeners.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:1-218
@@ -14,8 +14,8 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:1-62
   - id: SRS-ROU-001
     parent: SRS-ROU-000
-    title: Pool routee の既定監督戦略（Escalate）と全 routee 再起動
-    description: 監督戦略を明示しない Pool では初期 routee および AdjustPoolSize で増員された routee の失敗が親へエスカレートされ、親によるヘッド再起動時に全 routee が再起動されること。
+    title: Default supervision strategy (Escalate) for Pool routees and restart of all routees
+    description: In a Pool without an explicit supervision strategy, failures of initial routees and of routees added via AdjustPoolSize escalate to the parent, and all routees restart when the parent restarts the head.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:187-196
@@ -24,8 +24,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:185-204
   - id: SRS-ROU-002
     parent: SRS-ROU-000
-    title: ResizablePool の初期リサイズ・周期起動・クランプ・空プール維持
-    description: Resizer 付き Pool はヘッド開始前に初期リサイズを行い、通常メッセージのみで周期リサイズを起動し、AdjustPoolSize を上下限へクランプし、全 routee 停止時もヘッドを停止しないこと。
+    title: Initial resize, periodic triggering, clamping, and empty-pool retention for ResizablePool
+    description: A Pool with a Resizer performs an initial resize before the head starts, triggers periodic resizing only on normal messages, clamps AdjustPoolSize to the lower and upper bounds, and does not stop the head when all routees stop.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:295-372
@@ -35,8 +35,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:90-110
   - id: SRS-ROU-003
     parent: SRS-ROU-000
-    title: RoutedActorCell の起動時ハンドオフと配送順序保証
-    description: ルータの起動中は起動キューの排出完了まで経路配送を解放せず、切替後は起動キューのメッセージが後続の経路配送より先に届く順序を保つこと。
+    title: RoutedActorCell startup handoff and delivery order guarantee
+    description: During startup, the router keeps routed delivery disabled until it drains the startup queue. After the switch, messages from the startup queue arrive before subsequent routed messages.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/RepointableActorRef.scala:112-131
@@ -47,8 +47,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:206-220
   - id: SRS-ROU-004
     parent: SRS-ROU-000
-    title: ルータの配送と routee 一覧の更新
-    description: ルータは選択中の再入送信を配送し、NoRoutee と Broadcast をそれぞれの配送規則に従って処理する。選択ロジックの実行と一覧から外れた routee の参照の解放は、内部ロックの外で行う。
+    title: Router delivery and routee list updates
+    description: The router delivers messages sent reentrantly during selection and handles NoRoutee and Broadcast according to their respective delivery rules. The router runs selection logic and releases references to removed routees outside the internal lock.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:30-95
@@ -57,8 +57,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala:190-195
   - id: SRS-ROU-005
     parent: SRS-ROU-000
-    title: ルータおよび routee のメールボックス選択と生成拒否時の整合
-    description: Pool および Group のヘッドと routee に対して dispatcher・actor・mailbox の要件検証を行い、routee の deployment 拒否またはキュー生成失敗時は生成全体を拒否し動的増員時はヘッドを失敗させること。
+    title: Mailbox selection for routers and routees and consistent handling of creation failures
+    description: The system validates dispatcher, actor, and mailbox requirements for the head and routees of a Pool or Group. If a routee's deployment is rejected or queue creation fails, the system rejects creation of the entire router during startup or fails the head during dynamic growth.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRefProvider.scala:691-708
@@ -70,8 +70,8 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:212-215
   - id: SRS-ROU-006
     parent: SRS-ROU-000
-    title: Listeners の購読順序（ActorRef.compareTo 昇順）と重複抑止
-    description: Listeners ブロードキャスタは Listen の登録順に依らず ActorRef.compareTo の昇順かつ重複なしで購読者を走査し、Deafen で購読者を外すこと。
+    title: Listeners subscription order (ActorRef.compareTo ascending) and duplicate suppression
+    description: The Listeners broadcaster walks subscribers in ascending ActorRef.compareTo order without duplicates regardless of Listen registration order, and Deafen removes a subscriber.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/routing/Listeners.scala:40-60
@@ -79,8 +79,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala:29-52
   - id: SRS-ROU-007
     parent: SRS-ROU-000
-    title: コードで与えた Deploy と Props・deployment の節との重ね合わせ
-    description: Props.withDeploy はコードの Deploy を Props の Deploy に withFallback で重ね、生成時は deployment の節の router を Props の router に withFallback で重ねること。router は種類ごとの withFallback、path は与えた側、scope・config・dispatcher・mailbox は与えた側にあるものを優先すること。
+    title: Layering of a code-supplied Deploy with Props and deployment sections
+    description: Props.withDeploy uses withFallback to layer the Deploy supplied in code onto the Deploy in Props. At creation time, the system uses withFallback to layer the deployment section's router onto the Props router. Each router kind has its own withFallback rules. The supplied Deploy always determines path and takes precedence for scope, config, dispatcher, and mailbox when it provides them.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/Props.scala:198-203
@@ -92,8 +92,8 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/routing/RouterConfig.scala:373
   - id: SRS-ROU-008
     parent: SRS-ROU-000
-    title: Pool に渡した監督戦略による Escalate
-    description: 直接設定または FromConfig で Pool に渡した監督戦略が対象 routee の障害を受け取り、Escalate を返すと同じ障害がヘッドの親に届くこと。
+    title: Escalation by a supervision strategy supplied to a Pool
+    description: A supervision strategy supplied to a Pool directly or via FromConfig receives a failure of the target routee, and if it returns Escalate, the same failure reaches the head's parent.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala:33-35
@@ -102,8 +102,8 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-317
   - id: SRS-ROU-009
     parent: SRS-ROU-000
-    title: ScatterGather グループの Broadcast ask と NoRouter 接続の配送
-    description: 停止済み routee を含む ScatterGatherFirstCompleted グループへの Broadcast ask で生存 routee の応答を受け、NoRouter.props で生成したアクターへの送信を送信順に配送すること。
+    title: Broadcast ask to a ScatterGather group and delivery on a NoRouter connection
+    description: A Broadcast ask to a ScatterGatherFirstCompleted group that includes a stopped routee receives a response from a surviving routee, and messages sent to an actor created with NoRouter.props are delivered in send order.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/routing/Router.scala:81-99

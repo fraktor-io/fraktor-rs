@@ -716,6 +716,12 @@
     },
     "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/FutureFlow.scala": {
       "lines": 161
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala": {
+      "lines": 550
+    },
+    "stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala": {
+      "lines": 1152
     }
   },
   "ref": "v2.0.0"

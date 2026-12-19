@@ -1,3 +1,4 @@
+// spec-kind: impl
 // FsmHandle (crates/fraktor-actor-kernel/src/kernel/actor/test_support/fsm_handle.rs), #1285.
 //
 // The handle a test reads a state machine through holds the snapshot of the

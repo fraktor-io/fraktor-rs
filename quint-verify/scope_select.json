@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/scope_select.qnt",
+  "main": "scope_select",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 7,
+  "full_timeout_sec": 60
+}

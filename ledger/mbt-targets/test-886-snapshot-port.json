@@ -1,0 +1,18 @@
+{
+  "issue": 886,
+  "behavior": "Snapshot store dispatch distinguishes a missing snapshot from a failed load and preserves selection and deletion bounds.",
+  "spec": "crates/fraktor-persistence-port/specs/persistence_snapshot_port.qnt",
+  "module": "persistence_snapshot_port",
+  "run": "failureTest",
+  "replay": "persistence-snapshot-port",
+  "evidence": {
+    "operation": "Load an empty selection and then fail a latest-snapshot read with an I/O error.",
+    "observation": "Typed and erased calls return Ok(None) for the empty selection and preserve the I/O error on the second load.",
+    "pending": {
+      "reach": "Local replay reached both loads in failureTest. A CI job for snapshot_replays_all_runs is pending.",
+      "quint": "Fixture generation rejected BugHiddenFailure at load. The CI invariant check is pending.",
+      "rust": "The local negative replay reported the hidden failure at step two. A CI job for snapshot_rejects_broken_traces is pending.",
+      "before_fix": "The previous snapshot store contract used completion callbacks and could not lend a future to the driver."
+    }
+  }
+}

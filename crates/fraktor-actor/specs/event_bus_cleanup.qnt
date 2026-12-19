@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Pekko v2.0.0: ManagedActorClassification in event/EventBus.scala,
 // event/ActorClassificationUnsubscriber.scala, and UnhandledMessageForwarder in event/Logging.scala.
 // The actor bus and stream have separate systems. Only the stream's system is dropped.

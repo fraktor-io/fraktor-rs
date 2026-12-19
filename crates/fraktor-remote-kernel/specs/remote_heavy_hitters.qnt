@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_heavy_hitters {
   // Apache Pekko v2.0.0 `CountMinSketch.java` + `TopHeavyHitters.scala` (scalar QF_LIA slots, `-1` = absent).
   var maxHitters: int

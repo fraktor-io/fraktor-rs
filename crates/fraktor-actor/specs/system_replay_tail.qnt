@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Pekko v2.0.0: ActorCell.systemInvoke puts the stash back in front of the
 // rest when the cell walks down its state (ActorCell.scala:548), which a
 // Resume does only when it takes the suspend count to zero

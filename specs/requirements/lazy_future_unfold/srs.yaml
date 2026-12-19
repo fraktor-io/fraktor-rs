@@ -32,3 +32,10 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSource.scala:30-103
   - stream/src/main/scala/org/apache/pekko/stream/impl/UnfoldResourceSourceAsync.scala:34-165
   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala:30-182
+- id: SRS-SLF-003
+  parent: SRS-SLF-000
+  title: A single future as a source
+  description: Respect downstream demand for a value and propagate an empty result or failure immediately.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:606-615

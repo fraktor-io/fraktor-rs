@@ -1,3 +1,4 @@
+// spec-kind: interface
 // One initialized leaf owns a live function ref. Its postStop records entry
 // and tells the ref once. Individual stop and system shutdown share this finish.
 //

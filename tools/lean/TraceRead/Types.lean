@@ -83,4 +83,13 @@ inductive spec_source.SpecSource where
 | ConstStr : spec_source.SpecSource
 | Other : spec_source.SpecSource
 
+/-- [trace_read_domain::macro_binding::MacroBinding]
+    Source: 'trace-read-domain/src/macro_binding.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive macro_binding.MacroBinding where
+| Builtin : macro_binding.MacroBinding
+| Local : macro_binding.MacroBinding
+| Unresolved : macro_binding.MacroBinding
+
 end trace_read_domain

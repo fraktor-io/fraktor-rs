@@ -316,4 +316,24 @@ def release.release
       })
   | platform.Platform.Unsupported => ok none
 
+/-- [check_domain::replay_control::classify]:
+    Source: 'check-domain/src/replay_control.rs', lines 20:0-32:1
+    Visibility: public -/
+def replay_control.classify
+  (listed : Bool) (found : Bool) (negative : Bool) (same_spec : Bool) :
+  Result replay_control.ControlLink
+  := do
+  if listed
+  then
+    if found
+    then
+      if negative
+      then
+        if same_spec
+        then ok replay_control.ControlLink.Valid
+        else ok replay_control.ControlLink.DifferentSpec
+      else ok replay_control.ControlLink.WrongRole
+    else ok replay_control.ControlLink.Unknown
+  else ok replay_control.ControlLink.Missing
+
 end check_domain

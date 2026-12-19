@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module md_links {
   // One relative link from a source file in `source` language to a target of kind `target`.
   type Link = { source: str, target: str, tracked: bool, sibling: bool, switcher: bool }

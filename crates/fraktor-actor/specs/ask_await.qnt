@@ -1,3 +1,4 @@
+// spec-kind: interface
 // One ask with a deadline from outside the actor system, to a recipient that
 // replies only when told to, awaited by one task through `.await` (#2449).
 // The task polls the ask's future with one of two wakers, so that a later

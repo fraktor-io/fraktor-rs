@@ -70,7 +70,7 @@ The layout follows existing `crates/fraktor-testkit` conventions (1 module = 1 f
 | `.../metrics_kit/averaging_gauge.rs` | `AveragingGauge` (arithmetic mean gauge) |
 | `.../metrics_kit/hdr_histogram.rs` | `HdrHistogram` (value distribution recorder) |
 | `.../metrics_kit/known_ops_in_timespan_timer.rs` | `KnownOpsInTimespanTimer` (one-shot timer for known operation count) |
-| `.../metrics_kit/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet` (returns 3 gauges: open, max, ratio) |
+| `.../metrics_kit/file_descriptor/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet` (returns 3 gauges: open, max, ratio) |
 | `.../metrics_kit/file_descriptor_gauge.rs` | `FileDescriptorGauge` (gauge reading values from OS) |
 | `.../metrics_kit/file_descriptor_value.rs` | `FileDescriptorValue` (successfully read value) |
 | `.../metrics_kit/metrics_kit_settings.rs` | `MetricsKitSettings` (typed settings; sole public type) |

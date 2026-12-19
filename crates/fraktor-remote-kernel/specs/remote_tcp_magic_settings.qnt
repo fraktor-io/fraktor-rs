@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_tcp_magic_settings {
   // ArterySettings.scala:122-143. `tcp-magic` is a non-empty list (:124). Each entry must
   // produce at least 4 UTF-8 bytes (:130-131, :139-140) and is truncated to its first 4

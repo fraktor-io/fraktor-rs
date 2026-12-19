@@ -4,16 +4,16 @@ domain_code: RFR
 requirements:
 - id: SRS-RFR-000
   parent: null
-  title: Artery TCP フレーミングの互換性
-  description: 接続の開始でレーンを選び、受信したバイト列からそのレーンのフレームを順に切り出す。
+  title: Artery TCP framing compatibility
+  description: Select a lane at connection start and extract that lane's frames in order from the received byte stream.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:49-72
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:329-360
 - id: SRS-RFR-001
   parent: SRS-RFR-000
-  title: 接続ヘッダ
-  description: 先頭の4バイトで接続先が Artery TCP かを見分ける。続く1バイトは受信時の値を保持し、完全なフレームの振り分けに使う。
+  title: Connection header
+  description: The first 4 bytes identify whether the peer uses Artery TCP. The receiver preserves the next 1-byte value and uses it to route complete frames.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:49-60
@@ -21,16 +21,16 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/ArteryTcpTransport.scala:329-348
 - id: SRS-RFR-002
   parent: SRS-RFR-000
-  title: フレーム長の境界
-  description: 4バイトの符号付きリトルエンディアン値を、接続が選んだレーンの最大長と比較する。
+  title: Frame length boundaries
+  description: Compare the 4-byte signed little-endian value with the maximum length of the lane selected by the connection.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:62-72
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-131
 - id: SRS-RFR-003
   parent: SRS-RFR-000
-  title: 分割受信と接続終了
-  description: 分割された入力をフレームに組み立て、接続終了時には完成したフレームまでを受信順に渡す。
+  title: Split input and connection termination
+  description: Assemble split input into frames, and on connection termination pass completed frames in receive order.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-140
@@ -38,8 +38,8 @@ requirements:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:124-149
 - id: SRS-RFR-004
   parent: SRS-RFR-000
-  title: 送信時のフレーム上限
-  description: レーンが保持できる封筒の大きさを送信時にも適用し、符号化できた封筒を同じ接続で順に送る。
+  title: Send-time frame limit
+  description: The sender enforces the lane's envelope size limit and sends the envelopes it can encode in order on the same connection.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370

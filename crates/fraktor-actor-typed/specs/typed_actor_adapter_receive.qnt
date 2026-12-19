@@ -1,3 +1,4 @@
+// spec-kind: interface
 // How the kernel actor of a typed behavior handles an input (#2321), from
 // Pekko v2.0.0 only:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala`

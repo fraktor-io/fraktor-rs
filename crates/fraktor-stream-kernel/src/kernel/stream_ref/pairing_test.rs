@@ -152,7 +152,7 @@ impl Probe {
       | "srcDownstreamCancel" | "bugCancelWithoutDeadline" => {
         carry_out(self.source.on_downstream_finish(0, 0, DownstreamFinish::Cancelled), &mut self.src, &mut self.snk)
       },
-      | "snkUpstreamComplete" => {
+      | "snkUpstreamComplete" | "bugStayRunningAfterCompletion" => {
         carry_out(self.sink.on_upstream_finish(0, UpstreamFinish::Completed), &mut self.snk, &mut self.src)
       },
       | "deliverToSnk" => {
@@ -277,7 +277,9 @@ fn replays_stream_ref_pairing() {
   let traces: Traces = serde_json::from_str(include_str!("../../../tests/stream_ref_pairing_traces.json")).unwrap();
   assert_eq!(traces.len(), 8);
   for (name, rows) in traces {
-    assert_eq!(replay(&rows), None, "{name}");
+    if let Some((index, actual)) = replay(&rows) {
+      assert_eq!(actual, rows[index].p, "{name} step {index} {}", rows[index].action);
+    }
   }
 }
 
@@ -285,8 +287,9 @@ fn replays_stream_ref_pairing() {
 fn rejects_stream_ref_pairing_defects() {
   let traces: Traces =
     serde_json::from_str(include_str!("../../../tests/stream_ref_pairing_defects_traces.json")).unwrap();
-  assert_eq!(traces.len(), 4);
+  assert_eq!(traces.len(), 5);
   for (run, action, index) in [
+    ("bugStayRunningAfterCompletionTest", "bugStayRunningAfterCompletion", 1),
     ("bugRematerializeTest", "bugRematerialize", 2),
     ("bugCheckThenSetTest", "bugCheckThenSetRead", 1),
     ("bugResolveWithoutAddressTest", "bugResolveWithoutAddress(1, 1, 2)", 1),
@@ -298,6 +301,7 @@ fn rejects_stream_ref_pairing_defects() {
     assert_eq!(rows[first].action, action);
     let mut corrected = rows[first].p.clone();
     match action {
+      | "bugStayRunningAfterCompletion" => corrected.snk_st = 1,
       | "bugRematerialize" => {
         corrected.successes = 1;
         corrected.failures = 1;

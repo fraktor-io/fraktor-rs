@@ -1,3 +1,4 @@
+// spec-kind: interface
 // FSM termination handler (crates/fraktor-actor-kernel/src/kernel/actor/fsm/fsm_value.rs,
 // make_transition.rs `terminate`).
 //

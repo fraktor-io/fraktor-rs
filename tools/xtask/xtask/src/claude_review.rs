@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask claude-review gate|prepare|post|next`: the trusted half of the advisory Claude review
 //! workflow. `gate` runs before any pull request code is checked out and never sees the API key,
-//! only whether it is set. `prepare` makes the checkout safe for the model and writes its diff.
+//! only boolean flags. `prepare` makes the checkout safe for the model and writes its diff.
 //! `post` publishes the model's summary through `comment`, never verbatim.
 //! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
-//! 60 seconds, and `next` decides after each attempt whether to try the next key.
+//! 60 seconds, and a verdict on each secret's shape from flags the workflow computes; `next` decides
+//! whether to try the next key and records fixed observations.
 use claude_review_domain::{
-  classify, comment, decide, in_scope, is_key_error, is_sha, marks, model, next_step, try_order, Decision,
-  KeyChoice, KeyOrder, Request, Step, Tried,
+  check_key, classify, comment, decide, diagnose, in_scope, is_sha, marks, model, next_step, report_failure, try_order, ApiError,
+  Decision, Diagnosis, KeyCheck, KeyChoice, KeyOrder, KeyShape, KeySource, Request, Step, Tried,
 };
 use serde_json::{Deserializer, Value};
 use std::{
@@ -117,7 +118,44 @@ fn gate() -> Outcome {
   ];
   lines.extend(order_lines(order));
   lines.push(("model", model));
+  let checks = checks_from_env()?;
+  for (index, check) in checks.iter().enumerate() {
+    if *check == KeyCheck::Whitespace {
+      let advice = Diagnosis::Whitespace.advice();
+      println!("::warning title=Claude Review::CLAUDE_API_KEY_{}: {advice}", index + 1);
+    }
+  }
+  println!("::notice title=Claude Review::key shapes {}", checks.map(KeyCheck::code).join(","));
+  lines.push(("checks", checks.map(KeyCheck::code).join(",")));
   output(&lines)
+}
+
+/// One shape flag of `CLAUDE_API_KEY_<index>`, or `None` when the workflow passed none.
+fn shape_flag(index: u8, name: &str) -> Result<Option<bool>, Box<dyn Error>> {
+  let var = format!("KEY_{index}_{name}");
+  match env::var(&var).as_deref() {
+    | Err(_) => Ok(None),
+    | Ok("true") => Ok(Some(true)),
+    | Ok("false") => Ok(Some(false)),
+    // The value is not echoed: a misconfigured step could hand the key itself here.
+    | Ok(_) => Err(format!("{var} must be true or false").into()),
+  }
+}
+
+/// The verdict on each secret's shape from the flags the workflow computes with expressions
+/// (`KEY_N_API_PREFIX`, `KEY_N_WHITESPACE`). Only those booleans reach the gate, never a secret.
+fn checks_from_env() -> Result<[KeyCheck; 3], Box<dyn Error>> {
+  let mut checks = [KeyCheck::Unchecked; 3];
+  for (place, index) in (1..=3u8).enumerate() {
+    let (prefix, whitespace) = (shape_flag(index, "API_PREFIX")?, shape_flag(index, "WHITESPACE")?);
+    checks[place] = check_key(KeyShape {
+      registered: key_set(index)?,
+      checked: prefix.is_some() && whitespace.is_some(),
+      api_prefix: prefix.unwrap_or_default(),
+      whitespace: whitespace.unwrap_or_default(),
+    });
+  }
+  Ok(checks)
 }
 
 const DIFF: &str = "claude-review.diff";
@@ -204,14 +242,33 @@ fn parse_order(text: &str) -> Result<KeyOrder, Box<dyn Error>> {
   Ok(KeyOrder { first, second, third })
 }
 
-/// Whether the session in the execution log ended because its key failed: the result is an error
-/// and the last assistant message is the CLI's API-error message (`is_api_error_message`) with a
-/// key error code. A rate limit the SDK retried (`api_retry`) does not count, so a review that
-/// then fails for another reason stops instead of moving to the next key.
-fn key_failed(messages: &[Value]) -> bool {
-  let Some(result) = messages.iter().rev().find(|m| m["type"] == "result") else { return false };
-  let Some(last) = messages.iter().rev().find(|m| m["type"] == "assistant") else { return false };
-  result["is_error"] == true && last["is_api_error_message"] == true && last["error"].as_str().is_some_and(is_key_error)
+/// The API error the session in the execution log ended on: the result is an error and the last
+/// assistant message is the CLI's API-error message (`is_api_error_message`). A rate limit the SDK
+/// retried (`api_retry`) does not count, so a review that then fails for another reason stops
+/// instead of moving to the next key.
+fn api_error(messages: &[Value]) -> ApiError {
+  let Some(result) = messages.iter().rev().find(|m| m["type"] == "result") else { return ApiError::Absent };
+  let Some(last) = messages.iter().rev().find(|m| m["type"] == "assistant") else { return ApiError::Absent };
+  if result["is_error"] == true && last["is_api_error_message"] == true {
+    ApiError::parse(last["error"].as_str().unwrap_or("unknown"))
+  } else {
+    ApiError::Absent
+  }
+}
+
+/// Where the CLI took its key from: `apiKeySource` of the session's init message.
+fn key_source(messages: &[Value]) -> KeySource {
+  let init = messages.iter().find(|m| m["type"] == "system" && m["subtype"] == "init");
+  KeySource::parse(init.and_then(|m| m["apiKeySource"].as_str()))
+}
+
+/// The gate's `checks`, one per secret; a missing or malformed output leaves every secret unchecked.
+fn parse_checks(text: &str) -> [KeyCheck; 3] {
+  let mut checks = [KeyCheck::Unchecked; 3];
+  for (place, code) in text.split(',').take(3).enumerate() {
+    checks[place] = KeyCheck::parse(code);
+  }
+  checks
 }
 
 /// Reads the attempt's execution log and removes it. The action writes every attempt's log to one
@@ -234,7 +291,8 @@ fn take_log(execution_file: &str) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 /// After attempt `TRIED`, decides from its `CONCLUSION` and `EXECUTION_FILE` whether to try the
-/// next key. Writes `go`, `key` and `reason`, and records why a run ends in the job summary.
+/// next key. Writes `go`, `key`, `reason`, `report`, `error` and `diagnosis`, and records each failed
+/// attempt and why a run ends in the job summary.
 fn next() -> Outcome {
   let order = parse_order(&env::var("ORDER")?)?;
   let tried = match env::var("TRIED")?.as_str() {
@@ -244,18 +302,92 @@ fn next() -> Outcome {
     | other => return Err(format!("TRIED must be 1 to 3, not {other:?}").into()),
   };
   let succeeded = env::var("CONCLUSION").unwrap_or_default() == "success";
-  let last = classify(succeeded, key_failed(&take_log(&env::var("EXECUTION_FILE").unwrap_or_default())?));
-  match next_step(order, tried, last) {
-    | Step::Try(key) => output(&[("go", "true".into()), ("key", key.code().into()), ("reason", "try".into())]),
-    | step => {
-      if step != Step::Reviewed {
-        println!("::notice title=Claude Review::{}", step.reason());
-      }
-      if let Ok(summary) = env::var("GITHUB_STEP_SUMMARY") {
-        writeln!(OpenOptions::new().append(true).create(true).open(summary)?, "Claude Review: {}", step.reason())?;
-      }
-      output(&[("go", "false".into()), ("key", "none".into()), ("reason", step.reason().into())])
-    },
+  let messages = take_log(&env::var("EXECUTION_FILE").unwrap_or_default())?;
+  let attempt = Attempt::read(order, tried, &messages);
+  let mut journal: Vec<(String, bool)> = (!succeeded).then(|| (attempt.note(), true)).into_iter().collect();
+  let step = next_step(order, tried, classify(succeeded, attempt.error.is_key_error()));
+  if !matches!(step, Step::Try(_)) {
+    // Every ending goes to the job summary; only a run that did not review is also a notice.
+    journal.push((step.reason().to_owned(), step != Step::Reviewed));
+  }
+  record(&journal)?;
+  let report = match step {
+    | Step::Reviewed => "reviewed",
+    | step if report_failure(step) => "failed",
+    | _ => "",
+  };
+  let (go, key, reason) = match step {
+    | Step::Try(key) => ("true", key, "try"),
+    | step => ("false", KeyChoice::NoKey, step.reason()),
+  };
+  output(&[
+    ("report", report.into()),
+    ("go", go.into()),
+    ("key", key.code().into()),
+    ("reason", reason.into()),
+    ("error", attempt.error.code().into()),
+    ("diagnosis", attempt.diagnosis.code().into()),
+  ])
+}
+
+/// What one attempt's log and the gate's `checks` say about the key it used.
+struct Attempt {
+  place: usize,
+  used: KeyChoice,
+  error: ApiError,
+  source: KeySource,
+  check: KeyCheck,
+  diagnosis: Diagnosis,
+}
+
+impl Attempt {
+  fn read(order: KeyOrder, tried: Tried, messages: &[Value]) -> Self {
+    let place = tried_index(tried);
+    let used = [order.first, order.second, order.third][place];
+    let checks = parse_checks(&env::var("CHECKS").unwrap_or_default());
+    let check = match used {
+      | KeyChoice::Key1 => checks[0],
+      | KeyChoice::Key2 => checks[1],
+      | KeyChoice::Key3 => checks[2],
+      | KeyChoice::NoKey => KeyCheck::Unset,
+    };
+    let (error, source) = (api_error(messages), key_source(messages));
+    Self { place, used, error, source, check, diagnosis: diagnose(check, source, error) }
+  }
+
+  /// One line of fixed codes for the run page: never the API's message text or a key.
+  fn note(&self) -> String {
+    let attempt = format!(
+      "attempt {} with CLAUDE_API_KEY_{} failed: API error `{}`, key source `{}`, key shape `{}`",
+      self.place + 1,
+      self.used.code(),
+      self.error.code(),
+      self.source.code(),
+      self.check.code()
+    );
+    format!("{attempt}; diagnosis `{}`: {}", self.diagnosis.code(), self.diagnosis.advice())
+  }
+}
+
+/// Appends each line to the job summary, and prints those marked as notices.
+fn record(journal: &[(String, bool)]) -> Outcome {
+  for (line, _) in journal.iter().filter(|(_, notice)| *notice) {
+    println!("::notice title=Claude Review::{line}");
+  }
+  if let Ok(summary) = env::var("GITHUB_STEP_SUMMARY") {
+    let mut file = OpenOptions::new().append(true).create(true).open(summary)?;
+    for (line, _) in journal {
+      writeln!(file, "Claude Review: {line}")?;
+    }
+  }
+  Ok(())
+}
+
+const fn tried_index(tried: Tried) -> usize {
+  match tried {
+    | Tried::Zero | Tried::One => 0,
+    | Tried::Two => 1,
+    | Tried::Three => 2,
   }
 }
 
@@ -264,7 +396,12 @@ fn post() -> Outcome {
   let sha = env::var("SHA")?;
   let raw = env::var("SUMMARY").unwrap_or_default();
   let summary = serde_json::from_str::<Value>(&raw).ok().and_then(|v| v["summary"].as_str().map(str::to_owned));
-  let Some(body) = comment(&sha, summary.as_deref().unwrap_or_default()) else {
+  let body = match env::var("REPORT").as_deref() {
+    | Ok("failed") if is_sha(&sha) => Some("Claude Review could not complete this review. See the workflow job summary for details.".to_owned()),
+    | Ok("reviewed") | Err(env::VarError::NotPresent) => comment(&sha, summary.as_deref().unwrap_or_default()),
+    | _ => None,
+  };
+  let Some(body) = body else {
     println!("::warning title=Claude Review::the review returned no summary, so nothing was posted");
     return Ok(());
   };

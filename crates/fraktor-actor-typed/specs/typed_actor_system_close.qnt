@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // How `ActorSystem::close` ends a typed system whose actors run on another
 // dispatcher, on a host that can block the caller (#583). Written from the

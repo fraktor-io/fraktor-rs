@@ -270,7 +270,7 @@ fn port_protocol_rejects_broken_modes() {
   // Mutant fixture negative control: the mutant omits incrementing pullsDelivered. The
   // interpreter must part from it at the first step where the mutant departs from the original
   // model, in the state the original model holds there.
-  let original: BTreeMap<String, Vec<TraceRow>> =
+  let mut original: BTreeMap<String, Vec<TraceRow>> =
     serde_json::from_str(include_str!("port_protocol_traces.json")).expect("decode port_protocol_traces.json");
   let mutant_traces: BTreeMap<String, Vec<TraceRow>> =
     serde_json::from_str(include_str!("port_protocol_skip_pull_count_traces.json"))
@@ -289,6 +289,15 @@ fn port_protocol_rejects_broken_modes() {
       "{run_name}"
     );
   }
+
+  let name = "singleElementPullPushCompleteTest";
+  let rows = original.get_mut(name).expect("pull and push trace");
+  rows[1].pulling = false;
+  rows[1].out_ready = true;
+  let mismatch = replay_run(name, rows).expect_err("pullIn cannot reach OutReady before deliverPull");
+  assert_eq!((mismatch.step, mismatch.action.as_str()), (1, "pullIn"));
+  assert_eq!(mismatch.actual.phase, PortPhase::Pulling);
+  assert_eq!(mismatch.expected, ExpectedPort { phase: PortPhase::OutReady, ..mismatch.actual });
 
   // Negative control 1 (bugDoublePullTest): second pull while Pulling is rejected.
   let mut h1 = Harness::new();

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/mbt_gate_layers.qnt",
+  "main": "mbt_gate_layers",
+  "invariant": "safe",
+  "max_steps": 10,
+  "timeout_sec": 30,
+  "full_max_steps": 11,
+  "full_timeout_sec": 60
+}

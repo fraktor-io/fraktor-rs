@@ -5,7 +5,7 @@ requirements:
 - id: EARS-RFR-001
   parent: SRS-RFR-001
   pattern: event_driven
-  text: TCP 接続を開始するとき、送信側は tcp-magic の先頭要素の UTF-8 先頭4バイトと1バイトの streamId を送らなければならない。
+  text: When starting a TCP connection, the sender shall encode the first tcp-magic element in UTF-8 and send its first 4 bytes followed by a 1-byte streamId.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-142
@@ -14,7 +14,7 @@ requirements:
 - id: EARS-RFR-002
   parent: SRS-RFR-001
   pattern: unwanted
-  text: もし受信した magic が tcp-magic のいずれの UTF-8 先頭4バイトにも一致しない場合、フレーミングはその接続を失敗させなければならない。
+  text: If no tcp-magic element has a UTF-8 encoding whose first 4 bytes match the received magic, then the framer shall fail the connection.
   status: reverse-draft
   sources:
   - remote/src/main/resources/reference.conf:914-921
@@ -23,7 +23,7 @@ requirements:
 - id: EARS-RFR-003
   parent: SRS-RFR-001
   pattern: event_driven
-  text: フレーミングが完全なフレームに接続ヘッダの streamId を付けて渡したとき、TCP の振り分けは 1 を制御レーン、2 を通常レーン、3 を大メッセージレーンへ渡し、ほかの値を拒否しなければならない。
+  text: When the framer passes on a complete frame with the streamId from the connection header, the TCP dispatcher shall route the frame to the control lane for 1, the ordinary lane for 2, or the large-message lane for 3 and reject all other values.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:104-112
@@ -33,7 +33,7 @@ requirements:
 - id: EARS-RFR-004
   parent: SRS-RFR-002
   pattern: event_driven
-  text: 4バイトの長さ欄がそろったとき、フレーミングは負数とレーン別上限を超える長さを本体受信前に拒否し、0 から上限までをフレーム長として受け付けなければならない。
+  text: When the 4-byte length field is complete, the framer shall reject negative lengths and lengths above the lane limit before receiving the body and accept frame lengths from 0 through the limit inclusive.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:62-72
@@ -42,7 +42,7 @@ requirements:
 - id: EARS-RFR-005
   parent: SRS-RFR-003
   pattern: state_driven
-  text: 宣言されたフレーム本体の受信が終わるまでの間、フレーミングは未完成のフレームと次のフレームを受け渡さず、そろった本体を受信順に渡さなければならない。
+  text: While the declared frame body is incomplete, the framer shall withhold both the incomplete frame and the next frame and deliver complete bodies in the order received.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:114-140
@@ -51,7 +51,7 @@ requirements:
 - id: EARS-RFR-006
   parent: SRS-RFR-003
   pattern: event_driven
-  text: 入力が終わったとき、フレーミングは残った完全なフレームを受信順に渡し、magic、長さ欄、本体の途中なら残りを破棄して失敗を報告し、空の接続とヘッダ境界を含むフレーム境界では正常終了しなければならない。
+  text: When input ends, the framer shall deliver all remaining complete frames in the order received, discard any incomplete magic value, length field, or body and report failure for that truncation, and finish normally at a frame boundary, including an empty connection or the end of the header.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/tcp/TcpFraming.scala:92-111
@@ -62,7 +62,7 @@ requirements:
 - id: EARS-RFR-007
   parent: SRS-RFR-003
   pattern: state_driven
-  text: フレーム受け渡しの間、フレーミングは次のフレームの解析を保留しなければならない。
+  text: While a frame is being handed off, the framer shall defer parsing the next frame.
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:65-80
@@ -70,7 +70,7 @@ requirements:
 - id: EARS-RFR-008
   parent: SRS-RFR-004
   pattern: event_driven
-  text: 通常メッセージの符号化中に 4 バイトの長さ欄を除く封筒がレーンの上限を超えたとき、送信側はその 1 通を捨てて数え、同じ接続で次の封筒を送らなければならない。
+  text: When an ordinary message is being encoded and the envelope excluding its 4-byte length field exceeds the lane limit, the sender shall discard and count that 1 message and send the next envelope on the same connection.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:366-370
@@ -79,7 +79,7 @@ requirements:
 - id: EARS-RFR-009
   parent: SRS-RFR-001
   pattern: event_driven
-  text: tcp-magic を読み込むとき、設定は各要素の UTF-8 先頭4バイトを設定順に並べ、切り詰めた後に重複した値は最初の出現だけを残して受理する magic の一覧としなければならない。
+  text: When loading tcp-magic, the configuration loader shall encode each element in UTF-8, take the first 4 bytes in configuration order, and retain only the first occurrence of each truncated value in the list of accepted magic values.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:127-132
@@ -87,7 +87,7 @@ requirements:
 - id: EARS-RFR-010
   parent: SRS-RFR-001
   pattern: unwanted
-  text: もし tcp-magic が空であるか、いずれかの要素の UTF-8 表現が4バイトに満たない場合、設定の読み込みはその値を名指しして失敗しなければならない。
+  text: If tcp-magic is empty or any element has a UTF-8 encoding shorter than 4 bytes, then the configuration loader shall fail and identify the offending value.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArterySettings.scala:122-126

@@ -1,0 +1,13 @@
+category: Temporary
+topic: Reuse of Artery inbound envelope buffers
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:706-710'
+current_behavior: >-
+  Pekko returns the buffer to a shared pool. InboundConnection releases the
+  owned frame after successful delivery or a returned error, but the allocation
+  is discarded instead of being reused.
+issue: '#438'
+resolution_plan: >-
+  Implement bounded reuse for ordinary and large frames as specified by the
+  DirectMemorySpec replacement in docs/design/remote-inventory-v2.0.0.md.
+  Check reuse beyond pool capacity and return on success, rejection and cancellation.
+status: open
