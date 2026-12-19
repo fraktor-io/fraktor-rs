@@ -25,7 +25,8 @@ mod cause_filter;
 mod listener_state;
 mod log_listener;
 mod logging_event;
-mod logging_test_kit_value;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod logging_test_kit;
 
 pub use logging_event::LoggingEvent;
-pub use logging_test_kit_value::LoggingTestKit;
+pub use logging_test_kit::LoggingTestKit;

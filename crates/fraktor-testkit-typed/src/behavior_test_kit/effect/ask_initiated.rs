@@ -34,7 +34,7 @@ use fraktor_actor_typed::{
   context::{AskRequest, ErasedAskResponseMapper},
 };
 
-use crate::behavior_test_kit::behavior_test_kit_value::BehaviorTestKit;
+use crate::behavior_test_kit::behavior_test_kit::BehaviorTestKit;
 
 /// An ask initiated by a behavior through `ActorContext::ask`.
 ///
