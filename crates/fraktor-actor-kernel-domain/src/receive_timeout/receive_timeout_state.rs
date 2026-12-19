@@ -21,7 +21,7 @@ use core::time::Duration;
 use crate::receive_timeout::{ReceiveTimeoutSetting, ReceiveTimeoutTask};
 
 #[cfg(test)]
-#[path = "state_test.rs"]
+#[path = "receive_timeout_state_test.rs"]
 mod tests;
 
 /// The receive timeout state of one actor: the setting it asked for last,
