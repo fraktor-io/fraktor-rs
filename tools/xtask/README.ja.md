@@ -42,5 +42,5 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 ## 仕様の種別
 
-- `xtask spec-kind <root> [--list]`: `crates/*/specs/*.qnt` と `tools/*/specs/*.qnt` の `// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`interface` の仕様は、`mbt-replays/` の正の再生が `src/` の下で動くとき、そこのファイルをコンパイルに含めるとき、隠された項目か `test-support` の項目を名指すとき、または `crates/` 配下のライブラリクレート以外のパッケージを名指すときに拒否されます。`boundary` と `impl` の仕様は、再生が `interface` を示すときに拒否されます。この行のない仕様は拒否されます。`--list` は仕様ごとの種別と再生ごとのホストを表示します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。
+- `xtask spec-kind <root> [--list]`: `crates/*/specs/*.qnt` と `tools/*/specs/*.qnt` の `// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`interface` の仕様は、`mbt-replays/` の正の再生が `src/` の下で動くとき、そこのファイルをコンパイルに含めるとき、隠された項目か `test-support` の項目を名指すとき、または `crates/` 配下のライブラリクレート以外のパッケージを名指すときに拒否されます。`boundary` と `impl` の仕様は、再生が `interface` を示すときに拒否されます。この行のない仕様は拒否されます。`--list` は仕様ごとの種別と再生ごとのホストを表示します。`--warn` は所見ごとに GitHub の警告と件数を出して終了 0 で終わります。所見が 0 になるまで、check ジョブはこの形で実行します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。
 - `spec-kind-domain`: 判定を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/SpecKind.lean` で証明し、`tests/spec_kind_mbt.rs` が `specs/spec_kind.qnt` を CLI 経由で再生します。

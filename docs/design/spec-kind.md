@@ -95,7 +95,8 @@ A spec newer than the inventory takes the kind its replays prove. The 8 example 
 
 1. The declarations: every spec gets its header with its true kind.
 2. The replay moves: each of those replays moves to an external test crate, so that it names only public items. The moves are grouped by crate and module into slices of at most 8 points each. A slice whose model the public API cannot drive follows section 3.3.
-3. The command, with its test that runs it on the repository, once it reports nothing.
+3. The command and its decisions, with their negative controls, Lean proofs, Quint model and replay. The check job then runs `xtask spec-kind . --warn` on the repository on every run: each finding is printed as a GitHub warning, followed by the count, and the step still passes. An input the command cannot read fails the step. Nothing is exempted and no count is locked.
+4. The test that runs the command on the repository and fails on any finding, once the replay moves of #1499 to #1526 bring the count to zero. It switches the warning to a failure.
 
 ### 3.3 When the public API cannot drive the model
 
