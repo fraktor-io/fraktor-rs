@@ -2,7 +2,9 @@
 //! `xtask trace-read` on a replay in the shape a crate of this repository writes it: the crate
 //! depends on `quint-connect`, its test support imports the runner, and the replay imports the
 //! support functions it calls (#1909).
-use std::{fs, path::Path, process::Command};
+use std::{fs, path::Path};
+
+use workflow_verify::xtask_cli;
 
 const SPEC: &str = "crates/demo/specs/counter.qnt";
 const REPLAY: &str = "crates/demo/src/counter_mbt_test.rs";
@@ -75,7 +77,7 @@ impl Repo {
 
   /// The trace-read verdict for both registrations: `Ok` or the CLI's error text.
   fn trace_read(&self) -> Result<(), String> {
-    let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    let output = xtask_cli()
       .arg("trace-read")
       .arg(self.root())
       .args(["mbt-replays/counter.json", "mbt-replays/counter-mutant.json"])
