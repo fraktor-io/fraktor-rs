@@ -20,8 +20,9 @@ use serde::Deserialize;
 use serde_json::Value;
 use source::Reach;
 use spec_kind_domain::{
-  driven_surface, header_verdict, hint, package_surface, pair_verdict, replay_surface, replay_verdict, run_passes,
-  support_class, support_verdict, Declared, Host, Kind, Mode, Package, Remedy, Seen, Surface, Verdict,
+  contract_invariant_scope, contract_invariant_verdict, driven_surface, header_verdict, hint, package_surface,
+  pair_verdict, replay_surface, replay_verdict, run_passes, support_class, support_verdict, Declared, Host, Kind, Mode,
+  Package, Remedy, Seen, Surface, Verdict,
 };
 
 #[derive(Deserialize)]
@@ -95,6 +96,8 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::KindUnderstated => "KIND_UNDERSTATED",
     | Verdict::TestSupportMisdeclared => "TEST_SUPPORT_MISDECLARED",
     | Verdict::PairUndistinguished => "PAIR_UNDISTINGUISHED",
+    | Verdict::ContractInvariantReadsImpl => "CONTRACT_INVARIANT_READS_IMPL",
+    | Verdict::ContractInvariantEmpty => "CONTRACT_INVARIANT_EMPTY",
   }
 }
 
@@ -116,6 +119,14 @@ fn advice(remedy: Remedy) -> &'static str {
     },
     | Remedy::DeclareInterface => {
       "set the header to `// spec-kind: interface`: the replay drives the spec through public API only"
+    },
+    | Remedy::ConstrainContractState => {
+      "state the contract's invariant over its own state variables, what a user observes; an invariant that reads none \
+       of them, such as `true`, checks nothing"
+    },
+    | Remedy::InvariantOverContractState => {
+      "state the contract's invariant over what a user observes, with none of the impl spec's state variables; the \
+       mechanism's invariant belongs in the impl spec"
     },
     | Remedy::SeparateObservations => {
       "keep the mechanism's own state in the impl spec, its invariant and its replay, and out of the contract; only \
@@ -363,7 +374,9 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
         | Verdict::InterfaceReplayOffSurface
         | Verdict::KindUndeclared
         | Verdict::TestSupportMisdeclared
-        | Verdict::PairUndistinguished => match off_surface(replay).as_slice() {
+        | Verdict::PairUndistinguished
+        | Verdict::ContractInvariantReadsImpl
+        | Verdict::ContractInvariantEmpty => match off_surface(replay).as_slice() {
           | [] => "names no library crate, only test-support crates".to_owned(),
           | names => format!("names {}", names.join(", ")),
         },
@@ -398,6 +411,8 @@ fn invariants(root: &Path) -> Result<BTreeMap<String, Vec<(String, String)>>, St
 struct Observed {
   state:     BTreeSet<String>,
   invariant: BTreeSet<String>,
+  /// Every name the invariant uses, declared in the module or not.
+  named:     BTreeSet<String>,
   /// `None` when the spec has no positive replay.
   compared:  Option<BTreeSet<String>>,
 }
@@ -415,7 +430,8 @@ fn observed(
     | Some(_) => return Err(input(path, "more than one `quint-verify/*.json` registers it")),
   };
   let module = pair::module(path, &text, main).map_err(|err| input("pair spec", err))?;
-  let invariant = module.reads(path, name).map_err(|err| input("pair spec", err))?;
+  let named = module.uses(path, name).map_err(|err| input("pair spec", err))?;
+  let invariant = named.iter().filter(|word| module.vars.contains(*word)).cloned().collect();
   let mut compared: Option<BTreeSet<String>> = None;
   for replay in replays {
     let fields = match &replay.compared {
@@ -442,7 +458,7 @@ fn observed(
     };
     compared.get_or_insert_with(BTreeSet::new).extend(fields);
   }
-  Ok(Observed { state: module.vars, invariant, compared })
+  Ok(Observed { state: module.vars, invariant, named, compared })
 }
 
 /// One dimension of a contract pair: the `impl` side's variables split by whether the contract
@@ -459,12 +475,16 @@ struct Dimension {
 
 impl Dimension {
   fn finding(&self) -> Option<(String, Verdict, String)> {
-    let detail = format!(
-      "{} has no {} of its own; the contract observes every one: {}",
-      self.mechanism,
-      self.what.1,
-      self.shared.join(", ")
-    );
+    let shared = self.shared.join(", ");
+    let detail = match self.verdict {
+      | Verdict::ContractInvariantReadsImpl => {
+        format!("its invariant reads state variables of {}: {shared}", self.mechanism)
+      },
+      | Verdict::ContractInvariantEmpty => {
+        "its invariant reads none of its state variables, so it constrains nothing".to_owned()
+      },
+      | _ => format!("{} has no {} of its own; the contract observes every one: {shared}", self.mechanism, self.what.1),
+    };
     (self.verdict != Verdict::Allowed).then(|| (self.contract.clone(), self.verdict, detail))
   }
 }
@@ -505,6 +525,34 @@ fn pairs(
       let (contract, mechanism) = (contract.clone(), mechanism.clone());
       found.push(Dimension { contract, mechanism, what, own, shared, verdict: pair_verdict(&seen) });
     }
+    // The state variables of either spec that the contract's invariant names, declared by the
+    // contract or not.
+    let read: Vec<String> =
+      outer.named.iter().filter(|name| inner.state.contains(*name) || outer.state.contains(*name)).cloned().collect();
+    let (shared, own): (Vec<String>, Vec<String>) = read.iter().cloned().partition(|name| inner.state.contains(name));
+    let seen: Vec<Seen> =
+      read.iter().map(|name| if inner.state.contains(name) { Seen::Shared } else { Seen::Own }).collect();
+    found.push(Dimension {
+      contract: contract.clone(),
+      mechanism: mechanism.clone(),
+      what: ("contract-invariant", "variable the contract's invariant reads"),
+      own,
+      shared,
+      verdict: contract_invariant_verdict(&seen),
+    });
+    // The contract's own state variables among them: an invariant with none constrains nothing.
+    let (declared, undeclared): (Vec<String>, Vec<String>) =
+      read.iter().cloned().partition(|name| outer.state.contains(name));
+    let scope: Vec<Seen> =
+      read.iter().map(|name| if outer.state.contains(name) { Seen::Own } else { Seen::Shared }).collect();
+    found.push(Dimension {
+      contract: contract.clone(),
+      mechanism,
+      what: ("contract-scope", "state variable of the contract its invariant reads"),
+      own: declared,
+      shared: undeclared,
+      verdict: contract_invariant_scope(&scope),
+    });
   }
   Ok(found)
 }

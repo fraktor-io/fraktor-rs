@@ -18,4 +18,9 @@ pub enum Verdict {
   /// The `impl` spec of a contract pair observes, asserts or compares no state variable its
   /// contract does not.
   PairUndistinguished,
+  /// The invariant of the contract of a pair reads a state variable of its `impl` spec.
+  ContractInvariantReadsImpl,
+  /// The invariant of the contract of a pair reads none of the contract's state variables, so it
+  /// constrains nothing (`true`).
+  ContractInvariantEmpty,
 }

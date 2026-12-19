@@ -14,4 +14,9 @@ pub enum Remedy {
   KeepTestSupportApart,
   /// Keep the mechanism's own state in the `impl` spec and its replay, out of the contract.
   SeparateObservations,
+  /// State the contract's invariant over what a user observes, and the mechanism's in the `impl`
+  /// spec.
+  InvariantOverContractState,
+  /// State an invariant over the contract's own state variables.
+  ConstrainContractState,
 }
