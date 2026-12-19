@@ -21,7 +21,7 @@ use fraktor_actor_port::{WakeSignal, WakeSignalFactory};
 use super::CondvarSignal;
 
 #[cfg(test)]
-#[path = "signal_factory_test.rs"]
+#[path = "condvar_signal_factory_test.rs"]
 mod tests;
 
 /// A [`WakeSignalFactory`] that makes a [`CondvarSignal`] for each waiter.

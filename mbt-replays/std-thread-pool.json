@@ -9,7 +9,7 @@
     "std-thread-pool-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs",
+    "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs",
     "crates/fraktor-actor-adaptor-std/src/std_thread_factory.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
