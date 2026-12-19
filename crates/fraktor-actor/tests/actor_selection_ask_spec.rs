@@ -28,6 +28,7 @@ use core::time::Duration;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::num::NonZeroUsize;
 use std::sync::Arc;
+use std::thread;
 use std::time::Instant;
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
@@ -35,6 +36,7 @@ use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::Thre
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::dead_letter::DeadLetter;
 use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
@@ -42,6 +44,8 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, ActorIdentity, Identify, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
+use fraktor_actor_kernel::kernel::event::EventClass;
+use fraktor_actor_kernel::kernel::executor::ShardBoundary;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
@@ -71,13 +75,13 @@ fn new_system(name: &str) -> ActorSystem {
 
 /// A system whose default dispatcher runs its actors on a pool of threads and
 /// that nothing on the test thread drives.
-fn pooled_system(name: &str) -> ActorSystem {
+fn pooled_system(name: &str, boundary: Arc<ChannelBoundary>) -> ActorSystem {
   let factory = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(2).expect("two threads")));
   let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, factory, Throughput::new(5));
   let setup = ActorSystemSetup::empty()
     .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
     .with_setup(dispatchers);
-  ActorSystem::with_setup(name, Arc::new(ChannelBoundary::new()), setup)
+  ActorSystem::with_setup(name, boundary, setup)
 }
 
 fn root_of(system: &ActorSystem) -> ActorPath {
@@ -470,7 +474,7 @@ fn resolve_one_completes_identify_queued_before_clock_replacement() {
 /// dispatcher involved (#1748).
 #[test]
 fn r5_resolve_one_fails_at_once_for_a_missing_path_on_an_undriven_thread_pool_system() {
-  let mut system = pooled_system("ResolveOneMissingOnPoolSpec");
+  let mut system = pooled_system("ResolveOneMissingOnPoolSpec", Arc::new(ChannelBoundary::new()));
   let parent = system.actor_of_named(echo_actor_props(), "parent").expect("spawn parent");
   let probe = TestProbe::new(&mut system);
   let timeout = Timeout::new(TestTimeFactor::from_env().dilated(Duration::from_secs(5)));
@@ -489,5 +493,30 @@ fn r5_resolve_one_fails_at_once_for_a_missing_path_on_an_undriven_thread_pool_sy
     assert_eq!(error.not_found().expect("an ActorNotFound").path(), &missing);
     assert!(elapsed < prompt, "resolving {missing} should fail at once, took {elapsed:?}");
   }
+  drop(system.terminate_and_run());
+}
+
+/// Only an `Identify` is answered on the sender's thread (#1748). Any other
+/// message for a path with no actor still goes to the boundary, and becomes a
+/// `DeadLetter` addressed to the empty reference of that path once the system
+/// is driven (`ActorRef.scala:666-672`, `:683-687`).
+#[test]
+fn a_message_other_than_identify_for_a_missing_path_waits_at_the_boundary_until_the_system_is_driven() {
+  let boundary = Arc::new(ChannelBoundary::new());
+  let mut system = pooled_system("SelectionMissingPathDeadLetterOnPoolSpec", Arc::clone(&boundary));
+  let mut probe = TestProbe::new(&mut system);
+  assert!(system.event_stream().subscribe(Some(probe.ref_handle()), EventClass::of::<DeadLetter>()));
+  system.run_until_idle();
+  assert!(!boundary.has_pending(), "nothing waits at the boundary before the selection is told");
+
+  let missing = root_of(&system).with_child("user").with_child("missing");
+  system.actor_selection(&missing).tell("ordinary", probe.ref_handle());
+  thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(100)));
+  assert!(boundary.has_pending(), "the message for a missing path waits at the boundary until a drive");
+
+  system.run_until_idle();
+  let letter: DeadLetter = probe.expect_msg_type();
+  assert_eq!(letter.message().downcast_ref::<&str>(), Some(&"ordinary"));
+  assert_eq!(letter.recipient().path(), missing);
   drop(system.terminate_and_run());
 }
