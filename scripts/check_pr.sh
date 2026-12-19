@@ -8,6 +8,7 @@
 # The full run is heavy: before a PR, run only the light checks locally and let the Draft
 # PR's CI run the rest (#632). Lean runs through tools/lean/scripts/build.sh, which allows one
 # Lean run at a time on the machine.
+# Requires `npm ci` first: the Workflow replays stage runs pr_readiness with node_modules/.bin/quint (#1805).
 # Usage: bash scripts/check_pr.sh [--all]  |  FRAKTOR_JOBS=2 bash scripts/check_pr.sh
 set -euo pipefail
 unset CDPATH
