@@ -16,5 +16,5 @@
     "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_lose_error_traces.json",
     "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_retain_writer_traces.json"
   ],
-  "generator": "scripts/quint_run_fixtures.py"
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }
