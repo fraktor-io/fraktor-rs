@@ -176,6 +176,16 @@ fn published_accepted() {
   assert_eq!(replay("published_accepted"), Err(expected));
 }
 
+/// A declared test-support crate that depends on a library crate.
+#[test]
+fn product_dependency_accepted() {
+  let expected = divergence(7, &[
+    "INTERFACE_REPLAY_OFF_SURFACE crates/lib-a/specs/a.qnt",
+    "TEST_SUPPORT_MISDECLARED tools/demo-support/Cargo.toml",
+  ]);
+  assert_eq!(replay("product_dependency_accepted"), Err(expected));
+}
+
 /// A replay that uses a support crate that does not declare the role.
 #[test]
 fn undeclared_support_accepted() {
@@ -249,4 +259,74 @@ fn spec_kind_rejects_an_unknown_role() {
     "[SPEC_KIND_INPUT] test-support declaration: tools/demo-support/Cargo.toml: unknown `package.metadata.fraktor.role` \
      \"helper\"; the only role is \"test-support\"\n"
   );
+}
+
+const PRODUCT: &str = "demo-support declares the test-support role but depends on a library crate under crates/";
+
+/// The third fact follows every way the crate can reach a library: a tool in between, a
+/// `[workspace.dependencies]` rename, a dev-dependency of its own, and a library file compiled
+/// through `#[path]`.
+#[test]
+fn spec_kind_finds_a_library_behind_the_support_crate() {
+  let support = support_manifest(true, false, false);
+  for (extra, files) in [
+    ("\n[dependencies]\ndemo-shim = { path = \"../demo-shim\" }\n", vec![
+      (
+        "tools/demo-shim/Cargo.toml",
+        format!("{}\n[dependencies]\nlib-a = {{ path = \"../../crates/lib-a\" }}\n", package("demo-shim")),
+      ),
+      ("tools/demo-shim/src/lib.rs", String::new()),
+    ]),
+    ("\n[dependencies]\nhelpers.workspace = true\n", vec![]),
+    ("\n[dev-dependencies]\nlib-a = { path = \"../../crates/lib-a\" }\n", vec![]),
+    ("", vec![(
+      "tools/demo-support/src/lib.rs",
+      "#[path = \"../../../crates/lib-a/src/lib.rs\"]\nmod inner;\n".to_owned(),
+    )]),
+  ] {
+    let root = repository(&format!("{support}{extra}"), "dev-dependencies", false);
+    let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+    let renamed =
+      format!("{workspace}\n[workspace.dependencies]\nhelpers = {{ package = \"lib-a\", path = \"crates/lib-a\" }}\n");
+    write(&root, "Cargo.toml", &renamed);
+    for (path, body) in &files {
+      write(&root, path, body);
+    }
+    let output = run_cli(&root);
+    fs::remove_dir_all(&root).unwrap();
+    let stderr = String::from_utf8(output.stderr).unwrap();
+    assert!(stderr.starts_with(&format!("[TEST_SUPPORT_MISDECLARED] {SUPPORT}: {PRODUCT}\n")), "{extra}: {stderr}");
+  }
+}
+
+/// A `[workspace.dependencies]` rename does not hide a normal dependency on the support crate.
+#[test]
+fn spec_kind_reads_a_renamed_workspace_dependency() {
+  let root = repository(&support_manifest(true, false, false), "dev-dependencies", false);
+  let workspace = fs::read_to_string(root.join("Cargo.toml")).unwrap();
+  write(&root, "Cargo.toml", &format!("{workspace}\n[workspace.dependencies]\nhelpers = {{ package = \"demo-support\", path = \"tools/demo-support\" }}\n"));
+  write(&root, "crates/lib-b/Cargo.toml", &format!("{}\n[dependencies]\nhelpers.workspace = true\n", package("lib-b")));
+  let output = run_cli(&root);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(
+    stderr.starts_with(&format!(
+      "[TEST_SUPPORT_MISDECLARED] {SUPPORT}: demo-support declares the test-support role but is a normal or build dependency of a package\n"
+    )),
+    "{stderr}"
+  );
+}
+
+/// A replay judged by the library crates it drives: one that names only a test-support crate is
+/// not public, so an `interface` spec rejects it.
+#[test]
+fn spec_kind_needs_a_library_behind_a_support_only_replay() {
+  let root = repository(&support_manifest(true, false, false), "dev-dependencies", true);
+  write(&root, "crates/lib-a/tests/r.rs", "use demo_support::Helper;\n");
+  let entry = serde_json::json!({"spec": SPEC, "source": "crates/lib-a/tests/r.rs", "target_crate": "demo-support", "role": "positive"});
+  write(&root, "mbt-replays/r.json", &entry.to_string());
+  let output = run_cli(&root);
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  assert!(stderr.starts_with(&format!("[INTERFACE_REPLAY_OFF_SURFACE] {SPEC}: replay r names no library crate, only test-support crates\n")), "{stderr}");
 }

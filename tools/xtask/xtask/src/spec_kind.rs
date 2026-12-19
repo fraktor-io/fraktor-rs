@@ -18,8 +18,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use source::Reach;
 use spec_kind_domain::{
-  header_verdict, hint, package_surface, replay_surface, replay_verdict, run_passes, support_class, support_verdict,
-  Declared, Host, Kind, Mode, Package, Remedy, Verdict,
+  driven_surface, header_verdict, hint, package_surface, replay_surface, replay_verdict, run_passes, support_class,
+  support_verdict, Declared, Host, Kind, Mode, Package, Remedy, Surface, Verdict,
 };
 
 #[derive(Deserialize)]
@@ -325,7 +325,9 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
   replays
     .iter()
     .filter_map(|replay| {
-      let exposure = replay_surface(&replay.named.values().map(|class| package_surface(*class)).collect::<Vec<_>>());
+      let named: Vec<Surface> = replay.named.values().map(|class| package_surface(*class)).collect();
+      let library = replay.named.values().any(|class| *class == Package::Library);
+      let exposure = driven_surface(replay_surface(&named), library);
       let verdict = replay_verdict(claim, replay.host, exposure);
       let detail = match verdict {
         | Verdict::Allowed => return None,
@@ -334,7 +336,10 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
           "runs from an external test crate and names library crates only, with no hidden item".to_owned()
         },
         | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared | Verdict::TestSupportMisdeclared => {
-          format!("names {}", off_surface(replay).join(", "))
+          match off_surface(replay).as_slice() {
+            | [] => "names no library crate, only test-support crates".to_owned(),
+            | names => format!("names {}", names.join(", ")),
+          }
         },
       };
       Some((verdict, format!("replay {} {detail}", replay.id)))

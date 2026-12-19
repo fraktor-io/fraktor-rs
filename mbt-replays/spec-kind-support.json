@@ -19,6 +19,7 @@
   "negative_controls": [
     "spec-kind-support-normal-dependency-accepted",
     "spec-kind-support-published-accepted",
+    "spec-kind-support-product-dependency-accepted",
     "spec-kind-support-undeclared-support-accepted"
   ],
   "test": "spec_kind_support_replay"
