@@ -256,10 +256,26 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
   simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
   exact ⟨ok4.1.1.1, ok4.1.2⟩
 
-/-! `cargo_mutants.fault` (#...) names the first failure of the aggregated
-actor-kernel cargo-mutants workflow, and an accepted aggregate has an okay baseline,
-every expected shard, at least one mutant, accounted outcomes, and no timeout or
+/-! `cargo_mutants.fault` names the first failure of the aggregated actor-kernel
+cargo-mutants workflow. It is translated from `tools/xtask/specs/workflows_policy.qnt`:
+`cargoFault`, `accepts`, the `fault` state and the `cm-*` cases. An accepted aggregate has an
+okay baseline, every expected shard, at least one mutant, accounted outcomes, and no timeout or
 missed mutant. -/
+
+/-- `cargo_mutants.fault` names the first broken finding in the order of `cargoFault`. -/
+theorem cargo_mutants_fault_order (f : cargo_mutants.Findings) :
+    cargo_mutants.fault f = ok
+      (if !f.baseline_ok then some .BaselineFailed
+       else if f.shard_failed then some .ShardFailed
+       else if f.shard_missing then some .MissingShard
+       else if f.shard_unexpected then some .UnexpectedShard
+       else if f.no_mutants then some .NoMutants
+       else if f.unaccounted then some .Unaccounted
+       else if f.timeout then some .Timeout
+       else if f.missed then some .Missed
+       else none) := by
+  obtain ⟨b, sf, sm, su, nm, un, to, mi⟩ := f
+  cases b <;> cases sf <;> cases sm <;> cases su <;> cases nm <;> cases un <;> cases to <;> cases mi <;> rfl
 
 /-- A failed baseline is never accepted. -/
 theorem cargo_mutants_baseline_rejected (f : cargo_mutants.Findings) (h : f.baseline_ok = false) :

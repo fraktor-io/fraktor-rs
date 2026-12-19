@@ -3,8 +3,8 @@ use std::{
   collections::BTreeSet,
   env,
   error::Error,
-  fs::{self, File, OpenOptions},
   fmt::Write as _,
+  fs::{self, File, OpenOptions},
   io::{BufRead, BufReader, Read, Write as _},
   path::{Path, PathBuf},
   process::{Command, Stdio},
@@ -181,11 +181,19 @@ fn shard() -> Check {
   stdout_thread.join().map_err(|_| "cargo mutants stdout thread panicked")??;
   stderr_thread.join().map_err(|_| "cargo mutants stderr thread panicked")??;
   let code = status.code().unwrap_or(-1);
-  fs::write(output.join("exit-code.txt"), format!("{code}\n"))?;
   let clean = Command::new("git")
     .args(["diff", "--exit-code", "--", "crates", "Cargo.lock", "tools/kernel-source-tests"])
     .status()?;
-  if !clean.success() {
+  let clean = clean.success();
+  let recorded = if code == 0 && clean {
+    0
+  } else if clean && matches!(code, 2 | 3) {
+    code
+  } else {
+    1
+  };
+  fs::write(output.join("exit-code.txt"), format!("{recorded}\n"))?;
+  if !clean {
     return Err("cargo mutants left changes in the checkout".into());
   }
   if !status.success() {
@@ -223,32 +231,25 @@ fn baseline() -> Check {
 }
 
 struct Report {
-  index:   u64,
-  total:   u64,
-  caught:  u64,
-  missed:  u64,
-  timeout: u64,
+  index:    u64,
+  shards:   u64,
+  total:    u64,
+  caught:   u64,
+  missed:   u64,
+  timeout:  u64,
   unviable: u64,
 }
 
 fn count(value: &Value, key: &str) -> Result<u64, String> {
-  value
-    .get(key)
-    .and_then(Value::as_u64)
-    .ok_or_else(|| format!("outcomes.json lacks an unsigned integer {key}"))
+  value.get(key).and_then(Value::as_u64).ok_or_else(|| format!("outcomes.json lacks an unsigned integer {key}"))
 }
 
-fn read_shard(dir: &Path, expected: u64) -> Result<Report, String> {
+fn read_shard(dir: &Path) -> Result<Report, String> {
   let shard = fs::read_to_string(dir.join("shard.txt")).map_err(|error| format!("shard.txt: {error}"))?;
-  let (index, shard_count) = shard
-    .trim()
-    .split_once('/')
-    .ok_or_else(|| format!("shard.txt is not i/N: {:?}", shard.trim()))?;
+  let (index, shard_count) =
+    shard.trim().split_once('/').ok_or_else(|| format!("shard.txt is not i/N: {:?}", shard.trim()))?;
   let index = index.parse::<u64>().map_err(|_| "shard index is not a number".to_owned())?;
-  let shard_count = shard_count.parse::<u64>().map_err(|_| "shard count is not a number".to_owned())?;
-  if shard_count != expected || index >= expected {
-    return Err(format!("shard {index}/{shard_count} does not belong to the expected {expected} shards"));
-  }
+  let shards = shard_count.parse::<u64>().map_err(|_| "shard count is not a number".to_owned())?;
   let exit = fs::read_to_string(dir.join("exit-code.txt")).map_err(|error| format!("exit-code.txt: {error}"))?;
   let code = exit.trim().parse::<i32>().map_err(|_| "exit-code.txt is not a number".to_owned())?;
   if !matches!(code, 0 | 2 | 3) {
@@ -262,7 +263,7 @@ fn read_shard(dir: &Path, expected: u64) -> Result<Report, String> {
         .map_err(|error| format!("mutants.out/mutants.json: {error}"))?;
       let listed: Value = serde_json::from_str(&listed).map_err(|error| format!("mutants.json: {error}"))?;
       if code == 0 && listed.as_array().is_some_and(Vec::is_empty) {
-        return Ok(Report { index, total: 0, caught: 0, missed: 0, timeout: 0, unviable: 0 });
+        return Ok(Report { index, shards, total: 0, caught: 0, missed: 0, timeout: 0, unviable: 0 });
       }
       return Err("outcomes.json is missing".into());
     },
@@ -274,6 +275,7 @@ fn read_shard(dir: &Path, expected: u64) -> Result<Report, String> {
   }
   Ok(Report {
     index,
+    shards,
     total: count(&value, "total_mutants")?,
     caught: count(&value, "caught")?,
     missed: count(&value, "missed")?,
@@ -307,6 +309,7 @@ fn aggregate() -> Check {
   let mut reports = Vec::new();
   let mut seen = BTreeSet::new();
   let mut failed_shards = 0_u64;
+  let mut unexpected_shard = false;
   if root.is_dir() {
     for entry in fs::read_dir(&root)? {
       let entry = entry?;
@@ -315,9 +318,11 @@ fn aggregate() -> Check {
       if !path.is_dir() || !name.starts_with("cargo-mutants-shard-") {
         continue;
       }
-      match read_shard(&path, expected) {
-        | Ok(report) if seen.insert(report.index) => reports.push(report),
-        | Ok(_) => failed_shards += 1,
+      match read_shard(&path) {
+        | Ok(report) if report.shards == expected && report.index < expected && seen.insert(report.index) => {
+          reports.push(report);
+        },
+        | Ok(_) => unexpected_shard = true,
         | Err(_) => failed_shards += 1,
       }
     }
@@ -328,7 +333,8 @@ fn aggregate() -> Check {
   let mut missed = 0_u64;
   let mut timeout = 0_u64;
   let mut unviable = 0_u64;
-  let mut summary_text = String::from("shard | total | caught | missed | timeout | unviable\n--- | ---: | ---: | ---: | ---: | ---:\n");
+  let mut summary_text =
+    String::from("shard | total | caught | missed | timeout | unviable\n--- | ---: | ---: | ---: | ---: | ---:\n");
   for report in &reports {
     total = total.saturating_add(report.total);
     caught = caught.saturating_add(report.caught);
@@ -354,7 +360,7 @@ fn aggregate() -> Check {
     baseline_ok,
     shard_failed: failed_shards > 0,
     shard_missing: reported < expected,
-    shard_unexpected: reported > expected,
+    shard_unexpected: unexpected_shard || reported > expected,
     no_mutants: total == 0,
     unaccounted: accounted != total,
     timeout: timeout > 0,

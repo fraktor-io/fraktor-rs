@@ -14,24 +14,26 @@ PR はマージするために作る。検証のために PR を作らず、必�
 gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=check
 ```
 
-`jobs` には `all`（既定）・`check`・`quint`・`no-std-reentry`・`kernel-no-std`・`id-allocator`・`execution-host-link-check`・`embedded-link-check`・`fsm-timer-scan-coverage`・`condition-one-coverage`・`windows`・`cargo-mutants`・`bug-pr-mbt`・`ignored-tests` のどれかを渡す。`quint` は、仕様の検査（2 shard）・MBT・フィクスチャの検査（3 shard）・変異の検査のジョブを並べて流す。`-f runner=fraktor` を付けると、`quint` を自前のランナーで流す（既定は `ubuntu-latest`。所要の計測用、legacy-2541。`quint-parts` は常に `ubuntu-latest`、#1066）。`embedded-link-check` は、組み込みのバイナリを `-Tfraktor-ext.x` でリンクし、`library_extension!` の登録がフラッシュに置かれることを検査する。`fsm-timer-scan-coverage` は、FSM のタイマ取り消しで走査した行数を検査する。`cargo-mutants`・`bug-pr-mbt`・`ignored-tests` の3つは `jobs=all` および通常の PR / `merge_group` / `push` CI には含まれない手動専用ジョブであり、`bug-pr-mbt` では対象 PR をスペース区切りで渡す `-f pr_numbers="<PR番号>"` が必須である（空だとエラーになる）。通常の PR CI（`Main PR CI` 経由の `ci.yml`）では全通常ジョブ（`check`・`quint` とその外の OS 固有・境界ジョブ）が走る一方、`merge_group` では核（`check`・`fast-gates`・`quint-parts`・`quint`・`Fraktor CI Gate`）だけを流す。`check` を選ぶと、Rust の段の `check` と、そこから分けた fast gates の `fast-gates` の2つのジョブが並んで走る。`jobs=all` は手動専用3ジョブを除く全通常ジョブを実行し、PR だけのステップや `quint` の差分絞り込みを適用せず Quint の全段を流す点が PR の run と異なる（下の「結果の読み方」参照）。手動の起動は、デフォルトブランチの ci.yml にこの定義があるときに使える。ブランチ側の ci.yml も読まれるので、古いブランチでは先に main を取り込む。
+`jobs` には `all`（既定）・`check`・`quint`・`no-std-reentry`・`kernel-no-std`・`id-allocator`・`execution-host-link-check`・`embedded-link-check`・`fsm-timer-scan-coverage`・`condition-one-coverage`・`windows`・`bug-pr-mbt`・`ignored-tests` のどれかを渡す。`quint` は、仕様の検査（2 shard）・MBT・フィクスチャの検査（3 shard）・変異の検査のジョブを並べて流す。`-f runner=fraktor` を付けると、`quint` を自前のランナーで流す（既定は `ubuntu-latest`。所要の計測用、legacy-2541。`quint-parts` は常に `ubuntu-latest`、#1066）。`embedded-link-check` は、組み込みのバイナリを `-Tfraktor-ext.x` でリンクし、`library_extension!` の登録がフラッシュに置かれることを検査する。`fsm-timer-scan-coverage` は、FSM のタイマ取り消しで走査した行数を検査する。`bug-pr-mbt` と `ignored-tests` は `jobs=all` および通常の PR / `merge_group` / `push` CI には含まれない手動専用ジョブであり、`bug-pr-mbt` では対象 PR をスペース区切りで渡す `-f pr_numbers="<PR番号>"` が必須である（空だとエラーになる）。actor-kernel 全体の変異検査は `ci.yml` から分離した `.github/workflows/cargo-mutants.yml` の手動実行で行う。通常の PR CI（`Main PR CI` 経由の `ci.yml`）では全通常ジョブ（`check`・`quint` とその外の OS 固有・境界ジョブ）が走る一方、`merge_group` では核（`check`・`fast-gates`・`quint-parts`・`quint`・`Fraktor CI Gate`）だけを流す。`check` を選ぶと、Rust の段の `check` と、そこから分けた fast gates の `fast-gates` の2つのジョブが並んで走る。`jobs=all` は手動専用3ジョブを除く全通常ジョブを実行し、PR だけのステップや `quint` の差分絞り込みを適用せず Quint の全段を流す点が PR の run と異なる（下の「結果の読み方」参照）。手動の起動は、デフォルトブランチの ci.yml にこの定義があるときに使える。ブランチ側の ci.yml も読まれるので、古いブランチでは先に main を取り込む。
 
 ### cargo-mutants
 
-`jobs=cargo-mutants` を選ぶと、`CounterMatrix` 1ファイルの変異を `fraktor-actor` の `std` 単体試験で検査する。`jobs=all` を含む通常の CI からは独立した手動ジョブである。
+actor-kernel 全体の変異検査は、`ci.yml` から分離した独立の `.github/workflows/cargo-mutants.yml` を手動で流す。`jobs=cargo-mutants` はもう無い。
 
 ```sh
-gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=cargo-mutants
-gh run download <run ID> -R fraktor-io/fraktor-rs -n cargo-mutants-counter-matrix
+gh workflow run cargo-mutants.yml -R fraktor-io/fraktor-rs --ref <ブランチ>
+gh run download <run ID> -R fraktor-io/fraktor-rs --pattern 'cargo-mutants-shard-*'
 ```
 
-対象は `tools/kernel-source-tests` の `kernel::collections::frequency_sketch::` に一致する試験である。`-f cargo_mutants_mbt=true` を付けると、通常の試験に加えて、通常は `#[ignore]` の Quint MBT の再生と負の対照も libtest の `--include-ignored` で実行する。MBT を含める実行では Node.js と Quint をインストールし、`.github/actions/quint-evaluator` で Rust evaluator を用意してから cargo-mutants を流す。既定の `false` では通常の試験だけを実行する。
+既定では `fraktor-actor-kernel` の本番ソース全体を対象に、`tools/kernel-source-tests` の試験を流す。`baseline` ジョブが同じ引数で基準の試験を 1 度だけ実行し、`shards` マトリクスが 64 台の `ubuntu-latest` で `cargo mutants --shard i/64 --baseline=skip` を実行する。`aggregate` ジョブが全シャードの成果物を集め、基準の失敗、シャードの失敗・欠落・想定外、変異 0 件、結果件数の不一致、タイムアウト、見逃しのいずれかがあれば落ちる。判定は `workflows_domain::cargo_mutants::fault` にあり、`tools/lean/WorkflowsPolicy.lean` で証明し、`tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `cm-*` の状態で再生する。
+
+`-f mbt=true` を付けると、通常の試験に加えて、通常は `#[ignore]` の Quint MBT の再生と負の対照も libtest の `--include-ignored` で実行する。MBT を含める実行では Node.js と Quint をインストールし、`.github/actions/quint-evaluator` で Rust evaluator を用意してから cargo-mutants を流す。既定の `false` では通常の試験だけを実行する。`-f files=...` で対象ファイルを絞れ、`-f test_filter=...` で試験名を絞れる。
 
 ```sh
-gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=cargo-mutants -f cargo_mutants_mbt=true
+gh workflow run cargo-mutants.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f mbt=true
 ```
 
-成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
+各シャードの成果物 `cargo-mutants-shard-<i>` には、対象 SHA とツールの版、シャード番号、終了コード、コンソール出力、`mutants.out` の変異一覧・判定・差分・試験ログが入る。`aggregate` はジョブサマリーにシャードごとの件数の表を出す。見逃しやタイムアウトがあれば `aggregate` が失敗し、結果は成果物から確認できる。
 
 ## 結果の読み方
 

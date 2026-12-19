@@ -8,14 +8,15 @@ use std::{
 use serde_json::json;
 use tempfile::tempdir;
 
-fn write_shard(
+fn write_shard_at(
   root: &Path,
+  directory: u64,
   shard: u64,
   shards: u64,
   exit: i64,
   mutant: Option<(u64, u64, u64, u64, u64)>,
 ) -> PathBuf {
-  let dir = root.join(format!("cargo-mutants-shard-{shard}"));
+  let dir = root.join(format!("cargo-mutants-shard-{directory}"));
   fs::create_dir_all(dir.join("mutants.out")).unwrap();
   fs::write(dir.join("shard.txt"), format!("{shard}/{shards}\n")).unwrap();
   fs::write(dir.join("exit-code.txt"), format!("{exit}\n")).unwrap();
@@ -35,6 +36,16 @@ fn write_shard(
     | None => fs::write(dir.join("mutants.out/mutants.json"), "[]").unwrap(),
   }
   dir
+}
+
+fn write_shard(
+  root: &Path,
+  shard: u64,
+  shards: u64,
+  exit: i64,
+  mutant: Option<(u64, u64, u64, u64, u64)>,
+) -> PathBuf {
+  write_shard_at(root, shard, shard, shards, exit, mutant)
 }
 
 fn aggregate(root: &Path, baseline: &str, shards: u64) -> Output {
@@ -120,10 +131,17 @@ fn aggregate_rejects_no_mutants_and_unaccounted_outcomes() {
 fn aggregate_rejects_unexpected_shard_count_and_duplicate_shards() {
   let root = tempdir().unwrap();
   let shards = root.path().join("cargo-mutants-shards");
-  write_shard(&shards, 0, 2, 0, Some((1, 1, 0, 0, 0)));
-  write_shard(&shards, 1, 2, 0, Some((1, 1, 0, 0, 0)));
+  write_shard(&shards, 0, 1, 0, Some((1, 1, 0, 0, 0)));
+  write_shard_at(&shards, 1, 1, 1, 0, Some((1, 1, 0, 0, 0)));
   assert_eq!(
     failure(&aggregate(root.path(), "success", 1)),
-    (Some(1), "cargo-mutants aggregate: a shard failed".to_owned())
+    (Some(1), "cargo-mutants aggregate: unexpected shard count".to_owned())
+  );
+  fs::remove_dir_all(&shards).unwrap();
+  write_shard(&shards, 0, 1, 0, Some((1, 1, 0, 0, 0)));
+  write_shard_at(&shards, 1, 0, 1, 0, Some((1, 1, 0, 0, 0)));
+  assert_eq!(
+    failure(&aggregate(root.path(), "success", 1)),
+    (Some(1), "cargo-mutants aggregate: unexpected shard count".to_owned())
   );
 }

@@ -4,6 +4,9 @@ name: Cargo Mutants
 # The matrix runs 64 independent checkouts with --in-place and --baseline=skip;
 # baseline runs the same tests once, and aggregate downloads every shard outcome
 # and fails when any shard is missing, failed, missed a mutant, or timed out.
+# RUNNER_TEMP stays on the runner's disk: ubuntu-latest has no user-writable tmpfs
+# large enough for a Cargo target directory, and mounting one needs root while
+# charging the runner's RAM, which risks OOM kills across 64 parallel shards.
 on:
   workflow_dispatch:
     inputs:
@@ -43,6 +46,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-make
       - name: Install Node for Quint MBT replays
         if: ${{ inputs.mbt == true }}
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -59,6 +63,7 @@ jobs:
       - name: Run the baseline tests
         run: makers ci-cargo-mutants-baseline
         env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_MBT: ${{ inputs.mbt }}
           CARGO_MUTANTS_TEST_FILTER: ${{ inputs.test_filter }}
 
@@ -83,6 +88,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-make
       - name: Install pinned cargo-mutants
         shell: bash
         run: |
@@ -108,6 +114,7 @@ jobs:
       - name: Run cargo-mutants shard
         run: makers ci-cargo-mutants-shard
         env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_SHARD: ${{ matrix.shard }}/64
           CARGO_MUTANTS_OUTPUT: ${{ runner.temp }}/cargo-mutants-shard-${{ matrix.shard }}
           CARGO_MUTANTS_MBT: ${{ inputs.mbt }}
@@ -132,6 +139,7 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-make
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
         if: ${{ needs.baseline.result == 'success' }}
         with:
@@ -141,6 +149,7 @@ jobs:
         if: ${{ !cancelled() }}
         run: makers ci-cargo-mutants-aggregate
         env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_BASELINE_RESULT: ${{ needs.baseline.result }}
           CARGO_MUTANTS_SHARDS: '64'
           CARGO_MUTANTS_SHARDS_DIR: ${{ runner.temp }}/cargo-mutants-shards

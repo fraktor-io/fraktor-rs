@@ -34,6 +34,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.runs_both_modes_not_four
 #print axioms workflows_domain.runs_both_modes_keeps_io_adaptor
 #print axioms workflows_domain.runs_both_modes_keeps_every_layer
+#print axioms workflows_domain.cargo_mutants_fault_order
 #print axioms workflows_domain.cargo_mutants_baseline_rejected
 #print axioms workflows_domain.cargo_mutants_accepted
 #print axioms workflows_domain.cargo_mutants_missed_named
