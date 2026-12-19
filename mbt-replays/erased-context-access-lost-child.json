@@ -8,7 +8,7 @@
   "target": "integration",
   "job": "check",
   "step": "cargo test",
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "role": "negative",
   "test": "erased_context_access_mbt_test::rejects_lost_child",
   "fixture": "crates/fraktor-testkit-typed/tests/erased_context_access_lost_child_traces.json"
