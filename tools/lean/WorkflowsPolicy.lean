@@ -339,11 +339,11 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
     simp only at s1
     have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
       scalar_tac
-    simp [over]
+    simp [lift, over]
   | some a =>
     rw [h1] at s1
     obtain ⟨_, ha, _⟩ := s1
-    simp only
+    try simp only [lift, bind_tc_ok]
     have s2 := U64.checked_add_bv_spec a t.timeout
     cases h2 : U64.checked_add a t.timeout with
     | none =>
@@ -351,11 +351,11 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       simp only at s2
       have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
         scalar_tac
-      simp [over]
+      simp [lift, over]
     | some b =>
       rw [h2] at s2
       obtain ⟨_, hb, _⟩ := s2
-      simp only
+      try simp only [lift, bind_tc_ok]
       have s3 := U64.checked_add_bv_spec b t.unviable
       cases h3 : U64.checked_add b t.unviable with
       | none =>
@@ -363,11 +363,11 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
         simp only at s3
         have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
           scalar_tac
-        simp [over]
+        simp [lift, over]
       | some c =>
         rw [h3] at s3
         obtain ⟨_, hc, _⟩ := s3
-        simp only
+        try simp only [lift, bind_tc_ok]
         have same : c = t.total ↔ c.val = t.total.val :=
           ⟨fun h => h ▸ rfl, fun h => UScalar.eq_of_val_eq h⟩
         simp only [same, hc, hb, ha]
