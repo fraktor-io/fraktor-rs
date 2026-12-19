@@ -24,11 +24,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::receptionist::{Listing, Receptionist, ServiceKey};
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings},
+  dispatch::{Dispatchers, Throughput, DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID},
+  executor::ShardBoundary,
+};
+use fraktor_actor_typed::{
+  props::DispatcherSelector,
+  receptionist::{Listing, Receptionist, ServiceKey},
+};
 use fraktor_examples::typed_routers::{
-  broadcast_pool, consistent_hashing_pool, group_router, log_pool, random_pool, registered_worker,
-  round_robin_group_router, worker_service_key, WorkerCommand, WorkerHandled,
+  blocking_pool, broadcast_pool, consistent_hashing_group, consistent_hashing_pool, group_router, log_pool,
+  random_pool, registered_worker, round_robin_group_router, worker_service_key, WorkerCommand, WorkerHandled,
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 
@@ -36,6 +44,21 @@ const RECEIVE_TIMEOUT: Duration = Duration::from_secs(3);
 
 fn quiet_kit(name: &str) -> ActorTestKit {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
+  ActorTestKit::with_setup(name, setup)
+}
+
+fn dispatching_kit(name: &str) -> ActorTestKit {
+  let boundary = ChannelBoundary::new();
+  let default_executors = boundary.default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
+  let blocking_executors = boundary.default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(
+      Dispatchers::with_defaults()
+        .with_executor(DEFAULT_DISPATCHER_ID, default_executors, Throughput::new(5))
+        .with_executor(DEFAULT_BLOCKING_IO_DISPATCHER_ID, blocking_executors, Throughput::new(1)),
+    );
   ActorTestKit::with_setup(name, setup)
 }
 
@@ -207,6 +230,65 @@ fn random_pool_delivers_all_messages_to_pool_routees() {
     received.insert(handled.text().to_owned());
   }
   assert_eq!(received.len(), 8);
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn blocking_pool_runs_routees_on_the_blocking_dispatcher() {
+  let mut kit = dispatching_kit("typed-routers-pool-dispatcher-test");
+  let probe = kit.create_test_probe::<WorkerHandled>();
+  let pool = kit.spawn_named_with_props(
+    blocking_pool(2, probe.actor_ref().clone()),
+    "blocking-pool",
+    DispatcherSelector::same_as_parent(),
+  );
+
+  for idx in 0..4 {
+    pool.tell(WorkerCommand::DoLog { text: format!("blocking-{idx}") });
+  }
+
+  let threads: BTreeSet<String> = (0..4).map(|_| probe.receive_message().thread().to_owned()).collect();
+  assert!(
+    threads.iter().all(|thread| thread.contains(DEFAULT_BLOCKING_IO_DISPATCHER_ID)),
+    "routees must run on the blocking dispatcher: {threads:?}"
+  );
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn consistent_hashing_group_routes_same_key_to_same_routee() {
+  let mut kit = quiet_kit("typed-routers-consistent-hash-group-test");
+  let key = worker_service_key();
+  let listings = kit.create_test_probe::<Listing>();
+  kit.system().receptionist().tell(Receptionist::subscribe(&key, listings.actor_ref().clone()));
+  wait_for_service_count(&listings, &key, 0);
+
+  let probe = kit.create_test_probe::<WorkerHandled>();
+  for name in ["worker-1", "worker-2", "worker-3"] {
+    drop(kit.spawn_named(registered_worker(probe.actor_ref().clone()), name));
+  }
+  wait_for_service_count(&listings, &key, 3);
+
+  let group = kit.spawn_named(consistent_hashing_group(key, 10), "hash-group");
+  for idx in 0..5 {
+    for hash_key in ["123", "zh3"] {
+      group.tell(WorkerCommand::DoKeyedLog { key: hash_key.to_owned(), text: format!("{hash_key}-{idx}") });
+    }
+  }
+
+  let mut routees_by_key: BTreeMap<String, BTreeSet<String>> = BTreeMap::new();
+  for _ in 0..10 {
+    let handled = probe.receive_message();
+    let hash_key = handled.text().split('-').next().unwrap_or_default().to_owned();
+    routees_by_key.entry(hash_key).or_default().insert(handled.worker().to_owned());
+  }
+  assert_eq!(routees_by_key.len(), 2, "both keys must be routed: {routees_by_key:?}");
+  assert!(
+    routees_by_key.values().all(|routees| routees.len() == 1),
+    "each key must stick to one routee: {routees_by_key:?}"
+  );
 
   kit.shutdown_test_kit();
 }

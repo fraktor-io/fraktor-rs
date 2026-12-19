@@ -25,7 +25,7 @@
 //!   `#test-dependentparent`, `#test-TestProbe-parent`, `#test-fabricated-parent`)
 //!
 //! Run:
-//! `cargo test -p fraktor-examples --test classic_testkit_guide`
+//! `cargo test -p fraktor-examples --test integration classic_testkit_guide`
 
 use std::{any::Any, time::Duration};
 
