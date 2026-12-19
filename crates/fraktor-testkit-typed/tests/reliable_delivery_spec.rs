@@ -18,7 +18,7 @@
 
 use std::{
   cell::RefCell,
-  fs, io,
+  fs, io, mem,
   rc::Rc,
   sync::{Arc, Mutex},
 };
@@ -197,6 +197,35 @@ fn request_from_replaced_consumer_grants_no_demand() {
   kit.stop(&producer);
   kit.stop(&old_controller);
   kit.stop(&new_controller);
+  kit.shutdown_test_kit();
+}
+
+// ConsumerControllerImpl.scala L564-584: the first confirmation requests
+// `seqNr - 1 + flowControlWindow` and only `requested - seqNr == window / 2`
+// renews demand afterwards, so Pekko grants no demand past a window of two.
+#[test]
+fn window_of_two_grants_no_demand_after_the_first_window_as_in_pekko() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryWindowOfTwo");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let deliveries = kit.create_test_probe::<Delivery<u64>>();
+  let producer = kit.spawn(ProducerController::create("p-1"));
+  let consumer = kit.spawn(ConsumerController::with_window(2));
+  consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+  for n in 1..=2 {
+    let request = requests.receive_message();
+    assert_eq!(request.current_seq_nr, n);
+    request.send_next_to.tell(n);
+  }
+  for seq_nr in 1..=2 {
+    let delivery = deliveries.receive_message();
+    assert_eq!(delivery.seq_nr, seq_nr);
+    delivery.confirm_to.tell(Confirmed);
+  }
+  requests.expect_no_message();
+  kit.stop(&producer);
+  kit.stop(&consumer);
   kit.shutdown_test_kit();
 }
 
@@ -387,7 +416,7 @@ impl Session {
     let consumer = self.kit.spawn(ConsumerController::with_window(4));
     consumer.tell(ConsumerController::register_to_producer_controller(self.producer.clone()));
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
-    let old_deliveries = std::mem::replace(&mut self.deliveries, deliveries);
+    let old_deliveries = mem::replace(&mut self.deliveries, deliveries);
     self.retired.push(old_deliveries);
     if resend {
       self.delivery = Some(self.deliveries.receive_message());
@@ -478,7 +507,9 @@ fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: u
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_matches_quint() {
-  run_mbt("typed_delivery", SPEC, "0x433", 16, Replay::default()).expect("delivery follows the window trace");
+  run_mbt("typed_delivery", SPEC, "0x433", 16, Replay::default())
+    .expect("idle and resending restarts follow the trace");
+  run_mbt("typed_delivery", SPEC, "0x436", 16, Replay::default()).expect("demand renewal follows the window trace");
 }
 
 fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {

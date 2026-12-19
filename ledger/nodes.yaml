@@ -10163,6 +10163,16 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/reliable_delivery_spec.rs
+    tests_not_counted:
+    - test: replacement_after_every_message_is_confirmed_starts_at_the_next_sequence
+      kind: auxiliary
+      reason: 'Regression test added under #433: a replacement registered with nothing unconfirmed starts at the next sequence, marked first (ProducerControllerImpl.scala:696-711, 768). Not an upstream case.'
+    - test: request_from_replaced_consumer_grants_no_demand
+      kind: auxiliary
+      reason: 'Regression test added under #433: a late Request from a replaced consumer grants no demand. Not an upstream case.'
+    - test: window_of_two_grants_no_demand_after_the_first_window_as_in_pekko
+      kind: auxiliary
+      reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584). Not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala
   name: actor-typed-tests:RouterSpec
