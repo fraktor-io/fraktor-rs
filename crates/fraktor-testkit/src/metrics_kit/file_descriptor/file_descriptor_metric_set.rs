@@ -35,7 +35,7 @@ impl FileDescriptorMetricSet {
     Self::gauges_from(FileDescriptorReads::OS)
   }
 
-  pub(super) fn gauges_from(reads: FileDescriptorReads) -> [(&'static str, FileDescriptorGauge); 3] {
+  pub(in crate::metrics_kit) fn gauges_from(reads: FileDescriptorReads) -> [(&'static str, FileDescriptorGauge); 3] {
     [
       ("file-descriptors.open", FileDescriptorGauge::open(reads)),
       ("file-descriptors.max", FileDescriptorGauge::max(reads)),

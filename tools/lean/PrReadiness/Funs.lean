@@ -22,15 +22,51 @@ set_option maxRecDepth 2048
 namespace pr_readiness_domain
 
 /-- [pr_readiness_domain::ci::counts]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 72:0-78:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 89:0-101:1
     Visibility: public -/
-def ci.counts (fresh : Bool) : Result ci.Count := do
+def ci.counts
+  (main : Bool) (fresh : Bool) (tag : ci.Job) (state : ci.Run) :
+  Result ci.Count
+  := do
   if fresh
-  then ok ci.Count.Counted
+  then
+    if main
+    then ok ci.Count.Counted
+    else
+      match tag with
+      | ci.Job.Missing =>
+        match state with
+        | ci.Run.Missing => ok ci.Count.Ignored
+        | ci.Run.Running => ok ci.Count.Running
+        | ci.Run.Cancelled => ok ci.Count.Ignored
+        | ci.Run.Failed => ok ci.Count.Ignored
+        | ci.Run.Succeeded => ok ci.Count.Ignored
+      | ci.Job.Running =>
+        match state with
+        | ci.Run.Missing => ok ci.Count.Ignored
+        | ci.Run.Running => ok ci.Count.Running
+        | ci.Run.Cancelled => ok ci.Count.Ignored
+        | ci.Run.Failed => ok ci.Count.Ignored
+        | ci.Run.Succeeded => ok ci.Count.Ignored
+      | ci.Job.Succeeded => ok ci.Count.Counted
+      | ci.Job.Skipped =>
+        match state with
+        | ci.Run.Missing => ok ci.Count.Ignored
+        | ci.Run.Running => ok ci.Count.Running
+        | ci.Run.Cancelled => ok ci.Count.Ignored
+        | ci.Run.Failed => ok ci.Count.Ignored
+        | ci.Run.Succeeded => ok ci.Count.Ignored
+      | ci.Job.Failed =>
+        match state with
+        | ci.Run.Missing => ok ci.Count.Ignored
+        | ci.Run.Running => ok ci.Count.Running
+        | ci.Run.Cancelled => ok ci.Count.Ignored
+        | ci.Run.Failed => ok ci.Count.Ignored
+        | ci.Run.Succeeded => ok ci.Count.Ignored
   else ok ci.Count.Ignored
 
 /-- [pr_readiness_domain::ci::merge_run]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 82:0-91:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 105:0-114:1
     Visibility: public -/
 def ci.merge_run (a : ci.Run) (b : ci.Run) : Result ci.Run := do
   match a with
@@ -58,8 +94,37 @@ def ci.merge_run (a : ci.Run) (b : ci.Run) : Result ci.Run := do
     | ci.Run.Failed => ok b
     | ci.Run.Succeeded => ok a
 
+/-- [pr_readiness_domain::ci::require]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 118:0-128:1
+    Visibility: public -/
+def ci.require (a : ci.Run) (b : ci.Run) : Result ci.Run := do
+  match a with
+  | ci.Run.Missing =>
+    match b with
+    | ci.Run.Missing => ok a
+    | ci.Run.Running => ok b
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok a
+  | ci.Run.Running =>
+    match b with
+    | ci.Run.Missing => ok a
+    | ci.Run.Running => ok a
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok a
+  | ci.Run.Cancelled => ok a
+  | ci.Run.Failed => ok a
+  | ci.Run.Succeeded =>
+    match b with
+    | ci.Run.Missing => ok b
+    | ci.Run.Running => ok b
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok ci.Run.Succeeded
+
 /-- [pr_readiness_domain::ci::merge_core]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 96:0-107:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 132:0-143:1
     Visibility: public -/
 def ci.merge_core (a : ci.Core) (b : ci.Core) : Result ci.Core := do
   match a with
@@ -106,7 +171,7 @@ def ci.merge_core (a : ci.Core) (b : ci.Core) : Result ci.Core := do
   | ci.Core.Failed => ok a
 
 /-- [pr_readiness_domain::ci::seen]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 120:0-127:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 156:0-163:1 -/
 def ci.seen (job : ci.Job) : Result ci.Seen := do
   match job with
   | ci.Job.Missing => ok ci.Seen.Pending
@@ -116,7 +181,7 @@ def ci.seen (job : ci.Job) : Result ci.Seen := do
   | ci.Job.Failed => ok ci.Seen.Failed
 
 /-- [pr_readiness_domain::ci::both]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 130:0-138:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 166:0-174:1 -/
 def ci.both (a : ci.Seen) (b : ci.Seen) : Result ci.Seen := do
   match a with
   | ci.Seen.Failed => ok ci.Seen.Failed
@@ -150,7 +215,7 @@ def ci.both (a : ci.Seen) (b : ci.Seen) : Result ci.Seen := do
     | ci.Seen.Mixed => ok ci.Seen.Mixed
 
 /-- [pr_readiness_domain::ci::shape]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 143:0-159:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 179:0-195:1 -/
 def ci.shape
   (trio : ci.Seen) (fast : ci.Seen) (docs : ci.Seen) : Result ci.Core := do
   match trio with
@@ -179,7 +244,7 @@ def ci.shape
   | ci.Seen.Mixed => ok ci.Core.Skipped
 
 /-- [pr_readiness_domain::ci::core]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 162:0-169:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 198:0-205:1
     Visibility: public -/
 def ci.core
   (tests : ci.Job) (lints : ci.Job) (fast : ci.Job) (check : ci.Job)
@@ -203,7 +268,7 @@ def ci.core
   | ci.Seen.Mixed => ci.shape trio s4 s6
 
 /-- [pr_readiness_domain::ci::broken]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 171:0-173:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 207:0-209:1 -/
 def ci.broken (run : ci.Run) : Result Bool := do
   match run with
   | ci.Run.Missing => ok false
@@ -213,7 +278,7 @@ def ci.broken (run : ci.Run) : Result Bool := do
   | ci.Run.Succeeded => ok false
 
 /-- [pr_readiness_domain::ci::finished]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 175:0-177:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 211:0-213:1 -/
 def ci.finished (run : ci.Run) : Result Bool := do
   match run with
   | ci.Run.Missing => ok false
@@ -222,8 +287,16 @@ def ci.finished (run : ci.Run) : Result Bool := do
   | ci.Run.Failed => ok false
   | ci.Run.Succeeded => ok true
 
+/-- [pr_readiness_domain::ci::required]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 218:0-220:1
+    Visibility: public -/
+def ci.required
+  (main : ci.Run) (lean : ci.Run) (tests : ci.Run) : Result ci.Run := do
+  let r ← ci.require main lean
+  ci.require r tests
+
 /-- [pr_readiness_domain::ci::gate]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 181:0-193:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 224:0-236:1
     Visibility: public -/
 def ci.gate
   (draft : Bool) (runs : ci.Run) (core : ci.Core) : Result ci.Gate := do
@@ -273,7 +346,7 @@ def ci.gate
       else ok ci.Gate.Waiting
 
 /-- [pr_readiness_domain::ci::verdict]:
-    Source: 'pr-readiness-domain/src/ci.rs', lines 195:0-201:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 238:0-244:1
     Visibility: public -/
 def ci.verdict (gate : ci.Gate) : Result verdict.Verdict := do
   match gate with

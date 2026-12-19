@@ -1,0 +1,3 @@
+{
+"linksTest":[{"action":"init","controls":["negative"],"result":"ok"},{"action":"register([\"negative\", \"another\"])","controls":["negative","another"],"result":"ok"},{"action":"register([])","controls":[],"result":"ok"},{"action":"register([\"absent\"])","controls":["absent"],"result":"INVALID_NEGATIVE_CONTROL_REF"},{"action":"register([\"positive\"])","controls":["positive"],"result":"INVALID_NEGATIVE_CONTROL_REF"},{"action":"register([\"negative\", \"foreign\"])","controls":["negative","foreign"],"result":"INVALID_NEGATIVE_CONTROL_REF"},{"action":"register([\"foreign\", \"negative\"])","controls":["foreign","negative"],"result":"INVALID_NEGATIVE_CONTROL_REF"}]
+}

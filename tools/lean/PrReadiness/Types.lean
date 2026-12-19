@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace pr_readiness_domain
 
 /-- [pr_readiness_domain::ci::Run]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 6:0-14:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 15:0-23:1
     Visibility: public -/
 @[discriminant isize]
 inductive ci.Run where
@@ -32,7 +32,7 @@ inductive ci.Run where
 | Succeeded : ci.Run
 
 /-- [pr_readiness_domain::ci::Job]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 18:0-26:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 27:0-35:1
     Visibility: public -/
 @[discriminant isize]
 inductive ci.Job where
@@ -43,7 +43,7 @@ inductive ci.Job where
 | Failed : ci.Job
 
 /-- [pr_readiness_domain::ci::Core]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 30:0-41:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 39:0-50:1
     Visibility: public -/
 @[discriminant isize]
 inductive ci.Core where
@@ -55,7 +55,7 @@ inductive ci.Core where
 | Failed : ci.Core
 
 /-- [pr_readiness_domain::ci::Gate]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 44:0-54:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 53:0-63:1
     Visibility: public -/
 @[discriminant isize]
 inductive ci.Gate where
@@ -66,15 +66,16 @@ inductive ci.Gate where
 | Ready : ci.Gate
 
 /-- [pr_readiness_domain::ci::Count]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 58:0-61:1
+    Source: 'pr-readiness-domain/src/ci.rs', lines 67:0-72:1
     Visibility: public -/
 @[discriminant isize]
 inductive ci.Count where
 | Counted : ci.Count
+| Running : ci.Count
 | Ignored : ci.Count
 
 /-- [pr_readiness_domain::ci::Seen]
-    Source: 'pr-readiness-domain/src/ci.rs', lines 112:0-118:1 -/
+    Source: 'pr-readiness-domain/src/ci.rs', lines 148:0-154:1 -/
 @[discriminant isize]
 inductive ci.Seen where
 | Failed : ci.Seen

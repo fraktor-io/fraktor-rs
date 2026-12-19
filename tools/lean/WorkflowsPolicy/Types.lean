@@ -38,7 +38,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 21:0-34:1
+    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 86:0-91:1
+    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 95:0-104:1
+    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 123:0-127:1
+    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,13 +82,24 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 131:0-138:1
+    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
 | HeavyOnPush : MainCadenceFault
 | NoHourlySchedule : MainCadenceFault
 | SmokeGrown : MainCadenceFault
+
+/-- [workflows_domain::makers::MakefileFault]
+    Source: 'workflows-domain/src/makers.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive makers.MakefileFault where
+| Fields : makers.MakefileFault
+| CoreTasks : makers.MakefileFault
+| Workspace : makers.MakefileFault
+| Command : makers.MakefileFault
+| Arguments : makers.MakefileFault
 
 /-- [workflows_domain::mbt_gate::Interpreter]
     Source: 'workflows-domain/src/mbt_gate.rs', lines 8:0-11:1

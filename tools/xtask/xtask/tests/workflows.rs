@@ -199,6 +199,10 @@ fn workflow_and_local_drift_are_rejected() {
       fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
   }
+  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
+  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   let script = "scripts/check_pr.sh";
@@ -333,9 +337,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          fetch-depth: \
-       2\n      # Only the MBT part builds Rust",
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n      # Only the MBT part builds Rust",
+      "        with:\n          fetch-depth: 2\n      - uses: ./.github/actions/workspace-rust\n",
+      "      - uses: ./.github/actions/workspace-rust\n",
       QUINT_CADENCE,
     ),
     // The hourly Apalache shards made optional.
@@ -750,7 +753,7 @@ PY
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})
-      touch "${files[@]}"
+      touch "${files[@]}" Makefile.toml
       git add .
       git -c user.name=Test -c user.email=test@example.invalid commit -qm base
       git switch -qc topic
@@ -777,7 +780,7 @@ PY
         if "$XTASK" check-workflows --if-needed --gates "$gates" >.git/log 2>&1; then exit 1; fi
         grep -q "invalid worker set" .git/log
       done
-      for file in "${files[@]}"; do
+      for file in "${files[@]}" Makefile.toml; do
         echo changed >> "$file"
         must_validate
         git restore "$file"

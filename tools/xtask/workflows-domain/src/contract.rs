@@ -49,7 +49,8 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
   ("Swatinem/rust-cache", "94566edcbfddb87b7c32b06b0fb6d5d86be615cfed66c327c5e5e98f89768423"),
   ("Replay draft decisions", "c880465e4cd2028dd77e9be920f0f8ea2be363fe0be026e9b0ac326ce2ac3e53"),
-  ("Download nextest archive", "64f99bdd89a93f4b3997eff8fa65b71ec9edf519bedc47c325f299cc6f750bd5"),
+  ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
+  ("Download nextest archive", "50e897066918e3419b5cd05a0cb7aa005948a951e1009334723e230bc4b1df63"),
   ("install-nextest", "7850101a3bb817db087405b33fd8b60f0b5ea888737944f3050b0e66532d0aaf"),
   ("check-inventory", "b72574950bb387d4fd82f63905340c2950fe335bcea132a9b82585a0660af1d3"),
   ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
@@ -78,7 +79,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("actor source dependency directions (#930)", "4558a985177296d2a97ea3512713a9a2043a64d8ded13b1c894ee57b95da6f34"),
   ("execution host definers carry links (#999)", "bf9faa34b79c1e27af03f34856c0f2360ed47dcacd9b368bf1b3da67b773974d"),
   ("kernel source tests manifest (#1021)", "5f0fcfecf7c1ffa9a965915a5a6b6e15df5c1e73aedb1f5aeedb8992d91200e8"),
-  ("cargo clippy", "02508e4203ee3ba8902df816611aa3fea25f09ebc2d9534627532ad90b49bb41"),
+  ("cargo clippy", "10876e1dc5bc4e682328e7d68ab91f80078afab4813f55e07b2ceb421d6e7f10"),
   ("cargo clippy (kernel crate alone,", "1c67fe0bf897bb28132d75816c31a51e3b1bf5658e3b73c289c63f063724fc46"),
   ("cargo fmt", "6931f6b80a794f5cdc6edd6577d8ef2362933a418abac13f4ded1d6de5f01336"),
   ("cargo check (no_std, thumbv7em)", "9fe738629caf4ab49590631770941a58cf5feb7fe76fd2d5e7bbbd48557c5e55"),
@@ -175,7 +176,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("cargo test", "57064581951f5def1e3dceffc4466db9d123859a9fb8f323215e6692688a0fc3"),
   ("cargo test (port contracts with tokio)", "c0986ae357910a9d6fec2e70439a3b50c77f65a60133b5a8b1097dffda5e3a17"),
   ("cargo test (tracing logger)", "11b3ec851e60717efe442fb0f3885928878a3f05d872a8f1dc5016b500fdcc60"),
-  ("cargo clippy", "d2b4b2620ae6d2ff10fb5dd4ff869b385fab13fbe3b09a270df88fcbb85be23f"),
+  ("cargo clippy", "7a8a16ebe5b905cf3d1a48f0b6b21ee30d382725b39a5ba60686a08d4aa05e52"),
   ("cargo clippy (kernel crate alone,", "1f7137c619fdb39fc794f938220cbab4da5900677d166a4e1c46c925df6f6040"),
   ("cargo fmt", "0c8d73889b5f7d0f0310b92e9ca5c6ea2d724ee4db7d589a968ea432d1d728cf"),
   ("cargo check (no_std, thumbv7em)", "0680cf8f3e31a3672fc308fe1cb71b7c71c48e037d55a1470afbf767ec2f8b71"),
@@ -429,10 +430,11 @@ pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
 /// Every step of ci.yml's quint job, so that no step, the MBT one included, can continue on error or
 /// gain an `if` that skips it on a pull request while the part still reports quint-ran. The second
 /// MBT shard of a pull request runs `quint-pr-specs`, which checks the `crates/*/specs/*.qnt` files
-/// the pull request adds or modifies and nothing else (Refs #1352).
+/// the pull request adds or modifies and nothing else (Refs #1352). Declared fixtures use the MBT shards
+/// on pull requests and the fixture shards on scheduled and manual runs.
 pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("actions/checkout", "f91402906065745c8e0b38812b3b265ee88d9f7c8925be74d0c26b84202f1389"),
-  ("./.github/actions/workspace-rust", "129c08a59ff7fed4baebd173747922d64154576b36a44a632fc702ab3d50fb7c"),
+  ("./.github/actions/workspace-rust", "832c58aed4d8b8f10af48a8e8a29cd7a893d02ce7222a46a34ea073579751e79"),
   ("Swatinem/rust-cache", "a62e1f1e5eabea477b3a83e4e2cc98e984d75f185d1702125d43d47e16eb03d5"),
   ("Swatinem/rust-cache", "cd1e83def4554f0cc270838d57602f58c36e3f9a23128908bc46f22bc07d4d4f"),
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
@@ -446,6 +448,7 @@ pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("Report candidate MBT replay selection", "02923e30b5a7ee1fc658143540940c23e2adb91aea48f50764dc3752c6f919f7"),
   ("quint run fixtures match the specs", "4d812952f9314decf0ac7ef0de7663f580dbf6b13cfb7d088eb33e6a3bd4aac0"),
   ("quint typecheck, test, and a short run of the changed specs", "2e51fc2f5cb1ccc6c067bcbb846d3a78c908f04a381ef79b3842378d7fd06ff4"),
+  ("quint declared fixtures match the specs", "d53969d53d8441c0e2f978d1a1f42400cc989ba63493735a8c0cdffcf42a2e03"),
   ("Report that the part ran", "5228c22577e89947cb003c5665a3f131b00b8869bffcaa11056f40a22208c2e8"),
 ];
 /// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.

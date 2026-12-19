@@ -71,7 +71,7 @@ fn check_workflows(script: &str) -> Output {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let root = tempdir().unwrap();
   fs::create_dir(root.path().join("scripts")).unwrap();
-  for path in [".github", "scripts/check_pr.sh", "scripts/select_check_pr_jobs.py"] {
+  for path in [".github", "Makefile.toml", "scripts/check_pr.sh", "scripts/select_check_pr_jobs.py"] {
     symlink(repo.join(path), root.path().join(path)).unwrap();
   }
   fs::write(root.path().join("scripts/check_fast_gates.sh"), script).unwrap();

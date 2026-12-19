@@ -2,6 +2,7 @@
 #![no_std]
 pub mod contract;
 mod heavy;
+pub mod makers;
 mod mbt_gate;
 mod routing;
 pub use contract::{

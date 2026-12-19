@@ -1,0 +1,50 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/byte_reader_le.qnt",
+  "out": "crates/fraktor-stream-kernel/tests/byte_reader_le_traces.json",
+  "fields": [
+    "offset",
+    "unread",
+    "result"
+  ],
+  "projection": {
+    "bigint": "integer"
+  },
+  "runs": [
+    "signedTrailerTest",
+    "partialReadsTest",
+    "exactShortTest"
+  ],
+  "mutants": [
+    {
+      "name": "swapped_short",
+      "runs": [
+        "signedTrailerTest"
+      ],
+      "edits": [
+        {
+          "before": "byte + 256 * bytes[1]",
+          "after": "256 * byte + bytes[1]"
+        }
+      ]
+    },
+    {
+      "name": "unsigned_int",
+      "runs": [
+        "signedTrailerTest"
+      ],
+      "edits": [
+        {
+          "before": "bytes[3] - 256",
+          "after": "bytes[3]"
+        }
+      ]
+    },
+    {
+      "name": "advance_on_short_input",
+      "runs": [
+        "bugAdvanceOnShortInputTest"
+      ],
+      "edits": []
+    }
+  ]
+}
