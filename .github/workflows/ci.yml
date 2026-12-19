@@ -703,7 +703,7 @@ jobs:
   # Every crates/*/specs/*.qnt is typechecked, its runs are executed and its
   # `invariant` is simulated (scripts/quint-check-specs.sh). This checks the
   # specs themselves; whether the Rust code keeps a spec's properties is checked
-  # by the Rust property tests that name the spec (e.g. test_kit_value_test.rs
+  # by the Rust property tests that name the spec (e.g. test_kit_test.rs
   # for receive_while.qnt). The glob is re-read on every run: a new crate with
   # specs needs no change to this job. Design: docs/design/quint-in-ci.md.
   #
