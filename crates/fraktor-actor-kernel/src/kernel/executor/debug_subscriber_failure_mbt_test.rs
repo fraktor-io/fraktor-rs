@@ -316,6 +316,7 @@ fn rust_rejects_traces_where_the_debug_subscriber_failure_escapes() {
     None,
     |model, rust| model.escaped != rust.escaped,
     |step| step.nondet_picks.get("failing0").is_some(),
+    Some(SAMPLES),
     |observed| run_test(observed, config),
   )]);
 }
@@ -341,6 +342,7 @@ fn rust_rejects_traces_where_the_actors_own_log_failure_is_dropped() {
     None,
     |model, rust| model.restarts != rust.restarts,
     |step| step.nondet_picks.get("failing0").is_some(),
+    Some(SAMPLES),
     |observed| run_test(observed, config),
   )]);
 }

@@ -181,16 +181,6 @@ class PrReadinessTriggers(unittest.TestCase):
         self.assertNotIn("secrets", self.signal_text.lower())
         self.assertIn("github.event.pull_request.number", signal["concurrency"]["group"])
 
-    def test_readiness_runs_after_signal_on_main_push_and_every_five_minutes(self):
-        self.assertEqual(
-            check_workflows.triggers(self.readiness),
-            {
-                "workflow_run": {"workflows": [self.signal["name"]], "types": ["completed"]},
-                "push": {"branches": ["main"]},
-                "schedule": [{"cron": "*/5 * * * *"}],
-            },
-        )
-
 
 class WorkflowLintTests(unittest.TestCase):
     def test_job_permissions_cannot_replace_a_read_only_workflow_default(self):

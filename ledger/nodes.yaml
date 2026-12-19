@@ -3563,19 +3563,19 @@ nodes:
     passing: 4
     excluded:
     - name: "be instantiable"
-      reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:81-98 で具象の実行器を作る。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/fraktor-actor-adaptor-std/src/thread_pool/executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool、既定 dispatcher の配線は crates/fraktor-actor/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
+      reason: "原典 L52-69。Java ExecutorService を Scala ExecutionContext に変換するラッパーを除外する。Rust は crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:81-98 で具象の実行器を作る。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:31-35,82-85 は Rust の TaskExecutor を既定 dispatcher につなぐ。ワーカー上の実行は crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool、既定 dispatcher の配線は crates/fraktor-actor/tests/dispatcher_pool_test.rs:224 the_default_dispatcher_runs_on_the_execution_context_of_the_bootstrap_setup で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "be able to use Batching"
-      reason: "原典 L71-97。Pekko の Batchable を呼び出し元スレッドの外で直列にまとめて実行する契約を除外する。Rust のスレッドプールは crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:102-111,166-175 の共有 FIFO を使う。単一ワーカーの投入順と実行スレッドは crates/fraktor-actor-adaptor-std/src/thread_pool/executor_test.rs:75 a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread で確認する。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:37-43,101-119 は利用者指定のインライン実行器も受け入れ、タスクの引き渡しを直列化する。"
+      reason: "原典 L71-97。Pekko の Batchable を呼び出し元スレッドの外で直列にまとめて実行する契約を除外する。Rust のスレッドプールは crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:102-111,166-175 の共有 FIFO を使う。単一ワーカーの投入順と実行スレッドは crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_test.rs:75 a_pool_of_one_thread_runs_its_tasks_in_order_on_that_thread で確認する。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:37-43,101-119 は利用者指定のインライン実行器も受け入れ、タスクの引き渡しを直列化する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "continue the outer batch after reentrant batch execution"
-      reason: "原典 L99-123。BatchingExecutor の再入で外側のスレッドローカルバッチを復元する機構を除外する。Rust のワーカーは crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:141-175 の共有キューを使う。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 も再入時に共有キューへ積み、実行中のループが次のタスクを取り出す。インラインのメールボックス実行が入れ子にならず最後まで進むことは crates/fraktor-actor/tests/dispatcher_pool_test.rs:301 an_execution_context_that_runs_tasks_inline_does_not_nest_the_runs で確認する。Scala のバッチ復元自体には代替試験なし。"
+      reason: "原典 L99-123。BatchingExecutor の再入で外側のスレッドローカルバッチを復元する機構を除外する。Rust のワーカーは crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:141-175 の共有キューを使う。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 も再入時に共有キューへ積み、実行中のループが次のタスクを取り出す。インラインのメールボックス実行が入れ子にならず最後まで進むことは crates/fraktor-actor/tests/dispatcher_pool_test.rs:301 an_execution_context_that_runs_tasks_inline_does_not_nest_the_runs で確認する。Scala のバッチ復元自体には代替試験なし。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "be able to avoid starvation when Batching is used and Await/blocking is called"
-      reason: "原典 L125-147。Scala の Await で待機するとき、Pekko の BatchingExecutor が後続タスクを再投入する機構を除外する。Rust の crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:102-111,141-175 は最初から共有キューへ積み、空きワーカーが取り出す。複数ワーカーの同時進行は crates/fraktor-actor-adaptor-std/src/thread_pool/executor_test.rs:53 the_threads_of_a_pool_run_tasks_at_the_same_time で確認する。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 は引き渡しから戻った後に次を取り出す。インライン実行中の待機を捕捉して再投入する機構は持たない。"
+      reason: "原典 L125-147。Scala の Await で待機するとき、Pekko の BatchingExecutor が後続タスクを再投入する機構を除外する。Rust の crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:102-111,141-175 は最初から共有キューへ積み、空きワーカーが取り出す。複数ワーカーの同時進行は crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_test.rs:53 the_threads_of_a_pool_run_tasks_at_the_same_time で確認する。#1508 の crates/fraktor-actor-kernel/src/kernel/dispatch/execution_context_executor.rs:101-119 は引き渡しから戻った後に次を取り出す。インライン実行中の待機を捕捉して再投入する機構は持たない。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with tasks that use blocking{} multiple times"
@@ -3583,11 +3583,11 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with tasks that block inside blocking"
-      reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:141-157 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
+      reason: "原典 L175-188。入れ子の scala.concurrent.blocking が完了するかを調べる試験。crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:141-157 はタスクを関数として実行する。BlockContext の入れ子と復帰を管理する機構が存在しないため代替試験は不要。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "run parasitic future callbacks on the dispatcher thread completing the promise"
-      reason: "原典 L190-202。Scala の Future/Promise における ExecutionContext.parasitic の完了スレッド上のコールバックを除外する。Rust の AskFuture と TerminationFuture にこの登録 API はない。ワーカー上での実行は crates/fraktor-actor-adaptor-std/src/thread_pool/executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool と crates/fraktor-actor/tests/dispatchers_spec.rs:372-390 のスレッド名試験4件（#1752）で確認する。#2145 の crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:710-719 は一般のタスクを既定 dispatcher へ渡し、その配線は crates/fraktor-actor/tests/dispatcher_execution_context_mbt_test.rs:404 dispatcher_execution_context_replays_every_run_of_the_spec で確認する。"
+      reason: "原典 L190-202。Scala の Future/Promise における ExecutionContext.parasitic の完了スレッド上のコールバックを除外する。Rust の AskFuture と TerminationFuture にこの登録 API はない。ワーカー上での実行は crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_test.rs:42 a_task_runs_on_a_thread_named_after_the_pool と crates/fraktor-actor/tests/dispatchers_spec.rs:372-390 のスレッド名試験4件（#1752）で確認する。#2145 の crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_value.rs:710-719 は一般のタスクを既定 dispatcher へ渡し、その配線は crates/fraktor-actor/tests/dispatcher_execution_context_mbt_test.rs:404 dispatcher_execution_context_replays_every_run_of_the_spec で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "work with same-thread executor plus blocking"
@@ -3787,7 +3787,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-resolve to 1 on JDK < 25 regardless of parallelism (preserves legacy behaviour)"
-      reason: "原典 L92-99。JDK 25 未満では minimum-runnable の自動値を1に保つ試験。crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:81-98 はネイティブスレッドを作成する。JDK の版による分岐が存在しないため代替試験は不要。"
+      reason: "原典 L92-99。JDK 25 未満では minimum-runnable の自動値を1に保つ試験。crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:81-98 はネイティブスレッドを作成する。JDK の版による分岐が存在しないため代替試験は不要。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-resolve using parallelism / 2 on JDK 25+ with min cap 1 and max cap 8"
@@ -3811,7 +3811,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "let the built-in internal dispatcher use its own auto policy"
-      reason: "原典 L158-169。組み込み internal-dispatcher の設定と JDK の版から minimumRunnable を解決する機構を除外する。#2273 の crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory.rs:62-64,84-86 は scaled(プロセッサ数, 4, 1.0, 64) でネイティブプールの並列度を算出する。CPU 数の利用は crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs:41 the_size_reads_the_processors_of_this_machine、組み込み設定と配線は crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs:68 internal_dispatcher_uses_pekko_reference_conf_bounds と crates/fraktor-actor/tests/dispatcher_builtin_inheritance_test.rs:105 builtin_internal_and_blocking_io_dispatchers_work_without_configuration で確認する。"
+      reason: "原典 L158-169。組み込み internal-dispatcher の設定と JDK の版から minimumRunnable を解決する機構を除外する。#2273 の crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory.rs:62-64,84-86 は scaled(プロセッサ数, 4, 1.0, 64) でネイティブプールの並列度を算出する。CPU 数の利用は crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs:41 the_size_reads_the_processors_of_this_machine、組み込み設定と配線は crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs:68 internal_dispatcher_uses_pekko_reference_conf_bounds と crates/fraktor-actor/tests/dispatcher_builtin_inheritance_test.rs:105 builtin_internal_and_blocking_io_dispatchers_work_without_configuration で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-scale the default (minimum-runnable not set) on JDK 25+"
@@ -3823,7 +3823,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "never drop below 1 even for parallelism = 1 dispatchers"
-      reason: "原典 L188-193。並列度1でも minimumRunnable が1を下回らないかを調べる試験。Rust の crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs:81 は NonZeroUsize を受け取り、crates/fraktor-actor-adaptor-std/src/thread_pool/config.rs:39-40 で floor を適用する。代替試験は crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs:30 the_floor_and_the_ceiling_bound_the_size。"
+      reason: "原典 L188-193。並列度1でも minimumRunnable が1を下回らないかを調べる試験。Rust の crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor.rs:81 は NonZeroUsize を受け取り、crates/fraktor-actor-adaptor-std/src/thread_pool/config.rs:39-40 で floor を適用する。代替試験は crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs:30 the_floor_and_the_ceiling_bound_the_size。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
   rust:

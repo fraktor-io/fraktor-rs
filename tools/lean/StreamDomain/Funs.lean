@@ -1462,85 +1462,85 @@ def lifecycle.shutdown_counter.ShutdownCounter.set_keep_going
     then ok ({ self with keep_going := false }, self.active_ports = 0#u32)
     else ok (self, false)
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 41:2-43:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::new]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 41:2-43:3
     Visibility: public -/
-def port.state.PortState.new : Result port.state.PortState := do
+def port.port_state.PortState.new : Result port.port_state.PortState := do
   ok
     {
-      phase := port.phase.PortPhase.InReady,
+      phase := port.port_phase.PortPhase.InReady,
       in_closed := false,
       out_closed := false,
       in_failed := false
     }
 
-/-- [fraktor_stream_kernel_domain::port::chase_state::{fraktor_stream_kernel_domain::port::chase_state::PortChaseState}::new]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 40:2-42:3
+/-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::new]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 40:2-42:3
     Visibility: public -/
-def port.chase_state.PortChaseState.new
-  : Result port.chase_state.PortChaseState := do
-  let ps ← port.state.PortState.new
+def port.port_chase_state.PortChaseState.new
+  : Result port.port_chase_state.PortChaseState := do
+  let ps ← port.port_state.PortState.new
   ok { port := ps, chased_push := false, chased_pull := false }
 
-/-- [fraktor_stream_kernel_domain::port::phase::{impl core::cmp::PartialEq<fraktor_stream_kernel_domain::port::phase::PortPhase> for fraktor_stream_kernel_domain::port::phase::PortPhase}::eq]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/phase.rs', lines 20:29-20:38
+/-- [fraktor_stream_kernel_domain::port::port_phase::{impl core::cmp::PartialEq<fraktor_stream_kernel_domain::port::port_phase::PortPhase> for fraktor_stream_kernel_domain::port::port_phase::PortPhase}::eq]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_phase.rs', lines 20:29-20:38
     Visibility: public -/
-def port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq
-  (self : port.phase.PortPhase) (other : port.phase.PortPhase) :
+def port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq
+  (self : port.port_phase.PortPhase) (other : port.port_phase.PortPhase) :
   Result Bool
   := do
   let self1 := read_discriminant self
   let other1 := read_discriminant other
   ok (self1 = other1)
 
-/-- Trait implementation: [fraktor_stream_kernel_domain::port::phase::{impl core::cmp::PartialEq<fraktor_stream_kernel_domain::port::phase::PortPhase> for fraktor_stream_kernel_domain::port::phase::PortPhase}]
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/phase.rs', lines 20:29-20:38 -/
+/-- Trait implementation: [fraktor_stream_kernel_domain::port::port_phase::{impl core::cmp::PartialEq<fraktor_stream_kernel_domain::port::port_phase::PortPhase> for fraktor_stream_kernel_domain::port::port_phase::PortPhase}]
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_phase.rs', lines 20:29-20:38 -/
 @[reducible]
-impl_def port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase :
-  core.cmp.PartialEq port.phase.PortPhase port.phase.PortPhase := {
-  eq := port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq
+impl_def port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase :
+  core.cmp.PartialEq port.port_phase.PortPhase port.port_phase.PortPhase := {
+  eq := port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq
   ne := core.cmp.PartialEq.ne.trait_default
-    port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase
+    port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase
 }
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::pull_in]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 46:2-55:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::pull_in]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 46:2-55:3
     Visibility: public -/
-def port.state.PortState.pull_in
-  (self : port.state.PortState) :
-  Result (core.result.Result port.transition.PortTransition
-    port.protocol_error.PortProtocolError)
+def port.port_state.PortState.pull_in
+  (self : port.port_state.PortState) :
+  Result (core.result.Result port.transitions.port_transition.PortTransition
+    port.port_protocol_error.PortProtocolError)
   := do
   if self.in_closed
   then
     ok (core.result.Result.Err
-      port.protocol_error.PortProtocolError.CannotPullClosedPort)
+      port.port_protocol_error.PortProtocolError.CannotPullClosedPort)
   else
     let b ←
       core.cmp.PartialEq.ne.trait_default
-        port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase self.phase
-        port.phase.PortPhase.InReady
+        port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase self.phase
+        port.port_phase.PortPhase.InReady
     if b
     then
       ok (core.result.Result.Err
-        port.protocol_error.PortProtocolError.CannotPullTwice)
+        port.port_protocol_error.PortProtocolError.CannotPullTwice)
     else
       ok (core.result.Result.Ok
         {
-          state := { self with phase := port.phase.PortPhase.Pulling },
+          state := { self with phase := port.port_phase.PortPhase.Pulling },
           enqueue := (¬ self.out_closed),
           closed_port := false
         })
 
-/-- [fraktor_stream_kernel_domain::port::chase_state::{fraktor_stream_kernel_domain::port::chase_state::PortChaseState}::pull_in_chased]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 45:2-54:3
+/-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::pull_in_chased]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 45:2-54:3
     Visibility: public -/
-def port.chase_state.PortChaseState.pull_in_chased
-  (self : port.chase_state.PortChaseState) :
-  Result (core.result.Result port.chase_transition.PortChaseTransition
-    port.protocol_error.PortProtocolError)
+def port.port_chase_state.PortChaseState.pull_in_chased
+  (self : port.port_chase_state.PortChaseState) :
+  Result (core.result.Result port.transitions.port_chase_transition.PortChaseTransition
+    port.port_protocol_error.PortProtocolError)
   := do
-  let r ← port.state.PortState.pull_in self.port
+  let r ← port.port_state.PortState.pull_in self.port
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
@@ -1562,30 +1562,30 @@ def port.chase_state.PortChaseState.pull_in_chased
         })
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      port.chase_transition.PortChaseTransition (core.convert.FromSame
-      port.protocol_error.PortProtocolError) residual
+      port.transitions.port_chase_transition.PortChaseTransition (core.convert.FromSame
+      port.port_protocol_error.PortProtocolError) residual
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::push_out]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 58:2-70:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::push_out]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 58:2-70:3
     Visibility: public -/
-def port.state.PortState.push_out
-  (self : port.state.PortState) :
-  Result (core.result.Result port.transition.PortTransition
-    port.protocol_error.PortProtocolError)
+def port.port_state.PortState.push_out
+  (self : port.port_state.PortState) :
+  Result (core.result.Result port.transitions.port_transition.PortTransition
+    port.port_protocol_error.PortProtocolError)
   := do
   if self.out_closed
   then
     ok (core.result.Result.Err
-      port.protocol_error.PortProtocolError.CannotPushClosedPort)
+      port.port_protocol_error.PortProtocolError.CannotPushClosedPort)
   else
     let b ←
       core.cmp.PartialEq.ne.trait_default
-        port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase self.phase
-        port.phase.PortPhase.OutReady
+        port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase self.phase
+        port.port_phase.PortPhase.OutReady
     if b
     then
       ok (core.result.Result.Err
-        port.protocol_error.PortProtocolError.CannotPushWithoutPull)
+        port.port_protocol_error.PortProtocolError.CannotPushWithoutPull)
     else
       if self.in_closed
       then
@@ -1594,20 +1594,20 @@ def port.state.PortState.push_out
       else
         ok (core.result.Result.Ok
           {
-            state := { self with phase := port.phase.PortPhase.Pushing },
+            state := { self with phase := port.port_phase.PortPhase.Pushing },
             enqueue := true,
             closed_port := false
           })
 
-/-- [fraktor_stream_kernel_domain::port::chase_state::{fraktor_stream_kernel_domain::port::chase_state::PortChaseState}::push_out_chased]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 57:2-66:3
+/-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::push_out_chased]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 57:2-66:3
     Visibility: public -/
-def port.chase_state.PortChaseState.push_out_chased
-  (self : port.chase_state.PortChaseState) :
-  Result (core.result.Result port.chase_transition.PortChaseTransition
-    port.protocol_error.PortProtocolError)
+def port.port_chase_state.PortChaseState.push_out_chased
+  (self : port.port_chase_state.PortChaseState) :
+  Result (core.result.Result port.transitions.port_chase_transition.PortChaseTransition
+    port.port_protocol_error.PortProtocolError)
   := do
-  let r ← port.state.PortState.push_out self.port
+  let r ← port.port_state.PortState.push_out self.port
   let cf ← core.result.Result.Insts.CoreOpsTry.branch r
   match cf with
   | core.ops.control_flow.ControlFlow.Continue val =>
@@ -1629,26 +1629,26 @@ def port.chase_state.PortChaseState.push_out_chased
         })
   | core.ops.control_flow.ControlFlow.Break residual =>
     core.result.Result.Insts.CoreOpsTry_traitFromResidualResult.from_residual
-      port.chase_transition.PortChaseTransition (core.convert.FromSame
-      port.protocol_error.PortProtocolError) residual
+      port.transitions.port_chase_transition.PortChaseTransition (core.convert.FromSame
+      port.port_protocol_error.PortProtocolError) residual
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::complete_out]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 74:2-82:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::complete_out]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 74:2-82:3
     Visibility: public -/
-def port.state.PortState.complete_out
-  (self : port.state.PortState) : Result port.transition.PortTransition := do
+def port.port_state.PortState.complete_out
+  (self : port.port_state.PortState) : Result port.transitions.port_transition.PortTransition := do
   if self.out_closed
   then ok { state := self, enqueue := false, closed_port := false }
   else
     let (pp, enqueue) ←
       match self.phase with
-      | port.phase.PortPhase.InReady => ok (port.phase.PortPhase.InReady, true)
-      | port.phase.PortPhase.Pulling =>
-        ok (port.phase.PortPhase.Pulling, false)
-      | port.phase.PortPhase.OutReady =>
-        ok (port.phase.PortPhase.OutReady, true)
-      | port.phase.PortPhase.Pushing =>
-        ok (port.phase.PortPhase.Pushing, false)
+      | port.port_phase.PortPhase.InReady => ok (port.port_phase.PortPhase.InReady, true)
+      | port.port_phase.PortPhase.Pulling =>
+        ok (port.port_phase.PortPhase.Pulling, false)
+      | port.port_phase.PortPhase.OutReady =>
+        ok (port.port_phase.PortPhase.OutReady, true)
+      | port.port_phase.PortPhase.Pushing =>
+        ok (port.port_phase.PortPhase.Pushing, false)
     if self.in_closed
     then
       ok
@@ -1665,14 +1665,14 @@ def port.state.PortState.complete_out
           closed_port := true
         }
 
-/-- [fraktor_stream_kernel_domain::port::chase_state::{fraktor_stream_kernel_domain::port::chase_state::PortChaseState}::complete_out_with_chase]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 71:2-76:3
+/-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::complete_out_with_chase]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 71:2-76:3
     Visibility: public -/
-def port.chase_state.PortChaseState.complete_out_with_chase
-  (self : port.chase_state.PortChaseState) :
-  Result port.chase_transition.PortChaseTransition
+def port.port_chase_state.PortChaseState.complete_out_with_chase
+  (self : port.port_chase_state.PortChaseState) :
+  Result port.transitions.port_chase_transition.PortChaseTransition
   := do
-  let tr ← port.state.PortState.complete_out self.port
+  let tr ← port.port_state.PortState.complete_out self.port
   if self.chased_push
   then
     ok
@@ -1689,23 +1689,23 @@ def port.chase_state.PortChaseState.complete_out_with_chase
         closed_port := tr.closed_port
       }
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::fail_out]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 86:2-98:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::fail_out]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 86:2-98:3
     Visibility: public -/
-def port.state.PortState.fail_out
-  (self : port.state.PortState) : Result port.transition.PortTransition := do
+def port.port_state.PortState.fail_out
+  (self : port.port_state.PortState) : Result port.transitions.port_transition.PortTransition := do
   if self.out_closed
   then ok { state := self, enqueue := false, closed_port := false }
   else
     let (pp, idle_phase) ←
       match self.phase with
-      | port.phase.PortPhase.InReady => ok (port.phase.PortPhase.InReady, true)
-      | port.phase.PortPhase.Pulling =>
-        ok (port.phase.PortPhase.Pulling, false)
-      | port.phase.PortPhase.OutReady =>
-        ok (port.phase.PortPhase.OutReady, true)
-      | port.phase.PortPhase.Pushing =>
-        ok (port.phase.PortPhase.Pushing, false)
+      | port.port_phase.PortPhase.InReady => ok (port.port_phase.PortPhase.InReady, true)
+      | port.port_phase.PortPhase.Pulling =>
+        ok (port.port_phase.PortPhase.Pulling, false)
+      | port.port_phase.PortPhase.OutReady =>
+        ok (port.port_phase.PortPhase.OutReady, true)
+      | port.port_phase.PortPhase.Pushing =>
+        ok (port.port_phase.PortPhase.Pushing, false)
     if self.in_closed
     then
       ok
@@ -1723,14 +1723,14 @@ def port.state.PortState.fail_out
           closed_port := true
         }
 
-/-- [fraktor_stream_kernel_domain::port::chase_state::{fraktor_stream_kernel_domain::port::chase_state::PortChaseState}::fail_out_with_chase]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 80:2-85:3
+/-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::fail_out_with_chase]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 80:2-85:3
     Visibility: public -/
-def port.chase_state.PortChaseState.fail_out_with_chase
-  (self : port.chase_state.PortChaseState) :
-  Result port.chase_transition.PortChaseTransition
+def port.port_chase_state.PortChaseState.fail_out_with_chase
+  (self : port.port_chase_state.PortChaseState) :
+  Result port.transitions.port_chase_transition.PortChaseTransition
   := do
-  let tr ← port.state.PortState.fail_out self.port
+  let tr ← port.port_state.PortState.fail_out self.port
   if self.chased_push
   then
     if self.port.in_closed
@@ -1756,23 +1756,23 @@ def port.chase_state.PortChaseState.fail_out_with_chase
         closed_port := tr.closed_port
       }
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::cancel_in]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 102:2-110:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::cancel_in]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 102:2-110:3
     Visibility: public -/
-def port.state.PortState.cancel_in
-  (self : port.state.PortState) : Result port.transition.PortTransition := do
+def port.port_state.PortState.cancel_in
+  (self : port.port_state.PortState) : Result port.transitions.port_transition.PortTransition := do
   if self.in_closed
   then ok { state := self, enqueue := false, closed_port := false }
   else
     let (pp, enqueue) ←
       match self.phase with
-      | port.phase.PortPhase.InReady => ok (port.phase.PortPhase.InReady, true)
-      | port.phase.PortPhase.Pulling =>
-        ok (port.phase.PortPhase.Pulling, false)
-      | port.phase.PortPhase.OutReady =>
-        ok (port.phase.PortPhase.OutReady, true)
-      | port.phase.PortPhase.Pushing =>
-        ok (port.phase.PortPhase.Pushing, false)
+      | port.port_phase.PortPhase.InReady => ok (port.port_phase.PortPhase.InReady, true)
+      | port.port_phase.PortPhase.Pulling =>
+        ok (port.port_phase.PortPhase.Pulling, false)
+      | port.port_phase.PortPhase.OutReady =>
+        ok (port.port_phase.PortPhase.OutReady, true)
+      | port.port_phase.PortPhase.Pushing =>
+        ok (port.port_phase.PortPhase.Pushing, false)
     if self.out_closed
     then
       ok
@@ -1789,14 +1789,14 @@ def port.state.PortState.cancel_in
           closed_port := true
         }
 
-/-- [fraktor_stream_kernel_domain::port::chase_state::{fraktor_stream_kernel_domain::port::chase_state::PortChaseState}::cancel_in_with_chase]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/chase_state.rs', lines 90:2-95:3
+/-- [fraktor_stream_kernel_domain::port::port_chase_state::{fraktor_stream_kernel_domain::port::port_chase_state::PortChaseState}::cancel_in_with_chase]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_chase_state.rs', lines 90:2-95:3
     Visibility: public -/
-def port.chase_state.PortChaseState.cancel_in_with_chase
-  (self : port.chase_state.PortChaseState) :
-  Result port.chase_transition.PortChaseTransition
+def port.port_chase_state.PortChaseState.cancel_in_with_chase
+  (self : port.port_chase_state.PortChaseState) :
+  Result port.transitions.port_chase_transition.PortChaseTransition
   := do
-  let tr ← port.state.PortState.cancel_in self.port
+  let tr ← port.port_state.PortState.cancel_in self.port
   if self.chased_pull
   then
     if self.port.out_closed
@@ -1822,21 +1822,21 @@ def port.chase_state.PortChaseState.cancel_in_with_chase
         closed_port := tr.closed_port
       }
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::decode_event]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 114:2-132:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::decode_event]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 114:2-132:3
     Visibility: public -/
-def port.state.PortState.decode_event
-  (self : port.state.PortState) : Result port.event.PortEvent := do
+def port.port_state.PortState.decode_event
+  (self : port.port_state.PortState) : Result port.port_event.PortEvent := do
   let b ←
-    port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-      port.phase.PortPhase.Pushing
+    port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
+      port.port_phase.PortPhase.Pushing
   if b
   then
     if self.in_closed
     then
       let b1 ←
-        port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-          port.phase.PortPhase.Pulling
+        port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
+          port.port_phase.PortPhase.Pulling
       if b1
       then
         if self.in_closed
@@ -1848,29 +1848,29 @@ def port.state.PortState.decode_event
               if self.out_closed
               then
                 if self.in_closed
-                then ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.NoEvent
                 else
                   if b
-                  then ok port.event.PortEvent.PushThenClose
+                  then ok port.port_event.PortEvent.PushThenClose
                   else
                     if self.in_failed
-                    then ok port.event.PortEvent.Fail
-                    else ok port.event.PortEvent.Complete
-              else ok port.event.PortEvent.NoEvent
-            else ok port.event.PortEvent.Cancel
+                    then ok port.port_event.PortEvent.Fail
+                    else ok port.port_event.PortEvent.Complete
+              else ok port.port_event.PortEvent.NoEvent
+            else ok port.port_event.PortEvent.Cancel
           else
             if self.out_closed
             then
               if self.in_closed
-              then ok port.event.PortEvent.NoEvent
+              then ok port.port_event.PortEvent.NoEvent
               else
                 if b
-                then ok port.event.PortEvent.PushThenClose
+                then ok port.port_event.PortEvent.PushThenClose
                 else
                   if self.in_failed
-                  then ok port.event.PortEvent.Fail
-                  else ok port.event.PortEvent.Complete
-            else ok port.event.PortEvent.NoEvent
+                  then ok port.port_event.PortEvent.Fail
+                  else ok port.port_event.PortEvent.Complete
+            else ok port.port_event.PortEvent.NoEvent
         else
           if self.out_closed
           then
@@ -1881,30 +1881,30 @@ def port.state.PortState.decode_event
                 if self.out_closed
                 then
                   if self.in_closed
-                  then ok port.event.PortEvent.NoEvent
+                  then ok port.port_event.PortEvent.NoEvent
                   else
                     if b
-                    then ok port.event.PortEvent.PushThenClose
+                    then ok port.port_event.PortEvent.PushThenClose
                     else
                       if self.in_failed
-                      then ok port.event.PortEvent.Fail
-                      else ok port.event.PortEvent.Complete
-                else ok port.event.PortEvent.NoEvent
-              else ok port.event.PortEvent.Cancel
+                      then ok port.port_event.PortEvent.Fail
+                      else ok port.port_event.PortEvent.Complete
+                else ok port.port_event.PortEvent.NoEvent
+              else ok port.port_event.PortEvent.Cancel
             else
               if self.out_closed
               then
                 if self.in_closed
-                then ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.NoEvent
                 else
                   if b
-                  then ok port.event.PortEvent.PushThenClose
+                  then ok port.port_event.PortEvent.PushThenClose
                   else
                     if self.in_failed
-                    then ok port.event.PortEvent.Fail
-                    else ok port.event.PortEvent.Complete
-              else ok port.event.PortEvent.NoEvent
-          else ok port.event.PortEvent.Pull
+                    then ok port.port_event.PortEvent.Fail
+                    else ok port.port_event.PortEvent.Complete
+              else ok port.port_event.PortEvent.NoEvent
+          else ok port.port_event.PortEvent.Pull
       else
         if self.in_closed
         then
@@ -1913,35 +1913,35 @@ def port.state.PortState.decode_event
             if self.out_closed
             then
               if self.in_closed
-              then ok port.event.PortEvent.NoEvent
+              then ok port.port_event.PortEvent.NoEvent
               else
                 if b
-                then ok port.event.PortEvent.PushThenClose
+                then ok port.port_event.PortEvent.PushThenClose
                 else
                   if self.in_failed
-                  then ok port.event.PortEvent.Fail
-                  else ok port.event.PortEvent.Complete
-            else ok port.event.PortEvent.NoEvent
-          else ok port.event.PortEvent.Cancel
+                  then ok port.port_event.PortEvent.Fail
+                  else ok port.port_event.PortEvent.Complete
+            else ok port.port_event.PortEvent.NoEvent
+          else ok port.port_event.PortEvent.Cancel
         else
           if self.out_closed
           then
             if self.in_closed
-            then ok port.event.PortEvent.NoEvent
+            then ok port.port_event.PortEvent.NoEvent
             else
               if b
-              then ok port.event.PortEvent.PushThenClose
+              then ok port.port_event.PortEvent.PushThenClose
               else
                 if self.in_failed
-                then ok port.event.PortEvent.Fail
-                else ok port.event.PortEvent.Complete
-          else ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.Fail
+                else ok port.port_event.PortEvent.Complete
+          else ok port.port_event.PortEvent.NoEvent
     else
       if self.out_closed
       then
         let b1 ←
-          port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-            port.phase.PortPhase.Pulling
+          port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
+            port.port_phase.PortPhase.Pulling
         if b1
         then
           if self.in_closed
@@ -1953,29 +1953,29 @@ def port.state.PortState.decode_event
                 if self.out_closed
                 then
                   if self.in_closed
-                  then ok port.event.PortEvent.NoEvent
+                  then ok port.port_event.PortEvent.NoEvent
                   else
                     if b
-                    then ok port.event.PortEvent.PushThenClose
+                    then ok port.port_event.PortEvent.PushThenClose
                     else
                       if self.in_failed
-                      then ok port.event.PortEvent.Fail
-                      else ok port.event.PortEvent.Complete
-                else ok port.event.PortEvent.NoEvent
-              else ok port.event.PortEvent.Cancel
+                      then ok port.port_event.PortEvent.Fail
+                      else ok port.port_event.PortEvent.Complete
+                else ok port.port_event.PortEvent.NoEvent
+              else ok port.port_event.PortEvent.Cancel
             else
               if self.out_closed
               then
                 if self.in_closed
-                then ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.NoEvent
                 else
                   if b
-                  then ok port.event.PortEvent.PushThenClose
+                  then ok port.port_event.PortEvent.PushThenClose
                   else
                     if self.in_failed
-                    then ok port.event.PortEvent.Fail
-                    else ok port.event.PortEvent.Complete
-              else ok port.event.PortEvent.NoEvent
+                    then ok port.port_event.PortEvent.Fail
+                    else ok port.port_event.PortEvent.Complete
+              else ok port.port_event.PortEvent.NoEvent
           else
             if self.out_closed
             then
@@ -1986,30 +1986,30 @@ def port.state.PortState.decode_event
                   if self.out_closed
                   then
                     if self.in_closed
-                    then ok port.event.PortEvent.NoEvent
+                    then ok port.port_event.PortEvent.NoEvent
                     else
                       if b
-                      then ok port.event.PortEvent.PushThenClose
+                      then ok port.port_event.PortEvent.PushThenClose
                       else
                         if self.in_failed
-                        then ok port.event.PortEvent.Fail
-                        else ok port.event.PortEvent.Complete
-                  else ok port.event.PortEvent.NoEvent
-                else ok port.event.PortEvent.Cancel
+                        then ok port.port_event.PortEvent.Fail
+                        else ok port.port_event.PortEvent.Complete
+                  else ok port.port_event.PortEvent.NoEvent
+                else ok port.port_event.PortEvent.Cancel
               else
                 if self.out_closed
                 then
                   if self.in_closed
-                  then ok port.event.PortEvent.NoEvent
+                  then ok port.port_event.PortEvent.NoEvent
                   else
                     if b
-                    then ok port.event.PortEvent.PushThenClose
+                    then ok port.port_event.PortEvent.PushThenClose
                     else
                       if self.in_failed
-                      then ok port.event.PortEvent.Fail
-                      else ok port.event.PortEvent.Complete
-                else ok port.event.PortEvent.NoEvent
-            else ok port.event.PortEvent.Pull
+                      then ok port.port_event.PortEvent.Fail
+                      else ok port.port_event.PortEvent.Complete
+                else ok port.port_event.PortEvent.NoEvent
+            else ok port.port_event.PortEvent.Pull
         else
           if self.in_closed
           then
@@ -2018,34 +2018,34 @@ def port.state.PortState.decode_event
               if self.out_closed
               then
                 if self.in_closed
-                then ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.NoEvent
                 else
                   if b
-                  then ok port.event.PortEvent.PushThenClose
+                  then ok port.port_event.PortEvent.PushThenClose
                   else
                     if self.in_failed
-                    then ok port.event.PortEvent.Fail
-                    else ok port.event.PortEvent.Complete
-              else ok port.event.PortEvent.NoEvent
-            else ok port.event.PortEvent.Cancel
+                    then ok port.port_event.PortEvent.Fail
+                    else ok port.port_event.PortEvent.Complete
+              else ok port.port_event.PortEvent.NoEvent
+            else ok port.port_event.PortEvent.Cancel
           else
             if self.out_closed
             then
               if self.in_closed
-              then ok port.event.PortEvent.NoEvent
+              then ok port.port_event.PortEvent.NoEvent
               else
                 if b
-                then ok port.event.PortEvent.PushThenClose
+                then ok port.port_event.PortEvent.PushThenClose
                 else
                   if self.in_failed
-                  then ok port.event.PortEvent.Fail
-                  else ok port.event.PortEvent.Complete
-            else ok port.event.PortEvent.NoEvent
-      else ok port.event.PortEvent.Push
+                  then ok port.port_event.PortEvent.Fail
+                  else ok port.port_event.PortEvent.Complete
+            else ok port.port_event.PortEvent.NoEvent
+      else ok port.port_event.PortEvent.Push
   else
     let b1 ←
-      port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-        port.phase.PortPhase.Pulling
+      port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
+        port.port_phase.PortPhase.Pulling
     if b1
     then
       if self.in_closed
@@ -2057,29 +2057,29 @@ def port.state.PortState.decode_event
             if self.out_closed
             then
               if self.in_closed
-              then ok port.event.PortEvent.NoEvent
+              then ok port.port_event.PortEvent.NoEvent
               else
                 if b
-                then ok port.event.PortEvent.PushThenClose
+                then ok port.port_event.PortEvent.PushThenClose
                 else
                   if self.in_failed
-                  then ok port.event.PortEvent.Fail
-                  else ok port.event.PortEvent.Complete
-            else ok port.event.PortEvent.NoEvent
-          else ok port.event.PortEvent.Cancel
+                  then ok port.port_event.PortEvent.Fail
+                  else ok port.port_event.PortEvent.Complete
+            else ok port.port_event.PortEvent.NoEvent
+          else ok port.port_event.PortEvent.Cancel
         else
           if self.out_closed
           then
             if self.in_closed
-            then ok port.event.PortEvent.NoEvent
+            then ok port.port_event.PortEvent.NoEvent
             else
               if b
-              then ok port.event.PortEvent.PushThenClose
+              then ok port.port_event.PortEvent.PushThenClose
               else
                 if self.in_failed
-                then ok port.event.PortEvent.Fail
-                else ok port.event.PortEvent.Complete
-          else ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.Fail
+                else ok port.port_event.PortEvent.Complete
+          else ok port.port_event.PortEvent.NoEvent
       else
         if self.out_closed
         then
@@ -2090,30 +2090,30 @@ def port.state.PortState.decode_event
               if self.out_closed
               then
                 if self.in_closed
-                then ok port.event.PortEvent.NoEvent
+                then ok port.port_event.PortEvent.NoEvent
                 else
                   if b
-                  then ok port.event.PortEvent.PushThenClose
+                  then ok port.port_event.PortEvent.PushThenClose
                   else
                     if self.in_failed
-                    then ok port.event.PortEvent.Fail
-                    else ok port.event.PortEvent.Complete
-              else ok port.event.PortEvent.NoEvent
-            else ok port.event.PortEvent.Cancel
+                    then ok port.port_event.PortEvent.Fail
+                    else ok port.port_event.PortEvent.Complete
+              else ok port.port_event.PortEvent.NoEvent
+            else ok port.port_event.PortEvent.Cancel
           else
             if self.out_closed
             then
               if self.in_closed
-              then ok port.event.PortEvent.NoEvent
+              then ok port.port_event.PortEvent.NoEvent
               else
                 if b
-                then ok port.event.PortEvent.PushThenClose
+                then ok port.port_event.PortEvent.PushThenClose
                 else
                   if self.in_failed
-                  then ok port.event.PortEvent.Fail
-                  else ok port.event.PortEvent.Complete
-            else ok port.event.PortEvent.NoEvent
-        else ok port.event.PortEvent.Pull
+                  then ok port.port_event.PortEvent.Fail
+                  else ok port.port_event.PortEvent.Complete
+            else ok port.port_event.PortEvent.NoEvent
+        else ok port.port_event.PortEvent.Pull
     else
       if self.in_closed
       then
@@ -2122,38 +2122,38 @@ def port.state.PortState.decode_event
           if self.out_closed
           then
             if self.in_closed
-            then ok port.event.PortEvent.NoEvent
+            then ok port.port_event.PortEvent.NoEvent
             else
               if b
-              then ok port.event.PortEvent.PushThenClose
+              then ok port.port_event.PortEvent.PushThenClose
               else
                 if self.in_failed
-                then ok port.event.PortEvent.Fail
-                else ok port.event.PortEvent.Complete
-          else ok port.event.PortEvent.NoEvent
-        else ok port.event.PortEvent.Cancel
+                then ok port.port_event.PortEvent.Fail
+                else ok port.port_event.PortEvent.Complete
+          else ok port.port_event.PortEvent.NoEvent
+        else ok port.port_event.PortEvent.Cancel
       else
         if self.out_closed
         then
           if self.in_closed
-          then ok port.event.PortEvent.NoEvent
+          then ok port.port_event.PortEvent.NoEvent
           else
             if b
-            then ok port.event.PortEvent.PushThenClose
+            then ok port.port_event.PortEvent.PushThenClose
             else
               if self.in_failed
-              then ok port.event.PortEvent.Fail
-              else ok port.event.PortEvent.Complete
-        else ok port.event.PortEvent.NoEvent
+              then ok port.port_event.PortEvent.Fail
+              else ok port.port_event.PortEvent.Complete
+        else ok port.port_event.PortEvent.NoEvent
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::deliver_pull]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 136:2-142:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_pull]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 136:2-142:3
     Visibility: public -/
-def port.state.PortState.deliver_pull
-  (self : port.state.PortState) : Result (Option port.state.PortState) := do
+def port.port_state.PortState.deliver_pull
+  (self : port.port_state.PortState) : Result (Option port.port_state.PortState) := do
   let b ←
-    port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-      port.phase.PortPhase.Pulling
+    port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
+      port.port_phase.PortPhase.Pulling
   if b
   then
     if self.in_closed
@@ -2161,19 +2161,19 @@ def port.state.PortState.deliver_pull
     else
       if self.out_closed
       then ok none
-      else ok (some { self with phase := port.phase.PortPhase.OutReady })
+      else ok (some { self with phase := port.port_phase.PortPhase.OutReady })
   else ok none
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::deliver_push]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 146:2-153:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_push]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 146:2-153:3
     Visibility: public -/
-def port.state.PortState.deliver_push
-  (self : port.state.PortState) :
-  Result (Option port.transition.PortTransition)
+def port.port_state.PortState.deliver_push
+  (self : port.port_state.PortState) :
+  Result (Option port.transitions.port_transition.PortTransition)
   := do
   let b ←
-    port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
-      port.phase.PortPhase.Pushing
+    port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase.eq self.phase
+      port.port_phase.PortPhase.Pushing
   if b
   then
     if self.in_closed
@@ -2181,18 +2181,18 @@ def port.state.PortState.deliver_push
     else
       ok (some
         {
-          state := { self with phase := port.phase.PortPhase.InReady },
+          state := { self with phase := port.port_phase.PortPhase.InReady },
           enqueue := self.out_closed,
           closed_port := false
         })
   else ok none
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::deliver_cancel]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 157:2-164:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_cancel]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 157:2-164:3
     Visibility: public -/
-def port.state.PortState.deliver_cancel
-  (self : port.state.PortState) :
-  Result (Option port.transition.PortTransition)
+def port.port_state.PortState.deliver_cancel
+  (self : port.port_state.PortState) :
+  Result (Option port.transitions.port_transition.PortTransition)
   := do
   if self.in_closed
   then
@@ -2207,12 +2207,12 @@ def port.state.PortState.deliver_cancel
         })
   else ok none
 
-/-- [fraktor_stream_kernel_domain::port::state::{fraktor_stream_kernel_domain::port::state::PortState}::deliver_complete_or_fail]:
-    Source: 'crates/fraktor-stream-kernel-domain/src/port/state.rs', lines 169:2-176:3
+/-- [fraktor_stream_kernel_domain::port::port_state::{fraktor_stream_kernel_domain::port::port_state::PortState}::deliver_complete_or_fail]:
+    Source: 'crates/fraktor-stream-kernel-domain/src/port/port_state.rs', lines 169:2-176:3
     Visibility: public -/
-def port.state.PortState.deliver_complete_or_fail
-  (self : port.state.PortState) :
-  Result (Option port.transition.PortTransition)
+def port.port_state.PortState.deliver_complete_or_fail
+  (self : port.port_state.PortState) :
+  Result (Option port.transitions.port_transition.PortTransition)
   := do
   if self.out_closed
   then
@@ -2221,8 +2221,8 @@ def port.state.PortState.deliver_complete_or_fail
     else
       let b ←
         core.cmp.PartialEq.ne.trait_default
-          port.phase.PortPhase.Insts.CoreCmpPartialEqPortPhase self.phase
-          port.phase.PortPhase.Pushing
+          port.port_phase.PortPhase.Insts.CoreCmpPartialEqPortPhase self.phase
+          port.port_phase.PortPhase.Pushing
       if b
       then
         ok (some

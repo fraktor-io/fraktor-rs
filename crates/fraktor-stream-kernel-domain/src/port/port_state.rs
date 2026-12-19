@@ -16,10 +16,10 @@
 
 //! Pure connection port state and transitions (`GraphInterpreter.scala:46-58,646-728,884-935`).
 
-use super::{PortEvent, PortPhase, PortProtocolError, PortTransition};
+use super::{transitions::PortTransition, PortEvent, PortPhase, PortProtocolError};
 
 #[cfg(test)]
-#[path = "state_test.rs"]
+#[path = "port_state_test.rs"]
 mod tests;
 
 /// Connection port state mirroring `Connection.portState` in Pekko `GraphInterpreter`.

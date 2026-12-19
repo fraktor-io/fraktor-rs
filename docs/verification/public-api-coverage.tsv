@@ -1335,8 +1335,8 @@ pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::interp
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
@@ -1510,8 +1510,8 @@ pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	d
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::SMALL: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
+pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
+pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
 pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	gap-testkit-state
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
@@ -1822,8 +1822,8 @@ pub enum fraktor_stream_testkit::testkit::PublisherEvent	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::SubscriberEvent<T>	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::UpstreamSignal	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal<T>	data-value
-pub enum fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher	data-value
 pub enum fraktor_stream_testkit::testkit::graph::InterpreterTestEvent	data-value
+pub enum fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher	data-value
 pub enum fraktor_testkit::metrics_kit::FileDescriptorValue	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::Metric	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::MetricsError	gap-testkit-state
@@ -3811,9 +3811,9 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::pipe_
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::restart_stash_capacity(&self) -> usize	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::self_ref(&self) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_logger_name(&mut self, name: &str)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_receive_timeout_erased(&mut self, timeout: Duration, message: Arc<dyn Any + Send + Sync>, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>)	typed-receive-timeout
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props) -> ActorRef<Box<dyn Any + Send>>	typed-spawn-props
@@ -3827,7 +3827,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::unwat
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_described(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool, _describe: fn (Option<&(dyn Any + Send)>, &mut fmt::Formatter<'_>) -> fmt::Result)	typed-watch-failure-text
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::receptionist::LocalReceptionist::behavior() -> Behavior<ReceptionistCommand>	typed-receptionist
 pub fn fraktor_actor_typed::internal::routing::ConsistentHashingLogic::new(virtual_nodes_factor: u32, mapping: Arc<dyn Fn(&T) -> String + Send + Sync>, base_address: Address) -> Self	typed-consistent-hashing-routing
 pub fn fraktor_actor_typed::internal::routing::RandomLogic::new() -> Self	typed-random-routing
@@ -5658,16 +5658,16 @@ pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::uninitia
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::upstream_probe(label: impl Into<String>, out_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_chase_limit(mut self, limit: u32) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
-pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphSourceProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphVecSource::new(elements: impl IntoIterator<Item = T>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow
@@ -7537,9 +7537,6 @@ pub fraktor_stream_kernel_domain::lifecycle::StageOutcome::Fail	gap-stream-domai
 pub fraktor_stream_kernel_domain::port::PortChaseState::chased_pull: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortChaseState::chased_push: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortChaseState::port: PortState	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::closed_port: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::enqueue: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::state: PortChaseState	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Cancel	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Complete	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Fail	gap-stream-domain
@@ -7559,9 +7556,12 @@ pub fraktor_stream_kernel_domain::port::PortState::in_closed: bool	gap-stream-do
 pub fraktor_stream_kernel_domain::port::PortState::in_failed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::out_closed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortTransition::closed_port: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortTransition::enqueue: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortTransition::state: PortState	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::closed_port: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::enqueue: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::state: PortChaseState	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::closed_port: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::enqueue: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::state: PortState	data-value
 pub fraktor_stream_kernel_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
@@ -7658,11 +7658,6 @@ pub fraktor_stream_testkit::testkit::UpstreamSignal::Request	gap-testkit-state
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Complete	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Error(StreamError)	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Next(T)	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Completed	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Failed	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Nonempty(Vec<i32>)	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::SoonToComplete	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::SoonToFail	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::Cancel(String, Option<String>)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnComplete(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnError(String, String)	data-value
@@ -7670,6 +7665,11 @@ pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnNext(String,
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PostStop(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PreStart(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::RequestOne(String)	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Completed	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Failed	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Nonempty(Vec<i32>)	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::SoonToComplete	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::SoonToFail	data-value
 pub fraktor_testkit::metrics_kit::ConsoleReporterSettings::scheduled_report_interval: Duration	gap-testkit-state
 pub fraktor_testkit::metrics_kit::ConsoleReporterSettings::verbose: bool	gap-testkit-state
 pub fraktor_testkit::metrics_kit::FileDescriptorValue::Max(u64)	gap-testkit-state
@@ -7958,6 +7958,7 @@ pub mod fraktor_stream_kernel_domain::graph_ops	namespace
 pub mod fraktor_stream_kernel_domain::interpreter	namespace
 pub mod fraktor_stream_kernel_domain::lifecycle	namespace
 pub mod fraktor_stream_kernel_domain::port	namespace
+pub mod fraktor_stream_kernel_domain::port::transitions	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
@@ -7968,6 +7969,7 @@ pub mod fraktor_stream_port::zstd	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_testkit::testkit::async_time	namespace
 pub mod fraktor_stream_testkit::testkit::graph	namespace
+pub mod fraktor_stream_testkit::testkit::graph::harness	namespace
 pub mod fraktor_stream_typed::actor_flow	stream-typed-actor-flow-ordering
 pub mod fraktor_stream_typed::actor_sink	stream-typed-actor-source-sink
 pub mod fraktor_stream_typed::actor_source	stream-typed-actor-source-sink
@@ -8880,9 +8882,9 @@ pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-s
 pub struct fraktor_stream_kernel_domain::lifecycle::FirstElementGate	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::ShutdownCounter	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortChaseState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortChaseTransition	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortTransition	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	data-value
+pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::KeepPlan	gap-stream-domain
@@ -8907,13 +8909,13 @@ pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeChain	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
-pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blueprint-test-harness
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-graph-seq-sink
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-graph-terminal-source
-pub struct fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult<T>	stream-blueprint-test-harness
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource<T>	stream-graph-terminal-source
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
 pub struct fraktor_stream_typed::actor_sink::ActorSink	stream-typed-actor-source-sink
 pub struct fraktor_stream_typed::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink

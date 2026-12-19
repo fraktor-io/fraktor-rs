@@ -27,6 +27,7 @@
 extern crate alloc;
 
 mod async_wake_signal;
+mod clock;
 mod completion_signal;
 mod condition_ticket;
 mod dead_letter_trampoline;
@@ -47,12 +48,12 @@ pub mod supervision;
 pub mod sync;
 mod task_spawner;
 mod thread_factory;
-mod time;
 mod transport;
 mod wake_signal;
 mod wake_signal_factory;
 
 pub use async_wake_signal::AsyncWakeSignal;
+pub use clock::Clock;
 pub use completion_signal::CompletionSignal;
 pub use condition_ticket::ConditionTicket;
 pub use dead_letter_trampoline::{DeadLetterJob, DeadLetterTrampoline};
@@ -66,7 +67,6 @@ pub use queue_condition_factory::QueueConditionFactory;
 pub use rejected_execution::RejectedExecution;
 pub use task_spawner::TaskSpawner;
 pub use thread_factory::ThreadFactory;
-pub use time::Clock;
 pub use transport::Transport;
 pub use wake_signal::WakeSignal;
 pub use wake_signal_factory::WakeSignalFactory;

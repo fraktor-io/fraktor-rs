@@ -308,4 +308,68 @@ theorem cleared_head_never_stuck_at_failure (blocked draft : Bool) (runs : pr_re
   cases draft <;> cases runs <;> cases core <;>
     simp_all [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished, pr_readiness_domain.ci.verdict, bind_ok]
 
+/-! Merge group publication. An invalid merge group event publishes nothing, unreadable PR
+evidence publishes `error` and fails the run, and a valid event with readable evidence publishes
+the review verdict. -/
+
+theorem merge_group_invalid_event_refuses (evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide false evidence_read = ok pr_readiness_domain.merge_group.MergeGroupOutcome.Refuse := by
+  cases evidence_read <;> rfl
+
+theorem merge_group_unreadable_evidence_publishes_error :
+    pr_readiness_domain.merge_group.decide true false = ok pr_readiness_domain.merge_group.MergeGroupOutcome.PublishError := by
+  rfl
+
+theorem merge_group_publish_iff (event_valid evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide event_valid evidence_read = ok pr_readiness_domain.merge_group.MergeGroupOutcome.Publish ↔
+      event_valid = true ∧ evidence_read = true := by
+  cases event_valid <;> cases evidence_read <;> simp [pr_readiness_domain.merge_group.decide]
+
+theorem merge_group_invalid_event_never_publishes (evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide false evidence_read ≠ ok pr_readiness_domain.merge_group.MergeGroupOutcome.Publish := by
+  cases evidence_read <;> simp [pr_readiness_domain.merge_group.decide]
+
+/-! Merge group re-reads. No later run writes the merge group head, so a pending verdict is read
+again only while reads remain, a pending verdict on the last read fails the run, an error verdict
+fails the run, and success or failure is published. -/
+
+theorem merge_group_read_limit :
+    pr_readiness_domain.merge_group.MERGE_GROUP_READS = 4#u32 := by
+  unfold pr_readiness_domain.merge_group.MERGE_GROUP_READS
+  rfl
+
+theorem merge_group_pending_reads_again (read : Std.U32)
+    (h : read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
+    pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Pending read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.ReadAgain := by
+  simp only [pr_readiness_domain.merge_group.after_read]
+  rw [if_pos h]
+
+theorem merge_group_pending_fails_at_limit (read : Std.U32)
+    (h : ¬ read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
+    pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Pending read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.Fail := by
+  simp only [pr_readiness_domain.merge_group.after_read]
+  rw [if_neg h]
+
+theorem merge_group_error_verdict_fails (read : Std.U32) :
+    pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Error read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.Fail := by
+  simp only [pr_readiness_domain.merge_group.after_read]
+
+theorem merge_group_settled_verdict_publishes (read : Std.U32) (v : pr_readiness_domain.verdict.Verdict)
+    (hv : v = pr_readiness_domain.verdict.Verdict.Success ∨ v = pr_readiness_domain.verdict.Verdict.Failure) :
+    pr_readiness_domain.merge_group.after_read v read =
+      ok pr_readiness_domain.merge_group.MergeGroupRead.Publish := by
+  rcases hv with rfl | rfl <;> simp only [pr_readiness_domain.merge_group.after_read]
+
+theorem merge_group_never_reads_again_at_limit (read : Std.U32) (v : pr_readiness_domain.verdict.Verdict)
+    (h : ¬ read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
+    pr_readiness_domain.merge_group.after_read v read ≠
+      ok pr_readiness_domain.merge_group.MergeGroupRead.ReadAgain := by
+  cases v
+  · rw [merge_group_pending_fails_at_limit read h]
+    simp
+  all_goals simp [pr_readiness_domain.merge_group.after_read]
+
 end PrReadiness

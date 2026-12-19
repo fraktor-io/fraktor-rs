@@ -26,7 +26,7 @@ use super::scaled_pool_size;
 use super::ThreadPoolExecutor;
 
 #[cfg(test)]
-#[path = "executor_factory_test.rs"]
+#[path = "thread_pool_executor_factory_test.rs"]
 mod tests;
 
 /// Makes a [`ThreadPoolExecutor`] of a fixed number of threads.

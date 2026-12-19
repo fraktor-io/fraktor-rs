@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-use crate::port::{PortEvent, PortPhase, PortProtocolError, PortState, PortTransition};
+use crate::port::transitions::PortTransition;
+use crate::port::{PortEvent, PortPhase, PortProtocolError, PortState};
 
 fn outlet_with_demand() -> PortState {
   PortState::new().pull_in().unwrap().state.deliver_pull().unwrap()
