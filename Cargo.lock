@@ -423,6 +423,7 @@ name = "fraktor-stream-adaptor-std"
 version = "0.0.0"
 dependencies = [
  "fraktor-stream-port",
+ "serde_json",
 ]
 
 [[package]]

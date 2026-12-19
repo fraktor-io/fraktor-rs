@@ -636,8 +636,8 @@ pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery
 pub const fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::new(resend_buffer_capacity: usize, sys_resend_limit: usize) -> Self	remote-reliable-delivery
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::address(&self) -> &Address	stored-value
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::uid(&self) -> u64	stored-value
-pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-watcher-pending
-pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watcher(&self) -> &RemoteWatcher<F, D>	remote-watcher-pending
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-subscriptions
+pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watcher(&self) -> &RemoteWatcher<F, D>	remote-subscriptions
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::is_publishing_address_terminated(&self) -> bool	remote-watcher-runtime
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::is_stopped(&self) -> bool	remote-watcher-runtime
 pub const fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::new(failure_detector: FailureDetectorRegistry<Address, F, D>) -> Self	remote-watcher-runtime
@@ -986,7 +986,7 @@ pub const fn fraktor_stream_kernel::kernel::interpreter::Connection::snapshot_ou
 pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::active_stage(&self) -> Option<usize>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_finished(&self) -> bool	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::io::ByteReader::current_offset(&self) -> usize	stored-value
-pub const fn fraktor_stream_kernel::kernel::io::ByteReader::new(input: ByteString) -> Self	stream-io-inflate
+pub const fn fraktor_stream_kernel::kernel::io::ByteReader::new(input: ByteString) -> Self	stream-io-byte-cursor
 pub const fn fraktor_stream_kernel::kernel::io::ByteStringParserStage::with_recursion_limit(mut self, recursion_limit: u32) -> Self	stream-parser-recursion
 pub const fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::cause(&self) -> &StreamError	data-value
 pub const fn fraktor_stream_kernel::kernel::io::IoOperationIncompleteError::count(&self) -> u64	data-value
@@ -996,6 +996,7 @@ pub const fn fraktor_stream_kernel::kernel::io::IoResult::successful(count: u64)
 pub const fn fraktor_stream_kernel::kernel::io::IoResult::was_successful(&self) -> bool	stream-io-result
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::new(result: Option<T>, next_step: NextParseStep<T>) -> Self	data-value
 pub const fn fraktor_stream_kernel::kernel::io::ParseResult::with_accept_upstream_finish(result: Option<T>, next_step: NextParseStep<T>, accept: bool) -> Self	data-value
+pub const fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::is_initialized(&self) -> bool	stream-converter-input-sink
 pub const fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage::with_half_close(mut self, half_close: bool) -> Self	stream-io-tcp
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_cancel(self) -> bool	stream-io-tls
 pub const fn fraktor_stream_kernel::kernel::io::tls::TlsClosing::ignore_complete(self) -> bool	stream-io-tls
@@ -1674,7 +1675,7 @@ pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_sup
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::DeliveryPhase	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::HopelessAssociationError	remote-reliable-delivery
 pub enum fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent	remote-death-watch-replies
-pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-watcher-pending
+pub enum fraktor_remote_kernel::kernel::remote_watcher::WatchCommand	remote-subscriptions
 pub enum fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect	death-watch-heartbeat
 pub enum fraktor_remote_kernel::kernel::shutdown::OutboundStreamState	remote-idle-shutdown
 pub enum fraktor_remote_kernel::kernel::shutdown::TransportShutdownPhase	remote-idle-shutdown
@@ -4022,7 +4023,7 @@ pub fn fraktor_persistence_port::PersistencePluginRegistry::default_journal_id(&
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_read_journal_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_snapshot_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort>	persistence-plugin-registry
-pub fn fraktor_persistence_port::PersistencePluginRegistry::journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn JournalPort>	persistence-plugin-registry
+pub fn fraktor_persistence_port::PersistencePluginRegistry::journal(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal>	persistence-journal-port
 pub fn fraktor_persistence_port::PersistencePluginRegistry::read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ReadJournalPort>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::snapshot_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn SnapshotStorePort>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PortCompletion::complete(self, value: T)	persistence-plugin-registry
@@ -4030,10 +4031,10 @@ pub fn fraktor_persistence_port::PortCompletion::new<F>(callback: F) -> Self whe
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::delete_object(&self, persistence_id: &str, expected_revision: Option<u64>, completion: PortCompletion<Result<(), DurableStateError>>)	persistence-durable-state-port
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::get_object(&self, persistence_id: &str, completion: PortCompletion<Result<(Option<DurableStateRecord>, u64), DurableStateError>>)	persistence-durable-state-port
 pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::upsert_object(&self, record: DurableStateRecord, completion: PortCompletion<Result<(), DurableStateError>>)	persistence-durable-state-port
-pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to(&self, persistence_id: &str, to_sequence_nr: u64, completion: PortCompletion<Result<(), JournalError>>)	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalPort::read_highest_sequence_nr(&self, persistence_id: &str, from_sequence_nr: u64, completion: PortCompletion<Result<u64, JournalError>>)	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalPort::replay_messages(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, max: u64, on_record: Box<dyn FnMut(JournalRecord) + Send + 'static>, completion: PortCompletion<Result<(), JournalError>>)	persistence-journal-port
-pub fn fraktor_persistence_port::journal::JournalPort::write_messages(&self, batches: Vec<JournalWriteBatch>, completion: PortCompletion<Result<Vec<Result<(), JournalError>>, JournalError>>)	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalPort::read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> Self::HighestSeqNrFuture<'a>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalPort::replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a>	persistence-journal-port
+pub fn fraktor_persistence_port::journal::JournalPort::write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_>	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::highest_sequence_nr(&self) -> Option<u64>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::into_records(self) -> Vec<JournalRecord>	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::is_empty(&self) -> bool	data-value
@@ -4046,6 +4047,10 @@ pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_ch
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>)	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>)	persistence-read-journal-port
 pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids(&self, cursor: Option<&str>, limit: usize, completion: PortCompletion<Result<Vec<String>, ReadJournalError>>)	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedJournal::delete_messages_to_erased<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> RegistryFuture<'a, Result<(), JournalError>>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedJournal::read_highest_sequence_nr_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> RegistryFuture<'a, Result<u64, JournalError>>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedJournal::replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedJournal::write_messages_erased(&mut self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>	persistence-journal-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshot(&self, persistence_id: &str, sequence_nr: u64, timestamp_millis: Option<u64>, completion: PortCompletion<Result<(), SnapshotError>>)	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::delete_snapshots(&self, persistence_id: &str, criteria: SnapshotSelection, completion: PortCompletion<Result<(), SnapshotError>>)	persistence-snapshot-port
 pub fn fraktor_persistence_port::snapshot::SnapshotStorePort::load_snapshot(&self, persistence_id: &str, criteria: SnapshotSelection, completion: PortCompletion<Result<Option<SnapshotRecord>, SnapshotError>>)	persistence-snapshot-port
@@ -4318,8 +4323,8 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::send_identify(&mut self, target: &RemoteActorRefId, correlation_id: impl Into<String>)	remote-death-watch-replies
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool) -> Vec<DeathWatchEvent>	remote-death-watch-replies
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::unwatch(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watch(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::unwatch(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> Vec<WatcherEffect>	remote-subscriptions
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watch(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect>	remote-subscriptions
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::deferred_command_count(&self) -> usize	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::emitted_address_terminated_count(&self, address: &Address) -> u32	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::finish_address_terminated_publication(&mut self) -> Vec<WatchCommand>	remote-watcher-runtime
@@ -4332,7 +4337,7 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_hea
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::recover_reachable(&mut self, address: &Address) -> Option<RecoveryDecision>	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stop(&mut self)	remote-watcher-runtime
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	watcher-termination
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::unwatch_remote(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> (ReentrancyDecision, bool, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remote(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> (ReentrancyDecision, Vec<WatcherEffect>)	remote-watcher-runtime
@@ -4458,7 +4463,7 @@ pub fn fraktor_stream::dsl::StreamConverters::from_output_stream<W: Write + Send
 pub fn fraktor_stream_adaptor_deflate::MinizDeflater::new(level: i32, nowrap: bool) -> Result<Self, PortIoError>	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-io-std-boundary
-pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-boundary
+pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-blocking-source
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
@@ -5067,7 +5072,7 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_chase_
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_fuzzing_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_stage_context<R>(&mut self, stage_id: usize, action: impl FnOnce(&mut StageContext<'_>) -> R) -> Option<R>	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_supervisor(mut self, supervisor: StreamSupervisor) -> Self	stream-stage-actor
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::from_start_to_here(&self) -> ByteString	stream-byte-reader
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::from_start_to_here(&self) -> ByteString	stream-io-byte-cursor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::has_remaining(&self) -> bool	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_byte(&mut self) -> Result<u8, NeedMoreData>	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_be(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader
@@ -5078,7 +5083,7 @@ pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_be(&mut self) -
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_le(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_data(&self) -> ByteString	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_size(&self) -> usize	stream-io-inflate
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip(&mut self, n: usize) -> Result<(), NeedMoreData>	stream-io-inflate
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip(&mut self, n: usize) -> Result<(), NeedMoreData>	stream-io-byte-cursor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip_zero_terminated_string(&mut self) -> Result<(), NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::take(&mut self, n: usize) -> Result<ByteString, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::take_all(&mut self) -> ByteString	stream-byte-reader
@@ -5103,6 +5108,10 @@ pub fn fraktor_stream_kernel::kernel::io::ParseStep::can_work_without_input(&sel
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_stop(&mut self)	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::on_truncation(&self) -> Truncation	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::io::ParseStep::parse(&mut self, reader: &mut ByteReader) -> Result<ParseResult<T>, ParseError>	stream-parser-recursion
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::close(&mut self)	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_initialized(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>>	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, StreamError>>	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage::new() -> Self	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::fail_connect(&self, error: PortIoError)	stream-io-tcp
@@ -6742,6 +6751,15 @@ pub fraktor_persistence_port::journal::JournalRecord::serializer_id: i32	data-va
 pub fraktor_persistence_port::journal::JournalRecord::tags: Vec<String>	data-value
 pub fraktor_persistence_port::journal::JournalRecord::timestamp_millis: u64	data-value
 pub fraktor_persistence_port::journal::JournalRecord::writer_uuid: String	data-value
+pub fraktor_persistence_port::journal::ReplayFailure::cause: JournalError	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayFailure::prefix: Vec<JournalRecord>	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::batch_id: u64	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::from_sequence_nr: u64	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::max: u64	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::persistence_id: &'a str	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::raw_offset: u64	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::session_id: u64	persistence-journal-port
+pub fraktor_persistence_port::journal::ReplayRead::to_sequence_nr: u64	persistence-journal-port
 pub fraktor_persistence_port::read_journal::ReadJournalChange::manifest: String	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::offset: ReadJournalOffset	data-value
 pub fraktor_persistence_port::read_journal::ReadJournalChange::payload: Option<Vec<u8>>	data-value
@@ -6991,16 +7009,16 @@ pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnre
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Terminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-death-watch-replies
-pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-subscriptions
+pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-subscriptions
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::NotifyTerminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ReWatch { watchee: RemoteActorRefId }	remote-death-watch-replies
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	death-watch-heartbeat
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-subscriptions
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-subscriptions
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Active	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::Removed	remote-idle-shutdown
 pub fraktor_remote_kernel::kernel::shutdown::OutboundStreamState::StoppedIdle	remote-idle-shutdown
@@ -7775,6 +7793,7 @@ pub mod fraktor_persistence_domain::event_sourcing	namespace
 pub mod fraktor_persistence_port::durable_state	namespace
 pub mod fraktor_persistence_port::journal	namespace
 pub mod fraktor_persistence_port::read_journal	namespace
+pub mod fraktor_persistence_port::registry	namespace
 pub mod fraktor_persistence_port::snapshot	namespace
 pub mod fraktor_remote_adaptor_std::tcp	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
@@ -7844,6 +7863,7 @@ pub mod fraktor_stream_kernel::kernel::graph_ops::zip_unzip	namespace
 pub mod fraktor_stream_kernel::kernel::hub	namespace
 pub mod fraktor_stream_kernel::kernel::interpreter	namespace
 pub mod fraktor_stream_kernel::kernel::io	namespace
+pub mod fraktor_stream_kernel::kernel::io::input_stream_sink	stream-converter-input-sink
 pub mod fraktor_stream_kernel::kernel::io::tcp	namespace
 pub mod fraktor_stream_kernel::kernel::io::tls	stream-io-tls
 pub mod fraktor_stream_kernel::kernel::materializer	namespace
@@ -8344,8 +8364,11 @@ pub struct fraktor_persistence_port::PortCompletion<T>	persistence-plugin-regist
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
+pub struct fraktor_persistence_port::journal::ReplayFailure	persistence-journal-port
+pub struct fraktor_persistence_port::journal::ReplayRead<'a>	persistence-journal-port
 pub struct fraktor_persistence_port::read_journal::ReadJournalChange	data-value
 pub struct fraktor_persistence_port::read_journal::ReadJournalEnvelope	data-value
+pub struct fraktor_persistence_port::registry::RegistryFuture<'a, T>	persistence-journal-port
 pub struct fraktor_persistence_port::snapshot::SnapshotRecord	data-value
 pub struct fraktor_persistence_port::snapshot::SnapshotSelection	persistence-port-batch-selection
 pub struct fraktor_remote::StdRemoteBundle	remote-bundle
@@ -8480,7 +8503,7 @@ pub struct fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory	stream-compr
 pub struct fraktor_stream_adaptor_deflate::MinizDeflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-io-std-boundary
-pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
@@ -8640,7 +8663,7 @@ pub struct fraktor_stream_kernel::kernel::hub::PartitionHubConsumer<T>	stream-hu
 pub struct fraktor_stream_kernel::kernel::interpreter::Connection	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::GraphInterpreter	gap-stream-runtime
 pub struct fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot	gap-stream-runtime
-pub struct fraktor_stream_kernel::kernel::io::ByteReader	stream-io-inflate
+pub struct fraktor_stream_kernel::kernel::io::ByteReader	stream-io-byte-cursor
 pub struct fraktor_stream_kernel::kernel::io::ByteStringParserStage<T>	stream-parser-recursion
 pub struct fraktor_stream_kernel::kernel::io::FileSinkStage	stream-file-sink
 pub struct fraktor_stream_kernel::kernel::io::FileSourceStage	stream-file-source
@@ -8653,6 +8676,8 @@ pub struct fraktor_stream_kernel::kernel::io::IoResultFuture	stream-io-result
 pub struct fraktor_stream_kernel::kernel::io::NeedMoreData	data-value
 pub struct fraktor_stream_kernel::kernel::io::OutputStreamSinkStage	stream-converter-sink
 pub struct fraktor_stream_kernel::kernel::io::ParseResult<T>	data-value
+pub struct fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter	stream-converter-input-sink
+pub struct fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage	stream-converter-input-sink
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tcp::TcpConnectionStage	stream-io-tcp
 pub struct fraktor_stream_kernel::kernel::io::tls::TlsStage	stream-io-tls
@@ -8977,6 +9002,7 @@ pub trait fraktor_persistence_port::PortFuture: Future + Send	persistence-port-f
 pub trait fraktor_persistence_port::durable_state::DurableStateStorePort: Send + Sync + 'static	persistence-durable-state-port
 pub trait fraktor_persistence_port::journal::JournalPort: Send + Sync + 'static	persistence-journal-port
 pub trait fraktor_persistence_port::read_journal::ReadJournalPort: Send + Sync + 'static	persistence-read-journal-port
+pub trait fraktor_persistence_port::registry::ErasedJournal: Send + Sync + 'static	persistence-journal-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
 pub trait fraktor_remote_kernel::kernel::compress::SketchHashable	remote-heavy-hitters
@@ -9042,6 +9068,12 @@ pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
 pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
+pub type fraktor_persistence_port::journal::JournalPort::DeleteFuture<'a>	persistence-journal-port
+pub type fraktor_persistence_port::journal::JournalPort::HighestSeqNrFuture<'a>	persistence-journal-port
+pub type fraktor_persistence_port::journal::JournalPort::ReplayFuture<'a>	persistence-journal-port
+pub type fraktor_persistence_port::journal::JournalPort::WriteFuture<'a>	persistence-journal-port
+pub type fraktor_persistence_port::journal::ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>	persistence-journal-port
+pub type fraktor_persistence_port::journal::WriteResult = Result<Vec<Result<(), JournalError>>, JournalError>	persistence-journal-port
 pub type fraktor_remote_port::RemoteSerializerPort::Error	remote-connection-transfer
 pub type fraktor_stream_kernel::async_map::StageFuture<Out> = Pin<Box<dyn Future<Output = Result<Out, StreamError>> + Send>>	stream-map-async
 pub type fraktor_stream_kernel::async_time::SourceWithContext<T, Out, Ctx> = FlowWithContext<T, Out, Ctx>	gap-stream-runtime

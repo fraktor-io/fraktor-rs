@@ -2,7 +2,9 @@
 use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
 use serde_json::Value;
-use workflows_domain::{route, rules, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner, When, ROUTED};
+use workflows_domain::{
+  route, rules, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner, When, ROUTED,
+};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -19,6 +21,7 @@ const PHASE_NAMES: &[(&str, Phase)] = &[("before-ready", Phase::BeforeReady), ("
 const DISPATCH_NAMES: &[(&str, DispatchRunner)] =
   &[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)];
 const OS_NAMES: &[(&str, Os)] = &[("linux", Os::Linux), ("macos", Os::Macos)];
+const HOURLY_NAMES: &[(&str, Hourly)] = &[("none", Hourly::Absent), ("trusted", Hourly::Trusted)];
 const JOB_NAMES: &[(&str, Job)] = &[
   ("entry", Job::Entry),
   ("gate", Job::Gate),
@@ -51,7 +54,10 @@ fn terms(when: When) -> &'static [&'static str] {
   match when {
     | When::MacosRow => &["matrix.os != 'ubuntu-latest'"],
     | When::MergeGroup => &["github.event_name == 'merge_group'"],
-    | When::Schedule => &["github.event_name == 'schedule'"],
+    | When::Hourly => &[
+      "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == \
+       'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')",
+    ],
     | When::PoolDispatch => &["github.event_name == 'workflow_dispatch'", "inputs.runner == 'fraktor'"],
     | When::NotPullRequest => &["github.event_name != 'pull_request'"],
     | When::ReadySameRepository => &[
@@ -154,6 +160,7 @@ pub(crate) fn execute(args: &[String]) -> Check {
     phase:    parse(PHASE_NAMES, "phase", take("phase")?)?,
     dispatch: parse(DISPATCH_NAMES, "dispatch", take("dispatch")?)?,
     os:       parse(OS_NAMES, "os", take("os")?)?,
+    hourly:   parse(HOURLY_NAMES, "hourly", take("hourly")?)?,
   };
   let job = parse(JOB_NAMES, "job", take("job")?)?;
   if let Some(key) = fields.keys().next() {
