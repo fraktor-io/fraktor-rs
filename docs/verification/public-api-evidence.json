@@ -4169,6 +4169,15 @@
     ],
     "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
   },
+  "watcher-termination": {
+    "mbt": [
+      "watcher-termination"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/watcher_termination.qnt#invariant"
+    ],
+    "scope": "RemoteWatcher::terminated removes all observers of the target, forwards confirmation once per observer and suppresses notifications on address loss. The replay checks effects, active bindings and watch counts across two nodes."
+  },
   "remote-watcher-runtime": {
     "mbt": [
       "remote-watcher"
