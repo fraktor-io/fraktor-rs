@@ -52,6 +52,9 @@ use std::time::Instant;
 
 // Replays specs/scheduler_worker.qnt traces on the scheduler (#1513).
 mod scheduler_worker_mbt_test;
+
+// Replays specs/scheduler_catch_up.qnt traces on the scheduler (#1710).
+mod scheduler_catch_up_mbt_test;
 impl super::SchedulerInner {
   pub(super) fn set_failure_catcher(&self, catcher: Option<Arc<dyn FailureCatcher>>) {
     let replaced = self.failure_catcher.with(|slot| mem::replace(slot, catcher));

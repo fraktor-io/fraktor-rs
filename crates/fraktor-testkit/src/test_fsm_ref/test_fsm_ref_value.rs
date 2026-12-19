@@ -36,8 +36,8 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 
-use crate::default_timeout::DefaultTimeout;
 use crate::test_actor_ref::{StartWaitStep, CALLING_THREAD_DISPATCHER_ID};
+use crate::DefaultTimeout;
 
 #[cfg(test)]
 #[path = "test_fsm_ref_value_test.rs"]
