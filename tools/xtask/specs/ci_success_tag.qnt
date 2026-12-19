@@ -11,7 +11,7 @@
 module ci_success_tag {
   // wf: Lean Verify or PR readiness tests. state: queued, running, success, failure or cancelled.
   // tag: the run's "CI Success tag #<PR>" job. mine: it succeeded for this PR; draft: it was
-  // skipped, as in every Draft-time run; other: it names another PR; none: it has not finished yet.
+  // skipped, as in every Draft-time run; failed: it failed; other: it names another PR; none: it has not finished yet.
   // fresh: created at or after the PR last became Ready or its head last changed. file: the run
   // came from the canonical workflow file. pr: it was started by a pull_request event. late marks a
   // Draft-time run that GitHub created after the Ready event. The decision cannot see it; the scenes
@@ -77,7 +77,6 @@ module ci_success_tag {
   action init = all { phase' = 0, draft' = true, suites' = [], status' = "pending" }
 
   // Draft-time runs: their tag job is skipped.
-  // Draft-time runs: their tag job is skipped.
   action openDraft = move(0, true, createdDraft("queued"))
   action draftRunPasses = move(1, true, updateAll(suites, "success"))
   // Ready: only Draft-time runs exist on the head (negative control: draft-time).
@@ -126,6 +125,11 @@ module ci_success_tag {
   // A second run of the PR starts next to green ones: until its tag job has run, it holds the head.
   action pushGreen = move(31, false, created("success"))
   action leanSecondRun = move(32, false, suites.append({ ...mine("Lean Verify", "running"), tag: "none" }))
+  // The tag job finishes before its suite. The earlier green runs must wait for the suite.
+  action leanTagFailed = move(33, false, created("success").append({ ...mine("Lean Verify", "running"), tag: "failed" }))
+  action leanSuiteFinished = move(34, false, update(suites, "Lean Verify", "failure"))
+  action testsTagSkipped = move(35, false, suites.append({ ...late("PR readiness tests"), state: "running" }))
+  action testsSuiteFinished = move(36, false, suites.select(x => not(x.late)).append(late("PR readiness tests")))
 
   action step = any {
     openDraft, draftRunPasses, promote, readyQueued, readyRunning, lateDraftRuns, leanLags,
@@ -133,7 +137,7 @@ module ci_success_tag {
     pushDispatchLean, pushForeignFileTests, testsArrives, forcePushBack, pushOwnRuns, leanFailsAgain,
     leanReopened, pushWithForeign, ownVerifyArrives, foreignFailure, toDraftAgain, pushDraftRuns,
     readyLateDraftLeanOnly, readyLeanArrives, pushOtherPrLean, ownLeanFails, ownLeanDeleted,
-    ownLeanRerun, pushGreen, leanSecondRun
+    ownLeanRerun, pushGreen, leanSecondRun, leanTagFailed, leanSuiteFinished, testsTagSkipped, testsSuiteFinished
   }
 
   val safe = all {
@@ -144,9 +148,9 @@ module ci_success_tag {
     status == "success" implies suites.foldl(true, (each, x) =>
       each and (not(counts(x, "Lean Verify") or counts(x, "PR readiness tests")) or x.state == "success")),
     draft implies status != "success",
-    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 14, 15, 17, 21, 24, 25, 26, 28, 30, 33)) implies status == "pending",
+    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 14, 15, 17, 21, 24, 25, 26, 28, 30, 33, 34, 36)) implies status == "pending",
     phase.in(Set(8, 10, 12, 19, 20, 29)) implies status == "failure",
-    phase.in(Set(9, 11, 13, 16, 18, 22, 23, 27, 31, 32)) implies status == "success"
+    phase.in(Set(9, 11, 13, 16, 18, 22, 23, 27, 31, 32, 35, 37)) implies status == "success"
   }
 
   // The seam between the two models. ci_success.qnt decides from Main PR CI (its worst counted run
@@ -210,5 +214,9 @@ module ci_success_tag {
     .then(all { assert(status == "pending"), ownLeanRerun })
     .then(all { assert(status == "success"), pushGreen })
     .then(all { assert(status == "success"), leanSecondRun })
-    .then(all { assert(safe and status == "pending"), init })
+    .then(all { assert(status == "pending"), leanTagFailed })
+    .then(all { assert(status == "pending"), leanSuiteFinished })
+    .then(all { assert(status == "success"), testsTagSkipped })
+    .then(all { assert(status == "pending"), testsSuiteFinished })
+    .then(all { assert(safe and status == "success"), init })
 }

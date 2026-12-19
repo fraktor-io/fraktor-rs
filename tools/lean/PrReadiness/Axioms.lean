@@ -49,3 +49,4 @@ import PrReadiness
 #print axioms PrReadiness.counted_iff_tagged
 #print axioms PrReadiness.untagged_finished_run_ignored
 #print axioms PrReadiness.untagged_running_run_holds
+#print axioms PrReadiness.second_suite_verdict

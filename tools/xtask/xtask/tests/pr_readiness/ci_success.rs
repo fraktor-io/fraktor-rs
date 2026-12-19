@@ -36,7 +36,7 @@ enum Mutant {
   QueuedReportedGreen,
   /// The running Ready-time Main PR CI run is reported finished and green.
   MainDone,
-  /// The suites of the previous head are reported for the new head.
+  /// The previous sweep's suites are reported again.
   PreviousHead,
   /// The rerun Main PR CI run is still reported cancelled.
   StillCancelled,
@@ -58,6 +58,8 @@ enum Mutant {
   OtherTagged,
   /// A late Draft-time run carries this PR's tag.
   LateDraftTagged,
+  /// A finished tag job is mistaken for a finished suite.
+  SuiteDone,
 }
 
 /// Which model a replay follows.
@@ -99,7 +101,7 @@ impl Kind {
 struct Suite {
   wf:    &'static str,
   fresh: bool,
-  /// mine, draft (skipped), other (another PR's number) or none (not finished yet).
+  /// mine, draft (skipped), failed, other (another PR's number) or none (not finished yet).
   tag:   &'static str,
   file:  bool,
   pr:    bool,
@@ -215,6 +217,7 @@ fn check_runs(s: &Suite, kind: &str) -> Value {
     runs.push(match s.tag {
       | "mine" => run("CI Success tag #1".into(), "SUCCESS"),
       | "draft" => run("CI Success tag #1".into(), "SKIPPED"),
+      | "failed" => run("CI Success tag #1".into(), "FAILURE"),
       | "none" => run("CI Success tag #1".into(), "IN_PROGRESS"),
       | _ => run("CI Success tag #2".into(), "SUCCESS"),
     });
@@ -342,6 +345,10 @@ impl Cli {
       | Some(Mutant::LateDraftTagged) => {
         world = world.into_iter().map(|s| if s.late { Suite { tag: "mine", ..s } } else { s }).collect()
       },
+      | Some(Mutant::SuiteDone) => {
+        let last = world.last_mut().unwrap();
+        last.state = if last.tag == "failed" { "failure" } else { "success" };
+      },
       | Some(Mutant::ThreadStillOpen) | None => {},
     }
     let open = self.threads || mutant == Some(Mutant::ThreadStillOpen);
@@ -461,7 +468,19 @@ impl Driver for Cli {
     ownLeanDeleted=>self.advance("ownLeanDeleted", s.into_iter().filter(|x| !(x.wf == "Lean Verify" && x.tag == "mine")).collect()),
     ownLeanRerun=>self.advance("ownLeanRerun", [s, vec![suite("Lean Verify", false, "success", "none")]].concat()),
     pushGreen=>self.advance("pushGreen", created(k, "success", "none")),
-    leanSecondRun=>self.advance("leanSecondRun", [s, vec![tagged("Lean Verify", "none", true, true, false, "running")]].concat())
+    leanSecondRun=>self.advance("leanSecondRun", [s, vec![tagged("Lean Verify", "none", true, true, false, "running")]].concat()),
+    leanTagFailed=>{
+      let mut next = s;
+      next.last_mut().unwrap().tag = "failed";
+      self.advance("leanTagFailed", next)
+    },
+    leanSuiteFinished=>self.advance("leanSuiteFinished", update(s, "Lean Verify", "failure", "none")),
+    testsTagSkipped=>self.advance("testsTagSkipped", [s, vec![suite("PR readiness tests", true, "running", "none")]].concat()),
+    testsSuiteFinished=>{
+      let mut next = s;
+      next.last_mut().unwrap().state = "success";
+      self.advance("testsSuiteFinished", next)
+    }
     })
   }
 }
@@ -471,9 +490,26 @@ fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
 
-#[quint_run(spec = "../specs/ci_success_tag.qnt", max_samples = 1, max_steps = 33)]
+#[quint_run(spec = "../specs/ci_success_tag.qnt", max_samples = 1, max_steps = 37)]
 fn lean_verify_and_readiness_tests_counted_by_their_tag() -> impl Driver {
   Cli { kind: Kind::Tag, ..Cli::default() }
+}
+
+#[test]
+fn completed_tags_on_running_suites() {
+  let cli = Cli { kind: Kind::Tag, promoted: true, ..Cli::default() };
+  let snapshots = [
+    tagged("Lean Verify", "failed", true, true, false, "running"),
+    tagged("Lean Verify", "failed", true, true, false, "failure"),
+    suite("PR readiness tests", true, "running", "none"),
+    suite("PR readiness tests", true, "success", "none"),
+  ];
+  let actual = snapshots.map(|extra| {
+    let mut green = created(Kind::Tag, "success", "none");
+    green.push(extra);
+    publish(&cli, &green, false, false).0
+  });
+  assert_eq!(actual, ["pending", "success", "pending", "success"], "failed and skipped tags, before and after suite completion");
 }
 
 fn diverges(phase: usize, action: &'static str, mutant: Mutant) {
@@ -540,6 +576,10 @@ fn rejects_lean_verify_or_readiness_test_runs_reported_as_they_are_not() {
   diverges_in(Kind::Tag, 7, "leanLags", Mutant::LeanDone);
   diverges_in(Kind::Tag, 8, "readyLeanFails", Mutant::HideReadyTimeLean);
   diverges_in(Kind::Tag, 10, "testsFail", Mutant::TestsGreen);
+  diverges_in(Kind::Tag, 34, "leanTagFailed", Mutant::SuiteDone);
+  diverges_in(Kind::Tag, 35, "leanSuiteFinished", Mutant::PreviousHead);
+  diverges_in(Kind::Tag, 36, "testsTagSkipped", Mutant::SuiteDone);
+  diverges_in(Kind::Tag, 37, "testsSuiteFinished", Mutant::PreviousHead);
 }
 
 #[test]

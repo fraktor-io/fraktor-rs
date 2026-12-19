@@ -197,9 +197,23 @@ theorem untagged_finished_run_ignored (fresh : Bool) (tag : pr_readiness_domain.
     pr_readiness_domain.ci.counts false fresh tag state = ok pr_readiness_domain.ci.Count.Ignored := by
   cases fresh <;> cases tag <;> cases state <;> simp_all [pr_readiness_domain.ci.counts]
 
-theorem untagged_running_run_holds (tag : pr_readiness_domain.ci.Job) (waiting : tag = .Missing ∨ tag = .Running) :
+theorem untagged_running_run_holds (tag : pr_readiness_domain.ci.Job) (waiting : tag ≠ .Succeeded) :
     pr_readiness_domain.ci.counts false true tag .Running = ok pr_readiness_domain.ci.Count.Running := by
-  rcases waiting with rfl | rfl <;> rfl
+  cases tag <;> simp_all [pr_readiness_domain.ci.counts]
+
+theorem second_suite_verdict (lean tests : pr_readiness_domain.ci.Run) (expected : Verdict)
+    (scenario : (lean = .Running ∧ tests = .Missing ∧ expected = .Pending) ∨
+      (lean = .Missing ∧ tests = .Running ∧ expected = .Pending) ∨
+      (lean = .Missing ∧ tests = .Missing ∧ expected = .Success)) :
+    (do
+      let l ← pr_readiness_domain.ci.merge_run .Succeeded lean
+      let t ← pr_readiness_domain.ci.merge_run .Succeeded tests
+      let runs ← pr_readiness_domain.ci.required .Succeeded l t
+      let gate ← pr_readiness_domain.ci.gate false runs .Passed
+      pr_readiness_domain.ci.verdict gate) = ok expected := by
+  rcases scenario with ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ | ⟨rfl, rfl, rfl⟩ <;>
+    simp [pr_readiness_domain.ci.merge_run, pr_readiness_domain.ci.required, pr_readiness_domain.ci.require, pr_readiness_domain.ci.gate,
+      pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished, pr_readiness_domain.ci.verdict, bind_ok]
 
 /-- Folding in another counted run never hides a failed or cancelled one, so a Draft-time run
 that GitHub created after the Ready event cannot mask the Ready-time run. -/

@@ -4,6 +4,6 @@
   "invariant": "safe",
   "max_steps": 15,
   "timeout_sec": 75,
-  "full_max_steps": 33,
+  "full_max_steps": 37,
   "full_timeout_sec": 240
 }
