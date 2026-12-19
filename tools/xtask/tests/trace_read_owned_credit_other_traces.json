@@ -1,0 +1,3 @@
+{
+"ownedTest":[{"action":"init","route":"unused","same":true,"accepted":false},{"action":"inspect(\"owned\", true)","route":"owned","same":true,"accepted":true},{"action":"inspect(\"owned\", false)","route":"owned","same":false,"accepted":true},{"action":"inspect(\"ownedImported\", true)","route":"ownedImported","same":true,"accepted":true},{"action":"inspect(\"ownedImported\", false)","route":"ownedImported","same":false,"accepted":true}]
+}
