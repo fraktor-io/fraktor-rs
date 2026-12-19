@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+use sha2::{Digest, Sha256};
 use std::{
   env, fs,
   process::{id, Command},
 };
 use std::{os::unix::fs::symlink, path::Path};
-use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
 
@@ -127,6 +127,9 @@ fn only_xtask_checkers_run_as_cargo() {
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
+  let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
+  let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
+  assert!(script.contains(&format!("{install}\n      {destination}\n")));
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
   assert_eq!(calls, [
@@ -136,6 +139,8 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+    "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    install,
   ]);
 }
 
@@ -729,6 +734,15 @@ fn workflow_selection_uses_real_git_and_cli() {
       git init -q -b main
       mkdir -p scripts docs/design tools/xtask/{xtask/src,workflows-domain/src} .git/bin .github/workflows
       cp "$REPO"/scripts/{check_fast_gates.sh,select_fast_gates*.py,local_rust_pause_guard.py} scripts/
+      # Cargo.lock also selects Python. Its real selector checks these paths against the Git index.
+      PYTHONPATH=scripts python3 -B - <<'PY'
+from pathlib import Path
+from select_fast_gates_inputs import EXTRA_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS
+for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+PY
       touch docs/design/issue-206-file-origin.tsv
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
@@ -738,7 +752,10 @@ fn workflow_selection_uses_real_git_and_cli() {
       git -c user.name=Test -c user.email=test@example.invalid commit -qm base
       git switch -qc topic
       export PATH="$PWD/.git/bin:$PATH"
-      printf '%s\n' '#!/bin/sh' 'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
+      # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
+      mkdir -p pekko/.git
+      printf '%s\n' '#!/bin/sh' '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
+        'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.
