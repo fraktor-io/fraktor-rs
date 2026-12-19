@@ -100,6 +100,9 @@ fn glob_source(route: &str, spec: &str) -> Option<String> {
     | "globSpec" => "use other_spec::*;",
     | "globRunner" => "use other_runner::*;",
     | "globSibling" => "{ use other_spec::*; }",
+    | "macroGlob" => "bring!();",
+    | "macroGlobSibling" => "{ bring!(); }",
+    | "stdMacroStatement" => r#"assert!(SPEC.ends_with(".qnt"));"#,
     | _ => return None,
   };
   Some(format!(
@@ -107,6 +110,7 @@ fn glob_source(route: &str, spec: &str) -> Option<String> {
     const SPEC: &str = "{spec}";
     mod other_spec {{ pub const SPEC: &str = "other.qnt"; }}
     mod other_runner {{ pub fn run_test<D, C>(_: D, _: C) -> Result<(), ()> {{ Ok(()) }} }}
+    macro_rules! bring {{ () => {{ use other_spec::*; }}; }}
     #[test] fn replay() {{
       {import}
       let config = Config {{ gen_config: TestConfig {{ spec: SPEC.to_string() }} }};
@@ -638,6 +642,8 @@ fn imported_runner_scope_and_reachability() {
     ("matchReturnBefore", "matchReturnSome"),
     ("globSpec", "globSibling"),
     ("globRunner", "importedConfig"),
+    ("macroGlob", "macroGlobSibling"),
+    ("macroGlob", "stdMacroStatement"),
     ("selfGroupRelative", "selfGroupAbsolute"),
   ] {
     assert!(!reads(broken), "trace-read credited {broken}");
@@ -659,7 +665,8 @@ armTest[14] "inspect(\"armTupleSettled\", true)" accepted=false
 armTest[16] "inspect(\"matchReturnBefore\", true)" accepted=false
 armTest[18] "inspect(\"globSpec\", true)" accepted=false
 armTest[19] "inspect(\"globRunner\", true)" accepted=false
-armTest[21] "inspect(\"cfgMatchSkipped\", true)" accepted=false
+armTest[22] "inspect(\"macroGlob\", true)" accepted=false
+armTest[24] "inspect(\"cfgMatchSkipped\", true)" accepted=false
 importTest[5] "inspect(\"importedDiscarded\", true)" accepted=false
 importTest[6] "inspect(\"importedUnchecked\", true)" accepted=false
 importTest[7] "inspect(\"importedPropagated\", true)" accepted=false

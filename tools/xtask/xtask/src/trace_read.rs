@@ -333,6 +333,58 @@ fn runner_imports(tree: &UseTree, prefix: &[&str], index: &mut Index<'_>) {
   }
 }
 
+/// Macros that expand to an expression or a statement without bringing a name into the block.
+const EXPRESSION_MACROS: [&str; 20] = [
+  "assert",
+  "assert_eq",
+  "assert_ne",
+  "debug_assert",
+  "debug_assert_eq",
+  "debug_assert_ne",
+  "print",
+  "println",
+  "eprint",
+  "eprintln",
+  "write",
+  "writeln",
+  "format",
+  "panic",
+  "unreachable",
+  "todo",
+  "unimplemented",
+  "dbg",
+  "vec",
+  "matches",
+];
+
+/// The statements whose effect on the block's names the scan reads. Any other statement, such as a
+/// call of a macro that may expand to a `use`, an `extern crate` or a foreign block, may bring a
+/// name into the block (#1435).
+fn readable(stmt: &Stmt, macros: &Macros) -> bool {
+  match stmt {
+    | Stmt::Local(_) | Stmt::Expr(..) => true,
+    | Stmt::Macro(m) => {
+      m.mac.path.segments.last().is_some_and(|s| EXPRESSION_MACROS.iter().any(|name| s.ident == name))
+        && builtin_macro(macros.binding(&m.mac.path))
+    },
+    | Stmt::Item(item) => match item {
+      | Item::Fn(_)
+      | Item::Const(_)
+      | Item::Static(_)
+      | Item::Use(_)
+      | Item::Struct(_)
+      | Item::Enum(_)
+      | Item::Union(_)
+      | Item::Trait(_)
+      | Item::Type(_)
+      | Item::Impl(_)
+      | Item::Mod(_) => true,
+      | Item::Macro(m) => m.ident.is_some() && m.mac.path.is_ident("macro_rules"),
+      | _ => false,
+    },
+  }
+}
+
 fn has_glob(tree: &UseTree) -> bool {
   match tree {
     | UseTree::Path(path) => has_glob(&path.tree),
@@ -503,8 +555,9 @@ struct Scope {
   configs:         BTreeMap<String, bool>,
   /// A `let`-bound closure with the scopes at its definition, which its captures resolve in.
   closures:        BTreeMap<String, ClosureBinding>,
-  /// The block imports a glob, which hides every outer name the glob may export (#1435).
-  glob:            bool,
+  /// The block imports a glob or holds a statement the scan cannot read, either of which may hide
+  /// every outer name (#1435).
+  opaque:          bool,
 }
 
 struct Scan<'a> {
@@ -647,6 +700,7 @@ impl Scope {
     let mut macros = macros.clone();
     for stmt in block.stmts.iter().filter(|stmt| statement_runs(reach::statement_cfg(stmt), false)) {
       let undecided = strict && reach::statement_cfg(stmt) != Condition::Always;
+      locals.opaque |= !readable(stmt, &macros);
       let (name, expr, string) = match stmt {
         | Stmt::Item(Item::Fn(f)) => {
           let name = f.sig.ident.to_string();
@@ -661,7 +715,7 @@ impl Scope {
         },
         | Stmt::Item(Item::Use(u)) => {
           locals.visit_item_use(u);
-          locals.glob |= has_glob(&u.tree);
+          locals.opaque |= has_glob(&u.tree);
           continue;
         },
         | Stmt::Item(Item::Const(c)) => (&c.ident, &c.expr, runner::string_const(c)),
@@ -883,7 +937,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       if let Expr::Call(call) = unparen(&method.receiver) {
         let runner = matches!(call.func.as_ref(), Expr::Path(path) if path.path.is_ident("run_test"))
           && self.binding("run_test").is_none()
-          && !self.locals.iter().any(|scope| scope.glob)
+          && !self.locals.iter().any(|scope| scope.opaque)
           && matches!(self.index.callee("run_test"), Callee::Support);
         let checked = matches!(
           (method.method.to_string().as_str(), method.args.len()),

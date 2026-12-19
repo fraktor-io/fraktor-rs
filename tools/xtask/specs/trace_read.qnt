@@ -37,7 +37,7 @@ module trace_read {
                              "andRightRuns", "orRightRuns", "trueMatchGuard", "matchLiveArm", "matchOpenArm",
                              "selfGroupAbsolute", "armCfgRemovedFirst", "armGuardedWild", "armNoneThenWild",
                              "cfgAndRuns", "cfgMatchLive", "itemAllConst", "itemAllBuilder", "armTupleOpen",
-                             "matchReturnSome", "globSibling")
+                             "matchReturnSome", "globSibling", "macroGlobSibling", "stdMacroStatement")
   pure val importedBroken = Set("importedDiscarded", "importedUnchecked", "importedPropagated", "importedLocalRunner",
                                 "importedForeign", "importedShadow", "importedStub", "importedRebound",
                                 "importedWrongKind", "importedNested", "importedFakeModule",
@@ -47,7 +47,7 @@ module trace_read {
                                 "andRightSkipped", "orRightSkipped", "falseMatchGuard", "matchSkippedArm",
                                 "matchSettledArm", "selfGroupRelative", "armCfgAttr", "armWildSettled", "cfgAndSkipped",
                                 "cfgMatchSkipped", "itemCfgConst", "itemCfgBuilder", "armUnitSettled",
-                                "armTupleSettled", "matchReturnBefore", "globSpec", "globRunner")
+                                "armTupleSettled", "matchReturnBefore", "globSpec", "globRunner", "macroGlob")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -213,8 +213,9 @@ module trace_read {
     .expect(invariant and not(accepted))
 
   // A match arm runs like a statement: its `cfg` and the arms before it decide, whatever the scrutinee,
-  // and `cfg!` decides a condition like a literal (#1435). A glob import in a block hides every
-  // outer name, so the imported route reads no name it could hide.
+  // and `cfg!` decides a condition like a literal (#1435). A glob import, or any statement the scan
+  // cannot read such as a macro call that may expand to one, hides every outer name, so the imported route
+  // reads no name it could hide.
   run armTest = init
     .then(inspect("armCfgAttr", true)).then(inspect("armCfgRemovedFirst", true))
     .then(inspect("armWildSettled", true)).then(inspect("armGuardedWild", true))
@@ -225,6 +226,7 @@ module trace_read {
     .then(inspect("armTupleOpen", true)).then(inspect("armUnitSettled", true)).then(inspect("armTupleSettled", true))
     .then(inspect("matchReturnSome", true)).then(inspect("matchReturnBefore", true))
     .then(inspect("globSibling", true)).then(inspect("globSpec", true)).then(inspect("globRunner", true))
+    .then(inspect("macroGlobSibling", true)).then(inspect("stdMacroStatement", true)).then(inspect("macroGlob", true))
     .then(inspect("cfgMatchLive", true)).then(inspect("cfgMatchSkipped", true))
     .expect(invariant and not(accepted))
 }
