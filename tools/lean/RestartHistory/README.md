@@ -24,7 +24,7 @@ This target proves that `RestartHistory::request_permission` (`crates/fraktor-ac
 - `now` is non-zero. The model clock starts at 1.
 - Any stored window start is also non-zero (`StartNonZero h`). The theorem preserves this in the next state, so it holds as long as `now` is never 0. A history whose window opened at time 0 does not satisfy this precondition even if the next `now` is non-zero.
 
-The proof holds only when these three preconditions are met. Pekko uses 0 for the window start to mark "no window" (`FaultHandling.scala:73`). Because of this, a window opened at time 0 reopens on the next request in Pekko, whereas in `fraktor` it stays `Some(0)`. A clock can return 0 (a paused test `TokioClock` returns `Duration::ZERO` right after startup; see `crates/fraktor-actor-adaptor-tokio/src/time_test.rs`), so the result can diverge from upstream in that case.
+The proof holds only when these three preconditions are met. Pekko uses 0 for the window start to mark "no window" (`FaultHandling.scala:73`). Because of this, a window opened at time 0 reopens on the next request in Pekko, whereas in `fraktor` it stays `Some(0)`. A clock can return 0 (a paused test `TokioClock` returns `Duration::ZERO` right after startup; see `crates/fraktor-actor-adaptor-tokio/src/tokio_clock_test.rs`), so the result can diverge from upstream in that case.
 
 ## Running
 
