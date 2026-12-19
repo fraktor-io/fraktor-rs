@@ -37,7 +37,7 @@ use fraktor_actor_typed::{
 use crate::behavior_test_kit::{
   actor_system_stub::ActorSystemStub,
   actor_thread_guard::ActorThreadGuard,
-  behavior_test_kit_value::BehaviorTestKit,
+  behavior_test_kit::BehaviorTestKit,
   message_queue::MessageQueue,
   stubbed::StubbedActorContext,
   test_inbox::{next_uid, TestInbox},

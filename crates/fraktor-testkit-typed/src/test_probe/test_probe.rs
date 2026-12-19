@@ -44,7 +44,7 @@ use crate::{
 };
 
 #[cfg(test)]
-#[path = "test_probe_value_test.rs"]
+#[path = "test_probe_test.rs"]
 mod tests;
 
 /// The name a probe's actor takes when the test gives none.
