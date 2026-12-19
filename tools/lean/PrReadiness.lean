@@ -218,7 +218,8 @@ theorem queued_ready_run_waits (draft : Bool) :
     pr_readiness_domain.ci.core .Missing .Missing .Missing .Missing .Missing = ok pr_readiness_domain.ci.Core.Pending ∧
       pr_readiness_domain.ci.gate draft .Running .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
       pr_readiness_domain.ci.gate draft .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting := by
-  cases draft <;> exact ⟨rfl, rfl, rfl⟩
+  refine ⟨by simp [pr_readiness_domain.ci.core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.shape], ?_, ?_⟩ <;>
+    cases draft <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
 
 theorem cancelled_run_fails (draft : Bool) (core : pr_readiness_domain.ci.Core) (other : pr_readiness_domain.ci.Run) :
     pr_readiness_domain.ci.gate draft .Cancelled core = ok pr_readiness_domain.ci.Gate.Failed ∧
