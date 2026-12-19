@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/connection_snapshot.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/connection_snapshot_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/connection_snapshot_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-connection-snapshot-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "connection_snapshot_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "connection_snapshot_replays_the_runs"
+}

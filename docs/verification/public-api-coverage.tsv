@@ -937,7 +937,7 @@ pub const fn fraktor_stream_kernel::kernel::graph_ops::Detacher::new() -> Self	g
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::inlet(&self) -> Inlet<In>	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::new(inlet: Inlet<In>, outlet: Outlet<Out>) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::FlowShape::outlet(&self) -> Outlet<Out>	gap-stream-runtime
-pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	gap-stream-runtime
+pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphDsl::status(&self) -> GraphBuildStatus	stream-graph-build-status
 pub const fn fraktor_stream_kernel::kernel::graph_ops::GraphFragment::attributes(&self) -> &Attributes	stream-subgraph-attributes
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::id(self) -> InletId	gap-stream-runtime
 pub const fn fraktor_stream_kernel::kernel::graph_ops::Inlet::new(stage: usize, port: usize) -> Self	gap-stream-runtime
@@ -1716,7 +1716,7 @@ pub enum fraktor_stream_kernel::kernel::flow_control::queue::QueueOfferResult	st
 pub enum fraktor_stream_kernel::kernel::graph_ops::JunctionConfigError	gap-stream-runtime
 pub enum fraktor_stream_kernel::kernel::hub::HubPeerStatus	stream-hub
 pub enum fraktor_stream_kernel::kernel::hub::HubPoll<T>	stream-hub
-pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	gap-stream-runtime
+pub enum fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState	stream-connection-snapshot
 pub enum fraktor_stream_kernel::kernel::io::NextParseStep<T>	data-value
 pub enum fraktor_stream_kernel::kernel::io::ParseError	data-value
 pub enum fraktor_stream_kernel::kernel::io::Truncation	stream-compression-stage
@@ -1774,7 +1774,7 @@ pub enum fraktor_stream_kernel_domain::file_io::DispatcherSelection	data-value
 pub enum fraktor_stream_kernel_domain::framing::LengthFieldDecision	data-value
 pub enum fraktor_stream_kernel_domain::framing::OuterByteClass	data-value
 pub enum fraktor_stream_kernel_domain::graph_ops::BidiTermination	stream-bidi-termination-decision
-pub enum fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus	stream-graph-build-status
 pub enum fraktor_stream_kernel_domain::graph_ops::GraphWiringError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::InterleaveConfigError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::graph_ops::OrElseInput	stream-or-else-input-decision
@@ -1786,7 +1786,7 @@ pub enum fraktor_stream_kernel_domain::lifecycle::CancellationStrategyKind	gap-s
 pub enum fraktor_stream_kernel_domain::lifecycle::IteratorCompletion	stream-iterator-completion
 pub enum fraktor_stream_kernel_domain::lifecycle::StageOutcome	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::port::PortEvent	gap-stream-domain
-pub enum fraktor_stream_kernel_domain::port::PortPhase	gap-stream-domain
+pub enum fraktor_stream_kernel_domain::port::PortPhase	stream-port-protocol
 pub enum fraktor_stream_kernel_domain::port::PortProtocolError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::RecoverBudgetError	gap-stream-domain
 pub enum fraktor_stream_kernel_domain::supervision::SupervisionDirective	gap-stream-domain
@@ -1817,7 +1817,7 @@ pub enum fraktor_testkit::metrics_kit::MetricsError	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::MetricsReporterKind	gap-testkit-state
 pub enum fraktor_testkit::test_kit::AutoPilotControl	gap-testkit-state
 pub enum fraktor_testkit_typed::FishingOutcome	gap-testkit-state
-pub enum fraktor_testkit_typed::behavior_test_kit::effect::Effect<T: 'static>	behavior-test-kit-effects-pending
+pub enum fraktor_testkit_typed::behavior_test_kit::effect::Effect<T: 'static>	behavior-test-kit-recorded-effects
 pub fn fraktor_actor::adaptor::ChannelBoundary::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::SpawnedActorSystem::when_terminated(&self) -> TerminationFuture	gap-host-sync
 pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
@@ -3545,9 +3545,9 @@ pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-adapter-ops-pending
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-classic-watch
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
@@ -3804,7 +3804,7 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-actor-context-pending
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	nested-failure
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::timer_scheduler_erased(&mut self, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
@@ -4311,14 +4311,14 @@ pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_super
 pub fn fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor::new(initial_uid: Option<i32>, refuse_uid: Option<i32>, config: SupervisorConfig) -> Result<(Self, Vec<DeliveryEffect>), Box<HopelessAssociationError>>	remote-reliable-delivery
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::new(address: Address, path: impl Into<String>, uid: u64) -> Self	data-value
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId::path(&self) -> &str	stored-value
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::handle_unknown_host(&mut self, address: &Address) -> Vec<DeathWatchEvent>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::heartbeat_tick(&mut self) -> Vec<WatcherEffect>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::reap_unreachable(&mut self) -> Vec<DeathWatchEvent>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::reap_unreachable(&mut self) -> Vec<DeathWatchEvent>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_actor_identity(&mut self, from: &Address, correlation_id: &str, actor_ref: Option<RemoteActorRefId>) -> Option<DeathWatchEvent>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::send_identify(&mut self, target: &RemoteActorRefId, correlation_id: impl Into<String>)	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool) -> Vec<DeathWatchEvent>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::unwatch(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch::watch(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> Vec<WatcherEffect>	remote-watcher-pending
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::deferred_command_count(&self) -> usize	remote-watcher-runtime
@@ -4328,13 +4328,13 @@ pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::heartbeat_t
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::node_state(&self, address: &Address) -> WatchedNodeState	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::quarantine_node(&mut self, address: &Address)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_node_unreachable(&mut self, address: &Address, known_uid: Option<u64>) -> Option<(UnreachableDecision, Vec<WatcherEffect>)>	remote-watcher-runtime
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_unreachable(&mut self) -> Vec<WatcherEffect>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::reap_unreachable(&mut self) -> Vec<WatcherEffect>	remote-death-watch
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::receive_heartbeat_rsp(&mut self, from: &Address, uid: u64) -> Vec<WatcherEffect>	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::recover_reachable(&mut self, address: &Address) -> Option<RecoveryDecision>	remote-watcher-runtime
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stats(&self) -> WatcherStats	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::stop(&mut self)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::terminated(&mut self, watchee: &RemoteActorRefId, existence_confirmed: bool, address_terminated: bool) -> Vec<WatcherEffect>	remote-watcher-pending
-pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-watcher-pending
+pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::trigger_first_heartbeat(&mut self, address: &Address) -> bool	remote-death-watch
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::unwatch_remote(&mut self, watchee: &RemoteActorRefId, watcher: &RemoteActorRefId) -> (ReentrancyDecision, bool, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher::watch_remote(&mut self, watchee: RemoteActorRefId, watcher: RemoteActorRefId) -> (ReentrancyDecision, Vec<WatcherEffect>)	remote-watcher-runtime
 pub fn fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown::on_association_stream_completed(&mut self, peer_uid: u64, queue_index: u8)	remote-idle-shutdown
@@ -4558,7 +4558,7 @@ pub fn fraktor_stream_kernel::async_time::timers::InitialTimeoutStage::build_sta
 pub fn fraktor_stream_kernel::async_time::timers::KeepAliveStage::build_stage_logic(&self, stage_id: usize, in_conn: usize, out_conn: usize, registry: &StageTimerRegistry) -> StageLogic	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::timers::KeepAliveStage::new(timeout: Duration, inject: impl Fn() -> T + Send + Sync + 'static) -> Self	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::message(&self) -> &str	stored-value
-pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::new(kind: StreamTimeoutKind, timeout: Duration) -> Self	stream-timers-timeout-pending
+pub fn fraktor_stream_kernel::async_time::timers::StreamTimeoutError::new(kind: StreamTimeoutKind, timeout: Duration) -> Self	stream-timeout-error
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new<A: Any + PartialEq + Send + Sync>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self	stream-actor-ref-sink
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSink::new_with_ack_type<A, B>(target: ActorRef, message_adapter: impl Fn(&ActorRef, T) -> Message + Send + Sync + 'static, on_init_message: impl Fn(&ActorRef) -> Message + Send + Sync + 'static, ack: Option<A>, on_complete_message: Message, on_failure_message: impl Fn(StreamError) -> Message + Send + Sync + 'static) -> Self where A: Any + PartialEq + PartialEq<B> + Send + Sync, B: Any + Send + Sync	stream-actor-ref-sink-selected-ack
 pub fn fraktor_stream_kernel::kernel::actor_interop::ActorRefBackpressureSource::create_logic(&self, out_conn: usize, inherited: &Attributes, supervisor: &StreamSupervisor) -> Result<(StageLogic, ActorRef), StreamError>	stream-blueprint-reuse
@@ -5058,11 +5058,11 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_complete
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::is_suspended(&self) -> bool	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::new(stages: Vec<StageLogic>, connections: Vec<Connection>) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::pending_cancellation_timers(&self) -> Vec<(usize, InletId)>	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::port_state(&self, conn_id: usize) -> PortState	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::port_state(&self, conn_id: usize) -> PortState	stream-port-protocol
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::run_async_inputs(&mut self, input_limit: usize, event_limit: usize) -> usize	stream-async-callback
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::set_push_instrumentation_hook(&mut self, hook: impl FnMut(usize) + Send + 'static)	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::stage(&self, stage_id: usize) -> &StageLogic	gap-stream-runtime
-pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::to_snapshot(&self) -> RunningInterpreterSnapshot	gap-stream-runtime
+pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::to_snapshot(&self) -> RunningInterpreterSnapshot	stream-connection-snapshot
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::try_abort(&mut self, error: StreamError)	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_chase_limit(mut self, limit: u32) -> Self	gap-stream-runtime
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_fuzzing_seed(mut self, seed: u64) -> Self	gap-stream-runtime
@@ -5996,17 +5996,17 @@ pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::expected<U: 
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::message_ref<U: 'static>(&self) -> Option<&U>	behavior-test-kit-effect-equality
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::Scheduled::target(&self) -> &ActorRef<Infallible>	behavior-test-kit-effect-equality
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::delay(&self) -> Duration	behavior-test-kit-effects-pending
-pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::key(&self) -> &TimerKey	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::key(&self) -> &TimerKey	behavior-test-kit-recorded-effects
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::mode(&self) -> TimerMode	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::msg(&self) -> &T	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::msg_as<U: 'static>(&self) -> Option<&U>	behavior-test-kit-effects-pending
-pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::overriding(&self) -> bool	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::overriding(&self) -> bool	behavior-test-kit-recorded-effects
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled::send(&self)	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased::expected<U: PartialEq + Send + 'static>(target: &ActorRef<Infallible>, message: U) -> Self	behavior-test-kit-effect-equality
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased::target(&self) -> &ActorRef<Infallible>	behavior-test-kit-effect-equality
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased::with_message<U: 'static, R>(&self, f: impl FnOnce(&U) -> R) -> Option<R>	behavior-test-kit-effect-equality
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::behavior(&self) -> &ChildBehavior	behavior-test-kit-effects-pending
-pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::child_name(&self) -> &str	behavior-test-kit-effects-pending
+pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::child_name(&self) -> &str	behavior-test-kit-recorded-effects
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::child_ref(&self) -> Option<&ActorRef<Infallible>>	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::new<U: Send + 'static>(behavior: Behavior<U>, child_name: &str) -> Self	behavior-test-kit-effects-pending
 pub fn fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned::props(&self) -> &Props	typed-spawn-props
@@ -6990,17 +6990,17 @@ pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervis
 pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_limit: usize	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig::sys_resend_timeout_ms: u64	remote-reliable-delivery
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::ActorIdentity { correlation_id: String, actor_ref: Option<RemoteActorRefId> }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::DetectedUnreachable { address: Address }	remote-death-watch
+pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Quarantine { address: Address, uid: u64 }	remote-death-watch
+pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::QuarantineIgnoredUnknownUid { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::DeathWatchEvent::Terminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Unwatch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatchCommand::Watch { watchee: RemoteActorRefId, watcher: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::NotifyTerminated { watcher: RemoteActorRefId, watchee: RemoteActorRefId, existence_confirmed: bool, address_terminated: bool }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::PublishAddressTerminated { address: Address }	remote-death-watch
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::Quarantine { address: Address, uid: Option<u64>, harmless: bool }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ReWatch { watchee: RemoteActorRefId }	remote-watcher-pending
-pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-watcher-pending
+pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::ScheduleExpectedFirstHeartbeat { address: Address }	remote-death-watch
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendHeartbeat { address: Address }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendUnwatch { watchee: RemoteActorRefId }	remote-watcher-pending
 pub fraktor_remote_kernel::kernel::remote_watcher::WatcherEffect::SendWatch { watchee: RemoteActorRefId }	remote-watcher-pending
@@ -7156,10 +7156,10 @@ pub fraktor_stream_kernel::kernel::hub::HubPoll::Completed	stream-hub
 pub fraktor_stream_kernel::kernel::hub::HubPoll::Element(T)	stream-hub
 pub fraktor_stream_kernel::kernel::hub::HubPoll::Empty	stream-hub
 pub fraktor_stream_kernel::kernel::hub::HubPoll::Failed(StreamError)	stream-hub
-pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::Closed	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPull	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPush	gap-stream-runtime
-pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::connections: Vec<(String, String, ConnectionSnapshotState)>	gap-stream-runtime
+pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::Closed	stream-connection-snapshot
+pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPull	stream-connection-snapshot
+pub fraktor_stream_kernel::kernel::interpreter::ConnectionSnapshotState::ShouldPush	stream-connection-snapshot
+pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::connections: Vec<(String, String, ConnectionSnapshotState)>	stream-connection-snapshot
 pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::is_suspended: bool	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::running_stages: usize	gap-stream-runtime
 pub fraktor_stream_kernel::kernel::interpreter::RunningInterpreterSnapshot::stage_labels: Vec<String>	gap-stream-runtime
@@ -7414,9 +7414,9 @@ pub fraktor_stream_kernel_domain::graph_ops::ConcatCursor::active: u32	gap-strea
 pub fraktor_stream_kernel_domain::graph_ops::ConcatCursor::input_ports: u32	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::eager_complete: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::FanInUpstreams::running: u32	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Building	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Built	gap-stream-domain
-pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Rejected	gap-stream-domain
+pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Building	stream-graph-build-status
+pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Built	stream-graph-build-status
+pub fraktor_stream_kernel_domain::graph_ops::GraphBuildStatus::Rejected	stream-graph-build-status
 pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::AlreadyWired	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::BuilderRejected	gap-stream-domain
 pub fraktor_stream_kernel_domain::graph_ops::GraphWiringError::ForeignMatValue	stream-actor-ref-backpressure-source
@@ -7479,10 +7479,10 @@ pub fraktor_stream_kernel_domain::port::PortEvent::NoEvent	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Pull	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Push	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::PushThenClose	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::InReady	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::OutReady	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::Pulling	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortPhase::Pushing	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::PortPhase::InReady	stream-port-protocol
+pub fraktor_stream_kernel_domain::port::PortPhase::OutReady	stream-port-protocol
+pub fraktor_stream_kernel_domain::port::PortPhase::Pulling	stream-port-protocol
+pub fraktor_stream_kernel_domain::port::PortPhase::Pushing	stream-port-protocol
 pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPullClosedPort	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPullTwice	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPushClosedPort	gap-stream-domain
@@ -7490,7 +7490,7 @@ pub fraktor_stream_kernel_domain::port::PortProtocolError::CannotPushWithoutPull
 pub fraktor_stream_kernel_domain::port::PortState::in_closed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::in_failed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::out_closed: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	stream-port-protocol
 pub fraktor_stream_kernel_domain::port::PortTransition::closed_port: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortTransition::enqueue: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortTransition::state: PortState	gap-stream-domain
@@ -7557,13 +7557,13 @@ pub fraktor_stream_port::tls::TlsEngineResult::bytes_consumed: usize	stream-io-t
 pub fraktor_stream_port::tls::TlsEngineResult::bytes_produced: usize	stream-io-tls
 pub fraktor_stream_port::tls::TlsEngineResult::handshake_status: TlsHandshakeStatus	stream-io-tls
 pub fraktor_stream_port::tls::TlsEngineResult::status: TlsEngineStatus	stream-io-tls
-pub fraktor_stream_port::tls::TlsEngineStatus::BufferOverflow	stream-tls-port
-pub fraktor_stream_port::tls::TlsEngineStatus::BufferUnderflow	stream-tls-port
+pub fraktor_stream_port::tls::TlsEngineStatus::BufferOverflow	stream-io-tls
+pub fraktor_stream_port::tls::TlsEngineStatus::BufferUnderflow	stream-io-tls
 pub fraktor_stream_port::tls::TlsEngineStatus::Closed	stream-io-tls
 pub fraktor_stream_port::tls::TlsEngineStatus::Ok	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::Finished	stream-io-tls
-pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedTask	stream-tls-port
-pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedUnwrap	stream-tls-port
+pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedTask	stream-io-tls
+pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedUnwrap	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedWrap	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NotHandshaking	stream-io-tls
 pub fraktor_stream_port::zstd::ZstdCompressProgress::consumed: usize	data-value
@@ -7628,16 +7628,16 @@ pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::MessageAdapter(Mes
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::NoEffects	behavior-test-kit-effects-pending
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::ReceiveTimeoutCancelled	typed-receive-timeout-effect-test-harness
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::ReceiveTimeoutSet(ReceiveTimeoutSet<T>)	typed-receive-timeout-effect-test-harness
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Scheduled(Scheduled)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Spawned(Spawned)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Scheduled(Scheduled)	behavior-test-kit-recorded-effects
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Spawned(Spawned)	behavior-test-kit-recorded-effects
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAdapter(SpawnedAdapter)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAnonymous(SpawnedAnonymous)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAnonymous(SpawnedAnonymous)	behavior-test-kit-recorded-effects
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::SpawnedAnonymousAdapter(SpawnedAnonymousAdapter)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Stopped(String)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::TimerCancelled(TimerKey)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::TimerScheduled(TimerScheduled<T>)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Unwatched(ActorRef<Infallible>)	behavior-test-kit-effects-pending
-pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Watched(ActorRef<Infallible>)	behavior-test-kit-effects-pending
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Stopped(String)	behavior-test-kit-recorded-effects
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::TimerCancelled(TimerKey)	behavior-test-kit-recorded-effects
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::TimerScheduled(TimerScheduled<T>)	behavior-test-kit-recorded-effects
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Unwatched(ActorRef<Infallible>)	behavior-test-kit-recorded-effects
+pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::Watched(ActorRef<Infallible>)	behavior-test-kit-recorded-effects
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::WatchedWith(ActorRef<Infallible>, T)	behavior-test-kit-effects-pending
 pub fraktor_testkit_typed::behavior_test_kit::effect::Effect::WatchedWithErased(WatchedWithErased)	behavior-test-kit-effects-pending
 pub macro fraktor_actor_kernel::library_extension!	gap-data-types
@@ -8435,7 +8435,7 @@ pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_s
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::ReliableDeliverySupervisor	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::reliable_delivery::reliable_delivery_supervisor::SupervisorConfig	remote-reliable-delivery
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteActorRefId	data-value
-pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-watcher-pending
+pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteDeathWatch<F, D>	remote-death-watch
 pub struct fraktor_remote_kernel::kernel::remote_watcher::RemoteWatcher<F, D>	remote-watcher-runtime
 pub struct fraktor_remote_kernel::kernel::remote_watcher::WatcherStats	data-value
 pub struct fraktor_remote_kernel::kernel::shutdown::ArteryTransportShutdown	remote-idle-shutdown
@@ -8883,13 +8883,13 @@ pub struct fraktor_testkit_typed::behavior_test_kit::effect::AskInitiated<T: 'st
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::MessageAdapter<T: 'static>	behavior-test-kit-effects-pending
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::ReceiveTimeoutSet<T: 'static>	typed-receive-timeout-effect-test-harness
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::Scheduled	behavior-test-kit-effect-equality
-pub struct fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled<T: 'static>	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::TimerScheduled<T: 'static>	behavior-test-kit-recorded-effects
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::WatchedWithErased	behavior-test-kit-effect-equality
-pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::Spawned	behavior-test-kit-recorded-effects
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAdapter	behavior-test-kit-effects-pending
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymous	behavior-test-kit-effects-pending
 pub struct fraktor_testkit_typed::behavior_test_kit::effect::spawned::SpawnedAnonymousAdapter	behavior-test-kit-effects-pending
-pub struct fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext<T: 'static>	behavior-test-kit-effects-pending
+pub struct fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext<T: 'static>	behavior-test-kit-recorded-effects
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingEvent	gap-testkit-state
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingTestKit	gap-testkit-state
 pub struct fraktor_testkit_typed::test_probe::TestProbe<M: 'static>	gap-testkit-state
