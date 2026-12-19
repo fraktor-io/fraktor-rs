@@ -25,6 +25,7 @@ mod quint_net;
 mod quint_shards;
 mod scope_select;
 mod script_tree;
+mod spec_kind;
 mod trace_read;
 mod veil;
 mod workflow_route;
@@ -142,6 +143,13 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("veil")) {
     veil::execute(&args[1..]);
+    return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("spec-kind")) {
+    if let Err(e) = spec_kind::execute(&args[1..]) {
+      eprintln!("{e}");
+      process::exit(1);
+    }
     return Some(());
   }
   if matches!(args.first().map(String::as_str), Some("crate-boundary")) {
