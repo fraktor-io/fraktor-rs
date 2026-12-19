@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// Which required step runs one integration test target of the xtask package (#1805).
+// Which required step runs one test target of a member of the tools/xtask workspace (#1805).
 module xtask_tests {
   // The facts `xtask xtask-tests` reads about one target, matching workflows_domain::XtaskTestTarget:
   // `root` is whether the root package workflow-verify runs the same file as a [[test]],
-  // `named` is whether the Workflow replays step selects the target under -p xtask, and
+  // `named` is whether a cargo test line of the Workflow replays step, resolved, runs the target, and
   // `elsewhere` is whether the command contract::XTASK_TESTS_ELSEWHERE lists for it is in its file.
   type Target = { root: bool, named: bool, elsewhere: bool }
 

@@ -634,9 +634,10 @@ cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
 PATH="$repo_root/node_modules/.bin:$PATH" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
-cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p fsm-timer-scan-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p trace-read-domain -p veil-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
 # The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).
