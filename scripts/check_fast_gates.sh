@@ -144,6 +144,7 @@ if selected python; then
     queue_task "python" "$test" uv run --with pyyaml python3 "$test"
   done <<< "$python_tests"
   queue_task "python" "scripts/mbt_registry.py" uv run python3 scripts/mbt_registry.py check
+  queue_task "python" "scripts/check_mbt_gate.py (every layer)" uv run python3 scripts/check_mbt_gate.py
   queue_task "python" "scripts/check_mbt_gate.py" uv run python3 scripts/check_mbt_gate.py --io-adaptor
   queue_task "python" "scripts/quint_lean_inventory.py" \
     uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
