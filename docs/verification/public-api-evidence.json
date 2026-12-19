@@ -2767,10 +2767,6 @@
     ],
     "scope": "StdBlockingByteSource construction, interrupted and short reads, permission errors, recovery, EOF and idempotent close."
   },
-  "stream-io-std-boundary": {
-    "exclude": "pending-issue:#79",
-    "reason": "The file and converter replays use in-memory ports. Standard file opening, seeking, partial reads and writes and error conversion need adaptor coverage."
-  },
   "stream-std-file-channel-opener": {
     "mbt": [
       "stream-std-file-channel-opener"
