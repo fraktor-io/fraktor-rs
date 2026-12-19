@@ -241,9 +241,6 @@ class SelectRustScopeTest(unittest.TestCase):
             calls = cargo_log.read_text(encoding="utf-8").splitlines()
             self.assertTrue(any("clippy" in line and "-p fraktor-examples" in line for line in calls), calls)
             self.assertIn("cargo test -j 2 --locked --manifest-path tools/syn-check/Cargo.toml", calls)
-            syn_calls = [line for line in calls if "tools/syn-check/Cargo.toml" in line and "--format text" in line]
-            self.assertEqual(len(syn_calls), 1, syn_calls)
-            self.assertTrue(syn_calls[0].endswith("--format text crates/fraktor-actor-kernel examples"), syn_calls)
 
     @staticmethod
     def _write_exec(path: Path, text: str) -> None:

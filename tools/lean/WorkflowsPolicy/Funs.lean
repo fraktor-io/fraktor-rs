@@ -46,7 +46,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 39:0-48:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Source: 'workflows-domain/src/lib.rs', lines 75:0-80:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 83:0-85:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 110:0-122:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-154:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -369,5 +369,35 @@ def routing.route
     | routing.Event.Push => ok routing.Runner.LeanPool
     | routing.Event.Schedule => ok routing.Runner.LeanPool
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
+
+/-- [workflows_domain::syn_scan::syn_scan_fault]:
+    Source: 'workflows-domain/src/syn_scan.rs', lines 19:0-28:1
+    Visibility: public -/
+def syn_scan.syn_scan_fault
+  (one : Bool) (all_rules : Bool) (options : Bool) (paths : Bool)
+  (status : Bool) :
+  Result (Option syn_scan.SynScanFault)
+  := do
+  massert ((¬ one) || ((¬ all_rules) || ((¬ options) || ((¬ paths) || ((¬
+    status) || one)))))
+  massert ((¬ one) || ((¬ all_rules) || ((¬ options) || ((¬ paths) || ((¬
+    status) || all_rules)))))
+  if one
+  then
+    if all_rules
+    then
+      if options
+      then
+        if paths
+        then
+          if status
+          then massert options
+               massert paths
+               ok none
+          else ok (some syn_scan.SynScanFault.Status)
+        else ok (some syn_scan.SynScanFault.Paths)
+      else ok (some syn_scan.SynScanFault.Options)
+    else ok (some syn_scan.SynScanFault.Rules)
+  else ok (some syn_scan.SynScanFault.Count)
 
 end workflows_domain
