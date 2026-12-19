@@ -2,7 +2,8 @@
 //! Which built-in expression macros a crate may replace, read from every Rust file of the crate
 //! without resolving any name (#1435).
 use std::{
-  collections::BTreeSet,
+  cell::{OnceCell, RefCell},
+  collections::{BTreeMap, BTreeSet},
   fs,
   path::{Path, PathBuf},
 };
@@ -21,34 +22,62 @@ fn key(ident: &Ident) -> String {
 
 const STANDARD: [&str; 3] = ["std", "core", "alloc"];
 
-/// The built-in expression macros that some item of the crate defines or imports under the same
-/// name. Where it lies and whether it reaches the test does not matter.
+thread_local! {
+  /// Each package is read at most once per run, however many registrations share it.
+  static SCANNED: RefCell<BTreeMap<PathBuf, Scanned>> = RefCell::default();
+}
+
+/// The packages of a registration, read only when the imported route first asks whether one of the
+/// built-in expression macros is replaced. A route that meets no such macro call reads no file.
 #[derive(Default)]
 pub(super) struct Replaced {
+  packages: BTreeSet<PathBuf>,
+  scanned:  OnceCell<Scanned>,
+}
+
+impl Replaced {
+  /// The packages that hold `dirs`, without reading them yet.
+  pub(super) fn lazy(dirs: &[&Path]) -> Self {
+    Self { packages: dirs.iter().filter_map(|dir| package(dir)).collect(), scanned: OnceCell::new() }
+  }
+
+  pub(super) fn contains(&self, name: &str) -> bool {
+    let scanned = self.scanned.get_or_init(|| {
+      let mut all = Scanned::default();
+      for package in &self.packages {
+        let one = SCANNED.with(|cache| {
+          cache
+            .borrow_mut()
+            .entry(package.clone())
+            .or_insert_with(|| {
+              let mut one = Scanned::default();
+              one.walk(package);
+              one
+            })
+            .clone()
+        });
+        all.names.extend(one.names);
+        all.all |= one.all;
+      }
+      all
+    });
+    scanned.all || scanned.names.contains(name)
+  }
+}
+
+/// The built-in expression macros that some item of the crate defines or imports under the same
+/// name. Where it lies and whether it reaches the test does not matter.
+#[derive(Clone, Default)]
+struct Scanned {
   names: BTreeSet<String>,
   /// A `#[macro_use] extern crate` of another crate, or a file the scan cannot read, may replace
   /// every one of them.
   all:   bool,
 }
 
-impl Replaced {
-  pub(super) fn contains(&self, name: &str) -> bool {
-    self.all || self.names.contains(name)
-  }
-
-  /// Reads every Rust file of the packages that hold `dirs`, leaving out `target` and nested
+impl Scanned {
+  /// Reads every Rust file under `dir`, leaving out `target`, hidden directories and nested
   /// packages.
-  pub(super) fn scan(dirs: &[&Path]) -> Self {
-    let mut replaced = Self::default();
-    let mut packages = BTreeSet::new();
-    for package in dirs.iter().filter_map(|dir| package(dir)) {
-      if packages.insert(package.clone()) {
-        replaced.walk(&package);
-      }
-    }
-    replaced
-  }
-
   fn walk(&mut self, dir: &Path) {
     let Ok(entries) = fs::read_dir(dir) else {
       self.all = true;
@@ -110,7 +139,7 @@ impl Replaced {
   }
 }
 
-impl Visit<'_> for Replaced {
+impl Visit<'_> for Scanned {
   fn visit_item_macro(&mut self, item: &ItemMacro) {
     if let Some(name) = item.ident.as_ref().filter(|_| item.mac.path.is_ident("macro_rules")).map(key) {
       if EXPRESSION_MACROS.contains(&name.as_str()) {

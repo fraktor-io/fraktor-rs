@@ -40,9 +40,10 @@ pub(super) fn readable(stmt: &Stmt, macros: &Macros, replaced: &Replaced) -> boo
     | Stmt::Local(_) | Stmt::Expr(..) => true,
     | Stmt::Macro(m) => m.mac.path.segments.last().is_some_and(|s| {
       let name = s.ident.to_string();
+      // The crate is read last, and only for a built-in name the file binds as built-in.
       EXPRESSION_MACROS.contains(&name.as_str())
-        && !replaced.contains(&name)
         && builtin_macro(macros.binding(&m.mac.path))
+        && !replaced.contains(&name)
     }),
     | Stmt::Item(item) => match item {
       | Item::Fn(_)

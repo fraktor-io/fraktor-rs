@@ -93,7 +93,7 @@ impl Entry {
     if self.mode == "quint-connect" && strict.run_test && !strict.runner_configs.is_empty() {
       let manifest = self.manifest.as_ref().map(|p| root.join(p));
       let dirs: Vec<&Path> = source.parent().into_iter().chain(manifest.as_deref().and_then(Path::parent)).collect();
-      strict.replaced = Replaced::scan(&dirs);
+      strict.replaced = Replaced::lazy(&dirs);
     }
     match self.mode.as_str() {
       | "fixture" => {
