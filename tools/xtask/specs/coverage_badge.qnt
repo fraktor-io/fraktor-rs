@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The coverage badge pipeline (#1134): verified llvm.info -> coverage.json.
 module coverage_badge {
   // kind: how the llvm.info input is shaped.

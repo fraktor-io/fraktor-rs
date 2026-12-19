@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Deadline arithmetic shared by the public wheel and the Executor (#587).
 // The short FixedRate row models one timer before and after polling (#588).

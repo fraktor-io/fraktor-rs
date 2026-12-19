@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Delays are whole scheduler ticks. Only the boundary scenarios are modelled
 // here. fsm_timing covers the interleavings and the timer mark generations.

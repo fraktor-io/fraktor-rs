@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Clean-room boundary specification for `fraktor-actor-adaptor-tokio` wait
 // (`crates/fraktor-actor-adaptor-tokio/src/wait.rs`: `block_until`, `deadline_after`).
 //

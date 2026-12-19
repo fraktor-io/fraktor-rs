@@ -9,7 +9,7 @@ use std::{
 
 use serde_json::Value;
 use workflows_domain::{
-  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner,
+  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
 };
 
 // The CI workflow replay package and xtask both run this test.
@@ -40,7 +40,7 @@ struct Divergence {
   actual:   String,
 }
 
-const FIELDS: [&str; 7] = ["event", "draft", "origin", "phase", "dispatch", "os", "job"];
+const FIELDS: [&str; 8] = ["event", "draft", "origin", "phase", "dispatch", "os", "hourly", "job"];
 
 fn pick<T: Copy>(names: &[(&str, T)], value: &Value) -> T {
   let value = value.as_str().unwrap();
@@ -68,6 +68,7 @@ fn decide(state: &Value) -> &'static str {
       phase:    pick(&[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)], &run["phase"]),
       dispatch: pick(&[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)], &run["dispatch"]),
       os:       pick(&[("linux", Os::Linux), ("macos", Os::Macos)], &run["os"]),
+      hourly:   pick(&[("none", Hourly::Absent), ("trusted", Hourly::Trusted)], &run["hourly"]),
     },
     pick(
       &[
@@ -97,7 +98,7 @@ fn decide(state: &Value) -> &'static str {
 fn replay() -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 117);
+  assert_eq!(states.len(), 126);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["runner"].as_str().unwrap();
@@ -173,6 +174,50 @@ fn trace_runner(draft: &str, origin: &str, job: &str) -> String {
   state["runner"].as_str().unwrap().to_owned()
 }
 
+/// The runner the Quint trace expects for a heavy job of the manual run with this `hourly`.
+fn trace_dispatch_runner(hourly: &str) -> String {
+  let trace: Value = serde_json::from_str(include_str!("data/workflow_routing.json")).unwrap();
+  let state = trace["states"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|state| {
+      let run = &state["current"];
+      run["event"] == "workflow_dispatch" && run["hourly"] == hourly && run["job"] == "heavy"
+    })
+    .unwrap_or_else(|| panic!("no trace state for a {hourly} dispatch"));
+  state["runner"].as_str().unwrap().to_owned()
+}
+
+// A person can set `inputs.hourly` on main, so the route also asks who started the run.
+#[test]
+fn rejects_an_hourly_route_that_trusts_any_actor() {
+  assert_eq!(trace_dispatch_runner("none"), "ubuntu-latest", "an untrusted dispatch stays hosted in the model");
+  assert_eq!(trace_dispatch_runner("trusted"), "fraktor-pr", "the trusted hourly dispatch takes the pool in the model");
+  let actor_guard = " && github.triggering_actor == 'github-actions[bot]'";
+  assert_eq!(
+    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(actor_guard, "", 1)),
+    (
+      Some(1),
+      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+    ),
+  );
+}
+
+// GitHub Actions can dispatch a branch, so the route also asks for main.
+#[test]
+fn rejects_an_hourly_route_that_trusts_any_ref() {
+  assert_eq!(trace_dispatch_runner("none"), "ubuntu-latest", "an untrusted dispatch stays hosted in the model");
+  let ref_guard = " && github.ref == 'refs/heads/main'";
+  assert_eq!(
+    reject("ci.yml", "check-tests", |runs_on| runs_on.replacen(ref_guard, "", 1)),
+    (
+      Some(1),
+      "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)".to_owned()
+    ),
+  );
+}
+
 #[test]
 fn rejects_a_fork_routed_to_the_pool() {
   assert_eq!(trace_runner("ready", "fork", "fast-gates"), "ubuntu-latest", "a fork stays hosted in the model");
@@ -241,7 +286,9 @@ fn runs() -> Vec<Run> {
         for phase in [Phase::BeforeReady, Phase::AfterReady] {
           for dispatch in [DispatchRunner::Hosted, DispatchRunner::Pool] {
             for os in [Os::Linux, Os::Macos] {
-              all.push(Run { event, draft, origin, phase, dispatch, os });
+              for hourly in [Hourly::Absent, Hourly::Trusted] {
+                all.push(Run { event, draft, origin, phase, dispatch, os, hourly });
+              }
             }
           }
         }
@@ -287,6 +334,7 @@ fn routes_keep_forks_drafts_and_light_jobs_hosted_and_send_ready_heavy_jobs_to_t
     phase:    Phase::AfterReady,
     dispatch: DispatchRunner::Hosted,
     os:       Os::Macos,
+    hourly:   Hourly::Absent,
   };
   assert_eq!(route(ready, Job::HostLink), Runner::MatrixOs);
 }

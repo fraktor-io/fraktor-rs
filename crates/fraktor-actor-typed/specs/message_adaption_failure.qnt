@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The failure to adapt a message (#2316), modeling the contract of Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/adapter/ActorAdapter.scala:202-222`
 //   (`withSafelyAdapted`: a failing adapter function is handed to the

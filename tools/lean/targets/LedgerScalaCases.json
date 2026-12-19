@@ -3,7 +3,8 @@
     "tools/xtask/ledger-scala-cases-domain/src/*",
     "tools/xtask/xtask/src/ledger_scala_cases.rs",
     "tools/xtask/specs/ledger_scala_cases_declarations.qnt",
-    "tools/xtask/specs/ledger_scala_cases_lines.qnt"
+    "tools/xtask/specs/ledger_scala_cases_lines.qnt",
+    "tools/xtask/specs/ledger_scala_cases_read.qnt"
   ],
   "lean_paths": [
     "tools/lean/LedgerScalaCases.lean",
@@ -12,7 +13,7 @@
   "axioms_file": "LedgerScalaCases/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/ledger-scala-cases-domain",
-    "start_from": "crate::bound::within_bound,crate::decision::line_unread,crate::decision::Sites::of",
+    "start_from": "crate::bound::within_bound,crate::decision::line_unread,crate::decision::file_outcome,crate::decision::Sites::of",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "LedgerScalaCases.llbc",

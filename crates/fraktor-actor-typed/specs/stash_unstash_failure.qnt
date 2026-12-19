@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Which behavior a typed actor sends PostStop or PreRestart to when it fails
 // while a stash hands its behavior the messages it unstashes (#1713, #1906).
 //

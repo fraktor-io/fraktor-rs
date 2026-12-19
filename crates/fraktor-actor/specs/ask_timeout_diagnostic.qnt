@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Ask timeout diagnostic fields (target path, timeout duration in milliseconds,
 // and sent message type) per Apache Pekko v2.0.0 AskSupport.scala:712-737 and
 // AskSpec.scala:94-126.

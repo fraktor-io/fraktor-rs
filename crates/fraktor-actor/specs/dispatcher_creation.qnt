@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: impl
 // SPDX-License-Identifier: Apache-2.0
 //
 // Making a thread pool dispatcher's executor while other callers ask for it

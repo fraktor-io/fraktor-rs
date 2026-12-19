@@ -1,0 +1,13 @@
+category: Environment difference (Rust ownership and sans-IO delivery)
+topic: How the decoded message reaches the inbound recipient
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:684-694'
+current_behavior: >-
+  Pekko attaches the decoded message to an envelope and pushes it downstream.
+  InboundConnection invokes the recipient synchronously with the owned message
+  and a borrow of the original wire envelope. A compressed header keeps its index.
+  Only the serializer needs the resolved manifest. The borrow ends before the
+  decoder releases the frame, so the recipient can keep the message without
+  retaining the frame.
+issue: '#1471'
+resolution_plan: Keep the borrowed envelope and owned message separate to enforce their different lifetimes.
+status: —

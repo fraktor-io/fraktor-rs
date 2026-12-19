@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain"]
 resolver = "2"
 
 [package]
@@ -33,6 +33,10 @@ name = "ledger_scala_cases_mbt"
 path = "xtask/tests/ledger_scala_cases_mbt.rs"
 
 [[test]]
+name = "veil_registration_mbt"
+path = "xtask/tests/veil_registration_mbt.rs"
+
+[[test]]
 name = "workflow_routing_mbt"
 path = "xtask/tests/workflow_routing_mbt.rs"
 
@@ -45,6 +49,10 @@ name = "lean_layer1_mbt"
 path = "xtask/tests/lean_layer1_mbt.rs"
 
 [[test]]
+name = "ledger_scala_cases_read_mbt"
+path = "xtask/tests/ledger_scala_cases_read_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -55,6 +63,7 @@ path = "src/bin/loc_badges.rs"
 [dependencies]
 coverage-badge-domain = { path = "coverage-badge-domain" }
 loc-badges-domain = { path = "loc-badges-domain" }
+quint-pr-specs-domain = { path = "quint-pr-specs-domain" }
 serde_json = "1"
 
 [dev-dependencies]
@@ -68,4 +77,5 @@ md-links-domain = { path = "md-links-domain" }
 lean-layer1-domain = { path = "lean-layer1-domain" }
 quint-shards-domain = { path = "../quint-shards-domain" }
 tempfile = "3"
+veil-domain = { path = "veil-domain" }
 workflows-domain = { path = "workflows-domain" }

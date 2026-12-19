@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Pekko v2.0.0: Scheduler.scala:30-76,105-137, SchedulerAdapter.scala:29-73,
 // scaladsl/adapter/package.scala:179-195, ActorSystemAdapter.scala:111 and

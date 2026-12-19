@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the blocking stream converters: the InputStream
 // sink adapter (asInputStream), the OutputStream source adapter (asOutputStream), the
 // InputStream source (fromInputStream) and the OutputStream sink (fromOutputStream)
@@ -14,6 +15,7 @@
 //   (1) a chunk polled into the adapter and only partly read is acknowledged after it is consumed,
 //   (2) a stage dropped while the reader or writer still waits wakes it with an error (no hang),
 //   (3) an acknowledgement callback arriving while a pull is outstanding does not pull twice.
+// spec-kind: interface
 module io_stream_converters {
   pure val MAX_BUFFER = 2
   pure val CAPACITY = MAX_BUFFER + 2
@@ -25,7 +27,7 @@ module io_stream_converters {
   pure def readArgsValid(arrayLength: int, begin: int, readLength: int): bool =
     arrayLength > 0 and begin >= 0 and readLength >= 0 and begin + readLength <= arrayLength
 
-  // queue terminal marker: 0 = none, 1 = Finished, 2 = Failed
+  // queue terminal marker: 0 = none, 1 = Finished, 2 = Failed, 3 = Failed before start
   type ConvertersState = {
     queued: int,
     marker: int,
@@ -60,13 +62,25 @@ module io_stream_converters {
 
   var st: ConvertersState
 
-  action init: bool = st' = {
+  pure val initialState: ConvertersState = {
     queued: 0, marker: 0, pulled: true, pullsOutstanding: 1, detached: false, partlyRead: false,
     acksSent: 0, pendingAcks: 0, initPending: true, chunksTaken: 0, chunksDropped: 0, stageAlive: true, completionSignalled: false, readerResult: 0,
     adapterClosed: false, permits: MAX_BUFFER, inFlightSends: 0, emitted: 0, writerBlocked: false,
     writerResult: 0, outStageAlive: true,
     issCloses: 0, issMat: 0, issMatCompletions: 0, issStopped: false,
     ossMat: 0, ossMatCompletions: 0, ossCloses: 0, ossStopped: false,
+  }
+
+  action init: bool = st' = initialState
+
+  // Rust (2): releasing an unstarted stage drops StageEnd without ever queuing Initialized.
+  action initDropped: bool = st' = {
+    ...initialState, pulled: false, pullsOutstanding: 0, stageAlive: false, marker: 3,
+  }
+
+  action readerInitFailed: bool = all {
+    not(st.adapterClosed), st.initPending, st.marker == 3, st.readerResult == 0,
+    st' = { ...st, readerResult: 2 },
   }
 
   // InputStreamSinkStage.scala:64, 82-84 — the queue of maxBuffer + 2 starts with Initialized
@@ -100,7 +114,7 @@ module io_stream_converters {
 
   // InputStreamSinkStage.scala:230-237 — the first read removes Initialized from the queue
   action readerInit: bool = all {
-    not(st.adapterClosed), st.initPending,
+    not(st.adapterClosed), st.initPending, st.marker != 3,
     st' = { ...st, initPending: false },
   }
 
@@ -144,6 +158,18 @@ module io_stream_converters {
   action readerSeeMarker: bool = all {
     not(st.adapterClosed), not(st.initPending), not(st.detached), st.queued == 0, st.marker != 0, st.readerResult == 0,
     st' = { ...st, readerResult: if (st.marker == 1) 1 else 2 },
+  }
+
+  // A read spanning a detached suffix and Failed returns the error, not a byte count or an ack.
+  action readerReadThroughFailure: bool = all {
+    st.detached, st.queued == 0, st.marker == 2, st.readerResult == 0,
+    st' = { ...st, detached: false, partlyRead: false, chunksDropped: st.chunksDropped + 1, readerResult: 2 },
+  }
+
+  // A terminal error was delivered once. No producer remains to wake another pending read.
+  action readerAfterFailure: bool = all {
+    not(st.adapterClosed), st.readerResult == 2,
+    st' = { ...st, readerResult: 1 },
   }
 
   // InputStreamSinkStage.scala:201-207 — close() tells a live stage to complete and drops the
@@ -239,6 +265,7 @@ module io_stream_converters {
     sinkUpstreamFails,
     sinkAbruptStop,
     readerInit,
+    readerInitFailed,
     readerTakeChunk,
     readerPartialRead,
     readerFinishChunk,
@@ -246,6 +273,8 @@ module io_stream_converters {
     stageOnAckWithoutCapacity,
     stageOnAckWhilePulled,
     readerSeeMarker,
+    readerReadThroughFailure,
+    readerAfterFailure,
     readerClose,
     writerWrite,
     writerBlocks,
@@ -265,7 +294,7 @@ module io_stream_converters {
   val queueWithinCapacity = queueSlotsUsed + 1 <= CAPACITY
   val atMostOnePullOutstanding = st.pullsOutstanding <= 1
   // InputStreamSinkStage.scala:193-207 — every consumed chunk is acknowledged once and a chunk dropped
-  // by close() never is, closed adapter or not
+  // by close() or a failed read never is, closed adapter or not
   val ackOnlyAfterChunkConsumed = st.acksSent + st.chunksDropped + (if (st.detached) 1 else 0) == st.chunksTaken
   val stoppedStageWakesReader = (not(st.stageAlive) and not(st.adapterClosed)) implies st.marker != 0
   val permitsConserved = not(st.outStageAlive) or st.permits + st.inFlightSends == MAX_BUFFER
@@ -382,6 +411,22 @@ module io_stream_converters {
       .then(readerFinishChunk)
       .then(readerSeeMarker)
       .expect(and { invariant, st.readerResult == 2 })
+
+  run inputStreamDroppedBeforeStartTest =
+    initDropped
+      .then(readerInitFailed)
+      .then(readerAfterFailure)
+      .expect(and { invariant, st.readerResult == 1, st.initPending })
+
+  run inputStreamReadThroughFailureTest =
+    init
+      .then(sinkOnPush)
+      .then(sinkUpstreamFails)
+      .then(readerInit)
+      .then(readerTakeChunk)
+      .then(readerReadThroughFailure)
+      .then(readerAfterFailure)
+      .expect(and { invariant, st.readerResult == 1, st.acksSent == 0 })
 
   run inputStreamAbruptStopWakesReaderTest =
     init

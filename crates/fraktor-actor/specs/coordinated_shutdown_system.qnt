@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // The coordinated shutdown wired to its actor system (#1261, #1866), from Pekko
 // v2.0.0: `ActorSystem.Settings` configuration validation

@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - initDropped
   - step
   - idle
 pekko:
@@ -42,14 +43,18 @@ scenarios:
     - sinkUpstreamFinish
     - sinkUpstreamFails
     - readerSeeMarker
-    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-111
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:158-226
   SCN-SSC-002:
     quint_runs:
     - inputStreamAbruptStopWakesReaderTest
+    - inputStreamDroppedBeforeStartTest
+    - inputStreamReadThroughFailureTest
     - inputStreamCloseCompletesStageTest
     - inputStreamCloseDropsDetachedChunkTest
     quint_invariants:
@@ -57,14 +62,20 @@ scenarios:
     - ackOnlyAfterChunkConsumed
     quint_actions:
     - sinkAbruptStop
+    - readerInitFailed
+    - sinkUpstreamFails
+    - readerReadThroughFailure
+    - readerAfterFailure
     - readerInit
     - readerSeeMarker
     - sinkOnPush
     - readerClose
     - readerTakeChunk
     - readerPartialRead
-    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-207
@@ -134,8 +145,10 @@ negative_control_runs:
     - EARS-SSC-002
     breaks:
     - ackOnlyAfterChunkConsumed
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
   bugAbruptStopWithoutMarkerTest:
     ears_ids:
     - EARS-SSC-003
@@ -163,13 +176,19 @@ negative_control_runs:
     - EARS-SSC-002
     breaks:
     - ackOnlyAfterChunkConsumed
-    mbt_excluded_reason: pending-issue:#1209 bugCloseAcksDetachedChunkTest is a broken mode checked by quint test until the asInputStream stage exists to replay it (#702).
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
   bugFinishChunkWithoutAckTest:
     ears_ids:
     - EARS-SSC-002
     breaks:
     - ackOnlyAfterChunkConsumed
-    mbt_excluded_reason: pending-issue:#1209 bugFinishChunkWithoutAckTest is a broken mode checked by quint test until the asInputStream stage exists to replay it (#702).
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
   bugEmitStrandsBlockedWriterTest:
     ears_ids:
     - EARS-SSC-005

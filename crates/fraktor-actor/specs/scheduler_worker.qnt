@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: impl
 // SPDX-License-Identifier: Apache-2.0
 //
 // The life of the background driver of a system's scheduler (#1513): the

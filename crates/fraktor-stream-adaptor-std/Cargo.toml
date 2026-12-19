@@ -21,3 +21,6 @@ workspace = true
 # external crate, and no `parking_lot` (#1900).
 [dependencies]
 fraktor-stream-port = { workspace = true }
+
+[dev-dependencies]
+serde_json = "1.0"

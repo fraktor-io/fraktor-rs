@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Pekko v2.0.0: BoundedMailbox.MessageQueue is a LinkedBlockingQueue whose
 // enqueue offers the envelope for pushTimeOut and, when the offer times out,
 // tells DeadLetter(msg, sender, receiver) to deadLetters on the sender's

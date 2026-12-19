@@ -79,4 +79,23 @@ theorem sites_of_several (n : Std.Usize) (h : 2 ≤ n.val) : decision.Sites.of n
   rw [hk, Nat.add_comm]
   rfl
 
+/-! ## The outcome of a file -/
+
+/-- A case found twice makes the file unreadable, whatever else it holds. -/
+theorem declared_twice (found distinct : Std.Usize) (h : distinct ≠ found) :
+    decision.file_outcome found distinct = ok decision.FileOutcome.DeclaredTwice := by
+  unfold decision.file_outcome
+  simp [h]
+
+/-- A file with no case is unreadable: its cases are inherited or generated. -/
+theorem no_case : decision.file_outcome 0#usize 0#usize = ok decision.FileOutcome.NoCase := by
+  unfold decision.file_outcome
+  simp
+
+/-- A file whose cases all differ, and that has one, is read. -/
+theorem read_distinct (n : Std.Usize) (h : n ≠ 0#usize) :
+    decision.file_outcome n n = ok decision.FileOutcome.Read := by
+  unfold decision.file_outcome
+  simp [h]
+
 end LedgerScalaCases

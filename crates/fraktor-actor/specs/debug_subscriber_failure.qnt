@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // debug_subscriber_failure: what a failing subscriber of an actor's log
 // events does to that actor and to the system (Issues #1515 and #1588,

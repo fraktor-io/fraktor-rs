@@ -5,18 +5,6 @@ from __future__ import annotations
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
-
-def observable(field: str, value: object) -> object:
-    # The kernel exposes the deferred timer and the outstanding inlet pull through their
-    # subsequent effects on the timer port, the outlet and the lane phase.
-    if field == "association" and isinstance(value, dict):
-        internal = {"deferredDeadline", "inputAfterProbe", "heldDuringProbe", "originWasKnown", "completionDropped"}
-        value = {key: item for key, item in value.items() if key not in internal}
-        # The Rust replay uses the same unit-variant representation for all five lane phases.
-        value["phase"] = {"tag": value["phase"], "value": {"#tup": []}}
-    return project_stream_value(field, value)
-
-
 FIXTURE = Fixture(
     spec="crates/fraktor-remote-kernel/specs/remote_handshake.qnt",
     out="crates/fraktor-remote-kernel/tests/remote_handshake_traces.json",
@@ -145,5 +133,5 @@ FIXTURE = Fixture(
             violates=("responseRenews", "receiveHandshake"),
         ),
     ),
-    project=observable,
+    project=project_stream_value,
 )

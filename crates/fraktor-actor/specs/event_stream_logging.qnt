@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 //
 // event_stream_logging: the logging setup of an EventStream changed from
 // several execution contexts at once (Issue #1225, Pekko v2.0.0

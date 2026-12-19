@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0 TestEventListener.scala:100-109,126-138,567-569,593-608.
 // A publication contributes once to the newest matching mute scope.
 // Observe each publication at delivery. The Rust listener is a synchronous

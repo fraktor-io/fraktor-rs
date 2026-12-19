@@ -1,3 +1,4 @@
+// spec-kind: impl
 // #2325: a sender of a normal message puts it on the queue of a mailbox
 // without the mailbox's gate, and a close drains what the queue holds.
 //

@@ -92,6 +92,7 @@ scenarios:
     - io_inflate::bufferedDeflateRejectsDuplicateUpstreamFinishTest
     - io_inflate::inflateChunkLimitTest
     quint_invariants:
+    - io_inflate::phaseMatchesFraming
     - io_inflate::decoderCompletesOnMemberBoundary
     - io_inflate::deflateTruncationCompletes
     - io_inflate::deflateDrainsPendingOutput
@@ -107,9 +108,13 @@ scenarios:
     - io_inflate::decDrainBuffered
     - io_inflate::decFinishOnPull
     mbt_replays:
+    - mbt-replays/stream-io-inflate-phase.json
+    - mbt-replays/stream-io-inflate-phase-negative.json
     - mbt-replays/stream-io-inflate.json
     - mbt-replays/stream-io-inflate-negative.json
     rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_replays
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_rejects_skipped_framing
     - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
     - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_rejects_negative_controls
     - crates/fraktor-stream/tests/gzip_spec.rs::decode_concatenated_compressions
@@ -126,20 +131,27 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressor.scala:31-33
   SCN-SCO-004:
     quint_runs:
+    - io_inflate::gzipMemberBoundaryTest
     - io_inflate::corruptHeaderFailsEarlyTest
     - io_inflate::corruptSecondMagicFailsEarlyTest
     - io_inflate::corruptTrailerFailsTest
     quint_invariants:
+    - io_inflate::phaseMatchesFraming
     - io_inflate::corruptHeaderFailsEarly
     quint_actions:
     - io_inflate::decHeaderCorrupt
     - io_inflate::decHeaderOk
     - io_inflate::decInflateEnd
+    - io_inflate::decTrailerOk
     - io_inflate::decTrailerCorrupt
     mbt_replays:
+    - mbt-replays/stream-io-inflate-phase.json
+    - mbt-replays/stream-io-inflate-phase-negative.json
     - mbt-replays/stream-io-inflate.json
     - mbt-replays/stream-io-inflate-negative.json
     rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_replays
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_rejects_skipped_framing
     - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
     - crates/fraktor-stream/tests/gzip_spec.rs::throw_early_if_header_is_corrupt
     - crates/fraktor-stream/tests/deflate_spec.rs::throw_early_if_header_is_corrupt

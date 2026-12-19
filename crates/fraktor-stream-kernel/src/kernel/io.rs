@@ -24,6 +24,7 @@ mod file_sink_stage;
 mod file_source_stage;
 mod illegal_argument_error;
 mod illegal_state_error;
+pub mod input_stream_sink;
 mod input_stream_source_stage;
 mod io_operation_incomplete_error;
 mod io_result;

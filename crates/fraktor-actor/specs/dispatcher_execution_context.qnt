@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Default dispatcher execution context (#1913;
 // crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_execution_context.rs),
 // read from Pekko v2.0.0:

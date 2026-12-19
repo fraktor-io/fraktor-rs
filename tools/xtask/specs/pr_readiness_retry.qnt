@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // One `pr-readiness reconcile` run per action, on one open PR. Each read attempt is admitted on its
 // own; only a read the client stopped waiting for is repeated, at most twice, after 1 s and 2 s. A
 // timed-out write stays in flight until a reread shows it. Explicit transient HTTP refusals
