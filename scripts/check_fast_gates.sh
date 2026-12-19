@@ -199,6 +199,7 @@ if [ -s "$task_manifest" ]; then
     fi
     export UV_OFFLINE=1
   fi
+  cargo --version
   # The ledger tools read Scala originals through the xtask binary that
   # ledger/tools/ledger_scala_cases.py runs (#1183). Gate tasks in the parallel phase run cargo on
   # the same target directory and rewrite target/debug/xtask, so install a copy here under a root
