@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "out": "tools/xtask/tests/trace_read_manifest_traces.json",
+  "fields": ["route", "same", "accepted"],
+  "projection": { "bigint": "integer" },
+  "runs": ["manifestTest"],
+  "mutants": [
+    {
+      "name": "credit_broken",
+      "runs": ["manifestTest"],
+      "edits": [{ "before": "manifestLive.contains(r) or", "after": "manifestLive.contains(r) or manifestBroken.contains(r) or" }]
+    }
+  ]
+}
