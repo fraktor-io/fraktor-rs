@@ -992,9 +992,28 @@
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
   },
-  "logging-filter-stdout-marker-pending": {
-    "exclude": "pending-issue:#1160",
-    "reason": "No evidence profile maps to the level and marker decisions of LoggingFilter, the factory of LoggingFilterSetup, the standard-output line format of StdOutLogger, or the marked events LogMarkerAdapter publishes. #1160 maps the existing stdout-logger and tracing-logger-marker replays where they drive these operations and adds PBT or MBT evidence for the rest."
+  "log-marker-adapter-info": {
+    "mbt": [
+      "logging-filter-marker",
+      "tracing-logger-marker"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/logging_filter_marker.qnt#invariant",
+      "crates/fraktor-actor/specs/tracing_logger_marker.qnt#invariant"
+    ],
+    "scope": "LogMarkerAdapter::info publishes an Info event with the marker attached exactly when the default filter enables Info, and the tracing logger turns the marker's name and properties into fields. The logging-filter-marker MBT drives it at several stream levels; the tracing-logger-marker MBT drives it on the enabled path through TracingLogger."
+  },
+  "logging-filter-marker": {
+    "mbt": [
+      "logging-filter-marker"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/logging_filter_property_test.rs#logging_filter_enables_a_level_exactly_when_pekko_does"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/logging_filter_marker.qnt#invariant"
+    ],
+    "scope": "The LoggingFilter level decisions, with and without a marker, of the DefaultLoggingFilter that a LoggingFilterSetup builds once with the system's event stream and that the system then asks: a level is enabled exactly when it is at most the stream's level, whatever the log class, source, and marker, and Off enables none. LogMarkerAdapter::info_with_args and LogMarkerAdapter::error publish one event with the marker attached exactly when the default filter enables the level. The logging-filter-marker MBT replays logging_filter_marker.qnt on a real actor system, and its negative control rejects an off-by-one level, an ignored setup, an unfiltered info, and an error without its marker. A fixed-seed PBT draws stream levels, log classes, sources, and markers and compares all eight methods of the system's filter and of a DefaultLoggingFilter with Pekko's DefaultLoggingFilter."
   },
   "message-adaption-failure": {
     "mbt": [
@@ -2092,6 +2111,13 @@
       "std-boundary"
     ],
     "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
+  },
+  "std-out-logger-format": {
+    "pbt": [
+      "crates/fraktor-actor/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",
+      "crates/fraktor-actor/tests/std_out_logger_property_test.rs#std_out_logger_level_methods_print_their_own_tag_and_timestamp_follows_the_zone"
+    ],
+    "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error a cause in the NoStackTrace form that docs/pekko-differences/304-stdout-logger-cause.yaml records. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
   },
   "std-scaled-dispatcher-factories": {
     "pbt": [
