@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // no_logging: the no-op LoggingAdapter `NoLogging`, from Apache Pekko v2.0.0
 //   actor/src/main/scala/org/apache/pekko/event/Logging.scala:2058-2077

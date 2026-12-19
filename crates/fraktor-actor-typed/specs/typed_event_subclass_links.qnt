@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Declared subclass links of the typed event stream (#431), from Pekko v2.0.0:
 // - event/EventStream.scala:46 (`isSubclass = y.isAssignableFrom(x)`) and

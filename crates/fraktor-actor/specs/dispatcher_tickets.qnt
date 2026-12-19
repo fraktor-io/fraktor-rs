@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // The tickets an executor of a dispatcher is handed for the work of its slot,
 // and what a refusal of one does (#1564; #256 stage 5a-2b;
 // crates/fraktor-actor-kernel/src/kernel/dispatch/calling_thread/manual_executor.rs,

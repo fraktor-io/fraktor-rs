@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Pekko v2.0.0 RepointableActorRef.scala:112-131, 224-249, 267-281:
 // finish forwarding the startup queue before exposing the routed cell.
 // RoutedActorCell.scala:114-129, 145-150 initializes routees before routing.

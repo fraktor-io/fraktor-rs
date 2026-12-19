@@ -18,7 +18,7 @@
 
 use std::sync::Mutex;
 
-use crate::test_kit::test_actor::Ignore;
+use crate::test_kit::actor::Ignore;
 
 /// Replaces the ignore filter of the test actor from its place in the
 /// mailbox on.

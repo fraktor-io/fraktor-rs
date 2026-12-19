@@ -17,7 +17,10 @@
 //! Ported from Apache Pekko v2.0.0:
 //! `remote/src/test/scala/org/apache/pekko/remote/NonTlsWarningSpec.scala`.
 
-use fraktor_remote_adaptor_std::{RecordingFlightRecorder, StdTcpListener, TcpBindConfig, TransportKind};
+use fraktor_remote_adaptor_std::{
+  tcp::{StdTcpListener, TcpBindConfig},
+  RecordingFlightRecorder, TransportKind,
+};
 
 fn assert_warning_behavior(kind: TransportKind, expect_warning: bool) {
   let config = TcpBindConfig::new("127.0.0.1", 0).with_transport(kind);

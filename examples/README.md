@@ -64,7 +64,7 @@ Use this table to compare Classic and Typed examples across common topics and sa
 | Topic | Classic | Typed | Key Difference |
 |---|---|---|---|
 | Hello world and actor creation | [`classic_01_hello`](examples/classic_01_hello.rs) | [`typed_intro_hello_world`](examples/typed_intro_hello_world.rs) | `Props` and `actor_of` with untyped `tell` vs. guardian `Behavior` and typed `ActorRef<T>` |
-| Request-response and ask | [`classic_02_request_response_ask`](examples/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/typed_request_response.rs), [`typed_actor_ask`](examples/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/typed_actor_ask_with_status.rs) | Implicit `sender()` and `ask_with_timeout` vs. explicit `reply_to` and `ActorContext::ask` / `ask_with_status` |
+| Request-response and ask | [`classic_02_request_response_ask`](examples/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/typed_request_response.rs), [`typed_actor_ask`](examples/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/typed_actor_ask_with_status.rs), [`typed_standalone_ask`](examples/typed_standalone_ask.rs), [`typed_standalone_ask_with_status`](examples/typed_standalone_ask_with_status.rs) | Implicit `sender()` and `ask_with_timeout` vs. explicit `reply_to`, `ActorContext::ask` / `ask_with_status`, and `AskPattern::ask` / `ask_with_status` |
 | Pipe async results to self | [`classic_pipe_to`](examples/classic_pipe_to.rs) | [`typed_pipe_to_self`](examples/typed_pipe_to_self.rs) | `AskFuture::pipe_to` vs. `ActorContext::pipe_to_self` |
 | Per-session child | [`classic_per_session_child`](examples/classic_per_session_child.rs) | [`typed_per_session_child`](examples/typed_per_session_child.rs) | Per-request child via `context.actor_of` vs. `ActorContext::spawn_anonymous` |
 | Aggregator | [`classic_aggregator`](examples/classic_aggregator.rs) | [`typed_aggregator`](examples/typed_aggregator.rs) | Multi-reply aggregation with receive timeout and `message_adapter` in Typed |
@@ -180,6 +180,8 @@ Some patterns belong to only one actor model or map to a different mechanism in 
 | 71 | `classic_mini_bank_account` | Mini app: bank account (in-memory open, deposit, withdraw, overdraft/overflow rejection, query, close) | Intermediate | classic | None (fraktor extension) |
 | 72 | `classic_mini_chatroom` | Mini app: chat room (`ChatRoom`, `Session`, `Gabbler` with session validation and broadcast) | Intermediate | classic | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/IntroSpec.scala` (`#chatroom-protocol`, `#chatroom-behavior`, `#chatroom-gabbler`, `#chatroom-main`) |
 | 73 | `classic_iot_tutorial` | IoT tutorial (hierarchy, `IotSupervisor`, `Device`, `DeviceGroup`, `DeviceManager`, `DeviceGroupQuery`) | Applied | classic | `docs/src/test/scala/docs/tutorial_1/`–`tutorial_5/` |
+| 74 | `typed_standalone_ask` | Requesting a typed reply from outside the actor system with standalone `AskPattern::ask` and handling granted and rejected responses | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#standalone-ask`) |
+| 75 | `typed_standalone_ask_with_status` | Unwrapping successful `StatusReply` payloads and handling `ErrorMessage` rejections from outside the actor system with standalone `AskPattern::ask_with_status` | Intermediate | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala` (`#standalone-ask-with-status`) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -205,6 +207,7 @@ Some patterns belong to only one actor model or map to a different mechanism in 
 - `typed_scheduler`: Exercises `ActorContext::schedule_once`, `Scheduler::schedule_with_fixed_delay`, `Scheduler::schedule_at_fixed_rate`, cancellation, and negative controls for zero period and post-shutdown scheduling (`cargo test -p fraktor-examples --test integration typed_scheduler`).
 - `typed_graceful_stop`: Verifies job forwarding before `Shutdown`, rejection of late jobs during shutdown, worker-before-coordinator termination, and `AskError::AskTimedOut` when an actor ignores `Shutdown` (`cargo test -p fraktor-examples --test integration typed_graceful_stop`).
 - `typed_receive_timeout`: Verifies initial timeout setup, timeout update on `Hello`, reset on `Ping`, firing and cancellation on `IdleTimeout`, and stale `ReceiveTimeout` discard after `cancel_receive_timeout` (`cargo test -p fraktor-examples --test integration typed_receive_timeout`).
+- `typed_standalone_ask_test`: Runs `cookie_fabric` and `cookie_fabric_with_status` under `ActorTestKit`, verifying standalone `AskPattern::ask` and `AskPattern::ask_with_status` success replies with threshold rejections (`>= 5`) and `AskError::AskTimedOut` on silent actors as negative controls (`cargo test -p fraktor-examples --test typed_standalone_ask_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

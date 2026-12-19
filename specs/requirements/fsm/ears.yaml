@@ -5,7 +5,7 @@ requirements:
   - id: EARS-FSM-001
     parent: SRS-FSM-001
     pattern: event_driven
-    text: 状態関数からの停止、未定義状態への遷移、または外部からの停止が起きたとき、FSM は停止理由ごとに最大 1 回だけ onTermination を呼び出し停止後は状態を保持しないようにしなければならない。
+    text: When the state function requests a stop, a transition targets an undefined state, or an external stop occurs, the FSM shall call onTermination at most once per stop reason and retain no state after stopping.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:518-524
@@ -14,7 +14,7 @@ requirements:
   - id: EARS-FSM-002
     parent: SRS-FSM-001
     pattern: event_driven
-    text: 状態関数が更新後の状態データを指定して停止したとき、FSM は更新後の状態データと停止理由を onTermination へ渡さなければならない。
+    text: When the state function requests a stop with updated state data, the FSM shall pass the updated state data and the stop reason to onTermination.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:528-529
@@ -23,7 +23,7 @@ requirements:
   - id: EARS-FSM-003
     parent: SRS-FSM-002
     pattern: event_driven
-    text: transform で包んだ状態関数がイベントを受理したとき、FSM は後段の using 関数で状態結果を変換し未受理のイベントには using を適用しないようにしなければならない。
+    text: When a state function wrapped in transform accepts an event, the FSM shall apply the subsequent using function to the state result and shall skip using for events the state function does not accept.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:530-536
@@ -31,7 +31,7 @@ requirements:
   - id: EARS-FSM-004
     parent: SRS-FSM-003
     pattern: event_driven
-    text: 状態関数が stay または同一状態への goto を返したとき、FSM は stay では遷移通知を発火せず goto では生存中の購読者へ遷移を通知しなければならない。
+    text: When the state function returns stay or uses goto to target the current state, the FSM shall suppress transition notifications for stay and notify live subscribers of the transition for goto.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:500-514
@@ -41,7 +41,7 @@ requirements:
   - id: EARS-FSM-005
     parent: SRS-FSM-003
     pattern: event_driven
-    text: 生存中のアクターが遷移通知を購読または解除後に再購読したとき、FSM はその購読者へ現在状態の通知を送らなければならない。
+    text: When a live actor subscribes to transition notifications or resubscribes after unsubscribing, the FSM shall notify that subscriber of the current state.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:790-816
@@ -49,7 +49,7 @@ requirements:
   - id: EARS-FSM-006
     parent: SRS-FSM-003
     pattern: event_driven
-    text: 遷移通知の購読者が停止したとき、FSM は購読時に終了の監視を張った購読者を終了通知の処理後に一覧から除いて停止済み購読者へ遷移通知を配送せず、購読の前から監視していた購読者は UnsubscribeTransitionCallBack で解除されるまで一覧に残さなければならない。
+    text: When a subscriber to transition notifications stops, the FSM shall stop delivering transition notifications to it. If the FSM began watching the subscriber when it subscribed, the FSM shall remove it from the list after processing the termination notification. If the FSM was already watching the subscriber before it subscribed, the FSM shall keep it on the list until UnsubscribeTransitionCallBack removes it.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:790-816
@@ -57,7 +57,7 @@ requirements:
   - id: EARS-FSM-007
     parent: SRS-FSM-003
     pattern: event_driven
-    text: 状態遷移が実行されたとき、FSM は onTransition に遷移前後の状態データを渡し遷移完了後に nextStateData を空に戻さなければならない。
+    text: When a state transition occurs, the FSM shall pass the previous and next state data to onTransition and clear nextStateData after the transition completes.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:722-728
@@ -67,14 +67,14 @@ requirements:
   - id: EARS-FSM-008
     parent: SRS-FSM-003
     pattern: event_driven
-    text: 状態遷移に伴い待避したメッセージを戻したとき、FSM は戻したメッセージを旧状態ではなく遷移先の新状態で処理しなければならない。
+    text: When a transition releases stashed messages, the FSM shall process them in the destination state.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:858-922
   - id: EARS-FSM-009
     parent: SRS-FSM-004
     pattern: event_driven
-    text: 既定の状態タイムアウトを持つ状態へ遷移または滞留もしくは未処理イベントを受けたとき、FSM は状態タイムアウトを再設定し各期限を最大 1 回だけ発火させなければならない。
+    text: When the FSM enters or stays in a state with a default state timeout or receives an unhandled event in that state, the FSM shall reset the state timeout and fire it at most once per deadline.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:475-476
@@ -84,7 +84,7 @@ requirements:
   - id: EARS-FSM-010
     parent: SRS-FSM-004
     pattern: event_driven
-    text: 遷移結果に forMax で有限時間または無限大を指定したとき、FSM は有限時間で状態タイムアウトを上書きし無限大では新しい状態タイムアウトを設定しないようにしなければならない。
+    text: When a transition result specifies a finite duration or infinity via forMax, the FSM shall override the state timeout with the specified finite duration or set no new state timeout for infinity.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:284-300
@@ -94,7 +94,7 @@ requirements:
   - id: EARS-FSM-011
     parent: SRS-FSM-004
     pattern: unwanted
-    text: もし世代の古い状態タイムアウト印または解除済み名前付きタイマー印が届いた場合、FSM は古い印を破棄して状態遷移や再発火を起こさないようにしなければならない。
+    text: If a state timeout marker from an older generation or a marker for a cancelled named timer arrives, then the FSM shall discard the marker without triggering a transition or firing the timer again.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:611-618
@@ -104,7 +104,7 @@ requirements:
   - id: EARS-FSM-012
     parent: SRS-FSM-004
     pattern: event_driven
-    text: 名前付き単発タイマーまたは繰り返しタイマーを開始したとき、FSM は単発タイマーを受理後に表から除いて 1 回だけ発火させ繰り返しタイマーは解除まで表に保ち deadLetters を送信元として自身へ配送しなければならない。
+    text: When a one-shot or repeating named timer starts, the FSM shall deliver the timer message to itself with deadLetters as the sender. The FSM shall fire a one-shot timer only once and remove it from the table upon acceptance. It shall keep a repeating timer in the table until cancellation.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:553-605
@@ -114,14 +114,14 @@ requirements:
   - id: EARS-FSM-013
     parent: SRS-FSM-004
     pattern: event_driven
-    text: FSM アクターが再起動したとき、FSM は旧インスタンスの名前付きタイマー印を破棄し現在世代に一致する状態タイムアウト印のみを受理しなければならない。
+    text: When the FSM actor restarts, the FSM shall discard named timer markers from the previous instance and accept only state timeout markers that match the current generation.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:817-835
   - id: EARS-FSM-014
     parent: SRS-FSM-004
     pattern: unwanted
-    text: もしタイマー遅延がスケジューラの上限を超える場合、FSM は超過した名前付きタイマーを予約せず状態タイムアウトの上限検査を遷移適用後に実行しなければならない。
+    text: If a timer delay exceeds the scheduler limit, then the FSM shall make no reservation for an over-limit named timer and shall check the state timeout limit only after applying the transition.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:596-605
@@ -130,7 +130,7 @@ requirements:
   - id: EARS-FSM-015
     parent: SRS-FSM-004
     pattern: state_driven
-    text: 停止理由の事前記録なしに FSM が停止した状態の間、FSM はすべての状態タイムアウトおよび名前付きタイマーを解除し停止後に発火させないようにしなければならない。
+    text: While the FSM is stopped without a previously recorded stop reason, the FSM shall cancel all state timeouts and named timers and prevent them from firing after the stop.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:924-950
@@ -139,7 +139,7 @@ requirements:
   - id: EARS-FSM-016
     parent: SRS-FSM-005
     pattern: event_driven
-    text: 構築時または preStart で未定義の初期状態に対して initialize を呼んだとき、FSM はその時点で登録済みの終了ハンドラにだけ失敗を 1 回通知しなければならない。
+    text: When initialize is called with an undefined initial state during construction or in preStart, the FSM shall report the failure exactly once and only to the termination handlers registered at that point.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:679-680
@@ -147,7 +147,7 @@ requirements:
   - id: EARS-FSM-017
     parent: SRS-FSM-005
     pattern: event_driven
-    text: 構築中に名前付きタイマーを開始または解除したとき、FSM は initialize を呼ばなくても開始したタイマーを有効にし、停止理由が未記録の状態で initialize が失敗したときだけそれまでに開始したタイマーを終わらせてその後に開始したタイマーを残し、スケジューラが開始を拒んだときはそれより前に開始したタイマーを残して同名の旧タイマーは予約だけを解除しタイマー表と投入済みメッセージの受理は残し、停止理由を記録せずに停止したときはすべてのタイマーを解除しなければならない。
+    text: When a named timer starts or is cancelled during construction, the FSM shall activate started timers even if initialize is never called. Only if initialize fails without a recorded stop reason shall the FSM end timers started before the failure and retain timers started afterwards. If the scheduler rejects a start request, the FSM shall retain previously started timers. For an existing timer with the same name, it shall cancel only the reservation, keep the table entry, and continue to accept queued messages. If the FSM stops without recording a stop reason, it shall cancel all timers.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:593-618
@@ -156,14 +156,14 @@ requirements:
   - id: EARS-FSM-018
     parent: SRS-FSM-006
     pattern: ubiquitous
-    text: FSM ハンドルは、常にロックを保持したままユーザーコードを実行せず更新中の再入読み取りへ更新前のスナップショットを返さなければならない。
+    text: The FSM handle shall never run user code while holding the lock and shall return the pre-update snapshot for reentrant reads during an update.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:707-721
   - id: EARS-FSM-019
     parent: SRS-FSM-004
     pattern: event_driven
-    text: initialize を呼んだとき、FSM は初期状態の既定値か有限の上書き値があるときだけそれで状態タイムアウトを設定し、どちらも無いときや無限大の指定や未定義の初期状態では設定しないようにしなければならない。
+    text: When initialize is called, the FSM shall set the state timeout only if the initial state has a default or a finite override, using the applicable value. It shall set no timeout if both are absent, if the override is infinity, or if the initial state is undefined.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
@@ -171,7 +171,7 @@ requirements:
   - id: EARS-FSM-020
     parent: SRS-FSM-003
     pattern: event_driven
-    text: 返信を添えた状態結果を適用するとき、FSM は定義済みの状態への遷移時と終了処理の前に返信を登録順で送り、未定義の状態へ遷移しようとした場合は返信を破棄しなければならない。
+    text: When applying a state result with attached replies, the FSM shall send replies in registration order on transitions to defined states and before processing a stop. It shall discard the replies if the transition targets an undefined state.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:303-310
@@ -179,7 +179,7 @@ requirements:
   - id: EARS-FSM-021
     parent: SRS-FSM-002
     pattern: event_driven
-    text: whenUnhandled にハンドラを登録し直したとき、FSM は最新のハンドラを使い、そのハンドラが受理しないイベントは既定の処理に渡さなければならない。
+    text: When a new handler replaces the previous one in whenUnhandled, the FSM shall use the latest handler and pass any events it rejects to the default handler.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:682-689
@@ -189,7 +189,7 @@ requirements:
   - id: EARS-FSM-022
     parent: SRS-FSM-005
     pattern: event_driven
-    text: 構築中に initialize を呼んだとき、FSM はその時点の遷移ハンドラ、状態タイムアウト、初期状態を初期遷移に使わなければならない。
+    text: When initialize is called during construction, the FSM shall use the transition handlers, state timeout settings, and initial state in effect at that moment for the initial transition.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:691-702
@@ -197,7 +197,7 @@ requirements:
   - id: EARS-FSM-023
     parent: SRS-FSM-007
     pattern: state_driven
-    text: LoggingFSM のデバッグ設定と DEBUG レベルが有効な状態の間、LoggingFSM は処理するイベント、状態名が変わる遷移、タイマーの開始と取消をデバッグログに出さなければならない。
+    text: While both the LoggingFSM debug setting and the DEBUG log level are enabled, the LoggingFSM actor shall log each event it processes, each transition that changes the state name, and each timer start and cancellation at debug level.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:263-313
@@ -206,7 +206,7 @@ requirements:
   - id: EARS-FSM-024
     parent: SRS-FSM-007
     pattern: event_driven
-    text: イベントを処理するとき、LoggingFSM は処理前の状態とデータをイベントとともに記録し、getLog で直近 logDepth 件を古い順に返さなければならない。
+    text: When processing an event, the LoggingFSM actor shall record the event with the state and data as they were before processing and return the latest logDepth entries in chronological order through getLog.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/FSMActorSpec.scala:315-333

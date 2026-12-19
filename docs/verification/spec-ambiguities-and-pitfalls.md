@@ -31,13 +31,13 @@ When another call registers the same ID while registration via weak reference is
 
 Pekko's `clear` detaches head and tail while `foreach` and `exists` read values from nodes and invoke callbacks. Because Rust releases the lock before invoking the callback, `clear` can run while a reader holds a lent value. See [Pekko v2.0.0 `StashBufferImpl.scala:93–98,136–155`](https://github.com/apache/pekko/blob/v2.0.0/actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/StashBufferImpl.scala#L93-L155).
 
-`clearWhileLentTest` lends the head element, calls `clear`, and confirms the buffer remains empty after the reader returns. Lent IDs stay tracked until return separately from in-buffer lend markers. See [`stash_buffer_lending.qnt:214–220`](../../crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#L214-L220).
+`clearWhileLentTest` lends the head element, calls `clear`, and confirms the buffer remains empty after the reader returns. Lent IDs stay tracked until return separately from in-buffer lend markers. See [`stash_buffer_lending.qnt:215–220`](../../crates/fraktor-actor-typed/specs/stash_buffer_lending.qnt#L215-L221).
 
 ## `LoggingTestKit` Counts and Verdicts Match Against `run` Expectations
 
 Pekko's `TestAppender` dispatches events per logger starting from the most recently registered filter and stops at the first matching filter. `LoggingTestKitImpl` fails when count exceeds occurrences and `checkExcess` is enabled. See [Pekko v2.0.0 `TestAppender.scala:115–126`](https://github.com/apache/pekko/blob/v2.0.0/actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/TestAppender.scala#L115-L126) and [Pekko v2.0.0 `LoggingTestKitImpl.scala:79–119`](https://github.com/apache/pekko/blob/v2.0.0/actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/LoggingTestKitImpl.scala#L79-L119).
 
-Registering two filters on the same logger and emitting one event yields count 1 for the newer filter and 0 for the older filter. Emitting two events with occurrences 1 yields verdict `excess`. Quint invariants check subscription presence and result keys; exact counts and verdicts are checked via `nestedSameLoggerTest` and `excessTest` expectations with negative controls and Rust replay. See [`logging_test_kit.qnt:104–160`](../../crates/fraktor-testkit-typed/specs/logging_test_kit.qnt#L104-L160).
+Registering two filters on the same logger and emitting one event yields count 1 for the newer filter and 0 for the older filter. Emitting two events with occurrences 1 yields verdict `excess`. Quint invariants check subscription presence and result keys; exact counts and verdicts are checked via `nestedSameLoggerTest` and `excessTest` expectations with negative controls and Rust replay. See [`logging_test_kit.qnt:105–160`](../../crates/fraktor-testkit-typed/specs/logging_test_kit.qnt#L105-L161).
 
 ## `is_live` Becomes False Early During Fatal-Stop Cleanup for Delivering Actors
 

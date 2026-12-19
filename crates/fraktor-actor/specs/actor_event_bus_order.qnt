@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // actor_event_bus_order: the order in which an actor event bus delivers an
 // event to the subscribers of its classifier (Issue #1554, Pekko v2.0.0

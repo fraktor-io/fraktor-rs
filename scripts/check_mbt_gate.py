@@ -328,7 +328,7 @@ def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violatio
     check_mbt_source_quality(root, replays, violations)
     check_negative_replays(root, replays, violations)
     check_io_adaptor_coverage(root, replays, violations, require_unique_names=io_adaptor_only)
-    trace_violations = check_trace_rules(root, replays)[0]
+    trace_violations = check_trace_rules(root, replays)
     if io_adaptor_only:
         in_scope = {entry.path for entry in replays.values()} | replay_specs
         trace_violations = [v for v in trace_violations if v.path in in_scope or v.path.startswith(IO_ADAPTOR_PREFIXES)]
@@ -337,16 +337,13 @@ def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violatio
 
 
 def run_trace_rules(root: Path) -> int:
-    """Run only the #2306 trace-loading and negative-control rules, reporting stale baseline rows."""
+    """Run only the #2306 trace-loading and negative-control rules."""
     violations: list[Violation] = []
     replays = load_replays(root, violations)
-    trace_violations, stale = check_trace_rules(root, replays)
-    violations.extend(trace_violations)
+    violations.extend(check_trace_rules(root, replays))
     for violation in violations:
         print(violation.format(), file=sys.stderr)
-    for key in stale:
-        print(f"[STALE_TRACE_BASELINE] {key}: no longer violated; remove the row from the baseline", file=sys.stderr)
-    print(f"mbt-gate trace rules: {len(violations)} violations, {len(stale)} stale baseline rows")
+    print(f"mbt-gate trace rules: {len(violations)} violations")
     return 1 if violations else 0
 
 

@@ -1,0 +1,17 @@
+{
+  "issue": 561,
+  "behavior": "The fast gates run the full-layer MBT gate, so a registration that fails outside the io-adaptor layer no longer passes CI",
+  "spec": "tools/xtask/specs/mbt_gate_layers.qnt",
+  "module": "mbt_gate_layers",
+  "run": "modesTest",
+  "replay": "mbt-gate-layers",
+  "evidence": {
+    "operation": "Write each trace state's MBT gate calls into scripts/check_fast_gates.sh and run xtask check-workflows.",
+    "observation": "The four expected calls pass; any missing mode, layer flag, extra call or missing interpreter branch is rejected. The old-label and dropped-flag mutants diverge at step 0 (cli).",
+    "pending": {
+      "reach": "The CI job for modesTest has not been linked.",
+      "quint": "The CI job for the mbt_gate_layers trace has not been linked.",
+      "rust": "The CI job for replays_mbt_gate_layers_trace and its negative controls has not been linked."
+    }
+  }
+}

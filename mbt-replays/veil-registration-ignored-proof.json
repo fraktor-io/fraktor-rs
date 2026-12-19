@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/veil_registration.qnt",
+  "source": "tools/xtask/xtask/tests/veil_registration_mbt.rs",
+  "layer": "domain",
+  "target_crate": "veil-domain",
+  "target_files": [
+    "tools/xtask/veil-domain/src/lib.rs",
+    "tools/xtask/xtask/src/veil.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "veil_registration_mbt",
+  "test": "ignored_proof_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/veil_registration.json",
+  "generator": "tools/xtask/examples/veil_registration_trace.rs"
+}

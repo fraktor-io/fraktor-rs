@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of sequential & switching fan-in stages:
 // Concat (including v2.0.0 *Concat optimizations), Interleave, and OrElse
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).

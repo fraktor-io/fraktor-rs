@@ -39,7 +39,7 @@ use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::{
-  dead_letter::DeadLetter, Actor, ActorContext, ActorSelection, IllegalStateException, Props,
+  actor_selection::ActorSelection, dead_letter::DeadLetter, Actor, ActorContext, IllegalStateException, Props,
 };
 use crate::kernel::event::EventClass;
 use crate::kernel::message::Message;

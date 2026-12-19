@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // selection_cellless_anchor: where a selection goes when the walk meets a
 // reference without a cell (Issue #1919, Pekko v2.0.0

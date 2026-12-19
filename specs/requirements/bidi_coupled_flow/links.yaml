@@ -175,4 +175,4 @@ gaps:
 - id: GAP-BCF-001
   kind: missing-in-quint
   issue: '#74'
-  note: Quint の終端モデルは materialized value を持たないため、bidi_flow_spec.rs の materialize_to_its_value と combine_materialization_values で検証する
+  note: The Quint termination model has no materialized value, so this is verified by materialize_to_its_value and combine_materialization_values in bidi_flow_spec.rs

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module merge_line {
   // One open, same-repository PR in stage 2. Each observation is a fresh
   // reconciliation. An arm is an auto-merge intent pinned to the event head.

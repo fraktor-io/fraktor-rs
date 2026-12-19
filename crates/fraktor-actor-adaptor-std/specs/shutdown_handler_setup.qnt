@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Clean-room specification of the per-stage OS shutdown handler setup that
 // every `StdShutdownHooks::add_hook` call drives (#553), implemented by
 // `crates/fraktor-actor-adaptor-std/src/shutdown_hooks/setup_stage.rs`:

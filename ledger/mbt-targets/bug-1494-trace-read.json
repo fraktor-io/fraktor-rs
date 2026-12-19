@@ -1,0 +1,17 @@
+{
+  "issue": 1494,
+  "behavior": "xtask trace-read applies built-in panic!, cfg! and include_str! semantics only when the replay test neither shadows their names nor leaves the macro path unresolved, and keeps code reachable when a local macro or import replaces the built-in",
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "module": "trace_read",
+  "run": "macroTest",
+  "replay": "trace-read",
+  "evidence": {
+    "operation": "Each macroTest state writes a Rust test with macro_rules! or a use import shadowing panic!, cfg! or include_str!, a standard-qualified or unresolved macro path, or the unshadowed built-in, and runs xtask trace-read on its registration.",
+    "observation": "The CLI accepts live reads after a shadowed panic! or cfg! and rejects reads hidden after the built-in or after a shadowed include_str!, and macroTest reports the expected accepted value at every step.",
+    "pending": {
+      "reach": "The local replay of macroTest passed through cargo test; the CI job link is pending.",
+      "quint": "quint test and quint verify --main trace_read --invariant invariant --max-steps 10 passed locally; the CI job link is pending.",
+      "rust": "The local trace_read_mbt tests and the negative controls trace-read-accept-unused and trace-read-ignore-const passed; the CI job link is pending."
+    }
+  }
+}

@@ -1,22 +1,26 @@
-# #1361：StubbedActorContext の子を spawn のときに start する
+# Starting children at spawn time in StubbedActorContext (#1361)
 
-原典 Pekko v2.0.0 の `StubbedActorContext.spawn`・`spawnAnonymous`（`actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:115-129`）は、子ごとに `BehaviorTestKitImpl` を作り、その構築子で子の behavior を start する（`Behavior.validateAsInitial(Behavior.start(initialBehavior, context))`）。#1333 では、stub が spawn の時点で子のメッセージの型を知らないので、子の start を試験が初めて子を読むときに遅らせた（`docs/design/issue-1333-actor-context-spawn-stop-watch.md` §3）。この issue で原典どおり spawn のときに start する形に戻す。
+English | [日本語](./issue-1361-stubbed-child-start.ja.md)
 
-## 形
+In Pekko v2.0.0, `StubbedActorContext.spawn` and `spawnAnonymous` create a `BehaviorTestKitImpl` for each child (`actor-testkit-typed/src/main/scala/org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala:115-129`). Its constructor starts the child's behavior by calling `Behavior.validateAsInitial(Behavior.start(initialBehavior, context))`.
 
-- `fraktor-actor-typed` に `context::erased::ErasedActorContext` を足した。`ActorContext` の口を、actor のメッセージを `Box<dyn Any + Send>` にして受ける object safe な trait である。`current_behavior` は持たない（start している子はまだ behavior を走らせていない。原典の `currentBehaviorProvider` も start の間は未設定）。
-- crate の中の `ErasedContextView<U>` が `ErasedActorContext` を `ActorContext<U>` に見せる。メッセージは箱に入れて渡し、`self_ref` は箱の reference を `ActorRef<U>` にする。
-- `ChildBehavior::new::<U>` は、`U` で単相化した start の関数を持つ。`ChildBehavior::start(&mut dyn ErasedActorContext)` は、それで子の behavior を start し、`validate_as_initial` を通した `Behavior<U>` を箱で返す。
-- stub（`fraktor-testkit-typed`）の `StubbedChild::new` は、子の受け箱を作ってすぐに `StartingChild`（`ErasedActorContext` の実装）の中で子を start する。子の start の panic は spawn を呼んだ親の behavior の失敗になり、子は登録されず、`Spawned` も記録されない（原典は構築子の例外で `_children` への登録と効果の記録の前に抜ける）。
-- `StartingChild` は、子が start の間にしたこと（自分への送信、子の spawn と効果、未処理のメッセージ、dead letters）を箱のまま持つ。試験が `child_test_kit::<U>`・`child_inbox::<U>` で初めて子を読むときに、それを型付きの `StubbedActorContext<U>` に移し、start した behavior をそのまま走らせる `BehaviorTestKit<U>` を作る。子の behavior を二度 start しない。
+The stub in #1333 did not know the child's message type at spawn time. It deferred startup until the test first accessed the child (see `docs/design/issue-1333-actor-context-spawn-stop-watch.md` §3). The stub now starts the child at spawn time, as Pekko does.
 
-## 公開の口
+## Design
 
-- `fraktor-actor-typed`：`context::erased::ErasedActorContext`（trait）、`ChildBehavior::start`。
-- `fraktor-testkit-typed`：変わらない。
+- `fraktor-actor-typed` gained the object-safe trait `context::erased::ErasedActorContext`. The trait provides the operations of `ActorContext` and accepts actor messages as `Box<dyn Any + Send>`. It omits `current_behavior` because the child has no running behavior during startup. In Pekko, `currentBehaviorProvider` likewise has no current behavior to return during startup.
+- Within the crate, `ErasedContextView<U>` presents `ErasedActorContext` as `ActorContext<U>`. The view boxes messages before passing them on. Its `self_ref` method converts the reference for boxed messages into an `ActorRef<U>`.
+- `ChildBehavior::new::<U>` stores a startup function specialized for `U`. `ChildBehavior::start(&mut dyn ErasedActorContext)` uses that function to start the child's behavior, calls `validate_as_initial`, and returns the resulting `Behavior<U>` in a box.
+- In `fraktor-testkit-typed`, `StubbedChild::new` creates the child's inbox and immediately starts the child in a `StartingChild` context, which implements `ErasedActorContext`. If the child panics during startup, the parent behavior that called spawn fails. The stub neither registers the child nor records a `Spawned` effect. In Pekko, an exception in the constructor likewise interrupts the spawn before the parent adds the child to `_children` or records the effect.
+- `StartingChild` keeps messages boxed while it records what the child does during startup. This includes messages the child sends to itself, children it spawns and the associated effects, unhandled messages, and dead letters. When the test first accesses the child through `child_test_kit::<U>` or `child_inbox::<U>`, the stub transfers this state to a typed `StubbedActorContext<U>`. It creates a `BehaviorTestKit<U>` that runs the child's behavior without starting it a second time.
 
-## 試験
+## Public API
 
-- `behavior_test_kit_spec.rs` の2件（子の `setup` の送信が spawn の直後に届く、子の start の panic が親の `run` の panic になる）。原典のケースではないので台帳では `tests_not_counted`（auxiliary）に置く。
-- `behavior_test_kit_effect_test.rs` に、子が start の間にしたことを子の test kit が引き継ぐことを確かめる1件を足した。
-- #1333 の数えるケースは、子が start で何もしないので観測が変わらない（#1333 の §5 の表）。#1361 を待っていたケースは無い。
+- `fraktor-actor-typed` added the `context::erased::ErasedActorContext` trait and `ChildBehavior::start`.
+- The public API of `fraktor-testkit-typed` stayed the same.
+
+## Tests
+
+- One test in `behavior_test_kit_spec.rs` checks that a message sent from the child's `setup` arrives immediately after spawn. A second test checks that a panic during child startup causes the parent's `run` to panic. The ledger lists both as auxiliary tests under `tests_not_counted` because neither comes from the Pekko suite.
+- One additional test in `behavior_test_kit_effect_test.rs` checks that the child's test kit inherits the state the child produced during startup.
+- The cases counted in #1333 observe the same results because their children do nothing during startup (see the table in #1333 §5). No cases were waiting on #1361.

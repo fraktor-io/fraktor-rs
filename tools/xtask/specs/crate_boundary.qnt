@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The config crate-family boundary that `xtask crate-boundary` enforces over
 // `cargo metadata --no-deps` (docs/design/config-hocon-architecture.md sections 2.2 and 9.1).
 // Each `declare` adds one dependency to the workspace; `violations` and `passes`

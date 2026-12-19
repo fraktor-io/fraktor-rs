@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_control_junction {
   // Pekko v2.0.0 Control.scala:86-258 and ArteryTransport.scala:1039-1118.
   var inObservers: int

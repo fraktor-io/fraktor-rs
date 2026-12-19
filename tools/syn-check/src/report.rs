@@ -2,7 +2,7 @@ use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
 
 use serde_json::{Value, json};
 
-use crate::{layout::Layout, parse_failure::ParseFailure, violation::Violation};
+use crate::{layout::Layout, parse_failure::ParseFailure, rules::function_complexity, violation::Violation};
 
 /// The result of one run.
 #[derive(Debug)]
@@ -12,13 +12,13 @@ pub struct Report {
   pub rules: Vec<&'static str>,
   pub files_checked: usize,
   pub violations: Vec<Violation>,
+  pub warnings: Vec<Violation>,
   pub parse_failures: Vec<ParseFailure>,
   pub elapsed: Duration,
 }
 
 impl Report {
-  /// Whether the run found nothing to fix. A file that cannot be parsed
-  /// cannot be vouched for, so it makes the run unclean.
+  /// Whether the run had no errors. Warnings guide fixes without failing the check.
   pub fn is_clean(&self) -> bool {
     self.violations.is_empty() && self.parse_failures.is_empty()
   }
@@ -38,17 +38,12 @@ impl Report {
             "files_checked": self.files_checked,
             "violations": self.violations.len(),
             "violations_by_rule": by_rule,
+            "warnings": self.warnings.len(),
             "parse_failures": self.parse_failures.len(),
             "elapsed_ms": u64::try_from(self.elapsed.as_millis()).unwrap_or(u64::MAX),
         },
-        "violations": self.violations.iter().map(|violation| json!({
-            "rule": violation.rule,
-            "path": violation.path.to_string_lossy(),
-            "line": violation.position.line,
-            "column": violation.position.column,
-            "message": violation.message,
-            "help": violation.help.as_str(),
-        })).collect::<Vec<_>>(),
+        "violations": self.violations.iter().map(finding_json).collect::<Vec<_>>(),
+        "warnings": self.warnings.iter().map(finding_json).collect::<Vec<_>>(),
         "parse_failures": self.parse_failures.iter().map(|failure| json!({
             "path": failure.path.to_string_lossy(),
             "message": failure.message,
@@ -60,28 +55,51 @@ impl Report {
   pub fn to_text(&self) -> String {
     let mut text = String::new();
     for violation in &self.violations {
-      let _ = writeln!(
-        text,
-        "{}:{}:{}: {}: {}",
-        violation.path.display(),
-        violation.position.line,
-        violation.position.column,
-        violation.rule,
-        violation.message
-      );
-      let _ = writeln!(text, "  help: {}", violation.help);
+      let label = if violation.rule == function_complexity::ID {
+        format!("error[{}]", violation.rule)
+      } else {
+        violation.rule.clone()
+      };
+      write_finding(&mut text, violation, &label);
+    }
+    for warning in &self.warnings {
+      write_finding(&mut text, warning, &format!("warning[{}]", warning.rule));
     }
     for failure in &self.parse_failures {
       let _ = writeln!(text, "{}: parse failure: {}", failure.path.display(), failure.message);
     }
     let _ = writeln!(
       text,
-      "{} files, {} violations, {} parse failures, {} ms",
+      "{} files, {} violations, {} warnings, {} parse failures, {} ms",
       self.files_checked,
       self.violations.len(),
+      self.warnings.len(),
       self.parse_failures.len(),
       self.elapsed.as_millis()
     );
     text
   }
+}
+
+fn finding_json(finding: &Violation) -> Value {
+  json!({
+      "rule": finding.rule,
+      "path": finding.path.to_string_lossy(),
+      "line": finding.position.line,
+      "column": finding.position.column,
+      "message": finding.message,
+      "help": finding.help.as_str(),
+  })
+}
+
+fn write_finding(text: &mut String, finding: &Violation, label: &str) {
+  let _ = writeln!(
+    text,
+    "{}:{}:{}: {label}: {}",
+    finding.path.display(),
+    finding.position.line,
+    finding.position.column,
+    finding.message
+  );
+  let _ = writeln!(text, "  help: {}", finding.help);
 }

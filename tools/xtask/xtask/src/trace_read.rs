@@ -1,21 +1,26 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve replay reads from Rust syntax without expanding macros or running the test.
+mod reach;
 mod runner;
 
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
   path::{Path, PathBuf},
+  rc::Rc,
 };
 
 use serde::Deserialize;
 use syn::{
   punctuated::Punctuated,
   visit::{self, Visit},
-  Block, Expr, ExprCall, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat, ReturnType,
-  Stmt, Token, Type, TypeParamBound,
+  Block, Expr, ExprCall, ExprClosure, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat,
+  ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
 };
-use trace_read_domain::{driver_read, reads, Context, Observation};
+use trace_read_domain::{
+  block_halts, branch_runs, builtin_macro, closure_runs, driver_read, reads, runner_call, statement_runs, Callee,
+  ClosureSite, Context, MacroBinding, Observation,
+};
 
 #[derive(Deserialize)]
 struct Entry {
@@ -114,7 +119,7 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
   let mut pending = vec![items];
   let mut found = None;
   while let Some(scope) = pending.pop() {
-    for item in scope {
+    for item in scope.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
       match item {
         | Item::Mod(m) => {
           if let Some((_, children)) = &m.content {
@@ -138,26 +143,205 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
     .ok_or_else(|| format!("Rust test `{name}` not found"))
 }
 
+const RUNNERS: [&str; 9] = [
+  "run_test",
+  "run_mbt",
+  "run_mbt_with_step",
+  "replay_mbt",
+  "assert_rejects_mutants",
+  "assert_rejects_mutants_at",
+  "assert_rejects_mutants_at_with_start",
+  "assert_rejects_mutants_with_start",
+  "assert_rejects_run_mutants",
+];
+
+/// A reachable top-level statement of `f`, named `name`, calls a runner other than itself.
+fn forwards(f: &ItemFn, name: &str, macros: &Macros) -> bool {
+  let calls_runner = |expr: &Expr| {
+    let expr = match unparen(expr) {
+      | Expr::Try(inner) => unparen(&inner.expr),
+      | other => other,
+    };
+    let Expr::Call(call) = expr else { return false };
+    let Expr::Path(path) = call.func.as_ref() else { return false };
+    path.path.segments.last().is_some_and(|last| {
+      RUNNERS.iter().any(|r| last.ident == r) && (path.path.segments.len() > 1 || last.ident != name)
+    })
+  };
+  let mut diverged = false;
+  for stmt in &f.block.stmts {
+    let cfg = reach::statement_cfg(stmt);
+    if !statement_runs(cfg, diverged) {
+      continue;
+    }
+    let expr = match stmt {
+      | Stmt::Expr(expr, _) => Some(expr),
+      | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
+      | _ => None,
+    };
+    if expr.is_some_and(calls_runner) {
+      return true;
+    }
+    diverged |= block_halts(cfg, reach::diverges(stmt, macros));
+  }
+  false
+}
+
+fn unparen(expr: &Expr) -> &Expr {
+  match expr {
+    | Expr::Paren(inner) => unparen(&inner.expr),
+    | other => other,
+  }
+}
+
+#[derive(Clone, Default)]
+struct Macros {
+  shadowed: BTreeSet<String>,
+}
+
+impl Macros {
+  fn binding(&self, path: &syn::Path) -> MacroBinding {
+    if let Some(ident) = path.get_ident() {
+      return if self.shadowed.contains(&ident.to_string()) { MacroBinding::Local } else { MacroBinding::Builtin };
+    }
+    let standard = path
+      .segments
+      .first()
+      .is_some_and(|segment| matches!(segment.ident.to_string().as_str(), "std" | "core" | "alloc"));
+    if standard {
+      MacroBinding::Builtin
+    } else {
+      MacroBinding::Unresolved
+    }
+  }
+
+  fn extend_imports(&mut self, items: &[Item]) {
+    for item in items {
+      if let Item::Use(u) = item {
+        if reach::compiled(&u.attrs) {
+          imported_macros(&u.tree, false, &mut self.shadowed);
+        }
+      }
+    }
+  }
+
+  fn extend_block_imports(&mut self, block: &Block) {
+    for stmt in &block.stmts {
+      if let Stmt::Item(Item::Use(u)) = stmt {
+        if reach::compiled(&u.attrs) {
+          imported_macros(&u.tree, false, &mut self.shadowed);
+        }
+      }
+    }
+  }
+
+  fn define_macro(&mut self, item: &Item) {
+    if let Item::Macro(m) = item {
+      if reach::compiled(&m.attrs) && m.mac.path.is_ident("macro_rules") {
+        if let Some(name) = &m.ident {
+          self.shadowed.insert(name.to_string());
+        }
+      }
+    }
+  }
+
+  fn define_stmt(&mut self, stmt: &Stmt) {
+    if let Stmt::Item(item) = stmt {
+      self.define_macro(item);
+    }
+  }
+}
+
+fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
+  match tree {
+    | UseTree::Path(path) => {
+      let from_std = from_std || matches!(path.ident.to_string().as_str(), "std" | "core" | "alloc");
+      imported_macros(&path.tree, from_std, names);
+    },
+    | UseTree::Name(name) if !from_std => {
+      names.insert(name.ident.to_string());
+    },
+    | UseTree::Rename(rename) if !from_std => {
+      names.insert(rename.rename.to_string());
+    },
+    | UseTree::Group(group) => {
+      for item in &group.items {
+        imported_macros(item, from_std, names);
+      }
+    },
+    | _ => {},
+  }
+}
+
 #[derive(Default)]
 struct Index<'a> {
-  negative:  bool,
-  functions: BTreeMap<String, Option<&'a ItemFn>>,
-  bindings:  BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
+  negative:    bool,
+  functions:   BTreeMap<String, Option<&'a ItemFn>>,
+  bindings:    BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
+  renamed:     BTreeSet<String>,
+  item_macros: BTreeMap<String, Option<Macros>>,
+}
+
+fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
+  match tree {
+    | UseTree::Path(path) => renames(&path.tree, names),
+    | UseTree::Rename(rename) => {
+      names.insert(rename.rename.to_string());
+    },
+    | UseTree::Group(group) => group.items.iter().for_each(|item| renames(item, names)),
+    | UseTree::Name(_) | UseTree::Glob(_) => {},
+  }
 }
 
 impl<'a> Index<'a> {
   fn collect(&mut self, items: &'a [Item]) {
-    for item in items {
-      let (name, expr, string) = match item {
+    let mut macros = Macros::default();
+    macros.extend_imports(items);
+    for item in items.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
+      match item {
         | Item::Fn(f) => {
-          self.functions.entry(f.sig.ident.to_string()).and_modify(|v| *v = None).or_insert(Some(f));
-          continue;
+          let name = f.sig.ident.to_string();
+          if self.functions.contains_key(&name) {
+            self.functions.insert(name.clone(), None);
+            self.item_macros.insert(name, None);
+          } else {
+            self.functions.insert(name.clone(), Some(f));
+            self.item_macros.insert(name, Some(macros.clone()));
+          }
         },
-        | Item::Const(c) => (&c.ident, &c.expr, runner::string_const(c)),
-        | Item::Static(s) => (&s.ident, &s.expr, None),
-        | _ => continue,
-      };
-      self.bindings.entry(name.to_string()).and_modify(|v| *v = None).or_insert(Some((expr, string)));
+        | Item::Use(u) => renames(&u.tree, &mut self.renamed),
+        | Item::Const(c) => self.bind(c.ident.to_string(), (&c.expr, runner::string_const(c)), &macros),
+        | Item::Static(s) => self.bind(s.ident.to_string(), (&s.expr, None), &macros),
+        | _ => {},
+      }
+      macros.define_macro(item);
+    }
+  }
+
+  fn bind(&mut self, name: String, binding: (&'a Expr, Option<&'a LitStr>), macros: &Macros) {
+    if self.bindings.contains_key(&name) {
+      self.bindings.insert(name.clone(), None);
+      self.item_macros.insert(name, None);
+    } else {
+      self.bindings.insert(name.clone(), Some(binding));
+      self.item_macros.insert(name, Some(macros.clone()));
+    }
+  }
+
+  fn macros_at(&self, name: &str) -> Macros {
+    self.item_macros.get(name).and_then(Option::as_ref).cloned().unwrap_or_default()
+  }
+
+  /// What a runner name refers to: the support runner, a file-level function that forwards to
+  /// one, or any other definition or renamed import in the test file's module.
+  fn callee(&self, name: &str) -> Callee {
+    if self.bindings.contains_key(name) || self.renamed.contains(name) {
+      return Callee::FileLocal;
+    }
+    match self.functions.get(name) {
+      | None => Callee::Support,
+      | Some(Some(f)) if forwards(f, name, &self.macros_at(name)) => Callee::Wrapper,
+      | Some(_) => Callee::FileLocal,
     }
   }
 
@@ -169,8 +353,17 @@ impl<'a> Index<'a> {
       if !seen.insert((key.clone(), binding)) {
         continue;
       }
-      let mut scan =
-        Scan { context, base, target: &target, index: self, pending: &mut pending, locals: Vec::new(), found: false };
+      let macros = self.macros_at(&key);
+      let mut scan = Scan {
+        context,
+        base,
+        target: &target,
+        index: self,
+        pending: &mut pending,
+        locals: Vec::new(),
+        macros: vec![macros],
+        found: false,
+      };
       if binding {
         if let Some(Some((expr, _))) = self.bindings.get(&key) {
           scan.visit_expr(expr);
@@ -195,15 +388,26 @@ impl<'a> Index<'a> {
   }
 }
 
+#[derive(Clone)]
+struct ClosureBinding {
+  closure: Rc<ExprClosure>,
+  scopes:  Rc<Vec<Scope>>,
+  macros:  Macros,
+}
+
 #[derive(Clone, Default)]
 struct Scope {
-  visited:   BTreeSet<String>,
-  functions: BTreeMap<String, Option<ItemFn>>,
-  sources:   BTreeSet<String>,
-  copies:    BTreeSet<String>,
-  items:     BTreeMap<String, Option<Expr>>,
-  strings:   BTreeMap<String, LitStr>,
-  configs:   BTreeMap<String, bool>,
+  visited:         BTreeSet<String>,
+  functions:       BTreeMap<String, Option<ItemFn>>,
+  /// Macro bindings visible at each local function's declaration.
+  function_macros: BTreeMap<String, Option<Macros>>,
+  sources:         BTreeSet<String>,
+  copies:          BTreeSet<String>,
+  items:           BTreeMap<String, Option<Expr>>,
+  strings:         BTreeMap<String, LitStr>,
+  configs:         BTreeMap<String, bool>,
+  /// A `let`-bound closure with the scopes at its definition, which its captures resolve in.
+  closures:        BTreeMap<String, ClosureBinding>,
 }
 
 struct Scan<'a> {
@@ -213,10 +417,19 @@ struct Scan<'a> {
   index:   &'a Index<'a>,
   pending: &'a mut Vec<(String, bool)>,
   locals:  Vec<Scope>,
+  macros:  Vec<Macros>,
   found:   bool,
 }
 
 impl Scan<'_> {
+  fn macros(&self) -> &Macros {
+    self.macros.last().expect("macro scope is initialized")
+  }
+
+  fn macros_mut(&mut self) -> &mut Macros {
+    self.macros.last_mut().expect("macro scope is initialized")
+  }
+
   fn driver_spec(&self, f: &ItemFn, attr: &syn::Attribute) -> bool {
     let ReturnType::Type(_, ty) = &f.sig.output else { return false };
     let Type::ImplTrait(output) = ty.as_ref() else { return false };
@@ -246,19 +459,48 @@ impl Scan<'_> {
       if let Some(expr) = scope.items.get_mut(&name).and_then(Option::take) {
         self.visit_expr(&expr);
       }
-    } else if let Some(f) = scope.functions.get(&name).filter(|_| scope.visited.insert(name.clone())).cloned().flatten()
-    {
-      let mut args = Scope::default();
-      args.visit_signature(&f.sig);
-      self.locals.push(args);
-      self.visit_block(&f.block);
-      self.locals.pop();
+    } else {
+      let function = scope.functions.get(&name).filter(|_| scope.visited.insert(name.clone())).cloned().flatten();
+      let macros = scope.function_macros.get(&name).and_then(Option::as_ref).cloned();
+      if let Some(f) = function {
+        let mut args = Scope::default();
+        args.visit_signature(&f.sig);
+        self.locals.push(args);
+        self.macros.push(macros.unwrap_or_default());
+        self.visit_block(&f.block);
+        self.macros.pop();
+        self.locals.pop();
+      }
     }
     self.locals.extend(caller);
   }
 
   fn same_path(&self, path: &LitStr) -> bool {
     self.base.join(path.value()).canonicalize().is_ok_and(|p| p == self.target)
+  }
+
+  fn wake_tokens(&mut self, tokens: proc_macro2::TokenStream) {
+    for token in tokens {
+      match token {
+        | proc_macro2::TokenTree::Ident(id) => self.wake(&id.to_string()),
+        | proc_macro2::TokenTree::Group(group) => self.wake_tokens(group.stream()),
+        | _ => {},
+      }
+    }
+  }
+
+  /// A mention of a `let`-bound closure runs its body once, in the scopes it was defined in.
+  fn wake(&mut self, name: &str) {
+    let Some(i) = self.binding(name) else { return };
+    if !closure_runs(ClosureSite::Bound, true) {
+      return;
+    }
+    let Some(binding) = self.locals[i].closures.remove(name) else { return };
+    let caller_macros = std::mem::replace(&mut self.macros, vec![binding.macros]);
+    let caller = std::mem::replace(&mut self.locals, binding.scopes.as_ref().clone());
+    self.visit_expr_closure(&binding.closure);
+    self.locals = caller;
+    self.macros = caller_macros;
   }
 }
 
@@ -284,6 +526,7 @@ impl Scope {
 
   fn bind(&mut self, name: String, config: bool, source: bool) {
     self.copies.remove(&name);
+    self.closures.remove(&name);
     if source {
       self.sources.insert(name.clone());
     } else {
@@ -292,12 +535,20 @@ impl Scope {
     self.configs.insert(name, config);
   }
 
-  fn block(block: &Block) -> Self {
+  fn block(block: &Block, macros: &Macros) -> Self {
     let mut locals = Scope::default();
-    for stmt in &block.stmts {
+    let mut macros = macros.clone();
+    for stmt in block.stmts.iter().filter(|stmt| statement_runs(reach::statement_cfg(stmt), false)) {
       let (name, expr, string) = match stmt {
         | Stmt::Item(Item::Fn(f)) => {
-          locals.functions.entry(f.sig.ident.to_string()).and_modify(|v| *v = None).or_insert_with(|| Some(f.clone()));
+          let name = f.sig.ident.to_string();
+          if locals.functions.contains_key(&name) {
+            locals.functions.insert(name.clone(), None);
+            locals.function_macros.insert(name, None);
+          } else {
+            locals.functions.insert(name.clone(), Some(f.clone()));
+            locals.function_macros.insert(name, Some(macros.clone()));
+          }
           continue;
         },
         | Stmt::Item(Item::Use(u)) => {
@@ -306,7 +557,12 @@ impl Scope {
         },
         | Stmt::Item(Item::Const(c)) => (&c.ident, &c.expr, runner::string_const(c)),
         | Stmt::Item(Item::Static(s)) => (&s.ident, &s.expr, None),
-        | _ => continue,
+        | _ => {
+          if let Stmt::Item(item) = stmt {
+            macros.define_macro(item);
+          }
+          continue;
+        },
       };
       if let Some(slot) = locals.items.get_mut(&name.to_string()) {
         *slot = None;
@@ -324,20 +580,41 @@ impl Scope {
 
 impl<'ast> Visit<'ast> for Scan<'_> {
   fn visit_block(&mut self, block: &'ast Block) {
+    let mut macros = self.macros().clone();
+    macros.extend_block_imports(block);
     // Keep block items separate from sequential let bindings at their use sites.
-    self.locals.push(Scope::block(block));
+    self.locals.push(Scope::block(block, &macros));
     self.locals.push(Scope::default());
-    visit::visit_block(self, block);
+    self.macros.push(macros);
+    let mut diverged = false;
+    for stmt in &block.stmts {
+      let cfg = reach::statement_cfg(stmt);
+      if !statement_runs(cfg, diverged) {
+        continue;
+      }
+      if let Stmt::Expr(Expr::Closure(_), Some(_)) = stmt {
+        if !closure_runs(ClosureSite::Statement, false) {
+          continue;
+        }
+      }
+      self.visit_stmt(stmt);
+      self.macros_mut().define_stmt(stmt);
+      diverged |= block_halts(cfg, reach::diverges(stmt, self.macros()));
+    }
+    self.macros.pop();
     self.locals.pop();
     self.locals.pop();
   }
 
   fn visit_expr_if(&mut self, expr: &'ast syn::ExprIf) {
+    let condition = reach::condition(&expr.cond, self.macros());
     self.locals.push(Scope::default());
     self.visit_expr(&expr.cond);
-    self.visit_block(&expr.then_branch);
+    if branch_runs(condition, true) {
+      self.visit_block(&expr.then_branch);
+    }
     self.locals.pop();
-    if let Some((_, branch)) = &expr.else_branch {
+    if let Some((_, branch)) = expr.else_branch.as_ref().filter(|_| branch_runs(condition, false)) {
       self.visit_expr(branch);
     }
   }
@@ -357,7 +634,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
 
   fn visit_expr_while(&mut self, expr: &'ast syn::ExprWhile) {
     self.locals.push(Scope::default());
-    visit::visit_expr_while(self, expr);
+    self.visit_expr(&expr.cond);
+    if branch_runs(reach::condition(&expr.cond, self.macros()), true) {
+      self.visit_block(&expr.body);
+    }
     self.locals.pop();
   }
 
@@ -368,6 +648,9 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   }
 
   fn visit_arm(&mut self, arm: &'ast syn::Arm) {
+    if !reach::compiled(&arm.attrs) {
+      return;
+    }
     self.locals.push(Scope::default());
     visit::visit_arm(self, arm);
     self.locals.pop();
@@ -380,13 +663,34 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   }
 
   fn visit_local(&mut self, local: &'ast Local) {
-    if let Some(init) = &local.init {
-      self.visit_local_init(init);
-    }
     let pat = match &local.pat {
       | Pat::Type(typed) => typed.pat.as_ref(),
       | other => other,
     };
+    if let Some((Expr::Closure(closure), None)) = local.init.as_ref().map(|init| (unparen(&init.expr), &init.diverge)) {
+      if !closure_runs(ClosureSite::Bound, false) {
+        match pat {
+          | Pat::Ident(id) => {
+            let scopes = Rc::new(self.locals.clone());
+            let macros = self.macros().clone();
+            if let Some(scope) = self.locals.last_mut() {
+              scope.bind(id.ident.to_string(), false, false);
+              scope.closures.insert(id.ident.to_string(), ClosureBinding {
+                closure: Rc::new(closure.clone()),
+                scopes,
+                macros,
+              });
+            }
+            return;
+          },
+          | Pat::Wild(_) => return,
+          | _ => {},
+        }
+      }
+    }
+    if let Some(init) = &local.init {
+      self.visit_local_init(init);
+    }
     if let Pat::Ident(id @ syn::PatIdent { subpat: None, .. }) = pat {
       let matches =
         id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
@@ -409,7 +713,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       if path.path.segments.len() == 1 {
         let local = self.binding(&name).is_some();
         self.follow(name.clone(), false);
-        if local {
+        let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
+        if local || runner_name && !runner_call(self.index.callee(&name)) {
           visit::visit_expr_call(self, call);
           return;
         }
@@ -445,19 +750,28 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   }
 
   fn visit_expr_path(&mut self, path: &'ast ExprPath) {
-    if self.context != Context::Fixture {
-      return;
-    }
     let Some(id) = path.path.get_ident() else { return };
-    self.follow(id.to_string(), true);
+    let name = id.to_string();
+    self.wake(&name);
+    if self.context == Context::Fixture {
+      self.follow(name, true);
+    }
   }
 
   fn visit_macro(&mut self, mac: &'ast Macro) {
     if mac.path.segments.last().is_some_and(|s| s.ident == "stringify") {
       return;
     }
-    let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else { return };
-    if mac.path.is_ident("include_str") || mac.path.is_ident("include_bytes") {
+    let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) else {
+      // A body that is not an expression list, such as a `matches!` guard, can still call a
+      // closure.
+      self.wake_tokens(mac.tokens.clone());
+      return;
+    };
+    let include = ["include_str", "include_bytes"]
+      .iter()
+      .any(|name| mac.path.is_ident(name) && builtin_macro(self.macros().binding(&mac.path)));
+    if include {
       if let Some(Expr::Lit(ExprLit { lit: Lit::Str(path), .. })) = args.first().filter(|_| args.len() == 1) {
         self.found |= reads(self.context, Observation::Include, self.same_path(path));
       }

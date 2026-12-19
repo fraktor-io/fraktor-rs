@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: byte_reader_integers
+domain_code: BRI
+quint:
+  spec: crates/fraktor-stream-kernel/specs/byte_reader_integers.qnt
+  invariant_root: invariant
+  step_action: step
+  model_internal: [init, step, prefix, read]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes: []
+
+scenarios:
+  SCN-BRI-001:
+    quint_runs:
+    - bigEndianTest
+    - littleEndianTest
+    - mixedTest
+    - exactTest
+    - prefix0Test
+    - prefix1Test
+    - prefix2Test
+    - prefix3Test
+    - prefix4Test
+    - prefix5Test
+    - prefix6Test
+    - prefix7Test
+    quint_invariants: [cursorInBounds, suffixIntact, littleEndianLowByte]
+    quint_actions: [shortBE, intBE, longBE, longLE]
+    mbt_replays: [mbt-replays/stream-byte-reader-integers.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/byte_reader_integers_mbt_test.rs::replay_integer_reads
+    - crates/fraktor-stream-kernel/tests/byte_reader_integers_mbt_test.rs::reject_integer_mutants
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264
+negative_control_runs:
+  mixedTest:
+    ears_ids: [EARS-BRI-001]
+    breaks: [littleEndianLowByte]
+    mbt_replays: [mbt-replays/stream-byte-reader-integers-negative.json]
+  prefix7Test:
+    ears_ids: [EARS-BRI-002]
+    breaks: [suffixIntact]
+    mbt_replays: [mbt-replays/stream-byte-reader-integers-negative.json]
