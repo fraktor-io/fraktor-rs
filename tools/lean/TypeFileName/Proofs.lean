@@ -92,6 +92,7 @@ theorem loopMatches (leaf full : Slice U8) (hlen : leaf.length = full.length) :
 theorem wrongNameRefines (leaf full : Slice U8) :
     wrong_name leaf full ⦃ r => (r = false ↔ leaf.val = full.val) ⦄ := by
   unfold wrong_name
+  dsimp only
   split
   · rename_i hlen
     have hl : leaf.length = full.length := by scalar_tac
