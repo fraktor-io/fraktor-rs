@@ -10,7 +10,9 @@
     "crates/fraktor-remote-kernel/tests/remote_association_collision_overwrites_owner_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_association_deliver_quarantined_uid_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_association_quarantined_peer_known_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_association_harmless_is_plain_traces.json"
+    "crates/fraktor-remote-kernel/tests/remote_association_harmless_is_plain_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_association_harmless_not_quarantined_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_association_plain_is_harmless_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-remote-kernel",

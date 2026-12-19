@@ -15,7 +15,9 @@
     "lastSentQuarantined",
     "uidState1",
     "uidState2",
-    "lastStatus"
+    "lastStatus",
+    "lastIsQuarantined",
+    "lastIsHarmless"
   ],
   "projection": {"bigint": "raw"},
   "runs": [
@@ -74,6 +76,22 @@
         {"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugHarmlessIsPlain\""}
       ],
       "violates": ["harmlessStatusIsHarmless", "quarantineUid"]
+    },
+    {
+      "name": "harmless_not_quarantined",
+      "runs": ["selfAddressRejectedAndHarmlessQuarantineTest"],
+      "edits": [
+        {"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugHarmlessNotQuarantined\""}
+      ],
+      "violates": ["quarantinedPredicateFollowsQuarantine", "quarantineUid"]
+    },
+    {
+      "name": "plain_is_harmless",
+      "runs": ["delayedOldUidHandshakeRspAndQuarantineTest"],
+      "edits": [
+        {"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugPlainIsHarmless\""}
+      ],
+      "violates": ["harmlessPredicateFollowsHarmless", "quarantineUid"]
     }
   ]
 }
