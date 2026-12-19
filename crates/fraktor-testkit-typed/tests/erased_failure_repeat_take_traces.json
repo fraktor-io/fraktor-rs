@@ -1,0 +1,3 @@
+{
+"firstWinsTest":[{"action":"init","outer":"empty","nested":false,"result":"empty","startup":"empty"},{"action":"wrongKeep","outer":"empty","nested":false,"result":"rejected","startup":"rejected"},{"action":"keep","outer":"same","nested":false,"result":"kept","startup":"rejected"},{"action":"keepNested","outer":"same","nested":false,"result":"rejected","startup":"rejected"},{"action":"wrongTake","outer":"same","nested":false,"result":"empty","startup":"empty"},{"action":"take","outer":"same","nested":false,"result":"same","startup":"empty"},{"action":"take","outer":"same","nested":false,"result":"same","startup":"empty"}]
+}
