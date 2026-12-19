@@ -43,6 +43,11 @@ module trace_read {
   pure val helperBroken = Set("helperSwapped", "helperRebound", "helperOtherParam", "helperDisabledArgument",
                               "helperDisabledParam", "helperMutParam")
 
+  // A path joined to the built-in `env!("CARGO_MANIFEST_DIR")` names the file it would name relative to the
+  // manifest directory, also when a helper returns it (#1428).
+  pure val manifestLive = Set("manifestJoin", "manifestHelper")
+  pure val manifestBroken = Set("manifestShadowedEnv", "manifestOtherVariable")
+
   pure val importedLive = Set("importedConfig", "importedErr", "importedHelper", "activeArgument", "liveAfterIf",
                              "andRightRuns", "orRightRuns", "trueMatchGuard", "matchLiveArm", "matchOpenArm",
                              "selfGroupAbsolute", "armCfgRemovedFirst", "armGuardedWild", "armNoneThenWild",
@@ -64,7 +69,7 @@ module trace_read {
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
     r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r) or
-    helperLive.contains(r) or ownedConversions.contains(r) or importedLive.contains(r)
+    manifestLive.contains(r) or helperLive.contains(r) or ownedConversions.contains(r) or importedLive.contains(r)
 
   action inspect(r: str, matches: bool): bool = all {
     route' = r,
@@ -81,7 +86,7 @@ module trace_read {
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
                    .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).union(importedLive)
                    .union(importedBroken).union(ownedConversions)
-                   .union(helperLive).union(helperBroken).oneOf()
+                   .union(helperLive).union(helperBroken).union(manifestLive).union(manifestBroken).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -91,7 +96,7 @@ module trace_read {
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver")
     .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros)
-    .union(importedBroken).union(helperBroken).contains(route)))
+    .union(importedBroken).union(helperBroken).union(manifestBroken).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -254,5 +259,11 @@ module trace_read {
     .then(inspect("helperOtherParam", true))
     .then(inspect("helperDisabledArgument", true)).then(inspect("helperDisabledParam", true))
     .then(inspect("helperMutParam", true))
+    .expect(invariant and not(accepted))
+
+  run manifestTest = init
+    .then(inspect("manifestJoin", true)).then(inspect("manifestJoin", false))
+    .then(inspect("manifestHelper", true)).then(inspect("manifestHelper", false))
+    .then(inspect("manifestShadowedEnv", true)).then(inspect("manifestOtherVariable", true))
     .expect(invariant and not(accepted))
 }

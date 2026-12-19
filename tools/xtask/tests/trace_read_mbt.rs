@@ -48,7 +48,8 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     },
     | "wrongType" => "run_test(driver, TestRunner { gen_config: Other { spec: SPEC.to_string() } });",
     | _ => {
-      let code = import_source(route, spec).or_else(|| helper_source(route, spec));
+      let code =
+        import_source(route, spec).or_else(|| helper_source(route, spec)).or_else(|| manifest_source(route, spec));
       return (code.unwrap_or_else(|| copy_source(route, spec)), Context::Quint);
     },
   };
@@ -310,6 +311,34 @@ fn helper_source(route: &str, spec: &str) -> Option<String> {
     | _ => return None,
   };
   Some(format!("const SPEC: &str = \"{spec}\";\n{helper}\n#[test] fn replay() {{ {body} }}"))
+}
+
+/// The spec is a path joined to the crate's `CARGO_MANIFEST_DIR`, written in the config or
+/// returned by a helper (#1428).
+fn manifest_source(route: &str, spec: &str) -> Option<String> {
+  let variable = if route == "manifestOtherVariable" { "OUT_DIR" } else { "CARGO_MANIFEST_DIR" };
+  let shadow =
+    if route == "manifestShadowedEnv" { r#"macro_rules! env { ($e:expr) => { "/elsewhere" } }"# } else { "" };
+  let join = format!(r#"Path::new(env!("{variable}")).join("{spec}")"#);
+  let (items, body) = match route {
+    | "manifestJoin" => (
+      String::new(),
+      format!("run_test(driver, Config {{ gen_config: RunConfig {{ spec: {join}.to_str().unwrap().into() }} }});"),
+    ),
+    | "manifestHelper" | "manifestShadowedEnv" | "manifestOtherVariable" => (
+      format!(
+        r#"{shadow}
+        fn design_spec() -> PathBuf {{ {join} }}
+        fn config(spec: &Path) -> Config<RunConfig> {{
+          Config {{ gen_config: RunConfig {{ spec: spec.to_str().expect("a UTF-8 spec path").into() }} }}
+        }}
+        fn play(spec: &Path) {{ run_test(driver, config(spec)).unwrap(); }}"#
+      ),
+      "play(&design_spec());".to_owned(),
+    ),
+    | _ => return None,
+  };
+  Some(format!("{items}\n#[test] fn replay() {{ {body} }}"))
 }
 
 fn copy_source(route: &str, spec: &str) -> String {
@@ -707,6 +736,20 @@ helperTest[9] "inspect(\"helperOtherParam\", true)" accepted=false
 helperTest[10] "inspect(\"helperDisabledArgument\", true)" accepted=false
 helperTest[11] "inspect(\"helperDisabledParam\", true)" accepted=false
 helperTest[12] "inspect(\"helperMutParam\", true)" accepted=false"#
+  );
+}
+
+#[test]
+fn replays_manifest_paths() {
+  replay(include_str!("trace_read_manifest_traces.json")).unwrap();
+}
+
+#[test]
+fn rejects_unearned_manifest_paths() {
+  assert_eq!(
+    replay(include_str!("trace_read_manifest_credit_broken_traces.json")).unwrap_err(),
+    r#"manifestTest[5] "inspect(\"manifestShadowedEnv\", true)" accepted=false
+manifestTest[6] "inspect(\"manifestOtherVariable\", true)" accepted=false"#
   );
 }
 
