@@ -147,6 +147,8 @@ fn only_xtask_checkers_run_as_cargo() {
 
 const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
+const SYN_SCAN: &str = "exec cargo run -j \"${CARGO_BUILD_JOBS:-2}\" --quiet --release --locked \\\n  --manifest-path \
+                        tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
                                cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
@@ -418,6 +420,9 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "          bash scripts/syn_check.sh\n", "", "expected reviewed step: syn checker\n"),
     (ci, "run: bash scripts/syn_check.sh", "run: echo skipped", "expected reviewed step: syn checker (docs-only)"),
     (syn, "exec cargo run", "exit 1\nexec cargo run", "check_pr dry run failed"),
+    (syn, "-- --format text", "-- --rules mod-file --format text", "scripts/syn_check.sh: the syn-check scan narrows its rules"),
+    (syn, "\" examples", "\"", "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples"),
+    (syn, SYN_SCAN, &*format!("{} || true", &SYN_SCAN[5..]), "scripts/syn_check.sh: a failed syn-check scan exited 0"),
     (
       ci,
       RECEIPT,

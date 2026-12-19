@@ -35,6 +35,7 @@ const PR_READINESS_CONTRACT: &str =
 
 mod claude_review;
 mod makers;
+mod syn_scan;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn workflow_inputs_changed() -> Option<bool> {
@@ -390,6 +391,7 @@ fn validate(needs: Option<Value>) -> Check {
     }
   }
   parity(&ci)?;
+  syn_scan::check()?;
   if let Some(data) = needs {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;

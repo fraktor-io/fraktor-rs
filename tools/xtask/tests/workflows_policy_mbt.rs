@@ -19,6 +19,9 @@ const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
+const SYN_CHECK: &str = include_str!("../../../scripts/syn_check.sh");
+const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
+const SYN_CRATES: &str = "\"crates/fraktor-actor\", \"crates/fraktor-stream\"";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
@@ -127,6 +130,46 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
   }
 }
 
+// Each mutation of scripts/syn_check.sh and the first line check-workflows reports for it (#1873).
+fn syn_case(case: &str, script: &mut String) -> String {
+  let (from, to, reason) = match case {
+    | "syn-twice" => (
+      "exec cargo run",
+      "cargo run --manifest-path tools/syn-check/Cargo.toml -- --format text examples || true\nexec cargo run",
+      "expected one syn-check scan, found 2".to_owned(),
+    ),
+    | "syn-rules" => (
+      "-- --format text",
+      "-- --rules mod-file --format text",
+      "the syn-check scan narrows its rules with --rules; run every default rule".to_owned(),
+    ),
+    | "syn-layout" => (
+      "-- --format text",
+      "-- --layout legacy --format text",
+      format!(
+        "the syn-check scan must pass only --format text before its paths, found [\"--layout\", \"legacy\", \
+         \"--format\", \"text\", {SYN_CRATES}, \"examples\"]"
+      ),
+    ),
+    | "syn-examples" => (
+      "\" examples",
+      "\"",
+      format!("the syn-check scan must cover every crates/* directory and examples, found [{SYN_CRATES}]"),
+    ),
+    | "syn-swallowed" => {
+      mutate(script, "exec cargo run", "cargo run");
+      (
+        SYN_SCAN,
+        "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples || true",
+        "a failed syn-check scan exited 0; return the scan status 3".to_owned(),
+      )
+    },
+    | _ => panic!("unmapped syn-check state {case}"),
+  };
+  mutate(script, from, to);
+  format!("scripts/syn_check.sh: {reason}")
+}
+
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
@@ -135,6 +178,8 @@ fn replay(root: &Path, case: &str) -> bool {
   let mut makefile = MAKEFILE.to_owned();
   let mut installer = MAKERS_INSTALLER.to_owned();
   let mut makers_fault = None;
+  let mut syn = SYN_CHECK.to_owned();
+  let syn_fault = case.starts_with("syn-").then(|| syn_case(case, &mut syn));
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -193,6 +238,7 @@ fn replay(root: &Path, case: &str) -> bool {
       }
       cmd.arg("--needs").env("CHECK_NEEDS", data.to_string());
     },
+    | case if case.starts_with("syn-") => (),
     | case if case.starts_with("make-") => {
       makers_fault = Some(makers_case(case, &mut ci, &mut makefile, &mut installer));
     },
@@ -216,8 +262,16 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
-  #[cfg(unix)]
-  symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
+  // Link every script but syn_check.sh, which the replay may mutate.
+  fs::create_dir(root.join("scripts")).unwrap();
+  for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.file_name() != "syn_check.sh" {
+      #[cfg(unix)]
+      symlink(entry.path(), root.join("scripts").join(entry.file_name())).unwrap();
+    }
+  }
+  fs::write(root.join("scripts/syn_check.sh"), syn).unwrap();
   let result = cmd.output().unwrap();
   if !result.status.success() {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
@@ -242,7 +296,7 @@ fn replay(root: &Path, case: &str) -> bool {
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
-    | _ => makers_fault,
+    | _ => makers_fault.or(syn_fault.as_deref()),
   };
   if let Some(diagnostic) = diagnostic {
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -254,7 +308,7 @@ fn replay(root: &Path, case: &str) -> bool {
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 41);
+  assert_eq!(states.len(), 46);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -371,6 +425,15 @@ fn rejects_rebound_makers_task() {
     compare(Some(("make-rebound", "valid"))),
     Err(31),
     "state 31 must diverge if the replay accepts a rebound download task"
+  );
+}
+
+#[test]
+fn rejects_swallowed_syn_scan_status() {
+  assert_eq!(
+    compare(Some(("syn-swallowed", "valid"))),
+    Err(45),
+    "state 45 must diverge if the replay accepts a syn-check script that swallows the scan status"
   );
 }
 

@@ -9,7 +9,8 @@ module workflows_policy {
     heavyOnPush: false, heavyHourly: true, smokeShape: true, smokeSha: true,
     makePlain: true, makeCore: true, makeRoot: true, makeCargo: true,
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
-    makeFailure: true, makeCwd: true }
+    makeFailure: true, makeCwd: true,
+    synOne: true, synRules: true, synOptions: true, synPaths: true, synStatus: true }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -46,7 +47,12 @@ module workflows_policy {
     clean.with("scenario","make-no-run").with("makeRun",false),
     clean.with("scenario","make-dropped-flag").with("makeArgs",false),
     clean.with("scenario","make-swallowed-failure").with("makeFailure",false),
-    clean.with("scenario","make-working-directory").with("makeCwd",false)
+    clean.with("scenario","make-working-directory").with("makeCwd",false),
+    clean.with("scenario","syn-twice").with("synOne",false),
+    clean.with("scenario","syn-rules").with("synRules",false),
+    clean.with("scenario","syn-layout").with("synOptions",false),
+    clean.with("scenario","syn-examples").with("synPaths",false),
+    clean.with("scenario","syn-swallowed").with("synStatus",false)
   ]
   var index: int
   var scenario: str
@@ -59,7 +65,8 @@ module workflows_policy {
     v.block, v.sha, v.cancelReviewed, v.groupReviewed,
     not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha,
     v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
-    v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd
+    v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd,
+    v.synOne, v.synRules, v.synOptions, v.synPaths, v.synStatus
   }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])
