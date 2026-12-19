@@ -3733,6 +3733,17 @@
     ],
     "scope": "空の列では該当位置がなく、先頭が指定した種類なら位置ゼロを返す。"
   },
+  "typed-delivery": {
+    "lean": [
+      "tools/lean/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
+      "tools/lean/TypedDelivery/Proofs.lean#initial_request",
+      "tools/lean/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
+      "tools/lean/TypedDelivery/Proofs.lean#half_window_renews_demand"
+    ],
+    "mbt": ["typed-delivery"],
+    "quint": ["crates/fraktor-actor-typed/specs/typed_delivery.qnt#invariant"],
+    "scope": "Register a local producer and consumer, fill a bounded window, and observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation."
+  },
   "typed-pubsub-topic": {
     "mbt": [
       "local-pubsub-topic"

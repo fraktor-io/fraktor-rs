@@ -10141,24 +10141,24 @@ nodes:
     module: actor-typed-tests
     class: ReliableDeliverySpec
     test_cases_approx: 7
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The point-to-point case is ported. Ask, relative producer and consumer speeds, and replacement remain open under #433."
   needs:
     testkit: ['actor-test-kit', 'expect-terminated', 'receive-message', 'log-capturing']
     premise_flags: []
   depends_on_impl:
-    modules: []
+    modules: [actor-typed]
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 1
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-testkit-typed
+    test_file: crates/fraktor-testkit-typed/tests/reliable_delivery_spec.rs
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala
   name: actor-typed-tests:RouterSpec

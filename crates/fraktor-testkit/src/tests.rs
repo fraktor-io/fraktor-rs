@@ -20,6 +20,7 @@ use quint_connect::{Driver, Result, Step};
 use serde::de::DeserializeOwned;
 
 mod mbt_support_test;
+mod typed_delivery_mbt_test;
 
 pub(crate) use mbt_support_test::{assert_rejected_as_named, assert_rejected_as_named_with_start, run_mbt, Mutant};
 

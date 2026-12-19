@@ -37,6 +37,7 @@ extern crate alloc;
 
 pub mod behavior;
 pub mod context;
+pub mod delivery;
 pub mod eventstream;
 pub mod receptionist;
 pub mod routing;

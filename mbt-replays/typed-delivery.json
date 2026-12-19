@@ -1,0 +1,28 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_delivery.qnt",
+  "source": "crates/fraktor-testkit/src/tests/typed_delivery_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "mode": "quint-connect",
+  "package": "fraktor-testkit",
+  "target": "fraktor_testkit",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "role": "positive",
+  "negative_controls": [
+    "typed-delivery-skip"
+  ],
+  "test": "tests::typed_delivery_mbt_test::delivery_matches_quint",
+  "target_files": [
+    "crates/fraktor-actor-typed-domain/src/delivery.rs",
+    "crates/fraktor-actor-typed/src/delivery/confirmed.rs",
+    "crates/fraktor-actor-typed/src/delivery/consumer_command.rs",
+    "crates/fraktor-actor-typed/src/delivery/consumer_controller.rs",
+    "crates/fraktor-actor-typed/src/delivery/consumer.rs",
+    "crates/fraktor-actor-typed/src/delivery/delivery_value.rs",
+    "crates/fraktor-actor-typed/src/delivery/producer_command.rs",
+    "crates/fraktor-actor-typed/src/delivery/producer_controller.rs",
+    "crates/fraktor-actor-typed/src/delivery/producer.rs",
+    "crates/fraktor-actor-typed/src/delivery/request_next.rs"
+  ]
+}

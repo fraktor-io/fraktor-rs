@@ -353,6 +353,9 @@ pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::restart() -> Res
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::resume() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::SupervisorStrategy::stop() -> Self	gap-typed-runtime
 pub const fn fraktor_actor_typed::behavior::poison_pill::PoisonPillInterceptor::new() -> Self	data-value
+pub const fn fraktor_actor_typed::delivery::ConsumerController::register_to_producer_controller(producer: ActorRef<ProducerController<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed::delivery::ConsumerController::start(consumer: ActorRef<Delivery<T>>) -> Self	typed-delivery
+pub const fn fraktor_actor_typed::delivery::ProducerController::start(producer: ActorRef<RequestNext<T>>) -> Self	typed-delivery
 pub const fn fraktor_actor_typed::extension::ExtensionSetup::ext_id_key(&self) -> ExtensionKey	typed-extensions
 pub const fn fraktor_actor_typed::internal::routing::RoundRobinLogic::new() -> Self	typed-pool-router
 pub const fn fraktor_actor_typed::logging::LogLevel::from_classic(level: ClassicLogLevel) -> Option<Self>	gap-actor-event
@@ -389,6 +392,9 @@ pub const fn fraktor_actor_typed_domain::context::PipePollState::on_poll_start(s
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_run_dropped(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_system_stop(self) -> (Self, bool)	pipe-poll-state
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_wake(self) -> (Self, bool)	pipe-poll-state
+pub const fn fraktor_actor_typed_domain::delivery::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::delivery::DeliveryWindow::next(self, sent: u64) -> Option<u64>	typed-delivery
+pub const fn fraktor_actor_typed_domain::delivery::DeliveryWindow::open(size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassLinks::new() -> Self	typed-event-subclass-links
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_above(&self) -> bool	typed-event-subclass-links
 pub const fn fraktor_actor_typed_domain::eventstream::SubclassRoute::continues_below(&self) -> bool	typed-event-subclass-links
@@ -1428,6 +1434,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_DEFAULT: u8	data-v
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
+pub const fraktor_actor_typed_domain::delivery::DeliveryWindow::INITIAL: Self	typed-delivery
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
 pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
@@ -3732,6 +3739,9 @@ pub fn fraktor_actor_typed::context::SentAsk::response_timeout(&self) -> Duratio
 pub fn fraktor_actor_typed::context::SentAsk::response_type(&self) -> TypeId	gap-typed-runtime
 pub fn fraktor_actor_typed::context::SentAsk::response_type_name(&self) -> &'static str	gap-typed-runtime
 pub fn fraktor_actor_typed::context::SentAsk::target(&self) -> &ActorRef<Infallible>	gap-typed-runtime
+pub fn fraktor_actor_typed::delivery::ConsumerController::create() -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ConsumerController::with_window(size: u32) -> Behavior<Self>	typed-delivery
+pub fn fraktor_actor_typed::delivery::ProducerController::create(producer_id: impl Into<String>) -> Behavior<Self>	typed-delivery
 pub fn fraktor_actor_typed::eventstream::DeadLetter::classic(&self) -> &ClassicDeadLetter	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::from_classic(classic: ClassicDeadLetter) -> Self	gap-actor-event
 pub fn fraktor_actor_typed::eventstream::DeadLetter::recipient(&self) -> &ClassicActorRef	gap-actor-event
@@ -6655,6 +6665,14 @@ pub fraktor_actor_typed::behavior::Signal::PostStop	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::PreRestart	gap-typed-runtime
 pub fraktor_actor_typed::behavior::Signal::Supervisor(SupervisorSignal)	typed-supervision
 pub fraktor_actor_typed::behavior::Signal::Terminated(Terminated)	gap-typed-runtime
+pub fraktor_actor_typed::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typed-delivery
+pub fraktor_actor_typed::delivery::Delivery::message: T	typed-delivery
+pub fraktor_actor_typed::delivery::Delivery::producer_id: String	typed-delivery
+pub fraktor_actor_typed::delivery::Delivery::seq_nr: u64	typed-delivery
+pub fraktor_actor_typed::delivery::RequestNext::confirmed_seq_nr: u64	typed-delivery
+pub fraktor_actor_typed::delivery::RequestNext::current_seq_nr: u64	typed-delivery
+pub fraktor_actor_typed::delivery::RequestNext::producer_id: String	typed-delivery
+pub fraktor_actor_typed::delivery::RequestNext::send_next_to: ActorRef<T>	typed-delivery
 pub fraktor_actor_typed::eventstream::AllDeadLetters::DeadLetter(DeadLetter)	data-value
 pub fraktor_actor_typed::eventstream::AllDeadLetters::Dropped(Dropped)	data-value
 pub fraktor_actor_typed::eventstream::AllDeadLetters::SuppressedDeadLetter(SuppressedDeadLetter)	data-value
@@ -6708,6 +6726,8 @@ pub fraktor_actor_typed_domain::context::PipePollState::Idle	pipe-poll-state
 pub fraktor_actor_typed_domain::context::PipePollState::Notified	pipe-poll-state
 pub fraktor_actor_typed_domain::context::PipePollState::Polling	pipe-poll-state
 pub fraktor_actor_typed_domain::context::PipePollState::Scheduled	pipe-poll-state
+pub fraktor_actor_typed_domain::delivery::DeliveryWindow::confirmed: u64	typed-delivery
+pub fraktor_actor_typed_domain::delivery::DeliveryWindow::through: u64	typed-delivery
 pub fraktor_actor_typed_domain::receptionist::Membership::registered: bool	data-value
 pub fraktor_actor_typed_domain::receptionist::Membership::subscribed: bool	data-value
 pub fraktor_actor_typed_domain::receptionist::ReceptionistAction::Deregister { has_registration: bool }	data-value
@@ -7778,6 +7798,7 @@ pub mod fraktor_actor_typed::adapter::typed	namespace
 pub mod fraktor_actor_typed::behavior	namespace
 pub mod fraktor_actor_typed::behavior::poison_pill	namespace
 pub mod fraktor_actor_typed::context	namespace
+pub mod fraktor_actor_typed::delivery	namespace
 pub mod fraktor_actor_typed::eventstream	namespace
 pub mod fraktor_actor_typed::extension	typed-extensions
 pub mod fraktor_actor_typed::internal	namespace
@@ -7801,6 +7822,7 @@ pub mod fraktor_actor_typed::stash	namespace
 pub mod fraktor_actor_typed::timer	namespace
 pub mod fraktor_actor_typed_domain::behavior	namespace
 pub mod fraktor_actor_typed_domain::context	namespace
+pub mod fraktor_actor_typed_domain::delivery	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
@@ -8324,6 +8346,11 @@ pub struct fraktor_actor_typed::context::PipeHandle	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipeToSelfRequest<T: 'static>	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::PipedRun	typed-pipe-to-self
 pub struct fraktor_actor_typed::context::SentAsk<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
+pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::Delivery<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::ProducerController<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::RequestNext<T>	typed-delivery
 pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event
 pub struct fraktor_actor_typed::eventstream::Dropped	data-value
 pub struct fraktor_actor_typed::eventstream::EventStream	stored-value
@@ -8365,6 +8392,7 @@ pub struct fraktor_actor_typed::stash::StashBuffer<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::stash::StashOverflowException	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerKey	gap-typed-runtime
 pub struct fraktor_actor_typed::timer::TimerScheduler<T: 'static>	gap-typed-runtime
+pub struct fraktor_actor_typed_domain::delivery::DeliveryWindow	typed-delivery
 pub struct fraktor_actor_typed_domain::eventstream::SubclassLinks<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::eventstream::SubclassRoute<K>	typed-event-subclass-links
 pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
