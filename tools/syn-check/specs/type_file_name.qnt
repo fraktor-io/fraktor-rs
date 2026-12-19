@@ -31,13 +31,16 @@ module type_file_name {
   var wrongName: bool
   var wrongExtra: bool
   var multiple: bool
+  var status: int
 
   // A second declaration is always a public enum named Extra.
+  // Filename findings are warnings; only the type-per-file finding fails the check.
   action inspect(d: Decl, file: str, vis: str, second: bool): bool = all {
     decl' = d, leaf' = file, visibility' = vis, extra' = second,
     wrongName' = (vis == "pub" and file != d.full),
     wrongExtra' = (second and file != "extra.rs"),
     multiple' = (vis == "pub" and second),
+    status' = if (vis == "pub" and second) 1 else 0,
   }
   action init = inspect(journal, journal.full, "pub", false)
   action step = {
@@ -54,6 +57,8 @@ module type_file_name {
     (visibility == "pub" and not(wrongName)) implies (leaf == decl.full),
     (extra and leaf != "extra.rs") == wrongExtra,
     multiple == (extra and visibility == "pub"),
+    status == (if (multiple) 1 else 0),
+    (status == 0) iff not(multiple),
   }
 
   run namesTest = init.expect(not(wrongName))

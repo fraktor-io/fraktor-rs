@@ -12,7 +12,8 @@
   "role": "positive",
   "negative_controls": [
     "type-file-name-parent-prefix",
-    "type-file-name-missing-count"
+    "type-file-name-missing-count",
+    "type-file-name-promoted-warning"
   ],
   "test": "replay_type_file_name",
   "fixture": "tools/syn-check/tests/type_file_name_traces.json"

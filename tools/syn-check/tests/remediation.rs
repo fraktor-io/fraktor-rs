@@ -61,17 +61,17 @@ fn validate_no_bypass_guidance(help: &str) -> Result<(), String> {
 
 fn assert_report_has_valid_help(report: &Report) {
   let json = report.to_json();
-  let json_violations = json["violations"].as_array().expect("violations array in JSON");
-  assert_eq!(json_violations.len(), report.violations.len());
-
   let text = report.to_text();
-  for (violation, json_entry) in report.violations.iter().zip(json_violations.iter()) {
-    validate_no_bypass_guidance(violation.help.as_str())
-      .unwrap_or_else(|err| panic!("rule `{}`: {err}", violation.rule));
-    let json_help = json_entry["help"].as_str().expect("string `help` field in JSON violation");
-    assert_eq!(json_help, violation.help.as_str());
-    let expected_line = format!("  help: {}", violation.help);
-    assert!(text.lines().any(|line| line == expected_line), "expected `{expected_line}` in text output:\n{text}");
+  for (collection, findings) in [("violations", &report.violations), ("warnings", &report.warnings)] {
+    let entries = json[collection].as_array().unwrap_or_else(|| panic!("{collection} array in JSON"));
+    assert_eq!(entries.len(), findings.len());
+    for (finding, json_entry) in findings.iter().zip(entries.iter()) {
+      validate_no_bypass_guidance(finding.help.as_str()).unwrap_or_else(|err| panic!("rule `{}`: {err}", finding.rule));
+      let json_help = json_entry["help"].as_str().unwrap_or_else(|| panic!("string `help` field in JSON {collection}"));
+      assert_eq!(json_help, finding.help.as_str());
+      let expected_line = format!("  help: {}", finding.help);
+      assert!(text.lines().any(|line| line == expected_line), "expected `{expected_line}` in text output:\n{text}");
+    }
   }
 }
 
@@ -96,7 +96,7 @@ fn every_registered_rule_has_non_empty_actionable_help() {
   let helps = syn_check::rule_helps();
   assert_eq!(ids.len(), 18);
   assert!(ids.contains(&("function-complexity", true)));
-  assert!(ids.contains(&("type-file-name", false)));
+  assert!(ids.contains(&("type-file-name", true)));
   assert_eq!(helps.len(), ids.len());
 
   for ((id, _), (help_id, help)) in ids.iter().zip(helps.iter()) {
@@ -218,8 +218,8 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   let mut expected_rules: BTreeSet<&str> = syn_check::rule_ids().into_iter().map(|(id, _)| id).collect();
   expected_rules.insert("suppression");
   assert_eq!(observed_rules, expected_rules, "every rule plus suppression must be covered");
-  assert_eq!(report.warnings.len(), 1);
-  validate_no_bypass_guidance(report.warnings[0].help.as_str()).unwrap();
+  assert_eq!(report.warnings.iter().filter(|v| v.rule == "function-complexity").count(), 1);
+  assert!(report.warnings.iter().any(|v| v.rule == "type-file-name"));
 
   // Also verify package-cohesion emitted all 4 action variants with valid help.
   let cohesion_msgs: Vec<&str> =

@@ -30,6 +30,11 @@ theorem multipleIndependent :
     (inspect full leaf visibility extra).multiple = true ↔ visibility = "pub" ∧ extra = true := by
   simp [inspect]
 
+theorem warningStatus :
+    (inspect full leaf visibility extra).status = 0 ↔
+      (inspect full leaf visibility extra).multiple = false := by
+  simp [inspect]
+
 theorem journalPort :
     (inspect "journal_port.rs" "port.rs" "pub" false).wrongName = true := by
   decide

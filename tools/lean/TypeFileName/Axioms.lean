@@ -6,6 +6,7 @@ import TypeFileName
 #print axioms TypeFileName.restrictedSkipped
 #print axioms TypeFileName.secondNameIndependent
 #print axioms TypeFileName.multipleIndependent
+#print axioms TypeFileName.warningStatus
 #print axioms TypeFileName.journalPort
 #print axioms TypeFileName.loopMatches
 #print axioms TypeFileName.wrongNameRefines

@@ -52,8 +52,8 @@ impl Rule for TypeFileName {
     "Use the full snake_case type name for the file, including any prefix shared with its parent module. Update the module declaration and callers."
   }
 
-  fn default_enabled(&self) -> bool {
-    false
+  fn warnings_only(&self) -> bool {
+    true
   }
 
   fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
