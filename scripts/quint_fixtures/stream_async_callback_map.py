@@ -50,6 +50,16 @@ FIXTURE = Fixture(
     ),
     mutants=(
         Mutant(
+            name="revive_callback",
+            edits=(
+                (
+                    "    detachedFeedbackCount < 3,\n    cbPhase' = cbPhase,",
+                    "    detachedFeedbackCount < 3,\n    cbPhase' = 1,",
+                ),
+            ),
+            runs=("asyncCallbackOrderAndStopTest",),
+        ),
+        Mutant(
             name="skip_flush",
             edits=(
                 (

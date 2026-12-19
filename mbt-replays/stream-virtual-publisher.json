@@ -7,7 +7,10 @@
   "mode": "fixture",
   "fixture": "crates/fraktor-stream-kernel/tests/virtual_publisher_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
-  "negative_controls": ["stream-virtual-publisher-mutants"],
+  "negative_controls": [
+    "stream-virtual-publisher-mutants",
+    "stream-virtual-publisher-noop-negative"
+  ],
   "package": "fraktor-stream-kernel",
   "target": "virtual_publisher_mbt_test",
   "job": "check",

@@ -17,7 +17,10 @@
 //! Ported from Apache Pekko v2.0.0:
 //! `remote-tests/src/test/scala/org/apache/pekko/remote/artery/ArteryFailedToBindSpec.scala`.
 
-use fraktor_remote_adaptor_std::{RecordingFlightRecorder, StdTcpListener, TcpBindConfig, TcpTransportError};
+use fraktor_remote_adaptor_std::{
+  tcp::{StdTcpListener, TcpBindConfig, TcpTransportError},
+  RecordingFlightRecorder,
+};
 
 #[test]
 fn does_not_start_if_port_is_taken() {

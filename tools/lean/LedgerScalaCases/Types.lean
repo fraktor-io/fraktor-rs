@@ -20,4 +20,38 @@ set_option maxRecDepth 2048
 
 namespace ledger_scala_cases_domain
 
+/-- [ledger_scala_cases_domain::decision::Carry]
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 6:0-13:1 -/
+structure decision.Carry where
+  ended_with_plus : Bool
+  can_continue_decl : Bool
+  ended_with_heading_kw : Bool
+
+/-- [ledger_scala_cases_domain::decision::Sites]
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 17:0-21:1 -/
+@[discriminant isize]
+inductive decision.Sites where
+| None : decision.Sites
+| One : decision.Sites
+| Several : decision.Sites
+
+/-- [ledger_scala_cases_domain::decision::LineFacts]
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 40:0-56:1 -/
+structure decision.LineFacts where
+  declarations : decision.Sites
+  matched : Bool
+  continuation : Bool
+  opens_with_brace : Bool
+  it_should_quote : Bool
+  residual_keyword : Bool
+  residual_declarations : decision.Sites
+
+/-- [ledger_scala_cases_domain::decision::FileOutcome]
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 77:0-81:1 -/
+@[discriminant isize]
+inductive decision.FileOutcome where
+| Read : decision.FileOutcome
+| DeclaredTwice : decision.FileOutcome
+| NoCase : decision.FileOutcome
+
 end ledger_scala_cases_domain

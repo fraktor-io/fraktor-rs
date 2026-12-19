@@ -8,6 +8,7 @@
   "fixture": "crates/fraktor-stream-kernel/tests/async_callback_map_traces.json",
   "generator": "scripts/quint_run_fixtures.py",
   "negative_controls": [
+    "stream-async-callback-map-revive-callback-mutants",
     "stream-async-callback-map-skip-flush-mutants",
     "stream-async-callback-map-decider-twice-mutants",
     "stream-async-callback-map-scan-emit-before-zero-mutants"

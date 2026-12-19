@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/classic_typed_watch.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/classic_typed_watch_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "classic-typed-watch-wrong-child",
+    "classic-typed-watch-late-notice"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-typed/src/adapter/classic/context_ops.rs"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "classic_typed_watch_mbt_test",
+  "test": "classic_typed_watch_replays_the_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/classic_typed_watch_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}
