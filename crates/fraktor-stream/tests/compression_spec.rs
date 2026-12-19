@@ -28,8 +28,9 @@ use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
+use fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor;
 use fraktor_stream_kernel::kernel::{
-  compression::{zstd::ZstdCompressor, Compressor, DeflateCompressor, GzipCompressor, BEST_COMPRESSION},
+  compression::{Compressor, DeflateCompressor, GzipCompressor, BEST_COMPRESSION},
   io::IllegalArgumentError,
   operators::{FlowStage, MapStage},
   traversal::NotUsed,
