@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/chrome_pin.qnt",
+  "source": "tools/xtask/xtask/tests/chrome_pin_mbt.rs",
+  "layer": "domain",
+  "target_crate": "chrome-pin-domain",
+  "target_files": [
+    "tools/xtask/chrome-pin-domain/src/lib.rs",
+    "tools/xtask/xtask/src/wasm.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "chrome-pin-one-char-digest"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "chrome_pin_mbt",
+  "test": "replays_chrome_pin_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/chrome_pin.json",
+  "generator": "tools/xtask/examples/chrome_pin_trace.rs"
+}

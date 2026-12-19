@@ -103,6 +103,10 @@ name = "check-domain"
 version = "0.0.0"
 
 [[package]]
+name = "chrome-pin-domain"
+version = "0.1.0"
+
+[[package]]
 name = "chrono"
 version = "0.4.46"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1413,6 +1417,7 @@ checksum = "1ebf944e87a7c253233ad6766e082e3cd714b5d03812acc24c318f549614536e"
 name = "workflow-verify"
 version = "0.0.0"
 dependencies = [
+ "chrome-pin-domain",
  "claude-review-domain",
  "coverage-badge-domain",
  "crate-boundary-domain",
@@ -1447,6 +1452,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "check-domain",
+ "chrome-pin-domain",
  "claude-review-domain",
  "coverage-domain",
  "crate-boundary-domain",
