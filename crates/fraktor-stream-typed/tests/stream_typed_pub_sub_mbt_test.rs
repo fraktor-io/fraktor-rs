@@ -18,8 +18,11 @@
 
 extern crate fraktor_actor;
 
-#[path = "pub_sub/graph.rs"]
-mod graph;
+mod pub_sub {
+  mod graph;
+
+  pub(super) use graph::{await_subscribers, publish, Payload, Subscription, TopicRef};
+}
 
 use std::{
   collections::BTreeMap,
@@ -31,7 +34,7 @@ use fraktor_actor_typed::pubsub::topic::{Topic, TopicCommand};
 use fraktor_stream_kernel::kernel::{operators::OverflowStrategy, stage_actor::StreamSupervisor};
 use fraktor_stream_typed::pub_sub::PubSub;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-use graph::{await_subscribers, publish, Payload, Subscription, TopicRef};
+use pub_sub::{await_subscribers, publish, Payload, Subscription, TopicRef};
 use serde::Deserialize;
 
 #[derive(Debug, Deserialize)]
