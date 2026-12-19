@@ -494,3 +494,6 @@ pub const QUINT_VERIFY_HOURLY_IF: &str = "github.event_name == 'schedule' && git
 pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && inputs.hourly && format('CI hourly \
                                {0}', github.sha) || github.event_name == 'workflow_dispatch' && format('CI branch \
                                run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs) || '' }}";
+/// The sha256 of scripts/syn_check.sh. Every change to the script that CI and scripts/check_pr.sh
+/// run for the structural scan is reviewed and updates this digest (#1873).
+pub const SYN_CHECK_SCRIPT: &str = "236331c09e4b8807bd8db703c352af47bdaf755657237118693d57cc823d8c48";

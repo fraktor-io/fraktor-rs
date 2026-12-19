@@ -21,7 +21,6 @@ const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
 const SYN_CHECK: &str = include_str!("../../../scripts/syn_check.sh");
 const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
-const SYN_CRATES: &str = "\"crates/fraktor-actor\", \"crates/fraktor-stream\"";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
@@ -132,42 +131,71 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
 
 // Each mutation of scripts/syn_check.sh and the first line check-workflows reports for it (#1873).
 fn syn_case(case: &str, script: &mut String) -> String {
+  let first = "(CI unset, cargo exit 1)";
   let (from, to, reason) = match case {
     | "syn-twice" => (
       "exec cargo run",
       "cargo run --manifest-path tools/syn-check/Cargo.toml -- --format text examples || true\nexec cargo run",
-      "expected one syn-check scan, found 2".to_owned(),
+      format!("expected one syn-check scan, found 2 {first}"),
     ),
     | "syn-rules" => (
       "-- --format text",
       "-- --rules mod-file --format text",
-      "the syn-check scan narrows its rules with --rules; run every default rule".to_owned(),
+      format!("the syn-check scan narrows its rules with --rules {first}; run every default rule"),
     ),
     | "syn-layout" => (
       "-- --format text",
       "-- --layout legacy --format text",
       format!(
         "the syn-check scan must pass only --format text before its paths, found [\"--layout\", \"legacy\", \
-         \"--format\", \"text\", {SYN_CRATES}, \"examples\"]"
+         \"--format\", \"text\"] {first}"
       ),
     ),
     | "syn-examples" => (
       "\" examples",
       "\"",
-      format!("the syn-check scan must cover every crates/* directory and examples, found [{SYN_CRATES}]"),
+      format!("the syn-check scan must cover every crates/* directory and examples, missing examples, unexpected none {first}"),
     ),
-    | "syn-swallowed" => {
+    | "syn-swallowed" | "syn-exit-one" | "syn-trailing" => {
       mutate(script, "exec cargo run", "cargo run");
-      (
-        SYN_SCAN,
-        "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples || true",
-        "a failed syn-check scan exited 0; return the scan status 3".to_owned(),
-      )
+      let tail = match case {
+        | "syn-swallowed" => " || true",
+        | "syn-exit-one" => " || { status=$?; [ \"$status\" -eq 1 ] || exit \"$status\"; }",
+        | _ => " || true\ncargo --version",
+      };
+      mutate(script, SYN_SCAN, &format!("{SYN_SCAN}{tail}"));
+      return format!("scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 {first}");
     },
+    | "syn-ci" => (
+      "-- --format text",
+      "-- ${CI:+--rules mod-file} --format text",
+      "the syn-check scan narrows its rules with --rules (CI=true, cargo exit 1); run every default rule".to_owned(),
+    ),
+    | "syn-listed" => (
+      "\"${crates[@]%/}\"",
+      "crates/fraktor-actor crates/fraktor-stream",
+      format!(
+        "the syn-check scan must cover every crates/* directory and examples, missing \
+         crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio, crates/fraktor-actor-kernel and {} \
+         more, unexpected none {first}",
+        crate_dirs().len() - 5
+      ),
+    ),
+    | "syn-env" => (
+      "-- --format text",
+      "-- ${GITHUB_ACTIONS:+--rules mod-file} --format text",
+      "differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT in contract.rs".to_owned(),
+    ),
     | _ => panic!("unmapped syn-check state {case}"),
   };
   mutate(script, from, to);
   format!("scripts/syn_check.sh: {reason}")
+}
+
+/// The crate directories of the repository, which the replay recreates for the syn-check probe.
+fn crate_dirs() -> Vec<std::ffi::OsString> {
+  let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+  fs::read_dir(crates).unwrap().map(Result::unwrap).filter(|e| e.path().is_dir()).map(|e| e.file_name()).collect()
 }
 
 fn replay(root: &Path, case: &str) -> bool {
@@ -272,6 +300,10 @@ fn replay(root: &Path, case: &str) -> bool {
     }
   }
   fs::write(root.join("scripts/syn_check.sh"), syn).unwrap();
+  for name in crate_dirs() {
+    fs::create_dir_all(root.join("crates").join(name)).unwrap();
+  }
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"), root.join("Cargo.lock")).unwrap();
   let result = cmd.output().unwrap();
   if !result.status.success() {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
@@ -308,7 +340,7 @@ fn replay(root: &Path, case: &str) -> bool {
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 46);
+  assert_eq!(states.len(), 51);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -434,6 +466,15 @@ fn rejects_swallowed_syn_scan_status() {
     compare(Some(("syn-swallowed", "valid"))),
     Err(45),
     "state 45 must diverge if the replay accepts a syn-check script that swallows the scan status"
+  );
+}
+
+#[test]
+fn rejects_syn_scan_that_swallows_only_violations() {
+  assert_eq!(
+    compare(Some(("syn-exit-one", "valid"))),
+    Err(46),
+    "state 46 must diverge if the replay accepts a syn-check script that swallows only exit 1"
   );
 }
 

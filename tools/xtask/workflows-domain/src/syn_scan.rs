@@ -11,18 +11,29 @@ pub enum SynScanFault {
   Options,
   /// The scan paths are not every `crates/*` directory and `examples`.
   Paths,
-  /// The script exits 0 after the scan failed.
+  /// The script exits with another status than the failed scan.
   Status,
+  /// The script differs from the reviewed one in a way the runs did not reach.
+  Digest,
 }
 
-/// Diagnose a script that does not run one full scan of every crate and the examples and return its status.
-pub fn syn_scan_fault(one: bool, all_rules: bool, options: bool, paths: bool, status: bool) -> Option<SynScanFault> {
-  match (one, all_rules, options, paths, status) {
+/// Diagnose a script that does not run one full scan of every crate and the examples, return its
+/// status in every run, and match the reviewed digest.
+pub fn syn_scan_fault(
+  one: bool,
+  all_rules: bool,
+  options: bool,
+  paths: bool,
+  status: bool,
+  reviewed: bool,
+) -> Option<SynScanFault> {
+  match (one, all_rules, options, paths, status, reviewed) {
     | (false, ..) => Some(SynScanFault::Count),
     | (_, false, ..) => Some(SynScanFault::Rules),
     | (_, _, false, ..) => Some(SynScanFault::Options),
-    | (_, _, _, false, _) => Some(SynScanFault::Paths),
-    | (_, _, _, _, false) => Some(SynScanFault::Status),
-    | (true, true, true, true, true) => None,
+    | (_, _, _, false, ..) => Some(SynScanFault::Paths),
+    | (_, _, _, _, false, _) => Some(SynScanFault::Status),
+    | (_, _, _, _, _, false) => Some(SynScanFault::Digest),
+    | (true, true, true, true, true, true) => None,
   }
 }

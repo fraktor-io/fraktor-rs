@@ -216,6 +216,14 @@ fn workflow_and_local_drift_are_rejected() {
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let syn = "scripts/syn_check.sh";
   fs::copy(repo.join(syn), root.path().join(syn)).unwrap();
+  // The syn-check probe runs the script in this tree, so it gets the crates and Cargo.lock of the repository.
+  for entry in fs::read_dir(repo.join("crates")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.path().is_dir() {
+      fs::create_dir_all(root.path().join("crates").join(entry.file_name())).unwrap();
+    }
+  }
+  fs::copy(repo.join("Cargo.lock"), root.path().join("Cargo.lock")).unwrap();
   let gates = "scripts/check_fast_gates.sh";
   fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
@@ -410,6 +418,65 @@ fn workflow_and_local_drift_are_rejected() {
     (syn, "-- --format text", "-- --rules mod-file --format text", "scripts/syn_check.sh: the syn-check scan narrows its rules"),
     (syn, "\" examples", "\"", "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples"),
     (syn, SYN_SCAN, &*format!("{} || true", &SYN_SCAN[5..]), "scripts/syn_check.sh: a failed syn-check scan exited 0"),
+    // Shapes that narrow only the real scan: one failure status, a fixed list, CI, Cargo.lock, many crates.
+    (
+      syn,
+      SYN_SCAN,
+      &*format!("{} || {{ status=$?; [ \"$status\" -eq 1 ] || exit \"$status\"; }}", &SYN_SCAN[5..]),
+      "scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "\"${crates[@]%/}\"",
+      "crates/fraktor-actor crates/fraktor-stream",
+      "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- ${CI:+--rules mod-file} --format text",
+      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI=true, cargo exit 1)",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- $([ -f Cargo.lock ] && echo --rules mod-file) --format text",
+      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- $( (( ${#crates[@]} > 2 )) && echo --rules mod-file) --format text",
+      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- ${GITHUB_ACTIONS:+--rules mod-file} --format text",
+      "scripts/syn_check.sh: differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT",
+    ),
+    (
+      syn,
+      "exec cargo run",
+      "keep=(); for c in \"${crates[@]}\"; do [[ $c == crates/fraktor-testkit-typed/ ]] || keep+=(\"$c\"); done\n\
+       crates=(\"${keep[@]}\")\nexec cargo run",
+      "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
+       crates/fraktor-testkit-typed, unexpected none",
+    ),
+    (
+      syn,
+      SYN_SCAN,
+      &*format!("{} || true\ncargo --version", &SYN_SCAN[5..]),
+      "scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "crates=(crates/*/)",
+      "crates=(crates/fraktor-actor*/ crates/fraktor-stream*/)",
+      "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
+       crates/fraktor-persistence-domain",
+    ),
+    (syn, "examples\n", "examples\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
     (
       ci,
       RECEIPT,

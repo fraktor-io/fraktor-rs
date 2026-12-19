@@ -21,7 +21,8 @@
     "workflow-policy-ignored-negative",
     "workflow-policy-makers-negative",
     "workflow-policy-quint-fixtures-negative",
-    "workflow-policy-syn-negative"
+    "workflow-policy-syn-negative",
+    "workflow-policy-syn-exit-one-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",
