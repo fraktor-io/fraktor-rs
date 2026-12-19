@@ -281,3 +281,13 @@ fn every_documented_sdk_error_keeps_its_own_code() {
   assert_eq!(ApiError::parse("brand_new_code"), ApiError::Unrecognized);
   assert_eq!(ApiError::parse(""), ApiError::Absent);
 }
+
+#[test]
+fn a_review_after_a_failed_key_stays_in_the_job_summary() {
+  let dir = scratch();
+  next(&dir, "1,2,none", None, "failure", Some(session_log("ANTHROPIC_API_KEY", "rate_limit")));
+  next(&dir, "1,2,none", None, "success", Some(json!([{"type": "result", "is_error": false}])));
+  let summary = fs::read_to_string(dir.join("summary.md")).unwrap();
+  fs::remove_dir_all(&dir).unwrap();
+  assert!(summary.contains("API error `rate_limit`") && summary.ends_with("Claude Review: reviewed\n"), "{summary}");
+}

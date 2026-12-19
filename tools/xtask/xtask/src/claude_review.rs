@@ -304,10 +304,11 @@ fn next() -> Outcome {
   let succeeded = env::var("CONCLUSION").unwrap_or_default() == "success";
   let messages = take_log(&env::var("EXECUTION_FILE").unwrap_or_default())?;
   let attempt = Attempt::read(order, tried, &messages);
-  let mut journal: Vec<String> = (!succeeded).then(|| attempt.note()).into_iter().collect();
+  let mut journal: Vec<(String, bool)> = (!succeeded).then(|| (attempt.note(), true)).into_iter().collect();
   let step = next_step(order, tried, classify(succeeded, attempt.error.is_key_error()));
-  if matches!(step, Step::Stopped | Step::Exhausted | Step::Unconfigured) {
-    journal.push(step.reason().to_owned());
+  if !matches!(step, Step::Try(_)) {
+    // Every ending goes to the job summary; only a run that did not review is also a notice.
+    journal.push((step.reason().to_owned(), step != Step::Reviewed));
   }
   record(&journal)?;
   let (go, key, reason) = match step {
@@ -362,14 +363,14 @@ impl Attempt {
   }
 }
 
-/// Prints each line as a notice and appends it to the job summary.
-fn record(journal: &[String]) -> Outcome {
-  for line in journal {
+/// Appends each line to the job summary, and prints those marked as notices.
+fn record(journal: &[(String, bool)]) -> Outcome {
+  for (line, _) in journal.iter().filter(|(_, notice)| *notice) {
     println!("::notice title=Claude Review::{line}");
   }
   if let Ok(summary) = env::var("GITHUB_STEP_SUMMARY") {
     let mut file = OpenOptions::new().append(true).create(true).open(summary)?;
-    for line in journal {
+    for (line, _) in journal {
       writeln!(file, "Claude Review: {line}")?;
     }
   }
