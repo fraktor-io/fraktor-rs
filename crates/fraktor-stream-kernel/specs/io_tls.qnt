@@ -16,7 +16,6 @@
 //       outbound side closes (accepted / batch timer pending),
 //   (2) the transport buffers held when the stage stops are returned to the pool once,
 //   (3) an unwrap that asks for a wrap re-enters the pump at most MAX_REENTRIES times.
-// spec-kind: impl
 module io_tls {
   pure val MAX_ACCEPTED = 2
   pure val MAX_REENTRIES = 2
