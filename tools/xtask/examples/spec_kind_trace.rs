@@ -15,7 +15,7 @@ const RUNS: [&str; 6] =
 const FIELDS: [&str; 5] = ["specs", "replays", "merged", "violations", "passes"];
 
 /// Each mutant: its name, the run it is replayed on, and the model text it replaces.
-const MUTANTS: [(&str, &str, &str, &str); 5] = [
+const MUTANTS: [(&str, &str, &str, &str); 7] = [
   (
     "interface_accepts_in_crate",
     "inCrateInterfaceTest",
@@ -41,6 +41,8 @@ const MUTANTS: [(&str, &str, &str, &str); 5] = [
     "if (undistinguished(files, rs, m)) Set({ code: \"PAIR_UNDISTINGUISHED\", path: D })",
     "if (false) Set({ code: \"PAIR_UNDISTINGUISHED\", path: D })",
   ),
+  ("contract_invariant_accepted", "pairTest", "if (contractReadsImpl(files, m)) Set(", "if (false) Set("),
+  ("contract_invariant_empty_accepted", "pairTest", "if (contractEmpty(files, m)) Set(", "if (false) Set("),
 ];
 
 /// The states of `runs` in `model`, keeping the report fields only.

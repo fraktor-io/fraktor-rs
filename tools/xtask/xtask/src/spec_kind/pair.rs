@@ -189,24 +189,28 @@ pub fn fixture_fields(path: &str, text: &str, vars: &BTreeSet<String>) -> Result
 }
 
 impl Module {
-  /// The state variables `name` reads, through every `val` and `def` it uses.
-  pub fn reads(&self, path: &str, name: &str) -> Result<BTreeSet<String>, String> {
+  /// Every name `name` uses outside a definition of the module, through every `val` and `def` it
+  /// uses, whether or not the module declares it: a name after `.` is followed when it is a
+  /// definition and dropped otherwise.
+  pub fn uses(&self, path: &str, name: &str) -> Result<BTreeSet<String>, String> {
     if !self.defs.contains_key(name) {
       return Err(format!("{path}: no definition of the registered invariant `{name}`"));
     }
-    let mut read = BTreeSet::new();
+    let mut used = BTreeSet::new();
     let mut visited = BTreeSet::from([name.to_owned()]);
     let mut pending = vec![name.to_owned()];
     while let Some(next) = pending.pop() {
-      for (used, after_dot) in &self.defs[&next] {
-        if !after_dot && self.vars.contains(used) {
-          read.insert(used.clone());
-        } else if self.defs.contains_key(used) && visited.insert(used.clone()) {
-          pending.push(used.clone());
+      for (word, after_dot) in &self.defs[&next] {
+        if self.defs.contains_key(word) {
+          if visited.insert(word.clone()) {
+            pending.push(word.clone());
+          }
+        } else if !after_dot {
+          used.insert(word.clone());
         }
       }
     }
-    Ok(read)
+    Ok(used)
   }
 }
 
