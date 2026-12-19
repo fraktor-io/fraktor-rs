@@ -22,7 +22,8 @@ use std::sync::{Arc, Mutex};
 
 use super::FileDescriptorReads;
 use crate::metrics_kit::{
-  ConsoleReporter, FileDescriptorMetricSet, FileDescriptorValue, Metric, MetricKey, MetricsKit, MetricsKitSettings,
+  file_descriptor::FileDescriptorMetricSet, ConsoleReporter, FileDescriptorValue, Metric, MetricKey, MetricsKit,
+  MetricsKitSettings,
 };
 
 use std::error;
@@ -313,4 +314,150 @@ fn manual_report_without_reporters_skips_every_descriptor_getter() {
   with_readings([], || kit.report_metrics()).expect("no reporters");
   output.assert_bytes(b"", 0);
   assert_eq!(kit.registered_metrics().len(), 3);
+}
+
+mod descriptor_reads_mbt_test {
+  //! Replays FileDescriptorMetricSet samples with the same reader script as the reporter tests.
+
+  use std::io;
+
+  use quint_connect::{
+    runner::{run_test, Config as RunnerConfig, TestConfig},
+    Config, Driver, Result, State, Step,
+  };
+  use serde::Deserialize;
+
+  use super::{fault, with_readings, Getter, OriginalError, SCRIPTED_READS};
+  use crate::{
+    metrics_kit::{file_descriptor::FileDescriptorMetricSet, FileDescriptorValue},
+    tests::{assert_rejects_mutants, pick, run_mbt, MbtMutant},
+  };
+
+  const SPEC: &str = "specs/descriptor_reads.qnt";
+  const SEED: &str = "0x1265";
+
+  fn sample(opened: Option<u64>, limit: Option<u64>) -> [io::Result<FileDescriptorValue>; 3] {
+    let [(_, open), (_, max), (_, ratio)] = FileDescriptorMetricSet::gauges_from(SCRIPTED_READS);
+    let read_open = || (Getter::Open, opened.ok_or_else(|| fault::<0>(1)));
+    let read_max = || (Getter::Max, limit.ok_or_else(|| fault::<0>(2)));
+    let ratio_reads = [Some(read_open()), opened.map(|_| read_max())];
+    [
+      with_readings([read_open()], || open.value()),
+      with_readings([read_max()], || max.value()),
+      with_readings(ratio_reads.into_iter().flatten(), || ratio.value()),
+    ]
+  }
+
+  fn error_id(error: io::Error) -> u16 {
+    error.get_ref().and_then(|e| e.downcast_ref::<OriginalError<0>>()).expect("original reader failure").0
+  }
+
+  #[test]
+  fn readings_preserve_counts_and_divide_only_after_both_reads_succeed() {
+    let mut seed = 0x1265_u64;
+    let mut draw = || {
+      seed ^= seed << 13;
+      seed ^= seed >> 7;
+      seed ^= seed << 17;
+      seed
+    };
+    for _ in 0..512 {
+      let count = draw();
+      let maximum = draw();
+      for opened in [None, Some(0), Some(count), Some(u64::MAX)] {
+        for limit in [None, Some(0), Some(maximum), Some(u64::MAX)] {
+          let [open, max, ratio] = sample(opened, limit);
+          assert_eq!(open.map_err(error_id), opened.map(FileDescriptorValue::Open).ok_or(1));
+          assert_eq!(max.map_err(error_id), limit.map(FileDescriptorValue::Max).ok_or(2));
+          match (opened, limit) {
+            | (None, _) => assert_eq!(ratio.map_err(error_id), Err(1)),
+            | (_, None) => assert_eq!(ratio.map_err(error_id), Err(2)),
+            | (_, Some(0)) => assert!(matches!(ratio, Ok(FileDescriptorValue::Ratio(v)) if v.is_nan())),
+            | (Some(n), Some(d)) => assert_eq!(ratio.unwrap(), FileDescriptorValue::Ratio(n as f64 / d as f64)),
+          }
+        }
+      }
+    }
+  }
+
+  #[derive(Debug, Deserialize, PartialEq, Eq)]
+  #[serde(rename_all = "camelCase")]
+  struct Snapshot {
+    opened: i64,
+    limit: i64,
+    twice_ratio: i64,
+  }
+
+  #[derive(Default)]
+  struct GaugeDriver {
+    opened: i64,
+    limit: i64,
+  }
+
+  fn encode(result: io::Result<FileDescriptorValue>, index: usize) -> i64 {
+    match (index, result) {
+      | (_, Err(error)) => -i64::from(error_id(error)),
+      | (0, Ok(FileDescriptorValue::Open(n))) | (1, Ok(FileDescriptorValue::Max(n))) => i64::try_from(n).unwrap(),
+      | (2, Ok(FileDescriptorValue::Ratio(v))) if v.is_nan() => -3,
+      | (2, Ok(FileDescriptorValue::Ratio(v))) => {
+        (0..=6).find(|&n| f64::from(n) == v * 2.0).map(i64::from).expect("exact half units")
+      },
+      | other => panic!("wrong gauge variant at index {index}: {other:?}"),
+    }
+  }
+
+  impl State<GaugeDriver> for Snapshot {
+    fn from_driver(driver: &GaugeDriver) -> Result<Self> {
+      let [open, max, ratio] = sample(driver.opened.try_into().ok(), driver.limit.try_into().ok());
+      Ok(Self { opened: encode(open, 0), limit: encode(max, 1), twice_ratio: encode(ratio, 2) })
+    }
+  }
+
+  impl Driver for GaugeDriver {
+    type State = Snapshot;
+
+    fn config() -> Config {
+      Config { state: &["state"], nondet: &["operation"] }
+    }
+
+    fn step(&mut self, step: &Step) -> Result {
+      *self = match step.action_taken.as_str() {
+        | "Init" => Self::default(),
+        | "Sample" => Self { opened: pick(step, "opened")?, limit: pick(step, "limit")? },
+        | other => return Err(io::Error::other(format!("unexpected gauge action {other}")).into()),
+      };
+      Ok(())
+    }
+  }
+
+  #[test]
+  #[ignore = "requires quint CLI on PATH; run via quint job"]
+  fn gauges_follow_file_descriptor_samples() {
+    let config = RunnerConfig {
+      test_name: "readsTest".to_owned(),
+      gen_config: TestConfig {
+        spec: SPEC.to_owned(),
+        main: None,
+        test: "readsTest".to_owned(),
+        max_samples: Some(1),
+        seed: SEED.to_owned(),
+      },
+    };
+    run_test(GaugeDriver::default(), config).expect("ordered samples propagate the first failed read");
+    run_mbt("gauges_follow_file_descriptor_samples", SPEC, SEED, 32, 5, GaugeDriver::default())
+      .expect("counts and ratio match each sample");
+  }
+
+  #[test]
+  #[ignore = "requires quint CLI on PATH; run via quint job"]
+  fn rejects_premature_division() {
+    let mutants: &[MbtMutant<Snapshot>] = &[MbtMutant {
+      name: "divide-with-missing-limit",
+      from: "else if (limit < 0) -2",
+      to: "else if (limit < 0) 2 * opened",
+      at: "Sample",
+      differs: |model, rust| rust.limit == -2 && rust.twice_ratio == -2 && model.twice_ratio == 2 * rust.opened,
+    }];
+    assert_rejects_mutants::<GaugeDriver>(SPEC, SEED, 32, 5, mutants);
+  }
 }

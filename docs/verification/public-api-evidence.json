@@ -1030,6 +1030,20 @@
     ],
     "scope": "通常・背圧付きの actorRef Source が共有された型外の値を要求に従って配送し、型を指定せず元の値を借りて読める。"
   },
+  "metrics-kit-file-descriptor": {
+    "mbt": [
+      "metrics-kit-file-descriptor",
+      "descriptor-reads"
+    ],
+    "pbt": [
+      "crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs#readings_preserve_counts_and_divide_only_after_both_reads_succeed"
+    ],
+    "quint": [
+      "crates/fraktor-testkit/specs/file_descriptor.qnt#invariant",
+      "crates/fraktor-testkit/specs/descriptor_reads.qnt#invariant"
+    ],
+    "scope": "An external replay calls FileDescriptorMetricSet::new, gauges and FileDescriptorGauge::value to observe ordered names and OS result variants. Internal reader tests separately check exact counts, first errors, zero limits and finite ratios."
+  },
   "named-execution-context": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#calling_thread_always_selects_calling_thread",
