@@ -1,26 +1,32 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Remote death watch fixture declaration. Port target for #1226."""
+"""Remote death watch fixture. Rust port target for #1226."""
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
 
 FIXTURE = Fixture(
     spec="crates/fraktor-remote-kernel/specs/remote_death_watch.qnt",
     out="crates/fraktor-remote-kernel/tests/remote_death_watch_traces.json",
-    runs=("identityTest", "terminationTest", "restartTest"),
-    fields=("a", "b", "uid", "pendingA", "pendingB", "output"),
+    runs=("detectorTest", "resolutionTest"),
+    fields=("op", "a", "b", "fired", "effects", "events"),
     project=project_stream_value,
     mutants=(
-        Mutant("duplicate_identity", (('if (pendingA) ["foundA"] else []', '["foundA"]'),), runs=("identityTest",)),
         Mutant(
-            "lost_observer",
-            (('if (a == 2) ["confirmed1", "confirmed2"]', 'if (a == 2) ["confirmed1"]'),),
-            runs=("terminationTest",),
+            name="repeat_timer",
+            edits=(('"repeatA", a, b, false', '"repeatA", a, b, true'),),
+            runs=("detectorTest",),
+            violates=("firstOnly", "repeatA"),
         ),
-        Mutant("repeat_rewatch", (("id != uid", "id != 0"),), runs=("restartTest",)),
         Mutant(
-            "stale_uid",
-            (('if (uid == 22) "quarantine22" else "quarantine11"', '"quarantine11"'),),
-            runs=("restartTest",),
+            name="stale_uid",
+            edits=(('"detectB", "quarantine9"', '"detectB", "quarantine7"'),),
+            runs=("detectorTest",),
+            violates=("latestUid", "expire"),
+        ),
+        Mutant(
+            name="duplicate_identity",
+            edits=(('"retryA", a, b, false, [], []', '"retryA", a, b, false, [], ["absentA"]'),),
+            runs=("resolutionTest",),
+            violates=("onceOnly", "retryA"),
         ),
     ),
 )

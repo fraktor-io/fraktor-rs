@@ -6,10 +6,9 @@
   "role": "negative",
   "mode": "fixture",
   "fixtures": [
-    "crates/fraktor-remote-kernel/tests/remote_death_watch_duplicate_identity_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_death_watch_lost_observer_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_death_watch_repeat_rewatch_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_death_watch_stale_uid_traces.json"
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_repeat_timer_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_stale_uid_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_duplicate_identity_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

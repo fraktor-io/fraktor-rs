@@ -3050,6 +3050,18 @@
     ],
     "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
   },
+  "stream-timeout-error": {
+    "mbt": [
+      "stream-timeout-error"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/stream_timeout_error_mbt_test.rs#timeout_text_at_unit_boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timeout_error.qnt#invariant"
+    ],
+    "scope": "StreamTimeoutError::new preserves the operator kind and renders the timeout in the coarsest exact unit. The replay checks the message and Display for all four operators."
+  },
   "stream-timeout-stages": {
     "mbt": [
       "stream-timeout-stages"
@@ -3061,7 +3073,7 @@
   },
   "stream-timers-timeout-pending": {
     "exclude": "pending-issue:#1272",
-    "reason": "No replay, PBT or proof checks the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 adds PBT or Lean evidence for both."
+    "reason": "No replay, PBT or proof checks IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 tracks the missing interval evidence."
   },
   "stream-timers-keep-alive": {
     "mbt": [
@@ -4117,13 +4129,24 @@
       "remote-death-watch"
     ],
     "quint": [
-      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#invariant"
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#firstOnly",
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#latestUid",
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#onceOnly"
+    ],
+    "scope": "Two peers exercise first-heartbeat scheduling and firing, ReWatch after a UID change, detector expiry with known and unknown UIDs, address publication and unknown-host fan-out. The replay checks ordered effects and events, per-peer watches, total subscriptions and distinct watched nodes."
+  },
+  "remote-death-watch-replies": {
+    "mbt": [
+      "remote-death-watch-replies"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_death_watch_replies.qnt#invariant"
     ],
     "scope": "RemoteDeathWatch correlates Identify replies by peer and ID, emits ReWatch on the first and changed UID, and forwards NotifyTerminated to each observer once. The replay compares event payloads, watch counts, pending replies and quarantine UIDs across two peers."
   },
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
-    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+    "reason": "The remaining RemoteWatcher and RemoteDeathWatch entries await multi-node coverage under #464, including remote termination and watch removal."
   },
   "stream-scan-async": {
     "mbt": [
