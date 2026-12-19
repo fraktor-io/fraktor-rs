@@ -1,0 +1,79 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_association.qnt",
+  "out": "crates/fraktor-remote-kernel/tests/remote_association_traces.json",
+  "fields": [
+    "inc1",
+    "inc2",
+    "peer1",
+    "peer2",
+    "lastOp",
+    "lastAssoc",
+    "lastUid",
+    "lastReg",
+    "lastTrans",
+    "lastDelivery",
+    "lastSentQuarantined",
+    "uidState1",
+    "uidState2",
+    "lastStatus"
+  ],
+  "projection": {"bigint": "raw"},
+  "runs": [
+    "localUidFromDistinctAddressAllowedTest",
+    "samePeerReRegistrationIdempotentTest",
+    "crossAssociationCollisionPreservesOwnerTest",
+    "delayedOldUidHandshakeRspAndQuarantineTest",
+    "selfAddressRejectedAndHarmlessQuarantineTest"
+  ],
+  "mutants": [
+    {
+      "name": "reject_local_uid",
+      "runs": ["localUidFromDistinctAddressAllowedTest"],
+      "edits": [
+        {
+          "before": "completeHandshakeWith(assoc, uid, false, false)",
+          "after": "completeHandshakeWith(assoc, uid, true, false)"
+        }
+      ],
+      "violates": ["localUidAdmittedOnDistinctAddr", "completeHandshake"]
+    },
+    {
+      "name": "collision_overwrites_owner",
+      "runs": ["crossAssociationCollisionPreservesOwnerTest"],
+      "edits": [
+        {
+          "before": "completeHandshakeWith(assoc, uid, false, false)",
+          "after": "completeHandshakeWith(assoc, uid, false, true)"
+        }
+      ],
+      "violates": ["uidOwnershipSticky", "completeHandshake"]
+    },
+    {
+      "name": "deliver_quarantined_uid",
+      "runs": ["delayedOldUidHandshakeRspAndQuarantineTest"],
+      "edits": [
+        {
+          "before": "inboundMessageWith(assoc, originUid, false)",
+          "after": "inboundMessageWith(assoc, originUid, true)"
+        }
+      ],
+      "violates": ["quarantinedUidNeverDelivered", "inboundMessage"]
+    },
+    {
+      "name": "quarantined_peer_known",
+      "runs": ["delayedOldUidHandshakeRspAndQuarantineTest"],
+      "edits": [
+        {"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugQuarantinedPeerKnown\""}
+      ],
+      "violates": ["uidStateFollowsPeerAndQuarantine", "quarantineUid"]
+    },
+    {
+      "name": "harmless_is_plain",
+      "runs": ["selfAddressRejectedAndHarmlessQuarantineTest"],
+      "edits": [
+        {"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugHarmlessIsPlain\""}
+      ],
+      "violates": ["harmlessStatusIsHarmless", "quarantineUid"]
+    }
+  ]
+}
