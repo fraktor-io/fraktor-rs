@@ -45,6 +45,7 @@ module std_file_channel {
   action step = any { writePair, readTail, readMiddle, writeLast, force, close }
 
   val invariant = and {
+    position == -1 or position == 0 or position == 2 or position == 3,
     position == -1 implies contents == "",
     (position == -1 and not(closed)) implies outcome != "ok",
     position == 0 implies contents == "abcd",

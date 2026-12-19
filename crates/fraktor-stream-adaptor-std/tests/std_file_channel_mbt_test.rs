@@ -153,7 +153,13 @@ fn replay(json: &str) -> Result<(), String> {
       } else {
         continue;
       };
-      return Err(format!("{name} step {index} {} {field}", step.action));
+      let (expected, actual) = match field {
+        | "outcome" => (step.outcome.clone(), result),
+        | "contents" => (step.contents.clone(), contents),
+        | "position" => (step.position.to_string(), position.to_string()),
+        | _ => (step.closed.to_string(), closed.to_string()),
+      };
+      return Err(format!("{name} step {index} {} {field} (expected {expected}, actual {actual})", step.action));
     }
   }
   Ok(())
@@ -167,9 +173,18 @@ fn std_file_channel_replays_public_port() {
 #[test]
 fn std_file_channel_rejects_mutants() {
   for (json, expected) in [
-    (include_str!("std_file_channel_false_success_traces.json"), "failedForceTest step 1 force outcome"),
-    (include_str!("std_file_channel_moved_cursor_traces.json"), "overwriteTest step 2 readTail position"),
-    (include_str!("std_file_channel_lost_write_traces.json"), "overwriteTest step 4 writeLast contents"),
+    (
+      include_str!("std_file_channel_false_success_traces.json"),
+      "failedForceTest step 1 force outcome (expected ok, actual syncError)",
+    ),
+    (
+      include_str!("std_file_channel_moved_cursor_traces.json"),
+      "overwriteTest step 2 readTail position (expected 4, actual 2)",
+    ),
+    (
+      include_str!("std_file_channel_lost_write_traces.json"),
+      "overwriteTest step 4 writeLast contents (expected XYcd, actual XYZd)",
+    ),
   ] {
     let divergence = replay(json).unwrap_err();
     assert_eq!(divergence, expected);
