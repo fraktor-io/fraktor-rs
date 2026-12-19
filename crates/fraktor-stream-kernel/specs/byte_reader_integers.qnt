@@ -34,11 +34,11 @@ module byte_reader_integers {
 
   val cursorInBounds = st.offset >= 0 and st.offset + st.rest.length() <= bytes.length()
   val suffixIntact = st.rest == bytes.slice(st.offset, st.offset + st.rest.length())
-  val littleEndianLowByte = (st.ok and st.little) implies st.value % 256 == bytes.nth(st.offset - 8)
+  val littleEndianLowByte = (st.ok and st.little) implies ((st.value % 256) + 256) % 256 == bytes.nth(st.offset - 8)
   val invariant = and { cursorInBounds, suffixIntact, littleEndianLowByte }
 
   run bigEndianTest = init.then(longBE).then(shortBE).then(intBE).expect(st.offset == 10 and not(st.ok))
-  run littleEndianTest = prefix(8).then(longLE).then(longBE).expect(st.offset == 8 and not(st.ok))
+  run littleEndianTest = prefix(8).then(longLE).expect(littleEndianLowByte).then(longBE).expect(st.offset == 8 and not(st.ok))
   run mixedTest = init.then(shortBE).then(longLE).expect(st.offset == 10 and st.ok and littleEndianLowByte)
   run exactTest = prefix(8).then(longBE).expect(st.offset == 8 and st.ok)
   run prefix0Test = prefix(0).then(longBE).then(longLE).then(intBE).then(shortBE).expect(invariant)
