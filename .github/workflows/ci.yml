@@ -897,8 +897,6 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
-      - uses: ./.github/actions/workspace-rust
-        if: github.event_name == 'pull_request' && github.event.pull_request.draft
       - name: Choose the heavy jobs
         id: select
         continue-on-error: true
@@ -928,6 +926,8 @@ jobs:
           fi
           python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$base_ref" --base "$base" --head "$head"
       # Run the readiness suite before promotion without allocating a separate Draft job.
+      - uses: ./.github/actions/workspace-rust
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
       - if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: cargo test --locked --manifest-path tools/xtask/Cargo.toml -p pr-readiness-domain -p xtask-domain
       - if: github.event_name == 'pull_request' && github.event.pull_request.draft
