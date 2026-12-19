@@ -310,7 +310,8 @@ jobs:
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A
       # Draft PR passes with the self-hosted proofs skipped and says so (#640).
-      # Only a pull_request takes the Draft branches (#1880), as lean_verify_gate does.
+      # As lean_verify_gate does, any other event fails, and only a pull_request
+      # takes the Draft branches (#1880).
       - name: Require Lean Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
@@ -322,6 +323,10 @@ jobs:
           EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
+          if [[ "$EVENT" != pull_request && "$EVENT" != merge_group ]]; then
+            printf 'Unexpected event for Lean Verify Gate: %s\n' "${EVENT:-<missing>}" >&2
+            exit 1
+          fi
           if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
             if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
               echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2

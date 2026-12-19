@@ -673,9 +673,15 @@ fn bash_gate_ok(script: &str, envs: &[(&str, &str)]) -> bool {
   cmd.output().unwrap().status.success()
 }
 
-/// Runs the real Lean Verify Gate script with no tool on `PATH` and returns its exit status and
-/// first stderr line.
-fn lean_gate_run(event: &str, draft: &str, attempt: &str, verify: &str) -> (Option<i32>, Option<String>) {
+/// Runs the real Lean Verify Gate script with no tool on `PATH` and change detection passed, and
+/// returns its exit status and first stderr line.
+fn lean_gate_run(
+  event: &str,
+  draft: &str,
+  attempt: &str,
+  should_run: &str,
+  verify: &str,
+) -> (Option<i32>, Option<String>) {
   let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
   let empty = tempfile::tempdir().unwrap();
   let out = Command::new("/bin/bash")
@@ -686,7 +692,7 @@ fn lean_gate_run(event: &str, draft: &str, attempt: &str, verify: &str) -> (Opti
     .env("DRAFT", draft)
     .env("ATTEMPT", attempt)
     .env("CHANGES_RESULT", "success")
-    .env("SHOULD_RUN", "true")
+    .env("SHOULD_RUN", should_run)
     .env("VERIFY_RESULT", verify)
     .output()
     .unwrap();
@@ -706,14 +712,24 @@ fn lean_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
   assert_eq!(run_cli(&["merge-group-gate", "lean-gate", "merge_group", "true", "success", "true", "skipped"]), "fail");
   for attempt in ["1", "2"] {
     assert_eq!(
-      lean_gate_run("merge_group", "true", attempt, "skipped"),
+      lean_gate_run("merge_group", "true", attempt, "true", "skipped"),
       (Some(1), Some("Lean proofs required but returned skipped".to_owned())),
       "attempt {attempt}: the real Lean gate took the Draft branch in a merge group"
     );
   }
+  for (event, domain) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")] {
+    for draft in ["true", "false"] {
+      assert_eq!(run_cli(&["merge-group-gate", "lean-gate", domain, draft, "success", "false", "skipped"]), "fail");
+      assert_eq!(
+        lean_gate_run(event, draft, "1", "false", "skipped"),
+        (Some(1), Some(format!("Unexpected event for Lean Verify Gate: {event}"))),
+        "{event}, DRAFT={draft}: the real Lean gate passed an event lean_verify_gate fails"
+      );
+    }
+  }
   assert_eq!(run_cli(&["merge-group-gate", "lean-gate", "pull_request", "true", "success", "true", "skipped"]), "pass");
   assert_eq!(
-    lean_gate_run("pull_request", "true", "1", "skipped"),
+    lean_gate_run("pull_request", "true", "1", "true", "skipped"),
     (Some(0), None),
     "a Draft pull request must still pass with the Lean proofs skipped"
   );
