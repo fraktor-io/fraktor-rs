@@ -7,13 +7,17 @@ use std::{
   fs::{self, File, OpenOptions},
   io::{BufRead, BufReader, Read, Write as _},
   path::{Path, PathBuf},
-  process::{Command, Stdio},
-  sync::{Arc, Mutex},
+  process::{Command, ExitStatus, Stdio},
+  sync::mpsc,
   thread,
+  time::Instant,
 };
 
 use serde_json::Value;
-use workflows_domain::cargo_mutants::{fault, Fault, Findings};
+use workflows_domain::cargo_mutants::{
+  absorb, belongs, coverage, fault, filter_fault, finished, mutant_timeout, shard_verdict, start, BaselineFault, Fault,
+  Filter, JobResult, ShardRecord, ShardVerdict, Tally,
+};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -106,23 +110,63 @@ fn write_environment(
   Ok(())
 }
 
-fn pump(reader: impl Read, stderr: bool, console: Arc<Mutex<File>>) -> std::io::Result<()> {
-  let mut reader = BufReader::new(reader);
-  let mut line = Vec::new();
-  loop {
-    line.clear();
-    let read = reader.read_until(b'\n', &mut line)?;
-    if read == 0 {
-      return Ok(());
-    }
-    let text = String::from_utf8_lossy(&line);
-    if stderr {
-      eprint!("{text}");
-    } else {
-      print!("{text}");
-    }
-    console.lock().map_err(|_| std::io::Error::other("console lock poisoned"))?.write_all(&line)?;
+fn filter_kind(filter: Option<&str>) -> Filter {
+  match filter {
+    | None => Filter::Absent,
+    | Some(filter) if filter.starts_with('-') => Filter::Option,
+    | Some(_) => Filter::Name,
   }
+}
+
+fn mutant_timeout_env() -> Result<u64, Box<dyn Error>> {
+  let raw = env_value("CARGO_MUTANTS_TIMEOUT")?;
+  match raw.trim().parse::<u64>() {
+    | Ok(timeout) if timeout > 0 => Ok(timeout),
+    | _ => Err(format!("CARGO_MUTANTS_TIMEOUT must be a positive number of seconds, got {raw:?}").into()),
+  }
+}
+
+/// Streams the child's output to this process and to `console`, and returns its status and
+/// standard output. One thread writes; the readers only send lines to it.
+fn run_streamed(command: &mut Command, console: Option<&Path>) -> Result<(ExitStatus, String), Box<dyn Error>> {
+  let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
+  let mut console = console.map(File::create).transpose()?;
+  let stdout = child.stdout.take().ok_or("stdout is not captured")?;
+  let stderr = child.stderr.take().ok_or("stderr is not captured")?;
+  let (sender, lines) = mpsc::channel::<(bool, Vec<u8>)>();
+  let readers =
+    [(false, Box::new(stdout) as Box<dyn Read + Send>), (true, Box::new(stderr))].map(|(stderr, reader)| {
+      let sender = sender.clone();
+      thread::spawn(move || -> std::io::Result<()> {
+        let mut reader = BufReader::new(reader);
+        loop {
+          let mut line = Vec::new();
+          if reader.read_until(b'\n', &mut line)? == 0 {
+            return Ok(());
+          }
+          if sender.send((stderr, line)).is_err() {
+            return Ok(());
+          }
+        }
+      })
+    });
+  drop(sender);
+  let mut captured = Vec::new();
+  for (stderr, line) in lines {
+    if stderr {
+      std::io::stderr().write_all(&line)?;
+    } else {
+      std::io::stdout().write_all(&line)?;
+      captured.extend_from_slice(&line);
+    }
+    if let Some(console) = console.as_mut() {
+      console.write_all(&line)?;
+    }
+  }
+  for reader in readers {
+    reader.join().map_err(|_| "an output reader panicked")??;
+  }
+  Ok((child.wait()?, String::from_utf8_lossy(&captured).into_owned()))
 }
 
 fn shard() -> Check {
@@ -132,6 +176,7 @@ fn shard() -> Check {
   let mbt = mbt()?;
   let files = files()?;
   let test_filter = optional_env("CARGO_MUTANTS_TEST_FILTER")?;
+  let timeout = mutant_timeout_env()?;
   write_environment(&output, index, count, mbt, &files, test_filter.as_deref())?;
   let mut command = Command::new("cargo");
   command.args([
@@ -141,8 +186,6 @@ fn shard() -> Check {
     "--unviable",
     "--colors",
     "never",
-    "--timeout",
-    "75",
     "--build-timeout",
     "480",
     "--cargo-arg=--locked",
@@ -153,6 +196,7 @@ fn shard() -> Check {
     "--features",
     "test-support,blocking-api",
   ]);
+  command.arg("--timeout").arg(timeout.to_string());
   for file in &files {
     command.arg("--file").arg(file);
   }
@@ -169,147 +213,186 @@ fn shard() -> Check {
   if !test_args.is_empty() {
     command.arg("--").args(&test_args);
   }
-  let mut child = command.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn()?;
-  let console = Arc::new(Mutex::new(File::create(output.join("console.txt"))?));
-  let stdout = child.stdout.take().ok_or("cargo mutants stdout is not captured")?;
-  let stderr = child.stderr.take().ok_or("cargo mutants stderr is not captured")?;
-  let stdout_console = Arc::clone(&console);
-  let stderr_console = Arc::clone(&console);
-  let stdout_thread = thread::spawn(move || pump(stdout, false, stdout_console));
-  let stderr_thread = thread::spawn(move || pump(stderr, true, stderr_console));
-  let status = child.wait()?;
-  stdout_thread.join().map_err(|_| "cargo mutants stdout thread panicked")??;
-  stderr_thread.join().map_err(|_| "cargo mutants stderr thread panicked")??;
-  let code = status.code().unwrap_or(-1);
+  let (status, _) = run_streamed(&mut command, Some(&output.join("console.txt")))?;
+  let code = status.code().and_then(|code| u32::try_from(code).ok());
   let clean = Command::new("git")
     .args(["diff", "--exit-code", "--", "crates", "Cargo.lock", "tools/kernel-source-tests"])
-    .status()?;
-  let clean = clean.success();
-  let recorded = if code == 0 && clean {
-    0
-  } else if clean && matches!(code, 2 | 3) {
-    code
-  } else {
-    1
+    .status()?
+    .success();
+  let recorded = match code {
+    | Some(code) if clean && finished(code) => code,
+    | _ => 1,
   };
   fs::write(output.join("exit-code.txt"), format!("{recorded}\n"))?;
   if !clean {
     return Err("cargo mutants left changes in the checkout".into());
   }
-  if !status.success() {
+  if recorded == 1 {
     return Err(format!("cargo mutants exited with {status}").into());
   }
   Ok(())
 }
 
+fn passed_tests(stdout: &str) -> u64 {
+  stdout
+    .lines()
+    .filter_map(|line| line.strip_prefix("test result: "))
+    .filter_map(|result| result.split_once(" passed").map(|(head, _)| head))
+    .filter_map(|head| head.rsplit(' ').next()?.parse::<u64>().ok())
+    .sum()
+}
+
+fn baseline_fault_name(fault: BaselineFault) -> &'static str {
+  match fault {
+    | BaselineFault::FilterIsOption => "test_filter starts with '-', so Cargo would read it as an option",
+    | BaselineFault::UnfilteredMbt => "mbt=true needs a test_filter: every ignored replay takes about ten minutes",
+    | BaselineFault::NoTests => "the baseline ran no test, so every mutant would be missed",
+  }
+}
+
 fn baseline() -> Check {
   let mbt = mbt()?;
   let test_filter = optional_env("CARGO_MUTANTS_TEST_FILTER")?;
-  let mut command = Command::new("cargo");
-  command.args([
-    "test",
-    "--locked",
-    "--manifest-path",
-    "tools/kernel-source-tests/Cargo.toml",
-    "--lib",
-    "--no-default-features",
-    "--features",
-    "test-support,blocking-api",
-  ]);
-  if let Some(filter) = &test_filter {
-    command.arg(filter);
+  if let Some(fault) = filter_fault(mbt, filter_kind(test_filter.as_deref())) {
+    return Err(format!("cargo-mutants baseline: {}", baseline_fault_name(fault)).into());
   }
-  if mbt {
-    command.args(["--", "--include-ignored"]);
-    with_node_on_path(&mut command)?;
+  let test = |extra: &[&str]| -> Result<Command, Box<dyn Error>> {
+    let mut command = Command::new("cargo");
+    command.args([
+      "test",
+      "--locked",
+      "--manifest-path",
+      "tools/kernel-source-tests/Cargo.toml",
+      "--lib",
+      "--no-default-features",
+      "--features",
+      "test-support,blocking-api",
+    ]);
+    command.args(extra);
+    if let Some(filter) = &test_filter {
+      command.arg(filter);
+    }
+    if mbt {
+      command.args(["--", "--include-ignored"]);
+      with_node_on_path(&mut command)?;
+    }
+    Ok(command)
+  };
+  let built = test(&["--no-run"])?.status()?;
+  if !built.success() {
+    return Err(format!("baseline build failed: {built}").into());
   }
-  let status = command.status()?;
+  let started = Instant::now();
+  let (status, stdout) = run_streamed(&mut test(&[])?, None)?;
+  let elapsed = started.elapsed();
   if !status.success() {
     return Err(format!("baseline tests failed: {status}").into());
   }
+  let passed = passed_tests(&stdout);
+  let elapsed_secs = elapsed.as_secs() + u64::from(elapsed.subsec_nanos() > 0);
+  let timeout = mutant_timeout(passed, elapsed_secs)
+    .map_err(|fault| format!("cargo-mutants baseline: {}", baseline_fault_name(fault)))?;
+  println!("cargo-mutants baseline: {passed} tests passed in {elapsed_secs}s; each mutant gets {timeout}s");
+  if let Some(path) = env::var_os("GITHUB_OUTPUT").filter(|path| !path.is_empty()) {
+    OpenOptions::new().create(true).append(true).open(path)?.write_all(format!("timeout={timeout}\n").as_bytes())?;
+  }
   Ok(())
-}
-
-struct Report {
-  index:    u64,
-  shards:   u64,
-  total:    u64,
-  caught:   u64,
-  missed:   u64,
-  timeout:  u64,
-  unviable: u64,
 }
 
 fn count(value: &Value, key: &str) -> Result<u64, String> {
   value.get(key).and_then(Value::as_u64).ok_or_else(|| format!("outcomes.json lacks an unsigned integer {key}"))
 }
 
-fn read_shard(dir: &Path) -> Result<Report, String> {
+fn read_json(path: &Path) -> Result<Option<Value>, String> {
+  match fs::read_to_string(path) {
+    | Ok(raw) => serde_json::from_str(&raw).map(Some).map_err(|error| format!("{}: {error}", path.display())),
+    | Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
+    | Err(error) => Err(format!("{}: {error}", path.display())),
+  }
+}
+
+fn read_tally(value: &Value) -> Result<Tally, String> {
+  let outcomes = value.get("outcomes").and_then(Value::as_array).ok_or("outcomes.json lacks an outcomes array")?;
+  let entries = outcomes.iter().filter(|outcome| outcome["scenario"].get("Mutant").is_some()).count() as u64;
+  Ok(Tally {
+    entries,
+    total: count(value, "total_mutants")?,
+    caught: count(value, "caught")?,
+    missed: count(value, "missed")?,
+    timeout: count(value, "timeout")?,
+    unviable: count(value, "unviable")?,
+  })
+}
+
+fn read_shard(dir: &Path) -> Result<(u64, u64, ShardRecord), String> {
   let shard = fs::read_to_string(dir.join("shard.txt")).map_err(|error| format!("shard.txt: {error}"))?;
   let (index, shard_count) =
     shard.trim().split_once('/').ok_or_else(|| format!("shard.txt is not i/N: {:?}", shard.trim()))?;
   let index = index.parse::<u64>().map_err(|_| "shard index is not a number".to_owned())?;
   let shards = shard_count.parse::<u64>().map_err(|_| "shard count is not a number".to_owned())?;
   let exit = fs::read_to_string(dir.join("exit-code.txt")).map_err(|error| format!("exit-code.txt: {error}"))?;
-  let code = exit.trim().parse::<i32>().map_err(|_| "exit-code.txt is not a number".to_owned())?;
-  if !matches!(code, 0 | 2 | 3) {
-    return Err(format!("cargo mutants exited with {code}"));
+  let exit = exit.trim().parse::<u32>().map_err(|_| "exit-code.txt is not a number".to_owned())?;
+  if !finished(exit) {
+    return Ok((index, shards, ShardRecord { exit, listed: 0, tally: None }));
   }
-  let outcomes = dir.join("mutants.out/outcomes.json");
-  let raw = match fs::read_to_string(&outcomes) {
-    | Ok(raw) => raw,
-    | Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-      let listed = fs::read_to_string(dir.join("mutants.out/mutants.json"))
-        .map_err(|error| format!("mutants.out/mutants.json: {error}"))?;
-      let listed: Value = serde_json::from_str(&listed).map_err(|error| format!("mutants.json: {error}"))?;
-      if code == 0 && listed.as_array().is_some_and(Vec::is_empty) {
-        return Ok(Report { index, shards, total: 0, caught: 0, missed: 0, timeout: 0, unviable: 0 });
-      }
-      return Err("outcomes.json is missing".into());
-    },
-    | Err(error) => return Err(format!("mutants.out/outcomes.json: {error}")),
-  };
-  let value: Value = serde_json::from_str(&raw).map_err(|error| format!("outcomes.json: {error}"))?;
-  if !value.get("outcomes").is_some_and(Value::is_array) {
-    return Err("outcomes.json lacks an outcomes array".into());
+  let listed = read_json(&dir.join("mutants.out/mutants.json"))?
+    .ok_or("mutants.out/mutants.json is missing")?
+    .as_array()
+    .ok_or("mutants.json is not an array")?
+    .len() as u64;
+  let tally = read_json(&dir.join("mutants.out/outcomes.json"))?.as_ref().map(read_tally).transpose()?;
+  Ok((index, shards, ShardRecord { exit, listed, tally }))
+}
+
+fn job_result(name: &str) -> Result<JobResult, Box<dyn Error>> {
+  match env::var(name).as_deref() {
+    | Ok("success") => Ok(JobResult::Success),
+    | Ok("failure") => Ok(JobResult::Failure),
+    | Ok("cancelled") => Ok(JobResult::Cancelled),
+    | Ok("skipped") => Ok(JobResult::Skipped),
+    | Ok(other) => Err(format!("{name} must be a job result, got {other:?}").into()),
+    | Err(error) => Err(format!("{name}: {error}").into()),
   }
-  Ok(Report {
-    index,
-    shards,
-    total: count(&value, "total_mutants")?,
-    caught: count(&value, "caught")?,
-    missed: count(&value, "missed")?,
-    timeout: count(&value, "timeout")?,
-    unviable: count(&value, "unviable")?,
-  })
 }
 
 fn fault_name(fault: Fault) -> &'static str {
   match fault {
     | Fault::BaselineFailed => "baseline failed",
+    | Fault::ShardJobFailed => "a shard job did not succeed",
     | Fault::ShardFailed => "a shard failed",
     | Fault::MissingShard => "a shard artifact is missing",
     | Fault::UnexpectedShard => "unexpected shard count",
-    | Fault::NoMutants => "no mutants were tested",
     | Fault::Unaccounted => "mutant outcomes do not add up",
+    | Fault::ExitMismatch => "a shard's exit code disagrees with its outcomes",
+    | Fault::NoMutants => "no mutants were tested",
     | Fault::Timeout => "one or more mutants timed out",
     | Fault::Missed => "one or more mutants were missed",
   }
 }
 
+fn verdict_name(verdict: ShardVerdict) -> &'static str {
+  match verdict {
+    | ShardVerdict::Failed => "failed",
+    | ShardVerdict::Unaccounted => "unaccounted",
+    | ShardVerdict::ExitMismatch => "exit mismatch",
+    | ShardVerdict::Empty => "empty",
+    | ShardVerdict::Tested { timeout: true, .. } => "timeout",
+    | ShardVerdict::Tested { missed: true, .. } => "missed",
+    | ShardVerdict::Tested { .. } => "clean",
+  }
+}
+
 fn aggregate() -> Check {
-  let expected = env_value("CARGO_MUTANTS_SHARDS")?
-    .parse::<u64>()
-    .map_err(|_| "CARGO_MUTANTS_SHARDS must be a number")?;
+  let expected =
+    env_value("CARGO_MUTANTS_SHARDS")?.parse::<u64>().map_err(|_| "CARGO_MUTANTS_SHARDS must be a number")?;
   if expected == 0 {
     return Err("CARGO_MUTANTS_SHARDS must be at least 1".into());
   }
-  let baseline_ok = env::var("CARGO_MUTANTS_BASELINE_RESULT").map(|value| value == "success").unwrap_or(false);
+  let mut findings = start(job_result("CARGO_MUTANTS_BASELINE_RESULT")?, job_result("CARGO_MUTANTS_SHARDS_RESULT")?);
   let root = PathBuf::from(env_value("CARGO_MUTANTS_SHARDS_DIR")?);
-  let mut reports = Vec::new();
+  let mut rows = Vec::new();
   let mut seen = BTreeSet::new();
-  let mut failed_shards = 0_u64;
-  let mut unexpected_shard = false;
+  let mut stray = false;
   if root.is_dir() {
     for entry in fs::read_dir(&root)? {
       let entry = entry?;
@@ -318,54 +401,46 @@ fn aggregate() -> Check {
       if !path.is_dir() || !name.starts_with("cargo-mutants-shard-") {
         continue;
       }
-      match read_shard(&path) {
-        | Ok(report) if report.shards == expected && report.index < expected && seen.insert(report.index) => {
-          reports.push(report);
+      let (verdict, row) = match read_shard(&path) {
+        | Ok((index, count, _)) if !belongs(expected, index, count) || !seen.insert(index) => {
+          stray = true;
+          continue;
         },
-        | Ok(_) => unexpected_shard = true,
-        | Err(_) => failed_shards += 1,
-      }
+        | Ok((index, _, record)) => (shard_verdict(&record), (index, record.tally)),
+        | Err(error) => {
+          eprintln!("{name}: {error}");
+          (ShardVerdict::Failed, (u64::MAX, None))
+        },
+      };
+      findings = absorb(findings, verdict);
+      rows.push((row.0, verdict, row.1));
     }
   }
-  reports.sort_by_key(|report| report.index);
-  let mut total = 0_u64;
-  let mut caught = 0_u64;
-  let mut missed = 0_u64;
-  let mut timeout = 0_u64;
-  let mut unviable = 0_u64;
-  let mut summary_text =
-    String::from("shard | total | caught | missed | timeout | unviable\n--- | ---: | ---: | ---: | ---: | ---:\n");
-  for report in &reports {
-    total = total.saturating_add(report.total);
-    caught = caught.saturating_add(report.caught);
-    missed = missed.saturating_add(report.missed);
-    timeout = timeout.saturating_add(report.timeout);
-    unviable = unviable.saturating_add(report.unviable);
+  findings = coverage(findings, expected, seen.len() as u64, stray);
+  rows.sort_by_key(|(index, ..)| *index);
+  let mut summary_text = String::from(
+    "shard | verdict | total | caught | missed | timeout | unviable\n--- | --- | ---: | ---: | ---: | ---: | ---:\n",
+  );
+  for (index, verdict, tally) in &rows {
+    let shard = if *index == u64::MAX { "unreadable".to_owned() } else { index.to_string() };
+    let t = tally.unwrap_or(Tally { entries: 0, total: 0, caught: 0, missed: 0, timeout: 0, unviable: 0 });
     writeln!(
       summary_text,
-      "{} | {} | {} | {} | {} | {}",
-      report.index, report.total, report.caught, report.missed, report.timeout, report.unviable
+      "{shard} | {} | {} | {} | {} | {} | {}",
+      verdict_name(*verdict),
+      t.total,
+      t.caught,
+      t.missed,
+      t.timeout,
+      t.unviable
     )?;
   }
-  writeln!(summary_text, "all | {total} | {caught} | {missed} | {timeout} | {unviable}\n")?;
   println!("{summary_text}");
   if let Ok(path) = env::var("GITHUB_STEP_SUMMARY") {
     if !path.is_empty() {
       OpenOptions::new().create(true).append(true).open(path)?.write_all(summary_text.as_bytes())?;
     }
   }
-  let reported = reports.len() as u64;
-  let accounted = caught.saturating_add(missed).saturating_add(timeout).saturating_add(unviable);
-  let findings = Findings {
-    baseline_ok,
-    shard_failed: failed_shards > 0,
-    shard_missing: reported < expected,
-    shard_unexpected: unexpected_shard || reported > expected,
-    no_mutants: total == 0,
-    unaccounted: accounted != total,
-    timeout: timeout > 0,
-    missed: missed > 0,
-  };
   match fault(findings) {
     | None => Ok(()),
     | Some(fault) => Err(format!("cargo-mutants aggregate: {}", fault_name(fault)).into()),

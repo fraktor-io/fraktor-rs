@@ -267,124 +267,79 @@ fn replay(root: &Path, case: &str) -> bool {
   result.status.success()
 }
 
-fn write_cargo_shard(
-  root: &Path,
-  directory: u64,
-  shard: u64,
-  shards: u64,
-  exit: i32,
-  counts: Option<(u64, u64, u64, u64, u64)>,
-) {
-  let dir = root.join("cargo-mutants-shards").join(format!("cargo-mutants-shard-{directory}"));
-  fs::create_dir_all(dir.join("mutants.out")).unwrap();
-  fs::write(dir.join("shard.txt"), format!("{shard}/{shards}\n")).unwrap();
-  fs::write(dir.join("exit-code.txt"), format!("{exit}\n")).unwrap();
-  let value = match counts {
-    | Some((total, caught, missed, timeout, unviable)) => json!({
-      "outcomes": [],
-      "total_mutants": total,
-      "caught": caught,
-      "missed": missed,
-      "timeout": timeout,
-      "unviable": unviable,
-      "success": 0,
-    }),
-    | None => json!([]),
-  };
-  let file = if counts.is_some() { "mutants.out/outcomes.json" } else { "mutants.out/mutants.json" };
-  fs::write(dir.join(file), value.to_string()).unwrap();
+fn int(value: &Value) -> u64 {
+  value["#bigint"].as_str().unwrap().parse().unwrap()
 }
 
-fn is_cargo_aggregate_case(case: &str) -> bool {
-  case.starts_with("cm-") && case != "cm-workflow"
-}
-
-fn cargo_replay(root: &Path, case: &str) -> (bool, String) {
-  let (baseline, shards) = match case {
-    | "cm-valid" => {
-      write_cargo_shard(root, 0, 0, 2, 0, Some((3, 2, 0, 0, 1)));
-      write_cargo_shard(root, 1, 1, 2, 0, None);
-      ("success", 2)
-    },
-    | "cm-baseline" => {
-      write_cargo_shard(root, 0, 0, 1, 0, Some((1, 1, 0, 0, 0)));
-      ("failure", 1)
-    },
-    | "cm-shard-failed" => {
-      write_cargo_shard(root, 0, 0, 1, 101, None);
-      ("success", 1)
-    },
-    | "cm-missing-shard" => {
-      write_cargo_shard(root, 0, 0, 2, 0, Some((1, 1, 0, 0, 0)));
-      ("success", 2)
-    },
-    | "cm-unexpected-shard" => {
-      write_cargo_shard(root, 0, 0, 1, 0, Some((1, 1, 0, 0, 0)));
-      write_cargo_shard(root, 1, 1, 1, 0, Some((1, 1, 0, 0, 0)));
-      ("success", 1)
-    },
-    | "cm-no-mutants" => {
-      write_cargo_shard(root, 0, 0, 1, 0, None);
-      ("success", 1)
-    },
-    | "cm-unaccounted" => {
-      write_cargo_shard(root, 0, 0, 1, 0, Some((4, 2, 0, 0, 1)));
-      ("success", 1)
-    },
-    | "cm-timeout" => {
-      write_cargo_shard(root, 0, 0, 1, 3, Some((2, 1, 0, 1, 0)));
-      ("success", 1)
-    },
-    | "cm-missed" => {
-      write_cargo_shard(root, 0, 0, 1, 2, Some((2, 1, 1, 0, 0)));
-      ("success", 1)
-    },
-    | "cm-baseline-first" => {
-      write_cargo_shard(root, 0, 0, 1, 2, Some((2, 1, 1, 0, 0)));
-      ("failure", 1)
-    },
-    | "cm-timeout-first" => {
-      write_cargo_shard(root, 0, 0, 1, 3, Some((2, 0, 1, 1, 0)));
-      ("success", 1)
-    },
-    | _ => panic!("unmapped cargo-mutants aggregate state {case}"),
-  };
+/// Writes the shard artifacts the trace's `cargo` input names, in the shape cargo-mutants 27.1.0
+/// writes them, and runs the real aggregate with the trace's job results.
+fn cargo_replay(root: &Path, cargo: &Value) -> (bool, String) {
+  let shards_dir = root.join("cargo-mutants-shards");
+  for artifact in cargo["artifacts"].as_array().unwrap() {
+    let dir = shards_dir.join(format!("cargo-mutants-shard-{}", int(&artifact["dir"])));
+    fs::create_dir_all(dir.join("mutants.out")).unwrap();
+    fs::write(dir.join("shard.txt"), format!("{}/{}\n", int(&artifact["index"]), int(&artifact["count"]))).unwrap();
+    fs::write(dir.join("exit-code.txt"), format!("{}\n", int(&artifact["exit"]))).unwrap();
+    let mutant = |n: u64| json!({"name": format!("mutant {n}")});
+    let listed: Vec<Value> = (0..int(&artifact["listed"])).map(mutant).collect();
+    fs::write(dir.join("mutants.out/mutants.json"), Value::Array(listed).to_string()).unwrap();
+    if artifact["outcomes"].as_bool().unwrap() {
+      let entries: Vec<Value> =
+        (0..int(&artifact["entries"])).map(|n| json!({"scenario": {"Mutant": mutant(n)}})).collect();
+      let outcomes = json!({
+        "outcomes": entries,
+        "total_mutants": int(&artifact["total"]),
+        "caught": int(&artifact["caught"]),
+        "missed": int(&artifact["missed"]),
+        "timeout": int(&artifact["timeout"]),
+        "unviable": int(&artifact["unviable"]),
+        "success": 0,
+      });
+      fs::write(dir.join("mutants.out/outcomes.json"), outcomes.to_string()).unwrap();
+    }
+  }
   let output = Command::new(xtask_binary())
     .args(["cargo-mutants", "aggregate"])
     .current_dir(root)
-    .env("CARGO_MUTANTS_BASELINE_RESULT", baseline)
-    .env("CARGO_MUTANTS_SHARDS", shards.to_string())
-    .env("CARGO_MUTANTS_SHARDS_DIR", root.join("cargo-mutants-shards"))
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .env("CARGO_MUTANTS_BASELINE_RESULT", cargo["baseline"].as_str().unwrap())
+    .env("CARGO_MUTANTS_SHARDS_RESULT", cargo["shards"].as_str().unwrap())
+    .env("CARGO_MUTANTS_SHARDS", int(&cargo["expected"]).to_string())
+    .env("CARGO_MUTANTS_SHARDS_DIR", &shards_dir)
     .output()
     .unwrap();
-  assert!(matches!(output.status.code(), Some(0 | 1)), "{case}: {}", String::from_utf8_lossy(&output.stderr));
   let stderr = String::from_utf8_lossy(&output.stderr);
-  let fault = if output.status.success() { "none".to_owned() } else { stderr.lines().next().unwrap_or("").to_owned() };
+  assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
+  let fault = if output.status.success() { "none".to_owned() } else { stderr.lines().last().unwrap_or("").to_owned() };
   (output.status.success(), fault)
+}
+
+/// Replaces one state's `cargo` input with another state's, to show the replay diverges.
+fn masked_cargo<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>) -> &'a Value {
+  let source = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
+  &states.iter().find(|state| state["scenario"] == source).unwrap()["cargo"]
 }
 
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 53);
+  assert_eq!(states.len(), 57);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
-    let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-    let (actual, fault) = if is_cargo_aggregate_case(effective) {
-      let (accepted, fault) = cargo_replay(root.path(), effective);
+    let (actual, fault) = if case.starts_with("cm-") && case != "cm-workflow" {
+      let (accepted, fault) = cargo_replay(root.path(), masked_cargo(states, case, mask));
       (accepted, Some(fault))
     } else {
+      let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
       (replay(root.path(), effective), None)
     };
     if actual != state["accepted"].as_bool().unwrap() {
       return Err(index);
     }
-    if let Some(fault) = fault {
-      if fault != state["fault"].as_str().unwrap() {
-        return Err(index);
-      }
+    if fault.is_some_and(|fault| fault != state["fault"].as_str().unwrap()) {
+      return Err(index);
     }
   }
   Ok(())
@@ -500,8 +455,8 @@ fn rejects_rebound_makers_task() {
 fn rejects_cargo_mutant_missed_as_accepted() {
   assert_eq!(
     compare(Some(("cm-missed", "cm-valid"))),
-    Err(49),
-    "state 49 must diverge if the aggregate accepts a missed mutant"
+    Err(54),
+    "state 54 must diverge if the aggregate accepts a missed mutant"
   );
 }
 
@@ -509,8 +464,35 @@ fn rejects_cargo_mutant_missed_as_accepted() {
 fn rejects_cargo_mutant_timeout_as_missed() {
   assert_eq!(
     compare(Some(("cm-timeout", "cm-missed"))),
-    Err(48),
-    "state 48 must diverge if the aggregate reports a timeout as missed"
+    Err(53),
+    "state 53 must diverge if the aggregate reports a timeout as missed"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_shards_job_result_ignored() {
+  assert_eq!(
+    compare(Some(("cm-shards-failure", "cm-valid"))),
+    Err(43),
+    "state 43 must diverge if the aggregate accepts complete artifacts from a failed shards job"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_offset_shards_summed() {
+  assert_eq!(
+    compare(Some(("cm-offset", "cm-valid"))),
+    Err(51),
+    "state 51 must diverge if the aggregate sums a short and a long shard into a balanced total"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_exit_code_ignored() {
+  assert_eq!(
+    compare(Some(("cm-exit-mismatch", "cm-valid"))),
+    Err(52),
+    "state 52 must diverge if the aggregate accepts exit 2 with no missed mutant"
   );
 }
 

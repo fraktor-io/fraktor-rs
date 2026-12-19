@@ -1,147 +1,270 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   fs,
-  path::{Path, PathBuf},
+  path::Path,
   process::{Command, Output},
 };
 
-use serde_json::json;
+use serde_json::{json, Value};
 use tempfile::tempdir;
 
-fn write_shard_at(
-  root: &Path,
-  directory: u64,
-  shard: u64,
+/// One shard artifact in the shape cargo-mutants 27.1.0 writes: `mutants.json` lists the
+/// shard's mutants, and `outcomes.json` holds one `Mutant` entry per tested mutant.
+struct Shard {
+  dir: u64,
+  index: u64,
   shards: u64,
-  exit: i64,
-  mutant: Option<(u64, u64, u64, u64, u64)>,
-) -> PathBuf {
-  let dir = root.join(format!("cargo-mutants-shard-{directory}"));
+  exit: u64,
+  listed: u64,
+  outcomes: Option<Outcomes>,
+}
+
+#[derive(Clone, Copy)]
+struct Outcomes {
+  entries: u64,
+  total: u64,
+  caught: u64,
+  missed: u64,
+  timeout: u64,
+  unviable: u64,
+}
+
+fn tested(caught: u64, missed: u64, timeout: u64, unviable: u64) -> Outcomes {
+  let total = caught + missed + timeout + unviable;
+  Outcomes { entries: total, total, caught, missed, timeout, unviable }
+}
+
+fn shard(index: u64, shards: u64, exit: u64, outcomes: Option<Outcomes>) -> Shard {
+  let listed = outcomes.map_or(0, |o| o.entries);
+  Shard { dir: index, index, shards, exit, listed, outcomes }
+}
+
+fn write(root: &Path, s: &Shard) {
+  let dir = root.join("cargo-mutants-shards").join(format!("cargo-mutants-shard-{}", s.dir));
   fs::create_dir_all(dir.join("mutants.out")).unwrap();
-  fs::write(dir.join("shard.txt"), format!("{shard}/{shards}\n")).unwrap();
-  fs::write(dir.join("exit-code.txt"), format!("{exit}\n")).unwrap();
-  match mutant {
-    | Some((total, caught, missed, timeout, unviable)) => {
-      let value = json!({
-        "outcomes": [],
-        "total_mutants": total,
-        "caught": caught,
-        "missed": missed,
-        "timeout": timeout,
-        "unviable": unviable,
-        "success": 0,
-      });
-      fs::write(dir.join("mutants.out/outcomes.json"), value.to_string()).unwrap();
-    },
-    | None => fs::write(dir.join("mutants.out/mutants.json"), "[]").unwrap(),
+  fs::write(dir.join("shard.txt"), format!("{}/{}\n", s.index, s.shards)).unwrap();
+  fs::write(dir.join("exit-code.txt"), format!("{}\n", s.exit)).unwrap();
+  let mutant = |n: u64| json!({"name": format!("mutant {n}"), "file": "src/lib.rs"});
+  let listed: Vec<Value> = (0..s.listed).map(mutant).collect();
+  fs::write(dir.join("mutants.out/mutants.json"), Value::Array(listed).to_string()).unwrap();
+  if let Some(o) = s.outcomes {
+    let entries: Vec<Value> =
+      (0..o.entries).map(|n| json!({"scenario": {"Mutant": mutant(n)}, "summary": "CaughtMutant"})).collect();
+    let value = json!({
+      "outcomes": entries,
+      "total_mutants": o.total,
+      "caught": o.caught,
+      "missed": o.missed,
+      "timeout": o.timeout,
+      "unviable": o.unviable,
+      "success": 0,
+      "cargo_mutants_version": "27.1.0",
+    });
+    fs::write(dir.join("mutants.out/outcomes.json"), value.to_string()).unwrap();
   }
-  dir
 }
 
-fn write_shard(
-  root: &Path,
-  shard: u64,
-  shards: u64,
-  exit: i64,
-  mutant: Option<(u64, u64, u64, u64, u64)>,
-) -> PathBuf {
-  write_shard_at(root, shard, shard, shards, exit, mutant)
-}
-
-fn aggregate(root: &Path, baseline: &str, shards: u64) -> Output {
-  Command::new(env!("CARGO_BIN_EXE_xtask"))
+fn aggregate_with(root: &Path, baseline: &str, shards_result: Option<&str>, shards: u64) -> Output {
+  let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+  command
     .args(["cargo-mutants", "aggregate"])
     .env("CARGO_MUTANTS_BASELINE_RESULT", baseline)
+    .env_remove("CARGO_MUTANTS_SHARDS_RESULT")
+    .env_remove("GITHUB_STEP_SUMMARY")
     .env("CARGO_MUTANTS_SHARDS", shards.to_string())
-    .env("CARGO_MUTANTS_SHARDS_DIR", root.join("cargo-mutants-shards"))
-    .output()
-    .unwrap()
+    .env("CARGO_MUTANTS_SHARDS_DIR", root.join("cargo-mutants-shards"));
+  if let Some(result) = shards_result {
+    command.env("CARGO_MUTANTS_SHARDS_RESULT", result);
+  }
+  command.output().unwrap()
 }
 
-fn failure(output: &Output) -> (Option<i32>, String) {
+fn aggregate(root: &Path, shards: u64) -> Output {
+  aggregate_with(root, "success", Some("success"), shards)
+}
+
+fn last_error(output: &Output) -> (Option<i32>, String) {
   let stderr = String::from_utf8_lossy(&output.stderr);
-  (output.status.code(), stderr.lines().next().unwrap_or("").to_owned())
+  (output.status.code(), stderr.lines().last().unwrap_or("").to_owned())
+}
+
+fn judged(shards: &[Shard], expected: u64) -> (Option<i32>, String) {
+  let root = tempdir().unwrap();
+  for s in shards {
+    write(root.path(), s);
+  }
+  last_error(&aggregate(root.path(), expected))
+}
+
+fn rejected(message: &str) -> (Option<i32>, String) {
+  (Some(1), format!("cargo-mutants aggregate: {message}"))
 }
 
 #[test]
 fn aggregate_accepts_caught_and_unviable_mutants_across_every_shard() {
   let root = tempdir().unwrap();
-  let shards = root.path().join("cargo-mutants-shards");
-  write_shard(&shards, 0, 2, 0, Some((3, 2, 0, 0, 1)));
-  write_shard(&shards, 1, 2, 0, None);
-  let output = aggregate(root.path(), "success", 2);
-  assert_eq!(failure(&output), (Some(0), String::new()));
+  write(root.path(), &shard(0, 2, 0, Some(tested(2, 0, 0, 1))));
+  write(root.path(), &shard(1, 2, 0, None));
+  let output = aggregate(root.path(), 2);
+  assert_eq!(last_error(&output), (Some(0), String::new()));
   let stdout = String::from_utf8_lossy(&output.stdout);
-  assert!(stdout.contains("all | 3 | 2 | 0 | 0 | 1"), "{stdout}");
+  assert!(stdout.contains("0 | clean | 3 | 2 | 0 | 0 | 1"), "{stdout}");
+  assert!(stdout.contains("1 | empty | 0 | 0 | 0 | 0 | 0"), "{stdout}");
 }
 
 #[test]
-fn aggregate_rejects_missed_and_timed_out_mutants() {
-  for (counts, exit, expected) in [
-    ((2, 1, 1, 0, 0), 2, "cargo-mutants aggregate: one or more mutants were missed"),
-    ((2, 1, 0, 1, 0), 3, "cargo-mutants aggregate: one or more mutants timed out"),
-  ] {
-    let root = tempdir().unwrap();
-    let shards = root.path().join("cargo-mutants-shards");
-    write_shard(&shards, 0, 1, exit, Some(counts));
-    assert_eq!(failure(&aggregate(root.path(), "success", 1)), (Some(1), expected.to_owned()));
+fn aggregate_names_missed_and_timed_out_mutants() {
+  assert_eq!(judged(&[shard(0, 1, 2, Some(tested(1, 1, 0, 0)))], 1), rejected("one or more mutants were missed"));
+  assert_eq!(judged(&[shard(0, 1, 3, Some(tested(1, 0, 1, 0)))], 1), rejected("one or more mutants timed out"));
+  assert_eq!(
+    judged(&[shard(0, 1, 3, Some(tested(0, 1, 1, 0)))], 1),
+    rejected("one or more mutants timed out"),
+    "cargo-mutants exits 3 when a mutant both timed out and another was missed"
+  );
+}
+
+#[test]
+fn aggregate_rejects_an_exit_code_that_disagrees_with_the_outcomes() {
+  for exit in [2, 3] {
+    assert_eq!(
+      judged(&[shard(0, 1, exit, Some(tested(2, 0, 0, 0)))], 1),
+      rejected("a shard's exit code disagrees with its outcomes"),
+      "exit {exit} with no missed or timed-out mutant"
+    );
   }
+  assert_eq!(
+    judged(&[shard(0, 1, 0, Some(tested(1, 1, 0, 0)))], 1),
+    rejected("a shard's exit code disagrees with its outcomes"),
+    "exit 0 with a missed mutant"
+  );
+  assert_eq!(
+    judged(&[shard(0, 1, 2, None)], 1),
+    rejected("mutant outcomes do not add up"),
+    "exit 2 without outcomes.json"
+  );
+}
+
+#[test]
+fn aggregate_checks_each_shard_before_summing() {
+  let unrecorded = Shard {
+    listed: 1,
+    outcomes: Some(Outcomes { entries: 0, total: 0, caught: 0, missed: 0, timeout: 0, unviable: 0 }),
+    ..shard(0, 2, 0, None)
+  };
+  assert_eq!(
+    judged(&[unrecorded, shard(1, 2, 0, Some(tested(3, 0, 0, 0)))], 2),
+    rejected("mutant outcomes do not add up"),
+    "a listed mutant without an outcome"
+  );
+  let counted = |index, caught| Shard {
+    listed: 3,
+    outcomes: Some(Outcomes { entries: 3, total: 3, caught, missed: 0, timeout: 0, unviable: 0 }),
+    ..shard(index, 2, 0, None)
+  };
+  let (short, long) = (counted(0, 2), counted(1, 4));
+  assert_eq!(judged(&[short, long], 2), rejected("mutant outcomes do not add up"), "one short and one long shard");
+  let listed_more = Shard { listed: 4, ..shard(0, 1, 0, Some(tested(3, 0, 0, 0))) };
+  assert_eq!(judged(&[listed_more], 1), rejected("mutant outcomes do not add up"), "four listed, three tested");
+}
+
+#[test]
+fn aggregate_rejects_a_shard_job_that_did_not_succeed() {
+  for result in ["failure", "cancelled", "skipped"] {
+    let root = tempdir().unwrap();
+    write(root.path(), &shard(0, 1, 0, Some(tested(1, 0, 0, 0))));
+    assert_eq!(
+      last_error(&aggregate_with(root.path(), "success", Some(result), 1)),
+      rejected("a shard job did not succeed"),
+      "every artifact arrived but the shards job ended {result}"
+    );
+  }
+  let root = tempdir().unwrap();
+  write(root.path(), &shard(0, 1, 0, Some(tested(1, 0, 0, 0))));
+  assert_eq!(
+    last_error(&aggregate_with(root.path(), "success", None, 1)),
+    (Some(1), "CARGO_MUTANTS_SHARDS_RESULT: environment variable not found".to_owned())
+  );
+  assert_eq!(
+    last_error(&aggregate_with(root.path(), "success", Some("neutral"), 1)),
+    (Some(1), "CARGO_MUTANTS_SHARDS_RESULT must be a job result, got \"neutral\"".to_owned())
+  );
 }
 
 #[test]
 fn aggregate_rejects_baseline_missing_shard_and_failed_shard() {
   let root = tempdir().unwrap();
-  let shards = root.path().join("cargo-mutants-shards");
-  write_shard(&shards, 0, 2, 0, Some((1, 1, 0, 0, 0)));
   assert_eq!(
-    failure(&aggregate(root.path(), "failure", 2)),
-    (Some(1), "cargo-mutants aggregate: baseline failed".to_owned())
+    last_error(&aggregate_with(root.path(), "failure", Some("skipped"), 2)),
+    rejected("baseline failed"),
+    "a failed baseline skips the shards, so no artifact arrives"
   );
-  assert_eq!(
-    failure(&aggregate(root.path(), "success", 2)),
-    (Some(1), "cargo-mutants aggregate: a shard artifact is missing".to_owned())
-  );
-  fs::create_dir_all(shards.join("cargo-mutants-shard-1/mutants.out")).unwrap();
-  fs::write(shards.join("cargo-mutants-shard-1/shard.txt"), "1/2\n").unwrap();
-  fs::write(shards.join("cargo-mutants-shard-1/exit-code.txt"), "101\n").unwrap();
-  assert_eq!(
-    failure(&aggregate(root.path(), "success", 2)),
-    (Some(1), "cargo-mutants aggregate: a shard failed".to_owned())
-  );
+  write(root.path(), &shard(0, 2, 0, Some(tested(1, 0, 0, 0))));
+  assert_eq!(last_error(&aggregate(root.path(), 2)), rejected("a shard artifact is missing"));
+  write(root.path(), &shard(1, 2, 1, None));
+  assert_eq!(last_error(&aggregate(root.path(), 2)), rejected("a shard failed"));
 }
 
 #[test]
-fn aggregate_rejects_no_mutants_and_unaccounted_outcomes() {
-  let root = tempdir().unwrap();
-  let shards = root.path().join("cargo-mutants-shards");
-  write_shard(&shards, 0, 1, 0, None);
-  assert_eq!(
-    failure(&aggregate(root.path(), "success", 1)),
-    (Some(1), "cargo-mutants aggregate: no mutants were tested".to_owned())
-  );
-  fs::remove_dir_all(&shards).unwrap();
-  write_shard(&shards, 0, 1, 0, Some((4, 2, 0, 0, 1)));
-  assert_eq!(
-    failure(&aggregate(root.path(), "success", 1)),
-    (Some(1), "cargo-mutants aggregate: mutant outcomes do not add up".to_owned())
-  );
+fn aggregate_rejects_no_mutants() {
+  assert_eq!(judged(&[shard(0, 1, 0, None)], 1), rejected("no mutants were tested"));
 }
 
 #[test]
 fn aggregate_rejects_unexpected_shard_count_and_duplicate_shards() {
+  let other_count = Shard { dir: 1, ..shard(1, 1, 0, Some(tested(1, 0, 0, 0))) };
+  assert_eq!(judged(&[shard(0, 1, 0, Some(tested(1, 0, 0, 0))), other_count], 1), rejected("unexpected shard count"));
+  let duplicate = Shard { dir: 1, ..shard(0, 1, 0, Some(tested(1, 0, 0, 0))) };
+  assert_eq!(judged(&[shard(0, 1, 0, Some(tested(1, 0, 0, 0))), duplicate], 1), rejected("unexpected shard count"));
+}
+
+fn baseline(mbt: &str, filter: &str) -> (Option<i32>, String) {
   let root = tempdir().unwrap();
-  let shards = root.path().join("cargo-mutants-shards");
-  write_shard(&shards, 0, 1, 0, Some((1, 1, 0, 0, 0)));
-  write_shard_at(&shards, 1, 1, 1, 0, Some((1, 1, 0, 0, 0)));
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["cargo-mutants", "baseline"])
+    .current_dir(root.path())
+    .env("CARGO_MUTANTS_MBT", mbt)
+    .env("CARGO_MUTANTS_TEST_FILTER", filter)
+    .output()
+    .unwrap();
+  last_error(&output)
+}
+
+#[test]
+fn baseline_rejects_a_filter_cargo_reads_as_an_option_before_running_tests() {
   assert_eq!(
-    failure(&aggregate(root.path(), "success", 1)),
-    (Some(1), "cargo-mutants aggregate: unexpected shard count".to_owned())
+    baseline("true", "--help"),
+    (Some(1), "cargo-mutants baseline: test_filter starts with '-', so Cargo would read it as an option".to_owned())
   );
-  fs::remove_dir_all(&shards).unwrap();
-  write_shard(&shards, 0, 1, 0, Some((1, 1, 0, 0, 0)));
-  write_shard_at(&shards, 1, 0, 1, 0, Some((1, 1, 0, 0, 0)));
   assert_eq!(
-    failure(&aggregate(root.path(), "success", 1)),
-    (Some(1), "cargo-mutants aggregate: unexpected shard count".to_owned())
+    baseline("false", "-q"),
+    (Some(1), "cargo-mutants baseline: test_filter starts with '-', so Cargo would read it as an option".to_owned())
+  );
+}
+
+#[test]
+fn baseline_rejects_mbt_over_every_ignored_replay() {
+  assert_eq!(
+    baseline("true", ""),
+    (
+      Some(1),
+      "cargo-mutants baseline: mbt=true needs a test_filter: every ignored replay takes about ten minutes".to_owned()
+    )
+  );
+}
+
+#[test]
+fn shard_rejects_a_missing_timeout() {
+  let root = tempdir().unwrap();
+  let output = Command::new(env!("CARGO_BIN_EXE_xtask"))
+    .args(["cargo-mutants", "shard"])
+    .current_dir(root.path())
+    .env("CARGO_MUTANTS_SHARD", "0/64")
+    .env("CARGO_MUTANTS_OUTPUT", root.path().join("out"))
+    .env("CARGO_MUTANTS_TIMEOUT", "")
+    .output()
+    .unwrap();
+  assert_eq!(
+    last_error(&output),
+    (Some(1), "CARGO_MUTANTS_TIMEOUT must be a positive number of seconds, got \"\"".to_owned())
   );
 }

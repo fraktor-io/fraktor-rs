@@ -1,6 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
 module workflows_policy {
+  // One cargo-mutants shard artifact as the aggregate reads it: shard.txt, exit-code.txt, the
+  // length of mutants.json, and outcomes.json when cargo-mutants tested anything.
+  pure def shard(index, count, exit, caught, missed, timeout, unviable) = {
+    dir: index, index: index, count: count, exit: exit, outcomes: true,
+    listed: caught + missed + timeout + unviable, entries: caught + missed + timeout + unviable,
+    total: caught + missed + timeout + unviable,
+    caught: caught, missed: missed, timeout: timeout, unviable: unviable }
+  pure def emptyShard(index, count) = shard(index, count, 0, 0, 0, 0, 0).with("outcomes", false)
+  pure val cmRun = { baseline: "success", shards: "success", expected: 2,
+    artifacts: [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2)] }
   pure val clean = { scenario: "valid", steps: 24, distinct: 24, skipped: 0, write: true,
     push: true, main: true, digits: 40, pr: "pr", mq: "mq", fork: "hosted",
     gate: true, outputs: true, needs: 2, guard: true, tests: "success", lints: "success",
@@ -10,9 +20,7 @@ module workflows_policy {
     makePlain: true, makeCore: true, makeRoot: true, makeCargo: true,
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
     makeFailure: true, makeCwd: true,
-    cmWorkflow: true, cmBaseline: true, cmShardFailed: false, cmShardMissing: false,
-    cmShardUnexpected: false, cmNoMutants: false, cmUnaccounted: false, cmTimeout: false,
-    cmMissed: false }
+    cmWorkflow: true, cm: cmRun }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -51,32 +59,72 @@ module workflows_policy {
     clean.with("scenario","make-swallowed-failure").with("makeFailure",false),
     clean.with("scenario","make-working-directory").with("makeCwd",false),
     clean.with("scenario","cm-valid"),
-    clean.with("scenario","cm-baseline").with("cmBaseline",false),
-    clean.with("scenario","cm-shard-failed").with("cmShardFailed",true),
-    clean.with("scenario","cm-missing-shard").with("cmShardMissing",true),
-    clean.with("scenario","cm-unexpected-shard").with("cmShardUnexpected",true),
-    clean.with("scenario","cm-no-mutants").with("cmNoMutants",true),
-    clean.with("scenario","cm-unaccounted").with("cmUnaccounted",true),
-    clean.with("scenario","cm-timeout").with("cmTimeout",true),
-    clean.with("scenario","cm-missed").with("cmMissed",true),
-    clean.with("scenario","cm-baseline-first").with("cmBaseline",false).with("cmShardFailed",true)
-      .with("cmMissed",true),
-    clean.with("scenario","cm-timeout-first").with("cmTimeout",true).with("cmMissed",true),
+    clean.with("scenario","cm-baseline").with("cm", cmRun.with("baseline", "failure").with("shards", "skipped")
+      .with("artifacts", [])),
+    clean.with("scenario","cm-shards-failure").with("cm", cmRun.with("shards", "failure")),
+    clean.with("scenario","cm-shards-cancelled").with("cm", cmRun.with("shards", "cancelled")),
+    clean.with("scenario","cm-shards-skipped").with("cm", cmRun.with("shards", "skipped")),
+    clean.with("scenario","cm-shard-failed").with("cm", cmRun.with("shards", "failure")
+      .with("artifacts", [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2).with("exit", 1)])),
+    clean.with("scenario","cm-missing-shard").with("cm", cmRun.with("artifacts", [shard(0, 2, 0, 2, 0, 0, 1)])),
+    clean.with("scenario","cm-unexpected-shard").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2), emptyShard(1, 2).with("dir", 2)])),
+    clean.with("scenario","cm-no-mutants").with("cm", cmRun.with("artifacts", [emptyShard(0, 2), emptyShard(1, 2)])),
+    clean.with("scenario","cm-unrecorded").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 0, 0, 0, 0, 0).with("listed", 1), shard(1, 2, 0, 3, 0, 0, 0)])),
+    clean.with("scenario","cm-offset").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 0, 3, 0, 0, 0).with("caught", 2), shard(1, 2, 0, 3, 0, 0, 0).with("caught", 4)])),
+    clean.with("scenario","cm-exit-mismatch").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 2, 2, 0, 0, 1), emptyShard(1, 2)])),
+    clean.with("scenario","cm-timeout").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 3, 2, 0, 1, 0), emptyShard(1, 2)])),
+    clean.with("scenario","cm-missed").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 2, 2, 1, 0, 0), emptyShard(1, 2)])),
+    clean.with("scenario","cm-timeout-first").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 3, 1, 1, 1, 0), emptyShard(1, 2)])),
     clean.with("scenario","cm-workflow").with("cmWorkflow",false)
   ]
   var index: int
   var scenario: str
   var accepted: bool
-  pure def cargoFault(v) =
-    if (not(v.cmBaseline)) "cargo-mutants aggregate: baseline failed"
-    else if (v.cmShardFailed) "cargo-mutants aggregate: a shard failed"
-    else if (v.cmShardMissing) "cargo-mutants aggregate: a shard artifact is missing"
-    else if (v.cmShardUnexpected) "cargo-mutants aggregate: unexpected shard count"
-    else if (v.cmNoMutants) "cargo-mutants aggregate: no mutants were tested"
-    else if (v.cmUnaccounted) "cargo-mutants aggregate: mutant outcomes do not add up"
-    else if (v.cmTimeout) "cargo-mutants aggregate: one or more mutants timed out"
-    else if (v.cmMissed) "cargo-mutants aggregate: one or more mutants were missed"
+  pure def verdict(a) =
+    if (not(Set(0, 2, 3).contains(a.exit))) "failed"
+    else if (not(a.outcomes)) (if (a.exit == 0 and a.listed == 0) "empty" else "unaccounted")
+    else if (a.entries != a.listed or a.total != a.listed
+      or a.caught + a.missed + a.timeout + a.unviable != a.total) "unaccounted"
+    else if (a.exit != (if (a.timeout > 0) 3 else if (a.missed > 0) 2 else 0)) "exit-mismatch"
+    else if (a.total == 0) "empty"
+    else "tested"
+  pure def judged(r) = r.artifacts.foldl(
+    { seen: Set(), stray: false, failed: false, unaccounted: false, mismatch: false,
+      tested: false, timeout: false, missed: false },
+    (acc, a) =>
+      if (a.count != r.expected or a.index >= r.expected or acc.seen.contains(a.index)) acc.with("stray", true)
+      else {
+        val v = verdict(a)
+        acc.with("seen", acc.seen.union(Set(a.index)))
+          .with("failed", acc.failed or v == "failed")
+          .with("unaccounted", acc.unaccounted or v == "unaccounted")
+          .with("mismatch", acc.mismatch or v == "exit-mismatch")
+          .with("tested", acc.tested or v == "tested")
+          .with("timeout", acc.timeout or (v == "tested" and a.timeout > 0))
+          .with("missed", acc.missed or (v == "tested" and a.missed > 0))
+      })
+  pure def cargoFault(v) = {
+    val r = v.cm
+    val j = judged(r)
+    if (r.baseline != "success") "cargo-mutants aggregate: baseline failed"
+    else if (r.shards != "success") "cargo-mutants aggregate: a shard job did not succeed"
+    else if (j.failed) "cargo-mutants aggregate: a shard failed"
+    else if (j.seen.size() < r.expected) "cargo-mutants aggregate: a shard artifact is missing"
+    else if (j.stray or j.seen.size() > r.expected) "cargo-mutants aggregate: unexpected shard count"
+    else if (j.unaccounted) "cargo-mutants aggregate: mutant outcomes do not add up"
+    else if (j.mismatch) "cargo-mutants aggregate: a shard's exit code disagrees with its outcomes"
+    else if (not(j.tested)) "cargo-mutants aggregate: no mutants were tested"
+    else if (j.timeout) "cargo-mutants aggregate: one or more mutants timed out"
+    else if (j.missed) "cargo-mutants aggregate: one or more mutants were missed"
     else "none"
+  }
   pure def accepts(v) = and {
     v.steps == 24, v.distinct == v.steps, v.skipped == 0, v.write implies (v.push and v.main),
     v.digits == 40, v.pr == "pr", v.mq == "mq", v.fork == "hosted", v.gate, v.outputs,
@@ -89,8 +137,13 @@ module workflows_policy {
     v.cmWorkflow, cargoFault(v) == "none"
   }
   var fault: str
+  // The aggregate's inputs, so the replay builds the shard artifacts from the trace itself.
+  var cargo: { baseline: str, shards: str, expected: int, artifacts: List[{ dir: int, index: int, count: int,
+    exit: int, outcomes: bool, listed: int, entries: int, total: int, caught: int, missed: int, timeout: int,
+    unviable: int }] }
   action visit(i: int): bool = all {
-    index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i]), fault' = cargoFault(cases[i])
+    index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i]), fault' = cargoFault(cases[i]),
+    cargo' = cases[i].cm
   }
   action init = visit(0)
   action step = visit((index+1) % cases.length())

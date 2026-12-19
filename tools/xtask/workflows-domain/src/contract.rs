@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "0ae2fb4c8ba119082e7bc7894c028712b2c3a2809d5850b53313a668d43940da"),
+  ("Workflow replays", "cff22ebeab30a9f0410aa8095e18f2094dd75bc34f7ed5edbe7377ee35998a40"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -157,7 +157,7 @@ pub const CI_ONLY: &[&str] =
   &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.
 pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
-pub const CARGO_MUTANTS_WORKFLOW: &str = "83f1a361e6ba3fd7dbd887b871e8deb8e7cb8ed14a35ab91394a0454c5bb9df3";
+pub const CARGO_MUTANTS_WORKFLOW: &str = "4b91a63a82f8d34f309d5a8fc59d9c5d2973d335e3ae1c7e4e9d4050b46074f5";
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
@@ -189,7 +189,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "fa4a57063ed3caa1a975b753b242bb3ccec6b2910b427ddd33a9dbb03270df7b"),
+  ("Workflow replays", "6868fbef233a3730cebdcb6b1d90c4bca276d7da8bbd0a41835851ee67720571"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),

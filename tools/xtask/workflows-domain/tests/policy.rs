@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use workflows_domain::{
-  accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, MainCadence, MainCadenceFault,
-  MainPushConcurrency, MainPushFault, Policy,
+  accepts_workflow, action_allowed, main_cadence_fault, main_push_fault, should_run_workflows, MainCadence,
+  MainCadenceFault, MainPushConcurrency, MainPushFault, Policy,
 };
 
 #[test]
@@ -129,24 +129,19 @@ fn heavy_run_due_truth_table() {
 
 #[test]
 fn cargo_mutants_fault_truth_table() {
-  use workflows_domain::cargo_mutants::{fault, Fault, Findings};
-  let clean = Findings {
-    baseline_ok: true,
-    shard_failed: false,
-    shard_missing: false,
-    shard_unexpected: false,
-    no_mutants: false,
-    unaccounted: false,
-    timeout: false,
-    missed: false,
-  };
+  use workflows_domain::cargo_mutants::{fault, start, Fault, Findings, JobResult};
+  let clean = Findings { no_mutants: false, ..start(JobResult::Success, JobResult::Success) };
   assert_eq!(fault(clean), None);
-  assert_eq!(fault(Findings { baseline_ok: false, ..clean }), Some(Fault::BaselineFailed));
+  assert_eq!(fault(start(JobResult::Success, JobResult::Success)), Some(Fault::NoMutants));
+  for result in [JobResult::Failure, JobResult::Cancelled, JobResult::Skipped] {
+    assert_eq!(fault(Findings { no_mutants: false, ..start(result, JobResult::Success) }), Some(Fault::BaselineFailed));
+    assert_eq!(fault(Findings { no_mutants: false, ..start(JobResult::Success, result) }), Some(Fault::ShardJobFailed));
+  }
   assert_eq!(fault(Findings { shard_failed: true, ..clean }), Some(Fault::ShardFailed));
   assert_eq!(fault(Findings { shard_missing: true, ..clean }), Some(Fault::MissingShard));
   assert_eq!(fault(Findings { shard_unexpected: true, ..clean }), Some(Fault::UnexpectedShard));
-  assert_eq!(fault(Findings { no_mutants: true, ..clean }), Some(Fault::NoMutants));
   assert_eq!(fault(Findings { unaccounted: true, ..clean }), Some(Fault::Unaccounted));
+  assert_eq!(fault(Findings { exit_mismatch: true, ..clean }), Some(Fault::ExitMismatch));
   assert_eq!(fault(Findings { missed: true, ..clean }), Some(Fault::Missed));
   assert_eq!(fault(Findings { timeout: true, ..clean }), Some(Fault::Timeout));
   assert_eq!(
@@ -154,9 +149,87 @@ fn cargo_mutants_fault_truth_table() {
     Some(Fault::Timeout),
     "timeouts are named before missed mutants"
   );
+  let everything = Findings {
+    baseline_ok: false,
+    shards_ok: false,
+    shard_failed: true,
+    shard_missing: true,
+    shard_unexpected: true,
+    unaccounted: true,
+    exit_mismatch: true,
+    no_mutants: true,
+    timeout: true,
+    missed: true,
+  };
+  assert_eq!(fault(everything), Some(Fault::BaselineFailed), "a failed baseline is named before every other fault");
   assert_eq!(
-    fault(Findings { baseline_ok: false, shard_failed: true, ..clean }),
-    Some(Fault::BaselineFailed),
-    "a failed baseline is named before shard faults"
+    fault(Findings { baseline_ok: true, ..everything }),
+    Some(Fault::ShardJobFailed),
+    "a failed shards job is named before what its artifacts say"
   );
+  assert_eq!(
+    fault(Findings { baseline_ok: true, shards_ok: true, ..everything }),
+    Some(Fault::ShardFailed),
+    "a failed shard is named before missing shards"
+  );
+}
+
+#[test]
+fn cargo_mutants_shard_verdict_checks_each_shard() {
+  use workflows_domain::cargo_mutants::{shard_verdict, ShardRecord, ShardVerdict, Tally};
+  let tally = |caught, missed, timeout, unviable| {
+    let total = caught + missed + timeout + unviable;
+    Tally { entries: total, total, caught, missed, timeout, unviable }
+  };
+  let record = |exit, t: Tally| ShardRecord { exit, listed: t.total, tally: Some(t) };
+  assert_eq!(shard_verdict(&record(0, tally(2, 0, 0, 1))), ShardVerdict::Tested { timeout: false, missed: false });
+  assert_eq!(shard_verdict(&record(2, tally(1, 1, 0, 0))), ShardVerdict::Tested { timeout: false, missed: true });
+  assert_eq!(shard_verdict(&record(3, tally(0, 1, 1, 0))), ShardVerdict::Tested { timeout: true, missed: true });
+  assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 0, tally: None }), ShardVerdict::Empty);
+  for exit in [1, 4, 70, 101] {
+    assert_eq!(shard_verdict(&record(exit, tally(1, 0, 0, 0))), ShardVerdict::Failed, "exit {exit}");
+  }
+  assert_eq!(shard_verdict(&record(2, tally(2, 0, 0, 0))), ShardVerdict::ExitMismatch);
+  assert_eq!(shard_verdict(&record(3, tally(1, 1, 0, 0))), ShardVerdict::ExitMismatch);
+  assert_eq!(shard_verdict(&record(0, tally(1, 1, 0, 0))), ShardVerdict::ExitMismatch);
+  assert_eq!(shard_verdict(&ShardRecord { exit: 2, listed: 0, tally: None }), ShardVerdict::Unaccounted);
+  assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 1, tally: None }), ShardVerdict::Unaccounted);
+  assert_eq!(shard_verdict(&ShardRecord { listed: 1, ..record(0, tally(0, 0, 0, 0)) }), ShardVerdict::Unaccounted);
+  assert_eq!(
+    shard_verdict(&record(0, Tally { caught: 2, ..tally(3, 0, 0, 0) })),
+    ShardVerdict::Unaccounted,
+    "caught + missed + timeout + unviable must equal total"
+  );
+  assert_eq!(shard_verdict(&record(0, Tally { entries: 2, ..tally(3, 0, 0, 0) })), ShardVerdict::Unaccounted);
+  let huge = Tally { entries: u64::MAX, total: u64::MAX, caught: u64::MAX, missed: 1, timeout: 0, unviable: 0 };
+  assert_eq!(shard_verdict(&record(2, huge)), ShardVerdict::Unaccounted, "the sum does not wrap");
+}
+
+#[test]
+fn cargo_mutants_absorb_keeps_every_fault() {
+  use workflows_domain::cargo_mutants::{absorb, coverage, fault, start, Fault, JobResult, ShardVerdict};
+  let f = start(JobResult::Success, JobResult::Success);
+  let f = absorb(f, ShardVerdict::Tested { timeout: false, missed: true });
+  let f = absorb(f, ShardVerdict::Tested { timeout: false, missed: false });
+  let f = absorb(f, ShardVerdict::Empty);
+  assert_eq!(fault(coverage(f, 3, 3, false)), Some(Fault::Missed), "a later clean shard does not clear a missed one");
+  assert_eq!(fault(coverage(f, 4, 3, false)), Some(Fault::MissingShard));
+  assert_eq!(fault(coverage(f, 3, 3, true)), Some(Fault::UnexpectedShard));
+  assert_eq!(fault(coverage(absorb(f, ShardVerdict::Failed), 3, 3, false)), Some(Fault::ShardFailed));
+}
+
+#[test]
+fn cargo_mutants_baseline_rules() {
+  use workflows_domain::cargo_mutants::{
+    filter_fault, mutant_timeout, BaselineFault, Filter, BASELINE_SECS_LIMIT, MINIMUM_TEST_TIMEOUT_SECS,
+  };
+  assert_eq!(filter_fault(false, Filter::Absent), None);
+  assert_eq!(filter_fault(true, Filter::Name), None);
+  assert_eq!(filter_fault(true, Filter::Absent), Some(BaselineFault::UnfilteredMbt));
+  assert_eq!(filter_fault(false, Filter::Option), Some(BaselineFault::FilterIsOption));
+  assert_eq!(filter_fault(true, Filter::Option), Some(BaselineFault::FilterIsOption));
+  assert_eq!(mutant_timeout(0, 10), Err(BaselineFault::NoTests));
+  assert_eq!(mutant_timeout(1657, 0), Ok(MINIMUM_TEST_TIMEOUT_SECS));
+  assert_eq!(mutant_timeout(1657, 15), Ok(75));
+  assert_eq!(mutant_timeout(1, u64::MAX), Ok(BASELINE_SECS_LIMIT * 5), "a long baseline does not overflow");
 }

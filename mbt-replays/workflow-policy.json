@@ -22,7 +22,10 @@
     "workflow-policy-makers-negative",
     "workflow-policy-quint-fixtures-negative",
     "workflow-policy-cargo-mutants-missed-negative",
-    "workflow-policy-cargo-mutants-timeout-negative"
+    "workflow-policy-cargo-mutants-timeout-negative",
+    "workflow-policy-cargo-mutants-shards-result-negative",
+    "workflow-policy-cargo-mutants-offset-negative",
+    "workflow-policy-cargo-mutants-exit-code-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",

@@ -79,9 +79,7 @@ fn makefile() -> Check {
       let name = TASKS
         .iter()
         .map(|(name, _)| *name)
-        .find(|name| {
-          task(name).and_then(|task| task.get("command")).and_then(Value::as_str).is_some_and(|command| command != "cargo")
-        })
+        .find(|name| task(name).and_then(|task| task.get("command")).and_then(Value::as_str) != Some("cargo"))
         .unwrap_or(TASKS[0].0);
       return Err(format!("Makefile.toml: {name} must run cargo").into());
     },

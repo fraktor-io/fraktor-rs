@@ -268,6 +268,24 @@ fn workflow_and_local_drift_are_rejected() {
       "cargo-mutants.yml: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed",
     ),
     (
+      ".github/workflows/cargo-mutants.yml",
+      "max-parallel: 8",
+      "max-parallel: 64",
+      "cargo-mutants.yml: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed",
+    ),
+    (
+      ".github/workflows/cargo-mutants.yml",
+      "          CARGO_MUTANTS_SHARDS_RESULT: ${{ needs.shards.result }}\n",
+      "",
+      "cargo-mutants.yml: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed",
+    ),
+    (
+      "Makefile.toml",
+      "[tasks.ci-cargo-mutants-shard]\ncommand = \"cargo\"\n",
+      "[tasks.ci-cargo-mutants-shard]\n",
+      "Makefile.toml: ci-cargo-mutants-shard must run cargo",
+    ),
+    (
       "Makefile.toml",
       "\"cargo-mutants\", \"aggregate\"",
       "\"cargo-mutants\", \"shard\"",

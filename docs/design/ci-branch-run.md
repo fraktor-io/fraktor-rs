@@ -14,26 +14,30 @@ PR はマージするために作る。検証のために PR を作らず、必�
 gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=check
 ```
 
-`jobs` には `all`（既定）・`check`・`quint`・`no-std-reentry`・`kernel-no-std`・`id-allocator`・`execution-host-link-check`・`embedded-link-check`・`fsm-timer-scan-coverage`・`condition-one-coverage`・`windows`・`bug-pr-mbt`・`ignored-tests` のどれかを渡す。`quint` は、仕様の検査（2 shard）・MBT・フィクスチャの検査（3 shard）・変異の検査のジョブを並べて流す。`-f runner=fraktor` を付けると、`quint` を自前のランナーで流す（既定は `ubuntu-latest`。所要の計測用、legacy-2541。`quint-parts` は常に `ubuntu-latest`、#1066）。`embedded-link-check` は、組み込みのバイナリを `-Tfraktor-ext.x` でリンクし、`library_extension!` の登録がフラッシュに置かれることを検査する。`fsm-timer-scan-coverage` は、FSM のタイマ取り消しで走査した行数を検査する。`bug-pr-mbt` と `ignored-tests` は `jobs=all` および通常の PR / `merge_group` / `push` CI には含まれない手動専用ジョブであり、`bug-pr-mbt` では対象 PR をスペース区切りで渡す `-f pr_numbers="<PR番号>"` が必須である（空だとエラーになる）。actor-kernel 全体の変異検査は `ci.yml` から分離した `.github/workflows/cargo-mutants.yml` の手動実行で行う。通常の PR CI（`Main PR CI` 経由の `ci.yml`）では全通常ジョブ（`check`・`quint` とその外の OS 固有・境界ジョブ）が走る一方、`merge_group` では核（`check`・`fast-gates`・`quint-parts`・`quint`・`Fraktor CI Gate`）だけを流す。`check` を選ぶと、Rust の段の `check` と、そこから分けた fast gates の `fast-gates` の2つのジョブが並んで走る。`jobs=all` は手動専用3ジョブを除く全通常ジョブを実行し、PR だけのステップや `quint` の差分絞り込みを適用せず Quint の全段を流す点が PR の run と異なる（下の「結果の読み方」参照）。手動の起動は、デフォルトブランチの ci.yml にこの定義があるときに使える。ブランチ側の ci.yml も読まれるので、古いブランチでは先に main を取り込む。
+`jobs` には `all`（既定）・`check`・`quint`・`no-std-reentry`・`kernel-no-std`・`id-allocator`・`execution-host-link-check`・`embedded-link-check`・`fsm-timer-scan-coverage`・`condition-one-coverage`・`windows`・`bug-pr-mbt`・`ignored-tests` のどれかを渡す。`quint` は、仕様の検査（2 shard）・MBT・フィクスチャの検査（3 shard）・変異の検査のジョブを並べて流す。`-f runner=fraktor` を付けると、`quint` を自前のランナーで流す（既定は `ubuntu-latest`。所要の計測用、legacy-2541。`quint-parts` は常に `ubuntu-latest`、#1066）。`embedded-link-check` は、組み込みのバイナリを `-Tfraktor-ext.x` でリンクし、`library_extension!` の登録がフラッシュに置かれることを検査する。`fsm-timer-scan-coverage` は、FSM のタイマ取り消しで走査した行数を検査する。`bug-pr-mbt` と `ignored-tests` は `jobs=all` および通常の PR / `merge_group` / `push` CI には含まれない手動専用ジョブであり、`bug-pr-mbt` では対象 PR をスペース区切りで渡す `-f pr_numbers="<PR番号>"` が必須である（空だとエラーになる）。actor-kernel 全体の変異検査は `ci.yml` から分離した `.github/workflows/cargo-mutants.yml` の手動実行で行う。通常の PR CI（`Main PR CI` 経由の `ci.yml`）では全通常ジョブ（`check`・`quint` とその外の OS 固有・境界ジョブ）が走る一方、`merge_group` では核（`check`・`fast-gates`・`quint-parts`・`quint`・`Fraktor CI Gate`）だけを流す。`check` を選ぶと、Rust の段の `check` と、そこから分けた fast gates の `fast-gates` の2つのジョブが並んで走る。`jobs=all` は手動専用の 2 ジョブを除く全通常ジョブを実行し、PR だけのステップや `quint` の差分絞り込みを適用せず Quint の全段を流す点が PR の run と異なる（下の「結果の読み方」参照）。手動の起動は、デフォルトブランチの ci.yml にこの定義があるときに使える。ブランチ側の ci.yml も読まれるので、古いブランチでは先に main を取り込む。
 
 ### cargo-mutants
 
 actor-kernel 全体の変異検査は、`ci.yml` から分離した独立の `.github/workflows/cargo-mutants.yml` を手動で流す。`jobs=cargo-mutants` はもう無い。
+
+製品 PR の少ない時間に手動で起動する。シャードは PR の検査（`ci.yml` の `check`・`quint-parts`・`docs-check` など）と同じ GitHub ホスト型 Linux の同時実行の枠を使う。Free 枠は同時 20 ジョブなので、`max-parallel: 8` で同時に走るシャードを 8 台に抑え、12 台分を PR に残す。`cargo-mutants` の concurrency group により、run は 1 本ずつ流れ、2 回目の起動は先の run が終わるまで待つ。64 シャードを 8 台ずつ流すので、全体はシャード 1 台の所要時間の 8 倍ほどかかる。
 
 ```sh
 gh workflow run cargo-mutants.yml -R fraktor-io/fraktor-rs --ref <ブランチ>
 gh run download <run ID> -R fraktor-io/fraktor-rs --pattern 'cargo-mutants-shard-*'
 ```
 
-既定では `fraktor-actor-kernel` の本番ソース全体を対象に、`tools/kernel-source-tests` の試験を流す。`baseline` ジョブが同じ引数で基準の試験を 1 度だけ実行し、`shards` マトリクスが 64 台の `ubuntu-latest` で `cargo mutants --shard i/64 --baseline=skip` を実行する。`aggregate` ジョブが全シャードの成果物を集め、基準の失敗、シャードの失敗・欠落・想定外、変異 0 件、結果件数の不一致、タイムアウト、見逃しのいずれかがあれば落ちる。判定は `workflows_domain::cargo_mutants::fault` にあり、`tools/lean/WorkflowsPolicy.lean` で証明し、`tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `cm-*` の状態で再生する。
+既定では `fraktor-actor-kernel` の本番ソース全体を対象に、`tools/kernel-source-tests` の試験を流す。`baseline` ジョブが同じ引数で基準の試験を 1 度だけ実行し、その実行時間から変異 1 件あたりの制限時間を決める。決め方は cargo-mutants が自分で基準を流すときと同じく、基準の 5 倍で、最短 20 秒である（`workflows_domain::cargo_mutants::mutant_timeout`）。`shards` マトリクスは 64 台の `ubuntu-latest` で `cargo mutants --shard i/64 --baseline=skip --timeout <制限>` を実行する。見逃しやタイムアウトがあってもシャードのジョブは成功し、終了コードを成果物の `exit-code.txt` に残す。シャードのジョブが落ちるのは、cargo-mutants がそれ以外の終了コードで終わったときと、作業ツリーに変更が残ったときである。
 
-`-f mbt=true` を付けると、通常の試験に加えて、通常は `#[ignore]` の Quint MBT の再生と負の対照も libtest の `--include-ignored` で実行する。MBT を含める実行では Node.js と Quint をインストールし、`.github/actions/quint-evaluator` で Rust evaluator を用意してから cargo-mutants を流す。既定の `false` では通常の試験だけを実行する。`-f files=...` で対象ファイルを絞れ、`-f test_filter=...` で試験名を絞れる。
+`aggregate` ジョブは、各シャードの成果物を `workflows_domain::cargo_mutants::shard_verdict` で 1 件ずつ確かめる。`mutants.json` の件数、`outcomes.json` の変異の件数と `total_mutants`、分類ごとの件数の和がそろい、終了コードが分類ごとの件数と合うことを求める（タイムアウトがあれば 3、なければ見逃しがあれば 2、どちらもなければ 0）。シャードごとに確かめるので、足りないシャードと多すぎるシャードは打ち消し合わない。そのうえで、基準ジョブの結果、`shards` ジョブの結果（`needs.shards.result`。`success` 以外と値の欠落は失敗）、シャードの失敗・欠落・想定外、件数の不一致、終了コードの矛盾、変異 0 件、タイムアウト、見逃しをこの順に `fault` で判定する。判定は `tools/lean/WorkflowsPolicy.lean` で証明し、`tools/xtask/specs/workflows_policy.qnt` の `cm-*` の状態を `tools/xtask/tests/workflows_policy_mbt.rs` で再生する。再生は、トレースに載ったシャードの成果物を書き出して実際の `xtask cargo-mutants aggregate` に渡す。
+
+`-f mbt=true` を付けると、通常の試験に加えて、通常は `#[ignore]` の Quint MBT の再生と負の対照も libtest の `--include-ignored` で実行する。`mbt=true` には `-f test_filter=...` が必須である。無視された再生をすべて流すと変異 1 件あたり 10 分ほどかかり、1 シャードの変異 168 件では 6 時間のジョブ上限に収まらないので、`baseline` がフィルタなしの `mbt=true` を拒む。`baseline` は、`-` で始まるフィルタ（Cargo がオプションとして読む）と、どの試験にも一致しないフィルタも拒む。MBT を含める実行では Node.js と Quint をインストールし、`.github/actions/quint-evaluator` で Rust evaluator を用意してから cargo-mutants を流す。既定の `false` では通常の試験だけを実行する。`-f files=...` で対象ファイルを絞れる。
 
 ```sh
-gh workflow run cargo-mutants.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f mbt=true
+gh workflow run cargo-mutants.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f mbt=true -f test_filter=<試験名の一部>
 ```
 
-各シャードの成果物 `cargo-mutants-shard-<i>` には、対象 SHA とツールの版、シャード番号、終了コード、コンソール出力、`mutants.out` の変異一覧・判定・差分・試験ログが入る。`aggregate` はジョブサマリーにシャードごとの件数の表を出す。見逃しやタイムアウトがあれば `aggregate` が失敗し、結果は成果物から確認できる。
+各シャードの成果物 `cargo-mutants-shard-<i>` には、対象 SHA とツールの版、シャード番号、終了コード、コンソール出力、`mutants.out` の変異一覧・判定・差分・試験ログが入る。`aggregate` はジョブサマリーに、シャードごとの判定（`clean`・`missed`・`timeout`・`empty`・`unaccounted`・`exit mismatch`・`failed`）と件数の表を出す。見逃しやタイムアウトがあれば `aggregate` が失敗し、どのシャードかは表と成果物から確認できる。
 
 ## 結果の読み方
 

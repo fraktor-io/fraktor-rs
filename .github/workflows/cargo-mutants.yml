@@ -1,9 +1,12 @@
 name: Cargo Mutants
 
 # Manual mutation testing of every production source file in fraktor-actor-kernel.
-# The matrix runs 64 independent checkouts with --in-place and --baseline=skip;
-# baseline runs the same tests once, and aggregate downloads every shard outcome
-# and fails when any shard is missing, failed, missed a mutant, or timed out.
+# Start it by hand while few product PRs run: the shards share the GitHub-hosted
+# Linux concurrency limit (20 jobs on the Free plan) with ci.yml, so max-parallel
+# keeps 12 of those slots free for PR checks, and one run at a time is allowed.
+# baseline runs the tests once and derives each mutant's timeout from that time;
+# the matrix runs 64 checkouts with --in-place and --baseline=skip, and aggregate
+# judges every shard artifact and the shards job result with workflows-domain.
 # RUNNER_TEMP stays on the runner's disk: ubuntu-latest has no user-writable tmpfs
 # large enough for a Cargo target directory, and mounting one needs root while
 # charging the runner's RAM, which risks OOM kills across 64 parallel shards.
@@ -12,8 +15,8 @@ on:
     inputs:
       mbt:
         description: >-
-          Include ignored Quint MBT replays. A full actor-kernel MBT run executes every ignored
-          replay for each mutant; set test_filter for a targeted run.
+          Include ignored Quint MBT replays. Needs test_filter: every ignored replay together takes
+          about ten minutes per mutant, so the baseline rejects an unfiltered MBT run.
         type: boolean
         default: false
       files:
@@ -31,6 +34,10 @@ on:
 
 permissions: {}
 
+concurrency:
+  group: cargo-mutants
+  cancel-in-progress: false
+
 env:
   FRAKTOR_TEST_TIME_FACTOR: "3"
 
@@ -41,6 +48,8 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
+    outputs:
+      timeout: ${{ steps.baseline.outputs.timeout }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -61,6 +70,7 @@ jobs:
         with:
           token: ${{ github.token }}
       - name: Run the baseline tests
+        id: baseline
         run: makers ci-cargo-mutants-baseline
         env:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
@@ -77,6 +87,7 @@ jobs:
       contents: read
     strategy:
       fail-fast: false
+      max-parallel: 8
       matrix:
         shard: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 32, 33, 34, 35, 36, 37, 38, 39, 40, 41, 42, 43, 44, 45, 46, 47, 48, 49, 50, 51, 52, 53, 54, 55, 56, 57, 58, 59, 60, 61, 62, 63]
     env:
@@ -116,6 +127,7 @@ jobs:
         env:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_SHARD: ${{ matrix.shard }}/64
+          CARGO_MUTANTS_TIMEOUT: ${{ needs.baseline.outputs.timeout }}
           CARGO_MUTANTS_OUTPUT: ${{ runner.temp }}/cargo-mutants-shard-${{ matrix.shard }}
           CARGO_MUTANTS_MBT: ${{ inputs.mbt }}
           CARGO_MUTANTS_FILES: ${{ inputs.files }}
@@ -151,5 +163,6 @@ jobs:
         env:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_BASELINE_RESULT: ${{ needs.baseline.result }}
+          CARGO_MUTANTS_SHARDS_RESULT: ${{ needs.shards.result }}
           CARGO_MUTANTS_SHARDS: '64'
           CARGO_MUTANTS_SHARDS_DIR: ${{ runner.temp }}/cargo-mutants-shards
