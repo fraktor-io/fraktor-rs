@@ -11,7 +11,8 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
-    "quint-fixtures-changed-edit"
+    "quint-fixtures-changed-edit",
+    "quint-fixtures-repeated-shard"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "quint_fixtures_mbt",
