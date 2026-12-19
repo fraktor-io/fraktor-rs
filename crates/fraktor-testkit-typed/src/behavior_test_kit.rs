@@ -16,13 +16,15 @@
 
 //! Synchronous testing of a behavior without an actor system.
 
+use crate::behavior_test_kit::stubbed::StubbedActorContext;
+use fraktor_actor_typed::behavior::Behavior;
+
 mod actor_system_stub;
 mod actor_thread_guard;
 mod adapt_piped;
 mod adapt_registered;
 mod any_inbox_ref;
-#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
-mod behavior_test_kit;
+mod behavior_test_kit_impl;
 mod captured_log_event;
 pub mod effect;
 mod effect_queue;
@@ -39,7 +41,16 @@ pub mod stubbed;
 mod test_inbox;
 
 pub use actor_system_stub::ActorSystemStub;
-pub use behavior_test_kit::BehaviorTestKit;
 pub use captured_log_event::CapturedLogEvent;
 pub use reply_inbox::ReplyInbox;
 pub use test_inbox::TestInbox;
+
+/// Runs a behavior synchronously on the calling thread, one message or signal
+/// at a time, without an actor system.
+///
+/// Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.BehaviorTestKit`.
+pub struct BehaviorTestKit<T: 'static> {
+  context: StubbedActorContext<T>,
+  current: Behavior<T>,
+  returned: Behavior<T>,
+}

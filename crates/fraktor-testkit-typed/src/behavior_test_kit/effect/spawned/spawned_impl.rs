@@ -16,22 +16,10 @@
 
 //! The effect of spawning a named child.
 
+use super::Spawned;
 use std::convert::Infallible;
 
 use fraktor_actor_typed::{actor_ref::ActorRef, behavior::Behavior, context::ChildBehavior, props::Props};
-
-/// A named child the behavior spawned.
-///
-/// Mirrors `Effect.Spawned`. Two of them are equal when they spawned the same
-/// behavior under the same name with equal [`Props`]; the reference of the
-/// child does not count, as in Pekko.
-#[derive(Clone, Debug)]
-pub struct Spawned {
-  behavior: ChildBehavior,
-  child_name: String,
-  props: Props,
-  child: Option<ActorRef<Infallible>>,
-}
 
 impl Spawned {
   /// Expects a child named `child_name` that runs `behavior` with

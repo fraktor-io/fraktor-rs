@@ -16,6 +16,7 @@
 
 //! Runs a behavior one message at a time.
 
+use super::BehaviorTestKit;
 use std::{
   any::Any,
   fmt::Debug,
@@ -42,16 +43,6 @@ use crate::behavior_test_kit::{
 
 use std::iter;
 type StepOutcome<T> = Result<Result<(Behavior<T>, Behavior<T>), ActorError>, Box<dyn Any + Send>>;
-
-/// Runs a behavior synchronously on the calling thread, one message or signal
-/// at a time, without an actor system.
-///
-/// Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.BehaviorTestKit`.
-pub struct BehaviorTestKit<T: 'static> {
-  context: StubbedActorContext<T>,
-  current: Behavior<T>,
-  returned: Behavior<T>,
-}
 
 impl<T: Send + 'static> BehaviorTestKit<T> {
   /// Starts `initial_behavior` as the actor named `testkit`.
