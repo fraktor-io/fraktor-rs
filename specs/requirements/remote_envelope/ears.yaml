@@ -5,7 +5,7 @@ requirements:
 - id: EARS-REN-001
   parent: SRS-REN-001
   pattern: ubiquitous
-  text: ヘッダのエンコーダは、常に version、flags、2つの圧縮テーブル版、64ビットの originUid、serializer ID、sender、recipient、manifest の各タグを定められたオフセットとリトルエンディアンで書かなければならない。
+  text: The header encoder shall always write version, flags, the 2 compression table versions, the 64-bit originUid, the serializer ID, and the tags for sender, recipient, and manifest at the specified offsets in little-endian byte order.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:39-47
@@ -15,7 +15,7 @@ requirements:
 - id: EARS-REN-002
   parent: SRS-REN-001
   pattern: unwanted
-  text: もし固定部が28バイト未満か符号付き version が受信側の対応上限を超える場合、デコーダはエンベロープを後続処理へ渡さず失敗を報告しなければならない。
+  text: If the fixed part is less than 28 bytes or the signed version exceeds the receiver's supported maximum, then the decoder shall report failure without passing the envelope to subsequent processing.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:468-491
@@ -24,7 +24,7 @@ requirements:
 - id: EARS-REN-003
   parent: SRS-REN-001
   pattern: event_driven
-  text: ヘッダの可変部を読むとき、デコーダはメタデータフラグに従ってメタデータの後ろへ進み、上位バイトで圧縮タグを判別し、literal を読んでから残りをペイロードとして渡さなければならない。
+  text: When reading the variable part of the header, the decoder shall advance past any metadata as indicated by the metadata flag, identify compressed tags by the high byte, read the literals, and pass the remaining bytes as the payload.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:94-116
@@ -34,8 +34,8 @@ requirements:
 - id: EARS-REN-004
   parent: SRS-REN-002
   pattern: event_driven
-  text: 基本の Artery 制御メッセージを符号化するとき、送信側は serializer ID 17 を設定し、HandshakeReq には d、HandshakeRsp には e、ActorRef と manifest の圧縮広告と
-    ACK にはそれぞれ f と g、h と i を使わなければならない。
+  text: When encoding basic Artery control messages, the sender shall set serializer ID 17 and use d for HandshakeReq, e for HandshakeRsp,
+    f and g for the ActorRef compression advertisement and its ACK, and h and i for the manifest compression advertisement and its ACK, respectively.
   status: reverse-draft
   sources:
   - remote/src/main/resources/reference.conf:120
@@ -45,7 +45,7 @@ requirements:
 - id: EARS-REN-005
   parent: SRS-REN-002
   pattern: unwanted
-  text: もし制御ペイロードの manifest に対応する必須 Protobuf フィールドが欠けているか、その必須フィールドの wire type が定義と合わない場合、デコーダは制御メッセージのデコードを失敗させなければならない。
+  text: If a required Protobuf field for the control payload's manifest is missing or has the wrong wire type, then the decoder shall fail to decode the control message.
   status: reverse-draft
   sources:
   - remote/src/main/protobuf/ArteryControlFormats.proto:24-57
@@ -55,7 +55,7 @@ requirements:
 - id: EARS-REN-006
   parent: SRS-REN-003
   pattern: event_driven
-  text: エンベロープのバッファを複製するとき、バッファの複製処理はバイト列と位置、バイト順を保った別のバッファを返さなければならない。
+  text: When copying an envelope buffer, the buffer copy operation shall return another buffer that preserves the byte sequence, position, and byte order.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:571-579
@@ -63,7 +63,7 @@ requirements:
 - id: EARS-REN-007
   parent: SRS-REN-003
   pattern: unwanted
-  text: もしエンベロープの処理が失敗するか、使用中のステージが停止した場合、ステージは後続処理へ途中のエンベロープを渡さず、保持中のバッファを解放しなければならない。
+  text: If envelope processing fails or the stage in use stops, then the stage shall not pass the in-progress envelope to subsequent processing and shall release the retained buffer.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:36-54
@@ -72,7 +72,7 @@ requirements:
 - id: EARS-REN-008
   parent: SRS-REN-003
   pattern: state_driven
-  text: エンベロープ受け渡しの間、デコーダは次の入力によるバッファの置き換えを保留しなければならない。
+  text: While an envelope is being handed off, the decoder shall defer replacing the buffer with the next input.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:421-428
@@ -81,7 +81,7 @@ requirements:
 - id: EARS-REN-009
   parent: SRS-REN-001
   pattern: unwanted
-  text: もし 65535 バイトまで書かれうるリテラルの長さの欄が 0x8000 以上の場合、デコーダはそのエンベロープを拒否しなければならない。
+  text: If the length field of a literal that can be written with up to 65535 bytes contains a value of 0x8000 or greater, then the decoder shall reject the envelope.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/EnvelopeBufferPool.scala:528-536
@@ -89,7 +89,7 @@ requirements:
 - id: EARS-REN-010
   parent: SRS-REN-003
   pattern: unwanted
-  text: もし受信したフレームのエンベロープのデコードか制御メッセージの復元に失敗した場合、受信側はそのエンベロープだけを捨てたことを観測できる形で残し、同じ接続の後続のフレームを処理し続けなければならない。
+  text: If decoding the envelope or restoring the control message of a received frame fails, then the receiver shall leave an observable record that only that envelope was discarded and shall continue processing subsequent frames on the same connection.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:420-425

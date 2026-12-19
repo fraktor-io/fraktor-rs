@@ -89,3 +89,17 @@ requirements:
   sources:
   - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:305-324
   - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:353-392
+- id: SRS-LC-009
+  parent: SRS-LC-000
+  title: ActorSystem name validation
+  description: Accept a name exactly when it starts with an ASCII letter or digit and each remaining character is an ASCII letter, digit, hyphen or underscore. The theorem rust_check_matches_spec in tools/lean/ActorSystemName/Proofs.lean relates the character check to this rule.
+  status: reverse-draft
+  sources:
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-165
+- id: SRS-LC-010
+  parent: SRS-LC-000
+  title: ActorSystem termination on scope exit
+  description: Complete termination when the owning scope ends, even if the system has no actors. Release actors and drain pending work before returning from drop.
+  status: reverse-draft
+  sources:
+  - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351

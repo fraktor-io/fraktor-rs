@@ -70,10 +70,16 @@ use crate::kernel::{
 use crate::kernel::actor::scheduler::TaskExecutor;
 use crate::kernel::actor::setup::ActorSystemSetup;
 use crate::kernel::actor::setup::BootstrapSetup;
+use crate::kernel::dispatch::message_queue::SingleConsumerQueue;
 use crate::kernel::execution_host::catch_unwind;
 use alloc::format;
 use core::any::TypeId;
 use core::mem;
+
+#[cfg(test)]
+#[path = "dispatcher_mailbox_test.rs"]
+mod tests;
+
 type SelectedMailbox<'a> = (Cow<'a, MailboxKind>, (CapacityLimit, CapacityLimit), PushTimeout);
 
 /// Outcome of resolving a dispatcher name across `DispatchSettings` and
@@ -887,23 +893,11 @@ impl SharedTables {
     manual_throughput: Throughput,
     calling_thread: bool,
   ) -> Result<BuiltMailbox, PanicPayload> {
-    let bounded_capacity = match capacities.0 {
-      | CapacityLimit::Limited(bound) => bound.get(),
-      | CapacityLimit::Unlimited => DEFAULT_BOUNDED_MAILBOX_CAPACITY,
-    };
-    match &kind {
-      | MailboxKind::Bounded | MailboxKind::BoundedDeque | MailboxKind::BoundedControlAware => {
-        if capacities.0 == CapacityLimit::Unlimited {
-          capacities.0 = CapacityLimit::from_count(DEFAULT_BOUNDED_MAILBOX_CAPACITY);
-        }
-      },
-      | MailboxKind::Unbounded
-      | MailboxKind::UnboundedDeque
-      | MailboxKind::UnboundedControlAware
-      | MailboxKind::Logger => {
-        capacities.0 = CapacityLimit::Unlimited;
-      },
-      | MailboxKind::Custom(_, _) => {},
+    let bounded_capacity = capacities.0.bound().unwrap_or(DEFAULT_BOUNDED_MAILBOX_CAPACITY);
+    if kind.is_bounded_builtin() {
+      capacities.0 = CapacityLimit::from_count(bounded_capacity);
+    } else if !matches!(kind, MailboxKind::Custom(_, _)) {
+      capacities.0 = CapacityLimit::Unlimited;
     }
     let is_logger_queue = matches!(kind, MailboxKind::Logger);
     let has_bounded_deque = matches!(
@@ -947,6 +941,12 @@ impl SharedTables {
     locks: &dyn LockFactory,
   ) -> Arc<dyn MessageQueue> {
     match kind {
+      | MailboxKind::SingleConsumerOnlyUnboundedMailbox => {
+        Arc::new(SingleConsumerQueue::new(CapacityLimit::Unlimited, locks))
+      },
+      | MailboxKind::NonBlockingBoundedMailbox => {
+        Arc::new(SingleConsumerQueue::new(CapacityLimit::from_count(bounded_capacity), locks))
+      },
       | MailboxKind::Unbounded | MailboxKind::UnboundedDeque => Arc::new(UnboundedQueue::new(locks)),
       | MailboxKind::Bounded | MailboxKind::BoundedDeque => match push_timeout {
         | PushTimeout::Immediate => Arc::new(BoundedQueue::new(bounded_capacity, locks)),

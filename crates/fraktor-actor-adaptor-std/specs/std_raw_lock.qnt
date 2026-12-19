@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Clean-room specification of the protocol of the lock `StdLockFactory` makes
 // (`crates/fraktor-actor-adaptor-std/src/sync.rs`, #2325).
 //

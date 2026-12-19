@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_timeout_error.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/stream_timeout_error_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/stream_timeout_error_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-timeout-error-wrong-unit",
+    "stream-timeout-error-wrong-kind"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "stream_timeout_error_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "replay_timeout_errors"
+}

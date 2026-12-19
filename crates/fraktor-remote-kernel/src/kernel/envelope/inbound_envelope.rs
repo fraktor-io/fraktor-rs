@@ -16,9 +16,13 @@
 
 //! A decoded inbound envelope.
 
-use alloc::vec::Vec;
+use alloc::{string::String, vec::Vec};
 
-use super::EnvelopeHeader;
+use fraktor_remote_kernel_domain::compression_table::TableVersion;
+use fraktor_remote_port::RemoteSerializerPort;
+
+use super::{EnvelopeError, EnvelopeHeader, HeaderRef};
+use crate::kernel::compression::InboundCompression;
 
 /// The header of a decoded envelope and the buffer holding its payload.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -37,6 +41,26 @@ impl InboundEnvelope {
   #[must_use]
   pub const fn header(&self) -> &EnvelopeHeader {
     &self.header
+  }
+
+  pub(crate) fn deserialize<M>(
+    &self,
+    serializer: &impl RemoteSerializerPort<M>,
+    manifests: &mut InboundCompression<String>,
+  ) -> Result<M, EnvelopeError> {
+    let resolved;
+    let manifest = match &self.header.manifest {
+      | HeaderRef::Literal(text) => text,
+      | HeaderRef::Compressed(index) => {
+        let version = TableVersion::from_wire(self.header.manifest_table_version);
+        resolved = manifests
+          .decompress(self.header.origin_uid, version, *index)
+          .map_err(|_| EnvelopeError::UnknownManifest)?
+          .ok_or(EnvelopeError::UnknownManifest)?;
+        &resolved
+      },
+    };
+    serializer.deserialize(self.header.serializer, manifest, self.payload()).ok_or(EnvelopeError::InvalidUserPayload)
   }
 
   /// The serialized message.

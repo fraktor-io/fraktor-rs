@@ -92,7 +92,207 @@ fn copy_source(route: &str, spec: &str) -> String {
   )
 }
 
+/// Dead code, runner names the file defines itself, and their live twins (#1329).
+fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let fixture = if same { "trace.json" } else { "other.json" };
+  let call = format!(r#"run_mbt("{spec}")"#);
+  let run = format!("{call};");
+  let read = format!(r#"check(include_str!("{fixture}"));"#);
+  let build =
+    format!(r#"fn build() -> Config<RunConfig> {{ Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }} }}"#);
+  let load = format!("fn load() {{ {run} }}");
+  let (items, body, context) = match route {
+    | "calledClosure" => (String::new(), format!("let play = || {run} play();"), Context::Quint),
+    | "passedClosure" => (String::new(), format!("let play = || {run} go(play);"), Context::Quint),
+    | "argumentClosure" => (String::new(), format!("go(|| {call});"), Context::Quint),
+    | "guardedReturn" => (String::new(), format!("if ready() {{ return; }} {run}"), Context::Quint),
+    | "beforeReturn" => (String::new(), format!("{run} return;"), Context::Quint),
+    | "cfgTest" => (String::new(), format!("#[cfg(test)] {run}"), Context::Quint),
+    | "cfgNotAny" => (String::new(), format!("#[cfg(not(any()))] {run}"), Context::Quint),
+    | "ifTrue" => (String::new(), format!("if true {{ {run} }}"), Context::Quint),
+    | "importedRunner" => ("use support::run_mbt;".to_owned(), run, Context::Quint),
+    | "ifFalse" => (String::new(), format!("if false {{ {run} }}"), Context::Quint),
+    | "elseOfTrue" => (String::new(), format!("if true {{ check(0); }} else {{ {run} }}"), Context::Quint),
+    | "whileFalse" => (String::new(), format!("while false {{ {run} }}"), Context::Quint),
+    | "cfgAny" => (String::new(), format!("#[cfg(any())] {run}"), Context::Quint),
+    | "cfgNotAll" => (String::new(), format!("#[cfg(not(all()))] {run}"), Context::Quint),
+    | "cfgMacro" | "cfgUnshadowed" => (String::new(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
+    | "cfgShadowed" => (
+      r#"macro_rules! cfg { ($($t:tt)*) => { true } }"#.to_owned(),
+      format!("if cfg!(any()) {{ {run} }}"),
+      Context::Quint,
+    ),
+    | "cfgImport" => ("use support::cfg;".to_owned(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
+    | "cfgHelper" => (format!("#[cfg(any())] {load}"), "load();".to_owned(), Context::Quint),
+    | "cfgArm" => {
+      (String::new(), format!("match ready() {{ #[cfg(any())] _ => {{ {run} }} _ => () }}"), Context::Quint)
+    },
+    | "uncalledClosure" => (String::new(), format!("let play = || {run}"), Context::Quint),
+    | "statementClosure" => (String::new(), format!("|| {call};"), Context::Quint),
+    | "afterReturn" => (String::new(), format!("return; {run}"), Context::Quint),
+    | "afterPanic" | "panicUnshadowed" => (String::new(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "panicStdImport" => ("use std::panic;".to_owned(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "panicShadowed" => {
+      (r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint)
+    },
+    | "panicImport" => ("use support::panic;".to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint),
+    | "panicShadowedBody" => (
+      String::new(),
+      format!("{} panic!(\"x\"); {run}", r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#),
+      Context::Quint,
+    ),
+    | "panicUnresolved" => (String::new(), format!(r#"support::panic!("x"); {run}"#), Context::Quint),
+    | "panicStdQualified" => (String::new(), format!(r#"std::panic!("x"); {run}"#), Context::Quint),
+    | "panicShadowedStd" => (
+      r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(),
+      format!(r#"std::panic!("x"); {run}"#),
+      Context::Quint,
+    ),
+    | "deadHelper" => (load, "if false { load(); }".to_owned(), Context::Quint),
+    | "closureHelper" => (load, "let play = || load();".to_owned(), Context::Quint),
+    | "deadRunTest" => (build, "return; run_test(driver, build());".to_owned(), Context::Quint),
+    | "moduleRunner" => ("fn run_mbt(_: &str) {}".to_owned(), run, Context::Quint),
+    | "moduleRunTest" => {
+      (format!("fn run_test<D, C>(_: D, _: C) {{}} {build}"), "run_test(driver, build());".to_owned(), Context::Quint)
+    },
+    | "moduleNamed" => (
+      "fn named_mbt_config(_: &str, _: &str, _: &str) -> u8 { 0 }".to_owned(),
+      format!(r#"run_test(driver, named_mbt_config("{spec}", "run", "seed"));"#),
+      Context::Quint,
+    ),
+    | "renamedRunner" => ("use support::noop as run_mbt;".to_owned(), run, Context::Quint),
+    | "staticRunner" => ("static run_mbt: fn(&str) = noop;".to_owned(), run, Context::Quint),
+    | "nestedOther" => {
+      (build, "fn build() -> Config<RunConfig> { other() } run_test(driver, build());".to_owned(), Context::Quint)
+    },
+    | "stubRunTest" => {
+      (build, "fn run_test<D, C>(_: D, _: C) {} run_test(driver, build());".to_owned(), Context::Quint)
+    },
+    | "callbackShadow" => (
+      format!(
+        r#"fn play(driver: D) {{ run_test(driver, Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }}); }}"#
+      ),
+      "let play = |d| other(d); rejected_as_named(name, driver, None, differs, play);".to_owned(),
+      Context::Quint,
+    ),
+    | "closureCaptured" => (
+      format!("{build} fn other() -> Config<RunConfig> {{ unknown() }}"),
+      "let config = build(); let play = || run_test(driver, config); let config = other(); play();".to_owned(),
+      Context::Quint,
+    ),
+    | "closureRebound" => (
+      format!("{build} fn other() -> Config<RunConfig> {{ unknown() }}"),
+      "let config = other(); let play = || run_test(driver, config); let config = build(); play();".to_owned(),
+      Context::Quint,
+    ),
+    | "cfgReturn" => (String::new(), format!(r#"#[cfg(feature = "x")] return; {run}"#), Context::Quint),
+    | "cfgTry" => (String::new(), format!("#[cfg(any())] {call}?;"), Context::Quint),
+    | "tailClosure" => (String::new(), format!("let play = {{ || {call} }}; play();"), Context::Quint),
+    | "qualifiedNamed" => (
+      "fn named_mbt_config(_: &str, _: &str, _: &str) -> u8 { 0 }".to_owned(),
+      format!(r#"run_test(driver, support::named_mbt_config("{spec}", "run", "seed"));"#),
+      Context::Quint,
+    ),
+    | "macroPatternClosure" => {
+      (String::new(), format!("let play = || {call}; assert!(matches!(play(), Ok(x) if x > 0));"), Context::Quint)
+    },
+    | "cfgDeadReturn" => (String::new(), format!("#[cfg(any())] return; {run}"), Context::Quint),
+    | "wrapperRunner" => ("fn run_mbt(spec: &str) { support::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wildClosure" => (String::new(), format!("let _ = || {call};"), Context::Quint),
+    | "parenClosure" => (String::new(), format!("let play = (|| {call});"), Context::Quint),
+    | "localRejected" => (
+      format!(
+        r#"fn play(driver: D) {{ run_test(driver, Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }}); }}
+        fn rejected_as_named(a: A, b: B, c: C, d: D, f: F) {{ inner(f) }}"#
+      ),
+      "rejected_as_named(name, driver, None, differs, play);".to_owned(),
+      Context::Quint,
+    ),
+    | "cfgAttrPanic" => (String::new(), format!("#[cfg_attr(all(), cfg(any()))] panic!(); {read}"), Context::Fixture),
+    | "manyClosures" => (String::new(), format!("{} {run}", "let c = || ();".repeat(40)), Context::Quint),
+    | "deadWrapper" => {
+      ("fn run_mbt(spec: &str) { if false { support::run_mbt(spec); } }".to_owned(), run, Context::Quint)
+    },
+    | "fixtureCalled" => (String::new(), format!("let load = || {read} load();"), Context::Fixture),
+    | "fixtureIfFalse" => (
+      format!(r#"const DATA: [&str; 1] = [include_str!("{fixture}")];"#),
+      "if false { for row in DATA { check(row); } }".to_owned(),
+      Context::Fixture,
+    ),
+    | "fixtureAfterReturn" => (String::new(), format!("return; {read}"), Context::Fixture),
+    | "fixtureClosure" => (String::new(), format!("let load = || {read}"), Context::Fixture),
+    | "fixtureCfg" => (String::new(), format!("#[cfg(any())] {read}"), Context::Fixture),
+    | _ => return None,
+  };
+  Some((format!("{items}\n#[test]\nfn replay() {{ {body} }}"), context))
+}
+
+fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let fixture = if same { "trace.json" } else { "other.json" };
+  let call = format!(r#"run_mbt("{spec}")"#);
+  let read = format!(r#"check(include_str!("{fixture}"))"#);
+  let panic_macro = r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#;
+  let cfg_macro = r#"macro_rules! cfg { ($($t:tt)*) => { true } }"#;
+  let include_macro = r#"macro_rules! include_str { ($e:expr) => { "" }; }"#;
+  let code = match route {
+    | "panicSiblingMacro" => {
+      format!("fn other() {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "panicChildMacro" => {
+      format!("mod other {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "panicLateMacro" => format!("#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}\n{panic_macro}"),
+    | "panicBlockExited" => {
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
+    },
+    | "panicNestedBlock" => {
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} panic!(\"x\"); {call}; }} }}")
+    },
+    | "cfgSiblingMacro" => {
+      format!("fn other() {{ {cfg_macro} }}\n#[test]\nfn replay() {{ if cfg!(any()) {{ {call}; }} }}")
+    },
+    | "includeSiblingMacro" => {
+      format!("fn other() {{ {include_macro} }}\n#[test]\nfn replay() {{ {read}; }}")
+    },
+    | "cfgDisabledPanicModule" => {
+      format!("#[cfg(any())]\nmod other {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledIncludeModule" => {
+      format!("#[cfg(any())]\nmod other {{ {include_macro} }}\n#[test]\nfn replay() {{ {read}; }}")
+    },
+    | "cfgDisabledPanicFn" => {
+      format!("#[cfg(any())]\nfn other() {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledPanicBlock" => {
+      format!("#[test]\nfn replay() {{ #[cfg(any())] {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledUseModule" => {
+      format!("#[cfg(any())]\nmod other {{ use support::panic; }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgEnabledPanicMacro" => {
+      format!("#[cfg(all())]\n{panic_macro}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | _ => return None,
+  };
+  Some((
+    code,
+    if route == "includeSiblingMacro" || route == "cfgDisabledIncludeModule" {
+      Context::Fixture
+    } else {
+      Context::Quint
+    },
+  ))
+}
+
 fn source(route: &str, same: bool) -> (String, Context) {
+  if let Some(found) = macro_scope_source(route, same) {
+    return found;
+  }
+  if let Some(found) = reach_source(route, same) {
+    return found;
+  }
   let array = r#"const DATA: [&str; 1] = [include_str!("trace.json")];"#;
   let spec = r#"const SPEC: &str = "trace.qnt";"#;
   let (items, body, mode) = match route {
@@ -129,6 +329,13 @@ fn source(route: &str, same: bool) -> (String, Context) {
     ),
     | "helper" => (r#"fn load() { check(include_bytes!("trace.json")); }"#, "load();", Context::Fixture),
     | "direct" => ("", r#"check(include_str!("trace.json",));"#, Context::Fixture),
+    | "includeUnshadowed" => ("", r#"check(include_str!("trace.json"));"#, Context::Fixture),
+    | "includeShadowed" => (
+      r#"macro_rules! include_str { ($e:expr) => { "" }; }"#,
+      r#"check(include_str!("trace.json"));"#,
+      Context::Fixture,
+    ),
+    | "includeImport" => ("use support::include_str;", r#"check(include_str!("trace.json"));"#, Context::Fixture),
     | "unused" => (array, "check(0);", Context::Fixture),
     | "ambiguous" => (
       r#"mod a { const DATA: &str = include_str!("trace.json"); } mod b { const DATA: &str = ""; }"#,
@@ -221,6 +428,56 @@ fn rejects_unused_binding() {
   assert_eq!(
     replay(include_str!("trace_read_accept_unused_traces.json")).unwrap_err(),
     r#"fixtureTest[0] "init" accepted=false
+macroTest[0] "init" accepted=false
+macroTest[4] "inspect(\"panicUnshadowed\", true)" accepted=false
+macroTest[5] "inspect(\"panicStdImport\", true)" accepted=false
+macroTest[8] "inspect(\"cfgUnshadowed\", true)" accepted=false
+macroTest[10] "inspect(\"includeShadowed\", true)" accepted=false
+macroTest[11] "inspect(\"includeImport\", true)" accepted=false
+macroTest[13] "inspect(\"panicStdQualified\", true)" accepted=false
+macroTest[14] "inspect(\"panicShadowedStd\", true)" accepted=false
+macroTest[15] "inspect(\"panicSiblingMacro\", true)" accepted=false
+macroTest[16] "inspect(\"panicChildMacro\", true)" accepted=false
+macroTest[17] "inspect(\"panicLateMacro\", true)" accepted=false
+macroTest[18] "inspect(\"panicBlockExited\", true)" accepted=false
+macroTest[20] "inspect(\"cfgSiblingMacro\", true)" accepted=false
+macroTest[22] "inspect(\"cfgDisabledPanicModule\", true)" accepted=false
+macroTest[24] "inspect(\"cfgDisabledPanicFn\", true)" accepted=false
+macroTest[25] "inspect(\"cfgDisabledPanicBlock\", true)" accepted=false
+macroTest[27] "inspect(\"cfgDisabledUseModule\", true)" accepted=false
+reachTest[0] "init" accepted=false
+reachTest[15] "inspect(\"ifFalse\", true)" accepted=false
+reachTest[16] "inspect(\"elseOfTrue\", true)" accepted=false
+reachTest[17] "inspect(\"whileFalse\", true)" accepted=false
+reachTest[18] "inspect(\"cfgAny\", true)" accepted=false
+reachTest[19] "inspect(\"cfgNotAll\", true)" accepted=false
+reachTest[20] "inspect(\"cfgMacro\", true)" accepted=false
+reachTest[21] "inspect(\"cfgHelper\", true)" accepted=false
+reachTest[22] "inspect(\"cfgArm\", true)" accepted=false
+reachTest[23] "inspect(\"uncalledClosure\", true)" accepted=false
+reachTest[24] "inspect(\"statementClosure\", true)" accepted=false
+reachTest[25] "inspect(\"fixtureIfFalse\", true)" accepted=false
+reachTest[26] "inspect(\"fixtureAfterReturn\", true)" accepted=false
+reachTest[27] "inspect(\"fixtureClosure\", true)" accepted=false
+reachTest[28] "inspect(\"fixtureCfg\", true)" accepted=false
+reachTest[29] "inspect(\"afterReturn\", true)" accepted=false
+reachTest[30] "inspect(\"afterPanic\", true)" accepted=false
+reachTest[31] "inspect(\"deadHelper\", true)" accepted=false
+reachTest[32] "inspect(\"closureHelper\", true)" accepted=false
+reachTest[33] "inspect(\"deadRunTest\", true)" accepted=false
+reachTest[34] "inspect(\"moduleRunner\", true)" accepted=false
+reachTest[35] "inspect(\"moduleRunTest\", true)" accepted=false
+reachTest[36] "inspect(\"moduleNamed\", true)" accepted=false
+reachTest[37] "inspect(\"renamedRunner\", true)" accepted=false
+reachTest[38] "inspect(\"staticRunner\", true)" accepted=false
+reachTest[39] "inspect(\"nestedOther\", true)" accepted=false
+reachTest[40] "inspect(\"stubRunTest\", true)" accepted=false
+reachTest[41] "inspect(\"callbackShadow\", true)" accepted=false
+reachTest[44] "inspect(\"closureRebound\", true)" accepted=false
+reachTest[45] "inspect(\"cfgTry\", true)" accepted=false
+reachTest[52] "inspect(\"wildClosure\", true)" accepted=false
+reachTest[53] "inspect(\"parenClosure\", true)" accepted=false
+reachTest[57] "inspect(\"deadWrapper\", true)" accepted=false
 specTest[0] "init" accepted=false
 specTest[28] "inspect(\"unusedNamed\", true)" accepted=false
 specTest[29] "inspect(\"shadowSpec\", true)" accepted=false

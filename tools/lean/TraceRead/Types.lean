@@ -20,6 +20,33 @@ set_option maxRecDepth 2048
 
 namespace trace_read_domain
 
+/-- [trace_read_domain::callee::Callee]
+    Source: 'trace-read-domain/src/callee.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive callee.Callee where
+| Support : callee.Callee
+| Wrapper : callee.Callee
+| FileLocal : callee.Callee
+
+/-- [trace_read_domain::closure_site::ClosureSite]
+    Source: 'trace-read-domain/src/closure_site.rs', lines 4:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive closure_site.ClosureSite where
+| Operand : closure_site.ClosureSite
+| Bound : closure_site.ClosureSite
+| Statement : closure_site.ClosureSite
+
+/-- [trace_read_domain::condition::Condition]
+    Source: 'trace-read-domain/src/condition.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive condition.Condition where
+| Always : condition.Condition
+| Never : condition.Condition
+| Unknown : condition.Condition
+
 /-- [trace_read_domain::config_kind::ConfigKind]
     Source: 'trace-read-domain/src/config_kind.rs', lines 4:0-8:1
     Visibility: public -/
@@ -55,5 +82,14 @@ inductive spec_source.SpecSource where
 | Literal : spec_source.SpecSource
 | ConstStr : spec_source.SpecSource
 | Other : spec_source.SpecSource
+
+/-- [trace_read_domain::macro_binding::MacroBinding]
+    Source: 'trace-read-domain/src/macro_binding.rs', lines 4:0-8:1
+    Visibility: public -/
+@[discriminant isize]
+inductive macro_binding.MacroBinding where
+| Builtin : macro_binding.MacroBinding
+| Local : macro_binding.MacroBinding
+| Unresolved : macro_binding.MacroBinding
 
 end trace_read_domain

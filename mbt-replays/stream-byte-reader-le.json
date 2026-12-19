@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/byte_reader_le.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/byte_reader_le_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "package": "fraktor-stream-kernel",
+  "target": "byte_reader_le_mbt_test",
+  "test": "replay_byte_reader_le",
+  "job": "check",
+  "step": "cargo test",
+  "negative_controls": [
+    "stream-byte-reader-le-negative"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "fixture": "crates/fraktor-stream-kernel/tests/byte_reader_le_traces.json"
+}

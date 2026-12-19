@@ -80,29 +80,29 @@ negative_control_runs:
     - EARS-GDT-001
     breaks:
     - builtGraphHasNoHiddenUnwiredPorts
-    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
-      5B-5F（#1891）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 5A verifies the invariant violation with quint test and Apalache mutants, and Stage
+      5B-5F (#1891) connects it to a Rust negative control
   bugDoubleWireAcceptedTest:
     ears_ids:
     - EARS-GDT-002
     breaks:
     - noDoubleWireAccepted
-    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
-      5B-5F（#1891）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 5A verifies the invariant violation with quint test and Apalache mutants, and Stage
+      5B-5F (#1891) connects it to a Rust negative control
   bugAutoAllocReusesWiredPortTest:
     ears_ids:
     - EARS-GDT-003
     breaks:
     - autoAllocNeverPicksWiredPort
-    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
-      5B-5F（#1891）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 5A verifies the invariant violation with quint test and Apalache mutants, and Stage
+      5B-5F (#1891) connects it to a Rust negative control
   bugSourceSinkTimeoutAfterSubscribeTest:
     ears_ids:
     - EARS-GDT-004
     breaks:
     - sourceSinkSubscribedCancelsTimeout
-    mbt_excluded_reason: 壊れたモード。Stage 5A では quint test と Apalache ミュータントで不変条件破綻を検証し、Stage
-      5B-5F（#1891）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 5A verifies the invariant violation with quint test and Apalache mutants, and Stage
+      5B-5F (#1891) connects it to a Rust negative control
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/GraphDSLCompileSpec.scala
   case: build simple merge
@@ -380,5 +380,5 @@ gaps:
 - id: GAP-GDT-001
   kind: missing-in-quint
   issue: '#74'
-  note: 原典 GraphDSLCompileSpec:138 の pending（cycle detection）および複雑な型コンパイル境界ケースは段 5B
-    で追跡する
+  note: The pending case (cycle detection) at original GraphDSLCompileSpec:138 and the complex type compilation boundary
+    cases are tracked in Stage 5B

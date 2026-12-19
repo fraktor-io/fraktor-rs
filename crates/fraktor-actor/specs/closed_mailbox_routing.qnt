@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0: Mailbox.systemEnqueue hands a system message for a closed
 // mailbox to the dead letter mailbox (Mailbox.scala:500-505), which sends
 // DeadLetter(msg, receiver, receiver) to deadLetters (Mailboxes.scala:61-63).

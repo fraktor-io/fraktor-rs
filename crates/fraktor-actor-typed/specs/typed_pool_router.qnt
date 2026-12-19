@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The typed pool router (#2626), modeling Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/PoolRouterImpl.scala:77-123`
 //   (the pool spawns and watches its children, routes or broadcasts each

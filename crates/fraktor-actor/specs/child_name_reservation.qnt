@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The names of one parent's children, as its context reports them.
 //
 // Pekko v2.0.0:

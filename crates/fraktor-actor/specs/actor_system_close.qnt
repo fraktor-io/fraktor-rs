@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // #849: the wait of `ActorSystem::close`, read from Pekko v2.0.0 only.
 //
 // `close()` calls `terminate()` and then waits for `whenTerminated` at most

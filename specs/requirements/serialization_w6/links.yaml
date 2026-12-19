@@ -14,7 +14,7 @@ ledger:
     - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
 scenarios:
   SCN-ASER-001:
-    quint_excluded_reason: 割り当ての検索と非同期の口の往復は状態を持たず、原典の試験で照合する。
+    quint_excluded_reason: Lookup of bindings and round-trips through the asynchronous entry points are stateless. They are checked against the tests in the original source.
     rust_tests:
       - crates/fraktor-actor/tests/async_serialize_spec.rs::find_async_serializers
   SCN-ASER-002:
@@ -48,7 +48,7 @@ gaps:
   - id: GAP-ASER-STATELESS
     issue: '#65'
     ears_ids: [EARS-ASER-001]
-    reason: 割り当ての検索と非同期の口の往復は状態を持たず、原典由来の試験で確かめる。
+    reason: Lookup of bindings and round-trips through the asynchronous entry points are stateless. They are verified by tests derived from the original source.
 source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
     case: "find async serializers"
@@ -59,5 +59,5 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala
     case: "have Java API for async serializers that delegate to the CS methods"
     excluded:
-      reason: Java の CompletionStage の API。Rust の future の型は 1 つで、同じ振る舞いは同期の往復の試験で確かめる（J1 E14、オーナー承認。
+      reason: The Java CompletionStage API is excluded. Rust has 1 future type, and synchronous round-trip tests verify the same behavior. The owner approved this difference under J1 E14.
       approval: docs/pekko-differences/1759-async-serializer-completion-stage.yaml

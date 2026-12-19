@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_system_message {
+  // delivery.phase tracks fraktor_remote_kernel_domain::system_message::DeliveryPhase.
   // SystemMessageDelivery.scala:51-76,96-326,351-412 and Association.scala:584-594,709-735.
   // One sending stage and one receiving stage with two sender UIDs. The wire is a lossy,
   // unordered set of copies; copies may arrive more than once. The send buffer and the

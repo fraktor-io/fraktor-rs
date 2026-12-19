@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::{
-  env, fs,
+  fs,
   path::{Path, PathBuf},
-  process::{id, Command},
+  process::Command,
   sync::OnceLock,
 };
+
+use serde_json::{json, Value};
 use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
@@ -15,6 +16,12 @@ const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
 // A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
 const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
+const MAKEFILE: &str = include_str!("../../../Makefile.toml");
+const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
+const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
+const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
+const DECLARED_FIXTURES_IF: &str =
+  "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
 
 fn cli(root: &Path) -> Command {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
@@ -68,11 +75,66 @@ fn mutate(s: &mut String, from: &str, to: &str) {
   *s = s.replacen(from, to, 1);
 }
 
+fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &mut String) -> &'static str {
+  match case {
+    | "make-script" => {
+      mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
+      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download task"
+    },
+    | "make-core" => {
+      mutate(makefile, "skip_core_tasks = true", "skip_core_tasks = false");
+      "Makefile.toml: set skip_core_tasks = true"
+    },
+    | "make-workspace" => {
+      mutate(makefile, "default_to_workspace = false", "default_to_workspace = true");
+      "Makefile.toml: set default_to_workspace = false"
+    },
+    | "make-shell" | "make-no-command" => {
+      let replacement = if case == "make-shell" { "command = \"sh\"\n" } else { "" };
+      mutate(makefile, "command = \"cargo\"\n", replacement);
+      "Makefile.toml: ci-check-workflows-download must run cargo"
+    },
+    | "make-rebound" | "make-substitution" | "make-dropped-flag" => {
+      let (from, to) = match case {
+        | "make-rebound" => ("\"check-workflows\", \"--download\"", "\"check-inventory\""),
+        | "make-substitution" => ("\"--download\"", "\"${MODE}\""),
+        | _ => ("\"--locked\", ", ""),
+      };
+      mutate(makefile, from, to);
+      "Makefile.toml: ci-check-workflows-download must keep the reviewed ordered cargo arguments"
+    },
+    | "make-latest" => {
+      mutate(installer, "6c3978a857c9507ec944b7300ad27b70bed06154", "v4.0.0");
+      ".github/actions/cargo-make/action.yml: expected the reviewed makers installer"
+    },
+    | "make-working-directory" => {
+      mutate(ci, "\njobs:\n", "\ndefaults:\n  run:\n    working-directory: tools/xtask\n\njobs:\n");
+      "ci.yml: check-tests must run makers from the repository root with the default shell"
+    },
+    | "make-second-command" | "make-spacing" | "make-no-run" | "make-swallowed-failure" => {
+      let replacement = match case {
+        | "make-second-command" => {
+          "        run: |\n          makers ci-check-workflows-download\n          echo fallback\n"
+        },
+        | "make-spacing" => "        run: makers  ci-check-workflows-download\n",
+        | "make-no-run" => "        uses: ./.github/actions/cargo-make\n",
+        | _ => "        continue-on-error: true\n        run: makers ci-check-workflows-download\n",
+      };
+      mutate(ci, MAKERS_RUN, replacement);
+      "expected reviewed step: Download nextest archive"
+    },
+    | _ => panic!("unmapped makers state {case}"),
+  }
+}
+
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
   let mut readiness = READINESS.to_owned();
   let mut smoke = SMOKE.to_owned();
+  let mut makefile = MAKEFILE.to_owned();
+  let mut installer = MAKERS_INSTALLER.to_owned();
+  let mut makers_fault = None;
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -131,8 +193,15 @@ fn replay(root: &Path, case: &str) -> bool {
       }
       cmd.arg("--needs").env("CHECK_NEEDS", data.to_string());
     },
+    | case if case.starts_with("make-") => {
+      makers_fault = Some(makers_case(case, &mut ci, &mut makefile, &mut installer));
+    },
     | _ => panic!("unmapped Quint state {case}"),
   }
+  let actions = root.join(".github/actions/cargo-make");
+  fs::create_dir_all(&actions).unwrap();
+  fs::write(actions.join("action.yml"), installer).unwrap();
+  fs::write(root.join("Makefile.toml"), makefile).unwrap();
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
   for file in pinned_files() {
@@ -173,7 +242,7 @@ fn replay(root: &Path, case: &str) -> bool {
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
-    | _ => None,
+    | _ => makers_fault,
   };
   if let Some(diagnostic) = diagnostic {
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -182,17 +251,16 @@ fn replay(root: &Path, case: &str) -> bool {
   result.status.success()
 }
 
-fn compare(lose_cancel: bool) -> Result<(), usize> {
+fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 27);
+  assert_eq!(states.len(), 41);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
-    let root = env::temp_dir().join(format!("workflow-{}-{index}-{lose_cancel}", id()));
-    fs::create_dir(&root).unwrap();
-    fs::create_dir_all(root.join(".github/workflows")).unwrap();
-    let actual = replay(&root, if lose_cancel && case == "cancelled" { "complete" } else { case });
-    fs::remove_dir_all(root).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+    let actual =
+      replay(root.path(), mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement));
     if actual != state["accepted"].as_bool().unwrap() {
       return Err(index);
     }
@@ -200,14 +268,110 @@ fn compare(lose_cancel: bool) -> Result<(), usize> {
   Ok(())
 }
 
+fn selector(repo: &Path, script: &str, args: &[&str]) -> String {
+  let output =
+    Command::new("python3").current_dir(repo).arg(script).args(args).env_remove("GITHUB_OUTPUT").output().unwrap();
+  assert_eq!(output.status.code(), Some(0), "{script} {args:?}: {}", String::from_utf8_lossy(&output.stderr));
+  String::from_utf8(output.stdout).unwrap()
+}
+
+fn declared_fixture_routes() {
+  let ci: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
+  let steps = ci["jobs"]["quint"]["steps"].as_array().unwrap();
+  let checks: Vec<_> = steps.iter().enumerate().filter(|(_, step)| step["name"] == DECLARED_FIXTURES).collect();
+  let [(index, check)] = checks.as_slice() else {
+    panic!("expected one declared fixture check in the Quint job, found {}", checks.len());
+  };
+  let setup = steps[..*index].iter().find(|step| step["uses"] == "./.github/actions/workspace-rust").unwrap();
+  assert_eq!(setup["if"], "matrix.part == 'mbt' || matrix.part == 'fixtures'", "Rust setup for the fixture shards");
+  assert_eq!(check["if"], DECLARED_FIXTURES_IF, "declared fixture event routing");
+  assert_eq!(
+    check["env"],
+    json!({"QUINT_SHARD": "${{ matrix.shard }}", "QUINT_SHARDS": "${{ matrix.shards }}"}),
+    "declared fixture shard arguments",
+  );
+  assert_eq!(
+    check["run"],
+    r#"cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS""#,
+    "required freshness command",
+  );
+
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  for (event, base, input, part) in [
+    ("pull_request", "main", Some("quint-fixtures/stream_byte_reader_le.json"), "mbt"),
+    ("pull_request", "main", Some("tools/xtask/xtask/src/quint_fixtures.rs"), "mbt"),
+    ("schedule", "", None, "fixtures"),
+    ("workflow_dispatch", "", None, "fixtures"),
+  ] {
+    if let Some(path) = input {
+      let selected =
+        selector(&repo, "scripts/select_pr_ci_jobs.py", &["--event", event, "--base-ref", base, "--files", path]);
+      let selected: Value = serde_json::from_str(&selected).unwrap();
+      assert_eq!(selected["docs-only"].as_bool(), Some(false), "{path} must reach the Quint job");
+    }
+    let output = selector(&repo, "scripts/ci_quint_parts.py", &["--event", event, "--base-ref", base]);
+    let matrix: Vec<Value> =
+      serde_json::from_str(output.lines().find_map(|line| line.strip_prefix("matrix=")).unwrap()).unwrap();
+    let shards: Vec<_> = matrix
+      .iter()
+      .filter(|entry| entry["part"] == part)
+      .map(|entry| (entry["shard"].as_u64().unwrap(), entry["shards"].as_u64().unwrap()))
+      .collect();
+    assert_eq!(shards, [(1, 3), (2, 3), (3, 3)], "{event} {input:?} must check every {part} shard once");
+    eprintln!("{event} {input:?}: {part} {shards:?}");
+  }
+}
+
 #[test]
 fn workflow_policy() {
-  assert_eq!(compare(false), Ok(()));
+  assert_eq!(compare(None), Ok(()));
+  declared_fixture_routes();
+}
+
+#[test]
+fn rejects_declared_fixture_workflow_drift() {
+  let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
+  let states = trace["states"].as_array().unwrap();
+  let valid = &states[0];
+  let root = tempfile::tempdir().unwrap();
+  fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+  assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid Quint workflow");
+
+  let marker = format!("      - name: {DECLARED_FIXTURES}\n");
+  let next = "      # Keep this step last";
+  let (before, tail) = CI.split_once(&marker).unwrap();
+  let (body, after) = tail.split_once(next).unwrap();
+  for (scenario, replacement) in [
+    ("missing", String::new()),
+    ("skip", format!("{marker}{}", body.replacen(DECLARED_FIXTURES_IF, "false", 1))),
+    ("failed", format!("{marker}        continue-on-error: true\n{body}")),
+  ] {
+    let state = states.iter().find(|state| state["scenario"] == scenario).unwrap();
+    fs::write(root.path().join(".github/workflows/ci.yml"), format!("{before}{replacement}{next}{after}")).unwrap();
+    let output = cli(root.path()).output().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let reason = format!("expected reviewed step: {DECLARED_FIXTURES}");
+    assert_eq!(
+      (output.status.code(), output.status.success(), stderr.lines().next()),
+      (Some(1), state["accepted"].as_bool().unwrap(), Some(reason.as_str())),
+      "{scenario} declared fixture check drift: {stderr}",
+    );
+    eprintln!("{scenario}: {reason}");
+  }
 }
 
 #[test]
 fn rejects_lost_cancellation() {
-  assert_eq!(compare(true), Err(13));
+  assert_eq!(compare(Some(("cancelled", "complete"))), Err(13));
+}
+
+#[test]
+fn rejects_rebound_makers_task() {
+  assert_eq!(
+    compare(Some(("make-rebound", "valid"))),
+    Err(31),
+    "state 31 must diverge if the replay accepts a rebound download task"
+  );
 }
 
 #[test]

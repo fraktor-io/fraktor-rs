@@ -29,8 +29,8 @@ use std::sync::Arc;
 
 use fraktor_actor::adaptor::{attach_wait_driver, ChannelBoundary};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_selection::{ActorNotFound, ResolveOneError, ResolveOneFuture};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
-use fraktor_actor_kernel::kernel::actor::{ActorNotFound, ResolveOneError, ResolveOneFuture};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::{
   AskError, AskFuture, ErrorMessage, StatusAskError, StatusAskFuture, StatusReply, StatusReplyAck,
@@ -46,8 +46,9 @@ const STATUS_ASK_ERROR: &str = "fraktor_actor_kernel::kernel::pattern::status_as
 const STATUS_REPLY: &str = "fraktor_actor_kernel::kernel::pattern::status_reply::StatusReply";
 const STATUS_REPLY_ACK: &str = "fraktor_actor_kernel::kernel::pattern::status_reply_ack::StatusReplyAck";
 const ERROR_MESSAGE: &str = "fraktor_actor_kernel::kernel::pattern::error_message::ErrorMessage";
-const RESOLVE_ONE_FUTURE: &str = "fraktor_actor_kernel::kernel::actor::resolve_one_future::ResolveOneFuture";
-const ACTOR_NOT_FOUND: &str = "fraktor_actor_kernel::kernel::actor::actor_not_found::ActorNotFound";
+const RESOLVE_ONE_FUTURE: &str =
+  "fraktor_actor_kernel::kernel::actor::actor_selection::resolve_one_future::ResolveOneFuture";
+const ACTOR_NOT_FOUND: &str = "fraktor_actor_kernel::kernel::actor::actor_selection::actor_not_found::ActorNotFound";
 
 #[test]
 fn the_nine_types_are_built_and_named_after_their_definitions() {

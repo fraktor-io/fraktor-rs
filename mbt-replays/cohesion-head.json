@@ -1,0 +1,21 @@
+{
+  "spec": "tools/syn-check/specs/cohesion_head.qnt",
+  "source": "tools/syn-check/tests/cohesion_head.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "cohesion_head",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "positive",
+  "negative_controls": [
+    "cohesion-head-drops-heads",
+    "cohesion-head-drops-module-root-heads",
+    "cohesion-head-joins-non-candidates",
+    "cohesion-head-counts-in-flat"
+  ],
+  "test": "replay_cohesion_head",
+  "fixture": "tools/syn-check/tests/cohesion_head_traces.json"
+}

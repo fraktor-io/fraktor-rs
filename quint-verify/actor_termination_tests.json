@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/actor_termination_tests.qnt",
+  "main": "actor_termination_tests_check",
+  "invariant": "invariant",
+  "max_steps": 5,
+  "timeout_sec": 150,
+  "full_max_steps": 5,
+  "full_timeout_sec": 180
+}

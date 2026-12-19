@@ -42,7 +42,10 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, FromConfig, PoolKind, Props, RouterConfig, Terminated,
   },
   message::Message,
-  routing::{AddRoutee, AdjustPoolSize, GetRoutees, RemoveRoutee, Resizer, Routee, Routees},
+  routing::{
+    management::AddRoutee, management::AdjustPoolSize, management::GetRoutees, management::RemoveRoutee,
+    management::Routees, Resizer, Routee,
+  },
 };
 use fraktor_actor_port::supervision::RunOutcome;
 use serde::Deserialize;

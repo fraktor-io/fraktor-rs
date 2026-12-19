@@ -19,7 +19,7 @@ cargo build --release --locked
 | オプション | 意味 |
 |---|---|
 | `--layout <ng\|legacy>` | パスで適用範囲を決めるルールが仮定する配置。既定は `ng` |
-| `--rules <id,id,...>` | 実行するルールを限定する。既定は全ルール |
+| `--rules <id,id,...>` | Select rules by ID. Run `--list-rules` to see which rules are off by default. |
 | `--format <json\|text>` | 出力の形式。既定は `json` |
 | `--list-rules` | ルールの id を出して終わる |
 
@@ -52,9 +52,11 @@ JSON の出力は次の形である。
 
 | id | 旧 lint | 何を違反にするか | 配置で変わるか | 移植メモ |
 |---|---|---|---|---|
+| `function-complexity` | — | 本番関数の循環的複雑度または認知的複雑度が設定上限を超える | 変わらない | [設定と実行方法](notes/function-complexity.md) |
 | `mod-file` | mod-file-lint | `mod.rs` という名前のファイル | 変わらない | [notes/mod-file.md](notes/mod-file.md) |
 | `module-examples` | module-examples-lint | ライブラリのクレートの `examples/` に置いた example | 変わる | [notes/module-examples.md](notes/module-examples.md) |
 | `type-per-file` | type-per-file-lint | 1 ファイルに 2 つ以上ある `pub` の struct、enum、trait | 変わらない | [notes/type-per-file.md](notes/type-per-file.md) |
+| `type-file-name` | #1605 | The filename must match the full snake_case name of each public struct, enum, or trait. Off by default. | No | [notes/type-file-name.md](notes/type-file-name.md) |
 | `tests-location` | tests-location-lint | 本番ファイルの中のテスト（`mod tests { }`、試験のビルドかどうかで有無が変わる cfg のアイテム、`#[test]`）。抑制できない | 変わらない | [notes/tests-location.md](notes/tests-location.md) |
 | `use-placement` | use-placement-lint | ファイルやモジュールの冒頭に無い `use` と `mod`、関数内の `use`。テスト、ベンチ、example のファイルは対象外 | 変わらない | [notes/use-placement.md](notes/use-placement.md) |
 | `ambiguous-suffix` | ambiguous-suffix-lint | Manager、Util、Facade、Service、Runtime、Engine で終わる名前 | 変わらない | [notes/ambiguous-suffix.md](notes/ambiguous-suffix.md) |
@@ -65,7 +67,7 @@ JSON の出力は次の形である。
 | `lock-callback` | なし（#1266） | ロックのガードが生きている区間での `Waker::wake`、閉包と関数の値の呼び出し、境界つきの型引数の `Clone`・`PartialEq`・`PartialOrd`・`Ord` の実装の呼び出し、`dyn` か閉包の型のフィールドを代入で置き換えて古い値を落とすこと。`with` の区間の中で引数の閉包を呼ぶこと。試験、ベンチ、example のファイルと、`RawLock` を実装する impl の `lock`・`try_lock` の本体は対象外 | 変わらない | [notes/lock-callback.md](notes/lock-callback.md) |
 | `inline-qualified-path` | なし（#2265） | `use`・`extern crate`・属性・可視性制限・マクロ本体の外に書かれたインライン完全修飾パス（先頭 `::`、`core::*` / `alloc::*` / `std::*` / `crate::*` / `fraktor_*::*`、2 段以上のモジュール階層を直接たどる 3 セグメント以上のパス）。`tests/`・`examples/`・`benches/` を含む全ファイルが対象 | 変わらない | [notes/inline-qualified-path.md](notes/inline-qualified-path.md) |
 | `tell-self-sender` | なし（#1845） | `tell`・`send_message` の送り手に宛先自身（同じ式、`.clone()`・`&` つき、同じ関数で束ねた別名）を渡すこと。直し方は `recipient.no_sender()` か原典の送り手。宛先が dead letters のときと、試験、ベンチ、example のファイルは対象外 | 変わらない | [notes/tell-self-sender.md](notes/tell-self-sender.md) |
-| `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
+| `package-cohesion` | なし（#920） | ディレクトリの直下に 21 個以上の末端モジュールを置くことと、同じディレクトリで同じファイル名の接頭辞（いずれかの `_` より前の部分。`coordinated_shutdown_x` は `coordinated` と `coordinated_shutdown` の両方に数える）を持つ末端モジュールを 6 個以上置くこと。`foo_*` が 1 つでもあれば、頭の `foo.rs` も（末端モジュールでも、`foo/` を持つモジュールのルートでも）`foo_` の組に数える。上限を超えたまま残す行は `tools/syn-check/cohesion.lock` に固定する。試験と、クレートのルート（パッケージの `src/lib.rs`・`src/main.rs`・`build.rs`）と、同名のディレクトリを持つモジュールのルートと `mod.rs` は数えない | 変わらない | 下の「package-cohesion と cohesion.lock」 |
 | `no-compat-shim` | なし（#1078） | `#[deprecated]`、移した型と同じ名前で生成引数の無い `pub type A = <path>::A;`、glob の `pub use`。全ファイルが対象 | 変わらない | [notes/no-compat-shim.md](notes/no-compat-shim.md) |
 
 `lock-callback` は #1287 から既定で有効で、違反は既定の `syn checker` の段で落ちる。経緯は [notes/lock-callback.md](notes/lock-callback.md) にある。
@@ -76,7 +78,7 @@ JSON の出力は次の形である。
 
 ## package-cohesion と cohesion.lock
 
-`package-cohesion` は、1 つのディレクトリに末端モジュールが平たく積み上がるのを止める（#920）。数えるのは、直下の `.rs` のうち、試験、同名のディレクトリを持つモジュールのルート、`mod.rs`、Cargo のターゲットの置き場（パッケージ直下の `examples/`・`benches/` と `src/bin/` の下）を除いたものである（#1078）。試験かどうかはリポジトリからの相対パスで判定するので、`tests` や `target` という名前のディレクトリの下に置いたチェックアウトでも数える。ターゲットの置き場の行は読み飛ばす。直下が 20 個（`FLAT_LIMIT`）を超えるか、ファイル名の同じ接頭辞（いずれかの `_` より前の部分）を持つものが 5 個（`PREFIX_LIMIT`）を超えると違反になる。
+`package-cohesion` は、1 つのディレクトリに末端モジュールが平たく積み上がるのを止める（#920）。数えるのは、直下の `.rs` のうち、試験、同名のディレクトリを持つモジュールのルート、`mod.rs`、Cargo のターゲットの置き場（パッケージ直下の `examples/`・`benches/` と `src/bin/` の下）、クレートのルート（`Cargo.toml` に `[package]` のあるディレクトリの `build.rs` と、その `src/lib.rs`・`src/main.rs`）を除いたものである（#1078、#1079）。モジュールのディレクトリに置いた `lib.rs`・`main.rs` は普通の末端モジュールとして数える。試験かどうかはリポジトリからの相対パスで判定するので、`tests` や `target` という名前のディレクトリの下に置いたチェックアウトでも数える。ターゲットの置き場の行は読み飛ばす。直下が 20 個（`FLAT_LIMIT`）を超えるか、ファイル名の同じ接頭辞（いずれかの `_` より前の部分）を持つものが 5 個（`PREFIX_LIMIT`）を超えると違反になる。接頭辞の組には頭のファイルも入る（#1079）。`foo_*` の末端モジュールが 1 つ以上あるとき、`foo.rs` は末端モジュールでも、`foo/` を持つモジュールのルートでも `foo_` の組に 1 つと数える。ディレクトリ全体の数には、これまでどおり末端モジュールだけを数える。
 
 上限を超えたまま `main` に入っている行は `tools/syn-check/cohesion.lock` に 1 行ずつ固定する。書式は `<ディレクトリ> <グループ> <上限> #<issue>` で、空白で区切る（例: `crates/fraktor-stream-testkit/src/testkit graph 9 #1083`）。4 つ目の欄は行を消す burn-down の issue（#1080 の波のうち #1081 から #1084）を指し、違反のメッセージに添える。グループの `-` はディレクトリ全体、それ以外はファイル名の接頭辞を表す。固定した値は今の数とちょうど一致しなければならず、減らせるだけで増やせない。
 
@@ -85,6 +87,8 @@ JSON の出力は次の形である。
 - 行のあるディレクトリは閉じている。base のバイナリは、ビルドした版の固定されたディレクトリのファイル名を埋め込んでいて、候補のディレクトリに base に無い末端モジュールがあると違反にする。入れ替えも名前の変更も同じである。許されるのはファイルを消すことと外へ移すことだけで、新しいファイルはサブモジュールに置く。
 - どの行も、開いている burn-down の issue を指さなければならない（#1172）。`syn-check lock-issues` が、issue の欄の無い行、#1081 から #1084 の外を指す行、閉じた issue を指す行を、行と issue を名指しして落とす（終了コード 1）。issue の状態は `gh issue view` で 1 回の実行につき 1 度だけ読む。読めなければ 0.5 秒と 2 秒をおいて 2 回まで読み直し、それでも読めなければ、lock の違反ではなくネットワークか GitHub API の失敗であると書いて終了コード 2 で止まる。CI でこれを走らせるジョブは `issues: read` と `GH_TOKEN` を持たなければならず、`xtask check-workflows` が `main-pr-ci.yml` の呼び出しと合わせて検査する。判定は `cohesion-domain` の `track` で、Lean 4（`tools/lean/Cohesion.lean` の `gate_sound`・`gate_complete`）で証明する。CI は `syn checker` の段で走らせ、`scripts/check_pr.sh` も同じコマンドを走らせる。ネットワークの無い手元では `cargo run --release --manifest-path tools/syn-check/Cargo.toml -- lock-issues --offline` が、閉じた issue の検査だけを飛ばし、飛ばしたことを標準エラーに書く。burn-down の issue を閉じるのは、その issue を指す行が無くなってからにする。行を残したまま閉じると、以後のすべての変更の `syn checker` が落ちる。
 - 判定は `cohesion-domain` の `judge` が一手に行い、Lean 4（`tools/lean/Cohesion.lean`）で証明し、`specs/cohesion.qnt` の 2 つのチェックアウトのモデルを `tests/cohesion.rs` が本物のバイナリで両方の役割について再生する。
+- 数えるファイルの判定は `cohesion-domain` の `is_leaf` で、Lean 4 で証明し、`specs/cohesion_leaf.qnt` のパッケージのモデル（上限ちょうどと 1 つ超えの境目を含む）を `tests/cohesion_leaf.rs` が本物のバイナリで再生する。
+- 頭が組に入るかの判定は `cohesion-domain` の `head_joins` で、Lean 4 で証明し、`specs/cohesion_head.qnt` の 1 つの組のモデルを `tests/cohesion_head.rs` が本物のバイナリで再生する。モデルは、頭の 2 種類それぞれの上限ちょうどと 1 つ超えの境目、組に入らない `mod.rs`・クレートのルート・試験のファイル、組に入った頭がディレクトリ全体の数を増やさないことを含む。組に入った頭は、違反のメッセージに `N files (N-1 leaves and the head foo.rs)` と書く。
 - `--cohesion-baseline` は外部のソースツリー用である。`tools/syn-check/cohesion.lock` を持つチェックアウトの中を走査するときは、終了コード 2 で拒む。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る（#1077）。
 - 直し方は、関係するファイルを `<name>.rs` を入口にした `<name>/` のサブモジュールにまとめ、呼び出し側を直接移し、互換のための再エクスポートを残さないことである。Pekko の 1 つのソースファイルから複数の公開型を移植したときの置き方は [移植ルール](../../docs/guides/porting-rules.md) にある。
 

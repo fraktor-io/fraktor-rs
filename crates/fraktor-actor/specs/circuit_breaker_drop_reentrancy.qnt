@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Rust-specific ownership and Drop reentrancy transitions for CircuitBreaker
 // (EARS-CBR-005 and EARS-CBR-006):
 // - WeakCircuitBreaker::upgrade succeeds iff at least one strong CircuitBreaker

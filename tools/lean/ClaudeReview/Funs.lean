@@ -194,7 +194,7 @@ def try_order
   rotate ko s
 
 /-- [claude_review_domain::classify]:
-    Source: 'claude-review-domain/src/lib.rs', lines 285:0-293:1
+    Source: 'claude-review-domain/src/lib.rs', lines 284:0-292:1
     Visibility: public -/
 def classify (succeeded : Bool) (key_error : Bool) : Result Outcome := do
   if succeeded
@@ -204,7 +204,7 @@ def classify (succeeded : Bool) (key_error : Bool) : Result Outcome := do
        else ok Outcome.OtherFailure
 
 /-- [claude_review_domain::attempt]:
-    Source: 'claude-review-domain/src/lib.rs', lines 295:0-300:1 -/
+    Source: 'claude-review-domain/src/lib.rs', lines 294:0-299:1 -/
 def attempt (key : KeyChoice) (none_left : Step) : Result Step := do
   match key with
   | KeyChoice.Key1 => ok (Step.Try KeyChoice.Key1)
@@ -213,7 +213,7 @@ def attempt (key : KeyChoice) (none_left : Step) : Result Step := do
   | KeyChoice.NoKey => ok none_left
 
 /-- [claude_review_domain::next_step]:
-    Source: 'claude-review-domain/src/lib.rs', lines 303:0-316:1
+    Source: 'claude-review-domain/src/lib.rs', lines 302:0-315:1
     Visibility: public -/
 def next_step
   (order : KeyOrder) (tried : Tried) (last : Outcome) : Result Step := do
@@ -236,7 +236,7 @@ def next_step
     | Outcome.OtherFailure => ok Step.Stopped
 
 /-- [claude_review_domain::choose_model]:
-    Source: 'claude-review-domain/src/lib.rs', lines 400:0-408:1
+    Source: 'claude-review-domain/src/lib.rs', lines 399:0-407:1
     Visibility: public -/
 def choose_model (value : ModelValue) : Result ModelChoice := do
   if value.empty
@@ -251,5 +251,136 @@ def choose_model (value : ModelValue) : Result ModelChoice := do
         if value.too_long
         then ok ModelChoice.Rejected
         else ok ModelChoice.Named
+
+/-- [claude_review_domain::check_key]:
+    Source: 'claude-review-domain/src/lib.rs', lines 531:0-543:1
+    Visibility: public -/
+def check_key (shape : KeyShape) : Result KeyCheck := do
+  if shape.registered
+  then
+    if shape.checked
+    then
+      if shape.whitespace
+      then ok KeyCheck.Whitespace
+      else
+        if shape.api_prefix
+        then ok KeyCheck.PrefixMatch
+        else ok KeyCheck.PrefixMismatch
+    else ok KeyCheck.Unchecked
+  else ok KeyCheck.Unset
+
+/-- [claude_review_domain::diagnose]:
+    Source: 'claude-review-domain/src/lib.rs', lines 604:0-615:1
+    Visibility: public -/
+def diagnose
+  (check : KeyCheck) (source : KeySource) (error : ApiError) :
+  Result Diagnosis
+  := do
+  match error with
+  | ApiError.AuthenticationFailed =>
+    match check with
+    | KeyCheck.Unset =>
+      match source with
+      | KeySource.Environment => ok Diagnosis.Unchecked
+      | KeySource.Absent => ok Diagnosis.SourceUnconfirmed
+      | KeySource.Other => ok Diagnosis.SourceUnconfirmed
+    | KeyCheck.Unchecked =>
+      match source with
+      | KeySource.Environment => ok Diagnosis.Unchecked
+      | KeySource.Absent => ok Diagnosis.SourceUnconfirmed
+      | KeySource.Other => ok Diagnosis.SourceUnconfirmed
+    | KeyCheck.Whitespace => ok Diagnosis.Whitespace
+    | KeyCheck.PrefixMismatch =>
+      match source with
+      | KeySource.Environment => ok Diagnosis.AuthenticationRejected
+      | KeySource.Absent => ok Diagnosis.SourceUnconfirmed
+      | KeySource.Other => ok Diagnosis.SourceUnconfirmed
+    | KeyCheck.PrefixMatch =>
+      match source with
+      | KeySource.Environment => ok Diagnosis.AuthenticationRejected
+      | KeySource.Absent => ok Diagnosis.SourceUnconfirmed
+      | KeySource.Other => ok Diagnosis.SourceUnconfirmed
+  | ApiError.OauthOrgNotAllowed => ok Diagnosis.NotAuthentication
+  | ApiError.AccountOnHold => ok Diagnosis.NotAuthentication
+  | ApiError.VerificationRequired => ok Diagnosis.NotAuthentication
+  | ApiError.BillingError => ok Diagnosis.BillingRejected
+  | ApiError.RateLimit => ok Diagnosis.NotAuthentication
+  | ApiError.Overloaded => ok Diagnosis.NotAuthentication
+  | ApiError.InvalidRequest => ok Diagnosis.NotAuthentication
+  | ApiError.ModelNotFound => ok Diagnosis.NotAuthentication
+  | ApiError.ServerError => ok Diagnosis.NotAuthentication
+  | ApiError.Unknown => ok Diagnosis.NotAuthentication
+  | ApiError.MaxOutputTokens => ok Diagnosis.NotAuthentication
+  | ApiError.CloudCredentialError => ok Diagnosis.NotAuthentication
+  | ApiError.Unrecognized => ok Diagnosis.NotAuthentication
+  | ApiError.Absent => ok Diagnosis.NotAuthentication
+
+/-- [claude_review_domain::failure_observation]:
+    Source: 'claude-review-domain/src/lib.rs', lines 618:0-623:1
+    Visibility: public -/
+def failure_observation
+  (error : ApiError) (check : KeyCheck) (source : KeySource) :
+  Result (ApiError × (Option Diagnosis))
+  := do
+  match error with
+  | ApiError.AuthenticationFailed =>
+    let d ← diagnose check source ApiError.AuthenticationFailed
+    ok (ApiError.AuthenticationFailed, some d)
+  | ApiError.OauthOrgNotAllowed =>
+    let d ← diagnose check source ApiError.OauthOrgNotAllowed
+    ok (ApiError.OauthOrgNotAllowed, some d)
+  | ApiError.AccountOnHold =>
+    let d ← diagnose check source ApiError.AccountOnHold
+    ok (ApiError.AccountOnHold, some d)
+  | ApiError.VerificationRequired =>
+    let d ← diagnose check source ApiError.VerificationRequired
+    ok (ApiError.VerificationRequired, some d)
+  | ApiError.BillingError =>
+    let d ← diagnose check source ApiError.BillingError
+    ok (ApiError.BillingError, some d)
+  | ApiError.RateLimit =>
+    let d ← diagnose check source ApiError.RateLimit
+    ok (ApiError.RateLimit, some d)
+  | ApiError.Overloaded =>
+    let d ← diagnose check source ApiError.Overloaded
+    ok (ApiError.Overloaded, some d)
+  | ApiError.InvalidRequest =>
+    let d ← diagnose check source ApiError.InvalidRequest
+    ok (ApiError.InvalidRequest, some d)
+  | ApiError.ModelNotFound =>
+    let d ← diagnose check source ApiError.ModelNotFound
+    ok (ApiError.ModelNotFound, some d)
+  | ApiError.ServerError =>
+    let d ← diagnose check source ApiError.ServerError
+    ok (ApiError.ServerError, some d)
+  | ApiError.Unknown => ok (ApiError.Unknown, none)
+  | ApiError.MaxOutputTokens =>
+    let d ← diagnose check source ApiError.MaxOutputTokens
+    ok (ApiError.MaxOutputTokens, some d)
+  | ApiError.CloudCredentialError =>
+    let d ← diagnose check source ApiError.CloudCredentialError
+    ok (ApiError.CloudCredentialError, some d)
+  | ApiError.Unrecognized => ok (ApiError.Unknown, none)
+  | ApiError.Absent => ok (ApiError.Unknown, none)
+
+/-- [claude_review_domain::report_failure]:
+    Source: 'claude-review-domain/src/lib.rs', lines 650:0-652:1
+    Visibility: public -/
+def report_failure (step : Step) : Result Bool := do
+  match step with
+  | Step.Try _ => ok false
+  | Step.Reviewed => ok false
+  | Step.Stopped => ok true
+  | Step.Exhausted => ok true
+  | Step.Unconfigured => ok false
+
+/-- [claude_review_domain::literal_read]:
+    Source: 'claude-review-domain/src/lib.rs', lines 674:0-679:1
+    Visibility: public -/
+def literal_read (read : SecretRead) : Result Bool := do
+  match read.selector with
+  | SecretSelector.Property => ok (¬ read.serialized)
+  | SecretSelector.Quoted => ok (¬ read.serialized)
+  | SecretSelector.Other => ok false
 
 end claude_review_domain

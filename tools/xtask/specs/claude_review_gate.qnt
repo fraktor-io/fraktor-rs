@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The gate of the advisory Claude review workflow: which pull_request runs may spend an API key.
 // A key is reachable only after the gate, so every skip reason is a security boundary.
 module claude_review_gate {

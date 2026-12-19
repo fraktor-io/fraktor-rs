@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/selection-scope-domain/src/*",
+    "tools/xtask/xtask/src/scope_select.rs",
+    "tools/xtask/specs/scope_select.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ScopeSelect.lean",
+    "tools/lean/ScopeSelect/*"
+  ],
+  "axioms_file": "ScopeSelect/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/selection-scope-domain",
+    "start_from": "crate::verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ScopeSelect.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ScopeSelect/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ScopeSelect/Funs.lean"}
+    ]
+  }
+}

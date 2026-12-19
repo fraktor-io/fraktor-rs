@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // Specification of Pekko v2.0.0 default-dispatcher `PinnedDispatcher` support
 // (Issue #1566).

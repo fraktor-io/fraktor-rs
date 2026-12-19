@@ -223,6 +223,11 @@ fn only_completed_trusted_gates_and_successful_light_jobs_pass() {
   let rows = trace(include_str!("decisions.json"));
   let clean = snapshot(&rows[5]["view"]);
   assert!(clean.eligible());
+  // Quint Verify runs hourly on main, not on a pull request, so a head without its checks is eligible.
+  let mut s = snapshot(&rows[5]["view"]);
+  s.checks.remove("quint");
+  s.checks.remove("spec");
+  assert!(s.eligible());
   for key in clean.checks.keys() {
     for (field, bad) in [
       ("status", "QUEUED"),
@@ -232,6 +237,10 @@ fn only_completed_trusted_gates_and_successful_light_jobs_pass() {
       ("conclusion", "SKIPPED"),
       ("conclusion", "NEUTRAL"),
     ] {
+      // A check no gate requires, as Quint Verify's now, may end neutral like any other.
+      if bad == "NEUTRAL" && matches!(key.as_str(), "quint" | "spec") {
+        continue;
+      }
       let mut s = snapshot(&rows[5]["view"]);
       s.checks.get_mut(key).unwrap()[field] = json!(bad);
       assert!(!s.eligible(), "{key} {bad}");
@@ -303,9 +312,17 @@ fn clean() -> Snapshot {
 #[test]
 fn draft_only_skips_are_optional_but_unsuccessful_runs_block() {
   assert!(clean().eligible());
-  for name in
-    ["Trivy", "cargo-audit", "CodSpeed benchmarks", "select", "Analyze (rust)", "Analyze (${{ matrix.language }})"]
-  {
+  for name in [
+    "Trivy",
+    "cargo-audit",
+    "CodSpeed benchmarks",
+    "select",
+    "Analyze (rust)",
+    "Analyze (${{ matrix.language }})",
+    "Claude review gate",
+    "Claude review",
+    "Claude review post",
+  ] {
     let mut s = clean();
     for result in ["SKIPPED", "SUCCESS", "FAILURE", "TIMED_OUT", "CANCELLED", "ACTION_REQUIRED"] {
       let mut c = job(name, "optional");

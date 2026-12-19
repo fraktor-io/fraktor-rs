@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Actor and ActorSystem lifecycle status contracts (#2097), from Pekko v2.0.0:
 // - GAP-LC-002: ActorLifeCycleSpec.scala:193

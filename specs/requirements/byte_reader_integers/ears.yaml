@@ -1,0 +1,18 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: byte_reader_integers
+domain_code: BRI
+requirements:
+- id: EARS-BRI-001
+  parent: SRS-BRI-000
+  pattern: event_driven
+  text: When a complete integer is available, the ByteReader shall decode it in the requested order and consume exactly its width across chunk boundaries.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264
+- id: EARS-BRI-002
+  parent: SRS-BRI-000
+  pattern: unwanted
+  text: If fewer bytes remain than the requested width, then the ByteReader shall report NeedMoreData and leave all remaining bytes unread.
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264

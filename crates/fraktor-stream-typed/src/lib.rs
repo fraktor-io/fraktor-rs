@@ -31,4 +31,5 @@ pub mod actor_flow;
 pub mod actor_sink;
 pub mod actor_source;
 pub mod materializer;
+pub mod pub_sub;
 mod typed_delivery_actor;

@@ -1,8 +1,11 @@
 name: CI
-# A manual run names its branch and commit; other events keep the default
-# name, which GitHub uses when this is blank.
+# A manual run names its branch and commit, and the hourly run dispatched on
+# main is `CI hourly <sha>`, the name its dispatcher looks for (#1349); other
+# events keep the default name, which GitHub uses when this is blank.
 run-name: >-
-  ${{ github.event_name == 'workflow_dispatch'
+  ${{ github.event_name == 'workflow_dispatch' && inputs.hourly
+    && format('CI hourly {0}', github.sha)
+    || github.event_name == 'workflow_dispatch'
     && format('CI branch run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs)
     || '' }}
 
@@ -66,6 +69,18 @@ on:
         type: choice
         options: [ubuntu-latest, fraktor]
         default: ubuntu-latest
+      hourly:
+        description: >-
+          The hourly heavy run of main, set only by the workflow that dispatches it. The routes accept it
+          only on main from GitHub Actions itself, so a manual or branch run stays on GitHub's runners (#1349).
+        type: boolean
+        default: false
+      cargo_mutants_mbt:
+        description: >-
+          Include the ignored Quint MBT replays in jobs=cargo-mutants. Installs Quint and its pinned
+          Rust evaluator before the run.
+        type: boolean
+        default: false
 
 # Every run takes a group of its own and is never cancelled (#1217). A shared
 # group keeps one pending run and ends the replaced one as cancelled, and a call
@@ -104,7 +119,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -134,6 +149,7 @@ jobs:
         name: Record the job's start
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - &verify_pr
         name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
@@ -217,8 +233,11 @@ jobs:
           cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
           cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
           python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
+      - uses: ./.github/actions/cargo-make
       - name: Download nextest archive
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --download
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+        run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
       - name: check-inventory
@@ -234,6 +253,15 @@ jobs:
       - name: cargo test (tracing logger)
         id: Tracing
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
       - name: Workflow replays
         id: Workflow
         run: |
@@ -307,7 +335,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -334,6 +362,9 @@ jobs:
     steps:
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -369,9 +400,12 @@ jobs:
       - name: cargo clippy
         id: Clippy
         run: |
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
-          cargo clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --workspace --all-targets -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
       # The kernel crate is one a user can depend on alone (#950), so each
       # combination of its features that a user can select passes clippy on
       # its own, not only the one the workspace unifies. A warning fails it:
@@ -379,9 +413,12 @@ jobs:
       - name: cargo clippy (kernel crate alone, #950)
         id: KernelClippy
         run: |
-          cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings
-          cargo clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
-          cargo clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
       - name: cargo fmt
         id: Fmt
         run: cargo fmt --check
@@ -399,7 +436,6 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
         run: |
-          rustup target add thumbv7em-none-eabihf
           cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf
@@ -490,13 +526,13 @@ jobs:
       # issue states once, and a state it cannot read fails the step (#1172).
       - name: syn checker
         id: Syn
+        if: ${{ !cancelled() }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for dir in crates/*/ examples; do
-            cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}"
-          done
+          bash scripts/syn_check.sh
           cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- lock-issues .
       # Lists the `pub` items this PR adds, in the job summary, so that the
       # items of PRs merged in parallel can be checked for overlap (#279).
@@ -532,6 +568,7 @@ jobs:
       full-check: ${{ steps.publish.outputs.full-check }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - name: Validate workflow and dependencies
         env:
           CHECK_NEEDS: ${{ toJSON(needs) }}
@@ -564,7 +601,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -584,6 +621,7 @@ jobs:
       last-step-result: ${{ steps.aislop.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       # The gates that compare with a base (check_direct_spin_mutex.py,
       # check_changed_origins.py, spec_port_gaps_guard.py) read the test
       # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.
@@ -689,10 +727,19 @@ jobs:
   # (#169, #1066). Fixtures run as three since the second shard reached
   # 1161 s of its 1500 on ubuntu-latest on 2026-12-13 (#2691).
   #
-  # A PR to main that changes no Quint input runs only the MBT part (#1457):
+  # A pull request runs only the MBT part, whatever it changes, and Fraktor CI
+  # Gate requires quint-specs=false there: the spec, fixture and mutant parts
+  # check the specs themselves and run in the hourly run on main, where Quint
+  # Net opens a bug issue for a failure (owner decision of 2026-12-19; on that
+  # day the four parts took about 75 self-hosted runner-minutes per PR).
+  # The second MBT shard of a pull request still typechecks, tests and briefly
+  # runs the crates/*/specs/*.qnt files the pull request adds or modifies, and
+  # nothing when it changes none (owner decision of 2026-12-19, Refs #1352):
+  # quint-pr-specs in tools/xtask picks them (quint_pr_specs.qnt) and passes
+  # them to scripts/quint-check-specs.sh.
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
-  # quint are skipped (#959) because PRs pass Quint before enqueueing and the
-  # hourly run on main runs every part.
+  # quint are skipped (#959) because PRs pass the MBT part before enqueueing and
+  # the hourly run on main runs every part.
   # `quint` needs quint-parts and runs when it succeeded, so the chosen parts
   # run and their result is part of the workflow's result. Its `if` holds
   # `!cancelled()`: pr-ci-jobs runs only on pull_request and merge_group, and
@@ -739,7 +786,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'workflow_dispatch'
         && inputs.runner == 'fraktor'
@@ -759,10 +806,14 @@ jobs:
     outputs:
       ran: ${{ steps.ran.outputs.ran }}
     steps:
+      # The test merge commit's first parent is the base quint-pr-specs diffs against.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-      # Only the MBT part builds Rust; the others would save an empty cache.
-      # Cache per shard so shards never contend, and omit the root workspace
-      # on Shard 2 (which builds only tools/kernel-source-tests) (#127, #168).
+        with:
+          fetch-depth: 2
+      - uses: ./.github/actions/workspace-rust
+        if: matrix.part == 'mbt' || matrix.part == 'fixtures'
+      # Cache the MBT builds per shard so they never contend. Shard 2 caches
+      # only tools/kernel-source-tests (#127, #168).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         if: ${{ matrix.part == 'mbt' && matrix.shard != 2 }}
         with:
@@ -802,6 +853,9 @@ jobs:
       - name: quint mutants of actor_termination.qnt
         if: ${{ matrix.part == 'mutants' }}
         run: python3 scripts/quint_actor_termination_mutants.py
+      - name: Typed delivery MBT
+        if: ${{ matrix.part == 'mbt' && matrix.shard == 1 }}
+        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored
       - name: quint-connect MBT
         if: ${{ matrix.part == 'mbt' }}
         env:
@@ -824,7 +878,7 @@ jobs:
             merge_parent=(--prefer-merge-parent)
           fi
           python3 scripts/report_qnt_gaps.py --base "$MBT_BASE_SHA" --fetch-base "${merge_parent[@]}" --selection-job quint | tee -a "$GITHUB_STEP_SUMMARY"
-      # The traces, sections and fixtures generated from the specs (#689,
+      # The legacy traces, sections and fixtures generated from the specs (#689,
       # #739, #1158); a spec change without a new fixture fails here.
       # scripts/quint_fixture_checks.py gives each check to one shard.
       - name: quint run fixtures match the specs
@@ -833,6 +887,16 @@ jobs:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
         run: python3 scripts/quint_fixture_checks.py
+      # The specs a pull request adds or modifies, on the shortest MBT shard.
+      - name: quint typecheck, test, and a short run of the changed specs
+        if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
+      - name: quint declared fixtures match the specs
+        if: ${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}
+        env:
+          QUINT_SHARD: ${{ matrix.shard }}
+          QUINT_SHARDS: ${{ matrix.shards }}
+        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-fixtures --check "--shard=$QUINT_SHARD/$QUINT_SHARDS"
       # Keep this step last and without an `if`: it runs only when every
       # step before it passed, and Fraktor CI Gate fails a run without it.
       - name: Report that the part ran
@@ -894,6 +958,8 @@ jobs:
           fi
           python3 scripts/select_pr_ci_jobs.py --event "$EVENT" --base-ref "$base_ref" --base "$base" --head "$head"
       # Run the readiness suite before promotion without allocating a separate Draft job.
+      - uses: ./.github/actions/workspace-rust
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
       - if: github.event_name == 'pull_request' && github.event.pull_request.draft
         run: cargo test --locked --manifest-path tools/xtask/Cargo.toml -p pr-readiness-domain -p xtask-domain
       - if: github.event_name == 'pull_request' && github.event.pull_request.draft
@@ -922,6 +988,7 @@ jobs:
       last-step-result: ${{ steps.fast_gates.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         shell: bash
@@ -974,6 +1041,9 @@ jobs:
           fi
           python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: syn checker (docs-only)
+        if: ${{ !cancelled() }}
+        run: bash scripts/syn_check.sh
       - name: Fast gates (docs-only)
         id: fast_gates
         run: bash scripts/check_fast_gates.sh --docs-only
@@ -992,7 +1062,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1005,6 +1075,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1013,7 +1086,6 @@ jobs:
             tools/wasm-browser-prototype
       - name: no-std reentry verify (#689)
         run: |
-          rustup target add thumbv7em-none-eabihf
           step="no-std reentry verify (#689)"
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
@@ -1022,7 +1094,6 @@ jobs:
       # nightly of fuzz.yml turns into a cfg.
       - name: wasm browser host verify (#765)
         run: |
-          rustup target add wasm32-unknown-unknown
           rustup toolchain install nightly-2026-11-25 --profile minimal --target wasm32-unknown-unknown
           step="wasm browser host verify (#765)"
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
@@ -1052,7 +1123,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1065,6 +1136,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1101,7 +1173,7 @@ jobs:
   # qemu-user, on armv5te, which has no 64-bit atomics.
   id-allocator:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
     runs-on: ubuntu-latest
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
@@ -1112,6 +1184,9 @@ jobs:
       CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_RUNNER: qemu-arm -L /usr/arm-linux-gnueabi
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: armv5te-unknown-linux-gnueabi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1120,7 +1195,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
-          rustup target add armv5te-unknown-linux-gnueabi
       - name: armv5te has no 64-bit atomics
         run: |
           rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep target_has_atomic
@@ -1155,14 +1229,14 @@ jobs:
         # leave the macOS row out and the daily run at 03:17 UTC keeps it
         # (#1217). The empty value matches no row.
         exclude:
-          - os: ${{ github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' && 'macos-15-intel' || '' }}
+          - os: ${{ (github.event_name == 'schedule' && github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}
     # Rendered by `xtask workflow-route render host-link` from the routing table (#1319).
     runs-on: >-
       ${{ matrix.os != 'ubuntu-latest'
         && matrix.os
         || github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1186,6 +1260,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1202,7 +1279,6 @@ jobs:
         env:
           ALSO_LINK: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
         run: |
-          rustup target add thumbv7em-none-eabihf ${ALSO_LINK:+"$ALSO_LINK"}
           python3 tools/execution-host-link-check/check_test.py
           python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target "$ALSO_LINK"}
 
@@ -1219,7 +1295,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1236,13 +1312,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/embedded-link-check
       - name: embedded link check (#1013)
         run: |
-          rustup target add thumbv7em-none-eabihf
           python3 tools/embedded-link-check/check_test.py
           python3 tools/embedded-link-check/check.py
 
@@ -1253,7 +1331,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1270,12 +1348,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          components: llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: fsm-timer-scan-coverage
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - name: Install LLVM coverage tools
-        run: rustup component add llvm-tools
       - name: Build and check FSM timer cancellation with coverage
         run: |
           set -o pipefail
@@ -1295,7 +1374,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -1313,12 +1392,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          components: llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: condition-one-coverage
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - name: Install LLVM coverage tools
-        run: rustup component add llvm-tools
       - name: Build and count the clones per message with coverage
         run: |
           set -o pipefail
@@ -1331,7 +1411,7 @@ jobs:
   # and its real-host test runs only on Windows.
   windows:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
     runs-on: windows-latest
     # About 3x the slowest successful run in the 200 runs up to 2026-12-04
     # 06:00 UTC, 5.4 minutes (#221). The 6 minutes before left no room for the runner's
@@ -1342,6 +1422,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1354,7 +1435,9 @@ jobs:
           cargo test -p fraktor-actor-adaptor-std --lib windows_adapter
           cargo test -p fraktor-actor-adaptor-std --lib windows_ip_helper
       - name: cargo clippy
-        run: cargo clippy -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
+        run: >-
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy
+          -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
 
   cargo-mutants:
     name: cargo-mutants (CounterMatrix)
@@ -1381,7 +1464,7 @@ jobs:
           echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" cargo-mutants
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Test the baseline and CounterMatrix mutants
+      - name: Prepare the cargo-mutants output
         shell: bash
         run: |
           output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
@@ -1392,12 +1475,46 @@ jobs:
             cargo -V
             cargo mutants --version
           } | tee "$output/environment.txt"
+      - name: Install Node for Quint MBT replays
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install Quint for MBT replays
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        with:
+          token: ${{ github.token }}
+      - name: Test the baseline and CounterMatrix mutants
+        if: ${{ inputs.cargo_mutants_mbt != true }}
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
           status=0
           /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
             --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
             --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
             -f counter_matrix.rs \
-            --output "$output" -- kernel::frequency_sketch:: \
+            --output "$output" -- kernel::collections::frequency_sketch:: \
+            2>&1 | tee "$output/console.txt" || status=$?
+          echo "$status" > "$output/exit-code.txt"
+          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
+          exit "$status"
+      - name: Test the baseline and CounterMatrix mutants with Quint MBT replays
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        shell: bash
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
+          status=0
+          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
+            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
+            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
+            -f counter_matrix.rs \
+            --output "$output" -- kernel::collections::frequency_sketch:: -- --include-ignored \
             2>&1 | tee "$output/console.txt" || status=$?
           echo "$status" > "$output/exit-code.txt"
           git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests

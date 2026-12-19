@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The wait and timer protocol of `HostWakeSignal` (tools/wasm-browser-prototype/src/signal.rs, #765).
 //
 // `ActorSystem::drive_async` waits on the signal with the deadline of the

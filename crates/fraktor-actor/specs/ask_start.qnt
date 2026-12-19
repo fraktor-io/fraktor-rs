@@ -1,3 +1,4 @@
+// spec-kind: interface
 // One ask from outside the actor system, to a recipient that may already be
 // terminated or unsupported, with a negative, zero, or positive timeout. Each
 // action ends after the actor system drains the resulting messages.

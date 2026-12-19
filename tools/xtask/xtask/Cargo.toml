@@ -27,6 +27,7 @@ pulldown-cmark = { version = "0.13", default-features = false }
 rustc-demangle = "0.1.28"
 pr-readiness-domain = { path = "../pr-readiness-domain" }
 pr-signal-yaml = { path = "../pr-signal-yaml" }
+quint-fixtures-domain = { path = "../quint-fixtures-domain" }
 quint-shards-domain = { path = "../../quint-shards-domain" }
 proc-macro2 = { version = "1", features = ["span-locations"] }
 serde = { version = "1", features = ["derive"] }
@@ -34,7 +35,9 @@ serde_json = "1"
 quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
 toml = "0.8"
+veil-domain = { path = "../veil-domain" }
 xtask-domain = { path = "../xtask-domain" }
+selection-scope-domain = { path = "../selection-scope-domain" }
 xtask-release-domain = { path = "../xtask-release-domain" }
 semver = "1"
 sha2 = "0.10"
@@ -46,6 +49,7 @@ path = "src/bin/signal_policy.rs"
 
 [dev-dependencies]
 anyhow = "1"
+lean-layer1-domain = { path = "../lean-layer1-domain" }
 quint-connect = "=0.1.2"
 
 [[test]]

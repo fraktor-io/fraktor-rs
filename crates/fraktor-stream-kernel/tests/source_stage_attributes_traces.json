@@ -1,0 +1,3 @@
+{
+"precedenceTest":[{"action":"init","strategy":"propagate","suffix":"","output":[10]},{"action":"inherited","strategy":"complete","suffix":"graph","output":[20]},{"action":"namedStage","strategy":"complete","suffix":"graph-stage","output":[30]},{"action":"overrideGraph","strategy":"fail","suffix":"graph-stage","output":[40]},{"action":"stageOnly","strategy":"fail","suffix":"stage","output":[50]},{"action":"init","strategy":"propagate","suffix":"","output":[10]}]
+}

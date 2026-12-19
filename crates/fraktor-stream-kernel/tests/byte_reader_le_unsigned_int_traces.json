@@ -1,0 +1,3 @@
+{
+"signedTrailerTest":[{"action":"init","offset":0,"unread":[255,52,254,120,86,52,128],"result":[]},{"action":"readByte","offset":1,"unread":[52,254,120,86,52,128],"result":[255]},{"action":"readShortLe","offset":3,"unread":[120,86,52,128],"result":[65076]},{"action":"readIntLe","offset":7,"unread":[],"result":[2150913656]},{"action":"readByte","offset":7,"unread":[],"result":[]}]
+}
