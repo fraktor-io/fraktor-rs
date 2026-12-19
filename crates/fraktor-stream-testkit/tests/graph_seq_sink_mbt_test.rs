@@ -19,8 +19,9 @@
 use std::{collections::BTreeMap, sync::Arc};
 
 use fraktor_stream_kernel::kernel::{error::StreamError, graph_ops::GraphDsl, stage::MaterializationEnv};
+use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
 use fraktor_stream_testkit::testkit::graph::{
-  GraphInterpreterSpecKit, GraphSeqResult, GraphSeqSink, GraphSourceProbe, InterpreterTestEvent,
+  GraphInterpreterSpecKit, GraphSeqSink, GraphSourceProbe, InterpreterTestEvent,
 };
 use serde::Deserialize;
 

@@ -25,7 +25,7 @@ use fraktor_stream_kernel::kernel::{
   stage::{CreateContext, InHandler, StageContext, StageLogic},
 };
 
-use super::GraphSeqResult;
+use super::harness::GraphSeqResult;
 
 /// Reusable sink stage blueprint that materializes a fresh [`GraphSeqResult`] on every
 /// materialization (`Sink.seq`).

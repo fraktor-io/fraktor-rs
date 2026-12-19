@@ -1335,8 +1335,8 @@ pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::interp
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
@@ -1510,8 +1510,8 @@ pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	d
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::SMALL: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
+pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
+pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
 pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	gap-testkit-state
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
@@ -1822,8 +1822,8 @@ pub enum fraktor_stream_testkit::testkit::PublisherEvent	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::SubscriberEvent<T>	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::UpstreamSignal	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal<T>	data-value
-pub enum fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher	data-value
 pub enum fraktor_stream_testkit::testkit::graph::InterpreterTestEvent	data-value
+pub enum fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher	data-value
 pub enum fraktor_testkit::metrics_kit::FileDescriptorValue	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::Metric	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::MetricsError	gap-testkit-state
@@ -5658,16 +5658,16 @@ pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::uninitia
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::upstream_probe(label: impl Into<String>, out_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_chase_limit(mut self, limit: u32) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
-pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
 pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphSourceProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphVecSource::new(elements: impl IntoIterator<Item = T>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow
@@ -7658,11 +7658,6 @@ pub fraktor_stream_testkit::testkit::UpstreamSignal::Request	gap-testkit-state
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Complete	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Error(StreamError)	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Next(T)	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Completed	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Failed	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Nonempty(Vec<i32>)	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::SoonToComplete	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::SoonToFail	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::Cancel(String, Option<String>)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnComplete(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnError(String, String)	data-value
@@ -7670,6 +7665,11 @@ pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnNext(String,
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PostStop(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PreStart(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::RequestOne(String)	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Completed	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Failed	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Nonempty(Vec<i32>)	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::SoonToComplete	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::SoonToFail	data-value
 pub fraktor_testkit::metrics_kit::ConsoleReporterSettings::scheduled_report_interval: Duration	gap-testkit-state
 pub fraktor_testkit::metrics_kit::ConsoleReporterSettings::verbose: bool	gap-testkit-state
 pub fraktor_testkit::metrics_kit::FileDescriptorValue::Max(u64)	gap-testkit-state
@@ -7967,6 +7967,7 @@ pub mod fraktor_stream_port::zstd	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_testkit::testkit::async_time	namespace
 pub mod fraktor_stream_testkit::testkit::graph	namespace
+pub mod fraktor_stream_testkit::testkit::graph::harness	namespace
 pub mod fraktor_stream_typed::actor_flow	stream-typed-actor-flow-ordering
 pub mod fraktor_stream_typed::actor_sink	stream-typed-actor-source-sink
 pub mod fraktor_stream_typed::actor_source	stream-typed-actor-source-sink
@@ -8906,13 +8907,13 @@ pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeChain	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
-pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blueprint-test-harness
 pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-graph-seq-sink
 pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-graph-terminal-source
-pub struct fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult<T>	stream-blueprint-test-harness
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource<T>	stream-graph-terminal-source
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
 pub struct fraktor_stream_typed::actor_sink::ActorSink	stream-typed-actor-source-sink
 pub struct fraktor_stream_typed::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
