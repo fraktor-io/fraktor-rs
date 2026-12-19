@@ -10,7 +10,8 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
-    "chrome-pin-one-char-digest"
+    "chrome-pin-one-char-digest",
+    "chrome-pin-binary-swapped"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "chrome_pin_mbt",

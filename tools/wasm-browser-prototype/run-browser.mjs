@@ -5,7 +5,7 @@
 // Every wait ends after WASM_BROWSER_TIMEOUT_MS (default 30000) with a report naming what
 // it waited for, instead of hanging.
 import { spawn } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { appendFileSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -134,9 +134,12 @@ const profile = mkdtempSync(join(tmpdir(), "chrome-"));
 const chromeArguments = ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, page];
 const chrome = spawn(chromePath, chromeArguments, { stdio: ["ignore", "ignore", "pipe"] });
 // Chrome's own stderr names a missing library or a sandbox it cannot set up; a failed run reports
-// its last lines.
+// its last lines, and all of it goes to the file CHROME_STDERR_LOG names, if any.
+const stderrLog = process.env.CHROME_STDERR_LOG;
+if (stderrLog) writeFileSync(stderrLog, "");
 let chromeStderr = "";
 chrome.stderr.on("data", (chunk) => {
+  if (stderrLog) appendFileSync(stderrLog, chunk);
   chromeStderr = (chromeStderr + chunk.toString()).slice(-4096);
 });
 let report;

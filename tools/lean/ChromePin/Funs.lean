@@ -92,44 +92,109 @@ def pinned (platform1 : Platform) : Result (Array Std.U8 32#usize) := do
   | Platform.MacArm64 => ok MAC_ARM64
   | Platform.MacX64 => ok MAC_X64
 
-/-- [chrome_pin_domain::verified]: loop body 0:
-    Source: 'chrome-pin-domain/src/lib.rs', lines 82:2-89:1
+/-- [chrome_pin_domain::LINUX64_CHROME]
+    Source: 'chrome-pin-domain/src/lib.rs', lines 79:0-84:2 -/
+@[global_simps, irreducible]
+def LINUX64_CHROME : Array Std.U8 32#usize :=
+  Array.make 32#usize [
+    36#u8, 118#u8, 141#u8, 54#u8, 40#u8, 83#u8, 75#u8, 71#u8, 87#u8, 75#u8,
+    86#u8, 123#u8, 44#u8, 8#u8, 183#u8, 76#u8, 207#u8, 142#u8, 224#u8, 10#u8,
+    19#u8, 198#u8, 11#u8, 193#u8, 173#u8, 89#u8, 55#u8, 164#u8, 126#u8, 96#u8,
+    148#u8, 103#u8
+    ]
+
+/-- [chrome_pin_domain::LINUX_ARM64_CHROME]
+    Source: 'chrome-pin-domain/src/lib.rs', lines 87:0-92:2 -/
+@[global_simps, irreducible]
+def LINUX_ARM64_CHROME : Array Std.U8 32#usize :=
+  Array.make 32#usize [
+    160#u8, 44#u8, 84#u8, 63#u8, 251#u8, 135#u8, 21#u8, 130#u8, 68#u8, 189#u8,
+    0#u8, 48#u8, 117#u8, 164#u8, 97#u8, 88#u8, 225#u8, 72#u8, 242#u8, 28#u8,
+    108#u8, 132#u8, 174#u8, 5#u8, 232#u8, 95#u8, 11#u8, 255#u8, 20#u8, 204#u8,
+    217#u8, 101#u8
+    ]
+
+/-- [chrome_pin_domain::MAC_ARM64_CHROME]
+    Source: 'chrome-pin-domain/src/lib.rs', lines 95:0-100:2 -/
+@[global_simps, irreducible]
+def MAC_ARM64_CHROME : Array Std.U8 32#usize :=
+  Array.make 32#usize [
+    82#u8, 206#u8, 183#u8, 227#u8, 117#u8, 94#u8, 46#u8, 39#u8, 207#u8, 191#u8,
+    26#u8, 224#u8, 210#u8, 28#u8, 143#u8, 120#u8, 67#u8, 44#u8, 202#u8, 72#u8,
+    227#u8, 189#u8, 137#u8, 209#u8, 143#u8, 138#u8, 82#u8, 126#u8, 199#u8,
+    231#u8, 123#u8, 120#u8
+    ]
+
+/-- [chrome_pin_domain::MAC_X64_CHROME]
+    Source: 'chrome-pin-domain/src/lib.rs', lines 103:0-108:2 -/
+@[global_simps, irreducible]
+def MAC_X64_CHROME : Array Std.U8 32#usize :=
+  Array.make 32#usize [
+    84#u8, 18#u8, 48#u8, 98#u8, 27#u8, 138#u8, 206#u8, 249#u8, 185#u8, 105#u8,
+    123#u8, 56#u8, 120#u8, 1#u8, 206#u8, 195#u8, 102#u8, 42#u8, 201#u8, 183#u8,
+    175#u8, 175#u8, 35#u8, 21#u8, 31#u8, 123#u8, 20#u8, 109#u8, 126#u8, 32#u8,
+    124#u8, 155#u8
+    ]
+
+/-- [chrome_pin_domain::pinned_binary]:
+    Source: 'chrome-pin-domain/src/lib.rs', lines 111:0-118:1
     Visibility: public -/
+def pinned_binary (platform1 : Platform) : Result (Array Std.U8 32#usize) := do
+  match platform1 with
+  | Platform.Linux64 => ok LINUX64_CHROME
+  | Platform.LinuxArm64 => ok LINUX_ARM64_CHROME
+  | Platform.MacArm64 => ok MAC_ARM64_CHROME
+  | Platform.MacX64 => ok MAC_X64_CHROME
+
+/-- [chrome_pin_domain::equal]: loop body 0:
+    Source: 'chrome-pin-domain/src/lib.rs', lines 123:2-130:1 -/
 @[rust_loop_body]
-def verified_loop.body
-  (digest : Array Std.U8 32#usize) (want : Array Std.U8 32#usize)
-  (i : Std.Usize) :
+def equal_loop.body
+  (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) (i : Std.Usize) :
   Result (ControlFlow Std.Usize Bool)
   := do
   if i < 32#usize
   then
-    let i1 ← Array.index_usize digest i
-    let i2 ← Array.index_usize want i
+    let i1 ← Array.index_usize a i
+    let i2 ← Array.index_usize b i
     if i1 != i2
     then ok (done false)
     else let i3 ← i + 1#usize
          ok (cont i3)
   else ok (done true)
 
-/-- [chrome_pin_domain::verified]: loop 0:
-    Source: 'chrome-pin-domain/src/lib.rs', lines 82:2-89:1
-    Visibility: public -/
+/-- [chrome_pin_domain::equal]: loop 0:
+    Source: 'chrome-pin-domain/src/lib.rs', lines 123:2-130:1 -/
 @[rust_loop]
-def verified_loop
-  (digest : Array Std.U8 32#usize) (want : Array Std.U8 32#usize)
-  (i : Std.Usize) :
+def equal_loop
+  (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) (i : Std.Usize) :
   Result Bool
   := do
   loop
-    (fun i1 => verified_loop.body digest want i1)
+    (fun i1 => equal_loop.body a b i1)
     i
 
+/-- [chrome_pin_domain::equal]:
+    Source: 'chrome-pin-domain/src/lib.rs', lines 121:0-130:1 -/
+@[reducible]
+def equal
+  (a : Array Std.U8 32#usize) (b : Array Std.U8 32#usize) : Result Bool := do
+  equal_loop a b 0#usize
+
 /-- [chrome_pin_domain::verified]:
-    Source: 'chrome-pin-domain/src/lib.rs', lines 79:0-89:1
+    Source: 'chrome-pin-domain/src/lib.rs', lines 133:0-135:1
     Visibility: public -/
 def verified
   (platform1 : Platform) (digest : Array Std.U8 32#usize) : Result Bool := do
-  let want ← pinned platform1
-  verified_loop digest want 0#usize
+  let a ← pinned platform1
+  equal digest a
+
+/-- [chrome_pin_domain::binary_verified]:
+    Source: 'chrome-pin-domain/src/lib.rs', lines 139:0-141:1
+    Visibility: public -/
+def binary_verified
+  (platform1 : Platform) (digest : Array Std.U8 32#usize) : Result Bool := do
+  let a ← pinned_binary platform1
+  equal digest a
 
 end chrome_pin_domain

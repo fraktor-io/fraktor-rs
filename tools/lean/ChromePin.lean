@@ -15,10 +15,10 @@ theorem platform_other (os : Os) (arch : Arch) (h : os = Os.Other ∨ arch = Arc
     platform os arch = ok none := by
   cases os <;> cases arch <;> first | rfl | (simp at h)
 
-theorem verified_loop_spec (digest want : Array U8 32#usize) (i : Usize) (hi : i.val ≤ 32)
+theorem equal_loop_spec (digest want : Array U8 32#usize) (i : Usize) (hi : i.val ≤ 32)
     (hpre : ∀ k < i.val, digest.val[k]? = want.val[k]?) :
-    verified_loop digest want i ⦃ r => (r = true ↔ digest = want) ⦄ := by
-  unfold verified_loop
+    equal_loop digest want i ⦃ r => (r = true ↔ digest = want) ⦄ := by
+  unfold equal_loop
   refine loop.spec_decr_nat
     (fun i : Usize => 32 - i.val)
     (fun i => i.val ≤ 32 ∧ ∀ k < i.val, digest.val[k]? = want.val[k]?)
@@ -26,7 +26,7 @@ theorem verified_loop_spec (digest want : Array U8 32#usize) (i : Usize) (hi : i
   rintro i ⟨hi, hpre⟩
   have hd : digest.val.length = 32 := by simp
   have hw : want.val.length = 32 := by simp
-  unfold verified_loop.body
+  unfold equal_loop.body
   split
   · rename_i hlt
     step as ⟨x, hx⟩
@@ -61,18 +61,43 @@ theorem verified_loop_spec (digest want : Array U8 32#usize) (i : Usize) (hi : i
     · exact hpre k (by scalar_tac)
     · rw [List.getElem?_eq_none (by scalar_tac), List.getElem?_eq_none (by scalar_tac)]
 
+/-- Two digests compare equal exactly when they are the same. -/
+theorem equal_spec (a b : Array U8 32#usize) : equal a b ⦃ r => (r = true ↔ a = b) ⦄ := by
+  unfold equal
+  exact equal_loop_spec a b 0#usize (by simp) (by intro k hk; simp at hk)
+
 /-- The download is accepted exactly when its SHA-256 is the pinned one. -/
 theorem verified_spec (p : Platform) (digest : Array U8 32#usize) :
     verified p digest ⦃ r => ∃ want, pinned p = ok want ∧ (r = true ↔ digest = want) ⦄ := by
   unfold verified
   cases p <;> simp only [pinned, bind_ok, bind_tc_ok] <;>
-    exact WP.spec_mono (verified_loop_spec digest _ 0#usize (by simp) (by intro k hk; simp at hk))
-      (fun r hr => ⟨_, rfl, hr⟩)
+    exact WP.spec_mono (equal_spec digest _) (fun r hr => ⟨_, rfl, hr⟩)
+
+/-- The extracted binary is accepted exactly when its SHA-256 is the pinned one. -/
+theorem binary_verified_spec (p : Platform) (digest : Array U8 32#usize) :
+    binary_verified p digest ⦃ r => ∃ want, pinned_binary p = ok want ∧ (r = true ↔ digest = want) ⦄ := by
+  unfold binary_verified
+  cases p <;> simp only [pinned_binary, bind_ok, bind_tc_ok] <;>
+    exact WP.spec_mono (equal_spec digest _) (fun r hr => ⟨_, rfl, hr⟩)
 
 /-- A digest that differs from the pinned one in any byte is refused. -/
 theorem other_digest_refused (p : Platform) (digest want : Array U8 32#usize) (hp : pinned p = ok want)
     (hne : digest ≠ want) : verified p digest ⦃ r => r = false ⦄ := by
   refine WP.spec_mono (verified_spec p digest) ?_
+  rintro r ⟨w, hw, hr⟩
+  have hww : want = w := by rw [hp] at hw; simpa using hw
+  subst hww
+  cases r
+  · rfl
+  · exact absurd (hr.mp rfl) hne
+
+
+/-- A binary that differs from the pinned one in any byte is refused, so a zip or a binary changed
+after the zip was verified never installs. -/
+theorem other_binary_refused (p : Platform) (digest want : Array U8 32#usize)
+    (hp : pinned_binary p = ok want) (hne : digest ≠ want) :
+    binary_verified p digest ⦃ r => r = false ⦄ := by
+  refine WP.spec_mono (binary_verified_spec p digest) ?_
   rintro r ⟨w, hw, hr⟩
   have hww : want = w := by rw [hp] at hw; simpa using hw
   subst hww

@@ -6,7 +6,7 @@ use std::{
   sync::OnceLock,
 };
 
-use chrome_pin_domain::{pinned, platform, verified, Arch, Os, Platform};
+use chrome_pin_domain::{binary_verified, pinned, pinned_binary, platform, verified, Arch, Os, Platform};
 use serde_json::Value;
 use tempfile::tempdir;
 
@@ -35,6 +35,9 @@ enum Mutant {
   /// The download's SHA-256 differs from the pinned digest in one byte, as a zip one character off
   /// would.
   OneCharDigest,
+  /// The extracted binary differs from the pinned one in one byte, as it would if the zip or the
+  /// binary changed after the zip was verified.
+  BinarySwapped,
 }
 
 #[derive(Debug, PartialEq)]
@@ -62,26 +65,76 @@ fn arch(name: &str) -> Arch {
   }
 }
 
-fn zip_name(build: Platform) -> &'static str {
+fn names(build: Platform) -> (&'static str, &'static str) {
   match build {
-    | Platform::Linux64 => "chrome-linux64.zip",
-    | Platform::LinuxArm64 => "chrome-linux-arm64.zip",
-    | Platform::MacArm64 => "chrome-mac-arm64.zip",
-    | Platform::MacX64 => "chrome-mac-x64.zip",
+    | Platform::Linux64 => ("chrome-linux64.zip", "chrome-linux64/chrome"),
+    | Platform::LinuxArm64 => ("chrome-linux-arm64.zip", "chrome-linux-arm64/chrome"),
+    | Platform::MacArm64 => (
+      "chrome-mac-arm64.zip",
+      "chrome-mac-arm64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing",
+    ),
+    | Platform::MacX64 => {
+      ("chrome-mac-x64.zip", "chrome-mac-x64/Google Chrome for Testing.app/Contents/MacOS/Google Chrome for Testing")
+    },
   }
 }
 
-/// Runs `wasm chrome` on a directory that already holds a zip which is not the pinned build, and
-/// returns `digest-mismatch` when the CLI refused it for its SHA-256 and extracted nothing.
+fn crc32(data: &[u8]) -> u32 {
+  let mut crc = !0u32;
+  for byte in data {
+    crc ^= u32::from(*byte);
+    for _ in 0..8 {
+      crc = if crc & 1 == 1 { (crc >> 1) ^ 0xedb8_8320 } else { crc >> 1 };
+    }
+  }
+  !crc
+}
+
+/// A zip archive that `unzip` extracts, with one stored file at `path`, so a refused install that
+/// extracted anything would leave it behind.
+fn archive(path: &str, content: &[u8]) -> Vec<u8> {
+  let (name, crc, size) = (path.as_bytes(), crc32(content), content.len() as u32);
+  let mut zip = Vec::new();
+  zip.extend(0x0403_4b50u32.to_le_bytes());
+  zip.extend([20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  zip.extend(crc.to_le_bytes());
+  zip.extend(size.to_le_bytes());
+  zip.extend(size.to_le_bytes());
+  zip.extend((name.len() as u16).to_le_bytes());
+  zip.extend([0, 0]);
+  zip.extend(name);
+  zip.extend(content);
+  let central = zip.len() as u32;
+  zip.extend(0x0201_4b50u32.to_le_bytes());
+  zip.extend([20, 3, 20, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
+  zip.extend(crc.to_le_bytes());
+  zip.extend(size.to_le_bytes());
+  zip.extend(size.to_le_bytes());
+  zip.extend((name.len() as u16).to_le_bytes());
+  zip.extend([0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0xa4, 0x81, 0, 0, 0, 0]);
+  zip.extend(name);
+  let size_of_central = zip.len() as u32 - central;
+  zip.extend(0x0605_4b50u32.to_le_bytes());
+  zip.extend([0, 0, 0, 0, 1, 0, 1, 0]);
+  zip.extend(size_of_central.to_le_bytes());
+  zip.extend(central.to_le_bytes());
+  zip.extend([0, 0]);
+  zip
+}
+
+/// Runs `wasm chrome` on a directory that already holds a real zip archive which is not the pinned
+/// build, and returns `digest-mismatch` when the CLI refused it for its SHA-256, removed it, and
+/// extracted nothing, so the directory is left empty.
 fn install_through_cli(build: Platform) -> String {
   let root = tempdir().unwrap();
-  fs::write(root.path().join(zip_name(build)), b"not the pinned build").unwrap();
+  let (zip, binary) = names(build);
+  fs::write(root.path().join(zip), archive(binary, b"not the pinned build")).unwrap();
   let output = Command::new(cli()).args(["wasm", "chrome"]).arg(root.path()).output().unwrap();
   let stderr = String::from_utf8_lossy(&output.stderr);
-  let entries = fs::read_dir(root.path()).unwrap().count();
-  match (output.status.code(), stderr.trim().ends_with("is not the pinned one"), entries) {
-    | (Some(1), true, 1) => "digest-mismatch".to_string(),
-    | (code, _, _) => format!("exit {code:?} with {entries} entries: {}", stderr.trim()),
+  let left: Vec<_> = fs::read_dir(root.path()).unwrap().map(|e| e.unwrap().file_name()).collect();
+  match (output.status.code(), stderr.trim().ends_with("is not the pinned one, so it was removed"), left.is_empty()) {
+    | (Some(1), true, true) => "digest-mismatch".to_string(),
+    | (code, _, _) => format!("exit {code:?} leaving {left:?}: {}", stderr.trim()),
   }
 }
 
@@ -110,7 +163,15 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
     if text("digest") != "pinned" || mutant == Mutant::OneCharDigest {
       digest[0] ^= 1;
     }
-    let domain = if verified(build, &digest) { "installed" } else { "digest-mismatch" };
+    let mut extracted = pinned_binary(build);
+    if text("binary") != "pinned" || mutant == Mutant::BinarySwapped {
+      extracted[31] ^= 1;
+    }
+    let domain = match (verified(build, &digest), binary_verified(build, &extracted)) {
+      | (false, _) => "digest-mismatch",
+      | (true, false) => "binary-mismatch",
+      | (true, true) => "installed",
+    };
     if domain != expected {
       return Err(Divergence { step, action, field: "domain", expected: expected.into(), actual: domain.into() });
     }
@@ -139,4 +200,16 @@ fn one_char_digest_diverges() {
     actual:   "digest-mismatch".to_string(),
   };
   assert_eq!(replay(Mutant::OneCharDigest), Err(divergence));
+}
+
+#[test]
+fn binary_swapped_diverges() {
+  let divergence = Divergence {
+    step:     0,
+    action:   "init",
+    field:    "domain",
+    expected: "installed".to_string(),
+    actual:   "binary-mismatch".to_string(),
+  };
+  assert_eq!(replay(Mutant::BinarySwapped), Err(divergence));
 }

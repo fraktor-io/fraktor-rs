@@ -75,15 +75,67 @@ pub fn pinned(platform: Platform) -> [u8; 32] {
   }
 }
 
-/// The downloaded zip is the pinned build: every byte of its SHA-256 equals the pinned digest.
-pub fn verified(platform: Platform, digest: &[u8; 32]) -> bool {
-  let want = pinned(platform);
+/// SHA-256 of `chrome-linux64/chrome`.
+const LINUX64_CHROME: [u8; 32] = [
+  0x24, 0x76, 0x8d, 0x36, 0x28, 0x53, 0x4b, 0x47,
+  0x57, 0x4b, 0x56, 0x7b, 0x2c, 0x08, 0xb7, 0x4c,
+  0xcf, 0x8e, 0xe0, 0x0a, 0x13, 0xc6, 0x0b, 0xc1,
+  0xad, 0x59, 0x37, 0xa4, 0x7e, 0x60, 0x94, 0x67,
+];
+
+/// SHA-256 of `chrome-linux-arm64/chrome`.
+const LINUX_ARM64_CHROME: [u8; 32] = [
+  0xa0, 0x2c, 0x54, 0x3f, 0xfb, 0x87, 0x15, 0x82,
+  0x44, 0xbd, 0x00, 0x30, 0x75, 0xa4, 0x61, 0x58,
+  0xe1, 0x48, 0xf2, 0x1c, 0x6c, 0x84, 0xae, 0x05,
+  0xe8, 0x5f, 0x0b, 0xff, 0x14, 0xcc, 0xd9, 0x65,
+];
+
+/// SHA-256 of the `Google Chrome for Testing` executable of `chrome-mac-arm64.zip`.
+const MAC_ARM64_CHROME: [u8; 32] = [
+  0x52, 0xce, 0xb7, 0xe3, 0x75, 0x5e, 0x2e, 0x27,
+  0xcf, 0xbf, 0x1a, 0xe0, 0xd2, 0x1c, 0x8f, 0x78,
+  0x43, 0x2c, 0xca, 0x48, 0xe3, 0xbd, 0x89, 0xd1,
+  0x8f, 0x8a, 0x52, 0x7e, 0xc7, 0xe7, 0x7b, 0x78,
+];
+
+/// SHA-256 of the `Google Chrome for Testing` executable of `chrome-mac-x64.zip`.
+const MAC_X64_CHROME: [u8; 32] = [
+  0x54, 0x12, 0x30, 0x62, 0x1b, 0x8a, 0xce, 0xf9,
+  0xb9, 0x69, 0x7b, 0x38, 0x78, 0x01, 0xce, 0xc3,
+  0x66, 0x2a, 0xc9, 0xb7, 0xaf, 0xaf, 0x23, 0x15,
+  0x1f, 0x7b, 0x14, 0x6d, 0x7e, 0x20, 0x7c, 0x9b,
+];
+
+/// The pinned SHA-256 of the Chrome binary the build's zip extracts to.
+pub fn pinned_binary(platform: Platform) -> [u8; 32] {
+  match platform {
+    | Platform::Linux64 => LINUX64_CHROME,
+    | Platform::LinuxArm64 => LINUX_ARM64_CHROME,
+    | Platform::MacArm64 => MAC_ARM64_CHROME,
+    | Platform::MacX64 => MAC_X64_CHROME,
+  }
+}
+
+/// Every byte of `a` equals the byte of `b` at the same place.
+fn equal(a: &[u8; 32], b: &[u8; 32]) -> bool {
   let mut i = 0;
   while i < 32 {
-    if digest[i] != want[i] {
+    if a[i] != b[i] {
       return false;
     }
     i += 1;
   }
   true
+}
+
+/// The downloaded zip is the pinned build: its SHA-256 is the pinned digest.
+pub fn verified(platform: Platform, digest: &[u8; 32]) -> bool {
+  equal(digest, &pinned(platform))
+}
+
+/// The binary extracted from the zip is the pinned one, so neither the zip nor what came out of
+/// it changed after the zip was verified.
+pub fn binary_verified(platform: Platform, digest: &[u8; 32]) -> bool {
+  equal(digest, &pinned_binary(platform))
 }

@@ -11,7 +11,7 @@
   "axioms_file": "ChromePin/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/chrome-pin-domain",
-    "start_from": "crate::platform,crate::verified",
+    "start_from": "crate::platform,crate::verified,crate::binary_verified",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ChromePin.llbc",
