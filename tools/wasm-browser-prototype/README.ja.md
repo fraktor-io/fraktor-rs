@@ -50,7 +50,7 @@ export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 export CHROME="$(command -v google-chrome || command -v chrome)"
 ```
 
-CI は Chrome 159.0.8154.112 に固定している。`CHROME` がなくても Node の実行は行い、Chrome を実行しなかったことを `NOT RUN: headless Chrome` という目立つ表示で示して、終了コード 1 で終わる。
+`CHROME` の代わりに `CHROME_FOR_TESTING` にディレクトリを設定すると、CI と同じ Chrome for Testing 159.0.8154.112 で実行する。`xtask wasm run` がそこに一度だけ取得し、zip の SHA-256 が固定した値と一致するときだけ入れる。どちらもなければ、Node の実行は行い、Chrome を実行しなかったことを `NOT RUN: headless Chrome` という目立つ表示で示して、終了コード 1 で終わる。
 
 MBT の fixture が仕様と一致するかは、版を固定した Quint で確かめる。
 
