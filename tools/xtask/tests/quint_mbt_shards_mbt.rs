@@ -642,7 +642,9 @@ fn another_target_of_the_other_step(dir: &Path) {
 fn the_other_step_covers_only_its_own_target() {
   let states: Vec<Value> = serde_json::from_str(include_str!("quint_mbt_shards.json")).unwrap();
   let regs = states[0]["regs"].as_array().unwrap();
-  let reason = "typed-supervision: no shard owns package `fraktor-testkit-typed`";
+  let reason =
+    "typed-supervision: no shard owns package `fraktor-testkit-typed` and no other step of ci.yml replays its \
+                target `typed_supervision` under step `Typed delivery MBT`";
   assert_eq!(rejected_in_every_mode(|_| bin(), regs, 1, another_target_of_the_other_step, reason), Ok(()));
   let skipping = |dir: &Path| implementation(dir, Some("skips_listed"));
   let result = rejected_in_every_mode(skipping, regs, 1, another_target_of_the_other_step, reason);

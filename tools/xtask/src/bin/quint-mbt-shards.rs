@@ -160,9 +160,10 @@ fn commands_of(shard: u32) -> Result<Vec<Vec<String>>, String> {
       rejected.push(format!("{}: {}", replay.id, replay.problem));
     } else if placement == Placement::Unowned {
       rejected.push(format!(
-        "{}: no shard owns package `{}` and no other step of ci.yml replays step `{}`",
+        "{}: no shard owns package `{}` and no other step of ci.yml replays its target `{}` under step `{}`",
         replay.id,
         package.unwrap_or(""),
+        replay.target,
         replay.step
       ));
     } else if placement == Placement::Missing {
