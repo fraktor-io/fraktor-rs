@@ -14,50 +14,60 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Sans-IO non-blocking read-journal cursor and offset query SPI.
+//! Bounded read-journal queries.
 
 use alloc::{string::String, vec::Vec};
 
 use crate::{
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset},
-  PortCompletion,
+  PortFuture,
 };
 
-/// Non-blocking read-journal plugin contract supplying cursor/offset batches for read-side queries.
+/// A read-only plugin. Queries may overlap and borrow their inputs until completion.
+/// Each future starts on its first poll and resolves to one finite page or an error.
 pub trait ReadJournalPort: Send + Sync + 'static {
+  /// Result of [`Self::events_by_persistence_id`].
+  type EventsByIdFuture<'a>: PortFuture<Output = Result<Vec<ReadJournalEnvelope>, ReadJournalError>> + 'a
+  where
+    Self: 'a;
+  /// Result of [`Self::events_by_tag`].
+  type EventsByTagFuture<'a>: PortFuture<Output = Result<Vec<ReadJournalEnvelope>, ReadJournalError>> + 'a
+  where
+    Self: 'a;
+  /// Result of [`Self::persistence_ids`].
+  type IdsFuture<'a>: PortFuture<Output = Result<Vec<String>, ReadJournalError>> + 'a
+  where
+    Self: 'a;
+  /// Result of [`Self::durable_state_changes`].
+  type ChangesFuture<'a>: PortFuture<Output = Result<Vec<ReadJournalChange>, ReadJournalError>> + 'a
+  where
+    Self: 'a;
+
   /// Queries up to `limit` events for `persistence_id` within `from_sequence_nr..=to_sequence_nr`.
-  fn events_by_persistence_id(
-    &self,
-    persistence_id: &str,
+  fn events_by_persistence_id<'a>(
+    &'a self,
+    persistence_id: &'a str,
     from_sequence_nr: u64,
     to_sequence_nr: u64,
     limit: usize,
-    completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>,
-  );
+  ) -> Self::EventsByIdFuture<'a>;
 
   /// Queries up to `limit` events matching `tag` strictly after `offset`.
-  fn events_by_tag(
-    &self,
-    tag: &str,
-    offset: &ReadJournalOffset,
+  fn events_by_tag<'a>(
+    &'a self,
+    tag: &'a str,
+    offset: &'a ReadJournalOffset,
     limit: usize,
-    completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>,
-  );
+  ) -> Self::EventsByTagFuture<'a>;
 
   /// Queries up to `limit` persistence identifiers strictly after `cursor`, if provided.
-  fn persistence_ids(
-    &self,
-    cursor: Option<&str>,
-    limit: usize,
-    completion: PortCompletion<Result<Vec<String>, ReadJournalError>>,
-  );
+  fn persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a>;
 
   /// Queries up to `limit` durable state upserts and deletions for `tag` strictly after `offset`.
-  fn durable_state_changes(
-    &self,
-    tag: &str,
-    offset: &ReadJournalOffset,
+  fn durable_state_changes<'a>(
+    &'a self,
+    tag: &'a str,
+    offset: &'a ReadJournalOffset,
     limit: usize,
-    completion: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>,
-  );
+  ) -> Self::ChangesFuture<'a>;
 }
