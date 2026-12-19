@@ -1,6 +1,6 @@
 // spec-kind: interface
 // TestActor AutoPilot lifecycle and queue forwarding
-// (crates/fraktor-testkit/src/test_kit/test_actor.rs), clean-room model from
+// (crates/fraktor-testkit/src/test_kit/actor.rs), clean-room model from
 // Pekko v2.0.0 TestKit.scala:130-149 and TestProbeSpec.scala:126-149:
 //
 // - `SetAutoPilot` installs a pilot in mailbox order (replacing any existing
