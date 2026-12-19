@@ -30,7 +30,9 @@ use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_ref::UidSelector;
 use crate::kernel::actor::actor_ref::UNDEFINED_UID;
+use crate::kernel::actor::dead_letter::DeadLettersShared;
 use crate::kernel::actor::ActorContext;
+use crate::kernel::actor::Identify;
 use crate::kernel::executor::ActorTree;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::NoOpBoundary;
@@ -449,6 +451,14 @@ impl ActorSelection {
     target.send_message(Message::new(selection), sender);
   }
 
+  /// Hands a selection that matched no actor to the dead letter rules.
+  ///
+  /// An `Identify` is answered with `ActorIdentity(_, None)` here, on the
+  /// sender's thread, as Pekko's `deliverSelection` tells the empty
+  /// reference, whose `specialHandle` replies at once
+  /// (`ActorSelection.scala:232-235`, `ActorRef.scala:676-681`). Posting it
+  /// to the boundary instead left `resolve_one` waiting for its whole timeout
+  /// on a thread-pool system that nothing drives (#1748).
   fn post_unresolved(
     &self,
     anchor_path: ActorPath,
@@ -457,6 +467,10 @@ impl ActorSelection {
     sender: ActorRef,
     wildcard_fan_out: bool,
   ) {
+    if let Some(identify) = message.downcast_ref::<Identify>() {
+      DeadLettersShared::reply_identity(identify, &sender, &self.inner.carrier);
+      return;
+    }
     let selection = ActorSelectionMessage { anchor_path, elements, message, sender, wildcard_fan_out };
     let envelope = Envelope::new(self.inner.carrier.clone(), Message::new(selection), self.inner.carrier.clone());
     self.inner.gate.post(&*self.inner.boundary, envelope);

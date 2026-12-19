@@ -16,12 +16,12 @@
 
 //! The pure termination and transition judgments of an FSM actor.
 
-mod machine_state;
-mod stop_kind;
-mod termination_decision;
-mod transition_decision;
+mod fsm_machine_state;
+mod fsm_stop_kind;
+mod fsm_termination_decision;
+mod fsm_transition_decision;
 
-pub use machine_state::FsmMachineState;
-pub use stop_kind::FsmStopKind;
-pub use termination_decision::FsmTerminationDecision;
-pub use transition_decision::FsmTransitionDecision;
+pub use fsm_machine_state::FsmMachineState;
+pub use fsm_stop_kind::FsmStopKind;
+pub use fsm_termination_decision::FsmTerminationDecision;
+pub use fsm_transition_decision::FsmTransitionDecision;

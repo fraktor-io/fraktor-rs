@@ -21,6 +21,9 @@
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`
 //! (`#actor-ask-with-status`).
 //!
+//! The actors and protocol live in `fraktor_examples::typed_actor_ask_with_status`, so this example
+//! and its tests run the same code.
+//!
 //! Run with `cargo run -p fraktor-examples --example typed_actor_ask_with_status`.
 
 use std::{
@@ -28,71 +31,12 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::{
-  actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings},
-  pattern::ErrorMessage,
+use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_examples::{
+  run_example,
+  typed_actor_ask_with_status::{dave, hal, DaveCommand, DoorRequest},
 };
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
-  pattern::StatusReply,
-};
-use fraktor_examples::run_example;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-
-#[derive(Clone, Copy)]
-enum DoorRequest {
-  CheckStatus,
-  Open,
-}
-
-#[derive(Clone)]
-struct HalRequest {
-  request: DoorRequest,
-  reply_to: ActorRef<StatusReply<&'static str>>,
-}
-
-enum DaveCommand {
-  Request(DoorRequest),
-  AdaptedResponse(String),
-}
-
-fn hal() -> Behavior<HalRequest> {
-  Behaviors::receive_message(|HalRequest { request, reply_to }| {
-    let reply = match request {
-      | DoorRequest::CheckStatus => StatusReply::success("Door status: closed"),
-      | DoorRequest::Open => StatusReply::error_message("Opening the pod bay doors is not permitted."),
-    };
-    reply_to.tell(reply);
-    Behaviors::same()
-  })
-}
-
-fn dave(hal: ActorRef<HalRequest>, timeout: Duration, responses: ActorRef<String>) -> Behavior<DaveCommand> {
-  Behaviors::receive(move |ctx, command| {
-    match command {
-      | DaveCommand::Request(request) => {
-        ctx.ask_with_status(
-          &hal,
-          timeout,
-          move |reply_to| HalRequest { request, reply_to },
-          |result| {
-            let message = match result {
-              | Ok(message) => message.to_owned(),
-              | Err(error) => match error.downcast_ref::<ErrorMessage>() {
-                | Some(reason) => format!("Request denied: {reason}"),
-                | None => format!("Request failed: {error}"),
-              },
-            };
-            DaveCommand::AdaptedResponse(message)
-          },
-        );
-      },
-      | DaveCommand::AdaptedResponse(message) => responses.tell(message),
-    }
-    Behaviors::same()
-  })
-}
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));

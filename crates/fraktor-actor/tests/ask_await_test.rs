@@ -167,17 +167,22 @@ fn a_resolve_one_awaited_on_a_std_thread_resolves_to_the_test_actor_or_actor_not
   let resolved =
     block_on(kit.system().actor_selection(&test_actor.path()).resolve_one(Timeout::new(dilated(WAIT))), dilated(WAIT))
       .expect("the identification settles before the limit");
-  assert_eq!(resolved, Ok(test_actor));
+  assert_eq!(resolved, Ok(test_actor.clone()));
 
-  // On a thread-pool system a missing path is reported only at the resolve
-  // timeout (#1748), so the timeout is short.
-  let missing = kit.system().dead_letters().path().parent().with_child("user").with_child("missing");
-  let outcome =
-    block_on(kit.system().actor_selection(&missing).resolve_one(Timeout::new(dilated(DEADLINE))), dilated(WAIT))
-      .expect("the identification settles before the limit");
-  match outcome {
-    | Err(ResolveOneError::NotFound(not_found)) => assert_eq!(not_found.path(), &missing),
-    | other => panic!("expected ActorNotFound for {missing}, got {other:?}"),
+  // A missing path is answered on the sender's thread, so even with the long
+  // resolve timeout it settles well before that timeout (#1748).
+  let user_missing = kit.system().dead_letters().path().parent().with_child("user").with_child("missing");
+  for missing in [user_missing, test_actor.path().with_child("missing")] {
+    let started = Instant::now();
+    let outcome =
+      block_on(kit.system().actor_selection(&missing).resolve_one(Timeout::new(dilated(WAIT))), dilated(WAIT))
+        .expect("the identification settles before the limit");
+    let elapsed = started.elapsed();
+    match outcome {
+      | Err(ResolveOneError::NotFound(not_found)) => assert_eq!(not_found.path(), &missing),
+      | other => panic!("expected ActorNotFound for {missing}, got {other:?}"),
+    }
+    assert!(elapsed < dilated(DEADLINE), "resolving {missing} should fail at once, took {elapsed:?}");
   }
   kit.shutdown();
 }

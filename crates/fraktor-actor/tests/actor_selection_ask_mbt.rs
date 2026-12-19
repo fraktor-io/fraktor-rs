@@ -16,18 +16,20 @@
 
 // Replays the named runs of `specs/actor_selection_ask.qnt` on a real
 // selection ask and `resolve_one` (the quint job). The negative control
-// (#1160) replays the run of each of three mutants of the spec, without the
+// (#1160) replays the run of each of four mutants of the spec, without the
 // runs' expectations: the second ask reuses the first one's sender, a clock
-// replacement expires the timed ask, and a zero caller wait resolves the
-// selection before its `Identify` is delivered. The replay must stop at the
-// command the mutant changes, on the field it changes.
+// replacement expires the timed ask, a zero caller wait resolves the
+// selection before its `Identify` is delivered, and the `Identify` of a
+// missing path waits for a drive of the system (#1748). The replay must stop
+// at the command the mutant changes, on the field it changes.
 //
 // The `resolve_one` runs and the mutants are replayed twice: once reading the
 // resolution through its blocking wait, and once through `.await` (#1742),
 // where a task polls the `ResolveOneFuture` with a counting waker and reads
 // the resolution only from that poll. A zero caller wait is a poll that finds
 // the identification pending, and the task must be woken exactly once when
-// the identification is delivered.
+// the identification is delivered. A missing path is read as soon as
+// `resolve_one` returns, without any drive of the system, in both modes.
 
 use core::{
   future::Future,
@@ -232,8 +234,12 @@ impl SelectionAskDriver {
     self.resolution = match self.read {
       | Read::Wait => {
         let future = self.identify.as_ref().expect("resolve started");
-        assert!(!future.is_completed(), "Identify must start queued");
-        ResolveResult::IdentifyQueued
+        if future.is_completed() {
+          let resolved = future.try_await_result(Duration::ZERO);
+          self.resolution_of(resolved)
+        } else {
+          ResolveResult::IdentifyQueued
+        }
       },
       | Read::Await => self.poll_identify("Resolve")?.unwrap_or(ResolveResult::IdentifyQueued),
     };
@@ -342,7 +348,7 @@ impl Driver for SelectionAskDriver {
       | "Resolve" => self.start_resolve(trace_timeout(step)?)?,
       | "ResolveMissing" => self.start_resolve_missing(trace_timeout(step)?)?,
       | "PollResolve" => self.poll_resolve()?,
-      | command @ ("DeliverIdentify" | "DeliverMissingIdentify") => self.deliver_identify(command)?,
+      | "DeliverIdentify" => self.deliver_identify("DeliverIdentify")?,
       | other => return Err(io::Error::other(format!("unknown trace command {other}")).into()),
     }
     Ok(())
@@ -613,7 +619,7 @@ struct Mutant {
 
 const SPEC: &str = "specs/actor_selection_ask.qnt";
 
-const MUTANTS: [Mutant; 3] = [
+const MUTANTS: [Mutant; 4] = [
   // Both asks report the same sender.
   Mutant {
     name: "shared-sender",
@@ -651,6 +657,17 @@ const MUTANTS: [Mutant; 3] = [
     ],
     run: "identifyAfterZeroWaitTest",
     at: "PollResolve",
+    differs: |model, rust| model.resolution != rust.resolution,
+  },
+  // The Identify of a missing path waits for a drive of the system (#1748).
+  Mutant {
+    name: "missing-identify-queued",
+    edits: &[(
+      "command' = ResolveMissing({ seconds: AskTimeout }),\n    observed' = { ...observed, resolution: ActorNotFound },",
+      "command' = ResolveMissing({ seconds: AskTimeout }),\n    observed' = { ...observed, resolution: IdentifyQueued },",
+    )],
+    run: "resolveMissingActorNotFoundTest",
+    at: "ResolveMissing",
     differs: |model, rust| model.resolution != rust.resolution,
   },
 ];
