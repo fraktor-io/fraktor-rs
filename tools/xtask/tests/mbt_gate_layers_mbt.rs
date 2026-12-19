@@ -74,6 +74,7 @@ fn check_workflows(script: &str) -> Output {
   for path in [".github", "Makefile.toml", "scripts/check_pr.sh", "scripts/select_check_pr_jobs.py"] {
     symlink(repo.join(path), root.path().join(path)).unwrap();
   }
+  fs::copy(repo.join("scripts/syn_check.sh"), root.path().join("scripts/syn_check.sh")).unwrap();
   fs::write(root.path().join("scripts/check_fast_gates.sh"), script).unwrap();
   xtask_cli().arg("check-workflows").current_dir(root.path()).output().unwrap()
 }

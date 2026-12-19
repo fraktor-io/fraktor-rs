@@ -520,13 +520,13 @@ jobs:
       # issue states once, and a state it cannot read fails the step (#1172).
       - name: syn checker
         id: Syn
+        if: ${{ !cancelled() }}
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          for dir in crates/*/ examples; do
-            cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}"
-          done
+          bash scripts/syn_check.sh
           cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- lock-issues .
       # Lists the `pub` items this PR adds, in the job summary, so that the
       # items of PRs merged in parallel can be checked for overlap (#279).
@@ -1032,6 +1032,9 @@ jobs:
           fi
           python3 scripts/check_ignored_tests.py --annotate "${args[@]}"
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - name: syn checker (docs-only)
+        if: ${{ !cancelled() }}
+        run: bash scripts/syn_check.sh
       - name: Fast gates (docs-only)
         id: fast_gates
         run: bash scripts/check_fast_gates.sh --docs-only

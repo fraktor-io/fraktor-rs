@@ -211,6 +211,8 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
+  let syn = "scripts/syn_check.sh";
+  fs::copy(repo.join(syn), root.path().join(syn)).unwrap();
   let gates = "scripts/check_fast_gates.sh";
   fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
@@ -399,6 +401,9 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (ci, "--step \"syn-check tests\"", "--step \"syn-check\"", "expected reviewed step: syn-check tests"),
     (ci, SYN_CHECK_TESTS, "", "expected reviewed step: syn-check tests"),
+    (ci, "          bash scripts/syn_check.sh\n", "", "expected reviewed step: syn checker\n"),
+    (ci, "run: bash scripts/syn_check.sh", "run: echo skipped", "expected reviewed step: syn checker (docs-only)"),
+    (syn, "exec cargo run", "exit 1\nexec cargo run", "check_pr dry run failed"),
     (
       ci,
       RECEIPT,
