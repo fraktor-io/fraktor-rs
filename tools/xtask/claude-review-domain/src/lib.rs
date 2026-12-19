@@ -674,3 +674,30 @@ impl Diagnosis {
     }
   }
 }
+
+/// How a workflow expression selects from `secrets` (`tools/xtask/specs/claude_review_secret_reads.qnt`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SecretSelector {
+  /// `secrets.NAME`.
+  Property,
+  /// `secrets['NAME']`.
+  Quoted,
+  /// A computed name, `secrets.*` or the whole context: Actions sends the runner every secret.
+  Other,
+}
+
+/// One `secrets` reference in a workflow expression.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct SecretRead {
+  pub selector: SecretSelector,
+  /// An enclosing `toJSON(...)` holds it, which CodeQL reports as exposing every secret.
+  pub serialized: bool,
+}
+
+/// A read `xtask check-workflows` accepts: a literal name, never serialized.
+pub fn literal_read(read: SecretRead) -> bool {
+  match read.selector {
+    | SecretSelector::Property | SecretSelector::Quoted => !read.serialized,
+    | SecretSelector::Other => false,
+  }
+}

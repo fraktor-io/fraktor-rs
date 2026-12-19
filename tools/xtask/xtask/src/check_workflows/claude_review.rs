@@ -3,7 +3,7 @@
 //! wording. YAML comments and the spacing inside a `claude_args` line carry no meaning and are not
 //! compared.
 //! A change fails with the path of the first differing value, so a reviewer sees what moved.
-use claude_review_domain::SCOPE;
+use claude_review_domain::{literal_read, SecretRead, SecretSelector, SCOPE};
 use serde_json::{json, Value};
 use std::error::Error;
 
@@ -33,13 +33,12 @@ fn api_prefix(key: u8) -> String {
   format!("${{{{ startsWith(secrets.CLAUDE_API_KEY_{key}, 'sk-ant-api') }}}}")
 }
 
-/// Whether a secret holds a space, a line break or a tab. `toJSON` escapes the control characters,
-/// so the expression compares the two-character escapes, never the value.
+/// Whether a secret holds a space, a line break or a tab. The control characters come from
+/// `fromJSON` of a JSON literal, so the secret itself is only compared, never serialized.
 fn whitespace(key: u8) -> String {
   let secret = format!("secrets.CLAUDE_API_KEY_{key}");
-  format!(
-    "${{{{ contains({secret}, ' ') || contains(toJSON({secret}), '\\n') || contains(toJSON({secret}), '\\r') || contains(toJSON({secret}), '\\t') }}}}"
-  )
+  let has = |c: &str| format!("contains({secret}, fromJSON('\"\\{c}\"'))");
+  format!("${{{{ contains({secret}, ' ') || {} || {} || {} }}}}", has("n"), has("r"), has("t"))
 }
 const TOKEN: &str = "${{ github.token }}";
 const SHA: &str = "${{ needs.gate.outputs.sha }}";
@@ -412,6 +411,9 @@ fn reads_secrets_literally(expression: &str) -> bool {
   let chars: Vec<char> = expression.chars().collect();
   let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
   let (mut i, mut previous) = (0, ' ');
+  // The functions whose argument lists enclose the current position, `""` for a bare parenthesis.
+  let mut calls: Vec<String> = vec![];
+  let mut name = String::new();
   while i < chars.len() {
     let c = chars[i];
     if c == '\'' {
@@ -422,24 +424,37 @@ fn reads_secrets_literally(expression: &str) -> bool {
       while i < chars.len() && word(chars[i]) {
         i += 1;
       }
-      let name: String = chars[start..i].iter().collect();
+      name = chars[start..i].iter().collect();
       if previous != '.' && name.eq_ignore_ascii_case("secrets") {
         let next = skip_space(&chars, i);
-        let literal = match chars.get(next) {
+        let selector = match chars.get(next) {
           // A property name, never `*`, which selects every secret.
-          | Some('.') => chars.get(skip_space(&chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_'),
+          | Some('.') if chars.get(skip_space(&chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') => {
+            SecretSelector::Property
+          },
           | Some('[') => {
             let quote = skip_space(&chars, next + 1);
-            chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']')
+            if chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']') {
+              SecretSelector::Quoted
+            } else {
+              SecretSelector::Other
+            }
           },
-          | _ => false,
+          | _ => SecretSelector::Other,
         };
-        if !literal {
+        let serialized = calls.iter().any(|call| call.eq_ignore_ascii_case("tojson"));
+        if !literal_read(SecretRead { selector, serialized }) {
           return false;
         }
       }
       previous = 'a';
+      continue;
     } else {
+      match c {
+        | '(' => calls.push(if previous == 'a' { std::mem::take(&mut name) } else { String::new() }),
+        | ')' => drop(calls.pop()),
+        | _ => (),
+      }
       if !c.is_whitespace() {
         previous = c;
       }

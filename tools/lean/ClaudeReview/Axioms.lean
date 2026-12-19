@@ -31,3 +31,4 @@ import ClaudeReview
 #print axioms ClaudeReview.diagnose_shape_first
 #print axioms ClaudeReview.diagnose_not_passed_second
 #print axioms ClaudeReview.diagnose_revoked_iff
+#print axioms ClaudeReview.literal_read_iff

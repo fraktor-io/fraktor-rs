@@ -311,4 +311,13 @@ def diagnose
   | ApiError.Unrecognized => ok Diagnosis.NotAuthentication
   | ApiError.Absent => ok Diagnosis.NotAuthentication
 
+/-- [claude_review_domain::literal_read]:
+    Source: 'claude-review-domain/src/lib.rs', lines 698:0-703:1
+    Visibility: public -/
+def literal_read (read : SecretRead) : Result Bool := do
+  match read.selector with
+  | SecretSelector.Property => ok (¬ read.serialized)
+  | SecretSelector.Quoted => ok (¬ read.serialized)
+  | SecretSelector.Other => ok false
+
 end claude_review_domain

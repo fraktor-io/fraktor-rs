@@ -78,13 +78,14 @@ jobs:
           KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 != '' }}
           KEY_2_SET: ${{ secrets.CLAUDE_API_KEY_2 != '' }}
           KEY_3_SET: ${{ secrets.CLAUDE_API_KEY_3 != '' }}
-          # Shape flags for the 401 diagnosis: booleans computed from each secret, never its value.
+          # Shape flags for the 401 diagnosis: booleans computed from each secret, never its value. The
+          # line breaks come from `fromJSON` of a literal; `toJSON` of a secret would expose every secret.
           KEY_1_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_1, 'sk-ant-api') }}
-          KEY_1_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_1, ' ') || contains(toJSON(secrets.CLAUDE_API_KEY_1), '\n') || contains(toJSON(secrets.CLAUDE_API_KEY_1), '\r') || contains(toJSON(secrets.CLAUDE_API_KEY_1), '\t') }}
+          KEY_1_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_1, ' ') || contains(secrets.CLAUDE_API_KEY_1, fromJSON('"\n"')) || contains(secrets.CLAUDE_API_KEY_1, fromJSON('"\r"')) || contains(secrets.CLAUDE_API_KEY_1, fromJSON('"\t"')) }}
           KEY_2_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_2, 'sk-ant-api') }}
-          KEY_2_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_2, ' ') || contains(toJSON(secrets.CLAUDE_API_KEY_2), '\n') || contains(toJSON(secrets.CLAUDE_API_KEY_2), '\r') || contains(toJSON(secrets.CLAUDE_API_KEY_2), '\t') }}
+          KEY_2_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_2, ' ') || contains(secrets.CLAUDE_API_KEY_2, fromJSON('"\n"')) || contains(secrets.CLAUDE_API_KEY_2, fromJSON('"\r"')) || contains(secrets.CLAUDE_API_KEY_2, fromJSON('"\t"')) }}
           KEY_3_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_3, 'sk-ant-api') }}
-          KEY_3_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_3, ' ') || contains(toJSON(secrets.CLAUDE_API_KEY_3), '\n') || contains(toJSON(secrets.CLAUDE_API_KEY_3), '\r') || contains(toJSON(secrets.CLAUDE_API_KEY_3), '\t') }}
+          KEY_3_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_3, ' ') || contains(secrets.CLAUDE_API_KEY_3, fromJSON('"\n"')) || contains(secrets.CLAUDE_API_KEY_3, fromJSON('"\r"')) || contains(secrets.CLAUDE_API_KEY_3, fromJSON('"\t"')) }}
           MODEL: ${{ vars.CLAUDE_REVIEW_MODEL }}
       - id: package
         if: steps.gate.outputs.run == 'true'

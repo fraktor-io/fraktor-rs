@@ -178,4 +178,20 @@ inductive Diagnosis where
 | Revoked : Diagnosis
 | OutOfCredit : Diagnosis
 
+/-- [claude_review_domain::SecretSelector]
+    Source: 'claude-review-domain/src/lib.rs', lines 680:0-687:1
+    Visibility: public -/
+@[discriminant isize]
+inductive SecretSelector where
+| Property : SecretSelector
+| Quoted : SecretSelector
+| Other : SecretSelector
+
+/-- [claude_review_domain::SecretRead]
+    Source: 'claude-review-domain/src/lib.rs', lines 691:0-695:1
+    Visibility: public -/
+structure SecretRead where
+  selector : SecretSelector
+  serialized : Bool
+
 end claude_review_domain

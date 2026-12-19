@@ -312,4 +312,11 @@ theorem diagnose_revoked_iff (c : KeyCheck) (s : KeySource) (e : ApiError) :
       e = .AuthenticationFailed ∧ c = .WellFormed ∧ s = .Environment := by
   cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
 
+/-! ## Secret reads `xtask check-workflows` accepts (`claude_review_secret_reads.qnt`) -/
+
+/-- A read is accepted exactly when it names a secret literally and no `toJSON` serializes it. -/
+theorem literal_read_iff (s : SecretSelector) (z : Bool) :
+    claude_review_domain.literal_read ⟨s, z⟩ = ok true ↔ z = false ∧ s ≠ SecretSelector.Other := by
+  cases s <;> cases z <;> simp [claude_review_domain.literal_read]
+
 end ClaudeReview
