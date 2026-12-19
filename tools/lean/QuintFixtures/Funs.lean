@@ -91,4 +91,42 @@ def status (requested : Std.Usize) (failed : Bool) : Result Std.U8 := do
        then ok 1#u8
        else ok 0#u8
 
+/-- [quint_fixtures_domain::violation_baseline_holds]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 216:0-218:1
+    Visibility: public -/
+def violation_baseline_holds (baseline_failed : Bool) : Result Bool := do
+  ok (¬ baseline_failed)
+
+/-- [quint_fixtures_domain::violation_action_ok]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 221:0-223:1
+    Visibility: public -/
+def violation_action_ok (trace_fails : Bool) (action_matches : Bool) : Result Bool := do
+  if trace_fails
+  then ok action_matches
+  else ok false
+
+/-- [quint_fixtures_domain::violation_traces_agree]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 226:0-228:1
+    Visibility: public -/
+def violation_traces_agree (both_fail : Bool) (same_trace : Bool) : Result Bool := do
+  if both_fail
+  then ok same_trace
+  else ok true
+
+/-- [quint_fixtures_domain::violation_clean]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 231:0-233:1
+    Visibility: public -/
+def violation_clean
+  (baseline_holds : Bool) (invariant_ok : Bool) (term_ok : Bool)
+  (traces_agree : Bool) : Result Bool := do
+  if baseline_holds
+  then
+    if invariant_ok
+    then
+      if term_ok
+      then ok traces_agree
+      else ok false
+    else ok false
+  else ok false
+
 end quint_fixtures_domain

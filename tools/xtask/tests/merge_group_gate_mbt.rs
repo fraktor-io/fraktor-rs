@@ -399,9 +399,55 @@ fn watch_retry(phase: &Value, mutant: &str) -> Result<(), &'static str> {
 }
 
 #[cfg(unix)]
-fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
-  use std::os::unix::fs::symlink;
+const GH_ECHO: &str = "#!/bin/sh\nprintf '%s\\n' \"$*\"\n";
 
+#[cfg(unix)]
+const GH_FAILS: &str = "#!/bin/sh\nexit 1\n";
+
+#[cfg(unix)]
+const GH_CAT: &str = "#!/bin/sh\nexec /bin/cat \"$@\"\n";
+
+#[cfg(unix)]
+fn install_gh(dir: &Path, script: &str) {
+  // Create the script in a child process so this test process never holds a
+  // writable descriptor that another test thread's fork can inherit before we
+  // execute the stub (ETXTBSY).
+  let gh = dir.join("gh");
+  let status = Command::new("/bin/sh")
+    .args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\""])
+    .arg("sh")
+    .arg(script)
+    .arg(&gh)
+    .status()
+    .unwrap();
+  assert!(status.success(), "failed to install gh stub at {}", gh.display());
+}
+
+#[cfg(unix)]
+#[test]
+fn handoff_stub_is_self_contained() {
+  let dir = tempfile::tempdir().unwrap();
+  install_gh(dir.path(), GH_ECHO);
+  let gh = dir.path().join("gh");
+  assert!(
+    fs::symlink_metadata(&gh).unwrap().file_type().is_file(),
+    "the gh stub must be an executable script, not a link to a host utility"
+  );
+  let out = Command::new(&gh)
+    .env_clear()
+    .env("PATH", dir.path())
+    .args(["workflow", "run", "quint-net.yml", "--ref", "main", "-f", &format!("run_url={URL}")])
+    .output()
+    .unwrap();
+  assert!(out.status.success(), "gh stub failed: {}", String::from_utf8_lossy(&out.stderr));
+  assert_eq!(out.stdout, format!("workflow run quint-net.yml --ref main -f run_url={URL}\n").as_bytes());
+  install_gh(dir.path(), GH_FAILS);
+  let failed = Command::new(&gh).env_clear().output().unwrap();
+  assert_eq!(failed.status.code(), Some(1), "the failing gh stub must exit with status 1");
+}
+
+#[cfg(unix)]
+fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
   let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap();
   let jobs = &workflow["jobs"];
   let phases = states.iter().map(|s| &s["delivery"]).take(7).collect::<Vec<_>>();
@@ -426,7 +472,7 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
         | "handoffFailed" | "retry" => {
           let retry = phase["phase"] == "retry";
           let url = if retry && mutant == "replace" { "https://github.com/o/r/actions/runs/18" } else { URL };
-          symlink(if retry { "/bin/echo" } else { "/usr/bin/false" }, &gh).unwrap();
+          install_gh(dir.path(), if retry { GH_ECHO } else { GH_FAILS });
           let out = Command::new("/bin/bash")
             .env_clear()
             .env("PATH", dir.path())
@@ -467,7 +513,7 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
       .output()
       .unwrap()
   };
-  symlink("/usr/bin/false", &gh).unwrap();
+  install_gh(dir.path(), GH_FAILS);
   let failed = watch();
   fs::remove_file(&gh).unwrap();
   if phases[3]["phase"] != "watchFailed"
@@ -477,7 +523,7 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
     return Err("initial watch failure");
   }
   watch_retry(phases[4], mutant)?;
-  symlink("/bin/cat", gh).unwrap();
+  install_gh(dir.path(), GH_CAT);
   let poll = phases[5];
   let first = run_metadata(&json!({"source":"ci","main":true,"event":"workflow_dispatch","conclusion":poll["first"]}));
   let mut latest = first.clone();
