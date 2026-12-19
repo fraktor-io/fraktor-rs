@@ -192,6 +192,10 @@ pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(se
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::max_ticks(&self) -> u64	stored-value
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::new(max_ticks: u64) -> Option<Self>	scheduler-catch-up-budget
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::plan(budget: Option<Self>, behind: u64) -> (u64, bool)	scheduler-catch-up-budget
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> (u64, bool)	scheduler-catch-up-budget
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
@@ -2005,6 +2009,7 @@ pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_pool_dispatcher(m
 pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_router_dispatcher(mut self, dispatcher: &str) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::catch_up_tick_budget(&self) -> Option<CatchUpTickBudget>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::defaults() -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::error_on_tick_duration_verification_failed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::max_delay(&self) -> Duration	gap-actor-executor
@@ -2012,6 +2017,7 @@ pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::new(tick_duration
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::shutdown_timeout(&self) -> Duration	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::tick_duration(&self) -> Duration	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::ticks_per_wheel(&self) -> u32	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_catch_up_tick_budget(mut self, budget: CatchUpTickBudget) -> Self	scheduler-catch-up-budget
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_error_on_tick_duration_verification_failed(mut self, error: bool) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_shutdown_timeout(mut self, shutdown_timeout: Duration) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_ticks_per_wheel(mut self, ticks_per_wheel: u32) -> Self	gap-actor-executor
@@ -8302,6 +8308,7 @@ pub struct fraktor_actor_kernel::kernel::timing::timeout::Timeout	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket<C>	gap-actor-time
 pub struct fraktor_actor_kernel_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_kernel_domain::actor::Address	actor-address
+pub struct fraktor_actor_kernel_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
 pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle

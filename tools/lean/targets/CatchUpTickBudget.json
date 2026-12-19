@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/CatchUpTickBudget/*"
+  ],
+  "roots": [
+    "CatchUpTickBudget.Axioms"
+  ],
+  "axioms_file": "CatchUpTickBudget/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-actor-kernel-domain",
+    "start_from": "crate::actor::catch_up_tick_budget::CatchUpTickBudget::plan,crate::actor::catch_up_tick_budget::CatchUpTickBudget::new,crate::actor::catch_up_tick_budget::CatchUpTickBudget::turn",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "CatchUpTickBudget.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/CatchUpTickBudget/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/CatchUpTickBudget/Funs.lean"
+      }
+    ]
+  }
+}

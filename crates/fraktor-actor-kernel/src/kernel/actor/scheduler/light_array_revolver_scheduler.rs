@@ -20,8 +20,10 @@
 use alloc::boxed::Box;
 use alloc::collections::VecDeque;
 use alloc::string::String;
+use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
+use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
@@ -193,6 +195,7 @@ struct SchedulerInner {
   queue: LockCell<VecDeque<Arc<TaskHolder>>>,
   wheel: LockCell<WheelState>,
   clock_generation: AtomicU64,
+  catch_up_tick_budget: Option<CatchUpTickBudget>,
 }
 
 impl SchedulerInner {
@@ -218,6 +221,7 @@ impl SchedulerInner {
       stopped: AtomicBool::new(false),
       queue: LockCell::new(SpinLockFactory.new_lock(), "Scheduler::queue", VecDeque::new()),
       clock_generation: AtomicU64::new(0),
+      catch_up_tick_budget: settings.catch_up_tick_budget(),
       wheel: LockCell::new(
         SpinLockFactory.new_lock(),
         "Scheduler::wheel",
@@ -332,6 +336,21 @@ impl SchedulerInner {
     }
   }
 
+  /// Returns how many ticks the wheel is behind the clock (see
+  /// `WheelState::ticks_behind`).
+  fn ticks_behind(&self) -> u64 {
+    loop {
+      let generation = self.clock_generation.load(Ordering::Acquire);
+      let now_nanos = self.clock_nanos();
+      let behind = self.wheel.with(|wheel| {
+        (generation == self.clock_generation.load(Ordering::Relaxed)).then(|| wheel.ticks_behind(now_nanos))
+      });
+      if let Some(behind) = behind {
+        return behind;
+      }
+    }
+  }
+
   fn next_tick(&self, driver: TickDriver) -> TickOutcome {
     if self.is_closed() {
       return TickOutcome::Stopped;
@@ -371,6 +390,47 @@ impl SchedulerInner {
       }
     };
 
+    self.run_tasks(driver, tasks_to_run);
+
+    if self.is_closed() {
+      return TickOutcome::Stopped;
+    }
+
+    match sleep_nanos {
+      | Some(nanos) => TickOutcome::Sleep(Duration::from_nanos(nanos as u64)),
+      | None => TickOutcome::Advanced,
+    }
+  }
+
+  /// The step of `next_tick` that sleeps, without the step that advances:
+  /// once the wheel has caught up with the clock, takes the queue in and
+  /// runs the tasks due at once. A wheel behind the clock is left as it is.
+  fn take_in_queue(&self, driver: TickDriver) {
+    if self.is_closed() {
+      return;
+    }
+    let immediate = loop {
+      let generation = self.clock_generation.load(Ordering::Acquire);
+      let now_nanos = self.clock_nanos();
+      let taken = self.wheel.with(|wheel| {
+        if generation != self.clock_generation.load(Ordering::Relaxed) {
+          return None;
+        }
+        if wheel.sleep_time_nanos(now_nanos) > 0 {
+          Some(self.queue.with(|queue| wheel.ingest_queue(queue, now_nanos)))
+        } else {
+          Some(Vec::new())
+        }
+      });
+      if let Some(taken) = taken {
+        break taken;
+      }
+    };
+    self.run_tasks(driver, immediate);
+  }
+
+  /// Runs the tasks a step took out of the wheel, outside its lock.
+  fn run_tasks(&self, driver: TickDriver, tasks_to_run: Vec<Arc<TaskHolder>>) {
     let catch_failures = !matches!(driver, TickDriver::Manual) && !tasks_to_run.is_empty();
     let catcher = if catch_failures { self.failure_catcher() } else { None };
     for holder in tasks_to_run {
@@ -393,15 +453,6 @@ impl SchedulerInner {
           holder.execute_task();
         },
       }
-    }
-
-    if self.is_closed() {
-      return TickOutcome::Stopped;
-    }
-
-    match sleep_nanos {
-      | Some(nanos) => TickOutcome::Sleep(Duration::from_nanos(nanos as u64)),
-      | None => TickOutcome::Advanced,
     }
   }
 
@@ -786,6 +837,48 @@ impl LightArrayRevolverScheduler {
     }
     self.inner.skip_idle_ticks();
     while self.inner.has_scheduled() && self.next_tick() == TickOutcome::Advanced {}
+  }
+
+  /// Runs the due tasks of one drive turn of the system, stepping at most
+  /// the [`SchedulerSettings::catch_up_tick_budget`] ticks (#1710).
+  ///
+  /// [`CatchUpTickBudget::plan`] plans the ticks the turn steps. Without a budget
+  /// the turn then goes on as [`fire_due_tasks`](Self::fire_due_tasks) does,
+  /// through any tick the clock passed meanwhile and the step that sleeps,
+  /// as Pekko's loop does. With one, a turn that leaves nothing behind only
+  /// takes in the tasks scheduled since, so it never steps past the budget
+  /// even when the clock moves during it. [`is_catching_up`](Self::is_catching_up)
+  /// then tells the driver whether to run another turn.
+  pub(crate) fn fire_due_tasks_in_turn(&self) {
+    if !self.inner.has_scheduled() {
+      return;
+    }
+    self.inner.skip_idle_ticks();
+    let budget = self.inner.catch_up_tick_budget;
+    let (ticks, more_remains) = CatchUpTickBudget::plan(budget, self.inner.ticks_behind());
+    for _ in 0..ticks {
+      if !self.inner.has_scheduled() || self.next_tick() != TickOutcome::Advanced {
+        return;
+      }
+    }
+    if more_remains {
+      return;
+    }
+    match budget {
+      | None => while self.inner.has_scheduled() && self.next_tick() == TickOutcome::Advanced {},
+      | Some(_) => self.inner.take_in_queue(TickDriver::Manual),
+    }
+  }
+
+  /// Returns whether a budgeted turn left due work behind: the scheduler has
+  /// a catch-up budget, is open, holds a task, and its wheel is behind its
+  /// clock. Without a budget it is always `false`, so the driver of a system
+  /// without one behaves as before (#1710).
+  pub(crate) fn is_catching_up(&self) -> bool {
+    self.inner.catch_up_tick_budget.is_some()
+      && !self.is_closed()
+      && self.inner.has_scheduled()
+      && self.inner.ticks_behind() > 0
   }
 
   pub(crate) fn time_until_next_tick(&self) -> Option<Duration> {
