@@ -145,6 +145,43 @@ jobs:
 """
 
 
+class PrReadinessTriggers(unittest.TestCase):
+    def setUp(self):
+        directory = check_workflows.WORKFLOWS
+        self.signal_text = (directory / "pr-review-signal.yml").read_text(encoding="utf-8")
+        self.signal = yaml.safe_load(self.signal_text)
+        self.readiness = yaml.safe_load((directory / "pr-readiness.yml").read_text(encoding="utf-8"))
+
+    def test_no_workflow_uses_pull_request_target(self):
+        directory = check_workflows.WORKFLOWS
+        for path in sorted([*directory.glob("*.yml"), *directory.glob("*.yaml")]):
+            with self.subTest(workflow=path.name):
+                self.assertNotIn(
+                    "pull_request_target", check_workflows.triggers(yaml.safe_load(path.read_text(encoding="utf-8")))
+                )
+
+    def test_pr_and_review_events_only_signal(self):
+        signal = self.signal
+        self.assertEqual(
+            check_workflows.triggers(signal),
+            {
+                "pull_request": {
+                    "branches": ["main"],
+                    "types": ["opened", "reopened", "synchronize", "ready_for_review", "closed"],
+                },
+                "pull_request_review": {"types": ["submitted", "dismissed"]},
+                "pull_request_review_comment": {"types": ["created", "deleted"]},
+            },
+        )
+        self.assertEqual(signal["permissions"], {})
+        self.assertEqual(list(signal["jobs"]), ["signal"])
+        job = signal["jobs"]["signal"]
+        self.assertNotIn("permissions", job)
+        self.assertEqual(job["steps"], [{"run": 'echo "PR or review changed"'}])
+        self.assertNotIn("secrets", self.signal_text.lower())
+        self.assertIn("github.event.pull_request.number", signal["concurrency"]["group"])
+
+
 class WorkflowLintTests(unittest.TestCase):
     def test_job_permissions_cannot_replace_a_read_only_workflow_default(self):
         jobs = "jobs: {publish: {permissions: {contents: write}}}"
