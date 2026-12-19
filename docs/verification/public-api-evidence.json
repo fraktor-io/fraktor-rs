@@ -1147,6 +1147,12 @@
     ],
     "scope": "連続して全 routee が利用中で、正の処理件数を測れた観測だけを性能ログの候補にする。"
   },
+  "optimal-resizer-stop-exploring": {
+    "mbt": [
+      "optimal-resizer-stop-exploring"
+    ],
+    "scope": "DefaultOptimalSizeExploringResizer::defaults matches the Pekko constructor defaults and drives a real pool from the lower bound, through the action interval and an optimize clamped at the upper bound, to a downsize after the default underutilized window. set_stop_exploring stops exploration under a manual clock and a seeded performance log, and a later reset resumes it."
+  },
   "optimal-resizer-streak": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_clears_when_full",
@@ -1160,10 +1166,6 @@
       "optimal-size-exploring-resizer"
     ],
     "scope": "The configured resizer uses a manual clock and seeded performance samples for optimization and restores its previous record when the initial resize fails."
-  },
-  "optimal-resizer-test-inputs": {
-    "exclude": "pending-issue:#1472",
-    "reason": "The replay supplies explicit settings and never toggles exploration. Constructor defaults and set_stop_exploring still need coverage."
   },
   "optimal-resizer-time": {
     "lean": [
