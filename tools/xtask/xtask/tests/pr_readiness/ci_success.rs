@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 // Replays ci_success.qnt and ci_success_tag.qnt through the real `pr-readiness ci-success` (#1269).
 // Each step rebuilds the PR as the stubbed GitHub reports it: Draft state, Ready and force-push
-// times, review threads, the head's suites with their event and workflow file, the latest check runs
-// of each suite (the Main PR CI core jobs and the "CI Success tag #<PR>" job), and the status already
-// published. It reads the write. Each model leaves the other's workflows out, so the replay adds
-// them as passed runs on every head: Lean Verify and PR readiness tests to ci_success.qnt, Main PR CI
-// to ci_success_tag.qnt.
+// times, review threads, the head's suites with their event and workflow file, the latest check
+// runs of each suite (the Main PR CI core jobs and the "CI Success tag #<PR>" job), and the status
+// already published. It reads the write. Each model leaves the other's workflows out, so the replay
+// adds them as passed runs on every head: Lean Verify and PR readiness tests to ci_success.qnt,
+// Main PR CI to ci_success_tag.qnt.
 use std::{cell::RefCell, fs, rc::Rc};
 
 use quint_connect::{
@@ -91,7 +91,9 @@ impl Kind {
   /// The other model's workflows, as passed runs of this PR on every head.
   fn passed(self) -> Vec<Suite> {
     match self {
-      | Kind::Counting => vec![suite("Lean Verify", false, "success", "none"), suite("PR readiness tests", false, "success", "none")],
+      | Kind::Counting => {
+        vec![suite("Lean Verify", false, "success", "none"), suite("PR readiness tests", false, "success", "none")]
+      },
       | Kind::Tag => vec![suite("Main PR CI", false, "success", "passed")],
     }
   }
@@ -205,7 +207,8 @@ fn jobs(kind: &str) -> [&'static str; 5] {
   }
 }
 
-const CORE: [&str; 5] = ["Run CI / check-tests", "Run CI / check-lints", "Run CI / fast-gates", "Run CI / check", "Run CI / docs-check"];
+const CORE: [&str; 5] =
+  ["Run CI / check-tests", "Run CI / check-lints", "Run CI / fast-gates", "Run CI / check", "Run CI / docs-check"];
 
 /// The latest check runs of one suite: the core jobs of a Main PR CI run, and the tag job of any
 /// run once it has started.
@@ -253,7 +256,8 @@ fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (Str
         | _ => ("COMPLETED", json!("FAILURE")),
       };
       // A fresh Ready-time run shares the Ready event's second; a late Draft-time run follows the
-      // Ready-time runs; after a force-push, a stale run is newer than Ready but older than the push.
+      // Ready-time runs; after a force-push, a stale run is newer than Ready but older than the
+      // push.
       let at = match (s.fresh, s.late, s.wf) {
         | (false, ..) if cli.forced => "2026-12-18T12:00:07Z",
         | (false, ..) => STALE,
@@ -299,7 +303,8 @@ fn accepted_status(attempt: &str, accepted: &str) -> std::result::Result<Option<
   if accepted.lines().count() != 1 {
     return Err("expected one accepted write per head");
   }
-  let fields = accepted.strip_prefix(&format!("api repos/o/r/statuses/{} -f ", sha(1))).ok_or("wrong status destination")?;
+  let fields =
+    accepted.strip_prefix(&format!("api repos/o/r/statuses/{} -f ", sha(1))).ok_or("wrong status destination")?;
   let fields = fields.strip_prefix("context=CI Success -f state=").ok_or("wrong status context")?;
   let (status, rest) = fields.split_once(" -f description=").ok_or("missing description")?;
   let (description, _) = rest.split_once(" -f target_url=").ok_or("missing target URL")?;
@@ -308,13 +313,19 @@ fn accepted_status(attempt: &str, accepted: &str) -> std::result::Result<Option<
 
 #[test]
 fn checks_the_accepted_state_context_and_destination() {
-  let write = format!("api repos/o/r/statuses/{} -f context=CI Success -f state=pending -f description=waiting -f target_url=url\n", sha(1));
+  let write = format!(
+    "api repos/o/r/statuses/{} -f context=CI Success -f state=pending -f description=waiting -f target_url=url\n",
+    sha(1)
+  );
   let wrong_head = write.replace(&sha(1), &sha(2));
   let wrong_context = write.replace("CI Success", "CI Success extra");
   assert_eq!(accepted_status(&write, &write), Ok(Some(("pending".into(), "waiting".into()))));
   assert_eq!(accepted_status(&wrong_head, &wrong_head), Err("wrong status destination"));
   assert_eq!(accepted_status(&wrong_context, &wrong_context), Err("wrong status context"));
-  assert_eq!(accepted_status(&write, &write.replace("pending", "failure")), Err("accepted status differs from the attempted write"));
+  assert_eq!(
+    accepted_status(&write, &write.replace("pending", "failure")),
+    Err("accepted status differs from the attempted write")
+  );
   assert_eq!(accepted_status(&write, ""), Err("accepted status differs from the attempted write"));
   assert_eq!(accepted_status("", ""), Ok(None));
 }
@@ -352,7 +363,8 @@ impl Cli {
         world = world.into_iter().map(|s| Suite { fresh: true, tag: "mine", ..s }).collect()
       },
       | Some(Mutant::QueuedReportedGreen) => {
-        world = world.into_iter().map(|s| if s.fresh { Suite { state: "success", jobs: "passed", ..s } } else { s }).collect()
+        world =
+          world.into_iter().map(|s| if s.fresh { Suite { state: "success", jobs: "passed", ..s } } else { s }).collect()
       },
       | Some(Mutant::MainDone) => world = update(world, "Main PR CI", "success", "passed"),
       | Some(Mutant::PreviousHead) => world = self.suites.clone(),
@@ -591,7 +603,11 @@ fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant, e
   let err = run_test(driver, config).expect_err("mutant survived");
   assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on status: {err}");
   let state = StateView { phase, status: expected.into() };
-  assert_eq!(*observed.borrow(), (state, action), "{mutant:?} must produce {expected} at step {phase} ({action}) of {kind:?}");
+  assert_eq!(
+    *observed.borrow(),
+    (state, action),
+    "{mutant:?} must produce {expected} at step {phase} ({action}) of {kind:?}"
+  );
 }
 
 #[test]
