@@ -93,7 +93,8 @@ fn setup(root: &Path, op: &str, replacement: i64, only: Option<&str>) {
   );
 }
 
-fn invoke(root: &Path, op: &str) -> Output {
+fn invoke(root: &Path, state: &Value) -> Output {
+  let op = state["op"].as_str().unwrap();
   let mut cmd = Command::new(cli());
   cmd.current_dir(root).arg("quint-fixtures");
   match op {
@@ -103,13 +104,12 @@ fn invoke(root: &Path, op: &str) -> Output {
     | "write" | "edit" | "registration" => &mut cmd,
     | _ => panic!("unexpected action {op}"),
   };
-  if op == "corrupt" {
-    return cmd.output().unwrap();
-  }
+  let names = state["names"].as_array().unwrap();
   if op != "shard" {
-    cmd.arg("--shard=2/2");
+    let part = state["part"]["#bigint"].as_str().unwrap();
+    cmd.arg(format!("--shard={part}/2"));
   }
-  cmd.args(["two", "one"]).output().unwrap()
+  cmd.args(names.iter().map(|name| name.as_str().unwrap())).output().unwrap()
 }
 
 fn oracle(root: &Path, name: &str) -> Vec<Value> {
@@ -127,11 +127,16 @@ fn oracle(root: &Path, name: &str) -> Vec<Value> {
   trace["states"].as_array().unwrap().clone()
 }
 
-fn replay(replacement: i64) -> Result<(), (usize, String, String)> {
+fn evaluator_tree() -> tempfile::TempDir {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p| p.join("package.json").is_file()).unwrap();
   let dir = sample_tree();
+  std::os::unix::fs::symlink(repo.join("node_modules"), dir.path().join("node_modules")).unwrap();
+  dir
+}
+
+fn replay(replacement: i64) -> Result<(), (usize, String, String)> {
+  let dir = evaluator_tree();
   let root = dir.path();
-  std::os::unix::fs::symlink(repo.join("node_modules"), root.join("node_modules")).unwrap();
   for (index, state) in oracle(root, "lifecycleTest").iter().enumerate() {
     let op = state["op"].as_str().unwrap();
     setup(root, op, replacement, None);
@@ -141,7 +146,7 @@ fn replay(replacement: i64) -> Result<(), (usize, String, String)> {
       fs::write(root.join("one_traces.json"), &changed_positive).unwrap();
       fs::write(root.join("one_flip_traces.json"), &changed).unwrap();
     }
-    let result = invoke(root, op);
+    let result = invoke(root, state);
     let stderr = String::from_utf8_lossy(&result.stderr);
     let code = state["status"]["#bigint"].as_str().unwrap().parse::<i32>().unwrap();
     assert_eq!(result.status.code(), Some(code), "step {index} {op}: {stderr}");
@@ -154,11 +159,17 @@ fn replay(replacement: i64) -> Result<(), (usize, String, String)> {
       | _ => "",
     };
     assert!(stderr.contains(reason), "step {index} {op}: {stderr}");
+    if matches!(op, "write" | "check" | "corrupt") {
+      let stdout = String::from_utf8_lossy(&result.stdout);
+      let owners: Vec<_> =
+        stdout.lines().map(|line| line.strip_prefix("[fixture] ").unwrap().split_once(':').unwrap().0).collect();
+      assert_eq!(json!(owners), state["owners"], "step {index} {op}: {stdout}");
+    }
     if op == "corrupt" {
       assert!(
-        stderr.contains("one_traces.json differs from sample.qnt")
-          && !stderr.contains("two_traces.json"),
-        "step {index} {op} owners {}: {stderr}", state["owners"]
+        stderr.contains("one_traces.json differs from sample.qnt") && !stderr.contains("two_traces.json"),
+        "step {index} {op} owners {}: {stderr}",
+        state["owners"]
       );
     }
     if op == "inspect" {
@@ -185,6 +196,21 @@ fn replay(replacement: i64) -> Result<(), (usize, String, String)> {
 fn replay_fixture_commands() {
   assert_eq!(replay(-7), Ok(()));
   assert_eq!(partitions(false), Ok(()));
+}
+
+#[test]
+fn unsharded_check_reports_every_stale_or_missing_file() {
+  let dir = evaluator_tree();
+  let root = dir.path();
+  setup(root, "check", -7, None);
+  fs::write(root.join("one_traces.json"), expected(9007199254740992)).unwrap();
+  fs::write(root.join("one_flip_traces.json"), expected(-8)).unwrap();
+  let result = Command::new(cli()).current_dir(root).args(["quint-fixtures", "--check"]).output().unwrap();
+  let stderr = String::from_utf8_lossy(&result.stderr);
+  assert_eq!(result.status.code(), Some(1), "{stderr}");
+  for file in ["one_traces.json", "one_flip_traces.json", "two_traces.json"] {
+    assert!(stderr.contains(&format!("{file} differs from sample.qnt")), "{file}: {stderr}");
+  }
 }
 
 #[test]
@@ -331,7 +357,7 @@ fn reject_malformed_registration_and_shards() {
     json!({"generator":GENERATOR,"role":"negative","spec":"sample.qnt",
     "fixture":"one_flip_traces.json","fixtures":false}),
   );
-  let out = invoke(root, "inspect");
+  let out = Command::new(cli()).current_dir(root).args(["quint-fixtures", "--inspect"]).output().unwrap();
   assert_eq!(out.status.code(), Some(2), "mixed fixture keys");
   assert!(String::from_utf8_lossy(&out.stderr).contains("invalid fixture list"));
 }
