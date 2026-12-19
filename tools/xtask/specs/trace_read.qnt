@@ -15,7 +15,10 @@ module trace_read {
                           "cfgArm", "uncalledClosure", "statementClosure", "afterReturn", "afterPanic", "deadHelper",
                           "closureHelper", "deadRunTest", "fixtureIfFalse", "fixtureAfterReturn", "fixtureClosure",
                           "fixtureCfg", "cfgTry", "wildClosure", "parenClosure",
-                          "deadWrapper")
+                          "deadWrapper", "panicUnshadowed", "panicStdImport", "panicStdQualified",
+                          "panicShadowedStd", "cfgUnshadowed", "panicSiblingMacro", "panicChildMacro",
+                          "panicLateMacro", "panicBlockExited", "cfgSiblingMacro", "cfgDisabledPanicModule",
+                          "cfgDisabledPanicFn", "cfgDisabledPanicBlock", "cfgDisabledUseModule")
   // A runner name the test file defines or renames itself, so the call is not the support runner (#1329).
   pure val localRunners = Set("moduleRunner", "moduleRunTest", "moduleNamed", "renamedRunner", "staticRunner",
                               "nestedOther", "stubRunTest", "callbackShadow")
@@ -23,7 +26,12 @@ module trace_read {
   pure val liveTwins = Set("calledClosure", "passedClosure", "argumentClosure", "guardedReturn", "cfgTest",
                            "cfgNotAny", "ifTrue", "importedRunner", "beforeReturn", "fixtureCalled", "closureCaptured",
                            "cfgReturn", "tailClosure", "qualifiedNamed", "macroPatternClosure", "cfgDeadReturn",
-                           "wrapperRunner", "localRejected", "cfgAttrPanic", "manyClosures")
+                           "wrapperRunner", "localRejected", "cfgAttrPanic", "manyClosures",
+                           "panicShadowed", "panicShadowedBody", "panicImport", "panicUnresolved",
+                           "panicNestedBlock", "cfgShadowed", "cfgImport", "includeUnshadowed",
+                           "includeSiblingMacro", "cfgDisabledIncludeModule", "cfgEnabledPanicMacro")
+  // A built-in macro shadowed by a local definition or import must not credit a fixture read.
+  pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -44,7 +52,7 @@ module trace_read {
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
-                   .union(deadCode).union(localRunners).union(liveTwins).oneOf()
+                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -53,7 +61,7 @@ module trace_read {
     "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver")
-    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).contains(route)))
+    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -134,5 +142,26 @@ module trace_read {
     .then(inspect("wildClosure", true)).then(inspect("parenClosure", true))
     .then(inspect("localRejected", true)).then(inspect("cfgAttrPanic", true)).then(inspect("manyClosures", true))
     .then(inspect("deadWrapper", true))
+    .expect(invariant and not(accepted))
+
+  run macroTest = init
+    .then(inspect("panicShadowed", true)).then(inspect("panicShadowedBody", true))
+    .then(inspect("panicImport", true)).then(inspect("panicUnshadowed", true))
+    .then(inspect("panicStdImport", true))
+    .then(inspect("cfgShadowed", true)).then(inspect("cfgImport", true))
+    .then(inspect("cfgUnshadowed", true))
+    .then(inspect("includeUnshadowed", true)).then(inspect("includeShadowed", true))
+    .then(inspect("includeImport", true))
+    .then(inspect("panicUnresolved", true))
+    .then(inspect("panicStdQualified", true)).then(inspect("panicShadowedStd", true))
+    .then(inspect("panicSiblingMacro", true)).then(inspect("panicChildMacro", true))
+    .then(inspect("panicLateMacro", true)).then(inspect("panicBlockExited", true))
+    .then(inspect("panicNestedBlock", true))
+    .then(inspect("cfgSiblingMacro", true))
+    .then(inspect("includeSiblingMacro", true))
+    .then(inspect("cfgDisabledPanicModule", true))
+    .then(inspect("cfgDisabledIncludeModule", true))
+    .then(inspect("cfgDisabledPanicFn", true)).then(inspect("cfgDisabledPanicBlock", true))
+    .then(inspect("cfgEnabledPanicMacro", true)).then(inspect("cfgDisabledUseModule", true))
     .expect(invariant and not(accepted))
 }

@@ -12,6 +12,7 @@
     "tools/xtask/trace-read-domain/src/condition.rs",
     "tools/xtask/trace-read-domain/src/closure_site.rs",
     "tools/xtask/trace-read-domain/src/callee.rs",
+    "tools/xtask/trace-read-domain/src/macro_binding.rs",
     "tools/xtask/xtask/src/trace_read/runner.rs",
     "tools/xtask/xtask/src/trace_read/reach.rs",
     "tools/xtask/xtask/src/trace_read.rs"

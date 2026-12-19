@@ -2,7 +2,9 @@
 //! Read what the syntax alone says about whether code runs: `cfg` predicates, literal
 //! conditions and statements after a diverging one (#1329).
 use syn::{punctuated::Punctuated, Attribute, Expr, ExprLit, Item, Lit, Macro, Meta, Stmt, Token};
-use trace_read_domain::{cfg_all, cfg_any, cfg_not, statement_runs, Condition};
+use trace_read_domain::{builtin_macro, cfg_all, cfg_any, cfg_not, statement_runs, Condition};
+
+use super::Macros;
 
 const DIVERGING_MACROS: [&str; 4] = ["panic", "unreachable", "todo", "unimplemented"];
 
@@ -119,22 +121,23 @@ pub(super) fn statement_cfg(stmt: &Stmt) -> Condition {
   }
 }
 
-fn diverging_macro(mac: &Macro) -> bool {
-  mac.path.segments.last().is_some_and(|s| DIVERGING_MACROS.iter().any(|name| s.ident == name))
+fn diverging_macro(mac: &Macro, macros: &Macros) -> bool {
+  mac.path.segments.last().is_some_and(|segment| DIVERGING_MACROS.iter().any(|name| segment.ident == *name))
+    && builtin_macro(macros.binding(&mac.path))
 }
 
 /// A statement that never completes, so its block's later statements never run.
-pub(super) fn diverges(stmt: &Stmt) -> bool {
+pub(super) fn diverges(stmt: &Stmt, macros: &Macros) -> bool {
   match stmt {
     | Stmt::Expr(Expr::Return(_) | Expr::Break(_) | Expr::Continue(_), _) => true,
-    | Stmt::Expr(Expr::Macro(mac), _) => diverging_macro(&mac.mac),
-    | Stmt::Macro(mac) => diverging_macro(&mac.mac),
+    | Stmt::Expr(Expr::Macro(mac), _) => diverging_macro(&mac.mac, macros),
+    | Stmt::Macro(mac) => diverging_macro(&mac.mac, macros),
     | _ => false,
   }
 }
 
 /// A literal `true` or `false`, or `cfg!(..)`, decides an `if` or `while` before it runs.
-pub(super) fn condition(expr: &Expr) -> Condition {
+pub(super) fn condition(expr: &Expr, macros: &Macros) -> Condition {
   match expr {
     | Expr::Lit(ExprLit { lit: Lit::Bool(value), .. }) => {
       if value.value {
@@ -143,8 +146,10 @@ pub(super) fn condition(expr: &Expr) -> Condition {
         Condition::Never
       }
     },
-    | Expr::Macro(mac) if mac.mac.path.is_ident("cfg") => cfg_tokens(&mac.mac.tokens),
-    | Expr::Paren(inner) => condition(&inner.expr),
+    | Expr::Macro(mac) if mac.mac.path.is_ident("cfg") && builtin_macro(macros.binding(&mac.mac.path)) => {
+      cfg_tokens(&mac.mac.tokens)
+    },
+    | Expr::Paren(inner) => condition(&inner.expr, macros),
     | _ => Condition::Unknown,
   }
 }
