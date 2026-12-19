@@ -33,6 +33,9 @@ module trace_read {
   // A built-in macro shadowed by a local definition or import must not credit a fixture read.
   pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
+  // An owned copy of the spec string names the same spec as the string itself (#1426).
+  pure val ownedConversions = Set("owned", "ownedImported")
+
   pure val importedLive = Set("importedConfig", "importedErr", "importedHelper", "activeArgument", "liveAfterIf",
                              "andRightRuns", "orRightRuns", "trueMatchGuard", "matchLiveArm", "matchOpenArm",
                              "selfGroupAbsolute", "armCfgRemovedFirst", "armGuardedWild", "armNoneThenWild",
@@ -54,7 +57,7 @@ module trace_read {
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
     r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r) or
-    importedLive.contains(r)
+    ownedConversions.contains(r) or importedLive.contains(r)
 
   action inspect(r: str, matches: bool): bool = all {
     route' = r,
@@ -70,7 +73,7 @@ module trace_read {
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
                    .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).union(importedLive)
-                   .union(importedBroken).oneOf()
+                   .union(importedBroken).union(ownedConversions).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -228,5 +231,10 @@ module trace_read {
     .then(inspect("globSibling", true)).then(inspect("globSpec", true)).then(inspect("globRunner", true))
     .then(inspect("macroGlobSibling", true)).then(inspect("stdMacroStatement", true)).then(inspect("macroGlob", true))
     .then(inspect("cfgMatchLive", true)).then(inspect("cfgMatchSkipped", true))
+    .expect(invariant and not(accepted))
+
+  run ownedTest = init
+    .then(inspect("owned", true)).then(inspect("owned", false))
+    .then(inspect("ownedImported", true)).then(inspect("ownedImported", false))
     .expect(invariant and not(accepted))
 }
