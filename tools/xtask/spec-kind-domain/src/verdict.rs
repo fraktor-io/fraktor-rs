@@ -12,4 +12,7 @@ pub enum Verdict {
   /// A `boundary` or `impl` spec has an external replay through public API, which proves
   /// `interface`.
   KindUnderstated,
+  /// The `impl` spec of a contract pair observes, asserts or compares no state variable its
+  /// contract does not.
+  PairUndistinguished,
 }

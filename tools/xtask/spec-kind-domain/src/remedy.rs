@@ -10,4 +10,6 @@ pub enum Remedy {
   DeclareKind,
   /// Declare the kind the replays prove, `interface`.
   DeclareInterface,
+  /// Keep the mechanism's own state in the `impl` spec and its replay, out of the contract.
+  SeparateObservations,
 }
