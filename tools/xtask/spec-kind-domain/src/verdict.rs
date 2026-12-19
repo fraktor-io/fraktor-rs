@@ -12,4 +12,7 @@ pub enum Verdict {
   /// A `boundary` or `impl` spec has an external replay through public API, which proves
   /// `interface`.
   KindUnderstated,
+  /// A package declares the test-support role and is published, is a normal or build dependency
+  /// of some package, or depends on a library crate under `crates/`.
+  TestSupportMisdeclared,
 }

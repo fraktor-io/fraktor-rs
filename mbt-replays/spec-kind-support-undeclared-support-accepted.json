@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/spec_kind_support.qnt",
+  "source": "tools/xtask/tests/spec_kind_support_mbt.rs",
+  "layer": "domain",
+  "target_crate": "spec-kind-domain",
+  "target_files": [
+    "tools/xtask/spec-kind-domain/src/lib.rs",
+    "tools/xtask/xtask/src/spec_kind.rs",
+    "tools/xtask/xtask/src/spec_kind/support.rs"
+  ],
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "spec_kind_support_mbt",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/spec_kind_support_traces.json",
+  "generator": "tools/xtask/examples/spec_kind_support_trace.rs",
+  "role": "negative",
+  "negative_controls": [],
+  "test": "undeclared_support_accepted"
+}

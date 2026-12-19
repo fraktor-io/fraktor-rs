@@ -33,6 +33,8 @@ Every library crate sets `publish = false` until the first release. Until then, 
 
 The command derives this from `cargo metadata --no-deps` for the root workspace, and from every other `Cargo.toml` in the repository (the `tools/` workspaces) for the crate names a replay may import. No configuration file lists crates. A package is a library crate when its manifest is `crates/<name>/Cargo.toml`, it is in the root workspace, and it has a library target. Every other package is another package.
 
+A replay is judged by the library crates it drives, so a test-support crate it uses does not count. A package is a test-support crate when its manifest declares `[package.metadata.fraktor] role = "test-support"` and three facts hold: it is `publish = false`, every package that depends on it does so as a dev-dependency only (no `[dependencies]` or `[build-dependencies]` entry, `[target.*]` ones and renamed ones included), and it depends on no library crate under `crates/` in any dependency table. A declaration whose facts do not hold is reported as `TEST_SUPPORT_MISDECLARED` on its manifest, naming each fact that fails, and the package counts as any other package. A package used without the declaration counts as any other package too. Any other `role` value is `SPEC_KIND_INPUT`. The role is a fact of the package's own manifest, not a list in the command.
+
 For an external replay, `rustc` already rejects any item that is not `pub` and reachable. So for such a replay the command checks which package each named item belongs to, and whether it names an item of a library crate it names that rustdoc hides (`#[doc(hidden)]`) or the `test-support` feature gates (a `#[cfg(...)]` that needs `feature = "test-support"`). Such an item is not public API, so a replay that names one is white-box even from an external test crate, and counts as in-crate. The hidden items are:
 
 - Modules and module-level items, named as a path segment or in a `use` tree. A module's items are reached through its name.
@@ -64,6 +66,7 @@ The command reads the positive replays of `mbt-replays/*.json`.
 | `INTERFACE_REPLAY_OFF_SURFACE` | An `interface` spec with an external replay that names a tool or the examples package. The line ends with `names <package>`. |
 | `KIND_UNDERSTATED` | A `boundary` or `impl` spec with an external replay that names library crates only and no hidden item, which proves `interface`. The fix is the `interface` header; the replays then have to earn it. |
 | `KIND_UNDECLARED` | A spec without a `// spec-kind:` line before its first `module` line. |
+| `TEST_SUPPORT_MISDECLARED` | A package that declares the test-support role (section 2) but is published, is a normal or build dependency of a package, or depends on a library crate under `crates/`. Reported on its manifest. |
 | `SPEC_KIND_INPUT` | An input the command cannot read: an unknown kind, two header lines, an unreadable registry, replay source or manifest, a library source `syn` cannot parse, or a failed `cargo metadata`. |
 
 Each finding is printed on stderr as `[CODE] <path>: <detail>`, followed by one `  fix: <hint>` line. The command exits 1 when it prints a finding and 0 otherwise. No hint offers a weaker kind as a way out: a weaker header that hides an in-crate replay is the exception list this command exists to forbid. A `boundary` or `impl` spec admits every replay that does not prove `interface`. The reach of in-crate replays (#1195) and the other rules of #1190 come in later steps.
@@ -112,10 +115,11 @@ The header is the line after a first SPDX or editor-mode line, otherwise the fir
 
 | Part | Verified by |
 |---|---|
-| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
+| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `support_verdict`, `support_class`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
 | Reading the header lines of `.qnt` files, and walking `crates/*/specs` and `tools/*/specs` | Tested only: the replay, `spec_kind_reads_headers_and_kinds`, `spec_kind_reads_tools_specs_and_rejects_bad_inputs` |
 | Reading `mbt-replays/` (positive registrations only), `cargo metadata` and the other manifests | Tested only: the replay (a tool in its own workspace), `spec_kind_names_a_tool_outside_the_root_workspace`, `spec_kind_skips_negative_registrations` |
 | The crate names a replay's files root a path at, and the module files it follows | Tested only: the replay (a non-library package arrives only by `use`), `spec_kind_names_every_path_root_form`, `spec_kind_ignores_comments_strings_and_nested_segments`, `spec_kind_reads_helper_modules` |
+| The test-support declaration, its three facts and the dependency tables (section 2) | Tested only: the support replay, `spec_kind_names_every_failing_support_fact`, `spec_kind_reads_every_dependency_form`, `spec_kind_rejects_an_unknown_role` |
 | The host | Tested only: the replay writes in-crate sources directly in `src/`, two directories down and in `src/tests/`; `spec_kind_rejects_a_path_include_of_src`, `spec_kind_rejects_a_source_the_library_includes`, `spec_kind_rejects_hidden_and_test_support_items`, `spec_kind_admits_ambiguous_methods_and_negated_cfgs` |
 
 Every decision taken on the facts the readers yield is in the domain crate and proved. The readers are adaptor code, which is exemption category 3 of [the Lean guide](../guides/lean-aeneas.md#changes-exempt-from-lean-verification). The command does not call the `quint` CLI, because the fast gates do not install it.
@@ -130,6 +134,9 @@ A `target_crate` the command does not recognise counts as another package. A cra
 | `library_crate_public` | `package_surface` maps a library crate to `Public` and another package to `Internal` | `surface` |
 | `replay_surface_spec`, `one_internal_item_denies_interface` | The surface is `Internal` exactly when one item is, and one such item rejects an external interface replay | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | A spec passes the header check exactly when it declares a kind | `everySpecDeclared` |
+| `test_support_not_counted` | `package_surface` maps a test-support crate to `Public`: it does not count | `supportNotCounted` (`spec_kind_support.qnt`) |
+| `support_verdict_iff` | A declaration is `Allowed` exactly when all three facts hold | `misdeclaredReported` (`spec_kind_support.qnt`) |
+| `undeclared_support_counts`, `misdeclared_support_counts` | Without the declaration, or with one whose facts fail, the package is another package | `supportNotCounted` (`spec_kind_support.qnt`) |
 | `hint_total` | `Allowed` has no hint, and every rejection has one | every code has a `fix:` line |
 
 ## 5. Quint model and replay
@@ -159,3 +166,17 @@ The traces are generated by `tools/xtask/examples/spec_kind_trace.rs`, which run
 | `understated_accepted` | A `boundary` or `impl` spec admits a replay that proves `interface` | `understatedTest[1]`: `KIND_UNDERSTATED crates/lib-a/specs/a.qnt` |
 
 Bounds: three spec paths, four packages (two library crates, the examples, a tool), both hosts and all three kinds. A replay names `lib-a` plus at most one other package, which keeps Apalache within budget: a set of packages per replay took over 110 s at 4 steps. `quint-verify/spec_kind.json` sets 6 steps (8 in a full run). Measured locally on a shared machine with the understated rule: Apalache takes 10 s at 6 steps and 50 s at 8 steps (the full run has a 120 s timeout), and `quint run` with 5,000 samples of 10 steps finds no violation.
+
+### 5.1 Test-support crates
+
+`tools/xtask/specs/spec_kind_support.qnt` is a separate module with its own `quint-verify/` registration, so that `spec_kind.qnt` keeps its Apalache budget. It holds the `interface` spec `a.qnt`, replayed from an external test crate through `lib-b`, and the package `demo-support`. `facts` holds what is true of `demo-support`: `declared`, `published`, `normal` (a normal dependency of `lib-b`; a dev-dependency otherwise), `product` (it depends on `lib-a`) and `used` (the replay uses it). `turnOn` and `turnOff` change one fact. The invariants `misdeclaredReported` and `supportNotCounted` are written from the facts, not from the model's `holds` and `counts`.
+
+`tools/xtask/tests/spec_kind_support_mbt.rs` writes each state as a repository (`tools/demo-support` in the root workspace) and compares the real report with the model's at every step. `tools/xtask/examples/spec_kind_support_trace.rs` generates the traces:
+
+| Negative control | Mutant of the model | First divergence |
+|---|---|---|
+| `normal_dependency_accepted` | A declared crate that is a normal dependency holds | `supportTest[3]`: `INTERFACE_REPLAY_OFF_SURFACE crates/lib-a/specs/a.qnt` and `TEST_SUPPORT_MISDECLARED tools/demo-support/Cargo.toml` |
+| `published_accepted` | A declared crate that is published holds | `supportTest[5]`: the same two entries |
+| `undeclared_support_accepted` | A crate used without the declaration does not count | `supportTest[1]`: `INTERFACE_REPLAY_OFF_SURFACE crates/lib-a/specs/a.qnt` |
+
+Bounds: one spec, one support crate and five facts, so every combination is reached within 5 steps. `quint-verify/spec_kind_support.json` sets 8 steps (10 in a full run). Measured locally on a shared machine: Apalache takes 5 s at 8 steps and 10 s at 10 steps, each of the three mutants fails at 8 steps, and `quint run` with 20,000 samples of 10 steps finds no violation.
