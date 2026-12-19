@@ -20,7 +20,7 @@ As part of T1, we added methods to the typed `ActorContext<T>` so a behavior cou
 
 ## 1. Type erasure
 
-A behavior receives its context as `&mut dyn ActorContext<T>` (see `interpret_message` in `behavior_value.rs` and `ExtensibleBehavior::receive`). Adding `fn spawn<U>(..) -> ActorRef<U>` to the trait would break object safety.
+A behavior receives its context as `&mut dyn ActorContext<T>` (see `interpret_message` in `behavior.rs` and `ExtensibleBehavior::receive`). Adding `fn spawn<U>(..) -> ActorRef<U>` to the trait would break object safety.
 
 The trait methods erase the child's message type.
 
