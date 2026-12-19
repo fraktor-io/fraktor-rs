@@ -4136,6 +4136,8 @@
     "quint": [
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidStateFollowsPeerAndQuarantine",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessStatusIsHarmless",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedPredicateFollowsQuarantine",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessPredicateFollowsHarmless",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",
