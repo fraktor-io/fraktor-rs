@@ -43,7 +43,7 @@ impl<T: Clone + Send + Sync + 'static> ConsumerController<T> {
     assert!(size > 0, "delivery requires a positive window");
     Behaviors::setup(move |ctx| {
       let confirm_to = ctx.message_adapter(|_: Confirmed| Self(ConsumerCommand::Confirm));
-      Consumer::new(size, confirm_to).behavior()
+      Consumer::new(size, confirm_to, ctx.self_ref()).behavior()
     })
   }
 

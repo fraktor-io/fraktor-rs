@@ -33,6 +33,7 @@ pub(super) struct Producer<T> {
   consumer: Option<ActorRef<ConsumerController<T>>>,
   send_to: ActorRef<T>,
   sent: u64,
+  first_seq_nr: u64,
   window: DeliveryWindow,
   unconfirmed: VecDeque<(u64, T)>,
 }
@@ -45,6 +46,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
       consumer: None,
       send_to,
       sent: 0,
+      first_seq_nr: 1,
       window: DeliveryWindow::INITIAL,
       unconfirmed: VecDeque::new(),
     }
@@ -65,13 +67,19 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           let replacing = state.consumer.is_some();
           state.consumer = Some(consumer);
           if replacing {
+            state.first_seq_nr = state.unconfirmed.front().map_or(state.sent + 1, |(seq_nr, _)| *seq_nr);
             state.resend_unconfirmed();
           } else {
             state.request_next();
           }
         },
         | ProducerCommand::Send(message) => state.send(message),
-        | ProducerCommand::Request(window) => {
+        | ProducerCommand::Request { consumer, window } => {
+          // Pekko keeps the highest request from any sender, but this consumer drops
+          // sequences beyond its own window, so a replaced consumer must not set demand.
+          if state.consumer.as_ref() != Some(&consumer) {
+            return Behaviors::same();
+          }
           let exhausted = state.window.next(state.sent).is_none();
           state.window = state.window.apply_request(window);
           state.trim_confirmed();
@@ -103,7 +111,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         producer_id: self.id.clone(),
         seq_nr,
         message,
-        first: seq_nr == 1,
+        first: seq_nr == self.first_seq_nr,
       }));
       self.request_next();
     }
@@ -113,12 +121,12 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     let Some(consumer) = &self.consumer else {
       return;
     };
-    for (index, (seq_nr, message)) in self.unconfirmed.iter().enumerate() {
+    for (seq_nr, message) in &self.unconfirmed {
       consumer.tell(ConsumerController(ConsumerCommand::Sequenced {
         producer_id: self.id.clone(),
         seq_nr: *seq_nr,
         message: message.clone(),
-        first: index == 0,
+        first: *seq_nr == self.first_seq_nr,
       }));
     }
   }

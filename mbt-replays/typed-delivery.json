@@ -11,7 +11,9 @@
   "role": "positive",
   "negative_controls": [
     "typed-delivery-skip",
-    "typed-delivery-restart"
+    "typed-delivery-restart",
+    "typed-delivery-idle-restart",
+    "typed-delivery-stale-request"
   ],
   "test": "delivery_matches_quint",
   "target_files": [

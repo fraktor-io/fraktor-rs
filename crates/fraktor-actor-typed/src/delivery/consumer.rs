@@ -30,6 +30,7 @@ use crate::{
 pub(super) struct Consumer<T> {
   size: u32,
   confirm_to: ActorRef<Confirmed>,
+  controller: ActorRef<ConsumerController<T>>,
   producer: Option<ActorRef<ProducerController<T>>>,
   destination: Option<ActorRef<Delivery<T>>>,
   window: DeliveryWindow,
@@ -39,10 +40,15 @@ pub(super) struct Consumer<T> {
 }
 
 impl<T: Clone + Send + Sync + 'static> Consumer<T> {
-  pub(super) const fn new(size: u32, confirm_to: ActorRef<Confirmed>) -> Self {
+  pub(super) const fn new(
+    size: u32,
+    confirm_to: ActorRef<Confirmed>,
+    controller: ActorRef<ConsumerController<T>>,
+  ) -> Self {
     Self {
       size,
       confirm_to,
+      controller,
       producer: None,
       destination: None,
       window: DeliveryWindow::open(size),
@@ -61,11 +67,11 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
           | ConsumerCommand::Start(destination) if state.destination.is_none() => {
             ctx.watch(&destination);
             state.destination = Some(destination);
-            state.register(ctx.self_ref());
+            state.register();
           },
           | ConsumerCommand::Register(producer) if state.producer.is_none() => {
             state.producer = Some(producer);
-            state.register(ctx.self_ref());
+            state.register();
           },
           | ConsumerCommand::Sequenced { producer_id, seq_nr, message, first } => {
             if first {
@@ -99,15 +105,16 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     )
   }
 
-  fn register(&self, controller: ActorRef<ConsumerController<T>>) {
+  fn register(&self) {
     if let (Some(producer), Some(_)) = (&self.producer, &self.destination) {
-      producer.tell(ProducerController(ProducerCommand::Register(controller)));
+      producer.tell(ProducerController(ProducerCommand::Register(self.controller.clone())));
     }
   }
 
   fn advertise(&self) {
     if let Some(producer) = &self.producer {
-      producer.tell(ProducerController(ProducerCommand::Request(self.window)));
+      producer
+        .tell(ProducerController(ProducerCommand::Request { consumer: self.controller.clone(), window: self.window }));
     }
   }
 
