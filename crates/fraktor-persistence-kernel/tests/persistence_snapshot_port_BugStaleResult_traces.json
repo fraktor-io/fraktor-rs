@@ -1,0 +1,3 @@
+{
+"restartTest":[{"action":"init","request":"init","rows":{"early":true,"late":true,"saved":false},"result":"idle","accepted":false},{"action":"timeout","request":"timeout","rows":{"early":true,"late":true,"saved":false},"result":"interrupted","accepted":false},{"action":"restart","request":"restart","rows":{"early":true,"late":true,"saved":false},"result":"missing","accepted":true}]
+}

@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
     JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
   },
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
-  registry::ErasedJournal,
+  registry::{ErasedJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortCompletion,
 };
@@ -90,17 +90,22 @@ impl JournalPort for StubPlugins {
 }
 
 impl SnapshotStorePort for StubPlugins {
-  fn load_snapshot(&self, _: &str, _: SnapshotSelection, cb: Pc<Result<Option<SnapshotRecord>, SnapshotError>>) {
-    cb.complete(Ok(None));
+  type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
+  type SaveFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
+
+  fn load_snapshot<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::LoadFuture<'a> {
+    ready(Ok(None))
   }
-  fn save_snapshot(&self, _: SnapshotRecord, cb: Pc<Result<(), SnapshotError>>) {
-    cb.complete(Ok(()));
+  fn save_snapshot(&mut self, _: SnapshotRecord) -> Self::SaveFuture<'_> {
+    ready(Ok(()))
   }
-  fn delete_snapshot(&self, _: &str, _: u64, _: Option<u64>, cb: Pc<Result<(), SnapshotError>>) {
-    cb.complete(Ok(()));
+  fn delete_snapshot<'a>(&'a mut self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
+    ready(Ok(()))
   }
-  fn delete_snapshots(&self, _: &str, _: SnapshotSelection, cb: Pc<Result<(), SnapshotError>>) {
-    cb.complete(Ok(()));
+  fn delete_snapshots<'a>(&'a mut self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+    ready(Ok(()))
   }
 }
 
@@ -162,6 +167,26 @@ impl JournalPort for Offline {
   }
 }
 
+impl SnapshotStorePort for Offline {
+  type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
+  type SaveFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
+
+  fn load_snapshot<'a>(&'a self, _: &'a str, _: SnapshotSelection) -> Self::LoadFuture<'a> {
+    ready(Err(SnapshotError::Unavailable("offline".into())))
+  }
+  fn save_snapshot(&mut self, _: SnapshotRecord) -> Self::SaveFuture<'_> {
+    ready(Err(SnapshotError::Unavailable("offline".into())))
+  }
+  fn delete_snapshot<'a>(&'a mut self, _: &'a str, _: u64, _: Option<u64>) -> Self::DeleteFuture<'a> {
+    ready(Err(SnapshotError::Unavailable("offline".into())))
+  }
+  fn delete_snapshots<'a>(&'a mut self, _: &'a str, _: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+    ready(Err(SnapshotError::Unavailable("offline".into())))
+  }
+}
+
 struct StubRegistry(PersistencePluginId, StubPlugins, Offline);
 
 impl PersistencePluginRegistry for StubRegistry {
@@ -171,8 +196,14 @@ impl PersistencePluginRegistry for StubRegistry {
     }
     (id == &self.0).then_some(&mut self.1)
   }
-  fn snapshot_store(&self, id: &PersistencePluginId) -> Option<&dyn SnapshotStorePort> {
-    (id == &self.0).then_some(&self.1)
+  fn snapshot_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+    if id.as_str() == "offline" {
+      return Some(&mut self.2);
+    }
+    (id == &self.0).then_some(&mut self.1)
+  }
+  fn default_snapshot_store_id(&self) -> Option<&PersistencePluginId> {
+    Some(&self.0)
   }
   fn durable_state_store(&self, id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort> {
     (id == &self.0).then_some(&self.1)
@@ -212,7 +243,6 @@ fn plugin_id_trims_preserves_case_and_validates() {
 #[test]
 fn registry_selects_journals_and_preserves_partial_failures() {
   assert_send_sync_static::<dyn ErasedJournal>();
-  assert_send_sync_static::<dyn SnapshotStorePort>();
   assert_send_sync_static::<dyn DurableStateStorePort>();
   assert_send_sync_static::<dyn ReadJournalPort>();
   assert_send_sync_static::<dyn PersistencePluginRegistry>();
@@ -251,17 +281,44 @@ fn registry_selects_journals_and_preserves_partial_failures() {
 }
 
 #[test]
+fn registry_returns_a_store_that_allows_shared_loads() {
+  assert_send_sync_static::<dyn ErasedSnapshotStore>();
+  let id = PersistencePluginId::new("snapshots").unwrap();
+  let mut reg = StubRegistry(id.clone(), StubPlugins, Offline);
+  assert_eq!(reg.default_snapshot_store_id(), Some(&id));
+  assert!(reg.snapshot_store(&PersistencePluginId::new("missing").unwrap()).is_none());
+  let key = String::from("p-1");
+  let offline = reg.snapshot_store(&PersistencePluginId::new("offline").unwrap()).unwrap();
+  let failure = SnapshotError::Unavailable("offline".into());
+  assert_eq!(immediate(offline.load_snapshot_erased(&key, SnapshotSelection::latest())), Err(failure.clone()));
+  let row = SnapshotRecord {
+    persistence_id: key.clone(),
+    sequence_nr: 1,
+    timestamp_millis: 2,
+    payload: vec![3],
+    serializer_id: 4,
+    manifest: String::new(),
+  };
+  assert_eq!(immediate(offline.save_snapshot_erased(row)), Err(failure.clone()));
+  assert_eq!(immediate(offline.delete_snapshot_erased(&key, 1, Some(2))), Err(failure.clone()));
+  assert_eq!(immediate(offline.delete_snapshots_erased(&key, SnapshotSelection::latest())), Err(failure));
+  let store: &dyn ErasedSnapshotStore = reg.snapshot_store(&id).unwrap();
+  let first = store.load_snapshot_erased(&key, SnapshotSelection::latest());
+  let second = store.load_snapshot_erased(&key, SnapshotSelection::none());
+  assert_eq!(immediate(second), Ok(None));
+  assert_eq!(immediate(first), Ok(None));
+}
+
+#[test]
 fn other_plugins_complete_through_callbacks() {
   let id = PersistencePluginId::new("fraktor.persistence.inmem").unwrap();
   let reg = StubRegistry(id.clone(), StubPlugins, Offline);
-  let (s_slot, s_cb) = capture();
-  assert_eq!(format!("{s_cb:?}"), "PortCompletion(..)");
-  reg.snapshot_store(&id).expect("snap").load_snapshot("p-1", SnapshotSelection::latest(), s_cb);
   let (g_slot, g_cb) = capture();
+  assert_eq!(format!("{g_cb:?}"), "PortCompletion(..)");
   reg.durable_state_store(&id).expect("durable").get_object("p-1", g_cb);
   let (q_slot, q_cb) = capture();
   reg.read_journal(&id).expect("read").durable_state_changes("orders", &ReadJournalOffset::NoOffset, 10, q_cb);
-  assert!(s_slot.lock().expect("lock").take().expect("done").expect("ok").is_none());
+
   assert_eq!(g_slot.lock().expect("lock").take().expect("done").expect("ok"), (None, 2));
   assert!(q_slot.lock().expect("lock").take().expect("done").expect("ok").is_empty());
 }
