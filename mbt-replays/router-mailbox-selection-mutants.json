@@ -10,6 +10,6 @@
   "job": "kernel-no-std",
   "step": "kernel unit tests with the blocking waits (#950)",
   "fixture": "crates/fraktor-actor/tests/fixtures/router_mailbox_selection.json",
-  "generator": "scripts/mailbox_selection_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "test": "kernel_crate::kernel::executor::executor_value::tests::router_mailbox_selection_mbt_test::router_mailboxes_reject_the_quint_counterexamples"
 }

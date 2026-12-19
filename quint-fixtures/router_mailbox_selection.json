@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-actor/specs/router_mailbox_selection.qnt",
+  "out": "crates/fraktor-actor/tests/fixtures/router_mailbox_selection.json",
+  "simulation": {
+    "seed": "0x837",
+    "keys": [
+      "input",
+      "observed",
+      "growth"
+    ],
+    "counterexamples": [
+      "withoutHeadMailbox",
+      "withoutHeadCheck",
+      "withoutRouteeDispatcherCheck",
+      "withoutRouteeActorCheck",
+      "withRefusedRouteeDropped",
+      "withGrowthRefusalIgnored",
+      "withRefusedRouteeQueueUnwound"
+    ]
+  }
+}
