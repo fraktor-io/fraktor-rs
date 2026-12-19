@@ -6,6 +6,7 @@
   "target_files": [
     "tools/xtask/spec-kind-domain/src/lib.rs",
     "tools/xtask/xtask/src/spec_kind.rs",
+    "tools/xtask/xtask/src/spec_kind/pair.rs",
     "tools/xtask/xtask/src/spec_kind/source.rs"
   ],
   "mode": "fixture",
@@ -20,7 +21,8 @@
     "spec-kind-interface-accepts-in-crate",
     "spec-kind-interface-accepts-non-library",
     "spec-kind-undeclared-accepted",
-    "spec-kind-understated-accepted"
+    "spec-kind-understated-accepted",
+    "spec-kind-pair-accepted"
   ],
   "test": "spec_kind_replay"
 }

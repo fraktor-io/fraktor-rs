@@ -67,13 +67,14 @@ The command reads the positive replays of `mbt-replays/*.json`.
 | `KIND_UNDERSTATED` | A `boundary` or `impl` spec with an external replay that names library crates only and no hidden item, which proves `interface`. The fix is the `interface` header; the replays then have to earn it. |
 | `KIND_UNDECLARED` | A spec without a `// spec-kind:` line before its first `module` line. |
 | `TEST_SUPPORT_MISDECLARED` | A package that declares the test-support role (section 2) but is published, is a normal or build dependency of a package, or depends on a library crate under `crates/`. Reported on its manifest. |
-| `SPEC_KIND_INPUT` | An input the command cannot read: an unknown kind, two header lines, an unreadable registry, replay source or manifest, a library source `syn` cannot parse, or a failed `cargo metadata`. |
+| `PAIR_UNDISTINGUISHED` | A contract pair (section 3.4) whose `impl` spec has, in one dimension, no variable the contract does not observe. One line per such dimension, reported on the contract's path. |
+| `SPEC_KIND_INPUT` | An input the command cannot read: an unknown kind, two header lines, an unreadable registry, replay source or manifest, a library source `syn` cannot parse, a failed `cargo metadata`, or for a contract pair a spec without a registered invariant or a positive replay without a readable `State` (section 3.4). |
 
 Each finding is printed on stderr as `[CODE] <path>: <detail>`, followed by one `  fix: <hint>` line. The command exits 1 when it prints a finding and 0 otherwise. No hint offers a weaker kind as a way out: a weaker header that hides an in-crate replay is the exception list this command exists to forbid. A `boundary` or `impl` spec admits every replay that does not prove `interface`. The reach of in-crate replays (#1195) and the other rules of #1190 come in later steps.
 
 A downgrade is caught only where a replay proves the stronger kind. An `interface` spec whose replays are all in-crate, relabelled `impl`, passes: nothing on the tree proves what its text states. Review of the header line is the check for that case, and the header PR records each decision with its citation in its description. fraktor-io/fraktor-rs#1481 adds a mechanical check (a comparison of headers with the merge base). Until it lands, this written rule stands in for that check: no replay-move slice (section 3.2, step 2) changes a `// spec-kind:` line, except for the new `impl` spec of a section 3.3 split.
 
-`--list` prints each spec with its declared kind (`undeclared` when it has none). Under each spec it prints one line per positive replay with its host and the packages it names that are not library crates (`-` when there are none).
+`--list` prints each spec with its declared kind (`undeclared` when it has none). Under each spec it prints one line per positive replay with its host and the packages it names that are not library crates (`-` when there are none). Under a contract it also prints `pair <impl spec> <dimension> own:<names> shared:<names>` for each dimension of its pair.
 
 ### 3.1 How the existing specs got their kinds
 
@@ -111,18 +112,35 @@ A replay that has to move may drive steps of its model through items that are no
 
 The header is the line after a first SPDX or editor-mode line, otherwise the first line. Line references to a spec in tracked documents moved down by one, except commit-pinned links.
 
+### 3.4 Contract pairs
+
+A section 3.3 split leaves two specs of one subject: the contract `<stem>_contract.qnt` and the mechanism `<stem>.qnt` beside it in the same `specs/` directory (#1681 to #1688). The file names are the pair; the command keeps no list of pairs. For each pair it compares three dimensions, each as a set of Quint state variable names:
+
+| Dimension | `impl` side | Contract side |
+|---|---|---|
+| `state` | The `var` declarations of the module | The same |
+| `invariant` | The variables the invariant registered in `quint-verify/*.json` reads, through every `val` and `def` it names, transitively | The same |
+| `compared` | The fields of each struct that a positive replay names as `type State` and that derives `Deserialize`, under their `#[serde(rename = "...")]` | The same; none when the contract has no positive replay |
+
+In each dimension the `impl` side must have a variable the contract does not: the mechanism's own state, which the `impl` spec exists to check. Variables both sides observe are allowed beside it, since the two specs share their driving actions and the state a rollback restores (`on` of the Switch). Without a positive replay of the `impl` spec the `compared` dimension is not judged, and without one of the contract the contract compares nothing.
+
+Variables are matched by name, not by definition name or type. Both Switch specs define `depthIsBounded`, over `frames` and over `sections`; the invariant dimension reads the variables, so the shared name says nothing. `sections` (`Locked | Acting(from)`) and `frames` (`{ acting, from }`) have a similar shape, and `on`, `hasOwner` and `onAtLock` are all `bool`; matching by shape would take every `bool` for one variable and reject the shared `on` together with a leaked `hasOwner`. Matching by name has three limits, all left to review. A contract that renames a variable of the mechanism passes. A contract that observes some of the mechanism's variables passes while the `impl` side keeps one of its own; telling a leaked variable from a rollback check would need a list, and the command keeps none. A split whose files do not follow the `<stem>_contract.qnt` name is not paired at all; the review of a section 3.3 split checks the names.
+
+The reader fails closed. A pair spec that uses `import` or `export` (it could bring the mechanism's variables in), a `val` or `def` inside a definition without braces (Quint ends neither, so the names after it would fall out of the outer definition), a pair spec without a registered invariant, an invariant name the module does not define, a positive replay of a pair spec with no `type State` naming a struct that derives `Deserialize`, and a `serde` attribute other than `rename` on that struct are input errors. A `State` whose `Deserialize` is written by hand (a wrapper that delegates to the observed struct) adds no field. A name after `.` is a field or a call: it is never counted as a state variable, and a call to a definition of the module (`sections.bounded()`) is followed into that definition.
+
 ## 4. What is proved and what is tested
 
 | Part | Verified by |
 |---|---|
-| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `support_verdict`, `support_class`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
+| `package_surface`, `replay_surface`, `replay_verdict`, `header_verdict`, `support_verdict`, `support_class`, `pair_verdict`, `hint` in `tools/xtask/spec-kind-domain` | Lean 4 over the Aeneas extraction (`tools/lean/SpecKind.lean`), the Quint model, and the replay |
 | Reading the header lines of `.qnt` files, and walking `crates/*/specs` and `tools/*/specs` | Tested only: the replay, `spec_kind_reads_headers_and_kinds`, `spec_kind_reads_tools_specs_and_rejects_bad_inputs` |
 | Reading `mbt-replays/` (positive registrations only), `cargo metadata` and the other manifests | Tested only: the replay (a tool in its own workspace), `spec_kind_names_a_tool_outside_the_root_workspace`, `spec_kind_skips_negative_registrations` |
 | The crate names a replay's files root a path at, and the module files it follows | Tested only: the replay (a non-library package arrives only by `use`), `spec_kind_names_every_path_root_form`, `spec_kind_ignores_comments_strings_and_nested_segments`, `spec_kind_reads_helper_modules` |
 | The test-support declaration, its three facts and the dependency tables (section 2) | Tested only: the support replay, `spec_kind_names_every_failing_support_fact`, `spec_kind_reads_every_dependency_form`, `spec_kind_rejects_an_unknown_role` |
+| The variables of each dimension of a contract pair (section 3.4) | Tested only: the replay (pair files written from `merged`), `spec_kind_tells_pair_variables_apart_by_name`, `spec_kind_names_each_undistinguished_dimension`, `spec_kind_admits_a_pair_that_shares_part_of_the_mechanism`, `spec_kind_fails_closed_on_unread_pair_inputs` |
 | The host | Tested only: the replay writes in-crate sources directly in `src/`, two directories down and in `src/tests/`; `spec_kind_rejects_a_path_include_of_src`, `spec_kind_rejects_a_source_the_library_includes`, `spec_kind_rejects_hidden_and_test_support_items`, `spec_kind_admits_ambiguous_methods_and_negated_cfgs` |
 
-Every decision taken on the facts the readers yield is in the domain crate and proved. The readers are adaptor code, which is exemption category 3 of [the Lean guide](../guides/lean-aeneas.md#changes-exempt-from-lean-verification). The command does not call the `quint` CLI, because the fast gates do not install it.
+Every decision taken on the facts the readers yield is in the domain crate and proved, except one: whether the `compared` dimension of a pair is judged at all (only when the `impl` spec has a positive replay, against nothing when the contract has none) is taken in `spec_kind::pairs`. The replay covers it in `pairTest`, and `pairDistinguished` states it from the model's state. The readers are adaptor code, which is exemption category 3 of [the Lean guide](../guides/lean-aeneas.md#changes-exempt-from-lean-verification). The command does not call the `quint` CLI, because the fast gates do not install it.
 
 A `target_crate` the command does not recognise counts as another package. A crate name in a source that is no package of the repository (`std`, `tokio`) names nothing.
 
@@ -137,6 +155,7 @@ A `target_crate` the command does not recognise counts as another package. A cra
 | `test_support_not_counted` | `package_surface` maps a test-support crate to `Public`: it does not count | `supportNotCounted` (`spec_kind_support.qnt`) |
 | `support_verdict_iff` | A declaration is `Allowed` exactly when all three facts hold | `misdeclaredReported` (`spec_kind_support.qnt`) |
 | `undeclared_support_counts`, `misdeclared_support_counts` | Without the declaration, or with one whose facts fail, the package is another package | `supportNotCounted` (`spec_kind_support.qnt`) |
+| `pair_verdict_spec`, `one_own_variable_distinguishes` | A dimension of a pair is `Allowed` exactly when the `impl` side has a variable of its own, and `PairUndistinguished` otherwise | `undistinguished`, `pairDistinguished` |
 | `hint_total` | `Allowed` has no hint, and every rejection has one | every code has a `fix:` line |
 
 ## 5. Quint model and replay
@@ -153,10 +172,11 @@ A `target_crate` the command does not recognise counts as another package. A cra
 | `found` (header part) | `header_verdict` |
 | `violations`, `passes` | The `[CODE] <path>:` lines on stderr and the exit code |
 | `addSpec`, `annotate`, `addReplay` | Writing a spec file, its header (`none` deletes it), and a positive registration with its source |
+| `merged`, `merge`, `separate` (`separate` only in the runs; `step` leaves it out, since it only undoes a `merge`): the dimensions in which the contract `c_contract.qnt` observes every variable of `c.qnt` | The `var` lines and invariant of `c_contract.qnt`, and the `State` its replays compare |
 
 `tools/xtask/tests/spec_kind_mbt.rs` writes each trace state as a repository in its own directory. Each repository holds a Cargo workspace (`crates/lib-a`, `crates/lib-b`, `examples`), a tool in its own workspace (`tools/demo-tool`), the specs, and the registrations and their sources. Every registration has `target_crate` `lib-a`, and its source names the replay's other package by `use` only. The test then runs the real binary on it and compares the passing flag and the set of `(code, path)` pairs with the model at every step. `spec_kind_traces_cover_every_verdict` fails when a `Verdict` variant is never replayed.
 
-The traces are generated by `tools/xtask/examples/spec_kind_trace.rs`, which runs the pinned `quint test` on the model and on four mutants (`--check` compares instead of writing). Each negative control asserts the run, the step and the report entry only the command has:
+The traces are generated by `tools/xtask/examples/spec_kind_trace.rs`, which runs the pinned `quint test` on the model and on five mutants (`--check` compares instead of writing). Each negative control asserts the run, the step and the report entry only the command has:
 
 | Negative control | Mutant of the model | First divergence |
 |---|---|---|
@@ -164,8 +184,9 @@ The traces are generated by `tools/xtask/examples/spec_kind_trace.rs`, which run
 | `interface_accepts_non_library` | Every replay is public | `examplesInterfaceTest[2]`: `INTERFACE_REPLAY_OFF_SURFACE crates/lib-a/specs/b.qnt` |
 | `undeclared_accepted` | A spec without a header passes | `undeclaredTest[1]`: `KIND_UNDECLARED crates/lib-b/specs/c.qnt` |
 | `understated_accepted` | A `boundary` or `impl` spec admits a replay that proves `interface` | `understatedTest[1]`: `KIND_UNDERSTATED crates/lib-a/specs/a.qnt` |
+| `pair_accepted` | A pair whose contract observes every variable of the `impl` spec passes | `pairTest[5]`: `PAIR_UNDISTINGUISHED crates/lib-b/specs/c_contract.qnt` |
 
-Bounds: three spec paths, four packages (two library crates, the examples, a tool), both hosts and all three kinds. A replay names `lib-a` plus at most one other package, which keeps Apalache within budget: a set of packages per replay took over 110 s at 4 steps. `quint-verify/spec_kind.json` sets 6 steps (8 in a full run). Measured locally on a shared machine with the understated rule: Apalache takes 10 s at 6 steps and 50 s at 8 steps (the full run has a 120 s timeout), and `quint run` with 5,000 samples of 10 steps finds no violation.
+Bounds: three spec paths, four packages (two library crates, the examples, a tool), both hosts and all three kinds. A replay names `lib-a` plus at most one other package, which keeps Apalache within budget: a set of packages per replay took over 110 s at 4 steps. The contract pair adds a fourth path and the `merged` set, and Apalache went from 22 s to 180 s at 6 steps. `step` leaves `separate` out (it only undoes a `merge`, so the bounded reachable states stay the same), and `quint-verify/spec_kind.json` sets 5 steps (6 in a full run): every finding is reached within 5, the deepest being `PAIR_UNDISTINGUISHED` on compared fields (two specs, two replays, one `merge`). Measured locally on a shared machine: Apalache takes 19 to 20 s at 5 steps (90 s timeout) and 36 to 39 s at 6 steps (120 s full timeout), the mutants that drop `PAIR_UNDISTINGUISHED` or ignore `judged` fail at 5 steps, and `quint run` with 20,000 samples of 8 steps finds no violation.
 
 ### 5.1 Test-support crates
 

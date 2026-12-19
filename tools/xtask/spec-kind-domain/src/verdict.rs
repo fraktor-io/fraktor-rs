@@ -15,4 +15,7 @@ pub enum Verdict {
   /// A package declares the test-support role and is published, is a normal or build dependency
   /// of some package, or depends on a library crate under `crates/`.
   TestSupportMisdeclared,
+  /// The `impl` spec of a contract pair observes, asserts or compares no state variable its
+  /// contract does not.
+  PairUndistinguished,
 }
