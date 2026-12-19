@@ -27,8 +27,7 @@ module ci_success {
   var status: str
 
   // A run counts when it is a fresh pull_request run from the canonical file and not Draft-shaped.
-  pure def counted(s: List[Suite], wf: str): List[Suite] =
-    s.select(x => x.wf == wf and x.fresh and x.file and x.pr and x.jobs != "skipped")
+  pure def counts(x: Suite, wf: str): bool = x.wf == wf and x.fresh and x.file and x.pr and x.jobs != "skipped"
   pure def rank(state: str): int =
     if (state == "failure" or state == "cancelled") 3
     else if (state == "queued" or state == "running") 2
@@ -36,19 +35,19 @@ module ci_success {
     else 0
   // The worst counted run of `wf`, or "missing" when none counts.
   pure def observed(s: List[Suite], wf: str): str =
-    counted(s, wf).foldl("missing", (acc, x) =>
-      if (rank(x.state) > rank(acc)) (if (x.state == "queued") "running" else x.state) else acc)
+    s.foldl("missing", (acc, x) =>
+      if (counts(x, wf) and rank(x.state) > rank(acc)) (if (x.state == "queued") "running" else x.state) else acc)
   pure def unfinished(jobs: str): bool = Set("none", "running", "nocheck", "checkrunning").contains(jobs)
   pure def jobRank(jobs: str): int =
     if (jobs == "failed") 3 else if (unfinished(jobs)) 2 else 1
   pure def core(s: List[Suite]): str =
-    counted(s, "Main PR CI").foldl("none", (acc, x) =>
-      if (acc == "none" or jobRank(x.jobs) > jobRank(acc)) x.jobs else acc)
+    s.foldl("none", (acc, x) =>
+      if (counts(x, "Main PR CI") and (acc == "none" or jobRank(x.jobs) > jobRank(acc))) x.jobs else acc)
   pure def ci(isDraft: bool, s: List[Suite]): str = {
-    val runs = Set(observed(s, "Main PR CI"))
+    val runs = observed(s, "Main PR CI")
     val jobs = core(s)
-    if (runs.contains("failure") or runs.contains("cancelled") or jobs == "failed") "failure"
-    else if (runs != Set("success") or unfinished(jobs)) "pending"
+    if (runs == "failure" or runs == "cancelled" or jobs == "failed") "failure"
+    else if (runs != "success" or unfinished(jobs)) "pending"
     else if (isDraft) "pending"
     else "success"
   }
@@ -65,8 +64,8 @@ module ci_success {
     WORKFLOWS.foldl([], (acc, wf) => acc.append(suite(wf, false, state, jobs)))
   // The newest run of `wf` this PR started from its own files, not a late Draft-time one.
   pure def target(s: List[Suite], wf: str): int =
-    s.indices().fold(-1, (acc, i) =>
-      if (s[i].wf == wf and s[i].file and s[i].pr and not(s[i].late) and i > acc) i else acc)
+    s.foldl({ at: 0, last: -1 }, (acc, x) =>
+      { at: acc.at + 1, last: if (x.wf == wf and x.file and x.pr and not(x.late)) acc.at else acc.last }).last
   pure def update(s: List[Suite], wf: str, state: str, jobs: str): List[Suite] = {
     val i = target(s, wf)
     if (i < 0) s else s.replaceAt(i, { ...s[i], state: state, jobs: if (wf == "Main PR CI") jobs else "none" })
@@ -165,7 +164,7 @@ module ci_success {
     },
     // No counted run failed: a late or foreign green run never hides one.
     status == "success" implies WORKFLOWS.foldl(true, (good, wf) =>
-      good and counted(suites, wf).foldl(true, (each, x) => each and x.state == "success")),
+      good and suites.foldl(true, (each, x) => each and (not(counts(x, wf)) or x.state == "success"))),
     draft implies status != "success",
     // A head whose blockers are cleared is never stuck at failure.
     (threads == 0 and ci(draft, suites) != "failure") implies status != "failure",
