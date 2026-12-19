@@ -17,7 +17,7 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
@@ -321,6 +321,9 @@ fn validate(needs: Option<Value>) -> Check {
     }
     ready_job(name, &doc)?;
     main_push_concurrency(name, &doc)?;
+    if name == "quint-net.yml" && digest(&doc) != QUINT_NET {
+      return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
+    }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
@@ -457,12 +460,14 @@ fn heavy_dispatch(ci: &Value) -> Check {
     && dispatch["if"] == "${{ needs.decide.outputs.due == 'true' }}"
     && dispatch["runs-on"] == "ubuntu-latest"
     && dispatch["permissions"] == json!({"actions":"write"})
-    && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && dispatch["outputs"] == json!({"started":"${{ steps.start.outputs.started }}"})
+    && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
     && steps_match(dispatch, HEAVY_DISPATCH)
     && settle["needs"] == "dispatch"
+    && settle["if"] == "${{ !cancelled() && needs.dispatch.outputs.started == 'true' }}"
     && settle["runs-on"] == "ubuntu-latest"
     && settle["permissions"] == json!({"actions":"read","contents":"read"})
-    && only(settle, &["needs", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && only(settle, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
     && steps_match(settle, HEAVY_SETTLE);
   if !pinned {
     return Err(error().into());
@@ -495,6 +500,9 @@ fn heavy_dispatch(ci: &Value) -> Check {
           .into(),
       );
     }
+  }
+  if !Path::new(".github/workflows/quint-net.yml").is_file() {
+    return Err("missing quint-net.yml".into());
   }
   let smoke: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-smoke.yml")?)?;
   if smoke["name"] != "Main Smoke" {

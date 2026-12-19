@@ -18,6 +18,7 @@ mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
 mod protection_pin;
+mod quint_net;
 mod quint_shards;
 mod trace_read;
 mod veil;
@@ -155,6 +156,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("claude-review")) {
     return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("quint-net")) {
+    return quint_net::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("heavy-due")) {
     return heavy_dispatch::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();

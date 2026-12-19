@@ -89,12 +89,42 @@ def merge_group_gate.downstream_workflow_run_triggered
     | merge_group_gate.TriggerEvent.PullRequest => ok false
     | merge_group_gate.TriggerEvent.MergeGroup => ok false
     | merge_group_gate.TriggerEvent.PushMain => ok false
-    | merge_group_gate.TriggerEvent.WorkflowDispatch => ok false
+    | merge_group_gate.TriggerEvent.WorkflowDispatch => ok true
     | merge_group_gate.TriggerEvent.Schedule => ok true
   | merge_group_gate.DownstreamWorkflow.PrReadiness => ok false
 
+/-- [check_domain::merge_group_gate::report_hourly_quint]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 101:0-106:1
+    Visibility: public -/
+def merge_group_gate.report_hourly_quint
+  (event : merge_group_gate.TriggerEvent) (main : Bool) (trusted : Bool)
+  (outcome : merge_group_gate.JobOutcome) :
+  Result Bool
+  := do
+  let b ←
+    match event with
+    | merge_group_gate.TriggerEvent.PullRequest => ok false
+    | merge_group_gate.TriggerEvent.MergeGroup => ok false
+    | merge_group_gate.TriggerEvent.PushMain => ok false
+    | merge_group_gate.TriggerEvent.WorkflowDispatch => ok true
+    | merge_group_gate.TriggerEvent.Schedule => ok false
+  if b
+  then
+    if main
+    then
+      if trusted
+      then
+        match outcome with
+        | merge_group_gate.JobOutcome.Success => ok false
+        | merge_group_gate.JobOutcome.Failure => ok true
+        | merge_group_gate.JobOutcome.Cancelled => ok true
+        | merge_group_gate.JobOutcome.Skipped => ok false
+      else ok false
+    else ok false
+  else ok false
+
 /-- [check_domain::merge_group_gate::fraktor_ci_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 99:0-135:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 108:0-144:1
     Visibility: public -/
 def merge_group_gate.fraktor_ci_gate
   (input : merge_group_gate.FraktorGateInput) :
@@ -265,7 +295,7 @@ def merge_group_gate.fraktor_ci_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::quint_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 137:0-177:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 146:0-186:1
     Visibility: public -/
 def merge_group_gate.quint_verify_gate
   (input : merge_group_gate.QuintVerifyGateInput) :
@@ -438,7 +468,7 @@ def merge_group_gate.quint_verify_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::lean_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 179:0-199:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 188:0-208:1
     Visibility: public -/
 def merge_group_gate.lean_verify_gate
   (input : merge_group_gate.LeanVerifyGateInput) :

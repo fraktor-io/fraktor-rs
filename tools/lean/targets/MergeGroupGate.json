@@ -11,7 +11,7 @@
   "axioms_file": "MergeGroupGate/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::merge_group_gate::ci_quint_runs,crate::merge_group_gate::quint_verify_pr_runs,crate::merge_group_gate::quint_verify_full_schedule_runs,crate::merge_group_gate::downstream_workflow_run_triggered,crate::merge_group_gate::fraktor_ci_gate,crate::merge_group_gate::quint_verify_gate,crate::merge_group_gate::lean_verify_gate",
+    "start_from": "crate::merge_group_gate::ci_quint_runs,crate::merge_group_gate::quint_verify_pr_runs,crate::merge_group_gate::quint_verify_full_schedule_runs,crate::merge_group_gate::downstream_workflow_run_triggered,crate::merge_group_gate::report_hourly_quint,crate::merge_group_gate::fraktor_ci_gate,crate::merge_group_gate::quint_verify_gate,crate::merge_group_gate::lean_verify_gate",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

@@ -90,7 +90,15 @@ theorem merge_group_triggers_no_downstream (w : DownstreamWorkflow) :
 
 theorem downstream_event_isolation (w : DownstreamWorkflow) (e : TriggerEvent)
     (h : downstream_workflow_run_triggered w e = ok true) :
-    (w = .QuintResultRecord ∧ e = .PullRequest) ∨ (w = .QuintNet ∧ e = .Schedule) := by
+    (w = .QuintResultRecord ∧ e = .PullRequest) ∨ (w = .QuintNet ∧ (e = .Schedule ∨ e = .WorkflowDispatch)) := by
   cases w <;> cases e <;> simp [downstream_workflow_run_triggered] at h ⊢
+
+theorem dispatch_reaches_net :
+    downstream_workflow_run_triggered .QuintNet .WorkflowDispatch = ok true := by rfl
+
+theorem hourly_report_exact (e : TriggerEvent) (main trusted : Bool) (result : JobOutcome) :
+    report_hourly_quint e main trusted result = ok true ↔
+      e = .WorkflowDispatch ∧ main = true ∧ trusted = true ∧ (result = .Failure ∨ result = .Cancelled) := by
+  cases e <;> cases main <;> cases trusted <;> cases result <;> simp [report_hourly_quint]
 
 end MergeGroupGate

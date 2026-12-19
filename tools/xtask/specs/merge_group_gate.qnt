@@ -33,6 +33,16 @@ module merge_group_gate {
   var lastLeanGate: str
   var lastDownstreamRecord: bool
   var lastDownstreamNet: bool
+  var lastReport: bool
+  var lastMain: bool
+  var lastTrusted: bool
+  var lastConclusion: str
+
+  pure def report(event: str, main: bool, trusted: bool, conclusion: str): bool =
+    event == "workflow_dispatch" and main and trusted and (conclusion == "failure" or conclusion == "cancelled")
+
+  pure val outcomes = ["failure", "cancelled", "success", "skipped"]
+
   var lastDownstreamReadiness: bool
 
   pure def ciQuintRuns(event: str, docsOnly: bool, draft: bool, dispatchQuint: bool): bool =
@@ -52,7 +62,7 @@ module merge_group_gate {
 
   pure def downstreamTriggered(workflow: str, upstreamEvent: str): bool =
     if (workflow == "quint_result_record") upstreamEvent == "pull_request"
-    else if (workflow == "quint_net") upstreamEvent == "schedule"
+    else if (workflow == "quint_net") (upstreamEvent == "schedule" or upstreamEvent == "workflow_dispatch")
     else false
 
   pure def fraktorCiGate(s: Scenario): str =
@@ -157,12 +167,20 @@ module merge_group_gate {
     lastLeanGate' = "pass",
     lastDownstreamRecord' = false,
     lastDownstreamNet' = false,
+    lastMain' = false,
+    lastTrusted' = false,
+    lastConclusion' = "success",
+    lastReport' = false,
     lastDownstreamReadiness' = false,
   }
 
-  action apply(s: Scenario): bool = all {
+  action apply(s: Scenario, main: bool, trusted: bool, result: str): bool = all {
     index' = index + 1,
     lastEvent' = s.event,
+    lastMain' = main,
+    lastTrusted' = trusted,
+    lastConclusion' = result,
+    lastReport' = report(s.event, main, trusted, result),
     lastCiQuintRuns' = ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
     lastQvRuns' = qvPrRuns(s.event, s.due, s.draft),
     lastScheduleFull' = qvScheduleFullRuns(s.event),
@@ -176,12 +194,21 @@ module merge_group_gate {
 
   action step = {
     nondet idx = 0.to(scenarios.length() - 1).oneOf()
-    apply(scenarios[idx])
+    nondet main = Bool.oneOf()
+    nondet trusted = Bool.oneOf()
+    nondet result = outcomes.indices().oneOf()
+    apply(scenarios[idx], main, trusted, outcomes[result])
   }
 
-  action replay = apply(scenarios[index % scenarios.length()])
+  action replay = apply(scenarios[if (index < 10) index else 9], index != 13, index != 14, outcomes[(index + 3) % 4])
+
+  run reportsDispatchTest = init.then(apply(scenarios[9], true, true, "failure")).expect(lastDownstreamNet and lastReport)
+  run isolatesPrTest = init.then(apply(scenarios[4], true, true, "failure")).expect(not(lastDownstreamNet) and not(lastReport))
 
   val safe = and {
+    lastDownstreamNet == (lastEvent == "schedule" or lastEvent == "workflow_dispatch"),
+    lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain and lastTrusted
+      and Set("failure", "cancelled").contains(lastConclusion)),
     lastEvent == "merge_group" implies (not(lastCiQuintRuns) and not(lastQvRuns) and not(lastScheduleFull)),
     lastEvent == "merge_group" implies (not(lastDownstreamRecord) and not(lastDownstreamNet) and not(lastDownstreamReadiness)),
     lastEvent == "push_main" implies (not(lastCiQuintRuns) and not(lastDownstreamNet) and not(lastDownstreamRecord)),

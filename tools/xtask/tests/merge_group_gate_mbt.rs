@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   env, fs,
+  io::Write,
   path::{Path, PathBuf},
-  process::{id, Command},
+  process::{id, Command, Output, Stdio},
 };
 
-use serde_json::Value;
+use serde_json::{json, Value};
 use workflow_verify::xtask_cli;
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
@@ -243,10 +244,85 @@ fn repo_root() -> PathBuf {
   Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap().parent().unwrap().to_path_buf()
 }
 
+const URL: &str = "https://github.com/o/r/actions/runs/17";
+
+fn run_metadata(state: &Value) -> Value {
+  json!({
+    "id": 17, "run_attempt": 1, "status": "completed", "repository": {"full_name": "o/r"},
+    "head_repository": {"full_name": "o/r"}, "head_sha": "a".repeat(40),
+    "head_branch": if state["main"] == true { "main" } else { "topic" },
+    "event": state["event"], "conclusion": state["conclusion"],
+    "path": ".github/workflows/quint-verify.yml", "display_title": "Quint Verify",
+    "actor": {"login": if state["trusted"] == true { "github-actions[bot]" } else { "human" }},
+    "triggering_actor": {"login": "github-actions[bot]"}
+  })
+}
+
+fn net_cli(url: &str, metadata: &Value) -> Output {
+  let mut child = cli()
+    .args(["quint-net", "report", url])
+    .env("GITHUB_REPOSITORY", "o/r")
+    .stdin(Stdio::piped())
+    .stdout(Stdio::piped())
+    .stderr(Stdio::piped())
+    .spawn()
+    .unwrap();
+  child.stdin.take().unwrap().write_all(metadata.to_string().as_bytes()).unwrap();
+  child.wait_with_output().unwrap()
+}
+
+fn reports(metadata: &Value) -> bool {
+  let out = net_cli(URL, metadata);
+  assert!(out.status.success(), "report failed for {metadata}: {}", String::from_utf8_lossy(&out.stderr));
+  let output = String::from_utf8(out.stdout).unwrap();
+  assert_eq!(output.lines().nth(1), Some(format!("sha={}", "a".repeat(40)).as_str()), "wrong head");
+  match output.lines().next() {
+    | Some("report=true") => true,
+    | Some("report=false") => false,
+    | other => panic!("unexpected report output {other:?}"),
+  }
+}
+
+#[test]
+fn only_the_bound_hourly_attempt_can_publish() {
+  let identify = cli().args(["quint-net", "identify", URL]).env("GITHUB_REPOSITORY", "o/r").output().unwrap();
+  assert_eq!(identify.stdout, b"id=17\n");
+  let mut ci = run_metadata(&json!({"main":true,"trusted":true,"event":"workflow_dispatch","conclusion":"failure"}));
+  ci["path"] = json!(".github/workflows/ci.yml");
+  ci["display_title"] = json!(format!("CI hourly {}", "a".repeat(40)));
+  assert!(reports(&ci));
+  for (field, value) in [
+    ("display_title", json!("CI branch run main jobs=quint")),
+    ("path", json!(".github/workflows/lean-verify.yml")),
+    ("triggering_actor", json!({"login":"human"})),
+  ] {
+    let mut other = ci.clone();
+    other[field] = value;
+    assert!(!reports(&other), "accepted unrelated {field}");
+  }
+  for (field, value) in [
+    ("id", json!(18)),
+    ("run_attempt", json!(2)),
+    ("status", json!("in_progress")),
+    ("head_sha", json!("untrusted")),
+    ("head_repository", json!({"full_name":"fork/r"})),
+  ] {
+    let mut other = ci.clone();
+    other[field] = value;
+    let out = net_cli(URL, &other);
+    assert_eq!(out.status.code(), Some(1), "accepted invalid {field}");
+    assert!(String::from_utf8_lossy(&out.stderr).contains("completed first attempt"), "wrong error for {field}");
+  }
+  let out = net_cli("https://github.com/fork/r/actions/runs/17", &ci);
+  assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
+  assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
+}
+
 fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
-  assert_eq!(states.len(), SCENARIOS.len());
-  for (i, (expected, s)) in states.iter().zip(SCENARIOS.iter()).enumerate() {
+  assert_eq!(states.len(), 15);
+  for (i, (expected, s)) in states.iter().zip(SCENARIOS.iter().chain(std::iter::repeat(&SCENARIOS[9]))).enumerate() {
+    assert_eq!(expected["event"], s.0, "event at step {i}");
     let ev = match mutation {
       | Some((idx, "force_pr_event")) if idx == i => "pull_request",
       | Some((idx, "force_mg_event")) if idx == i => "merge_group",
@@ -254,8 +330,17 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
     };
     let qran = if matches!(mutation, Some((idx, "skip_pr_quint")) if idx == i) { "false" } else { s.10 };
     let vpr = if matches!(mutation, Some((idx, "skip_pr_verify")) if idx == i) { "skipped" } else { s.15 };
-    let ok = run_cli(&["merge-group-gate", "ci-quint", ev, s.1, s.2, s.3])
-      == expected["ci_quint_runs"].as_bool().unwrap().to_string()
+    let net_event = if mutation == Some((i, "drop_dispatch")) { "push_main" } else { ev };
+    let mut metadata = run_metadata(expected);
+    if mutation == Some((i, "lose_failure")) {
+      metadata["conclusion"] = json!("success");
+    }
+    if mutation == Some((i, "ignore_branch")) {
+      metadata["head_branch"] = json!("main");
+    }
+    let ok = reports(&metadata) == expected["report"]
+      && run_cli(&["merge-group-gate", "ci-quint", ev, s.1, s.2, s.3])
+        == expected["ci_quint_runs"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "quint-verify", ev, s.4, s.2])
         == expected["qv_runs"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "quint-schedule", ev])
@@ -268,7 +353,7 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
         == expected["lean_gate"].as_str().unwrap()
       && run_cli(&["merge-group-gate", "downstream", "quint_result_record", ev])
         == expected["downstream_record"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "downstream", "quint_net", ev])
+      && run_cli(&["merge-group-gate", "downstream", "quint_net", net_event])
         == expected["downstream_net"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "downstream", "pr_readiness", ev])
         == expected["downstream_readiness"].as_bool().unwrap().to_string();
@@ -294,6 +379,9 @@ fn rejects_merge_group_gate_mutants() {
     (5, "force_mg_event"),
     (7, "force_mg_event"),
     (8, "force_mg_event"),
+    (9, "drop_dispatch"),
+    (9, "lose_failure"),
+    (13, "ignore_branch"),
   ] {
     assert_eq!(replay(Some((index, mutant))), Err(index), "mutant ({index}, {mutant}) must fail");
   }

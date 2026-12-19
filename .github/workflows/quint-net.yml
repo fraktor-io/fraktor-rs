@@ -3,12 +3,18 @@ name: Quint Net
 # The net under #1786. ci.yml's spec, fixture and mutant parts run only in the
 # hourly CI run on main, not on a pull request, and the mbt part runs on both
 # (scripts/ci_quint_parts.py, #1217). Quint Verify's weekly Full run checks every
-# spec with its full budget. When a scheduled run of either fails one of those
+# spec with its full budget. When a scheduled or dispatched run of either fails one of those
 # parts, this reports the result in an issue for that part and reason, with the
 # commit and steps to investigate the failure.
 # It runs as its own workflow because ci.yml is also called by Main PR CI,
 # whose grant has no issues: write.
 on:
+  workflow_dispatch:
+    inputs:
+      run_url:
+        description: Run returned by Heavy Dispatch
+        type: string
+        required: true
   workflow_run:
     workflows: [CI, Quint Verify]
     types: [completed]
@@ -26,7 +32,8 @@ jobs:
       group: quint-net
       queue: max
     if: >-
-      ${{ github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main'
+      ${{ (github.event.workflow_run.event == 'schedule' || github.event.workflow_run.event == 'workflow_dispatch')
+        && github.event.workflow_run.head_branch == 'main'
         && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
     permissions:
       actions: read
@@ -48,20 +55,54 @@ jobs:
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
         run: python3 scripts/quint_net_report.py
 
-  # The same report after a manual run on main. Until the schedules on main
-  # fire again (#1349), Marshal starts ci.yml (jobs=quint) and Quint Verify by
-  # workflow_dispatch every hour, and their failures need an issue too. Kept
-  # apart from `report`, whose `schedule`-only condition the MergeGroupGate
-  # model and its Lean proofs state (downstream_event_isolation); fold it in
-  # when that model is regenerated.
+  # Wait outside the publication queue and without issue permissions. A rerun
+  # cannot replace the first attempt that Heavy Dispatch handed to this job.
+  watch:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]' }}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      id: ${{ steps.identify.outputs.id }}
+      sha: ${{ steps.result.outputs.sha }}
+      report: ${{ steps.result.outputs.report }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - id: identify
+        env:
+          RUN_URL: ${{ inputs.run_url }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net identify "$RUN_URL" >> "$GITHUB_OUTPUT"
+      - name: Wait for the dispatched run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.identify.outputs.id }}
+        run: gh run watch "$RUN_ID" --interval 60 --compact
+      - id: result
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ inputs.run_url }}
+          RUN_ID: ${{ steps.identify.outputs.id }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1" |
+            cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net report "$RUN_URL" >> "$GITHUB_OUTPUT"
+
+  # Both paths serialize publication. The reporter deduplicates by attempt,
+  # failed part and reason if GitHub also delivers workflow_run.
   report-dispatched:
-    name: Report a failed Quint part of a manual run on main
+    name: Report a failed hourly Quint part
+    needs: watch
+    if: ${{ needs.watch.outputs.report == 'true' }}
     concurrency:
       group: quint-net
       queue: max
-    if: >-
-      ${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'
-        && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
     permissions:
       actions: read
       checks: read
@@ -76,8 +117,8 @@ jobs:
       - name: Open an issue for a failed Quint part
         env:
           GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ github.event.workflow_run.id }}
-          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
-          RUN_URL: ${{ github.event.workflow_run.html_url }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_ID: ${{ needs.watch.outputs.id }}
+          RUN_ATTEMPT: '1'
+          RUN_URL: ${{ inputs.run_url }}
+          HEAD_SHA: ${{ needs.watch.outputs.sha }}
         run: python3 scripts/quint_net_report.py
