@@ -3,5 +3,6 @@ mod b {
 }
 
 mod only {
+    #[path = "probe.rs"]
     mod leaf;
 }

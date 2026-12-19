@@ -25,3 +25,11 @@ mod twin_rev {
 mod twin_rev {
     mod leaf;
 }
+
+mod generated {
+    #[cfg(test)]
+    #[path = "leaf.rs"]
+    mod leaf_alias;
+
+    declare!();
+}

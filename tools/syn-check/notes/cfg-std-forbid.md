@@ -26,25 +26,18 @@
 
 ## 写せなかったもの、変えたもの
 
-- **ファイルをまたぐ cfg(test) の例外を足した。** ファイルを読み込む宣言が 1 つ以上あり、そのすべてが `cfg(test)` の下にあるファイルは、
+- **ファイルをまたぐ cfg(test) の例外を足した。** 親モジュール（またはその祖先）が `#[cfg(test)] mod <name>;` で宣言しているファイルは、
   丸ごと許す。旧 lint は rustc がコンパイルしたファイルだけを見ていたので、テストをビルドしない実行ではこれらのファイルを見ていなかった。
   またインラインの `#[cfg(test)] mod tests { ... }` は旧 lint でも許されていた。この例外が無いと、
-  `<module>/tests.rs` に置くテスト（tests-location の規約）がすべて違反になる
-- 宣言は、ファイルのある各祖先のディレクトリのモジュールファイル（`<dir>.rs`、`<dir>/mod.rs`、`src` 直下の `lib.rs` か `main.rs`、
-  sibling test hook で読まれる `*_test.rs`）から前向きに解決し、見つかったものをすべて集める（#995、#1780）。ネストしたインラインの mod
-  （`mod stage4a { mod x; }`）と `#[path]` は rustc と同じに解決する。`#[path]` は、ファイル直下ではそのファイルのディレクトリから、
-  インラインの mod の中ではその mod のディレクトリから読む。`#[path]` で読むファイルは、mod.rs と同じに、宣言した子を自分の
-  ディレクトリから読む
-- 1 つの宣言が `cfg(test)` の下にあるとは、次のどれかが成り立つことをいう。`mod <name>;` 自身に `cfg(test)` がある。囲むインラインの
-  mod に `cfg(test)` がある（外側属性でも、内側の `#![cfg(test)]` でもよい）。宣言するファイル自身に `#![cfg(test)]` がある。
-  宣言するファイルが、同じ規則で試験専用である
-- 1 つでも本番のビルドに入る宣言があれば、例外にしない。`#[cfg(test)] #[path = "a/x.rs"] mod x_gated;` と `mod a { mod x; }` が
-  同じ `x.rs` を読むときは、宣言の順序に依らず違反になる（#1780）。宣言が 1 つも見つからないファイルと、宣言の鎖が循環するファイルも例外にしない
-- sibling test hook：`<module>_test.rs` は、隣の `<module>.rs` にある `#[path = "<module>_test.rs"] mod tests;` を宣言として数える。
-  tests-location が求める形がこれなので、テストファイルはふつう自分の名前では宣言されない。`cfg(test)` の無い `#[path]` 宣言は例外にしない。
-  名前が `_test.rs` で終わるだけのファイルは例外にしない
-- `#[path]` の値は正規化しない。`../` を含む `#[path]` で読むファイルは宣言が見つからず、違反のまま残る（安全な側に倒れる）
-- 宣言をすべて集めるので、鎖の各段で祖先のディレクトリをたどる。最初の宣言で止まっていた #1780 より前より遅い
+  `<module>/tests.rs` に置くテスト（tests-location の規約）がすべて違反になる。親は `<dir>.rs`、`<dir>/mod.rs`、
+  `src` 直下なら `lib.rs` か `main.rs` を探す。ファイル直下の `mod` 宣言だけを見る
+- 同じ例外を、sibling test hook にも適用した。`<module>_test.rs` は、隣の `<module>.rs` にある
+  `#[cfg(test)] #[path = "<module>_test.rs"] mod tests;` で宣言されていれば丸ごと許す。tests-location が求める形が
+  これなので、テストファイルはふつう自分の名前では宣言されない。`cfg(test)` の無い `#[path]` 宣言は例外にしない
+- `#[path]` で読む `<module>_test.rs` が宣言した子のモジュール（`mod <name>;`）も、同じ例外の鎖でたどる（#995）。
+  `#[path]` で読むファイルは、mod.rs と同じに、宣言した子を自分のディレクトリから読む。単体試験のファイルが MBT
+  （`<name>_mbt_test.rs`）や補助のモジュールをこの形で宣言する。親の `<dir>.rs` に宣言が無いときだけ、同じディレクトリの
+  `*_test.rs` のうち sibling test hook で読まれるものを探す。名前が `_test.rs` で終わるだけのファイルは例外にしない
 - 旧 lint が `#[allow(cfg_std_forbid)]` を見たとき、その属性以降を囲むアイテムの終わりまで許していた挙動は写さない（下記）
 - lint レベルの近似で拾えないもの：`Cargo.toml` の `[lints]`、`RUSTFLAGS` や dylint の設定、`#![cfg_attr(..., deny(cfg_std_forbid))]`、
   親モジュールの `#[deny(cfg_std_forbid)] mod x;`、アイテムの外側属性の `#[deny]`。どれも 1 ファイルの構文からは決まらない
@@ -56,18 +49,6 @@
 - 旧 UI の `core_allow.rs` は、旧 lint が許可していた 4 行目も違反になる。意図した差異として `SPEC.differences` に書いた
 - 旧 UI の `non_core_ok.rs` はファイルの `#![allow]` だけを持ち、`#![deny]` を持たない。Legacy の適用範囲に入らないので、フィクスチャは変えずにクリーンになる
 
-## 形式検証（#1780）
-
-- 宣言の列から試験専用かを決める判定は `test-only-module-domain` の `test_only` にある。宣言が 1 つ以上あり、そのすべてが
-  `cfg(test)` の下にあるときだけ真になる。ルールは、宣言ごとの真偽を集めてこの関数に渡す
-- Lean 4（`tools/lean/TestOnlyModule`）で、`exemptIff`（真 ⇔ 宣言が空でなく、すべて `cfg(test)` の下）、`ungatedChecked`、
-  `orderIndependent`（宣言の順序に依らない）と、Aeneas が取り出した `test_only` がこの仕様と一致すること（`testOnlyRefines`）を証明する
-- `specs/test_only_module.qnt` は、1 つのファイルを読む宣言の列と、それぞれの cfg の位置（`mod x;` の側、囲むインラインの mod、
-  その内側属性、宣言するファイルの `#![cfg(test)]`、`any(test, ..)`、無し）をモデルにする。`tests/test_only_module.rs` が、
-  各状態から crate を作って `syn_check::run` で再生する（1:1 MBT）。負の対照は、最初の宣言だけで決める版、囲むインラインの mod の
-  cfg を見ない版、`any(test, ..)` を試験専用と読む版の 3 つで、どれも食い違う段と欄を assert する
-- モジュールのファイルの解決（`#[path]` の基点、`#[path]` で読まれたファイルの子の場所）は、#1808 で同じように形式検証する
-
 ## 既知の限界
 
 - **別名の再エクスポートを経由した std の利用は検出できない。** 別のモジュールが `pub use std::sync::Arc as Shared;` していて、
@@ -78,6 +59,7 @@
 - cfg の条件式は評価しない。`feature = "std"` を含むかどうかを構文で見るだけである
 - `#[cfg(test)]` が付いた impl のメソッドやトレイトのメソッドは syn のアイテムではないので、例外にならない。
   その本体の `use std::...` は違反になる（旧 lint と同じ）
+- インラインモジュールの中の `#[cfg(test)] mod x;` が宣言するファイル（`mod a { #[cfg(test)] mod tests; }` の先）と、上の sibling test hook 以外の `#[path]` で指すファイルは、ファイルをまたぐ例外の対象にならない
 
 ## 適用範囲の確定事項
 

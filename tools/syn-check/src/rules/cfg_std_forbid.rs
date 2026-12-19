@@ -170,23 +170,41 @@ fn declared_only_for_tests(path: &Path, workspace: &Workspace) -> bool {
   only_for_tests(path, workspace, &mut Vec::new())
 }
 
-/// `visiting` holds the files on the current chain. A declaration cycle is
-/// not a test-only chain.
+/// `visiting` holds the files on the current chain. A file that no `mod` item
+/// declares is not test-only, whatever macro calls might expand to, and a
+/// cycle of `mod` items is not a test-only chain. A macro call in a file on the
+/// chain adds nothing of its own: whatever it expands to is built exactly when
+/// that file is, which the frame deciding that file already checks.
 fn only_for_tests(path: &Path, workspace: &Workspace, visiting: &mut Vec<PathBuf>) -> bool {
   if visiting.iter().any(|file| file == path) {
     return false;
   }
+  let declarations = declarations_of(path, workspace);
+  if declarations.iter().all(|declaration| declaration.from_macro) {
+    return false;
+  }
   visiting.push(path.to_path_buf());
-  let gated: Vec<bool> = declarations_of(path, workspace)
+  let gated: Vec<bool> = declarations
     .iter()
-    .map(|(declaring_file, under_cfg_test)| {
-      *under_cfg_test
-        || file_is_cfg_test(declaring_file, workspace)
-        || only_for_tests(declaring_file, workspace, visiting)
+    .map(|declaration| {
+      declaration.under_cfg_test
+        || file_is_cfg_test(&declaration.file, workspace)
+        || (declaration.from_macro && visiting.contains(&declaration.file))
+        || only_for_tests(&declaration.file, workspace, visiting)
     })
     .collect();
   visiting.pop();
   test_only(&gated)
+}
+
+/// One item that may load a module file.
+struct Declaration {
+  /// The file the item is in.
+  file: PathBuf,
+  /// The item, or an inline module around it, is under `cfg(test)`.
+  under_cfg_test: bool,
+  /// The item is a macro call that might expand to the `mod` item.
+  from_macro: bool,
 }
 
 /// Whether the file has `#![cfg(test)]`, which removes it and every module it
@@ -205,8 +223,11 @@ fn file_is_cfg_test(path: &Path, workspace: &Workspace) -> bool {
 /// test hook. A declaration is under `cfg(test)` when the `mod x;` item or any
 /// inline module around it is. An inline module's `#![cfg(test)]` is in its
 /// `attrs`.
-fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<(PathBuf, bool)> {
-  let mut declarations = sibling_test_hooks(path, workspace);
+fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<Declaration> {
+  let mut declarations: Vec<Declaration> = sibling_test_hooks(path, workspace)
+    .into_iter()
+    .map(|(file, under_cfg_test)| Declaration { file, under_cfg_test, from_macro: false })
+    .collect();
   for children in path.ancestors().skip(1) {
     for (file, scope) in module_files_with_children_in(children, workspace) {
       let Some(ast) = file.ast().filter(|_| file.path() != path) else {
@@ -214,7 +235,11 @@ fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<(PathBuf, bool)> {
       };
       let mut found = Vec::new();
       scope.collect(&ast.items, path, false, &mut found);
-      declarations.extend(found.into_iter().map(|under_cfg_test| (file.path().to_path_buf(), under_cfg_test)));
+      declarations.extend(found.into_iter().map(|(under_cfg_test, from_macro)| Declaration {
+        file: file.path().to_path_buf(),
+        under_cfg_test,
+        from_macro,
+      }));
     }
     if children.file_name().is_some_and(|name| name == "src") {
       break;
@@ -262,11 +287,17 @@ struct ModuleScope {
 
 impl ModuleScope {
   /// Pushes onto `found`, for every declaration of `target` among `items` or
-  /// in an inline module among them, whether it is under `cfg(test)`.
-  fn collect(&self, items: &[Item], target: &Path, outer_cfg_test: bool, found: &mut Vec<bool>) {
+  /// in an inline module among them, whether it is under `cfg(test)` and
+  /// whether it is a macro call that might expand to it.
+  fn collect(&self, items: &[Item], target: &Path, outer_cfg_test: bool, found: &mut Vec<(bool, bool)>) {
     for item in items {
-      let Item::Mod(module) = item else {
-        continue;
+      let module = match item {
+        | Item::Mod(module) => module,
+        | Item::Macro(call) if call.ident.is_none() && self.may_declare(target) => {
+          found.push((outer_cfg_test || call.attrs.iter().any(attr_is_cfg_test), true));
+          continue;
+        },
+        | _ => continue,
       };
       let under_cfg_test = outer_cfg_test || module.attrs.iter().any(attr_is_cfg_test);
       let name = module.ident.unraw().to_string();
@@ -287,11 +318,24 @@ impl ModuleScope {
             },
           };
           if declares {
-            found.push(under_cfg_test);
+            found.push((under_cfg_test, false));
           }
         },
       }
     }
+  }
+
+  /// Whether a macro called here could expand to a `mod` item that loads `target`: by name, as
+  /// `<name>/mod.rs`, or by a `#[path]` naming a file in this directory. The expansion is not
+  /// read, so such a call counts as a declaration outside `cfg(test)` unless the call itself is
+  /// under it.
+  fn may_declare(&self, target: &Path) -> bool {
+    let parent = target.parent();
+    let mod_rs_parent =
+      target.file_name().is_some_and(|name| name == "mod.rs").then(|| parent.and_then(Path::parent)).flatten();
+    parent == Some(self.children.as_path())
+      || parent == Some(self.dir.as_path())
+      || mod_rs_parent == Some(self.children.as_path())
   }
 }
 

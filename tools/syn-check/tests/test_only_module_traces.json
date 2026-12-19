@@ -69,6 +69,58 @@
         "item"
       ],
       "exempt": false
+    },
+    {
+      "decls": [
+        "hook"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "hook",
+        "anyTest"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "item"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "item",
+        "macro"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "hook"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "hook",
+        "hook"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "testMacro"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "testMacro",
+        "item"
+      ],
+      "exempt": true
     }
   ]
 ]
