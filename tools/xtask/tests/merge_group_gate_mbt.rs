@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   env, fs,
-  io::Write,
+  io::{ErrorKind, Write},
   path::{Path, PathBuf},
   process::{id, Command, Output, Stdio},
 };
@@ -284,7 +284,12 @@ fn net_cli_for(repo: &str, url: &str, metadata: &Value) -> Output {
     .stderr(Stdio::piped())
     .spawn()
     .unwrap();
-  child.stdin.take().unwrap().write_all(metadata.to_string().as_bytes()).unwrap();
+  // The CLI rejects an invalid URL before reading stdin, so the child may close it first.
+  match child.stdin.take().unwrap().write_all(metadata.to_string().as_bytes()) {
+    | Ok(()) => {},
+    | Err(error) if error.kind() == ErrorKind::BrokenPipe => {},
+    | Err(error) => panic!("failed to write report metadata: {error}"),
+  }
   child.wait_with_output().unwrap()
 }
 
@@ -331,6 +336,17 @@ fn only_the_bound_hourly_attempt_can_publish() {
     assert!(String::from_utf8_lossy(&out.stderr).contains("completed first attempt"), "wrong error for {field}");
   }
   let out = net_cli("https://github.com/fork/r/actions/runs/17", &ci);
+  assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
+  assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
+}
+
+#[test]
+fn rejected_url_does_not_require_reading_metadata() {
+  let mut metadata = run_metadata(&json!({
+    "main": true, "source": "quint", "event": "workflow_dispatch", "conclusion": "failure"
+  }));
+  metadata["padding"] = json!("x".repeat(1 << 20));
+  let out = net_cli("https://github.com/fork/r/actions/runs/17", &metadata);
   assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
   assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
 }
