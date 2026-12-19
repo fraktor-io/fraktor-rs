@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - initDropped
   - step
   - idle
 pekko:
@@ -61,7 +62,6 @@ scenarios:
     - ackOnlyAfterChunkConsumed
     quint_actions:
     - sinkAbruptStop
-    - initDropped
     - readerInitFailed
     - sinkUpstreamFails
     - readerReadThroughFailure
