@@ -1,13 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{json, Value};
 #[cfg(unix)]
 use std::os::unix::fs::symlink;
 use std::{
-  env, fs,
+  fs,
   path::{Path, PathBuf},
-  process::{id, Command},
+  process::Command,
   sync::OnceLock,
 };
+
+use serde_json::{json, Value};
 use workflows_domain::{contract::pinned_files, LINTS, TESTS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
@@ -15,6 +16,9 @@ const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
 // A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
 const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
+const MAKEFILE: &str = include_str!("../../../Makefile.toml");
+const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
+const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
@@ -71,11 +75,66 @@ fn mutate(s: &mut String, from: &str, to: &str) {
   *s = s.replacen(from, to, 1);
 }
 
+fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &mut String) -> &'static str {
+  match case {
+    | "make-script" => {
+      mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
+      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download task"
+    },
+    | "make-core" => {
+      mutate(makefile, "skip_core_tasks = true", "skip_core_tasks = false");
+      "Makefile.toml: set skip_core_tasks = true"
+    },
+    | "make-workspace" => {
+      mutate(makefile, "default_to_workspace = false", "default_to_workspace = true");
+      "Makefile.toml: set default_to_workspace = false"
+    },
+    | "make-shell" | "make-no-command" => {
+      let replacement = if case == "make-shell" { "command = \"sh\"\n" } else { "" };
+      mutate(makefile, "command = \"cargo\"\n", replacement);
+      "Makefile.toml: ci-check-workflows-download must run cargo"
+    },
+    | "make-rebound" | "make-substitution" | "make-dropped-flag" => {
+      let (from, to) = match case {
+        | "make-rebound" => ("\"check-workflows\", \"--download\"", "\"check-inventory\""),
+        | "make-substitution" => ("\"--download\"", "\"${MODE}\""),
+        | _ => ("\"--locked\", ", ""),
+      };
+      mutate(makefile, from, to);
+      "Makefile.toml: ci-check-workflows-download must keep the reviewed ordered cargo arguments"
+    },
+    | "make-latest" => {
+      mutate(installer, "6c3978a857c9507ec944b7300ad27b70bed06154", "v4.0.0");
+      ".github/actions/cargo-make/action.yml: expected the reviewed makers installer"
+    },
+    | "make-working-directory" => {
+      mutate(ci, "\njobs:\n", "\ndefaults:\n  run:\n    working-directory: tools/xtask\n\njobs:\n");
+      "ci.yml: check-tests must run makers from the repository root with the default shell"
+    },
+    | "make-second-command" | "make-spacing" | "make-no-run" | "make-swallowed-failure" => {
+      let replacement = match case {
+        | "make-second-command" => {
+          "        run: |\n          makers ci-check-workflows-download\n          echo fallback\n"
+        },
+        | "make-spacing" => "        run: makers  ci-check-workflows-download\n",
+        | "make-no-run" => "        uses: ./.github/actions/cargo-make\n",
+        | _ => "        continue-on-error: true\n        run: makers ci-check-workflows-download\n",
+      };
+      mutate(ci, MAKERS_RUN, replacement);
+      "expected reviewed step: Download nextest archive"
+    },
+    | _ => panic!("unmapped makers state {case}"),
+  }
+}
+
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
   let mut readiness = READINESS.to_owned();
   let mut smoke = SMOKE.to_owned();
+  let mut makefile = MAKEFILE.to_owned();
+  let mut installer = MAKERS_INSTALLER.to_owned();
+  let mut makers_fault = None;
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -134,8 +193,15 @@ fn replay(root: &Path, case: &str) -> bool {
       }
       cmd.arg("--needs").env("CHECK_NEEDS", data.to_string());
     },
+    | case if case.starts_with("make-") => {
+      makers_fault = Some(makers_case(case, &mut ci, &mut makefile, &mut installer));
+    },
     | _ => panic!("unmapped Quint state {case}"),
   }
+  let actions = root.join(".github/actions/cargo-make");
+  fs::create_dir_all(&actions).unwrap();
+  fs::write(actions.join("action.yml"), installer).unwrap();
+  fs::write(root.join("Makefile.toml"), makefile).unwrap();
   fs::write(root.join(".github/workflows/ci.yml"), ci).unwrap();
   fs::write(root.join(".github/workflows/main-pr-ci.yml"), caller).unwrap();
   for file in pinned_files() {
@@ -176,7 +242,7 @@ fn replay(root: &Path, case: &str) -> bool {
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
-    | _ => None,
+    | _ => makers_fault,
   };
   if let Some(diagnostic) = diagnostic {
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -185,17 +251,16 @@ fn replay(root: &Path, case: &str) -> bool {
   result.status.success()
 }
 
-fn compare(lose_cancel: bool) -> Result<(), usize> {
+fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 27);
+  assert_eq!(states.len(), 41);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
-    let root = env::temp_dir().join(format!("workflow-{}-{index}-{lose_cancel}", id()));
-    fs::create_dir(&root).unwrap();
-    fs::create_dir_all(root.join(".github/workflows")).unwrap();
-    let actual = replay(&root, if lose_cancel && case == "cancelled" { "complete" } else { case });
-    fs::remove_dir_all(root).unwrap();
+    let root = tempfile::tempdir().unwrap();
+    fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
+    let actual =
+      replay(root.path(), mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement));
     if actual != state["accepted"].as_bool().unwrap() {
       return Err(index);
     }
@@ -259,7 +324,7 @@ fn declared_fixture_routes() {
 
 #[test]
 fn workflow_policy() {
-  assert_eq!(compare(false), Ok(()));
+  assert_eq!(compare(None), Ok(()));
   declared_fixture_routes();
 }
 
@@ -297,7 +362,16 @@ fn rejects_declared_fixture_workflow_drift() {
 
 #[test]
 fn rejects_lost_cancellation() {
-  assert_eq!(compare(true), Err(13));
+  assert_eq!(compare(Some(("cancelled", "complete"))), Err(13));
+}
+
+#[test]
+fn rejects_rebound_makers_task() {
+  assert_eq!(
+    compare(Some(("make-rebound", "valid"))),
+    Err(31),
+    "state 31 must diverge if the replay accepts a rebound download task"
+  );
 }
 
 #[test]
