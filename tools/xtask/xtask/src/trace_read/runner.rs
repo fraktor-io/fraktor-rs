@@ -38,7 +38,11 @@ fn field<'a>(expr: &'a ExprStruct, name: &str, imported: bool) -> Option<&'a Exp
 
 fn spec_value(expr: &Expr) -> &Expr {
   match expr {
-    | Expr::MethodCall(m) if (m.method == "to_string" || m.method == "into") && m.args.is_empty() => &m.receiver,
+    | Expr::MethodCall(m)
+      if ["to_string", "to_owned", "into"].iter().any(|name| m.method == name) && m.args.is_empty() =>
+    {
+      &m.receiver
+    },
     | Expr::Call(c) if c.args.len() == 1 => {
       let Expr::Path(path) = c.func.as_ref() else { return expr };
       let segments = &path.path.segments;
