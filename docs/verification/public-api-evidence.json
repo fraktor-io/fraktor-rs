@@ -2454,6 +2454,28 @@
     ],
     "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush."
   },
+  "stream-converter-input-sink": {
+    "lean": [
+      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
+      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull",
+      "tools/lean/StreamDomain/Proofs.lean#read_request_valid_iff"
+    ],
+    "mbt": [
+      "stream-io-stream-converters-input"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkOnPush",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#readerTakeChunk",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#readerFinishChunk",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#stageOnAck",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#readerClose",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkAbruptStop",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#queueWithinCapacity",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#ackOnlyAfterChunkConsumed",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#stoppedStageWakesReader"
+    ],
+    "scope": "asInputStream の段は待ち行列に空きが 2 つ以上あるときだけ pull し、読み手は読み切ったチャンクだけを知らせ、close は途中のチャンクを知らせずに捨てて段を完了させ、止まった段は読み手を失敗で起こす。"
+  },
   "stream-converter-pull": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
