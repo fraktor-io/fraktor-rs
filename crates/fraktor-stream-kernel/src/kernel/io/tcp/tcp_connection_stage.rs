@@ -24,7 +24,7 @@ use fraktor_stream_kernel_domain::lifecycle::CancelCauseKind;
 use fraktor_stream_port::tcp::{TcpCloseCommand, TcpConnectionEvent, TcpConnectionPort};
 
 use super::{
-  connection_handle::{complete_outcome_once, ConnectOutcomeSlot},
+  tcp_connection_handle::{complete_outcome_once, ConnectOutcomeSlot},
   TcpConnectionHandle, TcpStageSignal,
 };
 use crate::kernel::{
