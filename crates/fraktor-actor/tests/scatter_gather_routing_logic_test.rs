@@ -25,8 +25,8 @@ use fraktor_actor_kernel::kernel::actor::{PoolKind, Props, RouterConfig, Status}
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_kernel::kernel::routing::{
-  AskTimeoutException, Broadcast, Routee, Router, RoutingLogic, ScatterGatherFirstCompletedRoutingLogic,
-  TimeoutException,
+  scatter_gather::ScatterGatherFirstCompletedRoutingLogic, AskTimeoutException, Broadcast, Routee, Router,
+  RoutingLogic, TimeoutException,
 };
 use fraktor_actor_port::Clock;
 

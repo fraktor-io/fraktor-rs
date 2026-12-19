@@ -16,6 +16,10 @@
 
 //! External handle to a bounded source queue (`BoundedSourceQueue.scala:29-183`).
 
+#[cfg(test)]
+#[path = "bounded_source_queue_test.rs"]
+mod tests;
+
 use alloc::collections::VecDeque;
 
 use super::QueueOfferResult;

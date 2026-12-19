@@ -12,6 +12,7 @@ FIXTURE = Fixture(
         "reconnectPreservesBufferTest",
         "gateBackoffAndBailoutQuarantineTest",
         "idleSilenceAndFlushTest",
+        "activeFlushWaitTest",
     ),
     fields=("st",),
     mutants=(
