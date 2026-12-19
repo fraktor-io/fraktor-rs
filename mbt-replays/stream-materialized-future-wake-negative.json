@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/materialized_future_wake.qnt",
+  "source": "crates/fraktor-stream-kernel/tests/materialized_future_wake_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-stream-kernel",
+  "target": "materialized_future_wake_mbt_test",
+  "test": "materialized_future_wake_rejects_lost_wakes",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/materialized_future_wake_duplicate_wake_traces.json",
+    "crates/fraktor-stream-kernel/tests/materialized_future_wake_late_waker_lost_traces.json",
+    "crates/fraktor-stream-kernel/tests/materialized_future_wake_wake_before_store_traces.json",
+    "crates/fraktor-stream-kernel/tests/materialized_future_wake_wake_last_only_traces.json"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

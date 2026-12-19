@@ -16,39 +16,80 @@
 
 //! Per-materialization completion handle materialized by [`ForeachSink`](super::ForeachSink).
 
+use alloc::vec::Vec;
+use core::{
+  future::Future,
+  mem,
+  pin::Pin,
+  task::{Context, Poll, Waker},
+};
+
 use crate::kernel::{
   error::StreamError,
   sync::{Arc, LockCell},
 };
 
+struct CompletionSlot {
+  outcome: Option<Result<(), StreamError>>,
+  wakers: Vec<Waker>,
+}
+
 /// Materialized completion outcome of a single sink materialization (`Future[Done]`).
+///
+/// Every clone observes the same outcome, and awaiting any clone wakes once the sink terminates.
 #[derive(Clone)]
 pub struct SinkCompletion {
-  outcome: Arc<LockCell<Option<Result<(), StreamError>>>>,
+  outcome: Arc<LockCell<CompletionSlot>>,
 }
 
 impl SinkCompletion {
   pub(crate) fn new() -> Self {
-    Self { outcome: Arc::new(LockCell::new(None)) }
+    Self { outcome: Arc::new(LockCell::new(CompletionSlot { outcome: None, wakers: Vec::new() })) }
   }
 
   pub(crate) fn complete(&self, result: Result<(), StreamError>) {
-    self.outcome.with(|slot| {
-      if slot.is_none() {
-        *slot = Some(result);
+    let mut fresh = Some(result);
+    let wakers = self.outcome.with(|slot| {
+      if slot.outcome.is_some() {
+        return Vec::new();
       }
+      slot.outcome = fresh.take();
+      mem::take(&mut slot.wakers)
     });
+    drop(fresh);
+    for waker in wakers {
+      drop(StreamError::catching(|| waker.wake()));
+    }
   }
 
   /// Returns the terminal outcome once the sink has completed or failed.
   #[must_use]
   pub fn value(&self) -> Option<Result<(), StreamError>> {
-    self.outcome.with(|slot| slot.clone())
+    self.outcome.with(|slot| slot.outcome.clone())
   }
 
   /// Returns `true` once a terminal outcome has been recorded.
   #[must_use]
   pub fn is_completed(&self) -> bool {
-    self.outcome.with(|slot| slot.is_some())
+    self.outcome.with(|slot| slot.outcome.is_some())
+  }
+}
+
+impl Future for SinkCompletion {
+  type Output = Result<(), StreamError>;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let mut fresh = Some(cx.waker().clone());
+    let ready = self.outcome.with(|slot| match &slot.outcome {
+      | Some(outcome) => Poll::Ready(outcome.clone()),
+      | None => {
+        if let Some(waker) = fresh.take_if(|waker| !slot.wakers.iter().any(|known| known.will_wake(waker))) {
+          slot.wakers.push(waker);
+        }
+        Poll::Pending
+      },
+    });
+    drop(fresh);
+    ready
   }
 }
