@@ -10,8 +10,15 @@ use std::{
 
 use serde_json::{Map, Value};
 
-const RUNS: [&str; 6] =
-  ["cleanTest", "inCrateInterfaceTest", "examplesInterfaceTest", "undeclaredTest", "understatedTest", "pairTest"];
+const RUNS: [&str; 7] = [
+  "cleanTest",
+  "inCrateInterfaceTest",
+  "examplesInterfaceTest",
+  "undeclaredTest",
+  "understatedTest",
+  "pairTest",
+  "pairNamesTest",
+];
 const FIELDS: [&str; 5] = ["specs", "replays", "merged", "violations", "passes"];
 
 /// Each mutant: its name, the run it is replayed on, and the model text it replaces.

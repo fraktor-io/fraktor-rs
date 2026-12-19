@@ -113,14 +113,15 @@ fn compared_state(spec: &str, merged: &BTreeSet<&str>) -> &'static str {
 fn write_state(root: &Path, state: &Value) {
   let merged: BTreeSet<&str> = members(&state["merged"]).iter().map(text).collect();
   let headers = state["specs"]["#map"].as_array().expect("an ITF map");
-  let declared =
-    |path: &str| headers.iter().any(|pair| text(&pair[0]) == path && !matches!(text(&pair[1]), "absent" | "none"));
+  let kind = |path: &str| headers.iter().find(|pair| text(&pair[0]) == path).map_or("absent", |pair| text(&pair[1]));
+  // The pair declares itself in both headers when it is a sound split, as the model's
+  // `declaresPair` says: `c.qnt` is `impl` and `c_contract.qnt` is `interface` (section 3.4).
+  let sound = kind(IMPL) == "impl" && kind(CONTRACT) == "interface";
   for pair in headers {
     let path = text(&pair[0]);
-    // The pair declares itself in both headers once both halves have a kind (section 3.4).
     let counterpart = match path {
-      | IMPL if declared(CONTRACT) => "// spec-pair: c_contract.qnt\n",
-      | CONTRACT if declared(IMPL) => "// spec-pair: c.qnt\n",
+      | IMPL if sound => "// spec-pair: c_contract.qnt\n",
+      | CONTRACT if sound => "// spec-pair: c.qnt\n",
       | _ => "",
     };
     let header = match text(&pair[1]) {

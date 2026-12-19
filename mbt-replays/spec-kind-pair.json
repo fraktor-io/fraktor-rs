@@ -19,7 +19,9 @@
   "negative_controls": [
     "spec-kind-pair-undeclared-split-accepted",
     "spec-kind-pair-one-sided-accepted",
-    "spec-kind-pair-dangling-accepted"
+    "spec-kind-pair-dangling-accepted",
+    "spec-kind-pair-kinds-accepted",
+    "spec-kind-pair-unmatched-accepted"
   ],
   "test": "spec_kind_pair_replay"
 }

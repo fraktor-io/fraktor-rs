@@ -73,6 +73,10 @@ module spec_kind {
   pure def contractEmpty(files: str -> str, m: Set[str]): bool =
     files.get(C) != "absent" and files.get(D) != "absent" and m.contains("empty")
 
+  // The pair declares itself in both headers exactly when it is a sound split: `c.qnt` is `impl`
+  // and `c_contract.qnt` is `interface`.
+  pure def declaresPair(files: str -> str): bool = files.get(C) == "impl" and files.get(D) == "interface"
+
   pure def found(files: str -> str, rs: Set[Replay], m: Set[str]): Set[Finding] =
     rs.filter(r => replayCode(files.get(r.spec), r) != "")
       .map(r => { code: replayCode(files.get(r.spec), r), path: r.spec })
@@ -80,6 +84,9 @@ module spec_kind {
       .union(if (undistinguished(files, rs, m)) Set({ code: "PAIR_UNDISTINGUISHED", path: D }) else Set())
       .union(if (contractReadsImpl(files, m)) Set({ code: "CONTRACT_INVARIANT_READS_IMPL", path: D }) else Set())
       .union(if (contractEmpty(files, m)) Set({ code: "CONTRACT_INVARIANT_EMPTY", path: D }) else Set())
+      .union(if (files.get(C) != "absent" and files.get(D) != "absent" and not(declaresPair(files)))
+        Set({ code: "PAIR_UNDECLARED", path: D }) else Set())
+      .union(if (files.get(C) == "absent" and files.get(D) != "absent") Set({ code: "PAIR_UNMATCHED", path: D }) else Set())
 
   action report(files: str -> str, rs: Set[Replay], m: Set[str]): bool = all {
     specs' = files,
@@ -170,6 +177,16 @@ module spec_kind {
     violations.contains({ code: "CONTRACT_INVARIANT_EMPTY", path: D }) iff (specs.get(C) != "absent" and specs.get(D) != "absent" and merged.contains("empty"))
   val contractInvariantEarned = violations.forall(v =>
     Set("CONTRACT_INVARIANT_READS_IMPL", "CONTRACT_INVARIANT_EMPTY").contains(v.code) implies v.path == D)
+  // `c_contract.qnt` is reported by its name: undeclared beside `c.qnt` unless the two are an `impl`
+  // and an `interface` that declare each other, unmatched without `c.qnt`. Written from the state.
+  val contractNamed =
+    (violations.contains({ code: "PAIR_UNDECLARED", path: D }) iff (
+      specs.get(C) != "absent" and specs.get(D) != "absent"
+        and not(specs.get(C) == "impl" and specs.get(D) == "interface")
+    ))
+    and (violations.contains({ code: "PAIR_UNMATCHED", path: D }) iff (specs.get(C) == "absent" and specs.get(D) != "absent"))
+  val contractNamedEarned =
+    violations.forall(v => Set("PAIR_UNDECLARED", "PAIR_UNMATCHED").contains(v.code) implies v.path == D)
   // The command fails exactly when it reports a finding.
   val passesIffClean = (passes == (violations == Set()))
   val invariant = and {
@@ -184,6 +201,8 @@ module spec_kind {
     contractInvariantOwn,
     contractInvariantEmpty,
     contractInvariantEarned,
+    contractNamed,
+    contractNamedEarned,
     passesIffClean,
   }
 
@@ -248,5 +267,16 @@ module spec_kind {
       .then(separate("leak"))
       .then(merge("empty"))
       .then(separate("empty"))
+      .expect(passes and invariant)
+
+  // `c_contract.qnt` alone is unmatched; beside `c.qnt` it is undeclared until the two are a sound
+  // `impl` and `interface` split, which declares itself in both headers.
+  run pairNamesTest =
+    init
+      .then(addSpec(D, "interface"))
+      .then(addSpec(C, "interface"))
+      .then(annotate(C, "impl"))
+      .then(annotate(D, "none"))
+      .then(annotate(D, "interface"))
       .expect(passes and invariant)
 }

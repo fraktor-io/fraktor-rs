@@ -78,7 +78,9 @@ module spec_kind_pair {
     and (violations.contains({ code: "PAIR_DANGLING", path: Y }) iff (
       facts.contains("contract") and facts.contains("contractElsewhere")
     ))
-  val kindsReported = violations.contains({ code: "PAIR_KINDS", path: Y }) iff (bothDeclare and facts.contains("contractImpl"))
+  val kindsReported =
+    (violations.contains({ code: "PAIR_KINDS", path: X }) iff (bothDeclare and facts.contains("contractImpl")))
+    and (violations.contains({ code: "PAIR_KINDS", path: Y }) iff (bothDeclare and facts.contains("contractImpl")))
   val undeclaredSplitReported =
     violations.contains({ code: "PAIR_UNDECLARED", path: Y }) iff (facts.contains("contract") and not(bothDeclare))
   val unmatchedReported = violations.contains({ code: "PAIR_UNMATCHED", path: Z }) iff facts.contains("orphan")
