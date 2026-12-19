@@ -1,0 +1,45 @@
+{
+  "spec": "crates/fraktor-actor/specs/recency_list.qnt",
+  "out": "crates/fraktor-actor-kernel/tests/recency_list_traces.json",
+  "fields": ["order", "removed"],
+  "projection": {"bigint": "integer"},
+  "runs": ["trackRecencyTest", "updateKeepsHeldValueTest", "windowBoundaryTest", "countClippingTest"],
+  "mutants": [
+    {
+      "name": "replaces_held_value",
+      "runs": ["updateKeepsHeldValueTest"],
+      "edits": [
+        {"before": "val held = if (at >= 0) order[at] else { key: key, tag: tag }", "after": "val held = { key: key, tag: tag }"}
+      ]
+    },
+    {
+      "name": "keeps_stale_stamp",
+      "runs": ["updateKeepsHeldValueTest"],
+      "edits": [
+        {"before": "stamps' = (if (at >= 0) without(stamps, at) else stamps).append(now),", "after": "stamps' = (if (at >= 0) without(stamps, at) else stamps).append(if (at >= 0) stamps[at] else now),"}
+      ],
+      "violates": ["stampsOrdered", "updateAny"]
+    },
+    {
+      "name": "removes_boundary_outside",
+      "runs": ["windowBoundaryTest"],
+      "edits": [
+        {"before": "if (acc.going and s < bound)", "after": "if (acc.going and s <= bound)"}
+      ]
+    },
+    {
+      "name": "removes_boundary_within",
+      "runs": ["windowBoundaryTest"],
+      "edits": [
+        {"before": "if (acc.going and s > bound)", "after": "if (acc.going and s >= bound)"}
+      ]
+    },
+    {
+      "name": "skips_from_least_recent",
+      "runs": ["trackRecencyTest"],
+      "edits": [
+        {"before": "cut(max(order.length() - skip - n, 0), max(order.length() - skip, 0), true)", "after": "cut(min(skip, order.length()), min(skip + n, order.length()), true)"}
+      ]
+    }
+  ]
+}
