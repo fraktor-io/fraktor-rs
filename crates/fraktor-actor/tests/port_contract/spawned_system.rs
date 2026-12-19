@@ -16,6 +16,7 @@
 
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 use std::env;
+use std::future::pending;
 use std::io::{self, Write};
 use std::process::Command;
 use std::sync::Arc;
@@ -449,7 +450,7 @@ fn run_fatal_exit_child() {
   runtime.block_on(async move {
     actor.tell("deliver", sender);
     let limit = upper_bound(SHUTDOWN_LIMIT);
-    let waited = timeout(limit, std::future::pending::<()>()).await;
+    let waited = timeout(limit, pending::<()>()).await;
     panic!("the fatal delivery did not exit the process within {limit:?}: {waited:?}");
   });
 }
