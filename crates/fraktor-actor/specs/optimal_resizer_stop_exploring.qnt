@@ -22,7 +22,7 @@
 //   lowerBound 1, upperBound 30, chanceOfScalingDownWhenFull 0.2, actionInterval 5s,
 //   numOfAdjacentSizesToConsiderDuringOptimization 16, exploreStepSize 0.1, downsizeRatio 0.8,
 //   downsizeAfterUnderutilizedFor 72h, explorationProbability 0.4, weightOfLatestMetric 0.5.
-// - isTimeForResize (scala:196-198): now > checkTime + actionInterval.
+// - isTimeForResize (scala:201-203): now > checkTime + actionInterval.
 // - resize (scala:268-284): downsize after the streak outlives downsizeAfterUnderutilizedFor,
 //   no change with an empty log or a streak, otherwise explore only when
 //   `!stopExploring && random.nextDouble() < explorationProbability`, else optimize; the

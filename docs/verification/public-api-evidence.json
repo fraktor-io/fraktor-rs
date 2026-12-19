@@ -1151,7 +1151,7 @@
     "mbt": [
       "optimal-resizer-stop-exploring"
     ],
-    "scope": "DefaultOptimalSizeExploringResizer::defaults matches the Pekko constructor defaults and drives a real pool from the lower bound, through the action interval and an optimize clamped at the upper bound, to a downsize after the default underutilized window. set_stop_exploring stops exploration under a manual clock and a seeded performance log, and a later reset resumes it."
+    "scope": "DefaultOptimalSizeExploringResizer::defaults matches the Pekko constructor defaults and drives a real pool from the lower bound, through the action interval and an optimize clamped at the upper bound, to a downsize after the default underutilized window. Its resize decisions run with exploration stopped, because the default exploration probability of 0.4 draws from the host's random source. set_stop_exploring stops exploration under a manual clock and a seeded performance log, and a later reset resumes it."
   },
   "optimal-resizer-streak": {
     "lean": [
