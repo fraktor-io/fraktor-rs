@@ -38,7 +38,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 24:0-37:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
+    Source: 'workflows-domain/src/lib.rs', lines 89:0-94:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
+    Source: 'workflows-domain/src/lib.rs', lines 98:0-107:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
+    Source: 'workflows-domain/src/lib.rs', lines 126:0-130:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,7 +82,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
+    Source: 'workflows-domain/src/lib.rs', lines 134:0-141:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -223,5 +223,23 @@ inductive routing.Runner where
 | QueuePool : routing.Runner
 | SharedPool : routing.Runner
 | LeanPool : routing.Runner
+
+/-- [workflows_domain::xtask_tests::XtaskTestTarget]
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 14:0-22:1
+    Visibility: public -/
+structure xtask_tests.XtaskTestTarget where
+  root : Bool
+  named : Bool
+  elsewhere : Bool
+
+/-- [workflows_domain::xtask_tests::XtaskTestRun]
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 26:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive xtask_tests.XtaskTestRun where
+| Named : xtask_tests.XtaskTestRun
+| Root : xtask_tests.XtaskTestRun
+| Elsewhere : xtask_tests.XtaskTestRun
+| Unrun : xtask_tests.XtaskTestRun
 
 end workflows_domain

@@ -422,7 +422,11 @@ fn rejects_draft_routing_drift() {
     ("ci.yml", "  pr-ci-jobs:\n", "  pr-ci-jobs:\n    continue-on-error: true\n"),
     ("ci.yml", timeout, &timeout.replacen("10", "5", 1)),
     ("ci.yml", "-p pr-readiness-domain -p xtask-domain", "-p xtask-domain"),
-    ("ci.yml", "--test pr_readiness", "--test workflows"),
+    (
+      "ci.yml",
+      "test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
+      "test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows",
+    ),
     ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
     ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),
     ("ledger-domain-differential.yml", "  workflow_dispatch:", "  push:\n  workflow_dispatch:"),
