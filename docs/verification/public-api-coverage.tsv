@@ -7537,9 +7537,6 @@ pub fraktor_stream_kernel_domain::lifecycle::StageOutcome::Fail	gap-stream-domai
 pub fraktor_stream_kernel_domain::port::PortChaseState::chased_pull: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortChaseState::chased_push: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortChaseState::port: PortState	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::closed_port: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::enqueue: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::state: PortChaseState	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Cancel	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Complete	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Fail	gap-stream-domain
@@ -7559,9 +7556,12 @@ pub fraktor_stream_kernel_domain::port::PortState::in_closed: bool	gap-stream-do
 pub fraktor_stream_kernel_domain::port::PortState::in_failed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::out_closed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortTransition::closed_port: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortTransition::enqueue: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortTransition::state: PortState	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::closed_port: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::enqueue: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::state: PortChaseState	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::closed_port: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::enqueue: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::state: PortState	data-value
 pub fraktor_stream_kernel_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
@@ -7958,6 +7958,7 @@ pub mod fraktor_stream_kernel_domain::graph_ops	namespace
 pub mod fraktor_stream_kernel_domain::interpreter	namespace
 pub mod fraktor_stream_kernel_domain::lifecycle	namespace
 pub mod fraktor_stream_kernel_domain::port	namespace
+pub mod fraktor_stream_kernel_domain::port::transitions	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
@@ -8880,9 +8881,9 @@ pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-s
 pub struct fraktor_stream_kernel_domain::lifecycle::FirstElementGate	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::ShutdownCounter	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortChaseState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortChaseTransition	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortTransition	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	data-value
+pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::KeepPlan	gap-stream-domain

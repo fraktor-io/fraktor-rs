@@ -16,10 +16,10 @@
 
 //! Pure port state with event-chasing slot tracking (`GraphInterpreter.scala:870-935`).
 
-use super::{PortChaseTransition, PortProtocolError, PortState};
+use super::{transitions::PortChaseTransition, PortProtocolError, PortState};
 
 #[cfg(test)]
-#[path = "chase_state_test.rs"]
+#[path = "port_chase_state_test.rs"]
 mod tests;
 
 /// Combines [`PortState`] with whether the connection currently occupies `chasedPush` or
