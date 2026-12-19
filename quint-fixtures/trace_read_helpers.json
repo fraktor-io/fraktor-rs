@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "out": "tools/xtask/tests/trace_read_helpers_traces.json",
+  "fields": ["route", "same", "accepted"],
+  "projection": { "bigint": "integer" },
+  "runs": ["helperTest"],
+  "mutants": [
+    {
+      "name": "credit_broken",
+      "runs": ["helperTest"],
+      "edits": [{ "before": "helperLive.contains(r) or", "after": "helperLive.contains(r) or helperBroken.contains(r) or" }]
+    }
+  ]
+}
