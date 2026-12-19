@@ -6,7 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/sync.rs"
+    "crates/fraktor-actor-adaptor-std/src/std_lock_factory.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "fraktor_actor_adaptor_std",

@@ -23,7 +23,7 @@ use std::time::Duration;
 use fraktor_actor_port::scheduler::{SchedulerTick, TickOutcome};
 
 #[cfg(test)]
-#[path = "scheduler_test.rs"]
+#[path = "revolver_scheduler_driver_test.rs"]
 mod tests;
 
 #[cfg(windows)]

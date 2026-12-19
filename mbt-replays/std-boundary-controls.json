@@ -6,7 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/boundary.rs",
+    "crates/fraktor-actor-adaptor-std/src/channel_boundary.rs",
     "crates/fraktor-actor-adaptor-std/src/condvar/signal.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
