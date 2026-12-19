@@ -297,6 +297,7 @@ module io_tls {
     (st.ignoreComplete and st.phase == OUTBOUND_CLOSED and not(st.userOutCancelled)) implies not(st.outboundDone)
   val truncationOnlyForEstablishedSession = (st.truncationPending or st.truncationReported) implies st.sessionEstablished
   val noCompletionWithPendingTruncation = (st.stageClosed and not(st.failed)) implies not(st.truncationPending)
+  val closeInboundAttemptReportsTruncation = st.closeInboundCalls == 0 or st.truncationReported
   val buffersReleasedOnce = st.bufferReleases <= 1 and (st.stageClosed implies st.bufferReleases == 1)
   val reentriesBounded = st.reentries <= MAX_REENTRIES
 
@@ -308,6 +309,7 @@ module io_tls {
     noCompletionWithPendingTruncation,
     buffersReleasedOnce,
     st.closeInboundCalls <= 1,
+    closeInboundAttemptReportsTruncation,
     reentriesBounded,
   }
 
