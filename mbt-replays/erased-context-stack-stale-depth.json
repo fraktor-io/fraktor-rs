@@ -11,5 +11,5 @@
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-testkit-typed/tests/erased_context_stack_stale_depth_traces.json",
-  "generator": "scripts/quint_run_fixtures.py"
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }
