@@ -409,10 +409,18 @@ const GH_CAT: &str = "#!/bin/sh\nexec /bin/cat \"$@\"\n";
 
 #[cfg(unix)]
 fn install_gh(dir: &Path, script: &str) {
-  use std::os::unix::fs::PermissionsExt;
+  // Create the script in a child process so this test process never holds a
+  // writable descriptor that another test thread's fork can inherit before we
+  // execute the stub (ETXTBSY).
   let gh = dir.join("gh");
-  fs::write(&gh, script).unwrap();
-  fs::set_permissions(&gh, fs::Permissions::from_mode(0o755)).unwrap();
+  let status = Command::new("/bin/sh")
+    .args(["-c", "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\""])
+    .arg("sh")
+    .arg(script)
+    .arg(&gh)
+    .status()
+    .unwrap();
+  assert!(status.success(), "failed to install gh stub at {}", gh.display());
 }
 
 #[cfg(unix)]
