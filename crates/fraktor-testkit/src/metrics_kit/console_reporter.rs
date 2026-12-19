@@ -381,12 +381,19 @@ fn is_exact_decimal_midpoint(two_m_odd: u128, e: i32, m_bin: u128, e_bin: i32) -
   }
 }
 
-fn format_java_double(value: f64) -> String {
+fn format_non_finite(value: f64) -> Option<String> {
   if value.is_nan() {
-    return "NaN".to_owned();
+    return Some("NaN".to_owned());
   }
   if value.is_infinite() {
-    return if value.is_sign_negative() { "-Infinity".to_owned() } else { "Infinity".to_owned() };
+    return Some(if value.is_sign_negative() { "-Infinity".to_owned() } else { "Infinity".to_owned() });
+  }
+  None
+}
+
+fn format_java_double(value: f64) -> String {
+  if let Some(formatted) = format_non_finite(value) {
+    return formatted;
   }
   if value == 0.0 {
     return if value.is_sign_negative() { "-0.0".to_owned() } else { "0.0".to_owned() };
@@ -398,93 +405,67 @@ fn format_java_double(value: f64) -> String {
   let sci_exp = e + (digits.len() as i32) - 1;
 
   if !(0.001..1e7).contains(&abs) {
-    if digits.len() == 1 {
-      format!("{sign}{digits}.0E{sci_exp}")
-    } else {
-      format!("{sign}{}.{}E{sci_exp}", &digits[..1], &digits[1..])
-    }
+    format_java_double_scientific(sign, &digits, sci_exp)
   } else if e >= 0 {
     format!("{sign}{digits}{}.0", "0".repeat(e as usize))
   } else if sci_exp >= 0 {
     let split = (sci_exp + 1) as usize;
     format!("{sign}{}.{}", &digits[..split], &digits[split..])
   } else {
-    let zeros = (-sci_exp - 1) as usize;
-    format!("{sign}0.{}{digits}", "0".repeat(zeros))
+    format_java_double_leading_fraction(sign, &digits, sci_exp)
   }
+}
+
+fn format_java_double_scientific(sign: &str, digits: &str, sci_exp: i32) -> String {
+  if digits.len() == 1 {
+    format!("{sign}{digits}.0E{sci_exp}")
+  } else {
+    format!("{sign}{}.{}E{sci_exp}", &digits[..1], &digits[1..])
+  }
+}
+
+fn format_java_double_leading_fraction(sign: &str, digits: &str, sci_exp: i32) -> String {
+  let zeros = (-sci_exp - 1) as usize;
+  format!("{sign}0.{}{digits}", "0".repeat(zeros))
 }
 
 fn format_half_up_2dp(value: f64) -> String {
   format_half_up_fixed(value, 2)
 }
 
-fn format_half_up_fixed(value: f64, decimals: usize) -> String {
-  if value.is_nan() {
-    return "NaN".to_owned();
+fn format_zero(sign: &str, decimals: usize) -> String {
+  if decimals == 0 {
+    format!("{sign}0")
+  } else {
+    format!("{sign}0.{}", "0".repeat(decimals))
   }
-  if value.is_infinite() {
-    return if value.is_sign_negative() { "-Infinity".to_owned() } else { "Infinity".to_owned() };
+}
+
+fn format_half_up_fixed(value: f64, decimals: usize) -> String {
+  if let Some(formatted) = format_non_finite(value) {
+    return formatted;
   }
   let sign = if value.is_sign_negative() { "-" } else { "" };
   if value == 0.0 {
-    return if decimals == 0 { format!("{sign}0") } else { format!("{sign}0.{}", "0".repeat(decimals)) };
+    return format_zero(sign, decimals);
   }
   let (m, e) = shortest_decimal_ties_to_even(value.abs());
   let digits = m.to_string();
   if e >= 0 {
-    return if decimals == 0 {
-      format!("{sign}{digits}{}", "0".repeat(e as usize))
-    } else {
-      format!("{sign}{digits}{}.{}", "0".repeat(e as usize), "0".repeat(decimals))
-    };
+    return format_integer_with_zeros(sign, &digits, e as usize, decimals);
   }
   let neg_e = (-e) as usize;
-  let (int_part, leading_frac_zeros, raw_frac) = if neg_e < digits.len() {
-    let split = digits.len() - neg_e;
-    (&digits[..split], 0_usize, &digits.as_bytes()[split..])
-  } else {
-    ("0", neg_e - digits.len(), digits.as_bytes())
-  };
+  let (int_part, leading_frac_zeros, raw_frac) = split_fraction_parts(&digits, neg_e);
 
   if leading_frac_zeros > decimals {
-    return if decimals == 0 { format!("{sign}0") } else { format!("{sign}0.{}", "0".repeat(decimals)) };
+    return format_zero(sign, decimals);
   }
 
-  let frac_digit_at = |idx: usize| -> u8 {
-    if idx < leading_frac_zeros {
-      b'0'
-    } else {
-      raw_frac.get(idx - leading_frac_zeros).copied().unwrap_or(b'0')
-    }
-  };
-
-  let mut frac_digits: Vec<u8> = (0..decimals).map(frac_digit_at).collect();
-  let round_up = frac_digit_at(decimals) >= b'5';
+  let mut frac_digits = build_fraction_digits(decimals, leading_frac_zeros, raw_frac);
+  let should_round_up = fraction_digit_at(decimals, leading_frac_zeros, raw_frac) >= b'5';
   let mut int_digits: Vec<u8> = int_part.as_bytes().to_vec();
-
-  if round_up {
-    let mut carry = true;
-    for byte in frac_digits.iter_mut().rev() {
-      if *byte < b'9' {
-        *byte += 1;
-        carry = false;
-        break;
-      }
-      *byte = b'0';
-    }
-    if carry {
-      for byte in int_digits.iter_mut().rev() {
-        if *byte < b'9' {
-          *byte += 1;
-          carry = false;
-          break;
-        }
-        *byte = b'0';
-      }
-      if carry {
-        int_digits.insert(0, b'1');
-      }
-    }
+  if should_round_up {
+    round_half_up(&mut int_digits, int_part, &mut frac_digits);
   }
 
   let int_str = String::from_utf8(int_digits).unwrap_or_else(|_| int_part.to_owned());
@@ -494,6 +475,60 @@ fn format_half_up_fixed(value: f64, decimals: usize) -> String {
     let frac_str = String::from_utf8(frac_digits).unwrap_or_else(|_| "0".repeat(decimals));
     format!("{sign}{int_str}.{frac_str}")
   }
+}
+
+fn format_integer_with_zeros(sign: &str, digits: &str, zeros: usize, decimals: usize) -> String {
+  let int_str = format!("{digits}{}", "0".repeat(zeros));
+  if decimals == 0 {
+    format!("{sign}{int_str}")
+  } else {
+    format!("{sign}{int_str}.{}", "0".repeat(decimals))
+  }
+}
+
+fn split_fraction_parts(digits: &str, neg_e: usize) -> (&str, usize, &[u8]) {
+  if neg_e < digits.len() {
+    let split = digits.len() - neg_e;
+    (&digits[..split], 0_usize, &digits.as_bytes()[split..])
+  } else {
+    ("0", neg_e - digits.len(), digits.as_bytes())
+  }
+}
+
+fn fraction_digit_at(idx: usize, leading_frac_zeros: usize, raw_frac: &[u8]) -> u8 {
+  if idx < leading_frac_zeros {
+    b'0'
+  } else {
+    raw_frac.get(idx - leading_frac_zeros).copied().unwrap_or(b'0')
+  }
+}
+
+fn build_fraction_digits(decimals: usize, leading_frac_zeros: usize, raw_frac: &[u8]) -> Vec<u8> {
+  (0..decimals).map(|idx| fraction_digit_at(idx, leading_frac_zeros, raw_frac)).collect()
+}
+
+fn round_half_up(int_digits: &mut Vec<u8>, int_part: &str, frac_digits: &mut [u8]) {
+  let mut carry = increment_digits(frac_digits);
+  if carry {
+    carry = increment_digits(int_digits);
+  }
+  if carry {
+    let original = int_part.as_bytes();
+    int_digits.clear();
+    int_digits.push(b'1');
+    int_digits.extend_from_slice(original);
+  }
+}
+
+fn increment_digits(digits: &mut [u8]) -> bool {
+  for byte in digits.iter_mut().rev() {
+    if *byte < b'9' {
+      *byte += 1;
+      return false;
+    }
+    *byte = b'0';
+  }
+  true
 }
 
 fn format_pretty_duration(nanos: i64) -> io::Result<String> {
@@ -520,11 +555,8 @@ fn format_pretty_duration(nanos: i64) -> io::Result<String> {
 }
 
 fn format_g4(value: f64) -> String {
-  if value.is_nan() {
-    return "NaN".to_owned();
-  }
-  if value.is_infinite() {
-    return if value.is_sign_negative() { "-Infinity".to_owned() } else { "Infinity".to_owned() };
+  if let Some(formatted) = format_non_finite(value) {
+    return formatted;
   }
   let sign = if value.is_sign_negative() { "-" } else { "" };
   if value == 0.0 {
@@ -534,7 +566,11 @@ fn format_g4(value: f64) -> String {
   let digits_str = m.to_string();
   let digits = digits_str.as_bytes();
   let mut exp = e + (digits.len() as i32) - 1;
+  let sig = rounded_significant_digits(digits, &mut exp);
+  format_g4_digits(sign, sig, exp)
+}
 
+fn rounded_significant_digits(digits: &[u8], exp: &mut i32) -> [u8; 4] {
   let mut sig = [b'0'; 4];
   for (idx, slot) in sig.iter_mut().enumerate() {
     if let Some(&digit) = digits.get(idx) {
@@ -542,41 +578,43 @@ fn format_g4(value: f64) -> String {
     }
   }
   let round_up = digits.get(4).is_some_and(|&b| b >= b'5');
-  if round_up {
-    let mut carry = true;
-    for byte in sig.iter_mut().rev() {
-      if *byte < b'9' {
-        *byte += 1;
-        carry = false;
-        break;
-      }
-      *byte = b'0';
-    }
-    if carry {
-      sig = *b"1000";
-      exp += 1;
-    }
+  if round_up && increment_digits(&mut sig) {
+    *exp += 1;
   }
+  if sig == *b"0000" {
+    *b"1000"
+  } else {
+    sig
+  }
+}
 
+fn format_g4_digits(sign: &str, sig: [u8; 4], exp: i32) -> String {
   let s0 = sig[0] as char;
   let s1 = sig[1] as char;
   let s2 = sig[2] as char;
   let s3 = sig[3] as char;
   if !(-4..4).contains(&exp) {
-    let exp_sign = if exp >= 0 { '+' } else { '-' };
-    let exp_abs = exp.unsigned_abs();
-    format!("{sign}{s0}.{s1}{s2}{s3}e{exp_sign}{exp_abs:02}")
-  } else if exp == 3 {
-    format!("{sign}{s0}{s1}{s2}{s3}")
-  } else if exp == 2 {
-    format!("{sign}{s0}{s1}{s2}.{s3}")
-  } else if exp == 1 {
-    format!("{sign}{s0}{s1}.{s2}{s3}")
-  } else if exp == 0 {
-    format!("{sign}{s0}.{s1}{s2}{s3}")
-  } else {
-    let leading_zeros = (-exp - 1) as usize;
-    format!("{sign}0.{}{s0}{s1}{s2}{s3}", "0".repeat(leading_zeros))
+    return format_g4_exponential(sign, s0, s1, s2, s3, exp);
+  }
+  format_g4_fixed(sign, s0, s1, s2, s3, exp)
+}
+
+fn format_g4_exponential(sign: &str, s0: char, s1: char, s2: char, s3: char, exp: i32) -> String {
+  let exp_sign = if exp >= 0 { '+' } else { '-' };
+  let exp_abs = exp.unsigned_abs();
+  format!("{sign}{s0}.{s1}{s2}{s3}e{exp_sign}{exp_abs:02}")
+}
+
+fn format_g4_fixed(sign: &str, s0: char, s1: char, s2: char, s3: char, exp: i32) -> String {
+  match exp {
+    | -4..=-1 => {
+      let leading_zeros = (-exp - 1) as usize;
+      format!("{sign}0.{}{s0}{s1}{s2}{s3}", "0".repeat(leading_zeros))
+    },
+    | 0 => format!("{sign}{s0}.{s1}{s2}{s3}"),
+    | 1 => format!("{sign}{s0}{s1}.{s2}{s3}"),
+    | 2 => format!("{sign}{s0}{s1}{s2}.{s3}"),
+    | _ => format!("{sign}{s0}{s1}{s2}{s3}"),
   }
 }
 
@@ -623,48 +661,83 @@ fn write_histogram(
   Ok(())
 }
 
+const TICKS_PER_HALF_DISTANCE: u64 = 5;
+
 fn write_verbose_distribution(output: &mut dyn Write, snapshot: &HistogramSnapshot) -> io::Result<()> {
-  const TICKS_PER_HALF_DISTANCE: u64 = 5;
   let prec = usize::from(snapshot.sigfig.min(5));
   writeln!(output, "       Value     Percentile TotalCount 1/(1-Percentile)")?;
   writeln!(output)?;
 
   if snapshot.total_count > 0 {
-    let mut percentile_level_to_iterate_to: f64 = 0.0;
-    let total_f64 = snapshot.total_count as f64;
-    let mut cum_count: u64 = 0;
-
-    'buckets: for bucket in &snapshot.recorded_buckets {
-      cum_count = cum_count.saturating_add(bucket.count);
-      let current_percentile = (100.0 * (cum_count as f64)) / total_f64;
-      while current_percentile >= percentile_level_to_iterate_to {
-        let current_level = percentile_level_to_iterate_to;
-        if current_level >= 100.0 {
-          break 'buckets;
-        }
-        let percentile = current_level / 100.0;
-        if percentile >= 1.0 {
-          break 'buckets;
-        }
-        let val_str = format_half_up_fixed(bucket.value as f64, prec);
-        let pct_str = format_half_up_fixed(percentile, 12);
-        let inv_str = format_half_up_fixed(1.0 / (1.0 - percentile), 2);
-        writeln!(output, "{val_str:>12} {pct_str:>14} {cum_count:>10} {inv_str:>14}")?;
-        if cum_count >= snapshot.total_count {
-          break 'buckets;
-        }
-        let percentile_reporting_ticks = (TICKS_PER_HALF_DISTANCE as f64)
-          * 2.0_f64.powi((((100.0 / (100.0 - percentile_level_to_iterate_to)).log2().floor()) as i32) + 1);
-        percentile_level_to_iterate_to += 100.0 / percentile_reporting_ticks;
-      }
-    }
-
-    let max_str = format_half_up_fixed(snapshot.max as f64, prec);
-    let one_str = format_half_up_fixed(1.0, 12);
-    let total = snapshot.total_count;
-    writeln!(output, "{max_str:>12} {one_str:>14} {total:>10}")?;
+    write_verbose_distribution_rows(output, snapshot, prec)?;
   }
 
+  write_verbose_distribution_footer(output, snapshot, prec)
+}
+
+fn write_verbose_distribution_rows(
+  output: &mut dyn Write,
+  snapshot: &HistogramSnapshot,
+  prec: usize,
+) -> io::Result<()> {
+  let mut percentile_level_to_iterate_to: f64 = 0.0;
+  let total_f64 = snapshot.total_count as f64;
+  let mut cum_count: u64 = 0;
+
+  'buckets: for bucket in &snapshot.recorded_buckets {
+    cum_count = cum_count.saturating_add(bucket.count);
+    let current_percentile = (100.0 * (cum_count as f64)) / total_f64;
+    while current_percentile >= percentile_level_to_iterate_to {
+      if !(0.0..100.0).contains(&percentile_level_to_iterate_to) {
+        break 'buckets;
+      }
+      let percentile = percentile_level_to_iterate_to / 100.0;
+      write_verbose_distribution_row(output, bucket.value, percentile, cum_count, prec)?;
+      if cum_count >= snapshot.total_count {
+        break 'buckets;
+      }
+      percentile_level_to_iterate_to += percentile_level_step(percentile_level_to_iterate_to);
+    }
+  }
+
+  write_verbose_distribution_final_row(output, snapshot, prec)
+}
+
+fn write_verbose_distribution_row(
+  output: &mut dyn Write,
+  value: u64,
+  percentile: f64,
+  cum_count: u64,
+  prec: usize,
+) -> io::Result<()> {
+  let val_str = format_half_up_fixed(value as f64, prec);
+  let pct_str = format_half_up_fixed(percentile, 12);
+  let inv_str = format_half_up_fixed(1.0 / (1.0 - percentile), 2);
+  writeln!(output, "{val_str:>12} {pct_str:>14} {cum_count:>10} {inv_str:>14}")
+}
+
+fn percentile_level_step(percentile_level: f64) -> f64 {
+  let percentile_reporting_ticks =
+    (TICKS_PER_HALF_DISTANCE as f64) * 2.0_f64.powi((((100.0 / (100.0 - percentile_level)).log2().floor()) as i32) + 1);
+  100.0 / percentile_reporting_ticks
+}
+
+fn write_verbose_distribution_final_row(
+  output: &mut dyn Write,
+  snapshot: &HistogramSnapshot,
+  prec: usize,
+) -> io::Result<()> {
+  let max_str = format_half_up_fixed(snapshot.max as f64, prec);
+  let one_str = format_half_up_fixed(1.0, 12);
+  let total = snapshot.total_count;
+  writeln!(output, "{max_str:>12} {one_str:>14} {total:>10}")
+}
+
+fn write_verbose_distribution_footer(
+  output: &mut dyn Write,
+  snapshot: &HistogramSnapshot,
+  prec: usize,
+) -> io::Result<()> {
   let mean = if snapshot.total_count == 0 { 0.0 } else { snapshot.mean };
   let stdev = if snapshot.total_count == 0 { 0.0 } else { snapshot.stdev };
   let max = snapshot.max as f64;
