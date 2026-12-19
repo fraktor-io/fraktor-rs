@@ -1,0 +1,15 @@
+{
+  "spec": "tools/syn-check/specs/module_file.qnt",
+  "source": "tools/syn-check/tests/module_file.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "module_file",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "negative",
+  "test": "catches_path_read_from_the_named_directory",
+  "fixture": "tools/syn-check/tests/module_file_traces.json"
+}

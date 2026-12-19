@@ -2,11 +2,13 @@
 //! (`rustc_expand::module`).
 
 use std::{
-  path::{Path, PathBuf},
+  path::{Component, Path, PathBuf},
   rc::Rc,
 };
 
 use syn::{Attribute, Expr, ExprLit, Item, ItemMod, Lit, Meta, Token, ext::IdentExt, punctuated::Punctuated};
+
+use module_file_domain::reads_own_dir;
 
 use crate::{source_file::SourceFile, workspace::Workspace};
 
@@ -14,15 +16,29 @@ use crate::{source_file::SourceFile, workspace::Workspace};
 /// declarations. rustc keeps the same pair as `dir_path` and
 /// `DirOwnership::Owned { relative }`.
 #[derive(Clone)]
-pub(super) struct ModuleDir {
+pub(crate) struct ModuleDir {
   dir: PathBuf,
   /// The module name of a non-mod-rs file `foo.rs`, whose children are
-  /// under `foo/`. `None` for a crate root, a `mod.rs`, a file loaded with
-  /// `#[path]`, and an inline module.
+  /// under `foo/` when it is loaded by name. `None` for a crate root, a
+  /// `mod.rs`, and an inline module.
   relative: Option<String>,
+  /// The file is loaded by its name, not by `#[path]`.
+  loaded_by_name: bool,
 }
 
 impl ModuleDir {
+  /// The directory of a file whose `mod foo;` items read from `dir` itself: a
+  /// crate root, a `mod.rs`, or a file loaded by `#[path]`.
+  pub(crate) fn own(dir: PathBuf) -> Self {
+    Self { dir, relative: None, loaded_by_name: false }
+  }
+
+  /// The directory of the file `<dir>/<stem>.rs`, loaded by its name or by
+  /// `#[path]`.
+  pub(crate) fn file(dir: PathBuf, stem: &str, loaded_by_name: bool) -> Self {
+    Self { dir, relative: Some(stem.to_string()), loaded_by_name }
+  }
+
   /// The directory of an inline module `mod foo { ... }` declared here.
   pub(super) fn inline_child(&self, module: &ItemMod) -> Self {
     let dir = match path_value(module) {
@@ -30,14 +46,14 @@ impl ModuleDir {
       | Some(path) => self.dir.join(path),
       | None => self.children_dir().join(module.ident.unraw().to_string()),
     };
-    Self { dir, relative: None }
+    Self::own(dir)
   }
 
   /// The file of `mod foo;` declared here. `None` when no file is found or
   /// when both `foo.rs` and `foo/mod.rs` exist.
   pub(super) fn file_child(&self, module: &ItemMod, workspace: &Workspace) -> Option<Rc<SourceFile>> {
     if let Some(path) = path_value(module) {
-      return workspace.source(&self.dir.join(path));
+      return workspace.source(&self.base(true).join(path));
     }
     let name = module.ident.unraw().to_string();
     let base = self.children_dir();
@@ -49,38 +65,101 @@ impl ModuleDir {
     }
   }
 
+  /// Every file a `mod foo;` declared here may load: its `#[path]`, each
+  /// `path` inside `cfg_attr` (the predicate is not evaluated), and without a
+  /// plain `#[path]` the files named after it. `..` is removed lexically.
+  /// Each file comes with whether it is loaded by name. `None` when an
+  /// attribute gives a path that cannot be read.
+  pub(crate) fn declared_files(&self, module: &ItemMod) -> Option<Vec<(PathBuf, bool)>> {
+    let mut paths = Vec::new();
+    for attr in &module.attrs {
+      if attr.path().is_ident("path") {
+        paths.push(string_value(&attr.meta)?);
+      } else if attr.path().is_ident("cfg_attr") {
+        cfg_attr_paths(&attr.meta, &mut paths)?;
+      }
+    }
+    let base = self.base(true);
+    let mut files: Vec<(PathBuf, bool)> = paths.iter().map(|path| (lexical(&base.join(path)), false)).collect();
+    if path_value(module).is_none() {
+      let name = module.ident.unraw().to_string();
+      let children = self.children_dir();
+      files.extend([(children.join(format!("{name}.rs")), true), (children.join(&name).join("mod.rs"), true)]);
+    }
+    Some(files)
+  }
+
   fn children_dir(&self) -> PathBuf {
+    self.base(false)
+  }
+
+  /// Where a `mod foo;` here reads its file from: the file's own directory
+  /// for a `#[path]` and for a file not loaded by name, and the directory named
+  /// after a file loaded by name otherwise.
+  fn base(&self, has_path: bool) -> PathBuf {
     match &self.relative {
-      | Some(relative) => self.dir.join(relative),
-      | None => self.dir.clone(),
+      | Some(relative) if !reads_own_dir(self.loaded_by_name, has_path) => self.dir.join(relative),
+      | _ => self.dir.clone(),
     }
   }
 }
 
+/// The `path = ".."` values inside a `#[cfg_attr(..)]`, also through a nested
+/// `cfg_attr`. `None` when one cannot be read.
+fn cfg_attr_paths(meta: &Meta, paths: &mut Vec<String>) -> Option<()> {
+  let Meta::List(list) = meta else {
+    return Some(());
+  };
+  let metas = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated).ok()?;
+  for meta in metas.iter().skip(1) {
+    if meta.path().is_ident("path") {
+      paths.push(string_value(meta)?);
+    } else if meta.path().is_ident("cfg_attr") {
+      cfg_attr_paths(meta, paths)?;
+    }
+  }
+  Some(())
+}
+
+/// `path` without `.` and `..`, worked out without reading the file system. A
+/// `#[path]` with `..` names this file unless a directory on the way is a
+/// symbolic link.
+fn lexical(path: &Path) -> PathBuf {
+  let mut normal = PathBuf::new();
+  for component in path.components() {
+    match component {
+      | Component::CurDir => {},
+      | Component::ParentDir if normal.file_name().is_some() => {
+        normal.pop();
+      },
+      | other => normal.push(other),
+    }
+  }
+  normal
+}
+
 /// What the checked file is in its module tree.
-pub(super) struct FileModule {
-  pub(super) dir: ModuleDir,
+pub(crate) struct FileModule {
+  pub(crate) dir: ModuleDir,
 }
 
 impl FileModule {
   /// `lib.rs` and `main.rs` are crate roots. `mod.rs` is the module named
   /// after its directory. Any other `foo.rs` is the module `foo` when a
   /// parent file declares `mod foo;` for it, and a crate root otherwise.
-  pub(super) fn of(file: &SourceFile, workspace: &Workspace) -> Self {
+  pub(crate) fn of(file: &SourceFile, workspace: &Workspace) -> Self {
     let dir = file.path().parent().unwrap_or(Path::new("")).to_path_buf();
     let stem = file.path().file_stem().and_then(|stem| stem.to_str());
     match (file.file_name(), stem) {
-      | ("mod.rs", _) => Self { dir: ModuleDir { dir, relative: None } },
+      | ("mod.rs", _) => Self { dir: ModuleDir::own(dir) },
       | ("lib.rs" | "main.rs", _) | (_, None) => Self::crate_root(dir),
-      | (_, Some(stem)) if is_declared(&dir, stem, workspace) => {
-        Self { dir: ModuleDir { dir, relative: Some(stem.to_string()) } }
-      },
-      | _ => Self::crate_root(dir),
+      | (_, Some(stem)) if is_declared(&dir, stem, workspace) => Self { dir: ModuleDir::file(dir, stem, true) },
+      | (_, Some(stem)) => Self { dir: ModuleDir::file(dir, stem, false) },
     }
   }
 
   fn crate_root(dir: PathBuf) -> Self {
-    Self { dir: ModuleDir { dir, relative: None } }
+    Self { dir: ModuleDir::own(dir) }
   }
 }
 

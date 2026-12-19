@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "tools/syn-check/Cargo.toml",
+    "tools/syn-check/Cargo.lock",
+    "tools/syn-check/module-file-domain/Cargo.toml",
+    "tools/syn-check/module-file-domain/src/lib.rs",
+    "tools/syn-check/src/rules/module_wiring/module_dir.rs",
+    "tools/syn-check/specs/module_file.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ModuleFile.lean",
+    "tools/lean/ModuleFile/*"
+  ],
+  "axioms_file": "ModuleFile/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/syn-check/module-file-domain",
+    "start_from": "crate::reads_own_dir",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "Decision.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec"],
+    "generated_files": [
+      {"generated": "Decision.lean", "committed": "tools/lean/ModuleFile/Decision.lean"}
+    ]
+  },
+  "depends_on": []
+}
