@@ -23,3 +23,4 @@ import ClaudeReview
 #print axioms ClaudeReview.key_failure_reaches_next_key
 #print axioms ClaudeReview.first_key_steps
 #print axioms ClaudeReview.first_key_rotates_with_time
+#print axioms ClaudeReview.literal_read_iff
