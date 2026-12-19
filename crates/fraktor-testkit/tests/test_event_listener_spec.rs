@@ -29,7 +29,7 @@ use core::fmt;
 use fraktor_actor_kernel::kernel::actor::logging;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit::implicit_sender::ImplicitSender;
+use fraktor_testkit::ImplicitSender;
 
 const SPEC_SYSTEM_NAME: &str = "TestEventListenerSpec";
 

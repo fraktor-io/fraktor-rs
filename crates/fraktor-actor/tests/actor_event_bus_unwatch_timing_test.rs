@@ -28,8 +28,8 @@ use fraktor_actor_kernel::kernel::actor::{dead_letter::DeadLetter, Actor, ActorC
 use fraktor_actor_kernel::kernel::event::{ActorEventBus, EventClass};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit::implicit_sender::ImplicitSender;
 use fraktor_testkit::test_kit::TestProbe;
+use fraktor_testkit::ImplicitSender;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 struct ForwardActor {

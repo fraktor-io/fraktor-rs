@@ -1,4 +1,8 @@
 {
+  "testkit-implicit-sender-test-harness": {
+    "exclude": "test-harness",
+    "reason": "ImplicitSender is a testkit helper re-exported at the crate root; its callers are test code and the ImplicitSender spec exercises the sender path."
+  },
   "typed-default-mailbox": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
