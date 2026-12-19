@@ -31,6 +31,14 @@ gh run download <run ID> -R fraktor-io/fraktor-rs -n cargo-mutants-counter-matri
 gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=cargo-mutants -f cargo_mutants_mbt=true
 ```
 
+変異を流す前に、ジョブは 2 つの段を通る。`makers ci-cargo-mutants-baseline` が同じフィルタで基準の試験を 1 度流し、通った試験の件数、秒数、`cargo mutants --list` の変異の件数を出す。`makers ci-cargo-mutants-plan` がそれを `workflows_domain::cargo_mutants` で判定する。
+
+- 試験 0 件、`-` で始まるフィルタ、フィルタなしの MBT、変異 0 件は拒む。
+- 最大のシャードの変異数 × 基準の秒数が、ジョブの `timeout-minutes` から 30 分を除いた時間（`test_budget_secs`。このジョブは 40 分なので 10 分）を超える起動も、変異を 1 件も流す前に拒む。ビルドの時間を含まない見積りなので、収まるための必要条件である。
+- 通れば、変異 1 件ごとの制限時間を決める。基準の 5 倍（cargo-mutants が自分で基準を流すときと同じ）だが、試験の中で最も長い実時間の待ち × `FRAKTOR_TEST_TIME_FACTOR` + 20 秒を下回らない。変異が入った試験は `dilated` の待ちを使い切ってから落ちることがあり、基準が測る通る経路ではそれが見えないからである。最も長い待ちは通常の試験で 60 秒、無視された MBT の再生で 600 秒で、この workflow の係数 3 では 200 秒と 1820 秒になる。この 2 つの値（`LONGEST_TEST_WAIT_SECS` と `LONGEST_MBT_WAIT_SECS`）は、`tools/xtask/xtask/tests/cargo_mutants.rs` がカーネルのソースの `dilated(Duration::from_secs(N))` の最大値と照らし合わせる。
+
+判定は `tools/lean/WorkflowsPolicy.lean` で証明し、`tools/xtask/specs/workflows_policy.qnt` の `cp-*` の状態を `tools/xtask/tests/workflows_policy_mbt.rs` が実際の `baseline` と `plan` の段に流して再生する。
+
 成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
 
 ## 結果の読み方

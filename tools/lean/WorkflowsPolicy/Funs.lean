@@ -21,6 +21,172 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_mutants::MINIMUM_TEST_TIMEOUT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 25:0-25:46
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS : Std.U64 := 20#u64
+
+/-- [workflows_domain::cargo_mutants::TEST_TIMEOUT_MULTIPLIER]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 27:0-27:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.TEST_TIMEOUT_MULTIPLIER : Std.U64 := 5#u64
+
+/-- [workflows_domain::cargo_mutants::BASELINE_SECS_LIMIT]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 29:0-29:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.BASELINE_SECS_LIMIT : Std.U64 := 1800#u64
+
+/-- [workflows_domain::cargo_mutants::MAXIMUM_TEST_TIMEOUT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 31:0-31:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS : Std.U64 := 9000#u64
+
+/-- [workflows_domain::cargo_mutants::filter_fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 36:0-48:1
+    Visibility: public -/
+def cargo_mutants.filter_fault
+  (mbt : Bool) (filter : cargo_mutants.Filter) :
+  Result (Option cargo_mutants.BaselineFault)
+  := do
+  match filter with
+  | cargo_mutants.Filter.Absent =>
+    if mbt
+    then ok (some cargo_mutants.BaselineFault.UnfilteredMbt)
+    else ok none
+  | cargo_mutants.Filter.Option =>
+    ok (some cargo_mutants.BaselineFault.FilterIsOption)
+  | cargo_mutants.Filter.Name => ok none
+
+/-- [workflows_domain::cargo_mutants::capped_secs]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 52:0-58:1
+    Visibility: public -/
+def cargo_mutants.capped_secs (elapsed_secs : Std.U64) : Result Std.U64 := do
+  if elapsed_secs > cargo_mutants.BASELINE_SECS_LIMIT
+  then ok cargo_mutants.BASELINE_SECS_LIMIT
+  else ok elapsed_secs
+
+/-- [workflows_domain::cargo_mutants::LONGEST_TEST_WAIT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 63:0-63:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.LONGEST_TEST_WAIT_SECS : Std.U64 := 60#u64
+
+/-- [workflows_domain::cargo_mutants::LONGEST_MBT_WAIT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 66:0-66:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.LONGEST_MBT_WAIT_SECS : Std.U64 := 600#u64
+
+/-- [workflows_domain::cargo_mutants::minimum_timeout]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 71:0-77:1
+    Visibility: public -/
+def cargo_mutants.minimum_timeout
+  (mbt : Bool) (time_factor : Std.U64) : Result Std.U64 := do
+  let wait ←
+    if mbt
+    then ok cargo_mutants.LONGEST_MBT_WAIT_SECS
+    else ok cargo_mutants.LONGEST_TEST_WAIT_SECS
+  let o ← lift (U64.checked_mul wait time_factor)
+  match o with
+  | none => ok cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS
+  | some dilated =>
+    ok (core.num.U64.saturating_add dilated
+      cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS)
+
+/-- [workflows_domain::cargo_mutants::measured_timeout]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 81:0-83:1
+    Visibility: public -/
+def cargo_mutants.measured_timeout
+  (elapsed_secs : Std.U64) : Result Std.U64 := do
+  let i ← cargo_mutants.capped_secs elapsed_secs
+  let o ← lift (U64.checked_mul i cargo_mutants.TEST_TIMEOUT_MULTIPLIER)
+  ok (core.option.Option.unwrap_or o cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS)
+
+/-- [workflows_domain::cargo_mutants::at_least]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 87:0-93:1
+    Visibility: public -/
+def cargo_mutants.at_least
+  (value : Std.U64) (floor : Std.U64) : Result Std.U64 := do
+  if value < floor
+  then ok floor
+  else ok value
+
+/-- [workflows_domain::cargo_mutants::mutant_timeout]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 97:0-102:1
+    Visibility: public -/
+def cargo_mutants.mutant_timeout
+  (passed : Std.U64) (elapsed_secs : Std.U64) (mbt : Bool)
+  (time_factor : Std.U64) :
+  Result (core.result.Result Std.U64 cargo_mutants.BaselineFault)
+  := do
+  if passed = 0#u64
+  then ok (core.result.Result.Err cargo_mutants.BaselineFault.NoTests)
+  else
+    let i ← cargo_mutants.measured_timeout elapsed_secs
+    let i1 ← cargo_mutants.minimum_timeout mbt time_factor
+    let i2 ← cargo_mutants.at_least i i1
+    ok (core.result.Result.Ok i2)
+
+/-- [workflows_domain::cargo_mutants::JOB_RESERVE_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 106:0-106:40
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.JOB_RESERVE_SECS : Std.U64 := 1800#u64
+
+/-- [workflows_domain::cargo_mutants::test_budget_secs]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 111:0-116:1
+    Visibility: public -/
+def cargo_mutants.test_budget_secs
+  (job_minutes : Std.U64) : Result Std.U64 := do
+  let o ← lift (U64.checked_mul job_minutes 60#u64)
+  match o with
+  | none => ok 0#u64
+  | some limit =>
+    ok (core.num.U64.saturating_sub limit cargo_mutants.JOB_RESERVE_SECS)
+
+/-- [workflows_domain::cargo_mutants::largest_shard]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 120:0-134:1
+    Visibility: public -/
+def cargo_mutants.largest_shard
+  (mutants : Std.U64) (shards : Std.U64) : Result Std.U64 := do
+  let o ← lift (U64.checked_div mutants shards)
+  match o with
+  | none => ok mutants
+  | some whole =>
+    let o1 ← lift (U64.checked_mul whole shards)
+    match o1 with
+    | none => ok whole
+    | some covered =>
+      if covered < mutants
+      then ok (core.num.U64.saturating_add whole 1#u64)
+      else ok whole
+
+/-- [workflows_domain::cargo_mutants::budget_fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 140:0-156:1
+    Visibility: public -/
+def cargo_mutants.budget_fault
+  (elapsed_secs : Std.U64) (mutants : Std.U64) (shards : Std.U64)
+  (job_minutes : Std.U64) :
+  Result (Option cargo_mutants.BaselineFault)
+  := do
+  if mutants = 0#u64
+  then ok (some cargo_mutants.BaselineFault.NoMutants)
+  else
+    let secs ← cargo_mutants.capped_secs elapsed_secs
+    let budget ← cargo_mutants.test_budget_secs job_minutes
+    let i ← cargo_mutants.largest_shard mutants shards
+    let o ← lift (U64.checked_mul i secs)
+    match o with
+    | none => ok (some cargo_mutants.BaselineFault.OverBudget)
+    | some needed =>
+      if needed <= budget
+      then ok none
+      else ok (some cargo_mutants.BaselineFault.OverBudget)
+
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
     Visibility: public -/
@@ -46,7 +212,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 39:0-48:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +273,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Source: 'workflows-domain/src/lib.rs', lines 75:0-80:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +285,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 83:0-85:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +302,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 110:0-122:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +320,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-154:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do

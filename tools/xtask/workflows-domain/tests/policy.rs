@@ -126,3 +126,50 @@ fn heavy_run_due_truth_table() {
   assert!(interval_elapsed(55));
   assert!(interval_elapsed(u64::MAX));
 }
+
+#[test]
+fn cargo_mutants_baseline_rules() {
+  use workflows_domain::cargo_mutants::{
+    filter_fault, minimum_timeout, mutant_timeout, BaselineFault, Filter, BASELINE_SECS_LIMIT,
+    MAXIMUM_TEST_TIMEOUT_SECS,
+  };
+  assert_eq!(filter_fault(false, Filter::Absent), None);
+  assert_eq!(filter_fault(true, Filter::Name), None);
+  assert_eq!(filter_fault(true, Filter::Absent), Some(BaselineFault::UnfilteredMbt));
+  assert_eq!(filter_fault(false, Filter::Option), Some(BaselineFault::FilterIsOption));
+  assert_eq!(filter_fault(true, Filter::Option), Some(BaselineFault::FilterIsOption));
+  assert_eq!(mutant_timeout(0, 10, false, 3), Err(BaselineFault::NoTests));
+  assert_eq!(mutant_timeout(1657, 0, false, 1), Ok(80), "the longest wait plus the cargo-mutants minimum");
+  assert_eq!(mutant_timeout(1657, 15, false, 1), Ok(80));
+  assert_eq!(mutant_timeout(1657, 25, false, 3), Ok(200), "the 60s wait dilated three times, plus 20s");
+  assert_eq!(mutant_timeout(1657, 41, false, 3), Ok(205), "five times a long baseline");
+  assert_eq!(mutant_timeout(12, 30, true, 3), Ok(1820), "the 600s MBT wait dilated three times, plus 20s");
+  assert_eq!(mutant_timeout(1, u64::MAX, false, 1), Ok(BASELINE_SECS_LIMIT * 5), "a long baseline does not overflow");
+  assert_eq!(minimum_timeout(false, u64::MAX), MAXIMUM_TEST_TIMEOUT_SECS, "a huge factor does not overflow");
+}
+
+#[test]
+fn cargo_mutants_plan_refuses_a_run_that_cannot_finish() {
+  use workflows_domain::cargo_mutants::{budget_fault, largest_shard, mutant_timeout, test_budget_secs, BaselineFault};
+  let plan = |passed, secs, mutants, shards| {
+    let timeout = mutant_timeout(passed, secs, false, 1)?;
+    budget_fault(secs, mutants, shards, 360).map_or(Ok(timeout), Err)
+  };
+  assert_eq!(test_budget_secs(360), 19_800, "330 of the shard job's 360 minutes");
+  assert_eq!(test_budget_secs(40), 600, "10 of the CounterMatrix job's 40 minutes");
+  assert_eq!(test_budget_secs(20), 0, "a job shorter than the reserve leaves nothing");
+  assert_eq!(test_budget_secs(u64::MAX), 0, "an overflowing limit leaves nothing");
+  assert_eq!(budget_fault(15, 40, 1, 40), None, "40 mutants x 15s fit 600s");
+  assert_eq!(budget_fault(16, 40, 1, 40), Some(BaselineFault::OverBudget), "40 x 16s do not");
+  assert_eq!(largest_shard(10713, 64), 168);
+  assert_eq!(largest_shard(128, 64), 2);
+  assert_eq!(largest_shard(129, 64), 3);
+  assert_eq!(largest_shard(5, 0), 5);
+  assert_eq!(plan(1657, 11, 10713, 64), Ok(80));
+  assert_eq!(plan(1840, 600, 10713, 64), Err(BaselineFault::OverBudget), "mbt=true with test_filter=kernel");
+  assert_eq!(plan(1, test_budget_secs(360) / 168, 10713, 64), Ok(test_budget_secs(360) / 168 * 5), "117s fits");
+  assert_eq!(plan(1, test_budget_secs(360) / 168 + 1, 10713, 64), Err(BaselineFault::OverBudget));
+  assert_eq!(plan(1, 1, u64::MAX, 1), Err(BaselineFault::OverBudget), "a huge product does not wrap");
+  assert_eq!(plan(0, 11, 10713, 64), Err(BaselineFault::NoTests));
+  assert_eq!(plan(1657, 11, 0, 64), Err(BaselineFault::NoMutants));
+}

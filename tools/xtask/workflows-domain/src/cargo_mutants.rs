@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Decisions of the actor-kernel cargo-mutants workflow.
+
+/// The libtest filter a run passes to every test command.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Filter {
+  Absent,
+  /// Starts with `-`, so Cargo would read it as an option such as `--help`.
+  Option,
+  Name,
+}
+
+/// Why the baseline refuses to start the shards.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum BaselineFault {
+  FilterIsOption,
+  UnfilteredMbt,
+  NoTests,
+  NoMutants,
+  OverBudget,
+}
+
+/// cargo-mutants' own minimum test timeout, in seconds, added to the longest dilated wait.
+pub const MINIMUM_TEST_TIMEOUT_SECS: u64 = 20;
+/// cargo-mutants' own default ratio of the test timeout to the baseline test time.
+pub const TEST_TIMEOUT_MULTIPLIER: u64 = 5;
+/// The baseline job's `timeout-minutes`, in seconds: no measured baseline is longer.
+pub const BASELINE_SECS_LIMIT: u64 = 1_800;
+/// The timeout of the longest baseline: `BASELINE_SECS_LIMIT * TEST_TIMEOUT_MULTIPLIER`.
+pub const MAXIMUM_TEST_TIMEOUT_SECS: u64 = 9_000;
+
+/// Rejects a filter Cargo reads as an option, and an MBT run over every ignored replay, which
+/// takes about ten minutes per mutant.
+#[must_use]
+pub fn filter_fault(mbt: bool, filter: Filter) -> Option<BaselineFault> {
+  match filter {
+    | Filter::Option => Some(BaselineFault::FilterIsOption),
+    | Filter::Absent => {
+      if mbt {
+        Some(BaselineFault::UnfilteredMbt)
+      } else {
+        None
+      }
+    },
+    | Filter::Name => None,
+  }
+}
+
+/// The measured baseline time, at most the baseline job's limit.
+#[must_use]
+pub fn capped_secs(elapsed_secs: u64) -> u64 {
+  if elapsed_secs > BASELINE_SECS_LIMIT {
+    BASELINE_SECS_LIMIT
+  } else {
+    elapsed_secs
+  }
+}
+
+/// The longest real-time wait in the actor-kernel tests, before `FRAKTOR_TEST_TIME_FACTOR`:
+/// `dilated(Duration::from_secs(60))` in `event_stream_test.rs`, `ask_protocol_test.rs` and
+/// `channel_boundary.rs`.
+pub const LONGEST_TEST_WAIT_SECS: u64 = 60;
+/// The longest real-time wait in the ignored MBT replays: `dilated(Duration::from_secs(600))` in
+/// `temp_container_mbt_test.rs`.
+pub const LONGEST_MBT_WAIT_SECS: u64 = 600;
+
+/// The shortest per-mutant timeout: a mutant on a failure path can make a test wait out its
+/// longest dilated wait before it fails, which the baseline's passing run never shows.
+#[must_use]
+pub fn minimum_timeout(mbt: bool, time_factor: u64) -> u64 {
+  let wait = if mbt { LONGEST_MBT_WAIT_SECS } else { LONGEST_TEST_WAIT_SECS };
+  match wait.checked_mul(time_factor) {
+    | Some(dilated) => dilated.saturating_add(MINIMUM_TEST_TIMEOUT_SECS),
+    | None => MAXIMUM_TEST_TIMEOUT_SECS,
+  }
+}
+
+/// Five times the measured baseline, as cargo-mutants derives its own timeout.
+#[must_use]
+pub fn measured_timeout(elapsed_secs: u64) -> u64 {
+  capped_secs(elapsed_secs).checked_mul(TEST_TIMEOUT_MULTIPLIER).unwrap_or(MAXIMUM_TEST_TIMEOUT_SECS)
+}
+
+/// `value`, or `floor` when `value` is below it.
+#[must_use]
+pub fn at_least(value: u64, floor: u64) -> u64 {
+  if value < floor {
+    floor
+  } else {
+    value
+  }
+}
+
+/// The per-mutant test timeout in seconds: [`measured_timeout`], but never shorter than
+/// [`minimum_timeout`]; or `NoTests` when the baseline ran no test.
+pub fn mutant_timeout(passed: u64, elapsed_secs: u64, mbt: bool, time_factor: u64) -> Result<u64, BaselineFault> {
+  if passed == 0 {
+    return Err(BaselineFault::NoTests);
+  }
+  Ok(at_least(measured_timeout(elapsed_secs), minimum_timeout(mbt, time_factor)))
+}
+
+/// Seconds of a job's limit kept for checkout, the toolchain, the baseline, the first build and the
+/// artifact upload: 30 minutes.
+pub const JOB_RESERVE_SECS: u64 = 1_800;
+
+/// Seconds of a job's `timeout-minutes` left for testing mutants once [`JOB_RESERVE_SECS`] is set
+/// aside; none when the limit is shorter than the reserve or overflows.
+#[must_use]
+pub fn test_budget_secs(job_minutes: u64) -> u64 {
+  match job_minutes.checked_mul(60) {
+    | Some(limit) => limit.saturating_sub(JOB_RESERVE_SECS),
+    | None => 0,
+  }
+}
+
+/// The mutants of the largest shard when `mutants` are sliced into `shards` shards.
+#[must_use]
+pub fn largest_shard(mutants: u64, shards: u64) -> u64 {
+  match mutants.checked_div(shards) {
+    | None => mutants,
+    | Some(whole) => match whole.checked_mul(shards) {
+      | Some(covered) => {
+        if covered < mutants {
+          whole.saturating_add(1)
+        } else {
+          whole
+        }
+      },
+      | None => whole,
+    },
+  }
+}
+
+/// Refuses a run that selects no mutant, and a run whose largest shard cannot finish in its job's
+/// [`test_budget_secs`] even if every mutant took only the baseline's test time, so a run bound to
+/// hit the job limit never takes the runners.
+#[must_use]
+pub fn budget_fault(elapsed_secs: u64, mutants: u64, shards: u64, job_minutes: u64) -> Option<BaselineFault> {
+  if mutants == 0 {
+    return Some(BaselineFault::NoMutants);
+  }
+  let secs = capped_secs(elapsed_secs);
+  let budget = test_budget_secs(job_minutes);
+  match largest_shard(mutants, shards).checked_mul(secs) {
+    | Some(needed) => {
+      if needed <= budget {
+        None
+      } else {
+        Some(BaselineFault::OverBudget)
+      }
+    },
+    | None => Some(BaselineFault::OverBudget),
+  }
+}

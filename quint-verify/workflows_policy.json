@@ -2,8 +2,8 @@
   "spec": "tools/xtask/specs/workflows_policy.qnt",
   "main": "workflows_policy",
   "invariant": "safe",
-  "max_steps": 40,
+  "max_steps": 51,
   "timeout_sec": 30,
-  "full_max_steps": 41,
+  "full_max_steps": 52,
   "full_timeout_sec": 60
 }
