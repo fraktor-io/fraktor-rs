@@ -16,10 +16,11 @@
 
 //! Typed `ActorSource` builders (`ActorSource.scala:24-108`).
 
-mod actor_source_factory;
+#[expect(clippy::module_inception, reason = "the leaf module is named after its public type ActorSource")]
+mod actor_source;
 mod typed_actor_ref_backpressure_source;
 mod typed_actor_ref_source;
 
-pub use actor_source_factory::ActorSource;
+pub use actor_source::ActorSource;
 pub use typed_actor_ref_backpressure_source::TypedActorRefBackpressureSource;
 pub use typed_actor_ref_source::TypedActorRefSource;
