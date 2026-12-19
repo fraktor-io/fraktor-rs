@@ -58,7 +58,7 @@ module scheduler_catch_up {
 
   pure def hasScheduled(q: List[Queued], p: List[Task]): bool = q.length() > 0 or p.length() > 0
   pure def behindOf(n: int, w: int): int = if (n + 1 - w > 0) n + 1 - w else 0
-  // `CatchUpTickBudget::plan`: the ticks a turn steps and whether ticks remain
+  // `CatchUpTurn::plan`: the ticks a turn steps and whether ticks remain
   // behind for a later turn.
   pure def turnTicks(b: int, behind: int): int = if (b == 0 or behind <= b) behind else b
   pure def turnMore(b: int, behind: int): bool = b != 0 and behind > b

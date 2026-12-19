@@ -16,6 +16,8 @@
 
 //! The most wheel ticks one drive turn of the scheduler steps (#1710).
 
+use super::CatchUpTurn;
+
 /// The most wheel ticks one drive turn of the scheduler steps while it
 /// catches up with its clock.
 ///
@@ -47,32 +49,18 @@ impl CatchUpTickBudget {
     self.max_ticks
   }
 
-  /// Plans one turn when the wheel is `behind` ticks behind the clock, as
-  /// `(ticks, more_remains)`.
+  /// Plans one turn when the wheel is `behind` ticks behind the clock.
   ///
   /// The turn steps `min(behind, max_ticks)` ticks, and more remains for a
   /// later turn exactly when `behind` exceeds the budget. A turn that leaves
   /// nothing behind then takes in the tasks scheduled since, without
   /// stepping another tick.
   #[must_use]
-  pub const fn turn(&self, behind: u64) -> (u64, bool) {
+  pub const fn turn(&self, behind: u64) -> CatchUpTurn {
     if behind > self.max_ticks {
-      (self.max_ticks, true)
+      CatchUpTurn::new(self.max_ticks, true)
     } else {
-      (behind, false)
-    }
-  }
-
-  /// Plans one turn of a scheduler whose wheel is `behind` ticks behind its
-  /// clock, as `(ticks, more_remains)`. Without a budget the turn steps every
-  /// tick behind and leaves nothing for a later turn, as Pekko's
-  /// `LightArrayRevolverScheduler` does; with one, [`turn`](Self::turn)
-  /// plans it.
-  #[must_use]
-  pub const fn plan(budget: Option<Self>, behind: u64) -> (u64, bool) {
-    match budget {
-      | Some(budget) => budget.turn(behind),
-      | None => (behind, false),
+      CatchUpTurn::new(behind, false)
     }
   }
 }

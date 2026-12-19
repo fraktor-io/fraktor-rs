@@ -1,17 +1,21 @@
 {
   "rust_paths": [
-    "crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs"
+    "crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs",
+    "crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs"
   ],
   "lean_paths": [
     "tools/lean/CatchUpTickBudget/*"
   ],
   "roots": [
+    "CatchUpTickBudget.Types",
+    "CatchUpTickBudget.Funs",
+    "CatchUpTickBudget.Proofs",
     "CatchUpTickBudget.Axioms"
   ],
   "axioms_file": "CatchUpTickBudget/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-kernel-domain",
-    "start_from": "crate::actor::catch_up_tick_budget::CatchUpTickBudget::plan,crate::actor::catch_up_tick_budget::CatchUpTickBudget::new,crate::actor::catch_up_tick_budget::CatchUpTickBudget::turn",
+    "start_from": "crate::actor::catch_up_turn::CatchUpTurn::plan,crate::actor::catch_up_tick_budget::CatchUpTickBudget::new,crate::actor::catch_up_tick_budget::CatchUpTickBudget::turn",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

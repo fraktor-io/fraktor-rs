@@ -19,6 +19,7 @@
 mod actor_path_uid;
 mod address;
 mod catch_up_tick_budget;
+mod catch_up_turn;
 mod deploy_setting;
 mod selection_anchor;
 mod shutdown_hook_policy;
@@ -27,6 +28,7 @@ mod system_terminate_decision;
 pub use actor_path_uid::ActorPathUid;
 pub use address::Address;
 pub use catch_up_tick_budget::CatchUpTickBudget;
+pub use catch_up_turn::CatchUpTurn;
 pub use deploy_setting::DeploySetting;
 pub use selection_anchor::SelectionAnchor;
 pub use shutdown_hook_policy::ShutdownHookPolicy;

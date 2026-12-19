@@ -23,7 +23,7 @@ use alloc::string::String;
 use alloc::vec::Vec;
 use core::mem;
 use core::time::Duration;
-use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
+use fraktor_actor_kernel_domain::actor::{CatchUpTickBudget, CatchUpTurn};
 use fraktor_actor_port::scheduler::SchedulerTick;
 use portable_atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use spin::Once;
@@ -842,7 +842,7 @@ impl LightArrayRevolverScheduler {
   /// Runs the due tasks of one drive turn of the system, stepping at most
   /// the [`SchedulerSettings::catch_up_tick_budget`] ticks (#1710).
   ///
-  /// [`CatchUpTickBudget::plan`] plans the ticks the turn steps. Without a budget
+  /// [`CatchUpTurn::plan`] plans the ticks the turn steps. Without a budget
   /// the turn then goes on as [`fire_due_tasks`](Self::fire_due_tasks) does,
   /// through any tick the clock passed meanwhile and the step that sleeps,
   /// as Pekko's loop does. With one, a turn that leaves nothing behind only
@@ -855,13 +855,13 @@ impl LightArrayRevolverScheduler {
     }
     self.inner.skip_idle_ticks();
     let budget = self.inner.catch_up_tick_budget;
-    let (ticks, more_remains) = CatchUpTickBudget::plan(budget, self.inner.ticks_behind());
-    for _ in 0..ticks {
+    let turn = CatchUpTurn::plan(budget, self.inner.ticks_behind());
+    for _ in 0..turn.ticks() {
       if !self.inner.has_scheduled() || self.next_tick() != TickOutcome::Advanced {
         return;
       }
     }
-    if more_remains {
+    if turn.more_remains() {
       return;
     }
     match budget {
