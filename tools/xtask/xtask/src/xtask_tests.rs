@@ -38,7 +38,8 @@ use std::{
 
 use serde_json::Value;
 use workflows_domain::{
-  contract::XTASK_TESTS_ELSEWHERE, counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget,
+  contract::XTASK_TESTS_ELSEWHERE, counts_manifest, lint_verdict, xtask_test_run, Lint, LintFacts, ManifestPlace,
+  XtaskTestRun, XtaskTestTarget,
 };
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
@@ -188,11 +189,8 @@ struct Run {
 
 impl Run {
   fn runs(&self, target: &Target) -> bool {
-    let package = if self.packages.is_empty() {
-      target.default_member
-    } else {
-      self.packages.iter().any(|name| *name == target.package)
-    };
+    let package =
+      if self.packages.is_empty() { target.default_member } else { self.packages.contains(&target.package) };
     if self.manifest != target.manifest || !package || target.gated {
       return false;
     }
@@ -441,6 +439,130 @@ fn execute_in(args: &[String]) -> Result<()> {
 /// Runs the command; a failure prints its reason and returns 1.
 pub fn execute(args: &[String]) -> u8 {
   match execute_in(args) {
+    | Ok(()) => 0,
+    | Err(error) => {
+      eprintln!("{error}");
+      1
+    },
+  }
+}
+
+/// The packages one resolved `cargo clippy` line lints, and how (#1810).
+struct LintRun {
+  manifest:    String,
+  packages:    Vec<String>,
+  workspace:   bool,
+  all_targets: bool,
+  denies:      bool,
+}
+
+impl LintRun {
+  fn selects(&self, target: &Target) -> bool {
+    self.manifest == target.manifest
+      && (self.workspace
+        || self.packages.contains(&target.package)
+        || (self.packages.is_empty() && target.default_member))
+  }
+}
+
+/// Resolves one `cargo` command to the packages it lints, or `None` for anything but a `cargo
+/// clippy` in a form this reader knows: `-j`, `--locked`, `--manifest-path`, `-p`, `--workspace`
+/// and `--all-targets`, then nothing or exactly `-- -D warnings`.
+fn resolve_lint(words: &[String]) -> Option<LintRun> {
+  if words.get(1).map(String::as_str) != Some("clippy") {
+    return None;
+  }
+  let mut run = LintRun {
+    manifest:    String::new(),
+    packages:    vec![],
+    workspace:   false,
+    all_targets: false,
+    denies:      false,
+  };
+  let mut manifest = None;
+  let mut args = words[2..].iter();
+  let value = |next: Option<&String>| next.filter(|value| !value.starts_with('-')).cloned();
+  while let Some(arg) = args.next() {
+    match arg.as_str() {
+      | "--locked" => (),
+      | "-j" => {
+        value(args.next())?.parse::<usize>().ok()?;
+      },
+      | jobs if jobs.strip_prefix("-j").is_some_and(|count| count.parse::<usize>().is_ok()) => (),
+      | "--manifest-path" => manifest = Some(value(args.next())?),
+      | "-p" | "--package" => run.packages.push(value(args.next())?),
+      | "--workspace" => run.workspace = true,
+      | "--all-targets" => run.all_targets = true,
+      | "--" => {
+        let rest: Vec<_> = args.by_ref().map(String::as_str).collect();
+        if rest != ["-D", "warnings"] {
+          return None;
+        }
+        run.denies = true;
+      },
+      | _ => return None,
+    }
+  }
+  run.manifest = manifest?;
+  Some(run)
+}
+
+/// How a required step lints each package of each found workspace, in Cargo's order (#1810).
+pub(crate) fn lints(root: &Path, ci: &Value) -> Result<Vec<(String, String, Lint)>> {
+  let targets = targets(root)?;
+  let job = job(ci)?;
+  let runs: Vec<LintRun> = if plain_job(ci, job) {
+    let steps = job["steps"].as_array().into_iter().flatten();
+    steps.filter_map(read_step).flatten().filter_map(|command| resolve_lint(&command.words)).collect()
+  } else {
+    vec![]
+  };
+  let mut rows: Vec<(String, String, Lint)> = vec![];
+  for target in &targets {
+    if rows.iter().any(|(package, manifest, _)| *package == target.package && *manifest == target.manifest) {
+      continue;
+    }
+    let selecting: Vec<_> = runs.iter().filter(|run| run.selects(target)).collect();
+    let facts = LintFacts {
+      selected: !selecting.is_empty(),
+      full:     selecting.iter().any(|run| run.all_targets && run.denies),
+    };
+    rows.push((target.package.clone(), target.manifest.clone(), lint_verdict(&facts)));
+  }
+  Ok(rows)
+}
+
+fn execute_lints_in(args: &[String]) -> Result<()> {
+  let root = match args {
+    | [] => PathBuf::from("."),
+    | [flag, dir] if flag == "--root" => PathBuf::from(dir),
+    | _ => return Err("expected xtask-lints [--root DIR]".into()),
+  };
+  let ci: Value = pr_signal_yaml::parse(&fs::read(root.join(".github/workflows/ci.yml"))?)?;
+  let rows = lints(&root, &ci)?;
+  let mut errors = vec![];
+  for (package, manifest, lint) in &rows {
+    println!("{package}\t{}", lint.code());
+    if *lint != Lint::Linted {
+      errors.push(format!(
+        "{package} package is {} by the required steps: lint it with cargo clippy --manifest-path {manifest} -p \
+         {package} --all-targets -- -D warnings in a plain step of the check-tests job and in scripts/check_pr.sh \
+         (#1810)",
+        lint.code()
+      ));
+    }
+  }
+  if errors.is_empty() {
+    return Ok(());
+  }
+  Err(errors.join("\n").into())
+}
+
+/// Runs `xtask xtask-lints [--root DIR]`: every package of every workspace `xtask-tests` scans must
+/// be linted by a `cargo clippy --all-targets -- -D warnings` line of a plain step; a failure names
+/// each other package and returns 1 (#1810).
+pub fn execute_lints(args: &[String]) -> u8 {
+  match execute_lints_in(args) {
     | Ok(()) => 0,
     | Err(error) => {
       eprintln!("{error}");

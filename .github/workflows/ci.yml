@@ -266,11 +266,14 @@ jobs:
       # ubuntu-latest otherwise lacks and the self-hosted image provides in its own version (#1819).
       # Every lib, bin and test target of every Cargo workspace under tools/xtask outside tests/ runs in a plain
       # step of this job, or as a root [[test]], or in XTASK_TESTS_ELSEWHERE; `xtask xtask-tests` fails naming any
-      # other (#1805).
+      # other (#1805). Every package of those workspaces is linted with --all-targets and -D warnings; `xtask
+      # xtask-lints` fails naming any other (#1810).
       - name: Workflow replays
         id: Workflow
         run: |
-          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
+          cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml --all-targets -- -D warnings
+          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-lints
           cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees

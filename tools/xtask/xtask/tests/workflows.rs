@@ -285,7 +285,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
   let root_step =
     || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")]].concat();
-  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets";
+  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
@@ -470,6 +470,69 @@ fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
   ] {
     let (success, stdout, stderr) = scan(files, lines);
     assert_eq!((success, stderr.lines().map(str::to_owned).collect::<Vec<_>>()), (passed, errors), "{lines}: {stdout}");
+  }
+}
+
+/// The error line `xtask xtask-lints` prints for one package of a workspace that no required step lints fully.
+fn unlinted(manifest: &str, package: &str, code: &str) -> String {
+  format!(
+    "{package} package is {code} by the required steps: lint it with cargo clippy --manifest-path {manifest} -p \
+     {package} --all-targets -- -D warnings in a plain step of the check-tests job and in scripts/check_pr.sh (#1810)"
+  )
+}
+
+/// Every package of every workspace under `tools/xtask` is linted by `cargo clippy --all-targets -- -D warnings` in
+/// a plain step. A package left out, a line without `--all-targets` or `-- -D warnings`, a line in a form the
+/// reader does not resolve, and a step it does not read all fail the check by name (#1810).
+#[test]
+fn every_workspace_package_is_linted_with_warnings_denied() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = tempdir().unwrap();
+  let ci = ".github/workflows/ci.yml";
+  let gates = "scripts/check_fast_gates.sh";
+  for file in [ci, gates] {
+    fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  link_xtask_workspace(&repo, root.path());
+  let run = || Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-lints").arg("--root").arg(root.path()).output();
+  let baseline = run().unwrap();
+  let rows = String::from_utf8(baseline.stdout).unwrap();
+  assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  for package in ["xtask", "workflow-verify", "workflows-domain", "pr-signal-yaml", "draft-ready", "draft-ready-domain"] {
+    assert!(rows.lines().any(|row| row == format!("{package}\tlinted")), "{package}: {rows}");
+  }
+  let xtask = "tools/xtask/Cargo.toml";
+  let domain = "tools/xtask/draft-ready-domain/Cargo.toml";
+  let line = "cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings\n";
+  let domain_line = format!("cargo clippy -j2 --locked --manifest-path {domain} --all-targets -- -D warnings\n");
+  let members = |code| vec![unlinted(xtask, "xtask", code), unlinted(xtask, "workflows-domain", code)];
+  for (from, to, expected) in [
+    (" --workspace --all-targets", " --all-targets", members("unlinted")),
+    (line, &line.replace(" -- -D warnings", ""), [members("partial"), vec![unlinted(xtask, "workflow-verify", "partial")]].concat()),
+    (line, &line.replace(" --all-targets", ""), members("partial")),
+    (line, &line.replace("-D warnings", "-D warnings -A clippy::all"), members("unlinted")),
+    (line, &line.replace("--workspace", "--workspace --exclude xtask"), members("unlinted")),
+    (domain_line.as_str(), "", vec![unlinted(domain, "draft-ready-domain", "unlinted")]),
+    (line, &format!("set +e\n          {line}"), members("unlinted")),
+    (
+      "      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
+      "      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n      RUSTFLAGS: --cfg=skip\n",
+      members("unlinted"),
+    ),
+  ] {
+    let path = root.path().join(ci);
+    let original = fs::read_to_string(&path).unwrap();
+    assert!(original.contains(from), "{from}");
+    fs::write(&path, original.replacen(from, to, 1)).unwrap();
+    let output = run().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{to}: {stderr}");
+    for error in &expected {
+      assert!(stderr.lines().any(|line| line == error), "{to}: missing {error} in {stderr}");
+    }
+    assert!(stderr.lines().all(|line| line.contains(" by the required steps: lint it with ")), "{to}: {stderr}");
+    fs::write(path, original).unwrap();
   }
 }
 

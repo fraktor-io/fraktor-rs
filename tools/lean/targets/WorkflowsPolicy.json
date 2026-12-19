@@ -12,7 +12,7 @@
   "axioms_file": "WorkflowsPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/workflows-domain",
-    "start_from": "crate::accepts_workflow,crate::should_run_workflows,crate::main_push_fault,crate::main_cadence_fault,crate::routing::route,crate::pinned,crate::heavy::heavy_run_due,crate::mbt_gate::runs_both_modes,crate::makers::makefile_fault,crate::xtask_tests::xtask_test_run,crate::xtask_tests::counts_manifest",
+    "start_from": "crate::accepts_workflow,crate::should_run_workflows,crate::main_push_fault,crate::main_cadence_fault,crate::routing::route,crate::pinned,crate::heavy::heavy_run_due,crate::mbt_gate::runs_both_modes,crate::makers::makefile_fault,crate::xtask_tests::xtask_test_run,crate::xtask_tests::counts_manifest,crate::xtask_tests::lint_verdict",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "WorkflowsPolicy.llbc",

@@ -15,6 +15,7 @@
   "job": "check",
   "step": "Workflow replays",
   "negative_controls": [
+    "xtask-tests-partial-accepted",
     "xtask-tests-root-ignored",
     "xtask-tests-elsewhere-ignored",
     "xtask-tests-tests-counted",

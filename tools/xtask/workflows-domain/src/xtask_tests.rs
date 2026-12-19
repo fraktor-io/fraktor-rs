@@ -59,7 +59,8 @@ impl XtaskTestRun {
   }
 }
 
-/// Where a `Cargo.toml` found by scanning `tools/xtask` lies, by the names of the directories above it.
+/// Where a `Cargo.toml` found by scanning `tools/xtask` lies, by the names of the directories above
+/// it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ManifestPlace {
   /// A directory above it is named `tests`: the manifest is an input of a test, such as a fixture.
@@ -68,8 +69,52 @@ pub struct ManifestPlace {
   pub in_target: bool,
 }
 
-/// Whether the workspace of a found manifest counts: every manifest outside `tests` and `target` directories
-/// does, so a new workspace there must run in a required step.
+/// Whether the workspace of a found manifest counts: every manifest outside `tests` and `target`
+/// directories does, so a new workspace there must run in a required step.
 pub fn counts_manifest(place: &ManifestPlace) -> bool {
   !place.in_tests && !place.in_target
+}
+
+/// What `xtask xtask-tests` reads about the `cargo clippy` lines of the required steps for one
+/// package (#1810).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct LintFacts {
+  /// A resolved `cargo clippy` line selects the package.
+  pub selected: bool,
+  /// One such line lints every target of the package (`--all-targets`) and denies warnings (`-- -D
+  /// warnings`).
+  pub full:     bool,
+}
+
+/// How a required step lints one package.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Lint {
+  /// A line lints every target with warnings denied.
+  Linted,
+  /// Lines select the package, but none lints every target with warnings denied.
+  Partial,
+  /// No line selects the package.
+  Unlinted,
+}
+
+/// Whether a required step lints the package fully, partly, or not at all.
+pub fn lint_verdict(facts: &LintFacts) -> Lint {
+  if facts.full {
+    Lint::Linted
+  } else if facts.selected {
+    Lint::Partial
+  } else {
+    Lint::Unlinted
+  }
+}
+
+impl Lint {
+  /// The code `xtask xtask-tests` prints and the Quint spec names.
+  pub fn code(self) -> &'static str {
+    match self {
+      | Lint::Linted => "linted",
+      | Lint::Partial => "partial",
+      | Lint::Unlinted => "unlinted",
+    }
+  }
 }

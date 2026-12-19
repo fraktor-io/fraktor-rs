@@ -1,10 +1,15 @@
 {
   "spec": "tools/xtask/specs/xtask_tests.qnt",
   "out": "tools/xtask/xtask/tests/data/xtask_tests_traces.json",
-  "fields": ["current", "result", "manifest", "counted"],
+  "fields": ["current", "result", "manifest", "counted", "lint", "linted"],
   "projection": { "bigint": "integer" },
   "runs": ["verdictsTest"],
   "mutants": [
+    {
+      "name": "partial_accepted",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "if (l.full) \"linted\" else if (l.selected) \"partial\"", "after": "if (l.selected) \"linted\" else if (l.full) \"partial\"" }]
+    },
     {
       "name": "root_ignored",
       "runs": ["verdictsTest"],

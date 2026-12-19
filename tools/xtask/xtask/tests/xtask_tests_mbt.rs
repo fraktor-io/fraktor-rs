@@ -16,7 +16,8 @@ use std::{
 
 use serde_json::Value;
 use workflows_domain::{
-  contract::XTASK_TESTS_ELSEWHERE, counts_manifest, xtask_test_run, ManifestPlace, XtaskTestTarget,
+  contract::XTASK_TESTS_ELSEWHERE, counts_manifest, lint_verdict, xtask_test_run, LintFacts, ManifestPlace,
+  XtaskTestTarget,
 };
 
 fn xtask() -> &'static Path {
@@ -50,11 +51,16 @@ fn facts(state: &Value) -> XtaskTestTarget {
   XtaskTestTarget { root: fact("root"), named: fact("named"), elsewhere: fact("elsewhere") }
 }
 
+fn lint(state: &Value) -> LintFacts {
+  LintFacts { selected: state["selected"].as_bool().unwrap(), full: state["full"].as_bool().unwrap() }
+}
+
 fn place(state: &Value) -> ManifestPlace {
   ManifestPlace { in_tests: state["tests"].as_bool().unwrap(), in_target: state["target"].as_bool().unwrap() }
 }
 
-/// The directory of the extra workspace a state places: below `target` and `tests` as the place says.
+/// The directory of the extra workspace a state places: below `target` and `tests` as the place
+/// says.
 fn extra_dir(place: ManifestPlace) -> String {
   let target = if place.in_target { "/target" } else { "" };
   let tests = if place.in_tests { "/tests" } else { "" };
@@ -67,9 +73,11 @@ fn extra_dir(place: ManifestPlace) -> String {
 /// The target is the one `XTASK_TESTS_ELSEWHERE` lists, so `elsewhere` writes that command into the
 /// fast gates script. `root` gives the root package a `[[test]]` with the target's file, and
 /// `named` adds a `cargo test -p xtask --test <target>` line to the step beside its bare `cargo
-/// test`. Beside it the state's place holds one more workspace, `extra`, that no step runs, so the CLI
-/// names its lib exactly when it counts that manifest.
-fn observe(target: XtaskTestTarget, place: ManifestPlace, root: &Path) -> (String, bool) {
+/// test`. Beside it the state's place holds one more workspace, `extra`, that no step runs, so the
+/// CLI names its lib exactly when it counts that manifest. The state's lint facts choose the `cargo
+/// clippy` line of the `xtask` package beside the one that lints the root package, and `xtask
+/// xtask-lints` reports the verdict of `xtask` (#1810).
+fn observe(target: XtaskTestTarget, place: ManifestPlace, lint: LintFacts, root: &Path) -> (String, bool, String) {
   let (name, gates, command) = XTASK_TESTS_ELSEWHERE[0];
   let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
   let mut manifest = format!("[workspace]\nmembers = [\"xtask\"]\n\n{}", package("workflow-verify"));
@@ -92,6 +100,14 @@ fn observe(target: XtaskTestTarget, place: ManifestPlace, root: &Path) -> (Strin
   if target.named {
     run.push_str(&format!("cargo test -j2 --locked {manifest_path} -p xtask --test {name}\n"));
   }
+  run.push_str(&format!("cargo clippy -j2 --locked {manifest_path} --all-targets -- -D warnings\n"));
+  match (lint.selected, lint.full) {
+    | (_, true) => {
+      run.push_str(&format!("cargo clippy -j2 --locked {manifest_path} -p xtask --all-targets -- -D warnings\n"))
+    },
+    | (true, false) => run.push_str(&format!("cargo clippy -j2 --locked {manifest_path} -p xtask --all-targets\n")),
+    | (false, false) => (),
+  }
   let step = serde_json::json!({"jobs": {"check-tests": {"steps": [{"name": "Workflow replays", "run": run}]}}});
   write(root, ".github/workflows/ci.yml", &step.to_string());
   write(root, gates, &if target.elsewhere { format!("{command}\n") } else { String::new() });
@@ -111,7 +127,22 @@ fn observe(target: XtaskTestTarget, place: ManifestPlace, root: &Path) -> (Strin
     (verdict != "unrun" && !counted, verdict == "unrun", counted),
     "xtask-tests exit and error disagree with its verdict {verdict} and counted {counted}: {stderr}"
   );
-  (verdict, counted)
+  let output = Command::new(xtask()).args(["xtask-lints", "--root"]).arg(root).output().unwrap();
+  let stdout = String::from_utf8(output.stdout).unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  let linted = stdout
+    .lines()
+    .find_map(|line| line.strip_prefix("xtask\t"))
+    .unwrap_or_else(|| panic!("xtask-lints printed no verdict for xtask: {stderr}"))
+    .to_owned();
+  let xtask_in_error = stderr.contains(&format!("xtask package is {linted} by the required steps"));
+  let extra_in_error = stderr.contains("extra package is unlinted by the required steps");
+  assert_eq!(
+    (output.status.success(), xtask_in_error, extra_in_error),
+    (linted == "linted" && !counted, linted != "linted", counted),
+    "xtask-lints exit and error disagree with its verdict {linted} and counted {counted}: {stderr}"
+  );
+  (verdict, counted, linted)
 }
 
 #[derive(Debug, PartialEq)]
@@ -132,7 +163,10 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     let counted = state["counted"].as_bool().unwrap();
     let target = facts(&state["current"]);
     let place = place(&state["manifest"]);
-    let diverged = |field, expected: String, actual: String| Divergence { step, action: action.into(), field, expected, actual };
+    let lint = lint(&state["lint"]);
+    let linted = state["linted"].as_str().unwrap();
+    let diverged =
+      |field, expected: String, actual: String| Divergence { step, action: action.into(), field, expected, actual };
     let domain = xtask_test_run(&target).code();
     if domain != expected {
       return Err(diverged("result", expected.into(), domain.into()));
@@ -140,13 +174,19 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     if counts_manifest(&place) != counted {
       return Err(diverged("counted", counted.to_string(), counts_manifest(&place).to_string()));
     }
+    if lint_verdict(&lint).code() != linted {
+      return Err(diverged("linted", linted.into(), lint_verdict(&lint).code().into()));
+    }
     let root = tempfile::tempdir().unwrap();
-    let (actual, observed) = observe(target, place, root.path());
+    let (actual, observed, observed_lint) = observe(target, place, lint, root.path());
     if actual != expected {
       return Err(diverged("result", expected.into(), actual));
     }
     if observed != counted {
       return Err(diverged("counted", counted.to_string(), observed.to_string()));
+    }
+    if observed_lint != linted {
+      return Err(diverged("linted", linted.into(), observed_lint));
     }
   }
   Ok(())
@@ -161,7 +201,13 @@ fn replays_xtask_tests_trace() {
 fn root_ignored_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_root_ignored_traces.json")),
-    Err(Divergence { step: 1, action: "step".into(), field: "result", expected: "unrun".into(), actual: "root".into() })
+    Err(Divergence {
+      step:     1,
+      action:   "step".into(),
+      field:    "result",
+      expected: "unrun".into(),
+      actual:   "root".into(),
+    })
   );
 }
 
@@ -169,7 +215,13 @@ fn root_ignored_diverges() {
 fn elsewhere_ignored_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_elsewhere_ignored_traces.json")),
-    Err(Divergence { step: 2, action: "step".into(), field: "result", expected: "unrun".into(), actual: "elsewhere".into() })
+    Err(Divergence {
+      step:     2,
+      action:   "step".into(),
+      field:    "result",
+      expected: "unrun".into(),
+      actual:   "elsewhere".into(),
+    })
   );
 }
 
@@ -177,7 +229,13 @@ fn elsewhere_ignored_diverges() {
 fn unrun_accepted_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_unrun_accepted_traces.json")),
-    Err(Divergence { step: 3, action: "step".into(), field: "result", expected: "root".into(), actual: "unrun".into() })
+    Err(Divergence {
+      step:     3,
+      action:   "step".into(),
+      field:    "result",
+      expected: "root".into(),
+      actual:   "unrun".into(),
+    })
   );
 }
 
@@ -185,6 +243,26 @@ fn unrun_accepted_diverges() {
 fn tests_counted_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_tests_counted_traces.json")),
-    Err(Divergence { step: 1, action: "step".into(), field: "counted", expected: "true".into(), actual: "false".into() })
+    Err(Divergence {
+      step:     1,
+      action:   "step".into(),
+      field:    "counted",
+      expected: "true".into(),
+      actual:   "false".into(),
+    })
+  );
+}
+
+#[test]
+fn partial_accepted_diverges() {
+  assert_eq!(
+    replay(include_str!("data/xtask_tests_partial_accepted_traces.json")),
+    Err(Divergence {
+      step:     1,
+      action:   "step".into(),
+      field:    "linted",
+      expected: "linted".into(),
+      actual:   "partial".into(),
+    })
   );
 }

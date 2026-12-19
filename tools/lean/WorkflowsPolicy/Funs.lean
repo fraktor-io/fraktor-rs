@@ -46,7 +46,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 40:0-49:1
+    Source: 'workflows-domain/src/lib.rs', lines 42:0-51:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 76:0-81:1
+    Source: 'workflows-domain/src/lib.rs', lines 78:0-83:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 84:0-86:1
+    Source: 'workflows-domain/src/lib.rs', lines 86:0-88:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 111:0-123:1
+    Source: 'workflows-domain/src/lib.rs', lines 113:0-125:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 145:0-155:1
+    Source: 'workflows-domain/src/lib.rs', lines 147:0-157:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -388,12 +388,24 @@ def xtask_tests.xtask_test_run
       else ok xtask_tests.XtaskTestRun.Unrun
 
 /-- [workflows_domain::xtask_tests::counts_manifest]:
-    Source: 'workflows-domain/src/xtask_tests.rs', lines 73:0-75:1
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 74:0-76:1
     Visibility: public -/
 def xtask_tests.counts_manifest
   (place : xtask_tests.ManifestPlace) : Result Bool := do
   if place.in_tests
   then ok false
   else ok (¬ place.in_target)
+
+/-- [workflows_domain::xtask_tests::lint_verdict]:
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 101:0-109:1
+    Visibility: public -/
+def xtask_tests.lint_verdict
+  (facts : xtask_tests.LintFacts) : Result xtask_tests.Lint := do
+  if facts.full
+  then ok xtask_tests.Lint.Linted
+  else
+    if facts.selected
+    then ok xtask_tests.Lint.Partial
+    else ok xtask_tests.Lint.Unlinted
 
 end workflows_domain

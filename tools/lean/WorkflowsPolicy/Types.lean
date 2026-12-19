@@ -38,7 +38,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 24:0-37:1
+    Source: 'workflows-domain/src/lib.rs', lines 26:0-39:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 89:0-94:1
+    Source: 'workflows-domain/src/lib.rs', lines 91:0-96:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 98:0-107:1
+    Source: 'workflows-domain/src/lib.rs', lines 100:0-109:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 126:0-130:1
+    Source: 'workflows-domain/src/lib.rs', lines 128:0-132:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,7 +82,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 134:0-141:1
+    Source: 'workflows-domain/src/lib.rs', lines 136:0-143:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -243,10 +243,26 @@ inductive xtask_tests.XtaskTestRun where
 | Unrun : xtask_tests.XtaskTestRun
 
 /-- [workflows_domain::xtask_tests::ManifestPlace]
-    Source: 'workflows-domain/src/xtask_tests.rs', lines 64:0-69:1
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 65:0-70:1
     Visibility: public -/
 structure xtask_tests.ManifestPlace where
   in_tests : Bool
   in_target : Bool
+
+/-- [workflows_domain::xtask_tests::LintFacts]
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 81:0-87:1
+    Visibility: public -/
+structure xtask_tests.LintFacts where
+  selected : Bool
+  full : Bool
+
+/-- [workflows_domain::xtask_tests::Lint]
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 91:0-98:1
+    Visibility: public -/
+@[discriminant isize]
+inductive xtask_tests.Lint where
+| Linted : xtask_tests.Lint
+| Partial : xtask_tests.Lint
+| Unlinted : xtask_tests.Lint
 
 end workflows_domain

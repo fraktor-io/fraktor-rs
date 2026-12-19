@@ -184,6 +184,12 @@ fn run() -> Option<()> {
   ) {
     return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
+  if args.first().is_some_and(|s| s == "xtask-lints") {
+    if xtask_tests::execute_lints(&args[1..]) != 0 {
+      process::exit(1);
+    }
+    return Some(());
+  }
   if args.first().is_some_and(|s| s == "xtask-tests") {
     if xtask_tests::execute(&args[1..]) != 0 {
       process::exit(1);

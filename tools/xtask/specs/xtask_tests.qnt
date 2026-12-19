@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
 // Which required step runs one test target of a Cargo workspace under tools/xtask, and which found
-// manifests count (#1805).
+// manifests count (#1805), and how the clippy lines lint each package (#1810).
 module xtask_tests {
   // The facts `xtask xtask-tests` reads about one target, matching workflows_domain::XtaskTestTarget:
   // `root` is whether the root package workflow-verify runs the same file as a [[test]],
@@ -18,6 +18,20 @@ module xtask_tests {
 
   // Whether the workspace of the manifest counts, so its targets must run in a required step.
   pure def counts(p: Place): bool = not(p.tests) and not(p.target)
+
+  // What the cargo clippy lines of the required steps say about one package (#1810), matching
+  // workflows_domain::LintFacts: whether a line selects it, and whether one such line lints every target with
+  // warnings denied.
+  type LintFacts = { selected: bool, full: bool }
+
+  pure def lintVerdict(l: LintFacts): str = if (l.full) "linted" else if (l.selected) "partial" else "unlinted"
+
+  // Every reachable valuation: a full line also selects the package.
+  pure val lints = [
+    { selected: true, full: true },
+    { selected: true, full: false },
+    { selected: false, full: false },
+  ]
 
   pure def target(root: bool, named: bool, elsewhere: bool): Target =
     { root: root, named: named, elsewhere: elsewhere }
@@ -55,6 +69,8 @@ module xtask_tests {
   var result: str
   var manifest: Place
   var counted: bool
+  var lint: LintFacts
+  var linted: str
 
   action visit(i: int): bool = all {
     index' = i,
@@ -62,6 +78,8 @@ module xtask_tests {
     result' = verdict(cases[i]),
     manifest' = places[i % places.length()],
     counted' = counts(places[i % places.length()]),
+    lint' = lints[i % lints.length()],
+    linted' = lintVerdict(lints[i % lints.length()]),
   }
   action init = visit(0)
   action step = visit((index + 1) % cases.length())
@@ -81,14 +99,16 @@ module xtask_tests {
     (result == "unrun") == noneHolds,
     namesAHoldingFact,
     counted == not(manifest.tests or manifest.target),
+    (linted == "linted") == lint.full,
+    (linted == "unlinted") == not(lint.selected),
   }
 
-  run verdictsTest = init.expect(result == "named" and counted)
-    .then(step).expect(result == "root" and not(counted))
-    .then(step).expect(result == "elsewhere" and not(counted))
-    .then(step).expect(result == "unrun" and not(counted))
-    .then(step).expect(result == "named" and counted)
-    .then(step).expect(result == "named" and not(counted))
-    .then(step).expect(result == "root" and not(counted))
-    .then(step).expect(result == "named" and not(counted))
+  run verdictsTest = init.expect(result == "named" and counted and linted == "linted")
+    .then(step).expect(result == "root" and not(counted) and linted == "partial")
+    .then(step).expect(result == "elsewhere" and not(counted) and linted == "unlinted")
+    .then(step).expect(result == "unrun" and not(counted) and linted == "linted")
+    .then(step).expect(result == "named" and counted and linted == "partial")
+    .then(step).expect(result == "named" and not(counted) and linted == "unlinted")
+    .then(step).expect(result == "root" and not(counted) and linted == "linted")
+    .then(step).expect(result == "named" and not(counted) and linted == "partial")
 }

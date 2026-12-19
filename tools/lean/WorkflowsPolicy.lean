@@ -283,4 +283,14 @@ theorem counts_manifest_iff (p : xtask_tests.ManifestPlace) :
   obtain ⟨t, g⟩ := p
   cases t <;> cases g <;> rfl
 
+/-- A package counts as linted only when one `cargo clippy` line lints every target with warnings denied, and as
+unlinted only when no line selects it (#1810). -/
+theorem lint_verdict_order (f : xtask_tests.LintFacts) :
+    xtask_tests.lint_verdict f = ok
+      (if f.full then .Linted
+       else if f.selected then .Partial
+       else .Unlinted) := by
+  obtain ⟨s, l⟩ := f
+  cases s <;> cases l <;> rfl
+
 end workflows_domain
