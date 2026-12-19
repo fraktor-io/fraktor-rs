@@ -38,7 +38,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 23:0-36:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
+    Source: 'workflows-domain/src/lib.rs', lines 88:0-93:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
+    Source: 'workflows-domain/src/lib.rs', lines 97:0-106:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
+    Source: 'workflows-domain/src/lib.rs', lines 125:0-129:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,7 +82,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
+    Source: 'workflows-domain/src/lib.rs', lines 133:0-140:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -223,5 +223,17 @@ inductive routing.Runner where
 | QueuePool : routing.Runner
 | SharedPool : routing.Runner
 | LeanPool : routing.Runner
+
+/-- [workflows_domain::syn_scan::SynScanFault]
+    Source: 'workflows-domain/src/syn_scan.rs', lines 5:0-18:1
+    Visibility: public -/
+@[discriminant isize]
+inductive syn_scan.SynScanFault where
+| Count : syn_scan.SynScanFault
+| Rules : syn_scan.SynScanFault
+| Options : syn_scan.SynScanFault
+| Paths : syn_scan.SynScanFault
+| Status : syn_scan.SynScanFault
+| Digest : syn_scan.SynScanFault
 
 end workflows_domain
