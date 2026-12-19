@@ -32,8 +32,8 @@ use alloc::sync::Arc;
 fn the_deadline_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
   let name = format!("\"__fraktor_actor_port_deadline_timer_v{version}\"");
-  assert_eq!(include_str!("deadline.rs").matches(name.as_str()).count(), 1, "the declaration names {name}");
-  assert_eq!(include_str!("host.rs").matches(name.as_str()).count(), 1, "the definition names {name}");
+  assert_eq!(include_str!("deadline_timer.rs").matches(name.as_str()).count(), 1, "the declaration names {name}");
+  assert_eq!(include_str!("execution_host.rs").matches(name.as_str()).count(), 1, "the definition names {name}");
 }
 
 /// How many times the test host's timer ran a decision.
