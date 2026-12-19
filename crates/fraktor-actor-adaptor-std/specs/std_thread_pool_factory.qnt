@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification of `ThreadPoolExecutorFactory`
 // (`crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory.rs`),
 // the factory that makes the thread pool of each dispatcher (#1212).

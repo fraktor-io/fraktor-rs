@@ -46,4 +46,12 @@ structure decision.LineFacts where
   residual_keyword : Bool
   residual_declarations : decision.Sites
 
+/-- [ledger_scala_cases_domain::decision::FileOutcome]
+    Source: 'ledger-scala-cases-domain/src/decision.rs', lines 77:0-81:1 -/
+@[discriminant isize]
+inductive decision.FileOutcome where
+| Read : decision.FileOutcome
+| DeclaredTwice : decision.FileOutcome
+| NoCase : decision.FileOutcome
+
 end ledger_scala_cases_domain

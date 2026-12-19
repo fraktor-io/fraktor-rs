@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0 FrequencyList.scala:53-61,85-109,131-270 and FrequencyListSpec.scala:25-255.
 // Each call is one step. The clock advances only on tick, with times in seconds.
 // Bucket order records the traversal order, including after a drop in LFU age.

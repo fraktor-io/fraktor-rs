@@ -30,6 +30,7 @@ pub mod actor_system;
 pub mod adapter;
 pub mod behavior;
 pub mod context;
+pub mod delivery;
 pub mod eventstream;
 pub mod extension;
 pub mod internal;

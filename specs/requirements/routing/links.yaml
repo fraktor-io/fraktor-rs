@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# routing 領域の結び（#2090）。読むのは tools/requirements-trace/requirements_trace.py。
-# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+# Links for the routing domain (#2090). Read by tools/requirements-trace/requirements_trace.py.
+# The tags in scenarios.feature define the scenario-to-EARS links. This file omits them.
 domain: routing
 domain_code: ROU
 quint:
@@ -20,7 +20,7 @@ quint:
     - spec: crates/fraktor-actor/specs/router_select_reentry.qnt
       invariant_root: invariant
       step_action: step
-      # MaxRoutees は有限モデルを探索するための上限。
+      # MaxRoutees is an upper bound for exploring finite models.
       model_internal: [init, step, routeeCountBounded]
     - spec: crates/fraktor-actor/specs/router_mailbox_selection.qnt
       invariant_root: invariant
@@ -34,18 +34,18 @@ quint:
     - spec: crates/fraktor-actor/specs/listeners_order.qnt
       invariant_root: invariant
       step_action: step
-      # bugRegistrationOrderInOrderIsUnseenTest は壊れた実装でも昇順登録では隠れることを示す対照説明用 run
+      # The bugRegistrationOrderInOrderIsUnseenTest control run shows that registering in ascending order hides the bug.
       model_internal: [init, step, bugRegistrationOrderInOrderIsUnseenTest]
     - spec: crates/fraktor-actor/specs/router_delivery_paths.qnt
       invariant_root: invariant
       step_action: step
-      # MaxConnMessages は有限モデルを探索するための上限。
+      # MaxConnMessages is an upper bound for exploring finite models.
       model_internal: [init, step, connectionBounded]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
-# この領域が原典の全ケースを引き受ける routing ノード（ledger/nodes.yaml）。
-# MetricsBasedResizerSpec は #2383 で移植され、`optimal_size_exploring_resizer.qnt` が探索時の挙動を扱う。
+# The routing nodes (ledger/nodes.yaml) for which this domain accounts for all upstream cases.
+# MetricsBasedResizerSpec was ported in #2383, and `optimal_size_exploring_resizer.qnt` covers the behavior during exploration.
 ledger:
   nodes:
     - actor-tests/src/test/scala/org/apache/pekko/routing/RoutingSpec.scala
@@ -287,8 +287,8 @@ scenarios:
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/actor/Deployer.scala:270-305
       - actor/src/main/scala/org/apache/pekko/routing/Resizer.scala:80-90
-  # RoutingSpec.scala:155 と :164 はともに Rust の
-  # RouterConfig::new(PoolKind::RoundRobin, 1).with_supervisor_strategy(...) に対応する。
+  # RoutingSpec.scala:155 and :164 both correspond to Rust's
+  # RouterConfig::new(PoolKind::RoundRobin, 1).with_supervisor_strategy(...).
   SCN-ROU-018:
     quint_runs: [pool_routee_supervision::suppliedDirectEscalatesTest]
     quint_invariants: [pool_routee_supervision::poolLifecycleMatchesStrategy, pool_routee_supervision::suppliedStrategyReceivesKill, pool_routee_supervision::suppliedKillReachesParent]
@@ -445,19 +445,19 @@ negative_control_runs:
   router_select_reentry::bugBroadcastEmptyToDeadLettersViolatesInvariantTest:
     ears_ids: [EARS-ROU-021]
     breaks: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters]
-    mbt_excluded_reason: 空の Broadcast を dead letters に送る変異は Quint で検査する。Rust の Broadcast 対照は routee がいるときの全配送欠落を退ける。
+    mbt_excluded_reason: Quint checks the mutant that sends a Broadcast to dead letters when there are no routees. The Rust Broadcast control detects when all deliveries are dropped despite routees being present.
   router_select_reentry::bugBroadcastOnlyOneRouteeViolatesInvariantTest:
     ears_ids: [EARS-ROU-021]
     breaks: [router_select_reentry::broadcastDeliversToAllRouteesWithoutDeadLetters]
-    mbt_excluded_reason: 1体だけに配送する変異は Quint で検査する。Rust の Broadcast 対照は全配送欠落を退ける。
+    mbt_excluded_reason: Quint checks the mutant that delivers to only 1 routee. The Rust Broadcast control detects when all deliveries are dropped.
   router_select_reentry::bugRemoveRouteeWithoutDropViolatesInvariantTest:
     ears_ids: [EARS-ROU-022]
     breaks: [router_select_reentry::removeRouteeDropsOneAndShrinksPool]
-    mbt_excluded_reason: 削除後も routee の参照を保持する変異は Quint で検査する。Rust は正の再生で解放を観測する。
+    mbt_excluded_reason: The mutant that retains the routee's reference after removal is checked in Quint. Rust observes the release in a positive replay.
   router_select_reentry::bugRemoveRouteeUnderLockViolatesInvariantTest:
     ears_ids: [EARS-ROU-022]
     breaks: [router_select_reentry::noUserCodeUnderTheLock]
-    mbt_excluded_reason: 個別の routee をロック内で解放する変異は Quint で検査する。Rust のロック内解放の対照は一覧のクリアを対象にする。
+    mbt_excluded_reason: The mutant that releases an individual routee under the lock is checked in Quint. The Rust control for release under the lock targets clearing the list.
   listeners_order::bugRegistrationOrderBreaksTheOrderTest:
     ears_ids: [EARS-ROU-014]
     breaks: [listeners_order::walkFollowsTheOrder]
@@ -613,7 +613,7 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
     case: support custom router
     gaps: [GAP-ROUTING-004]
-    # Rust の configured_local_routing_spec.rs::support_custom_router は設定経由の応答を検査する。対応する Quint の run はない。
+    # Rust's configured_local_routing_spec.rs::support_custom_router checks responses through configuration. There is no corresponding Quint run.
   - node: actor-tests/src/test/scala/org/apache/pekko/routing/ConfiguredLocalRoutingSpec.scala
     case: load settings from config for local child router of system actor
     gaps: [GAP-ROUTING-004]
@@ -671,7 +671,7 @@ source_cases:
     other_domain:
       domain: ask
       spec: crates/fraktor-actor/specs/temporary_reply.qnt
-      reason: ask の SCN-ASK-020 が空リストでの即時失敗を Rust の試験に結ぶ。temporary_reply.qnt の onlyNoRouteeTest と onlySeveralRouteesTest が扱うのは非空リスト。
+      reason: ask's SCN-ASK-020 links immediate failure on an empty list to a Rust test. temporary_reply.qnt's onlyNoRouteeTest and onlySeveralRouteesTest handle non-empty lists.
 
   # ListenerSpec.scala (1 case)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/routing/ListenerSpec.scala
@@ -683,20 +683,20 @@ gaps:
   - id: GAP-ROUTING-004
     kind: missing-in-quint
     issue: "#37"
-    note: deployment 設定の nr-of-instances・routees.paths・FromConfig 解決・不正設定拒否・ワイルドカード解決・system 配下ルータ設定はどの .qnt にも無い
+    note: No .qnt file covers the deployment settings nr-of-instances and routees.paths, FromConfig resolution, rejection of invalid configurations, wildcard resolution, or router configuration under system.
   - id: GAP-ROUTING-005
     kind: missing-in-quint
     issue: "#54"
-    note: Broadcast・Random・RoundRobin・SmallestMailbox の配信ロジック・管理メッセージ・停止連鎖・Listeners Gossip 配送はどの .qnt にも無い
+    note: No .qnt file covers the delivery logic for Broadcast, Random, RoundRobin, and SmallestMailbox, management messages, cascading stops, or Listeners Gossip delivery.
   - id: GAP-ROUTING-006
     kind: missing-in-quint
     issue: "#37"
-    note: resizable_pool.qnt は解決済みの設定で起動した Pool を扱う。deployment 設定からの DefaultResizer の読み込み、有効フラグの既定値、両 Resizer が有効なときの設定拒否は扱わない。
+    note: resizable_pool.qnt covers a Pool started with resolved settings. It does not cover loading DefaultResizer from deployment settings, the default for the enabled flag, or configuration refusal when both Resizers are enabled.
   - id: GAP-ROUTING-007
     kind: missing-in-quint
     issue: "#37"
-    note: optimal_size_exploring_resizer.qnt は生成後の探索を扱う。ResizerSpec.scala が検査する deployment の optimal-size-exploring-resizer の選択は扱わない。
+    note: optimal_size_exploring_resizer.qnt covers exploration after creation. It does not cover the selection of the deployment's optimal-size-exploring-resizer checked by ResizerSpec.scala.
   - id: GAP-ROUTING-008
     kind: missing-in-quint
     issue: "#37"
-    note: DefaultResizer の capacity・rampUp・backoff 評価式および縮小（backoff）遷移は resizable_pool.qnt に無い
+    note: resizable_pool.qnt does not cover the DefaultResizer formulas for capacity, rampUp, and backoff or the shrink (backoff) transition.

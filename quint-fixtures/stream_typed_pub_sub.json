@@ -1,0 +1,41 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt",
+  "out": "crates/fraktor-stream-typed/tests/stream_typed_pub_sub_traces.json",
+  "fields": [
+    "pubSubOverflowStrategy",
+    "topicAlive",
+    "pubSubSourceState",
+    "pubSubBuffered",
+    "pubSubDelivered",
+    "pubSubDroppedOnCancel",
+    "pubSubDroppedOnOverflow",
+    "pubSubPublished",
+    "pubSubDeadLetters"
+  ],
+  "projection": {
+    "bigint": "integer"
+  },
+  "runs": [
+    "pubSubSourceAndSinkDeliveryTest",
+    "pubSubOverflowAndDeadTopicTest",
+    "pubSubOverflowDropBufferTest",
+    "pubSubOverflowFailTest",
+    "pubSubDeadTopicAndCancelDropTest"
+  ],
+  "mutants": [
+    {
+      "name": "leak_buffer",
+      "runs": [
+        "bugLeakBufferOnPubSubCancelTest"
+      ],
+      "edits": []
+    },
+    {
+      "name": "missing_dead_letter",
+      "runs": [
+        "bugDropPublishWithoutDeadLetterTest"
+      ],
+      "edits": []
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: DeflateDecompressorBase.scala:40-62, GzipDecompressor.scala:29-73
 // and DeflateDecompressor.scala:28-38. The decoder can hold inflated output
 // after upstream finishes, and stop still ends the inflater.
@@ -54,6 +55,7 @@ module io_inflate {
   pure def crc32Value(register: int): int = xor32(register, 4294967295)
 
   type CompressionState = {
+    // InflatePhase in inflate_decoder_step.rs: 0 ReadHeaders, 1 Inflating, 2 ReadTrailer.
     decPhase: int,
     deflateMode: bool,
     decStarted: bool,
@@ -116,7 +118,7 @@ module io_inflate {
   // DeflateDecompressorBase.scala:51-54 — inflated bytes are emitted and the step repeats
   action decInflateChunk: bool = all {
     not(decTerminal), st.decPhase == 1, st.decOutput < MAX_CHUNKS, not(st.decOutputPending), not(st.decFinishDeferred),
-    st' = { ...st, decOutput: st.decOutput + 1, memberOutput: st.memberOutput + 1 },
+    st' = { ...st, decOutput: st.decOutput + 1, memberOutput: if (st.deflateMode) 0 else st.memberOutput + 1 },
   }
 
   // DeflateDecompressorBase.scala:53-56 — the inflater finished: read the trailer next
@@ -209,7 +211,13 @@ module io_inflate {
 
   val deflateDrainsPendingOutput = st.deflateMode and st.decCompleted implies not(st.decOutputPending)
 
+  val phaseMatchesFraming = if (st.deflateMode)
+    st.decPhase == 1 and st.decAcceptFinish
+  else
+    st.decPhase.in(Set(0, 1, 2)) and (st.decAcceptFinish == (st.decPhase == 0))
+
   val invariant = and {
+    phaseMatchesFraming,
     decoderCompletesOnMemberBoundary,
     deflateTruncationCompletes,
     corruptHeaderFailsEarly,
@@ -260,6 +268,16 @@ module io_inflate {
   }
 
   action mutantStep: bool = any { step, bugCompleteTruncatedMember }
+
+  run gzipMemberBoundaryTest =
+    init
+      .then(decHeaderOk)
+      .then(decInflateEnd)
+      .expect(st.decPhase == 2 and invariant)
+      .then(decTrailerOk)
+      .expect(st.decPhase == 0 and invariant)
+      .then(decHeaderCorrupt(1))
+      .expect(st.headerRejected and invariant)
 
   run gzipConcatenatedMembersTest =
     init

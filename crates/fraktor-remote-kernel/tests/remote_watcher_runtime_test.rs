@@ -27,6 +27,7 @@ use fraktor_remote_kernel::kernel::{
   remote_watcher::{DeathWatchEvent, RemoteActorRefId, RemoteDeathWatch, RemoteWatcher, WatcherEffect, WatcherStats},
 };
 use fraktor_remote_port::RemoteClockPort;
+use serde::Deserialize;
 
 #[derive(Clone)]
 struct ManualClock(Rc<Cell<u64>>);
@@ -165,4 +166,96 @@ fn watcher_ignores_reap_quarantine_and_recovery_when_disabled_by_the_model() {
   assert_eq!(watcher.recover_reachable(node1.address()), None);
   watcher.quarantine_node(node1.address());
   assert!(watcher.node_state(node1.address()).reachability().is_unreachable());
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HeartbeatTrace {
+  two_peers_test: Vec<HeartbeatStep>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct HeartbeatStep {
+  action: String,
+  watched_a: bool,
+  watched_b: bool,
+  schedule_a: bool,
+  schedule_b: bool,
+  send_a: bool,
+  send_b: bool,
+  triggered: bool,
+}
+
+impl HeartbeatStep {
+  fn expected_effects(&self, a: &Address, b: &Address) -> Vec<WatcherEffect> {
+    let mut effects = Vec::new();
+    for (address, schedule, send) in [(a, self.schedule_a, self.send_a), (b, self.schedule_b, self.send_b)] {
+      if schedule {
+        effects.push(WatcherEffect::ScheduleExpectedFirstHeartbeat { address: address.clone() });
+      }
+      if send {
+        effects.push(WatcherEffect::SendHeartbeat { address: address.clone() });
+      }
+    }
+    effects
+  }
+}
+
+fn replay_heartbeats(json: &str) -> Result<(), String> {
+  let trace: HeartbeatTrace = serde_json::from_str(json).expect("heartbeat trace");
+  let (mut dw, _clock) = new_death_watch();
+  let watcher = local("observer", 1);
+  let a = remote("a", 11);
+  let b = RemoteActorRefId::new(Address::with_host_port("pekko", "RemoteSystem", "127.0.0.1", 2553), "/user/b", 12);
+  assert_eq!(trace.two_peers_test.len(), 12, "twoPeersTest step count");
+  for (index, step) in trace.two_peers_test.iter().enumerate() {
+    let at = format!("step {index} {}", step.action);
+    let mut triggered = false;
+    match step.action.as_str() {
+      | "init" if index == 0 => {},
+      | "tick" => {},
+      | "watchA" | "watchB" => {
+        let peer = if step.action == "watchA" { &a } else { &b };
+        assert_eq!(
+          dw.watch(peer.clone(), watcher.clone()),
+          [WatcherEffect::SendWatch { watchee: peer.clone() }],
+          "{at} watch"
+        );
+      },
+      | "unwatchA" | "unwatchB" => {
+        let peer = if step.action == "unwatchA" { &a } else { &b };
+        assert_eq!(dw.unwatch(peer, &watcher), [WatcherEffect::SendUnwatch { watchee: peer.clone() }], "{at} unwatch");
+      },
+      | "timerA" => triggered = dw.trigger_first_heartbeat(a.address()),
+      | _ => panic!("unexpected action at {at}"),
+    }
+    let actual = dw.heartbeat_tick();
+    for (peer, watched) in [(&a, step.watched_a), (&b, step.watched_b)] {
+      assert_eq!(dw.watcher().node_state(peer.address()).watched_count(), u32::from(watched), "{at} watched {peer:?}");
+    }
+    assert_eq!(triggered, step.triggered, "{at} triggered");
+    let expected = step.expected_effects(a.address(), b.address());
+    if actual != expected {
+      return Err(format!("{at} heartbeat effects expected {expected:?}, actual {actual:?}"));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn death_watch_heartbeat_replay() {
+  replay_heartbeats(include_str!("death_watch_heartbeat_traces.json")).unwrap();
+}
+
+#[test]
+fn death_watch_heartbeat_rejects_mutants() {
+  for (json, divergence) in [
+    (include_str!("death_watch_heartbeat_skip_first_traces.json"), "step 1 watchA"),
+    (include_str!("death_watch_heartbeat_drop_remaining_traces.json"), "step 6 unwatchA"),
+    (include_str!("death_watch_heartbeat_skip_timer_traces.json"), "step 3 watchB"),
+  ] {
+    let error = replay_heartbeats(json).expect_err("mutated heartbeat effects must diverge");
+    assert!(error.starts_with(&format!("{divergence} heartbeat effects")), "{error}");
+  }
 }

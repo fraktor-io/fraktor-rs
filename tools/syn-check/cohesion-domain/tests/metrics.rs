@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
-use cohesion_domain::{DirFacts, FLAT_LIMIT, PREFIX_LIMIT, Verdict, contributions, is_leaf, judge};
+use cohesion_domain::{DirFacts, FLAT_LIMIT, Metric, PREFIX_LIMIT, Verdict, contributions, head_joins, is_leaf, judge};
 
 #[test]
 fn each_leaf_contributes_to_every_token_boundary() {
-  assert!(contributions("dead_letter_log", true).eq(["-", "dead", "dead_letter"]));
-  assert!(contributions("fsm", true).eq(["-"]));
+  assert!(contributions("dead_letter_log", true).eq([
+    Metric::Flat,
+    Metric::Prefix("dead"),
+    Metric::Prefix("dead_letter")
+  ]));
+  assert!(contributions("fsm", true).eq([Metric::Flat]));
+  // A stem made of punctuation is still a prefix, never the directory itself.
+  assert!(contributions("-_a", true).eq([Metric::Flat, Metric::Prefix("-")]));
   assert!(contributions("fsm_test", false).next().is_none());
 }
 
@@ -15,6 +21,13 @@ fn only_plain_files_are_leaves() {
     let flags = [0, 1, 2, 3, 4].map(|bit| bit == excluded);
     assert!(!is_leaf(flags[0], flags[1], flags[2], flags[3], flags[4]));
   }
+}
+
+#[test]
+fn a_head_joins_only_a_group_with_a_member() {
+  assert!(head_joins(true, 1));
+  assert!(!head_joins(true, 0));
+  assert!(!head_joins(false, 5));
 }
 
 fn every_fact(limit: u32) -> Vec<DirFacts> {

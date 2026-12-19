@@ -1,0 +1,3 @@
+{
+"bugAdvanceOnShortInputTest":[{"action":"init","offset":0,"unread":[255,52,254,120,86,52,128],"result":[]},{"action":"readIntLe","offset":4,"unread":[86,52,128],"result":[2029925631]},{"action":"bugReadIntLe","offset":5,"unread":[86,52,128],"result":[]}]
+}

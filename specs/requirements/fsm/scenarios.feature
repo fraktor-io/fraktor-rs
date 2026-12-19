@@ -1,212 +1,212 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: Classic FSM の終了・変換・遷移・タイマー・構築・ハンドル再入
-  fsm_termination.qnt・fsm_transform.qnt・fsm_transition.qnt・fsm_timing.qnt・fsm_construction.qnt・fsm_handle_reentry.qnt
-  の不変条件・遷移・証人から起こした受け入れの具体例（reverse-draft）。
-  壊した版で不変条件が破れる run（負の対照）はシナリオにせず、links.yaml の negative_control_runs で EARS に結ぶ。
+# language: en
+Feature: Classic FSM termination, transformation, transitions, timers, construction, and handle re-entry
+  These reverse-draft acceptance scenarios come from the invariants, transitions, and witnesses in
+  fsm_termination.qnt, fsm_transform.qnt, fsm_transition.qnt, fsm_timing.qnt, fsm_construction.qnt, and fsm_handle_reentry.qnt.
+  Runs that violate an invariant in a mutant are negative controls. Instead of listing them as scenarios, links.yaml connects them to EARS requirements through negative_control_runs.
 
   @SCN-FSM-001 @EARS-FSM-001 @status:reverse-draft
-  シナリオ: 状態関数から通常停止すると onTermination が 1 回呼ばれ停止後は状態を持たない
-    前提 FSM が状態 1・データ 1 で稼働している
-    もし 状態関数が通常の停止を返す
-    ならば onTermination が停止理由 Normal・状態 1・データ 1 で 1 回だけ呼ばれる
-    かつ 停止した FSM は状態を保持しない
+  Scenario: A normal stop from the state function calls onTermination once and the FSM holds no state after stopping
+    Given the FSM is running in state 1 with data 1
+    When the state function returns a normal stop
+    Then onTermination is called exactly once with stop reason Normal, state 1, and data 1
+    And the stopped FSM holds no state
 
   @SCN-FSM-002 @EARS-FSM-002 @status:reverse-draft
-  シナリオ: 状態データを指定して停止すると onTermination に更新後のデータが渡る
-    前提 FSM が稼働している
-    もし 状態関数が停止理由と新しい状態データを指定して停止する
-    ならば onTermination は新しい状態データと停止理由を受け取る
+  Scenario: A stop with new state data passes the updated data to onTermination
+    Given the FSM is running
+    When the state function requests a stop with a reason and new state data
+    Then onTermination receives the new state data and the stop reason
 
   @SCN-FSM-003 @EARS-FSM-001 @status:reverse-draft
-  シナリオ: 未定義状態への遷移で失敗理由が記録され外部停止でも二重呼び出しされない
-    前提 FSM が稼働している
-    もし 状態関数が未定義の状態へ goto し、その後に外部から停止される
-    ならば onTermination は未定義状態の失敗理由で 1 回だけ呼ばれる
+  Scenario: A transition to an undefined state records the failure reason and an external stop does not call onTermination a second time
+    Given the FSM is running
+    When the state function uses goto to target an undefined state and the FSM is then stopped externally
+    Then onTermination is called exactly once with the failure reason for the undefined state
 
   @SCN-FSM-004 @EARS-FSM-001 @status:reverse-draft
-  シナリオ: 未定義状態遷移の後に通常処理で停止理由が消えると外部停止で Shutdown が通知される
-    前提 FSM が未定義状態への遷移で失敗理由を記録した状態にある
-    もし その後の処理で停止理由が消えてから外部停止が起きる
-    ならば onTermination は外部停止の Shutdown を改めて受け取る
+  Scenario: When normal handling clears the stop reason after an undefined-state transition, an external stop reports Shutdown
+    Given the FSM has recorded a failure reason after a transition to an undefined state
+    When subsequent processing clears the stop reason and an external stop follows
+    Then onTermination is called again with Shutdown for the external stop
 
   @SCN-FSM-005 @EARS-FSM-003 @status:reverse-draft
-  シナリオ: transform で包んだ状態関数は受理イベントだけを using で変換し未受理は素通しする
-    前提 状態 0 が transform と using で状態 1 へ変換するよう定義されている
-    もし 受理されるイベントを送る
-    ならば using が 1 回適用されて状態 1 へ遷移する
-    もし FSM を作り直し、状態 0 のまま未受理のイベントを送る
-    ならば using は呼ばれずフォールスルーする
+  Scenario: A state function wrapped in transform applies using only to accepted events and lets other events fall through
+    Given state 0 uses transform and using to map the result to state 1
+    When an accepted event is sent
+    Then using is applied once and the FSM transitions to state 1
+    When the FSM is recreated and receives an event it does not accept while still in state 0
+    Then using is not called and the event falls through
 
   @SCN-FSM-006 @EARS-FSM-004 @status:reverse-draft
-  シナリオ: stay では遷移通知を出さず同一状態への goto では生存中の購読者へ通知する
-    前提 購読者 1 が FSM の遷移通知を購読している
-    もし 状態関数が stay を返す
-    ならば 購読者 1 へ遷移通知は届かない
-    もし 状態関数が現在状態と同じ状態へ goto する
-    ならば 購読者 1 へ同一状態への遷移通知が届く
+  Scenario: stay sends no transition notification and goto targeting the current state notifies live subscribers
+    Given subscriber 1 is subscribed to the FSM's transition notifications
+    When the state function returns stay
+    Then no transition notification reaches subscriber 1
+    When the state function uses goto to target the current state
+    Then a transition notification for the same state reaches subscriber 1
 
   @SCN-FSM-007 @EARS-FSM-005 @status:reverse-draft
-  シナリオ: 遷移通知を購読解除した後に再購読すると現在状態の通知が届く
-    前提 購読者 1 が FSM の遷移通知を購読して一度解除している
-    もし 購読者 1 が遷移通知を再購読する
-    ならば 購読者 1 へ現在状態の通知が届く
+  Scenario: A subscriber receives the current state on resubscribing after unsubscribing
+    Given subscriber 1 subscribed to the FSM's transition notifications and then unsubscribed
+    When subscriber 1 resubscribes to transition notifications
+    Then a notification of the current state reaches subscriber 1
 
   @SCN-FSM-008 @EARS-FSM-006 @status:reverse-draft
-  シナリオ: 停止した購読者は終了通知の処理後に一覧から外れ遷移通知を受け取らない
-    前提 FSM が購読の前には監視していない購読者 1 が遷移通知を購読している
-    もし 購読者 1 が停止した後に状態遷移と終了通知の処理が起きる
-    ならば 停止した購読者 1 へ遷移通知は配送されず購読者一覧は空になる
+  Scenario: A stopped subscriber is removed from the list after the termination notification is processed and receives no transition notifications
+    Given subscriber 1 has subscribed to transition notifications and the FSM was not watching it before it subscribed
+    When subscriber 1 stops and the FSM then changes state and processes the termination notification
+    Then the FSM sends no transition notification to subscriber 1 and the subscriber list becomes empty
 
   @SCN-FSM-009 @EARS-FSM-007 @status:reverse-draft
-  シナリオ: onTransition は遷移前後の状態データを参照でき遷移後に nextStateData は空に戻る
-    前提 FSM が状態データ 0 で稼働している
-    もし 状態データを 1 へ更新して状態遷移する
-    ならば onTransition は前のデータ 0 と次のデータ 1 を受け取る
-    かつ 遷移完了後の nextStateData は空になる
+  Scenario: onTransition can read the previous and next state data and nextStateData is empty after the transition
+    Given the FSM is running with state data 0
+    When the state data is updated to 1 and a state transition occurs
+    Then onTransition receives the previous data 0 and the next data 1
+    And nextStateData is empty after the transition completes
 
   @SCN-FSM-010 @EARS-FSM-008 @status:reverse-draft
-  シナリオ: 遷移時に待避したメッセージを戻すと新状態で処理される
-    前提 FSM が状態 0 でメッセージを待避している
-    もし 状態 1 へ遷移しながら待避メッセージを戻す
-    ならば 戻されたメッセージは旧状態ではなく状態 1 で処理される
+  Scenario: The FSM processes messages unstashed during a transition in the new state
+    Given the FSM has stashed messages in state 0
+    When the FSM unstashes the messages while transitioning to state 1
+    Then the FSM processes the unstashed messages in state 1
 
   @SCN-FSM-011 @EARS-FSM-009 @status:reverse-draft
-  シナリオ: 既定の状態タイムアウトは遷移・滞留・未処理イベントで再設定され各期限は 1 回だけ発火する
-    前提 状態 A に既定の状態タイムアウトが設定されている
-    もし 状態 A へ遷移または滞留もしくは未処理イベントを受ける
-    ならば 状態タイムアウトが再設定され各期限は最大 1 回だけ発火する
+  Scenario: The default state timeout is re-armed by transitions, stays, and unhandled events, and each deadline fires only once
+    Given state A has a default state timeout set
+    When the FSM enters state A, stays in state A, or receives an unhandled event in that state
+    Then the state timeout is re-armed and each deadline fires at most once
 
   @SCN-FSM-012 @EARS-FSM-010 @status:reverse-draft
-  シナリオ: forMax の有限時間は既定を上書きし無限大は状態タイムアウトを解除する
-    前提 FSM が状態タイムアウト有無の状態を持つ
-    もし 既定なしの状態へ有限の forMax を指定して遷移する
-    ならば 状態タイムアウトが設定される
-    もし 既定ありの状態で forMax に無限大を指定する
-    ならば 新しい状態タイムアウトは設定されない
+  Scenario: A finite forMax duration overrides the default, and infinity cancels the state timeout
+    Given the FSM has states with and without a state timeout
+    When the FSM specifies a finite duration with forMax on a transition to a state without a default
+    Then the state timeout is set
+    When the FSM sets forMax to infinity in a state with a default
+    Then no new state timeout is set
 
   @SCN-FSM-013 @EARS-FSM-011 @status:reverse-draft
-  シナリオ: 状態タイムアウト受理後の遷移で遷移先が既定を持つときのみ新しい期限が設定される
-    前提 既定の状態タイムアウトを持つ状態が発火する
-    もし 遷移先の状態へ移動する
-    ならば 古い世代の状態タイムアウト印は受理されず遷移先の既定どおりに期限が管理される
+  Scenario: After a state timeout is accepted, a transition sets a new deadline only when the target state has a default
+    Given the default state timeout fires in the current state
+    When the FSM moves to the target state
+    Then the FSM rejects state timeout markers from older generations and manages the deadline according to the destination state's default
 
   @SCN-FSM-014 @EARS-FSM-012 @status:reverse-draft
-  シナリオ: 単発の名前付きタイマーは deadLetters を送信元として 1 回だけ発火し表から消える
-    前提 FSM が名前付き単発タイマーを開始している
-    もし タイマーが満了して受理される
-    ならば メッセージは deadLetters を送信元として FSM 自身へ 1 回だけ届きタイマーは表から除かれる
+  Scenario: A one-shot named timer fires exactly once with deadLetters as the sender and leaves the table
+    Given the FSM has started a one-shot named timer
+    When the timer expires and is accepted
+    Then the message reaches the FSM itself exactly once with deadLetters as the sender and the timer is removed from the table
 
   @SCN-FSM-015 @EARS-FSM-011 @status:reverse-draft
-  シナリオ: 解除した名前付きタイマーの滞留印や例外前の解除は配送されない
-    前提 FSM が名前付きタイマーを開始している
-    もし タイマーを解除した後に古い印が届くか例外前に解除する
-    ならば 古い印は破棄され解除済みタイマーは発火しない
+  Scenario: Cancelling a named timer prevents delivery even with a queued marker or a subsequent exception
+    Given the FSM has started a named timer
+    When a stale marker arrives after cancellation or the FSM cancels the timer before an exception
+    Then the FSM discards the stale marker and the cancelled timer does not fire
 
   @SCN-FSM-016 @EARS-FSM-011 @status:reverse-draft
-  シナリオ: 名前付きタイマーの開始は状態タイムアウトを壊さず名前付き印による遷移は古い状態印を破棄する
-    前提 FSM が状態タイムアウトと名前付きタイマーを併用している
-    もし 名前付きタイマーを開始する
-    ならば 状態タイムアウトは無効化されない
-    もし 名前付きタイマー印で状態遷移した後に古い状態タイムアウト印が届く
-    ならば 世代不一致により古い状態タイムアウト印は破棄される
+  Scenario: Starting a named timer preserves the state timeout and a transition triggered by its marker invalidates older state timeout markers
+    Given the FSM uses a state timeout and named timers together
+    When a named timer is started
+    Then the state timeout is not invalidated
+    When an old state timeout marker arrives after a named timer marker triggers a transition
+    Then the FSM discards the old state timeout marker because the generations differ
 
   @SCN-FSM-017 @EARS-FSM-012 @status:reverse-draft
-  シナリオ: 繰り返しタイマーは解除まで表に残りゼロ周期の再登録は旧予約を解除する
-    前提 FSM が名前付き繰り返しタイマーを開始している
-    もし 満了が繰り返される間に解除するかゼロ周期で再登録する
-    ならば 解除前は表に保たれ解除やゼロ周期再登録により旧予約は発火しなくなる
+  Scenario: A repeating timer stays in the table until cancelled and registering it again with a zero period cancels the old reservation
+    Given the FSM has started a named repeating timer
+    When the FSM cancels the timer while it fires repeatedly or registers it again with a zero period
+    Then the timer stays in the table until cancellation and the old reservation stops firing after cancellation or registration with a zero period
 
   @SCN-FSM-018 @EARS-FSM-013 @status:reverse-draft
-  シナリオ: 再起動すると旧インスタンスの名前付き印は破棄され現在世代に一致する状態印だけを受理する
-    前提 FSM がタイマー印をキューに残した状態で再起動する
-    もし 旧インスタンスの名前付き印と状態タイムアウト印が届く
-    ならば 旧インスタンスの名前付き印は破棄され現在世代に一致する状態印だけが受理される
+  Scenario: On restart the FSM discards named timer markers from the old instance and accepts only state timeout markers matching the current generation
+    Given the FSM restarts with timer markers still in the queue
+    When a named timer marker and a state timeout marker from the old instance arrive
+    Then the FSM discards the named timer marker from the old instance and accepts the state timeout marker only if its generation matches the current one
 
   @SCN-FSM-019 @EARS-FSM-014 @status:reverse-draft
-  シナリオ: 遅延上限を超える名前付きタイマーは予約されず状態タイムアウトの上限は遷移後に検査される
-    前提 スケジューラの tick 幅に応じた遅延上限がある
-    もし 上限を超える名前付きタイマーを開始すると予約されない
-    かつ 状態タイムアウトの期限上限は遷移の適用後に検査される
+  Scenario: A named timer above the delay limit is not reserved, and the state timeout limit is checked after the transition
+    Given the scheduler's tick duration determines the delay limit
+    When the FSM tries to start a named timer above the limit, the scheduler makes no reservation
+    And the FSM checks the state timeout limit after applying the transition
 
   @SCN-FSM-020 @EARS-FSM-015 @status:reverse-draft
-  シナリオ: 通常停止または外部停止するとすべての状態タイムアウトと名前付きタイマーが解除される
-    前提 停止理由が未記録の FSM が状態タイムアウトと名前付きタイマーを保持している
-    もし FSM が停止する
-    ならば すべてのタイマーが解除され停止後に発火しない
+  Scenario: A normal stop or an external stop cancels all state timeouts and named timers
+    Given the FSM has no stop reason recorded and holds a state timeout and a named timer
+    When the FSM stops
+    Then all timers are cancelled and do not fire after stopping
 
   @SCN-FSM-021 @EARS-FSM-015 @status:reverse-draft
-  シナリオ: 未定義状態への遷移や停止理由記録後のタイマー管理が Pekko の分岐どおりに動く
-    前提 FSM が未定義状態へ goto するか停止理由を記録した状態にある
-    もし タイマーの予約や満了・停止が起きる
-    ならば 未定義状態への遷移ではタイマーが解除され事前記録された停止理由の分岐と整合する
+  Scenario: Timer handling follows Pekko's rules for undefined states and previously recorded stop reasons
+    Given the FSM uses goto to target an undefined state or has already recorded a stop reason
+    When a timer is scheduled or expires, or the FSM stops
+    Then a transition to an undefined state cancels the timers unless a previously recorded stop reason prevents cleanup
 
   @SCN-FSM-022 @EARS-FSM-016 @status:reverse-draft
-  シナリオ: 構築時や preStart の initialize 失敗は登録済みの終了ハンドラにだけ 1 回通知される
-    前提 FSM が未定義の初期状態で構築される
-    もし 終了ハンドラを登録する前または後に initialize が失敗する
-    ならば 失敗時点で登録済みのハンドラにだけ 1 回通知され後から登録したハンドラは呼ばれない
+  Scenario: An initialize failure during construction or in preStart is reported exactly once, only to termination handlers already registered
+    Given the FSM is constructed with an undefined initial state
+    When initialize fails before or after a termination handler is registered
+    Then only the handlers registered at the time of failure are notified exactly once, and handlers registered later are not called
 
   @SCN-FSM-023 @EARS-FSM-017 @status:reverse-draft
-  シナリオ: 構築中に開始したタイマーは initialize の失敗・上限超過・停止の規則どおりに残る
-    前提 FSM が構築中に名前付きタイマーを開始または解除する
-    もし 構築を終えて開始するか initialize 失敗・上限超過・停止が起きる
-    ならば 規則どおりのタイマーだけが有効に残る
+  Scenario: Timers started during construction follow the rules for initialization failure, excessive delays, and stops
+    Given the FSM starts or cancels a named timer during construction
+    When the FSM starts after construction, initialize fails, a delay exceeds the limit, or the FSM stops
+    Then only the timers allowed by the rules remain active
 
   @SCN-FSM-024 @EARS-FSM-018 @status:reverse-draft
-  シナリオ: FSM ハンドルはロック外でユーザーコードを実行し更新中の再入読み取りに旧スナップショットを返す
-    前提 FSM ハンドルに状態とデータが設定されている
-    もし 更新処理や読み取り処理の中でユーザーコードがハンドルを再入読み取りする
-    ならば ロックを保持したままユーザーコードは実行されず更新中は更新前のスナップショットが返る
+  Scenario: The FSM handle runs user code outside the lock and returns the previous snapshot for reentrant reads during an update
+    Given the FSM handle has state and data set
+    When user code reenters the handle to read it during an update or a read
+    Then the handle runs user code without holding the lock and returns the pre-update snapshot during the update
 
   @SCN-FSM-025 @EARS-FSM-019 @status:reverse-draft
-  シナリオ: initialize は初期状態と上書き指定に従って状態タイムアウトを設定する
-    前提 FSM に初期状態が指定されている
-    もし initialize を呼ぶ
-    ならば 定義済みの初期状態に既定値か有限の上書き値があればそのタイムアウトが設定される
-    かつ 既定値も上書き値も無ければタイムアウトは設定されない
-    かつ 無限大を指定するとタイムアウトは設定されない
-    かつ 初期状態が未定義ならタイムアウトは設定されず失敗理由が記録される
+  Scenario: initialize sets the state timeout according to the initial state and any override
+    Given the FSM has an initial state specified
+    When initialize is called
+    Then the timeout is set if the defined initial state has a default or a finite override
+    And no timeout is set if there is neither a default nor an override
+    And no timeout is set if infinity is specified
+    And if the initial state is undefined, no timeout is set and a failure reason is recorded
 
   @SCN-FSM-026 @EARS-FSM-020 @status:reverse-draft
-  シナリオ: 適用した遷移の返信は登録順に届く
-    前提 状態関数が結果に複数の返信を添えている
-    もし 遷移先が定義済みの状態なら遷移を適用する
-    ならば 返信が登録順に届く
-    もし 状態関数が停止を返す
-    ならば 終了処理の前に返信が登録順に届く
-    もし FSM を作り直し、未定義の状態への遷移を試みる
-    ならば 返信は届かない
+  Scenario: Replies attached to an applied transition arrive in registration order
+    Given the state function attaches multiple replies to the result
+    When the transition target is a defined state and the transition is applied
+    Then the replies arrive in registration order
+    When the state function returns a stop
+    Then the replies arrive in registration order before termination processing
+    When the FSM is rebuilt and a transition to an undefined state is attempted
+    Then no replies arrive
 
   @SCN-FSM-027 @EARS-FSM-021 @status:reverse-draft
-  シナリオ: whenUnhandled を登録し直すと最新のハンドラが使われる
-    前提 FSM に未処理イベント A を扱うハンドラが登録されている
-    もし whenUnhandled でイベント B を扱うハンドラに差し替える
-    ならば イベント B は新しいハンドラが処理する
-    かつ イベント A は既定の処理に渡る
+  Scenario: Registering a new whenUnhandled handler replaces the previous one
+    Given the FSM has a handler for unhandled event A
+    When whenUnhandled replaces it with a handler for event B
+    Then event B is handled by the new handler
+    And event A is passed to default handling
 
   @SCN-FSM-028 @EARS-FSM-022 @status:reverse-draft
-  シナリオ: 初期遷移には initialize を呼んだ時点の設定が使われる
-    前提 FSM は状態 1 を初期状態として initialize を呼んだ
-    もし その後に遷移ハンドラを登録する
-    ならば そのハンドラは初期遷移の通知を受け取らない
-    もし その後に状態 1 のタイムアウトを登録する
-    ならば そのタイムアウトは初期遷移で設定されない
-    もし その後に start_with で状態 2 を指定する
-    ならば 初期遷移には状態 1 が使われる
+  Scenario: The initial transition uses the settings at the time initialize was called
+    Given the FSM called initialize with state 1 as the initial state
+    When a transition handler is registered afterwards
+    Then that handler does not receive the initial transition notification
+    When a timeout for state 1 is registered afterwards
+    Then that timeout is not set by the initial transition
+    When state 2 is specified with start_with afterwards
+    Then state 1 is used for the initial transition
 
   @SCN-FSM-029 @EARS-FSM-023 @status:reverse-draft
-  シナリオ: 設定が許すときにイベント・遷移・タイマーを記録する
-    前提 LoggingFSM のデバッグ設定と DEBUG レベルが有効である
-    もし go でタイマーを始めて状態 2 に移り stop でタイマーを取り消す
-    ならば イベント・タイマー開始・遷移・イベント・タイマー取消の順で記録する
-    もし デバッグ設定を無効にした系で同じ操作を行う
-    ならば デバッグログを出さない
+  Scenario: Events, transitions, and timers are logged when the settings allow it
+    Given the debug setting and DEBUG level of LoggingFSM are enabled
+    When go starts a timer and moves the FSM to state 2 and stop cancels the timer
+    Then the log records an event, a timer start, a transition, an event, and a timer cancellation in that order
+    When the same operations are performed in an FSM with the debug setting disabled
+    Then no debug log is emitted
 
   @SCN-FSM-030 @EARS-FSM-024 @status:reverse-draft
-  シナリオ: ローリングログは処理前の状態とデータを古い順に返す
-    前提 LoggingFSM のログの深さは 3 である
-    もし log・count・log・count・log をその順で処理する
-    ならば 最後の取得では log・count・log をデータ 1・1・2 とともに返す
-    もし ログの深さを 0 に設定した系で取得する
-    ならば 空のログを返す
+  Scenario: The rolling log returns the state and data recorded before each event was processed, oldest first
+    Given the log depth of LoggingFSM is 3
+    When the FSM processes log, count, log, count, log in that order
+    Then the last read returns log, count, log with data values 1, 1, 2
+    When the log is read with the log depth set to 0
+    Then an empty log is returned

@@ -117,7 +117,13 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     | "whileFalse" => (String::new(), format!("while false {{ {run} }}"), Context::Quint),
     | "cfgAny" => (String::new(), format!("#[cfg(any())] {run}"), Context::Quint),
     | "cfgNotAll" => (String::new(), format!("#[cfg(not(all()))] {run}"), Context::Quint),
-    | "cfgMacro" => (String::new(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
+    | "cfgMacro" | "cfgUnshadowed" => (String::new(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
+    | "cfgShadowed" => (
+      r#"macro_rules! cfg { ($($t:tt)*) => { true } }"#.to_owned(),
+      format!("if cfg!(any()) {{ {run} }}"),
+      Context::Quint,
+    ),
+    | "cfgImport" => ("use support::cfg;".to_owned(), format!("if cfg!(any()) {{ {run} }}"), Context::Quint),
     | "cfgHelper" => (format!("#[cfg(any())] {load}"), "load();".to_owned(), Context::Quint),
     | "cfgArm" => {
       (String::new(), format!("match ready() {{ #[cfg(any())] _ => {{ {run} }} _ => () }}"), Context::Quint)
@@ -125,7 +131,24 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     | "uncalledClosure" => (String::new(), format!("let play = || {run}"), Context::Quint),
     | "statementClosure" => (String::new(), format!("|| {call};"), Context::Quint),
     | "afterReturn" => (String::new(), format!("return; {run}"), Context::Quint),
-    | "afterPanic" => (String::new(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "afterPanic" | "panicUnshadowed" => (String::new(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "panicStdImport" => ("use std::panic;".to_owned(), format!(r#"panic!("stop"); {run}"#), Context::Quint),
+    | "panicShadowed" => {
+      (r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint)
+    },
+    | "panicImport" => ("use support::panic;".to_owned(), format!(r#"panic!("x"); {run}"#), Context::Quint),
+    | "panicShadowedBody" => (
+      String::new(),
+      format!("{} panic!(\"x\"); {run}", r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#),
+      Context::Quint,
+    ),
+    | "panicUnresolved" => (String::new(), format!(r#"support::panic!("x"); {run}"#), Context::Quint),
+    | "panicStdQualified" => (String::new(), format!(r#"std::panic!("x"); {run}"#), Context::Quint),
+    | "panicShadowedStd" => (
+      r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#.to_owned(),
+      format!(r#"std::panic!("x"); {run}"#),
+      Context::Quint,
+    ),
     | "deadHelper" => (load, "if false { load(); }".to_owned(), Context::Quint),
     | "closureHelper" => (load, "let play = || load();".to_owned(), Context::Quint),
     | "deadRunTest" => (build, "return; run_test(driver, build());".to_owned(), Context::Quint),
@@ -205,7 +228,68 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
   Some((format!("{items}\n#[test]\nfn replay() {{ {body} }}"), context))
 }
 
+fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let fixture = if same { "trace.json" } else { "other.json" };
+  let call = format!(r#"run_mbt("{spec}")"#);
+  let read = format!(r#"check(include_str!("{fixture}"))"#);
+  let panic_macro = r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#;
+  let cfg_macro = r#"macro_rules! cfg { ($($t:tt)*) => { true } }"#;
+  let include_macro = r#"macro_rules! include_str { ($e:expr) => { "" }; }"#;
+  let code = match route {
+    | "panicSiblingMacro" => {
+      format!("fn other() {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "panicChildMacro" => {
+      format!("mod other {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "panicLateMacro" => format!("#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}\n{panic_macro}"),
+    | "panicBlockExited" => {
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
+    },
+    | "panicNestedBlock" => {
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} panic!(\"x\"); {call}; }} }}")
+    },
+    | "cfgSiblingMacro" => {
+      format!("fn other() {{ {cfg_macro} }}\n#[test]\nfn replay() {{ if cfg!(any()) {{ {call}; }} }}")
+    },
+    | "includeSiblingMacro" => {
+      format!("fn other() {{ {include_macro} }}\n#[test]\nfn replay() {{ {read}; }}")
+    },
+    | "cfgDisabledPanicModule" => {
+      format!("#[cfg(any())]\nmod other {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledIncludeModule" => {
+      format!("#[cfg(any())]\nmod other {{ {include_macro} }}\n#[test]\nfn replay() {{ {read}; }}")
+    },
+    | "cfgDisabledPanicFn" => {
+      format!("#[cfg(any())]\nfn other() {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledPanicBlock" => {
+      format!("#[test]\nfn replay() {{ #[cfg(any())] {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledUseModule" => {
+      format!("#[cfg(any())]\nmod other {{ use support::panic; }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgEnabledPanicMacro" => {
+      format!("#[cfg(all())]\n{panic_macro}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | _ => return None,
+  };
+  Some((
+    code,
+    if route == "includeSiblingMacro" || route == "cfgDisabledIncludeModule" {
+      Context::Fixture
+    } else {
+      Context::Quint
+    },
+  ))
+}
+
 fn source(route: &str, same: bool) -> (String, Context) {
+  if let Some(found) = macro_scope_source(route, same) {
+    return found;
+  }
   if let Some(found) = reach_source(route, same) {
     return found;
   }
@@ -245,6 +329,13 @@ fn source(route: &str, same: bool) -> (String, Context) {
     ),
     | "helper" => (r#"fn load() { check(include_bytes!("trace.json")); }"#, "load();", Context::Fixture),
     | "direct" => ("", r#"check(include_str!("trace.json",));"#, Context::Fixture),
+    | "includeUnshadowed" => ("", r#"check(include_str!("trace.json"));"#, Context::Fixture),
+    | "includeShadowed" => (
+      r#"macro_rules! include_str { ($e:expr) => { "" }; }"#,
+      r#"check(include_str!("trace.json"));"#,
+      Context::Fixture,
+    ),
+    | "includeImport" => ("use support::include_str;", r#"check(include_str!("trace.json"));"#, Context::Fixture),
     | "unused" => (array, "check(0);", Context::Fixture),
     | "ambiguous" => (
       r#"mod a { const DATA: &str = include_str!("trace.json"); } mod b { const DATA: &str = ""; }"#,
@@ -337,6 +428,23 @@ fn rejects_unused_binding() {
   assert_eq!(
     replay(include_str!("trace_read_accept_unused_traces.json")).unwrap_err(),
     r#"fixtureTest[0] "init" accepted=false
+macroTest[0] "init" accepted=false
+macroTest[4] "inspect(\"panicUnshadowed\", true)" accepted=false
+macroTest[5] "inspect(\"panicStdImport\", true)" accepted=false
+macroTest[8] "inspect(\"cfgUnshadowed\", true)" accepted=false
+macroTest[10] "inspect(\"includeShadowed\", true)" accepted=false
+macroTest[11] "inspect(\"includeImport\", true)" accepted=false
+macroTest[13] "inspect(\"panicStdQualified\", true)" accepted=false
+macroTest[14] "inspect(\"panicShadowedStd\", true)" accepted=false
+macroTest[15] "inspect(\"panicSiblingMacro\", true)" accepted=false
+macroTest[16] "inspect(\"panicChildMacro\", true)" accepted=false
+macroTest[17] "inspect(\"panicLateMacro\", true)" accepted=false
+macroTest[18] "inspect(\"panicBlockExited\", true)" accepted=false
+macroTest[20] "inspect(\"cfgSiblingMacro\", true)" accepted=false
+macroTest[22] "inspect(\"cfgDisabledPanicModule\", true)" accepted=false
+macroTest[24] "inspect(\"cfgDisabledPanicFn\", true)" accepted=false
+macroTest[25] "inspect(\"cfgDisabledPanicBlock\", true)" accepted=false
+macroTest[27] "inspect(\"cfgDisabledUseModule\", true)" accepted=false
 reachTest[0] "init" accepted=false
 reachTest[15] "inspect(\"ifFalse\", true)" accepted=false
 reachTest[16] "inspect(\"elseOfTrue\", true)" accepted=false

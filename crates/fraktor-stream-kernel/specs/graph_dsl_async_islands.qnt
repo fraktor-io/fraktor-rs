@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Quint specification of GraphDsl cross-island async boundary handoff (#114).
 // Sources (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f):
 //   - PhasedFusingActorMaterializer.scala:573-576,795-827; ActorGraphInterpreter.scala:153-325,426-607

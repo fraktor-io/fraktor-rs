@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of rate-decoupling operators:
 // Buffer (OverflowStrategy 5 modes), Batch (unit & heavy cost), Conflate (zero cost),
 // and Expand/Extrapolate (Ops.scala:1245-1293 exact pull & completion semantics)

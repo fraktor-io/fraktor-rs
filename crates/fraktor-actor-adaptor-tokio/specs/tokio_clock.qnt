@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for the clock of a Tokio runtime
 // (`crates/fraktor-actor-adaptor-tokio/src/time.rs`: `TokioClock`) (#2176).
 //

@@ -17,7 +17,7 @@
 //! Unit tests for [`Message`](super::Message).
 
 use super::Message;
-use alloc::format;
+use alloc::{format, string::String};
 
 #[test]
 fn a_static_string_equals_the_same_text() {
@@ -87,4 +87,30 @@ fn try_into_erased_payload_preserves_a_shared_message() {
   drop(shared);
   let owned = returned.try_into_erased_payload().expect("message is owned once the other handle is dropped");
   assert_eq!(*owned.downcast::<UniquePayload>().expect("the original payload type"), UniquePayload(7));
+}
+
+#[test]
+fn display_text_formats_display_strings_integers_and_booleans() {
+  assert_eq!(Message::with_display(7_u32).display_text(), "7");
+  assert_eq!(Message::new("static text").display_text(), "static text");
+  assert_eq!(Message::new(String::from("owned text")).display_text(), "owned text");
+  assert_eq!(Message::new(-1_i32).display_text(), "-1");
+  assert_eq!(Message::new(-2_i64).display_text(), "-2");
+  assert_eq!(Message::new(-3_i8).display_text(), "-3");
+  assert_eq!(Message::new(-4_i16).display_text(), "-4");
+  assert_eq!(Message::new(-5_i128).display_text(), "-5");
+  assert_eq!(Message::new(-6_isize).display_text(), "-6");
+  assert_eq!(Message::new(1_u32).display_text(), "1");
+  assert_eq!(Message::new(2_u64).display_text(), "2");
+  assert_eq!(Message::new(3_u8).display_text(), "3");
+  assert_eq!(Message::new(4_u16).display_text(), "4");
+  assert_eq!(Message::new(5_u128).display_text(), "5");
+  assert_eq!(Message::new(6_usize).display_text(), "6");
+  assert_eq!(Message::new(true).display_text(), "true");
+  assert_eq!(Message::new(false).display_text(), "false");
+}
+
+#[test]
+fn display_text_falls_back_to_the_payload_type_name() {
+  assert_eq!(Message::new(UniquePayload(7)).display_text(), core::any::type_name::<UniquePayload>());
 }

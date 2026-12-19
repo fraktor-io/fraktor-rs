@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Dedicated specification of the CoordinatedShutdown duplicate extension-candidate
 // publication race and Shared::drop system-hook cleanup (#867, follow-up to #390/#858).

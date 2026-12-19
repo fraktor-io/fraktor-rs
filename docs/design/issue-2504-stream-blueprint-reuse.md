@@ -524,7 +524,7 @@ git grep -nE "Flow::from_function|GraphDsl::new|create_logic|io_result\(" -- exa
 
 ### 9.1 Spec ownership and partitioning
 
-Existing specs cover behavior within a single materialization; no existing spec covers isolation across materializations (`traversal_builder.qnt:13-15` leaves user closure bodies out of scope). Write new specs grounded in the upstream table in Section 2.
+Existing specs cover behavior within a single materialization; no existing spec covers isolation across materializations (`traversal_builder.qnt:14-16` leaves user closure bodies out of scope). Write new specs grounded in the upstream table in Section 2.
 
 In the prototype, modeling value operations in a single spec (2 materializations interleaving 6 operation steps) took 1,236 seconds in Apalache for the valid variant (`proto.md` Section 6; CI budget is 48 seconds per spec) due to the interleaving of 2 runs x 6 steps. Therefore, partition the spec into focused modules per invariant. Value-operation properties split cleanly into single-run properties (single consumption and discarded-branch execution) and two-run interleaving properties (cross-run isolation).
 

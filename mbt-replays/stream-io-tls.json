@@ -6,9 +6,10 @@
   "role": "positive",
   "mode": "fixture",
   "fixture": "crates/fraktor-stream-kernel/tests/io_tls_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "negative_controls": [
-    "stream-io-tls-bug-runs"
+    "stream-io-tls-bug-runs",
+    "stream-io-tls-engine"
   ],
   "package": "fraktor-stream-kernel",
   "target": "fraktor_stream_kernel",

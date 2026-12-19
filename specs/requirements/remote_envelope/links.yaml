@@ -54,7 +54,7 @@ scenarios:
     - remote_envelope::decode
     mbt_replays:
     - mbt-replays/remote-envelope.json
-    mbt_excluded_reason: remote_envelope::literalAndCompressedHeadersTest は状態遷移を持つ run だが、wire を run の中の束縛で組むため fixture の生成器が読めず、再生しない。quint test と envelope_buffer_spec.rs のリテラルの試験と全部を圧縮した試験が受ける。ほかの run は再生する
+    mbt_excluded_reason: The run remote_envelope::literalAndCompressedHeadersTest has state transitions, but the fixture generator cannot read the wire data constructed from bindings inside the run. The run is not replayed. The quint test command and the tests for literal and fully compressed headers in envelope_buffer_spec.rs cover it. The other runs are replayed.
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::be_able_to_encode_and_decode_headers_with_mixed_literals
@@ -91,7 +91,7 @@ scenarios:
     mbt_replays:
     - mbt-replays/remote-envelope.json
     - mbt-replays/remote-envelope-mutants.json
-    mbt_excluded_reason: remote_envelope::redundantControlFieldWidthsTest はタグと長さを読む純粋な判定で、状態遷移を持たない。Rust では HandshakeRsp::decode に冗長なタグと長さ、大きな UID を持つ応答を与えて照合する。
+    mbt_excluded_reason: The run remote_envelope::redundantControlFieldWidthsTest checks how tags and lengths are read without any state transitions. The Rust test calls HandshakeRsp::decode with a response containing redundantly encoded tags and lengths and a large UID.
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_runs_replay
     - crates/fraktor-remote-kernel/tests/remote_envelope_mbt_test.rs::remote_envelope_rejects_each_mutant
@@ -105,7 +105,7 @@ scenarios:
     - remote_envelope::bufferCopyTest
     quint_invariants: []
     quint_actions: []
-    mbt_excluded_reason: remote_envelope::bufferCopyTest は状態を持たない式の run で再生しない。quint test が式を検査し、Rust は envelope_buffer_spec.rs::produce_an_identical_copy が同じ複製を直接確かめる
+    mbt_excluded_reason: The run remote_envelope::bufferCopyTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test envelope_buffer_spec.rs::produce_an_identical_copy verifies the same copy directly.
     rust_tests:
     - crates/fraktor-remote-kernel/tests/envelope_buffer_spec.rs::produce_an_identical_copy
     pekko_sources:
@@ -331,7 +331,7 @@ source_cases:
 gaps:
 - id: GAP-REN-001
   issue: '#1'
-  reason: EnvelopeBufferSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-envelope*.json に登録した。これらの EARS を破る Quint の負の対照 run は段 1A の仕様に無く、追加と Pekko JVM との往復の確認を
+  reason: Stage 1B (#2404) ported EnvelopeBufferSpec and registered real-path MBT replays and mutation-based negative controls in mbt-replays/remote-envelope*.json. The stage 1A specification lacks Quint negative control runs that violate these EARS requirements. The gap covers adding those runs and checking round trips with the Pekko JVM.
   ears_ids:
   - EARS-REN-003
   - EARS-REN-004

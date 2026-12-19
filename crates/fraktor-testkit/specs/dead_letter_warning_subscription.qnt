@@ -1,3 +1,4 @@
+// spec-kind: interface
 // FraktorSpec's TestEventListener subscription (Pekko v2.0.0,
 // TestEventListener.scala:564-580) and EventFilter matching
 // (TestEventListenerSpec.scala:23-71). Actions observe the system at idle.

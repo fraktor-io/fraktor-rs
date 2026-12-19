@@ -5,11 +5,12 @@ run-name: >-
 # Quint Verify checks the specs themselves, so it runs on main only, never on
 # a pull request or merge group (owner decision of 2026-12-19): every
 # registered spec in seven PR-budget shards once an hour, and every spec with
-# its full budget once a week. Until the schedules on main fire again (#1349),
-# Marshal starts the hourly shards by workflow_dispatch. Quint Net opens a bug
-# issue for a failed run. The PR jobs below (changes, quint-verify-pr,
-# quint-verify-full-changed, gate) no longer start; they stay until the
-# MergeGroupGate model, which describes them, is regenerated without them.
+# its full budget once a week. GitHub delivers the hourly cron late and rarely,
+# so heavy-dispatch.yml also starts the hourly shards by a workflow_dispatch
+# without a spec (#1349). Quint Net opens a bug issue for a failed run. The PR
+# jobs below (changes, quint-verify-pr, quint-verify-full-changed, gate) no
+# longer start; they stay until the MergeGroupGate model, which describes
+# them, is regenerated without them.
 on:
   schedule:
     # Weekly Sunday 03:00 JST (Saturday 18:00 UTC): the Full run.
@@ -22,6 +23,10 @@ on:
         description: "Empty runs the seven hourly shards over every spec; `all` runs the full verification of every spec; a `spec` of a file in quint-verify/ runs the full verification of that spec only."
         required: false
         default: ""
+      hourly:
+        description: "No run sets it. Declared because the heavy route of the PR jobs, shared with ci.yml, reads `inputs.hourly` (#1349)."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -230,7 +235,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -315,7 +320,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -472,9 +477,9 @@ jobs:
         run: python3 scripts/quint_time_margin.py
 
   # Every registered spec in seven PR-budget shards: the hourly cron, and a
-  # manual run without a spec, which Marshal starts every hour until the
-  # schedules on main fire again (#1349). Each spec stops at its cutoff, 120
-  # seconds or its registered timeout_sec if longer (#1936).
+  # workflow_dispatch without a spec, which heavy-dispatch.yml starts once an
+  # hour because the cron arrives late and rarely (#1349). Each spec stops at
+  # its cutoff, 120 seconds or its registered timeout_sec if longer (#1936).
   quint-verify-hourly:
     name: Quint Verify (hourly ${{ matrix.shard }}/7)
     if: >-
@@ -527,7 +532,7 @@ jobs:
       # Every spec of all 372 in 32 shards: one job per spec exceeded GitHub's
       # 256 jobs per matrix, so the all-spec run never started (runs
       # 50358754132, 50360389892). The registered-weight split leaves each
-      # shard at most 36 minutes of full_timeout_sec. A named spec is one job.
+      # shard at most 38 minutes of full_timeout_sec. A named spec is one job.
       - name: List the Full shards
         id: specs
         env:
@@ -566,7 +571,7 @@ jobs:
       max-parallel: 3
       matrix:
         include: ${{ fromJSON(needs.quint-full-specs.outputs.matrix) }}
-    # 36 minutes of full_timeout_sec at most per shard, plus the setup.
+    # 38 minutes of full_timeout_sec at most per shard, plus the setup.
     timeout-minutes: 55
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

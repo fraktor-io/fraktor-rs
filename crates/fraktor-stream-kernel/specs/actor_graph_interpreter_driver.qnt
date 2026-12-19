@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint spec of the ActorGraphInterpreter runtime driver
 // (Pekko v2.0.0: ActorGraphInterpreter.scala:944-1082, PhasedFusingActorMaterializer.scala:475-596,829-875).
 module actor_graph_interpreter_driver {

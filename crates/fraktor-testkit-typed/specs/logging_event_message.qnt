@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The message of the `LoggingEvent` the typed testkit makes from a kernel log
 // event, and how `LoggingTestKit` matches it (#1408;
 // crates/fraktor-testkit-typed/src/logging_test_kit/logging_event.rs and

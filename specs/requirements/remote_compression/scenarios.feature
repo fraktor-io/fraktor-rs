@@ -1,45 +1,45 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: Artery の圧縮テーブル
+# language: en
+Feature: Artery compression tables
 
   @SCN-RCP-001 @EARS-RCP-001 @status:reverse-draft
-  シナリオ: 圧縮辞書を反転する
-    前提 ID 0、1、2 を割り当てた辞書と、先頭または途中の ID が欠ける辞書がある
-    もし 圧縮辞書から逆引きテーブルを作る
-    ならば 連続した ID の相互参照が一致し、ID が欠ける辞書は拒否される
+  Scenario: Invert the compression dictionary
+    Given a dictionary with IDs 0, 1, and 2 assigned, and dictionaries missing the first or an intermediate ID
+    When building a reverse lookup table from the compression dictionary
+    Then forward and reverse lookups agree for consecutive IDs and dictionaries with missing IDs are rejected
 
   @SCN-RCP-002 @EARS-RCP-003 @EARS-RCP-005 @status:reverse-draft
-  シナリオ: ACK より先に新しい版のフレームを受け取る
-    前提 有効版 0 で、版 1 の広告を送ったが確認されていない
-    もし 別の版の ACK に続き、版 1 で圧縮されたフレームが ACK に先着する
-    ならば 別の版の ACK は進行中の広告を変えず、フレーム先着時に版 1 を有効にして復号する
+  Scenario: Receive a frame of the new version before the ACK
+    Given version 0 is active and the advertisement sent for version 1 is still unacknowledged
+    When an ACK for a different version arrives, followed by a frame compressed with version 1 before the matching ACK
+    Then the unrelated ACK leaves the pending advertisement unchanged and the receiver activates version 1 to decode the frame that arrived first
 
   @SCN-RCP-003 @EARS-RCP-002 @EARS-RCP-004 @status:reverse-draft
-  シナリオ: 版が循環しても直近3世代を復号できる
-    前提 版 126 を使い、127 と 0 の広告を順に確認する
-    もし 切り替え前の版や未保持の版を付けた圧縮タグを受け取る
-    ならば 保持中の3世代は各辞書で復号し、未保持の版、無効版、範囲外の ID を拒否する
+  Scenario: Decode the most recent 3 generations even when versions wrap around
+    Given version 126 is in use, and advertisements for 127 and 0 are acknowledged in order
+    When a compression tag with a version from before the switch or an unretained version is received
+    Then the 3 retained generations are decoded with their respective dictionaries, and unretained versions, invalid versions, and out-of-range IDs are rejected
 
   @SCN-RCP-004 @EARS-RCP-003 @EARS-RCP-005 @status:reverse-draft
-  シナリオ: ACK が来ない広告を再送する
-    前提 版 1 の広告の確認を待っている
-    もし 広告の再送機会が4回訪れる
-    ならば 3回の再送後に確認待ちを打ち切り、版 1 に切り替える
+  Scenario: Resend an advertisement that receives no ACK
+    Given the receiver is waiting for an ACK for the version 1 advertisement
+    When there are 4 opportunities to resend the advertisement
+    Then the receiver stops waiting for the ACK after 3 resends and switches to version 1
 
   @SCN-RCP-005 @EARS-RCP-006 @status:reverse-draft
-  シナリオ: 送信側の版と辞書を同時に切り替える
-    前提 相手から版 7 の広告を受け取り、辞書を送信側に設定する処理が保留中である
-    もし 設定完了の前後に同じ値を送信し、辞書にない値も送信する
-    ならば 設定前は旧版の辞書を使い、設定後に ACK と新しい圧縮 ID を送り、未登録の値は literal になる
+  Scenario: Switch the sender's version and dictionary together
+    Given the sender has received an advertisement for version 7 from its peer and dictionary installation is pending
+    When the sender sends the same value before and after installation completes and also sends a value absent from the dictionary
+    Then the sender uses the old dictionary before installation, sends an ACK and the new compression ID after installation, and sends unknown values as literals
 
   @SCN-RCP-006 @EARS-RCP-007 @status:reverse-draft
-  シナリオ: UID が切り替わると圧縮状態を作り直す
-    前提 従来の相手向けのテーブルを設定済みで、別の広告が進行中である
-    もし 新 UID とハンドシェイクを完了し、旧 UID と新 UID から同じ版と ID の圧縮フレームを受信する
-    ならば 旧テーブルと広告状態を破棄し、新 UID のフレームだけを新しい辞書で復号する
+  Scenario: Recreate compression state when the UID switches
+    Given a table for the previous peer is already configured, and another advertisement is in progress
+    When a handshake with the new UID completes, and compressed frames with the same version and ID are received from the old UID and the new UID
+    Then the old table and advertisement state are discarded, and only the new UID's frame is decoded with the new dictionary
 
   @SCN-RCP-007 @EARS-RCP-008 @status:reverse-draft
-  シナリオ: CountMinSketch の添字がバケットの範囲に入る
-    前提 幅 1024、深さ 16 の頻度集計があり、ハッシュに負値が含まれる
-    もし 各行のバケットを求める
-    ならば 添字は 0 から 1023 の範囲に収まる
+  Scenario: CountMinSketch indices fall within the bucket range
+    Given a frequency counter with width 1024 and depth 16 and hash values that include negative numbers
+    When computing the bucket for each row
+    Then the indices fall within the range 0 to 1023

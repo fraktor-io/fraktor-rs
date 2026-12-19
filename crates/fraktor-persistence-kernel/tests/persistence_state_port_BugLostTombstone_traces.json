@@ -1,0 +1,3 @@
+{
+"checkedTest":[{"action":"init","proposed":0,"inputTag":"","revision":0,"tag":"","result":"idle","expected":0},{"action":"upsert(1, \"red\")","proposed":1,"inputTag":"red","revision":1,"tag":"red","result":"ok","expected":0},{"action":"delete(1)","proposed":1,"inputTag":"","revision":1,"tag":"red","result":"conflict","expected":2},{"action":"delete(2)","proposed":2,"inputTag":"","revision":2,"tag":"","result":"ok","expected":0},{"action":"read","proposed":0,"inputTag":"","revision":2,"tag":"","result":"missing","expected":0}]
+}

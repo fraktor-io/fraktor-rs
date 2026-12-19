@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/scope_select.qnt",
+  "out": "tools/xtask/xtask/tests/data/scope_select_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["verdictsTest"],
+  "mutants": [
+    {
+      "name": "docs_ignored",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "if (c.changed and c.docs) \"docs-only\" else \"regular\"", "after": "if (c.changed and c.docs) \"regular\" else \"regular\"" }]
+    },
+    {
+      "name": "rust_ignored",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "if (c.changed and c.docs) \"docs-only\" else \"regular\"", "after": "if (c.changed) \"docs-only\" else \"regular\"" }]
+    },
+    {
+      "name": "empty_as_docs",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "if (c.changed and c.docs) \"docs-only\" else \"regular\"", "after": "if (c.docs) \"docs-only\" else \"regular\"" }]
+    }
+  ]
+}

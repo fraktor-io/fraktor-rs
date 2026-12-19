@@ -3021,6 +3021,57 @@ impl_def
     dispatch.execution_context_target.ExecutionContextTarget.Insts.CoreCmpEq
 }
 
+/-- [fraktor_actor_kernel_domain::dispatch::fifo_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 20:9-20:14
+    Visibility: public -/
+def dispatch.fifo_policy.FifoPolicy.Insts.CoreCloneClone.clone
+  (self : dispatch.fifo_policy.FifoPolicy) :
+  Result dispatch.fifo_policy.FifoPolicy
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::fifo_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 20:9-20:14 -/
+@[reducible]
+def dispatch.fifo_policy.FifoPolicy.Insts.CoreCloneClone : core.clone.Clone
+  dispatch.fifo_policy.FifoPolicy := {
+  clone := dispatch.fifo_policy.FifoPolicy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::fifo_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 20:16-20:20 -/
+@[reducible]
+def dispatch.fifo_policy.FifoPolicy.Insts.CoreMarkerCopy : core.marker.Copy
+  dispatch.fifo_policy.FifoPolicy := {
+  cloneInst := dispatch.fifo_policy.FifoPolicy.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::fifo_policy::{fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy}::is_bounded]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 30:2-32:3
+    Visibility: public -/
+def dispatch.fifo_policy.FifoPolicy.is_bounded
+  (self : dispatch.fifo_policy.FifoPolicy) : Result Bool := do
+  match self with
+  | dispatch.fifo_policy.FifoPolicy.SingleConsumerUnbounded => ok false
+  | dispatch.fifo_policy.FifoPolicy.Bounded => ok true
+
+/-- [fraktor_actor_kernel_domain::dispatch::fifo_policy::{fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy}::accepts_unbounded]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 35:2-37:3
+    Visibility: public -/
+def dispatch.fifo_policy.FifoPolicy.accepts_unbounded
+  (self : dispatch.fifo_policy.FifoPolicy) : Result Bool := do
+  let b ← dispatch.fifo_policy.FifoPolicy.is_bounded self
+  ok (¬ b)
+
+/-- [fraktor_actor_kernel_domain::dispatch::fifo_policy::{fraktor_actor_kernel_domain::dispatch::fifo_policy::FifoPolicy}::supports_multiple_consumers]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/fifo_policy.rs', lines 40:2-42:3
+    Visibility: public -/
+def dispatch.fifo_policy.FifoPolicy.supports_multiple_consumers
+  (self : dispatch.fifo_policy.FifoPolicy) : Result Bool := do
+  match self with
+  | dispatch.fifo_policy.FifoPolicy.SingleConsumerUnbounded => ok false
+  | dispatch.fifo_policy.FifoPolicy.Bounded => ok true
+
 /-- [fraktor_actor_kernel_domain::dispatch::lifecycle_step::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::lifecycle_step::LifecycleStep}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/lifecycle_step.rs', lines 21:9-21:14
     Visibility: public -/

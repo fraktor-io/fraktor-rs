@@ -77,43 +77,43 @@ negative_control_runs:
     - EARS-SAR-007
     breaks:
     - mostSpecificWinsOverDefault
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test and Apalache mutants, and Stage 3B (#1888) connects it to a Rust negative control
   bugPopFailsToRestoreParentScopeTest:
     ears_ids:
     - EARS-SAR-006
     breaks:
     - mostSpecificWinsOverDefault
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が PopAttributes 復元漏れによる不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation caused by a missing PopAttributes restoration with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugGetFirstReturnsHeadTest:
     ears_ids:
     - EARS-SAR-001
     breaks:
     - leastSpecificMatchesTail
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugMandatoryMissingFromDefaultsTest:
     ears_ids:
     - EARS-SAR-003
     breaks:
     - mandatoryAlwaysPresentAfterDefaults
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugNameLiftedInnermostFirstTest:
     ears_ids:
     - EARS-SAR-004
     breaks:
     - nameConcatOutermostFirst
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugIsAsyncIgnoresDispatcherTest:
     ears_ids:
     - EARS-SAR-005
     breaks:
     - isAsyncMatchesBoundaryOrDispatcher
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugOuterOverridesFromMaterializerInnerTest:
     ears_ids:
     - EARS-SAR-008
     breaks:
     - fromMaterializerInnerOverridesOuter
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala
   case: give access to the least specific attribute
@@ -329,24 +329,24 @@ gaps:
   ears_ids:
   - EARS-SAR-006
   description: >-
-    AttributesSpec.scala:379-398 は Pekko v2.0.0 で pendingUntilFixed。
-    Rust の Source::from_publisher は渡された属性を使わず、周囲の InputBuffer が反映されるかは未検証。
+    AttributesSpec.scala:379-398 is pendingUntilFixed in Pekko v2.0.0.
+    Rust's Source::from_publisher does not use the supplied attributes, and whether the surrounding InputBuffer is reflected is unverified.
 - id: GAP-SAR-002
   issue: '#1'
   description: >-
-    FlowSectionSpec.scala:69-76 は Pekko v2.0.0 で pending。
-    nested_sections_isolate_dispatcher_and_name_scopes は属性の名前を検証する。合成した Flow の文字列表現は未検証。
+    FlowSectionSpec.scala:69-76 is pending in Pekko v2.0.0.
+    nested_sections_isolate_dispatcher_and_name_scopes verifies the attribute name. The string representation of a composed Flow is unverified.
 - id: GAP-SAR-003
   issue: '#1'
   description: >-
-    RunnableGraphSpec.scala:37-45 は Scala DSL と Java DSL の相互変換後に実体化できることを確認する。
-    Rust は単一 DSL。台帳の RunnableGraphTest.java の条件付き除外に対応する実体化の代替試験が残っている。
+    RunnableGraphSpec.scala:37-45 confirms that a graph can be materialized after conversion between the Scala DSL and the Java DSL.
+    Rust has a single DSL. A replacement materialization test is still needed for the conditional exclusion of RunnableGraphTest.java in the ledger.
 - id: GAP-SAR-004
   issue: '#17'
-  description: 'StreamDispatcherSpec.scala および FlowDispatcherSpec.scala のカスタム／blocking-io dispatcher 検証は #256（dispatcher 基盤）依存'
+  description: 'The custom/blocking-io dispatcher verification in StreamDispatcherSpec.scala and FlowDispatcherSpec.scala depends on #256 (dispatcher infrastructure)'
 - id: GAP-SAR-005
   issue: '#1'
   description: >-
-    from_materialization_spec.rs は Source・Flow・Sink のファクトリのエラーを検証する。
-    FromMaterializationSpec.scala:104-124,204-224,302-318 が確認する元のエラーの伝播と、
-    ファクトリが返したグラフの materialized value 変換中に起きる失敗の検証が残っている。
+    from_materialization_spec.rs verifies errors from the Source, Flow, and Sink factories.
+    Verification remains for the original error propagation checked by FromMaterializationSpec.scala:104-124,204-224,302-318
+    and for failures that occur during materialized value transformation of the graph returned by the factory.

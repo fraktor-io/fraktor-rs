@@ -18,11 +18,13 @@
 //!
 //! Each flow is `source -> switch.flow -> sink` on its own `GraphInterpreter`. The replay
 //! observes the switch's signal and listeners, the async input queued on each flow's
-//! interpreter (only the switch stage has a callback), and what each source and sink saw. A flow the switch completed cancelled its
-//! upstream; a flow that finished normally did not. The fixture leaves out `lockHeld` and
-//! `inCallback` (`scripts/quint_fixtures/stream_kill_switch.py`): `shutdown` and
-//! `run_async_inputs` return only after the lock is released and the callback ended, so
-//! `releaseLock` and `exitCallback` change nothing observable here.
+//! interpreter (only the switch stage has a callback), and what each source and sink saw. A flow
+//! the switch completed cancelled its upstream; a flow that finished normally did not.
+//!
+//! The synchronous API returns after the lock and callback scopes end. For the split
+//! Quint steps, a successful signal transition opens the model's lock interval and a
+//! delivered input opens its callback interval. The matching end actions close them.
+//! These flags check the trace protocol. Runtime lock ownership is internal.
 
 extern crate fraktor_actor;
 
@@ -84,7 +86,10 @@ struct State {
   ignored_signals: usize,
   f0: u8,
   f1: u8,
-  registered: usize,
+  reg0: bool,
+  reg1: bool,
+  lock_held: bool,
+  in_callback: bool,
   pend0: bool,
   pend1: bool,
   term0: usize,
@@ -189,6 +194,9 @@ struct Harness {
   switch: SharedKillSwitch,
   flows: [Option<Materialized>; 2],
   unstarted0: Option<StageLogic>,
+  registered: [bool; 2],
+  lock_held: bool,
+  in_callback: bool,
   signal_sets: usize,
   ignored_signals: usize,
 }
@@ -199,6 +207,9 @@ impl Harness {
       switch: KillSwitches::shared("switch"),
       flows: [None, None],
       unstarted0: None,
+      registered: [false; 2],
+      lock_held: false,
+      in_callback: false,
       signal_sets: 0,
       ignored_signals: 0,
     }
@@ -209,6 +220,7 @@ impl Harness {
   }
 
   fn apply(&mut self, action: Action) -> Snapshot {
+    let listeners = self.switch.termination_signal().listener_count();
     let before = self.switch.termination_signal().state();
     match action {
       | Action::Init => *self = Self::new(),
@@ -238,12 +250,11 @@ impl Harness {
         | TerminationState::Signaled(SignalKind::Shutdown) => self.switch.abort(StreamError::from_message("late")),
         | _ => self.switch.shutdown(),
       },
-      | Action::ReleaseLock | Action::ExitCallback => {},
-      | Action::Deliver0 => {
-        self.flow(0).interpreter.run_async_inputs(usize::MAX, LIMIT);
-      },
-      | Action::Deliver1 => {
-        self.flow(1).interpreter.run_async_inputs(usize::MAX, LIMIT);
+      | Action::ReleaseLock => self.lock_held = false,
+      | Action::ExitCallback => self.in_callback = false,
+      | Action::Deliver0 | Action::Deliver1 => {
+        let index = usize::from(action == Action::Deliver1);
+        self.in_callback = self.flow(index).interpreter.run_async_inputs(usize::MAX, LIMIT) == 1;
       },
       | Action::FinishNormally0 => self.flow(0).upstream(|cx| cx.complete(OutletId::new(0))),
       | Action::FinishNormally1 => self.flow(1).upstream(|cx| cx.complete(OutletId::new(0))),
@@ -251,10 +262,24 @@ impl Harness {
     let after = self.switch.termination_signal().state();
     if before == TerminationState::Open && after != TerminationState::Open {
       self.signal_sets += 1;
+      self.lock_held = true;
+      self.registered = [false; 2];
+    } else {
+      // Only the flow touched by this action can add or remove a listener.
+      let count = self.switch.termination_signal().listener_count();
+      if count != listeners {
+        let index = usize::from(matches!(action, Action::Materialize1 | Action::FinishNormally1));
+        self.registered[index] = count > listeners;
+      }
     }
     if action == Action::IgnoredSignal && before != TerminationState::Open && after == before {
       self.ignored_signals += 1;
     }
+    assert_eq!(
+      self.switch.termination_signal().listener_count(),
+      self.registered.iter().filter(|&&registered| registered).count(),
+      "{action:?} listener count"
+    );
     self.observe()
   }
 
@@ -276,7 +301,10 @@ impl Harness {
         ignored_signals: self.ignored_signals,
         f0: if self.unstarted0.is_some() { 5 } else { phase(0) },
         f1: phase(1),
-        registered: signal.listener_count(),
+        reg0: self.registered[0],
+        reg1: self.registered[1],
+        lock_held: self.lock_held,
+        in_callback: self.in_callback,
         pend0: pending(0),
         pend1: pending(1),
         term0: seen(0, |seen| seen.completed + seen.failed),
@@ -310,12 +338,17 @@ fn first_divergence(fixture: &str, run: &str) -> Divergence {
 
 #[test]
 fn kill_switch_rejects_broken_modes() {
+  let (step, action, actual, expected) =
+    first_divergence(include_str!("kill_switch_overwrite_signal_traces.json"), "uniqueShutdownCompletesFlowTest");
+  assert_eq!((step, action, actual.signal), (7, Action::IgnoredSignal, 1));
+  assert_eq!(expected, State { signal: 2, ..actual });
+
   let (step, action, actual, expected) = first_divergence(
     include_str!("kill_switch_late_materialize_runs_traces.json"),
     "lateMaterializationTerminatesImmediatelyTest",
   );
-  assert_eq!((step, action, actual.f0, actual.registered), (3, Action::Materialize0, 3, 0));
-  assert_eq!(expected, State { f0: 1, registered: 1, term0: 0, ..actual });
+  assert_eq!((step, action, actual.f0, actual.reg0), (3, Action::Materialize0, 3, false));
+  assert_eq!(expected, State { f0: 1, reg0: true, term0: 0, ..actual });
 
   let (step, action, actual, expected) =
     first_divergence(include_str!("kill_switch_abort_completes_traces.json"), "uniqueAbortFailsFlowTest");
@@ -338,13 +371,13 @@ fn kill_switch_rejects_broken_modes() {
     include_str!("kill_switch_keep_unstarted_listener_traces.json"),
     "unstartedFlowUnregistersOnDropTest",
   );
-  assert_eq!((step, action, actual.signal, actual.registered), (1, Action::CreateUnstarted0, 0, 0));
-  assert_eq!(expected, State { registered: 1, ..actual });
+  assert_eq!((step, action, actual.signal, actual.reg0), (1, Action::CreateUnstarted0, 0, false));
+  assert_eq!(expected, State { reg0: true, ..actual });
 
   let (step, action, actual, expected) = first_divergence(
     include_str!("kill_switch_start_unstarted_ignores_signal_traces.json"),
     "unstartedFlowStartedAfterShutdownTerminatesTest",
   );
-  assert_eq!((step, action, actual.f0, actual.registered), (4, Action::StartUnstarted0, 2, 0));
-  assert_eq!(expected, State { f0: 1, registered: 1, term0: 0, ..actual });
+  assert_eq!((step, action, actual.f0, actual.reg0), (4, Action::StartUnstarted0, 2, false));
+  assert_eq!(expected, State { f0: 1, reg0: true, term0: 0, ..actual });
 }

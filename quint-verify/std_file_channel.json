@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt",
+  "main": "std_file_channel",
+  "invariant": "invariant",
+  "max_steps": 9,
+  "timeout_sec": 48,
+  "full_max_steps": 12,
+  "full_timeout_sec": 90
+}

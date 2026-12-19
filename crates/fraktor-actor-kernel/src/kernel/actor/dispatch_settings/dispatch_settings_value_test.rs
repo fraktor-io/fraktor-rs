@@ -22,7 +22,8 @@
 use core::num::NonZeroUsize;
 
 use super::super::{
-  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxSemantics, PushTimeout,
+  CapacityLimit, DispatchResolutionError, MailboxDefinition, MailboxKind, MailboxRequirement, MailboxSemantics,
+  PushTimeout,
 };
 use super::{DispatchSettings, DEFAULT_MAILBOX_ID};
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
@@ -405,9 +406,32 @@ fn a_bounded_capacity_id_without_a_positive_count_names_no_mailbox() {
 // actor-typed's `reference.conf` defines `pekko.actor.typed.default-mailbox`
 // as a `SingleConsumerOnlyUnboundedMailbox`.
 #[test]
-fn the_typed_default_mailbox_is_a_builtin_unbounded_mailbox() {
+fn the_typed_default_mailbox_is_a_builtin_single_consumer_unbounded_mailbox() {
   let settings = DispatchSettings::new();
   let id = "pekko.actor.typed.default-mailbox";
   assert_eq!(settings.resolve_mailbox(id), Ok(Some(MailboxDefinition::default())));
-  assert!(matches!(settings.mailbox_kind(id), Some(MailboxKind::Unbounded)));
+  let kind = settings.mailbox_kind(id).expect("built-in typed default mailbox");
+  assert!(matches!(kind, MailboxKind::SingleConsumerOnlyUnboundedMailbox));
+  assert!(kind.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Unbounded)));
+  assert!(!kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
+
+  let mut overridden = DispatchSettings::new();
+  overridden.set_mailbox_kind(id, MailboxKind::Unbounded);
+  let overridden_kind = overridden.mailbox_kind(id).expect("overridden typed default mailbox");
+  assert!(matches!(overridden_kind, MailboxKind::Unbounded));
+  assert!(overridden_kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
+}
+
+#[test]
+fn single_consumer_mailbox_types_match_pekko_queue_markers() {
+  let settings = DispatchSettings::new();
+  for (name, required, shareable) in [
+    ("org.apache.pekko.dispatch.SingleConsumerOnlyUnboundedMailbox", MailboxSemantics::Unbounded, false),
+    ("org.apache.pekko.dispatch.NonBlockingBoundedMailbox", MailboxSemantics::Bounded, true),
+  ] {
+    let kind = settings.mailbox_kind(name).expect("built-in mailbox type");
+    assert!(kind.semantics().satisfies(&MailboxRequirement::Semantics(required)));
+    assert_eq!(kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer), shareable);
+    assert!(!kind.semantics().satisfies(&MailboxRequirement::Deque));
+  }
 }

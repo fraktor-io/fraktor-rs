@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: adapter/package.scala:80 calls AdapterExtension.scala:23-33,
 // which retains one adapter per classic system. AdapterSpec.scala:203-208
 // checks identity on repeated conversion. ActorSystem.scala:1208-1248

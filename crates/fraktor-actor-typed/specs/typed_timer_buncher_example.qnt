@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 InteractionPatternsSpec.scala:186–239 (#timer).
 // One deadline per batch, two clock units after its first item.
 // The replay drains the actor and scheduler at each action boundary.
