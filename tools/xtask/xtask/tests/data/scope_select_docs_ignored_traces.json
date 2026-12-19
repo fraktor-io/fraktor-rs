@@ -1,0 +1,3 @@
+{
+"verdictsTest":[{"action":"init","current":{"changed":true,"docs":true},"result":"regular"},{"action":"step","current":{"changed":true,"docs":false},"result":"regular"},{"action":"step","current":{"changed":true,"docs":false},"result":"regular"},{"action":"step","current":{"changed":true,"docs":false},"result":"regular"},{"action":"step","current":{"changed":false,"docs":true},"result":"regular"},{"action":"step","current":{"changed":false,"docs":false},"result":"regular"}]
+}

@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain"]
+members = ["xtask", "crate-boundary-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "workflows-domain", "loc-badges-domain", "bypass-merge-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain"]
 resolver = "2"
 
 [package]
@@ -65,6 +65,10 @@ name = "heavy_dispatch_mbt"
 path = "xtask/tests/heavy_dispatch_mbt.rs"
 
 [[test]]
+name = "scope_select_mbt"
+path = "xtask/tests/scope_select_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -95,3 +99,4 @@ tempfile = "3"
 veil-domain = { path = "veil-domain" }
 workflows-domain = { path = "workflows-domain" }
 xtask-domain = { path = "xtask-domain" }
+selection-scope-domain = { path = "selection-scope-domain" }
