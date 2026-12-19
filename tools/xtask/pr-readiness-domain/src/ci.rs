@@ -94,7 +94,7 @@ pub fn counts(main: bool, fresh: bool, tag: Job, state: Run) -> Count {
   } else {
     match (tag, state) {
       | (Job::Succeeded, _) => Count::Counted,
-      | (Job::Missing | Job::Running, Run::Running) => Count::Running,
+      | (_, Run::Running) => Count::Running,
       | _ => Count::Ignored,
     }
   }
