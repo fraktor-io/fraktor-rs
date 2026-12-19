@@ -36,7 +36,8 @@ theorem python_suffix_handles_case :
       (do
         let accepted ← letter
         finish accepted) = ok true := by
-    rw [hLetter, bind_tc_ok, hFinish]
+    rw [hLetter]
+    exact (bind_tc_ok true finish).trans hFinish
   refine ⟨?_, ?_, ?_, ?_⟩
   all_goals
     simp [script_source.python_suffix]
