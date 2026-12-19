@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// The root package runs this test, so the Workflow replays step of CI covers the domain (#1718).
 use wasm_reports_domain::{same_counts, verdict, Generation, Pair, Report, Verdict};
 
 fn report(bits: u8) -> Report {
