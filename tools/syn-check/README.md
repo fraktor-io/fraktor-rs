@@ -19,7 +19,7 @@ cargo build --release --locked
 | オプション | 意味 |
 |---|---|
 | `--layout <ng\|legacy>` | パスで適用範囲を決めるルールが仮定する配置。既定は `ng` |
-| `--rules <id,id,...>` | Select rules by ID. Run `--list-rules` to see which rules are off by default. |
+| `--rules <id,id,...>` | Select rules by ID. Run `--list-rules` to see the rule ids. |
 | `--format <json\|text>` | 出力の形式。既定は `json` |
 | `--list-rules` | ルールの id を出して終わる |
 
@@ -27,7 +27,7 @@ cargo build --release --locked
 
 | 終了コード | 意味 |
 |---|---|
-| 0 | 違反なし |
+| 0 | 違反なし（警告だけの場合は成功） |
 | 1 | 違反がある。または、パースできないファイルがある |
 | 2 | 使い方の誤り、または入出力のエラー |
 
@@ -39,6 +39,7 @@ JSON の出力は次の形である。
   "rules": ["mod-file", "module-examples", "..."],
   "summary": {
     "files_checked": 1, "violations": 1, "violations_by_rule": {"type-per-file": 1},
+    "warnings": 0, "warnings_by_rule": {},
     "parse_failures": 0, "elapsed_ms": 1
   },
   "violations": [
@@ -56,7 +57,7 @@ JSON の出力は次の形である。
 | `mod-file` | mod-file-lint | `mod.rs` という名前のファイル | 変わらない | [notes/mod-file.md](notes/mod-file.md) |
 | `module-examples` | module-examples-lint | ライブラリのクレートの `examples/` に置いた example | 変わる | [notes/module-examples.md](notes/module-examples.md) |
 | `type-per-file` | type-per-file-lint | 1 ファイルに 2 つ以上ある `pub` の struct、enum、trait | 変わらない | [notes/type-per-file.md](notes/type-per-file.md) |
-| `type-file-name` | #1605 | The filename must match the full snake_case name of each public struct, enum, or trait. Off by default. | No | [notes/type-file-name.md](notes/type-file-name.md) |
+| `type-file-name` | #1605 | The filename must match the full snake_case name of each public struct, enum, or trait. Severity is configured in `rules.json`. | No | [notes/type-file-name.md](notes/type-file-name.md) |
 | `tests-location` | tests-location-lint | 本番ファイルの中のテスト（`mod tests { }`、試験のビルドかどうかで有無が変わる cfg のアイテム、`#[test]`）。抑制できない | 変わらない | [notes/tests-location.md](notes/tests-location.md) |
 | `use-placement` | use-placement-lint | ファイルやモジュールの冒頭に無い `use` と `mod`、関数内の `use`。テスト、ベンチ、example のファイルは対象外 | 変わらない | [notes/use-placement.md](notes/use-placement.md) |
 | `ambiguous-suffix` | ambiguous-suffix-lint | Manager、Util、Facade、Service、Runtime、Engine で終わる名前 | 変わらない | [notes/ambiguous-suffix.md](notes/ambiguous-suffix.md) |
@@ -216,7 +217,7 @@ syn は構文だけを見る。次のものは見えない。
 
 ### 全体
 
-1. **CLI の形。** 位置引数でパスを取り、JSON を標準出力に出し、違反があれば 1 で終わる。パースできないファイルも 1 にした。検証できないファイルを合格にしないためである。
+1. **CLI の形。** 位置引数でパスを取り、JSON を標準出力に出し、違反があれば 1 で終わる（警告だけなら 0）。パースできないファイルも 1 にした。検証できないファイルを合格にしないためである。
 2. **抑制の形。** 抑制の手段は無い（#1044 で消した）。`syn-check:` のコメントは違反になる。ディレクトリ単位やクレート単位の除外設定も入れていない。
 3. **旧 `#[allow]` 属性を読まないこと。** 旧コードを新チェッカーに通すと、属性で許可されていた箇所が違反になる（旧コーパスで 12 件）。fraktor-rs は旧コードを持ち込まないので、影響は無い。
 4. **cfg で外れるコードも検査すること。** テスト、ベンチ、無効なフィーチャの下のコードも検査する。旧 CI より範囲が広い。ルールごとの扱いは次のとおりである。

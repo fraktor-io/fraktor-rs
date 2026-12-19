@@ -1,0 +1,15 @@
+{
+  "spec": "tools/syn-check/specs/type_file_name.qnt",
+  "source": "tools/syn-check/tests/type_file_name.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "type_file_name",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "negative",
+  "test": "catches_promoted_warning",
+  "fixture": "tools/syn-check/tests/type_file_name_traces.json"
+}

@@ -15,13 +15,14 @@
   "axioms_file": "TypeFileName/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/type-file-name-domain",
-    "start_from": "crate::wrong_name",
+    "start_from": "crate::wrong_name,crate::classify",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
-    "llbc_name": "Comparison.llbc",
-    "aeneas_flags": ["-all-computable", "-loops-to-rec"],
+    "llbc_name": "TypeFileName.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
     "generated_files": [
-      {"generated": "Comparison.lean", "committed": "tools/lean/TypeFileName/Comparison.lean"}
+      {"generated": "Types.lean", "committed": "tools/lean/TypeFileName/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/TypeFileName/Funs.lean"}
     ]
   },
   "depends_on": []
