@@ -3,5 +3,7 @@
   "main": "erased_context_effects",
   "invariant": "invariant",
   "max_steps": 9,
-  "timeout_sec": 60
+  "timeout_sec": 60,
+  "full_max_steps": 9,
+  "full_timeout_sec": 120
 }
