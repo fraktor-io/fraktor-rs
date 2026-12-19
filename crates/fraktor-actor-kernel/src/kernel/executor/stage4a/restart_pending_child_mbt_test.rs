@@ -27,6 +27,7 @@
 
 use alloc::{string::String, vec::Vec};
 use core::sync::atomic::{AtomicI64, Ordering};
+#[cfg(test)]
 use std::sync::Mutex;
 
 use serde::Deserialize;
