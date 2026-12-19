@@ -187,6 +187,8 @@ const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Rea
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const QUINT_SHAPE: &str = "ci.yml: each quint leg must be its own check, run the matrix quint-parts chose and report \
                            ran from its last step (QUINT_NAME, QUINT_MATRIX, QUINT_RAN)";
+const LAST_STEP: &str =
+  "ci.yml: the last quint step must be `ran` with no `if`, or a step after it runs unchecked (QUINT_RAN)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
@@ -227,6 +229,13 @@ fn workflow_and_local_drift_are_rejected() {
   let contract = "runner or event contract changed in sonarqube-cloud.yml";
   let step = |name| format!("expected reviewed step: {name}\n{contract}");
   let quint_step = |name| format!("expected reviewed step: {name}\n{QUINT_CADENCE}");
+  let part_if = |name, part| {
+    format!("ci.yml: the quint step `{name}` must run in its part with if: ${{{{ matrix.part == '{part}' }}}} (QUINT_PART_IFS)")
+  };
+  let shard = |name| {
+    format!("ci.yml: the quint step `{name}` must read QUINT_SHARD and QUINT_SHARDS from its matrix leg (QUINT_SHARD_STEPS)")
+  };
+  let gate_env = |key, value| format!("main-pr-ci.yml: Fraktor CI Gate must read {key}: {value} (GATE_ENV)");
   for (file, from, to, reason) in [
     (sonar, "  push:", "  pull_request:\n  push:", contract),
     (sonar, "branches: [main]", "branches: [topic]", contract),
@@ -373,6 +382,32 @@ fn workflow_and_local_drift_are_rejected() {
       "    name: quint (${{ matrix.label }})\n    continue-on-error: true\n",
       QUINT_CADENCE,
     ),
+    // Each named property of the quint job and of the gate's env fails by name, whatever the digests say.
+    (
+      ci,
+      "      - name: quint typecheck, test, and a short run\n        if: ${{ matrix.part == 'specs' }}",
+      "      - name: quint typecheck, test, and a short run\n        if: ${{ matrix.part == 'spec' }}",
+      &part_if("quint typecheck, test, and a short run", "specs"),
+    ),
+    (
+      ci,
+      "      - name: quint mutants of condition_one_clones.qnt\n        if: ${{ matrix.part == 'mutants' }}",
+      "      - name: quint mutants of condition_one_clones.qnt\n        if: ${{ matrix.part == 'mutant' }}",
+      &part_if("quint mutants of condition_one_clones.qnt", "mutants"),
+    ),
+    (
+      ci,
+      "      - name: quint mutants of actor_termination.qnt\n        if: ${{ matrix.part == 'mutants' }}",
+      "      - name: quint mutants of actor_termination.qnt\n        if: ${{ matrix.part == 'mutant' }}",
+      &part_if("quint mutants of actor_termination.qnt", "mutants"),
+    ),
+    (ci, "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' }}\n        env:\n          QUINT_SHARD: ${{ matrix.shard }}", "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' }}\n        env:\n          QUINT_SHARD: '1'", &shard("quint-connect MBT")),
+    (ci, "      - name: MBT replays are selected\n        if: ${{ !cancelled() && matrix.part == 'mbt' }}\n        env:\n          QUINT_SHARD: ${{ matrix.shard }}", "      - name: MBT replays are selected\n        if: ${{ !cancelled() && matrix.part == 'mbt' }}\n        env:\n          QUINT_SHARD: '1'", &shard("MBT replays are selected")),
+    (ci, "      - name: quint run fixtures match the specs\n        if: ${{ matrix.part == 'fixtures' }}\n        env:\n          QUINT_SHARD: ${{ matrix.shard }}", "      - name: quint run fixtures match the specs\n        if: ${{ matrix.part == 'fixtures' }}\n        env:\n          QUINT_SHARD: '1'", &shard("quint run fixtures match the specs")),
+    (".github/workflows/main-pr-ci.yml", "CI_RESULT: ${{ needs.ci.result }}", "CI_RESULT: success", &gate_env("CI_RESULT", "${{ needs.ci.result }}")),
+    (".github/workflows/main-pr-ci.yml", "QUINT_SPECS: ${{ needs.ci.outputs.quint-specs }}", "QUINT_SPECS: ${{ needs.ci.outputs.quint-ran }}", &gate_env("QUINT_SPECS", "${{ needs.ci.outputs.quint-specs }}")),
+    (".github/workflows/main-pr-ci.yml", "QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}", "QUINT_RAN: 'true'", &gate_env("QUINT_RAN", "${{ needs.ci.outputs.quint-ran }}")),
+    (".github/workflows/main-pr-ci.yml", "DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}", "DRAFT: ${{ github.event.pull_request.draft }}", &gate_env("DRAFT", "${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}")),
     // ci.yml's quint job: its check names, its matrix, its ran output and its reviewed steps.
     (ci, "    name: quint (${{ matrix.label }})\n", "    name: quint\n", QUINT_SHAPE),
     (
@@ -404,26 +439,26 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "        if: ${{ matrix.part == 'fixtures' }}",
       "        if: ${{ matrix.part == 'fixture' }}",
-      &quint_step("quint run fixtures match the specs"),
+      &part_if("quint run fixtures match the specs", "fixtures"),
     ),
     (
       ci,
       "          QUINT_SHARDS: ${{ matrix.shards }}",
       "          QUINT_SHARDS: '1'",
-      &quint_step("quint typecheck, test, and a short run"),
+      &shard("quint typecheck, test, and a short run"),
     ),
     (ci, "key: quint-mbt-${{ matrix.shard }}", "key: quint-mbt", &quint_step("Swatinem/rust-cache")),
     (
       ci,
       "        id: ran\n",
       "        id: ran\n        if: ${{ matrix.part == 'mbt' }}\n",
-      &quint_step("Report that the part ran"),
+      LAST_STEP,
     ),
     (
       ci,
       "        run: echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"\n",
       "        run: echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"\n      - name: Unchecked\n        run: 'true'\n",
-      &format!("expected 18 reviewed steps, found 19\n{QUINT_CADENCE}"),
+      LAST_STEP,
     ),
     (
       ".github/workflows/main-pr-ci.yml",

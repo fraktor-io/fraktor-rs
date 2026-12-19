@@ -17,8 +17,8 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, runs_both_modes, GateCall, Interpreter, Layers,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_MATRIX, QUINT_NAME, QUINT_NET, QUINT_PARTS_IF,
-    QUINT_RAN, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, GATE_ENV, HEAVY_NOTIFY, QUINT_IF, QUINT_MATRIX, QUINT_NAME, QUINT_NET,
+    QUINT_PARTS_IF, QUINT_PART_IFS, QUINT_RAN, QUINT_SHARD_STEPS, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK,
@@ -305,6 +305,7 @@ fn validate(needs: Option<Value>) -> Check {
   }
   main_cadence(&ci)?;
   quint_cadence(&ci)?;
+  gate_env(&caller)?;
   heavy_dispatch(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
@@ -439,9 +440,58 @@ fn main_cadence(ci: &Value) -> Check {
   }
 }
 
+// Fraktor CI Gate reads each value from ci.yml's run under its own name, so a step that rewires one fails here and
+// not only through the GATE digest.
+fn gate_env(caller: &Value) -> Check {
+  let steps = caller["jobs"]["gate"]["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
+  let env = &steps.iter().find(|step| step["name"] == "Require CI success").unwrap_or(&Value::Null)["env"];
+  for (key, value) in GATE_ENV {
+    if env[*key] != *value {
+      return Err(format!("main-pr-ci.yml: Fraktor CI Gate must read {key}: {value} (GATE_ENV)").into());
+    }
+  }
+  Ok(())
+}
+
 // The mbt part of quint runs on every Ready pull request and gates merging; the hourly run on main runs every part.
 fn quint_cadence(ci: &Value) -> Check {
   let jobs = &ci["jobs"];
+  let quint = &jobs["quint"];
+  if quint["name"] != QUINT_NAME
+    || quint["strategy"]["matrix"]["include"] != QUINT_MATRIX
+    || quint["outputs"]["ran"] != QUINT_RAN
+  {
+    return Err("ci.yml: each quint leg must be its own check, run the matrix quint-parts chose and report ran from its \
+                last step (QUINT_NAME, QUINT_MATRIX, QUINT_RAN)"
+      .into());
+  }
+  let steps = quint["steps"].as_array().map(Vec::as_slice).unwrap_or_default();
+  let step = |name: &str| steps.iter().find(|step| step["name"] == name).unwrap_or(&Value::Null);
+  for (name, condition) in QUINT_PART_IFS {
+    if step(name)["if"] != *condition {
+      return Err(
+        format!("ci.yml: the quint step `{name}` must run in its part with if: {condition} (QUINT_PART_IFS)").into(),
+      );
+    }
+  }
+  let shard = json!({"QUINT_SHARD": "${{ matrix.shard }}", "QUINT_SHARDS": "${{ matrix.shards }}"});
+  for name in QUINT_SHARD_STEPS {
+    if step(name)["env"] != shard {
+      return Err(
+        format!(
+          "ci.yml: the quint step `{name}` must read QUINT_SHARD and QUINT_SHARDS from its matrix leg \
+           (QUINT_SHARD_STEPS)"
+        )
+        .into(),
+      );
+    }
+  }
+  let last = steps.last().unwrap_or(&Value::Null);
+  if last["id"] != "ran" || last.get("if").is_some() {
+    return Err(
+      "ci.yml: the last quint step must be `ran` with no `if`, or a step after it runs unchecked (QUINT_RAN)".into(),
+    );
+  }
   if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
     || jobs["quint"]["if"] != QUINT_IF
     || jobs["quint"]["needs"] != "quint-parts"
@@ -451,15 +501,6 @@ fn quint_cadence(ci: &Value) -> Check {
   {
     return Err("ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
                 may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)"
-      .into());
-  }
-  let quint = &jobs["quint"];
-  if quint["name"] != QUINT_NAME
-    || quint["strategy"]["matrix"]["include"] != QUINT_MATRIX
-    || quint["outputs"]["ran"] != QUINT_RAN
-  {
-    return Err("ci.yml: each quint leg must be its own check, run the matrix quint-parts chose and report ran from its \
-                last step (QUINT_NAME, QUINT_MATRIX, QUINT_RAN)"
       .into());
   }
   let verify: Value = fs::read(".github/workflows/quint-verify.yml")

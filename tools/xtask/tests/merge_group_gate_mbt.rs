@@ -983,7 +983,15 @@ const GATE_CASES: &[GateCase] = &[
   (
     "docs-only pr without the fast-gates job",
     "pull_request",
-    &[("DOCS_ONLY", "true"), ("DOCS_CHECK_RESULT", "success"), ("FAST_GATES_RESULT", ""), ("CHECK_RESULT", "")],
+    &[
+      ("DOCS_ONLY", "true"),
+      ("DOCS_CHECK_RESULT", "success"),
+      ("FAST_GATES_RESULT", ""),
+      ("CHECK_RESULT", ""),
+      ("FULL_CHECK", ""),
+      ("QUINT_SPECS", ""),
+      ("QUINT_RAN", ""),
+    ],
     "",
   ),
   (

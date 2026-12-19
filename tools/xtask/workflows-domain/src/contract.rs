@@ -432,6 +432,29 @@ pub const QUINT_MATRIX: &str = "${{ fromJSON(needs.quint-parts.outputs.matrix) }
 /// quint-ran, which Fraktor CI Gate requires on a pull request (#2477), is the output of the job's
 /// last step, so a part that stops early never reports it.
 pub const QUINT_RAN: &str = "${{ steps.ran.outputs.ran }}";
+/// The check step of each quint part and the `if` that runs it in that part and no other, so a part
+/// never reports ran without its checks.
+pub const QUINT_PART_IFS: &[(&str, &str)] = &[
+  ("quint typecheck, test, and a short run", "${{ matrix.part == 'specs' }}"),
+  ("quint mutants of condition_one_clones.qnt", "${{ matrix.part == 'mutants' }}"),
+  ("quint mutants of actor_termination.qnt", "${{ matrix.part == 'mutants' }}"),
+  ("quint run fixtures match the specs", "${{ matrix.part == 'fixtures' }}"),
+];
+/// The quint steps that split their work by shard, each reading its shard from the matrix leg.
+pub const QUINT_SHARD_STEPS: &[&str] = &[
+  "quint typecheck, test, and a short run",
+  "quint-connect MBT",
+  "MBT replays are selected",
+  "quint run fixtures match the specs",
+];
+/// The values Fraktor CI Gate of main-pr-ci.yml reads from ci.yml's run. DRAFT is false outside a pull
+/// request, which keeps a merge group off the gate's Draft branch.
+pub const GATE_ENV: &[(&str, &str)] = &[
+  ("CI_RESULT", "${{ needs.ci.result }}"),
+  ("QUINT_SPECS", "${{ needs.ci.outputs.quint-specs }}"),
+  ("QUINT_RAN", "${{ needs.ci.outputs.quint-ran }}"),
+  ("DRAFT", "${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}"),
+];
 /// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only, never on a
 /// pull_request, merge group or push (owner decision of 2026-12-19).
 pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
