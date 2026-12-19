@@ -298,7 +298,7 @@ fn workspace_cannot_grant_itself_a_new_lock() {
   fs::create_dir_all(root.join(DIR)).unwrap();
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), format!("{DIR} - 21\n")).unwrap();
-  let output = syn_check(&root, &["--format", "text", DIR]);
+  let output = syn_check(&root, &["--rules", "package-cohesion", "--format", "text", DIR]);
   let embedded = scan_tree(Command::new(env!("CARGO_BIN_EXE_syn-check")), &root.join(DIR));
   let explicit = scan_tree(base_checker(&base_lock(&root)), &root.join(DIR));
   assert_eq!(explicit["violations"], embedded["violations"]);
@@ -314,7 +314,7 @@ fn baseline_flag_is_refused_inside_a_checkout_with_a_lock() {
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), "").unwrap();
   fs::write(root.join("own.lock"), format!("{DIR} - 21\n")).unwrap();
-  let output = syn_check(&root, &["--cohesion-baseline", "own.lock", DIR]);
+  let output = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", DIR]);
   fs::remove_dir_all(root).unwrap();
   assert_eq!(output.status.code(), Some(2));
   assert!(String::from_utf8(output.stderr).unwrap().contains("--cohesion-baseline is refused"));
@@ -326,7 +326,7 @@ fn invalid_lock_rows_are_errors() {
     let root = sandbox();
     fs::create_dir_all(root.join(DIR)).unwrap();
     fs::write(root.join("own.lock"), row).unwrap();
-    let output = syn_check(&root, &["--cohesion-baseline", "own.lock", DIR]);
+    let output = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", DIR]);
     fs::remove_dir_all(root).unwrap();
     assert_eq!(output.status.code(), Some(2), "{row}");
     assert!(String::from_utf8(output.stderr).unwrap().contains("invalid or duplicate lock"), "{row}");
@@ -359,7 +359,8 @@ fn detects_nested_prefix_growth_and_deleted_groups() {
   for n in 0..7 {
     fs::write(dir.join(format!("dead_letter_{n}.rs")), "").unwrap();
   }
-  let run = || syn_check(&root, &["--cohesion-baseline", "own.lock", "--format", "text", DIR]);
+  let run =
+    || syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "--format", "text", DIR]);
   let growth = run();
   assert_eq!(growth.status.code(), Some(1));
   assert!(String::from_utf8(growth.stdout).unwrap().contains("prefix dead_letter_: 7 leaves, exceeds lock 6"));

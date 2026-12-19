@@ -406,11 +406,20 @@ fn a_bounded_capacity_id_without_a_positive_count_names_no_mailbox() {
 // actor-typed's `reference.conf` defines `pekko.actor.typed.default-mailbox`
 // as a `SingleConsumerOnlyUnboundedMailbox`.
 #[test]
-fn the_typed_default_mailbox_is_a_builtin_unbounded_mailbox() {
+fn the_typed_default_mailbox_is_a_builtin_single_consumer_unbounded_mailbox() {
   let settings = DispatchSettings::new();
   let id = "pekko.actor.typed.default-mailbox";
   assert_eq!(settings.resolve_mailbox(id), Ok(Some(MailboxDefinition::default())));
-  assert!(matches!(settings.mailbox_kind(id), Some(MailboxKind::Unbounded)));
+  let kind = settings.mailbox_kind(id).expect("built-in typed default mailbox");
+  assert!(matches!(kind, MailboxKind::SingleConsumerOnlyUnboundedMailbox));
+  assert!(kind.semantics().satisfies(&MailboxRequirement::Semantics(MailboxSemantics::Unbounded)));
+  assert!(!kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
+
+  let mut overridden = DispatchSettings::new();
+  overridden.set_mailbox_kind(id, MailboxKind::Unbounded);
+  let overridden_kind = overridden.mailbox_kind(id).expect("overridden typed default mailbox");
+  assert!(matches!(overridden_kind, MailboxKind::Unbounded));
+  assert!(overridden_kind.semantics().satisfies(&MailboxRequirement::MultipleConsumer));
 }
 
 #[test]

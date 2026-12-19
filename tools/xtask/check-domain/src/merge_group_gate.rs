@@ -91,9 +91,18 @@ pub fn quint_verify_full_schedule_runs(event: TriggerEvent) -> bool {
 pub fn downstream_workflow_run_triggered(workflow: DownstreamWorkflow, upstream_event: TriggerEvent) -> bool {
   match workflow {
     | DownstreamWorkflow::QuintResultRecord => matches!(upstream_event, TriggerEvent::PullRequest),
-    | DownstreamWorkflow::QuintNet => matches!(upstream_event, TriggerEvent::Schedule),
+    | DownstreamWorkflow::QuintNet => matches!(upstream_event, TriggerEvent::Schedule | TriggerEvent::WorkflowDispatch),
     | DownstreamWorkflow::PrReadiness => false,
   }
+}
+
+/// The direct handoff from Heavy Dispatch only covers its own runs. The workflow_run
+/// path also handles scheduled and manual runs.
+pub fn report_hourly_quint(event: TriggerEvent, main: bool, trusted: bool, outcome: JobOutcome) -> bool {
+  matches!(event, TriggerEvent::WorkflowDispatch)
+    && main
+    && trusted
+    && matches!(outcome, JobOutcome::Failure | JobOutcome::Cancelled)
 }
 
 pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
@@ -196,4 +205,22 @@ pub fn lean_verify_gate(input: LeanVerifyGateInput) -> GateVerdict {
   } else {
     GateVerdict::Fail
   }
+}
+
+/// Only the first attempt can hold the notification open.
+pub fn wait_for_first(first: bool, completed: bool) -> bool {
+  first && !completed
+}
+
+/// Named and full Quint runs share the title but do not run an hourly shard.
+pub fn hourly_source(
+  ci: bool,
+  ci_title: bool,
+  quint: bool,
+  quint_title: bool,
+  shard: bool,
+  actor: bool,
+  trigger: bool,
+) -> bool {
+  actor && trigger && ((ci && ci_title) || (quint && quint_title && shard))
 }

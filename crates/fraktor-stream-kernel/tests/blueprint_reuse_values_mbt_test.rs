@@ -18,7 +18,6 @@
 
 extern crate fraktor_actor;
 
-#[allow(dead_code, reason = "shared test system helpers for actor interop tests")]
 mod support {
   mod stream_mbt;
   mod test_system;

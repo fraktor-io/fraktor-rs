@@ -9533,7 +9533,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は未実装（#60、#139）のため DispatchSettings の unbounded mailbox として定義する。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
+    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は DispatchSettings の SingleConsumerOnlyUnboundedMailbox として定義する（#60、#139）。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -9602,6 +9602,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/mailbox_selector_spec.rs
+    tests_not_counted:
+    - test: typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_override_succeed
+      kind: auxiliary
+      reason: 'The four Pekko MailboxSelectorSpec cases cover mailbox selection and capacity. This additional regression checks balancing dispatcher rejection of the typed default and acceptance of explicit selections and overrides (#139).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/MailboxSelectorSpec.scala
@@ -31663,10 +31667,10 @@ nodes:
     module: stream-tests
     class: FlowFromFutureSpec
     test_cases_approx: 7
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "Four single-subscriber cases use a real source stage (#75). The asPublisher(false) failure and the two multi-subscriber cases remain open."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -31674,13 +31678,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 4
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/flow_from_future_spec.rs
+    tests_not_counted:
+    - test: failure_after_materialization_needs_no_request
+      kind: auxiliary
+      reason: "Checks the callback path for delayed failure in addition to the already failed cases (#75)."
+    - test: cancellation_discards_late_success
+      kind: auxiliary
+      reason: "Covers cancellation without the second subscriber used by FlowFromFutureSpec.scala:97 (#75)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
   name: stream-tests:FlowFutureFlowSpec
@@ -39290,10 +39301,11 @@ nodes:
     module: stream-typed
     class: PubSubSpec
     test_cases_approx: 2
-  status: unported
+  status: green
+  verified_against: v2.0.0
   triage:
-    kind: pending
-    reason: null
+    kind: ported
+    reason: "Both upstream cases pass in crates/fraktor-stream-typed/tests/pub_sub_spec.rs (#260)."
   needs:
     testkit: ['actor-test-kit', 'await-assert', 'expect-message', 'log-capturing', 'stream-testkit']
     premise_flags: []
@@ -39301,13 +39313,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 2
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/pub_sub_spec.rs
+    tests_not_counted:
+    - test: materializations_subscribe_independently
+      kind: auxiliary
+      reason: "Exercises the multiple materialization contract from PubSub.scala (#260)."
+    - test: rejects_backpressure_at_construction
+      kind: auxiliary
+      reason: "Checks the overflow restriction documented in PubSub.scala (#260)."
   goal: null
 - id: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
   name: stream-typed-tests:MapAsyncPartitionedSpec

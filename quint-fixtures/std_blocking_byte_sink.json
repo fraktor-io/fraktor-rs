@@ -1,0 +1,37 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt",
+  "out": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_traces.json",
+  "fields": ["events", "closed", "outcome"],
+  "projection": {"bigint": "integer"},
+  "runs": ["completeWriteTest", "retryFlushTest", "failedCloseTest"],
+  "mutants": [
+    {
+      "name": "short_write",
+      "runs": ["completeWriteTest"],
+      "edits": [
+        {"before": "events.append(\"a\").append(\"b\")", "after": "events.append(\"a\")"}
+      ]
+    },
+    {
+      "name": "skip_flush",
+      "runs": ["completeWriteTest"],
+      "edits": [
+        {"before": "else calls,", "after": "else events,"}
+      ]
+    },
+    {
+      "name": "lose_error",
+      "runs": ["retryFlushTest"],
+      "edits": [
+        {"before": "if (fails) \"Other: flush failed\" else \"Ok\"", "after": "\"Ok\""}
+      ]
+    },
+    {
+      "name": "retain_writer",
+      "runs": ["failedCloseTest"],
+      "edits": [
+        {"before": "closed' = closing", "after": "closed' = false"}
+      ]
+    }
+  ]
+}

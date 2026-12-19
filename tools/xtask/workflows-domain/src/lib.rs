@@ -2,6 +2,8 @@
 #![no_std]
 pub mod contract;
 mod heavy;
+pub mod makers;
+mod mbt_gate;
 mod routing;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
@@ -10,6 +12,7 @@ pub use contract::{
   SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 pub use heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome, HEAVY_INTERVAL_MINUTES};
+pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
 pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
   When,
@@ -148,3 +151,6 @@ pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
     None
   }
 }
+
+mod clippy_docs;
+pub use clippy_docs::{doc_advisory, DocAdvisory};

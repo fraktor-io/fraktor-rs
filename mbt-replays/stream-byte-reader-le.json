@@ -13,6 +13,6 @@
   "negative_controls": [
     "stream-byte-reader-le-negative"
   ],
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "fixture": "crates/fraktor-stream-kernel/tests/byte_reader_le_traces.json"
 }

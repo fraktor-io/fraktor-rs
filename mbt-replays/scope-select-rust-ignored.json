@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/scope_select.qnt",
+  "source": "tools/xtask/xtask/tests/scope_select_mbt.rs",
+  "layer": "domain",
+  "target_crate": "selection-scope-domain",
+  "target_files": [
+    "tools/xtask/selection-scope-domain/src/lib.rs",
+    "tools/xtask/xtask/src/scope_select.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "scope_select_mbt",
+  "test": "rust_ignored_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/scope_select_rust_ignored_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

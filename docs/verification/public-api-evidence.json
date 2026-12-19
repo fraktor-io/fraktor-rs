@@ -1,4 +1,13 @@
 {
+  "typed-default-mailbox": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers"
+    ],
+    "mbt": ["typed-default-mailbox"],
+    "quint": ["crates/fraktor-actor-typed/specs/typed_default_mailbox.qnt#invariant"],
+    "scope": "Map pekko.actor.typed.default-mailbox to SingleConsumerOnlyUnboundedMailbox while preserving explicit selection, config overrides, and classic default on balancing dispatchers (#139)."
+  },
   "single-consumer-mailbox": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#fifo_capacity_refines",
@@ -1030,6 +1039,20 @@
     ],
     "scope": "通常・背圧付きの actorRef Source が共有された型外の値を要求に従って配送し、型を指定せず元の値を借りて読める。"
   },
+  "metrics-kit-file-descriptor": {
+    "mbt": [
+      "metrics-kit-file-descriptor",
+      "descriptor-reads"
+    ],
+    "pbt": [
+      "crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs#readings_preserve_counts_and_divide_only_after_both_reads_succeed"
+    ],
+    "quint": [
+      "crates/fraktor-testkit/specs/file_descriptor.qnt#invariant",
+      "crates/fraktor-testkit/specs/descriptor_reads.qnt#invariant"
+    ],
+    "scope": "An external replay calls FileDescriptorMetricSet::new, gauges and FileDescriptorGauge::value to observe ordered names and OS result variants. Internal reader tests separately check exact counts, first errors, zero limits and finite ratios."
+  },
   "named-execution-context": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#calling_thread_always_selects_calling_thread",
@@ -1203,7 +1226,7 @@
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
-    "reason": "Full plugin selection and callback dispatch for the snapshot, durable state and read journal ports await kernel integration (#942). The journal lookup has separate replay coverage."
+    "reason": "Durable state and read journal callback dispatch await kernel integration (#942). Journal and snapshot store lookup have separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -1256,8 +1279,13 @@
     "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
   },
   "persistence-snapshot-port": {
-    "exclude": "pending-issue:#942",
-    "reason": "Sans-IO snapshot store plugin SPI contract; snapshot selection, lifecycle, and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#942) and Plugin TCK (#944)."
+    "mbt": [
+      "persistence-snapshot-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_snapshot_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry calls preserve selection, absence, load failures, saved records and both deletion forms. A controlled store exercises immediate and pending operations through the kernel driver. Actor recovery and backend durability are outside this test."
   },
   "persistence-snapshot-selection": {
     "lean": [
@@ -2313,6 +2341,12 @@
     ],
     "scope": "ByteReader starts at offset zero. The cursor replay checks the consumed prefix, unread bytes and offset after each skip, including a short skip followed by a retry."
   },
+  "stream-byte-reader-integers": {
+    "mbt": [
+      "stream-byte-reader-integers"
+    ],
+    "scope": "ByteReader decodes big-endian shorts and ints and both long byte orders across split inputs. Short reads leave the cursor and unread bytes unchanged."
+  },
   "stream-byte-reader": {
     "exclude": "pending-issue:#79",
     "reason": "The inflate fixtures omit optional gzip fields. Cursor queries, slicing, zero-terminated strings and the remaining integer widths and byte orders need direct replay coverage."
@@ -2479,9 +2513,10 @@
   },
   "stream-converter-stop": {
     "mbt": [
-      "stream-io-stream-converters"
+      "stream-io-stream-converters",
+      "stream-std-blocking-byte-sink"
     ],
-    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush."
+    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush. The standard sink replay also checks explicit flush, failure and retry before close."
   },
   "stream-converter-input-sink": {
     "lean": [
@@ -2616,6 +2651,15 @@
   "stream-frame-prefix-encoder": {
     "exclude": "pending-issue:#79",
     "reason": "The framing replay covers receive-side parsing. The encoder still needs checks for prefix bytes and size limits."
+  },
+  "stream-future-source": {
+    "mbt": [
+      "stream-future-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_future_source.qnt#invariant"
+    ],
+    "scope": "FutureSource emits a successful value once on demand, propagates failure or an empty result without demand, and discards buffered and queued signals on cancellation."
   },
   "stream-future-test-harness": {
     "exclude": "test-harness",
@@ -3224,6 +3268,23 @@
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#noReentrantDoubleAbrupt"
     ],
     "scope": "Typed SystemMaterializer extension registration, additional system materializers, actor-context-bound TypedMaterializer abrupt termination and re-entrant stop idempotency (#257), and explicit shutdown stopping the lifecycle actor (#310)."
+  },
+  "stream-typed-pub-sub": {
+    "mbt": [
+      "stream-typed-pub-sub"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSourceMaterialize",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubTopicConfirmSubscribe",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSinkPublish",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSourceDeliver",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSourceCancel",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#topicActorStops",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubBufferWithinBound",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#cancelledPubSubHasEmptyBuffer",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubConservation"
+    ],
+    "scope": "Typed topic subscription, delivery, overflow, cancellation and publishing after topic stop (#260)."
   },
   "stream-virtual-publisher": {
     "mbt": [
@@ -4282,5 +4343,14 @@
       "crates/fraktor-stream-kernel/specs/async_callback_map.qnt#invariant"
     ],
     "scope": "ScanAsyncStage emits its zero on the first pull, then scans one element at a time and pushes each result from its future callback (MBT replays the zero, the slot fields and the emitted values). Stop fails the stage, Resume skips the element, and Restart skips it and starts again from the zero (FlowScanAsyncSpec)."
+  },
+  "stream-std-blocking-byte-sink": {
+    "mbt": [
+      "stream-std-blocking-byte-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt#invariant"
+    ],
+    "scope": "The standard byte sink finishes short writes, maps write and flush errors, and releases the writer after the final flush even when it fails."
   }
 }

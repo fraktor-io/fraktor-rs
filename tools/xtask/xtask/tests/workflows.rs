@@ -199,6 +199,10 @@ fn workflow_and_local_drift_are_rejected() {
       fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
   }
+  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
+  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   let script = "scripts/check_pr.sh";
@@ -207,6 +211,10 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
+  let syn = "scripts/syn_check.sh";
+  fs::copy(repo.join(syn), root.path().join(syn)).unwrap();
+  let gates = "scripts/check_fast_gates.sh";
+  fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
   let baseline = run();
@@ -331,9 +339,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          fetch-depth: \
-       2\n      # Only the MBT part builds Rust",
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n      # Only the MBT part builds Rust",
+      "        with:\n          fetch-depth: 2\n      - uses: ./.github/actions/workspace-rust\n",
+      "      - uses: ./.github/actions/workspace-rust\n",
       QUINT_CADENCE,
     ),
     // The hourly Apalache shards made optional.
@@ -394,6 +401,9 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (ci, "--step \"syn-check tests\"", "--step \"syn-check\"", "expected reviewed step: syn-check tests"),
     (ci, SYN_CHECK_TESTS, "", "expected reviewed step: syn-check tests"),
+    (ci, "          bash scripts/syn_check.sh\n", "", "expected reviewed step: syn checker\n"),
+    (ci, "run: bash scripts/syn_check.sh", "run: echo skipped", "expected reviewed step: syn checker (docs-only)"),
+    (syn, "exec cargo run", "exit 1\nexec cargo run", "check_pr dry run failed"),
     (
       ci,
       RECEIPT,
@@ -653,7 +663,12 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "github.event_name != 'schedule' && !inputs.hourly ||", "github.event_name != 'schedule' ||", "routing=false"),
     (".github/workflows/heavy-dispatch.yml", "  group: heavy-dispatch\n", "  group: ${{ format('heavy-dispatch-{0}', github.run_id) }}\n", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "  queue: max\n", "", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
-    (".github/workflows/heavy-dispatch.yml", "          gh workflow run lean-verify.yml --ref main\n          gh workflow run quint-verify.yml --ref main\n          gh workflow run ci.yml --ref main -f hourly=true\n", "          gh workflow run ci.yml --ref main -f hourly=true\n          gh workflow run lean-verify.yml --ref main\n          gh workflow run quint-verify.yml --ref main\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "quint=$(gh workflow run quint-verify.yml --ref main)", "quint=$(gh workflow run ci.yml --ref main -f hourly=true)", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "needs.dispatch.outputs.quint }}", "needs.dispatch.outputs.ci }}", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "gh workflow run quint-net.yml", "gh workflow run ci.yml", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "true", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "github.triggering_actor == 'github-actions[bot]'", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "quint-net watch", "quint-net identify", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "gh workflow run ci.yml --ref main -f hourly=true", "gh workflow run ci.yml --ref main", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
@@ -680,7 +695,7 @@ fn workflow_and_local_drift_are_rejected() {
     (draft, "actions/create-github-app-token@", "actions/other-token@", "draft-ready.yml: missing app token step"),
     (
       script,
-      r#"cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings"#,
+      "clippy_public_docs -p fraktor-actor-kernel --all-targets -- -D warnings",
       ":",
       "missing local command",
     ),
@@ -748,7 +763,7 @@ PY
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})
-      touch "${files[@]}"
+      touch "${files[@]}" Makefile.toml
       git add .
       git -c user.name=Test -c user.email=test@example.invalid commit -qm base
       git switch -qc topic
@@ -775,7 +790,7 @@ PY
         if "$XTASK" check-workflows --if-needed --gates "$gates" >.git/log 2>&1; then exit 1; fi
         grep -q "invalid worker set" .git/log
       done
-      for file in "${files[@]}"; do
+      for file in "${files[@]}" Makefile.toml; do
         echo changed >> "$file"
         must_validate
         git restore "$file"

@@ -4,31 +4,31 @@ domain_code: ASER
 requirements:
   - id: SRS-ASER-000
     parent: null
-    title: Pekko v2.0.0 の非同期の直列化器との互換性
-    description: 非同期の直列化器の検索、非同期の口、同期の呼び出しの警告と待ちに、Pekko v2.0.0 と同じ外部契約を持たせる。
+    title: Compatibility with Pekko v2.0.0 async serializers
+    description: Gives async serializer lookup, asynchronous entry points, and warnings and waiting for synchronous calls the same external contract as Pekko v2.0.0.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:25-96
   - id: SRS-ASER-001
     parent: SRS-ASER-000
-    title: 非同期の直列化器の検索と非同期の往復
-    description: 非同期の直列化器を割り当てた型のメッセージから、非同期の口と文字列の manifest の口を持つ直列化器を引け、非同期の口で元と等しいメッセージへ往復できる。
+    title: Async serializer lookup and asynchronous round-trips
+    description: From a message of a type bound to an async serializer, it is possible to look up the serializer with its asynchronous entry points and its string-manifest entry points, and to round-trip through the asynchronous entry points to a message equal to the original.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:33-46
       - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:114-122
   - id: SRS-ASER-002
     parent: SRS-ASER-000
-    title: 同期の呼び出しの警告と待ち
-    description: 非同期の直列化器を同期の口で呼ぶと、警告を 1 回出してから非同期の操作を呼び、future の完了まで待ってその値か失敗を返す。
+    title: Warnings and waiting for synchronous calls
+    description: Calling an async serializer through a synchronous entry point logs exactly 1 warning before invoking the asynchronous operations, then waits for the future to complete and returns its value or failure.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:52-70
       - actor-tests/src/test/scala/org/apache/pekko/serialization/AsyncSerializeSpec.scala:124-128
   - id: SRS-ASER-003
     parent: SRS-ASER-000
-    title: 待つ手段が無い構成での同期の呼び出し
-    description: kernel の blocking-api の feature が無い構成では、同期の呼び出しは future を 1 回だけ poll し、終わっていなければ IllegalState で失敗して future を捨てる（原典に無い Rust 固有の経路）。
+    title: Synchronous calls in a configuration without a means to wait
+    description: In a configuration without the kernel blocking-api feature, a synchronous call performs exactly 1 poll of the future, and if it has not completed, fails with IllegalState and drops the future (a Rust-specific path not present in the original).
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:57-70

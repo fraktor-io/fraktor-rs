@@ -176,4 +176,15 @@ structure release.NextestReleaseAsset where
   target : Str
   sha256 : Str
 
+/-- [check_domain::replay_control::ControlLink]
+    Source: 'check-domain/src/replay_control.rs', lines 6:0-17:1
+    Visibility: public -/
+@[discriminant isize]
+inductive replay_control.ControlLink where
+| Missing : replay_control.ControlLink
+| Unknown : replay_control.ControlLink
+| WrongRole : replay_control.ControlLink
+| DifferentSpec : replay_control.ControlLink
+| Valid : replay_control.ControlLink
+
 end check_domain

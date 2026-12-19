@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,20 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_workflows
 import check_workflows_check_pr
+
+
+class StructuralLintEntrypointTest(unittest.TestCase):
+    def test_regular_and_docs_lints_use_the_shared_command(self):
+        workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+        regular = next(step for step in jobs["check-lints"]["steps"] if step.get("id") == "Syn")
+        docs = next(step for step in jobs["docs-check"]["steps"] if step.get("name") == "syn checker (docs-only)")
+        self.assertIn("bash scripts/syn_check.sh", regular["run"].splitlines())
+        self.assertFalse(
+            any("bash scripts/syn_check.sh" in step.get("run", "") for step in jobs["fast-gates"]["steps"]),
+        )
+        self.assertEqual(docs["run"], "bash scripts/syn_check.sh")
+        self.assertEqual(docs["if"], "${{ !cancelled() }}")
 
 MAIN_PR_CI_BEFORE_694 = """
 permissions: {}
@@ -419,9 +434,12 @@ jobs:
 CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
 CI_YML = Path(check_workflows.WORKFLOWS) / "ci.yml"
 KERNEL_ALONE = (
-    "cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings",
-    "cargo clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
-    "cargo clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
 )
 EXAMPLES_NO_STD = "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf"
 
@@ -509,6 +527,8 @@ class CheckPrJobsTest(unittest.TestCase):
             scripts = repo / "scripts"
             scripts.mkdir(parents=True)
             (scripts / "check_pr.sh").write_text(check_pr.read_text(encoding="utf-8"), encoding="utf-8")
+            shutil.copy(check_workflows_check_pr.CHECK_PR.with_name("syn_check.sh"), scripts / "syn_check.sh")
+            (repo / "crates" / "demo").mkdir(parents=True)
             stubs = {
                 **{
                     name: check_workflows_check_pr.RECORD if name.endswith(".py") else ""

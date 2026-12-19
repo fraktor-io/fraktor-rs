@@ -19,7 +19,7 @@
 use core::any::Any;
 
 use fraktor_actor_typed::actor_ref::ActorRef;
-use fraktor_stream_kernel::kernel::error::StreamError;
+use fraktor_stream_kernel::kernel::{error::StreamError, operators::sink::ForeachSink};
 
 use super::{TypedActorRefBackpressureSink, TypedActorRefSink};
 
@@ -27,6 +27,14 @@ use super::{TypedActorRefBackpressureSink, TypedActorRefSink};
 pub struct ActorSink;
 
 impl ActorSink {
+  /// Sends only element commands for protocols without terminal messages, even after target stop.
+  pub(crate) fn tell_each<T: Send + 'static, M: Send + 'static>(
+    target: ActorRef<M>,
+    command: impl Fn(T) -> M + Send + Sync + 'static,
+  ) -> ForeachSink<T> {
+    ForeachSink::new(move |value| target.tell(command(value)))
+  }
+
   /// Creates a `SinkStage` sending stream elements to `target` without backpressure
   /// (`ActorSink.actorRef`).
   #[must_use]
