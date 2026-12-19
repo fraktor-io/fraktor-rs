@@ -52,14 +52,19 @@ flowchart TD
         Hourly["hourly schedule on main (17 * * * *)"]
         CI_Main["ci.yml (full Rust and Quint safety net on its hourly schedule; saves rust-cache on main only)"]
         Docs_Main["docs-ci.yml, line-count.yml, and scorecard.yml"]
-        Quint_Net["quint-net.yml (workflow_run on CI failure; opens tracking issue)"]
+        Quint_Net["quint-net.yml (workflow_run, workflow_dispatch)"]
         Sched["Scheduled audits: quint-verify (weekly), lean-verify (hourly, full), ignored-tests (daily), bench-actor-compare (daily), fuzz (daily), security (daily), codeql (weekly and daily), codspeed (daily), requirements-trace-daily (daily), line-count (daily), linux-coverage (daily), scorecard (weekly), spec-port-gaps (weekly)"]
 
         MG_Gates --> Push_Main
         Push_Main --> Smoke
+        Smoke --> Heavy["heavy-dispatch.yml"]
+        Heavy --> CI_Main
+        Heavy --> Verify["quint-verify.yml"]
+        Heavy -->|workflow_dispatch| Quint_Net
+        Verify -->|workflow_run| Quint_Net
         Hourly --> CI_Main
         Push_Main --> Docs_Main
-        CI_Main --> Quint_Net
+        CI_Main -->|workflow_run| Quint_Net
     end
 ```
 
@@ -92,7 +97,7 @@ The table below lists every workflow under `.github/workflows/`, verified direct
 | [`codeql.yml`](codeql.yml) (`CodeQL`) | `pull_request` to `main` (`opened`, `synchronize`, `reopened`, `ready_for_review`), weekly and daily `schedule` (`29 5 * * 1`, `11 6 * * *`; a push to `main` starts no analysis, #1217), `workflow_dispatch` | `ubuntu-latest` | PRs with no matching paths start neither the workflow nor the selector. Drafts run no jobs. On matching ready PRs, `dorny/paths-filter` selects affected languages. CodeQL configuration changes and non-PR runs scan all four languages (Rust, Python, Actions, JavaScript/TypeScript). | None (security scan) |
 | [`heavy-dispatch.yml`](heavy-dispatch.yml) (`Heavy Dispatch`) | `workflow_run` (`Main Smoke`, `completed`, `main`), `schedule` (`41 * * * *`, backup) | `ubuntu-latest` | Starts the hourly heavy run of `main` (#1349). GitHub delivers this repository's cron late and rarely, so each completed Main Smoke run of a push asks `xtask heavy-due` (decision in `workflows-domain`'s `heavy.rs`): due when no hourly run exists yet, or when 55 minutes have passed since the last one started, nothing is still running, and `main` has moved or the last run failed. When due, it dispatches on `main` `lean-verify.yml`, `quint-verify.yml` without a `spec`, which starts the seven hourly shards over every spec, and last `ci.yml` with `hourly=true`. `heavy-due` reads only the `ci.yml` run, so a dispatch that fails before it is retried by the next round. The routing table sends a dispatched run to the `fraktor-pr` pool only when `inputs.hourly` is set, the ref is `main` and GitHub Actions itself started it, so a manual or branch dispatch stays on GitHub's runners. All runs share one concurrency group with `queue: max`, so a round (decide, dispatch, settle) waits for the round before it; `settle` holds the group until `heavy-due` reads the dispatched run, because GitHub accepts a dispatch before it lists the run. Two rounds started seconds apart therefore start one run, not two. `check-workflows` pins its triggers, group, permissions and steps | None |
 | [`main-smoke.yml`](main-smoke.yml) (`Main Smoke`) | `push` (`main`) | `[self-hosted, linux, fraktor, fraktor-pr]` (`SMOKE_RUNNER`) | The light test of each push to `main` (#1217): `build` runs `cargo test --locked --workspace --no-run`, the test build of PR CI's check-inventory (`cargo build --all-targets` would also build libraries with `test = false` as benches and fail to link, #1344), and `fast-gates` runs the same steps as `ci.yml`'s `fast-gates`. Each push takes the `main-smoke-<sha>` group and is never cancelled. `check-workflows` keeps exactly these two jobs on the `fraktor-pr` pool, never on GitHub's runners | None |
-| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run` (`CI`, `completed`, `main`) | `ubuntu-latest` | Post-merge safety net that opens or updates a GitHub issue (`scripts/quint_net_report.py`) if a scheduled `CI` run on `main` fails or times out on a `quint` part (specs, fixtures, mutants or mbt), or the weekly `Quint Verify (Full)` run fails | None (post-merge reporter) |
+| [`quint-net.yml`](quint-net.yml) (`Quint Net`) | `workflow_run` (`CI`, `Quint Verify` on `main`), `workflow_dispatch` from Heavy Dispatch | `ubuntu-latest` | Reports failed Quint parts and confirmed timeouts. Heavy Dispatch passes each run URL directly because the bot runs can finish without a `workflow_run` delivery. A read-only job waits up to 180 minutes and checks attempt 1 with `xtask quint-net`. Both paths use the same publication queue and receipt per attempt, part and reason. A manual run still uses `workflow_run`. | None |
 | [`requirements-trace-daily.yml`](requirements-trace-daily.yml) (`Requirements trace daily`) | `schedule` (`0 1 * * *`, daily), `workflow_dispatch` | `ubuntu-latest` | Full-repository traceability check against the pinned Apache Pekko baseline (`tools/requirements-trace/trace_daily.py`), maintaining one tracking issue and step-summary tables | None (daily audit) |
 | [`ledger-domain-differential.yml`](ledger-domain-differential.yml) (`Ledger Domain Differential`) | `pull_request` (Ready only, including `ready_for_review`, path-filtered to `tools/ledger-domain/**`, `ledger/tools/**`, and itself), `workflow_dispatch` | `ubuntu-24.04` | Differential testing of the Rust ledger domain model against the Python ledger tools across 3 seeds (20,000 random nodes per seed) | None (path-filtered check) |
 | [`spec-port-gaps.yml`](spec-port-gaps.yml) (`Spec port gaps`) | `schedule` (`0 0 * * 1`, weekly), `workflow_dispatch` | `ubuntu-latest` | Regenerates `docs/baseline/v2.0.0-spec-port-gaps.md` in a read-only `render` job and pushes a fresh `chore/spec-port-gaps-refresh-<run-id>-<attempt>` branch in an isolated `publish` job | None (scheduled refresh) |

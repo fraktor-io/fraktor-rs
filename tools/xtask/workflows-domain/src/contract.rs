@@ -411,7 +411,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
   EVENTS
     .iter()
     .map(|(file, _)| *file)
-    .chain(["ignored-tests.yml", "heavy-dispatch.yml"])
+    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml"])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
@@ -464,10 +464,19 @@ pub const HEAVY_DECIDE: &[(&str, &str)] = &[
   ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Decide whether the hourly heavy run is due", "f834cf050e8ce2d05f6812d5432c438ce20616febd78c4537854062168474423"),
 ];
-/// The step of heavy-dispatch.yml's `dispatch` job, the only holder of `actions: write` (#1349). It
-/// dispatches ci.yml last: `xtask heavy-due` reads ci.yml's run, so a dispatch that fails earlier is retried.
-pub const HEAVY_DISPATCH: &[(&str, &str)] =
-  &[("Start the hourly heavy run", "773e58ee198d926c47cfbf1e13cfcd779444672e3f8cf976ed4b298279dccc86")];
+/// Launch the three checks before retryable notifications. CI acceptance drives settle.
+pub const HEAVY_DISPATCH: &[(&str, &str)] = &[
+  ("Start Lean Verify", "36744cb1e2168395d58e34b41789a96535358d9629c5b3908402f4aa5de9396f"),
+  ("Start Quint Verify", "a9c52e8114e5b9d01d41734b6a8afda1c1a1d12a5c00dea44635b78ad2e6d7f5"),
+  ("Start hourly CI", "9ef8a6f60fedaa38d66f2c8fc6bc375c2dd7fd8fb1082809afdb9ba2e6057d5f"),
+];
+/// Each handoff has its own retry boundary and the original dispatch output.
+pub const HEAVY_NOTIFY: [&str; 2] = [
+  "f74b8b71443b53365b88e7f24b8f99c3c732ebe8583eab412de8f75d1b8f4907",
+  "cdb51c1386d9e6d02e4be40dc224660e90a9fe772f6ad12e414eb70cb6450cc3",
+];
+/// All three publishers share a single queue.
+pub const QUINT_NET: &str = "7bcc0619de198eaf152b7a197d9c528d6c0df93f0bb28f3ed956cd431300dfa6";
 /// The steps of heavy-dispatch.yml's `settle` job, which holds the group until the dispatched run is listed (#1349).
 pub const HEAVY_SETTLE: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),

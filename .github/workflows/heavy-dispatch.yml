@@ -51,9 +51,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- heavy-due
 
-  # Dispatches the three workflows; it checks out and builds nothing.
+  # Dispatch the checks and hand their run URLs to Quint Net without a checkout.
   dispatch:
     needs: decide
+    outputs:
+      started: ${{ steps.ci.outputs.started }}
+      quint: ${{ steps.quint.outputs.quint }}
+      ci: ${{ steps.ci.outputs.ci }}
     if: ${{ needs.decide.outputs.due == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -63,20 +67,67 @@ jobs:
       # ci.yml goes last. `xtask heavy-due` reads only ci.yml's hourly run, so a
       # dispatch that fails before it leaves no run behind, and the next round
       # starts all three again instead of leaving Lean Verify or Quint Verify out.
-      - name: Start the hourly heavy run
+      - name: Start Lean Verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: gh workflow run lean-verify.yml --ref main
+      - name: Start Quint Verify
+        id: quint
+        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
         run: |
-          gh workflow run lean-verify.yml --ref main
-          gh workflow run quint-verify.yml --ref main
-          gh workflow run ci.yml --ref main -f hourly=true
+          quint=$(gh workflow run quint-verify.yml --ref main)
+          echo "quint=$quint" | tee -a "$GITHUB_OUTPUT"
+      - name: Start hourly CI
+        id: ci
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ci=$(gh workflow run ci.yml --ref main -f hourly=true)
+          printf 'started=true\nci=%s\n' "$ci" | tee -a "$GITHUB_OUTPUT"
+
+  # Retry only the failed handoff using the URL from the successful launch.
+  notify-quint:
+    needs: dispatch
+    if: ${{ !cancelled() && (needs.dispatch.outputs.quint != '' || needs.dispatch.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Watch Quint Verify
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ needs.dispatch.outputs.quint }}
+        run: gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}"
+
+  notify-ci:
+    needs: dispatch
+    if: ${{ !cancelled() && needs.dispatch.outputs.started == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
+      - name: Watch CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ needs.dispatch.outputs.ci }}
+        run: gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}"
 
   # GitHub accepts a dispatch before it lists the run. The round holds the group
   # until `xtask heavy-due` reads the new run, so the next round cannot read a
   # listing without it and start a second run.
   settle:
     needs: dispatch
+    if: ${{ !cancelled() && needs.dispatch.outputs.started == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
