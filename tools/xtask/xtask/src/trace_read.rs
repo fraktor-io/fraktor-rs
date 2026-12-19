@@ -18,8 +18,8 @@ use syn::{
   ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
 };
 use trace_read_domain::{
-  block_halts, branch_runs, closure_runs, driver_read, reads, runner_call, statement_runs, Callee, ClosureSite,
-  Context, Observation,
+  block_halts, branch_runs, builtin_macro, closure_runs, driver_read, reads, runner_call, statement_runs, Callee,
+  ClosureSite, Context, MacroBinding, Observation,
 };
 
 #[derive(Deserialize)]
@@ -81,6 +81,7 @@ impl Entry {
       format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
     })?;
     let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
+    index.macros.collect(&syntax);
     index.collect(test_scope(&syntax.items, name)?);
     match self.mode.as_str() {
       | "fixture" => {
@@ -156,7 +157,7 @@ const RUNNERS: [&str; 9] = [
 ];
 
 /// A reachable top-level statement of `f`, named `name`, calls a runner other than itself.
-fn forwards(f: &ItemFn, name: &str) -> bool {
+fn forwards(f: &ItemFn, name: &str, macros: &Macros) -> bool {
   let calls_runner = |expr: &Expr| {
     let expr = match unparen(expr) {
       | Expr::Try(inner) => unparen(&inner.expr),
@@ -182,7 +183,7 @@ fn forwards(f: &ItemFn, name: &str) -> bool {
     if expr.is_some_and(calls_runner) {
       return true;
     }
-    diverged |= block_halts(cfg, reach::diverges(stmt));
+    diverged |= block_halts(cfg, reach::diverges(stmt, macros));
   }
   false
 }
@@ -195,11 +196,76 @@ fn unparen(expr: &Expr) -> &Expr {
 }
 
 #[derive(Default)]
+struct Macros {
+  shadowed: BTreeSet<String>,
+}
+
+impl Macros {
+  fn binding(&self, path: &syn::Path) -> MacroBinding {
+    if let Some(ident) = path.get_ident() {
+      return if self.shadowed.contains(&ident.to_string()) { MacroBinding::Local } else { MacroBinding::Builtin };
+    }
+    let standard = path
+      .segments
+      .first()
+      .is_some_and(|segment| matches!(segment.ident.to_string().as_str(), "std" | "core" | "alloc"));
+    if standard {
+      MacroBinding::Builtin
+    } else {
+      MacroBinding::Unresolved
+    }
+  }
+
+  fn collect(&mut self, file: &syn::File) {
+    struct Collector<'a>(&'a mut BTreeSet<String>);
+
+    impl Visit<'_> for Collector<'_> {
+      fn visit_item(&mut self, item: &syn::Item) {
+        match item {
+          | Item::Macro(m) if reach::compiled(&m.attrs) && m.mac.path.is_ident("macro_rules") => {
+            if let Some(name) = &m.ident {
+              self.0.insert(name.to_string());
+            }
+          },
+          | Item::Use(u) if reach::compiled(&u.attrs) => imported_macros(&u.tree, false, self.0),
+          | _ => {},
+        }
+        visit::visit_item(self, item);
+      }
+    }
+
+    Collector(&mut self.shadowed).visit_file(file);
+  }
+}
+
+fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
+  match tree {
+    | UseTree::Path(path) => {
+      let from_std = from_std || matches!(path.ident.to_string().as_str(), "std" | "core" | "alloc");
+      imported_macros(&path.tree, from_std, names);
+    },
+    | UseTree::Name(name) if !from_std => {
+      names.insert(name.ident.to_string());
+    },
+    | UseTree::Rename(rename) if !from_std => {
+      names.insert(rename.rename.to_string());
+    },
+    | UseTree::Group(group) => {
+      for item in &group.items {
+        imported_macros(item, from_std, names);
+      }
+    },
+    | _ => {},
+  }
+}
+
+#[derive(Default)]
 struct Index<'a> {
   negative:  bool,
   functions: BTreeMap<String, Option<&'a ItemFn>>,
   bindings:  BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
   renamed:   BTreeSet<String>,
+  macros:    Macros,
 }
 
 fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
@@ -241,7 +307,7 @@ impl<'a> Index<'a> {
     }
     match self.functions.get(name) {
       | None => Callee::Support,
-      | Some(Some(f)) if forwards(f, name) => Callee::Wrapper,
+      | Some(Some(f)) if forwards(f, name, &self.macros) => Callee::Wrapper,
       | Some(_) => Callee::FileLocal,
     }
   }
@@ -449,14 +515,14 @@ impl<'ast> Visit<'ast> for Scan<'_> {
         }
       }
       self.visit_stmt(stmt);
-      diverged |= block_halts(cfg, reach::diverges(stmt));
+      diverged |= block_halts(cfg, reach::diverges(stmt, &self.index.macros));
     }
     self.locals.pop();
     self.locals.pop();
   }
 
   fn visit_expr_if(&mut self, expr: &'ast syn::ExprIf) {
-    let condition = reach::condition(&expr.cond);
+    let condition = reach::condition(&expr.cond, &self.index.macros);
     self.locals.push(Scope::default());
     self.visit_expr(&expr.cond);
     if branch_runs(condition, true) {
@@ -484,7 +550,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   fn visit_expr_while(&mut self, expr: &'ast syn::ExprWhile) {
     self.locals.push(Scope::default());
     self.visit_expr(&expr.cond);
-    if branch_runs(reach::condition(&expr.cond), true) {
+    if branch_runs(reach::condition(&expr.cond, &self.index.macros), true) {
       self.visit_block(&expr.body);
     }
     self.locals.pop();
@@ -612,7 +678,10 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       self.wake_tokens(mac.tokens.clone());
       return;
     };
-    if mac.path.is_ident("include_str") || mac.path.is_ident("include_bytes") {
+    let include = ["include_str", "include_bytes"]
+      .iter()
+      .any(|name| mac.path.is_ident(name) && builtin_macro(self.index.macros.binding(&mac.path)));
+    if include {
       if let Some(Expr::Lit(ExprLit { lit: Lit::Str(path), .. })) = args.first().filter(|_| args.len() == 1) {
         self.found |= reads(self.context, Observation::Include, self.same_path(path));
       }

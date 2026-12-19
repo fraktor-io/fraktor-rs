@@ -7,6 +7,7 @@ mod closure_site;
 mod condition;
 mod config_kind;
 mod context;
+mod macro_binding;
 mod observation;
 mod spec_source;
 pub use callee::Callee;
@@ -14,6 +15,7 @@ pub use closure_site::ClosureSite;
 pub use condition::Condition;
 pub use config_kind::ConfigKind;
 pub use context::Context;
+pub use macro_binding::MacroBinding;
 pub use observation::Observation;
 pub use spec_source::SpecSource;
 
@@ -137,5 +139,13 @@ pub fn runner_call(resolved: Callee) -> bool {
   match resolved {
     | Callee::Support | Callee::Wrapper => true,
     | Callee::FileLocal => false,
+  }
+}
+
+/// Built-in macro semantics apply only when the invocation resolves to the built-in macro.
+pub fn builtin_macro(binding: MacroBinding) -> bool {
+  match binding {
+    | MacroBinding::Builtin => true,
+    | MacroBinding::Local | MacroBinding::Unresolved => false,
   }
 }

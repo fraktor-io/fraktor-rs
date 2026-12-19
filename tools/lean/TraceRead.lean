@@ -4,6 +4,7 @@ import TraceRead.Funs
 open Aeneas Aeneas.Std Result
 open trace_read_domain trace_read_domain.context trace_read_domain.observation
 open trace_read_domain.condition trace_read_domain.closure_site trace_read_domain.callee
+open trace_read_domain.macro_binding
 
 namespace TraceRead
 
@@ -73,5 +74,10 @@ theorem closure_runs_iff (s : ClosureSite) (mentioned : Bool) :
 theorem runner_call_iff (c : Callee) :
     runner_call c = ok true ↔ c ≠ .FileLocal := by
   cases c <;> simp [runner_call]
+
+-- A built-in macro keeps its meaning exactly when the invocation resolves to the built-in macro.
+theorem builtin_macro_iff (b : macro_binding.MacroBinding) :
+    builtin_macro b = ok true ↔ b = .Builtin := by
+  cases b <;> simp [builtin_macro]
 
 end TraceRead
