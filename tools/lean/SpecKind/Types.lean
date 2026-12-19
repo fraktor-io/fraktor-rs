@@ -94,7 +94,7 @@ inductive mode.Mode where
 | Warn : mode.Mode
 
 /-- [spec_kind_domain::seen::Seen]
-    Source: 'spec-kind-domain/src/seen.rs', lines 4:0-9:1
+    Source: 'spec-kind-domain/src/seen.rs', lines 10:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive seen.Seen where

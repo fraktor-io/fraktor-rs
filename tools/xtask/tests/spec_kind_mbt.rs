@@ -938,3 +938,20 @@ fn spec_kind_rejects_an_undeclared_read_and_an_empty_contract_invariant() {
     )
   );
 }
+
+/// Rule 2 sees every read the reader follows: through a definition called after `.`, through a
+/// nested definition inside braces, and through a definition of the registered module after a
+/// decoy one. A nested definition without braces is an input error, not a hidden read
+/// (`spec_kind_fails_closed_on_every_nested_definition`).
+#[test]
+fn spec_kind_contract_invariant_reads_through_every_followed_form() {
+  for contract in [
+    "module c_contract {\n  var on: bool\n  var outcome: int\n  var held: bool\n  def check(o: int): bool = held\n  val invariant = outcome.check()\n}\n",
+    "module c_contract {\n  var on: bool\n  var outcome: int\n  var held: bool\n  val invariant = {\n    val leaked = held\n    leaked and outcome <= 2\n  }\n}\n",
+    "module decoy {\n  var outcome: int\n  val invariant = outcome <= 2\n}\nmodule c_contract {\n  var on: bool\n  var outcome: int\n  var held: bool\n  val invariant = outcome <= 2 and held\n}\n",
+  ] {
+    let (code, _, stderr) = run_pair(contract, CONTRACT_STATE);
+    assert_eq!(code, Some(1), "{contract}");
+    assert!(stderr.contains(&format!("[CONTRACT_INVARIANT_READS_IMPL] {CONTRACT}: its invariant reads state variables of {IMPL}: held\n")), "{contract}: {stderr}");
+  }
+}
