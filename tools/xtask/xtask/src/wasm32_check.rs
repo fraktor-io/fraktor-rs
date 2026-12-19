@@ -19,12 +19,14 @@ struct Pair {
   name:    String,
   mode:    Mode,
   verdict: Verdict,
+  hosts:   Vec<String>,
   cause:   Option<Cause>,
 }
 
 /// What the normal dependency graph of one package and mode holds on wasm32.
 struct Graph {
-  host:      bool,
+  /// The packages other than the root whose role is a host adaptor.
+  hosts:     Vec<String>,
   getrandom: bool,
   mio:       bool,
 }
@@ -79,12 +81,15 @@ fn graph(name: &str, mode: Mode) -> Result<Graph, String> {
   let mut tree = cargo();
   tree.args(["tree", "--locked", "-p", name, "--target", TARGET, "-e", "normal", "--prefix", "none", "-f", "{p}"]);
   let raw = output(tree.args(mode_args(mode)), &format!("cargo tree -p {name}"))?;
-  let mut graph = Graph { host: false, getrandom: false, mio: false };
+  let mut graph = Graph { hosts: vec![], getrandom: false, mio: false };
   for package in raw.lines().filter_map(|line| line.split_whitespace().next()) {
-    graph.host |= package != name && role(package) == Some(Role::HostAdaptor);
+    if package != name && role(package) == Some(Role::HostAdaptor) && !graph.hosts.iter().any(|h| h == package) {
+      graph.hosts.push(package.to_string());
+    }
     graph.getrandom |= package == "getrandom";
     graph.mio |= package == "mio";
   }
+  graph.hosts.sort();
   Ok(graph)
 }
 
@@ -94,20 +99,35 @@ fn plan() -> Result<Vec<Pair>, String> {
   for name in members()? {
     for mode in MODES {
       let graph = graph(&name, mode)?;
-      let verdict = verdict(Package { role: role(&name), mode, reaches_host: graph.host });
-      pairs.push(Pair { name: name.clone(), mode, verdict, cause: cause(graph.getrandom, graph.mio) });
+      let verdict = verdict(Package { role: role(&name), mode, reaches_host: !graph.hosts.is_empty() });
+      let cause = cause(graph.getrandom, graph.mio);
+      pairs.push(Pair { name: name.clone(), mode, verdict, hosts: graph.hosts, cause });
     }
   }
   Ok(pairs)
 }
 
+/// What the graph of an excluded pair holds: the host adaptors it reaches and the package that
+/// fails on wasm32, if any.
+fn details(pair: &Pair) -> String {
+  let mut parts = vec![];
+  if !pair.hosts.is_empty() {
+    parts.push(format!("reaches {}", pair.hosts.join(", ")));
+  }
+  parts.extend(pair.cause.map(|cause| cause.text().to_string()));
+  if parts.is_empty() {
+    String::new()
+  } else {
+    format!(" ({})", parts.join("; "))
+  }
+}
+
 fn report(pair: &Pair) {
   let head = format!("{} {}", pair.name, pair.mode.code());
-  match (pair.verdict, pair.cause) {
-    | (Verdict::Check, _) => println!("{head}: check"),
-    | (Verdict::Exclude(reason), Some(cause)) => println!("{head}: excluded {} ({})", reason.code(), cause.text()),
-    | (Verdict::Exclude(reason), None) => println!("{head}: excluded {}", reason.code()),
-    | (Verdict::Unclassified, _) => eprintln!("{head}: unclassified"),
+  match pair.verdict {
+    | Verdict::Check => println!("{head}: check"),
+    | Verdict::Exclude(reason) => println!("{head}: excluded {}{}", reason.code(), details(pair)),
+    | Verdict::Unclassified => eprintln!("{head}: unclassified"),
   }
 }
 

@@ -12,7 +12,8 @@
   "negative_controls": [
     "wasm32-check-std-feature-only",
     "wasm32-check-indirect-host",
-    "wasm32-check-extra-word"
+    "wasm32-check-extra-word",
+    "wasm32-check-testkit-without-host"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "wasm32_check_mbt",

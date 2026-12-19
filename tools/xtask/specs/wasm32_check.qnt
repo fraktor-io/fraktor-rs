@@ -12,7 +12,7 @@ module wasm32_check {
     if (p.role == "none") "unclassified"
     else if (p.role == "layer" or p.role == "adaptor") "check"
     else if (p.role == "host-adaptor") "host-adaptor"
-    else if (p.role == "testkit") "testkit"
+    else if (p.role == "testkit") (if (p.reachesHost) "host-testkit" else "check")
     else if (p.mode == "default" and p.reachesHost) "host-bundle"
     else "check"
 
@@ -20,12 +20,13 @@ module wasm32_check {
     { role: role, mode: mode, reachesHost: reachesHost }
 
   // Every role, mode and graph: the first six give each verdict once, among them a bundle whose
-  // default mode reaches a host adaptor and one whose default mode does not.
+  // default mode reaches a host adaptor and one whose default mode does not; a testkit that reaches
+  // none is checked (step 18).
   pure val cases = [
     package("layer", "no-default", false),
     package("bundle", "default", true),
     package("host-adaptor", "no-default", false),
-    package("testkit", "default", false),
+    package("testkit", "default", true),
     package("none", "no-default", false),
     package("bundle", "default", false),
     package("bundle", "no-default", true),
@@ -42,7 +43,7 @@ module wasm32_check {
     package("host-adaptor", "default", true),
     package("testkit", "no-default", false),
     package("testkit", "no-default", true),
-    package("testkit", "default", true),
+    package("testkit", "default", false),
     package("none", "no-default", true),
     package("none", "default", false),
     package("none", "default", true),
@@ -62,14 +63,15 @@ module wasm32_check {
 
   // The rule, stated without the decision order of `verdict`: a package with no role gets no
   // verdict but `unclassified`; layers and adaptors without a host runtime always compile; host
-  // adaptors and testkits never do, with their role as the reason; a bundle compiles without its
-  // default features, and in its default mode unless that mode brings in a host adaptor.
-  val excluded = Set("host-adaptor", "testkit", "host-bundle").contains(result)
+  // adaptors never do; a testkit compiles unless its graph brings in a host adaptor; a bundle
+  // compiles without its default features, and in its default mode unless that mode brings in a
+  // host adaptor. No name alone excludes a testkit or a bundle.
   val mustCheck = or {
     Set("layer", "adaptor").contains(current.role),
+    current.role == "testkit" and not(current.reachesHost),
     current.role == "bundle" and not(current.mode == "default" and current.reachesHost),
   }
-  val covered = Set("check", "host-adaptor", "testkit", "host-bundle", "unclassified")
+  val covered = Set("check", "host-adaptor", "host-testkit", "host-bundle", "unclassified")
     .forall(v => cases.indices().exists(i => verdict(cases[i]) == v))
   val exhaustive = roles.forall(r => Set("no-default", "default").forall(m => Set(false, true).forall(h =>
     cases.indices().exists(i => cases[i] == package(r, m, h))
@@ -80,14 +82,16 @@ module wasm32_check {
     roles.contains(current.role),
     (result == "unclassified") == (current.role == "none"),
     (result == "check") == mustCheck,
-    excluded implies (result == current.role or (result == "host-bundle" and current.role == "bundle")),
+    (result == "host-adaptor") == (current.role == "host-adaptor"),
+    (result == "host-testkit") == (current.role == "testkit" and current.reachesHost),
+    (result == "host-bundle") == (current.role == "bundle" and current.mode == "default" and current.reachesHost),
   }
 
   run verdictsTest = init
     .then(all { assert(result == "check"), step })
     .then(all { assert(result == "host-bundle"), step })
     .then(all { assert(result == "host-adaptor"), step })
-    .then(all { assert(result == "testkit"), step })
+    .then(all { assert(result == "host-testkit"), step })
     .then(all { assert(result == "unclassified"), step })
     .then(all { assert(result == "check"), step })
     .then(all { assert(result == "check"), step })

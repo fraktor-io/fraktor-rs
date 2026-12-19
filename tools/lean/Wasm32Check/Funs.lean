@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace wasm32_check_domain
 
 /-- [wasm32_check_domain::verdict]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 64:0-75:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 64:0-76:1
     Visibility: public -/
 def verdict (package : Package) : Result Verdict := do
   match package.role with
@@ -32,7 +32,10 @@ def verdict (package : Package) : Result Verdict := do
     | Role.Layer => ok Verdict.Check
     | Role.Adaptor => ok Verdict.Check
     | Role.HostAdaptor => ok (Verdict.Exclude Reason.HostAdaptor)
-    | Role.Testkit => ok (Verdict.Exclude Reason.Testkit)
+    | Role.Testkit =>
+      if package.reaches_host
+      then ok (Verdict.Exclude Reason.HostTestkit)
+      else ok Verdict.Check
     | Role.Bundle =>
       match package.mode with
       | Mode.NoDefault => ok Verdict.Check
@@ -42,7 +45,7 @@ def verdict (package : Package) : Result Verdict := do
         else ok Verdict.Check
 
 /-- [wasm32_check_domain::cause]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 87:0-95:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 88:0-96:1
     Visibility: public -/
 def cause
   (reaches_getrandom : Bool) (reaches_mio : Bool) : Result (Option Cause) := do
