@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt",
+  "source": "crates/fraktor-stream-typed/tests/stream_typed_pub_sub_mbt_test.rs",
+  "package": "fraktor-stream-typed",
+  "target": "stream_typed_pub_sub_mbt_test",
+  "test": "rejects_leaked_buffer_on_cancel",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-stream-typed/tests/stream_typed_pub_sub_leak_buffer_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

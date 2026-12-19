@@ -39290,10 +39290,11 @@ nodes:
     module: stream-typed
     class: PubSubSpec
     test_cases_approx: 2
-  status: unported
+  status: red
+  verified_against: v2.0.0
   triage:
     kind: pending
-    reason: null
+    reason: "Both PubSubSpec cases are ported. Runtime verification is pending (#260)."
   needs:
     testkit: ['actor-test-kit', 'await-assert', 'expect-message', 'log-capturing', 'stream-testkit']
     premise_flags: []
@@ -39301,13 +39302,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 2
+    ported: 2
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-typed
+    test_file: crates/fraktor-stream-typed/tests/pub_sub_spec.rs
+    tests_not_counted:
+    - test: materializations_subscribe_independently
+      kind: auxiliary
+      reason: "Exercises the multiple materialization contract from PubSub.scala (#260)."
+    - test: rejects_backpressure_at_construction
+      kind: auxiliary
+      reason: "Checks the overflow restriction documented in PubSub.scala (#260)."
   goal: null
 - id: stream-typed-tests/src/test/scala/org/apache/pekko/stream/MapAsyncPartitionedSpec.scala
   name: stream-typed-tests:MapAsyncPartitionedSpec
