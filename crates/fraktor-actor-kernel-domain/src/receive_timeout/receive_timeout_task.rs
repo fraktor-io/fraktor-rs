@@ -19,7 +19,7 @@
 use core::time::Duration;
 
 #[cfg(test)]
-#[path = "task_test.rs"]
+#[path = "receive_timeout_task_test.rs"]
 mod tests;
 
 /// What the one scheduled firing of a receive timeout is doing.

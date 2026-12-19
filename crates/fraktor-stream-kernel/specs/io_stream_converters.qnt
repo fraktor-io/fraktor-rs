@@ -15,7 +15,6 @@
 //   (1) a chunk polled into the adapter and only partly read is acknowledged after it is consumed,
 //   (2) a stage dropped while the reader or writer still waits wakes it with an error (no hang),
 //   (3) an acknowledgement callback arriving while a pull is outstanding does not pull twice.
-// spec-kind: interface
 module io_stream_converters {
   pure val MAX_BUFFER = 2
   pure val CAPACITY = MAX_BUFFER + 2

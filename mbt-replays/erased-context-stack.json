@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_context_stack.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/erased_context_stack_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "erased-context-stack-outer-behavior",
+    "erased-context-stack-stale-depth"
+  ],
+  "package": "fraktor-testkit-typed",
+  "target": "integration",
+  "test": "erased_context_stack_mbt_test::replays_erased_context_stack",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/erased_context_stack_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}
