@@ -234,7 +234,8 @@ theorem cancelled_run_recovers (blocked : Bool) :
       pr_readiness_domain.ci.gate true .Running .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
       pr_readiness_domain.ci.gate false .Missing .Pending = ok pr_readiness_domain.ci.Gate.Waiting ∧
       pr_readiness_domain.ci.gate false .Succeeded .Passed = ok pr_readiness_domain.ci.Gate.Ready :=
-  ⟨rfl, by cases blocked <;> simp [pr_readiness_domain.decision.retains], rfl, rfl, rfl⟩
+  ⟨rfl, by cases blocked <;> simp [pr_readiness_domain.decision.retains], rfl, rfl,
+    (gate_ready_iff false .Succeeded .Passed).mpr ⟨rfl, rfl, Or.inl rfl⟩⟩
 
 theorem ci_success_iff_ready (gate : pr_readiness_domain.ci.Gate) :
     pr_readiness_domain.ci.verdict gate = ok Verdict.Success ↔ gate = .Ready := by
