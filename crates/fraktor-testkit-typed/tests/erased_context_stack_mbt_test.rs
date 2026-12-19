@@ -14,9 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Replay child startup and both directions through a heterogeneous interceptor stack.
-
-use std::iter;
+//! Replay live child startup and both directions through a heterogeneous interceptor stack.
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_typed::{
@@ -95,7 +93,7 @@ fn starting_child() -> Observation {
   inbox.receive_message()
 }
 
-fn nested_delivery() -> Vec<Observation> {
+fn live_child_stack() -> Vec<Observation> {
   let mut kit = ActorTestKit::new("ErasedContextStack");
   let probe = kit.create_test_probe::<Observation>();
   let leaf_report = probe.actor_ref().clone();
@@ -113,8 +111,13 @@ fn nested_delivery() -> Vec<Observation> {
     move || Widen { observations: root_report.clone(), enter: "receiveRoot", leave: "returnRoot" },
     middle,
   );
-  kit.spawn(root).tell(7);
-  let observations = (0..5).map(|_| probe.receive_message()).collect();
+  let setup_report = probe.actor_ref().clone();
+  let behavior = Behaviors::setup(move |ctx| {
+    setup_report.tell(observe(ctx, "init"));
+    root.clone()
+  });
+  kit.spawn(behavior).tell(7);
+  let observations = (0..6).map(|_| probe.receive_message()).collect();
   kit.shutdown_test_kit();
   observations
 }
@@ -127,8 +130,7 @@ struct Trace {
 
 fn replay(json: &str) -> Result<(), (usize, Observation, Observation)> {
   let trace: Trace = serde_json::from_str(json).expect("Quint nested delivery trace");
-  let actual = iter::once(starting_child()).chain(nested_delivery());
-  for (index, (expected, observed)) in trace.nested_delivery_test.into_iter().zip(actual).enumerate() {
+  for (index, (expected, observed)) in trace.nested_delivery_test.into_iter().zip(live_child_stack()).enumerate() {
     if expected != observed {
       return Err((index + 1, expected, observed));
     }
@@ -139,6 +141,12 @@ fn replay(json: &str) -> Result<(), (usize, Observation, Observation)> {
 #[test]
 fn replays_erased_context_stack() {
   replay(include_str!("erased_context_stack_traces.json")).unwrap();
+}
+
+#[test]
+fn stub_starting_child_has_no_current_behavior() {
+  let observed = starting_child();
+  assert_eq!((observed.action.as_str(), observed.depth, observed.current), ("init", 0, Current::Absent));
 }
 
 #[test]

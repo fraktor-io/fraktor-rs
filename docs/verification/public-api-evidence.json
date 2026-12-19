@@ -692,7 +692,7 @@
     "mbt": [
       "erased-context-stack"
     ],
-    "scope": "ErasedActorContext::nesting_depth starts at zero, increases through two heterogeneous interceptors and returns to zero. ErasedActorContext::current_behavior_erased is absent during child setup and exposes Behavior<u8>, Behavior<u16> and Behavior<u32> at the corresponding depths during live message delivery."
+    "scope": "ErasedActorContext::nesting_depth starts at zero, increases through two heterogeneous interceptors and returns to zero. ErasedActorContext::current_behavior_erased reports the starting Behavior<u8> during live child setup and exposes Behavior<u8>, Behavior<u16> and Behavior<u32> at the corresponding depths during live message delivery. A separate check confirms that the test-kit starting child has no current behavior."
   },
   "event-sink-replacement": {
     "mbt": [

@@ -1,11 +1,12 @@
-// A starting child has no installed behavior. During delivery each interceptor
+// A live child runs its deferred setup before it handles messages, reporting
+// its starting Behavior<u8> at depth zero. During delivery each interceptor
 // exposes its own input type and regains that view when its target returns.
 module erased_context_stack {
   var depth: int
   var current: str
 
-  action init = all { depth' = 0, current' = "Absent" }
-  action receiveRoot = all { current == "Absent", depth' = 0, current' = "Byte" }
+  action init = all { depth' = 0, current' = "Byte" }
+  action receiveRoot = all { current == "Byte", depth' = 0, current' = "Byte" }
   action enterMiddle = all { current == "Byte", depth' = depth + 1, current' = "Word" }
   action enterLeaf = all { current == "Word", depth' = depth + 1, current' = "DoubleWord" }
   action returnMiddle = all { depth == 2, depth' = depth - 1, current' = "Word" }
@@ -14,7 +15,7 @@ module erased_context_stack {
   action step = any { receiveRoot, enterMiddle, enterLeaf, returnMiddle, returnRoot }
 
   val invariant = or {
-    depth == 0 and current.in(Set("Absent", "Byte")),
+    depth == 0 and current == "Byte",
     depth == 1 and current == "Word",
     depth == 2 and current == "DoubleWord",
   }
