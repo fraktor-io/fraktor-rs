@@ -1,0 +1,18 @@
+{
+  "issue": 1426,
+  "behavior": "xtask trace-read reads a generator spec passed as `SPEC.to_owned()` as the spec `SPEC` names, on both the support runner route and the imported quint-connect runner route, and still rejects an owned copy of another spec",
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "module": "trace_read",
+  "run": "ownedTest",
+  "replay": "trace-read-owned",
+  "evidence": {
+    "operation": "Each ownedTest state writes a Rust test whose TestRunner or imported RunnerConfig takes `SPEC.to_owned()`, with SPEC naming the registered spec or another file, and runs xtask trace-read on its registration.",
+    "observation": "The CLI exits 0 exactly when the state is accepted, and otherwise exits 1 naming the test and the trace it does not read",
+    "pending": {
+      "reach": "The CI job URL is known once the PR runs.",
+      "quint": "The CI job URL is known once the PR runs.",
+      "rust": "The CI job URL is known once the PR runs.",
+      "before_fix": "On the #1435 fix 38e2e47c the CLI rejects metrics-registry, and ownedTest steps 1 and 3 (the registered spec through `.to_owned()`) are accepted=false."
+    }
+  }
+}

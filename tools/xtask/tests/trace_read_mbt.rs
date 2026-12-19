@@ -20,6 +20,9 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     | "config" | "nonConst" => {
       "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_string() } }; run_test(driver, config);"
     },
+    | "owned" => {
+      "let config = TestRunner { gen_config: TestConfig { spec: SPEC.to_owned() } }; run_test(driver, config);"
+    },
     | "quoted" => r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "trace.qnt".to_string() } });"#,
     | "elseOuter" => "let c = build(); if let Some(c) = other() {} else { run_test(driver, c); }",
     | "forOuter" => "let c = build(); for c in [run_test(driver, c)] {}",
@@ -202,7 +205,7 @@ fn import_source(route: &str, spec: &str) -> Option<String> {
   let call = match route {
     | "importedConfig" | "importedForeign" | "importedFakeModule" | "disabledSpec" | "disabledGenerator"
     | "aliasedModule" | "lateAlias" | "activeSpec" | "ambiguousSpec" | "absoluteRunner" | "selfGroupRelative"
-    | "selfGroupAbsolute" => "run_test(driver, config).unwrap();",
+    | "selfGroupAbsolute" | "ownedImported" => "run_test(driver, config).unwrap();",
     | "importedErr" => r#"let err = run_test(driver, config).expect_err("mutant survived");"#,
     | "importedHelper" => r#"run_test(driver, build()).expect("replay");"#,
     | "importedDiscarded" => "let _ = run_test(driver, config);",
@@ -281,7 +284,9 @@ fn import_source(route: &str, spec: &str) -> Option<String> {
     | "importedErr" => ("Config as ReplayConfig", "ReplayConfig", "RunConfig"),
     | "importedHelper" | "andRightSkipped" | "andRightRuns" | "orRightSkipped" | "orRightRuns" | "falseMatchGuard"
     | "trueMatchGuard" | "matchSkippedArm" | "matchLiveArm" | "matchSettledArm" | "matchOpenArm"
-    | "selfGroupRelative" | "selfGroupAbsolute" => ("Config as RunnerConfig", "RunnerConfig", "TestConfig"),
+    | "selfGroupRelative" | "selfGroupAbsolute" | "ownedImported" => {
+      ("Config as RunnerConfig", "RunnerConfig", "TestConfig")
+    },
     | "importedWrongKind" => ("Config", "Config", "Other"),
     | _ => ("Config", "Config", "TestConfig"),
   };
@@ -298,6 +303,7 @@ fn import_source(route: &str, spec: &str) -> Option<String> {
     | "disabledGenerator" => r#"Config {
       #[cfg(any())] gen_config: TestConfig { spec: SPEC.to_string() }, gen_config: TestConfig { spec: "other.qnt".into() }
     }"#.to_owned(),
+    | "ownedImported" => format!("{config} {{ gen_config: {generator} {{ spec: SPEC.to_owned() }} }}"),
     | _ => format!("{config} {{ gen_config: {generator} {{ spec: SPEC.to_string() }} }}"),
   };
   Some(format!(
@@ -693,6 +699,20 @@ fn rejects_a_package_with_an_unparsable_file() {
   fs::write(dir.path().join("tools/broken.rs"), "macro_rules! assert { ($($t:tt)*) => { use crate::other_spec::*; };")
     .unwrap();
   assert!(!reads("stdMacroStatement"), "trace-read credited stdMacroStatement next to tools/broken.rs");
+}
+
+#[test]
+fn replays_owned_specs() {
+  replay(include_str!("trace_read_owned_traces.json")).unwrap();
+}
+
+#[test]
+fn rejects_owned_other_specs() {
+  assert_eq!(
+    replay(include_str!("trace_read_owned_credit_other_traces.json")).unwrap_err(),
+    r#"ownedTest[2] "inspect(\"owned\", false)" accepted=false
+ownedTest[4] "inspect(\"ownedImported\", false)" accepted=false"#
+  );
 }
 
 #[test]
