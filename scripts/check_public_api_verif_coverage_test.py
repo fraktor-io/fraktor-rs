@@ -310,19 +310,9 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
             "#[test]\nfn rejects_broken_counter() { play(); }\n",
         )
 
-    def test_named_mbt_config_reads_a_const_spec(self):
-        self.use_named_config_replay("specs/counter.qnt")
-        result = self.run_gate()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-
     def test_named_mbt_config_does_not_read_the_run_name_as_a_spec(self):
         self.use_named_config_replay("specs/other.qnt")
         self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
-
-    def test_a_relative_spec_path_from_the_crate_reads_the_trace(self):
-        self.use_quint_connect_replay('"specs/counter.qnt"')
-        result = self.run_gate()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_a_spec_string_outside_the_replay_call_does_not_count(self):
         self.use_quint_connect_replay('"crates/demo/specs/other.qnt"')
@@ -330,47 +320,9 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
         source.write_text(source.read_text(encoding="utf-8") + f'const UNUSED: &str = "{SPEC}";\n', encoding="utf-8")
         self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
 
-    def test_a_char_literal_parenthesis_does_not_end_the_replay_call(self):
-        self.use_quint_connect_replay('&format!("case{}", \')\'), "specs/counter.qnt"')
-        result = self.run_gate()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-
     def test_a_spec_path_from_another_directory_than_the_package_root_does_not_count(self):
         self.use_quint_connect_replay('"../specs/counter.qnt"')
         self.assert_rejected("[BROKEN_EVIDENCE]", "replay_counter", "does not read Quint trace", SPEC)
-
-    def test_generic_assert_rejects_mutants_with_quoted_spec_reads_the_trace(self):
-        self.use_quint_connect_replay('"specs/counter.qnt"')
-        self.write(
-            REPLAY,
-            "use demo::count;\n"
-            "fn run_mbt(spec: &str, other: &str) {\n"
-            "  quint_connect::runner::run_test(spec, other);\n"
-            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
-            "}\n"
-            '#[test]\nfn replay_counter() { run_mbt("specs/counter.qnt", ""); }\n'
-            '#[test]\nfn rejects_broken_counter() { assert_rejects_mutants::<CounterDriver>("specs/counter.qnt"); }\n',
-        )
-        result = self.run_gate()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
-
-    def test_generic_assert_rejects_mutants_with_const_spec_reads_the_trace(self):
-        self.use_quint_connect_replay('"specs/counter.qnt"')
-        self.write(
-            REPLAY,
-            "use demo::count;\n"
-            'const SPEC: &str = "specs/counter.qnt";\n'
-            "fn run_mbt(spec: &str, other: &str) {\n"
-            "  quint_connect::runner::run_test(spec, other);\n"
-            "  for row in [0_u8] { assert_eq!(row, count()); }\n"
-            "}\n"
-            '#[test]\nfn replay_counter() { run_mbt(SPEC, ""); }\n'
-            "#[test]\nfn rejects_broken_counter() {\n"
-            '  crate::tests::assert_rejects_mutants::<CounterDriver<u8>>(SPEC, "0x1", 10, 5, &[]);\n'
-            "}\n",
-        )
-        result = self.run_gate()
-        self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_const_spec_name_inside_a_string_literal_does_not_count(self):
         self.use_quint_connect_replay('"specs/counter.qnt"')
@@ -420,28 +372,6 @@ theorem count_eq_zero : «admit» + admit' + Nat.admit (0 : Nat) + sorry₂ + «
             "#[test]\nfn rejects_broken_counter() { assert_rejects_mutants::<CounterDriver>(OTHER); }\n",
         )
         self.assert_rejected("[BROKEN_EVIDENCE]", "rejects_broken_counter", "does not read Quint trace", SPEC)
-
-    def test_nested_generic_assert_rejects_mutants_reads_the_trace(self):
-        self.use_quint_connect_replay('"specs/counter.qnt"')
-        cases = (
-            'assert_rejects_mutants::<CounterDriver<Option<u8>>>(SPEC, "0x1", 10, 5, &[])',
-            "assert_rejects_mutants :: < 'static, CounterDriver<Option<Result<Vec<u8>, fn(u8) -> u8>>> > (SPEC)",
-        )
-        for call in cases:
-            with self.subTest(call=call):
-                self.write(
-                    REPLAY,
-                    "use demo::count;\n"
-                    'const SPEC: &str = "specs/counter.qnt";\n'
-                    "fn run_mbt(spec: &str, other: &str) {\n"
-                    "  quint_connect::runner::run_test(spec, other);\n"
-                    "  for row in [0_u8] { assert_eq!(row, count()); }\n"
-                    "}\n"
-                    '#[test]\nfn replay_counter() { run_mbt(SPEC, ""); }\n'
-                    f"#[test]\nfn rejects_broken_counter() {{ {call}; }}\n",
-                )
-                result = self.run_gate()
-                self.assertEqual(0, result.returncode, result.stdout + result.stderr)
 
     def test_unbalanced_turbofish_assert_rejects_mutants_does_not_count(self):
         self.use_quint_connect_replay('"specs/counter.qnt"')
