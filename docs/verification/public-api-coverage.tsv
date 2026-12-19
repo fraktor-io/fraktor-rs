@@ -2898,20 +2898,20 @@ pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferM
 pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::remove<Q>(&mut self, id: &Q) where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::size(&self) -> usize	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::total_size(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::contains(&self, value: &A) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::least_to_most_recent(&self) -> impl Iterator<Item = & A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::len(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::most_to_least_recent(&self) -> impl Iterator<Item = & A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::new(clock: Arc<dyn Clock>) -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove(&mut self, value: &A) -> &mut Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent(&mut self, n: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent(&mut self, n: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_within(&mut self, duration: Duration) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::update(&mut self, value: A) -> &mut Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::contains(&self, value: &A) -> bool	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::is_empty(&self) -> bool	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::least_to_most_recent(&self) -> impl Iterator<Item = & A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::len(&self) -> usize	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::most_to_least_recent(&self) -> impl Iterator<Item = & A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::new(clock: Arc<dyn Clock>) -> Self	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove(&mut self, value: &A) -> &mut Self	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent(&mut self, n: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent(&mut self, n: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_within(&mut self, duration: Duration) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::update(&mut self, value: A) -> &mut Self	recency-list
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::contains(&self, value: &A) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::empty(limits: &[usize]) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::is_empty(&self) -> bool	gap-collections
@@ -8181,7 +8181,7 @@ pub struct fraktor_actor_kernel::kernel::collections::immutable_int_map::Immutab
 pub struct fraktor_actor_kernel::kernel::collections::index::Index<K, V>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<A>	gap-collections
+pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<A>	recency-list
 pub struct fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList<A>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	gap-collections
 pub struct fraktor_actor_kernel::kernel::dispatch::BlockingBoundedQueue	gap-actor-mailbox
