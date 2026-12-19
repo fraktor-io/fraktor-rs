@@ -1,3 +1,4 @@
+// spec-kind: impl
 // A model of the counter matrix in crates/fraktor-actor/src/kernel/frequency_sketch
 // (PR #205): `CounterMatrix`, which both `FrequencySketch` and
 // `FastFrequencySketch` keep, and the increment and frequency of the sketches

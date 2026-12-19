@@ -31,3 +31,16 @@ import PrReadiness
 #print axioms PrReadiness.third_attempt_is_last
 #print axioms PrReadiness.retry_schedule
 #print axioms PrReadiness.timed_out_write_needs_observation
+#print axioms PrReadiness.late_run_never_masks
+#print axioms PrReadiness.merge_run_success_iff
+#print axioms PrReadiness.gate_ready_iff
+#print axioms PrReadiness.draft_never_success
+#print axioms PrReadiness.draft_shaped_core_never_passes
+#print axioms PrReadiness.queued_ready_run_waits
+#print axioms PrReadiness.cancelled_run_fails
+#print axioms PrReadiness.cancelled_run_recovers
+#print axioms PrReadiness.ci_success_iff_ready
+#print axioms PrReadiness.ci_failure_iff_broken
+#print axioms PrReadiness.unknown_evidence_keeps_blocker
+#print axioms PrReadiness.cleared_head_never_stuck_at_failure
+#print axioms PrReadiness.stale_run_never_counts

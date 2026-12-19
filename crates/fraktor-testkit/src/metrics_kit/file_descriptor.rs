@@ -14,15 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The file descriptor gauges of the metrics kit and the values they read.
+//! The file descriptor gauges of the metrics kit.
 //!
 //! Mirrors `org.apache.pekko.testkit.metrics.FileDescriptorMetricSet`.
 
-mod file_descriptor_value;
-mod gauge;
-mod metric_set;
+mod file_descriptor_gauge;
+mod file_descriptor_metric_set;
 
-pub use file_descriptor_value::FileDescriptorValue;
-pub use gauge::FileDescriptorGauge;
-pub(crate) use gauge::{FileDescriptorGaugeKind, FileDescriptorReads};
-pub use metric_set::FileDescriptorMetricSet;
+pub use file_descriptor_gauge::FileDescriptorGauge;
+pub(super) use file_descriptor_gauge::{FileDescriptorGaugeKind, FileDescriptorReads};
+pub use file_descriptor_metric_set::FileDescriptorMetricSet;

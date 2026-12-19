@@ -1,3 +1,4 @@
+// spec-kind: interface
 // How the typed StashBuffer lends a message out while it is read (#1312).
 //
 // Pekko v2.0.0's `StashBufferImpl` (`head`, `foreach`, `exists`) reads the

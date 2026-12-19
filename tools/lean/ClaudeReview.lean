@@ -259,4 +259,11 @@ theorem first_key_rotates_with_time (t t' : Std.U64) (ht : t'.val = t.val + 60) 
   subst s s'
   exact first_key_steps (t.val / 60) k1 k2 k3
 
+/-! ## Secret reads `xtask check-workflows` accepts (`claude_review_secret_reads.qnt`) -/
+
+/-- A read is accepted exactly when it names a secret literally and no `toJSON` serializes it. -/
+theorem literal_read_iff (s : SecretSelector) (z : Bool) :
+    claude_review_domain.literal_read ⟨s, z⟩ = ok true ↔ z = false ∧ s ≠ SecretSelector.Other := by
+  cases s <;> cases z <;> simp [claude_review_domain.literal_read]
+
 end ClaudeReview

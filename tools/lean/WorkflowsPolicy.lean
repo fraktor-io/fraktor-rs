@@ -85,32 +85,32 @@ def onPool : routing.Runner → Bool
   | _ => false
 
 theorem route_total (r : routing.Run) (j : routing.Job) : ∃ x, routing.route r j = ok x := by
-  obtain ⟨e, d, o, p, w, s⟩ := r
-  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases j <;> exact ⟨_, rfl⟩
+  obtain ⟨e, d, o, p, w, s, h⟩ := r
+  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases h <;> cases j <;> exact ⟨_, rfl⟩
 
 /-- A fork pull request never takes a self-hosted pool, for any job. -/
 theorem fork_pull_request_stays_on_github (d : routing.Draft) (p : routing.Phase)
-    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
-    ∃ x, routing.route ⟨routing.Event.PullRequest, d, routing.Origin.Fork, p, w, s⟩ j = ok x ∧
+    (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly) (j : routing.Job) :
+    ∃ x, routing.route ⟨routing.Event.PullRequest, d, routing.Origin.Fork, p, w, s, h⟩ j = ok x ∧
       onPool x = false := by
   cases d <;> cases w <;> cases s <;> cases j <;> exact ⟨_, rfl, rfl⟩
 
 /-- A Draft pull request never takes a self-hosted pool, for any job. -/
 theorem draft_pull_request_stays_on_github (o : routing.Origin) (p : routing.Phase)
-    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
-    ∃ x, routing.route ⟨routing.Event.PullRequest, routing.Draft.Draft, o, p, w, s⟩ j = ok x ∧
+    (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly) (j : routing.Job) :
+    ∃ x, routing.route ⟨routing.Event.PullRequest, routing.Draft.Draft, o, p, w, s, h⟩ j = ok x ∧
       onPool x = false := by
   cases o <;> cases w <;> cases s <;> cases j <;> exact ⟨_, rfl, rfl⟩
 
 /-- The heavy jobs on the path to a required check (fast-gates, the heavy Rust and Quint jobs and the
 Lean proofs) take a self-hosted pool for a Ready pull request from this repository. -/
 theorem ready_same_repository_required_jobs_take_the_pools (p : routing.Phase)
-    (w : routing.DispatchRunner) (s : routing.Os) :
-    routing.route ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s⟩
+    (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly) :
+    routing.route ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s, h⟩
         routing.Job.FastGates = ok routing.Runner.PrPool ∧
-      routing.route ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s⟩
+      routing.route ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s, h⟩
         routing.Job.Heavy = ok routing.Runner.PrPool ∧
-      routing.route ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s⟩
+      routing.route ⟨routing.Event.PullRequest, routing.Draft.Ready, routing.Origin.SameRepository, p, w, s, h⟩
         routing.Job.LeanProofs = ok routing.Runner.LeanPool :=
   ⟨rfl, rfl, rfl⟩
 
@@ -121,10 +121,56 @@ theorem light_jobs_stay_on_github (r : routing.Run) :
   ⟨rfl, rfl⟩
 
 theorem route_ignores_phase (e : routing.Event) (d : routing.Draft) (o : routing.Origin)
-    (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
-    routing.route ⟨e, d, o, routing.Phase.BeforeReady, w, s⟩ j =
-      routing.route ⟨e, d, o, routing.Phase.AfterReady, w, s⟩ j := by
-  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases j <;> rfl
+    (w : routing.DispatchRunner) (s : routing.Os) (h : routing.Hourly) (j : routing.Job) :
+    routing.route ⟨e, d, o, routing.Phase.BeforeReady, w, s, h⟩ j =
+      routing.route ⟨e, d, o, routing.Phase.AfterReady, w, s, h⟩ j := by
+  cases e <;> cases d <;> cases o <;> cases w <;> cases s <;> cases h <;> cases j <;> rfl
+
+/-- Whether a runner is the pull request pool. -/
+def onPrPool : routing.Runner → Bool
+  | routing.Runner.PrPool => true
+  | _ => false
+
+/-- A manual run that is not the trusted hourly dispatch never takes the PR pool, for any job, so a
+person's dispatch or one from a branch cannot reach it (#1349). It still reaches the shared pool and
+the Lean pool, as before. -/
+theorem untrusted_dispatch_never_takes_the_pr_pool (d : routing.Draft) (o : routing.Origin)
+    (p : routing.Phase) (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
+    ∃ x, routing.route ⟨routing.Event.Dispatch, d, o, p, w, s, routing.Hourly.Absent⟩ j = ok x ∧
+      onPrPool x = false := by
+  cases w <;> cases s <;> cases j <;> exact ⟨_, rfl, rfl⟩
+
+/-- The trusted hourly dispatch routes every job like the schedule (#1349). `route` reads
+`hourly` in the fast-gates and heavy arm, the quint arm and the Linux host-link arm. -/
+theorem trusted_hourly_dispatch_routes_like_the_schedule (d : routing.Draft) (o : routing.Origin)
+    (p : routing.Phase) (w : routing.DispatchRunner) (s : routing.Os) (j : routing.Job) :
+    routing.route ⟨routing.Event.Dispatch, d, o, p, w, s, routing.Hourly.Trusted⟩ j =
+      routing.route ⟨routing.Event.Schedule, d, o, p, w, s, routing.Hourly.Absent⟩ j := by
+  cases d <;> cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
+
+/-- The first hourly heavy run is always due (#1349). -/
+theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
+
+/-- After the interval, a moved head runs unless the last run is still going. -/
+theorem heavy_changed_head_runs (o : heavy.LastOutcome) (h : o ≠ heavy.LastOutcome.Running) :
+    heavy.heavy_run_due (some ⟨false, o, true⟩) = ok true := by
+  cases o <;> first | rfl | exact absurd rfl h
+
+/-- An unchanged head after a success never runs again. -/
+theorem heavy_unchanged_success_never_runs (e : Bool) :
+    heavy.heavy_run_due (some ⟨true, heavy.LastOutcome.Succeeded, e⟩) = ok false := by
+  cases e <;> rfl
+
+/-- A failed last run reruns once the interval has passed, on the same or a moved head. -/
+theorem heavy_failure_reruns (same : Bool) :
+    heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Failed, true⟩) = ok true := by
+  cases same <;> rfl
+
+/-- Nothing runs before the interval has passed, or while the last run is still going. -/
+theorem heavy_waits (same : Bool) (o : heavy.LastOutcome) :
+    heavy.heavy_run_due (some ⟨same, o, false⟩) = ok false ∧
+      heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Running, true⟩) = ok false := by
+  cases same <;> cases o <;> exact ⟨rfl, rfl⟩
 
 /-! CI Success pin (#1269, G5). main's required status checks are accepted only when CI Success is
 the only one and is pinned to the App that publishes it. -/

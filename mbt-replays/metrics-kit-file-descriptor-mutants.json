@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-testkit/specs/file_descriptor.qnt",
+  "source": "crates/fraktor-testkit/tests/file_descriptor_metric_set_spec.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit",
+  "mode": "fixture",
+  "package": "fraktor-testkit",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "role": "negative",
+  "test": "file_descriptor_metric_set_spec::rejects_swapped_gauge_names",
+  "fixture": "crates/fraktor-testkit/tests/file_descriptor_swapped_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

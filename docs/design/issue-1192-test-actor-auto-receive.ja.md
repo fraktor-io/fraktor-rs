@@ -14,7 +14,7 @@
 
 ## 直し方
 
-`crates/fraktor-testkit/src/test_kit/base.rs` の `spawn_function_ref` と、`TestActor` だけを変える。kernel の `function_ref` は変えない。原典の `FunctionRef` は自動受信を持たず、止まるときに何も送らないので、kernel の振る舞いは原典どおりである。試験専用の口も足さない。#1191 の形（自分の ref を `WeakActorRef` で持ち、`PoisonPill` で `stop_through_guardian` を呼ぶ）の上に載せる。
+`crates/fraktor-testkit/src/test_kit/test_kit_base.rs` の `spawn_function_ref` と、`TestActor` だけを変える。kernel の `function_ref` は変えない。原典の `FunctionRef` は自動受信を持たず、止まるときに何も送らないので、kernel の振る舞いは原典どおりである。試験専用の口も足さない。#1191 の形（自分の ref を `WeakActorRef` で持ち、`PoisonPill` で `stop_through_guardian` を呼ぶ）の上に載せる。
 
 - ハンドラーは `PoisonPill`・`Kill`・`Identify` を `TestActor` に渡さない。`Kill` は `PoisonPill` と同じく、系のガーディアンに止める要求を送る。そのあとに届いたメッセージは、#1191 と同じく dead letters に送る。`Identify` には、自分の ref を名乗る `ActorIdentity` を、自分の ref から送り手へ返す。どれも送り手のスレッドで系の permit を取らないので、系を別のスレッドが駆動している間に送っても失敗しない。
 - 停止時の受信キューの dead letters 送りは、既存の公開の口 `WeakActorSystem::on_termination` で受ける。止まったのが自分の ref なら、`TestActor::post_stop` がキューの写しを `DeadLetter` にして dead letters へ送る。何で止まっても同じ道を通る（`PoisonPill`、`Kill`、`ActorSystem::stop`、系の終了）。callback は `TestActor` を弱参照で持つので、probe を捨てたあとまで受信キューを残さない。
@@ -22,7 +22,7 @@
 
 ## 検証
 
-`crates/fraktor-testkit/specs/test_actor_auto_receive.qnt` は原典だけから書いた最小の仕様である。`tests/test_actor_auto_receive_mbt_test.rs` が、その run を本物の 2 つの probe で再生する。観測する側の probe が、送り、watch し、dead letters を購読する。負の対照は修正前の振る舞いの 3 つの変異で、どれも再生が退ける。止まったときに処理していたメッセージは、`src/test_kit/probe_test.rs` の `a_message_in_hand_when_the_probe_stops_goes_to_dead_letters` で確かめる。系を別のスレッドが駆動している間に送った `Identify`・`Kill` は、同じファイルの `an_identify_from_another_thread_while_the_system_runs_is_answered` と `a_kill_from_another_thread_while_the_system_runs_stops_the_probe` で確かめる。どの試験も、#1192 の最初の形（自分の ref をパスで引き直し、処理中のメッセージを受信キューに残す）では落ちる。
+`crates/fraktor-testkit/specs/test_actor_auto_receive.qnt` は原典だけから書いた最小の仕様である。`tests/test_actor_auto_receive_mbt_test.rs` が、その run を本物の 2 つの probe で再生する。観測する側の probe が、送り、watch し、dead letters を購読する。負の対照は修正前の振る舞いの 3 つの変異で、どれも再生が退ける。止まったときに処理していたメッセージは、`src/test_kit/test_probe_test.rs` の `a_message_in_hand_when_the_probe_stops_goes_to_dead_letters` で確かめる。系を別のスレッドが駆動している間に送った `Identify`・`Kill` は、同じファイルの `an_identify_from_another_thread_while_the_system_runs_is_answered` と `a_kill_from_another_thread_while_the_system_runs_stops_the_probe` で確かめる。どの試験も、#1192 の最初の形（自分の ref をパスで引き直し、処理中のメッセージを受信キューに残す）では落ちる。
 
 - `identify_is_a_message`：`Identify` が受信キューに入り、答えが返らない。最初の `sendIdentify` の段で退ける。
 - `kill_is_a_message`：`Kill` が受信キューに入り、target が動き続ける。`sendKill` の段で退ける。

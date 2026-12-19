@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module pr_readiness_reconcile {
   var code: int
   // Attempts of the scripted HTTP write. Other actions have no scripted HTTP status.

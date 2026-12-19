@@ -23,24 +23,28 @@
 mod averaging_gauge;
 mod console_reporter;
 mod console_reporter_settings;
-mod error;
 pub mod file_descriptor;
+#[cfg(test)]
+mod file_descriptor_gauge_test;
+mod file_descriptor_value;
 mod hdr_histogram;
 mod known_ops_in_timespan_timer;
 mod metric;
 mod metric_key;
+mod metrics_error;
+mod metrics_kit_settings;
 mod metrics_kit_value;
-mod reporter_kind;
-mod settings;
+mod metrics_reporter_kind;
 
 pub use averaging_gauge::AveragingGauge;
 pub use console_reporter::ConsoleReporter;
 pub use console_reporter_settings::ConsoleReporterSettings;
-pub use error::MetricsError;
+pub use file_descriptor_value::FileDescriptorValue;
 pub use hdr_histogram::HdrHistogram;
 pub use known_ops_in_timespan_timer::KnownOpsInTimespanTimer;
 pub use metric::Metric;
 pub use metric_key::MetricKey;
+pub use metrics_error::MetricsError;
+pub use metrics_kit_settings::MetricsKitSettings;
 pub use metrics_kit_value::MetricsKit;
-pub use reporter_kind::MetricsReporterKind;
-pub use settings::MetricsKitSettings;
+pub use metrics_reporter_kind::MetricsReporterKind;

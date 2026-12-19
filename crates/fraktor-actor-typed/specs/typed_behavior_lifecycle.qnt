@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // How a typed actor starts, canonicalizes and stops its behavior (#2297).
 // Written from the Pekko v2.0.0 sources alone:

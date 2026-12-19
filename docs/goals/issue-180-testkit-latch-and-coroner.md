@@ -71,7 +71,7 @@ In `ledger/capabilities.yaml`, `provided_by` for `test-latch` and `receive-while
 
 Neither node in `G0issue180` (`CoronerSpec`, `AbstractSpec`) uses these two capabilities, so `check_needs.py --goal G0issue180` does not exercise them. Evidence that the capabilities work comes from unit tests:
 
-- `test-latch`: all tests in `crates/fraktor-testkit/src/test_kit/latch_test.rs` (property P1, opening from an actor or another thread, deadlines, time factor, opening after deadline, terminated systems).
+- `test-latch`: all tests in `crates/fraktor-testkit/src/test_kit/test_latch_test.rs` (property P1, opening from an actor or another thread, deadlines, time factor, opening after deadline, terminated systems).
 - `receive-while`: `receive_while_*` in `crates/fraktor-testkit/src/test_kit/test_kit_value_test.rs` (including property P2), `receive_while_takes_the_messages_of_the_probe` in `test_probe_test.rs`, and `receive_while_reads_the_test_actor_of_the_spec` in `fraktor_spec_test.rs`.
 
 Two constraints apply to these capabilities and are tracked in follow-up issues (#197, #200, #201):

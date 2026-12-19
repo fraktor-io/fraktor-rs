@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of StreamRef pairing concerns:
 // single-use materialization claim, StreamRefResolver round trip, and the
 // concurrent cancel (SourceRef side) versus completion (SinkRef side) race
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
+//
+// The pairing replay reads snkSt from SinkRefState and srcSt from SourceRefState.
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:33-42,139-142
@@ -264,6 +267,12 @@ module stream_ref_pairing {
     p' = { ...p, srcSt: SRC_WAITING_ACK, toSnk: COMPLETED_MSG, srcCancelTimer: false },
   }
 
+  action bugStayRunningAfterCompletion: bool = all {
+    p.snkSt == SNK_RUNNING,
+    p.toSrc == NO_MSG,
+    p' = { ...p, toSrc: COMPLETED_MSG },
+  }
+
   action mutantStep: bool = any { step, bugCancelWithoutDeadline }
 
   // --- Positive witness runs ---
@@ -343,6 +352,11 @@ module stream_ref_pairing {
       .expect(and { invariant, p.srcSt == SRC_STOPPED, p.snkSt == SNK_STOPPED })
 
   // --- Negative-control runs ---
+  run bugStayRunningAfterCompletionTest =
+    init
+      .then(bugStayRunningAfterCompletion)
+      .expect(p.snkSt == SNK_RUNNING and p.toSrc == COMPLETED_MSG)
+
   run bugRematerializeTest =
     init
       .then(materialize)

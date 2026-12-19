@@ -14,7 +14,7 @@
 
 ## 直し方
 
-`crates/fraktor-testkit/src/test_kit/base.rs` の `spawn_function_ref` だけを変える。ハンドラーは `PoisonPill` を `TestActor` に渡さず、自分の ref を `WeakActorSystem::stop` で止める。kernel の `function_ref` は変えない。原典の `FunctionRef` も `PoisonPill` を関数に渡すので、kernel の振る舞いは原典どおりである。
+`crates/fraktor-testkit/src/test_kit/test_kit_base.rs` の `spawn_function_ref` だけを変える。ハンドラーは `PoisonPill` を `TestActor` に渡さず、自分の ref を `WeakActorSystem::stop` で止める。kernel の `function_ref` は変えない。原典の `FunctionRef` も `PoisonPill` を関数に渡すので、kernel の振る舞いは原典どおりである。
 
 ハンドラーは自分の ref をパスで引き直して止める。ref そのものを持つと、ref、境界、ハンドラー、ref の循環になり、probe が解放されなくなる。
 

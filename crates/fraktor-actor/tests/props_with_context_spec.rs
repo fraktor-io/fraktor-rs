@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, ActorCreationError, PoolKind, Props, RouterConfig, Terminated,
 };
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::{GetRoutees, Routee, Routees};
+use fraktor_actor_kernel::kernel::routing::{management::GetRoutees, management::Routees, Routee};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 fn new_system() -> ActorSystem {

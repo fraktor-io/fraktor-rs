@@ -1,0 +1,16 @@
+{
+  "issue": 1488,
+  "behavior": "The protection-pin replay is registered at the domain layer against workflows-domain, and its positive replay checks workflows_domain::pinned against the xtask protection-pin verdict at every unmutated step",
+  "spec": "tools/xtask/specs/protection_pin.qnt",
+  "module": "protection_pin",
+  "run": "walkTest",
+  "replay": "protection-pin",
+  "evidence": {
+    "operation": "switch_over_and_drift hands pinned to the quint-connect driver. Each step writes main's required_status_checks as GitHub returns them and runs xtask protection-pin on the file.",
+    "observation": "The CLI verdict matches pinned on the same shape and the spec's verdict at every step. A CLI that ignores extra required checks fails at domain step 5 (extraCheck). A pinned that accepts another App fails the spec's state check. The removed-pin and other-App negative controls diverge at steps 2 and 3 on the verdict.",
+    "pending": {
+      "reach": "The CI job for protection_pin::switch_over_and_drift has not been linked.",
+      "rust": "The CI job for protection_pin::rejects_a_removed_or_foreign_pin has not been linked."
+    }
+  }
+}

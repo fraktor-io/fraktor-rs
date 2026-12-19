@@ -1,4 +1,5 @@
-// TestLatch (crates/fraktor-testkit/src/test_kit/latch.rs).
+// spec-kind: interface
+// TestLatch (crates/fraktor-testkit/src/test_kit/test_latch.rs).
 //
 // One shared counter, and the moment it reached zero (under the same lock).
 // count_down saturates at zero, open sets it to zero, reset sets it back to the

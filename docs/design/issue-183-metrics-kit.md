@@ -66,15 +66,15 @@ The layout follows existing `crates/fraktor-testkit` conventions (1 module = 1 f
 | `.../metrics_kit/metrics_kit_value.rs` | `MetricsKit` (core struct holding registry and reporter) |
 | `.../metrics_kit/metric_key.rs` | `MetricKey` (sanitizing key without validation errors) |
 | `.../metrics_kit/metric.rs` | `Metric` (enum of registered metrics) |
-| `.../metrics_kit/error.rs` | `MetricsError` (kind conflict, histogram out-of-range, invalid settings) |
+| `.../metrics_kit/metrics_error.rs` | `MetricsError` (kind conflict, histogram out-of-range, invalid settings) |
 | `.../metrics_kit/averaging_gauge.rs` | `AveragingGauge` (arithmetic mean gauge) |
 | `.../metrics_kit/hdr_histogram.rs` | `HdrHistogram` (value distribution recorder) |
 | `.../metrics_kit/known_ops_in_timespan_timer.rs` | `KnownOpsInTimespanTimer` (one-shot timer for known operation count) |
-| `.../metrics_kit/file_descriptor/metric_set.rs` | `FileDescriptorMetricSet` (returns 3 gauges: open, max, ratio) |
-| `.../metrics_kit/file_descriptor/gauge.rs` | `FileDescriptorGauge` (gauge reading values from OS) |
-| `.../metrics_kit/file_descriptor/file_descriptor_value.rs` | `FileDescriptorValue` (successfully read value) |
-| `.../metrics_kit/settings.rs` | `MetricsKitSettings` (typed settings; sole public type) |
-| `.../metrics_kit/reporter_kind.rs` | `MetricsReporterKind` (sole public type) |
+| `.../metrics_kit/file_descriptor/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet` (returns 3 gauges: open, max, ratio) |
+| `.../metrics_kit/file_descriptor/file_descriptor_gauge.rs` | `FileDescriptorGauge` (gauge reading values from OS) |
+| `.../metrics_kit/file_descriptor_value.rs` | `FileDescriptorValue` (successfully read value) |
+| `.../metrics_kit/metrics_kit_settings.rs` | `MetricsKitSettings` (typed settings; sole public type) |
+| `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind` (sole public type) |
 | `.../metrics_kit/console_reporter_settings.rs` | `ConsoleReporterSettings` (sole public type) |
 | `.../metrics_kit/console_reporter.rs` | `ConsoleReporter` (report formatting and output) |
 | `crates/fraktor-testkit/specs/console_reporter.qnt` | Quint specification for the periodic reporter thread lifecycle (§6) |

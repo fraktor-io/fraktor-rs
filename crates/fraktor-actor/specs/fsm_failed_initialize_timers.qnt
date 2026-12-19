@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Pekko v2.0.0 FSM.scala:593-618, 700-702, 885-890, 924-945.
 // An undefined initial state records Failure and clears the timers already

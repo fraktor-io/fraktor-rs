@@ -23,7 +23,7 @@ use alloc::{string::String, vec::Vec};
 pub struct JournalRecord {
   /// Persistence identifier of the owning entity.
   pub persistence_id: String,
-  /// Monotonically increasing 1-based sequence number.
+  /// 1-based sequence number. Raw records from overlapping writers can share a number.
   pub sequence_nr: u64,
   /// Serialized event payload bytes.
   pub payload: Vec<u8>,

@@ -27,8 +27,26 @@ namespace workflows_domain
 @[global_simps, irreducible]
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
 
+/-- [workflows_domain::heavy::heavy_run_due]:
+    Source: 'workflows-domain/src/heavy.rs', lines 34:0-46:1
+    Visibility: public -/
+def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
+  match last with
+  | none => ok true
+  | some last1 =>
+    if last1.interval_elapsed
+    then
+      match last1.outcome with
+      | heavy.LastOutcome.Running => ok false
+      | heavy.LastOutcome.Succeeded =>
+        if last1.same_head
+        then ok false
+        else ok true
+      | heavy.LastOutcome.Failed => ok true
+    else ok false
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
+    Source: 'workflows-domain/src/lib.rs', lines 35:0-44:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -89,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 67:0-72:1
+    Source: 'workflows-domain/src/lib.rs', lines 71:0-76:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -101,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 75:0-77:1
+    Source: 'workflows-domain/src/lib.rs', lines 79:0-81:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -118,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 102:0-114:1
+    Source: 'workflows-domain/src/lib.rs', lines 106:0-118:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -136,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 136:0-146:1
+    Source: 'workflows-domain/src/lib.rs', lines 140:0-150:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -151,7 +169,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 133:0-170:1
+    Source: 'workflows-domain/src/routing.rs', lines 151:0-200:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -170,7 +188,10 @@ def routing.route
     | routing.Event.MergeGroup => ok routing.Runner.QueuePool
     | routing.Event.Push => ok routing.Runner.UbuntuLatest
     | routing.Event.Schedule => ok routing.Runner.PrPool
-    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
   | routing.Job.Heavy =>
     match run.event with
     | routing.Event.PullRequest =>
@@ -183,7 +204,10 @@ def routing.route
     | routing.Event.MergeGroup => ok routing.Runner.QueuePool
     | routing.Event.Push => ok routing.Runner.UbuntuLatest
     | routing.Event.Schedule => ok routing.Runner.PrPool
-    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
   | routing.Job.Quint =>
     match run.event with
     | routing.Event.PullRequest =>
@@ -197,9 +221,12 @@ def routing.route
     | routing.Event.Push => ok routing.Runner.UbuntuLatest
     | routing.Event.Schedule => ok routing.Runner.PrPool
     | routing.Event.Dispatch =>
-      match run.dispatch with
-      | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
-      | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
+      match run.hourly with
+      | routing.Hourly.Absent =>
+        match run.dispatch with
+        | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
+        | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
   | routing.Job.HostLink =>
     match run.os with
     | routing.Os.Linux =>
@@ -214,7 +241,10 @@ def routing.route
       | routing.Event.MergeGroup => ok routing.Runner.QueuePool
       | routing.Event.Push => ok routing.Runner.UbuntuLatest
       | routing.Event.Schedule => ok routing.Runner.PrPool
-      | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+      | routing.Event.Dispatch =>
+        match run.hourly with
+        | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+        | routing.Hourly.Trusted => ok routing.Runner.PrPool
     | routing.Os.Macos => ok routing.Runner.MatrixOs
   | routing.Job.QuintFull =>
     match run.event with

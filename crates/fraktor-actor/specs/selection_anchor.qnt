@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // selection_anchor: anchor and delivery rules for `actorSelection(String)`
 // and `actorSelection(ActorPath)` (Issue #166, Pekko v2.0.0

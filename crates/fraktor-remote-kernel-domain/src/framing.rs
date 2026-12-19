@@ -16,9 +16,9 @@
 
 //! TCP connection header and frame length judgments (`TcpFraming.scala:34-131`).
 
-mod frame_length;
-mod frame_length_error;
-mod frame_limits;
+mod length;
+mod length_error;
+mod limits;
 mod stream_id;
 mod tcp_magic;
 
@@ -26,8 +26,8 @@ mod tcp_magic;
 #[path = "framing_test.rs"]
 mod tests;
 
-pub use frame_length::FrameLength;
-pub use frame_length_error::FrameLengthError;
-pub use frame_limits::FrameLimits;
+pub use length::FrameLength;
+pub use length_error::FrameLengthError;
+pub use limits::FrameLimits;
 pub use stream_id::StreamId;
 pub use tcp_magic::TcpMagic;

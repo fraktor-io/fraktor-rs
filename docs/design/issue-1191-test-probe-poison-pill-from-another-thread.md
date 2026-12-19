@@ -36,7 +36,7 @@ There is no upstream equivalent. Pekko relies on GC for `ActorRef`, so a functio
 
 ## Fix
 
-In `spawn_function_ref` (`crates/fraktor-testkit/src/test_kit/base.rs`), we make the following changes.
+In `spawn_function_ref` (`crates/fraktor-testkit/src/test_kit/test_kit_base.rs`), we make the following changes.
 
 - The handler holds its own ref as a `WeakActorRef`.
 - On the first `PoisonPill`, the handler only asks the system guardian to stop the probe via `stop_through_guardian`, acquiring no permit on the sender thread.
