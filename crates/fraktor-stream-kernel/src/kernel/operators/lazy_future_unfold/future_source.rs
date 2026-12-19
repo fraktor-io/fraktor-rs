@@ -47,7 +47,8 @@ impl<T: Send + 'static> FutureSource<T> {
   #[must_use]
   pub fn new<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self
   where
-    F: Future<Output = Result<T, StreamError>> + Send + 'static, {
+    F: Future<Output = Result<T, StreamError>> + Send + 'static,
+  {
     Self::new_optional(move || {
       let future = create();
       async move { future.await.map(Some) }
@@ -59,15 +60,16 @@ impl<T: Send + 'static> FutureSource<T> {
   #[must_use]
   pub fn new_optional<F>(create: impl Fn() -> F + Send + Sync + 'static) -> Self
   where
-    F: Future<Output = Result<Option<T>, StreamError>> + Send + 'static, {
+    F: Future<Output = Result<Option<T>, StreamError>> + Send + 'static,
+  {
     Self { create: Box::new(move || Box::pin(create())) }
   }
 }
 
 struct Pending<T> {
   future: StageFuture<Option<T>>,
-  waker:  Waker,
-  gate:   WakeGate,
+  waker: Waker,
+  gate: WakeGate,
 }
 
 impl<T: Send + 'static> Pending<T> {

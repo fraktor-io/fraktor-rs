@@ -34,11 +34,11 @@ use serde::Deserialize;
 
 #[derive(Debug, Default, Deserialize, PartialEq, Eq)]
 struct State {
-  result:    String,
+  result: String,
   requested: bool,
   cancelled: bool,
   delivered: bool,
-  signals:   String,
+  signals: String,
 }
 
 #[derive(Deserialize)]
@@ -71,8 +71,8 @@ impl InHandler for Sink {
 }
 
 struct Driver {
-  graph:    GraphInterpreter,
-  promise:  TestPromise<Option<i32>>,
+  graph: GraphInterpreter,
+  promise: TestPromise<Option<i32>>,
   received: Arc<Mutex<Vec<String>>>,
   observed: State,
 }
