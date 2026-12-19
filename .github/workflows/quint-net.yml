@@ -89,12 +89,11 @@ jobs:
         && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]' }}
     permissions:
       actions: read
-      checks: read
       contents: read
     runs-on: ubuntu-latest
     timeout-minutes: 180
     outputs:
-      id: ${{ steps.identify.outputs.id }}
+      id: ${{ steps.result.outputs.id }}
       sha: ${{ steps.result.outputs.sha }}
       report: ${{ steps.result.outputs.report }}
     steps:
@@ -102,24 +101,11 @@ jobs:
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
-      - id: identify
-        env:
-          RUN_URL: ${{ inputs.run_url }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net identify "$RUN_URL" >> "$GITHUB_OUTPUT"
-      - name: Wait for the dispatched run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          RUN_ID: ${{ steps.identify.outputs.id }}
-        run: gh run watch "$RUN_ID" --interval 60 --compact
       - id: result
-        shell: bash
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_URL: ${{ inputs.run_url }}
-          RUN_ID: ${{ steps.identify.outputs.id }}
-        run: |
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID/attempts/1" |
-            cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net report "$RUN_URL" >> "$GITHUB_OUTPUT"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net watch "$RUN_URL" >> "$GITHUB_OUTPUT"
 
   # Both paths serialize publication. The reporter deduplicates by attempt,
   # failed part and reason if GitHub also delivers workflow_run.

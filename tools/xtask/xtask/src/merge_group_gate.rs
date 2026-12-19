@@ -89,7 +89,7 @@ fn audit_workflows(root: &Path) -> Result<(), String> {
   check_wf(root, "quint-net.yml", &[
     "github.event.workflow_run.event == 'schedule'",
     "github.event.workflow_run.event == 'workflow_dispatch'",
-    "quint-net report",
+    "quint-net watch",
   ])?;
   check_wf(root, "pr-readiness.yml", &["workflows: [PR Review Signal]"])
 }

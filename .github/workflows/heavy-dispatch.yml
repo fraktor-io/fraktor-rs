@@ -56,6 +56,8 @@ jobs:
     needs: decide
     outputs:
       started: ${{ steps.ci.outputs.started }}
+      quint: ${{ steps.quint.outputs.quint }}
+      ci: ${{ steps.ci.outputs.ci }}
     if: ${{ needs.decide.outputs.due == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -78,7 +80,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           quint=$(gh workflow run quint-verify.yml --ref main)
-          echo "quint=${quint:?}" | tee -a "$GITHUB_OUTPUT"
+          echo "quint=$quint" | tee -a "$GITHUB_OUTPUT"
       - name: Start hourly CI
         id: ci
         shell: bash
@@ -88,21 +90,36 @@ jobs:
         run: |
           ci=$(gh workflow run ci.yml --ref main -f hourly=true)
           printf 'started=true\nci=%s\n' "$ci" | tee -a "$GITHUB_OUTPUT"
-      # A bot dispatch may complete without a workflow_run delivery. Pass each
-      # URL separately, even if the other dispatch failed.
+
+  # Retry only the failed handoff using the URL from the successful launch.
+  notify-quint:
+    needs: dispatch
+    if: ${{ !cancelled() && (needs.dispatch.outputs.quint != '' || needs.dispatch.result == 'success') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
       - name: Watch Quint Verify
-        if: ${{ !cancelled() && steps.quint.outputs.quint != '' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ steps.quint.outputs.quint }}
+          RUN_URL: ${{ needs.dispatch.outputs.quint }}
         run: gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}"
+
+  notify-ci:
+    needs: dispatch
+    if: ${{ !cancelled() && needs.dispatch.outputs.started == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    steps:
       - name: Watch CI
-        if: ${{ !cancelled() && steps.ci.outputs.started == 'true' }}
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          RUN_URL: ${{ steps.ci.outputs.ci }}
+          RUN_URL: ${{ needs.dispatch.outputs.ci }}
         run: gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}"
 
   # GitHub accepts a dispatch before it lists the run. The round holds the group

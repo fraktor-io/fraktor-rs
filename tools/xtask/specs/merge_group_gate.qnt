@@ -35,7 +35,24 @@ module merge_group_gate {
   var lastDownstreamNet: bool
   var lastReport: bool
   var lastMain: bool
-  var lastTrusted: bool
+  var lastSource: str
+  var delivery: { phase: str, launches: int, url: str, callback: bool, first: str, latest: str, receipts: int }
+
+  pure val sources = ["quint", "ci", "actor", "trigger", "title", "full", "other"]
+  pure def eligible(source: str): bool = and {
+    source != "actor", source != "trigger",
+    source == "ci" or (Set("quint", "actor", "trigger", "title", "full").contains(source) and source != "title" and source != "full")
+  }
+
+  pure val empty = { phase: "idle", launches: 0, url: "", callback: false, first: "pending", latest: "pending", receipts: 0 }
+  pure def advance(d) =
+    if (d.phase == "idle") d.with("phase", "launch").with("launches", d.launches + 1).with("url", "17")
+    else if (d.phase == "launch") d.with("phase", "handoffFailed")
+    else if (d.phase == "handoffFailed") d.with("phase", "retry")
+    else if (d.phase == "retry") d.with("phase", "poll").with("first", "failure").with("latest", "queued")
+    else if (d.phase == "poll" and d.first == "failure" and not(d.callback))
+      d.with("phase", "reported").with("receipts", d.receipts + 1)
+    else d
   var lastConclusion: str
 
   pure def report(event: str, main: bool, trusted: bool, conclusion: str): bool =
@@ -168,19 +185,21 @@ module merge_group_gate {
     lastDownstreamRecord' = false,
     lastDownstreamNet' = false,
     lastMain' = false,
-    lastTrusted' = false,
+    lastSource' = "other",
+    delivery' = empty,
     lastConclusion' = "success",
     lastReport' = false,
     lastDownstreamReadiness' = false,
   }
 
-  action apply(s: Scenario, main: bool, trusted: bool, result: str): bool = all {
+  action apply(s: Scenario, main: bool, source: str, result: str): bool = all {
     index' = index + 1,
     lastEvent' = s.event,
     lastMain' = main,
-    lastTrusted' = trusted,
+    lastSource' = source,
+    delivery' = advance(delivery),
     lastConclusion' = result,
-    lastReport' = report(s.event, main, trusted, result),
+    lastReport' = report(s.event, main, eligible(source), result),
     lastCiQuintRuns' = ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
     lastQvRuns' = qvPrRuns(s.event, s.due, s.draft),
     lastScheduleFull' = qvScheduleFullRuns(s.event),
@@ -195,19 +214,28 @@ module merge_group_gate {
   action step = {
     nondet idx = 0.to(scenarios.length() - 1).oneOf()
     nondet main = Bool.oneOf()
-    nondet trusted = Bool.oneOf()
+    nondet source = sources.indices().oneOf()
     nondet result = outcomes.indices().oneOf()
-    apply(scenarios[idx], main, trusted, outcomes[result])
+    apply(scenarios[idx], main, sources[source], outcomes[result])
   }
 
-  action replay = apply(scenarios[if (index < 10) index else 9], index != 13, index != 14, outcomes[(index + 3) % 4])
+  action replay = apply(scenarios[if (index < 10) index else 9], index != 13, if (index < 14) "quint" else sources[(index - 13) % 7],
+    if (index < 14) outcomes[(index + 3) % 4] else "failure")
 
-  run reportsDispatchTest = init.then(apply(scenarios[9], true, true, "failure")).expect(lastDownstreamNet and lastReport)
-  run isolatesPrTest = init.then(apply(scenarios[4], true, true, "failure")).expect(not(lastDownstreamNet) and not(lastReport))
+  run reportsDispatchTest = init.then(apply(scenarios[9], true, "quint", "failure")).expect(lastDownstreamNet and lastReport)
+  run isolatesPrTest = init.then(apply(scenarios[4], true, "quint", "failure")).expect(not(lastDownstreamNet) and not(lastReport))
+
+  run retryTest = init.then(replay).then(replay).then(replay).then(replay).then(replay)
+    .expect(delivery.receipts == 1 and delivery.latest == "queued")
 
   val safe = and {
+    index > 0 implies (delivery.launches == 1 and delivery.url == "17"),
+    index == 2 implies delivery.phase == "handoffFailed",
+    index == 3 implies delivery.phase == "retry",
+    index >= 4 implies (delivery.first == "failure" and delivery.latest == "queued" and not(delivery.callback)),
+    delivery.receipts == (if (index >= 5) 1 else 0),
     lastDownstreamNet == (lastEvent == "schedule" or lastEvent == "workflow_dispatch"),
-    lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain and lastTrusted
+    lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain and Set("quint", "ci").contains(lastSource)
       and Set("failure", "cancelled").contains(lastConclusion)),
     lastEvent == "merge_group" implies (not(lastCiQuintRuns) and not(lastQvRuns) and not(lastScheduleFull)),
     lastEvent == "merge_group" implies (not(lastDownstreamRecord) and not(lastDownstreamNet) and not(lastDownstreamReadiness)),

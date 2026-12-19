@@ -247,15 +247,28 @@ fn repo_root() -> PathBuf {
 const URL: &str = "https://github.com/o/r/actions/runs/17";
 
 fn run_metadata(state: &Value) -> Value {
-  json!({
+  let mut run = json!({
     "id": 17, "run_attempt": 1, "status": "completed", "repository": {"full_name": "o/r"},
     "head_repository": {"full_name": "o/r"}, "head_sha": "a".repeat(40),
     "head_branch": if state["main"] == true { "main" } else { "topic" },
     "event": state["event"], "conclusion": state["conclusion"],
     "path": ".github/workflows/quint-verify.yml", "display_title": "Quint Verify",
-    "actor": {"login": if state["trusted"] == true { "github-actions[bot]" } else { "human" }},
-    "triggering_actor": {"login": "github-actions[bot]"}
-  })
+    "actor": {"login": if state["source"] == "actor" { "human" } else { "github-actions[bot]" }},
+    "triggering_actor": {"login": "github-actions[bot]"},
+    "jobs": [{"name": "Quint Verify (hourly 5/7)", "conclusion": "failure"}]
+  });
+  match state["source"].as_str() {
+    | Some("ci") => {
+      run["path"] = json!(".github/workflows/ci.yml");
+      run["display_title"] = json!(format!("CI hourly {}", "a".repeat(40)));
+    },
+    | Some("trigger") => run["triggering_actor"]["login"] = json!("human"),
+    | Some("title") => run["display_title"] = json!("other"),
+    | Some("full") => run["jobs"] = json!([{"name":"Quint Full specs"}]),
+    | Some("other") => run["path"] = json!(".github/workflows/lean-verify.yml"),
+    | _ => {},
+  }
+  run
 }
 
 fn net_cli(url: &str, metadata: &Value) -> Output {
@@ -291,7 +304,7 @@ fn reports(metadata: &Value) -> bool {
 fn only_the_bound_hourly_attempt_can_publish() {
   let identify = cli().args(["quint-net", "identify", URL]).env("GITHUB_REPOSITORY", "o/r").output().unwrap();
   assert_eq!(identify.stdout, b"id=17\n");
-  let mut ci = run_metadata(&json!({"main":true,"trusted":true,"event":"workflow_dispatch","conclusion":"failure"}));
+  let mut ci = run_metadata(&json!({"main":true,"source":"quint","event":"workflow_dispatch","conclusion":"failure"}));
   ci["path"] = json!(".github/workflows/ci.yml");
   ci["display_title"] = json!(format!("CI hourly {}", "a".repeat(40)));
   assert!(reports(&ci));
@@ -328,7 +341,7 @@ fn only_the_bound_hourly_attempt_can_publish() {
 fn hourly_attempt_one_survives_a_successful_rerun() {
   let url = "https://github.com/fraktor-io/fraktor-rs/actions/runs/50464159793";
   let sha = "cfa21ae141d4430f4d90261f269ddd59f3691fa5";
-  let mut run = run_metadata(&json!({"main":true,"trusted":true,"event":"workflow_dispatch","conclusion":"failure"}));
+  let mut run = run_metadata(&json!({"main":true,"source":"quint","event":"workflow_dispatch","conclusion":"failure"}));
   run["id"] = json!(50464159793_u64);
   run["head_sha"] = json!(sha);
   run["repository"] = json!({"full_name":"fraktor-io/fraktor-rs"});
@@ -343,9 +356,94 @@ fn hourly_attempt_one_survives_a_successful_rerun() {
   assert!(String::from_utf8_lossy(&later.stderr).contains("completed first attempt"));
 }
 
+#[cfg(unix)]
+fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
+  use std::os::unix::fs::symlink;
+
+  let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap();
+  let jobs = &workflow["jobs"];
+  let phases = states.iter().map(|s| &s["delivery"]).take(5).collect::<Vec<_>>();
+  let dir = tempfile::tempdir().unwrap();
+  let gh = dir.path().join("gh");
+  for kind in ["quint", "ci"] {
+    let notify = &jobs[format!("notify-{kind}")];
+    let steps = notify["steps"].as_array().ok_or("missing notification")?;
+    if notify["needs"] != "dispatch" || steps.len() != 1 || mutant == "drop" {
+      return Err("missing notification");
+    }
+    let step = &steps[0];
+    if step["env"]["RUN_URL"] != format!("${{{{ needs.dispatch.outputs.{kind} }}}}")
+      || jobs["dispatch"]["outputs"][kind] != format!("${{{{ steps.{kind}.outputs.{kind} }}}}")
+    {
+      return Err("wrong output");
+    }
+    let mut launches = 0;
+    for phase in &phases {
+      match phase["phase"].as_str().unwrap() {
+        | "launch" => launches += 1,
+        | "handoffFailed" | "retry" => {
+          let retry = phase["phase"] == "retry";
+          let url = if retry && mutant == "replace" { "https://github.com/o/r/actions/runs/18" } else { URL };
+          symlink(if retry { "/bin/echo" } else { "/usr/bin/false" }, &gh).unwrap();
+          let out = Command::new("/bin/bash")
+            .env_clear()
+            .env("PATH", dir.path())
+            .env("RUN_URL", url)
+            .args(["-ec", step["run"].as_str().unwrap()])
+            .output()
+            .unwrap();
+          fs::remove_file(&gh).unwrap();
+          if out.status.success() != retry {
+            return Err("retry status");
+          }
+          if retry && out.stdout != format!("workflow run quint-net.yml --ref main -f run_url={URL}\n").as_bytes() {
+            return Err("original URL");
+          }
+          if retry && mutant == "relaunch" {
+            launches += 1;
+          }
+        },
+        | "poll" | "reported" => {},
+        | other => panic!("unexpected handoff phase {other}"),
+      }
+      if phase["launches"]["#bigint"].as_str().and_then(|n| n.parse::<u32>().ok()) != Some(launches)
+        || phase["url"] != "17"
+      {
+        return Err("launch count");
+      }
+    }
+  }
+  let run = dir.path().join("repos/o/r/actions/runs/17");
+  fs::create_dir_all(run.join("attempts")).unwrap();
+  fs::write(dir.path().join("api"), "").unwrap();
+  symlink("/bin/cat", gh).unwrap();
+  let poll = phases[3];
+  let first = run_metadata(&json!({"source":"ci","main":true,"event":"workflow_dispatch","conclusion":poll["first"]}));
+  let mut latest = first.clone();
+  latest["run_attempt"] = json!(2);
+  latest["status"] = poll["latest"].clone();
+  latest["conclusion"] = Value::Null;
+  fs::write(run.join("attempts/1"), if mutant == "latest" { latest } else { first }.to_string()).unwrap();
+  let out = cli()
+    .current_dir(dir.path())
+    .env("PATH", dir.path())
+    .env("GITHUB_REPOSITORY", "o/r")
+    .args(["quint-net", "watch", URL])
+    .output()
+    .unwrap();
+  if !out.status.success()
+    || out.stdout != format!("id=17\nreport=true\nsha={}\n", "a".repeat(40)).as_bytes()
+    || phases[4]["receipts"]["#bigint"] != "1"
+    || phases[4]["callback"] != false
+  {
+    return Err("attempt one report");
+  }
+  Ok(())
+}
+
 fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
-  assert_eq!(states.len(), 15);
+  assert_eq!(states.len(), 20);
   for (i, (expected, s)) in states.iter().zip(SCENARIOS.iter().chain(std::iter::repeat(&SCENARIOS[9]))).enumerate() {
     assert_eq!(expected["event"], s.0, "event at step {i}");
     let ev = match mutation {
@@ -391,12 +489,27 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
 
 #[test]
 fn merge_group_gate_replays() {
+  #[cfg(unix)]
+  assert_eq!(
+    retry_delivery(&serde_json::from_str::<Vec<Value>>(include_str!("merge_group_gate.json")).unwrap(), ""),
+    Ok(())
+  );
   assert_eq!(replay(None), Ok(()));
   assert_eq!(run_cli(&["merge-group-gate", "audit-workflows", repo_root().to_str().unwrap()]), "ok");
 }
 
 #[test]
 fn rejects_merge_group_gate_mutants() {
+  #[cfg(unix)]
+  for (mutant, reason) in [
+    ("drop", "missing notification"),
+    ("replace", "original URL"),
+    ("relaunch", "launch count"),
+    ("latest", "attempt one report"),
+  ] {
+    let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
+    assert_eq!(retry_delivery(&states, mutant), Err(reason), "wrong divergence for {mutant}");
+  }
   for (index, mutant) in [
     (0, "force_pr_event"),
     (4, "skip_pr_quint"),

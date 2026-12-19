@@ -462,17 +462,19 @@ pub const HEAVY_DECIDE: &[(&str, &str)] = &[
   ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Decide whether the hourly heavy run is due", "f834cf050e8ce2d05f6812d5432c438ce20616febd78c4537854062168474423"),
 ];
-/// The steps of heavy-dispatch.yml's `dispatch` job, the only holder of `actions: write` (#1349). It
-/// dispatches ci.yml last: `xtask heavy-due` reads ci.yml's run, so a dispatch that fails earlier is retried.
+/// Launch the three checks before retryable notifications. CI acceptance drives settle.
 pub const HEAVY_DISPATCH: &[(&str, &str)] = &[
   ("Start Lean Verify", "36744cb1e2168395d58e34b41789a96535358d9629c5b3908402f4aa5de9396f"),
-  ("Start Quint Verify", "87f8660539b31de1e931f69ea97137c815ac78fbc472e77d914a0a882988a162"),
+  ("Start Quint Verify", "a9c52e8114e5b9d01d41734b6a8afda1c1a1d12a5c00dea44635b78ad2e6d7f5"),
   ("Start hourly CI", "9ef8a6f60fedaa38d66f2c8fc6bc375c2dd7fd8fb1082809afdb9ba2e6057d5f"),
-  ("Watch Quint Verify", "e437310e93b34e685c8504e4a1870787cef39c51c2029ba6fca945ee4efac8ac"),
-  ("Watch CI", "43ed6d4bcc48ab2fbbb815339c7de9b1af52921ceb32c5e09d43fc326248dda0"),
 ];
-/// Both entry points, the read-only wait and the two serialized reporters.
-pub const QUINT_NET: &str = "0a8d4abb21d2196829e91e7ba6d5fbc955c3064f234fda1a48f5c395e21793ee";
+/// Each handoff has its own retry boundary and the original dispatch output.
+pub const HEAVY_NOTIFY: [&str; 2] = [
+  "f74b8b71443b53365b88e7f24b8f99c3c732ebe8583eab412de8f75d1b8f4907",
+  "cdb51c1386d9e6d02e4be40dc224660e90a9fe772f6ad12e414eb70cb6450cc3",
+];
+/// All three publishers share a single queue.
+pub const QUINT_NET: &str = "13baf1ed7a71ded3983f47cab7d40e913e2c310f38a62ff98c3660ddf9d70547";
 /// The steps of heavy-dispatch.yml's `settle` job, which holds the group until the dispatched run is listed (#1349).
 pub const HEAVY_SETTLE: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),

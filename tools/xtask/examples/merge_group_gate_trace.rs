@@ -16,7 +16,7 @@ fn main() {
       "specs/merge_group_gate.qnt",
       "--step=replay",
       "--invariant=safe",
-      "--max-steps=15",
+      "--max-steps=20",
       "--max-samples=1",
       "--seed=1",
       "--verbosity=0",
@@ -37,7 +37,8 @@ fn main() {
       json!({
         "event": s["lastEvent"],
         "main": s["lastMain"],
-        "trusted": s["lastTrusted"],
+        "source": s["lastSource"],
+        "delivery": s["delivery"],
         "conclusion": s["lastConclusion"],
         "report": s["lastReport"],
         "ci_quint_runs": s["lastCiQuintRuns"],
@@ -52,7 +53,7 @@ fn main() {
       })
     })
     .collect();
-  assert_eq!(states.len(), 15);
+  assert_eq!(states.len(), 20);
   let text = format!("{}\n", serde_json::to_string(&states).unwrap());
   let dest = root.join("tests/merge_group_gate.json");
   if env::args().nth(1).as_deref() == Some("--check") {
