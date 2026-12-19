@@ -79,6 +79,39 @@ const C06_NEW: &str = r#"  for (_name, steps) in runs {
     let _ = actual;
   }"#;
 
+const CONSTANT_ASSERT_NEW: &str = r#"  for (_name, steps) in runs {
+    let actual = observe(&steps);
+    let _ = actual;
+  }
+  assert_eq!(1, 1);"#;
+
+const DISCARDED_ERROR_NEW: &str = r#"  for (name, steps) in runs {
+    let actual = observe(&steps);
+    if steps.len() != actual.len() {
+      let _ = Err(format!("{name}: expected {} frames, got {}", steps.len(), actual.len()));
+    }
+    for (index, (expected, observed)) in steps.iter().zip(actual).enumerate() {
+      let fields = serde_json::to_value(expected).unwrap();
+      let actual = serde_json::to_value(observed).unwrap();
+      for (field, want) in fields.as_object().unwrap() {
+        let got = &actual[field];
+        if want != got {
+          let _ = Err(format!("{name} step {index} {}.{field}: expected {want}, got {got}", expected.action));
+        }
+      }
+    }
+  }"#;
+
+const UNCALLED_CLOSURE_NEW: &str = r#"#[test]
+fn synchronous_driver_replays_all_runs() {
+  let traces = include_str!("persistence_port_future_traces.json");
+  let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
+  assert_eq!(runs.len(), 5);
+  let _uncalled = || {
+    replay(traces);
+  };
+}"#;
+
 const C08_OLD: &str = r#"#[test]
 fn synchronous_driver_rejects_broken_traces() {
   assert_eq!(
@@ -199,6 +232,30 @@ fn rejects_c06_discarding_observed_frames() {
   assert!(!ok);
   assert!(stderr.contains("[REPLAY_COMPARISON_MISSING] mbt-replays/persistence-port-future.json"), "{stderr}");
   assert!(stderr.contains("comparator `replay`"), "{stderr}");
+}
+
+#[test]
+fn rejects_constant_assertion_in_comparator() {
+  let (ok, stderr) = run(&mutated(PERSISTENCE_SOURCE, C06_OLD, CONSTANT_ASSERT_NEW), QUINT_SHARDS_SOURCE, &[]);
+  assert!(!ok, "{stderr}");
+  assert!(stderr.contains("[REPLAY_COMPARISON_MISSING] mbt-replays/persistence-port-future.json"), "{stderr}");
+  assert!(stderr.contains("comparator `replay`"), "{stderr}");
+}
+
+#[test]
+fn rejects_discarded_error_in_comparator() {
+  let (ok, stderr) = run(&mutated(PERSISTENCE_SOURCE, C06_OLD, DISCARDED_ERROR_NEW), QUINT_SHARDS_SOURCE, &[]);
+  assert!(!ok, "{stderr}");
+  assert!(stderr.contains("[REPLAY_COMPARISON_MISSING] mbt-replays/persistence-port-future.json"), "{stderr}");
+  assert!(stderr.contains("comparator `replay`"), "{stderr}");
+}
+
+#[test]
+fn rejects_uncalled_closure_claiming_reachability() {
+  let (ok, stderr) = run(&mutated(PERSISTENCE_SOURCE, C05_OLD, UNCALLED_CLOSURE_NEW), QUINT_SHARDS_SOURCE, &[]);
+  assert!(!ok, "{stderr}");
+  assert!(stderr.contains("[REPLAY_OPERATION_NOT_REACHED] mbt-replays/persistence-port-future.json"), "{stderr}");
+  assert!(stderr.contains("[REPLAY_COMPARATOR_NOT_REACHED] mbt-replays/persistence-port-future.json"), "{stderr}");
 }
 
 #[test]

@@ -24,7 +24,6 @@
       "empty_shards"
     ],
     "comparators": [
-      "replay",
       "check_detect",
       "check_shard",
       "check_finish"

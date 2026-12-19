@@ -256,11 +256,16 @@ impl Visit<'_> for Calls<'_> {
     visit::visit_expr_method_call(self, call);
   }
 
+  fn visit_expr_closure(&mut self, _: &syn::ExprClosure) {}
+
   fn visit_macro(&mut self, mac: &Macro) {
-    for expression in macro_arguments(mac) {
-      self.visit_expr(&expression);
+    if let Some(arguments) = parse_macro_arguments(mac) {
+      for expression in arguments {
+        self.visit_expr(&expression);
+      }
+    } else {
+      token_calls(mac.tokens.clone(), self.0);
     }
-    token_calls(mac.tokens.clone(), self.0);
   }
 }
 
@@ -280,11 +285,15 @@ fn token_calls(tokens: proc_macro2::TokenStream, calls: &mut BTreeSet<String>) {
   }
 }
 
-fn macro_arguments(mac: &Macro) -> Vec<Expr> {
+fn parse_macro_arguments(mac: &Macro) -> Option<Vec<Expr>> {
   Punctuated::<Expr, Token![,]>::parse_terminated
     .parse2(mac.tokens.clone())
     .map(|arguments| arguments.into_iter().collect())
-    .unwrap_or_default()
+    .ok()
+}
+
+fn macro_arguments(mac: &Macro) -> Vec<Expr> {
+  parse_macro_arguments(mac).unwrap_or_default()
 }
 
 fn has_guarded_comparison(block: &Block) -> bool {
@@ -314,11 +323,17 @@ impl Visit<'_> for Guards {
     visit::visit_expr_while(self, expression);
   }
 
+  fn visit_expr_closure(&mut self, _: &syn::ExprClosure) {}
+
   fn visit_macro(&mut self, mac: &Macro) {
     let name = mac.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
     let arguments = macro_arguments(mac);
     match name.as_str() {
-      | "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => self.found = true,
+      | "assert_eq" | "assert_ne" | "debug_assert_eq" | "debug_assert_ne" => {
+        if arguments.len() >= 2 && !(constant(&arguments[0]) && constant(&arguments[1])) {
+          self.found = true;
+        }
+      },
       | "assert" | "debug_assert" => {
         if arguments.first().is_some_and(has_comparison) {
           self.found = true;
@@ -326,6 +341,21 @@ impl Visit<'_> for Guards {
       },
       | _ => {},
     }
+  }
+}
+
+/// A compile-time constant expression, including literal arithmetic and tuples of constants.
+fn constant(expression: &Expr) -> bool {
+  match expression {
+    | Expr::Paren(inner) => constant(&inner.expr),
+    | Expr::Group(inner) => constant(&inner.expr),
+    | Expr::Reference(inner) => constant(&inner.expr),
+    | Expr::Lit(_) => true,
+    | Expr::Unary(unary) => constant(&unary.expr),
+    | Expr::Binary(binary) => constant(&binary.left) && constant(&binary.right),
+    | Expr::Tuple(tuple) => tuple.elems.iter().all(constant),
+    | Expr::Array(array) => array.elems.iter().all(constant),
+    | _ => false,
   }
 }
 
@@ -394,15 +424,6 @@ impl Visit<'_> for Divergence {
     }
   }
 
-  fn visit_expr_call(&mut self, call: &syn::ExprCall) {
-    if let Expr::Path(path) = &*call.func {
-      if path.path.segments.last().is_some_and(|segment| segment.ident == "Err") {
-        self.found = true;
-      }
-    }
-    visit::visit_expr_call(self, call);
-  }
-
   fn visit_macro(&mut self, mac: &Macro) {
     let name = mac.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
     if matches!(
@@ -432,7 +453,8 @@ impl Visit<'_> for ContainsErr {
 }
 
 fn asserts_concrete_divergence(functions: &[(String, &Block)], contract: &Contract) -> bool {
-  let names: BTreeSet<&str> = contract.operations.iter().chain(&contract.comparators).map(String::as_str).collect();
+  let mut names: BTreeSet<&str> = contract.operations.iter().chain(&contract.comparators).map(String::as_str).collect();
+  names.extend(functions.iter().map(|(name, _)| name.as_str()));
   let mut derived = BTreeSet::new();
   for (_, block) in functions {
     let mut bindings = Bindings { names: &names, derived: &mut derived };
@@ -497,6 +519,8 @@ struct Divergences<'a> {
 }
 
 impl Visit<'_> for Divergences<'_> {
+  fn visit_expr_closure(&mut self, _: &syn::ExprClosure) {}
+
   fn visit_macro(&mut self, mac: &Macro) {
     let name = mac.path.segments.last().map(|segment| segment.ident.to_string()).unwrap_or_default();
     let arguments = macro_arguments(mac);
