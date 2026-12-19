@@ -79,4 +79,9 @@ theorem violation_clean_iff (baseline_holds invariant_ok term_ok traces_agree : 
   cases baseline_holds <;> cases invariant_ok <;> cases term_ok <;>
     cases traces_agree <;> simp [violation_clean]
 
+theorem role_carried_iff (negative fixed counterexamples : Bool) :
+    role_carried negative fixed counterexamples = ok true ↔
+      (negative = true ∧ counterexamples = true) ∨ (negative = false ∧ fixed = true) := by
+  cases negative <;> cases fixed <;> cases counterexamples <;> simp [role_carried]
+
 end quint_fixtures_domain

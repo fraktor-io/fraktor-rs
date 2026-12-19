@@ -74,9 +74,11 @@ struct Edit {
 }
 
 struct Output {
-  path:   String,
-  source: String,
-  runs:   Vec<(String, Vec<String>)>,
+  path:                    String,
+  source:                  String,
+  runs:                    Vec<(String, Vec<String>)>,
+  carries_fixed:           bool,
+  carries_counterexamples: bool,
 }
 
 struct ViolationCheck {

@@ -401,6 +401,15 @@ fn reject_malformed_registration_and_shards() {
   let out = Command::new(cli()).current_dir(root).args(["quint-fixtures", "--inspect"]).output().unwrap();
   assert_eq!(out.status.code(), Some(2), "mixed fixture keys");
   assert!(String::from_utf8_lossy(&out.stderr).contains("invalid fixture list"));
+  write(
+    root,
+    "mbt-replays/flip.json",
+    json!({"generator":GENERATOR,"role":"positive","spec":"sample.qnt","fixture":"one_flip_traces.json"}),
+  );
+  let out = Command::new(cli()).current_dir(root).args(["quint-fixtures", "--inspect"]).output().unwrap();
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(2), "mutant output registered as positive: {stderr}");
+  assert!(stderr.contains("wrong registration for one_flip_traces.json in mbt-replays/flip.json"), "{stderr}");
 }
 
 fn violation_fixture() -> Value {

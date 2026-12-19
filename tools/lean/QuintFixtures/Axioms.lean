@@ -17,3 +17,4 @@ import QuintFixtures
 #print axioms quint_fixtures_domain.violation_action_ok_iff
 #print axioms quint_fixtures_domain.violation_traces_agree_iff
 #print axioms quint_fixtures_domain.violation_clean_iff
+#print axioms quint_fixtures_domain.role_carried_iff

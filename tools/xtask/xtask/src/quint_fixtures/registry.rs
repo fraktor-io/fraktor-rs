@@ -34,13 +34,13 @@ fn safe_stem<'a>(path: &'a str, suffix: &str) -> Result<&'a str> {
   path.strip_suffix(suffix).ok_or_else(|| format!("expected {suffix}: {path}").into())
 }
 
-fn output(path: String, source: String, runs: &[String]) -> Result<Output> {
+fn output(path: String, source: String, runs: &[String], positive: bool) -> Result<Output> {
   identifiers(runs)?;
   let mut steps = Vec::new();
   for run in runs {
     steps.push((run.clone(), domain::actions(&source, run)?));
   }
-  Ok(Output { path, source, runs: steps })
+  Ok(Output { path, source, runs: steps, carries_fixed: positive, carries_counterexamples: !positive })
 }
 
 fn violates(name: &str, value: &Value) -> Result<(String, String)> {
@@ -67,7 +67,7 @@ fn plan(fixture: Fixture) -> Result<Plan> {
   }
   let source = fs::read_to_string(&fixture.spec).map_err(|e| format!("{}: {e}", fixture.spec))?;
   let base = safe_stem(&fixture.out, "_traces.json")?;
-  let mut outputs = vec![output(fixture.out.clone(), source.clone(), &fixture.runs)?];
+  let mut outputs = vec![output(fixture.out.clone(), source.clone(), &fixture.runs, true)?];
   let mut violations = Vec::new();
   for mutant in &fixture.mutants {
     identifiers(std::slice::from_ref(&mutant.name))?;
@@ -81,7 +81,7 @@ fn plan(fixture: Fixture) -> Result<Plan> {
     }
     let path = format!("{base}_{}_traces.json", mutant.name);
     safe_stem(&path, "_traces.json")?;
-    outputs.push(output(path, domain::without_expects(&edited)?, &mutant.runs)?);
+    outputs.push(output(path, domain::without_expects(&edited)?, &mutant.runs, false)?);
   }
   Ok(Plan { fixture, source, outputs, violations })
 }
@@ -107,9 +107,8 @@ fn files(directory: &str) -> Result<Vec<PathBuf>> {
 fn registrations(plans: &BTreeMap<String, Plan>) -> Result<()> {
   let mut owners = BTreeMap::new();
   for plan in plans.values() {
-    for (index, output) in plan.outputs.iter().enumerate() {
-      let role = if index == 0 { "positive" } else { "negative" };
-      if owners.insert(output.path.as_str(), (&plan.fixture.spec, role)).is_some() {
+    for output in &plan.outputs {
+      if owners.insert(output.path.as_str(), (&plan.fixture.spec, output)).is_some() {
         return Err(format!("duplicate output {}", output.path).into());
       }
     }
@@ -130,8 +129,12 @@ fn registrations(plans: &BTreeMap<String, Plan>) -> Result<()> {
     let mut unique = BTreeSet::new();
     for p in paths {
       let file = p.as_str().ok_or("invalid registered path")?;
-      let Some((spec, role)) = owners.get(file) else { return Err(format!("no producer for {file}").into()) };
-      if !unique.insert(file) || !domain::bound(entry["spec"] == **spec, entry["role"] == *role, ours) {
+      let Some((spec, output)) = owners.get(file) else { return Err(format!("no producer for {file}").into()) };
+      let role = entry["role"].as_str().filter(|role| ["positive", "negative"].contains(role));
+      let carried = role.is_some_and(|role| {
+        domain::role_carried(role == "negative", output.carries_fixed, output.carries_counterexamples)
+      });
+      if !unique.insert(file) || !domain::bound(entry["spec"] == **spec, carried, ours) {
         return Err(format!("wrong registration for {file} in {}", path.display()).into());
       }
       seen.insert(file.to_owned());

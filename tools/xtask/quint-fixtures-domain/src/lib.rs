@@ -231,3 +231,13 @@ pub fn violation_traces_agree(both_fail: bool, same_trace: bool) -> bool {
 pub fn violation_clean(baseline_holds: bool, invariant_ok: bool, term_ok: bool, traces_agree: bool) -> bool {
   baseline_holds && invariant_ok && term_ok && traces_agree
 }
+
+/// A registration's role names content the output carries: a positive role the fixed
+/// run, a negative role the counterexamples.
+pub fn role_carried(negative: bool, carries_fixed: bool, carries_counterexamples: bool) -> bool {
+  if negative {
+    carries_counterexamples
+  } else {
+    carries_fixed
+  }
+}
