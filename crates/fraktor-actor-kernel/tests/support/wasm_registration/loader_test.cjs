@@ -64,7 +64,7 @@ function run(instance, expected) {
   }
 }
 
-for (const name of ["good", "reverse", "split"]) run(instantiate(fixture(name)), [1, 2, 3, 4]);
+for (const name of ["good", "reverse", "split"]) run(instantiate(fixture(name)), [1, 2, 3]);
 refuse({ ...fixture("good"), approval: undefined }, /missing input/);
 refuse({ ...fixture("good"), inventory: undefined }, /missing input/);
 refuse(fixture("good", inventory, { target: "wasm32-wasi" }), /target/);
