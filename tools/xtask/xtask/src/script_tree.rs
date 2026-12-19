@@ -3,7 +3,7 @@ use std::{
   collections::{BTreeMap, HashMap, HashSet},
   env,
   io::{self, BufRead, BufReader, Error, Read, Write},
-  process::{ChildStdin, ChildStdout, Command, Stdio},
+  process::{Child, ChildStdin, ChildStdout, Command, Stdio},
 };
 
 use xtask_domain::script_source::FileMode;
@@ -20,8 +20,9 @@ pub(super) struct Entry {
 }
 
 pub(super) struct Snapshot {
-  pub(super) tree:    String,
-  pub(super) entries: BTreeMap<String, Entry>,
+  pub(super) tree:             String,
+  pub(super) entries:          BTreeMap<String, Entry>,
+  pub(super) missing_subtrees: BTreeMap<String, String>,
 }
 
 // A missing response has no payload. Other frame errors leave the stream unusable.
@@ -93,9 +94,18 @@ impl Objects {
   pub(super) fn snapshot(&mut self, commit: &str) -> io::Result<Snapshot> {
     let root = self.root(commit)?;
     let mut entries = BTreeMap::new();
+    let mut missing_subtrees = BTreeMap::new();
     let mut pending = vec![(String::new(), root.clone())];
     while let Some((prefix, tree)) = pending.pop() {
-      let bytes = self.required(&tree, "tree")?;
+      let bytes = if prefix.is_empty() {
+        self.required(&tree, "tree")?
+      } else {
+        let Some(bytes) = self.get(&tree, "tree")? else {
+          missing_subtrees.insert(prefix.trim_end_matches('/').to_owned(), tree);
+          continue;
+        };
+        bytes
+      };
       let mut rest = bytes.as_slice();
       let mut names = HashSet::new();
       while !rest.is_empty() {
@@ -121,7 +131,7 @@ impl Objects {
         entries.insert(path, Entry { mode, id, available });
       }
     }
-    Ok(Snapshot { tree: root, entries })
+    Ok(Snapshot { tree: root, entries, missing_subtrees })
   }
 }
 
@@ -166,10 +176,16 @@ pub(super) fn head() -> io::Result<String> {
 
 pub(super) fn read<T>(read: impl FnOnce(&mut Objects) -> io::Result<T>) -> io::Result<T> {
   let mut child = git().args(["cat-file", "--batch"]).stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()?;
-  let result = (|| {
+  read_batch(&mut child, read)
+}
+
+fn read_batch<T>(child: &mut Child, read: impl FnOnce(&mut Objects) -> io::Result<T>) -> io::Result<T> {
+  let request = child.stdin.take();
+  let response = child.stdout.take();
+  let result = (move || {
     let mut objects = Objects {
-      request:   child.stdin.take().unwrap(),
-      response:  BufReader::new(child.stdout.take().unwrap()),
+      request:   request.ok_or_else(|| Error::other("git cat-file stdin unavailable"))?,
+      response:  BufReader::new(response.ok_or_else(|| Error::other("git cat-file stdout unavailable"))?),
       available: HashMap::new(),
     };
     let result = read(&mut objects)?;
@@ -179,8 +195,12 @@ pub(super) fn read<T>(read: impl FnOnce(&mut Objects) -> io::Result<T>) -> io::R
     }
     Ok(result)
   })();
-  let status = child.wait()?;
+  if result.is_err() {
+    let _termination = child.kill();
+  }
+  let status = child.wait();
   let result = result?;
+  let status = status?;
   if !status.success() {
     return Err(Error::other(format!("git cat-file {status}")));
   }

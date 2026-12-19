@@ -34,8 +34,11 @@ fn write_snapshot(commit: &str, mut stdout: impl Write, mut stderr: impl Write) 
   let snapshot = script_tree::read(|git| git.snapshot(commit))?;
   writeln!(stdout, "Non-xtask report scope: regular Python .py files in repository CI and tooling")?;
   writeln!(stdout, "Snapshot: commit={commit} tree={}", snapshot.tree)?;
+  let mut complete = snapshot.missing_subtrees.is_empty();
+  for (path, id) in snapshot.missing_subtrees {
+    writeln!(stderr, "error: non-xtask analysis: {}: tree object unavailable ({id})", path.escape_debug())?;
+  }
   let mut warnings = 0;
-  let mut complete = true;
   for (path, entry) in snapshot.entries {
     if !entry.available {
       complete = false;

@@ -21,6 +21,7 @@ use xtask_domain::script_report::{exit_code, outcome};
 enum Fault {
   MissingWarning,
   MissingAnalysisFailure,
+  DroppedSibling,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq)]
@@ -77,6 +78,24 @@ fn commit(root: &Path) {
   git(root, &["commit", "-qm", "Update lint fixture"]);
 }
 
+fn remove_object(root: &Path, revision: &str) -> String {
+  let id = git(root, &["rev-parse", revision]);
+  fs::remove_file(root.join(".git/objects").join(&id[..2]).join(&id[2..])).unwrap();
+  id
+}
+
+fn missing_tree_fixture(root: &Path, revision: &str, keep_sibling: bool) -> String {
+  git(root, &["init", "-q", "--template=", "--object-format=sha1"]);
+  fs::create_dir(root.join("tools")).unwrap();
+  fs::write(root.join("tools/helper.PY"), "def helper():\n    return 2\n").unwrap();
+  if keep_sibling {
+    fs::create_dir(root.join("scripts")).unwrap();
+    fs::write(root.join("scripts/legacy.py"), "def value():\n    return 1\n").unwrap();
+  }
+  commit(root);
+  remove_object(root, revision)
+}
+
 impl Replay {
   fn prepare_snapshot(&self, action: &str) -> String {
     let root = self.repository.path();
@@ -104,8 +123,7 @@ impl Replay {
       | "partial" => {
         fs::write(root.join("tools/another.py"), "def another():\n    return 3\n").unwrap();
         commit(root);
-        let blob = git(root, &["rev-parse", "HEAD:tools/another.py"]);
-        fs::remove_file(root.join(".git/objects").join(&blob[..2]).join(&blob[2..])).unwrap();
+        remove_object(root, "HEAD:tools/another.py");
       },
       | "damaged" => return "ffffffffffffffffffffffffffffffffffffffff".to_owned(),
       | "clean" if root.join("tools/helper.PY").is_file() => {
@@ -121,14 +139,30 @@ impl Replay {
   }
 
   fn observe(&mut self, action: &str) {
-    let commit = self.prepare_snapshot(action);
+    let missing_tree = match action {
+      | "missingSubtree" => Some("HEAD:tools"),
+      | "missingRoot" => Some("HEAD^{tree}"),
+      | _ => None,
+    };
+    let fixture = missing_tree.map(|revision| {
+      let repository = tempdir().unwrap();
+      let id = missing_tree_fixture(repository.path(), revision, self.fault != Some(Fault::DroppedSibling));
+      (repository, id)
+    });
+    let (root, commit) = match &fixture {
+      | Some((repository, _)) => (repository.path(), git(repository.path(), &["rev-parse", "HEAD"])),
+      | None => (self.repository.path(), self.prepare_snapshot(action)),
+    };
     let output = Command::new(cli())
       .args(["non-xtask-report", "--commit", &commit])
-      .current_dir(self.repository.path())
+      .current_dir(root)
       .output()
       .expect("run the xtask report command");
     let stdout = String::from_utf8(output.stdout).unwrap();
     let stderr = String::from_utf8(output.stderr).unwrap();
+    if let Some((_, id)) = &fixture {
+      assert!(stderr.contains(id), "{action}: missing Git object {id} must appear in stderr: {stderr}");
+    }
     let warnings: Vec<_> =
       stdout.lines().filter_map(|line| line.strip_prefix("warning: ").map(str::to_owned)).collect();
     let error = stderr.trim_end().strip_prefix("error: non-xtask analysis: ").unwrap_or(stderr.trim_end());
@@ -167,7 +201,7 @@ fn replay(fault: Option<Fault>) -> (Result<()>, Rc<RefCell<Vec<Observation>>>) {
       init:        None,
       step:        None,
       max_samples: Some(1),
-      max_steps:   Some(6),
+      max_steps:   Some(8),
       seed:        "0x1637".into(),
     },
   });
@@ -179,7 +213,7 @@ fn replays_recurring_reports() {
   let (result, observations) = replay(None);
   result.unwrap();
   let observations = observations.borrow();
-  assert_eq!(observations.len(), 7, "every report action runs the real command");
+  assert_eq!(observations.len(), 9, "every report action runs the real command");
   assert_eq!(observations[0].stdout, observations[1].stdout, "unchanged report output");
   assert_eq!(observations[0].stderr, observations[1].stderr, "unchanged report errors");
   let stdout = &observations[0].stdout;
@@ -188,10 +222,13 @@ fn replays_recurring_reports() {
     assert!(stdout.contains(guidance), "init report omitted migration guidance {guidance}: {stdout}");
   }
   assert!(stdout.lines().any(|line| line == "Non-xtask CI and tooling warnings: 2"), "init count: {stdout}");
+  let subtree = &observations[4];
+  assert!(subtree.stdout.contains("Snapshot: commit="), "missingSubtree: partial snapshot header: {}", subtree.stdout);
+  assert!(observations[5].stdout.is_empty(), "missingRoot: no snapshot to report: {}", observations[5].stdout);
   assert!(
-    observations[4].stderr.contains("ffffffffffffffffffffffffffffffffffffffff"),
+    observations[6].stderr.contains("ffffffffffffffffffffffffffffffffffffffff"),
     "damaged commit: {}",
-    observations[4].stderr
+    observations[6].stderr
   );
 }
 
@@ -220,4 +257,18 @@ fn rejects_missing_analysis_failure() {
   assert_eq!(view.status, 0, "step 3 partial lost the exit 2 for unavailable tools/another.py");
   assert_eq!(view.error, "", "step 3 partial lost the unavailable tools/another.py diagnostic");
   assert_eq!(view.warnings, ["tools/helper.PY:1: Python source"], "step 3 partial warning still printed");
+}
+
+#[test]
+fn rejects_dropped_sibling_warning_for_missing_subtree() {
+  let (result, observations) = replay(Some(Fault::DroppedSibling));
+  let error = result.expect_err("step 4 missingSubtree must detect the missing sibling warning");
+  assert!(error.to_string().contains("State invariant failed"), "step 4 missingSubtree warnings: {error}");
+  let observations = observations.borrow();
+  assert_eq!(observations.len(), 5, "first divergence must occur at step 4 missingSubtree");
+  let view = &observations[4].view;
+  assert_eq!(view.action_name, "missingSubtree", "step 4 warning comparison action");
+  assert_eq!(view.warnings, Vec::<String>::new(), "step 4 dropped scripts/legacy.py:1");
+  assert_eq!(view.error, "tools: tree object unavailable", "step 4 diagnostic for the missing subtree");
+  assert_eq!(view.status, 2, "step 4 missingSubtree exit for the unavailable tools tree");
 }

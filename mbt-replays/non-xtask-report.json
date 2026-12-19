@@ -17,6 +17,7 @@
     "tools/xtask/xtask/src/script_tree.rs"
   ],
   "negative_controls": [
+    "non-xtask-report-dropped-sibling",
     "non-xtask-report-missing-analysis-failure",
     "non-xtask-report-missing-unchanged-warning"
   ]

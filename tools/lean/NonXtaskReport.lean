@@ -14,11 +14,14 @@ theorem clean_inventory_succeeds :
 theorem warnings_succeed :
     outcome true true = ok Outcome.Warnings ∧ exit_code Outcome.Warnings = ok 0#u8 := ⟨rfl, rfl⟩
 
+-- The model's missing-blob and missing-subtree actions retain the analysis
+-- failure even when the reader can establish warnings.
 theorem incomplete_inventory_fails (findings : Bool) :
-    (do
-      let verdict ← outcome false findings
-      exit_code verdict) = ok 2#u8 := by
-  cases findings <;> rfl
+    outcome false findings = ok Outcome.AnalysisFailed ∧
+      (do
+        let verdict ← outcome false findings
+        exit_code verdict) = ok 2#u8 := by
+  cases findings <;> exact ⟨rfl, rfl⟩
 
 theorem python_suffix_handles_case :
     script_source.python_suffix 46#u8 112#u8 121#u8 = ok true ∧
