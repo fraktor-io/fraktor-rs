@@ -45,17 +45,14 @@ carries no directory, line number, or second tag. -/
 theorem anchor_excludes_delimiters :
     anchor_byte 35#u8 = ok false ∧ anchor_byte 46#u8 = ok false ∧ anchor_byte 47#u8 = ok false ∧
       anchor_byte 58#u8 = ok false ∧ anchor_byte 64#u8 = ok false := by
-  first | exact ⟨rfl, rfl, rfl, rfl, rfl⟩ | decide | simp [anchor_byte]
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The same delimiters never begin or continue a suite or case name, so a suite reference splits
 at its one `.scala::` and carries no directory or line number. -/
 theorem name_excludes_delimiters :
     ident_continue 35#u8 = ok false ∧ ident_continue 46#u8 = ok false ∧ ident_continue 47#u8 = ok false ∧
       ident_continue 58#u8 = ok false ∧ ident_continue 64#u8 = ok false := by
-  first
-    | exact ⟨rfl, rfl, rfl, rfl, rfl⟩
-    | decide
-    | simp [ident_continue, ident_start, suite_start]
+  exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
 /-- The scenario links are total: a scenario is linked exactly when `scenarios.feature` and
 `links.yaml` both name it and its entry has Quint runs or an excluded reason. -/

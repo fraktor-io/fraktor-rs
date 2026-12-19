@@ -68,8 +68,8 @@ pub fn check_ref(form: RefForm, pinned: bool) -> RefVerdict {
 
 /// Every scenario in `scenarios.feature` has a links entry and every links entry names a scenario
 /// there. `quint` holds when the entry has `quint_runs` or a `quint_excluded_reason`.
-pub fn check_links(presence: Presence, quint: bool) -> LinkVerdict {
-  match presence {
+pub fn check_links(found_in: Presence, quint: bool) -> LinkVerdict {
+  match found_in {
     | Presence::Feature => LinkVerdict::Unlinked,
     | Presence::Links => LinkVerdict::Orphan,
     | Presence::Both if quint => LinkVerdict::Linked,
