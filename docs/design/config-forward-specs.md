@@ -19,9 +19,9 @@ Status values: `forward-draft` while the slice is open, `reviewed` after the sli
 Upstream source references take one of two forms:
 
 - `HOCON.md#<heading-anchor>@v1.4.9`, for example `HOCON.md#self-referential-substitutions@v1.4.9`.
-- `config/src/test/scala/com/typesafe/config/impl/<Suite>.scala::<case>@v1.4.9`, for example `ConfigSubstitutionTest.scala::substSelfReferenceAlongPath@v1.4.9`.
+- `<Suite>.scala::<case>@v1.4.9`, where `<Suite>` names a suite under `config/src/test/scala/com/typesafe/config/impl/`, for example `ConfigSubstitutionTest.scala::substSelfReferenceAlongPath@v1.4.9`.
 
-Line numbers are not used, because they make the reference brittle and add nothing the case name lacks.
+Line numbers and directories are not used, because they make the reference brittle and add nothing the case name lacks.
 
 ```yaml
 # specs/forward/config_resolution/links.yaml
