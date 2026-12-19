@@ -15,7 +15,9 @@ use std::{
 };
 
 use serde_json::Value;
-use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, xtask_test_run, XtaskTestTarget};
+use workflows_domain::{
+  contract::XTASK_TESTS_ELSEWHERE, counts_manifest, xtask_test_run, ManifestPlace, XtaskTestTarget,
+};
 
 fn xtask() -> &'static Path {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
@@ -48,14 +50,26 @@ fn facts(state: &Value) -> XtaskTestTarget {
   XtaskTestTarget { root: fact("root"), named: fact("named"), elsewhere: fact("elsewhere") }
 }
 
+fn place(state: &Value) -> ManifestPlace {
+  ManifestPlace { in_tests: state["tests"].as_bool().unwrap(), in_target: state["target"].as_bool().unwrap() }
+}
+
+/// The directory of the extra workspace a state places: below `target` and `tests` as the place says.
+fn extra_dir(place: ManifestPlace) -> String {
+  let target = if place.in_target { "/target" } else { "" };
+  let tests = if place.in_tests { "/tests" } else { "" };
+  format!("tools/xtask{target}{tests}/extra")
+}
+
 /// Builds a repository whose one `xtask` test target has the state's facts, runs the CLI on it and
 /// returns the verdict it printed for the target.
 ///
 /// The target is the one `XTASK_TESTS_ELSEWHERE` lists, so `elsewhere` writes that command into the
 /// fast gates script. `root` gives the root package a `[[test]]` with the target's file, and
 /// `named` adds a `cargo test -p xtask --test <target>` line to the step beside its bare `cargo
-/// test`.
-fn observe(target: XtaskTestTarget, root: &Path) -> String {
+/// test`. Beside it the state's place holds one more workspace, `extra`, that no step runs, so the CLI
+/// names its lib exactly when it counts that manifest.
+fn observe(target: XtaskTestTarget, place: ManifestPlace, root: &Path) -> (String, bool) {
   let (name, gates, command) = XTASK_TESTS_ELSEWHERE[0];
   let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
   let mut manifest = format!("[workspace]\nmembers = [\"xtask\"]\n\n{}", package("workflow-verify"));
@@ -67,6 +81,9 @@ fn observe(target: XtaskTestTarget, root: &Path) -> String {
   write(root, "tools/xtask/xtask/Cargo.toml", &package("xtask"));
   write(root, "tools/xtask/xtask/src/main.rs", "fn main() {}\n");
   write(root, &format!("tools/xtask/xtask/tests/{name}.rs"), "");
+  let extra = extra_dir(place);
+  write(root, &format!("{extra}/Cargo.toml"), &format!("{}\n[workspace]\n", package("extra")));
+  write(root, &format!("{extra}/src/lib.rs"), "");
   let manifest_path = "--manifest-path tools/xtask/Cargo.toml";
   // The bare `cargo test` runs the root package and this line the `xtask` binary, so the probed
   // target is the only one whose run depends on the state.
@@ -86,19 +103,22 @@ fn observe(target: XtaskTestTarget, root: &Path) -> String {
     .find_map(|line| line.strip_prefix(&format!("xtask\ttest\t{name}\t")))
     .unwrap_or_else(|| panic!("xtask-tests printed no verdict for {name}: {stderr}"))
     .to_owned();
+  let counted = stdout.lines().any(|line| line.starts_with("extra\tlib\textra\t"));
   let named_in_error = stderr.contains(&format!("xtask test target {name} runs in no required step"));
+  let extra_in_error = stderr.contains("extra lib target extra runs in no required step");
   assert_eq!(
-    (output.status.success(), named_in_error),
-    (verdict != "unrun", verdict == "unrun"),
-    "xtask-tests exit and error disagree with its verdict {verdict}: {stderr}"
+    (output.status.success(), named_in_error, extra_in_error),
+    (verdict != "unrun" && !counted, verdict == "unrun", counted),
+    "xtask-tests exit and error disagree with its verdict {verdict} and counted {counted}: {stderr}"
   );
-  verdict
+  (verdict, counted)
 }
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
   step:     usize,
   action:   String,
+  field:    &'static str,
   expected: String,
   actual:   String,
 }
@@ -109,15 +129,24 @@ fn replay(trace: &str) -> Result<(), Divergence> {
   for (step, state) in states.iter().enumerate() {
     let action = state["action"].as_str().unwrap();
     let expected = state["result"].as_str().unwrap();
+    let counted = state["counted"].as_bool().unwrap();
     let target = facts(&state["current"]);
+    let place = place(&state["manifest"]);
+    let diverged = |field, expected: String, actual: String| Divergence { step, action: action.into(), field, expected, actual };
     let domain = xtask_test_run(&target).code();
     if domain != expected {
-      return Err(Divergence { step, action: action.into(), expected: expected.into(), actual: domain.into() });
+      return Err(diverged("result", expected.into(), domain.into()));
+    }
+    if counts_manifest(&place) != counted {
+      return Err(diverged("counted", counted.to_string(), counts_manifest(&place).to_string()));
     }
     let root = tempfile::tempdir().unwrap();
-    let actual = observe(target, root.path());
+    let (actual, observed) = observe(target, place, root.path());
     if actual != expected {
-      return Err(Divergence { step, action: action.into(), expected: expected.into(), actual });
+      return Err(diverged("result", expected.into(), actual));
+    }
+    if observed != counted {
+      return Err(diverged("counted", counted.to_string(), observed.to_string()));
     }
   }
   Ok(())
@@ -132,7 +161,7 @@ fn replays_xtask_tests_trace() {
 fn root_ignored_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_root_ignored_traces.json")),
-    Err(Divergence { step: 1, action: "step".into(), expected: "unrun".into(), actual: "root".into() })
+    Err(Divergence { step: 1, action: "step".into(), field: "result", expected: "unrun".into(), actual: "root".into() })
   );
 }
 
@@ -140,7 +169,7 @@ fn root_ignored_diverges() {
 fn elsewhere_ignored_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_elsewhere_ignored_traces.json")),
-    Err(Divergence { step: 2, action: "step".into(), expected: "unrun".into(), actual: "elsewhere".into() })
+    Err(Divergence { step: 2, action: "step".into(), field: "result", expected: "unrun".into(), actual: "elsewhere".into() })
   );
 }
 
@@ -148,6 +177,14 @@ fn elsewhere_ignored_diverges() {
 fn unrun_accepted_diverges() {
   assert_eq!(
     replay(include_str!("data/xtask_tests_unrun_accepted_traces.json")),
-    Err(Divergence { step: 3, action: "step".into(), expected: "root".into(), actual: "unrun".into() })
+    Err(Divergence { step: 3, action: "step".into(), field: "result", expected: "root".into(), actual: "unrun".into() })
+  );
+}
+
+#[test]
+fn tests_counted_diverges() {
+  assert_eq!(
+    replay(include_str!("data/xtask_tests_tests_counted_traces.json")),
+    Err(Divergence { step: 1, action: "step".into(), field: "counted", expected: "true".into(), actual: "false".into() })
   );
 }

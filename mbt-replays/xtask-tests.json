@@ -17,6 +17,7 @@
   "negative_controls": [
     "xtask-tests-root-ignored",
     "xtask-tests-elsewhere-ignored",
+    "xtask-tests-tests-counted",
     "xtask-tests-unrun-accepted"
   ],
   "fixture": "tools/xtask/xtask/tests/data/xtask_tests_traces.json",

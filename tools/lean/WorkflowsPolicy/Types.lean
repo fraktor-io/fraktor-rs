@@ -242,4 +242,11 @@ inductive xtask_tests.XtaskTestRun where
 | Elsewhere : xtask_tests.XtaskTestRun
 | Unrun : xtask_tests.XtaskTestRun
 
+/-- [workflows_domain::xtask_tests::ManifestPlace]
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 64:0-69:1
+    Visibility: public -/
+structure xtask_tests.ManifestPlace where
+  in_tests : Bool
+  in_target : Bool
+
 end workflows_domain

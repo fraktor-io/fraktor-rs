@@ -58,3 +58,18 @@ impl XtaskTestRun {
     }
   }
 }
+
+/// Where a `Cargo.toml` found by scanning `tools/xtask` lies, by the names of the directories above it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ManifestPlace {
+  /// A directory above it is named `tests`: the manifest is an input of a test, such as a fixture.
+  pub in_tests:  bool,
+  /// A directory above it is named `target`: the manifest is a build output.
+  pub in_target: bool,
+}
+
+/// Whether the workspace of a found manifest counts: every manifest outside `tests` and `target` directories
+/// does, so a new workspace there must run in a required step.
+pub fn counts_manifest(place: &ManifestPlace) -> bool {
+  !place.in_tests && !place.in_target
+}
