@@ -29,7 +29,7 @@ use fraktor_persistence_port::{
     JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
   },
   read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
-  registry::{ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortCompletion,
 };
@@ -110,14 +110,34 @@ impl SnapshotStorePort for StubPlugins {
 }
 
 impl DurableStateStorePort for StubPlugins {
-  fn get_object(&self, _: &str, cb: Pc<Result<(Option<DurableStateRecord>, u64), DurableStateError>>) {
-    cb.complete(Ok((None, 2)));
+  type GetFuture<'a> = Ready<Result<(Option<DurableStateRecord>, u64), DurableStateError>>;
+  type UpsertFuture<'a> = Ready<Result<(), DurableStateError>>;
+  type DeleteFuture<'a> = Ready<Result<(), DurableStateError>>;
+
+  fn get_object<'a>(&'a self, _: &'a str) -> Self::GetFuture<'a> {
+    ready(Ok((None, 2)))
   }
-  fn upsert_object(&self, _: DurableStateRecord, cb: Pc<Result<(), DurableStateError>>) {
-    cb.complete(Ok(()));
+  fn upsert_object(&mut self, _: DurableStateRecord) -> Self::UpsertFuture<'_> {
+    ready(Ok(()))
   }
-  fn delete_object(&self, _: &str, _: Option<u64>, cb: Pc<Result<(), DurableStateError>>) {
-    cb.complete(Ok(()));
+  fn delete_object<'a>(&'a mut self, _: &'a str, _: Option<u64>) -> Self::DeleteFuture<'a> {
+    ready(Ok(()))
+  }
+}
+
+impl DurableStateStorePort for Offline {
+  type GetFuture<'a> = Ready<Result<(Option<DurableStateRecord>, u64), DurableStateError>>;
+  type UpsertFuture<'a> = Ready<Result<(), DurableStateError>>;
+  type DeleteFuture<'a> = Ready<Result<(), DurableStateError>>;
+
+  fn get_object<'a>(&'a self, _: &'a str) -> Self::GetFuture<'a> {
+    ready(Err(DurableStateError::Unavailable("offline".into())))
+  }
+  fn upsert_object(&mut self, _: DurableStateRecord) -> Self::UpsertFuture<'_> {
+    ready(Err(DurableStateError::Unavailable("offline".into())))
+  }
+  fn delete_object<'a>(&'a mut self, _: &'a str, _: Option<u64>) -> Self::DeleteFuture<'a> {
+    ready(Err(DurableStateError::Unavailable("offline".into())))
   }
 }
 
@@ -205,8 +225,14 @@ impl PersistencePluginRegistry for StubRegistry {
   fn default_snapshot_store_id(&self) -> Option<&PersistencePluginId> {
     Some(&self.0)
   }
-  fn durable_state_store(&self, id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort> {
-    (id == &self.0).then_some(&self.1)
+  fn durable_state_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+    if id.as_str() == "offline" {
+      return Some(&mut self.2);
+    }
+    (id == &self.0).then_some(&mut self.1)
+  }
+  fn default_durable_state_store_id(&self) -> Option<&PersistencePluginId> {
+    Some(&self.0)
   }
   fn read_journal(&self, id: &PersistencePluginId) -> Option<&dyn ReadJournalPort> {
     (id == &self.0).then_some(&self.1)
@@ -243,7 +269,6 @@ fn plugin_id_trims_preserves_case_and_validates() {
 #[test]
 fn registry_selects_journals_and_preserves_partial_failures() {
   assert_send_sync_static::<dyn ErasedJournal>();
-  assert_send_sync_static::<dyn DurableStateStorePort>();
   assert_send_sync_static::<dyn ReadJournalPort>();
   assert_send_sync_static::<dyn PersistencePluginRegistry>();
 
@@ -310,16 +335,42 @@ fn registry_returns_a_store_that_allows_shared_loads() {
 }
 
 #[test]
-fn other_plugins_complete_through_callbacks() {
+fn durable_lookup_preserves_tombstones_and_store_failures() {
+  assert_send_sync_static::<dyn ErasedDurableStateStore>();
+  let id = PersistencePluginId::new("state").unwrap();
+  let mut reg = StubRegistry(id.clone(), StubPlugins, Offline);
+  assert_eq!(reg.default_durable_state_store_id(), Some(&id));
+  assert!(reg.durable_state_store(&PersistencePluginId::new("missing").unwrap()).is_none());
+  let key = String::from("p-1");
+  let offline = reg.durable_state_store(&PersistencePluginId::new("offline").unwrap()).unwrap();
+  let failure = DurableStateError::Unavailable("offline".into());
+  assert_eq!(immediate(offline.get_object_erased(&key)), Err(failure.clone()));
+  let row = DurableStateRecord {
+    persistence_id: key.clone(),
+    revision: 1,
+    payload: vec![7],
+    serializer_id: 4,
+    manifest: String::new(),
+    tag: "orders".into(),
+    timestamp_millis: 2,
+  };
+  assert_eq!(immediate(offline.upsert_object_erased(row)), Err(failure.clone()));
+  assert_eq!(immediate(offline.delete_object_erased(&key, Some(2))), Err(failure));
+  let store: &dyn ErasedDurableStateStore = reg.durable_state_store(&id).unwrap();
+  let first = store.get_object_erased(&key);
+  let second = store.get_object_erased(&key);
+  assert_eq!(immediate(second), Ok((None, 2)));
+  assert_eq!(immediate(first), Ok((None, 2)));
+}
+
+#[test]
+fn read_journal_completes_through_a_callback() {
   let id = PersistencePluginId::new("fraktor.persistence.inmem").unwrap();
   let reg = StubRegistry(id.clone(), StubPlugins, Offline);
-  let (g_slot, g_cb) = capture();
-  assert_eq!(format!("{g_cb:?}"), "PortCompletion(..)");
-  reg.durable_state_store(&id).expect("durable").get_object("p-1", g_cb);
   let (q_slot, q_cb) = capture();
+  assert_eq!(format!("{q_cb:?}"), "PortCompletion(..)");
   reg.read_journal(&id).expect("read").durable_state_changes("orders", &ReadJournalOffset::NoOffset, 10, q_cb);
 
-  assert_eq!(g_slot.lock().expect("lock").take().expect("done").expect("ok"), (None, 2));
   assert!(q_slot.lock().expect("lock").take().expect("done").expect("ok").is_empty());
 }
 

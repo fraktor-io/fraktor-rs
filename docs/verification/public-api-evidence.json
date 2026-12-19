@@ -1183,8 +1183,13 @@
     "scope": "Issue consecutive delivery ids under the unconfirmed cap and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
   "persistence-durable-state-port": {
-    "exclude": "pending-issue:#943",
-    "reason": "Sans-IO durable state store plugin SPI contract; optimistic revision CAS and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#943) and Plugin TCK (#944)."
+    "mbt": [
+      "persistence-state-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_state_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry calls preserve state records, tags, revision conflicts, checked and unchecked deletion and tombstone revisions through the kernel driver. A controlled store supplies the revision policy."
   },
   "persistence-durable-state-revision": {
     "lean": [
@@ -1232,7 +1237,7 @@
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
-    "reason": "Durable state and read journal callback dispatch await kernel integration (#942). Journal and snapshot store lookup have separate replay coverage."
+    "reason": "Read journal callback dispatch awaits kernel integration (#942). Journal, snapshot store and durable state store lookups have separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [

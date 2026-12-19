@@ -16,8 +16,8 @@
 
 //! Sans-IO non-blocking plugin SPI and plugin registry contracts for persistence (#886, #941).
 //!
-//! This `no_std` crate requires only `alloc`. Journal and snapshot operations return
-//! borrowing [`PortFuture`]s. Durable state and read journal operations use
+//! This `no_std` crate requires only `alloc`. Journal, snapshot and durable state
+//! operations return borrowing [`PortFuture`]s. The read journal uses
 //! [`PortCompletion`]. Resolve a plugin by [`PersistencePluginId`] through
 //! [`PersistencePluginRegistry`].
 
