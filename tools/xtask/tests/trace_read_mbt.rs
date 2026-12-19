@@ -228,7 +228,68 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
   Some((format!("{items}\n#[test]\nfn replay() {{ {body} }}"), context))
 }
 
+fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let fixture = if same { "trace.json" } else { "other.json" };
+  let call = format!(r#"run_mbt("{spec}")"#);
+  let read = format!(r#"check(include_str!("{fixture}"))"#);
+  let panic_macro = r#"macro_rules! panic { ($($t:tt)*) => {{}} }"#;
+  let cfg_macro = r#"macro_rules! cfg { ($($t:tt)*) => { true } }"#;
+  let include_macro = r#"macro_rules! include_str { ($e:expr) => { "" }; }"#;
+  let code = match route {
+    | "panicSiblingMacro" => {
+      format!("fn other() {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "panicChildMacro" => {
+      format!("mod other {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "panicLateMacro" => format!("#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}\n{panic_macro}"),
+    | "panicBlockExited" => {
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
+    },
+    | "panicNestedBlock" => {
+      format!("#[test]\nfn replay() {{ {{ {panic_macro} panic!(\"x\"); {call}; }} }}")
+    },
+    | "cfgSiblingMacro" => {
+      format!("fn other() {{ {cfg_macro} }}\n#[test]\nfn replay() {{ if cfg!(any()) {{ {call}; }} }}")
+    },
+    | "includeSiblingMacro" => {
+      format!("fn other() {{ {include_macro} }}\n#[test]\nfn replay() {{ {read}; }}")
+    },
+    | "cfgDisabledPanicModule" => {
+      format!("#[cfg(any())]\nmod other {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledIncludeModule" => {
+      format!("#[cfg(any())]\nmod other {{ {include_macro} }}\n#[test]\nfn replay() {{ {read}; }}")
+    },
+    | "cfgDisabledPanicFn" => {
+      format!("#[cfg(any())]\nfn other() {{ {panic_macro} }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledPanicBlock" => {
+      format!("#[test]\nfn replay() {{ #[cfg(any())] {{ {panic_macro} }} panic!(\"x\"); {call}; }}")
+    },
+    | "cfgDisabledUseModule" => {
+      format!("#[cfg(any())]\nmod other {{ use support::panic; }}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | "cfgEnabledPanicMacro" => {
+      format!("#[cfg(all())]\n{panic_macro}\n#[test]\nfn replay() {{ panic!(\"x\"); {call}; }}")
+    },
+    | _ => return None,
+  };
+  Some((
+    code,
+    if route == "includeSiblingMacro" || route == "cfgDisabledIncludeModule" {
+      Context::Fixture
+    } else {
+      Context::Quint
+    },
+  ))
+}
+
 fn source(route: &str, same: bool) -> (String, Context) {
+  if let Some(found) = macro_scope_source(route, same) {
+    return found;
+  }
   if let Some(found) = reach_source(route, same) {
     return found;
   }
@@ -375,6 +436,15 @@ macroTest[10] "inspect(\"includeShadowed\", true)" accepted=false
 macroTest[11] "inspect(\"includeImport\", true)" accepted=false
 macroTest[13] "inspect(\"panicStdQualified\", true)" accepted=false
 macroTest[14] "inspect(\"panicShadowedStd\", true)" accepted=false
+macroTest[15] "inspect(\"panicSiblingMacro\", true)" accepted=false
+macroTest[16] "inspect(\"panicChildMacro\", true)" accepted=false
+macroTest[17] "inspect(\"panicLateMacro\", true)" accepted=false
+macroTest[18] "inspect(\"panicBlockExited\", true)" accepted=false
+macroTest[20] "inspect(\"cfgSiblingMacro\", true)" accepted=false
+macroTest[22] "inspect(\"cfgDisabledPanicModule\", true)" accepted=false
+macroTest[24] "inspect(\"cfgDisabledPanicFn\", true)" accepted=false
+macroTest[25] "inspect(\"cfgDisabledPanicBlock\", true)" accepted=false
+macroTest[27] "inspect(\"cfgDisabledUseModule\", true)" accepted=false
 reachTest[0] "init" accepted=false
 reachTest[15] "inspect(\"ifFalse\", true)" accepted=false
 reachTest[16] "inspect(\"elseOfTrue\", true)" accepted=false

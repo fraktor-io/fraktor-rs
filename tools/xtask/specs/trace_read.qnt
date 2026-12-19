@@ -16,7 +16,9 @@ module trace_read {
                           "closureHelper", "deadRunTest", "fixtureIfFalse", "fixtureAfterReturn", "fixtureClosure",
                           "fixtureCfg", "cfgTry", "wildClosure", "parenClosure",
                           "deadWrapper", "panicUnshadowed", "panicStdImport", "panicStdQualified",
-                          "panicShadowedStd", "cfgUnshadowed")
+                          "panicShadowedStd", "cfgUnshadowed", "panicSiblingMacro", "panicChildMacro",
+                          "panicLateMacro", "panicBlockExited", "cfgSiblingMacro", "cfgDisabledPanicModule",
+                          "cfgDisabledPanicFn", "cfgDisabledPanicBlock", "cfgDisabledUseModule")
   // A runner name the test file defines or renames itself, so the call is not the support runner (#1329).
   pure val localRunners = Set("moduleRunner", "moduleRunTest", "moduleNamed", "renamedRunner", "staticRunner",
                               "nestedOther", "stubRunTest", "callbackShadow")
@@ -26,7 +28,8 @@ module trace_read {
                            "cfgReturn", "tailClosure", "qualifiedNamed", "macroPatternClosure", "cfgDeadReturn",
                            "wrapperRunner", "localRejected", "cfgAttrPanic", "manyClosures",
                            "panicShadowed", "panicShadowedBody", "panicImport", "panicUnresolved",
-                           "cfgShadowed", "cfgImport", "includeUnshadowed")
+                           "panicNestedBlock", "cfgShadowed", "cfgImport", "includeUnshadowed",
+                           "includeSiblingMacro", "cfgDisabledIncludeModule", "cfgEnabledPanicMacro")
   // A built-in macro shadowed by a local definition or import must not credit a fixture read.
   pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
@@ -151,5 +154,14 @@ module trace_read {
     .then(inspect("includeImport", true))
     .then(inspect("panicUnresolved", true))
     .then(inspect("panicStdQualified", true)).then(inspect("panicShadowedStd", true))
+    .then(inspect("panicSiblingMacro", true)).then(inspect("panicChildMacro", true))
+    .then(inspect("panicLateMacro", true)).then(inspect("panicBlockExited", true))
+    .then(inspect("panicNestedBlock", true))
+    .then(inspect("cfgSiblingMacro", true))
+    .then(inspect("includeSiblingMacro", true))
+    .then(inspect("cfgDisabledPanicModule", true))
+    .then(inspect("cfgDisabledIncludeModule", true))
+    .then(inspect("cfgDisabledPanicFn", true)).then(inspect("cfgDisabledPanicBlock", true))
+    .then(inspect("cfgEnabledPanicMacro", true)).then(inspect("cfgDisabledUseModule", true))
     .expect(invariant and not(accepted))
 }
