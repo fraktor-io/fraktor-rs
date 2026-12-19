@@ -1,5 +1,5 @@
 mod import;
-mod module_dir;
+pub(super) mod module_dir;
 mod module_items;
 mod source_text;
 

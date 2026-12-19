@@ -1,0 +1,29 @@
+[
+  [
+    {
+      "hasPath": false,
+      "loaded": "byName",
+      "readsOwnDir": false
+    },
+    {
+      "hasPath": true,
+      "loaded": "byName",
+      "readsOwnDir": true
+    },
+    {
+      "hasPath": false,
+      "loaded": "byPath",
+      "readsOwnDir": true
+    },
+    {
+      "hasPath": true,
+      "loaded": "byPath",
+      "readsOwnDir": true
+    },
+    {
+      "hasPath": false,
+      "loaded": "byName",
+      "readsOwnDir": false
+    }
+  ]
+]

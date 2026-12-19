@@ -133,3 +133,21 @@ fn ng_forbids_direct_alloc_sync_arc_in_kernel_except_sync_rs() {
   assert!(found[0].1.contains("crate::kernel::sync::{Arc, Weak}"), "{}", found[0].1);
   assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/sync.rs"), Vec::<usize>::new());
 }
+
+// `#[cfg(test)]` の hook で読む `timer_test.rs` から、rustc と同じに解いた先は対象外（#1808）。`#[path]` で読まれた
+// `relocated/top.rs` の `mod child;` はそのファイルのディレクトリから読み（`..` も解く）、名前で読まれた
+// `helper_named.rs` の `mod deep;` は `helper_named/` から読む。読み方は、そのファイルを読む宣言から決める。
+#[test]
+fn ng_path_loaded_files_read_children_from_their_own_directory() {
+  for fixture in ["crates/actor/src/kernel/relocated/child.rs", "crates/actor/src/kernel/helper_named/deep.rs"] {
+    assert_eq!(lines(Layout::Ng, fixture), Vec::<usize>::new(), "{fixture}");
+  }
+}
+
+// 本番の `cfg_attr(.., path = ..)` が読みうるファイルと、読めない `#[path]` があるディレクトリの下のファイルは、
+// `cfg(test)` の宣言があっても例外にならない（#1808）。
+#[test]
+fn ng_unresolved_or_cfg_attr_paths_keep_the_check() {
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/attr/leaf.rs"), vec![1]);
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/sealed/leaf.rs"), vec![1]);
+}
