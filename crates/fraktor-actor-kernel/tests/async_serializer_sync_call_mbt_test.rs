@@ -1,31 +1,40 @@
 // SPDX-License-Identifier: Apache-2.0
 //
-// Licensed under the Apache License, Version 2.0 (the "License");
-// you may not use this file except in compliance with the License.
-// You may obtain a copy of the License at
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
 //
 //   https://www.apache.org/licenses/LICENSE-2.0
 //
-// Unless required by applicable law or agreed to in writing, software
-// distributed under the License is distributed on an "AS IS" BASIS,
-// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
-// See the License for the specific language governing permissions and
-// limitations under the License.
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
 
 //! #1759 W6: replays the runs of `crates/fraktor-actor/specs/async_serializer_sync_call.qnt`
 //! through `SerializationExtension` on a system whose serializer is an
-//! `AsyncDelegatingSerializer`. The default run builds the kernel without its
-//! blocking waits and replays the runs that start with `initWith(false)`;
-//! `--features std` turns them on and replays the `initWith(true)` runs. Each
-//! synchronous call runs on a thread of its own. The async serializer's future
+//! `AsyncDelegatingSerializer`, through the kernel's public API only. Without
+//! the kernel's `blocking-api` feature the replay runs the runs that start with
+//! `initWith(false)`; with it, the `initWith(true)` runs. The binary defines
+//! its own host and a boundary with no other shard, which no step of the spec
+//! reads. Each synchronous call runs on a thread of its own. The async serializer's future
 //! records its polls and its drop, and the replay completes a pending future
 //! itself. A subscriber of the event stream records the warnings.
 
 use std::{
+  collections::hash_map::RandomState,
   env,
   future::Future,
+  hash::{BuildHasher, Hasher},
+  panic::{self, AssertUnwindSafe},
   pin::Pin,
-  sync::{Arc, Mutex},
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc, Condvar, Mutex, OnceLock,
+  },
   task::{Context, Poll, Waker},
   thread::{self, JoinHandle},
   time::{Duration, Instant},
@@ -40,15 +49,107 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, Props,
   },
   event::EventClass,
-  message::Message,
+  executor::ShardBoundary,
+  message::{Envelope, Message},
   serialization::{
     setup::SerializationSetup, AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest,
     Serialization, SerializationError, SerializationErrorKind, SerializationExtension, SerializationSettings,
     SerializerId,
   },
 };
-use no_std_reentry_verify::LocalBoundary;
+use fraktor_actor_port::{
+  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload, WakeSignal,
+};
 use serde::Deserialize;
+
+/// The host of this binary: it catches panics, names each thread, and blocks a
+/// waiting caller on a condition variable, as a standard-library host does.
+struct ReplayHost;
+
+static HOST: ReplayHost = ReplayHost;
+static NEXT_CONTEXT: AtomicUsize = AtomicUsize::new(1);
+static WAIT_CLOCK_ORIGIN: OnceLock<Instant> = OnceLock::new();
+
+thread_local! {
+  static CONTEXT: usize = NEXT_CONTEXT.fetch_add(1, Ordering::Relaxed);
+}
+
+#[derive(Default)]
+struct CondvarSignal {
+  raised: Mutex<bool>,
+  wake: Condvar,
+}
+
+impl WakeSignal for CondvarSignal {
+  fn notify(&self) {
+    *self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+    self.wake.notify_all();
+  }
+
+  fn wait(&self, max: Duration) -> bool {
+    let raised = self.raised.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (mut raised, _) =
+      self.wake.wait_timeout_while(raised, max, |raised| !*raised).unwrap_or_else(|poisoned| poisoned.into_inner());
+    let was_raised = *raised;
+    *raised = false;
+    was_raised
+  }
+}
+
+impl ExecutionHost for ReplayHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    panic::catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    panic::resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    Some(CONTEXT.with(|id| *id))
+  }
+
+  fn wait_time(&self) -> Option<Duration> {
+    Some(WAIT_CLOCK_ORIGIN.get_or_init(Instant::now).elapsed())
+  }
+
+  fn random_u64(&self) -> u64 {
+    RandomState::new().build_hasher().finish()
+  }
+
+  fn new_wait_signal(&self) -> Option<Box<dyn WakeSignal>> {
+    Some(Box::new(CondvarSignal::default()))
+  }
+}
+
+impl DeadlineTimer for ReplayHost {
+  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
+    panic!("the synchronous serializer calls schedule no ask deadline")
+  }
+}
+
+define_execution_host!(HOST, deadlines);
+
+/// A boundary with no other shard: no envelope leaves the system.
+struct LocalBoundary;
+
+impl ShardBoundary for LocalBoundary {
+  fn post(&self, _envelope: Envelope) {}
+
+  fn poll(&self) -> Option<Envelope> {
+    None
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    None
+  }
+
+  fn has_pending(&self) -> bool {
+    false
+  }
+
+  fn close(&self) {}
+}
 
 const ID: SerializerId = SerializerId::new(9000);
 const SERIALIZER: &str = "example.ReplayAsyncSerializer";
@@ -72,7 +173,8 @@ fn dilated(duration: Duration) -> Duration {
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq)]
 #[serde(tag = "tag", content = "value")]
 enum Op {
-  NoOp,
+  #[serde(rename = "NoOp")]
+  Unset,
   ToBinary,
   FromBinary,
 }
@@ -369,7 +471,7 @@ fn wait_until(mut condition: impl FnMut() -> bool, limit: Duration) -> bool {
     if Instant::now() >= deadline {
       return false;
     }
-    thread::sleep(Duration::from_millis(1));
+    thread::sleep(dilated(Duration::from_millis(1)));
   }
 }
 
@@ -406,8 +508,8 @@ impl Replay {
     system.run_until_idle();
     let serialization = system.extension(&SerializationExtension).expect("the library extension is loaded at startup");
     let seen = Snapshot {
-      can_wait: cfg!(feature = "std"),
-      op: Op::NoOp,
+      can_wait: cfg!(feature = "blocking-api"),
+      op: Op::Unset,
       future: Fut::NoFuture,
       outcome: Outcome::Idle,
       warnings: 0,
@@ -451,7 +553,7 @@ impl Replay {
       let outcome = match op {
         | Op::ToBinary => outcome_of(serialization.serialize(&Message::new(Payload))),
         | Op::FromBinary => outcome_of(serialization.deserialize(&[1], ID, MANIFEST)),
-        | Op::NoOp => unreachable!("the trace names an operation"),
+        | Op::Unset => panic!("the trace names an operation"),
       };
       probe.record(Event::Returned(outcome));
     }));
@@ -483,7 +585,7 @@ impl Replay {
     // Only a build that can wait keeps a pending call; it gets a short settle
     // to show it does not return early. Any other call returns, so it gets the
     // full limit.
-    let limit = if ready || !cfg!(feature = "std") { dilated(LIMIT) } else { dilated(SETTLE) };
+    let limit = if ready || !cfg!(feature = "blocking-api") { dilated(LIMIT) } else { dilated(SETTLE) };
     if wait_until(|| returned(&probe), limit) {
       self.apply_through(|event| matches!(event, Event::Returned(_)));
     } else {
@@ -499,8 +601,7 @@ impl Replay {
   /// those already applied that `last` accepts.
   fn apply_through(&mut self, last: impl Fn(&Event) -> bool) {
     let events = self.probe.events();
-    let end =
-      events[self.applied..].iter().position(|event| last(event)).expect("the event was recorded") + self.applied + 1;
+    let end = events[self.applied..].iter().position(last).expect("the event was recorded") + self.applied + 1;
     for event in &events[self.applied..end] {
       self.apply(*event);
     }
@@ -537,7 +638,7 @@ impl Replay {
       | Some(text) if text.contains("Class: ") => Op::ToBinary,
       | Some(text) if text.contains("Manifest: [") => Op::FromBinary,
       | Some(text) => panic!("unexpected warning {text}"),
-      | None => Op::NoOp,
+      | None => Op::Unset,
     };
   }
 }
@@ -571,24 +672,31 @@ fn replay(steps: &[Step]) -> Result<(), String> {
   Ok(())
 }
 
-/// The runs that start as this build does: with blocking waits under `std`.
-fn runs_of_this_build(traces: Traces) -> Vec<(&'static str, Vec<Step>)> {
-  traces
+/// The runs that start as this build does: with blocking waits under the kernel's `blocking-api`.
+fn replay_runs_of_this_build(expected_runs: usize) {
+  let fixture: Traces =
+    itf::from_str(include_str!("../../fraktor-actor/tests/async_serializer_sync_call_traces.json")).unwrap();
+  let runs: Vec<(&'static str, Vec<Step>)> = fixture
     .runs()
     .into_iter()
-    .filter(|(_, steps)| steps.first().is_some_and(|step| step.state.can_wait == cfg!(feature = "std")))
-    .collect()
-}
-
-#[test]
-fn async_serializer_sync_call_replays_positive_runs() {
-  let fixture: Traces =
-    itf::from_str(include_str!("../../../crates/fraktor-actor/tests/async_serializer_sync_call_traces.json")).unwrap();
-  let runs = runs_of_this_build(fixture);
-  assert_eq!(runs.len(), if cfg!(feature = "std") { 4 } else { 2 });
+    .filter(|(_, steps)| steps.first().is_some_and(|step| step.state.can_wait == cfg!(feature = "blocking-api")))
+    .collect();
+  assert_eq!(runs.len(), expected_runs);
   for (run, steps) in runs {
     replay(&steps).unwrap_or_else(|difference| panic!("{run}: {difference}"));
   }
+}
+
+#[cfg(feature = "blocking-api")]
+#[test]
+fn async_serializer_sync_call_replays_waiting_runs() {
+  replay_runs_of_this_build(4);
+}
+
+#[cfg(not(feature = "blocking-api"))]
+#[test]
+fn async_serializer_sync_call_replays_runs_without_waiting() {
+  replay_runs_of_this_build(2);
 }
 
 fn assert_diverges(steps: &[Step], action: &str, rust: &str, quint: &str) {
@@ -598,25 +706,26 @@ fn assert_diverges(steps: &[Step], action: &str, rust: &str, quint: &str) {
   assert!(actual.contains(rust) && expected.contains(quint), "{mismatch}");
 }
 
+#[cfg(feature = "blocking-api")]
 #[test]
-fn async_serializer_sync_call_rejects_mutated_runs() {
-  let no_warning: Traces = itf::from_str(include_str!(
-    "../../../crates/fraktor-actor/tests/async_serializer_sync_call_no_warning_traces.json"
-  ))
-  .unwrap();
-  let give_up_waiting: Traces = itf::from_str(include_str!(
-    "../../../crates/fraktor-actor/tests/async_serializer_sync_call_give_up_waiting_traces.json"
-  ))
-  .unwrap();
-  let value_without_wait: Traces = itf::from_str(include_str!(
-    "../../../crates/fraktor-actor/tests/async_serializer_sync_call_value_without_wait_traces.json"
-  ))
-  .unwrap();
-  if cfg!(feature = "std") {
-    assert_diverges(&no_warning.wait_pending_test, "callSync(ToBinary, Pending)", "warnings: 1", "warnings: 0");
-    assert_diverges(&give_up_waiting.wait_pending_test, "pollOnce", "outcome: Waiting", "outcome: NotCompleted");
-  } else {
-    assert_diverges(&no_warning.no_wait_pending_test, "callSync(FromBinary, Pending)", "warnings: 1", "warnings: 0");
-    assert_diverges(&value_without_wait.no_wait_pending_test, "pollOnce", "outcome: NotCompleted", "outcome: Returned");
-  }
+fn async_serializer_sync_call_rejects_mutated_waiting_runs() {
+  let no_warning: Traces =
+    itf::from_str(include_str!("../../fraktor-actor/tests/async_serializer_sync_call_no_warning_traces.json")).unwrap();
+  let give_up_waiting: Traces =
+    itf::from_str(include_str!("../../fraktor-actor/tests/async_serializer_sync_call_give_up_waiting_traces.json"))
+      .unwrap();
+  assert_diverges(&no_warning.wait_pending_test, "callSync(ToBinary, Pending)", "warnings: 1", "warnings: 0");
+  assert_diverges(&give_up_waiting.wait_pending_test, "pollOnce", "outcome: Waiting", "outcome: NotCompleted");
+}
+
+#[cfg(not(feature = "blocking-api"))]
+#[test]
+fn async_serializer_sync_call_rejects_mutated_runs_without_waiting() {
+  let no_warning: Traces =
+    itf::from_str(include_str!("../../fraktor-actor/tests/async_serializer_sync_call_no_warning_traces.json")).unwrap();
+  let value_without_wait: Traces =
+    itf::from_str(include_str!("../../fraktor-actor/tests/async_serializer_sync_call_value_without_wait_traces.json"))
+      .unwrap();
+  assert_diverges(&no_warning.no_wait_pending_test, "callSync(FromBinary, Pending)", "warnings: 1", "warnings: 0");
+  assert_diverges(&value_without_wait.no_wait_pending_test, "pollOnce", "outcome: NotCompleted", "outcome: Returned");
 }

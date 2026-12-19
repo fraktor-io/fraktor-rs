@@ -1,6 +1,6 @@
 {
   "spec": "crates/fraktor-actor/specs/async_serializer_sync_call.qnt",
-  "source": "tools/no-std-reentry-verify/tests/async_serializer_sync_call_mbt.rs",
+  "source": "crates/fraktor-actor-kernel/tests/async_serializer_sync_call_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "target_files": [
@@ -10,15 +10,14 @@
   "role": "negative",
   "mode": "fixture",
   "negative_controls": [],
-  "manifest": "tools/no-std-reentry-verify/Cargo.toml",
-  "target": "async_serializer_sync_call_mbt",
-  "test": "async_serializer_sync_call_rejects_mutated_runs",
-  "job": "no-std-reentry",
-  "step": "no-std reentry verify (#689)",
+  "package": "fraktor-actor-kernel",
+  "target": "async_serializer_sync_call_mbt_test",
+  "test": "async_serializer_sync_call_rejects_mutated_waiting_runs",
+  "job": "check",
+  "step": "cargo test",
   "fixtures": [
     "crates/fraktor-actor/tests/async_serializer_sync_call_give_up_waiting_traces.json",
-    "crates/fraktor-actor/tests/async_serializer_sync_call_no_warning_traces.json",
-    "crates/fraktor-actor/tests/async_serializer_sync_call_value_without_wait_traces.json"
+    "crates/fraktor-actor/tests/async_serializer_sync_call_no_warning_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py"
 }
