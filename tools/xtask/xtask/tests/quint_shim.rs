@@ -3,6 +3,7 @@
 #![cfg(unix)]
 
 use std::{
+  ffi::OsStr,
   fs,
   io::{BufRead, BufReader, Write},
   os::unix::{fs::PermissionsExt, process::ExitStatusExt},
@@ -14,13 +15,23 @@ const SHIM: &str = env!("CARGO_BIN_EXE_quint-shim");
 
 fn shim_with(real: Option<&str>) -> tempfile::TempDir {
   let dir = tempfile::tempdir().expect("temporary directory");
-  fs::copy(SHIM, dir.path().join("quint")).expect("copy the shim");
+  in_child_process(r#"cp "$1" "$2" && chmod 755 "$2""#, SHIM.as_ref(), &dir.path().join("quint"));
   if let Some(script) = real {
-    let path = dir.path().join("quint-real");
-    fs::write(&path, format!("#!/bin/sh\n{script}\n")).expect("write the stand-in");
-    fs::set_permissions(&path, fs::Permissions::from_mode(0o755)).expect("make the stand-in executable");
+    write_executable(&dir.path().join("quint-real"), &format!("#!/bin/sh\n{script}\n"));
   }
   dir
+}
+
+fn write_executable(path: &Path, content: &str) {
+  in_child_process(r#"printf '%s' "$1" > "$2" && chmod 755 "$2""#, content.as_ref(), path);
+}
+
+/// Writes executables from a short-lived child process, so that this test process never holds a
+/// writable descriptor that another test thread's child could inherit before the file runs
+/// (ETXTBSY on Linux, as fixed for the gh stub in #1678).
+fn in_child_process(script: &str, from: &OsStr, to: &Path) {
+  let status = Command::new("/bin/sh").args(["-c", script, "sh"]).arg(from).arg(to).status().expect("run /bin/sh");
+  assert!(status.success(), "cannot create {}", to.display());
 }
 
 fn run(dir: &Path, args: &[&str], stdin: &str) -> Output {
@@ -144,7 +155,7 @@ fn a_stdout_that_is_a_pipe_reaches_quint_as_a_pipe() {
 
 #[test]
 fn a_signal_to_the_shim_is_passed_on_to_quint() {
-  let dir = shim_with(Some("echo $$; exec sleep 30"));
+  let dir = shim_with(Some("echo $$; exec sleep 30 >/dev/null 2>&1"));
   let mut shim = Command::new(dir.path().join("quint"))
     .stdin(Stdio::null())
     .stdout(Stdio::piped())
@@ -181,8 +192,7 @@ fn install(dir: &Path) -> Output {
 fn install_moves_quint_aside_and_refuses_to_run_twice() {
   let dir = tempfile::tempdir().expect("temporary directory");
   let quint = dir.path().join("quint");
-  fs::write(&quint, "#!/bin/sh\necho real \"$@\"\n").expect("write the stand-in");
-  fs::set_permissions(&quint, fs::Permissions::from_mode(0o755)).expect("make the stand-in executable");
+  write_executable(&quint, "#!/bin/sh\necho real \"$@\"\n");
   let first = install(dir.path());
   assert_eq!(first.status.code(), Some(0), "{}", text(&first.stderr));
   assert_eq!(fs::read(&quint).expect("read quint"), fs::read(SHIM).expect("read the shim"));
@@ -211,4 +221,25 @@ fn install_without_a_directory_is_a_usage_error() {
   let output = Command::new(SHIM).output().expect("run the installer");
   assert_eq!(output.status.code(), Some(2));
   assert_eq!(text(&output.stderr), "usage: quint-shim --install <directory holding quint>\n");
+}
+
+#[test]
+fn a_reader_that_closes_first_ends_the_shim_with_sigpipe() {
+  let dir = shim_with(Some("echo a; read go; echo b; echo c"));
+  let mut head =
+    Command::new("head").arg("-n1").stdin(Stdio::piped()).stdout(Stdio::piped()).spawn().expect("start head");
+  let mut shim = Command::new(dir.path().join("quint"))
+    .stdin(Stdio::piped())
+    .stdout(Stdio::from(head.stdin.take().expect("stdin of head")))
+    .stderr(Stdio::piped())
+    .spawn()
+    .expect("start the shim");
+  let head = head.wait_with_output().expect("wait for head");
+  assert_eq!(text(&head.stdout), "a\n");
+  shim.stdin.take().expect("stdin").write_all(b"go\n").expect("let quint go on");
+  let output = shim.wait_with_output().expect("wait for the shim");
+  assert_eq!(output.status.signal(), Some(13), "{:?}", output.status);
+  let stderr = text(&output.stderr);
+  assert!(stderr.starts_with("quint-shim: quint "), "{stderr}");
+  assert!(stderr.contains("writing stdout failed: Broken pipe"), "{stderr}");
 }
