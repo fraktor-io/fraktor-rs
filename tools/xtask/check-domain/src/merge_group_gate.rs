@@ -206,3 +206,21 @@ pub fn lean_verify_gate(input: LeanVerifyGateInput) -> GateVerdict {
     GateVerdict::Fail
   }
 }
+
+/// Only the first attempt can hold the notification open.
+pub fn wait_for_first(first: bool, completed: bool) -> bool {
+  first && !completed
+}
+
+/// Named and full Quint runs share the title but do not run an hourly shard.
+pub fn hourly_source(
+  ci: bool,
+  ci_title: bool,
+  quint: bool,
+  quint_title: bool,
+  shard: bool,
+  actor: bool,
+  trigger: bool,
+) -> bool {
+  actor && trigger && ((ci && ci_title) || (quint && quint_title && shard))
+}

@@ -101,4 +101,15 @@ theorem hourly_report_exact (e : TriggerEvent) (main trusted : Bool) (result : J
       e = .WorkflowDispatch ∧ main = true ∧ trusted = true ∧ (result = .Failure ∨ result = .Cancelled) := by
   cases e <;> cases main <;> cases trusted <;> cases result <;> simp [report_hourly_quint]
 
+theorem wait_only_for_first (first completed : Bool) :
+    wait_for_first first completed = ok true ↔ first = true ∧ completed = false := by
+  cases first <;> cases completed <;> simp [wait_for_first]
+
+theorem hourly_source_exact (ci ciTitle quint quintTitle shard actor trigger : Bool) :
+    hourly_source ci ciTitle quint quintTitle shard actor trigger = ok true ↔
+      actor = true ∧ trigger = true ∧
+        ((ci = true ∧ ciTitle = true) ∨ (quint = true ∧ quintTitle = true ∧ shard = true)) := by
+  cases actor <;> cases trigger <;> cases ci <;> cases ciTitle <;> cases quint <;>
+    cases quintTitle <;> cases shard <;> simp [hourly_source]
+
 end MergeGroupGate
