@@ -17,6 +17,7 @@
 use core::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::io::{self, Write};
+use std::iter;
 
 use hdrhistogram::Histogram;
 
@@ -513,10 +514,9 @@ fn round_half_up(int_digits: &mut Vec<u8>, int_part: &str, frac_digits: &mut [u8
     carry = increment_digits(int_digits);
   }
   if carry {
-    let original = int_part.as_bytes();
     int_digits.clear();
     int_digits.push(b'1');
-    int_digits.extend_from_slice(original);
+    int_digits.extend(iter::repeat_n(b'0', int_part.len()));
   }
 }
 
