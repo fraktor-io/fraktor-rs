@@ -7,7 +7,7 @@ use std::{
   error::Error,
   fs,
   io::Write,
-  path::Path,
+  path::{Path, PathBuf},
   process::{Command, ExitCode},
   time::Instant,
 };
@@ -49,9 +49,11 @@ enum Bigint {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Mutant {
-  name:  String,
-  runs:  Vec<String>,
-  edits: Vec<Edit>,
+  name:     String,
+  runs:     Vec<String>,
+  edits:    Vec<Edit>,
+  #[serde(default)]
+  violates: Option<Value>,
 }
 
 #[derive(Deserialize)]
@@ -67,9 +69,18 @@ struct Output {
   runs:   Vec<(String, Vec<String>)>,
 }
 
+struct ViolationCheck {
+  mutant: String,
+  term:   String,
+  action: String,
+  source: String,
+}
+
 struct Plan {
-  fixture: Fixture,
-  outputs: Vec<Output>,
+  fixture:    Fixture,
+  source:     String,
+  outputs:    Vec<Output>,
+  violations: Vec<ViolationCheck>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -209,10 +220,33 @@ fn rows(fixture: &Fixture, run: &str, steps: &[String], states: &[Value]) -> Res
   Ok(format!("\"{run}\":[{}]", rows.join(",")))
 }
 
-fn generate(fixture: &Fixture, output: &Output) -> Result<String> {
+fn spec_copy(fixture: &Fixture, source: &str) -> Result<(tempfile::TempDir, PathBuf)> {
   let dir = tempfile::tempdir()?;
-  let spec = dir.path().join(Path::new(&fixture.spec).file_name().ok_or("missing spec")?);
-  fs::write(&spec, &output.source)?;
+  let file = Path::new(&fixture.spec).file_name().ok_or("missing spec")?;
+  let spec = dir.path().join(file);
+  fs::write(&spec, source)?;
+  let parent = Path::new(&fixture.spec).parent().unwrap_or(Path::new(""));
+  let parent = if parent.as_os_str().is_empty() { Path::new(".") } else { parent };
+  if let Ok(entries) = fs::read_dir(parent) {
+    for entry in entries.flatten() {
+      let sibling = entry.path();
+      if sibling.extension().is_some_and(|e| e == "qnt") && sibling.file_name() != Some(file) {
+        let name = sibling.file_name().ok_or("invalid spec sibling name")?;
+        let target = dir.path().join(name);
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(fs::canonicalize(&sibling)?, &target)?;
+        #[cfg(not(unix))]
+        {
+          fs::copy(&sibling, &target)?;
+        }
+      }
+    }
+  }
+  Ok((dir, spec))
+}
+
+fn generate(fixture: &Fixture, output: &Output) -> Result<String> {
+  let (dir, spec) = spec_copy(fixture, &output.source)?;
   let names = output.runs.iter().map(|(n, _)| n.as_str()).collect::<Vec<_>>();
   let child = Command::new("node_modules/.bin/quint")
     .args(["test", "--seed=0x739"])
@@ -242,6 +276,110 @@ fn generate(fixture: &Fixture, output: &Output) -> Result<String> {
   Ok(format!("{{\n{}\n}}\n", lines.join(",\n")))
 }
 
+fn trace_action(states: &[Value]) -> Result<&str> {
+  let last = states.last().ok_or("violation trace has no states")?;
+  last.get("mbt::actionTaken").and_then(Value::as_str).ok_or_else(|| "violation trace has no mbt::actionTaken".into())
+}
+
+fn failing_trace(fixture: &Fixture, source: &str, invariant: &str) -> Result<Option<Vec<Value>>> {
+  let (dir, spec) = spec_copy(fixture, source)?;
+  let itf = dir.path().join("violation.itf.json");
+  let invariant_arg = format!("--invariant={invariant}");
+  let itf_arg = format!("--out-itf={}", itf.display());
+  let output = Command::new("node_modules/.bin/quint")
+    .args([
+      "run",
+      invariant_arg.as_str(),
+      "--max-steps=20",
+      "--max-samples=10000",
+      "--seed=0x739",
+      "--mbt",
+      itf_arg.as_str(),
+    ])
+    .arg(&spec)
+    .env_remove("FORCE_COLOR")
+    .env("NO_COLOR", "1")
+    .output()?;
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  let text = format!("{stdout}{stderr}");
+  if text.contains("[violation]") {
+    let bytes = fs::read(&itf).map_err(|e| format!("{}: {e}", fixture.spec))?;
+    let value: Value = serde_json::from_slice(&bytes)?;
+    let states = value["states"].as_array().ok_or_else(|| format!("{}: ITF without states", fixture.spec))?.clone();
+    return Ok(Some(states));
+  }
+  if output.status.success() && text.contains("[ok]") {
+    return Ok(None);
+  }
+  Err(format!("quint run --invariant={invariant} on {} gave no result:\n{text}", fixture.spec).into())
+}
+
+fn trace_outcome(action: Option<&str>) -> String {
+  match action {
+    | Some(action) => format!("fails after {action}"),
+    | None => "holds".to_owned(),
+  }
+}
+
+fn violation_errors(plan: &Plan) -> Result<Vec<String>> {
+  if plan.violations.is_empty() {
+    return Ok(Vec::new());
+  }
+  let fixture = &plan.fixture;
+  let baseline = failing_trace(fixture, &plan.source, "invariant")?;
+  let baseline_action =
+    baseline.as_deref().map(trace_action).transpose().map_err(|e| format!("{}: {e}", fixture.spec))?;
+  let mut errors = Vec::new();
+  if !domain::violation_baseline_holds(baseline.is_some()) {
+    errors.push(format!(
+      "{}: invariant must hold, but fails after {}",
+      fixture.spec,
+      baseline_action.unwrap_or_default()
+    ));
+  }
+  for check in &plan.violations {
+    let invariant = failing_trace(fixture, &check.source, "invariant")?;
+    let term = failing_trace(fixture, &check.source, &check.term)?;
+    let invariant_action =
+      invariant.as_deref().map(trace_action).transpose().map_err(|e| format!("{}: {e}", fixture.spec))?;
+    let term_action = term.as_deref().map(trace_action).transpose().map_err(|e| format!("{}: {e}", fixture.spec))?;
+    let invariant_fails = invariant.is_some();
+    let term_fails = term.is_some();
+    let invariant_matches = invariant_action == Some(check.action.as_str());
+    let term_matches = term_action == Some(check.action.as_str());
+    let same_trace = matches!((&invariant, &term), (Some(left), Some(right)) if left == right);
+    if !domain::violation_action_ok(invariant_fails, invariant_matches) {
+      errors.push(format!(
+        "mutant {} of {}: invariant must fail after {}, but {}",
+        check.mutant,
+        fixture.spec,
+        check.action,
+        trace_outcome(invariant_action)
+      ));
+    }
+    if !domain::violation_action_ok(term_fails, term_matches) {
+      errors.push(format!(
+        "mutant {} of {}: {} must fail after {}, but {}",
+        check.mutant,
+        fixture.spec,
+        check.term,
+        check.action,
+        trace_outcome(term_action)
+      ));
+    }
+    if !domain::violation_traces_agree(invariant_fails && term_fails, same_trace) {
+      let invariant_step = invariant.as_ref().map_or(0, |states| states.len().saturating_sub(1));
+      let term_step = term.as_ref().map_or(0, |states| states.len().saturating_sub(1));
+      errors.push(format!(
+        "mutant {} of {}: {} fails at step {} on a different state than invariant (step {})",
+        check.mutant, fixture.spec, check.term, term_step, invariant_step
+      ));
+    }
+  }
+  Ok(errors)
+}
+
 fn process(name: &str, plan: &Plan, mode: Mode) -> Result<bool> {
   let start = Instant::now();
   let mut matches = true;
@@ -265,6 +403,13 @@ fn process(name: &str, plan: &Plan, mode: Mode) -> Result<bool> {
     }
   }
   if mode != Mode::Inspect {
+    let errors = violation_errors(plan)?;
+    for error in &errors {
+      eprintln!("{error}");
+    }
+    if !errors.is_empty() {
+      matches = false;
+    }
     let ms = start.elapsed().as_millis();
     println!("[fixture] {name}: {ms}ms ({}.{:01}s)", ms / 1000, ms % 1000 / 100);
   }

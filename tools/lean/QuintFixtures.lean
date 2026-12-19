@@ -59,4 +59,24 @@ theorem difference_fails (total : Std.Usize) (h : total ≠ 0#usize) :
     status total true = ok 1#u8 := by
   simp [status, h]
 
+theorem violation_baseline_iff (baseline_failed : Bool) :
+    violation_baseline_holds baseline_failed = ok true ↔ baseline_failed = false := by
+  cases baseline_failed <;> simp [violation_baseline_holds]
+
+theorem violation_action_ok_iff (trace_fails action_matches : Bool) :
+    violation_action_ok trace_fails action_matches = ok true ↔
+      trace_fails = true ∧ action_matches = true := by
+  cases trace_fails <;> cases action_matches <;> simp [violation_action_ok]
+
+theorem violation_traces_agree_iff (both_fail same_trace : Bool) :
+    violation_traces_agree both_fail same_trace = ok true ↔
+      both_fail = false ∨ same_trace = true := by
+  cases both_fail <;> cases same_trace <;> simp [violation_traces_agree]
+
+theorem violation_clean_iff (baseline_holds invariant_ok term_ok traces_agree : Bool) :
+    violation_clean baseline_holds invariant_ok term_ok traces_agree = ok true ↔
+      baseline_holds = true ∧ invariant_ok = true ∧ term_ok = true ∧ traces_agree = true := by
+  cases baseline_holds <;> cases invariant_ok <;> cases term_ok <;>
+    cases traces_agree <;> simp [violation_clean]
+
 end quint_fixtures_domain

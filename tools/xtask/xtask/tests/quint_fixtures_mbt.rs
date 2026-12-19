@@ -6,7 +6,9 @@ use std::{
   sync::OnceLock,
 };
 
-use quint_fixtures_domain::{actions, replace, shard};
+use quint_fixtures_domain::{
+  actions, replace, shard, violation_action_ok, violation_baseline_holds, violation_clean, violation_traces_agree,
+};
 use serde_json::{json, Value};
 
 // The CI workflow replay package and xtask both run this test.
@@ -136,10 +138,13 @@ fn oracle(root: &Path, name: &str) -> Vec<Value> {
   trace["states"].as_array().unwrap().clone()
 }
 
+fn repo_root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p| p.join("package.json").is_file()).unwrap().to_path_buf()
+}
+
 fn evaluator_tree() -> tempfile::TempDir {
-  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().find(|p| p.join("package.json").is_file()).unwrap();
   let dir = sample_tree();
-  std::os::unix::fs::symlink(repo.join("node_modules"), dir.path().join("node_modules")).unwrap();
+  std::os::unix::fs::symlink(repo_root().join("node_modules"), dir.path().join("node_modules")).unwrap();
   dir
 }
 
@@ -396,4 +401,292 @@ fn reject_malformed_registration_and_shards() {
   let out = Command::new(cli()).current_dir(root).args(["quint-fixtures", "--inspect"]).output().unwrap();
   assert_eq!(out.status.code(), Some(2), "mixed fixture keys");
   assert!(String::from_utf8_lossy(&out.stderr).contains("invalid fixture list"));
+}
+
+fn violation_fixture() -> Value {
+  serde_json::from_str(include_str!("data/quint_fixture_violations.json")).unwrap()
+}
+
+fn violation_states(run: &str) -> Vec<Value> {
+  violation_fixture()[run].as_array().unwrap().clone()
+}
+
+fn oracle_violation_states(root: &Path, run: &str) -> Vec<Value> {
+  let run_result = Command::new(repo_root().join("node_modules/.bin/quint"))
+    .args(["test", "--seed=0x739", &format!("--match=^{run}$")])
+    .arg(format!("--out-itf={}/{{test}}.json", root.display()))
+    .arg(repo_root().join("tools/xtask/specs/quint_fixture_violations.qnt"))
+    .output()
+    .unwrap();
+  assert!(run_result.status.success(), "{}", String::from_utf8_lossy(&run_result.stderr));
+  let trace: Value = serde_json::from_slice(&fs::read(root.join(format!("{run}.json"))).unwrap()).unwrap();
+  let states = violation_states(run);
+  assert_eq!(trace["states"], json!(states));
+  states
+}
+
+#[derive(Clone, Copy)]
+struct ViolationScenario {
+  spec_mode:   &'static str,
+  mutant_mode: &'static str,
+  term:        &'static str,
+  action:      &'static str,
+}
+
+fn scenario_id(state: &Value) -> u64 {
+  state["scenario"]["#bigint"].as_str().unwrap().parse().unwrap()
+}
+
+fn scenario_name(id: u64) -> &'static str {
+  match id {
+    | 0 => "accepted",
+    | 1 => "baseline",
+    | 2 => "wrong_action",
+    | 3 => "different_trace",
+    | 4 => "term_holds",
+    | 5 => "invariant_holds",
+    | other => panic!("unexpected scenario {other}"),
+  }
+}
+
+fn violation_scenario(id: u64) -> ViolationScenario {
+  match id {
+    | 0 => {
+      ViolationScenario { spec_mode: "Fixed", mutant_mode: "Overflow", term: "small", action: "tick" }
+    },
+    | 1 => ViolationScenario {
+      spec_mode:   "BaselineBad",
+      mutant_mode: "Fixed",
+      term:        "neverFails",
+      action:      "tick",
+    },
+    | 2 => {
+      ViolationScenario { spec_mode: "Fixed", mutant_mode: "Overflow", term: "tiny", action: "idle" }
+    },
+    | 3 => {
+      ViolationScenario { spec_mode: "Fixed", mutant_mode: "Overflow", term: "tiny", action: "tick" }
+    },
+    | 4 => ViolationScenario {
+      spec_mode:   "Fixed",
+      mutant_mode: "Overflow",
+      term:        "neverFails",
+      action:      "tick",
+    },
+    | 5 => {
+      ViolationScenario { spec_mode: "Fixed", mutant_mode: "Noop", term: "neverFails", action: "tick" }
+    },
+    | other => panic!("unexpected scenario {other}"),
+  }
+}
+
+fn violation_model(mode: &str) -> String {
+  format!(
+    r#"module sample {{
+  pure val MODE: str = "{mode}"
+  var x: int
+  action init = all {{ x' = 0 }}
+  action tick = all {{ x < (if (MODE == "Overflow") 3 else 2), x' = x + 1 }}
+  action idle = all {{ x' = x }}
+  action step = any {{ tick, idle }}
+  val small = x <= 2
+  val tiny = x <= 1
+  val neverFails = true
+  val invariant = if (MODE == "BaselineBad") x <= 0 else small
+  run sampleTest = init.then(idle).expect(x == 0)
+}}
+"#
+  )
+}
+
+fn setup_violation(root: &Path, scenario: ViolationScenario, include_violates: bool) {
+  fs::create_dir_all(root.join("quint-fixtures")).unwrap();
+  fs::create_dir_all(root.join("mbt-replays")).unwrap();
+  fs::write(root.join("sample.qnt"), violation_model(scenario.spec_mode)).unwrap();
+  let before = format!("pure val MODE: str = \"{}\"", scenario.spec_mode);
+  let after = format!("pure val MODE: str = \"{}\"", scenario.mutant_mode);
+  let mut mutant = json!({
+    "name": "broken",
+    "runs": ["sampleTest"],
+    "edits": [{"before": before, "after": after}],
+  });
+  if include_violates {
+    mutant["violates"] = json!([scenario.term, scenario.action]);
+  }
+  write(
+    root,
+    "quint-fixtures/violation.json",
+    json!({
+      "spec": "sample.qnt",
+      "out": "violation_traces.json",
+      "fields": ["x"],
+      "projection": {"bigint": "integer"},
+      "runs": ["sampleTest"],
+      "mutants": [mutant],
+    }),
+  );
+  write(
+    root,
+    "mbt-replays/read.json",
+    json!({
+      "spec": "sample.qnt",
+      "generator": GENERATOR,
+      "role": "positive",
+      "fixture": "violation_traces.json",
+      "negative_controls": ["broken"],
+    }),
+  );
+  write(
+    root,
+    "mbt-replays/broken.json",
+    json!({
+      "spec": "sample.qnt",
+      "generator": GENERATOR,
+      "role": "negative",
+      "fixture": "violation_broken_traces.json",
+    }),
+  );
+}
+
+fn state_bool(state: &Value, field: &str) -> bool {
+  state[field].as_bool().unwrap_or_else(|| panic!("{field} is not a bool in {state}"))
+}
+
+fn state_int(state: &Value, field: &str) -> i64 {
+  state[field]["#bigint"].as_str().unwrap_or_else(|| panic!("{field} is not a bigint in {state}")).parse().unwrap()
+}
+
+/// One state of `validationTest`, replayed through the domain verdict and the
+/// real `xtask quint-fixtures` evaluation of the sample spec.
+fn check_violation_state(root: &Path, state: &Value, include_violates: bool) -> Result<(), String> {
+  let id = scenario_id(state);
+  let name = scenario_name(id);
+  let scenario = violation_scenario(id);
+  let baseline_failed = state_bool(state, "baselineFailed");
+  let invariant_fails = state_bool(state, "invariantFails");
+  let invariant_matches = state_bool(state, "invariantActionMatches");
+  let term_fails = state_bool(state, "termFails");
+  let term_matches = state_bool(state, "termActionMatches");
+  let same_trace = state_bool(state, "sameTrace");
+  let baseline_holds = violation_baseline_holds(baseline_failed);
+  let invariant_ok = violation_action_ok(invariant_fails, invariant_matches);
+  let term_ok = violation_action_ok(term_fails, term_matches);
+  let traces_agree = violation_traces_agree(invariant_fails && term_fails, same_trace);
+  let exit_code = if violation_clean(baseline_holds, invariant_ok, term_ok, traces_agree) { 0 } else { 1 };
+  for (field, got, want) in [
+    ("baselineHolds", baseline_holds, state_bool(state, "baselineHolds")),
+    ("invariantActionOk", invariant_ok, state_bool(state, "invariantActionOk")),
+    ("termActionOk", term_ok, state_bool(state, "termActionOk")),
+    ("tracesAgree", traces_agree, state_bool(state, "tracesAgree")),
+  ] {
+    if got != want {
+      return Err(format!("scenario {name}: domain {field} is {got}, the spec says {want}"));
+    }
+  }
+  let expected_exit = state_int(state, "exitCode") as i32;
+  if exit_code != expected_exit {
+    return Err(format!("scenario {name}: domain exit code is {exit_code}, the spec says {expected_exit}"));
+  }
+  setup_violation(root, scenario, include_violates);
+  let output = Command::new(cli()).current_dir(root).args(["quint-fixtures", "violation"]).output().unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  if output.status.code() != Some(expected_exit) {
+    let got = output.status.code().map_or_else(|| "a signal".to_owned(), |code| code.to_string());
+    return Err(format!("scenario {name}: exit code {expected_exit} expected, got {got}; stderr: {stderr}"));
+  }
+  let mut expected: Vec<String> = Vec::new();
+  if !baseline_holds {
+    expected.push("sample.qnt: invariant must hold, but fails after tick".to_owned());
+  }
+  if !invariant_ok {
+    let outcome = if invariant_fails { "fails after tick" } else { "holds" };
+    expected.push(format!("mutant broken of sample.qnt: invariant must fail after {}, but {outcome}", scenario.action));
+  }
+  if !term_ok {
+    let outcome = if term_fails { "fails after tick" } else { "holds" };
+    expected.push(format!(
+      "mutant broken of sample.qnt: {} must fail after {}, but {outcome}",
+      scenario.term, scenario.action
+    ));
+  }
+  let actual: Vec<&str> = stderr.lines().collect();
+  let different_trace = !traces_agree;
+  let wanted_count = expected.len() + usize::from(different_trace);
+  if actual.len() != wanted_count {
+    return Err(format!("scenario {name}: stderr has {} lines, expected {wanted_count}: {stderr}", actual.len()));
+  }
+  for (line, want) in actual.iter().zip(&expected) {
+    if line != want {
+      return Err(format!("scenario {name}: diagnostic {line:?} != {want:?}"));
+    }
+  }
+  if different_trace {
+    let line = actual[expected.len()];
+    let prefix = format!("mutant broken of sample.qnt: {} fails at step ", scenario.term);
+    let suffix = " on a different state than invariant (step ";
+    if !line.starts_with(&prefix) || !line.contains(suffix) || !line.ends_with(')') {
+      return Err(format!("scenario {name}: different state diagnostic is {line:?}"));
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn replay_violation_checks() {
+  let dir = evaluator_tree();
+  let oracle_dir = tempfile::tempdir().unwrap();
+  let states = oracle_violation_states(oracle_dir.path(), "validationTest");
+  assert_eq!(states.len(), 6);
+  for (index, state) in states.iter().enumerate() {
+    check_violation_state(dir.path(), state, true)
+      .unwrap_or_else(|error| panic!("step {index} {}: {error}", scenario_name(scenario_id(state))));
+    if index == 0 {
+      let check =
+        Command::new(cli()).current_dir(dir.path()).args(["quint-fixtures", "--check", "violation"]).output().unwrap();
+      assert!(check.status.success(), "check: {}", String::from_utf8_lossy(&check.stderr));
+    }
+  }
+}
+
+#[test]
+fn ignored_violates_diverges_on_wrong_action_state() {
+  let dir = evaluator_tree();
+  let state = violation_states("validationTest").into_iter().find(|state| scenario_id(state) == 2).unwrap();
+  let error = check_violation_state(dir.path(), &state, false).unwrap_err();
+  assert!(error.contains("scenario wrong_action"), "{error}");
+  assert!(error.contains("exit code 1"), "{error}");
+  assert!(error.contains("got 0"), "{error}");
+}
+
+#[test]
+fn ignored_violates_diverges_on_baseline_state() {
+  let dir = evaluator_tree();
+  let state = violation_states("validationTest").into_iter().find(|state| scenario_id(state) == 1).unwrap();
+  let error = check_violation_state(dir.path(), &state, false).unwrap_err();
+  assert!(error.contains("scenario baseline"), "{error}");
+  assert!(error.contains("exit code 1"), "{error}");
+  assert!(error.contains("got 0"), "{error}");
+}
+
+#[test]
+fn reject_malformed_violates_shape() {
+  let dir = sample_tree();
+  let root = dir.path();
+  setup(root, "inspect", -7, None);
+  let input = "quint-fixtures/one.json";
+  let mut declaration: Value = serde_json::from_slice(&fs::read(root.join(input)).unwrap()).unwrap();
+  for violates in [
+    json!(["suffixMatches"]),
+    json!(["suffixMatches", "shortRead", "extra"]),
+    json!([1, "shortRead"]),
+    json!("suffixMatches"),
+    json!({"term": "suffixMatches", "action": "shortRead"}),
+    json!(["", "shortRead"]),
+  ] {
+    declaration["mutants"][0]["violates"] = violates.clone();
+    write(root, input, declaration.clone());
+    let out = Command::new(cli()).current_dir(root).args(["quint-fixtures", "--inspect"]).output().unwrap();
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert_eq!(out.status.code(), Some(2), "{violates}: {stderr}");
+    assert!(stderr.contains("violates"), "{violates}: {stderr}");
+  }
 }
