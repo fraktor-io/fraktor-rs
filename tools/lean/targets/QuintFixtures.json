@@ -3,7 +3,8 @@
     "tools/xtask/quint-fixtures-domain/src/*",
     "tools/xtask/xtask/src/quint_fixtures.rs",
     "tools/xtask/xtask/src/quint_fixtures/*",
-    "tools/xtask/specs/quint_fixtures.qnt"
+    "tools/xtask/specs/quint_fixtures.qnt",
+    "tools/xtask/specs/quint_fixture_violations.qnt"
   ],
   "lean_paths": [
     "tools/lean/QuintFixtures.lean",

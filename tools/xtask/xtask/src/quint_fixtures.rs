@@ -52,8 +52,18 @@ struct Mutant {
   name:     String,
   runs:     Vec<String>,
   edits:    Vec<Edit>,
-  #[serde(default)]
+  #[serde(default, deserialize_with = "deserialize_violates")]
   violates: Option<Value>,
+}
+
+fn deserialize_violates<'de, D>(deserializer: D) -> std::result::Result<Option<Value>, D::Error>
+where
+  D: serde::Deserializer<'de>, {
+  let value = Value::deserialize(deserializer)?;
+  if value.is_null() {
+    return Err(serde::de::Error::custom("violates must be [term, action], got null"));
+  }
+  Ok(Some(value))
 }
 
 #[derive(Deserialize)]

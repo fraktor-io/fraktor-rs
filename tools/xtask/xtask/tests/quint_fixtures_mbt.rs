@@ -679,6 +679,7 @@ fn reject_malformed_violates_shape() {
     json!(["suffixMatches", "shortRead", "extra"]),
     json!([1, "shortRead"]),
     json!("suffixMatches"),
+    json!(null),
     json!({"term": "suffixMatches", "action": "shortRead"}),
     json!(["", "shortRead"]),
   ] {

@@ -91,6 +91,12 @@
 | `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `transitive` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_transitive` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
 | `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `witnessed` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_witnessed` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
 | `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `recipesValid` | L | `tools/lean/EventSubclassLinks/Proofs.lean::added_recipesValid` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `def` | `verdictOf` | L | `tools/lean/QuintFixtures.lean::violation_baseline_iff`, `tools/lean/QuintFixtures.lean::violation_action_ok_iff`, `tools/lean/QuintFixtures.lean::violation_traces_agree_iff` | Aeneas 抽出＋判定証明 |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `def` | `clean` | L | `tools/lean/QuintFixtures.lean::violation_clean_iff` | Aeneas 抽出＋総合判定証明 |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `val` | `invariant` | M | - | 判定フィールドの組み合わせは Quint Verify（`invariant`、max_steps 3）と MBT `replay_violation_checks` で検証し、抽出した純粋判定は `violation_*_iff` が証明する |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `observe` | M | - | 観測値から判定を記録する遷移。Quint Verify と MBT `replay_violation_checks` が実 CLI を再生する |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `init` | M | - | 初期状態。Quint Verify と MBT `replay_violation_checks` が再生する |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `step` | M | - | 全真偽値組み合わせを探索する遷移。Quint Verify が不変条件を検査し、MBT が固定実行を再生する |
 
 ## Quint 外の Lean 証明モジュール
 
