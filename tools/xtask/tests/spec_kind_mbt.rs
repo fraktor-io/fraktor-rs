@@ -223,6 +223,37 @@ fn spec_kind_reads_headers_and_kinds() {
   );
 }
 
+/// `--warn` prints every finding as a GitHub warning with the count and exits 0, and still exits 1
+/// on an input it cannot read.
+#[test]
+fn spec_kind_warns_with_the_count() {
+  let root = fresh_root();
+  write(&root, "crates/lib-a/specs/a.qnt", "module m {}\n");
+  write(&root, "crates/lib-b/specs/b.qnt", "module m {}\n");
+  let output = xtask_cli().arg("spec-kind").arg(&root).arg("--warn").output().unwrap();
+  let stdout = String::from_utf8(output.stdout).unwrap();
+  assert_eq!(output.status.code(), Some(0), "{stdout}");
+  let warnings: Vec<&str> = stdout.lines().filter(|line| line.starts_with("::warning title=spec-kind::")).collect();
+  assert_eq!(warnings.len(), 2, "{stdout}");
+  assert!(
+    warnings[0].starts_with("::warning title=spec-kind::[KIND_UNDECLARED] crates/lib-a/specs/a.qnt: "),
+    "{stdout}"
+  );
+  assert!(warnings[0].contains("%0A  fix: "), "{stdout}");
+  assert!(
+    stdout.ends_with("spec-kind: 2 findings in 2 specs, reported as warnings until they reach zero\n"),
+    "{stdout}"
+  );
+  write(&root, "crates/lib-b/specs/b.qnt", "// spec-kind: contract\nmodule m {}\n");
+  let output = xtask_cli().arg("spec-kind").arg(&root).arg("--warn").output().unwrap();
+  fs::remove_dir_all(&root).unwrap();
+  assert_eq!(output.status.code(), Some(1));
+  assert_eq!(
+    String::from_utf8(output.stderr).unwrap(),
+    "[SPEC_KIND_INPUT] crates/lib-b/specs/b.qnt: unknown kind `contract`\n"
+  );
+}
+
 /// The exact report lines outside the `(code, path)` pairs the replay compares: the detail naming
 /// the package, the `fix:` line, and `--list`.
 #[test]
