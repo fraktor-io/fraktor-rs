@@ -123,43 +123,43 @@ negative_control_runs:
     - EARS-STB-002
     breaks:
     - noTraversalWhileUnwired
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test and Apalache mutants, and Stage 3B (#1888) connects it to a Rust negative control
   bugLinearOffsetWithoutCompositeRewireTest:
     ears_ids:
     - EARS-STB-003
     breaks:
     - linearDefaultOffsetConsistent
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugKeepLeftRightSwappedTest:
     ears_ids:
     - EARS-STB-004
     breaks:
     - keepSelectionMatchesPekko
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugFinishWithWrongStackDepthTest:
     ears_ids:
     - EARS-STB-005
     breaks:
     - matStackNonNegativeAndFinalOne
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugDropTransformBeforeEvalTest:
     ears_ids:
     - EARS-STB-006
     breaks:
     - transformSideEffectPreserved
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugDoubleExecuteTransformTest:
     ears_ids:
     - EARS-STB-006
     breaks:
     - transformSideEffectPreserved
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が過剰実行による不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation caused by excessive execution with quint test, and Stage 3B (#1888) connects it to a Rust negative control
   bugEnterIslandBeforePushAttributesTest:
     ears_ids:
     - EARS-STB-007
     breaks:
     - islandAlwaysInsideAttributes
-    mbt_excluded_reason: 壊れたモード。Stage 3A では quint test が不変条件破綻を検証し、Stage 3B（#1888）で Rust 負の対照へ接続する
+    mbt_excluded_reason: Broken mode. Stage 3A verifies the invariant violation with quint test, and Stage 3B (#1888) connects it to a Rust negative control
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/impl/LinearTraversalBuilderSpec.scala
   case: work with a single Source and Sink

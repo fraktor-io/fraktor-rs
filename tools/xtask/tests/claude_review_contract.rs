@@ -25,6 +25,7 @@ fn workflows() -> (TempDir, PathBuf) {
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   fs::copy(repo.join("scripts/check_pr.sh"), root.path().join("scripts/check_pr.sh")).unwrap();
+  fs::copy(repo.join("scripts/check_fast_gates.sh"), root.path().join("scripts/check_fast_gates.sh")).unwrap();
   let baseline = check(root.path());
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   (root, dir)
@@ -52,6 +53,7 @@ fn only_claude_review_may_name_a_claude_api_key() {
     ("security.yml", job_env("${{ secrets['CLAUDE_API_KEY_3'] }}"), named),
     ("security.yml", job_env("${{ secrets[format('CLAUDE_API_KEY{0}', '_1')] }}"), named),
     ("security.yml", job_env("${{ toJSON(secrets) }}"), dynamic),
+    ("security.yml", job_env("${{ toJSON(format('{0}', secrets.OTHER)) }}"), dynamic),
     // `secrets.*` is every secret's value, and a `}}` inside a quoted string does not end the
     // expression for GitHub.
     ("security.yml", job_env("${{ toJSON(secrets.*) }}"), dynamic),
@@ -86,6 +88,7 @@ fn only_claude_review_may_name_a_claude_api_key() {
     "${{ steps.secrets.outcome }}",
     "${{ 'no secrets here' }}",
     "${{ format('}}{0}', secrets.OTHER) }}",
+    "${{ toJSON('secrets.OTHER') != '' && (secrets.OTHER != '') }}",
   ] {
     fs::write(dir.join("security.yml"), job_env(value)).unwrap();
     let output = check(root.path());
@@ -142,6 +145,23 @@ fn claude_review_contract_rejects_each_widening() {
     // The gate (M7) and the key.
     ("run: UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate", "run: echo run=true >> \"$GITHUB_OUTPUT\"", "jobs.gate.steps[5].run differs"),
     (key_check, "KEY_1_SET: ${{ secrets.CLAUDE_API_KEY_1 }}", "jobs.gate.steps[5].env.KEY_1_SET differs"),
+    // The shape flags hand the gate booleans; a flag that carried the value or a slice of it fails.
+    (
+      "KEY_2_API_PREFIX: ${{ startsWith(secrets.CLAUDE_API_KEY_2, 'sk-ant-api') }}",
+      "KEY_2_API_PREFIX: ${{ secrets.CLAUDE_API_KEY_2 }}",
+      "jobs.gate.steps[5].env.KEY_2_API_PREFIX differs",
+    ),
+    (
+      "KEY_3_WHITESPACE: ${{ contains(secrets.CLAUDE_API_KEY_3, ' ')",
+      "KEY_3_WHITESPACE: ${{ toJSON(secrets.CLAUDE_API_KEY_3) || contains(secrets.CLAUDE_API_KEY_3, ' ')",
+      "may read a secret only by a literal name",
+    ),
+    // `toJSON` of a secret hands the runner every secret (CodeQL `actions/excessive-secrets-exposure`).
+    (
+      "fromJSON('\"\\n\"')) || contains(secrets.CLAUDE_API_KEY_1,",
+      "fromJSON('\"\\n\"')) || contains(toJSON(secrets.CLAUDE_API_KEY_1),",
+      "may read a secret only by a literal name",
+    ),
     (job_env.split_once("    env:").unwrap().0, job_env, "the API key is referenced outside the gate presence test"),
     ("issues: read", "issues: write", "jobs.gate.permissions.issues differs"),
     ("'*/tools/xtask/*' '*/tools/quint-shards-domain/*'", "'*'", "jobs.gate.steps[2].run differs"),
@@ -184,6 +204,9 @@ fn claude_review_contract_rejects_each_widening() {
     ("--setting-sources user", "--setting-sources user,project", "claude_args --setting-sources changed"),
     ("            --json-schema", "            --add-dir /\n            --json-schema", "unreviewed claude_args flag --add-dir"),
     ("            --json-schema '{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"]}'\n", "", "missing claude_args flag --json-schema"),
+    ("REPORT: ${{ needs.review.outputs.report }}", "REPORT: reviewed", "jobs.post.steps[2].env.REPORT differs"),
+    ("steps.next3.outputs.report || ", "", "jobs.review.outputs.report differs"),
+    ("steps.next1.outputs.report == 'reviewed' && ", "", "jobs.review.outputs.summary differs"),
     // The post job (M8) and the binary.
     ("run: ./xtask claude-review post", "run: ./xtask claude-review post && gh pr review \"$PR_NUMBER\" --approve", "jobs.post.steps[2].run differs"),
     ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[2].run differs"),
@@ -265,4 +288,70 @@ fn the_gate_extracts_every_local_package_xtask_builds_from() {
   let narrowed = workflow.replacen(" '*/tools/quint-shards-domain/*'", "", 1);
   let missing = outside_tar_globs(&narrowed);
   assert!(missing.len() == 1 && missing[0].ends_with("tools/quint-shards-domain/Cargo.toml"), "{missing:?}");
+}
+
+/// Whether the real `xtask check-workflows` accepts `form` as a job env value of `security.yml`.
+/// A rejection must name the literal-name rule, so another failure never passes for one.
+fn read_accepted(root: &Path, dir: &Path, security: &str, form: &str) -> bool {
+  let text = security.replacen("    steps:\n", &format!("    env:\n      K: ${{{{ {form} }}}}\n    steps:\n"), 1);
+  fs::write(dir.join("security.yml"), text).unwrap();
+  let output = check(root);
+  fs::write(dir.join("security.yml"), security).unwrap();
+  let error = String::from_utf8_lossy(&output.stderr);
+  assert!(output.status.success() || error.contains("may read a secret only by a literal name"), "{form}: {error}");
+  output.status.success()
+}
+
+/// A form that disagrees with its trace row on purpose.
+#[derive(Clone, Copy, PartialEq)]
+enum ReadMutant {
+  /// Drops the `toJSON(...)` around the secret.
+  Unwrap,
+  /// Wraps a literal read in `toJSON(...)`.
+  Serialize,
+  /// Selects every secret with `secrets.*`.
+  Wildcard,
+}
+
+fn mutate(form: &str, mutant: Option<ReadMutant>) -> String {
+  match mutant {
+    | Some(ReadMutant::Unwrap) => form.replacen("toJSON(", "(", 1),
+    | Some(ReadMutant::Serialize) => form.replacen("secrets.TOKEN", "toJSON(secrets.TOKEN)", 1),
+    | Some(ReadMutant::Wildcard) => form.replacen("secrets['TOKEN']", "secrets.*", 1),
+    | None => form.to_owned(),
+  }
+}
+
+fn replay_secret_reads(mutation: Option<(usize, ReadMutant)>) -> Result<(), usize> {
+  let states: Vec<serde_json::Value> = serde_json::from_str(include_str!("claude_review_secret_reads.json")).unwrap();
+  assert_eq!(states.len(), 10);
+  let (root, dir) = workflows();
+  let security = fs::read_to_string(dir.join("security.yml")).unwrap();
+  for (i, state) in states.iter().enumerate() {
+    let mutant = mutation.filter(|(at, _)| *at == i).map(|(_, m)| m);
+    let form = mutate(state["row"]["form"].as_str().unwrap(), mutant);
+    if read_accepted(root.path(), &dir, &security, &form) != state["accepted"].as_bool().unwrap() {
+      return Err(i);
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn claude_review_secret_reads_replays() {
+  assert_eq!(replay_secret_reads(None), Ok(()));
+}
+
+#[test]
+fn rejects_claude_review_secret_reads_mutants() {
+  // Row 7 serializes a literal read; row 0 reads one literally; row 1 reads one by a quoted name.
+  // Each mutant names the verdict it must produce.
+  let (root, dir) = workflows();
+  let security = fs::read_to_string(dir.join("security.yml")).unwrap();
+  for (index, mutant, accepted) in [(7, ReadMutant::Unwrap, true), (0, ReadMutant::Serialize, false), (1, ReadMutant::Wildcard, false)] {
+    assert_eq!(replay_secret_reads(Some((index, mutant))), Err(index));
+    let states: Vec<serde_json::Value> = serde_json::from_str(include_str!("claude_review_secret_reads.json")).unwrap();
+    let form = mutate(states[index]["row"]["form"].as_str().unwrap(), Some(mutant));
+    assert_eq!(read_accepted(root.path(), &dir, &security, &form), accepted, "{form}");
+  }
 }

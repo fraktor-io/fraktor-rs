@@ -217,6 +217,9 @@ pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::res
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict::verify(dispatcher: DispatcherRef, is_registered_custom: bool) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherSelection::resolve_for_actor(has_deploy: bool, deploy: DispatcherRef, props: DispatcherRef) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::dispatch::DispatcherSelection::resolve_for_user_guardian(props: DispatcherRef) -> Self	gap-actor-domain
+pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::accepts_unbounded(self) -> bool	single-consumer-mailbox
+pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::is_bounded(self) -> bool	single-consumer-mailbox
+pub const fn fraktor_actor_kernel_domain::dispatch::FifoPolicy::supports_multiple_consumers(self) -> bool	single-consumer-mailbox
 pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::begin_register(self) -> Option<Self>	dispatcher-interceptor
 pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::finish_register(self) -> (Self, bool)	dispatcher-interceptor
 pub const fn fraktor_actor_kernel_domain::dispatch::ObserverLifecycle::from_u8(raw: u8) -> Self	dispatcher-interceptor
@@ -1569,6 +1572,7 @@ pub enum fraktor_actor_kernel_domain::dispatch::DispatcherLookupVerdict	gap-acto
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherRef	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::DispatcherSelection	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget	named-execution-context
+pub enum fraktor_actor_kernel_domain::dispatch::FifoPolicy	single-consumer-mailbox
 pub enum fraktor_actor_kernel_domain::dispatch::LifecycleStep	dispatcher-lifecycle
 pub enum fraktor_actor_kernel_domain::dispatch::ObserverLifecycle	dispatcher-interceptor
 pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
@@ -2287,6 +2291,7 @@ pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::bo
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::from_count(count: usize) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::alias_dispatcher(&mut self, alias: &str, target: &str) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::bind_mailbox_requirement(&mut self, requirement: MailboxRequirement, mailbox: &str) -> &mut Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::builtin_mailbox_kind(name: &str) -> Option<&'static MailboxKind>	single-consumer-mailbox
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::declare_custom_mailbox_requirements(&mut self, semantics: &str, requirements: Vec<MailboxRequirement>) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::define_dispatcher(&mut self, name: &str, definition: MailboxDefinition) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::define_mailbox(&mut self, name: &str, definition: MailboxDefinition) -> &mut Self	gap-actor-executor
@@ -4456,7 +4461,12 @@ pub fn fraktor_stream::dsl::Framing::length_field_with_compute_frame_size(field_
 pub fn fraktor_stream::dsl::Framing::simple_framing_protocol(maximum_message_length: i32) -> BidiFlow<ByteString, ByteString, ByteString, ByteString, NotUsed>	stream-compression-stage
 pub fn fraktor_stream::dsl::Framing::simple_framing_protocol_decoder(maximum_message_length: i32) -> Vec<Arc<dyn FlowStage<Mat = NotUsed>>>	stream-compression-stage
 pub fn fraktor_stream::dsl::Framing::simple_framing_protocol_encoder(maximum_message_length: i32) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
+pub fn fraktor_stream::dsl::InputStream::close(&mut self)	stream-converter-input-sink
+pub fn fraktor_stream::dsl::InputStream::read_byte(&mut self) -> io::Result<Option<u8>>	stream-converter-input-sink
+pub fn fraktor_stream::dsl::InputStream::read_range(&mut self, array: &mut [u8], begin: usize, length: usize) -> io::Result<Option<usize>>	stream-converter-input-sink
 pub fn fraktor_stream::dsl::JsonFraming::object_scanner(maximum_object_length: i32) -> Arc<dyn FlowStage<Mat = NotUsed>>	stream-compression-stage
+pub fn fraktor_stream::dsl::StreamConverters::as_input_stream() -> InputStreamSink	stream-converter-input-sink
+pub fn fraktor_stream::dsl::StreamConverters::as_input_stream_with(read_timeout: Duration) -> InputStreamSink	stream-converter-input-sink
 pub fn fraktor_stream::dsl::StreamConverters::from_input_stream<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static) -> InputStreamSourceStage	stream-compression-stage
 pub fn fraktor_stream::dsl::StreamConverters::from_input_stream_with<R: Read + Send + 'static>(factory: impl Fn() -> io::Result<R> + Send + Sync + 'static, chunk_size: usize) -> InputStreamSourceStage	stream-compression-stage
 pub fn fraktor_stream::dsl::StreamConverters::from_output_stream<W: Write + Send + 'static>(factory: impl Fn() -> io::Result<W> + Send + Sync + 'static, auto_flush: bool) -> OutputStreamSinkStage	stream-compression-stage
@@ -4464,6 +4474,7 @@ pub fn fraktor_stream_adaptor_deflate::MinizDeflater::new(level: i32, nowrap: bo
 pub fn fraktor_stream_adaptor_deflate::MinizInflater::new(nowrap: bool) -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSink::new(writer: impl Write + Send + 'static) -> Self	stream-io-std-boundary
 pub fn fraktor_stream_adaptor_std::StdBlockingByteSource::new(reader: impl Read + Send + 'static) -> Self	stream-io-std-blocking-source
+pub fn fraktor_stream_adaptor_std::StdBlockingWait::until<T>(deadline: impl Into<Option<Instant>>, mut poll: impl FnMut(&mut Context<'_>) -> Poll<T>) -> Option<T>	stream-converter-input-sink
 pub fn fraktor_stream_adaptor_zstd::ZstdCompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDecompressContext::new() -> Self	stream-compression-codec-adaptor
 pub fn fraktor_stream_adaptor_zstd::ZstdDictCompress::new(dictionary: &[u8], level: i32) -> Self	stream-compression-codec-adaptor
@@ -5074,13 +5085,13 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_stage_
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_supervisor(mut self, supervisor: StreamSupervisor) -> Self	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::from_start_to_here(&self) -> ByteString	stream-io-byte-cursor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::has_remaining(&self) -> bool	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_byte(&mut self) -> Result<u8, NeedMoreData>	stream-io-inflate
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_be(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_le(&mut self) -> Result<i32, NeedMoreData>	stream-io-inflate
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_long_be(&mut self) -> Result<i64, NeedMoreData>	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_long_le(&mut self) -> Result<i64, NeedMoreData>	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_be(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_le(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_byte(&mut self) -> Result<u8, NeedMoreData>	stream-byte-reader-le
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_be(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader-integers
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_le(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader-le
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_long_be(&mut self) -> Result<i64, NeedMoreData>	stream-byte-reader-integers
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_long_le(&mut self) -> Result<i64, NeedMoreData>	stream-byte-reader-integers
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_be(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader-integers
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_le(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader-le
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_data(&self) -> ByteString	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_size(&self) -> usize	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip(&mut self, n: usize) -> Result<(), NeedMoreData>	stream-io-byte-cursor
@@ -5111,6 +5122,7 @@ pub fn fraktor_stream_kernel::kernel::io::ParseStep::parse(&mut self, reader: &m
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::close(&mut self)	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_initialized(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), StreamError>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, StreamError>>	stream-converter-input-sink
+pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamAdapter::poll_read_with_progress(&mut self, cx: &mut Context<'_>, array: &mut [u8], begin: usize, length: usize) -> Poll<Result<Option<usize>, (usize, StreamError)>>	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::input_stream_sink::InputStreamSinkStage::new() -> Self	stream-converter-input-sink
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connect(&self, port: Box<dyn TcpConnectionPort>)	stream-io-tcp
 pub fn fraktor_stream_kernel::kernel::io::tcp::TcpConnectionHandle::connection_lost(&self, error: PortIoError)	stream-io-tcp
@@ -6256,6 +6268,8 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Bounded
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::BoundedDeque	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Custom(Arc<dyn MessageQueueFactory>, MailboxSemantics)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Logger	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::NonBlockingBoundedMailbox	single-consumer-mailbox
+pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::SingleConsumerOnlyUnboundedMailbox	single-consumer-mailbox
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Unbounded	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::UnboundedControlAware	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::UnboundedDeque	gap-actor-executor
@@ -6268,6 +6282,7 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Bo
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::BoundedDeque	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Custom(Cow<'static, str>)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Logger	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::SingleConsumerUnbounded	single-consumer-mailbox
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Unbounded	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::UnboundedControlAware	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::UnboundedDeque	gap-actor-executor
@@ -6452,6 +6467,8 @@ pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::DefaultFallba
 pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::ExistingSlot	named-execution-context
 pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::NoExecutor	named-execution-context
 pub fraktor_actor_kernel_domain::dispatch::ExecutionContextTarget::PinnedDedicated	named-execution-context
+pub fraktor_actor_kernel_domain::dispatch::FifoPolicy::Bounded	single-consumer-mailbox
+pub fraktor_actor_kernel_domain::dispatch::FifoPolicy::SingleConsumerUnbounded	single-consumer-mailbox
 pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::CreateExecutor	dispatcher-lifecycle
 pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::Nothing	dispatcher-lifecycle
 pub fraktor_actor_kernel_domain::dispatch::LifecycleStep::ScheduleShutdown	dispatcher-lifecycle
@@ -8497,6 +8514,8 @@ pub struct fraktor_remote_testkit::FakeTransport	remote-testkit
 pub struct fraktor_stream::dsl::Compression	namespace-type
 pub struct fraktor_stream::dsl::FileIO	namespace-type
 pub struct fraktor_stream::dsl::Framing	namespace-type
+pub struct fraktor_stream::dsl::InputStream	stream-converter-input-sink
+pub struct fraktor_stream::dsl::InputStreamSink	stream-converter-input-sink
 pub struct fraktor_stream::dsl::JsonFraming	namespace-type
 pub struct fraktor_stream::dsl::StreamConverters	namespace-type
 pub struct fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory	stream-compression-codec-adaptor
@@ -8504,6 +8523,7 @@ pub struct fraktor_stream_adaptor_deflate::MinizDeflater	stream-compression-code
 pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
+pub struct fraktor_stream_adaptor_std::StdBlockingWait	stream-converter-input-sink
 pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor

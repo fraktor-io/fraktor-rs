@@ -81,15 +81,6 @@ module actor_system_name {
     | ValidWithSymbols => [AsciiAlnum, Hyphen, Underscore, AsciiAlnum]
   }
 
-  pure val allCases: Set[NameCase] = Set(
-    Empty,
-    LeadingHyphen,
-    LeadingUnderscore,
-    InvalidInner,
-    ValidSingle,
-    ValidWithSymbols
-  )
-
   pure def initialState(m: Mode): NameCheckState = {
     mode: m,
     lastCase: Empty,
@@ -125,9 +116,13 @@ module actor_system_name {
   action checkValidSingle = checkCase(ValidSingle)
   action checkValidWithSymbols = checkCase(ValidWithSymbols)
 
-  action step = {
-    nondet c = allCases.oneOf()
-    checkCase(c)
+  action step = any {
+    checkEmpty,
+    checkLeadingHyphen,
+    checkLeadingUnderscore,
+    checkInvalidInner,
+    checkValidSingle,
+    checkValidWithSymbols,
   }
 
   val emptyAlwaysRejected: bool =

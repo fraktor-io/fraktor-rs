@@ -189,4 +189,66 @@ theorem other_app_rejected (onlyCi : Bool) (id : Std.I64) (other : id ≠ contra
 theorem extra_check_rejected (app : Option Std.I64) : pinned false app = ok false := by
   cases app <;> rfl
 
+/-! `mbt_gate.runs_both_modes` (#1225): the fast gates call the MBT gate exactly four times. Under
+`uv` they run it on every layer and then with `--io-adaptor`, and the `python3` fallback does the
+same, so dropping either mode or either branch fails `check-workflows`. -/
+
+/-- `call` runs under `interpreter` and checks `layers`, for the two layers the fast gates use. -/
+def isCall : mbt_gate.GateCall → mbt_gate.Interpreter → mbt_gate.Layers → Bool
+  | ⟨.Uv, .Every⟩, .Uv, .Every => true
+  | ⟨.Uv, .IoAdaptor⟩, .Uv, .IoAdaptor => true
+  | ⟨.Python3, .Every⟩, .Python3, .Every => true
+  | ⟨.Python3, .IoAdaptor⟩, .Python3, .IoAdaptor => true
+  | _, _, _ => false
+
+theorem is_call_spec (c : mbt_gate.GateCall) (i : mbt_gate.Interpreter) (l : mbt_gate.Layers) :
+    mbt_gate.is_call c i l = ok (isCall c i l) := by
+  obtain ⟨ci, cl⟩ := c
+  cases ci <;> cases i <;> cases cl <;> cases l <;> simp [mbt_gate.is_call, isCall]
+
+theorem runs_both_modes_four (s : Slice mbt_gate.GateCall) (a b c d : mbt_gate.GateCall)
+    (h : s.val = [a, b, c, d]) :
+    mbt_gate.runs_both_modes s =
+      ok (isCall a .Uv .Every && isCall b .Uv .IoAdaptor && isCall c .Python3 .Every &&
+        isCall d .Python3 .IoAdaptor) := by
+  have len : Slice.len s = 4#usize := by
+    apply UScalar.eq_of_val_eq
+    simp [h]
+  have i0 : Slice.index_usize s 0#usize = ok a := by simp [Slice.index_usize, h]
+  have i1 : Slice.index_usize s 1#usize = ok b := by simp [Slice.index_usize, h]
+  have i2 : Slice.index_usize s 2#usize = ok c := by simp [Slice.index_usize, h]
+  have i3 : Slice.index_usize s 3#usize = ok d := by simp [Slice.index_usize, h]
+  unfold mbt_gate.runs_both_modes
+  simp only [len, bne_self_eq_false, Bool.false_eq_true, ↓reduceIte, i0, i1, i2, i3, is_call_spec,
+    bind_tc_ok, bind_ok]
+  cases isCall a .Uv .Every <;> cases isCall b .Uv .IoAdaptor <;> cases isCall c .Python3 .Every <;>
+    cases isCall d .Python3 .IoAdaptor <;> simp
+
+theorem runs_both_modes_not_four (s : Slice mbt_gate.GateCall) (h : s.length ≠ 4) :
+    mbt_gate.runs_both_modes s = ok false := by
+  have len : (Slice.len s != 4#usize) = true := by
+    simp only [bne_iff_ne, ne_eq]
+    intro e
+    apply h
+    have := congrArg UScalar.val e
+    simpa [Slice.len_val] using this
+  unfold mbt_gate.runs_both_modes
+  simp [len]
+
+/-- An accepted set of calls runs `--io-adaptor` under both interpreters (#1225). -/
+theorem runs_both_modes_keeps_io_adaptor (s : Slice mbt_gate.GateCall) (a b c d : mbt_gate.GateCall)
+    (h : s.val = [a, b, c, d]) (ok4 : mbt_gate.runs_both_modes s = ok true) :
+    isCall b .Uv .IoAdaptor = true ∧ isCall d .Python3 .IoAdaptor = true := by
+  rw [runs_both_modes_four s a b c d h] at ok4
+  simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
+  exact ⟨ok4.1.1.2, ok4.2⟩
+
+/-- An accepted set of calls runs every layer under both interpreters (#1225). -/
+theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d : mbt_gate.GateCall)
+    (h : s.val = [a, b, c, d]) (ok4 : mbt_gate.runs_both_modes s = ok true) :
+    isCall a .Uv .Every = true ∧ isCall c .Python3 .Every = true := by
+  rw [runs_both_modes_four s a b c d h] at ok4
+  simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
+  exact ⟨ok4.1.1.1, ok4.1.2⟩
+
 end workflows_domain

@@ -4,8 +4,8 @@ domain_code: STB
 requirements:
   - id: SRS-STB-000
     parent: null
-    title: Pekko v2.0.0 との TraversalBuilder 配線・Traversal 構築および materialized value 合成互換
-    description: グラフ配線・相対スロット解決・Keep 合成・Transform 副作用保持・isAsync による島と属性の入れ子構築が Apache Pekko v2.0.0 の TraversalBuilder・Materialization・PhasedFusingActorMaterializer と同じであること。
+    title: Compatibility with Pekko v2.0.0 for TraversalBuilder wiring, Traversal construction, and materialized value composition
+    description: Graph wiring, relative slot resolution, Keep composition, Transform side-effect preservation, and nested island and attribute construction with isAsync are the same as in Apache Pekko v2.0.0 TraversalBuilder, Materialization, and PhasedFusingActorMaterializer.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:51-205
@@ -13,8 +13,8 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:532-566
   - id: SRS-STB-001
     parent: SRS-STB-000
-    title: 相対スロット配線とビルダー完了条件
-    description: 未配線出力ポートが残る間の traversal 取得を拒否し、全出力ポート配線後に完了ビルダーへ遷移し、線形連結の既定相対配線 -1 と複合埋込時の先頭再配線を保つこと。
+    title: Relative slot wiring and builder completion conditions
+    description: Reject acquiring a traversal while unwired output ports remain, transition to the completed builder after all output ports are wired, and preserve the default relative wiring -1 for linear concatenation and the leading rewire when embedding a composite.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:541
@@ -23,8 +23,8 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:1312-1330
   - id: SRS-STB-002
     parent: SRS-STB-000
-    title: Keep・Transform・Compose による materialized value スタック評価順序と副作用保持
-    description: Keep.left・Keep.right・Keep.both・Keep.none の逆順連結スタック評価により最終 materialized value を 1 値へ収束させ、最終値が破棄される場合でも Transform の副作用を 1 回実行すること。
+    title: Materialized value stack evaluation order and side-effect preservation through Keep, Transform, and Compose
+    description: Evaluate Keep.left, Keep.right, Keep.both, and Keep.none on a stack concatenated in reverse order to produce 1 final materialized value. Execute the Transform side effect exactly 1 time even when the final value is discarded.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:153-184
@@ -34,8 +34,8 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:590
   - id: SRS-STB-003
     parent: SRS-STB-000
-    title: isAsync 属性による EnterIsland・ExitIsland と PushAttributes・PopAttributes の入れ子構築
-    description: isAsync が真の属性を付与するときは PushAttributes と PopAttributes の内側に EnterIsland と ExitIsland を対称に配置すること。
+    title: Nested construction of EnterIsland and ExitIsland inside PushAttributes and PopAttributes with the isAsync attribute
+    description: When an attribute with isAsync true is applied, place EnterIsland and ExitIsland symmetrically inside PushAttributes and PopAttributes.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/TraversalBuilder.scala:478-481

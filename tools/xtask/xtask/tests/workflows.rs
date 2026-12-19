@@ -140,6 +140,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    "cargo --version",
     install,
   ]);
 }
@@ -206,6 +207,8 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
+  let gates = "scripts/check_fast_gates.sh";
+  fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
   let baseline = run();
@@ -330,9 +333,8 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       ci,
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n        with:\n          fetch-depth: \
-       2\n      # Only the MBT part builds Rust",
-      "      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6\n      # Only the MBT part builds Rust",
+      "        with:\n          fetch-depth: 2\n      - uses: ./.github/actions/workspace-rust\n",
+      "      - uses: ./.github/actions/workspace-rust\n",
       QUINT_CADENCE,
     ),
     // The hourly Apalache shards made optional.
@@ -757,7 +759,8 @@ PY
       export PATH="$PWD/.git/bin:$PATH"
       # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
       mkdir -p pekko/.git
-      printf '%s\n' '#!/bin/sh' '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
+      printf '%s\n' '#!/bin/sh' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
+        '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}

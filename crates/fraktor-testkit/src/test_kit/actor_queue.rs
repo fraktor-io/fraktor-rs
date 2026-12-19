@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::message::Message;
 use crate::test_kit::ReceivedMessage;
 
 #[cfg(test)]
-#[path = "test_actor_queue_test.rs"]
+#[path = "actor_queue_test.rs"]
 mod tests;
 
 /// The messages the test actor has observed, shared between the actor and

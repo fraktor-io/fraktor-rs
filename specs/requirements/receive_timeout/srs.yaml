@@ -4,16 +4,16 @@ domain_code: RT
 requirements:
   - id: SRS-RT-000
     parent: null
-    title: Pekko v2.0.0 との ReceiveTimeout 振る舞い互換
-    description: ReceiveTimeout について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    title: ReceiveTimeout behavior compatibility with Pekko v2.0.0
+    description: For ReceiveTimeout, externally observable behavior matches Apache Pekko v2.0.0.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:79-352
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:24-104
   - id: SRS-RT-001
     parent: SRS-RT-000
-    title: 有限タイムアウトの設定・解除・未指定時の抑止
-    description: 受信タイムアウトの設定は値を置くだけとし、メッセージ処理の後の検査で、有限設定なら、タイムアウトに影響するメッセージの処理か設定の変更の後、またはタスクが未予約のときに期限を予約し直し（それ以外の NotInfluenceReceiveTimeout メッセージの後は既存の予約・発火済みを保ち）、未指定または無限設定なら予約済みの期限を取り消して以後は発火させないこと。取消は、スケジューラがまだ実行へ渡していない通知だけを止め、取消と競合して既に送られた ReceiveTimeout は届きうる。
+    title: Setting a finite timeout, clearing it, and suppression when unspecified
+    description: Setting a receive timeout only stores the value. At the check after message processing, reschedule a finite timeout if the message affects the timeout, the setting changed, or no task is scheduled. For other NotInfluenceReceiveTimeout messages, preserve the scheduled or fired state. If the setting is unspecified or infinite, cancel the scheduled deadline to prevent further firings. Cancellation stops only notifications the scheduler has yet to hand off for execution. A ReceiveTimeout already sent in a race with cancellation can still arrive.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:36-78
@@ -22,8 +22,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:244-327
   - id: SRS-RT-002
     parent: SRS-RT-000
-    title: 通常メッセージと NotInfluenceReceiveTimeout による再予約・維持
-    description: タイムアウトに影響する通常メッセージ処理では処理の前に期限を取り消して処理の後の検査で有限タイムアウトを再予約し、NotInfluenceReceiveTimeout メッセージでは設定変更が無く有限設定が有効な限り既存の期限および発火状態を維持すること。
+    title: Rescheduling and preservation by regular messages and NotInfluenceReceiveTimeout
+    description: When processing a timeout-affecting regular message, cancel the deadline before processing and reschedule the finite timeout at the check after processing. For a NotInfluenceReceiveTimeout message, preserve the existing deadline and fired state while there is no setting change and a finite setting is active.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
@@ -32,16 +32,16 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:180-218
   - id: SRS-RT-003
     parent: SRS-RT-000
-    title: 発火の単発性・noSender・キュー保存
-    description: 1 回の期限予約につき ReceiveTimeout は送信元なし（noSender）で最大 1 回発火し、一度メールボックスへ積まれた ReceiveTimeout は設定解除後も破棄せず保存すること。
+    title: Single firing, noSender, and queue preservation
+    description: For each deadline schedule, ReceiveTimeout fires at most once without a sender (noSender), and a ReceiveTimeout placed in the mailbox is preserved rather than discarded even after the timeout is cleared.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:74-78
       - actor/src/main/scala/org/apache/pekko/actor/Scheduler.scala:355-359
   - id: SRS-RT-004
     parent: SRS-RT-000
-    title: 停止・再起動と ReceiveTimeout の寿命管理
-    description: アクター停止時は受信タイムアウト設定と予約タスクを取り消して未処理分を破棄し、再起動時は生成処理（コンストラクタ・factory）とライフサイクルフック（既定の postRestart が呼ぶ preStart を含む）が受信タイムアウト設定を変えない場合に限り、設定とメールボックスを保持したまま、有限設定なら期限を再予約すること。
+    title: Stop, restart, and ReceiveTimeout lifetime management
+    description: When the actor stops, cancel the receive timeout setting and scheduled task and discard pending ReceiveTimeout messages. On restart, preserve the setting and mailbox and reschedule any finite timeout only if neither actor creation (constructor and factory) nor lifecycle hooks (including preStart called by the default postRestart) change the receive timeout setting.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:160-185
@@ -49,16 +49,16 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/ReceiveTimeoutSpec.scala:343-350
   - id: SRS-RT-005
     parent: SRS-RT-000
-    title: 子アクター終了フックとタイムアウトの独立性
-    description: 子アクター停止時の handleChildTerminated フックは、子終了が保留中の再起動・生成・停止を完了させない場合、親のタイムアウトタスクをその場では取消・再予約せず、フック内の設定変更は次のメッセージ処理時の検査で反映すること。子終了が保留中の再起動を完了させる場合は finishRecreate の検査で反映される（FaultHandling.scala:345-350）。
+    title: Independence of child actor termination hooks from the timeout
+    description: If a child's termination does not complete a pending restart, creation, or stop, the handleChildTerminated hook leaves the parent's timeout task in place without canceling or rescheduling it. Changes to the setting in the hook take effect at the check for the next message. If child termination completes a pending restart, they take effect at the finishRecreate check (FaultHandling.scala:345-350).
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:327-351
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/ReceiveTimeout.scala:39-72
   - id: SRS-RT-006
     parent: SRS-RT-000
-    title: 0 遅延タイムアウト起動時の PoisonPill と FSM 状態タイムアウトの順序
-    description: preStart で 0 遅延の受信タイムアウトを設定した起動において、起動前に積まれた PoisonPill が最初に処理されるメッセージである場合の 2 回の 0 遅延送信の破棄と、ディスパッチャが 0 遅延の送信を投入順に実行し、起動前に他のメッセージが積まれていない場合の FSM 初期化時の StateTimeout 先行配送（StateTimeout のハンドラがアクターを停止しないなら、続く ReceiveTimeout の配送も）を守ること。Pekko v2.0.0 は 0 遅延の送信をそれぞれ別のタスクとしてディスパッチャへ投入し、その実行順を保証しない。
+    title: PoisonPill and FSM state timeout order on startup with a zero-delay timeout
+    description: When preStart sets a zero-delay receive timeout and a PoisonPill queued before startup is processed first, discard both zero-delay sends. During FSM initialization, deliver StateTimeout first if the dispatcher executes zero-delay sends in submission order and no other messages were queued before startup. If the StateTimeout handler does not stop the actor, deliver ReceiveTimeout next. Pekko v2.0.0 submits each zero-delay send to the dispatcher as a separate task and does not guarantee their execution order.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorCell.scala:568-585
@@ -68,8 +68,8 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/actor/FSM.scala:901-913
   - id: SRS-RT-007
     parent: SRS-RT-000
-    title: typed の受信タイムアウトの通知の保持と受け渡し
-    description: typed の behavior が受信タイムアウトを設定したときは通知のメッセージを保持して classic の受信タイムアウトを有効にし、解除したときは保持を捨てて classic の受信タイムアウトを止めること。classic の ReceiveTimeout を処理するときは、その時点で保持している通知を behavior に渡し、保持が無ければ（解除の前に積まれていた古い ReceiveTimeout を含め）何も渡さずに捨てること。
+    title: Retention and handoff of typed receive timeout notifications
+    description: When a typed behavior sets a receive timeout, retain the notification message and enable the classic receive timeout. When it clears the timeout, discard the retained notification and stop the classic receive timeout. When processing a classic ReceiveTimeout, pass the notification retained at that time to the behavior. If no notification is retained, discard the ReceiveTimeout without passing anything to the behavior, even if it was queued before cancellation.
     status: reverse-draft
     sources:
       - actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala:204-221

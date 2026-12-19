@@ -1,4 +1,16 @@
 {
+  "single-consumer-mailbox": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_capacity_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_unbounded_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers",
+      "tools/lean/DispatcherResolution/Proofs.lean#non_blocking_bounded_markers"
+    ],
+    "mbt": ["single-consumer-mailbox"],
+    "quint": ["crates/fraktor-actor/specs/single_consumer_mailbox.qnt#invariant"],
+    "scope": "Select both single-consumer mailbox classes, check the MultipleConsumer marker, and observe FIFO delivery, overflow and peer termination on an ActorSystem (#60)."
+  },
   "actor-address": {
     "lean": [
       "tools/lean/Address/Proofs.lean#with_optional_host_port_preserves_fields",
@@ -2289,11 +2301,23 @@
     ],
     "scope": "The gzip decoder reads header bytes, skips the fixed header tail and consumed input, retains remaining data and reads little-endian trailer words. The replay compares completion and failure for valid, corrupt and truncated input."
   },
+  "stream-byte-reader-le": {
+    "mbt": [
+      "stream-byte-reader-le"
+    ],
+    "scope": "Read a byte, an unsigned little-endian short and a signed little-endian integer at every input split. Compare the value or NeedMoreData, cursor and unread bytes after each read."
+  },
   "stream-io-byte-cursor": {
     "mbt": [
       "stream-io-byte-cursor"
     ],
     "scope": "ByteReader starts at offset zero. The cursor replay checks the consumed prefix, unread bytes and offset after each skip, including a short skip followed by a retry."
+  },
+  "stream-byte-reader-integers": {
+    "mbt": [
+      "stream-byte-reader-integers"
+    ],
+    "scope": "ByteReader decodes big-endian shorts and ints and both long byte orders across split inputs. Short reads leave the cursor and unread bytes unchanged."
   },
   "stream-byte-reader": {
     "exclude": "pending-issue:#79",
@@ -2472,7 +2496,8 @@
       "tools/lean/StreamDomain/Proofs.lean#read_request_valid_iff"
     ],
     "mbt": [
-      "stream-io-stream-converters-input"
+      "stream-io-stream-converters-input",
+      "stream-io-stream-converters-public-input"
     ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkOnPush",
@@ -2483,6 +2508,7 @@
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkAbruptStop",
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#queueWithinCapacity",
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#ackOnlyAfterChunkConsumed",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#blockingTimeoutAfterCopy",
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#stoppedStageWakesReader"
     ],
     "scope": "asInputStream の段は待ち行列に空きが 2 つ以上あるときだけ pull し、読み手は読み切ったチャンクだけを知らせ、close は途中のチャンクを知らせずに捨てて段を完了させ、止まった段は読み手を失敗で起こす。"

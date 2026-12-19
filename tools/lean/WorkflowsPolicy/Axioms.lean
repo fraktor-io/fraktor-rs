@@ -28,3 +28,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.pinned_iff
 #print axioms workflows_domain.other_app_rejected
 #print axioms workflows_domain.extra_check_rejected
+#print axioms workflows_domain.is_call_spec
+#print axioms workflows_domain.runs_both_modes_four
+#print axioms workflows_domain.runs_both_modes_not_four
+#print axioms workflows_domain.runs_both_modes_keeps_io_adaptor
+#print axioms workflows_domain.runs_both_modes_keeps_every_layer

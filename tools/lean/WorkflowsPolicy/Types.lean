@@ -38,7 +38,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 19:0-32:1
+    Source: 'workflows-domain/src/lib.rs', lines 21:0-34:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 84:0-89:1
+    Source: 'workflows-domain/src/lib.rs', lines 86:0-91:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 93:0-102:1
+    Source: 'workflows-domain/src/lib.rs', lines 95:0-104:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 121:0-125:1
+    Source: 'workflows-domain/src/lib.rs', lines 123:0-127:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,13 +82,38 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 129:0-136:1
+    Source: 'workflows-domain/src/lib.rs', lines 131:0-138:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
 | HeavyOnPush : MainCadenceFault
 | NoHourlySchedule : MainCadenceFault
 | SmokeGrown : MainCadenceFault
+
+/-- [workflows_domain::mbt_gate::Interpreter]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 8:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mbt_gate.Interpreter where
+| Uv : mbt_gate.Interpreter
+| Python3 : mbt_gate.Interpreter
+
+/-- [workflows_domain::mbt_gate::Layers]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 15:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mbt_gate.Layers where
+| Every : mbt_gate.Layers
+| IoAdaptor : mbt_gate.Layers
+| TraceRules : mbt_gate.Layers
+| Other : mbt_gate.Layers
+
+/-- [workflows_domain::mbt_gate::GateCall]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 28:0-31:1
+    Visibility: public -/
+structure mbt_gate.GateCall where
+  interpreter : mbt_gate.Interpreter
+  layers : mbt_gate.Layers
 
 /-- [workflows_domain::routing::Event]
     Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1

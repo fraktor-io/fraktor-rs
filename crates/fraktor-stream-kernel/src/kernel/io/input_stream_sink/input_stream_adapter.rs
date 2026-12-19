@@ -113,30 +113,50 @@ impl InputStreamAdapter {
     begin: usize,
     length: usize,
   ) -> Poll<Result<Option<usize>, StreamError>> {
+    self.poll_read_with_progress(cx, array, begin, length).map_err(|(_, error)| error)
+  }
+
+  /// Reads as [`Self::poll_read`] does, preserving progress if the read fails.
+  ///
+  /// # Errors
+  ///
+  /// Returns the number of bytes copied into this range before the error and the original
+  /// error. A failure before the first byte reports zero. A failed stage still yields EOF
+  /// on the next valid nonempty read.
+  pub fn poll_read_with_progress(
+    &mut self,
+    cx: &mut Context<'_>,
+    array: &mut [u8],
+    begin: usize,
+    length: usize,
+  ) -> Poll<Result<Option<usize>, (usize, StreamError)>> {
     if !valid_read(array.len(), begin, length) {
-      return Poll::Ready(Err(StreamError::from_error(IllegalArgumentError::requirement_failed(
-        "array size must be > 0, begin and length >= 0 and begin + length <= array length",
-      ))));
+      return Poll::Ready(Err((
+        0,
+        StreamError::from_error(IllegalArgumentError::requirement_failed(
+          "array size must be > 0, begin and length >= 0 and begin + length <= array length",
+        )),
+      )));
     }
     if length == 0 {
       return Poll::Ready(Ok(Some(0)));
     }
     if !self.is_active {
-      return Poll::Ready(Err(StreamError::from_message(TERMINATED)));
+      return Poll::Ready(Err((0, StreamError::from_message(TERMINATED))));
     }
     if !self.is_stage_alive {
       return Poll::Ready(Ok(None));
     }
     match self.poll_initialized(cx) {
       | Poll::Ready(Ok(())) => {},
-      | Poll::Ready(Err(error)) => return Poll::Ready(Err(error)),
+      | Poll::Ready(Err(error)) => return Poll::Ready(Err((0, error))),
       | Poll::Pending => return Poll::Pending,
     }
     if self.detached_chunk.is_none() {
       let Some(entry) = self.poll_entry(cx) else {
         return Poll::Pending;
       };
-      self.detach(entry)?;
+      self.detach(entry).map_err(|error| (0, error))?;
       if !self.is_stage_alive {
         return Poll::Ready(Ok(None));
       }
@@ -176,7 +196,7 @@ impl InputStreamAdapter {
     Ok(())
   }
 
-  fn read_bytes(&mut self, array: &mut [u8], begin: usize, length: usize) -> Result<usize, StreamError> {
+  fn read_bytes(&mut self, array: &mut [u8], begin: usize, length: usize) -> Result<usize, (usize, StreamError)> {
     let available_in_chunk = self.detached_chunk.as_ref().map_or(0, |(bytes, offset)| bytes.len() - offset);
     let mut read = 0;
     while let Some((bytes, offset)) = self.detached_chunk.take() {
@@ -193,7 +213,7 @@ impl InputStreamAdapter {
       let Some(entry) = self.shared.with(SharedBuffer::try_poll) else {
         break;
       };
-      self.detach(entry)?;
+      self.detach(entry).map_err(|error| (read, error))?;
     }
     if read >= available_in_chunk {
       self.send_to_stage.invoke(AdapterToStageMessage::ReadElementAcknowledgement);

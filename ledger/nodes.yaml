@@ -4912,10 +4912,10 @@ nodes:
     module: actor-tests
     class: MailboxConfigSpec
     test_cases_approx: 11
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The eight MailboxSpec cases run for each single-consumer kind in crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs and count once each. Both dispatcher ping-pong cases pass. CustomMailboxSpec remains unported."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-terminated', 'event-filter', 'within', 'await-cond']
     premise_flags: []
@@ -4923,13 +4923,42 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/fraktor-actor/tests/single_consumer_mailbox_spec.rs
+    tests_not_counted:
+    - test: full_mailbox_dead_letters_the_original_envelopes_without_waiting
+      kind: auxiliary
+      reason: "Checks sender and recipient on the overflow path of the capacity-ten case (#60)."
+    cases_outside_test_file:
+    - case: 'name should: create an unbounded mailbox'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: unbounded_initially_empty
+    - case: 'name should: UnboundedMailbox.numberOfMessages should be consistent with queue size'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: unbounded_count_after_each_operation
+    - case: 'name should: BoundedMailbox.numberOfMessages should be consistent with queue size'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_count_with_large_capacity
+    - case: 'name should: create a bounded mailbox with 10 capacity and with push timeout'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_capacity_ten
+    - case: 'name should: dequeue what was enqueued properly for unbounded mailboxes'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: unbounded_concurrent_default
+    - case: 'name should: dequeue what was enqueued properly for bounded mailboxes'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_concurrent_infinite_timeout
+    - case: 'name should: dequeue what was enqueued properly for bounded mailboxes with 0 pushTimeout'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_zero_timeout
+    - case: 'name should: dequeue what was enqueued properly for bounded mailboxes with pushTimeout'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_concurrent_positive_timeout
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxTaskSubmissionSpec.scala
   name: actor-tests:MailboxTaskSubmissionSpec
@@ -34858,7 +34887,7 @@ nodes:
     module: stream-tests
     class: InputStreamSinkSpec
     test_cases_approx: 20
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -34869,14 +34898,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 20
+    ported: 20
+    passing: 20
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream
+    test_file: crates/fraktor-stream/tests/input_stream_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/InputStreamSinkTest.java
   name: stream-tests:InputStreamSinkTest
   kind: test
