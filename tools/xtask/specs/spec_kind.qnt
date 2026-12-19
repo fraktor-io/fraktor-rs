@@ -5,8 +5,11 @@
 // `interface` exactly when its replays prove it.
 // The command is a tool, not a library crate under `crates/`, so this spec is a boundary spec.
 // The repository starts with two specs that declare `impl`. Each action changes one file: a new
-// spec, its header (`none` removes it), or a positive replay in `mbt-replays/`. `violations` and
-// `passes` are what the command reports for the result.
+// spec, its header (`none` removes it), or a positive replay in `mbt-replays/`. `merge` and
+// `separate` change what the contract `c_contract.qnt` of the `impl` spec `c.qnt` observes:
+// `merged` holds the dimensions (state variables, the variables the invariant reads, the fields
+// the positive replays compare) in which the contract observes every variable of `c.qnt`.
+// `violations` and `passes` are what the command reports for the result.
 module spec_kind {
   // A replay names `lib-a` and, unless `extra` is empty, one more package.
   type Replay = { spec: str, host: str, extra: str }
@@ -15,7 +18,10 @@ module spec_kind {
   pure val A = "crates/lib-a/specs/a.qnt"
   pure val B = "crates/lib-a/specs/b.qnt"
   pure val C = "crates/lib-b/specs/c.qnt"
-  pure val PATHS = Set(A, B, C)
+  // The contract of C: the pair is the two files `<stem>.qnt` and `<stem>_contract.qnt`.
+  pure val D = "crates/lib-b/specs/c_contract.qnt"
+  pure val PATHS = Set(A, B, C, D)
+  pure val DIMENSIONS = Set("state", "invariant", "compared")
   // The library crates under `crates/`; the examples package and a tool are the other packages.
   pure val LIBRARIES = Set("lib-a", "lib-b")
   pure val EXTRAS = Set("", "lib-b", "demo-examples", "demo-tool")
@@ -26,6 +32,7 @@ module spec_kind {
   // Path to `absent`, `none` (no header) or the declared kind.
   var specs: str -> str
   var replays: Set[Replay]
+  var merged: Set[str]
   var violations: Set[Finding]
   var passes: bool
 
@@ -44,44 +51,62 @@ module spec_kind {
     else if (Set("boundary", "impl").contains(declared) and provesInterface(r)) "KIND_UNDERSTATED"
     else ""
 
-  pure def found(files: str -> str, rs: Set[Replay]): Set[Finding] =
+  // The dimensions judged for the pair: without a positive replay of C nothing is compared, and
+  // without one of D the contract compares nothing, so C keeps every field it compares.
+  pure def judged(rs: Set[Replay]): Set[str] =
+    if (rs.exists(r => r.spec == C) and rs.exists(r => r.spec == D)) DIMENSIONS
+    else DIMENSIONS.exclude(Set("compared"))
+
+  pure def undistinguished(files: str -> str, rs: Set[Replay], m: Set[str]): bool =
+    files.get(C) != "absent" and files.get(D) != "absent" and m.intersect(judged(rs)) != Set()
+
+  pure def found(files: str -> str, rs: Set[Replay], m: Set[str]): Set[Finding] =
     rs.filter(r => replayCode(files.get(r.spec), r) != "")
       .map(r => { code: replayCode(files.get(r.spec), r), path: r.spec })
       .union(PATHS.filter(p => files.get(p) == "none").map(p => { code: "KIND_UNDECLARED", path: p }))
+      .union(if (undistinguished(files, rs, m)) Set({ code: "PAIR_UNDISTINGUISHED", path: D }) else Set())
 
-  action report(files: str -> str, rs: Set[Replay]): bool = all {
+  action report(files: str -> str, rs: Set[Replay], m: Set[str]): bool = all {
     specs' = files,
     replays' = rs,
-    violations' = found(files, rs),
-    passes' = (found(files, rs) == Set()),
+    merged' = m,
+    violations' = found(files, rs, m),
+    passes' = (found(files, rs, m) == Set()),
   }
 
-  action init = report(Map(A -> "impl", B -> "impl", C -> "absent"), Set())
+  action init = report(Map(A -> "impl", B -> "impl", C -> "absent", D -> "absent"), Set(), Set())
 
   action addSpec(p: str, declared: str): bool = all {
     specs.get(p) == "absent",
-    report(specs.set(p, declared), replays),
+    report(specs.set(p, declared), replays, merged),
   }
 
   action annotate(p: str, k: str): bool = all {
     specs.get(p) != "absent",
-    report(specs.set(p, k), replays),
+    report(specs.set(p, k), replays, merged),
   }
 
   action addReplay(r: Replay): bool = all {
     specs.get(r.spec) != "absent",
-    report(specs, replays.union(Set(r))),
+    report(specs, replays.union(Set(r)), merged),
   }
+
+  action merge(d: str): bool = report(specs, replays, merged.union(Set(d)))
+
+  action separate(d: str): bool = report(specs, replays, merged.exclude(Set(d)))
 
   action step = {
     nondet p = PATHS.oneOf()
     nondet k = HEADERS.oneOf()
     nondet host = HOSTS.oneOf()
     nondet extra = EXTRAS.oneOf()
+    nondet d = DIMENSIONS.oneOf()
     any {
       addSpec(p, k),
       annotate(p, k),
       addReplay({ spec: p, host: host, extra: extra }),
+      merge(d),
+      separate(d),
     }
   }
 
@@ -108,6 +133,11 @@ module spec_kind {
   // Every spec without a header is reported, and only those.
   val everySpecDeclared = PATHS.forall(p =>
     (specs.get(p) == "none") iff violations.contains({ code: "KIND_UNDECLARED", path: p }))
+  // A pair is reported exactly when, in a dimension judged, the contract observes every variable of
+  // the impl spec; shared variables beside one of its own are allowed.
+  val pairDistinguished =
+    undistinguished(specs, replays, merged) iff violations.contains({ code: "PAIR_UNDISTINGUISHED", path: D })
+  val pairFindingsEarned = violations.forall(v => v.code == "PAIR_UNDISTINGUISHED" implies v.path == D)
   // The command fails exactly when it reports a finding.
   val passesIffClean = (passes == (violations == Set()))
   val invariant = and {
@@ -117,6 +147,8 @@ module spec_kind {
     noUnderstatedKind,
     understatedEarned,
     everySpecDeclared,
+    pairDistinguished,
+    pairFindingsEarned,
     passesIffClean,
   }
 
@@ -163,4 +195,19 @@ module spec_kind {
       .then(addReplay({ spec: A, host: "in-crate", extra: "demo-tool" }))
       .then(annotate(A, "interface"))
       .expect(not(passes) and invariant)
+
+  // Each dimension alone erases the distinction; `compared` counts only once both have a replay.
+  run pairTest =
+    init
+      .then(addSpec(C, "impl"))
+      .then(addSpec(D, "interface"))
+      .then(merge("compared"))
+      .then(addReplay({ spec: C, host: "in-crate", extra: "" }))
+      .then(addReplay({ spec: D, host: "external", extra: "lib-b" }))
+      .then(separate("compared"))
+      .then(merge("state"))
+      .then(separate("state"))
+      .then(merge("invariant"))
+      .then(separate("invariant"))
+      .expect(passes and invariant)
 }

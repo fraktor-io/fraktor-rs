@@ -10,12 +10,12 @@ use std::{
 
 use serde_json::{Map, Value};
 
-const RUNS: [&str; 5] =
-  ["cleanTest", "inCrateInterfaceTest", "examplesInterfaceTest", "undeclaredTest", "understatedTest"];
-const FIELDS: [&str; 4] = ["specs", "replays", "violations", "passes"];
+const RUNS: [&str; 6] =
+  ["cleanTest", "inCrateInterfaceTest", "examplesInterfaceTest", "undeclaredTest", "understatedTest", "pairTest"];
+const FIELDS: [&str; 5] = ["specs", "replays", "merged", "violations", "passes"];
 
 /// Each mutant: its name, the run it is replayed on, and the model text it replaces.
-const MUTANTS: [(&str, &str, &str, &str); 4] = [
+const MUTANTS: [(&str, &str, &str, &str); 5] = [
   (
     "interface_accepts_in_crate",
     "inCrateInterfaceTest",
@@ -34,6 +34,12 @@ const MUTANTS: [(&str, &str, &str, &str); 4] = [
     "understatedTest",
     "else if (Set(\"boundary\", \"impl\").contains(declared) and provesInterface(r)) \"KIND_UNDERSTATED\"",
     "else if (false) \"KIND_UNDERSTATED\"",
+  ),
+  (
+    "pair_accepted",
+    "pairTest",
+    "if (undistinguished(files, rs, m)) Set({ code: \"PAIR_UNDISTINGUISHED\", path: D })",
+    "if (false) Set({ code: \"PAIR_UNDISTINGUISHED\", path: D })",
   ),
 ];
 

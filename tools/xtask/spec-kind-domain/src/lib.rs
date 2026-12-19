@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The decisions of `xtask spec-kind` (docs/design/spec-kind.md): which kind a
-//! replay proves, whether it earns the declared kind, and whether a spec declares one.
+//! replay proves, whether it earns the declared kind, whether a spec declares one, and whether
+//! the `impl` spec of a contract pair observes state of its own.
 #![no_std]
 mod kind;
 pub use kind::Kind;
@@ -16,6 +17,8 @@ mod verdict;
 pub use verdict::Verdict;
 mod remedy;
 pub use remedy::Remedy;
+mod seen;
+pub use seen::Seen;
 
 /// A library crate under `crates/` is public API; a tool or the examples is not.
 pub fn package_surface(class: Package) -> Surface {
@@ -61,6 +64,23 @@ pub fn header_verdict(file: Declared) -> Verdict {
   }
 }
 
+/// One dimension of a contract pair (state variables, the variables the invariant reads, or the
+/// fields the positive replay compares), one item per variable of the `impl` side. The pair is
+/// distinguished in it when the `impl` side has a variable of its own; shared ones, such as the
+/// state a rollback restores, are allowed alongside.
+pub fn pair_verdict(items: &[Seen]) -> Verdict {
+  let mut outcome = Verdict::PairUndistinguished;
+  let mut i = 0;
+  while i < items.len() {
+    outcome = match items[i] {
+      | Seen::Own => Verdict::Allowed,
+      | Seen::Shared => outcome,
+    };
+    i += 1;
+  }
+  outcome
+}
+
 /// One remediation per rejection, none for `Allowed`.
 pub fn hint(outcome: Verdict) -> Option<Remedy> {
   match outcome {
@@ -69,5 +89,6 @@ pub fn hint(outcome: Verdict) -> Option<Remedy> {
     | Verdict::InterfaceReplayOffSurface => Some(Remedy::ReplayThroughLibraries),
     | Verdict::KindUndeclared => Some(Remedy::DeclareKind),
     | Verdict::KindUnderstated => Some(Remedy::DeclareInterface),
+    | Verdict::PairUndistinguished => Some(Remedy::SeparateObservations),
   }
 }
