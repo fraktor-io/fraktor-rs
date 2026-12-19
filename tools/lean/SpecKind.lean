@@ -14,6 +14,7 @@ extraction of `tools/xtask/spec-kind-domain`.
 | `replay_surface_spec`, `one_internal_item_denies_interface` | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | `everySpecDeclared` |
 | `pair_verdict_spec`, `one_own_variable_distinguishes` | `undistinguished`, `pairDistinguished` |
+| `contract_invariant_verdict_spec`, `one_impl_variable_rejects_the_contract_invariant` | `contractReadsImpl`, `contractInvariantOwn` |
 | `hint_total` | every code `found` reports has one `fix:` line |
 -/
 open Aeneas Aeneas.Std Result
@@ -178,6 +179,71 @@ theorem pair_verdict_spec (items : Slice seen.Seen) :
 theorem one_own_variable_distinguishes (items : Slice seen.Seen) (ho : seen.Seen.Own ∈ items.val) :
     pair_verdict items ⦃ r => r = .Allowed ⦄ :=
   WP.spec_mono (pair_verdict_spec items) (fun _ hr => hr.1 ho)
+
+/-- From index `i` with accumulator `acc`, the loop gives `ContractInvariantReadsImpl` when an item
+from `i` on is a variable of the `impl` spec, and `acc` otherwise. Induction on the number of items
+left. -/
+theorem contract_invariant_verdict_loop_spec (items : Slice seen.Seen) :
+    ∀ (k : Nat) (acc : verdict.Verdict) (i : Usize), i.val + k = items.val.length →
+      contract_invariant_verdict_loop items acc i ⦃ r =>
+        (seen.Seen.Shared ∈ items.val.drop i.val → r = .ContractInvariantReadsImpl) ∧
+        (seen.Seen.Shared ∉ items.val.drop i.val → r = acc) ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro acc i hi
+    rw [contract_invariant_verdict_loop]
+    have hnot : ¬ (i < Slice.len items) := by scalar_tac
+    have hdrop : items.val.drop i.val = [] := List.drop_eq_nil_of_le (by scalar_tac)
+    simp [hnot, hdrop]
+  | succ k ih =>
+    intro acc i hi
+    rw [contract_invariant_verdict_loop]
+    have hlt : i < Slice.len items := by scalar_tac
+    have hlt_nat : i.val < items.val.length := by scalar_tac
+    have hidx : Slice.index_usize items i = ok (items.val[i.val]'hlt_nat) := by
+      simp [Slice.index_usize, hlt_nat]
+    simp only [hlt, ↓reduceIte, hidx, bind_ok]
+    cases hx : items.val[i.val]'hlt_nat with
+    | Own =>
+      simp only [bind_ok]
+      step as ⟨ i1, hi1 ⟩
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+      refine WP.spec_mono (ih acc i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hi1'] at hr
+      rw [List.drop_eq_getElem_cons hlt_nat, hx]
+      simpa using hr
+    | Shared =>
+      simp only [bind_ok]
+      step as ⟨ i1, hi1 ⟩
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+      refine WP.spec_mono (ih .ContractInvariantReadsImpl i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hi1'] at hr
+      have hr_read : r = .ContractInvariantReadsImpl := by
+        rcases Classical.em (seen.Seen.Shared ∈ items.val.drop (i.val + 1)) with hm | hm
+        · exact hr.1 hm
+        · exact hr.2 hm
+      rw [List.drop_eq_getElem_cons hlt_nat, hx]
+      exact ⟨fun _ => hr_read, fun hn => absurd (List.mem_cons.mpr (Or.inl rfl)) hn⟩
+
+/-- The contract's invariant is allowed exactly when it reads no state variable of the `impl` spec. -/
+theorem contract_invariant_verdict_spec (items : Slice seen.Seen) :
+    contract_invariant_verdict items ⦃ r =>
+      (seen.Seen.Shared ∈ items.val → r = .ContractInvariantReadsImpl) ∧
+      (seen.Seen.Shared ∉ items.val → r = .Allowed) ⦄ := by
+  unfold contract_invariant_verdict
+  refine WP.spec_mono (contract_invariant_verdict_loop_spec items items.val.length .Allowed 0#usize (by simp)) ?_
+  intro r hr
+  simpa using hr
+
+/-- One variable of the `impl` spec in the contract's invariant is enough to reject it, `on`
+included. -/
+theorem one_impl_variable_rejects_the_contract_invariant (items : Slice seen.Seen)
+    (hs : seen.Seen.Shared ∈ items.val) :
+    contract_invariant_verdict items ⦃ r => r = .ContractInvariantReadsImpl ⦄ :=
+  WP.spec_mono (contract_invariant_verdict_spec items) (fun _ hr => hr.1 hs)
 
 /-- `Allowed` has no hint and every rejection has one. -/
 theorem hint_total (v : verdict.Verdict) :

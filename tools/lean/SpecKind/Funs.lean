@@ -126,8 +126,37 @@ partial_fixpoint
 def pair_verdict (items : Slice seen.Seen) : Result verdict.Verdict := do
   pair_verdict_loop items verdict.Verdict.PairUndistinguished 0#usize
 
+/-- [spec_kind_domain::contract_invariant_verdict]: loop 0:
+    Source: 'spec-kind-domain/src/lib.rs', lines 90:2-96:3
+    Visibility: public -/
+@[rust_loop]
+def contract_invariant_verdict_loop
+  (items : Slice seen.Seen) (outcome : verdict.Verdict) (i : Std.Usize) :
+  Result verdict.Verdict
+  := do
+  let i1 := Slice.len items
+  if i < i1
+  then
+    let s ← Slice.index_usize items i
+    let outcome1 ←
+      match s with
+      | seen.Seen.Shared => ok verdict.Verdict.ContractInvariantReadsImpl
+      | seen.Seen.Own => ok outcome
+    let i2 ← i + 1#usize
+    contract_invariant_verdict_loop items outcome1 i2
+  else ok outcome
+partial_fixpoint
+
+/-- [spec_kind_domain::contract_invariant_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 87:0-98:1
+    Visibility: public -/
+@[reducible]
+def contract_invariant_verdict
+  (items : Slice seen.Seen) : Result verdict.Verdict := do
+  contract_invariant_verdict_loop items verdict.Verdict.Allowed 0#usize
+
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 85:0-94:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 101:0-111:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -140,5 +169,7 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.KindUnderstated => ok (some remedy.Remedy.DeclareInterface)
   | verdict.Verdict.PairUndistinguished =>
     ok (some remedy.Remedy.SeparateObservations)
+  | verdict.Verdict.ContractInvariantReadsImpl =>
+    ok (some remedy.Remedy.InvariantOverContractState)
 
 end spec_kind_domain
