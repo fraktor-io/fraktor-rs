@@ -1,13 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask xtask-tests [--root DIR]`: whether a required step runs every integration test target of
-//! the `xtask` package (#1805).
+//! `xtask xtask-tests [--root DIR]`: whether a required step runs every test target of every member
+//! of the `tools/xtask` workspace (#1805).
 //!
 //! The targets come from `cargo metadata` of `tools/xtask/Cargo.toml`, so they follow Cargo's own
-//! discovery. For each target the command reads the `cargo test` lines of the `Workflow replays`
-//! step of ci.yml and the commands of `contract::XTASK_TESTS_ELSEWHERE`, asks
-//! `workflows_domain::xtask_test_run`, and prints `<target>\t<code>`. It fails naming every target
-//! no required step runs. The `Workflow replays` step runs this command, and the parity check of
-//! `check-workflows` keeps `scripts/check_pr.sh` running the same commands as the step.
+//! discovery: every `lib`, `bin` and `test` target of every member, whatever its `test` key says.
+//! Each `cargo test` line of the `Workflow replays` step of ci.yml is resolved to the set of
+//! targets it runs. A line resolves only when it is written with the flags this reader knows (`-j`,
+//! `--locked`, `--manifest-path`, `-p`, `--lib`, `--bin`, `--test`, each with a separate value),
+//! behind nothing but environment assignments or the `mbt_test_selection.py run` wrapper, and with
+//! nothing after it; any other form (`--test=X`, `--no-run`, `--workspace`, `--exclude`, a test
+//! name filter, `-- --ignored`, `|| true`) counts as running nothing, so the check fails closed. A
+//! target with `required-features` is never counted, nor is a `test = false` target unless a line
+//! names it. For each target the command asks `workflows_domain::xtask_test_run` and prints
+//! `<package>\t<kind>\t<target>\t<code>`, and it fails naming every target no required step runs.
+//! The `Workflow replays` step runs this command, and the parity check of `check-workflows` keeps
+//! `scripts/check_pr.sh` running the same commands as the step.
 use std::{
   env,
   error::Error,
@@ -25,11 +32,21 @@ const MANIFEST: &str = "tools/xtask/Cargo.toml";
 const ROOT_PACKAGE: &str = "workflow-verify";
 const PACKAGE: &str = "xtask";
 const STEP: &str = "Workflow replays";
+const WRAPPER: &str = "scripts/mbt_test_selection.py";
 
-/// The test targets of one package: name and source file.
-type Targets = Vec<(String, PathBuf)>;
+/// One `lib`, `bin` or `test` target of a workspace member, as `cargo metadata` lists it.
+pub(crate) struct Target {
+  pub(crate) package: String,
+  pub(crate) kind:    &'static str,
+  pub(crate) name:    String,
+  file:               PathBuf,
+  /// The target's `test` key: whether a `cargo test` that names no target runs it.
+  default_run:        bool,
+  /// The target has `required-features`, which no resolved line enables.
+  gated:              bool,
+}
 
-fn test_targets(root: &Path) -> Result<(Targets, Targets)> {
+fn targets(root: &Path) -> Result<Vec<Target>> {
   let cargo = env::var("CARGO").unwrap_or_else(|_| "cargo".into());
   let output = Command::new(cargo)
     .args(["metadata", "--no-deps", "--offline", "--format-version", "1", "--manifest-path"])
@@ -39,84 +56,112 @@ fn test_targets(root: &Path) -> Result<(Targets, Targets)> {
     return Err(format!("cargo metadata {MANIFEST}: {}", String::from_utf8_lossy(&output.stderr)).into());
   }
   let metadata: Value = serde_json::from_slice(&output.stdout)?;
-  let targets = |name: &str| -> Result<Targets> {
-    let package = metadata["packages"]
-      .as_array()
-      .and_then(|packages| packages.iter().find(|package| package["name"] == name))
-      .ok_or_else(|| format!("{MANIFEST}: no package {name}"))?;
-    Ok(
-      package["targets"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .filter(|target| target["kind"].as_array().is_some_and(|kinds| kinds.iter().any(|kind| kind == "test")))
-        .filter_map(|target| Some((target["name"].as_str()?.to_owned(), PathBuf::from(target["src_path"].as_str()?))))
-        .collect(),
-    )
-  };
-  Ok((targets(PACKAGE)?, targets(ROOT_PACKAGE)?))
-}
-
-/// The packages and test targets one `cargo test` line of the step selects.
-#[derive(Default)]
-struct Selection {
-  packages:  Vec<String>,
-  workspace: bool,
-  tests:     Vec<String>,
-  all_tests: bool,
-  selectors: bool,
-}
-
-impl Selection {
-  fn runs(&self, package: &str, target: &str) -> bool {
-    let package_selected = self.workspace
-      || self.packages.iter().any(|name| name == package)
-      || (self.packages.is_empty() && package == ROOT_PACKAGE);
-    package_selected && (self.all_tests || !self.selectors || self.tests.iter().any(|name| name == target))
-  }
-}
-
-/// Reads the `cargo test` of one shell line of `tools/xtask/Cargo.toml`, or `None` for any other
-/// line.
-fn selection(line: &str) -> Result<Option<Selection>> {
-  let line = line.trim();
-  if line.starts_with('#') || !line.contains("cargo ") {
-    return Ok(None);
-  }
-  let words = shlex::split(line).ok_or_else(|| format!("{STEP}: unreadable line {line}"))?;
-  let Some(start) = words.windows(2).position(|pair| pair[0] == "cargo" && pair[1] == "test") else {
-    return Ok(None);
-  };
-  let mut selected = Selection::default();
-  let mut manifest = None;
-  let mut args = words[start + 2..].iter();
-  while let Some(arg) = args.next() {
-    match arg.as_str() {
-      | "--" | "|" | "||" | "&&" | ";" => break,
-      | "--manifest-path" => manifest = args.next().cloned(),
-      | "-p" | "--package" => selected.packages.extend(args.next().cloned()),
-      | "--workspace" | "--all" => selected.workspace = true,
-      | "--test" => {
-        selected.selectors = true;
-        selected.tests.extend(args.next().cloned());
-      },
-      | "--tests" | "--all-targets" => selected.all_tests = true,
-      | "--lib" | "--bins" | "--examples" | "--benches" | "--doc" => selected.selectors = true,
-      | "--bin" | "--example" | "--bench" => {
-        selected.selectors = true;
-        args.next();
-      },
-      | "-j" | "--jobs" | "-F" | "--features" | "--target" | "--target-dir" | "--profile" | "--config" => {
-        args.next();
-      },
-      | other => {
-        if let Some(name) = other.strip_prefix("--package=") {
-          selected.packages.push(name.into());
-        }
-      },
+  let mut targets = vec![];
+  for package in metadata["packages"].as_array().ok_or("cargo metadata: no packages")? {
+    let package_name = package["name"].as_str().ok_or("cargo metadata: package without a name")?;
+    for target in package["targets"].as_array().into_iter().flatten() {
+      let kinds = target["kind"].as_array().ok_or("cargo metadata: target without a kind")?;
+      let kind = if kinds.iter().any(|kind| kind == "test") {
+        "test"
+      } else if kinds.iter().any(|kind| kind == "bin") {
+        "bin"
+      } else if kinds.iter().any(|kind| matches!(kind.as_str(), Some("lib" | "rlib" | "proc-macro"))) {
+        "lib"
+      } else {
+        continue;
+      };
+      targets.push(Target {
+        package: package_name.to_owned(),
+        kind,
+        name: target["name"].as_str().ok_or("cargo metadata: target without a name")?.to_owned(),
+        file: PathBuf::from(target["src_path"].as_str().ok_or("cargo metadata: target without a file")?),
+        default_run: target["test"].as_bool().unwrap_or(false),
+        gated: target["required-features"].as_array().is_some_and(|features| !features.is_empty()),
+      });
     }
   }
-  Ok((manifest.as_deref() == Some(MANIFEST)).then_some(selected))
+  Ok(targets)
+}
+
+/// The targets one resolved `cargo test` line of `tools/xtask/Cargo.toml` runs.
+#[derive(Default)]
+struct Run {
+  packages: Vec<String>,
+  lib:      bool,
+  bins:     Vec<String>,
+  tests:    Vec<String>,
+}
+
+impl Run {
+  fn runs(&self, target: &Target) -> bool {
+    let package = if self.packages.is_empty() {
+      target.package == ROOT_PACKAGE
+    } else {
+      self.packages.iter().any(|name| *name == target.package)
+    };
+    if !package || target.gated {
+      return false;
+    }
+    if !self.lib && self.bins.is_empty() && self.tests.is_empty() {
+      return target.default_run;
+    }
+    match target.kind {
+      | "lib" => self.lib,
+      | "bin" => self.bins.contains(&target.name),
+      | _ => self.tests.contains(&target.name),
+    }
+  }
+}
+
+/// Whether the words before `cargo test` only set the environment or call the MBT selection wrapper
+/// of this step, which runs the command it is given unchanged.
+fn plain_prefix(words: &[String]) -> bool {
+  let assignment = |word: &String| {
+    word.split_once('=').is_some_and(|(name, _)| {
+      !name.is_empty() && name.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit() || c == '_')
+    })
+  };
+  let wrapper = matches!(
+    words,
+    [python, script, job, _, run, step, name, separator]
+      if python == "python3" && script == WRAPPER && job == "--job" && run == "run" && step == "--step"
+        && name == STEP && separator == "--"
+  );
+  wrapper || words.iter().all(assignment)
+}
+
+/// Resolves one shell line to the targets it runs, or `None` when it is not a `cargo test` of
+/// `tools/xtask/Cargo.toml` written in a form this reader knows.
+fn resolve(line: &str) -> Option<Run> {
+  let line = line.trim();
+  if line.starts_with('#') || !line.contains("cargo") {
+    return None;
+  }
+  let words = shlex::split(line)?;
+  let start = words.windows(2).position(|pair| pair[0] == "cargo" && pair[1] == "test")?;
+  if !plain_prefix(&words[..start]) {
+    return None;
+  }
+  let mut run = Run::default();
+  let mut manifest = None;
+  let mut args = words[start + 2..].iter();
+  let value = |next: Option<&String>| next.filter(|value| !value.starts_with('-')).cloned();
+  while let Some(arg) = args.next() {
+    match arg.as_str() {
+      | "--locked" => (),
+      | "-j" => {
+        value(args.next())?.parse::<usize>().ok()?;
+      },
+      | jobs if jobs.strip_prefix("-j").is_some_and(|count| count.parse::<usize>().is_ok()) => (),
+      | "--manifest-path" => manifest = Some(value(args.next())?),
+      | "-p" | "--package" => run.packages.push(value(args.next())?),
+      | "--lib" => run.lib = true,
+      | "--bin" => run.bins.push(value(args.next())?),
+      | "--test" => run.tests.push(value(args.next())?),
+      | _ => return None,
+    }
+  }
+  (manifest.as_deref() == Some(MANIFEST)).then_some(run)
 }
 
 fn step_run(ci: &Value) -> Result<&str> {
@@ -129,9 +174,12 @@ fn step_run(ci: &Value) -> Result<&str> {
     .ok_or_else(|| format!("ci.yml: no {STEP} step in check-tests or check").into())
 }
 
-fn elsewhere(root: &Path, target: &str) -> Result<bool> {
+fn elsewhere(root: &Path, target: &Target) -> Result<bool> {
+  if target.package != PACKAGE || target.kind != "test" {
+    return Ok(false);
+  }
   for (name, file, command) in XTASK_TESTS_ELSEWHERE {
-    if *name != target {
+    if *name != target.name {
       continue;
     }
     let text = fs::read_to_string(root.join(file)).map_err(|e| format!("{file}: {e}"))?;
@@ -142,45 +190,39 @@ fn elsewhere(root: &Path, target: &str) -> Result<bool> {
   Ok(false)
 }
 
-/// How a required step runs each integration test target of the `xtask` package, in Cargo's order.
-pub(crate) fn runs(root: &Path, ci: &Value) -> Result<Vec<(String, XtaskTestRun)>> {
-  let (targets, root_targets) = test_targets(root)?;
-  let mut selections = vec![];
-  for line in step_run(ci)?.replace("\\\n", " ").lines() {
-    selections.extend(selection(line)?);
-  }
+/// How a required step runs each target of each workspace member, in Cargo's order.
+pub(crate) fn runs(root: &Path, ci: &Value) -> Result<Vec<(Target, XtaskTestRun)>> {
+  let targets = targets(root)?;
+  let resolved: Vec<Run> = step_run(ci)?.replace("\\\n", " ").lines().filter_map(resolve).collect();
+  let ran = |target: &Target| resolved.iter().any(|run| run.runs(target));
   let mut rows = vec![];
-  for (name, file) in targets {
-    let named = selections.iter().any(|selection| selection.runs(PACKAGE, &name));
-    let root_run = root_targets
-      .iter()
-      .filter(|(_, root_file)| *root_file == file)
-      .any(|(root_name, _)| selections.iter().any(|selection| selection.runs(ROOT_PACKAGE, root_name)));
-    let target = XtaskTestTarget { root: root_run, named, elsewhere: elsewhere(root, &name)? };
-    rows.push((name, xtask_test_run(&target)));
+  for target in &targets {
+    let named = ran(target);
+    let root_run = target.package != ROOT_PACKAGE
+      && targets.iter().any(|other| other.package == ROOT_PACKAGE && other.file == target.file && ran(other));
+    let facts = XtaskTestTarget { root: root_run, named, elsewhere: elsewhere(root, target)? };
+    rows.push(xtask_test_run(&facts));
   }
-  Ok(rows)
+  Ok(targets.into_iter().zip(rows).collect())
 }
 
 /// Fails naming every target no required step runs.
-pub(crate) fn enforce(rows: &[(String, XtaskTestRun)]) -> Result<()> {
-  let unrun: Vec<_> = rows.iter().filter(|(_, run)| *run == XtaskTestRun::Unrun).map(|(name, _)| name).collect();
+pub(crate) fn enforce(rows: &[(Target, XtaskTestRun)]) -> Result<()> {
+  let unrun: Vec<_> = rows
+    .iter()
+    .filter(|(_, run)| *run == XtaskTestRun::Unrun)
+    .map(|(target, _)| {
+      format!(
+        "{} {} target {} runs in no required step: run it with -p {} in the {STEP} step of ci.yml and \
+         scripts/check_pr.sh (#1805)",
+        target.package, target.kind, target.name, target.package
+      )
+    })
+    .collect();
   if unrun.is_empty() {
     return Ok(());
   }
-  Err(
-    unrun
-      .iter()
-      .map(|name| {
-        format!(
-          "xtask test target {name} runs in no required step: name it with -p xtask in the {STEP} step of ci.yml \
-           and scripts/check_pr.sh (#1805)"
-        )
-      })
-      .collect::<Vec<_>>()
-      .join("\n")
-      .into(),
-  )
+  Err(unrun.join("\n").into())
 }
 
 fn execute_in(args: &[String]) -> Result<()> {
@@ -191,8 +233,8 @@ fn execute_in(args: &[String]) -> Result<()> {
   };
   let ci: Value = pr_signal_yaml::parse(&fs::read(root.join(".github/workflows/ci.yml"))?)?;
   let rows = runs(&root, &ci)?;
-  for (name, run) in &rows {
-    println!("{name}\t{}", run.code());
+  for (target, run) in &rows {
+    println!("{}\t{}\t{}\t{}", target.package, target.kind, target.name, run.code());
   }
   enforce(&rows)
 }

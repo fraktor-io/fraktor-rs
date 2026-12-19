@@ -209,10 +209,24 @@ fn link_xtask_workspace(repo: &Path, root: &Path) {
   }
 }
 
-/// Every integration test target of the xtask package runs in a required step, and a target left
-/// out of the `Workflow replays` step or the fast gates fails the check by name (#1805).
+/// The error line `xtask xtask-tests` prints for one target no required step runs.
+fn unrun(package: &str, kind: &str, name: &str) -> String {
+  format!(
+    "{package} {kind} target {name} runs in no required step: run it with -p {package} in the Workflow replays step \
+     of ci.yml and scripts/check_pr.sh (#1805)"
+  )
+}
+
+const XTASK_TESTS_NAMED: [&str; 7] =
+  ["workflows", "coverage_mbt", "md_links", "release", "routes", "scope_select_parity", "trees"];
+const XTASK_BINS: [&str; 7] =
+  ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim"];
+
+/// Every test target of every member of the xtask workspace runs in a required step. A target left out of the
+/// `Workflow replays` step or the fast gates fails the check by name, and so does every target of a line written
+/// in a form that runs fewer targets than it names, which the check cannot resolve (#1805).
 #[test]
-fn every_xtask_test_target_runs_in_a_required_step() {
+fn every_xtask_workspace_target_runs_in_a_required_step() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let root = tempdir().unwrap();
   let ci = ".github/workflows/ci.yml";
@@ -226,32 +240,109 @@ fn every_xtask_test_target_runs_in_a_required_step() {
   let baseline = run().unwrap();
   let rows = String::from_utf8(baseline.stdout).unwrap();
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
-  for target in ["routes", "trees", "md_links", "release", "scope_select_parity", "coverage_mbt", "pr_readiness"] {
-    assert!(rows.lines().any(|row| row == format!("{target}\tnamed")), "{target}: {rows}");
+  let named = XTASK_TESTS_NAMED.iter().map(|name| format!("xtask\ttest\t{name}\tnamed"));
+  let bins = XTASK_BINS.iter().map(|name| format!("xtask\tbin\t{name}\tnamed"));
+  let members = [
+    "pr_readiness",
+    "workflows-domain\ttest\tpolicy",
+    "pr-signal-yaml\tlib\tpr_signal_yaml",
+    "check-domain\ttest\tdecisions",
+    "xtask-domain\ttest\tselection_graph_test",
+    "ledger-scala-cases-domain\tlib\tledger_scala_cases_domain",
+    "workflow-verify\ttest\tworkflows_policy_mbt",
+  ]
+  .map(|row| if row.contains('\t') { format!("{row}\tnamed") } else { format!("xtask\ttest\t{row}\tnamed") });
+  for row in named.chain(bins).chain(members).chain(["xtask\ttest\tledger_scala_cases_corpus\telsewhere".into()]) {
+    assert!(rows.lines().any(|line| line == row), "{row}: {rows}");
   }
-  assert!(rows.lines().any(|row| row == "ledger_scala_cases_corpus\telsewhere"), "{rows}");
-  for (file, from, to, target) in [
-    (ci, " --test routes", "", "routes"),
-    (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", "pr_readiness"),
-    (gates, CORPUS, ":", "ledger_scala_cases_corpus"),
+  assert!(!rows.contains("\tunrun"), "{rows}");
+  let xtask_tests = || XTASK_TESTS_NAMED.iter().map(|name| unrun("xtask", "test", name)).collect::<Vec<_>>();
+  let xtask_bins = || XTASK_BINS.iter().map(|name| unrun("xtask", "bin", name)).collect::<Vec<_>>();
+  let domains = || {
+    vec![
+      unrun("check-domain", "test", "decisions"),
+      unrun("pr-signal-yaml", "lib", "pr_signal_yaml"),
+      unrun("workflows-domain", "test", "policy"),
+      unrun("xtask-domain", "test", "selection_graph_test"),
+    ]
+  };
+  let members_line = "-p check-domain -p claude-review-domain";
+  let xtask_line = "-p xtask --test workflows --test coverage_mbt";
+  for (file, from, to, expected) in [
+    (ci, " --test routes", "", vec![unrun("xtask", "test", "routes")]),
+    (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", vec![unrun("xtask", "test", "pr_readiness")]),
+    (gates, CORPUS, ":", vec![unrun("xtask", "test", "ledger_scala_cases_corpus")]),
+    (ci, " --bin coverage", "", vec![unrun("xtask", "bin", "coverage")]),
+    (
+      ci,
+      " -p workflows-domain",
+      "",
+      vec![unrun("workflows-domain", "lib", "workflows_domain"), unrun("workflows-domain", "test", "policy")],
+    ),
+    // Forms that run fewer targets than they name resolve to nothing, so every target of the line is unrun.
+    (ci, "-p xtask --test workflows", "-p xtask --test=workflows", xtask_tests()),
+    (ci, "-p xtask --bin xtask", "-p xtask --bin=xtask", xtask_bins()),
+    (ci, xtask_line, &format!("--no-run {xtask_line}"), xtask_tests()),
+    (ci, " --test trees\n", " --test trees -- --ignored\n", xtask_tests()),
+    (ci, " --test trees\n", " --test trees || true\n", xtask_tests()),
+    (ci, " --test trees\n", " --test trees workflow\n", xtask_tests()),
+    (ci, members_line, &format!("--workspace --exclude xtask {members_line}"), domains()),
   ] {
     let path = root.path().join(file);
     let original = fs::read_to_string(&path).unwrap();
     assert!(original.contains(from), "{from}");
     fs::write(&path, original.replacen(from, to, 1)).unwrap();
     let output = run().unwrap();
-    assert_eq!(
-      (output.status.code(), String::from_utf8_lossy(&output.stderr).into_owned()),
-      (
-        Some(1),
-        format!(
-          "xtask test target {target} runs in no required step: name it with -p xtask in the Workflow replays step \
-           of ci.yml and scripts/check_pr.sh (#1805)\n"
-        )
-      ),
-      "{from}"
-    );
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{to}: {stderr}");
+    for line in &expected {
+      assert!(stderr.lines().any(|error| error == line), "{to}: missing {line} in {stderr}");
+    }
+    assert!(stderr.lines().all(|error| error.contains(" runs in no required step: ")), "{to}: {stderr}");
     fs::write(path, original).unwrap();
+  }
+}
+
+/// A root `[[test]]` with the file of an xtask test counts only when the bare `cargo test` really runs it: not
+/// with `test = false`, and not with `required-features`, which no resolved line enables (#1805).
+#[test]
+fn a_root_test_that_cargo_skips_runs_nothing() {
+  for (extra, expected) in [("", "root"), ("test = false\n", "unrun"), ("required-features = [\"slow\"]\n", "unrun")] {
+    let root = tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+      let file = root.path().join(path);
+      fs::create_dir_all(file.parent().unwrap()).unwrap();
+      fs::write(file, text).unwrap();
+    };
+    let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(
+      "tools/xtask/Cargo.toml",
+      &format!(
+        "[workspace]\nmembers = [\"xtask\"]\n\n{}\n[features]\nslow = []\n\n[[test]]\nname = \"probe\"\npath = \
+         \"xtask/tests/probe.rs\"\n{extra}",
+        package("workflow-verify")
+      ),
+    );
+    write("tools/xtask/src/lib.rs", "");
+    write("tools/xtask/xtask/Cargo.toml", &package("xtask"));
+    write("tools/xtask/xtask/src/main.rs", "fn main() {}\n");
+    write("tools/xtask/xtask/tests/probe.rs", "");
+    write("scripts/check_fast_gates.sh", "");
+    let manifest = "--manifest-path tools/xtask/Cargo.toml";
+    let run = format!("cargo test -j2 --locked {manifest}\ncargo test -j2 --locked {manifest} -p xtask --bin xtask\n");
+    let step = serde_json::json!({"jobs": {"check-tests": {"steps": [{"name": "Workflow replays", "run": run}]}}});
+    write(".github/workflows/ci.yml", &step.to_string());
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output().unwrap();
+    let rows = String::from_utf8_lossy(&output.stdout);
+    assert!(rows.lines().any(|row| row == format!("xtask\ttest\tprobe\t{expected}")), "{extra}: {rows}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let probe = unrun("xtask", "test", "probe");
+    assert_eq!(
+      (output.status.success(), stderr.lines().any(|line| line == probe)),
+      (expected == "root", expected == "unrun"),
+      "{extra}: {stderr}"
+    );
   }
 }
 

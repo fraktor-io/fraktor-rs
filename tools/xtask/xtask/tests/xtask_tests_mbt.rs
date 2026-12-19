@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Real-path replay of `tools/xtask/specs/xtask_tests.qnt` (#1805).
 //!
-//! Every trace state names the three facts `xtask xtask-tests` reads about one integration test target
-//! of the `xtask` package, and each state is replayed twice: through
+//! Every trace state names the three facts `xtask xtask-tests` reads about one integration test
+//! target of the `xtask` package, and each state is replayed twice: through
 //! `workflows_domain::xtask_test_run` and through `xtask xtask-tests` on a repository whose
 //! manifests, `Workflow replays` step and fast gates script hold those facts. The positive trace
 //! compares both with the spec. The negative traces are the spec's mutants, and each replay names
@@ -68,7 +68,10 @@ fn observe(target: XtaskTestTarget, root: &Path) -> String {
   write(root, "tools/xtask/xtask/src/main.rs", "fn main() {}\n");
   write(root, &format!("tools/xtask/xtask/tests/{name}.rs"), "");
   let manifest_path = "--manifest-path tools/xtask/Cargo.toml";
-  let mut run = format!("cargo test -j2 --locked {manifest_path}\n");
+  // The bare `cargo test` runs the root package and this line the `xtask` binary, so the probed
+  // target is the only one whose run depends on the state.
+  let mut run =
+    format!("cargo test -j2 --locked {manifest_path}\ncargo test -j2 --locked {manifest_path} -p xtask --bin xtask\n");
   if target.named {
     run.push_str(&format!("cargo test -j2 --locked {manifest_path} -p xtask --test {name}\n"));
   }
@@ -80,7 +83,7 @@ fn observe(target: XtaskTestTarget, root: &Path) -> String {
   let stderr = String::from_utf8_lossy(&output.stderr);
   let verdict = stdout
     .lines()
-    .find_map(|line| line.strip_prefix(&format!("{name}\t")))
+    .find_map(|line| line.strip_prefix(&format!("xtask\ttest\t{name}\t")))
     .unwrap_or_else(|| panic!("xtask-tests printed no verdict for {name}: {stderr}"))
     .to_owned();
   let named_in_error = stderr.contains(&format!("xtask test target {name} runs in no required step"));
