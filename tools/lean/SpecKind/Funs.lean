@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace spec_kind_domain
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 27:0-32:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 29:0-34:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -32,7 +32,7 @@ def package_surface
   | package.Package.TestSupport => ok surface.Surface.Public
 
 /-- [spec_kind_domain::support_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 36:0-42:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 38:0-44:1
     Visibility: public -/
 def support_verdict (facts : support.Support) : Result verdict.Verdict := do
   if facts.unpublished
@@ -46,7 +46,7 @@ def support_verdict (facts : support.Support) : Result verdict.Verdict := do
   else ok verdict.Verdict.TestSupportMisdeclared
 
 /-- [spec_kind_domain::support_class]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 46:0-54:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 48:0-56:1
     Visibility: public -/
 def support_class
   (declared : Option support.Support) : Result package.Package := do
@@ -64,9 +64,14 @@ def support_class
     | verdict.Verdict.PairUndistinguished => ok package.Package.Other
     | verdict.Verdict.ContractInvariantReadsImpl => ok package.Package.Other
     | verdict.Verdict.ContractInvariantEmpty => ok package.Package.Other
+    | verdict.Verdict.PairOneSided => ok package.Package.Other
+    | verdict.Verdict.PairDangling => ok package.Package.Other
+    | verdict.Verdict.PairKinds => ok package.Package.Other
+    | verdict.Verdict.PairUndeclared => ok package.Package.Other
+    | verdict.Verdict.PairUnmatched => ok package.Package.Other
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 60:2-66:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 62:2-68:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -87,7 +92,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 57:0-68:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 59:0-70:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -95,7 +100,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 74:0-82:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 76:0-84:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -126,7 +131,7 @@ def replay_verdict
     | host.Host.InCrate => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 85:0-90:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 87:0-92:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -134,7 +139,7 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Undeclared => ok verdict.Verdict.KindUndeclared
 
 /-- [spec_kind_domain::pair_verdict]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 99:2-105:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 101:2-107:3
     Visibility: public -/
 @[rust_loop]
 def pair_verdict_loop
@@ -155,14 +160,14 @@ def pair_verdict_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::pair_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 96:0-107:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 98:0-109:1
     Visibility: public -/
 @[reducible]
 def pair_verdict (items : Slice seen.Seen) : Result verdict.Verdict := do
   pair_verdict_loop items verdict.Verdict.PairUndistinguished 0#usize
 
 /-- [spec_kind_domain::contract_invariant_verdict]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 115:2-121:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 117:2-123:3
     Visibility: public -/
 @[rust_loop]
 def contract_invariant_verdict_loop
@@ -183,7 +188,7 @@ def contract_invariant_verdict_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::contract_invariant_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 112:0-123:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 114:0-125:1
     Visibility: public -/
 @[reducible]
 def contract_invariant_verdict
@@ -191,7 +196,7 @@ def contract_invariant_verdict
   contract_invariant_verdict_loop items verdict.Verdict.Allowed 0#usize
 
 /-- [spec_kind_domain::contract_invariant_scope]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 130:2-136:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 132:2-138:3
     Visibility: public -/
 @[rust_loop]
 def contract_invariant_scope_loop
@@ -212,7 +217,7 @@ def contract_invariant_scope_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::contract_invariant_scope]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 127:0-138:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 129:0-140:1
     Visibility: public -/
 @[reducible]
 def contract_invariant_scope
@@ -220,8 +225,50 @@ def contract_invariant_scope
   contract_invariant_scope_loop items verdict.Verdict.ContractInvariantEmpty
     0#usize
 
+/-- [spec_kind_domain::pair_link_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 144:0-152:1
+    Visibility: public -/
+def pair_link_verdict
+  (link : link.Link) (this : declared.Declared) (other : declared.Declared) :
+  Result verdict.Verdict
+  := do
+  match link with
+  | link.Link.Mutual =>
+    match this with
+    | declared.Declared.Kind k =>
+      match other with
+      | declared.Declared.Kind k1 =>
+        match k with
+        | kind.Kind.Interface =>
+          match k1 with
+          | kind.Kind.Interface => ok verdict.Verdict.PairKinds
+          | kind.Kind.Boundary => ok verdict.Verdict.PairKinds
+          | kind.Kind.Impl => ok verdict.Verdict.Allowed
+        | kind.Kind.Boundary => ok verdict.Verdict.PairKinds
+        | kind.Kind.Impl =>
+          match k1 with
+          | kind.Kind.Interface => ok verdict.Verdict.Allowed
+          | kind.Kind.Boundary => ok verdict.Verdict.PairKinds
+          | kind.Kind.Impl => ok verdict.Verdict.PairKinds
+      | declared.Declared.Undeclared => ok verdict.Verdict.PairKinds
+    | declared.Declared.Undeclared => ok verdict.Verdict.PairKinds
+  | link.Link.OneSided => ok verdict.Verdict.PairOneSided
+  | link.Link.Dangling => ok verdict.Verdict.PairDangling
+
+/-- [spec_kind_domain::contract_name_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 156:0-162:1
+    Visibility: public -/
+def contract_name_verdict
+  (declared : Bool) (mechanism_beside : Bool) : Result verdict.Verdict := do
+  if declared
+  then ok verdict.Verdict.Allowed
+  else
+    if mechanism_beside
+    then ok verdict.Verdict.PairUndeclared
+    else ok verdict.Verdict.PairUnmatched
+
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 141:0-153:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 165:0-180:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -240,5 +287,13 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
     ok (some remedy.Remedy.InvariantOverContractState)
   | verdict.Verdict.ContractInvariantEmpty =>
     ok (some remedy.Remedy.ConstrainContractState)
+  | verdict.Verdict.PairOneSided => ok (some remedy.Remedy.DeclarePairBothWays)
+  | verdict.Verdict.PairDangling =>
+    ok (some remedy.Remedy.NameAnExistingCounterpart)
+  | verdict.Verdict.PairKinds => ok (some remedy.Remedy.PairInterfaceWithImpl)
+  | verdict.Verdict.PairUndeclared =>
+    ok (some remedy.Remedy.DeclarePairBothWays)
+  | verdict.Verdict.PairUnmatched =>
+    ok (some remedy.Remedy.NameAnExistingCounterpart)
 
 end spec_kind_domain

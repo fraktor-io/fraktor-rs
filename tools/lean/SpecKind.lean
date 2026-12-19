@@ -17,6 +17,7 @@ extraction of `tools/xtask/spec-kind-domain`.
 | `pair_verdict_spec`, `one_own_variable_distinguishes` | `undistinguished`, `pairDistinguished` |
 | `contract_invariant_verdict_spec`, `one_impl_variable_rejects_the_contract_invariant` | `contractReadsImpl`, `contractInvariantOwn` |
 | `contract_invariant_scope_spec`, `empty_invariant_rejected` | `contractInvariantEmpty` |
+| `pair_link_verdict_allowed`, `broken_link_rejected`, `contract_name_needs_declaration` | `oneSidedReported`, `danglingReported`, `kindsReported`, `undeclaredSplitReported`, `unmatchedReported` (`spec_kind_pair.qnt`) |
 | `hint_total` | every code `found` reports has one `fix:` line |
 -/
 open Aeneas Aeneas.Std Result
@@ -331,6 +332,27 @@ theorem contract_invariant_scope_spec (items : Slice seen.Seen) :
 theorem empty_invariant_rejected (items : Slice seen.Seen) (h : items.val = []) :
     contract_invariant_scope items ⦃ r => r = .ContractInvariantEmpty ⦄ :=
   WP.spec_mono (contract_invariant_scope_spec items) (fun _ hr => hr.2 (by simp [h]))
+
+/-- A declared pair is allowed exactly when both halves name each other and the pair is one
+`interface` contract and one `impl` mechanism. -/
+theorem pair_link_verdict_allowed (l : link.Link) (a b : declared.Declared) :
+    pair_link_verdict l a b = ok .Allowed ↔
+      (l = .Mutual ∧ ((a = .Kind .Interface ∧ b = .Kind .Impl) ∨ (a = .Kind .Impl ∧ b = .Kind .Interface))) := by
+  rcases l with _ | _ | _ <;> rcases a with (_ | _ | _) | _ <;> rcases b with (_ | _ | _) | _ <;>
+    simp [pair_link_verdict]
+
+/-- A one-sided or dangling declaration is rejected whatever the kinds. -/
+theorem broken_link_rejected (a b : declared.Declared) :
+    pair_link_verdict .OneSided a b = ok .PairOneSided ∧ pair_link_verdict .Dangling a b = ok .PairDangling := by
+  rcases a with (_ | _ | _) | _ <;> rcases b with (_ | _ | _) | _ <;> simp [pair_link_verdict]
+
+/-- A `<stem>_contract.qnt` outside a declared pair is rejected: undeclared beside its mechanism,
+unmatched without one. -/
+theorem contract_name_needs_declaration (beside : Bool) :
+    contract_name_verdict true beside = ok .Allowed ∧
+      contract_name_verdict false true = ok .PairUndeclared ∧
+      contract_name_verdict false false = ok .PairUnmatched := by
+  cases beside <;> simp [contract_name_verdict]
 
 /-- `Allowed` has no hint and every rejection has one. -/
 theorem hint_total (v : verdict.Verdict) :

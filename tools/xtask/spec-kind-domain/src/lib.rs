@@ -21,6 +21,8 @@ mod support;
 pub use support::Support;
 mod seen;
 pub use seen::Seen;
+mod link;
+pub use link::Link;
 
 /// A library crate under `crates/` is public API; a tool or the examples is not. A test-support
 /// crate does not count: the replay is judged by the library crates it drives.
@@ -137,6 +139,28 @@ pub fn contract_invariant_scope(items: &[Seen]) -> Verdict {
   outcome
 }
 
+/// A spec that declares a counterpart: both must name each other, and the pair is one `interface`
+/// contract and one `impl` mechanism.
+pub fn pair_link_verdict(link: Link, this: Declared, other: Declared) -> Verdict {
+  match (link, this, other) {
+    | (Link::Dangling, _, _) => Verdict::PairDangling,
+    | (Link::OneSided, _, _) => Verdict::PairOneSided,
+    | (Link::Mutual, Declared::Kind(Kind::Interface), Declared::Kind(Kind::Impl))
+    | (Link::Mutual, Declared::Kind(Kind::Impl), Declared::Kind(Kind::Interface)) => Verdict::Allowed,
+    | (Link::Mutual, _, _) => Verdict::PairKinds,
+  }
+}
+
+/// A `<stem>_contract.qnt` that is not part of a declared pair: undeclared when `<stem>.qnt` is
+/// beside it, unmatched otherwise.
+pub fn contract_name_verdict(declared: bool, mechanism_beside: bool) -> Verdict {
+  match (declared, mechanism_beside) {
+    | (true, _) => Verdict::Allowed,
+    | (false, true) => Verdict::PairUndeclared,
+    | (false, false) => Verdict::PairUnmatched,
+  }
+}
+
 /// One remediation per rejection, none for `Allowed`.
 pub fn hint(outcome: Verdict) -> Option<Remedy> {
   match outcome {
@@ -149,5 +173,8 @@ pub fn hint(outcome: Verdict) -> Option<Remedy> {
     | Verdict::PairUndistinguished => Some(Remedy::SeparateObservations),
     | Verdict::ContractInvariantReadsImpl => Some(Remedy::InvariantOverContractState),
     | Verdict::ContractInvariantEmpty => Some(Remedy::ConstrainContractState),
+    | Verdict::PairOneSided | Verdict::PairUndeclared => Some(Remedy::DeclarePairBothWays),
+    | Verdict::PairDangling | Verdict::PairUnmatched => Some(Remedy::NameAnExistingCounterpart),
+    | Verdict::PairKinds => Some(Remedy::PairInterfaceWithImpl),
   }
 }

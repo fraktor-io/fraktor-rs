@@ -112,13 +112,22 @@ fn compared_state(spec: &str, merged: &BTreeSet<&str>) -> &'static str {
 /// in-crate source sits directly in `src/`, two directories down, or in `src/tests/`.
 fn write_state(root: &Path, state: &Value) {
   let merged: BTreeSet<&str> = members(&state["merged"]).iter().map(text).collect();
-  for pair in state["specs"]["#map"].as_array().expect("an ITF map") {
+  let headers = state["specs"]["#map"].as_array().expect("an ITF map");
+  let declared =
+    |path: &str| headers.iter().any(|pair| text(&pair[0]) == path && !matches!(text(&pair[1]), "absent" | "none"));
+  for pair in headers {
+    let path = text(&pair[0]);
+    // The pair declares itself in both headers once both halves have a kind (section 3.4).
+    let counterpart = match path {
+      | IMPL if declared(CONTRACT) => "// spec-pair: c_contract.qnt\n",
+      | CONTRACT if declared(IMPL) => "// spec-pair: c.qnt\n",
+      | _ => "",
+    };
     let header = match text(&pair[1]) {
       | "absent" => continue,
       | "none" => String::new(),
-      | kind => format!("// spec-kind: {kind}\n"),
+      | kind => format!("// spec-kind: {kind}\n{counterpart}"),
     };
-    let path = text(&pair[0]);
     write(root, path, &format!("// SPDX-License-Identifier: Apache-2.0\n{header}{}", module_body(path, &merged)));
     let registration = serde_json::json!({"spec": path, "main": "m", "invariant": "invariant"});
     write(root, &format!("quint-verify/{}.json", path.replace('/', "-")), &registration.to_string());
@@ -256,6 +265,11 @@ fn code(verdict: Verdict) -> Option<&'static str> {
     | Verdict::PairUndistinguished => Some("PAIR_UNDISTINGUISHED"),
     | Verdict::ContractInvariantReadsImpl => Some("CONTRACT_INVARIANT_READS_IMPL"),
     | Verdict::ContractInvariantEmpty => Some("CONTRACT_INVARIANT_EMPTY"),
+    | Verdict::PairOneSided
+    | Verdict::PairDangling
+    | Verdict::PairKinds
+    | Verdict::PairUndeclared
+    | Verdict::PairUnmatched => None,
   }
 }
 
@@ -627,8 +641,8 @@ fn spec_kind_reads_tools_specs_and_rejects_bad_inputs() {
 fn run_pair(contract: &str, contract_state: &str) -> (Option<i32>, String, String) {
   let root = fresh_root();
   let none = BTreeSet::new();
-  write(&root, IMPL, &format!("// spec-kind: impl\n{}", module_body(IMPL, &none)));
-  write(&root, CONTRACT, &format!("// spec-kind: interface\n{contract}"));
+  write(&root, IMPL, &format!("// spec-kind: impl\n// spec-pair: c_contract.qnt\n{}", module_body(IMPL, &none)));
+  write(&root, CONTRACT, &format!("// spec-kind: interface\n// spec-pair: c.qnt\n{contract}"));
   for (spec, source, state) in [
     (IMPL, "crates/lib-b/src/c_mbt.rs", compared_state(IMPL, &none)),
     (CONTRACT, "crates/lib-b/tests/c_contract_mbt.rs", contract_state),
