@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 mod single_consumer_mailbox_mbt_test;
+mod typed_default_mailbox_mbt_test;
 use super::SharedTables;
 use crate::kernel::{
   actor::{

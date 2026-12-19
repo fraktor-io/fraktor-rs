@@ -9533,7 +9533,7 @@ nodes:
   status: green
   triage:
     kind: pending
-    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は未実装（#60、#139）のため DispatchSettings の unbounded mailbox として定義する。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
+    reason: '原典の2件を mailbox_doc_spec.rs に移した（#430）。mailbox-config-sample.conf の my-app.my-special-mailbox（SingleConsumerOnlyUnboundedMailbox）は DispatchSettings の SingleConsumerOnlyUnboundedMailbox として定義する（#60、#139）。withDispatcherDefault などは Props::from(selector) の Props の口で書く。'
   needs:
     testkit: ['actor-test-kit', 'receive-message', 'log-capturing']
     premise_flags: []

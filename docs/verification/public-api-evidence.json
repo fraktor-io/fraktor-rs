@@ -1,4 +1,13 @@
 {
+  "typed-default-mailbox": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers"
+    ],
+    "mbt": ["typed-default-mailbox"],
+    "quint": ["crates/fraktor-actor-typed/specs/typed_default_mailbox.qnt#invariant"],
+    "scope": "Map pekko.actor.typed.default-mailbox to SingleConsumerOnlyUnboundedMailbox while preserving explicit selection, config overrides, and classic default on balancing dispatchers (#139)."
+  },
   "single-consumer-mailbox": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#fifo_capacity_refines",
