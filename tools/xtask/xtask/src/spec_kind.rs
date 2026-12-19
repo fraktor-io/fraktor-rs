@@ -19,8 +19,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use source::Reach;
 use spec_kind_domain::{
-  header_verdict, hint, package_surface, pair_verdict, replay_surface, replay_verdict, Declared, Host, Kind, Package,
-  Remedy, Seen, Verdict,
+  contract_invariant_verdict, header_verdict, hint, package_surface, pair_verdict, replay_surface, replay_verdict,
+  Declared, Host, Kind, Package, Remedy, Seen, Verdict,
 };
 
 #[derive(Deserialize)]
@@ -80,6 +80,7 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::KindUndeclared => "KIND_UNDECLARED",
     | Verdict::KindUnderstated => "KIND_UNDERSTATED",
     | Verdict::PairUndistinguished => "PAIR_UNDISTINGUISHED",
+    | Verdict::ContractInvariantReadsImpl => "CONTRACT_INVARIANT_READS_IMPL",
   }
 }
 
@@ -97,6 +98,10 @@ fn advice(remedy: Remedy) -> &'static str {
     },
     | Remedy::DeclareInterface => {
       "set the header to `// spec-kind: interface`: the replay drives the spec through public API only"
+    },
+    | Remedy::InvariantOverContractState => {
+      "state the contract's invariant over what a user observes, with none of the impl spec's state variables; the \
+       mechanism's invariant belongs in the impl spec"
     },
     | Remedy::SeparateObservations => {
       "keep the mechanism's own state in the impl spec, its invariant and its replay, and out of the contract; only \
@@ -320,7 +325,10 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
         | Verdict::KindUnderstated => {
           "runs from an external test crate and names library crates only, with no hidden item".to_owned()
         },
-        | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared | Verdict::PairUndistinguished => {
+        | Verdict::InterfaceReplayOffSurface
+        | Verdict::KindUndeclared
+        | Verdict::PairUndistinguished
+        | Verdict::ContractInvariantReadsImpl => {
           format!("names {}", off_surface(replay).join(", "))
         },
       };
@@ -389,12 +397,13 @@ struct Dimension {
 
 impl Dimension {
   fn finding(&self) -> Option<(String, Verdict, String)> {
-    let detail = format!(
-      "{} has no {} of its own; the contract observes every one: {}",
-      self.mechanism,
-      self.what.1,
-      self.shared.join(", ")
-    );
+    let shared = self.shared.join(", ");
+    let detail = match self.verdict {
+      | Verdict::ContractInvariantReadsImpl => {
+        format!("its invariant reads state variables of {}: {shared}", self.mechanism)
+      },
+      | _ => format!("{} has no {} of its own; the contract observes every one: {shared}", self.mechanism, self.what.1),
+    };
     (self.verdict != Verdict::Allowed).then(|| (self.contract.clone(), self.verdict, detail))
   }
 }
@@ -435,6 +444,18 @@ fn pairs(
       let (contract, mechanism) = (contract.clone(), mechanism.clone());
       found.push(Dimension { contract, mechanism, what, own, shared, verdict: pair_verdict(&seen) });
     }
+    let seen: Vec<Seen> =
+      outer.invariant.iter().map(|name| if inner.state.contains(name) { Seen::Shared } else { Seen::Own }).collect();
+    let (shared, own): (Vec<String>, Vec<String>) =
+      outer.invariant.iter().cloned().partition(|name| inner.state.contains(name));
+    found.push(Dimension {
+      contract: contract.clone(),
+      mechanism,
+      what: ("contract-invariant", "variable the contract's invariant reads"),
+      own,
+      shared,
+      verdict: contract_invariant_verdict(&seen),
+    });
   }
   Ok(found)
 }

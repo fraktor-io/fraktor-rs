@@ -62,7 +62,7 @@ inductive package.Package where
 | Other : package.Package
 
 /-- [spec_kind_domain::verdict::Verdict]
-    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-18:1
+    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-20:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
@@ -72,6 +72,7 @@ inductive verdict.Verdict where
 | KindUndeclared : verdict.Verdict
 | KindUnderstated : verdict.Verdict
 | PairUndistinguished : verdict.Verdict
+| ContractInvariantReadsImpl : verdict.Verdict
 
 /-- [spec_kind_domain::seen::Seen]
     Source: 'spec-kind-domain/src/seen.rs', lines 4:0-9:1
@@ -82,7 +83,7 @@ inductive seen.Seen where
 | Own : seen.Seen
 
 /-- [spec_kind_domain::remedy::Remedy]
-    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-15:1
+    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive remedy.Remedy where
@@ -91,5 +92,6 @@ inductive remedy.Remedy where
 | DeclareKind : remedy.Remedy
 | DeclareInterface : remedy.Remedy
 | SeparateObservations : remedy.Remedy
+| InvariantOverContractState : remedy.Remedy
 
 end spec_kind_domain

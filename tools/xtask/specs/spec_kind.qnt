@@ -8,7 +8,9 @@
 // spec, its header (`none` removes it), or a positive replay in `mbt-replays/`. `merge` and
 // `separate` change what the contract `c_contract.qnt` of the `impl` spec `c.qnt` observes:
 // `merged` holds the dimensions (state variables, the variables the invariant reads, the fields
-// the positive replays compare) in which the contract observes every variable of `c.qnt`.
+// the positive replays compare) in which the contract observes every variable of `c.qnt`, and
+// `leak` when the contract's invariant reads a state variable of `c.qnt` while `c.qnt` keeps one of
+// its own. A merged `invariant` makes the contract's invariant read them too.
 // `violations` and `passes` are what the command reports for the result.
 module spec_kind {
   // A replay names `lib-a` and, unless `extra` is empty, one more package.
@@ -22,6 +24,7 @@ module spec_kind {
   pure val D = "crates/lib-b/specs/c_contract.qnt"
   pure val PATHS = Set(A, B, C, D)
   pure val DIMENSIONS = Set("state", "invariant", "compared")
+  pure val CHANGES = DIMENSIONS.union(Set("leak"))
   // The library crates under `crates/`; the examples package and a tool are the other packages.
   pure val LIBRARIES = Set("lib-a", "lib-b")
   pure val EXTRAS = Set("", "lib-b", "demo-examples", "demo-tool")
@@ -60,11 +63,15 @@ module spec_kind {
   pure def undistinguished(files: str -> str, rs: Set[Replay], m: Set[str]): bool =
     files.get(C) != "absent" and files.get(D) != "absent" and m.intersect(judged(rs)) != Set()
 
+  pure def contractReadsImpl(files: str -> str, m: Set[str]): bool =
+    files.get(C) != "absent" and files.get(D) != "absent" and m.intersect(Set("invariant", "leak")) != Set()
+
   pure def found(files: str -> str, rs: Set[Replay], m: Set[str]): Set[Finding] =
     rs.filter(r => replayCode(files.get(r.spec), r) != "")
       .map(r => { code: replayCode(files.get(r.spec), r), path: r.spec })
       .union(PATHS.filter(p => files.get(p) == "none").map(p => { code: "KIND_UNDECLARED", path: p }))
       .union(if (undistinguished(files, rs, m)) Set({ code: "PAIR_UNDISTINGUISHED", path: D }) else Set())
+      .union(if (contractReadsImpl(files, m)) Set({ code: "CONTRACT_INVARIANT_READS_IMPL", path: D }) else Set())
 
   action report(files: str -> str, rs: Set[Replay], m: Set[str]): bool = all {
     specs' = files,
@@ -102,7 +109,7 @@ module spec_kind {
     nondet k = HEADERS.oneOf()
     nondet host = HOSTS.oneOf()
     nondet extra = EXTRAS.oneOf()
-    nondet d = DIMENSIONS.oneOf()
+    nondet d = CHANGES.oneOf()
     any {
       addSpec(p, k),
       annotate(p, k),
@@ -139,6 +146,11 @@ module spec_kind {
   val pairDistinguished =
     undistinguished(specs, replays, merged) iff violations.contains({ code: "PAIR_UNDISTINGUISHED", path: D })
   val pairFindingsEarned = violations.forall(v => v.code == "PAIR_UNDISTINGUISHED" implies v.path == D)
+  // The contract's invariant is reported exactly when it reads a state variable of the impl spec.
+  val contractInvariantOwn =
+    contractReadsImpl(specs, merged) iff violations.contains({ code: "CONTRACT_INVARIANT_READS_IMPL", path: D })
+  val contractInvariantEarned =
+    violations.forall(v => v.code == "CONTRACT_INVARIANT_READS_IMPL" implies v.path == D)
   // The command fails exactly when it reports a finding.
   val passesIffClean = (passes == (violations == Set()))
   val invariant = and {
@@ -150,6 +162,8 @@ module spec_kind {
     everySpecDeclared,
     pairDistinguished,
     pairFindingsEarned,
+    contractInvariantOwn,
+    contractInvariantEarned,
     passesIffClean,
   }
 
@@ -210,5 +224,7 @@ module spec_kind {
       .then(separate("state"))
       .then(merge("invariant"))
       .then(separate("invariant"))
+      .then(merge("leak"))
+      .then(separate("leak"))
       .expect(passes and invariant)
 }

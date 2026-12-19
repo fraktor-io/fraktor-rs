@@ -81,6 +81,22 @@ pub fn pair_verdict(items: &[Seen]) -> Verdict {
   outcome
 }
 
+/// The variables the invariant of a pair's contract reads, one item per variable: `Shared` when
+/// the `impl` spec has a state variable of that name. The contract's invariant states what a user
+/// observes, so it reads none of them, `on` included.
+pub fn contract_invariant_verdict(items: &[Seen]) -> Verdict {
+  let mut outcome = Verdict::Allowed;
+  let mut i = 0;
+  while i < items.len() {
+    outcome = match items[i] {
+      | Seen::Shared => Verdict::ContractInvariantReadsImpl,
+      | Seen::Own => outcome,
+    };
+    i += 1;
+  }
+  outcome
+}
+
 /// One remediation per rejection, none for `Allowed`.
 pub fn hint(outcome: Verdict) -> Option<Remedy> {
   match outcome {
@@ -90,5 +106,6 @@ pub fn hint(outcome: Verdict) -> Option<Remedy> {
     | Verdict::KindUndeclared => Some(Remedy::DeclareKind),
     | Verdict::KindUnderstated => Some(Remedy::DeclareInterface),
     | Verdict::PairUndistinguished => Some(Remedy::SeparateObservations),
+    | Verdict::ContractInvariantReadsImpl => Some(Remedy::InvariantOverContractState),
   }
 }
