@@ -20,6 +20,7 @@ impl CheckPlan {
       | Obligation::Fmt
       | Obligation::Thumb
       | Obligation::Blocking
+      | Obligation::Wasm32
       | Obligation::Support
       | Obligation::Lock
       | Obligation::Dependencies
@@ -31,7 +32,7 @@ impl CheckPlan {
       | Obligation::Syn => LaneAssignment::Lints,
     }
   }
-  pub const REQUIRED: [Obligation; 24] = [
+  pub const REQUIRED: [Obligation; 25] = [
     Obligation::Inventory,
     Obligation::Nextest,
     Obligation::Port,
@@ -47,6 +48,7 @@ impl CheckPlan {
     Obligation::Fmt,
     Obligation::Thumb,
     Obligation::Blocking,
+    Obligation::Wasm32,
     Obligation::Support,
     Obligation::Lock,
     Obligation::Dependencies,

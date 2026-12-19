@@ -248,7 +248,7 @@ def inventory_parity
     ok inventory_comparison.InventoryComparison.Duplicate
 
 /-- [check_domain::plan::{check_domain::plan::CheckPlan}::lane]:
-    Source: 'check-domain/src/plan.rs', lines 6:2-33:3
+    Source: 'check-domain/src/plan.rs', lines 6:2-34:3
     Visibility: public -/
 def plan.CheckPlan.lane
   (step : obligation.Obligation) : Result lane_assignment.LaneAssignment := do
@@ -268,6 +268,7 @@ def plan.CheckPlan.lane
   | obligation.Obligation.Fmt => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Thumb => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Blocking => ok lane_assignment.LaneAssignment.Lints
+  | obligation.Obligation.Wasm32 => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Support => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Lock => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Dependencies =>

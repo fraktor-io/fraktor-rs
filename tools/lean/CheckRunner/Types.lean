@@ -130,7 +130,7 @@ inductive presence.Presence where
 | Duplicate : presence.Presence
 
 /-- [check_domain::obligation::Obligation]
-    Source: 'check-domain/src/obligation.rs', lines 3:0-28:1
+    Source: 'check-domain/src/obligation.rs', lines 3:0-29:1
     Visibility: public -/
 @[discriminant isize]
 inductive obligation.Obligation where
@@ -148,6 +148,7 @@ inductive obligation.Obligation where
 | Fmt : obligation.Obligation
 | Thumb : obligation.Obligation
 | Blocking : obligation.Obligation
+| Wasm32 : obligation.Obligation
 | Support : obligation.Obligation
 | Lock : obligation.Obligation
 | Dependencies : obligation.Obligation

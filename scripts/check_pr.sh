@@ -688,6 +688,8 @@ fi
 if in_scope fraktor-examples; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf
 fi
+# Each workspace package and mode that its role says must check compiles for wasm32 (#1711).
+cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
 
 if in_scope fraktor-actor; then
   # fraktor-actor without test-support, in a crate outside the workspace (#440, #946).

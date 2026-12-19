@@ -1318,6 +1318,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm32-check-domain"
+version = "0.1.0"
+
+[[package]]
 name = "windows-core"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1433,6 +1437,7 @@ dependencies = [
  "tempfile",
  "trace-read-domain",
  "veil-domain",
+ "wasm32-check-domain",
  "workflows-domain",
  "xtask-domain",
 ]
@@ -1476,6 +1481,7 @@ dependencies = [
  "toml_edit 0.25.15+spec-1.1.0",
  "trace-read-domain",
  "veil-domain",
+ "wasm32-check-domain",
  "workflows-domain",
  "xtask-domain",
  "xtask-release-domain",

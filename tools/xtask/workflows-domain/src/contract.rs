@@ -38,7 +38,7 @@ pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_
 pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
+  ("./.github/actions/workspace-rust", "114f92c1c050fdb8f5b0bd86e883db9ce236f37a588e5f5c3eef0909680630a8"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   (
@@ -70,7 +70,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
 pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("./.github/actions/workspace-rust", "b5e090737062c644dee0756e9b57d14c291bb3f5e639e8331dd20ef5274a3dda"),
+  ("./.github/actions/workspace-rust", "1920a363af3aa6b26176c752b387924b5b5b086216b38fa1a9eb0086ca775c63"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
@@ -87,6 +87,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "64f6325806a79cf805621ab8a85b7b42164ba5abfcdde5c7fbd3859927b52d14",
   ),
+  ("cargo check (wasm32)", "63ff52d1cf1b404647e9d575a270bc01bed986b28ec598b6ce68076f579a56e4"),
   ("no-test-support verify (#440)", "bb53c2c7657eea1c24c09fc872fb28dbb49930e3e13d3032dba1fc9a26e194fc"),
   ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
@@ -113,6 +114,7 @@ pub const LINTS: &[&str] = &[
   "Fmt",
   "Thumb",
   "Blocking",
+  "Wasm32",
   "Support",
   "Lock",
   "Dependencies",
@@ -158,7 +160,7 @@ pub const CI_ONLY: &[&str] =
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
+  ("./.github/actions/workspace-rust", "114f92c1c050fdb8f5b0bd86e883db9ce236f37a588e5f5c3eef0909680630a8"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   (
@@ -184,6 +186,7 @@ pub const SINGLE: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "d6615711ba6d9e76d28339381988aaecc1dee2188ceadee4ba9ec2528f2b54c0",
   ),
+  ("cargo check (wasm32)", "dbe108780ae5efe67c2ac3bb8999c29240c9a892eaf9c858af0b3e83057bce2e"),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
   ("Workflow replays", "fa4a57063ed3caa1a975b753b242bb3ccec6b2910b427ddd33a9dbb03270df7b"),
