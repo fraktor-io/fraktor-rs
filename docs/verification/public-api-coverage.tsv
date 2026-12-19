@@ -384,9 +384,11 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::next(self, sent: u64) -> Option<u64>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_at(first: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_pending_poll_end(self) -> (Self, PipePollEnd)	pipe-poll-state
@@ -6714,6 +6716,7 @@ pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Deferred	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Empty	gap-actor-domain
