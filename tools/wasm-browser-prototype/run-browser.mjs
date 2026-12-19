@@ -5,7 +5,7 @@
 // Every wait ends after WASM_BROWSER_TIMEOUT_MS (default 30000) with a report naming what
 // it waited for, instead of hanging.
 import { spawn } from "node:child_process";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, rmSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { tmpdir } from "node:os";
@@ -133,14 +133,39 @@ const profile = mkdtempSync(join(tmpdir(), "chrome-"));
 // Chrome takes its arguments as an array, with no shell in between.
 const chromeArguments = ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, page];
 const chrome = spawn(chromePath, chromeArguments, { stdio: ["ignore", "ignore", "pipe"] });
+// Chrome's own stderr names a missing library or a sandbox it cannot set up; a failed run reports
+// its last lines.
+let chromeStderr = "";
+chrome.stderr.on("data", (chunk) => {
+  chromeStderr = (chromeStderr + chunk.toString()).slice(-4096);
+});
 let report;
 try {
   report = await run(chrome, page);
 } catch (error) {
-  report = { runtime: "browser", ok: false, error: error.message };
+  const tail = chromeStderr.trim().split("\n").slice(-20).join("\n");
+  report = { runtime: "browser", ok: false, error: tail ? `${error.message}\nChrome stderr:\n${tail}` : error.message };
 } finally {
   chrome.kill();
   server.close();
 }
+// The report goes out first, so a profile that cannot be removed never costs the run its report.
 console.log(JSON.stringify(report));
 process.exitCode = report.ok ? 0 : 1;
+
+// Chrome writes to its profile until it exits, so the profile goes only after the exit, or after
+// five seconds if Chrome does not exit.
+if (chrome.exitCode === null && chrome.signalCode === null) {
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 5_000);
+    chrome.once("exit", () => {
+      clearTimeout(timer);
+      resolve();
+    });
+  });
+}
+try {
+  rmSync(profile, { recursive: true, force: true, maxRetries: 3 });
+} catch (error) {
+  console.error(`could not remove the Chrome profile ${profile}: ${error.message}`);
+}
