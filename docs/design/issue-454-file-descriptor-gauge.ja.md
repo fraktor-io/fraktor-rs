@@ -38,7 +38,7 @@ pub fn value(&self) -> std::io::Result<FileDescriptorValue>;
 pub fn report_metrics(&self) -> std::io::Result<()>;
 ```
 
-`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs)
+`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs)
 
 | OS と読み | open または max | ratio |
 |---|---|---|

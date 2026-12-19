@@ -4,6 +4,14 @@ domain: actor_lifecycle
 domain_code: LC
 quint:
   specs:
+  - spec: crates/fraktor-actor/specs/actor_system_name.qnt
+    invariant_root: invariant
+    step_action: step
+  - spec: crates/fraktor-actor/specs/actor_system_scope_termination.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - idle
   - spec: crates/fraktor-actor/specs/actor_system_lifecycle_status.qnt
     invariant_root: invariant
     step_action: step
@@ -724,6 +732,70 @@ scenarios:
     - crates/fraktor-actor-adaptor-std/src/shutdown_hooks/unix_shutdown_installer_mbt_test.rs::installer_rejects_negative_controls
     pekko_sources:
     - actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:829-915
+  SCN-LC-024:
+    quint_runs:
+    - actor_system_name::rejectEmptyNameTest
+    - actor_system_name::rejectLeadingSymbolNamesTest
+    - actor_system_name::rejectInvalidInnerNameTest
+    quint_invariants:
+    - actor_system_name::emptyAlwaysRejected
+    - actor_system_name::leadingSymbolAlwaysRejected
+    - actor_system_name::invalidInnerAlwaysRejected
+    - actor_system_name::outcomeMatchesPredicate
+    - actor_system_name::createdIffAccepted
+    quint_actions:
+    - actor_system_name::checkEmpty
+    - actor_system_name::checkLeadingHyphen
+    - actor_system_name::checkLeadingUnderscore
+    - actor_system_name::checkInvalidInner
+    mbt_replays:
+    - mbt-replays/actor-system-name.json
+    rust_tests:
+    - crates/fraktor-actor/tests/actor_system_name_mbt_test.rs::actor_system_name_replays_positive_runs
+    - crates/fraktor-actor/tests/actor_system_spec.rs::rejects_common_invalid_names
+    - crates/fraktor-actor/tests/actor_system_spec.rs::rejects_all_invalid_names
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
+  SCN-LC-025:
+    quint_runs:
+    - actor_system_name::acceptValidNamesTest
+    quint_invariants:
+    - actor_system_name::validAlwaysAccepted
+    - actor_system_name::outcomeMatchesPredicate
+    - actor_system_name::createdIffAccepted
+    quint_actions:
+    - actor_system_name::checkValidSingle
+    - actor_system_name::checkValidWithSymbols
+    mbt_replays:
+    - mbt-replays/actor-system-name.json
+    rust_tests:
+    - crates/fraktor-actor/tests/actor_system_name_mbt_test.rs::actor_system_name_replays_positive_runs
+    - crates/fraktor-actor/tests/actor_system_spec.rs::allows_valid_names
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:163-165
+  SCN-LC-026:
+    quint_runs:
+    - actor_system_scope_termination::scopeExitTerminatesSystemTest
+    - actor_system_scope_termination::scopeExitWithIdleSystemTest
+    quint_invariants:
+    - actor_system_scope_termination::exitedScopeTerminatesSystem
+    - actor_system_scope_termination::exitedScopeReleasesActor
+    - actor_system_scope_termination::exitedScopeDrainsAndRejectsBoundary
+    - actor_system_scope_termination::actorAliveWhileInScope
+    - actor_system_scope_termination::notTerminatedWhileInScope
+    quint_actions:
+    - actor_system_scope_termination::enterScope
+    - actor_system_scope_termination::spawnActor
+    - actor_system_scope_termination::sendInScope
+    - actor_system_scope_termination::leaveScope
+    - actor_system_scope_termination::sendAfterScope
+    mbt_replays:
+    - mbt-replays/actor-system-scope-termination.json
+    rust_tests:
+    - crates/fraktor-actor/tests/actor_system_scope_termination_mbt_test.rs::actor_system_scope_termination_replays_positive_runs
+    - crates/fraktor-actor/tests/actor_system_scala213_plus_spec.rs::leaving_scope_terminates_the_actor_system
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
 negative_control_runs:
   unix_shutdown_installer::noRetryTest:
     ears_ids:
@@ -1437,6 +1509,56 @@ negative_control_runs:
     - mbt-replays/user-guardian-supervision-mutants.json
     pekko_sources:
     - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:376-392
+  actor_system_name::allowsEmptyBreaksInvariantTest:
+    ears_ids:
+    - EARS-LC-020
+    breaks:
+    - actor_system_name::emptyAlwaysRejected
+    - actor_system_name::outcomeMatchesPredicate
+    mbt_replays:
+    - mbt-replays/actor-system-name-negative.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
+  actor_system_name::allowsLeadingSymbolBreaksInvariantTest:
+    ears_ids:
+    - EARS-LC-020
+    breaks:
+    - actor_system_name::leadingSymbolAlwaysRejected
+    - actor_system_name::outcomeMatchesPredicate
+    mbt_replays:
+    - mbt-replays/actor-system-name-negative.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
+  actor_system_name::allowsInvalidInnerBreaksInvariantTest:
+    ears_ids:
+    - EARS-LC-020
+    breaks:
+    - actor_system_name::invalidInnerAlwaysRejected
+    - actor_system_name::outcomeMatchesPredicate
+    mbt_replays:
+    - mbt-replays/actor-system-name-negative.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:138-162
+  actor_system_scope_termination::dropSkipsTerminationBreaksInvariantTest:
+    ears_ids:
+    - EARS-LC-021
+    breaks:
+    - actor_system_scope_termination::exitedScopeTerminatesSystem
+    - actor_system_scope_termination::exitedScopeReleasesActor
+    - actor_system_scope_termination::exitedScopeDrainsAndRejectsBoundary
+    mbt_replays:
+    - mbt-replays/actor-system-scope-termination-negative.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
+  actor_system_scope_termination::dropLeavesBoundaryPendingBreaksInvariantTest:
+    ears_ids:
+    - EARS-LC-021
+    breaks:
+    - actor_system_scope_termination::exitedScopeDrainsAndRejectsBoundary
+    mbt_replays:
+    - mbt-replays/actor-system-scope-termination-negative.json
+    pekko_sources:
+    - actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala:345-351
 source_cases:
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorLifeCycleSpec.scala
   case: invoke preRestart, preStart, postRestart when using OneForOneStrategy
@@ -1480,16 +1602,16 @@ source_cases:
   - SCN-LC-001
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: reject common invalid names
-  gaps:
-  - GAP-LC-003
+  scenarios:
+  - SCN-LC-024
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: reject all invalid names
-  gaps:
-  - GAP-LC-003
+  scenarios:
+  - SCN-LC-024
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: allow valid names
-  gaps:
-  - GAP-LC-003
+  scenarios:
+  - SCN-LC-025
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: log dead letters
   other_domain:
@@ -1545,8 +1667,8 @@ source_cases:
   - SCN-LC-011
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: Scala's Using automatically terminates ActorSystem
-  gaps:
-  - GAP-LC-004
+  scenarios:
+  - SCN-LC-026
 - node: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSystemSpec.scala
   case: allow configuration of guardian supervisor strategy
   scenarios:
@@ -1688,12 +1810,6 @@ source_cases:
   scenarios:
   - SCN-LC-018
 gaps:
-- id: GAP-LC-003
-  issue: '#132'
-  reason: ActorSystem name validation (ActorSystemSpec.scala:138-165) is tested in Rust (actor_system_spec.rs) but not yet linked to a Quint specification or Lean proof; top_level_attach.qnt validates actor names rather than ActorSystem names. Tracked in #132 (and #194).
-- id: GAP-LC-004
-  issue: '#132'
-  reason: Scope-exit termination matching Scala's Using (ActorSystemSpec.scala:345-351) is tested in actor_system_scala213_plus_spec.rs::leaving_scope_terminates_the_actor_system, but has no Quint run or negative control yet (actor_system_close.qnt covers explicit close). Tracked in #132 (and #194).
 - id: GAP-LC-005
   issue: '#30'
   reason: ActorSystemSpec.scala:298-301 (find actors that just have been created) is not yet ported or linked to a Quint specification pending concurrent cross-thread driving. Tracked in #30.

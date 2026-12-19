@@ -1,0 +1,3 @@
+{
+"typeTest":[{"action":"init","outer":false,"first":false,"second":false,"result":"none"},{"action":"take(1, 8)","outer":false,"first":false,"second":false,"result":"none"},{"action":"save","outer":true,"first":true,"second":true,"result":"saved"},{"action":"take(2, 32)","outer":false,"first":false,"second":false,"result":"u16"},{"action":"take(1, 16)","outer":false,"first":false,"second":false,"result":"none"},{"action":"take(1, 8)","outer":false,"first":false,"second":false,"result":"none"},{"action":"take(1, 8)","outer":false,"first":false,"second":false,"result":"none"},{"action":"save","outer":true,"first":true,"second":true,"result":"saved"},{"action":"take(2, 16)","outer":false,"first":false,"second":false,"result":"u16"}]
+}

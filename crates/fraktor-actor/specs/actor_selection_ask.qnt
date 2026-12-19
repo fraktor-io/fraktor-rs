@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Local selection ask and resolveOne (#569, #1892).
 // Live targets hold replies until delivered explicitly; missing targets fail
 // resolveOne with ActorNotFound (Pekko ActorSelectionSpec.scala:331).

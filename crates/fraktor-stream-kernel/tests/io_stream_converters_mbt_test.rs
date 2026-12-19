@@ -14,7 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! SCN-SSC-004 of io_stream_converters.qnt. Adapter queues are tracked in #702.
+//! SCN-SSC-004 of io_stream_converters.qnt. `io_stream_converters_input_mbt_test.rs` replays the
+//! asInputStream adapter; asOutputStream is tracked in #1209.
 
 extern crate fraktor_actor;
 

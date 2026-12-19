@@ -229,6 +229,7 @@ impl Probe {
       | "subSourceSecondMaterializeFails"
       | "subSourceMaterializeAfterTimeout"
       | "bugAllowSecondMaterialization" => self.sources.push(Island::source(&self.outlet.source())),
+      | "subSourceFailBeforeMat" | "bugFailureAsCompletion" => self.outlet.fail(StreamError::from_message("boom")),
       | "subSourceSubscriptionTimeout" | "bugTimeoutLeavesSourceOpen" => self.outlet.timeout(Duration::ZERO),
       | "enqueueInFlightCallback" => self.outlet.source().request_one(),
       | "deliverInFlightCallbackSafe" | "bugDeliverCallbackAfterClose" => self.deliver_one(),
@@ -299,17 +300,20 @@ fn replay(rows: &[Row]) -> Option<(usize, State)> {
 #[test]
 fn replays_substream_lifecycle() {
   let traces: Traces = serde_json::from_str(include_str!("../../../tests/substream_lifecycle_traces.json")).unwrap();
-  assert_eq!(traces.len(), 4);
+  assert_eq!(traces.len(), 5);
   for (name, rows) in traces {
-    assert_eq!(replay(&rows), None, "{name}");
+    if let Some((index, actual)) = replay(&rows) {
+      assert_eq!(actual, rows[index].state, "{name} step {index} {}", rows[index].action);
+    }
   }
 }
 #[test]
 fn rejects_substream_lifecycle_defects() {
   let traces: Traces =
     serde_json::from_str(include_str!("../../../tests/substream_lifecycle_defects_traces.json")).unwrap();
-  assert_eq!(traces.len(), 4);
+  assert_eq!(traces.len(), 5);
   for (name, index) in [
+    ("bugFailureAsCompletion", 1),
     ("bugAllowSecondMaterialization", 2),
     ("bugParentStopLeaksChild", 2),
     ("bugDeliverCallbackAfterClose", 4),
@@ -320,6 +324,7 @@ fn rejects_substream_lifecycle_defects() {
     assert_eq!((first, rows[first].action.as_str()), (index, name));
     let mut exp = rows[first].state.clone();
     match name {
+      | "bugFailureAsCompletion" => exp.src_state = 3,
       | "bugAllowSecondMaterialization" => (exp.src_mat_count, exp.src_double_mat_failed) = (1, true),
       | "bugParentStopLeaksChild" => (exp.sink_state, exp.sink_inlet_closed, exp.src_outlet_closed) = (2, true, true),
       | "bugDeliverCallbackAfterClose" => exp.delivered_while_closed_count = 0,

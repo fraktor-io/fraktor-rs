@@ -91,9 +91,12 @@ scenarios:
     - pubSubSourceDeliver
     - pubSubSourceCancel
     - topicActorStops
-    mbt_replays: []
-    mbt_excluded_reason: Stage 12A covers the Quint spec and Apalache negative controls; PubSub Rust MBT replays will be registered and wired in Stage 12B-4 (#260).
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-typed-pub-sub.json
+    rust_tests:
+    - crates/fraktor-stream-typed/tests/stream_typed_pub_sub_mbt_test.rs::replays_pub_sub_runs
+    - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::emit_messages_from_the_topic
+    - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::publish_messages
     pekko_sources:
     - stream-typed/src/main/scala/org/apache/pekko/stream/typed/scaladsl/PubSub.scala:29-74
 negative_control_runs:
@@ -109,13 +112,15 @@ negative_control_runs:
     - EARS-TMP-002
     breaks:
     - cancelledPubSubHasEmptyBuffer
-    mbt_excluded_reason: Broken mode. Stage 12A verifies the invariant violation with quint test and Apalache negative controls; Rust negative-control replay will be wired in Stage 12B-4 (#260).
+    mbt_replays:
+    - mbt-replays/stream-typed-pub-sub-leak-buffer.json
   bugDropPublishWithoutDeadLetterTest:
     ears_ids:
     - EARS-TMP-003
     breaks:
     - pubSubConservation
-    mbt_excluded_reason: Broken mode. Stage 12A verifies the invariant violation with quint test and Apalache negative controls; Rust negative-control replay will be wired in Stage 12B-4 (#260).
+    mbt_replays:
+    - mbt-replays/stream-typed-pub-sub-missing-dead-letter.json
   bugShutdownKeepsLifecycleChildAliveTest:
     ears_ids:
     - EARS-TMP-005
@@ -180,16 +185,12 @@ source_cases:
   case: emit messages from the topic
   scenarios:
   - SCN-TMP-002
-  gaps:
-  - GAP-TMP-003
+  rust_tests:
+  - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::emit_messages_from_the_topic
 - node: stream-typed/src/test/scala/org/apache/pekko/stream/typed/scaladsl/PubSubSpec.scala
   case: publish messages
   scenarios:
   - SCN-TMP-002
-  gaps:
-  - GAP-TMP-003
-gaps:
-- id: GAP-TMP-003
-  kind: unported-stage12
-  issue: '#260'
-  note: PubSub.source and PubSub.sink depend on ActorSource.actorRef (Stage 9) and typed Topic integration, tracked for Stage 12B-4 (#260).
+  rust_tests:
+  - crates/fraktor-stream-typed/tests/pub_sub_spec.rs::publish_messages
+gaps: []

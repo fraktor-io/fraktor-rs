@@ -18,6 +18,10 @@ import Cohesion
 #print axioms cohesion_domain.crate_root_not_leaf
 #print axioms cohesion_domain.module_root_not_leaf
 #print axioms cohesion_domain.mod_file_not_leaf
+#print axioms cohesion_domain.head_not_candidate
+#print axioms cohesion_domain.head_joins_member
+#print axioms cohesion_domain.head_alone
+#print axioms cohesion_domain.head_joins_sound
 #print axioms cohesion_domain.track_missing
 #print axioms cohesion_domain.track_below
 #print axioms cohesion_domain.track_above

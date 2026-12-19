@@ -5,6 +5,22 @@ open Aeneas Aeneas.Std Result
 
 namespace lean_layer1_domain
 
+/-- The job uses the host tree exactly when it is present, sealed for the job's key, and unchanged
+since the seal. -/
+theorem use_iff_verified (p : Probe) :
+    decide p = ok Decision.Use ↔ p.present = true ∧ p.key_matches = true ∧ p.digest_matches = true := by
+  rcases p with ⟨present, keyMatches, digestMatches⟩
+  cases present <;> cases keyMatches <;> cases digestMatches <;> simp [decide]
+
+/-- Any other probe falls back to the `actions/cache` path and names the first fact that failed. -/
+theorem absent_falls_back (keyMatches digestMatches : Bool) :
+    decide ⟨false, keyMatches, digestMatches⟩ = ok Decision.Missing := rfl
+
+theorem other_key_falls_back (digestMatches : Bool) :
+    decide ⟨true, false, digestMatches⟩ = ok Decision.KeyMismatch := rfl
+
+theorem changed_tree_falls_back : decide ⟨true, true, false⟩ = ok Decision.DigestMismatch := rfl
+
 /-- No quota leaves Lean's default thread count. -/
 theorem unlimited_keeps_default : lean_threads Quota.Unlimited = ok none := rfl
 

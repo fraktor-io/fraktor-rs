@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module ledger_scala_cases_lines {
   // A Scala original the replay writes for a scenario, read with a bound of `bound` character
   // examinations per character.

@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,20 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_workflows
 import check_workflows_check_pr
+
+
+class StructuralLintEntrypointTest(unittest.TestCase):
+    def test_regular_and_docs_lints_use_the_shared_command(self):
+        workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+        regular = next(step for step in jobs["check-lints"]["steps"] if step.get("id") == "Syn")
+        docs = next(step for step in jobs["docs-check"]["steps"] if step.get("name") == "syn checker (docs-only)")
+        self.assertIn("bash scripts/syn_check.sh", regular["run"].splitlines())
+        self.assertFalse(
+            any("bash scripts/syn_check.sh" in step.get("run", "") for step in jobs["fast-gates"]["steps"]),
+        )
+        self.assertEqual(docs["run"], "bash scripts/syn_check.sh")
+        self.assertEqual(docs["if"], "${{ !cancelled() }}")
 
 MAIN_PR_CI_BEFORE_694 = """
 permissions: {}
@@ -419,9 +434,12 @@ jobs:
 CHECK_PR = Path(check_workflows_check_pr.CHECK_PR)
 CI_YML = Path(check_workflows.WORKFLOWS) / "ci.yml"
 KERNEL_ALONE = (
-    "cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings",
-    "cargo clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
-    "cargo clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets --features test-support -- -D warnings",
+    "cargo run --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy "
+    "-p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings",
 )
 EXAMPLES_NO_STD = "cargo check -p fraktor-examples --no-default-features --target thumbv7em-none-eabihf"
 
@@ -509,6 +527,8 @@ class CheckPrJobsTest(unittest.TestCase):
             scripts = repo / "scripts"
             scripts.mkdir(parents=True)
             (scripts / "check_pr.sh").write_text(check_pr.read_text(encoding="utf-8"), encoding="utf-8")
+            shutil.copy(check_workflows_check_pr.CHECK_PR.with_name("syn_check.sh"), scripts / "syn_check.sh")
+            (repo / "crates" / "demo").mkdir(parents=True)
             stubs = {
                 **{
                     name: check_workflows_check_pr.RECORD if name.endswith(".py") else ""
@@ -633,59 +653,6 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
             if step.get("name") == name:
                 return step
         raise AssertionError(f"step not found: {name}")
-
-    def run_prebaked_probe(self, script: str, wf_env: dict, extra_env: dict[str, str]) -> str:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            lean_dir = root / "tools" / "lean"
-            lean_dir.mkdir(parents=True)
-            (lean_dir / "lean-toolchain").write_text("leanprover/lean4:v4.36.0\n", encoding="utf-8")
-            prebaked = root / "prebaked-aeneas"
-            prebaked.mkdir()
-            for tool in ("charon", "aeneas"):
-                binary = prebaked / tool
-                binary.write_text("#!/bin/sh\necho stub\n", encoding="utf-8")
-                binary.chmod(0o755)
-            packages = root / "prebaked-packages"
-            packages.mkdir()
-            github_output = root / "github_output.txt"
-            github_output.touch()
-            env = {
-                "PATH": "/usr/bin:/bin",
-                "HOME": temporary,
-                "GITHUB_OUTPUT": str(github_output),
-                "LEAN_DIR": wf_env["LEAN_DIR"],
-                "AENEAS_RELEASE_TAG": wf_env["AENEAS_RELEASE_TAG"],
-                "AENEAS_PREBAKED_DIR": str(prebaked),
-                "LEAN_TOOLCHAIN_PREBAKED": "leanprover/lean4:v4.36.0",
-                "LEAN_PACKAGES_PREBAKED_DIR": str(packages),
-                **extra_env,
-            }
-            result = subprocess.run(
-                ["bash", "-c", script], cwd=root, env=env, capture_output=True, text=True, timeout=30, check=False
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            return github_output.read_text(encoding="utf-8").strip()
-
-    def test_prebaked_aeneas_tag_check_rejects_stale_or_missing_image_tag(self):
-        workflow = self.load_lean_verify_workflow()
-        wf_env = workflow["env"]
-        self.assertNotIn("AENEAS_TAG", wf_env)
-        self.assertIn("AENEAS_RELEASE_TAG", wf_env)
-        script = self.find_step(workflow, "Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)")["run"]
-        pinned = wf_env["AENEAS_RELEASE_TAG"]
-
-        self.assertEqual(self.run_prebaked_probe(script, wf_env, {"AENEAS_TAG": pinned}), "hit=true")
-        self.assertEqual(
-            self.run_prebaked_probe(script, wf_env, {"AENEAS_TAG": "nightly-2025.01.01-0000000"}), "hit=false"
-        )
-        self.assertEqual(
-            self.run_prebaked_probe(
-                script, wf_env, {"AENEAS_TAG": pinned, "AENEAS_TAG_PREBAKED": "nightly-2025.01.01-0000000"}
-            ),
-            "hit=false",
-        )
-        self.assertEqual(self.run_prebaked_probe(script, wf_env, {}), "hit=false")
 
     def run_aeneas_download(self, script: str, wf_env: dict, arch: str) -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as temporary:

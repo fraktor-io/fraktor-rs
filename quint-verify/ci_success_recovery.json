@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/ci_success_recovery.qnt",
+  "main": "ci_success_recovery",
+  "invariant": "safe",
+  "max_steps": 2,
+  "timeout_sec": 30,
+  "full_max_steps": 2,
+  "full_timeout_sec": 60
+}

@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "behavior_test_kit_effects_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "negative",
+  "test": "behavior_test_kit_effects_rejects_a_restart_that_does_not_override",
+  "fixtures": [
+    "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_restart_not_overriding_traces.json",
+    "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_traces.json"
+  ]
+}

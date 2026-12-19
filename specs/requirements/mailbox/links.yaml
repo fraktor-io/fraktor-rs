@@ -5,6 +5,8 @@ domain: mailbox
 domain_code: MBX
 quint:
   specs:
+    - spec: crates/fraktor-actor/specs/single_consumer_mailbox.qnt
+      model_internal: [init, step]
     - spec: crates/fraktor-actor/specs/closed_mailbox_routing.qnt
       model_internal: [init, step]
     - spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
@@ -404,6 +406,19 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:542-550
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:559-562
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:764-769
+  SCN-MBX-036:
+    quint_runs: [single_consumer_mailbox::unboundedTest, single_consumer_mailbox::boundedTest]
+    quint_invariants: [single_consumer_mailbox::invariant]
+    quint_actions: [single_consumer_mailbox::selectKind, single_consumer_mailbox::burst, single_consumer_mailbox::ping]
+    mbt_replays: [mbt-replays/single-consumer-mailbox.json]
+    rust_tests:
+      - crates/fraktor-actor-kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_matches_quint_spec
+      - crates/fraktor-actor-kernel/src/kernel/executor/single_consumer_mailbox_mbt_test.rs::single_consumer_rejects_each_mutant
+      - crates/fraktor-actor/tests/single_consumer_mailbox_spec.rs::unbounded_ping_pong
+      - crates/fraktor-actor/tests/single_consumer_mailbox_spec.rs::bounded_ping_pong
+    pekko_sources:
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:43-92
+      - actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala:271-329
 negative_control_runs:
   mailbox_selection::withoutFallbackBreaksInvariantTest:
     ears_ids: [EARS-MBX-001]
@@ -612,8 +627,8 @@ source_cases:
   - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "dequeue what was enqueued properly for bounded mailboxes with 0 pushTimeout", scenarios: [SCN-MBX-003], gaps: [GAP-MBX-016]}
   - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "dequeue what was enqueued properly for bounded mailboxes with pushTimeout", gaps: [GAP-MBX-016]}
   - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support custom mailboxType", gaps: [GAP-MBX-004]}
-  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support pathological ping-ponging for the unbounded case", gaps: [GAP-MBX-017]}
-  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support pathological ping-ponging for the bounded case", gaps: [GAP-MBX-017]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support pathological ping-ponging for the unbounded case", scenarios: [SCN-MBX-036]}
+  - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxConfigSpec.scala, case: "support pathological ping-ponging for the bounded case", scenarios: [SCN-MBX-036]}
 
   # ControlAwareDispatcherSpec.scala (2 cases)
   - {node: actor-tests/src/test/scala/org/apache/pekko/dispatch/ControlAwareDispatcherSpec.scala, case: "deliver control messages first using an unbounded mailbox", scenarios: [SCN-MBX-017, SCN-MBX-018]}
@@ -737,7 +752,3 @@ gaps:
     kind: missing-in-quint
     issue: "#119"
     note: MailboxConfigSpec.scala:78-92・143-151・179-191 の 4 ケースは、取得の重複がなく、取得したすべてのメッセージが投入済みであることを照合する。この 4 ケースの同一性を照合する Quint の run が無い。pushTimeout が 0 のケースは 20 件を投入して 10 件を取得し、SCN-MBX-003 はその満杯時の DeadLetter を扱う
-  - id: GAP-MBX-017
-    kind: missing-in-quint
-    issue: "#60"
-    note: MailboxConfigSpec.scala:299-329 の連続送受信で、両方のアクターが終了することを照合する。SingleConsumerOnlyUnboundedMailbox と NonBlockingBoundedMailbox は未移植で、対応する Quint の run が無い。

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: serialization/AsyncSerializer.scala:52-70 and
 // AsyncSerializeSpec.scala:124-140. A synchronous call of an async serializer
 // logs one warning, calls the async operation, and waits for its future with

@@ -1,0 +1,3 @@
+{
+"failedCloseTest":[{"action":"init","events":[],"closed":false,"outcome":"Ok"},{"action":"writeFailure","events":["a","writeError"],"closed":false,"outcome":"PermissionDenied: write denied"},{"action":"writePair","events":["a","writeError","a","b"],"closed":false,"outcome":"Ok"},{"action":"closeFailure","events":["a","writeError","a","b","flushError","drop"],"closed":false,"outcome":"Other: flush failed"},{"action":"flush","events":["a","writeError","a","b","flushError","drop","flush"],"closed":false,"outcome":"Ok"},{"action":"close","events":["a","writeError","a","b","flushError","drop","flush","flush","drop"],"closed":false,"outcome":"Ok"}]
+}

@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Clean-room specification of the parallel executor lifecycle, system
 // termination settling, fatal delivery state machine, and per-actor
 // CallingThread locking (#1224, #2179).

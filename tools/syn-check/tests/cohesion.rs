@@ -298,7 +298,7 @@ fn workspace_cannot_grant_itself_a_new_lock() {
   fs::create_dir_all(root.join(DIR)).unwrap();
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), format!("{DIR} - 21\n")).unwrap();
-  let output = syn_check(&root, &["--format", "text", DIR]);
+  let output = syn_check(&root, &["--rules", "package-cohesion", "--format", "text", DIR]);
   let embedded = scan_tree(Command::new(env!("CARGO_BIN_EXE_syn-check")), &root.join(DIR));
   let explicit = scan_tree(base_checker(&base_lock(&root)), &root.join(DIR));
   assert_eq!(explicit["violations"], embedded["violations"]);
@@ -314,7 +314,7 @@ fn baseline_flag_is_refused_inside_a_checkout_with_a_lock() {
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
   fs::write(root.join(LOCK), "").unwrap();
   fs::write(root.join("own.lock"), format!("{DIR} - 21\n")).unwrap();
-  let output = syn_check(&root, &["--cohesion-baseline", "own.lock", DIR]);
+  let output = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", DIR]);
   fs::remove_dir_all(root).unwrap();
   assert_eq!(output.status.code(), Some(2));
   assert!(String::from_utf8(output.stderr).unwrap().contains("--cohesion-baseline is refused"));
@@ -326,7 +326,7 @@ fn invalid_lock_rows_are_errors() {
     let root = sandbox();
     fs::create_dir_all(root.join(DIR)).unwrap();
     fs::write(root.join("own.lock"), row).unwrap();
-    let output = syn_check(&root, &["--cohesion-baseline", "own.lock", DIR]);
+    let output = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", DIR]);
     fs::remove_dir_all(root).unwrap();
     assert_eq!(output.status.code(), Some(2), "{row}");
     assert!(String::from_utf8(output.stderr).unwrap().contains("invalid or duplicate lock"), "{row}");
@@ -359,7 +359,8 @@ fn detects_nested_prefix_growth_and_deleted_groups() {
   for n in 0..7 {
     fs::write(dir.join(format!("dead_letter_{n}.rs")), "").unwrap();
   }
-  let run = || syn_check(&root, &["--cohesion-baseline", "own.lock", "--format", "text", DIR]);
+  let run =
+    || syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "--format", "text", DIR]);
   let growth = run();
   assert_eq!(growth.status.code(), Some(1));
   assert!(String::from_utf8(growth.stdout).unwrap().contains("prefix dead_letter_: 7 leaves, exceeds lock 6"));
@@ -526,4 +527,60 @@ fn checkout_tree_counts_distinct_directories_separately() {
   assert_eq!(report["summary"]["violations"], 1);
   assert_eq!(report["violations"][0]["path"].as_str().unwrap().replace('\\', "/"), "outside/crates/sample/src");
   fs::remove_dir_all(root).unwrap();
+}
+
+// A stem made of punctuation names a prefix group like any other and never the directory itself:
+// `-.rs` heads the `-_` group, and neither file counts twice toward the flat limit.
+#[test]
+fn punctuation_stems_count_once_toward_the_flat_limit() {
+  let root = sandbox();
+  let dir = root.join(DIR);
+  fs::create_dir_all(&dir).unwrap();
+  fs::write(root.join("own.lock"), "").unwrap();
+  for i in 0..18 {
+    fs::write(dir.join(format!("leaf{i}.rs")), "").unwrap();
+  }
+  fs::write(dir.join("-.rs"), "").unwrap();
+  fs::write(dir.join("-_a.rs"), "").unwrap();
+  let run =
+    || syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "--format", "text", DIR]);
+  let at_limit = run();
+  assert_eq!(at_limit.status.code(), Some(0), "{}", String::from_utf8_lossy(&at_limit.stdout));
+  fs::write(dir.join("leaf18.rs"), "").unwrap();
+  let over = run();
+  fs::remove_dir_all(root).unwrap();
+  assert!(String::from_utf8(over.stdout).unwrap().contains("flat: 21 leaves, limit 20"));
+}
+
+// A head named with several tokens joins its own group while counting as a leaf of the shorter
+// prefix, and only the group it joined is reported with a head.
+#[test]
+fn a_multi_token_head_joins_only_its_own_group() {
+  let root = sandbox();
+  let dir = root.join(DIR);
+  fs::create_dir_all(&dir).unwrap();
+  fs::write(root.join("own.lock"), "").unwrap();
+  for name in ["dead_letter", "dead_letter_a", "dead_letter_b", "dead_letter_c", "dead_letter_d", "dead_letter_e"] {
+    fs::write(dir.join(format!("{name}.rs")), "").unwrap();
+  }
+  fs::write(dir.join("a.rs"), "").unwrap();
+  for i in 1..=5 {
+    fs::write(dir.join(format!("a_{i}.rs")), "").unwrap();
+  }
+  for i in 1..=6 {
+    fs::write(dir.join(format!("b_{i}.rs")), "").unwrap();
+  }
+  let output =
+    syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "--format", "text", DIR]);
+  fs::remove_dir_all(root).unwrap();
+  let text = String::from_utf8(output.stdout).unwrap();
+  for message in [
+    "prefix a_: 6 files (5 leaves and the head a.rs), limit 5",
+    "prefix b_: 6 leaves, limit 5",
+    "prefix dead_: 6 leaves, limit 5",
+    "prefix dead_letter_: 6 files (5 leaves and the head dead_letter.rs), limit 5",
+  ] {
+    assert!(text.contains(message), "{message}\n{text}");
+  }
+  assert_eq!(text.matches("package-cohesion:").count(), 4, "{text}");
 }

@@ -28,6 +28,10 @@ use fraktor_actor_kernel_domain::actor::Address;
 use super::{DeathWatchEvent, RemoteActorRefId, RemoteWatcher, WatcherEffect};
 use crate::kernel::failure_detector::{FailureDetector, FailureDetectorRegistry};
 
+#[cfg(test)]
+#[path = "remote_death_watch_test.rs"]
+mod tests;
+
 /// Coordinates remote death-watch subscriptions and `Identify` requests over [`RemoteWatcher`].
 pub struct RemoteDeathWatch<F, D> {
   watcher: RemoteWatcher<F, D>,

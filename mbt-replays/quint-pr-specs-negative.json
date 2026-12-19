@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/quint_pr_specs.qnt",
+  "source": "tools/xtask/tests/quint_pr_specs_mbt.rs",
+  "layer": "domain",
+  "target_crate": "quint-pr-specs-domain",
+  "target_files": [
+    "tools/xtask/quint-pr-specs-domain/src/lib.rs",
+    "tools/xtask/src/bin/quint-pr-specs.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_pr_specs_mbt",
+  "test": "rejects_quint_pr_specs_mutants",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/quint_pr_specs.json",
+  "generator": "tools/xtask/examples/quint_pr_specs_trace.rs"
+}

@@ -4,8 +4,8 @@ domain_code: SAR
 requirements:
   - id: SRS-SAR-000
     parent: null
-    title: Pekko v2.0.0 との Attributes 優先解決・合成・継承および fromMaterializer 互換
-    description: Attributes の most-specific・least-specific 解決、and 合成、必須属性参照、名前連結、isAsync 判定、属性スタック復元、および fromMaterializer の内側優先が Apache Pekko v2.0.0 と同じであること。
+    title: Compatibility with Pekko v2.0.0 for Attributes priority resolution, composition, inheritance, and fromMaterializer
+    description: Match Apache Pekko v2.0.0 for most-specific and least-specific lookups in Attributes, composition with the and method, mandatory attribute lookup, name concatenation, isAsync checks, attribute stack restoration, and precedence of inner attributes in fromMaterializer.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:54-347
@@ -13,8 +13,8 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:567-572
   - id: SRS-SAR-001
     parent: SRS-SAR-000
-    title: Attributes の most-specific・least-specific 解決・and 合成・必須属性参照および名前連結
-    description: attributeList の先頭を最も具体的・末尾を最も一般的として保持し、右優先 and 合成・厳密型必須属性参照・外側優先 nameLifted・isAsync 判定を保つこと。
+    title: Most-specific and least-specific lookups in Attributes, composition with the and method, mandatory attribute lookup, and name concatenation
+    description: Keep the most specific attribute at the head of attributeList and the most general at the end. Give the right operand precedence in the and method, look up mandatory attributes by exact type, preserve outer-first order in nameLifted, and retain the isAsync check.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
@@ -23,8 +23,8 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:331-347
   - id: SRS-SAR-002
     parent: SRS-SAR-000
-    title: Materializer 既定属性・PushAttributes と PopAttributes スタック・async 境界上の属性継承
-    description: Materializer の既定属性へグラフ属性を右優先結合し、PushAttributes と PopAttributes の入れ子でステージ固有属性が外側属性に上書きされないように復元すること。
+    title: Materializer default attributes, PushAttributes and PopAttributes stack, and attribute inheritance across async boundaries
+    description: Combine the default attributes of the Materializer with graph attributes on the right, giving graph attributes precedence. Restore the parent scope through nested PushAttributes and PopAttributes so that outer attributes do not override stage-specific attributes.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:495
@@ -33,8 +33,8 @@ requirements:
       - stream/src/main/scala/org/apache/pekko/stream/impl/MaterializerGuardian.scala:68-72
   - id: SRS-SAR-003
     parent: SRS-SAR-000
-    title: Source・Flow・Sink の fromMaterializer による属性伝播と内側優先
-    description: fromMaterializer 実行時に外側属性を内側へ伝播しつつ内側自身の明示属性を最優先させ、factory または materialize 失敗を伝播すること。
+    title: Attribute propagation and inner priority through fromMaterializer on Source, Flow, and Sink
+    description: When fromMaterializer runs, propagate outer attributes inward while giving the inner explicit attributes highest priority, and propagate factory or materialize failures.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Source.scala:400

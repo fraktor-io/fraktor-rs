@@ -1,0 +1,3 @@
+{
+"earlyCloseTest":[{"action":"init","s":{"buffer":"...","calls":0,"drops":0,"result":"new"}},{"action":"close","s":{"buffer":"...","calls":0,"drops":0,"result":"closed"}},{"action":"read","s":{"buffer":"ab.","calls":2,"drops":0,"result":"2"}},{"action":"close","s":{"buffer":"...","calls":2,"drops":0,"result":"closed"}}]
+}

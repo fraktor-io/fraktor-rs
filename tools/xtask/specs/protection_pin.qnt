@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The branch-protection pin of CI Success (#1269, G5). After the switch-over, main's required
 // status checks must be exactly CI Success, pinned to the App that publishes it. A pin that is
 // removed (any source), set to another App, widened to any App (-1), or joined by another required

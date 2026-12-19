@@ -1,3 +1,4 @@
+// spec-kind: impl
 // event_stream_unsubscriber: the watch protocol of the system event
 // stream's unsubscriber and system startup (shape C2 in
 // docs/design/issue-431-441-system-start.md).

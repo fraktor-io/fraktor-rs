@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Receive timeout scheduling through an injected ManualScheduler (#575).
 // Models Pekko ReceiveTimeout.scala:76: only `timePasses` claims a due timer
 // (`pendingCallback = true`, `liveTasks = 0`) before `deliverCallback` runs it.

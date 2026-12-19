@@ -106,20 +106,9 @@ impl StdTcpConnection {
   pub fn read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TcpTransportError> {
     let (mut delivered, mut buf) = (0usize, [0u8; 4096]);
     loop {
-      let n = loop {
-        match self.stream.as_mut().ok_or(TcpTransportError::Closed)?.read(&mut buf) {
-          | Ok(n) => break n,
-          | Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-          | Err(e) => {
-            self.close();
-            return Err(TcpTransportError::Io(e.to_string()));
-          },
-        }
-      };
+      let n = self.read_chunk(&mut buf)?;
       if n == 0 {
-        let truncated = self.buf4_len > 0 || self.phase == Phase::Body;
-        self.close();
-        return if truncated { Err(TcpTransportError::Truncated) } else { Ok(delivered) };
+        return self.finish_at_eof(delivered);
       }
       for &b in &buf[..n] {
         match self.feed_byte(b, sink) {
@@ -133,46 +122,77 @@ impl StdTcpConnection {
     }
   }
 
+  fn read_chunk(&mut self, buf: &mut [u8; 4096]) -> Result<usize, TcpTransportError> {
+    loop {
+      match self.stream.as_mut().ok_or(TcpTransportError::Closed)?.read(buf) {
+        | Ok(n) => return Ok(n),
+        | Err(e) if e.kind() == ErrorKind::Interrupted => continue,
+        | Err(e) => {
+          self.close();
+          return Err(TcpTransportError::Io(e.to_string()));
+        },
+      }
+    }
+  }
+
+  fn finish_at_eof(&mut self, delivered: usize) -> Result<usize, TcpTransportError> {
+    let truncated = self.buf4_len > 0 || self.phase == Phase::Body;
+    self.close();
+    if truncated {
+      Err(TcpTransportError::Truncated)
+    } else {
+      Ok(delivered)
+    }
+  }
+
   fn feed_byte(&mut self, byte: u8, sink: &mut impl FrameSinkPort) -> Result<bool, TcpTransportError> {
     match self.phase {
-      | Phase::Magic => {
-        if let Some(m) = self.push4(byte) {
-          if !self.config.accepted_magic.contains(&m) {
-            return Err(TcpTransportError::InvalidMagic);
-          }
-          self.phase = Phase::StreamId;
-        }
-        Ok(false)
-      },
-      | Phase::StreamId => {
-        self.stream_id = Some(byte);
-        self.phase = Phase::Length;
-        Ok(false)
-      },
-      | Phase::Length => {
-        let Some(raw) = self.push4(byte) else { return Ok(false) };
-        let len = usize::try_from(i32::from_le_bytes(raw)).map_err(|_| TcpTransportError::InvalidFrameLength)?;
-        let max = if self.stream_id == Some(3) { self.config.max_large_frame_size } else { self.config.max_frame_size };
-        if len > max {
-          return Err(TcpTransportError::FrameTooLarge);
-        }
-        self.declared = len;
-        self.body.clear();
-        if len == 0 {
-          self.deliver(sink)
-        } else {
-          self.phase = Phase::Body;
-          Ok(false)
-        }
-      },
-      | Phase::Body => {
-        self.body.push(byte);
-        if self.body.len() == self.declared {
-          self.deliver(sink)
-        } else {
-          Ok(false)
-        }
-      },
+      | Phase::Magic => self.feed_magic(byte),
+      | Phase::StreamId => Ok(self.feed_stream_id(byte)),
+      | Phase::Length => self.feed_length(byte, sink),
+      | Phase::Body => self.feed_body(byte, sink),
+    }
+  }
+
+  fn feed_magic(&mut self, byte: u8) -> Result<bool, TcpTransportError> {
+    if let Some(m) = self.push4(byte) {
+      if !self.config.accepted_magic.contains(&m) {
+        return Err(TcpTransportError::InvalidMagic);
+      }
+      self.phase = Phase::StreamId;
+    }
+    Ok(false)
+  }
+
+  fn feed_stream_id(&mut self, byte: u8) -> bool {
+    self.stream_id = Some(byte);
+    self.phase = Phase::Length;
+    false
+  }
+
+  fn feed_length(&mut self, byte: u8, sink: &mut impl FrameSinkPort) -> Result<bool, TcpTransportError> {
+    let Some(raw) = self.push4(byte) else { return Ok(false) };
+    let len = usize::try_from(i32::from_le_bytes(raw)).map_err(|_| TcpTransportError::InvalidFrameLength)?;
+    let max = if self.stream_id == Some(3) { self.config.max_large_frame_size } else { self.config.max_frame_size };
+    if len > max {
+      return Err(TcpTransportError::FrameTooLarge);
+    }
+    self.declared = len;
+    self.body.clear();
+    if len == 0 {
+      self.deliver(sink)
+    } else {
+      self.phase = Phase::Body;
+      Ok(false)
+    }
+  }
+
+  fn feed_body(&mut self, byte: u8, sink: &mut impl FrameSinkPort) -> Result<bool, TcpTransportError> {
+    self.body.push(byte);
+    if self.body.len() == self.declared {
+      self.deliver(sink)
+    } else {
+      Ok(false)
     }
   }
 

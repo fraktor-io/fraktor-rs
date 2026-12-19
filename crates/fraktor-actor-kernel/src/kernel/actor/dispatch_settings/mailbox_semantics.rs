@@ -17,6 +17,7 @@
 //! The message-queue semantics a mailbox produces.
 
 use alloc::borrow::Cow;
+use fraktor_actor_kernel_domain::dispatch::FifoPolicy;
 
 use super::MailboxRequirement;
 
@@ -30,6 +31,8 @@ pub enum MailboxSemantics {
   /// Unbounded FIFO mailbox (`UnboundedMessageQueueSemantics`).
   #[default]
   Unbounded,
+  /// Unbounded FIFO that cannot be shared by balancing consumers.
+  SingleConsumerUnbounded,
   /// Bounded FIFO mailbox (`BoundedMessageQueueSemantics`).
   Bounded,
   /// Unbounded deque mailbox (`UnboundedDequeBasedMessageQueueSemantics`).
@@ -49,7 +52,23 @@ pub enum MailboxSemantics {
 }
 
 impl MailboxSemantics {
+  fn fifo_policy(&self) -> Option<FifoPolicy> {
+    match self {
+      | Self::SingleConsumerUnbounded => Some(FifoPolicy::SingleConsumerUnbounded),
+      | Self::Bounded => Some(FifoPolicy::Bounded),
+      | _ => None,
+    }
+  }
+
   pub(crate) fn satisfies(&self, requirement: &MailboxRequirement) -> bool {
+    if let Some(policy) = self.fifo_policy() {
+      match requirement {
+        | MailboxRequirement::Semantics(Self::Unbounded) => return policy.accepts_unbounded(),
+        | MailboxRequirement::Semantics(Self::Bounded) => return policy.is_bounded(),
+        | MailboxRequirement::MultipleConsumer => return policy.supports_multiple_consumers(),
+        | _ => {},
+      }
+    }
     match requirement {
       | MailboxRequirement::Semantics(required) if self == required => true,
       | MailboxRequirement::Semantics(Self::Unbounded) => {

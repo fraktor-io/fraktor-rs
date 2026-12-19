@@ -4,8 +4,8 @@ domain_code: RCP
 requirements:
 - id: SRS-RCP-000
   parent: null
-  title: ActorRef と manifest の圧縮テーブル
-  description: ActorRef と manifest をそれぞれ送信元 UID ごとに圧縮し、受信側が同じテーブルで ID を元の値に戻す。
+  title: ActorRef and manifest compression tables
+  description: ActorRef and manifest values are compressed separately for each source UID. The receiver uses the same table to map each ID back to its original value.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:25-44
@@ -13,8 +13,8 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionProtocol.scala:31-74
 - id: SRS-RCP-001
   parent: SRS-RCP-000
-  title: 圧縮 ID の辞書とインデックス
-  description: 辞書を0始まりの連続した ID で表し、対応するテーブルで逆引きする。
+  title: Compression ID dictionary and index
+  description: The dictionary assigns consecutive IDs starting at 0. The corresponding table maps IDs back to values.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/compress/CompressionTable.scala:40-80
@@ -22,8 +22,8 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:583-592
 - id: SRS-RCP-002
   parent: SRS-RCP-000
-  title: 広告と版の切り替え
-  description: 受信中のフレームに必要な旧版を残し、ACK または新しい版のフレームに合わせて広告中の版を有効にする。
+  title: Advertisement and version switching
+  description: The receiver retains the older versions needed for incoming frames and activates the advertised version on receipt of an ACK or a frame using the new version.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:305-374
@@ -31,8 +31,8 @@ requirements:
   - remote/src/main/scala/org/apache/pekko/remote/artery/compress/InboundCompressions.scala:523-573
 - id: SRS-RCP-003
   parent: SRS-RCP-000
-  title: UID の世代と送信側の切り替え
-  description: 送信側が広告を取り込むときは双方の UID を確認する。相手の UID が変わったら対応する圧縮状態を作り直す。
+  title: UID generations and changes at the sender
+  description: When the sender incorporates an advertisement, it checks both UIDs. If the peer's UID has changed, it recreates the corresponding compression state.
   status: reverse-draft
   sources:
   - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:528-578

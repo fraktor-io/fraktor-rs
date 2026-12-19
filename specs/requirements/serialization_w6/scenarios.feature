@@ -1,27 +1,27 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: 非同期の直列化器と同期の呼び出し
+# language: en
+Feature: Async serializers and synchronous calls
 
   @SCN-ASER-001 @EARS-ASER-001 @status:reverse-draft
-  シナリオ: 非同期の直列化器を引いて非同期の口で往復する
-    前提 非同期の直列化器を型に割り当てる
-    もし その型のメッセージで直列化器を引き、非同期の口で直列化と逆直列化をする
-    ならば 同じ直列化器が返り、元と等しいメッセージが得られる
+  Scenario: Look up an async serializer and round-trip through the asynchronous entry points
+    Given an async serializer is bound to a type
+    When the serializer is looked up for a message of that type and serialization and deserialization are performed through the asynchronous entry points
+    Then the same serializer is returned and a message equal to the original is obtained
 
   @SCN-ASER-002 @EARS-ASER-002 @status:reverse-draft
-  シナリオ: 同期の口で呼ぶと警告が出る
-    前提 非同期の直列化器を型に割り当てる
-    もし 同期の口で直列化と逆直列化をする
-    ならば 呼び出しごとに警告が 1 回出る
+  Scenario: Calling through the synchronous entry points logs a warning
+    Given an async serializer is bound to a type
+    When serialization and deserialization are performed through the synchronous entry points
+    Then exactly 1 warning is logged per call
 
   @SCN-ASER-003 @EARS-ASER-003 @status:reverse-draft
-  シナリオ: 待てる構成で保留中の future を待つ
-    前提 blocking-api の feature がある構成で、非同期の操作が保留中の future を返す
-    もし 同期の口で呼び、別のスレッドが future を完了させる
-    ならば 呼び出しは完了を待ち、完了した値か失敗を返す
+  Scenario: Wait for a pending future in a configuration that can wait
+    Given a configuration with the blocking-api feature in which an asynchronous operation returns a pending future
+    When a synchronous entry point is called and another thread completes the future
+    Then the call waits for completion and returns the completed value or failure
 
   @SCN-ASER-004 @EARS-ASER-004 @status:reverse-draft
-  シナリオ: 待てない構成で保留中の future を捨てる
-    前提 blocking-api の feature が無い構成で、非同期の操作が保留中の future を返す
-    もし 同期の口で呼ぶ
-    ならば IllegalState の失敗が返り、future は完了しないまま捨てられる
+  Scenario: Drop a pending future in a configuration that cannot wait
+    Given a configuration without the blocking-api feature in which an asynchronous operation returns a pending future
+    When a synchronous entry point is called
+    Then an IllegalState failure is returned and the future is dropped without completion

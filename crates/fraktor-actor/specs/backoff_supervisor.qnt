@@ -1,3 +1,4 @@
+// spec-kind: interface
 // backoff_supervisor (crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_stop_supervisor.rs,
 // crates/fraktor-actor-kernel/src/kernel/pattern/backoff/on_restart_supervisor.rs).
 //

@@ -6,6 +6,8 @@ pub struct Row {
   pub base: String,
   pub status: Status,
   pub previous: Option<(String, String)>,
+  /// The review read was complete and found no blocker, so only the CI gate can hold the head.
+  pub cleared: bool,
 }
 
 impl Row {

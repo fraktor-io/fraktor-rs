@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The text `TracingLogger` logs as an event's message (#1408;
 // crates/fraktor-actor/src/adaptor/tracing_logger.rs), read from Pekko v2.0.0
 // `slf4j/src/main/scala/org/apache/pekko/event/slf4j/Slf4jLogger.scala:94-127`:

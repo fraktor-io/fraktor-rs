@@ -18,6 +18,13 @@ pub fn decide(evidence: Input, blocked: bool, exhausted: bool) -> Verdict {
   }
 }
 
+/// A pending result does not replace a published failure (`blocked`) unless every row's review
+/// read was complete and found no blocker (`cleared`). Then the pending comes from the CI gate, and
+/// keeping the failure would hold a recovered Draft head at failure for good (#1269).
+pub fn retains(blocked: bool, cleared: bool) -> bool {
+  blocked && !cleared
+}
+
 pub fn classify(denied: bool, retryable: bool, incomplete: bool) -> Input {
   if denied && !retryable && !incomplete {
     Input::Fatal

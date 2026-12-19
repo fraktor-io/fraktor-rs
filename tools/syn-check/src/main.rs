@@ -37,7 +37,7 @@ lock-issues:
   open burn-down issue. The closed state is read with `gh issue view`.
   --offline                    skip only the closed-issue check, and say so on stderr
 
-exit status: 0 no violations, 1 violations or unparsable files, 2 usage or I/O error
+exit status: 0 no errors (warnings may be present), 1 violations or unparsable files, 2 usage or I/O error
 ";
 
 enum Format {
