@@ -6,6 +6,7 @@
 //! Reading the files is tested; every decision on what they yield is in `spec-kind-domain`
 //! (docs/design/spec-kind.md).
 mod pair;
+mod pairing;
 mod source;
 mod support;
 
@@ -98,6 +99,11 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::PairUndistinguished => "PAIR_UNDISTINGUISHED",
     | Verdict::ContractInvariantReadsImpl => "CONTRACT_INVARIANT_READS_IMPL",
     | Verdict::ContractInvariantEmpty => "CONTRACT_INVARIANT_EMPTY",
+    | Verdict::PairOneSided => "PAIR_ONE_SIDED",
+    | Verdict::PairDangling => "PAIR_DANGLING",
+    | Verdict::PairKinds => "PAIR_KINDS",
+    | Verdict::PairUndeclared => "PAIR_UNDECLARED",
+    | Verdict::PairUnmatched => "PAIR_UNMATCHED",
   }
 }
 
@@ -119,6 +125,18 @@ fn advice(remedy: Remedy) -> &'static str {
     },
     | Remedy::DeclareInterface => {
       "set the header to `// spec-kind: interface`: the replay drives the spec through public API only"
+    },
+    | Remedy::DeclarePairBothWays => {
+      "declare the pair in both headers: `// spec-pair: <counterpart>.qnt` on the line right after `// spec-kind:` in \
+       each file"
+    },
+    | Remedy::NameAnExistingCounterpart => {
+      "name the counterpart that exists in the same specs/ directory, or remove the `// spec-pair:` line and the \
+       `_contract` name when the spec has no counterpart"
+    },
+    | Remedy::PairInterfaceWithImpl => {
+      "a pair is the `interface` contract and the `impl` mechanism of one split (section 3.3); fix the kinds or the \
+       counterpart"
     },
     | Remedy::ConstrainContractState => {
       "state the contract's invariant over its own state variables, what a user observes; an invariant that reads none \
@@ -170,9 +188,15 @@ fn entries(directory: &Path) -> Result<Vec<fs::DirEntry>, String> {
   }
 }
 
+/// The headers of every spec: its kind, and its `// spec-pair:` value where it has one.
+struct Headers {
+  kinds: BTreeMap<String, Declared>,
+  pairs: BTreeMap<String, String>,
+}
+
 /// Every `crates/*/specs/*.qnt` and `tools/*/specs/*.qnt` with its header.
-fn specs(root: &Path) -> Result<BTreeMap<String, Declared>, String> {
-  let mut found = BTreeMap::new();
+fn specs(root: &Path) -> Result<Headers, String> {
+  let mut found = Headers { kinds: BTreeMap::new(), pairs: BTreeMap::new() };
   for family in ["crates", "tools"] {
     for package in entries(&root.join(family))?.into_iter().filter(|entry| entry.path().is_dir()) {
       for file in entries(&package.path().join("specs"))? {
@@ -182,7 +206,10 @@ fn specs(root: &Path) -> Result<BTreeMap<String, Declared>, String> {
         }
         let path = format!("{family}/{}/specs/{name}", package.file_name().to_string_lossy());
         let text = fs::read_to_string(file.path()).map_err(|err| input(&path, err))?;
-        found.insert(path.clone(), header(&path, &text)?);
+        found.kinds.insert(path.clone(), header(&path, &text)?);
+        if let Some(pair) = pairing::pair_line(&text).map_err(|err| input(&path, err))? {
+          found.pairs.insert(path, pair);
+        }
       }
     }
   }
@@ -376,7 +403,12 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
         | Verdict::TestSupportMisdeclared
         | Verdict::PairUndistinguished
         | Verdict::ContractInvariantReadsImpl
-        | Verdict::ContractInvariantEmpty => match off_surface(replay).as_slice() {
+        | Verdict::ContractInvariantEmpty
+        | Verdict::PairOneSided
+        | Verdict::PairDangling
+        | Verdict::PairKinds
+        | Verdict::PairUndeclared
+        | Verdict::PairUnmatched => match off_surface(replay).as_slice() {
           | [] => "names no library crate, only test-support crates".to_owned(),
           | names => format!("names {}", names.join(", ")),
         },
@@ -494,19 +526,15 @@ impl Dimension {
 /// there is no compared field to judge.
 fn pairs(
   root: &Path,
-  specs: &BTreeMap<String, Declared>,
+  judged: &[(String, String)],
   replays: &BTreeMap<String, Vec<Replay>>,
 ) -> Result<Vec<Dimension>, String> {
   let invariants = invariants(root)?;
   let mut found = vec![];
-  for contract in specs.keys() {
-    let Some(stem) = contract.strip_suffix("_contract.qnt") else { continue };
-    let mechanism = format!("{stem}.qnt");
-    if !specs.contains_key(&mechanism) {
-      continue;
-    }
+  for (contract, mechanism) in judged {
+    let (contract, mechanism) = (contract.clone(), mechanism.clone());
     let side = |path: &str| observed(root, path, &invariants, replays.get(path).map(Vec::as_slice).unwrap_or_default());
-    let (inner, outer) = (side(&mechanism)?, side(contract)?);
+    let (inner, outer) = (side(&mechanism)?, side(&contract)?);
     let empty = BTreeSet::new();
     let dimensions = [
       (("state", "state variable"), Some(&inner.state), &outer.state),
@@ -648,14 +676,19 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | _ => return Err("usage: xtask spec-kind <repository root> [--list | --warn]".into()),
   };
   let root = Path::new(root);
-  let specs = specs(root)?;
+  let headers = specs(root)?;
+  let specs = &headers.kinds;
+  let pairing = pairing::pairing(specs, &headers.pairs);
   let workspace = workspace(root)?;
   let replays = replays(root, &workspace)?;
-  let pairs = pairs(root, &specs, &replays)?;
+  let pairs = pairs(root, &pairing.judged, &replays)?;
   if list {
-    print!("{}", listing(&specs, &replays, &pairs));
+    print!("{}", listing(specs, &replays, &pairs));
   }
-  let found = findings(&specs, &replays, &workspace, &pairs);
+  let mut found = findings(specs, &replays, &workspace, &pairs);
+  found.extend(pairing.findings.into_iter().filter_map(|(path, verdict, detail)| {
+    hint(verdict).map(|remedy| format!("[{}] {path}: {detail}\n  fix: {}", code(verdict), advice(remedy)))
+  }));
   let passes = run_passes(mode, found.is_empty());
   if found.is_empty() {
     println!("spec-kind: ok ({} specs)", specs.len());

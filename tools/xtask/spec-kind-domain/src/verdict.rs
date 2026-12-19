@@ -23,4 +23,14 @@ pub enum Verdict {
   /// The invariant of the contract of a pair reads none of the contract's state variables, so it
   /// constrains nothing (`true`).
   ContractInvariantEmpty,
+  /// A spec's `// spec-pair:` names a counterpart that does not name it back.
+  PairOneSided,
+  /// A spec's `// spec-pair:` names a file that does not exist beside it.
+  PairDangling,
+  /// A declared pair is not one `interface` spec and one `impl` spec.
+  PairKinds,
+  /// A `<stem>_contract.qnt` with `<stem>.qnt` beside it, which neither declares as its pair.
+  PairUndeclared,
+  /// A `<stem>_contract.qnt` with no `<stem>.qnt` beside it and no declared pair.
+  PairUnmatched,
 }

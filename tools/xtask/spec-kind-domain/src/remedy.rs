@@ -19,4 +19,10 @@ pub enum Remedy {
   InvariantOverContractState,
   /// State an invariant over the contract's own state variables.
   ConstrainContractState,
+  /// Declare the pair in both headers.
+  DeclarePairBothWays,
+  /// Name an existing counterpart, or remove the line.
+  NameAnExistingCounterpart,
+  /// Pair an `interface` contract with an `impl` mechanism.
+  PairInterfaceWithImpl,
 }
