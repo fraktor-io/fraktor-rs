@@ -154,7 +154,10 @@ pub const SELECTED: &[&str] = &[
 ];
 pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentry"];
 pub const CI_ONLY: &[&str] =
-  &["pr-ci-jobs", "quint-parts", "quint", "windows", "cargo-mutants", "bug-pr-mbt", "ignored-tests"];
+  &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
+/// The manual cargo-mutants workflow, pinned as one reviewed document.
+pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
+pub const CARGO_MUTANTS_WORKFLOW: &str = "d3531477cceed44b380ac03f083793080d875f241cd9f36feb6e7e7b6042ec03";
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
@@ -227,7 +230,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "8257b7fc8cd35f485918c0523e670fafbb15457d9d56dc789c7286b8a4ef90e1"),
+  ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "6afcc0a49bb962a1c1e181a01458a33e3be2d0c935eb598de925f53bcd4f964c"),
@@ -411,7 +414,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
   EVENTS
     .iter()
     .map(|(file, _)| *file)
-    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml"])
+    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml", CARGO_MUTANTS_FILE])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }

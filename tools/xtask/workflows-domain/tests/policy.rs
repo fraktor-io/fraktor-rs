@@ -126,3 +126,37 @@ fn heavy_run_due_truth_table() {
   assert!(interval_elapsed(55));
   assert!(interval_elapsed(u64::MAX));
 }
+
+#[test]
+fn cargo_mutants_fault_truth_table() {
+  use workflows_domain::cargo_mutants::{fault, Fault, Findings};
+  let clean = Findings {
+    baseline_ok: true,
+    shard_failed: false,
+    shard_missing: false,
+    shard_unexpected: false,
+    no_mutants: false,
+    unaccounted: false,
+    timeout: false,
+    missed: false,
+  };
+  assert_eq!(fault(clean), None);
+  assert_eq!(fault(Findings { baseline_ok: false, ..clean }), Some(Fault::BaselineFailed));
+  assert_eq!(fault(Findings { shard_failed: true, ..clean }), Some(Fault::ShardFailed));
+  assert_eq!(fault(Findings { shard_missing: true, ..clean }), Some(Fault::MissingShard));
+  assert_eq!(fault(Findings { shard_unexpected: true, ..clean }), Some(Fault::UnexpectedShard));
+  assert_eq!(fault(Findings { no_mutants: true, ..clean }), Some(Fault::NoMutants));
+  assert_eq!(fault(Findings { unaccounted: true, ..clean }), Some(Fault::Unaccounted));
+  assert_eq!(fault(Findings { missed: true, ..clean }), Some(Fault::Missed));
+  assert_eq!(fault(Findings { timeout: true, ..clean }), Some(Fault::Timeout));
+  assert_eq!(
+    fault(Findings { timeout: true, missed: true, ..clean }),
+    Some(Fault::Timeout),
+    "timeouts are named before missed mutants"
+  );
+  assert_eq!(
+    fault(Findings { baseline_ok: false, shard_failed: true, ..clean }),
+    Some(Fault::BaselineFailed),
+    "a failed baseline is named before shard faults"
+  );
+}

@@ -21,6 +21,36 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_mutants::fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 34:0-54:1
+    Visibility: public -/
+def cargo_mutants.fault
+  (f : cargo_mutants.Findings) : Result (Option cargo_mutants.Fault) := do
+  if f.baseline_ok
+  then
+    if f.shard_failed
+    then ok (some cargo_mutants.Fault.ShardFailed)
+    else
+      if f.shard_missing
+      then ok (some cargo_mutants.Fault.MissingShard)
+      else
+        if f.shard_unexpected
+        then ok (some cargo_mutants.Fault.UnexpectedShard)
+        else
+          if f.no_mutants
+          then ok (some cargo_mutants.Fault.NoMutants)
+          else
+            if f.unaccounted
+            then ok (some cargo_mutants.Fault.Unaccounted)
+            else
+              if f.timeout
+              then ok (some cargo_mutants.Fault.Timeout)
+              else
+                if f.missed
+                then ok (some cargo_mutants.Fault.Missed)
+                else ok none
+  else ok (some cargo_mutants.Fault.BaselineFailed)
+
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
     Visibility: public -/
@@ -46,7 +76,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 39:0-48:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +137,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Source: 'workflows-domain/src/lib.rs', lines 75:0-80:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +149,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 83:0-85:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +166,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 110:0-122:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +184,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 144:0-154:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do

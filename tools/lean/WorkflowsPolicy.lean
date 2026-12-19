@@ -256,4 +256,33 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
   simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
   exact ⟨ok4.1.1.1, ok4.1.2⟩
 
+/-! `cargo_mutants.fault` (#...) names the first failure of the aggregated
+actor-kernel cargo-mutants workflow, and an accepted aggregate has an okay baseline,
+every expected shard, at least one mutant, accounted outcomes, and no timeout or
+missed mutant. -/
+
+/-- A failed baseline is never accepted. -/
+theorem cargo_mutants_baseline_rejected (f : cargo_mutants.Findings) (h : f.baseline_ok = false) :
+    cargo_mutants.fault f ≠ ok none := by
+  unfold cargo_mutants.fault
+  simp [h]
+
+/-- An accepted aggregate has every clean precondition and no missed or timed-out mutant. -/
+theorem cargo_mutants_accepted (f : cargo_mutants.Findings) (h : cargo_mutants.fault f = ok none) :
+    f.baseline_ok = true ∧ f.shard_failed = false ∧ f.shard_missing = false ∧
+      f.shard_unexpected = false ∧ f.no_mutants = false ∧ f.unaccounted = false ∧
+      f.timeout = false ∧ f.missed = false := by
+  unfold cargo_mutants.fault at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
+/-- A missed mutant is named when every earlier check passed and no timeout was seen. -/
+theorem cargo_mutants_missed_named (f : cargo_mutants.Findings)
+    (hb : f.baseline_ok = true) (hsf : f.shard_failed = false)
+    (hsm : f.shard_missing = false) (hsu : f.shard_unexpected = false)
+    (hn : f.no_mutants = false) (hu : f.unaccounted = false)
+    (ht : f.timeout = false) (hm : f.missed = true) :
+    cargo_mutants.fault f = ok (some cargo_mutants.Fault.Missed) := by
+  simp [cargo_mutants.fault, hb, hsf, hsm, hsu, hn, hu, ht, hm]
+
 end workflows_domain

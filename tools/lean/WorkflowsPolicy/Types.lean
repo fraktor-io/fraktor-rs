@@ -20,6 +20,33 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_mutants::Findings]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 7:0-16:1
+    Visibility: public -/
+structure cargo_mutants.Findings where
+  baseline_ok : Bool
+  shard_failed : Bool
+  shard_missing : Bool
+  shard_unexpected : Bool
+  no_mutants : Bool
+  unaccounted : Bool
+  timeout : Bool
+  missed : Bool
+
+/-- [workflows_domain::cargo_mutants::Fault]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 20:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.Fault where
+| BaselineFailed : cargo_mutants.Fault
+| ShardFailed : cargo_mutants.Fault
+| MissingShard : cargo_mutants.Fault
+| UnexpectedShard : cargo_mutants.Fault
+| NoMutants : cargo_mutants.Fault
+| Unaccounted : cargo_mutants.Fault
+| Timeout : cargo_mutants.Fault
+| Missed : cargo_mutants.Fault
+
 /-- [workflows_domain::heavy::LastOutcome]
     Source: 'workflows-domain/src/heavy.rs', lines 10:0-16:1
     Visibility: public -/
@@ -38,7 +65,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 23:0-36:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +82,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
+    Source: 'workflows-domain/src/lib.rs', lines 88:0-93:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +91,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
+    Source: 'workflows-domain/src/lib.rs', lines 97:0-106:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +101,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
+    Source: 'workflows-domain/src/lib.rs', lines 125:0-129:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,7 +109,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
+    Source: 'workflows-domain/src/lib.rs', lines 133:0-140:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where

@@ -79,7 +79,7 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
   match case {
     | "make-script" => {
       mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
-      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download task"
+      "Makefile.toml: expected only the reviewed config and ci-check-workflows-download and cargo-mutants tasks"
     },
     | "make-core" => {
       mutate(makefile, "skip_core_tasks = true", "skip_core_tasks = false");
