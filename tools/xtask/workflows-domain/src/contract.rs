@@ -216,10 +216,10 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "160c0e2cfa8383b44f2f2ecd4cc7adcd233c0db5893d48bbbcf8dff2a0ed28d5"),
+  ("ci.yml", "8257b7fc8cd35f485918c0523e670fafbb15457d9d56dc789c7286b8a4ef90e1"),
   ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "c9d4b313ac4d442b4e302eb40694fa9f2d4178a3e368649c7b1b71ea1553c05d"),
+  ("quint-verify.yml", "6afcc0a49bb962a1c1e181a01458a33e3be2d0c935eb598de925f53bcd4f964c"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its job-level
 /// keys, and its reviewed steps, among them the thread cap and the host Layer 1 probe with its
@@ -389,7 +389,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "61fc50cabb0ae45d08d76da554d9c338e1853c1f2845a46f8cfc3cd6a49ffeed"),
+  ("quint-verify.yml", "5a8da8af28929567ac786c437ce67c41c1717309726b19f825b7bf17a1f1f55c"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];

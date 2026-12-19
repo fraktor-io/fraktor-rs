@@ -22,6 +22,10 @@ on:
         description: "Empty runs the seven hourly shards over every spec; `all` runs the full verification of every spec; a `spec` of a file in quint-verify/ runs the full verification of that spec only."
         required: false
         default: ""
+      hourly:
+        description: "No run sets it. Declared because the heavy route of the PR jobs, shared with ci.yml, reads `inputs.hourly` (#1349)."
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -230,7 +234,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
@@ -315,7 +319,7 @@ jobs:
     runs-on: >-
       ${{ github.event_name == 'merge_group'
         && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
-        || github.event_name == 'schedule'
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || github.event_name == 'pull_request'
         && !github.event.pull_request.draft
