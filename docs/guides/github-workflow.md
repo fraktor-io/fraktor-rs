@@ -110,9 +110,9 @@ For local verification of review replies, see the [Rule-to-Enforcement Mapping](
 
 ## 5. Merging to main
 
-Once a PR is ready for review, it can merge directly into `main` when all required checks pass, all review conversations are resolved, and there are no conflicts. If auto-merge is enabled on the PR, GitHub merges it automatically once it meets these conditions.
+Once a PR is ready for review, it can merge into `main` when all required checks pass, all review conversations are resolved, and there are no conflicts. If auto-merge is enabled on the PR, GitHub merges it automatically once it meets these conditions.
 
-Branch protection applies to administrators and requires the following checks on the PR.
+Branch protection applies to administrators and requires the following checks on the PR and, while the merge queue is enabled, on the merge group.
 
 - `Fraktor CI Gate`
 - `Lean Verify Gate`
@@ -121,7 +121,10 @@ Branch protection applies to administrators and requires the following checks on
 - `Run CI / fast-gates`
 - `PR readiness`
 
-The merge queue for `main` is disabled. GitHub does not rerun checks on a `merge_group` before merging. [Main PR CI](../../.github/workflows/main-pr-ci.yml) still declares that trigger, and [CI](../../.github/workflows/ci.yml) still selects `fraktor-mq` runners for merge groups. The Merge Line workflow is disabled, but `merge-line.yml` remains in the repository. [Issue #1244](https://github.com/fraktor-io/fraktor-rs/issues/1244) tracks this cleanup.
+The `main merge queue` ruleset (`29422058`) can be enabled or disabled without changing the workflows:
+
+- **Disabled (current default):** the required checks run on the `pull_request` event, including `ready_for_review`; `PR readiness` is published on PR heads by the five-minute reconcile sweep. Auto-merge or the merge button lands the PR directly once the checks pass.
+- **Enabled:** each `merge_group` entry runs the same required checks on the queue's tree (`main` plus the queued PRs). `Main PR CI` provides `Fraktor CI Gate` and the three `Run CI` checks, `Lean Verify` provides `Lean Verify Gate`, and the `merge_group` job of `pr-readiness.yml` publishes `PR readiness` on `merge_group.head_sha`. `Main PR CI` skips `quint-parts` and `quint` on `merge_group` (#959); PR runs still run the MBT part, and the hourly run on `main` runs the full Quint suite. Docs CI, Bug PR MBT, Requirements trace, PR readiness tests, and Merge Group Sweep also run on `merge_group`.
 
 Branch protection does not require an up-to-date branch. Merge `main` into the PR branch only to resolve a conflict or fix a check failure caused by a change on `main`.
 

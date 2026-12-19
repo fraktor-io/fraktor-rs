@@ -185,6 +185,7 @@ fn single_layout_digests_match_the_split_steps() {
 
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
+const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
@@ -608,6 +609,57 @@ fn workflow_and_local_drift_are_rejected() {
       "format('pr-readiness-run-{0}', github.run_id)",
       "'pr-readiness'",
       "pr-readiness.yml: the concurrency group of a push to main differs from MAIN_PUSH_GROUPS (#1217)",
+    ),
+    // PR readiness must keep the merge group trigger, skip reconcile there, and publish only there.
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  merge_group:\n    types: [checks_requested]\n",
+      "",
+      PR_READINESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  merge_group:\n    types: [checks_requested]\n",
+      "  merge_group:\n    types: [opened]\n",
+      PR_READINESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  reconcile:\n    if: ${{ github.event_name != 'merge_group' }}\n",
+      "  reconcile:\n",
+      PR_READINESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  merge-group:\n    if: ${{ github.event_name == 'merge_group' }}\n",
+      "  merge-group:\n",
+      PR_READINESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "  merge-group:\n    if: ${{ github.event_name == 'merge_group' }}\n",
+      "  merge-group:\n    if: ${{ github.event_name == 'pull_request' }}\n",
+      PR_READINESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/pr-readiness.yml",
+      "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: write\n",
+      "    if: ${{ github.event_name == 'merge_group' }}\n    env:\n      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}\n    needs: trusted-build\n    runs-on: ubuntu-latest\n    timeout-minutes: 10\n    permissions:\n      contents: read\n      pull-requests: read\n      statuses: read\n",
+      PR_READINESS_CONTRACT,
+    ),
+    // The merge-group job runs the binary only after verifying its digest, like reconcile.
+    (
+      ".github/workflows/pr-readiness.yml",
+      "      - run: echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -\n        env:\n          DIGEST: ${{ needs.trusted-build.outputs.digest }}\n      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
+      "      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
+      PR_READINESS_CONTRACT,
+    ),
+    // PR readiness follows PR Review Signal by its workflow name, so renaming the signal fails.
+    (
+      ".github/workflows/pr-review-signal.yml",
+      "name: PR Review Signal\n",
+      "name: PR Review Signals\n",
+      PR_READINESS_CONTRACT,
     ),
     (
       ".github/workflows/pr-readiness.yml",

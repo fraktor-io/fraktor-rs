@@ -110,9 +110,9 @@
 
 ## 5. main へのマージ
 
-Draft を解除した PR は、必須チェックがすべて通り、すべてのレビュースレッドが解決し、競合がなければ `main` に直接マージできる。PR で auto-merge が有効なら、条件がそろった時点で GitHub が自動的にマージする。
+Draft を解除した PR は、必須チェックがすべて通り、すべてのレビュースレッドが解決し、競合がなければ `main` にマージできる。PR で auto-merge が有効なら、条件がそろった時点で GitHub が自動的にマージする。
 
-`main` のブランチ保護は管理者にも適用される。PR には次のチェックが必須となる。
+`main` のブランチ保護は管理者にも適用される。PR には次のチェックが必須で、マージキューが有効なときはマージグループにも同じチェックが必須となる。
 
 - `Fraktor CI Gate`
 - `Lean Verify Gate`
@@ -121,7 +121,10 @@ Draft を解除した PR は、必須チェックがすべて通り、すべて�
 - `Run CI / fast-gates`
 - `PR readiness`
 
-`main` のマージキューは無効で、マージ前に `merge_group` で検査をやり直すことはない。[Main PR CI](../../.github/workflows/main-pr-ci.yml) にはこのトリガーが、[CI](../../.github/workflows/ci.yml) にはマージグループ用に `fraktor-mq` ランナーを選ぶ分岐が残っている。Merge Line は無効だが、定義ファイル `merge-line.yml` は残っている。これらの撤去は [Issue #1244](https://github.com/fraktor-io/fraktor-rs/issues/1244) で追跡している。
+`main merge queue` ruleset（`29422058`）は workflow を変えずに有効・無効を切り替えられる。
+
+- **無効（現在の既定）:** 必須チェックは `ready_for_review` を含む `pull_request` で実行され、`PR readiness` は 5 分ごとの reconcile が PR の head に発行する。チェックが通ると auto-merge またはマージボタンで直接入る。
+- **有効:** 各 `merge_group` エントリで同じ必須チェックをキューのツリー（`main` とキューの PR 群）に対して実行する。`Main PR CI` が `Fraktor CI Gate` と 3 つの `Run CI` チェックを、`Lean Verify` が `Lean Verify Gate` を、`pr-readiness.yml` の `merge_group` ジョブが `PR readiness` を `merge_group.head_sha` に発行する。`Main PR CI` は `merge_group` で `quint-parts` と `quint` をスキップする（#959）。PR では MBT の部を実行し、`main` の毎時の実行が Quint の全 suite を実行する。Docs CI、Bug PR MBT、Requirements trace、PR readiness tests、Merge Group Sweep も `merge_group` で動く。
 
 ブランチ保護は PR ブランチを最新の `main` に合わせることを求めていない。競合を解消するときか、`main` の変更が原因で検査が失敗したときだけ、`main` を取り込む。
 
