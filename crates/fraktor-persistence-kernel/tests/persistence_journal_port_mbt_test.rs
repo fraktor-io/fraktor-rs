@@ -35,8 +35,7 @@ use fraktor_persistence_port::{
     JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
   },
   read_journal::ReadJournalPort,
-  registry::ErasedJournal,
-  snapshot::SnapshotStorePort,
+  registry::{ErasedJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
 use serde::{Deserialize, Serialize};
@@ -193,7 +192,7 @@ impl PersistencePluginRegistry for Store {
   fn journal(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
     (id.as_str() == "journal").then_some(self)
   }
-  fn snapshot_store(&self, _: &PersistencePluginId) -> Option<&dyn SnapshotStorePort> {
+  fn snapshot_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
     None
   }
   fn durable_state_store(&self, _: &PersistencePluginId) -> Option<&dyn DurableStateStorePort> {
