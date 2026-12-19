@@ -9,6 +9,8 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-756,1321-1635
 //   - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-315
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:352-375
+//
+// AsyncCallbackPhase maps PreStart, Running and Stopped to cbPhase 0, 1 and 2.
 module async_callback_map {
   pure val MAX_PARALLELISM = 2
   pure val MAX_PRESTART = 2

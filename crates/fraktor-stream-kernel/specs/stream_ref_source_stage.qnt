@@ -5,6 +5,9 @@
 // cancellation exchange, partner termination deadline, subscription timeout)
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
+// SourceRefStage.state maps SourceRefState to st. A stop command supplies
+// the terminal outcome only after the stage reaches Stopped.
+//
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/SourceRefImpl.scala:47-571
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/streamref/StreamRefsProtocol.scala:24-87

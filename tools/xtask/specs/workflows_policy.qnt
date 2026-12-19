@@ -6,7 +6,9 @@ module workflows_policy {
     gate: true, outputs: true, needs: 2, guard: true, tests: "success", lints: "success",
     producers: Set("tests","lints"), receipts: 2,
     block: true, sha: true, cancelReviewed: true, groupReviewed: true,
-    heavyOnPush: false, heavyHourly: true, smokeShape: true, smokeSha: true }
+    heavyOnPush: false, heavyHourly: true, smokeShape: true, smokeSha: true,
+    makePlain: true, makeCore: true, makeRoot: true, makeCargo: true,
+    makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -29,7 +31,18 @@ module workflows_policy {
     clean.with("scenario","heavy-push").with("heavyOnPush",true),
     clean.with("scenario","unscheduled").with("heavyHourly",false),
     clean.with("scenario","bloated").with("smokeShape",false),
-    clean.with("scenario","smoke-unsharded").with("smokeSha",false)
+    clean.with("scenario","smoke-unsharded").with("smokeSha",false),
+    clean.with("scenario","make-script").with("makePlain",false),
+    clean.with("scenario","make-core").with("makeCore",false),
+    clean.with("scenario","make-workspace").with("makeRoot",false),
+    clean.with("scenario","make-shell").with("makeCargo",false),
+    clean.with("scenario","make-rebound").with("makeBound",false),
+    clean.with("scenario","make-substitution").with("makeArgs",false),
+    clean.with("scenario","make-second-command").with("makeInvocation",false),
+    clean.with("scenario","make-spacing").with("makeInvocation",false),
+    clean.with("scenario","make-latest").with("makeAction",false),
+    clean.with("scenario","make-no-command").with("makeCommand",false),
+    clean.with("scenario","make-no-run").with("makeRun",false)
   ]
   var index: int
   var scenario: str
@@ -40,7 +53,9 @@ module workflows_policy {
     v.needs == 2, v.guard, v.tests == "success", v.lints == "success",
     v.producers == Set("tests","lints"), v.receipts == 2,
     v.block, v.sha, v.cancelReviewed, v.groupReviewed,
-    not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha
+    not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha,
+    v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
+    v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun
   }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])

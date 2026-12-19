@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/async_callback_lifecycle.qnt` (#1893).
+"""Fixture for `crates/fraktor-stream-kernel/specs/async_callback_lifecycle.qnt`.
 
 The handler failure and the stop with queued inputs are replayed on the real interpreter. The
 mutants leave the failing handler's feedback waiting, and drop the queued inputs without failing
@@ -27,6 +27,16 @@ FIXTURE = stream_fixture(
         "reentryAccepted",
     ),
     mutants=(
+        Mutant(
+            name="revive_callback",
+            edits=(
+                (
+                    "    phase == 1,\n    invoked < MAX_INVOKED,\n    phase' = phase,",
+                    "    phase == 1,\n    invoked < MAX_INVOKED,\n    phase' = 0,",
+                ),
+            ),
+            runs=("stopWithQueuedInputsTest",),
+        ),
         Mutant(
             name="failure_leaves_feedback",
             edits=(

@@ -585,6 +585,7 @@ name = "lean-layer1"
 version = "0.0.0"
 dependencies = [
  "lean-layer1-domain",
+ "sha2",
 ]
 
 [[package]]

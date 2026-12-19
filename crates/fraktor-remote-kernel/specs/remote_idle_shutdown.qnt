@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: interface
 module remote_idle_shutdown {
+  // ordinary and control track shutdown::OutboundStreamState.
+  // tPhase tracks shutdown::TransportShutdownPhase.
   // Pekko v2.0.0 Artery outbound idle shutdown (Association.scala:549-760, 1210-1238) and
   // coordinated transport shutdown (ArteryTransport.scala:643-705) (#443).
   // One time unit is 250 ms: stop-idle 1 s, connection-timeout 2 s, quarantine-idle 4 s,

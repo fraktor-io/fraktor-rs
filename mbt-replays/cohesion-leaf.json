@@ -1,0 +1,19 @@
+{
+  "spec": "tools/syn-check/specs/cohesion_leaf.qnt",
+  "source": "tools/syn-check/tests/cohesion_leaf.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "cohesion_leaf",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "positive",
+  "negative_controls": [
+    "cohesion-leaf-counts-crate-roots",
+    "cohesion-leaf-exempts-root-names-anywhere"
+  ],
+  "test": "replay_cohesion_leaf",
+  "fixture": "tools/syn-check/tests/cohesion_leaf_traces.json"
+}

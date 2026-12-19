@@ -148,6 +148,21 @@ module virtual_publisher {
     postTimeoutAcceptedViolation' = postTimeoutAcceptedViolation,
   }
 
+  // SubscriptionTimeoutMode::Noop leaves the slot and the timeout available.
+  action timeoutNoop: bool = all {
+    not(timedOut),
+    vpState == "Empty" or vpState == "HasPublisher",
+    vpState' = vpState,
+    publisherRegistered' = publisherRegistered,
+    realSubscriberCount' = realSubscriberCount,
+    cancellingSubscribed' = false,
+    rejectedSubscribers' = rejectedSubscribers,
+    timedOut' = false,
+    warnLogged' = false,
+    duplicateSubscribeViolation' = duplicateSubscribeViolation,
+    postTimeoutAcceptedViolation' = postTimeoutAcceptedViolation,
+  }
+
   action idle: bool = all {
     vpState == "Inert",
     publisherRegistered,
@@ -171,6 +186,7 @@ module virtual_publisher {
     timeoutCancelEmpty,
     timeoutCancelWithPublisher,
     timeoutWarn,
+    timeoutNoop,
     idle,
   }
 
@@ -185,7 +201,10 @@ module virtual_publisher {
 
   val inertAfterRealSubscription: bool = realSubscriberCount == 1 implies vpState == "Inert"
 
+  val timeoutRecorded = timedOut == (cancellingSubscribed or warnLogged)
+
   val invariant = and {
+    timeoutRecorded,
     atMostOneRealSubscriber,
     noRealSubscriberAfterCancelTimeout,
     realSubscriberRequiresPublisher,
@@ -312,6 +331,27 @@ module virtual_publisher {
         warnLogged,
         realSubscriberCount == 1,
       })
+
+  run noopBeforeRegisterTest =
+    init
+      .then(timeoutNoop)
+      .then(registerPublisherFirst)
+      .then(userSubscribeAfterRegister)
+      .expect(invariant and not(timedOut) and realSubscriberCount == 1)
+
+  run noopBeforeCancelTest =
+    init
+      .then(timeoutNoop)
+      .then(timeoutCancelEmpty)
+      .then(registerPublisherAfterSubscribe)
+      .expect(invariant and cancellingSubscribed and vpState == "Inert")
+
+  run noopBeforeWarnTest =
+    init
+      .then(registerPublisherFirst)
+      .then(timeoutNoop)
+      .then(timeoutWarn)
+      .expect(invariant and warnLogged)
 
   // --- Negative-control runs ---
 

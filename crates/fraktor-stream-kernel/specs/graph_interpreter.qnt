@@ -1,5 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-// spec-kind: interface
 // Clean-room Quint specification of GraphInterpreter execution loop, eventLimit,
 // event chasing, failure propagation, supervision, and multi-stage lifecycle
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
@@ -11,6 +10,7 @@
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/GraphInterpreterFailureModesSpec.scala:25-124
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/InterpreterSupervisionSpec.scala:31-194
 //   - stream-tests/src/test/scala/org/apache/pekko/stream/impl/fusing/LifecycleInterpreterSpec.scala:31-169
+// spec-kind: interface
 module graph_interpreter {
   pure val EVENT_LIMIT: int = 3
   pure val CHASE_LIMIT: int = 2
@@ -1922,6 +1922,8 @@ module graph_interpreter {
 
 // The replay takes snapshots only when a public call returns. The module
 // above still checks the queue, chase slots, and lifecycle microsteps.
+// connection_snapshot.qnt checks ConnectionSnapshotState before and after
+// each delivery on a single connection via GraphInterpreter::to_snapshot.
 module graph_interpreter_replay {
   type Snapshot = {
     lifecycle: List[str],

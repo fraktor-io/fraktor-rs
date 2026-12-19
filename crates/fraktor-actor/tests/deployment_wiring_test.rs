@@ -35,7 +35,7 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, ActorCreationError, FromConfig, GroupRouterConfig, PoolKind, Props, RouterConfig,
   },
   message::Message,
-  routing::{AdjustPoolSize, GetRoutees, Routees},
+  routing::{management::AdjustPoolSize, management::GetRoutees, management::Routees},
 };
 
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::PushTimeout;

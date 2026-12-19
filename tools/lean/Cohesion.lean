@@ -199,14 +199,17 @@ theorem gate_complete (rows : List (Option U32 × Bool))
   subst still_open'
   exact track_open id _ _ lo hi
 
-theorem leaf_plain : is_leaf false false false false = ok true := rfl
+theorem leaf_plain : is_leaf false false false false false = ok true := rfl
 
-theorem test_not_leaf (r m d : Bool) : is_leaf true r m d = ok false := rfl
+theorem test_not_leaf (r c m d : Bool) : is_leaf true r c m d = ok false := rfl
 
-theorem target_root_not_leaf (m d : Bool) : is_leaf false true m d = ok false := rfl
+theorem target_root_not_leaf (c m d : Bool) : is_leaf false true c m d = ok false := rfl
 
-theorem module_root_not_leaf (d : Bool) : is_leaf false false true d = ok false := rfl
+/-- `src/lib.rs`, `src/main.rs` and `build.rs` of a package never count. -/
+theorem crate_root_not_leaf (m d : Bool) : is_leaf false false true m d = ok false := rfl
 
-theorem mod_file_not_leaf : is_leaf false false false true = ok false := rfl
+theorem module_root_not_leaf (d : Bool) : is_leaf false false false true d = ok false := rfl
+
+theorem mod_file_not_leaf : is_leaf false false false false true = ok false := rfl
 
 end cohesion_domain

@@ -21,6 +21,8 @@
 //       abandonment path has no Pekko counterpart and removes the listener.
 //   (3) re-entry: a listener callback calling shutdown/abort again sees the
 //       signal already set and is ignored; callbacks never run under the lock.
+//
+// TerminationState maps Open to signal 0 and Signaled(Shutdown) or Signaled(Abort) to 1 or 2.
 module kill_switch {
   // signal: 0 = none, 1 = shutdown (Success), 2 = abort (Failure)
   // flow:   0 = not materialized, 1 = running, 2 = completed by switch,
