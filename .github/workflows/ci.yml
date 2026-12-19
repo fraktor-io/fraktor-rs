@@ -1117,6 +1117,21 @@ jobs:
           # Chrome's profile goes under the job's own temporary directory.
           TMPDIR: ${{ runner.temp }}
         run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run "$WASM_PROTOTYPE" "$WASM_MODULE" "$RUNNER_TEMP/wasm-artifact"
+      - name: diagnose Chrome for Testing sandbox (diagnostic, do not merge)
+        if: ${{ !cancelled() }}
+        run: |
+          set +e
+          d="$RUNNER_TEMP/chrome-for-testing/chrome-linux64"; c="$d/chrome"
+          sysctl kernel.apparmor_restrict_unprivileged_userns
+          try() { label=$1; shift; timeout 30 "$@" --headless=new --user-data-dir="$RUNNER_TEMP/diag-$label" --dump-dom about:blank > "$RUNNER_TEMP/diag-$label.out" 2>&1; echo "== $label exit=$?"; grep -m3 -E "FATAL|ERROR|html" "$RUNNER_TEMP/diag-$label.out"; }
+          try plain "$c"
+          try no-sandbox "$c" --no-sandbox
+          printf 'abi <abi/4.0>,\ninclude <tunables/global>\nprofile chrome-for-testing %s flags=(unconfined) {\n  userns,\n}\n' "$c" | sudo tee /etc/apparmor.d/chrome-for-testing > /dev/null
+          sudo apparmor_parser -r /etc/apparmor.d/chrome-for-testing; echo "apparmor_parser exit=$?"
+          try apparmor-profile "$c"
+          sudo apparmor_parser -R /etc/apparmor.d/chrome-for-testing; sudo rm -f /etc/apparmor.d/chrome-for-testing
+          sudo chown root:root "$d/chrome_sandbox" && sudo chmod 4755 "$d/chrome_sandbox"; echo "suid exit=$?"
+          CHROME_DEVEL_SANDBOX="$d/chrome_sandbox" try suid-sandbox "$c"
       # The #751 regression for named Wasm extension registration, at both LTO settings (#1718).
       - name: wasm registration replay (#751)
         if: ${{ !cancelled() }}
