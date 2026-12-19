@@ -465,12 +465,14 @@ pub const HEAVY_DECIDE: &[(&str, &str)] = &[
 /// The steps of heavy-dispatch.yml's `dispatch` job, the only holder of `actions: write` (#1349). It
 /// dispatches ci.yml last: `xtask heavy-due` reads ci.yml's run, so a dispatch that fails earlier is retried.
 pub const HEAVY_DISPATCH: &[(&str, &str)] = &[
-  ("Start the hourly heavy run", "115b5c66418acc64f003d01d32f05590f5e9c3d13df83343696a03c96e7e8392"),
-  ("Watch Quint Verify", "c1671363a7daab144a6875fb96ba47927f580d4b3d8eab0c861779efd6da7d54"),
-  ("Watch CI", "93347557c3c514adb64c9cbcb2619106b526765706bbe65f2dc50a6a46a8378b"),
+  ("Start Lean Verify", "36744cb1e2168395d58e34b41789a96535358d9629c5b3908402f4aa5de9396f"),
+  ("Start Quint Verify", "87f8660539b31de1e931f69ea97137c815ac78fbc472e77d914a0a882988a162"),
+  ("Start hourly CI", "9ef8a6f60fedaa38d66f2c8fc6bc375c2dd7fd8fb1082809afdb9ba2e6057d5f"),
+  ("Watch Quint Verify", "e437310e93b34e685c8504e4a1870787cef39c51c2029ba6fca945ee4efac8ac"),
+  ("Watch CI", "43ed6d4bcc48ab2fbbb815339c7de9b1af52921ceb32c5e09d43fc326248dda0"),
 ];
 /// Both entry points, the read-only wait and the two serialized reporters.
-pub const QUINT_NET: &str = "bc9c70a06a514ec34af397753c9f0b7729e2be0c4c09035bea661002779a975e";
+pub const QUINT_NET: &str = "0a8d4abb21d2196829e91e7ba6d5fbc955c3064f234fda1a48f5c395e21793ee";
 /// The steps of heavy-dispatch.yml's `settle` job, which holds the group until the dispatched run is listed (#1349).
 pub const HEAVY_SETTLE: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),

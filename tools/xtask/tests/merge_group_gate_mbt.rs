@@ -259,9 +259,13 @@ fn run_metadata(state: &Value) -> Value {
 }
 
 fn net_cli(url: &str, metadata: &Value) -> Output {
+  net_cli_for("o/r", url, metadata)
+}
+
+fn net_cli_for(repo: &str, url: &str, metadata: &Value) -> Output {
   let mut child = cli()
     .args(["quint-net", "report", url])
-    .env("GITHUB_REPOSITORY", "o/r")
+    .env("GITHUB_REPOSITORY", repo)
     .stdin(Stdio::piped())
     .stdout(Stdio::piped())
     .stderr(Stdio::piped())
@@ -316,6 +320,27 @@ fn only_the_bound_hourly_attempt_can_publish() {
   let out = net_cli("https://github.com/fork/r/actions/runs/17", &ci);
   assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
   assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
+}
+
+/// The failed hourly shard ended at 08:28:07 UTC. The earlier skipped Quint Net
+/// run at 08:16:44 could not have reported this attempt (#1349).
+#[test]
+fn hourly_attempt_one_survives_a_successful_rerun() {
+  let url = "https://github.com/fraktor-io/fraktor-rs/actions/runs/50464159793";
+  let sha = "cfa21ae141d4430f4d90261f269ddd59f3691fa5";
+  let mut run = run_metadata(&json!({"main":true,"trusted":true,"event":"workflow_dispatch","conclusion":"failure"}));
+  run["id"] = json!(50464159793_u64);
+  run["head_sha"] = json!(sha);
+  run["repository"] = json!({"full_name":"fraktor-io/fraktor-rs"});
+  run["head_repository"] = run["repository"].clone();
+  let first = net_cli_for("fraktor-io/fraktor-rs", url, &run);
+  assert_eq!(first.status.code(), Some(0));
+  assert_eq!(first.stdout, format!("report=true\nsha={sha}\n").as_bytes());
+  run["run_attempt"] = json!(2);
+  run["conclusion"] = json!("success");
+  let later = net_cli_for("fraktor-io/fraktor-rs", url, &run);
+  assert_eq!(later.status.code(), Some(1), "a later attempt replaced the failed first attempt");
+  assert!(String::from_utf8_lossy(&later.stderr).contains("completed first attempt"));
 }
 
 fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {

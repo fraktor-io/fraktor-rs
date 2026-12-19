@@ -1933,16 +1933,6 @@ class QuintNetReport(unittest.TestCase):
         job_name = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["name"]
         self.assertEqual(job_name, "Quint Verify (hourly ${{ matrix.shard }}/7)")
 
-    def test_both_deliveries_of_an_hourly_failure_share_one_receipt(self):
-        for part in ("Quint Verify (hourly 3/7)", "quint (specs 1/2)"):
-            issues = {}
-            jobs = [{"name": part, "conclusion": "failure"}]
-            self.assertEqual(self.report_run(17, [{"name": part, "conclusion": "success"}], {}, issues=issues), [])
-            self.assertEqual(len(self.report_run(17, jobs, {}, issues=issues)), 1)
-            self.assertEqual(self.report_run(17, jobs, {}, issues=issues), [])
-            self.assertEqual(issues[1]["comments"], [])
-            self.assertIn("/actions/runs/17/attempts/1", issues[1]["body"])
-
     def test_failures_of_the_shards_of_a_net_part_are_reported(self):
         # specs and fixtures run as shards since #2541; the names before it matched only by suffix.
         jobs = [
@@ -2114,11 +2104,7 @@ class QuintNetReport(unittest.TestCase):
             ("schedule", "main", "success", False),
             ("schedule", "other", "cancelled", False),
             ("push", "main", "failure", False),
-            ("workflow_dispatch", "main", "cancelled", True),
-            ("workflow_dispatch", "main", "failure", True),
-            ("workflow_dispatch", "main", "success", False),
-            ("workflow_dispatch", "topic", "failure", False),
-            ("pull_request", "main", "failure", False),
+            ("workflow_dispatch", "main", "cancelled", False),
             ("merge_group", "main", "cancelled", False),
         )
         for event, branch, conclusion, runs in cases:
@@ -2138,25 +2124,29 @@ class QuintNetReport(unittest.TestCase):
             "issues", {k for k, v in load("ci.yml")["jobs"].get("quint", {}).get("permissions", {}).items()}
         )
 
-    def test_only_the_bot_on_main_can_start_the_read_only_wait(self):
-        jobs = load("quint-net.yml")["jobs"]
-        watch, publish = jobs["watch"], jobs["report-dispatched"]
-        bot = "github-actions[bot]"
-        base = {"event_name": "workflow_dispatch", "ref": "refs/heads/main", "actor": bot, "triggering_actor": bot}
-        self.assertTrue(evaluate(watch["if"], {"github": base}))
-        for key, value in (("event_name", "workflow_run"), ("ref", "refs/heads/other"),
-                           ("actor", "human"), ("triggering_actor", "human")):
+    def test_the_net_also_reports_a_manual_run_on_main(self):
+        # Until the schedules on main fire again (#1349), Marshal starts the runs by workflow_dispatch.
+        workflow = load("quint-net.yml")
+        report, dispatched = workflow["jobs"]["report"], workflow["jobs"]["report-dispatched"]
+        cases = (
+            ("workflow_dispatch", "main", "failure", True),
+            ("workflow_dispatch", "main", "cancelled", True),
+            ("workflow_dispatch", "main", "success", False),
+            ("workflow_dispatch", "topic", "failure", False),
+            ("schedule", "main", "failure", False),
+            ("pull_request", "main", "failure", False),
+        )
+        for event, branch, conclusion, runs in cases:
+            with self.subTest(event=event, branch=branch, conclusion=conclusion):
+                run = {"event": event, "head_branch": branch, "conclusion": conclusion}
+                self.assertEqual(evaluate(dispatched["if"], {"github": {"event": {"workflow_run": run}}}), runs)
+        for key in ("permissions", "concurrency", "runs-on", "steps"):
             with self.subTest(key=key):
-                self.assertFalse(evaluate(watch["if"], {"github": {**base, key: value}}))
-        self.assertEqual(watch["permissions"], {"actions": "read", "checks": "read", "contents": "read"})
-        self.assertEqual(publish["needs"], "watch")
-        for verdict in ("true", "false", ""):
-            context = {"needs": {"watch": {"outputs": {"report": verdict}}}}
-            self.assertEqual(evaluate(publish["if"], context), verdict == "true")
-        for key in ("permissions", "concurrency", "runs-on"):
-            self.assertEqual(publish[key], jobs["report"][key])
-        self.assertEqual(publish["steps"][-1]["run"], jobs["report"]["steps"][-1]["run"])
-        self.assertEqual(publish["steps"][-1]["env"]["RUN_ATTEMPT"], "1")
+                if key == "steps":
+                    self.assertEqual(dispatched[key][-1]["run"], report[key][-1]["run"])
+                    self.assertEqual(dispatched[key][-1]["env"], report[key][-1]["env"])
+                else:
+                    self.assertEqual(dispatched[key], report[key])
 
 
 ARM64_LABELS = ["self-hosted", "linux", "ARM64", "fraktor"]

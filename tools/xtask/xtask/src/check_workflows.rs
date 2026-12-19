@@ -497,7 +497,7 @@ fn heavy_dispatch(ci: &Value) -> Check {
     && dispatch["if"] == "${{ needs.decide.outputs.due == 'true' }}"
     && dispatch["runs-on"] == "ubuntu-latest"
     && dispatch["permissions"] == json!({"actions":"write"})
-    && dispatch["outputs"] == json!({"started":"${{ steps.start.outputs.started }}"})
+    && dispatch["outputs"] == json!({"started":"${{ steps.ci.outputs.started }}"})
     && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
     && steps_match(dispatch, HEAVY_DISPATCH)
     && settle["needs"] == "dispatch"
