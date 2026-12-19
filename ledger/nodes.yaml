@@ -31663,10 +31663,10 @@ nodes:
     module: stream-tests
     class: FlowFromFutureSpec
     test_cases_approx: 7
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "Four single-subscriber cases use a real source stage (#75). The asPublisher(false) failure and the two multi-subscriber cases remain open."
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -31674,13 +31674,20 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 7
+    ported: 4
+    passing: 0
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/flow_from_future_spec.rs
+    tests_not_counted:
+    - test: failure_after_materialization_needs_no_request
+      kind: auxiliary
+      reason: "Checks the callback path for delayed failure in addition to the already failed cases (#75)."
+    - test: cancellation_discards_late_success
+      kind: auxiliary
+      reason: "Covers cancellation without the second subscriber used by FlowFromFutureSpec.scala:97 (#75)."
   goal: null
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFutureFlowSpec.scala
   name: stream-tests:FlowFutureFlowSpec

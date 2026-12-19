@@ -2637,6 +2637,15 @@
     "exclude": "pending-issue:#79",
     "reason": "The framing replay covers receive-side parsing. The encoder still needs checks for prefix bytes and size limits."
   },
+  "stream-future-source": {
+    "mbt": [
+      "stream-future-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_future_source.qnt#invariant"
+    ],
+    "scope": "FutureSource emits a successful value once on demand, propagates failure or an empty result without demand, and discards buffered and queued signals on cancellation."
+  },
   "stream-future-test-harness": {
     "exclude": "test-harness",
     "reason": "試験の中で Future を外から完了させる、または 1 回の wake の後に完了させる道具と、probe が非同期の入力を流し切る入口。実行した stage の公開経路は個別に記録する。"
