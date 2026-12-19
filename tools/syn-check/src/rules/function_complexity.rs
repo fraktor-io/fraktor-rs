@@ -5,7 +5,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use complexity_domain::{Finding, Severity, classify};
+use complexity_domain::{Finding, LedgerSource, Severity, classify, ledger_source};
 use serde::Deserialize;
 
 use crate::{
@@ -20,6 +20,9 @@ use crate::{
 
 pub(crate) const ID: &str = "function-complexity";
 pub(crate) const HELP: &str = "Extract independent decisions into named functions or use early returns to reduce nesting; rerun the structural check.";
+const LEDGER: &str = "tools/syn-check/rules.json";
+// The base checker of a change judges the candidate checkout with the rules it was built with (#1873).
+const BUILT_IN: &str = include_str!("../../rules.json");
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -50,15 +53,25 @@ struct Ledger {
 }
 
 impl Policy {
-  pub(crate) fn load() -> Result<Self, RunError> {
+  /// Read the built-in rules.json, or `explicit` for a tree that is not a checkout with its own rules.json.
+  pub(crate) fn load(explicit: Option<&Path>) -> Result<Self, RunError> {
     let cwd = env::current_dir().map_err(|error| RunError::Io(PathBuf::from("."), error))?;
-    let ledger = cwd
-      .ancestors()
-      .map(|ancestor| ancestor.join("tools/syn-check"))
-      .find(|tool_dir| tool_dir.is_dir())
-      .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-      .join("rules.json");
-    let bytes = fs::read(&ledger).map_err(|error| RunError::Io(ledger.clone(), error))?;
+    let checkout = cwd.ancestors().map(|ancestor| ancestor.join(LEDGER)).find(|ledger| ledger.is_file());
+    let (ledger, bytes) = match (ledger_source(explicit.is_some(), checkout.is_some()), explicit, checkout) {
+      | (LedgerSource::Explicit, Some(path), _) => {
+        (path.to_path_buf(), fs::read(path).map_err(|error| RunError::Io(path.to_path_buf(), error))?)
+      },
+      | (LedgerSource::Refused, _, Some(ledger)) => {
+        return Err(RunError::Io(
+          ledger,
+          io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--ledger is refused inside a checkout that has its own rules.json; the built-in rules.json judges it",
+          ),
+        ));
+      },
+      | _ => (PathBuf::from(format!("{LEDGER} (built in)")), BUILT_IN.as_bytes().to_vec()),
+    };
     let data: Ledger = serde_json::from_slice(&bytes)
       .map_err(|error| RunError::Io(ledger, io::Error::new(io::ErrorKind::InvalidData, error)))?;
     Ok(data.complexity)

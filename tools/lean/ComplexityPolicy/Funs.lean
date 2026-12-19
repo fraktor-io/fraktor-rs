@@ -35,4 +35,16 @@ def classify
     | Severity.Warn => ok Finding.Warning
     | Severity.Error => ok Finding.Error
 
+/-- [complexity_domain::ledger_source]:
+    Source: 'complexity-domain/src/lib.rs', lines 40:0-46:1
+    Visibility: public -/
+def ledger_source
+  (explicit : Bool) (checkout_ledger : Bool) : Result LedgerSource := do
+  if explicit
+  then
+    if checkout_ledger
+    then ok LedgerSource.Refused
+    else ok LedgerSource.Explicit
+  else ok LedgerSource.BuiltIn
+
 end complexity_domain

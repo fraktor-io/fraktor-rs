@@ -2,8 +2,8 @@
   "spec": "tools/syn-check/specs/complexity_policy.qnt",
   "main": "complexity_policy",
   "invariant": "invariant",
-  "max_steps": 8,
+  "max_steps": 10,
   "timeout_sec": 60,
-  "full_max_steps": 10,
+  "full_max_steps": 12,
   "full_timeout_sec": 600
 }

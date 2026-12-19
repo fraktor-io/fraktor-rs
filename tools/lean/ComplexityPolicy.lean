@@ -29,4 +29,20 @@ theorem error_exact (score limit : Usize) (severity : Severity) :
     | Warn => simp [warning_over_limit score limit over]
     | Error => simp [error_over_limit score limit over, over]
 
+/-- Without `--ledger` the checker reads only the rules.json it was built with, whatever the checkout holds (#1873). -/
+theorem built_in_ledger (checkoutLedger : Bool) :
+    ledger_source false checkoutLedger = ok LedgerSource.BuiltIn := by
+  cases checkoutLedger <;> rfl
+
+/-- `--ledger` is read only outside a checkout with its own rules.json, and refused inside one (#1873). -/
+theorem explicit_ledger_exact (explicit checkoutLedger : Bool) :
+    ledger_source explicit checkoutLedger = ok LedgerSource.Explicit ↔
+      explicit = true ∧ checkoutLedger = false := by
+  cases explicit <;> cases checkoutLedger <;> simp [ledger_source]
+
+theorem refused_ledger_exact (explicit checkoutLedger : Bool) :
+    ledger_source explicit checkoutLedger = ok LedgerSource.Refused ↔
+      explicit = true ∧ checkoutLedger = true := by
+  cases explicit <;> cases checkoutLedger <;> simp [ledger_source]
+
 end complexity_domain
