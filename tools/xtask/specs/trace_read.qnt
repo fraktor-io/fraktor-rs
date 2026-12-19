@@ -33,11 +33,19 @@ module trace_read {
   // A built-in macro shadowed by a local definition or import must not credit a fixture read.
   pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
+  // A runner name defined in the test file reads a trace only when it forwards to a runner the file does not
+  // stub: not to a same-file stub, not to itself through `self::` or `crate::`, and not around a cycle. The
+  // same holds for a stub called through `self::` or `crate::` (#1825).
+  pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport")
+  pure val forwardBroken = Set("wrapperToStub", "wrapperSelf", "wrapperCrateSelf", "wrapperCycle",
+                               "selfQualifiedStub", "selfQualifiedConst", "crateQualifiedStub")
+
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
-    r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r)
+    r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r) or
+    forwardLive.contains(r)
 
   action inspect(r: str, matches: bool): bool = all {
     route' = r,
@@ -52,7 +60,8 @@ module trace_read {
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
-                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).oneOf()
+                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros)
+                   .union(forwardLive).union(forwardBroken).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -61,7 +70,8 @@ module trace_read {
     "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver")
-    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros).contains(route)))
+    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros)
+    .union(forwardBroken).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -163,5 +173,14 @@ module trace_read {
     .then(inspect("cfgDisabledIncludeModule", true))
     .then(inspect("cfgDisabledPanicFn", true)).then(inspect("cfgDisabledPanicBlock", true))
     .then(inspect("cfgEnabledPanicMacro", true)).then(inspect("cfgDisabledUseModule", true))
+    .expect(invariant and not(accepted))
+
+  run forwardTest = init
+    .then(inspect("wrapperChain", true)).then(inspect("wrapperChain", false))
+    .then(inspect("selfQualifiedSupport", true)).then(inspect("selfQualifiedSupport", false))
+    .then(inspect("wrapperToStub", true)).then(inspect("wrapperSelf", true))
+    .then(inspect("wrapperCrateSelf", true)).then(inspect("wrapperCycle", true))
+    .then(inspect("selfQualifiedStub", true)).then(inspect("selfQualifiedConst", true))
+    .then(inspect("crateQualifiedStub", true))
     .expect(invariant and not(accepted))
 }

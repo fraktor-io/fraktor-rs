@@ -1,0 +1,18 @@
+{
+  "issue": 1825,
+  "behavior": "xtask trace-read treats a runner name the test file defines as a runner only when it forwards to a runner the file does not stub: a same-file stub, a forward to itself through `self::` or `crate::`, and a forwarding cycle are not runners, and neither is a same-file stub called through `self::` or `crate::`",
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "module": "trace_read",
+  "run": "forwardTest",
+  "replay": "trace-read-forwards",
+  "evidence": {
+    "operation": "Each forwardTest state writes a Rust test that calls run_mbt through a wrapper chain, a wrapper to a same-file stub, to itself or around a cycle, or a same-file stub qualified by `self::` or `crate::`, and runs xtask trace-read on its registration.",
+    "observation": "The CLI exits 0 exactly when the state is accepted, and otherwise exits 1 naming the test and the trace it does not read",
+    "pending": {
+      "reach": "The CI job URL is known once the PR runs.",
+      "quint": "The CI job URL is known once the PR runs.",
+      "rust": "The CI job URL is known once the PR runs.",
+      "before_fix": "On main at f8e0fc75 forwardTest steps 5 to 11 (wrapperToStub, wrapperSelf, wrapperCrateSelf, wrapperCycle, selfQualifiedStub, selfQualifiedConst, crateQualifiedStub) are accepted=true."
+    }
+  }
+}

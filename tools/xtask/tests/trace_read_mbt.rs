@@ -199,6 +199,25 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     },
     | "cfgDeadReturn" => (String::new(), format!("#[cfg(any())] return; {run}"), Context::Quint),
     | "wrapperRunner" => ("fn run_mbt(spec: &str) { support::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wrapperChain" => (
+      "fn replay_mbt(spec: &str) { support::run_mbt(spec); } fn run_mbt(spec: &str) { replay_mbt(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperToStub" => {
+      ("fn run_test(_: &str) {} fn run_mbt(spec: &str) { run_test(spec); }".to_owned(), run, Context::Quint)
+    },
+    | "wrapperSelf" => ("fn run_mbt(spec: &str) { self::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wrapperCrateSelf" => ("fn run_mbt(spec: &str) { crate::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wrapperCycle" => (
+      "fn run_mbt(spec: &str) { replay_mbt(spec); } fn replay_mbt(spec: &str) { run_mbt(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "selfQualifiedSupport" => (String::new(), format!("self::{run}"), Context::Quint),
+    | "selfQualifiedStub" => ("fn run_mbt(_: &str) {}".to_owned(), format!("self::{run}"), Context::Quint),
+    | "selfQualifiedConst" => ("const run_mbt: fn(&str) = noop;".to_owned(), format!("self::{run}"), Context::Quint),
+    | "crateQualifiedStub" => ("fn run_mbt(_: &str) {}".to_owned(), format!("crate::{run}"), Context::Quint),
     | "wildClosure" => (String::new(), format!("let _ = || {call};"), Context::Quint),
     | "parenClosure" => (String::new(), format!("let play = (|| {call});"), Context::Quint),
     | "localRejected" => (
@@ -420,6 +439,25 @@ fn rejects_ignored_const() {
   assert_eq!(
     replay(include_str!("trace_read_ignore_const_traces.json")).unwrap_err(),
     r#"fixtureTest[1] "inspect(\"constant\", true)" accepted=true"#
+  );
+}
+
+#[test]
+fn replays_forwarding_runners() {
+  replay(include_str!("trace_read_forwards_traces.json")).unwrap();
+}
+
+#[test]
+fn rejects_forwarding_to_stubs() {
+  assert_eq!(
+    replay(include_str!("trace_read_forwards_credit_broken_traces.json")).unwrap_err(),
+    r#"forwardTest[5] "inspect(\"wrapperToStub\", true)" accepted=false
+forwardTest[6] "inspect(\"wrapperSelf\", true)" accepted=false
+forwardTest[7] "inspect(\"wrapperCrateSelf\", true)" accepted=false
+forwardTest[8] "inspect(\"wrapperCycle\", true)" accepted=false
+forwardTest[9] "inspect(\"selfQualifiedStub\", true)" accepted=false
+forwardTest[10] "inspect(\"selfQualifiedConst\", true)" accepted=false
+forwardTest[11] "inspect(\"crateQualifiedStub\", true)" accepted=false"#
   );
 }
 

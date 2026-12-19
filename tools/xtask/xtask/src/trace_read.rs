@@ -155,36 +155,13 @@ const RUNNERS: [&str; 9] = [
   "assert_rejects_run_mutants",
 ];
 
-/// A reachable top-level statement of `f`, named `name`, calls a runner other than itself.
-fn forwards(f: &ItemFn, name: &str, macros: &Macros) -> bool {
-  let calls_runner = |expr: &Expr| {
-    let expr = match unparen(expr) {
-      | Expr::Try(inner) => unparen(&inner.expr),
-      | other => other,
-    };
-    let Expr::Call(call) = expr else { return false };
-    let Expr::Path(path) = call.func.as_ref() else { return false };
-    path.path.segments.last().is_some_and(|last| {
-      RUNNERS.iter().any(|r| last.ident == r) && (path.path.segments.len() > 1 || last.ident != name)
-    })
-  };
-  let mut diverged = false;
-  for stmt in &f.block.stmts {
-    let cfg = reach::statement_cfg(stmt);
-    if !statement_runs(cfg, diverged) {
-      continue;
-    }
-    let expr = match stmt {
-      | Stmt::Expr(expr, _) => Some(expr),
-      | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
-      | _ => None,
-    };
-    if expr.is_some_and(calls_runner) {
-      return true;
-    }
-    diverged |= block_halts(cfg, reach::diverges(stmt, macros));
-  }
-  false
+/// The name a call path gives in the test file's own module: a bare name, or one that only
+/// `self::`, `crate::` or `super::` qualify (#1825).
+fn module_name(path: &syn::Path) -> Option<String> {
+  let last = path.segments.last()?;
+  let local =
+    path.segments.iter().rev().skip(1).all(|s| matches!(s.ident.to_string().as_str(), "self" | "crate" | "super"));
+  (path.leading_colon.is_none() && local).then(|| last.ident.to_string())
 }
 
 fn unparen(expr: &Expr) -> &Expr {
@@ -328,6 +305,47 @@ impl<'a> Index<'a> {
     }
   }
 
+  /// A reachable top-level statement of `f`, named `name`, calls a runner other than itself: a
+  /// runner of another module, or a name of this module that is itself a runner and not one
+  /// already on the path from the test (#1825).
+  fn forwards(&self, f: &ItemFn, name: &str, seen: &mut BTreeSet<String>) -> bool {
+    let macros = self.macros_at(name);
+    let mut diverged = false;
+    for stmt in &f.block.stmts {
+      let cfg = reach::statement_cfg(stmt);
+      if !statement_runs(cfg, diverged) {
+        continue;
+      }
+      let expr = match stmt {
+        | Stmt::Expr(expr, _) => Some(expr),
+        | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
+        | _ => None,
+      };
+      if expr.is_some_and(|expr| self.calls_runner(expr, name, seen)) {
+        return true;
+      }
+      diverged |= block_halts(cfg, reach::diverges(stmt, &macros));
+    }
+    false
+  }
+
+  fn calls_runner(&self, expr: &Expr, name: &str, seen: &mut BTreeSet<String>) -> bool {
+    let expr = match unparen(expr) {
+      | Expr::Try(inner) => unparen(&inner.expr),
+      | other => other,
+    };
+    let Expr::Call(call) = expr else { return false };
+    let Expr::Path(path) = call.func.as_ref() else { return false };
+    let Some(last) = path.path.segments.last() else { return false };
+    if !RUNNERS.iter().any(|r| last.ident == r) {
+      return false;
+    }
+    match module_name(&path.path) {
+      | Some(target) => target != name && runner_call(self.callee_from(&target, seen)),
+      | None => true,
+    }
+  }
+
   fn macros_at(&self, name: &str) -> Macros {
     self.item_macros.get(name).and_then(Option::as_ref).cloned().unwrap_or_default()
   }
@@ -335,12 +353,17 @@ impl<'a> Index<'a> {
   /// What a runner name refers to: the support runner, a file-level function that forwards to
   /// one, or any other definition or renamed import in the test file's module.
   fn callee(&self, name: &str) -> Callee {
+    self.callee_from(name, &mut BTreeSet::new())
+  }
+
+  /// `seen` holds the names already on the forwarding path, so a cycle never reaches a runner.
+  fn callee_from(&self, name: &str, seen: &mut BTreeSet<String>) -> Callee {
     if self.bindings.contains_key(name) || self.renamed.contains(name) {
       return Callee::FileLocal;
     }
     match self.functions.get(name) {
       | None => Callee::Support,
-      | Some(Some(f)) if forwards(f, name, &self.macros_at(name)) => Callee::Wrapper,
+      | Some(Some(f)) if seen.insert(name.to_owned()) && self.forwards(f, name, seen) => Callee::Wrapper,
       | Some(_) => Callee::FileLocal,
     }
   }
@@ -710,11 +733,16 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     if let Expr::Path(path) = call.func.as_ref() {
       let Some(segment) = path.path.segments.last() else { return };
       let name = segment.ident.to_string();
+      let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
       if path.path.segments.len() == 1 {
         let local = self.binding(&name).is_some();
         self.follow(name.clone(), false);
-        let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
         if local || runner_name && !runner_call(self.index.callee(&name)) {
+          visit::visit_expr_call(self, call);
+          return;
+        }
+      } else if let Some(target) = module_name(&path.path).filter(|_| runner_name) {
+        if !runner_call(self.index.callee(&target)) {
           visit::visit_expr_call(self, call);
           return;
         }
