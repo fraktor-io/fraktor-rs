@@ -1,0 +1,3 @@
+{
+"positionTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"createNew","contents":"abcd","outcome":"written"},{"action":"writeAtTwo","contents":"abXd","outcome":"written"},{"action":"appendAtOne","contents":"aYXd","outcome":"written"},{"action":"readFile","contents":"aYXd","outcome":"aYXd"},{"action":"overwrite","contents":"X","outcome":"written"},{"action":"readFile","contents":"X","outcome":"X"}]
+}

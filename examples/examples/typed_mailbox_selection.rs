@@ -18,8 +18,9 @@
 //!
 //! Based on Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/MailboxDocSpec.scala:32-49`
-//! (`#select-mailbox`). This example uses two bounded mailboxes with different
-//! capacities so their selection is visible in the messages each child receives.
+//! (`#select-mailbox`) and `:57-64` (`#interoperability-with-dispatcher`). This example uses two
+//! bounded mailboxes with different capacities so their selection is visible in the messages each
+//! child receives. Each child also selects the default dispatcher, and keeps its mailbox.
 //!
 //! Run with `cargo run -p fraktor-examples --example typed_mailbox_selection`.
 

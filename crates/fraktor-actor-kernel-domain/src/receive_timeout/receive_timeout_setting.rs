@@ -19,7 +19,7 @@
 use core::time::Duration;
 
 #[cfg(test)]
-#[path = "setting_test.rs"]
+#[path = "receive_timeout_setting_test.rs"]
 mod tests;
 
 /// The receive timeout setting in the pure domain model.

@@ -45,6 +45,15 @@ fn drops_trailing_empty_components_when_splitting() {
 }
 
 #[test]
+fn classifies_single_component_numbers_and_qualifiers() {
+  assert_eq!(version("1"), version("1.0.0"));
+  let qualifier = version("1alpha");
+  assert_eq!(qualifier.as_str(), "1alpha");
+  assert!(qualifier < version("0.0.1"));
+  assert!(version("foo") > version("bar"));
+}
+
+#[test]
 fn classifies_empty_short_and_overlong_inputs() {
   assert_eq!(Version::parse(""), Err(VersionParseError::Empty));
   assert_eq!(Version::parse(".1"), Err(VersionParseError::InvalidNumber));

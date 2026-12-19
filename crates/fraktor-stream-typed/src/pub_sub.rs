@@ -27,10 +27,11 @@
 //! }
 //! ```
 
-mod pub_sub_factory;
+#[expect(clippy::module_inception, reason = "the leaf module is named after its public type PubSub")]
+mod pub_sub;
 mod topic_sink;
 mod topic_source;
 
-pub use pub_sub_factory::PubSub;
+pub use pub_sub::PubSub;
 pub use topic_sink::TopicSink;
 pub use topic_source::TopicSource;

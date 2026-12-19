@@ -19,9 +19,9 @@
 mod error;
 mod record;
 mod selection;
-mod store_port;
+mod snapshot_store_port;
 
 pub use error::SnapshotError;
 pub use record::SnapshotRecord;
 pub use selection::SnapshotSelection;
-pub use store_port::SnapshotStorePort;
+pub use snapshot_store_port::SnapshotStorePort;

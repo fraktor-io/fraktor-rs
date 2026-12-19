@@ -16,10 +16,11 @@
 
 //! Typed `ActorSink` builders (`ActorSink.scala:24-114`).
 
-mod actor_sink_factory;
+#[expect(clippy::module_inception, reason = "the leaf module is named after its public type ActorSink")]
+mod actor_sink;
 mod typed_actor_ref_backpressure_sink;
 mod typed_actor_ref_sink;
 
-pub use actor_sink_factory::ActorSink;
+pub use actor_sink::ActorSink;
 pub use typed_actor_ref_backpressure_sink::TypedActorRefBackpressureSink;
 pub use typed_actor_ref_sink::TypedActorRefSink;

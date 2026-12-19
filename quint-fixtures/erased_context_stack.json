@@ -1,0 +1,26 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_context_stack.qnt",
+  "out": "crates/fraktor-testkit-typed/tests/erased_context_stack_traces.json",
+  "fields": ["depth", "current"],
+  "projection": {"bigint": "integer"},
+  "runs": ["nestedDeliveryTest"],
+  "mutants": [
+    {
+      "name": "stale_depth",
+      "runs": ["nestedDeliveryTest"],
+      "edits": [
+        {
+          "before": "depth' = depth - 1, current' = \"Byte\" ",
+          "after": "depth' = depth, current' = \"Byte\" "
+        }
+      ]
+    },
+    {
+      "name": "outer_behavior",
+      "runs": ["nestedDeliveryTest"],
+      "edits": [
+        {"before": "current' = \"DoubleWord\" ", "after": "current' = \"Byte\" "}
+      ]
+    }
+  ]
+}
