@@ -525,19 +525,27 @@ fn lean_verify_and_readiness_tests_counted_by_their_tag() -> impl Driver {
 
 #[test]
 fn completed_tags_on_running_suites() {
-  let cli = Cli { kind: Kind::Tag, promoted: true, ..Cli::default() };
-  let snapshots = [
-    tagged("Lean Verify", "failed", true, true, false, "running"),
-    tagged("Lean Verify", "failed", true, true, false, "failure"),
-    suite("PR readiness tests", true, "running", "none"),
-    suite("PR readiness tests", true, "success", "none"),
-  ];
-  let actual = snapshots.map(|extra| {
-    let mut green = created(Kind::Tag, "success", "none");
-    green.push(extra);
-    publish(&cli, &green, false, false).0
-  });
-  assert_eq!(actual, ["pending", "success", "pending", "success"], "failed and skipped tags, before and after suite completion");
+  // Observe the entire suffix even if the first wrong status would stop the Quint replay.
+  let mut cli = Cli { kind: Kind::Tag, promoted: true, ..Cli::default() };
+  let mut world = created(Kind::Tag, "success", "none");
+  let mut observe = |suites: &[Suite]| {
+    let status = publish(&cli, suites, false, false);
+    cli.published = Some(status.clone());
+    status.0
+  };
+  assert_eq!(observe(&world), "success", "32 pushGreen");
+  world.push(tagged("Lean Verify", "none", true, true, false, "running"));
+  assert_eq!(observe(&world), "pending", "33 leanSecondRun");
+  world.last_mut().unwrap().tag = "failed";
+  let failed = observe(&world);
+  world.last_mut().unwrap().state = "failure";
+  let lean_done = observe(&world);
+  world.push(suite("PR readiness tests", true, "running", "none"));
+  let skipped = observe(&world);
+  world.last_mut().unwrap().state = "success";
+  let tests_done = observe(&world);
+  assert_eq!([failed, skipped], ["pending", "pending"], "34 leanTagFailed, 36 testsTagSkipped");
+  assert_eq!([lean_done, tests_done], ["success", "success"], "35 leanSuiteFinished, 37 testsSuiteFinished");
 }
 
 #[test]
