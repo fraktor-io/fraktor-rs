@@ -83,6 +83,16 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
 
 /// Run the checker with an explicit source for the package-cohesion lock.
 pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLock) -> Result<Report, RunError> {
+  run_with_ledger(roots, options, lock, None)
+}
+
+/// Run the checker with the built-in rules.json, or with `ledger` outside a checkout that has its own.
+pub fn run_with_ledger(
+  roots: &[PathBuf],
+  options: &Options,
+  lock: &CohesionLock,
+  ledger: Option<&Path>,
+) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
   let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID, function_complexity::ID]).collect();
@@ -108,7 +118,7 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
   }
   let files = Workspace::discover(roots)?;
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
-  let complexity = enabled(function_complexity::ID).then(function_complexity::Policy::load).transpose()?;
+  let complexity = enabled(function_complexity::ID).then(|| function_complexity::Policy::load(ledger)).transpose()?;
   if complexity.is_some() && files.is_empty() {
     return Err(RunError::Io(
       PathBuf::from("."),

@@ -9,6 +9,7 @@
         "cyclomaticFinding": "within",
         "cyclomaticPolicy": "warn",
         "event": "limit",
+        "ledger": "override",
         "source": "valid",
         "status": 0
       }
@@ -22,6 +23,7 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "cyclomatic",
+        "ledger": "override",
         "source": "valid",
         "status": 0
       }
@@ -35,6 +37,7 @@
         "cyclomaticFinding": "within",
         "cyclomaticPolicy": "warn",
         "event": "cognitive",
+        "ledger": "override",
         "source": "valid",
         "status": 0
       }
@@ -48,6 +51,7 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "both",
+        "ledger": "override",
         "source": "valid",
         "status": 0
       }
@@ -61,6 +65,7 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "repeat",
+        "ledger": "override",
         "source": "valid",
         "status": 0
       }
@@ -74,6 +79,7 @@
         "cyclomaticFinding": "error",
         "cyclomaticPolicy": "error",
         "event": "error",
+        "ledger": "override",
         "source": "valid",
         "status": 1
       }
@@ -87,6 +93,7 @@
         "cyclomaticFinding": "error",
         "cyclomaticPolicy": "error",
         "event": "mixed",
+        "ledger": "override",
         "source": "valid",
         "status": 1
       }
@@ -100,6 +107,7 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "structure",
+        "ledger": "override",
         "source": "structure",
         "status": 1
       }
@@ -113,8 +121,37 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "parse",
+        "ledger": "override",
         "source": "parse",
         "status": 1
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "candidate",
+        "ledger": "embedded",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "within",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "within",
+        "cyclomaticPolicy": "warn",
+        "event": "refused",
+        "ledger": "refused",
+        "source": "valid",
+        "status": 2
       }
     }
   ]
