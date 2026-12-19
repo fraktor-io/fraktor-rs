@@ -154,3 +154,169 @@ pub fn budget_fault(elapsed_secs: u64, mutants: u64, shards: u64, job_minutes: u
     | None => Some(BaselineFault::OverBudget),
   }
 }
+
+/// The counts one shard's `mutants.out/outcomes.json` reports.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Tally {
+  /// Entries of the `outcomes` array whose scenario is a mutant.
+  pub entries: u64,
+  pub total: u64,
+  pub caught: u64,
+  pub missed: u64,
+  pub timeout: u64,
+  pub unviable: u64,
+}
+
+/// What one shard artifact records.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct ShardRecord {
+  /// `exit-code.txt`: cargo-mutants' exit code, or 1 when the shard step failed otherwise.
+  pub exit: u32,
+  /// Length of `mutants.out/mutants.json`, the mutants the shard was given.
+  pub listed: u64,
+  /// `mutants.out/outcomes.json`, absent when cargo-mutants tested nothing.
+  pub tally: Option<Tally>,
+}
+
+/// What one shard contributes to the aggregate.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ShardVerdict {
+  Failed,
+  Unaccounted,
+  ExitMismatch,
+  /// No viable mutant: none was listed, or every listed mutant failed to build.
+  Empty,
+  Tested { timeout: bool, missed: bool },
+}
+
+/// The exit code cargo-mutants 27.1.0 returns for a tally: a timeout before a missed mutant.
+#[must_use]
+pub fn expected_exit(t: &Tally) -> u32 {
+  if t.timeout > 0 {
+    3
+  } else if t.missed > 0 {
+    2
+  } else {
+    0
+  }
+}
+
+/// Whether the four outcome counts sum to the total; a sum past `u64::MAX` never does.
+fn adds_up(t: &Tally) -> bool {
+  match t.caught.checked_add(t.missed) {
+    | None => false,
+    | Some(a) => match a.checked_add(t.timeout) {
+      | None => false,
+      | Some(b) => match b.checked_add(t.unviable) {
+        | None => false,
+        | Some(c) => c == t.total,
+      },
+    },
+  }
+}
+
+/// Whether `exit-code.txt` holds an exit code cargo-mutants returns after testing every mutant.
+#[must_use]
+pub fn finished(exit: u32) -> bool {
+  exit == 0 || exit == 2 || exit == 3
+}
+
+fn tally_verdict(exit: u32, listed: u64, t: &Tally) -> ShardVerdict {
+  if t.entries != listed || t.total != listed || !adds_up(t) {
+    ShardVerdict::Unaccounted
+  } else if expected_exit(t) != exit {
+    ShardVerdict::ExitMismatch
+  } else if t.unviable == t.total {
+    ShardVerdict::Empty
+  } else {
+    ShardVerdict::Tested { timeout: t.timeout > 0, missed: t.missed > 0 }
+  }
+}
+
+/// Checks one shard on its own, so a short shard cannot offset a long one.
+#[must_use]
+pub fn shard_verdict(r: &ShardRecord) -> ShardVerdict {
+  if !finished(r.exit) {
+    return ShardVerdict::Failed;
+  }
+  match &r.tally {
+    | None => {
+      if r.exit == 0 && r.listed == 0 {
+        ShardVerdict::Empty
+      } else {
+        ShardVerdict::Unaccounted
+      }
+    },
+    | Some(t) => tally_verdict(r.exit, r.listed, t),
+  }
+}
+
+/// Facts the final step reads from the shard artifacts.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Findings {
+  pub shard_failed:  bool,
+  pub unaccounted:   bool,
+  pub exit_mismatch: bool,
+  pub no_mutants:    bool,
+  pub timeout:       bool,
+  pub missed:        bool,
+}
+
+/// The findings before any shard artifact is read: nothing tested yet.
+#[must_use]
+pub fn start() -> Findings {
+  Findings {
+    shard_failed:  false,
+    unaccounted:   false,
+    exit_mismatch: false,
+    no_mutants:    true,
+    timeout:       false,
+    missed:        false,
+  }
+}
+
+/// Adds one shard's verdict. A fault once found is never cleared.
+#[must_use]
+pub fn absorb(f: Findings, v: ShardVerdict) -> Findings {
+  match v {
+    | ShardVerdict::Failed => Findings { shard_failed: true, ..f },
+    | ShardVerdict::Unaccounted => Findings { unaccounted: true, ..f },
+    | ShardVerdict::ExitMismatch => Findings { exit_mismatch: true, ..f },
+    | ShardVerdict::Empty => f,
+    | ShardVerdict::Tested { timeout, missed } => {
+      Findings { no_mutants: false, timeout: f.timeout || timeout, missed: f.missed || missed, ..f }
+    },
+  }
+}
+
+/// Why the aggregated run fails, in the order the final step checks it.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Fault {
+  ShardFailed,
+  Unaccounted,
+  ExitMismatch,
+  NoMutants,
+  Timeout,
+  Missed,
+}
+
+/// The first fault of an aggregated cargo-mutants run, or `None` when every
+/// shard finished cleanly and no mutant was missed or timed out.
+#[must_use]
+pub fn fault(f: Findings) -> Option<Fault> {
+  if f.shard_failed {
+    Some(Fault::ShardFailed)
+  } else if f.unaccounted {
+    Some(Fault::Unaccounted)
+  } else if f.exit_mismatch {
+    Some(Fault::ExitMismatch)
+  } else if f.no_mutants {
+    Some(Fault::NoMutants)
+  } else if f.timeout {
+    Some(Fault::Timeout)
+  } else if f.missed {
+    Some(Fault::Missed)
+  } else {
+    None
+  }
+}

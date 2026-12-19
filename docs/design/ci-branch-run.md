@@ -39,7 +39,9 @@ gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=car
 
 判定は `tools/lean/WorkflowsPolicy.lean` で証明し、`tools/xtask/specs/workflows_policy.qnt` の `cp-*` の状態を `tools/xtask/tests/workflows_policy_mbt.rs` が実際の `baseline` と `plan` の段に流して再生する。
 
-成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
+変異は `makers ci-cargo-mutants-shard` が流す。見逃しやタイムアウトがあっても段は成功し、終了コードを `exit-code.txt` に残す。段が落ちるのは、cargo-mutants がそれ以外の終了コードで終わったときと、作業ツリーに変更が残ったときである。続く `makers ci-cargo-mutants-aggregate` が成果物を `workflows_domain::cargo_mutants::shard_verdict` で確かめる。`mutants.json` の件数、`outcomes.json` の変異の件数と `total_mutants`、分類ごとの件数の和がそろい、終了コードが分類ごとの件数と合うこと（タイムアウトがあれば 3、なければ見逃しがあれば 2、どちらもなければ 0）を求める。全件がビルドできなかった（unviable）シャードは何も試験していないので、試験した変異が 0 件なら落ちる。そのうえで、シャードの失敗、件数の不一致、終了コードの矛盾、変異 0 件、タイムアウト、見逃しをこの順に `fault` で判定し、ジョブサマリーにシャードごとの判定と件数の表を出す。この判定も Lean で証明し、Quint の `cm-*` の状態を実際の `aggregate` の段に流して再生する。
+
+成果物には対象 SHA とツールの版、シャード番号、終了コード、コンソール出力、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
 
 ## 結果の読み方
 

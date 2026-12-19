@@ -13,6 +13,8 @@ const TASKS: &[(&str, &[&str])] = &[
   ("ci-check-workflows-download", &["check-workflows", "--download"]),
   ("ci-cargo-mutants-baseline", &["cargo-mutants", "baseline"]),
   ("ci-cargo-mutants-plan", &["cargo-mutants", "plan"]),
+  ("ci-cargo-mutants-shard", &["cargo-mutants", "shard"]),
+  ("ci-cargo-mutants-aggregate", &["cargo-mutants", "aggregate"]),
 ];
 const INSTALLER: &str = ".github/actions/cargo-make/action.yml";
 const INSTALLER_DIGEST: &str = "631a2298f06a2006166f43ef615f19fedb3e80a738b230e05ed2afb0e2b3a91a";

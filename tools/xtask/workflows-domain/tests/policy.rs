@@ -173,3 +173,84 @@ fn cargo_mutants_plan_refuses_a_run_that_cannot_finish() {
   assert_eq!(plan(0, 11, 10713, 64), Err(BaselineFault::NoTests));
   assert_eq!(plan(1657, 11, 0, 64), Err(BaselineFault::NoMutants));
 }
+
+#[test]
+fn cargo_mutants_fault_truth_table() {
+  use workflows_domain::cargo_mutants::{fault, start, Fault, Findings};
+  let clean = Findings { no_mutants: false, ..start() };
+  assert_eq!(fault(clean), None);
+  assert_eq!(fault(start()), Some(Fault::NoMutants), "no artifact tested anything");
+  assert_eq!(fault(Findings { shard_failed: true, ..clean }), Some(Fault::ShardFailed));
+  assert_eq!(fault(Findings { unaccounted: true, ..clean }), Some(Fault::Unaccounted));
+  assert_eq!(fault(Findings { exit_mismatch: true, ..clean }), Some(Fault::ExitMismatch));
+  assert_eq!(fault(Findings { missed: true, ..clean }), Some(Fault::Missed));
+  assert_eq!(fault(Findings { timeout: true, ..clean }), Some(Fault::Timeout));
+  assert_eq!(
+    fault(Findings { timeout: true, missed: true, ..clean }),
+    Some(Fault::Timeout),
+    "timeouts are named before missed mutants"
+  );
+  let everything = Findings {
+    shard_failed:  true,
+    unaccounted:   true,
+    exit_mismatch: true,
+    no_mutants:    true,
+    timeout:       true,
+    missed:        true,
+  };
+  assert_eq!(fault(everything), Some(Fault::ShardFailed), "a failed shard is named before what its outcomes say");
+  assert_eq!(
+    fault(Findings { shard_failed: false, ..everything }),
+    Some(Fault::Unaccounted),
+    "outcomes that do not add up are named before the exit code"
+  );
+}
+
+#[test]
+fn cargo_mutants_absorb_keeps_every_fault() {
+  use workflows_domain::cargo_mutants::{absorb, fault, start, Fault, ShardVerdict};
+  let f = absorb(start(), ShardVerdict::Tested { timeout: false, missed: true });
+  let f = absorb(f, ShardVerdict::Tested { timeout: false, missed: false });
+  let f = absorb(f, ShardVerdict::Empty);
+  assert_eq!(fault(f), Some(Fault::Missed), "a later clean shard does not clear a missed one");
+  assert_eq!(fault(absorb(f, ShardVerdict::Failed)), Some(Fault::ShardFailed));
+  assert_eq!(fault(absorb(start(), ShardVerdict::Empty)), Some(Fault::NoMutants));
+}
+
+#[test]
+fn cargo_mutants_shard_verdict_checks_each_shard() {
+  use workflows_domain::cargo_mutants::{shard_verdict, ShardRecord, ShardVerdict, Tally};
+  let tally = |caught, missed, timeout, unviable| {
+    let total = caught + missed + timeout + unviable;
+    Tally { entries: total, total, caught, missed, timeout, unviable }
+  };
+  let record = |exit, t: Tally| ShardRecord { exit, listed: t.total, tally: Some(t) };
+  assert_eq!(shard_verdict(&record(0, tally(2, 0, 0, 1))), ShardVerdict::Tested { timeout: false, missed: false });
+  assert_eq!(shard_verdict(&record(2, tally(1, 1, 0, 0))), ShardVerdict::Tested { timeout: false, missed: true });
+  assert_eq!(shard_verdict(&record(3, tally(0, 1, 1, 0))), ShardVerdict::Tested { timeout: true, missed: true });
+  assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 0, tally: None }), ShardVerdict::Empty);
+  for exit in [1, 4, 70, 101] {
+    assert_eq!(shard_verdict(&record(exit, tally(1, 0, 0, 0))), ShardVerdict::Failed, "exit {exit}");
+  }
+  assert_eq!(shard_verdict(&record(2, tally(2, 0, 0, 0))), ShardVerdict::ExitMismatch);
+  assert_eq!(shard_verdict(&record(3, tally(1, 1, 0, 0))), ShardVerdict::ExitMismatch);
+  assert_eq!(shard_verdict(&record(0, tally(1, 1, 0, 0))), ShardVerdict::ExitMismatch);
+  assert_eq!(shard_verdict(&ShardRecord { exit: 2, listed: 0, tally: None }), ShardVerdict::Unaccounted);
+  assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 1, tally: None }), ShardVerdict::Unaccounted);
+  assert_eq!(shard_verdict(&ShardRecord { listed: 1, ..record(0, tally(0, 0, 0, 0)) }), ShardVerdict::Unaccounted);
+  assert_eq!(
+    shard_verdict(&record(0, Tally { caught: 2, ..tally(3, 0, 0, 0) })),
+    ShardVerdict::Unaccounted,
+    "caught + missed + timeout + unviable must equal total"
+  );
+  assert_eq!(shard_verdict(&record(0, Tally { entries: 2, ..tally(3, 0, 0, 0) })), ShardVerdict::Unaccounted);
+  let huge = Tally { entries: u64::MAX, total: u64::MAX, caught: u64::MAX, missed: 1, timeout: 0, unviable: 0 };
+  assert_eq!(shard_verdict(&record(2, huge)), ShardVerdict::Unaccounted, "the sum does not wrap");
+}
+
+#[test]
+fn cargo_mutants_all_unviable_shard_tests_nothing() {
+  use workflows_domain::cargo_mutants::{shard_verdict, ShardRecord, ShardVerdict, Tally};
+  let t = Tally { entries: 3, total: 3, caught: 0, missed: 0, timeout: 0, unviable: 3 };
+  assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 3, tally: Some(t) }), ShardVerdict::Empty);
+}

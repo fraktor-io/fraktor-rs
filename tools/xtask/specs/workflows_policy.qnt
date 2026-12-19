@@ -1,6 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
 module workflows_policy {
+  // One cargo-mutants shard artifact as the aggregate reads it: shard.txt, exit-code.txt, the
+  // length of mutants.json, and outcomes.json when cargo-mutants tested anything.
+  pure def shard(index, count, exit, caught, missed, timeout, unviable) = {
+    dir: index, index: index, count: count, exit: exit, outcomes: true,
+    listed: caught + missed + timeout + unviable, entries: caught + missed + timeout + unviable,
+    total: caught + missed + timeout + unviable,
+    caught: caught, missed: missed, timeout: timeout, unviable: unviable }
+  pure def emptyShard(index, count) = shard(index, count, 0, 0, 0, 0, 0).with("outcomes", false)
+  pure val cmRun = { artifacts: [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2)] }
   // The baseline's measurements and the job the plan step guards, as the plan step reads them.
   pure val cpRun = { mbt: false, filter: "absent", factor: 3, passed: 1657, secs: 11, mutants: 10713, shards: 64,
     jobMinutes: 360 }
@@ -12,7 +21,7 @@ module workflows_policy {
     heavyOnPush: false, heavyHourly: true, smokeShape: true, smokeSha: true,
     makePlain: true, makeCore: true, makeRoot: true, makeCargo: true,
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
-    makeFailure: true, makeCwd: true, cp: cpRun }
+    makeFailure: true, makeCwd: true, cp: cpRun, cm: cmRun }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -63,11 +72,59 @@ module workflows_policy {
     clean.with("scenario","cp-job-fits").with("cp", cpRun.with("filter", "name").with("passed", 12).with("secs", 15)
       .with("mutants", 40).with("shards", 1).with("jobMinutes", 40)),
     clean.with("scenario","cp-job-limit").with("cp", cpRun.with("filter", "name").with("passed", 12).with("secs", 16)
-      .with("mutants", 40).with("shards", 1).with("jobMinutes", 40))
+      .with("mutants", 40).with("shards", 1).with("jobMinutes", 40)),
+    clean.with("scenario","cm-valid"),
+    clean.with("scenario","cm-shard-failed").with("cm", cmRun
+      .with("artifacts", [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2).with("exit", 1)])),
+    clean.with("scenario","cm-no-artifact").with("cm", cmRun.with("artifacts", [])),
+    clean.with("scenario","cm-no-mutants").with("cm", cmRun.with("artifacts", [emptyShard(0, 2), emptyShard(1, 2)])),
+    clean.with("scenario","cm-unrecorded").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 0, 0, 0, 0, 0).with("listed", 1), shard(1, 2, 0, 3, 0, 0, 0)])),
+    clean.with("scenario","cm-offset").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 0, 3, 0, 0, 0).with("caught", 2), shard(1, 2, 0, 3, 0, 0, 0).with("caught", 4)])),
+    clean.with("scenario","cm-exit-mismatch").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 2, 2, 0, 0, 1), emptyShard(1, 2)])),
+    clean.with("scenario","cm-timeout").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 3, 2, 0, 1, 0), emptyShard(1, 2)])),
+    clean.with("scenario","cm-missed").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 2, 2, 1, 0, 0), emptyShard(1, 2)])),
+    clean.with("scenario","cm-timeout-first").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 3, 1, 1, 1, 0), emptyShard(1, 2)])),
+    clean.with("scenario","cm-all-unviable").with("cm", cmRun.with("artifacts",
+      [shard(0, 2, 0, 0, 0, 0, 3), emptyShard(1, 2)]))
   ]
   var index: int
   var scenario: str
   var accepted: bool
+  pure def verdict(a) =
+    if (not(Set(0, 2, 3).contains(a.exit))) "failed"
+    else if (not(a.outcomes)) (if (a.exit == 0 and a.listed == 0) "empty" else "unaccounted")
+    else if (a.entries != a.listed or a.total != a.listed
+      or a.caught + a.missed + a.timeout + a.unviable != a.total) "unaccounted"
+    else if (a.exit != (if (a.timeout > 0) 3 else if (a.missed > 0) 2 else 0)) "exit-mismatch"
+    else if (a.unviable == a.total) "empty"
+    else "tested"
+  pure def judged(r) = r.artifacts.foldl(
+    { failed: false, unaccounted: false, mismatch: false, tested: false, timeout: false, missed: false },
+    (acc, a) => {
+      val v = verdict(a)
+      acc.with("failed", acc.failed or v == "failed")
+        .with("unaccounted", acc.unaccounted or v == "unaccounted")
+        .with("mismatch", acc.mismatch or v == "exit-mismatch")
+        .with("tested", acc.tested or v == "tested")
+        .with("timeout", acc.timeout or (v == "tested" and a.timeout > 0))
+        .with("missed", acc.missed or (v == "tested" and a.missed > 0))
+    })
+  pure def cargoFault(v) = {
+    val j = judged(v.cm)
+    if (j.failed) "cargo-mutants aggregate: a shard failed"
+    else if (j.unaccounted) "cargo-mutants aggregate: mutant outcomes do not add up"
+    else if (j.mismatch) "cargo-mutants aggregate: a shard's exit code disagrees with its outcomes"
+    else if (not(j.tested)) "cargo-mutants aggregate: no mutants were tested"
+    else if (j.timeout) "cargo-mutants aggregate: one or more mutants timed out"
+    else if (j.missed) "cargo-mutants aggregate: one or more mutants were missed"
+    else "none"
+  }
   pure def largestShard(p) =
     if (p.shards == 0) p.mutants else (p.mutants + p.shards - 1) / p.shards
   // A job's limit less 30 minutes for checkout, the toolchain, the baseline and the upload.
@@ -104,16 +161,21 @@ module workflows_policy {
     not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha,
     v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
     v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd,
-    planFault(v) == "none"
+    planFault(v) == "none", cargoFault(v) == "none"
   }
   // The plan step's inputs and what it decides: a fault, or the per-mutant timeout.
   var plan: { mbt: bool, filter: str, factor: int, passed: int, secs: int, mutants: int, shards: int,
     jobMinutes: int }
   var planned: str
   var timeout: int
+  var fault: str
+  // The aggregate's inputs, so the replay builds the shard artifacts from the trace itself.
+  var cargo: { artifacts: List[{ dir: int, index: int, count: int, exit: int, outcomes: bool, listed: int,
+    entries: int, total: int, caught: int, missed: int, timeout: int, unviable: int }] }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i]),
-    plan' = cases[i].cp, planned' = planFault(cases[i]), timeout' = planTimeout(cases[i])
+    plan' = cases[i].cp, planned' = planFault(cases[i]), timeout' = planTimeout(cases[i]),
+    cargo' = cases[i].cm, fault' = cargoFault(cases[i])
   }
   action init = visit(0)
   action step = visit((index+1) % cases.length())
@@ -124,7 +186,8 @@ module workflows_policy {
       shouldRun(python, docs, changed, readable) ==
         (if (python) true else if (docs) false else not(readable and not(changed)))))))
   run selectionTest = init.then(all { assert(selectionSafe), step })
-  val safe = selectionSafe and (accepted == Set("valid", "complete", "cp-edge-fits", "cp-mbt-wait", "cp-long-baseline", "cp-job-fits")
+  val safe = selectionSafe and (accepted implies fault == "none") and (accepted == Set("valid", "complete", "cp-edge-fits", "cp-mbt-wait", "cp-long-baseline", "cp-job-fits",
+      "cm-valid")
       .contains(scenario))
   run validTest = init.then(all {assert(accepted), step}).then(all {assert(not(accepted)), step})
 }

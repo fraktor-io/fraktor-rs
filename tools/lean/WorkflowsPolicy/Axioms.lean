@@ -45,3 +45,12 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cargo_mutants_test_budget_secs_spec
 #print axioms workflows_domain.cargo_mutants_budget_no_mutants
 #print axioms workflows_domain.cargo_mutants_budget_accepted
+#print axioms workflows_domain.cargo_mutants_fault_order
+#print axioms workflows_domain.cargo_mutants_accepted
+#print axioms workflows_domain.cargo_mutants_start_spec
+#print axioms workflows_domain.cargo_mutants_absorb_spec
+#print axioms workflows_domain.cargo_mutants_adds_up_spec
+#print axioms workflows_domain.cargo_mutants_expected_exit
+#print axioms workflows_domain.cargo_mutants_unfinished_failed
+#print axioms workflows_domain.cargo_mutants_tested_shard
+#print axioms workflows_domain.cargo_mutants_empty_shard

@@ -40,6 +40,59 @@ inductive cargo_mutants.BaselineFault where
 | NoMutants : cargo_mutants.BaselineFault
 | OverBudget : cargo_mutants.BaselineFault
 
+/-- [workflows_domain::cargo_mutants::Tally]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 160:0-168:1
+    Visibility: public -/
+structure cargo_mutants.Tally where
+  entries : Std.U64
+  total : Std.U64
+  caught : Std.U64
+  missed : Std.U64
+  timeout : Std.U64
+  unviable : Std.U64
+
+/-- [workflows_domain::cargo_mutants::ShardRecord]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 172:0-179:1
+    Visibility: public -/
+structure cargo_mutants.ShardRecord where
+  exit : Std.U32
+  listed : Std.U64
+  tally : Option cargo_mutants.Tally
+
+/-- [workflows_domain::cargo_mutants::ShardVerdict]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 183:0-190:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.ShardVerdict where
+| Failed : cargo_mutants.ShardVerdict
+| Unaccounted : cargo_mutants.ShardVerdict
+| ExitMismatch : cargo_mutants.ShardVerdict
+| Empty : cargo_mutants.ShardVerdict
+| Tested : Bool → Bool → cargo_mutants.ShardVerdict
+
+/-- [workflows_domain::cargo_mutants::Findings]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 256:0-263:1
+    Visibility: public -/
+structure cargo_mutants.Findings where
+  shard_failed : Bool
+  unaccounted : Bool
+  exit_mismatch : Bool
+  no_mutants : Bool
+  timeout : Bool
+  missed : Bool
+
+/-- [workflows_domain::cargo_mutants::Fault]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 294:0-301:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.Fault where
+| ShardFailed : cargo_mutants.Fault
+| Unaccounted : cargo_mutants.Fault
+| ExitMismatch : cargo_mutants.Fault
+| NoMutants : cargo_mutants.Fault
+| Timeout : cargo_mutants.Fault
+| Missed : cargo_mutants.Fault
+
 /-- [workflows_domain::heavy::LastOutcome]
     Source: 'workflows-domain/src/heavy.rs', lines 10:0-16:1
     Visibility: public -/

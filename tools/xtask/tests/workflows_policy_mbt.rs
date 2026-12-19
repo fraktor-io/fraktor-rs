@@ -260,6 +260,46 @@ fn int(value: &Value) -> u64 {
   value["#bigint"].as_str().unwrap().parse().unwrap()
 }
 
+/// Writes the shard artifacts the trace's `cargo` input names, in the shape cargo-mutants 27.1.0
+/// writes them, and runs the real aggregate on them.
+fn cargo_replay(root: &Path, cargo: &Value) -> (bool, String) {
+  let shards_dir = root.join("cargo-mutants-shards");
+  for artifact in cargo["artifacts"].as_array().unwrap() {
+    let dir = shards_dir.join(format!("cargo-mutants-shard-{}", int(&artifact["dir"])));
+    fs::create_dir_all(dir.join("mutants.out")).unwrap();
+    fs::write(dir.join("shard.txt"), format!("{}/{}\n", int(&artifact["index"]), int(&artifact["count"]))).unwrap();
+    fs::write(dir.join("exit-code.txt"), format!("{}\n", int(&artifact["exit"]))).unwrap();
+    let mutant = |n: u64| json!({"name": format!("mutant {n}")});
+    let listed: Vec<Value> = (0..int(&artifact["listed"])).map(mutant).collect();
+    fs::write(dir.join("mutants.out/mutants.json"), Value::Array(listed).to_string()).unwrap();
+    if artifact["outcomes"].as_bool().unwrap() {
+      let entries: Vec<Value> =
+        (0..int(&artifact["entries"])).map(|n| json!({"scenario": {"Mutant": mutant(n)}})).collect();
+      let outcomes = json!({
+        "outcomes": entries,
+        "total_mutants": int(&artifact["total"]),
+        "caught": int(&artifact["caught"]),
+        "missed": int(&artifact["missed"]),
+        "timeout": int(&artifact["timeout"]),
+        "unviable": int(&artifact["unviable"]),
+        "success": 0,
+      });
+      fs::write(dir.join("mutants.out/outcomes.json"), outcomes.to_string()).unwrap();
+    }
+  }
+  let output = Command::new(xtask_binary())
+    .args(["cargo-mutants", "aggregate"])
+    .current_dir(root)
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .env("CARGO_MUTANTS_SHARDS_DIR", &shards_dir)
+    .output()
+    .unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
+  let fault = if output.status.success() { "none".to_owned() } else { stderr.lines().last().unwrap_or("").to_owned() };
+  (output.status.success(), fault)
+}
+
 /// Runs the real baseline and plan steps with the trace's inputs, and returns whether the shards
 /// may start and what was printed: the per-mutant timeout, or the one error line. The baseline runs
 /// in an empty directory, so a filter it accepts fails only later, at the missing kernel manifest.
@@ -313,12 +353,15 @@ fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: 
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 52);
+  assert_eq!(states.len(), 63);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-    let (actual, observed, expected) = if case.starts_with("cp-") {
+    let (actual, observed, expected) = if case.starts_with("cm-") {
+      let (accepted, fault) = cargo_replay(root.path(), masked(states, case, mask, "cargo"));
+      (accepted, Some(fault), state["fault"].as_str().unwrap().to_owned())
+    } else if case.starts_with("cp-") {
       let (accepted, printed) = plan_replay(root.path(), masked(states, case, mask, "plan"));
       let expected = match state["planned"].as_str().unwrap() {
         | "none" => format!("timeout={}", int(&state["timeout"])),
@@ -478,6 +521,51 @@ fn rejects_cargo_mutant_job_limit_ignored() {
     compare(Some(("cp-job-limit", "cp-job-fits"))),
     Err(51),
     "state 51 must diverge if the plan measures a 40-minute job against the 360-minute shard budget"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_missed_as_accepted() {
+  assert_eq!(
+    compare(Some(("cm-missed", "cm-valid"))),
+    Err(60),
+    "state 60 must diverge if the aggregate accepts a missed mutant"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_timeout_as_missed() {
+  assert_eq!(
+    compare(Some(("cm-timeout", "cm-missed"))),
+    Err(59),
+    "state 59 must diverge if the aggregate reports a timeout as missed"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_offset_shards_summed() {
+  assert_eq!(
+    compare(Some(("cm-offset", "cm-valid"))),
+    Err(57),
+    "state 57 must diverge if the aggregate sums a short and a long shard into a balanced total"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_exit_code_ignored() {
+  assert_eq!(
+    compare(Some(("cm-exit-mismatch", "cm-valid"))),
+    Err(58),
+    "state 58 must diverge if the aggregate accepts exit 2 with no missed mutant"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_all_unviable_accepted() {
+  assert_eq!(
+    compare(Some(("cm-all-unviable", "cm-valid"))),
+    Err(62),
+    "state 62 must diverge if the aggregate accepts a run whose every mutant was unviable"
   );
 }
 

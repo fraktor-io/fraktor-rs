@@ -187,6 +187,147 @@ def cargo_mutants.budget_fault
       then ok none
       else ok (some cargo_mutants.BaselineFault.OverBudget)
 
+/-- [workflows_domain::cargo_mutants::expected_exit]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 194:0-202:1
+    Visibility: public -/
+def cargo_mutants.expected_exit
+  (t : cargo_mutants.Tally) : Result Std.U32 := do
+  if t.timeout > 0#u64
+  then ok 3#u32
+  else if t.missed > 0#u64
+       then ok 2#u32
+       else ok 0#u32
+
+/-- [workflows_domain::cargo_mutants::adds_up]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 205:0-216:1 -/
+def cargo_mutants.adds_up (t : cargo_mutants.Tally) : Result Bool := do
+  let o ← lift (U64.checked_add t.caught t.missed)
+  match o with
+  | none => ok false
+  | some a =>
+    let o1 ← lift (U64.checked_add a t.timeout)
+    match o1 with
+    | none => ok false
+    | some b =>
+      let o2 ← lift (U64.checked_add b t.unviable)
+      match o2 with
+      | none => ok false
+      | some c => ok (c = t.total)
+
+/-- [workflows_domain::cargo_mutants::finished]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 220:0-222:1
+    Visibility: public -/
+def cargo_mutants.finished (exit : Std.U32) : Result Bool := do
+  if exit = 0#u32
+  then ok true
+  else if exit = 2#u32
+       then ok true
+       else ok (exit = 3#u32)
+
+/-- [workflows_domain::cargo_mutants::tally_verdict]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 224:0-234:1 -/
+def cargo_mutants.tally_verdict
+  (exit : Std.U32) (listed : Std.U64) (t : cargo_mutants.Tally) :
+  Result cargo_mutants.ShardVerdict
+  := do
+  if t.entries != listed
+  then ok cargo_mutants.ShardVerdict.Unaccounted
+  else
+    if t.total != listed
+    then ok cargo_mutants.ShardVerdict.Unaccounted
+    else
+      let b ← cargo_mutants.adds_up t
+      if b
+      then
+        let i ← cargo_mutants.expected_exit t
+        if i != exit
+        then ok cargo_mutants.ShardVerdict.ExitMismatch
+        else
+          if t.unviable = t.total
+          then ok cargo_mutants.ShardVerdict.Empty
+          else
+            ok (cargo_mutants.ShardVerdict.Tested (t.timeout > 0#u64) (
+              t.missed > 0#u64))
+      else ok cargo_mutants.ShardVerdict.Unaccounted
+
+/-- [workflows_domain::cargo_mutants::shard_verdict]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 238:0-252:1
+    Visibility: public -/
+def cargo_mutants.shard_verdict
+  (r : cargo_mutants.ShardRecord) : Result cargo_mutants.ShardVerdict := do
+  let b ← cargo_mutants.finished r.exit
+  if b
+  then
+    match r.tally with
+    | none =>
+      if r.exit = 0#u32
+      then
+        if r.listed = 0#u64
+        then ok cargo_mutants.ShardVerdict.Empty
+        else ok cargo_mutants.ShardVerdict.Unaccounted
+      else ok cargo_mutants.ShardVerdict.Unaccounted
+    | some t => cargo_mutants.tally_verdict r.exit r.listed t
+  else ok cargo_mutants.ShardVerdict.Failed
+
+/-- [workflows_domain::cargo_mutants::start]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 267:0-276:1
+    Visibility: public -/
+def cargo_mutants.start : Result cargo_mutants.Findings := do
+  ok
+    {
+      shard_failed := false,
+      unaccounted := false,
+      exit_mismatch := false,
+      no_mutants := true,
+      timeout := false,
+      missed := false
+    }
+
+/-- [workflows_domain::cargo_mutants::absorb]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 280:0-290:1
+    Visibility: public -/
+def cargo_mutants.absorb
+  (f : cargo_mutants.Findings) (v : cargo_mutants.ShardVerdict) :
+  Result cargo_mutants.Findings
+  := do
+  match v with
+  | cargo_mutants.ShardVerdict.Failed => ok { f with shard_failed := true }
+  | cargo_mutants.ShardVerdict.Unaccounted => ok { f with unaccounted := true }
+  | cargo_mutants.ShardVerdict.ExitMismatch =>
+    ok { f with exit_mismatch := true }
+  | cargo_mutants.ShardVerdict.Empty => ok f
+  | cargo_mutants.ShardVerdict.Tested timeout missed =>
+    let b ← if f.timeout
+              then ok true
+              else ok timeout
+    if f.missed
+    then ok { f with no_mutants := false, timeout := b }
+    else ok { f with no_mutants := false, timeout := b, missed }
+
+/-- [workflows_domain::cargo_mutants::fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 306:0-322:1
+    Visibility: public -/
+def cargo_mutants.fault
+  (f : cargo_mutants.Findings) : Result (Option cargo_mutants.Fault) := do
+  if f.shard_failed
+  then ok (some cargo_mutants.Fault.ShardFailed)
+  else
+    if f.unaccounted
+    then ok (some cargo_mutants.Fault.Unaccounted)
+    else
+      if f.exit_mismatch
+      then ok (some cargo_mutants.Fault.ExitMismatch)
+      else
+        if f.no_mutants
+        then ok (some cargo_mutants.Fault.NoMutants)
+        else
+          if f.timeout
+          then ok (some cargo_mutants.Fault.Timeout)
+          else
+            if f.missed
+            then ok (some cargo_mutants.Fault.Missed)
+            else ok none
+
 /-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
     Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
     Visibility: public -/

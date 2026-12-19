@@ -1466,17 +1466,6 @@ jobs:
           echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" cargo-mutants
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Prepare the cargo-mutants output
-        shell: bash
-        run: |
-          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
-          mkdir -p "$output"
-          {
-            git rev-parse HEAD
-            rustc -vV
-            cargo -V
-            cargo mutants --version
-          } | tee "$output/environment.txt"
       - name: Install Node for Quint MBT replays
         if: ${{ inputs.cargo_mutants_mbt == true }}
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -1510,46 +1499,27 @@ jobs:
           CARGO_MUTANTS_MUTANTS: ${{ steps.baseline.outputs.mutants }}
           CARGO_MUTANTS_SHARDS: '1'
           CARGO_MUTANTS_JOB_MINUTES: '40'
-      - name: Test the baseline and CounterMatrix mutants
-        if: ${{ inputs.cargo_mutants_mbt != true }}
-        shell: bash
+      - name: Run the CounterMatrix mutants
+        run: makers ci-cargo-mutants-shard
         env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+          CARGO_MUTANTS_SHARD: 0/1
+          CARGO_MUTANTS_OUTPUT: ${{ runner.temp }}/cargo-mutants-shards/cargo-mutants-shard-0
           CARGO_MUTANTS_TIMEOUT: ${{ steps.plan.outputs.timeout }}
-        run: |
-          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
-          status=0
-          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
-            --timeout "$CARGO_MUTANTS_TIMEOUT" --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
-            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
-            -f counter_matrix.rs \
-            --output "$output" -- kernel::collections::frequency_sketch:: \
-            2>&1 | tee "$output/console.txt" || status=$?
-          echo "$status" > "$output/exit-code.txt"
-          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
-          exit "$status"
-      - name: Test the baseline and CounterMatrix mutants with Quint MBT replays
-        if: ${{ inputs.cargo_mutants_mbt == true }}
-        shell: bash
+          CARGO_MUTANTS_MBT: ${{ inputs.cargo_mutants_mbt }}
+          CARGO_MUTANTS_FILES: counter_matrix.rs
+          CARGO_MUTANTS_TEST_FILTER: 'kernel::collections::frequency_sketch::'
+      - name: Judge the shard from its artifact
+        if: ${{ !cancelled() && steps.plan.outcome == 'success' }}
+        run: makers ci-cargo-mutants-aggregate
         env:
-          CARGO_MUTANTS_TIMEOUT: ${{ steps.plan.outputs.timeout }}
-        run: |
-          export PATH="$PWD/node_modules/.bin:$PATH"
-          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
-          status=0
-          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
-            --timeout "$CARGO_MUTANTS_TIMEOUT" --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
-            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
-            -f counter_matrix.rs \
-            --output "$output" -- kernel::collections::frequency_sketch:: -- --include-ignored \
-            2>&1 | tee "$output/console.txt" || status=$?
-          echo "$status" > "$output/exit-code.txt"
-          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
-          exit "$status"
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+          CARGO_MUTANTS_SHARDS_DIR: ${{ runner.temp }}/cargo-mutants-shards
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: ${{ always() }}
         with:
           name: cargo-mutants-counter-matrix
-          path: ${{ runner.temp }}/cargo-mutants-counter-matrix/
+          path: ${{ runner.temp }}/cargo-mutants-shards/
 
   # Judges given PRs with the bug PR MBT check of bug-pr-mbt.yml (#924), so
   # that the check can run on a branch before that workflow is on main. Only
