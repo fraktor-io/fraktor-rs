@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ForwardTrace
+
+#print axioms forward_trace_domain.status_closed_set
+#print axioms forward_trace_domain.reverse_draft_rejected
+#print axioms forward_trace_domain.upstream_ref_well_formed
+#print axioms forward_trace_domain.unknown_form_rejected
+#print axioms forward_trace_domain.anchor_excludes_delimiters
+#print axioms forward_trace_domain.name_excludes_delimiters
+#print axioms forward_trace_domain.scenario_links_total
+#print axioms forward_trace_domain.unlinked_scenario_rejected
+#print axioms forward_trace_domain.orphan_link_rejected

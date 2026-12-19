@@ -1,0 +1,72 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ForwardTrace.Funs
+
+/-!
+The trace rules of `specs/forward/` (#1001), over the facts that
+`tools/xtask/forward-trace-domain` reads from the text. Reading a status word, splitting a
+reference into its parts, and scanning each part byte by byte are covered by the Rust tests in
+`tools/xtask/tests/forward_trace_domain.rs`. The byte classes those scans use are proven here.
+-/
+
+open Aeneas Aeneas.Std Result
+namespace forward_trace_domain
+open status status_word status_tags status_verdict ref_form ref_verdict presence link_verdict
+
+/-- A scenario is accepted exactly when it carries one status tag naming `forward-draft` or
+`reviewed`, and it keeps the status it names. -/
+theorem status_closed_set (t : StatusTags) (s : Status) :
+    check_status t = ok (.Accepted s) ↔
+      (t = .One .ForwardDraft ∧ s = .ForwardDraft) ∨ (t = .One .Reviewed ∧ s = .Reviewed) := by
+  cases t with
+  | Missing => cases s <;> simp [check_status]
+  | One w => cases w <;> cases s <;> simp [check_status]
+  | Several => cases s <;> simp [check_status]
+
+/-- `reverse-draft`, the opening status of `specs/requirements/`, is named, not accepted. -/
+theorem reverse_draft_rejected : check_status (.One .ReverseDraft) = ok .ReverseDraft := rfl
+
+/-- A reference is well formed exactly when it is pinned to the upstream tag and takes one of the
+two forms with every part well formed. -/
+theorem upstream_ref_well_formed (f : RefForm) (pinned : Bool) :
+    check_ref f pinned = ok .WellFormed ↔ pinned = true ∧ (f = .Hocon true ∨ f = .Suite true true) := by
+  cases f with
+  | Hocon anchor => cases anchor <;> cases pinned <;> simp [check_ref]
+  | Suite suite name => cases suite <;> cases name <;> cases pinned <;> simp [check_ref]
+  | Unknown => cases pinned <;> simp [check_ref]
+
+/-- Text in neither form, a line-numbered path among it, is rejected whatever its tag. -/
+theorem unknown_form_rejected (pinned : Bool) : check_ref .Unknown pinned = ok .UnknownForm := by
+  cases pinned <;> rfl
+
+/-- `#` (35), `.` (46), `/` (47), `:` (58), and `@` (64) never occur in an anchor, so an anchor
+carries no directory, line number, or second tag. -/
+theorem anchor_excludes_delimiters :
+    anchor_byte 35#u8 = ok false ∧ anchor_byte 46#u8 = ok false ∧ anchor_byte 47#u8 = ok false ∧
+      anchor_byte 58#u8 = ok false ∧ anchor_byte 64#u8 = ok false := by
+  first | exact ⟨rfl, rfl, rfl, rfl, rfl⟩ | decide | simp [anchor_byte]
+
+/-- The same delimiters never begin or continue a suite or case name, so a suite reference splits
+at its one `.scala::` and carries no directory or line number. -/
+theorem name_excludes_delimiters :
+    ident_continue 35#u8 = ok false ∧ ident_continue 46#u8 = ok false ∧ ident_continue 47#u8 = ok false ∧
+      ident_continue 58#u8 = ok false ∧ ident_continue 64#u8 = ok false := by
+  first
+    | exact ⟨rfl, rfl, rfl, rfl, rfl⟩
+    | decide
+    | simp [ident_continue, ident_start, suite_start]
+
+/-- The scenario links are total: a scenario is linked exactly when `scenarios.feature` and
+`links.yaml` both name it and its entry has Quint runs or an excluded reason. -/
+theorem scenario_links_total (p : Presence) (quint : Bool) :
+    check_links p quint = ok .Linked ↔ p = .Both ∧ quint = true := by
+  cases p <;> cases quint <;> simp [check_links]
+
+/-- A scenario without a links entry is rejected whatever else holds. -/
+theorem unlinked_scenario_rejected (quint : Bool) : check_links .Feature quint = ok .Unlinked := by
+  cases quint <;> rfl
+
+/-- A links entry without a scenario is rejected whatever else holds. -/
+theorem orphan_link_rejected (quint : Bool) : check_links .Links quint = ok .Orphan := by
+  cases quint <;> rfl
+
+end forward_trace_domain
