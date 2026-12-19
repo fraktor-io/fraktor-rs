@@ -3,8 +3,8 @@ import HeavyQueueGuard
 Whether an `EventFilter` eventMatches a log event, translated from the Quint model
 `crates/fraktor-testkit/specs/event_filter_match.qnt` (#1408), which is checked by
 Quint Verify and replayed against `EventFilter::apply`
-(`crates/fraktor-testkit/src/event_filter/event_filter.rs`) by
-`crates/fraktor-testkit/src/event_filter/event_filter_match_mbt_test.rs`.
+(`crates/fraktor-testkit/src/event_filter.rs`) by
+`crates/fraktor-testkit/src/event_filter_match_mbt_test.rs`.
 The model names the lines of Pekko v2.0.0
 `testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala` it follows
 (150-157, 332-337).
