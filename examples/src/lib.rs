@@ -81,6 +81,14 @@ pub mod typed_scheduler;
 #[cfg(feature = "std")]
 pub mod typed_standalone_ask;
 #[cfg(feature = "std")]
+pub mod typed_supervision_backoff;
+#[cfg(feature = "std")]
+pub mod typed_supervision_bubbling;
+#[cfg(feature = "std")]
+pub mod typed_supervision_lifecycle;
+#[cfg(feature = "std")]
+pub mod typed_supervision_strategies;
+#[cfg(feature = "std")]
 pub mod typed_tail_chopping;
 #[cfg(feature = "std")]
 pub mod typed_timer_buncher;

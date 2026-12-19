@@ -214,6 +214,10 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_actor_ask_test` は `ActorTestKit` 上で `hal` と `dave` を起動し、`ActorContext::ask` の応答 2 件が変換され、2 件目だけが依頼 ID `1` を持つこと、無応答の HAL への問い合わせがタイムアウトして `Request failed` になることを確かめる（`cargo test -p fraktor-examples --test integration typed_actor_ask_test`）。
 - `typed_actor_ask_with_status_test` は `ActorTestKit` 上で `hal` と `dave` を起動し、`ActorContext::ask_with_status` が成功をその値に、`ErrorMessage` を `Request denied: <理由>` に、タイムアウトを拒否ではなく `Request failed: <エラー>` に変換することを確かめる（`cargo test -p fraktor-examples --test integration typed_actor_ask_with_status_test`）。
 - `typed_adapted_response_test` は `ActorTestKit` 上で `backend` と `frontend` を起動し、翻訳結果がそれぞれの依頼元に届くこと、変換した開始・進捗・完了の報告がジョブ ID ごとにログに出ること、完了済みのジョブへの 2 度目の完了が届かないことを確かめる（`cargo test -p fraktor-examples --test integration typed_adapted_response_test`）。
+- `typed_supervision_strategies_test` は `ActorTestKit` 上でカウンターを動かし、再起動で数が `1` に戻ること、再開では数が残ること、負の加算で再起動するカウンターが止まること、再起動の上限に達した 3 回目の失敗で止まることを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_strategies_test`）。
+- `typed_supervision_lifecycle_test` は `ActorTestKit` 上で 2 つの親を動かし、`PreRestart` と `PostStop` が届くこと、監督の内側で作った子は再起動で止まって作り直されること、外側で作った子は同じ子のまま数も残ることを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_lifecycle_test`）。
+- `typed_supervision_bubbling_test` は `ActorTestKit` 上で `boss` を動かし、ワーカーの失敗が 2 段の監視を通って `DeathPactException` としてボスに届くこと、ボスが再起動すること、作り直した系統がまた応答することを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_bubbling_test`）。
+- `typed_supervision_backoff_test` は `ActorTestKit` 上で `backoff_health_responder` を動かし、1 回目の再起動が最小の待ち時間以上、2 回目がその 2 倍以上待つこと、その後に `ready` と応答することを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_backoff_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

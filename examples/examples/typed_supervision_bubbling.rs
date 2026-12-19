@@ -21,57 +21,19 @@
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/FaultToleranceDocSpec.scala`
 //! (`#bubbling-example`).
 //!
+//! The actors live in `fraktor_examples::typed_supervision_bubbling`, so this example and its tests
+//! run the same code.
+//!
 //! Run with `cargo run -p fraktor-examples --example typed_supervision_bubbling`.
 
 use std::io::{self, Write};
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, DeathPactException, SupervisorStrategy},
+use fraktor_examples::{
+  run_example,
+  typed_supervision_bubbling::{boss, Command},
 };
-use fraktor_examples::run_example;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-
-enum Command {
-  Fail,
-  Hello { message: &'static str, reply_to: ActorRef<&'static str> },
-}
-
-fn worker() -> Behavior<Command> {
-  Behaviors::try_receive_message(|command| match command {
-    | Command::Fail => Err(io::Error::other("worker failed").into()),
-    | Command::Hello { message, reply_to } => {
-      reply_to.tell(message);
-      Ok(Behaviors::same())
-    },
-  })
-}
-
-fn forwarding_to(child: ActorRef<Command>) -> Behavior<Command> {
-  Behaviors::receive_message(move |command| {
-    child.tell(command);
-    Behaviors::same()
-  })
-}
-
-fn middle_management() -> Behavior<Command> {
-  Behaviors::setup(|ctx| {
-    let child = ctx.spawn(worker(), "worker");
-    ctx.watch(&child);
-    forwarding_to(child)
-  })
-}
-
-fn boss(started: ActorRef<()>) -> Behavior<Command> {
-  Behaviors::supervise(Behaviors::setup(move |ctx| {
-    let middle = ctx.spawn(middle_management(), "middle-management");
-    ctx.watch(&middle);
-    started.tell(());
-    forwarding_to(middle)
-  }))
-  .on_failure::<DeathPactException>(SupervisorStrategy::restart())
-}
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
