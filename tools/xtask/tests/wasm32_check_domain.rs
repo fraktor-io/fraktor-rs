@@ -4,6 +4,8 @@ use wasm32_check_domain::{cause, role, verdict, Cause, Mode, Package, Reason, Ro
 const ROLES: [Option<Role>; 6] =
   [None, Some(Role::Layer), Some(Role::Adaptor), Some(Role::HostAdaptor), Some(Role::Testkit), Some(Role::Bundle)];
 
+// The CI workflow replay package runs this file from tools/xtask/tests, so the domain's tests run
+// in the required check.
 #[test]
 fn layers_and_adaptors_always_check() {
   for role in [Role::Layer, Role::Adaptor] {
@@ -16,14 +18,14 @@ fn layers_and_adaptors_always_check() {
 }
 
 #[test]
-fn excludes_only_host_roles_and_the_host_bundle_mode() {
+fn excludes_only_what_reaches_a_host_adaptor() {
   for role in ROLES {
     for mode in [Mode::NoDefault, Mode::Default] {
       for reaches_host in [false, true] {
         let expected = match role {
           | None => Verdict::Unclassified,
           | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
-          | Some(Role::Testkit) => Verdict::Exclude(Reason::Testkit),
+          | Some(Role::Testkit) if reaches_host => Verdict::Exclude(Reason::HostTestkit),
           | Some(Role::Bundle) if mode == Mode::Default && reaches_host => Verdict::Exclude(Reason::HostBundle),
           | Some(_) => Verdict::Check,
         };
@@ -75,7 +77,7 @@ fn names_getrandom_before_mio() {
 
 #[test]
 fn every_exclusion_names_a_reason() {
-  for reason in [Reason::HostAdaptor, Reason::Testkit, Reason::HostBundle] {
+  for reason in [Reason::HostAdaptor, Reason::HostTestkit, Reason::HostBundle] {
     assert!(!Verdict::Exclude(reason).code().is_empty());
   }
 }

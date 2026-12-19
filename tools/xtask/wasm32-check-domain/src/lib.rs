@@ -32,8 +32,8 @@ pub enum Mode {
 pub enum Reason {
   /// Its `std::net`, thread and runtime code cannot run on wasm32.
   HostAdaptor,
-  /// It drives actors on a host runtime for tests.
-  Testkit,
+  /// The testkit's dependency graph brings in a host adaptor in this mode.
+  HostTestkit,
   /// The bundle's default features bring in a host adaptor; without them it still checks.
   HostBundle,
 }
@@ -59,14 +59,15 @@ pub enum Verdict {
 }
 
 /// Each package and mode gets one verdict. Layers and adaptors without a host runtime always
-/// compile, as does a bundle without its default features; a bundle's default mode compiles unless
-/// its dependency graph brings in a host adaptor.
+/// compile, as does a bundle without its default features. A testkit, in either mode, and a
+/// bundle's default mode compile unless their dependency graph brings in a host adaptor.
 pub fn verdict(package: Package) -> Verdict {
   match package.role {
     | None => Verdict::Unclassified,
     | Some(Role::Layer) | Some(Role::Adaptor) => Verdict::Check,
     | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
-    | Some(Role::Testkit) => Verdict::Exclude(Reason::Testkit),
+    | Some(Role::Testkit) if package.reaches_host => Verdict::Exclude(Reason::HostTestkit),
+    | Some(Role::Testkit) => Verdict::Check,
     | Some(Role::Bundle) => match package.mode {
       | Mode::Default if package.reaches_host => Verdict::Exclude(Reason::HostBundle),
       | _ => Verdict::Check,
@@ -130,7 +131,7 @@ impl Reason {
   pub fn code(self) -> &'static str {
     match self {
       | Reason::HostAdaptor => "host-adaptor",
-      | Reason::Testkit => "testkit",
+      | Reason::HostTestkit => "host-testkit",
       | Reason::HostBundle => "host-bundle",
     }
   }

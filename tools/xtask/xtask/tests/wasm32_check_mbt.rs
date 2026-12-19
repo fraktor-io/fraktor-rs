@@ -39,6 +39,9 @@ enum Mutant {
   StdFeatureOnly,
   /// The package name carries one more word, `-bench`, than its role's shape.
   ExtraWord,
+  /// A testkit's dependency on a host adaptor is dropped, so its graph reaches none, as in
+  /// `fraktor-remote-testkit`.
+  TestkitWithoutHost,
 }
 
 #[derive(Debug, PartialEq)]
@@ -122,7 +125,9 @@ fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
   if mutant == Mutant::ExtraWord && !name.ends_with("-bench") {
     name.push_str("-bench");
   }
+  let testkit = current["role"] == "testkit";
   let manifest = match (current["reachesHost"].as_bool().unwrap(), mutant) {
+    | (true, Mutant::TestkitWithoutHost) if testkit => String::new(),
     | (true, Mutant::StdFeatureOnly) => "[features]\ndefault = [\"std\"]\nstd = []\n".to_string(),
     | (true, _) => dependency(HOST),
     | (false, Mutant::IndirectHost) => dependency(RELAY),
@@ -190,6 +195,18 @@ fn std_feature_only_diverges() {
 }
 
 #[test]
+fn testkit_without_host_diverges() {
+  let divergence = Divergence {
+    step:     3,
+    action:   "step",
+    field:    "verdict",
+    expected: "host-testkit".to_string(),
+    actual:   "check".to_string(),
+  };
+  assert_eq!(replay(Mutant::TestkitWithoutHost), Err(divergence));
+}
+
+#[test]
 fn extra_word_diverges() {
   let divergence = Divergence {
     step:     0,
@@ -217,31 +234,39 @@ fn unclassified_package_fails_the_plan() {
   );
 }
 
-/// A bundle's default mode follows its dependencies, not its feature names: a `std` feature that
-/// brings in only layers, as in `fraktor-examples`, checks, and an unconditional host adaptor, as
-/// in `fraktor-stream`, excludes the default mode while the bundle still checks without it.
+const PORT: &str = "fraktor-probe-port";
+
+/// Bundles and testkits follow their dependencies, not their names or feature names. A `std`
+/// feature that brings in only layers, as in `fraktor-examples`, checks; an unconditional host
+/// adaptor, as in `fraktor-stream`, excludes the default mode while the bundle still checks without
+/// it. A testkit that depends only on a port, as `fraktor-remote-testkit` does, checks in both
+/// modes, and one that depends on a host adaptor is excluded in both.
 #[test]
-fn bundle_default_follows_its_dependencies() {
+fn bundles_and_testkits_follow_their_dependencies() {
   let root = tempdir().unwrap();
-  let std_layer = format!("{}[features]\ndefault = [\"std\"]\nstd = [\"dep:{RELAY}\"]\n", optional(RELAY));
+  let std_layer = format!("{}[features]\ndefault = [\"std\"]\nstd = [\"dep:{PORT}\"]\n", optional(PORT));
   workspace(root.path(), &[
     ("fraktor-examples", &std_layer, "#![no_std]\n"),
     ("fraktor-stream", &dependency(HOST), "#![no_std]\n"),
+    ("fraktor-remote-testkit", &dependency(PORT), "#![no_std]\n"),
+    ("fraktor-testkit", &dependency(HOST), "#![no_std]\n"),
     (HOST, "", "\n"),
-    (RELAY, "", "#![no_std]\n"),
+    (PORT, "", "#![no_std]\n"),
   ]);
   let output = run_cli(root.path(), &["--plan"]);
   let stdout = String::from_utf8_lossy(&output.stdout);
   assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
-  let bundles: Vec<_> = stdout
-    .lines()
-    .filter(|line| line.starts_with("fraktor-examples ") || line.starts_with("fraktor-stream "))
-    .collect();
-  assert_eq!(bundles, [
+  let shaped = ["fraktor-examples ", "fraktor-stream ", "fraktor-remote-testkit ", "fraktor-testkit "];
+  let lines: Vec<_> = stdout.lines().filter(|line| shaped.iter().any(|name| line.starts_with(name))).collect();
+  assert_eq!(lines, [
     "fraktor-examples --no-default-features: check",
     "fraktor-examples default: check",
+    "fraktor-remote-testkit --no-default-features: check",
+    "fraktor-remote-testkit default: check",
     "fraktor-stream --no-default-features: check",
-    "fraktor-stream default: excluded host-bundle",
+    "fraktor-stream default: excluded host-bundle (reaches fraktor-host-adaptor-tokio)",
+    "fraktor-testkit --no-default-features: excluded host-testkit (reaches fraktor-host-adaptor-tokio)",
+    "fraktor-testkit default: excluded host-testkit (reaches fraktor-host-adaptor-tokio)",
   ]);
 }
 

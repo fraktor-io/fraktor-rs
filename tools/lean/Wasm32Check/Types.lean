@@ -45,7 +45,7 @@ inductive Mode where
 @[discriminant isize]
 inductive Reason where
 | HostAdaptor : Reason
-| Testkit : Reason
+| HostTestkit : Reason
 | HostBundle : Reason
 
 /-- [wasm32_check_domain::Package]
@@ -66,7 +66,7 @@ inductive Verdict where
 | Unclassified : Verdict
 
 /-- [wasm32_check_domain::Cause]
-    Source: 'wasm32-check-domain/src/lib.rs', lines 79:0-84:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 80:0-85:1
     Visibility: public -/
 @[discriminant isize]
 inductive Cause where

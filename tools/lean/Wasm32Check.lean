@@ -34,23 +34,32 @@ theorem bundle_default_follows_graph (h : Bool) :
       ok (if h then Verdict.Exclude Reason.HostBundle else Verdict.Check) := by
   cases h <;> rfl
 
-/-- A package compiles exactly when it is a layer, an adaptor without a host runtime, or a bundle
-outside a default mode whose graph reaches a host adaptor. -/
+/-- A testkit follows its dependency graph, not its name: in either mode it compiles unless the
+graph reaches a host adaptor. -/
+theorem testkit_follows_graph (m : Mode) (h : Bool) :
+    verdict ⟨some Role.Testkit, m, h⟩ =
+      ok (if h then Verdict.Exclude Reason.HostTestkit else Verdict.Check) := by
+  cases m <;> cases h <;> rfl
+
+/-- A package compiles exactly when it is a layer, an adaptor without a host runtime, a testkit
+whose graph reaches no host adaptor, or a bundle outside a default mode whose graph reaches one. -/
 theorem check_iff (p : Package) :
     verdict p = ok Verdict.Check ↔
       p.role = some Role.Layer ∨ p.role = some Role.Adaptor ∨
-        (p.role = some Role.Bundle ∧ ¬(p.mode = Mode.Default ∧ p.reaches_host = true)) := by
+        (p.role = some Role.Testkit ∧ p.reaches_host = false) ∨
+          (p.role = some Role.Bundle ∧ ¬(p.mode = Mode.Default ∧ p.reaches_host = true)) := by
   obtain ⟨role, mode, s⟩ := p
   cases role with
   | none => simp [verdict]
   | some r => cases r <;> cases mode <;> cases s <;> simp [verdict]
 
-/-- An exclusion always carries a reason, and the reason is the package's role: a host adaptor, a
-testkit, or a bundle whose default mode reaches a host adaptor. -/
+/-- An exclusion always carries a reason: the package is a host adaptor, or a testkit or a bundle's
+default mode whose graph reaches a host adaptor. Only a host adaptor is excluded by its role
+alone. -/
 theorem exclude_iff (p : Package) (r : Reason) :
     verdict p = ok (Verdict.Exclude r) ↔
       (p.role = some Role.HostAdaptor ∧ r = Reason.HostAdaptor) ∨
-        (p.role = some Role.Testkit ∧ r = Reason.Testkit) ∨
+        (p.role = some Role.Testkit ∧ p.reaches_host = true ∧ r = Reason.HostTestkit) ∨
           (p.role = some Role.Bundle ∧ p.mode = Mode.Default ∧ p.reaches_host = true ∧ r = Reason.HostBundle) := by
   obtain ⟨role, mode, s⟩ := p
   cases role with
