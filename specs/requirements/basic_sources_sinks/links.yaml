@@ -2,13 +2,11 @@
 domain: basic_sources_sinks
 domain_code: SBS
 quint:
-  spec: crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - step
-  - idle
+  specs:
+  - spec: crates/fraktor-stream-kernel/specs/basic_sources_sinks.qnt
+    model_internal: [init, step, idle]
+  - spec: crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt
+    model_internal: [init, step]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -30,24 +28,24 @@ ledger:
 scenarios:
   SCN-SBS-001:
     quint_runs:
-    - singleAndIteratorSourceTest
-    - iteratorExhaustionTest
-    - unknownIteratorBoundTest
-    - positiveIteratorBoundTest
-    - failedSourceEmitsErrorImmediatelyTest
+    - basic_sources_sinks::singleAndIteratorSourceTest
+    - basic_sources_sinks::iteratorExhaustionTest
+    - basic_sources_sinks::unknownIteratorBoundTest
+    - basic_sources_sinks::positiveIteratorBoundTest
+    - basic_sources_sinks::failedSourceEmitsErrorImmediatelyTest
     quint_invariants:
-    - singleEmitsAtMostOne
-    - iteratorBoundedBySource
-    - iteratorCompletesOnLastPush
-    - unknownBoundAwaitsDemand
-    - positiveBoundAwaitsDemand
-    - failedSourceNeverEmits
+    - basic_sources_sinks::singleEmitsAtMostOne
+    - basic_sources_sinks::iteratorBoundedBySource
+    - basic_sources_sinks::iteratorCompletesOnLastPush
+    - basic_sources_sinks::unknownBoundAwaitsDemand
+    - basic_sources_sinks::positiveBoundAwaitsDemand
+    - basic_sources_sinks::failedSourceNeverEmits
     quint_actions:
-    - singleSourcePull
-    - iteratorPull
-    - unknownIteratorPull
-    - observeIteratorEnd
-    - failedSourcePreStart
+    - basic_sources_sinks::singleSourcePull
+    - basic_sources_sinks::iteratorPull
+    - basic_sources_sinks::unknownIteratorPull
+    - basic_sources_sinks::observeIteratorEnd
+    - basic_sources_sinks::failedSourcePreStart
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
     - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
@@ -56,15 +54,15 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/IteratorSource.scala:30-95
   SCN-SBS-002:
     quint_runs:
-    - maybeSourceCancelAndResolveTest
-    - maybeSourceSomeTest
-    - maybeSourceAbruptStopTest
+    - basic_sources_sinks::maybeSourceCancelAndResolveTest
+    - basic_sources_sinks::maybeSourceSomeTest
+    - basic_sources_sinks::maybeSourceAbruptStopTest
     quint_invariants:
-    - maybeTerminalResolvesPromise
+    - basic_sources_sinks::maybeTerminalResolvesPromise
     quint_actions:
-    - maybeResolveSome
-    - maybeDownstreamCancel
-    - maybeAbruptStop
+    - basic_sources_sinks::maybeResolveSome
+    - basic_sources_sinks::maybeDownstreamCancel
+    - basic_sources_sinks::maybeAbruptStop
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
     - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
@@ -72,67 +70,92 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/MaybeSource.scala:30-95
   SCN-SBS-003:
     quint_runs:
-    - headAndTakeLastSinkTest
-    - headEmptyFailsTest
-    - takeLastAndNeverSinkTest
-    - neverSinkCompletesWithoutPullTest
+    - basic_sources_sinks::headAndTakeLastSinkTest
+    - basic_sources_sinks::headEmptyFailsTest
+    - basic_sources_sinks::takeLastAndNeverSinkTest
+    - basic_sources_sinks::neverSinkCompletesWithoutPullTest
     quint_invariants:
-    - headCancelsAfterFirst
-    - headEmptyFailsHeadOptionSucceeds
-    - takeLastNeverExceedsCap
-    - neverSinkNeverPulls
+    - basic_sources_sinks::headCancelsAfterFirst
+    - basic_sources_sinks::headEmptyFailsHeadOptionSucceeds
+    - basic_sources_sinks::takeLastNeverExceedsCap
+    - basic_sources_sinks::neverSinkNeverPulls
     quint_actions:
-    - headReceiveFirst
-    - headUpstreamCompleteEmpty
-    - takeLastReceive
-    - neverSinkUpstreamComplete
+    - basic_sources_sinks::headReceiveFirst
+    - basic_sources_sinks::headUpstreamCompleteEmpty
+    - basic_sources_sinks::takeLastReceive
+    - basic_sources_sinks::neverSinkUpstreamComplete
     mbt_replays: [mbt-replays/stream-basic-sources-sinks.json]
     rust_tests:
     - crates/fraktor-stream-kernel/tests/basic_sources_sinks_mbt_test.rs::basic_sources_replay
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:141-229
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:494-510
+  SCN-SBS-004:
+    quint_runs:
+    - graph_seq_sink::interleavedTest
+    - graph_seq_sink::emptyTest
+    quint_invariants:
+    - graph_seq_sink::demandTracksPrefix
+    - graph_seq_sink::independentOutcomes
+    quint_actions:
+    - graph_seq_sink::pushOriginal
+    - graph_seq_sink::pushClone
+    - graph_seq_sink::finishOriginal
+    - graph_seq_sink::failClone
+    - graph_seq_sink::drain
+    mbt_replays:
+    - mbt-replays/stream-graph-seq-sink.json
+    - mbt-replays/stream-graph-seq-sink-negative.json
+    rust_tests:
+    - crates/fraktor-stream-testkit/tests/graph_seq_sink_mbt_test.rs::replay_graph_seq_sink
+    - crates/fraktor-stream-testkit/tests/graph_seq_sink_mbt_test.rs::reject_graph_seq_sink_mutants
+    pekko_sources:
+    - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala:29-42
 negative_control_runs:
-  bugSingleEmitsTwiceTest:
+  graph_seq_sink::bugLostFailureTest:
+    ears_ids: [EARS-SBS-007]
+    breaks: [graph_seq_sink::independentOutcomes]
+    mbt_replays: [mbt-replays/stream-graph-seq-sink-negative.json]
+  basic_sources_sinks::bugSingleEmitsTwiceTest:
     ears_ids:
     - EARS-SBS-001
     breaks:
-    - singleEmitsAtMostOne
+    - basic_sources_sinks::singleEmitsAtMostOne
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  bugMaybeCancelLeavesPromisePendingTest:
+  basic_sources_sinks::bugMaybeCancelLeavesPromisePendingTest:
     ears_ids:
     - EARS-SBS-002
     breaks:
-    - maybeTerminalResolvesPromise
+    - basic_sources_sinks::maybeTerminalResolvesPromise
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  bugIteratorOverEmitsTest:
+  basic_sources_sinks::bugIteratorOverEmitsTest:
     ears_ids:
     - EARS-SBS-003
     breaks:
-    - iteratorBoundedBySource
+    - basic_sources_sinks::iteratorBoundedBySource
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  bugHeadCompletesOnEmptyTest:
+  basic_sources_sinks::bugHeadCompletesOnEmptyTest:
     ears_ids:
     - EARS-SBS-004
     breaks:
-    - headEmptyFailsHeadOptionSucceeds
+    - basic_sources_sinks::headEmptyFailsHeadOptionSucceeds
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  bugTakeLastExceedsCapTest:
+  basic_sources_sinks::bugTakeLastExceedsCapTest:
     ears_ids:
     - EARS-SBS-005
     breaks:
-    - takeLastNeverExceedsCap
+    - basic_sources_sinks::takeLastNeverExceedsCap
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
-  bugNeverSinkPullsUpstreamTest:
+  basic_sources_sinks::bugNeverSinkPullsUpstreamTest:
     ears_ids:
     - EARS-SBS-006
     breaks:
-    - neverSinkNeverPulls
+    - basic_sources_sinks::neverSinkNeverPulls
     mbt_excluded_reason: 壊れたモード。Stage 4A では quint test と Apalache ミュータントが不変条件破綻を検証し、Stage
       4B〜4F（#1889）で Rust 負の対照へ接続する
 source_cases:
@@ -735,12 +758,12 @@ source_cases:
   - GAP-SBS-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
   case: return a Seq[T] from a Source
-  gaps:
-  - GAP-SBS-004
+  scenarios:
+  - SCN-SBS-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
   case: return an empty Seq[T] from an empty Source
-  gaps:
-  - GAP-SBS-004
+  scenarios:
+  - SCN-SBS-004
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/SeqSinkSpec.scala
   case: fail the future on abrupt termination
   gaps:

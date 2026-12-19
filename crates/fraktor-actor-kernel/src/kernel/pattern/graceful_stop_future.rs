@@ -17,6 +17,9 @@
 //! The future that `graceful_stop` completes.
 
 use core::fmt;
+use core::future::Future;
+use core::pin::Pin;
+use core::task::{Context, Poll};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
@@ -25,13 +28,18 @@ use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFailure, AskHandle};
 
 /// Whether the target of a `graceful_stop` stopped, readable from the thread
-/// that waits for it.
+/// that waits for it or from the task that `.await`s it.
 ///
 /// Mirrors the `Future[Boolean]` of `org.apache.pekko.pattern.gracefulStop`:
 /// it completes with `true` once the target's `Terminated` arrives, with
 /// `false` when anything else reaches the temporary watcher, and with
 /// [`AskError::AskTimedOut`], which carries Pekko's `AskTimeoutException`, when the target
 /// does not stop within the timeout.
+///
+/// Awaiting it wakes the task once the stop settles, with no thread blocked
+/// for it, as awaiting an [`AskFuture`](crate::kernel::pattern::AskFuture)
+/// does. Awaiting drives no actor system, and dropping the future does not
+/// cancel the stop.
 pub struct GracefulStopFuture {
   handle: AskHandle,
   target: ActorRef,
@@ -93,6 +101,20 @@ pub(crate) fn stopped(target: &ActorRef, outcome: Result<Message, AskFailure>) -
     | Err(AskFailure::AskTimedOut(cause)) => Err(AskError::AskTimedOut(cause)),
     | Err(AskFailure::WaitTimedOut) => Err(AskError::WaitTimedOut),
     | Err(AskFailure::Failed(cause)) => Err(AskError::Failed(cause)),
+  }
+}
+
+impl Future for GracefulStopFuture {
+  type Output = Result<bool, AskError>;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    self.handle.poll_result(cx.waker()).map(|settled| stopped(&self.target, settled))
+  }
+}
+
+impl Drop for GracefulStopFuture {
+  fn drop(&mut self) {
+    self.handle.release_awaiter();
   }
 }
 

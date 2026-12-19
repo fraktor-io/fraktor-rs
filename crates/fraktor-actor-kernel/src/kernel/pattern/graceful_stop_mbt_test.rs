@@ -30,11 +30,25 @@
 //! nobody reading the stop. The state is read after the system has handled
 //! each step, the logs and the armed deadline before the result, because
 //! reading an expired stop expires it.
+//!
+//! Each run is replayed twice: once reading the stop through its blocking
+//! wait, and once through `.await` (#1742), where a task polls the stop with
+//! a counting waker at the end of each step and reads its result only from
+//! that poll. That poll is the look at the stop, so in this replay it comes
+//! before the armed deadline is read; no run moves the clock past the
+//! deadline without running the timer's decisions in the same step. The
+//! awaiting task must be woken exactly once when a stop it found pending
+//! settles, and dropping the stop must let go of its waker.
 
 use alloc::format;
 use alloc::string::{String, ToString};
+use alloc::task::Wake;
 use alloc::vec::Vec;
+use core::future::Future;
+use core::pin::Pin;
+use core::task::{Context, Poll, Waker};
 use core::time::Duration;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use quint_connect::{
   runner::{run_test, Config as TestRunner, TestConfig},
@@ -109,6 +123,35 @@ impl Actor for Target {
   }
 }
 
+/// How the replay reads the stop's result.
+#[derive(Clone, Copy, Debug)]
+enum Read {
+  /// Through `try_await_result`, on the replaying thread.
+  Wait,
+  /// Through `Future::poll`, as a task that `.await`s the stop.
+  Await,
+}
+
+/// The waker of the task that awaits the stop, which counts its wakes.
+#[derive(Default)]
+struct CountingWake(AtomicUsize);
+
+impl CountingWake {
+  fn wakes(&self) -> usize {
+    self.0.load(Ordering::SeqCst)
+  }
+}
+
+impl Wake for CountingWake {
+  fn wake(self: Arc<Self>) {
+    self.wake_by_ref();
+  }
+
+  fn wake_by_ref(self: &Arc<Self>) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+  }
+}
+
 /// The death watch lines the system logged about the target.
 #[derive(Default)]
 struct WatchLog {
@@ -125,10 +168,16 @@ struct Fixture {
   dropped: bool,
   /// The `Terminated` of the temporary watcher that a watcher of it got.
   ref_ends: Arc<Mutex<usize>>,
+  read: Read,
+  wake: Arc<CountingWake>,
+  /// What the awaiting task's poll returned once the stop was ready.
+  awaited: Option<Result<bool, AskError>>,
+  /// Whether the awaiting task has found the stop pending.
+  polled_pending: bool,
 }
 
 impl Fixture {
-  fn new() -> Self {
+  fn new(read: Read) -> Self {
     retire_manual_decisions();
     sync_manual_clock_to_host();
     let setup = ActorSystemSetup::empty().and(DebugSettings::defaults().with_lifecycle(true));
@@ -154,7 +203,19 @@ impl Fixture {
     });
     assert!(system.event_stream().subscribe(Some(listener), EventClass::of::<Debug>()));
     system.run_until_idle();
-    Self { system, target, target_log, watch_log, stop: None, dropped: false, ref_ends: Arc::new(Mutex::new(0)) }
+    Self {
+      system,
+      target,
+      target_log,
+      watch_log,
+      stop: None,
+      dropped: false,
+      ref_ends: Arc::new(Mutex::new(0)),
+      read,
+      wake: Arc::new(CountingWake::default()),
+      awaited: None,
+      polled_pending: false,
+    }
   }
 
   fn start(&mut self) {
@@ -217,10 +278,54 @@ impl Fixture {
       | "DropFuture" => {
         drop(self.stop.take());
         self.dropped = true;
+        let kept = Arc::strong_count(&self.wake) - 1;
+        if kept != 0 {
+          return Err(
+            IllegalStateException::new(format!("DropFuture: the dropped stop still holds {kept} awaiting wakers"))
+              .into(),
+          );
+        }
       },
       | other => return Err(IllegalStateException::new(format!("unexpected graceful stop action {other}")).into()),
     }
     self.system.run_until_idle();
+    match self.read {
+      | Read::Wait => Ok(()),
+      | Read::Await => self.poll_stop(action),
+    }
+  }
+
+  /// Polls the stop as the task that awaits it, until it is ready.
+  fn poll_stop(&mut self, action: &str) -> MbtResult {
+    let Some(stop) = self.stop.as_mut() else {
+      return Ok(());
+    };
+    if self.awaited.is_some() {
+      return Ok(());
+    }
+    let waker = Waker::from(self.wake.clone());
+    let wakes = self.wake.wakes();
+    match Pin::new(stop).poll(&mut Context::from_waker(&waker)) {
+      | Poll::Ready(result) => {
+        if self.polled_pending && wakes != 1 {
+          return Err(
+            IllegalStateException::new(format!(
+              "{action}: the stop settled after a pending poll and woke its task {wakes} times, not once"
+            ))
+            .into(),
+          );
+        }
+        self.awaited = Some(result);
+      },
+      | Poll::Pending => {
+        if wakes != 0 {
+          return Err(
+            IllegalStateException::new(format!("{action}: the pending stop woke its task {wakes} times")).into(),
+          );
+        }
+        self.polled_pending = true;
+      },
+    }
     Ok(())
   }
 
@@ -234,16 +339,15 @@ impl Fixture {
       (log.watched.len(), log.unwatched)
     };
     let deadline_armed = armed_decisions() > 0;
-    let outcome = match (&self.stop, self.dropped) {
-      | (_, true) => Outcome::Unread,
-      | (None, false) => Outcome::Pending,
-      | (Some(stop), false) if !stop.is_completed() => Outcome::Pending,
-      | (Some(stop), false) => match stop.try_await_result(READ_LIMIT) {
-        | Ok(true) => Outcome::Stopped,
-        | Ok(false) => Outcome::NotStopped,
-        | Err(AskError::AskTimedOut(_)) => Outcome::TimedOut,
-        | Err(other) => return Err(IllegalStateException::new(format!("unexpected stop result {other:?}")).into()),
+    let outcome = match (&self.stop, self.dropped, self.read) {
+      | (_, true, _) => Outcome::Unread,
+      | (None, false, _) => Outcome::Pending,
+      | (Some(_), false, Read::Await) => match &self.awaited {
+        | None => Outcome::Pending,
+        | Some(result) => outcome_of(result)?,
       },
+      | (Some(stop), false, Read::Wait) if !stop.is_completed() => Outcome::Pending,
+      | (Some(stop), false, Read::Wait) => outcome_of(&stop.try_await_result(READ_LIMIT))?,
     };
     Ok(StopState {
       outcome,
@@ -254,6 +358,15 @@ impl Fixture {
       deadline_armed,
       ref_ends: *self.ref_ends.lock(),
     })
+  }
+}
+
+fn outcome_of(result: &Result<bool, AskError>) -> MbtResult<Outcome> {
+  match result {
+    | Ok(true) => Ok(Outcome::Stopped),
+    | Ok(false) => Ok(Outcome::NotStopped),
+    | Err(AskError::AskTimedOut(_)) => Ok(Outcome::TimedOut),
+    | Err(other) => Err(IllegalStateException::new(format!("unexpected stop result {other:?}")).into()),
   }
 }
 
@@ -279,8 +392,16 @@ struct StopState {
   ref_ends: usize,
 }
 
-#[derive(Default)]
-struct StopDriver(Option<Fixture>);
+struct StopDriver {
+  fixture: Option<Fixture>,
+  read: Read,
+}
+
+impl StopDriver {
+  const fn new(read: Read) -> Self {
+    Self { fixture: None, read }
+  }
+}
 
 impl Driver for StopDriver {
   type State = StopState;
@@ -291,16 +412,20 @@ impl Driver for StopDriver {
 
   fn step(&mut self, step: &Step) -> MbtResult {
     if step.action_taken == "Init" {
-      self.0 = Some(Fixture::new());
+      self.fixture = Some(Fixture::new(self.read));
       return Ok(());
     }
-    self.0.as_mut().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.step(&step.action_taken)
+    self
+      .fixture
+      .as_mut()
+      .ok_or_else(|| IllegalStateException::new("trace has not started".into()))?
+      .step(&step.action_taken)
   }
 }
 
 impl State<StopDriver> for StopState {
   fn from_driver(driver: &StopDriver) -> MbtResult<Self> {
-    driver.0.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.observe()
+    driver.fixture.as_ref().ok_or_else(|| IllegalStateException::new("trace has not started".into()))?.observe()
   }
 }
 
@@ -308,9 +433,9 @@ impl State<StopDriver> for StopState {
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_graceful_stop_follows_each_run_of_its_model() {
   let mut failures = Vec::new();
-  for run in RUNS {
+  for (read, run) in [Read::Wait, Read::Await].into_iter().flat_map(|read| RUNS.map(|run| (read, run))) {
     let config = TestRunner {
-      test_name: run.to_string(),
+      test_name: format!("{run} ({read:?})"),
       gen_config: TestConfig {
         spec: SPEC.to_string(),
         main: None,
@@ -319,8 +444,8 @@ fn a_graceful_stop_follows_each_run_of_its_model() {
         seed: SEED.to_string(),
       },
     };
-    if let Err(error) = run_test(StopDriver::default(), config) {
-      failures.push(format!("{run}: {error:#}"));
+    if let Err(error) = run_test(StopDriver::new(read), config) {
+      failures.push(format!("{run} ({read:?}): {error:#}"));
     }
   }
   assert!(failures.is_empty(), "the real graceful stop does not follow these runs:\n{}", failures.join("\n"));
@@ -328,7 +453,8 @@ fn a_graceful_stop_follows_each_run_of_its_model() {
 
 // Negative controls: each mutant breaks one rule of the model, and the real
 // graceful stop rejects the run it changes, at the step it changes and on
-// the field the rule decides.
+// the field the rule decides, whether the stop is read by a blocking wait or
+// by `.await`.
 #[test]
 #[ignore = "requires quint CLI on PATH; run via quint job"]
 fn a_graceful_stop_rejects_each_mutant_of_its_model() {
@@ -413,5 +539,7 @@ fn a_graceful_stop_rejects_each_mutant_of_its_model() {
       differs: ref_ends,
     },
   ];
-  assert_rejects_run_mutants(SPEC, SEED, &mutants, StopDriver::default);
+  for read in [Read::Wait, Read::Await] {
+    assert_rejects_run_mutants(SPEC, SEED, &mutants, || StopDriver::new(read));
+  }
 }

@@ -22,13 +22,14 @@ pub struct WorkerHandled {
   worker: String,
   text: String,
   broadcast: bool,
+  thread: String,
 }
 
 impl WorkerHandled {
   /// Creates a new handled-work observation.
   #[must_use]
-  pub const fn new(worker: String, text: String, broadcast: bool) -> Self {
-    Self { worker, text, broadcast }
+  pub const fn new(worker: String, text: String, broadcast: bool, thread: String) -> Self {
+    Self { worker, text, broadcast, thread }
   }
 
   /// Returns the actor path name of the routee that handled the command.
@@ -47,5 +48,11 @@ impl WorkerHandled {
   #[must_use]
   pub const fn is_broadcast(&self) -> bool {
     self.broadcast
+  }
+
+  /// Returns the name of the thread that ran the routee, which names its dispatcher.
+  #[must_use]
+  pub fn thread(&self) -> &str {
+    &self.thread
   }
 }

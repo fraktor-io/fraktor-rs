@@ -1,0 +1,3 @@
+{
+"emptyTest":[{"action":"init","original":{"completed":false,"elements":[],"pulls":1,"terminal":"open"},"cloned":{"completed":false,"elements":[],"pulls":1,"terminal":"open"}},{"action":"finishOriginal","original":{"completed":true,"elements":[],"pulls":1,"terminal":"success"},"cloned":{"completed":false,"elements":[],"pulls":1,"terminal":"open"}},{"action":"failClone","original":{"completed":true,"elements":[],"pulls":1,"terminal":"success"},"cloned":{"completed":true,"elements":[],"pulls":1,"terminal":"success"}},{"action":"drain","original":{"completed":true,"elements":[],"pulls":1,"terminal":"success"},"cloned":{"completed":true,"elements":[],"pulls":1,"terminal":"success"}}]
+}

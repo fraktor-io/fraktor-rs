@@ -26,6 +26,7 @@ module mailbox_queue_selection {
     | Fixed | NoFallback | SkipExplicitDispatcherCheck | RejectBalancingControl
     | IgnoreDefaultKind | IgnoreEmptyDispatcherStash | SkipDefaultStash
     | PreferDefaultMailboxStash | SkipBuiltinLookup | SkipBuiltinInheritance
+    | SkipDefaultDispatcherRequirement
 
   pure val unset = { mailbox: 0, stash: 0 }
   pure val defaultBoundedCapacity = 1000
@@ -92,7 +93,11 @@ module mailbox_queue_selection {
     val capacity = if (named and r.dispatcherCaps.mailbox > 0) r.dispatcherCaps.mailbox else r.defaultCaps.mailbox
     val chosen = if (r.mailbox != "") namedMailbox(r, r.mailbox, mode)
       else withCapacity(r.dispatcherKind, capacity)
-    val dispatcher = if (r.balancing and r.dispatcherNeed == "") "multiple-consumer" else r.dispatcherNeed
+    val skipDefaultRequirement = mode == SkipDefaultDispatcherRequirement
+      and r.dispatcher == "omitted" and r.mailbox == "" and r.actorNeed == ""
+    val dispatcher = if (skipDefaultRequirement) ""
+      else if (r.balancing and r.dispatcherNeed == "") "multiple-consumer"
+      else r.dispatcherNeed
     val canBalance = dispatcher == "multiple-consumer"
       or (mode != RejectBalancingControl and controlRequirements.contains(dispatcher))
     val actorMailbox = namedMailbox(r, boundMailbox(r.actorNeed, r.actorBinding), mode)
@@ -216,6 +221,7 @@ module mailbox_selection {
 
   action step = create(Fixed)
   action withoutFallback = create(NoFallback)
+  action withoutDefaultDispatcherRequirement = create(SkipDefaultDispatcherRequirement)
   action withoutDispatcherCheck = create(SkipExplicitDispatcherCheck)
   action withoutBalancingControl = create(RejectBalancingControl)
   action withoutDefaultKind = create(IgnoreDefaultKind)
@@ -234,6 +240,13 @@ module mailbox_selection {
     init.then(6.reps(_ => withoutFallback.expect(invariant)))
       .then(withoutFallback)
       .expect(not(invariant) and input.name == "fallback-incompatible" and observed == outcome(rejected, 0, 0))
+
+  run withoutDefaultDispatcherRequirementBreaksInvariantTest =
+    init.then(8.reps(_ => withoutDefaultDispatcherRequirement.expect(invariant)))
+      .then(withoutDefaultDispatcherRequirement)
+      .expect(
+        not(invariant) and input.name == "default-dispatcher-requirement" and observed == outcome(fifo, 0, 0)
+      )
 
   run withoutDispatcherCheckBreaksInvariantTest =
     init.then(11.reps(_ => withoutDispatcherCheck.expect(invariant)))

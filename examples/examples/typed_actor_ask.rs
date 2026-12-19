@@ -21,6 +21,9 @@
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`
 //! (`#actor-ask`).
 //!
+//! The actors and protocol live in `fraktor_examples::typed_actor_ask`, so this example and its
+//! tests run the same code.
+//!
 //! Run with `cargo run -p fraktor-examples --example typed_actor_ask`.
 
 use std::{
@@ -29,55 +32,11 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+use fraktor_examples::{
+  run_example,
+  typed_actor_ask::{dave, hal, AdaptedResponse},
 };
-use fraktor_examples::run_example;
 use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
-
-#[derive(Clone)]
-struct OpenPodBayDoors(ActorRef<HalResponse>);
-
-struct HalResponse(&'static str);
-
-#[derive(Debug)]
-struct AdaptedResponse {
-  request_id: Option<u32>,
-  message: &'static str,
-}
-
-fn hal() -> Behavior<OpenPodBayDoors> {
-  Behaviors::receive_message(|OpenPodBayDoors(reply_to)| {
-    reply_to.tell(HalResponse("The pod bay doors will stay closed."));
-    Behaviors::same()
-  })
-}
-
-fn dave(
-  hal: ActorRef<OpenPodBayDoors>,
-  timeout: Duration,
-  responses: ActorRef<AdaptedResponse>,
-) -> Behavior<AdaptedResponse> {
-  Behaviors::setup(move |ctx| {
-    ctx.ask(&hal, timeout, OpenPodBayDoors, |result| AdaptedResponse {
-      request_id: None,
-      message: result.map_or("Request failed", |HalResponse(message)| message),
-    });
-
-    let request_id = 1;
-    ctx.ask(&hal, timeout, OpenPodBayDoors, move |result| AdaptedResponse {
-      request_id: Some(request_id),
-      message: result.map_or("Request failed", |HalResponse(message)| message),
-    });
-
-    let responses = responses.clone();
-    Behaviors::receive_message(move |response| {
-      responses.tell(response);
-      Behaviors::same()
-    })
-  })
-}
 
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));

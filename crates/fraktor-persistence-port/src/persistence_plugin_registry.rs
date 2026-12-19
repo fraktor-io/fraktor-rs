@@ -17,9 +17,7 @@
 //! Type-safe registry contract for resolving persistence plugins by identifier.
 
 use crate::{
-  durable_state::DurableStateStorePort,
-  read_journal::ReadJournalPort,
-  registry::{ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId,
 };
 
@@ -55,11 +53,20 @@ pub trait PersistencePluginRegistry: Send + Sync + 'static {
   /// ```
   fn snapshot_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore>;
 
-  /// Returns the durable state store plugin registered under `plugin_id`, if any.
-  fn durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort>;
+  /// Lends the selected durable state store to its owner. Reads can share this borrow.
+  ///
+  /// ```compile_fail,E0499
+  /// use fraktor_persistence_port::{PersistencePluginId, PersistencePluginRegistry};
+  /// fn overlap(registry: &mut dyn PersistencePluginRegistry, id: &PersistencePluginId) {
+  ///   let delete = registry.durable_state_store(id).unwrap().delete_object_erased("orders", None);
+  ///   drop(registry.durable_state_store(id));
+  ///   drop(delete);
+  /// }
+  /// ```
+  fn durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore>;
 
   /// Returns the read journal plugin registered under `plugin_id`, if any.
-  fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ReadJournalPort>;
+  fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal>;
 
   /// Returns the default journal plugin identifier, if configured.
   fn default_journal_id(&self) -> Option<&PersistencePluginId> {

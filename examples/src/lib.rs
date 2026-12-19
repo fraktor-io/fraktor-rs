@@ -37,6 +37,12 @@ pub mod classic_pipe_to;
 pub mod classic_tail_chopping;
 pub mod no_std_minimal;
 #[cfg(feature = "std")]
+pub mod typed_actor_ask;
+#[cfg(feature = "std")]
+pub mod typed_actor_ask_with_status;
+#[cfg(feature = "std")]
+pub mod typed_adapted_response;
+#[cfg(feature = "std")]
 pub mod typed_aggregator;
 #[cfg(feature = "std")]
 pub mod typed_coordinated_shutdown;
@@ -47,7 +53,7 @@ pub mod typed_graceful_stop;
 #[cfg(feature = "std")]
 pub mod typed_iot_tutorial;
 #[cfg(feature = "std")]
-mod typed_logging;
+pub mod typed_logging;
 #[cfg(feature = "std")]
 pub mod typed_manual_time;
 #[cfg(feature = "std")]
@@ -81,9 +87,6 @@ pub mod typed_timer_buncher;
 
 #[cfg(feature = "std")]
 use std::io::{self, Write};
-
-#[cfg(feature = "std")]
-pub use typed_logging::logging_actor;
 
 /// Runs an example entry point against locked standard output without using `println!`.
 ///

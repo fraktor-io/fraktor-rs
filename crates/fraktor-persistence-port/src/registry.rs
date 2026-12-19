@@ -16,10 +16,14 @@
 
 //! Dynamic dispatch for plugins selected by identifier.
 
+mod erased_durable_state_store;
 mod erased_journal;
+mod erased_read_journal;
 mod erased_snapshot_store;
 mod registry_future;
 
+pub use erased_durable_state_store::ErasedDurableStateStore;
 pub use erased_journal::ErasedJournal;
+pub use erased_read_journal::ErasedReadJournal;
 pub use erased_snapshot_store::ErasedSnapshotStore;
 pub use registry_future::RegistryFuture;

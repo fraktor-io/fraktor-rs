@@ -15,6 +15,7 @@ Development in `fraktor-rs` follows [AGENTS.md](../../AGENTS.md). See the guides
 | [lean-aeneas.md](lean-aeneas.md) | Lean 4 / Aeneas scope, Quint-as-master theorem authoring, extraction and proof conventions, time budgets, and local resource protection |
 | [github-workflow.md](github-workflow.md) | Issue templates, labels & milestones, PR language & creation rules, review handling & thread resolution, CI/branch CI/API limits, merge queue & auto-merge, local checks & workspace hygiene |
 | [enforcement.md](enforcement.md) | Pre-PR verification scope, execution paths, and required tools |
+| [releasing.md](releasing.md) | Semantic Versioning, `vX.Y.Z` release tags on `main`, GitHub Release notes requirements (user-visible changes, upgrade impact, GHSA/CVE IDs), and tool-mirror pre-releases |
 
 ## Updating Developer Guides
 
