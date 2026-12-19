@@ -276,9 +276,9 @@ theorem cargo_mutants_fault_order (f : cargo_mutants.Findings) :
        else if f.timeout then some .Timeout
        else if f.missed then some .Missed
        else none) := by
-  obtain ⟨b, so, sf, sm, su, un, em, nm, to, mi⟩ := f
+  obtain ⟨b, so, sf, sm, su, un, em, nm, tmo, mi⟩ := f
   cases b <;> cases so <;> cases sf <;> cases sm <;> cases su <;> cases un <;> cases em <;> cases nm <;>
-    cases to <;> cases mi <;> rfl
+    cases tmo <;> cases mi <;> rfl
 
 /-- An accepted aggregate has both jobs succeeded, every clean precondition, and no missed or
 timed-out mutant. -/
@@ -317,8 +317,8 @@ theorem cargo_mutants_absorb_keeps (f : cargo_mutants.Findings) (v : cargo_mutan
       (f.shard_failed = true → g.shard_failed = true) ∧ (f.unaccounted = true → g.unaccounted = true) ∧
       (f.exit_mismatch = true → g.exit_mismatch = true) ∧ (f.no_mutants = false → g.no_mutants = false) ∧
       (f.timeout = true → g.timeout = true) ∧ (f.missed = true → g.missed = true) := by
-  obtain ⟨b, so, sf, sm, su, un, em, nm, to, mi⟩ := f
-  cases v <;> cases to <;> cases mi <;> simp [cargo_mutants.absorb] at h <;> subst h <;> simp
+  obtain ⟨b, so, sf, sm, su, un, em, nm, tmo, mi⟩ := f
+  cases v <;> cases tmo <;> cases mi <;> simp [cargo_mutants.absorb] at h <;> subst h <;> simp
 
 /-- A shard whose exit code cargo-mutants does not return after testing is a failed shard. -/
 theorem cargo_mutants_unfinished_failed (r : cargo_mutants.ShardRecord)
@@ -332,7 +332,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       ok (decide (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val)) := by
   have s1 := U64.checked_add_bv_spec t.caught t.missed
   unfold cargo_mutants.adds_up
-  simp only [lift, bind_tc_ok]
+  simp only [bind_tc_ok]
   cases h1 : U64.checked_add t.caught t.missed with
   | none =>
     rw [h1] at s1
@@ -343,6 +343,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
   | some a =>
     rw [h1] at s1
     obtain ⟨_, ha, _⟩ := s1
+    simp only
     have s2 := U64.checked_add_bv_spec a t.timeout
     cases h2 : U64.checked_add a t.timeout with
     | none =>
@@ -354,6 +355,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
     | some b =>
       rw [h2] at s2
       obtain ⟨_, hb, _⟩ := s2
+      simp only
       have s3 := U64.checked_add_bv_spec b t.unviable
       cases h3 : U64.checked_add b t.unviable with
       | none =>
@@ -365,6 +367,7 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       | some c =>
         rw [h3] at s3
         obtain ⟨_, hc, _⟩ := s3
+        simp only
         have same : c = t.total ↔ c.val = t.total.val :=
           ⟨fun h => h ▸ rfl, fun h => UScalar.eq_of_val_eq h⟩
         simp only [same, hc, hb, ha]
@@ -380,12 +383,12 @@ theorem cargo_mutants_expected_exit (t : cargo_mutants.Tally) :
 mutants and sum to the total, its exit code is the one cargo-mutants returns for them, and the
 verdict reports exactly its timeouts and missed mutants. So a short shard cannot offset a long one,
 and an exit code that disagrees with the counts is never read as tested. -/
-theorem cargo_mutants_tested_shard (r : cargo_mutants.ShardRecord) (to mi : Bool)
-    (h : cargo_mutants.shard_verdict r = ok (.Tested to mi)) :
+theorem cargo_mutants_tested_shard (r : cargo_mutants.ShardRecord) (tmo mi : Bool)
+    (h : cargo_mutants.shard_verdict r = ok (.Tested tmo mi)) :
     ∃ t, r.tally = some t ∧ t.entries = r.listed ∧ t.total = r.listed ∧
       t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val ∧
       r.exit = (if t.timeout > 0#u64 then 3#u32 else if t.missed > 0#u64 then 2#u32 else 0#u32) ∧
-      t.total ≠ 0#u64 ∧ to = decide (t.timeout > 0#u64) ∧ mi = decide (t.missed > 0#u64) := by
+      t.total ≠ 0#u64 ∧ tmo = decide (t.timeout > 0#u64) ∧ mi = decide (t.missed > 0#u64) := by
   unfold cargo_mutants.shard_verdict cargo_mutants.finished at h
   cases ht : r.tally with
   | none =>
