@@ -206,6 +206,8 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
+  let gates = "scripts/check_fast_gates.sh";
+  fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
   let baseline = run();

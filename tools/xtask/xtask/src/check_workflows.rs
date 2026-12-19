@@ -15,7 +15,7 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed,
+  accepts_workflow, action_allowed, runs_both_modes, GateCall, Interpreter, Layers,
   contract::{
     pinned_files, DRAFT_READINESS, DRAFT_ROUTES, QUINT_IF, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
     QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
@@ -245,7 +245,44 @@ fn app_token(name: &str, doc: &Value) -> Check {
   Ok(())
 }
 
+/// Reads one fast-gates line that names the MBT gate. A call is the task `queue_task "mbt"`
+/// labelled with the gate's command line, under `uv run python3` or the `python3` fallback, with no
+/// flag, `--io-adaptor` or `--trace-rules`; any other text is `Layers::Other`.
+fn gate_call(line: &str) -> GateCall {
+  let interpreter = if line.contains("uv run ") { Interpreter::Uv } else { Interpreter::Python3 };
+  let command = match interpreter {
+    | Interpreter::Uv => "uv run python3 scripts/check_mbt_gate.py",
+    | Interpreter::Python3 => "python3 scripts/check_mbt_gate.py",
+  };
+  let layers = [("", Layers::Every), (" --io-adaptor", Layers::IoAdaptor), (" --trace-rules", Layers::TraceRules)]
+    .into_iter()
+    .find(|(flag, _)| line == format!(r#"queue_task "mbt" "scripts/check_mbt_gate.py{flag}" {command}{flag}"#))
+    .map_or(Layers::Other, |(_, layers)| layers);
+  GateCall { interpreter, layers }
+}
+
+// The default mode checks every layer; `--io-adaptor` keeps the io-adaptor rules the default mode
+// does not run until the gate's port to xtask (#1225, #1226).
+fn mbt_gate_modes() -> Check {
+  let script =
+    fs::read_to_string("scripts/check_fast_gates.sh").map_err(|e| format!("scripts/check_fast_gates.sh: {e}"))?;
+  let lines: Vec<_> =
+    script.lines().map(str::trim).filter(|l| !l.starts_with('#') && l.contains("scripts/check_mbt_gate.py")).collect();
+  let calls: Vec<_> = lines.iter().map(|line| gate_call(line)).collect();
+  if !runs_both_modes(&calls) {
+    return Err(
+      format!(
+        "check_fast_gates.sh must run the MBT gate on every layer and with --io-adaptor, under uv and under python3, \
+         found {lines:?}"
+      )
+      .into(),
+    );
+  }
+  Ok(())
+}
+
 fn validate(needs: Option<Value>) -> Check {
+  mbt_gate_modes()?;
   let ci: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/ci.yml")?)?;
   let caller: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-pr-ci.yml")?)?;
   let jobs = ci["jobs"].as_object().ok_or("missing jobs")?;
