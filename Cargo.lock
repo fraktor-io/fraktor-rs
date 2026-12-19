@@ -403,6 +403,8 @@ dependencies = [
  "fraktor-stream-port",
  "fraktor-stream-testkit",
  "miniz_oxide",
+ "serde",
+ "serde_json",
  "zstd",
 ]
 

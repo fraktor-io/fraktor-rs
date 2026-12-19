@@ -2461,7 +2461,8 @@
       "tools/lean/StreamDomain/Proofs.lean#read_request_valid_iff"
     ],
     "mbt": [
-      "stream-io-stream-converters-input"
+      "stream-io-stream-converters-input",
+      "stream-io-stream-converters-public-input"
     ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkOnPush",

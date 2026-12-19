@@ -45,8 +45,10 @@ scenarios:
     - readerSeeMarker
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input.json
+    - mbt-replays/stream-io-stream-converters-public-input.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::read_bytes_correctly_if_requested_by_input_stream_not_in_chunk_size
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::block_read_until_get_requested_number_of_bytes_from_upstream
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::successfully_read_several_chunks_at_once
@@ -81,8 +83,10 @@ scenarios:
     - readerPartialRead
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input.json
+    - mbt-replays/stream-io-stream-converters-public-input.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_error_when_reactive_stream_is_closed
     - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_from_inputstream_read_if_terminated_abruptly
     pekko_sources:
@@ -156,8 +160,10 @@ negative_control_runs:
     - ackOnlyAfterChunkConsumed
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input-negative.json
+    - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugAbruptStopWithoutMarkerTest:
     ears_ids:
     - EARS-SSC-003
@@ -187,8 +193,10 @@ negative_control_runs:
     - ackOnlyAfterChunkConsumed
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input-negative.json
+    - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugFinishChunkWithoutAckTest:
     ears_ids:
     - EARS-SSC-002
@@ -196,8 +204,10 @@ negative_control_runs:
     - ackOnlyAfterChunkConsumed
     mbt_replays:
     - mbt-replays/stream-io-stream-converters-input-negative.json
+    - mbt-replays/stream-io-stream-converters-public-input-negative.json
     rust_tests:
     - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugEmitStrandsBlockedWriterTest:
     ears_ids:
     - EARS-SSC-005
@@ -441,5 +451,4 @@ gaps:
 - id: GAP-SSC-003
   kind: cross-issue-dependency
   issue: '#1209'
-  note: asOutputStream（OutputStreamSourceStage）の段と Spec は #1209 の後続の切片で移植する。asInputStream（InputStreamSinkStage）は #1209
-    の最初の切片で移植済み
+  note: asInputStream は移植済み。asOutputStream（OutputStreamSourceStage）の段と Spec は後続の変更で移植する。
