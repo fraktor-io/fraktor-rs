@@ -1079,9 +1079,9 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    # A first measured run sets a tighter bound (#221). On the loaded Mac the #751 replay took 4 to
-    # 5 minutes for both LTO settings (#1718).
-    timeout-minutes: 30
+    # A first measured run sets a tighter bound (#221). On ubuntu-latest the job took 5 minutes 11
+    # seconds, the #751 replay 2 minutes 53 of them for both LTO settings (#1718).
+    timeout-minutes: 15
     permissions:
       contents: read
     steps:

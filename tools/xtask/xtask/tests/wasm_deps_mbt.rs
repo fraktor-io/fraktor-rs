@@ -8,7 +8,7 @@ use std::{
 
 use serde_json::{json, Value};
 use tempfile::tempdir;
-use wasm_deps_domain::{listed, outcome, File, Outcome};
+use wasm_deps_domain::{first, for_target, listed, outcome, rlib, Outcome};
 
 // The CI workflow replay package and xtask both run this test.
 fn cli() -> &'static Path {
@@ -32,14 +32,21 @@ fn run_cli(root: &Path, args: &[&str]) -> Output {
   Command::new(cli()).arg("wasm").args(args).current_dir(root).output().unwrap()
 }
 
-/// A change to the build output the CLI reads, never to the trace.
+/// A change to the build output the CLI reads, or a decision put back the way it was before the
+/// fix, never a change to the trace.
 #[derive(Clone, Copy, PartialEq)]
 enum Mutant {
   None,
-  /// The rlib sits in the host's `<target-dir>/debug/` where the trace has it built for the target.
+  /// The first file's directory is the host's `<target-dir>/debug/` where the trace has the target.
   HostRlib,
-  /// The file is an `.rmeta` where the trace has an `.rlib`.
+  /// The first file is an `.rmeta` where the trace has an `.rlib`.
   Rmeta,
+  /// The decision lists every directory, duplicates included, as if `first` were gone.
+  KeepDuplicates,
+  /// The decision takes a name that only contains `.rlib`, as `contains` would.
+  RlibAnywhere,
+  /// The decision takes a path that only contains the target, not as a whole component.
+  TargetSubstring,
 }
 
 #[derive(Debug, PartialEq)]
@@ -53,39 +60,75 @@ struct Divergence {
 
 const TARGET: &str = "wasm32-unknown-unknown";
 
-fn facts(state: &Value) -> File {
-  let flag = |name: &str| state["current"][name].as_bool().unwrap();
-  File {
-    compiler_artifact: flag("compilerArtifact"),
-    rlib:              flag("rlib"),
-    for_target:        flag("forTarget"),
-  }
+/// The path of a trace directory, with `T` standing for the target.
+fn dir_path(dir: &Value) -> String {
+  let components: Vec<String> =
+    dir.as_array().unwrap().iter().map(|c| c.as_str().unwrap().replace('T', TARGET)).collect();
+  format!("/{}", components.join("/"))
 }
 
-/// Writes a build output of one line naming one file with the facts of a trace state, runs `deps`,
-/// and returns `listed` when the CLI listed the file's directory and exited 0, `no-rlib` when it
-/// listed nothing and exited 1.
-fn observe(file: File, mutant: Mutant, root: &Path) -> String {
-  let for_target = file.for_target && mutant != Mutant::HostRlib;
-  let rlib = file.rlib && mutant != Mutant::Rmeta;
-  let dir = if for_target {
-    format!("/r/target/{TARGET}/debug/build/spin/aa/out")
-  } else {
-    "/r/target/debug/build/spin/aa/out".to_string()
+/// The files of a trace state as `(compiler artifact, path)`, with the mutant's change to the
+/// input.
+fn files(state: &Value, mutant: Mutant) -> Vec<(bool, String)> {
+  let rows = state["current"].as_array().unwrap();
+  rows
+    .iter()
+    .enumerate()
+    .map(|(i, f)| {
+      let mut dir = dir_path(&f["dir"]);
+      let mut ext = f["ext"].as_str().unwrap().to_string();
+      if i == 0 && mutant == Mutant::HostRlib {
+        dir = dir.replace(&format!("/{TARGET}/"), "/");
+      }
+      if i == 0 && mutant == Mutant::Rmeta && ext == "rlib" {
+        ext = "rmeta".to_string();
+      }
+      (f["artifact"].as_bool().unwrap(), format!("{dir}/lib{i}.{ext}"))
+    })
+    .collect()
+}
+
+/// The directories the trace state prints, in order.
+fn expected(state: &Value) -> Vec<String> {
+  let mut dirs: Vec<String> = state["dirs"]["#set"].as_array().unwrap().iter().map(dir_path).collect();
+  dirs.sort();
+  dirs
+}
+
+/// The directories the domain prints for the files, in order, with the mutant's decision.
+fn domain(files: &[(bool, String)], mutant: Mutant) -> Vec<String> {
+  let target = TARGET.as_bytes();
+  let take = |artifact: bool, path: &str| match mutant {
+    | Mutant::RlibAnywhere => artifact && path.contains(".rlib") && for_target(path.as_bytes(), target),
+    | Mutant::TargetSubstring => artifact && rlib(path.as_bytes()) && path.contains(TARGET),
+    | _ => listed(artifact, path.as_bytes(), target),
   };
-  let name = if rlib { "libspin-aa.rlib" } else { "libspin-aa.rmeta" };
-  let reason = if file.compiler_artifact { "compiler-artifact" } else { "build-script-executed" };
-  let row = json!({"reason": reason, "filenames": [format!("{dir}/{name}")]});
-  fs::write(root.join("artifacts.jsonl"), format!("{row}\n")).unwrap();
+  let dirs: Vec<Vec<u8>> = files
+    .iter()
+    .filter(|(artifact, path)| take(*artifact, path))
+    .map(|(_, path)| Path::new(path).parent().unwrap().display().to_string().into_bytes())
+    .collect();
+  let mut printed: Vec<String> = (0..dirs.len())
+    .filter(|&i| mutant == Mutant::KeepDuplicates || first(&dirs, i))
+    .map(|i| String::from_utf8(dirs[i].clone()).unwrap())
+    .collect();
+  printed.sort();
+  printed
+}
+
+/// Writes the files as a build output, runs `deps`, and returns what it printed with its exit.
+fn observe(files: &[(bool, String)], root: &Path) -> (Vec<String>, Option<i32>, String) {
+  let text: String = files
+    .iter()
+    .map(|(artifact, path)| {
+      let reason = if *artifact { "compiler-artifact" } else { "build-script-executed" };
+      format!("{}\n", json!({"reason": reason, "filenames": [path]}))
+    })
+    .collect();
+  fs::write(root.join("artifacts.jsonl"), text).unwrap();
   let output = run_cli(root, &["deps", "artifacts.jsonl", TARGET]);
-  let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
-  match output.status.code() {
-    | Some(0) if stdout == format!("{dir}\n") => "listed".to_string(),
-    | Some(1) if stdout.is_empty() && stderr.trim() == format!("artifacts.jsonl: no rlib built for {TARGET}") => {
-      "no-rlib".to_string()
-    },
-    | code => format!("exit {code:?}: {stdout}{stderr}"),
-  }
+  let printed = String::from_utf8_lossy(&output.stdout).lines().map(str::to_string).collect();
+  (printed, output.status.code(), String::from_utf8_lossy(&output.stderr).trim().to_string())
 }
 
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
@@ -94,19 +137,29 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
   assert_eq!(states.len(), 9);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
-    let expected = state["result"].as_str().unwrap();
-    let domain = match outcome(listed(facts(state))) {
-      | Outcome::Listed => "listed",
-      | Outcome::NoRlib => "no-rlib",
-    };
-    if domain != expected {
-      let (expected, actual) = (expected.to_string(), domain.to_string());
-      return Err(Divergence { step, action, field: "domain", expected, actual });
+    let files = files(state, mutant);
+    let want = expected(state);
+    let decided = domain(&files, mutant);
+    if decided != want {
+      return Err(Divergence { step, action, field: "domain", expected: want.join(","), actual: decided.join(",") });
+    }
+    let result = state["result"].as_str().unwrap();
+    let passes = outcome(!decided.is_empty()) == Outcome::Listed;
+    if passes != (result == "listed") {
+      return Err(Divergence {
+        step,
+        action,
+        field: "outcome",
+        expected: result.to_string(),
+        actual: passes.to_string(),
+      });
     }
     let root = tempdir().unwrap();
-    let actual = observe(facts(state), mutant, root.path());
-    if actual != expected {
-      return Err(Divergence { step, action, field: "result", expected: expected.to_string(), actual });
+    let (printed, code, stderr) = observe(&files, root.path());
+    let exit = if result == "listed" { Some(0) } else { Some(1) };
+    if printed != want || code != exit {
+      let actual = format!("{} (exit {code:?}: {stderr})", printed.join(","));
+      return Err(Divergence { step, action, field: "result", expected: want.join(","), actual });
     }
   }
   Ok(())
@@ -117,14 +170,17 @@ fn replays_wasm_deps_trace() {
   assert_eq!(replay(Mutant::None), Ok(()));
 }
 
+const SPIN: &str = "/r/target/wasm32-unknown-unknown/debug/build/spin/out";
+const PORT: &str = "/r/target/wasm32-unknown-unknown/debug/build/port/out";
+
 #[test]
 fn host_rlib_diverges() {
   let divergence = Divergence {
     step:     0,
     action:   "init",
-    field:    "result",
-    expected: "listed".to_string(),
-    actual:   "no-rlib".to_string(),
+    field:    "domain",
+    expected: format!("{PORT},{SPIN}"),
+    actual:   PORT.to_string(),
   };
   assert_eq!(replay(Mutant::HostRlib), Err(divergence));
 }
@@ -134,11 +190,47 @@ fn rmeta_diverges() {
   let divergence = Divergence {
     step:     0,
     action:   "init",
-    field:    "result",
-    expected: "listed".to_string(),
-    actual:   "no-rlib".to_string(),
+    field:    "domain",
+    expected: format!("{PORT},{SPIN}"),
+    actual:   PORT.to_string(),
   };
   assert_eq!(replay(Mutant::Rmeta), Err(divergence));
+}
+
+#[test]
+fn keep_duplicates_diverges() {
+  let divergence = Divergence {
+    step:     1,
+    action:   "step",
+    field:    "domain",
+    expected: SPIN.to_string(),
+    actual:   format!("{SPIN},{SPIN}"),
+  };
+  assert_eq!(replay(Mutant::KeepDuplicates), Err(divergence));
+}
+
+#[test]
+fn rlib_anywhere_diverges() {
+  let divergence = Divergence {
+    step:     2,
+    action:   "step",
+    field:    "domain",
+    expected: String::new(),
+    actual:   SPIN.to_string(),
+  };
+  assert_eq!(replay(Mutant::RlibAnywhere), Err(divergence));
+}
+
+#[test]
+fn target_substring_diverges() {
+  let divergence = Divergence {
+    step:     2,
+    action:   "step",
+    field:    "domain",
+    expected: String::new(),
+    actual:   "/r/target/wasm32-unknown-unknown-extra/debug/build/spin/out".to_string(),
+  };
+  assert_eq!(replay(Mutant::TargetSubstring), Err(divergence));
 }
 
 /// `deps` lists each directory of the rlibs built for the target once and in order, whatever order
