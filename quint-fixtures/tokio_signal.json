@@ -1,0 +1,25 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal.qnt",
+  "out": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_traces.json",
+  "fields": ["blocked", "pending", "trues", "falses"],
+  "projection": {"bigint": "integer"},
+  "runs": ["notifyBeforeWaitConsumesOnceTest", "notifyWhileBlockedWakesWaiterTest", "twoBlockedWaitsConsumeOneNotifyTest", "cancelPendingWaitKeepsNotifyTest", "notifyThenTwoWaitsTest"],
+  "mutants": [
+    {
+      "name": "double_consume",
+      "runs": ["notifyThenTwoWaitsTest"],
+      "edits": [
+        {"before": "raised' = false,\n      blocked' = blocked,", "after": "raised' = true,\n      blocked' = blocked,"}
+      ],
+      "violates": ["noLostNotify", "beginWait"]
+    },
+    {
+      "name": "consume_on_cancel",
+      "runs": ["cancelPendingWaitKeepsNotifyTest"],
+      "edits": [
+        {"before": "    pending,\n    raised' = raised,", "after": "    pending,\n    raised' = false,"}
+      ],
+      "violates": ["noLostNotify", "cancel"]
+    }
+  ]
+}
