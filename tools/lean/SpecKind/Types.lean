@@ -72,6 +72,14 @@ inductive verdict.Verdict where
 | KindUndeclared : verdict.Verdict
 | KindUnderstated : verdict.Verdict
 
+/-- [spec_kind_domain::mode::Mode]
+    Source: 'spec-kind-domain/src/mode.rs', lines 4:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mode.Mode where
+| Check : mode.Mode
+| Warn : mode.Mode
+
 /-- [spec_kind_domain::remedy::Remedy]
     Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-13:1
     Visibility: public -/

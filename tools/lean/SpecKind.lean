@@ -13,6 +13,7 @@ extraction of `tools/xtask/spec-kind-domain`.
 | `library_crate_public` | `surface` over `LIBRARIES` |
 | `replay_surface_spec`, `one_internal_item_denies_interface` | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | `everySpecDeclared` |
+| `run_passes_spec` | `passesIffClean` (`Check` mode only) |
 | `hint_total` | every code `found` reports has one `fix:` line |
 -/
 open Aeneas Aeneas.Std Result
@@ -114,6 +115,12 @@ theorem one_internal_item_denies_interface (items : Slice surface.Surface)
 theorem undeclared_rejected (d : declared.Declared) :
     header_verdict d = ok .Allowed ↔ d ≠ .Undeclared := by
   cases d <;> simp [header_verdict]
+
+/-- In `Check` mode a run passes exactly when it has no finding; in `Warn` mode it passes whatever
+it found. An input the command cannot read never reaches this decision. -/
+theorem run_passes_spec (clean : Bool) :
+    run_passes .Check clean = ok clean ∧ run_passes .Warn clean = ok true := by
+  simp [run_passes]
 
 /-- `Allowed` has no hint and every rejection has one. -/
 theorem hint_total (v : verdict.Verdict) :

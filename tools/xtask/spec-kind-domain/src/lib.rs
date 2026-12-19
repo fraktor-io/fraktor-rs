@@ -16,6 +16,8 @@ mod verdict;
 pub use verdict::Verdict;
 mod remedy;
 pub use remedy::Remedy;
+mod mode;
+pub use mode::Mode;
 
 /// A library crate under `crates/` is public API; a tool or the examples is not.
 pub fn package_surface(class: Package) -> Surface {
@@ -58,6 +60,14 @@ pub fn header_verdict(file: Declared) -> Verdict {
   match file {
     | Declared::Kind(_) => Verdict::Allowed,
     | Declared::Undeclared => Verdict::KindUndeclared,
+  }
+}
+
+/// Whether a run that read every input passes: with no finding, or in `Warn` mode.
+pub fn run_passes(mode: Mode, clean: bool) -> bool {
+  match mode {
+    | Mode::Check => clean,
+    | Mode::Warn => true,
   }
 }
 
