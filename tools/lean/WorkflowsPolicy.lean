@@ -465,7 +465,7 @@ theorem cargo_mutants_largest_shard_total (m s : Std.U64) : ∃ l, cargo_mutants
   | some w =>
     cases hm : U64.checked_mul w s with
     | none => simp [lift, hd, hm]
-    | some c => by_cases hlt : c < m <;> simp [lift, hd, hm, hlt]
+    | some c => by_cases hlt : c.val < m.val <;> simp [lift, hd, hm, hlt]
 
 /-- A run that selects no mutant never starts the shards. -/
 theorem cargo_mutants_budget_no_mutants (e s : Std.U64) :
