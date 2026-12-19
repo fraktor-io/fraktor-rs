@@ -614,6 +614,14 @@ pub fn diagnose(check: KeyCheck, source: KeySource, error: ApiError) -> Diagnosi
   }
 }
 
+/// A failure comment names a documented error and its diagnosis when the session identified one.
+pub fn failure_observation(error: ApiError, check: KeyCheck, source: KeySource) -> (ApiError, Option<Diagnosis>) {
+  match error {
+    | ApiError::Absent | ApiError::Unrecognized | ApiError::Unknown => (ApiError::Unknown, None),
+    | _ => (error, Some(diagnose(check, source, error))),
+  }
+}
+
 impl Diagnosis {
   pub const fn code(self) -> &'static str {
     match self {

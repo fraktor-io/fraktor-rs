@@ -159,11 +159,12 @@ fn next(tried: u8) -> Value {
 fn review(actual: &Value) -> Value {
   let with = &actual["steps"][4]["with"];
   let summary = "${{ steps.next1.outputs.report == 'reviewed' && steps.attempt1.outputs.structured_output || steps.next2.outputs.report == 'reviewed' && steps.attempt2.outputs.structured_output || steps.next3.outputs.report == 'reviewed' && steps.attempt3.outputs.structured_output }}";
+  let failure = "${{ steps.next3.outputs.report == 'failed' && steps.next3.outputs.failure || steps.next2.outputs.report == 'failed' && steps.next2.outputs.failure || steps.next1.outputs.report == 'failed' && steps.next1.outputs.failure }}";
   json!({
     "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 45,
     "permissions": {"contents": "read", "pull-requests": "read"},
     "concurrency": {"group": format!("claude-review-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
-    "outputs": {"summary": summary, "report": "${{ steps.next3.outputs.report || steps.next2.outputs.report || steps.next1.outputs.report }}"},
+    "outputs": {"summary": summary, "failure": failure, "report": "${{ steps.next3.outputs.report || steps.next2.outputs.report || steps.next1.outputs.report }}"},
     "steps": [
       step(3, json!({"id": "checkout", "if": RUN,
         "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
@@ -201,7 +202,8 @@ fn post() -> Value {
         "env": {"DIGEST": "${{ needs.gate.outputs.digest }}"}})),
       step(2, json!({"if": format!("{RUN} && steps.verify.outcome == 'success'"), "run": "./xtask claude-review post",
         "env": {"GH_TOKEN": TOKEN, "PR_NUMBER": "${{ needs.gate.outputs.number }}", "SHA": SHA,
-          "REPORT": "${{ needs.review.outputs.report }}", "SUMMARY": "${{ needs.review.outputs.summary }}"}})),
+          "REPORT": "${{ needs.review.outputs.report }}", "FAILURE": "${{ needs.review.outputs.failure }}",
+          "SUMMARY": "${{ needs.review.outputs.summary }}"}})),
     ],
   })
 }

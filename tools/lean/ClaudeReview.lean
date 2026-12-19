@@ -300,6 +300,18 @@ theorem diagnose_authentication_rejected_iff (c : KeyCheck) (s : KeySource) (e :
       e = .AuthenticationFailed ∧ (c = .PrefixMatch ∨ c = .PrefixMismatch) ∧ s = .Environment := by
   cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
 
+theorem failure_observation_unknown (c : KeyCheck) (s : KeySource) (e : ApiError)
+    (h : e = .Absent ∨ e = .Unrecognized ∨ e = .Unknown) :
+    claude_review_domain.failure_observation e c s = ok (.Unknown, none) := by
+  rcases h with rfl | rfl | rfl <;> rfl
+
+theorem failure_observation_known (c : KeyCheck) (s : KeySource) (e : ApiError)
+    (h : e ≠ .Absent ∧ e ≠ .Unrecognized ∧ e ≠ .Unknown) :
+    claude_review_domain.failure_observation e c s = (do
+      let d ← claude_review_domain.diagnose c s e
+      ok (e, some d)) := by
+  cases e <;> simp_all [claude_review_domain.failure_observation]
+
 theorem report_failure_iff (step : claude_review_domain.Step) :
     claude_review_domain.report_failure step = ok true ↔ step = .Stopped ∨ step = .Exhausted := by
   cases step <;> simp [claude_review_domain.report_failure]
