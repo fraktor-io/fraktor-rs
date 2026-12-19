@@ -93,10 +93,15 @@ queue_task() {
   printf '\n' >> "$task_manifest"
 }
 
+# A docs-only diff can change paths that the MBT gate reads (#1225).
 if command -v uv >/dev/null 2>&1; then
   queue_task "public-hygiene" "scripts/check_public_hygiene.py" uv run python3 scripts/check_public_hygiene.py
+  queue_task "mbt" "scripts/check_mbt_gate.py" uv run python3 scripts/check_mbt_gate.py
+  queue_task "mbt" "scripts/check_mbt_gate.py --io-adaptor" uv run python3 scripts/check_mbt_gate.py --io-adaptor
 else
   queue_task "public-hygiene" "scripts/check_public_hygiene.py" python3 scripts/check_public_hygiene.py
+  queue_task "mbt" "scripts/check_mbt_gate.py" python3 scripts/check_mbt_gate.py
+  queue_task "mbt" "scripts/check_mbt_gate.py --io-adaptor" python3 scripts/check_mbt_gate.py --io-adaptor
 fi
 
 if selected docs; then
@@ -144,8 +149,6 @@ if selected python; then
     queue_task "python" "$test" uv run --with pyyaml python3 "$test"
   done <<< "$python_tests"
   queue_task "python" "scripts/mbt_registry.py" uv run python3 scripts/mbt_registry.py check
-  queue_task "python" "scripts/check_mbt_gate.py (every layer)" uv run python3 scripts/check_mbt_gate.py
-  queue_task "python" "scripts/check_mbt_gate.py" uv run python3 scripts/check_mbt_gate.py --io-adaptor
   queue_task "python" "scripts/quint_lean_inventory.py" \
     uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
 fi
