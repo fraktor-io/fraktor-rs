@@ -107,14 +107,20 @@ fn header(path: &str, text: &str) -> Result<Declared, String> {
   }
 }
 
+/// The entries of `directory`: none when it does not exist, an input error when it cannot be read.
+fn entries(directory: &Path) -> Result<Vec<fs::DirEntry>, String> {
+  match fs::read_dir(directory) {
+    | Err(err) if err.kind() == std::io::ErrorKind::NotFound => Ok(vec![]),
+    | listing => listing.and_then(Iterator::collect).map_err(|err| input(directory.display(), err)),
+  }
+}
+
 /// Every `crates/*/specs/*.qnt` and `tools/*/specs/*.qnt` with its header.
 fn specs(root: &Path) -> Result<BTreeMap<String, Declared>, String> {
   let mut found = BTreeMap::new();
   for family in ["crates", "tools"] {
-    let Ok(packages) = fs::read_dir(root.join(family)) else { continue };
-    for package in packages.flatten() {
-      let Ok(files) = fs::read_dir(package.path().join("specs")) else { continue };
-      for file in files.flatten() {
+    for package in entries(&root.join(family))?.into_iter().filter(|entry| entry.path().is_dir()) {
+      for file in entries(&package.path().join("specs"))? {
         let name = file.file_name().to_string_lossy().into_owned();
         if !name.ends_with(".qnt") {
           continue;

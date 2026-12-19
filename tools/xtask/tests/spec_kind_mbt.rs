@@ -318,3 +318,16 @@ fn spec_kind_reads_tools_specs_and_rejects_bad_inputs() {
   assert_eq!(output.status.code(), Some(1));
   assert!(String::from_utf8(output.stderr).unwrap().starts_with("[SPEC_KIND_INPUT] mbt-replays: "));
 }
+
+/// A `specs` entry the command cannot list is an input error, not an empty directory.
+#[test]
+fn spec_kind_fails_closed_on_an_unreadable_specs_directory() {
+  let root = fresh_root();
+  write(&root, "crates/lib-a/specs", "");
+  let output = run_cli(&root);
+  fs::remove_dir_all(&root).unwrap();
+  assert_eq!(output.status.code(), Some(1));
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  let shown = root.join("crates/lib-a/specs").display().to_string();
+  assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {shown}: ")), "{stderr}");
+}
