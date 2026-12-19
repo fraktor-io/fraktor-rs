@@ -3342,7 +3342,16 @@
   },
   "typed-adapter-ops-pending": {
     "exclude": "pending-issue:#1232",
-    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+    "reason": "No MBT replay calls TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-watch": {
+    "mbt": [
+      "classic-typed-watch"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/classic_typed_watch.qnt#invariant"
+    ],
+    "scope": "A classic parent calls watch_typed, unwatch_typed and stop_typed on its typed child. Each step checks the watch, child termination and the full sequence of Terminated targets."
   },
   "typed-classic-adapter-ops": {
     "mbt": [

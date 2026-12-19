@@ -3544,9 +3544,9 @@ pub fn fraktor_actor_typed::adapter::ClassicSchedulerOps::to_typed(&self) -> Arc
 pub fn fraktor_actor_typed::adapter::PropsAdapter::props<T: Clone + Send + Sync + 'static>(behavior: Behavior<T>, deploy: &Props) -> ClassicProps	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-adapter-ops-pending
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
-pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::stop_typed<U: 'static>(&mut self, child: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::unwatch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-classic-watch
+pub fn fraktor_actor_typed::adapter::classic::ClassicActorContextOps::watch_typed<U: 'static>(&mut self, other: &ActorRef<U>)	typed-classic-watch
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorRefOps::to_typed<T: Send + Sync + 'static>(&self) -> ActorRef<T>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, name: &str, props: &Props) -> Result<ActorRef<T>, ActorCreationError>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn_anonymous<T: Clone + Send + Sync + 'static>(&mut self, behavior: Behavior<T>, props: &Props) -> ActorRef<T>	typed-classic-adapter-ops
