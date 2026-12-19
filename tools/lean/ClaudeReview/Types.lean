@@ -98,7 +98,7 @@ inductive Step where
 | Unconfigured : Step
 
 /-- [claude_review_domain::ModelChoice]
-    Source: 'claude-review-domain/src/lib.rs', lines 365:0-373:1
+    Source: 'claude-review-domain/src/lib.rs', lines 364:0-372:1
     Visibility: public -/
 @[discriminant isize]
 inductive ModelChoice where
@@ -107,7 +107,7 @@ inductive ModelChoice where
 | Rejected : ModelChoice
 
 /-- [claude_review_domain::ModelValue]
-    Source: 'claude-review-domain/src/lib.rs', lines 377:0-386:1
+    Source: 'claude-review-domain/src/lib.rs', lines 376:0-385:1
     Visibility: public -/
 structure ModelValue where
   empty : Bool
@@ -115,8 +115,70 @@ structure ModelValue where
   separator : Bool
   too_long : Bool
 
+/-- [claude_review_domain::ApiError]
+    Source: 'claude-review-domain/src/lib.rs', lines 437:0-455:1
+    Visibility: public -/
+@[discriminant isize]
+inductive ApiError where
+| AuthenticationFailed : ApiError
+| OauthOrgNotAllowed : ApiError
+| AccountOnHold : ApiError
+| VerificationRequired : ApiError
+| BillingError : ApiError
+| RateLimit : ApiError
+| Overloaded : ApiError
+| InvalidRequest : ApiError
+| ModelNotFound : ApiError
+| ServerError : ApiError
+| Unknown : ApiError
+| MaxOutputTokens : ApiError
+| CloudCredentialError : ApiError
+| Unrecognized : ApiError
+| Absent : ApiError
+
+/-- [claude_review_domain::KeyShape]
+    Source: 'claude-review-domain/src/lib.rs', lines 511:0-519:1
+    Visibility: public -/
+structure KeyShape where
+  registered : Bool
+  checked : Bool
+  api_prefix : Bool
+  whitespace : Bool
+
+/-- [claude_review_domain::KeyCheck]
+    Source: 'claude-review-domain/src/lib.rs', lines 523:0-529:1
+    Visibility: public -/
+@[discriminant isize]
+inductive KeyCheck where
+| Unset : KeyCheck
+| Unchecked : KeyCheck
+| Whitespace : KeyCheck
+| PrefixMismatch : KeyCheck
+| PrefixMatch : KeyCheck
+
+/-- [claude_review_domain::KeySource]
+    Source: 'claude-review-domain/src/lib.rs', lines 566:0-573:1
+    Visibility: public -/
+@[discriminant isize]
+inductive KeySource where
+| Environment : KeySource
+| Absent : KeySource
+| Other : KeySource
+
+/-- [claude_review_domain::Diagnosis]
+    Source: 'claude-review-domain/src/lib.rs', lines 595:0-602:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Diagnosis where
+| NotAuthentication : Diagnosis
+| Whitespace : Diagnosis
+| SourceUnconfirmed : Diagnosis
+| Unchecked : Diagnosis
+| AuthenticationRejected : Diagnosis
+| BillingRejected : Diagnosis
+
 /-- [claude_review_domain::SecretSelector]
-    Source: 'claude-review-domain/src/lib.rs', lines 436:0-443:1
+    Source: 'claude-review-domain/src/lib.rs', lines 648:0-655:1
     Visibility: public -/
 @[discriminant isize]
 inductive SecretSelector where
@@ -125,7 +187,7 @@ inductive SecretSelector where
 | Other : SecretSelector
 
 /-- [claude_review_domain::SecretRead]
-    Source: 'claude-review-domain/src/lib.rs', lines 447:0-451:1
+    Source: 'claude-review-domain/src/lib.rs', lines 659:0-663:1
     Visibility: public -/
 structure SecretRead where
   selector : SecretSelector
