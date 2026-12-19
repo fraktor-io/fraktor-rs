@@ -5,6 +5,7 @@
     "tools/xtask/specs/claude_review_gate.qnt",
     "tools/xtask/specs/claude_review_keys.qnt",
     "tools/xtask/specs/claude_review_model.qnt",
+    "tools/xtask/specs/claude_review_diagnosis.qnt",
     "tools/xtask/specs/claude_review_secret_reads.qnt"
   ],
   "lean_paths": [
@@ -14,7 +15,7 @@
   "axioms_file": "ClaudeReview/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/claude-review-domain",
-    "start_from": "crate::decide,crate::try_order,crate::next_step,crate::classify,crate::choose_model,crate::literal_read",
+    "start_from": "crate::decide,crate::try_order,crate::next_step,crate::classify,crate::choose_model,crate::check_key,crate::diagnose,crate::report_failure,crate::literal_read",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

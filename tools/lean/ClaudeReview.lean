@@ -259,6 +259,51 @@ theorem first_key_rotates_with_time (t t' : Std.U64) (ht : t'.val = t.val + 60) 
   subst s s'
   exact first_key_steps (t.val / 60) k1 k2 k3
 
+/-! ## Evidence reported by the workflow (`claude_review_diagnosis.qnt`) -/
+
+/-- A secret is `Unset` exactly when it is not registered. -/
+theorem check_key_unset_iff (r c p w : Bool) :
+    claude_review_domain.check_key ⟨r, c, p, w⟩ = ok KeyCheck.Unset ↔ r = false := by
+  cases r <;> cases c <;> cases p <;> cases w <;> simp [claude_review_domain.check_key]
+
+/-- A prefix comparison describes the flags alone. -/
+theorem check_key_prefix_match_iff (r c p w : Bool) :
+    claude_review_domain.check_key ⟨r, c, p, w⟩ = ok KeyCheck.PrefixMatch ↔
+      r = true ∧ c = true ∧ p = true ∧ w = false := by
+  cases r <;> cases c <;> cases p <;> cases w <;> simp [claude_review_domain.check_key]
+
+/-- Whitespace is reported before a missing prefix, which a leading space would also cause. -/
+theorem check_key_whitespace_first (p : Bool) :
+    claude_review_domain.check_key ⟨true, true, p, true⟩ = ok KeyCheck.Whitespace := by
+  cases p <;> simp [claude_review_domain.check_key]
+
+theorem diagnose_narrows_only_authentication (c : KeyCheck) (s : KeySource) (e : ApiError) :
+    claude_review_domain.diagnose c s e = ok Diagnosis.NotAuthentication ↔
+      e ≠ ApiError.AuthenticationFailed ∧ e ≠ ApiError.BillingError := by
+  cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
+
+theorem diagnose_billing_rejected_iff (c : KeyCheck) (s : KeySource) (e : ApiError) :
+    claude_review_domain.diagnose c s e = ok Diagnosis.BillingRejected ↔ e = ApiError.BillingError := by
+  cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
+
+theorem diagnose_whitespace_first (s : KeySource) :
+    claude_review_domain.diagnose .Whitespace s .AuthenticationFailed = ok .Whitespace := by
+  cases s <;> simp [claude_review_domain.diagnose]
+
+theorem diagnose_source_unconfirmed (c : KeyCheck) (s : KeySource)
+    (hc : c ≠ .Whitespace) (hs : s ≠ .Environment) :
+    claude_review_domain.diagnose c s .AuthenticationFailed = ok .SourceUnconfirmed := by
+  cases c <;> cases s <;> simp_all [claude_review_domain.diagnose]
+
+theorem diagnose_authentication_rejected_iff (c : KeyCheck) (s : KeySource) (e : ApiError) :
+    claude_review_domain.diagnose c s e = ok Diagnosis.AuthenticationRejected ↔
+      e = .AuthenticationFailed ∧ (c = .PrefixMatch ∨ c = .PrefixMismatch) ∧ s = .Environment := by
+  cases c <;> cases s <;> cases e <;> simp [claude_review_domain.diagnose]
+
+theorem report_failure_iff (step : claude_review_domain.Step) :
+    claude_review_domain.report_failure step = ok true ↔ step = .Stopped ∨ step = .Exhausted := by
+  cases step <;> simp [claude_review_domain.report_failure]
+
 /-! ## Secret reads `xtask check-workflows` accepts (`claude_review_secret_reads.qnt`) -/
 
 /-- A read is accepted exactly when it names a secret literally and no `toJSON` serializes it. -/

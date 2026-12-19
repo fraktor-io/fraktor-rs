@@ -23,4 +23,13 @@ import ClaudeReview
 #print axioms ClaudeReview.key_failure_reaches_next_key
 #print axioms ClaudeReview.first_key_steps
 #print axioms ClaudeReview.first_key_rotates_with_time
+#print axioms ClaudeReview.check_key_unset_iff
+#print axioms ClaudeReview.check_key_prefix_match_iff
+#print axioms ClaudeReview.check_key_whitespace_first
+#print axioms ClaudeReview.diagnose_narrows_only_authentication
+#print axioms ClaudeReview.diagnose_billing_rejected_iff
+#print axioms ClaudeReview.diagnose_whitespace_first
+#print axioms ClaudeReview.diagnose_source_unconfirmed
+#print axioms ClaudeReview.diagnose_authentication_rejected_iff
+#print axioms ClaudeReview.report_failure_iff
 #print axioms ClaudeReview.literal_read_iff

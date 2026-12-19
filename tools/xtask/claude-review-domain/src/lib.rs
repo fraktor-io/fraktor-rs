@@ -280,8 +280,7 @@ pub enum Step {
   Unconfigured,
 }
 
-/// A failed attempt moves on only when the key itself failed: authentication, rate limit, or
-/// exhausted credit. A failure of the review or of the pull request content stops the run.
+/// Retry authentication, rate limit and billing errors with the next registered key.
 pub fn classify(succeeded: bool, key_error: bool) -> Outcome {
   if succeeded {
     Outcome::Reviewed
@@ -315,9 +314,9 @@ pub fn next_step(order: KeyOrder, tried: Tried, last: Outcome) -> Step {
   }
 }
 
-/// The SDK error codes that mean the key, not the review, failed.
+/// SDK errors that permit the next attempt.
 pub fn is_key_error(code: &str) -> bool {
-  matches!(code, "authentication_failed" | "rate_limit" | "billing_error")
+  ApiError::parse(code).is_key_error()
 }
 
 impl KeyChoice {
@@ -348,8 +347,8 @@ impl Step {
     match self {
       | Self::Try(_) => "try",
       | Self::Reviewed => "reviewed",
-      | Self::Stopped => "stopped: the review failed for a reason other than its key",
-      | Self::Exhausted => "skipped: every registered key failed (authentication, rate limit, or credit)",
+      | Self::Stopped => "stopped: the review failed without a retryable API error",
+      | Self::Exhausted => "stopped after all attempts (authentication, rate limit, or billing)",
       | Self::Unconfigured => "skipped: no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered",
     }
   }
@@ -429,6 +428,219 @@ impl ModelChoice {
       | Self::Rejected => "rejected",
     }
   }
+}
+
+/// The API error code on the last attempt's CLI API-error message: the SDK's documented
+/// `SDKAssistantMessageError` codes, each kept apart so an unavailable model and an account on hold
+/// read differently. Only these fixed codes are ever printed or published, never the message text.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum ApiError {
+  AuthenticationFailed,
+  OauthOrgNotAllowed,
+  AccountOnHold,
+  VerificationRequired,
+  BillingError,
+  RateLimit,
+  Overloaded,
+  InvalidRequest,
+  ModelNotFound,
+  ServerError,
+  Unknown,
+  MaxOutputTokens,
+  CloudCredentialError,
+  /// A code this version does not know.
+  Unrecognized,
+  /// The attempt ended without an API-error message.
+  Absent,
+}
+
+impl ApiError {
+  /// The SDK's codes, in its order.
+  pub const DOCUMENTED: [Self; 13] = [
+    Self::AuthenticationFailed,
+    Self::OauthOrgNotAllowed,
+    Self::AccountOnHold,
+    Self::VerificationRequired,
+    Self::BillingError,
+    Self::RateLimit,
+    Self::Overloaded,
+    Self::InvalidRequest,
+    Self::ModelNotFound,
+    Self::ServerError,
+    Self::Unknown,
+    Self::MaxOutputTokens,
+    Self::CloudCredentialError,
+  ];
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::AuthenticationFailed => "authentication_failed",
+      | Self::OauthOrgNotAllowed => "oauth_org_not_allowed",
+      | Self::AccountOnHold => "account_on_hold",
+      | Self::VerificationRequired => "verification_required",
+      | Self::BillingError => "billing_error",
+      | Self::RateLimit => "rate_limit",
+      | Self::Overloaded => "overloaded",
+      | Self::InvalidRequest => "invalid_request",
+      | Self::ModelNotFound => "model_not_found",
+      | Self::ServerError => "server_error",
+      | Self::Unknown => "unknown",
+      | Self::MaxOutputTokens => "max_output_tokens",
+      | Self::CloudCredentialError => "cloud_credential_error",
+      | Self::Unrecognized => "unrecognized",
+      | Self::Absent => "none",
+    }
+  }
+
+  /// Any text maps to a variant, so a value read from a log or an output is never echoed.
+  pub fn parse(code: &str) -> Self {
+    match code {
+      | "" | "none" => Self::Absent,
+      | _ => Self::DOCUMENTED.iter().copied().find(|e| e.code() == code).unwrap_or(Self::Unrecognized),
+    }
+  }
+
+  /// Only these three SDK errors permit another attempt.
+  pub const fn is_key_error(self) -> bool {
+    matches!(self, Self::AuthenticationFailed | Self::RateLimit | Self::BillingError)
+  }
+}
+
+/// What the gate observes about one secret through workflow expressions, never its value.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct KeyShape {
+  pub registered: bool,
+  /// The workflow passed the shape flags; an older workflow file does not.
+  pub checked: bool,
+  /// Starts with `sk-ant-api`, a historical prefix, independent of validity.
+  pub api_prefix: bool,
+  /// Holds a space, a line break or a tab anywhere, a trailing newline from a paste included.
+  pub whitespace: bool,
+}
+
+/// The gate's verdict on one secret (`tools/xtask/specs/claude_review_diagnosis.qnt`).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeyCheck {
+  Unset,
+  Unchecked,
+  Whitespace,
+  PrefixMismatch,
+  PrefixMatch,
+}
+
+pub fn check_key(shape: KeyShape) -> KeyCheck {
+  if !shape.registered {
+    KeyCheck::Unset
+  } else if !shape.checked {
+    KeyCheck::Unchecked
+  } else if shape.whitespace {
+    KeyCheck::Whitespace
+  } else if !shape.api_prefix {
+    KeyCheck::PrefixMismatch
+  } else {
+    KeyCheck::PrefixMatch
+  }
+}
+
+impl KeyCheck {
+  pub const ALL: [Self; 5] = [Self::Unset, Self::Unchecked, Self::Whitespace, Self::PrefixMismatch, Self::PrefixMatch];
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Unset => "unset",
+      | Self::Unchecked => "unchecked",
+      | Self::Whitespace => "whitespace",
+      | Self::PrefixMismatch => "prefix_mismatch",
+      | Self::PrefixMatch => "prefix_match",
+    }
+  }
+
+  /// Anything but a known code, an empty output included, is `Unchecked`.
+  pub fn parse(code: &str) -> Self {
+    Self::ALL.iter().copied().find(|c| c.code() == code).unwrap_or(Self::Unchecked)
+  }
+}
+
+/// Where the CLI took its key from: `apiKeySource` of the session's init message.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum KeySource {
+  /// `ANTHROPIC_API_KEY`, the variable the action fills from `anthropic_api_key`.
+  Environment,
+  /// `none`, or no session started.
+  Absent,
+  /// Any other source.
+  Other,
+}
+
+impl KeySource {
+  pub fn parse(source: Option<&str>) -> Self {
+    match source {
+      | Some("ANTHROPIC_API_KEY") => Self::Environment,
+      | None | Some("none") => Self::Absent,
+      | Some(_) => Self::Other,
+    }
+  }
+
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::Environment => "env",
+      | Self::Absent => "none",
+      | Self::Other => "other",
+    }
+  }
+}
+
+/// Observations from one attempt, without inferring account or credential state.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Diagnosis {
+  NotAuthentication,
+  Whitespace,
+  SourceUnconfirmed,
+  Unchecked,
+  AuthenticationRejected,
+  BillingRejected,
+}
+
+pub fn diagnose(check: KeyCheck, source: KeySource, error: ApiError) -> Diagnosis {
+  match error {
+    | ApiError::BillingError => Diagnosis::BillingRejected,
+    | ApiError::AuthenticationFailed => match (check, source) {
+      | (KeyCheck::Whitespace, _) => Diagnosis::Whitespace,
+      | (_, KeySource::Absent | KeySource::Other) => Diagnosis::SourceUnconfirmed,
+      | (KeyCheck::Unset | KeyCheck::Unchecked, _) => Diagnosis::Unchecked,
+      | _ => Diagnosis::AuthenticationRejected,
+    },
+    | _ => Diagnosis::NotAuthentication,
+  }
+}
+
+impl Diagnosis {
+  pub const fn code(self) -> &'static str {
+    match self {
+      | Self::NotAuthentication => "not_authentication",
+      | Self::Whitespace => "whitespace",
+      | Self::SourceUnconfirmed => "source_unconfirmed",
+      | Self::Unchecked => "unchecked",
+      | Self::AuthenticationRejected => "authentication_rejected",
+      | Self::BillingRejected => "billing_rejected",
+    }
+  }
+
+  pub const fn advice(self) -> &'static str {
+    match self {
+      | Self::NotAuthentication => "no authentication rejection was reported",
+      | Self::Whitespace => "check the configured input for spaces, tabs or line breaks",
+      | Self::SourceUnconfirmed => "the session did not confirm the environment as the key source",
+      | Self::Unchecked => "key shape information was unavailable",
+      | Self::AuthenticationRejected => "authentication was rejected. Check the configured credential and access",
+      | Self::BillingRejected => "the service reported a billing error. Check account billing and spending limits",
+    }
+  }
+}
+
+/// Only a terminal failure warrants an unmarked failure comment.
+pub fn report_failure(step: Step) -> bool {
+  matches!(step, Step::Stopped | Step::Exhausted)
 }
 
 /// How a workflow expression selects from `secrets` (`tools/xtask/specs/claude_review_secret_reads.qnt`).
