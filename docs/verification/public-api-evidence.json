@@ -1400,6 +1400,15 @@
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
   },
+  "recency-list": {
+    "mbt": [
+      "recency-list"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/recency_list.qnt#invariant"
+    ],
+    "scope": "RecencyList under a manual clock: Pekko's RecencyListSpec flow plus runs for an update of a held value (the list keeps and returns the value it holds and refreshes its stamp), time windows at their exact boundary and wider than the clock's reading, and count removals that skip or reach past either end. After every step the replay compares both iteration orders, len, is_empty, contains for every key and the removed values in order."
+  },
   "remote-compression-bucket": {
     "lean": [
       "tools/lean/RemoteDomain/Proofs.lean#bucket_within_width",
