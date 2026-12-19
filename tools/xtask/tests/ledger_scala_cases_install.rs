@@ -42,8 +42,11 @@ fn running_the_binary_cargo_builds_is_rejected() {
   let python = format!("{EXEC_PREFIX}tools/xtask/target/debug/xtask\"\n");
   let script = "cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask\npython3 \
                 scripts/run_fast_gates_parallel.py\n";
-  assert_eq!(problems(script, &python), vec![
-    "tools/xtask/target/debug/xtask is a path cargo writes, so a parallel gate task can replace it under a caller",
-    "check_fast_gates.sh does not install the binary at tools/xtask/target/debug/xtask before the parallel phase",
-  ]);
+  assert_eq!(
+    problems(script, &python),
+    vec![
+      "tools/xtask/target/debug/xtask is a path cargo writes, so a parallel gate task can replace it under a caller",
+      "check_fast_gates.sh does not install the binary at tools/xtask/target/debug/xtask before the parallel phase",
+    ]
+  );
 }
