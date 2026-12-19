@@ -30,6 +30,8 @@ pub enum MailboxSemantics {
   /// Unbounded FIFO mailbox (`UnboundedMessageQueueSemantics`).
   #[default]
   Unbounded,
+  /// Unbounded FIFO that cannot be shared by balancing consumers.
+  SingleConsumerUnbounded,
   /// Bounded FIFO mailbox (`BoundedMessageQueueSemantics`).
   Bounded,
   /// Unbounded deque mailbox (`UnboundedDequeBasedMessageQueueSemantics`).
@@ -53,13 +55,18 @@ impl MailboxSemantics {
     match requirement {
       | MailboxRequirement::Semantics(required) if self == required => true,
       | MailboxRequirement::Semantics(Self::Unbounded) => {
-        matches!(self, Self::UnboundedDeque | Self::UnboundedControlAware | Self::Logger)
+        matches!(
+          self,
+          Self::SingleConsumerUnbounded | Self::UnboundedDeque | Self::UnboundedControlAware | Self::Logger
+        )
       },
-      | MailboxRequirement::Semantics(Self::Bounded) => matches!(self, Self::BoundedDeque | Self::BoundedControlAware),
+      | MailboxRequirement::Semantics(Self::Bounded) => {
+        matches!(self, Self::BoundedDeque | Self::BoundedControlAware)
+      },
       | MailboxRequirement::Semantics(_) => false,
       | MailboxRequirement::Deque => matches!(self, Self::UnboundedDeque | Self::BoundedDeque),
       | MailboxRequirement::ControlAware => matches!(self, Self::UnboundedControlAware | Self::BoundedControlAware),
-      | MailboxRequirement::MultipleConsumer => !matches!(self, Self::Custom(_)),
+      | MailboxRequirement::MultipleConsumer => !matches!(self, Self::Custom(_) | Self::SingleConsumerUnbounded),
     }
   }
 }

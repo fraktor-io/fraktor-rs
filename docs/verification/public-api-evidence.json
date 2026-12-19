@@ -1,4 +1,9 @@
 {
+  "single-consumer-mailbox": {
+    "mbt": ["single-consumer-mailbox"],
+    "quint": ["crates/fraktor-actor/specs/single_consumer_mailbox.qnt#invariant"],
+    "scope": "Select both single-consumer mailbox classes, check the MultipleConsumer marker, and observe FIFO delivery, overflow and peer termination on an ActorSystem (#60)."
+  },
   "actor-address": {
     "lean": [
       "tools/lean/Address/Proofs.lean#with_optional_host_port_preserves_fields",

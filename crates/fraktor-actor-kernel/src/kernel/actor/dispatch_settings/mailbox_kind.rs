@@ -32,6 +32,10 @@ pub enum MailboxKind {
   /// `org.apache.pekko.dispatch.UnboundedMailbox`.
   #[default]
   Unbounded,
+  /// A private FIFO with one consumer and no capacity limit.
+  SingleConsumerOnlyUnboundedMailbox,
+  /// A bounded FIFO that rejects overflow without waiting for room.
+  NonBlockingBoundedMailbox,
   /// `org.apache.pekko.dispatch.BoundedMailbox`.
   Bounded,
   /// `org.apache.pekko.dispatch.UnboundedDequeBasedMailbox`.
@@ -49,11 +53,17 @@ pub enum MailboxKind {
 }
 
 impl MailboxKind {
+  pub(crate) fn is_bounded_builtin(&self) -> bool {
+    matches!(self, Self::NonBlockingBoundedMailbox | Self::Bounded | Self::BoundedDeque | Self::BoundedControlAware)
+  }
+
   /// Returns the [`MailboxSemantics`] produced by this mailbox kind.
   pub fn semantics(&self) -> MailboxSemantics {
     match self {
       | Self::Unbounded => MailboxSemantics::Unbounded,
-      | Self::Bounded => MailboxSemantics::Bounded,
+      | Self::SingleConsumerOnlyUnboundedMailbox => MailboxSemantics::SingleConsumerUnbounded,
+      // BoundedNodeMessageQueue also implements MultipleConsumerSemantics (Mailbox.scala:435-439).
+      | Self::NonBlockingBoundedMailbox | Self::Bounded => MailboxSemantics::Bounded,
       | Self::UnboundedDeque => MailboxSemantics::UnboundedDeque,
       | Self::BoundedDeque => MailboxSemantics::BoundedDeque,
       | Self::UnboundedControlAware => MailboxSemantics::UnboundedControlAware,
@@ -68,6 +78,8 @@ impl fmt::Debug for MailboxKind {
   fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
     match self {
       | Self::Unbounded => f.write_str("MailboxKind::Unbounded"),
+      | Self::SingleConsumerOnlyUnboundedMailbox => f.write_str("MailboxKind::SingleConsumerOnlyUnboundedMailbox"),
+      | Self::NonBlockingBoundedMailbox => f.write_str("MailboxKind::NonBlockingBoundedMailbox"),
       | Self::Bounded => f.write_str("MailboxKind::Bounded"),
       | Self::UnboundedDeque => f.write_str("MailboxKind::UnboundedDeque"),
       | Self::BoundedDeque => f.write_str("MailboxKind::BoundedDeque"),

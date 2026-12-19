@@ -2287,6 +2287,7 @@ pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::bo
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::CapacityLimit::from_count(count: usize) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::alias_dispatcher(&mut self, alias: &str, target: &str) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::bind_mailbox_requirement(&mut self, requirement: MailboxRequirement, mailbox: &str) -> &mut Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::builtin_mailbox_kind(name: &str) -> Option<&'static MailboxKind>	single-consumer-mailbox
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::declare_custom_mailbox_requirements(&mut self, semantics: &str, requirements: Vec<MailboxRequirement>) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::define_dispatcher(&mut self, name: &str, definition: MailboxDefinition) -> &mut Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings::define_mailbox(&mut self, name: &str, definition: MailboxDefinition) -> &mut Self	gap-actor-executor
@@ -6256,6 +6257,8 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Bounded
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::BoundedDeque	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Custom(Arc<dyn MessageQueueFactory>, MailboxSemantics)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Logger	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::NonBlockingBoundedMailbox	single-consumer-mailbox
+pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::SingleConsumerOnlyUnboundedMailbox	single-consumer-mailbox
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::Unbounded	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::UnboundedControlAware	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxKind::UnboundedDeque	gap-actor-executor
@@ -6268,6 +6271,7 @@ pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Bo
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::BoundedDeque	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Custom(Cow<'static, str>)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Logger	gap-actor-executor
+pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::SingleConsumerUnbounded	single-consumer-mailbox
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::Unbounded	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::UnboundedControlAware	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::dispatch_settings::MailboxSemantics::UnboundedDeque	gap-actor-executor

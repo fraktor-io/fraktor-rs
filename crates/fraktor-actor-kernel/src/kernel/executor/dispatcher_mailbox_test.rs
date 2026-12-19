@@ -1,0 +1,206 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+mod single_consumer_mailbox_mbt_test;
+use super::SharedTables;
+use crate::kernel::{
+  actor::{
+    actor_path::{ActorPath, RootActorPath},
+    actor_ref::next_actor_ref,
+    dispatch_settings::{DispatchSettings, PushTimeout},
+  },
+  dispatch::message_queue::MessageQueue,
+  executor::NoOpBoundary,
+  message::{Envelope, Message},
+  sync::{Arc, LockCell, SpinLockFactory},
+};
+use alloc::{collections::BTreeSet, vec, vec::Vec};
+use core::time::Duration;
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::sync::LockFactory;
+use std::thread;
+
+const UNBOUNDED: &str = "org.apache.pekko.dispatch.SingleConsumerOnlyUnboundedMailbox";
+const BOUNDED: &str = "org.apache.pekko.dispatch.NonBlockingBoundedMailbox";
+
+fn queue(name: &str, limit: usize, timeout: PushTimeout) -> Arc<dyn MessageQueue> {
+  let settings = DispatchSettings::new();
+  let kind = settings.mailbox_kind(name).expect("mailbox-type");
+  let control = Arc::new(LockCell::new(SpinLockFactory.new_lock(), "control", BTreeSet::new()));
+  SharedTables::new_queue(kind, limit, timeout, &control, &SpinLockFactory)
+}
+
+fn envelope(id: usize) -> Envelope {
+  let root = RootActorPath::new(Address::new("fraktor", "mailbox-config"));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  Envelope::new(actor.clone(), Message::new(id), actor)
+}
+
+fn number(message: Envelope) -> usize {
+  *message.message().downcast_ref::<usize>().unwrap()
+}
+
+fn size(q: &dyn MessageQueue, expected: usize) {
+  assert_eq!(q.number_of_messages(), expected);
+  assert_eq!(q.has_messages(), expected != 0);
+}
+
+fn counts(name: &str, capacity: usize) {
+  let q = queue(name, capacity, PushTimeout::Finite(Duration::from_millis(10)));
+  size(&*q, 0);
+  assert!(q.dequeue().is_none());
+  for id in 0..100 {
+    assert!(q.enqueue(envelope(id)).is_ok());
+    size(&*q, id + 1);
+  }
+  for id in 0..100 {
+    assert_eq!(q.dequeue().map(number), Some(id));
+    size(&*q, 99 - id);
+  }
+  assert!(q.dequeue().is_none());
+}
+
+fn parallel(name: &str, timeout: PushTimeout) {
+  let q = queue(name, 10000, timeout);
+  size(&*q, 0);
+  thread::scope(|scope| {
+    let mut producers = Vec::new();
+    for start in (0..10000).step_by(500) {
+      let producer = &q;
+      producers.push(scope.spawn(move || {
+        for id in start..start + 500 {
+          assert!(producer.enqueue(envelope(id)).is_ok());
+        }
+      }));
+    }
+    let mut seen = BTreeSet::new();
+    while producers.iter().any(|p| !p.is_finished()) || q.has_messages() {
+      if let Some(message) = q.dequeue() {
+        assert!(seen.insert(number(message)));
+      } else {
+        thread::yield_now();
+      }
+    }
+    assert!(seen.into_iter().eq(0..10000));
+  });
+}
+
+fn burst(name: &str, timeout: PushTimeout, offered: usize) {
+  let q = queue(name, 10, timeout);
+  let accepted = if name == BOUNDED { 10 } else { offered };
+  for id in 0..offered {
+    assert_eq!(q.enqueue(envelope(id)).err().map(number), (id >= accepted).then_some(id));
+  }
+  size(&*q, accepted);
+  for id in 0..accepted {
+    assert_eq!(q.dequeue().map(number), Some(id));
+    size(&*q, accepted - id - 1);
+  }
+}
+
+fn empty(name: &str) {
+  let q = queue(name, 10, PushTimeout::DEFAULT);
+  size(&*q, 0);
+  assert!(q.enqueue_first(vec![envelope(1)]).is_err());
+}
+
+// name should: create an unbounded mailbox
+#[test]
+fn unbounded_initially_empty() {
+  empty(UNBOUNDED);
+}
+
+#[test]
+fn bounded_initially_empty() {
+  empty(BOUNDED);
+}
+
+// name should: UnboundedMailbox.numberOfMessages should be consistent with queue size
+#[test]
+fn unbounded_count_after_each_operation() {
+  counts(UNBOUNDED, 100);
+}
+
+#[test]
+fn bounded_count_after_each_operation() {
+  counts(BOUNDED, 100);
+}
+
+// name should: BoundedMailbox.numberOfMessages should be consistent with queue size
+#[test]
+fn bounded_count_with_large_capacity() {
+  counts(BOUNDED, 1000);
+}
+
+#[test]
+fn unbounded_count_with_large_capacity() {
+  counts(UNBOUNDED, 1000);
+}
+
+// name should: create a bounded mailbox with 10 capacity and with push timeout
+#[test]
+fn bounded_capacity_ten() {
+  burst(BOUNDED, PushTimeout::Finite(Duration::from_millis(10)), 11);
+}
+
+#[test]
+fn unbounded_capacity_ten() {
+  burst(UNBOUNDED, PushTimeout::Finite(Duration::from_millis(10)), 11);
+}
+
+// name should: dequeue what was enqueued properly for unbounded mailboxes
+#[test]
+fn unbounded_concurrent_default() {
+  parallel(UNBOUNDED, PushTimeout::DEFAULT);
+}
+
+#[test]
+fn bounded_concurrent_default() {
+  parallel(BOUNDED, PushTimeout::DEFAULT);
+}
+
+// name should: dequeue what was enqueued properly for bounded mailboxes
+#[test]
+fn bounded_concurrent_infinite_timeout() {
+  parallel(BOUNDED, PushTimeout::Infinite);
+}
+
+#[test]
+fn unbounded_concurrent_infinite_timeout() {
+  parallel(UNBOUNDED, PushTimeout::Infinite);
+}
+
+// name should: dequeue what was enqueued properly for bounded mailboxes with 0 pushTimeout
+#[test]
+fn bounded_zero_timeout() {
+  burst(BOUNDED, PushTimeout::ZERO, 20);
+}
+
+#[test]
+fn unbounded_zero_timeout() {
+  burst(UNBOUNDED, PushTimeout::ZERO, 20);
+}
+
+// name should: dequeue what was enqueued properly for bounded mailboxes with pushTimeout
+#[test]
+fn bounded_concurrent_positive_timeout() {
+  parallel(BOUNDED, PushTimeout::Finite(Duration::from_millis(100)));
+}
+
+#[test]
+fn unbounded_concurrent_positive_timeout() {
+  parallel(UNBOUNDED, PushTimeout::Finite(Duration::from_millis(100)));
+}
