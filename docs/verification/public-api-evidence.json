@@ -3015,9 +3015,18 @@
     ],
     "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
   },
+  "stream-io-tcp-demand": {
+    "mbt": [
+      "stream-io-tcp-demand"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp_demand.qnt#invariant"
+    ],
+    "scope": "TcpConnectionStage resumes once per pull, drains the event queue, delivers partial reads in order and waits for both write acknowledgements before half-close."
+  },
   "stream-tcp-port": {
     "exclude": "pending-issue:#79",
-    "reason": "The TCP replay injects connection loss through the handle. It never queues Received, Aborted or ErrorClosed on the connection port."
+    "reason": "The TCP replays do not queue Aborted or ErrorClosed on the connection port."
   },
   "stream-cancellation-lifecycle": {
     "mbt": [

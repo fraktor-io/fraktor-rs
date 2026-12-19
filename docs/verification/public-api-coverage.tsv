@@ -7546,7 +7546,7 @@ pub fraktor_stream_port::tcp::TcpConnectionEvent::Closed	stream-io-tcp
 pub fraktor_stream_port::tcp::TcpConnectionEvent::ConfirmedClosed	stream-io-tcp
 pub fraktor_stream_port::tcp::TcpConnectionEvent::ErrorClosed(PortIoError)	stream-tcp-port
 pub fraktor_stream_port::tcp::TcpConnectionEvent::PeerClosed	stream-io-tcp
-pub fraktor_stream_port::tcp::TcpConnectionEvent::Received(Vec<u8>)	stream-tcp-port
+pub fraktor_stream_port::tcp::TcpConnectionEvent::Received(Vec<u8>)	stream-io-tcp-demand
 pub fraktor_stream_port::tcp::TcpConnectionEvent::WriteAck	stream-io-tcp
 pub fraktor_stream_port::tls::TlsEngineResult::bytes_consumed: usize	stream-io-tls
 pub fraktor_stream_port::tls::TlsEngineResult::bytes_produced: usize	stream-io-tls
