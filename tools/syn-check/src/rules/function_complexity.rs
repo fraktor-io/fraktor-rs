@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
-  env, fs, io,
+  fs, io,
   num::NonZeroUsize,
   path::{Path, PathBuf},
 };
@@ -9,6 +9,7 @@ use complexity_domain::{Finding, LedgerSource, Severity, classify, ledger_source
 use serde::Deserialize;
 
 use crate::{
+  cohesion,
   metrics::{Scope, analyze_parsed},
   position::Position,
   remediation::Remediation,
@@ -62,10 +63,17 @@ struct Ledger {
 }
 
 impl Policy {
-  /// Read the built-in rules.json, or `explicit` for a tree that is not a checkout with its own rules.json.
-  pub(crate) fn load(explicit: Option<&Path>) -> Result<Self, RunError> {
-    let cwd = env::current_dir().map_err(|error| RunError::Io(PathBuf::from("."), error))?;
-    let checkout = cwd.ancestors().map(|ancestor| ancestor.join(LEDGER)).find(|ledger| ledger.is_file());
+  /// Read the built-in rules.json, or `explicit` for scanned paths outside every checkout with its own
+  /// rules.json. The checkout of a path is the one `--cohesion-baseline` judges.
+  pub(crate) fn load(roots: &[PathBuf], explicit: Option<&Path>) -> Result<Self, RunError> {
+    let mut checkout = None;
+    for root in roots {
+      let ledger = cohesion::checkout_root(&cohesion::canonical(root)?).join(LEDGER);
+      if ledger.is_file() {
+        checkout = Some(ledger);
+        break;
+      }
+    }
     let (ledger, bytes) = match (ledger_source(explicit.is_some(), checkout.is_some()), explicit, checkout) {
       | (LedgerSource::Explicit, Some(path), _) => {
         (path.to_path_buf(), fs::read(path).map_err(|error| RunError::Io(path.to_path_buf(), error))?)

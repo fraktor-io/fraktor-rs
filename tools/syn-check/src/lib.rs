@@ -118,7 +118,7 @@ pub fn run_with_ledger(
   }
   let files = Workspace::discover(roots)?;
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
-  let complexity = enabled(function_complexity::ID).then(|| function_complexity::Policy::load(ledger)).transpose()?;
+  let complexity = enabled(function_complexity::ID).then(|| function_complexity::Policy::load(roots, ledger)).transpose()?;
   if complexity.is_some() && files.is_empty() {
     return Err(RunError::Io(
       PathBuf::from("."),

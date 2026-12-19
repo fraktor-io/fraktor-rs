@@ -24,7 +24,7 @@ options:
   --cohesion-baseline <path>  use an independent lock file for an external source tree
   --cohesion-base-lock <path> compare directory roots with <base>/tools/syn-check/cohesion.lock and its files
   --ledger <path>        read the rules ledger from <path> instead of the built-in rules.json;
-                         refused inside a checkout that has its own tools/syn-check/rules.json
+                         refused when a path is in a checkout with its own tools/syn-check/rules.json
   --list-rules           print the rule ids and exit
   -h, --help             print this help and exit
 

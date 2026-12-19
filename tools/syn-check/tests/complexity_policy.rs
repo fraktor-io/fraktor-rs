@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
+  ffi::OsStr,
   fs,
   path::{Path, PathBuf},
   process::{Command, Output},
@@ -16,7 +17,7 @@ const OVERRIDE: &str = "policy.json";
 const PRODUCTION_LEDGER: &str = include_str!("../rules.json");
 // A checkout raising the limit and adding a key the built-in schema rejects (#1873).
 const CANDIDATE_LEDGER: &str = r#"{"function-complexity": {"cyclomatic": {"limit": 50, "severity": "error"},
-  "cognitive": {"limit": 50, "severity": "error"}}, "type-file-name": {"severity": "error"}}"#;
+  "cognitive": {"limit": 50, "severity": "error"}}, "unknown-rule": {"severity": "error"}}"#;
 
 struct Sandbox(PathBuf);
 
@@ -168,6 +169,15 @@ fn the_checkout_rules_json_does_not_change_the_built_in_policy() {
   let refused = sandbox.scan(&["--ledger", LEDGER, "crates"]);
   assert_eq!(refused.status.code(), Some(2));
   assert!(String::from_utf8_lossy(&refused.stderr).contains("--ledger is refused inside a checkout"));
+  // The checkout is the one of the scanned paths, as for --cohesion-baseline, wherever the scan starts.
+  sandbox.write(OVERRIDE, PRODUCTION_LEDGER);
+  let outside = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(std::env::temp_dir())
+    .args([OsStr::new("--ledger"), sandbox.0.join(OVERRIDE).as_os_str(), sandbox.0.join("crates").as_os_str()])
+    .output()
+    .unwrap();
+  assert_eq!(outside.status.code(), Some(2), "{}", String::from_utf8_lossy(&outside.stdout));
+  assert!(String::from_utf8_lossy(&outside.stderr).contains("--ledger is refused inside a checkout"));
 }
 
 #[derive(Deserialize)]
@@ -232,7 +242,7 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
       sandbox.scan(&["--ledger", OVERRIDE, "crates"])
     },
     | ("embedded", Fault::ReadCheckoutLedger) => {
-      sandbox.write(OVERRIDE, CANDIDATE_LEDGER.replace(", \"type-file-name\": {\"severity\": \"error\"}", "").as_str());
+      sandbox.write(OVERRIDE, CANDIDATE_LEDGER.replace(", \"unknown-rule\": {\"severity\": \"error\"}", "").as_str());
       sandbox.scan(&["--ledger", OVERRIDE, "crates"])
     },
     | ("embedded", _) => {

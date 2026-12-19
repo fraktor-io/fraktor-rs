@@ -176,7 +176,7 @@ fn limit(group: &Group) -> u32 {
   }
 }
 
-fn checkout_root(path: &Path) -> &Path {
+pub(crate) fn checkout_root(path: &Path) -> &Path {
   for dir in path.ancestors() {
     if dir.join("tools/syn-check").is_dir() {
       return dir;
@@ -197,7 +197,7 @@ fn checkout_root(path: &Path) -> &Path {
   path
 }
 
-fn canonical(path: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn canonical(path: &Path) -> Result<PathBuf, RunError> {
   fs::canonicalize(path).map_err(|err| RunError::Io(path.into(), err))
 }
 
