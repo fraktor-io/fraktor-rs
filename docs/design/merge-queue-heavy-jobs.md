@@ -14,9 +14,9 @@
 - Quint の入力は、`.qnt`、`crates/*/specs/`、fixture（`crates/*/tests/**.json`、`tools/no-std-reentry-verify/tests/**.json`）、MBT と Quint Verify の登録（`mbt-replays*`、`quint-verify*`、`ledger/mbt-targets*`）、Quint の手順のスクリプト（`scripts/quint*`、`scripts/mbt_*`、`scripts/fsm_timing_*`、`scripts/*_traces.py`、`scripts/*_fixtures.py`、`scripts/*_sections.py`）、quint の版とそのパッチ（`package.json`、`package-lock.json`、`patches/@informalsystems+quint+*`）である（オーナー承認条件1）。
 - ci.yml と `scripts/ci_quint_parts.py` は入力に含めない。この2つを変えた PR で specs と fixtures が壊れても、merge_group で必ず走るので main には入らない。前もって確かめたいときは `gh workflow run ci.yml --ref <ブランチ> -f jobs=quint` で3部を流せる。
 - Fraktor CI Gate は、merge_group の run では `quint-parts` が specs と fixtures を選んだこと（`quint-specs == true`）を求め、選ばれていなければ落ちる。選ばれた部の成功は、今までどおり ci.yml の全ジョブの成功（`needs.ci.result`）で求める。`quint` は `quint-parts` と同じ `if` を持ち、それを needs にしているので、選ばれた部は必ず走る。PR では今までどおり、ci.yml の全ジョブの成功だけを求める（オーナー承認条件2）。
-- Gate が実行時に見るのは、部が選ばれたことと、ジョブが成功したことまでである。部の中で specs や fixtures の検査のステップが本当に走るかは、ステップの `if` の誤りで外れうる。これは実行時には見ず、`scripts/workflow_triggers_test.py` の試験で、各部で検査のステップが走ることを確かめる（負の対照つき）。Quint Verify Gate と Check unresolved comments は変えていない。specs と fixtures は Main PR CI（Fraktor CI Gate）の側のジョブで、Quint Verify Gate はこれらを見ない。
+- Gate が実行時に見るのは、部が選ばれたことと、ジョブが成功したことまでである。部の中で specs や fixtures の検査のステップが本当に走るかは、ステップの `if` の誤りで外れうる。これは実行時には見ず、`xtask check-workflows` が `QUINT_STEPS` で quint ジョブの各ステップ（`if` を含む）を digest で固定し、`tools/xtask/xtask/tests/workflows.rs` の変異の表が、検査のステップの `if` を外した変更を名指しで落とすことを確かめる（負の対照）。Quint Verify Gate と Check unresolved comments は変えていない。specs と fixtures は Main PR CI（Fraktor CI Gate）の側のジョブで、Quint Verify Gate はこれらを見ない。
 - mbt の部のジョブ ID は `quint` のまま。`mbt-replays/*.json` がジョブ名 `quint` を名指ししている。
-- 試験は `scripts/workflow_triggers_test.py` の `QuintSpecPartsOnPullRequests` と `FraktorCiGateRequiresQuintSpecsInTheMergeGroup`。Gate の試験は main-pr-ci.yml の Gate のステップをそのまま bash で走らせる。legacy-1457 の前の Gate では、specs が走らない merge_group の run が通ってしまう。これを負の対照として残す。
+- 試験は `tools/xtask/tests/merge_group_gate_mbt.rs` の `real_gate_matches_the_domain_on_every_case` と `rejects_merge_group_gate_mutants`。Gate の試験は main-pr-ci.yml の Gate のステップをそのまま bash で走らせ、`check-domain` の `fraktor_ci_gate` と突き合わせる。legacy-1457 の前の Gate では、specs が走らない merge_group の run が通ってしまう。これを負の対照（`REPLACED_GATES`）として残す。
 
 ## merge_group でも入力を見る
 

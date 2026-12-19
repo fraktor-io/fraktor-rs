@@ -185,6 +185,8 @@ fn single_layout_digests_match_the_split_steps() {
 
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
+const QUINT_SHAPE: &str = "ci.yml: each quint leg must be its own check, run the matrix quint-parts chose and report \
+                           ran from its last step (QUINT_NAME, QUINT_MATRIX, QUINT_RAN)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
@@ -224,6 +226,7 @@ fn workflow_and_local_drift_are_rejected() {
   let revision = workflow.split_once("sonarqube-scan-action@").unwrap().1.split_whitespace().next().unwrap();
   let contract = "runner or event contract changed in sonarqube-cloud.yml";
   let step = |name| format!("expected reviewed step: {name}\n{contract}");
+  let quint_step = |name| format!("expected reviewed step: {name}\n{QUINT_CADENCE}");
   for (file, from, to, reason) in [
     (sonar, "  push:", "  pull_request:\n  push:", contract),
     (sonar, "branches: [main]", "branches: [topic]", contract),
@@ -369,6 +372,58 @@ fn workflow_and_local_drift_are_rejected() {
       "    name: quint (${{ matrix.label }})\n",
       "    name: quint (${{ matrix.label }})\n    continue-on-error: true\n",
       QUINT_CADENCE,
+    ),
+    // ci.yml's quint job: its check names, its matrix, its ran output and its reviewed steps.
+    (ci, "    name: quint (${{ matrix.label }})\n", "    name: quint\n", QUINT_SHAPE),
+    (
+      ci,
+      "include: ${{ fromJSON(needs.quint-parts.outputs.matrix) }}",
+      r#"include: ${{ fromJSON('[{"part":"mbt","shard":1,"shards":3,"label":"mbt 1/3","timeout":30}]') }}"#,
+      QUINT_SHAPE,
+    ),
+    (ci, "      ran: ${{ steps.ran.outputs.ran }}", "      ran: 'true'", QUINT_SHAPE),
+    (
+      ci,
+      "python3 scripts/quint_mbt_checks.py\n",
+      "python3 scripts/quint_mbt_checks.py || true\n",
+      &quint_step("quint-connect MBT"),
+    ),
+    (
+      ci,
+      "python3 scripts/quint_mbt_checks.py --check-selection",
+      "python3 scripts/quint_mbt_checks.py --check-selection || true",
+      &quint_step("MBT replays are selected"),
+    ),
+    (
+      ci,
+      "python3 scripts/quint_fixture_checks.py",
+      "python3 scripts/quint_fixture_checks.py || true",
+      &quint_step("quint run fixtures match the specs"),
+    ),
+    (
+      ci,
+      "        if: ${{ matrix.part == 'fixtures' }}",
+      "        if: ${{ matrix.part == 'fixture' }}",
+      &quint_step("quint run fixtures match the specs"),
+    ),
+    (
+      ci,
+      "          QUINT_SHARDS: ${{ matrix.shards }}",
+      "          QUINT_SHARDS: '1'",
+      &quint_step("quint typecheck, test, and a short run"),
+    ),
+    (ci, "key: quint-mbt-${{ matrix.shard }}", "key: quint-mbt", &quint_step("Swatinem/rust-cache")),
+    (
+      ci,
+      "        id: ran\n",
+      "        id: ran\n        if: ${{ matrix.part == 'mbt' }}\n",
+      &quint_step("Report that the part ran"),
+    ),
+    (
+      ci,
+      "        run: echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"\n",
+      "        run: echo \"ran=true\" | tee -a \"$GITHUB_OUTPUT\"\n      - name: Unchecked\n        run: 'true'\n",
+      &format!("expected 18 reviewed steps, found 19\n{QUINT_CADENCE}"),
     ),
     (
       ".github/workflows/main-pr-ci.yml",
@@ -820,4 +875,36 @@ PY
     String::from_utf8_lossy(&output.stdout),
     String::from_utf8_lossy(&output.stderr)
   );
+}
+
+/// The `job` field of each `mbt-replays/*.json` registration that is not a job of ci.yml, as
+/// `<file>: job <name> is not a job of ci.yml`.
+fn unknown_replay_jobs(registrations: &[(String, serde_json::Value)], ci: &serde_json::Value) -> Vec<String> {
+  registrations
+    .iter()
+    .filter_map(|(file, registration)| {
+      let job = registration["job"].as_str().unwrap_or_default();
+      ci["jobs"].get(job).is_none().then(|| format!("{file}: job {job} is not a job of ci.yml"))
+    })
+    .collect()
+}
+
+#[test]
+fn every_mbt_registration_names_a_ci_job() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let ci = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
+  let mut registrations: Vec<(String, serde_json::Value)> = fs::read_dir(repo.join("mbt-replays"))
+    .unwrap()
+    .map(|entry| entry.unwrap().path())
+    .filter(|path| path.extension().is_some_and(|ext| ext == "json"))
+    .map(|path| {
+      let file = path.file_name().unwrap().to_string_lossy().into_owned();
+      (file, serde_json::from_slice(&fs::read(&path).unwrap()).unwrap())
+    })
+    .collect();
+  assert!(registrations.len() > 100, "found {} registrations", registrations.len());
+  assert_eq!(unknown_replay_jobs(&registrations, &ci), Vec::<String>::new());
+  // A registration that names the part `mbt` rather than the job `quint` is caught by name.
+  registrations.push(("planted.json".into(), serde_json::json!({"job": "mbt"})));
+  assert_eq!(unknown_replay_jobs(&registrations, &ci), ["planted.json: job mbt is not a job of ci.yml"]);
 }

@@ -425,6 +425,13 @@ pub const QUINT_PARTS_IF: &str = "${{ !cancelled() && github.event_name != 'merg
 pub const QUINT_IF: &str = "${{ !cancelled() && github.event_name != 'merge_group' && needs.quint-parts.result == \
                             'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || \
                             inputs.jobs == 'quint') }}";
+/// Each leg of ci.yml's quint job reports as a check of its own, and the legs are exactly the matrix
+/// quint-parts chose.
+pub const QUINT_NAME: &str = "quint (${{ matrix.label }})";
+pub const QUINT_MATRIX: &str = "${{ fromJSON(needs.quint-parts.outputs.matrix) }}";
+/// quint-ran, which Fraktor CI Gate requires on a pull request (#2477), is the output of the job's
+/// last step, so a part that stops early never reports it.
+pub const QUINT_RAN: &str = "${{ steps.ran.outputs.ran }}";
 /// Quint Verify's only crons: the weekly Full run and the hourly shards. It runs on main only, never on a
 /// pull_request, merge group or push (owner decision of 2026-12-19).
 pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];

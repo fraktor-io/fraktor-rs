@@ -17,8 +17,8 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, runs_both_modes, GateCall, Interpreter, Layers,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
-    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_MATRIX, QUINT_NAME, QUINT_NET, QUINT_PARTS_IF,
+    QUINT_RAN, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
   MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK,
@@ -451,6 +451,15 @@ fn quint_cadence(ci: &Value) -> Check {
   {
     return Err("ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
                 may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)"
+      .into());
+  }
+  let quint = &jobs["quint"];
+  if quint["name"] != QUINT_NAME
+    || quint["strategy"]["matrix"]["include"] != QUINT_MATRIX
+    || quint["outputs"]["ran"] != QUINT_RAN
+  {
+    return Err("ci.yml: each quint leg must be its own check, run the matrix quint-parts chose and report ran from its \
+                last step (QUINT_NAME, QUINT_MATRIX, QUINT_RAN)"
       .into());
   }
   let verify: Value = fs::read(".github/workflows/quint-verify.yml")

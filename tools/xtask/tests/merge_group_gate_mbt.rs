@@ -544,6 +544,10 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
 
 fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
+  let gate = match mutation {
+    | Some((_, "quint_ran_in_merge_group")) => GATE_BEFORE_2704.to_string(),
+    | _ => extract_gate_script("main-pr-ci.yml", "Require CI success"),
+  };
   assert_eq!(states.len(), 20);
   for (i, (expected, s)) in states.iter().zip(SCENARIOS.iter().chain(std::iter::repeat(&SCENARIOS[9]))).enumerate() {
     assert_eq!(expected["event"], s.0, "event at step {i}");
@@ -571,6 +575,7 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
         == expected["schedule_full"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "fraktor-gate", ev, s.1, s.2, s.5, s.6, s.7, s.8, s.9, qran, s.11])
         == expected["fraktor_gate"].as_str().unwrap()
+      && real_fraktor_gate(&gate, ev, s, qran) == expected["fraktor_gate"].as_str().unwrap()
       && run_cli(&["merge-group-gate", "quint-gate", ev, s.2, s.12, s.13, s.14, vpr, s.16])
         == expected["quint_gate"].as_str().unwrap()
       && run_cli(&["merge-group-gate", "lean-gate", ev, s.2, s.12, s.17, s.18])
@@ -626,6 +631,15 @@ fn rejects_merge_group_gate_mutants() {
   ] {
     assert_eq!(replay(Some((index, mutant))), Err(index), "mutant ({index}, {mutant}) must fail");
   }
+  assert_eq!(
+    replay(Some((0, "quint_ran_in_merge_group"))),
+    Err(0),
+    "a gate that requires quint-ran in a merge group (the gate before #2704) must diverge at step 0, a merge group \
+     whose quint jobs are skipped"
+  );
+  for (name, gate, cases) in REPLACED_GATES {
+    assert_eq!(cases_let_through(gate), *cases, "the cases {name} lets through and the real gate fails");
+  }
   let dir = env::temp_dir().join(format!("mg-gate-audit-{}", id()));
   let wf = dir.join(".github/workflows");
   fs::create_dir_all(&wf).unwrap();
@@ -653,6 +667,50 @@ fn rejects_merge_group_gate_mutants() {
   fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The verdict of the real `Require CI success` script of main-pr-ci.yml for one trace state, with
+/// the env its step gives it: a merge group has no draft and no quint outputs, and a pull request
+/// reports `quint-specs=false` exactly when its specs are valid.
+fn real_fraktor_gate(script: &str, event: &str, s: &Row, quint_ran: &str) -> &'static str {
+  let pull_request = event == "pull_request";
+  let env = [
+    ("EVENT", if event == "push_main" { "push" } else { event }),
+    ("DRAFT", if pull_request { s.2 } else { "false" }),
+    ("ATTEMPT", "1"),
+    ("DOCS_ONLY", s.1),
+    ("CI_RESULT", s.5),
+    ("CHECK_RESULT", s.6),
+    ("FAST_GATES_RESULT", s.7),
+    ("DOCS_CHECK_RESULT", s.8),
+    ("FULL_CHECK", s.9),
+    ("QUINT_RAN", if pull_request { quint_ran } else { "" }),
+    (
+      "QUINT_SPECS",
+      match (pull_request, s.11) {
+        | (false, _) => "",
+        | (true, "true") => "false",
+        | (true, _) => "true",
+      },
+    ),
+  ];
+  if gate_run(script, &env).0 {
+    "pass"
+  } else {
+    "fail"
+  }
+}
+
+/// Runs a gate script under `bash -e` as its workflow step does, returning whether it passed and
+/// the first line it wrote to stderr.
+fn gate_run(script: &str, env: &[(&str, &str)]) -> (bool, String) {
+  let mut cmd = Command::new("bash");
+  cmd.args(["-e", "-c", script]).env_clear().env("PATH", env::var("PATH").unwrap()).env("GITHUB_STEP_SUMMARY", "");
+  for (k, v) in env {
+    cmd.env(k, v);
+  }
+  let out = cmd.output().unwrap();
+  (out.status.success(), String::from_utf8_lossy(&out.stderr).lines().next().unwrap_or_default().to_string())
+}
+
 fn extract_gate_script(workflow_file: &str, step_name: &str) -> String {
   let content = fs::read_to_string(repo_root().join(".github/workflows").join(workflow_file)).unwrap();
   let after_run = content.split_once(&format!("- name: {step_name}")).unwrap().1.split_once("run: |\n").unwrap().1;
@@ -665,12 +723,7 @@ fn extract_gate_script(workflow_file: &str, step_name: &str) -> String {
 }
 
 fn bash_gate_ok(script: &str, envs: &[(&str, &str)]) -> bool {
-  let mut cmd = Command::new("bash");
-  cmd.args(["-e", "-c", script]).env("GITHUB_STEP_SUMMARY", "");
-  for (k, v) in envs {
-    cmd.env(k, v);
-  }
-  cmd.output().unwrap().status.success()
+  gate_run(script, envs).0
 }
 
 #[test]
@@ -750,4 +803,446 @@ fn real_workflow_gate_scripts_match_domain() {
     ("VERIFY_RESULT", "failure"),
     ("FULL_RESULT", "skipped"),
   ],));
+}
+
+/// Fraktor CI Gate before #1457, which judged only the two results.
+const GATE_BEFORE_1457: &str = r#"if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  exit 1
+fi"#;
+
+/// Fraktor CI Gate of #1778, which judged the full check and the spec parts only in a merge group.
+const GATE_OF_1778: &str = r#"if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$FULL_CHECK" != true ]]; then
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$QUINT_SPECS" != unchanged && "$QUINT_SPECS" != true ]]; then
+  exit 1
+fi"#;
+
+/// The pull_request check of the gate while the spec parts ran on pull requests: it took true or false.
+const GATE_WITH_SPECS_ON_PRS: &str = r#"if [[ "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+  exit 1
+fi"#;
+
+/// Fraktor CI Gate before #2704, which read no output of the fast-gates job.
+const GATE_BEFORE_2704: &str = r#"if [[ "$EVENT" == pull_request && "$DOCS_ONLY" == true ]]; then
+  if [[ "$CI_RESULT" != success || "$DOCS_CHECK_RESULT" != success ]]; then
+    printf 'Required CI for a Markdown-only change returned workflow=%s, docs-check=%s\n' \
+      "${CI_RESULT:-<missing>}" "${DOCS_CHECK_RESULT:-<missing>}" >&2
+    exit 1
+  fi
+  printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
+  exit 0
+fi
+if [[ "$CI_RESULT" != success || "$CHECK_RESULT" != success ]]; then
+  printf 'Required CI returned workflow=%s, check=%s\n' \
+    "${CI_RESULT:-<missing>}" "${CHECK_RESULT:-<missing>}" >&2
+  exit 1
+fi
+printf 'event=%s full-check=%s quint-specs=%s quint-ran=%s\n' \
+  "$EVENT" "${FULL_CHECK:-<missing>}" "${QUINT_SPECS:-<missing>}" "${QUINT_RAN:-<missing>}"
+if [[ "$QUINT_RAN" != true ]]; then
+  printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \
+    "$EVENT" "${QUINT_RAN:-<missing>}" >&2
+  exit 1
+fi
+if [[ "$FULL_CHECK" != true ]]; then
+  printf 'Both pull_request and merge_group runs must run the full check: event=%s full-check=%s\n' \
+    "$EVENT" "${FULL_CHECK:-<missing>}" >&2
+  exit 1
+fi
+if [[ "$EVENT" == merge_group && "$QUINT_SPECS" == unchanged ]]; then
+  reason='The merge group changes no Quint input, so quint (specs) and (fixtures) did not run; the push to main runs them.'
+  printf '::notice::%s\n' "$reason"
+  if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+elif [[ "$EVENT" == merge_group && "$QUINT_SPECS" != true ]]; then
+  printf 'A merge group run must run quint specs and fixtures (or report unchanged): quint-specs=%s\n' \
+    "${QUINT_SPECS:-<missing>}" >&2
+  exit 1
+elif [[ "$EVENT" == pull_request && "$QUINT_SPECS" != true && "$QUINT_SPECS" != false ]]; then
+  printf 'A pull_request run must run quint-parts (true or false): quint-specs=%s\n' \
+    "${QUINT_SPECS:-<missing>}" >&2
+  exit 1
+fi"#;
+
+/// Each gate the real one replaced, with every case of GATE_CASES it passes that the real gate fails.
+const REPLACED_GATES: &[(&str, &str, &[&str])] = &[
+  (
+    "GATE_BEFORE_1457",
+    GATE_BEFORE_1457,
+    &[
+      "pr with the spec parts",
+      "pr with skipped quint-parts",
+      "pr with quint-specs skipped",
+      "pr with quint-specs unchanged",
+      "pr whose quint job stopped early",
+      "pr without the full check",
+      "pr with a missing full check",
+      "mg without the full check",
+      "mg with a missing full check",
+      "mg with unchanged specs without the full check",
+      "mg without the spec parts or the full check",
+      "mg without quint-specs or the full check",
+      "pr with failed fast gates",
+      "pr with cancelled fast gates",
+      "pr with skipped fast gates",
+      "pr with missing fast gates",
+      "mg with failed fast gates",
+      "mg with cancelled fast gates",
+      "mg with skipped fast gates",
+      "mg with missing fast gates",
+      "mg with unchanged specs and failed fast gates",
+      "mg with unchanged specs and cancelled fast gates",
+      "mg with unchanged specs and missing fast gates",
+      "mg with unchanged specs and skipped fast gates",
+    ],
+  ),
+  (
+    "GATE_OF_1778",
+    GATE_OF_1778,
+    &[
+      "pr with the spec parts",
+      "pr with skipped quint-parts",
+      "pr with quint-specs skipped",
+      "pr with quint-specs unchanged",
+      "pr whose quint job stopped early",
+      "pr without the full check",
+      "pr with a missing full check",
+      "pr with failed fast gates",
+      "pr with cancelled fast gates",
+      "pr with skipped fast gates",
+      "pr with missing fast gates",
+      "mg with failed fast gates",
+      "mg with cancelled fast gates",
+      "mg with skipped fast gates",
+      "mg with missing fast gates",
+      "mg with unchanged specs and failed fast gates",
+      "mg with unchanged specs and cancelled fast gates",
+      "mg with unchanged specs and missing fast gates",
+      "mg with unchanged specs and skipped fast gates",
+    ],
+  ),
+  (
+    "GATE_WITH_SPECS_ON_PRS",
+    GATE_WITH_SPECS_ON_PRS,
+    &[
+      "pr with the spec parts",
+      "pr whose quint job stopped early",
+      "pr without the full check",
+      "pr with a missing full check",
+      "mg without the full check",
+      "mg with a missing full check",
+      "mg without the spec parts or the full check",
+      "pr with a failed check",
+      "pr with a failed run",
+      "pr with a failed run and a skipped check",
+      "mg with a failed spec part",
+      "mg with a failed check",
+      "mg with a failed run and a skipped check",
+      "pr with failed fast gates",
+      "pr with cancelled fast gates",
+      "pr with skipped fast gates",
+      "pr with missing fast gates",
+      "mg with failed fast gates",
+      "mg with cancelled fast gates",
+      "mg with skipped fast gates",
+      "mg with missing fast gates",
+    ],
+  ),
+  (
+    "GATE_BEFORE_2704",
+    GATE_BEFORE_2704,
+    &[
+      "pr with the spec parts",
+      "pr with failed fast gates",
+      "pr with cancelled fast gates",
+      "pr with skipped fast gates",
+      "pr with missing fast gates",
+      "mg with failed fast gates",
+      "mg with cancelled fast gates",
+      "mg with skipped fast gates",
+      "mg with missing fast gates",
+      "mg with unchanged specs and failed fast gates",
+      "mg with unchanged specs and cancelled fast gates",
+      "mg with unchanged specs and missing fast gates",
+      "mg with unchanged specs and skipped fast gates",
+    ],
+  ),
+];
+
+/// One run the gate judges: its name, its event, the env that differs from a passing run of that
+/// event, and the first stderr line of the real gate, empty when it passes.
+type GateCase = (&'static str, &'static str, &'static [(&'static str, &'static str)], &'static str);
+
+const GATE_CASES: &[GateCase] = &[
+  ("pr with only the mbt part", "pull_request", &[], ""),
+  ("mg with the spec parts", "merge_group", &[], ""),
+  ("mg with unchanged specs", "merge_group", &[("QUINT_SPECS", "unchanged")], ""),
+  (
+    "docs-only pr without the fast-gates job",
+    "pull_request",
+    &[("DOCS_ONLY", "true"), ("DOCS_CHECK_RESULT", "success"), ("FAST_GATES_RESULT", ""), ("CHECK_RESULT", "")],
+    "",
+  ),
+  (
+    "pr with the spec parts",
+    "pull_request",
+    &[("QUINT_SPECS", "true")],
+    "A pull_request run must run quint-parts with only the mbt part (false): quint-specs=true",
+  ),
+  (
+    "pr with skipped quint-parts",
+    "pull_request",
+    &[("QUINT_SPECS", "")],
+    "A pull_request run must run quint-parts with only the mbt part (false): quint-specs=<missing>",
+  ),
+  (
+    "pr with quint-specs skipped",
+    "pull_request",
+    &[("QUINT_SPECS", "skipped")],
+    "A pull_request run must run quint-parts with only the mbt part (false): quint-specs=skipped",
+  ),
+  (
+    "pr with quint-specs unchanged",
+    "pull_request",
+    &[("QUINT_SPECS", "unchanged")],
+    "A pull_request run must run quint-parts with only the mbt part (false): quint-specs=unchanged",
+  ),
+  (
+    "pr whose quint job stopped early",
+    "pull_request",
+    &[("QUINT_RAN", "")],
+    "The quint job must run through its last step: event=pull_request quint-ran=<missing>",
+  ),
+  (
+    "pr without the full check",
+    "pull_request",
+    &[("FULL_CHECK", "false")],
+    "The run must run the full check: event=pull_request full-check=false",
+  ),
+  (
+    "pr with a missing full check",
+    "pull_request",
+    &[("FULL_CHECK", "")],
+    "The run must run the full check: event=pull_request full-check=<missing>",
+  ),
+  (
+    "mg without the full check",
+    "merge_group",
+    &[("FULL_CHECK", "false")],
+    "The run must run the full check: event=merge_group full-check=false",
+  ),
+  (
+    "mg with a missing full check",
+    "merge_group",
+    &[("FULL_CHECK", "")],
+    "The run must run the full check: event=merge_group full-check=<missing>",
+  ),
+  (
+    "mg with unchanged specs without the full check",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("FULL_CHECK", "false")],
+    "The run must run the full check: event=merge_group full-check=false",
+  ),
+  (
+    "mg without the spec parts or the full check",
+    "merge_group",
+    &[("QUINT_SPECS", "false"), ("FULL_CHECK", "false")],
+    "The run must run the full check: event=merge_group full-check=false",
+  ),
+  (
+    "mg without quint-specs or the full check",
+    "merge_group",
+    &[("QUINT_SPECS", ""), ("FULL_CHECK", "")],
+    "The run must run the full check: event=merge_group full-check=<missing>",
+  ),
+  (
+    "pr with a failed check",
+    "pull_request",
+    &[("CHECK_RESULT", "failure")],
+    "Required CI returned workflow=success, check=failure, fast-gates=success",
+  ),
+  (
+    "pr with a failed run",
+    "pull_request",
+    &[("CI_RESULT", "failure")],
+    "Required CI returned workflow=failure, check=success, fast-gates=success",
+  ),
+  (
+    "pr with a failed run and a skipped check",
+    "pull_request",
+    &[("CI_RESULT", "failure"), ("CHECK_RESULT", "skipped")],
+    "Required CI returned workflow=failure, check=skipped, fast-gates=success",
+  ),
+  (
+    "mg with a failed spec part",
+    "merge_group",
+    &[("CI_RESULT", "failure")],
+    "Required CI returned workflow=failure, check=success, fast-gates=success",
+  ),
+  (
+    "mg with a failed check",
+    "merge_group",
+    &[("CHECK_RESULT", "failure")],
+    "Required CI returned workflow=success, check=failure, fast-gates=success",
+  ),
+  (
+    "mg with a failed run and a skipped check",
+    "merge_group",
+    &[("CI_RESULT", "failure"), ("CHECK_RESULT", "skipped")],
+    "Required CI returned workflow=failure, check=skipped, fast-gates=success",
+  ),
+  (
+    "mg with unchanged specs and a failed run",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("CI_RESULT", "failure")],
+    "Required CI returned workflow=failure, check=success, fast-gates=success",
+  ),
+  (
+    "mg with unchanged specs and a failed check",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("CHECK_RESULT", "failure")],
+    "Required CI returned workflow=success, check=failure, fast-gates=success",
+  ),
+  (
+    "pr with failed fast gates",
+    "pull_request",
+    &[("FAST_GATES_RESULT", "failure")],
+    "Required CI returned workflow=success, check=success, fast-gates=failure",
+  ),
+  (
+    "pr with cancelled fast gates",
+    "pull_request",
+    &[("FAST_GATES_RESULT", "cancelled")],
+    "Required CI returned workflow=success, check=success, fast-gates=cancelled",
+  ),
+  (
+    "pr with skipped fast gates",
+    "pull_request",
+    &[("FAST_GATES_RESULT", "skipped")],
+    "Required CI returned workflow=success, check=success, fast-gates=skipped",
+  ),
+  (
+    "pr with missing fast gates",
+    "pull_request",
+    &[("FAST_GATES_RESULT", "")],
+    "Required CI returned workflow=success, check=success, fast-gates=<missing>",
+  ),
+  (
+    "mg with failed fast gates",
+    "merge_group",
+    &[("FAST_GATES_RESULT", "failure")],
+    "Required CI returned workflow=success, check=success, fast-gates=failure",
+  ),
+  (
+    "mg with cancelled fast gates",
+    "merge_group",
+    &[("FAST_GATES_RESULT", "cancelled")],
+    "Required CI returned workflow=success, check=success, fast-gates=cancelled",
+  ),
+  (
+    "mg with skipped fast gates",
+    "merge_group",
+    &[("FAST_GATES_RESULT", "skipped")],
+    "Required CI returned workflow=success, check=success, fast-gates=skipped",
+  ),
+  (
+    "mg with missing fast gates",
+    "merge_group",
+    &[("FAST_GATES_RESULT", "")],
+    "Required CI returned workflow=success, check=success, fast-gates=<missing>",
+  ),
+  (
+    "mg with unchanged specs and failed fast gates",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("FAST_GATES_RESULT", "failure")],
+    "Required CI returned workflow=success, check=success, fast-gates=failure",
+  ),
+  (
+    "mg with unchanged specs and cancelled fast gates",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("FAST_GATES_RESULT", "cancelled")],
+    "Required CI returned workflow=success, check=success, fast-gates=cancelled",
+  ),
+  (
+    "mg with unchanged specs and missing fast gates",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("FAST_GATES_RESULT", "")],
+    "Required CI returned workflow=success, check=success, fast-gates=<missing>",
+  ),
+  (
+    "mg with unchanged specs and skipped fast gates",
+    "merge_group",
+    &[("QUINT_SPECS", "unchanged"), ("FAST_GATES_RESULT", "skipped")],
+    "Required CI returned workflow=success, check=success, fast-gates=skipped",
+  ),
+];
+
+/// The env of a case: a passing run of its event with the case's values over it.
+fn case_env(event: &'static str, overrides: &[(&'static str, &'static str)]) -> Vec<(&'static str, &'static str)> {
+  let mut env = vec![
+    ("EVENT", event),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("DOCS_ONLY", "false"),
+    ("CI_RESULT", "success"),
+    ("CHECK_RESULT", "success"),
+    ("FAST_GATES_RESULT", "success"),
+    ("DOCS_CHECK_RESULT", ""),
+    ("FULL_CHECK", "true"),
+    ("QUINT_SPECS", if event == "pull_request" { "false" } else { "true" }),
+    ("QUINT_RAN", "true"),
+  ];
+  for (key, value) in overrides {
+    env.iter_mut().find(|(k, _)| k == key).unwrap().1 = value;
+  }
+  env
+}
+
+/// fraktor_ci_gate on the values the gate step reads, folded as the script compares them: a result
+/// other than one of GitHub's is skipped, and each flag is true only when it is the exact word.
+fn domain_fraktor_gate(env: &[(&str, &str)]) -> String {
+  let get = |key| env.iter().find(|(k, _)| *k == key).unwrap().1;
+  let outcome = |key| match get(key) {
+    | "success" | "failure" | "cancelled" => get(key),
+    | _ => "skipped",
+  };
+  let flag = |key, word| (get(key) == word).to_string();
+  run_cli(&[
+    "merge-group-gate",
+    "fraktor-gate",
+    get("EVENT"),
+    &flag("DOCS_ONLY", "true"),
+    &flag("DRAFT", "true"),
+    outcome("CI_RESULT"),
+    outcome("CHECK_RESULT"),
+    outcome("FAST_GATES_RESULT"),
+    outcome("DOCS_CHECK_RESULT"),
+    &flag("FULL_CHECK", "true"),
+    &flag("QUINT_RAN", "true"),
+    &flag("QUINT_SPECS", "false"),
+  ])
+}
+
+/// The cases the real gate fails that a gate script passes, in table order.
+fn cases_let_through(script: &str) -> Vec<&'static str> {
+  GATE_CASES
+    .iter()
+    .filter(|(_, event, overrides, expected)| !expected.is_empty() && gate_run(script, &case_env(event, overrides)).0)
+    .map(|(name, ..)| *name)
+    .collect()
+}
+
+#[test]
+fn real_gate_matches_the_domain_on_every_case() {
+  let gate = extract_gate_script("main-pr-ci.yml", "Require CI success");
+  for (name, event, overrides, expected) in GATE_CASES {
+    let env = case_env(event, overrides);
+    let (passed, stderr) = gate_run(&gate, &env);
+    let verdict = if passed { "pass" } else { "fail" };
+    assert_eq!((verdict, stderr.as_str()), (if expected.is_empty() { "pass" } else { "fail" }, *expected), "{name}");
+    assert_eq!(domain_fraktor_gate(&env), verdict, "{name}: the domain and the real gate disagree");
+  }
 }
