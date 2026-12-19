@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Two checkouts: the base the checker was built from, and the scanned candidate.
 // Directory A is locked in the base by one prefix row; directory B is unlocked.
 // Every leaf carries the row's prefix, so the prefix limit (5) decides. A zero

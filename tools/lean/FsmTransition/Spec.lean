@@ -118,7 +118,7 @@ def transitionDecision (hasCurrent isGoto targetExists stateChanged : Bool) :
       clearsStopReason := true
       clearsNextStateData := true }
 
-/-- Specification of `terminate` (`fsm_termination.qnt:47-64`). -/
+/-- Specification of `terminate` (`fsm_termination.qnt:48-65`). -/
 def terminateStep (s : MachineState) (reason : StopKind) (target data : Option Nat)
     (keepsRunning : Bool) : TerminationDecisionSpec × MachineState :=
   let d := terminationDecision s.stopReason.isSome s.alive target.isSome data.isSome
@@ -144,8 +144,8 @@ def terminateStep (s : MachineState) (reason : StopKind) (target data : Option N
     else
       (d, { s with stopReason := some reason, alive := keepsRunning })
 
-/-- Specification of `makeTransition` (`fsm_transition.qnt:191-264`,
-`fsm_termination.qnt:81-102`). -/
+/-- Specification of `makeTransition` (`fsm_transition.qnt:192-265`,
+`fsm_termination.qnt:82-103`). -/
 def transitionStep (s : MachineState) (target data : Option Nat) (targetExists : Bool) :
     TransitionDecisionSpec × MachineState :=
   let isGoto := target.isSome
@@ -210,7 +210,7 @@ def HandlerSawStoppingArgs (s : MachineState) : Prop :=
 def StoppedCalledHandler (s : MachineState) : Prop :=
   s.alive = false → s.handlerCalls > 0
 
-/-- Observable state for replay (`stoppedShowsNothing` in `fsm_termination.qnt:172`):
+/-- Observable state for replay (`stoppedShowsNothing` in `fsm_termination.qnt:173`):
 a stopped machine exposes no state (`none`, matching `state == -1 and data == -1`). -/
 def visibleState (s : MachineState) : Option (Nat × Nat) :=
   if s.alive then some (s.state, s.data) else none

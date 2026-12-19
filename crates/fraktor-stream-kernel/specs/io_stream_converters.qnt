@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of the blocking stream converters: the InputStream
 // sink adapter (asInputStream), the OutputStream source adapter (asOutputStream), the
 // InputStream source (fromInputStream) and the OutputStream sink (fromOutputStream)

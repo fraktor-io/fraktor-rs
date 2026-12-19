@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification of the factories that hand the kernel
 // its waits (#1212):
 //   - `CondvarSignalFactory`

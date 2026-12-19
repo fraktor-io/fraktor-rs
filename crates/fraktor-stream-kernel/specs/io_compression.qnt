@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: CompressionUtils.scala:31-63, ZstdCompressor.scala:42-114,
 // ZstdCompressionSettings.scala:37-44, ZstdDecompressionSettings.scala:36-39
 // and ZstdDictionaryImpl.scala:32-36. A final block stays pending until the

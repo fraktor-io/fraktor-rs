@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Switch (crates/fraktor-actor-kernel/src/kernel/switch/switch_value.rs).
 //
 // One atomic state and one reentrant monitor (kernel/sync/reentrant_monitor.rs).

@@ -1,29 +1,12 @@
 # SPDX-License-Identifier: Apache-2.0
-"""Fixture for `crates/fraktor-stream-kernel/specs/kill_switch.qnt` (#1896, stage 8B).
-
-The replay observes the switch and two materialized flows from outside. `lockHeld` and
-`inCallback` are the phases inside one `shutdown` call and one delivered callback; the Rust
-call returns only after both end, so they are dropped. Which listener is registered is not
-visible per flow, so `reg0` and `reg1` become their count, the number of listeners the
-`TerminationSignal` holds.
-"""
+"""Fixture for `crates/fraktor-stream-kernel/specs/kill_switch.qnt`."""
 
 from quint_fixtures import Fixture, Mutant, project_stream_value
-
-HIDDEN = ("lockHeld", "inCallback", "reg0", "reg1")
-
-
-def project(field: str, value: object) -> object:
-    state = project_stream_value(field, value)
-    registered = int(state["reg0"]) + int(state["reg1"])
-    kept = {key: item for key, item in state.items() if key not in HIDDEN}
-    return {**kept, "registered": registered}
-
 
 FIXTURE = Fixture(
     spec="crates/fraktor-stream-kernel/specs/kill_switch.qnt",
     out="crates/fraktor-stream-kernel/tests/kill_switch_traces.json",
-    project=project,
+    project=project_stream_value,
     runs=(
         "uniqueShutdownCompletesFlowTest",
         "uniqueAbortFailsFlowTest",
@@ -38,6 +21,16 @@ FIXTURE = Fixture(
     ),
     fields=("st",),
     mutants=(
+        Mutant(
+            name="overwrite_signal",
+            edits=(
+                (
+                    "    st' = { ...st, ignoredSignals: st.ignoredSignals + 1 },",
+                    "    st' = { ...st, signal: 3 - st.signal, ignoredSignals: st.ignoredSignals + 1 },",
+                ),
+            ),
+            runs=("uniqueShutdownCompletesFlowTest",),
+        ),
         Mutant(
             name="late_materialize_runs",
             edits=(

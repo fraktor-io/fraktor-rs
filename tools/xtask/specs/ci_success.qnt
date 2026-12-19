@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // CI Success (#1269): the one required check. This model counts Main PR CI, which runs the MBT
 // replays behind Fraktor CI Gate; Lean Verify and PR readiness tests join it with the rule that tells
 // a Draft-time run of theirs apart, and Quint Verify runs on main only (#1352). CI Success is success

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Priority and stable-priority mailboxes, priority-backed `BoundedBlockingQueue.drainTo`,
 // and priority-order `cleanUp` on close (#119).

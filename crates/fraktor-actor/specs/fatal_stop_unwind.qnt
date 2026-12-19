@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // The end of a system after a fatal failure, when the drop of a cell it
 // takes back panics (#983, #971). From Pekko v2.0.0:
 // with `pekko.jvm-exit-on-fatal-error` off, the uncaught handler calls

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for the per-thread state of the standard
 // library's adaptors (#2176):
 //   - `StdExecutionHost::context_id` (`crates/fraktor-actor-adaptor-std/src/host.rs`):

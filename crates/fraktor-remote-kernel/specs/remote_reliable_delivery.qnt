@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_reliable_delivery {
   // st.phase tracks reliable_delivery::reliable_delivery_supervisor::DeliveryPhase. Gated carries writerTerminated and earlyUngate.
   // Pekko v2.0.0 `Endpoint.scala:236-585` and `ReliableDeliverySupervisorSpec.scala`.
