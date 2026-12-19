@@ -140,6 +140,7 @@ fn only_xtask_checkers_run_as_cargo() {
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    "cargo --version",
     install,
   ]);
 }
@@ -754,7 +755,8 @@ PY
       export PATH="$PWD/.git/bin:$PATH"
       # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
       mkdir -p pekko/.git
-      printf '%s\n' '#!/bin/sh' '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
+      printf '%s\n' '#!/bin/sh' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
+        '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
