@@ -54,15 +54,16 @@ inductive surface.Surface where
 | Internal : surface.Surface
 
 /-- [spec_kind_domain::package::Package]
-    Source: 'spec-kind-domain/src/package.rs', lines 4:0-9:1
+    Source: 'spec-kind-domain/src/package.rs', lines 4:0-12:1
     Visibility: public -/
 @[discriminant isize]
 inductive package.Package where
 | Library : package.Package
 | Other : package.Package
+| TestSupport : package.Package
 
 /-- [spec_kind_domain::verdict::Verdict]
-    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-15:1
+    Source: 'spec-kind-domain/src/verdict.rs', lines 4:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
@@ -71,6 +72,15 @@ inductive verdict.Verdict where
 | InterfaceReplayOffSurface : verdict.Verdict
 | KindUndeclared : verdict.Verdict
 | KindUnderstated : verdict.Verdict
+| TestSupportMisdeclared : verdict.Verdict
+
+/-- [spec_kind_domain::support::Support]
+    Source: 'spec-kind-domain/src/support.rs', lines 4:0-11:1
+    Visibility: public -/
+structure support.Support where
+  unpublished : Bool
+  dev_only : Bool
+  no_product_dependency : Bool
 
 /-- [spec_kind_domain::mode::Mode]
     Source: 'spec-kind-domain/src/mode.rs', lines 4:0-10:1
@@ -81,7 +91,7 @@ inductive mode.Mode where
 | Warn : mode.Mode
 
 /-- [spec_kind_domain::remedy::Remedy]
-    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-13:1
+    Source: 'spec-kind-domain/src/remedy.rs', lines 4:0-15:1
     Visibility: public -/
 @[discriminant isize]
 inductive remedy.Remedy where
@@ -89,5 +99,6 @@ inductive remedy.Remedy where
 | ReplayThroughLibraries : remedy.Remedy
 | DeclareKind : remedy.Remedy
 | DeclareInterface : remedy.Remedy
+| KeepTestSupportApart : remedy.Remedy
 
 end spec_kind_domain

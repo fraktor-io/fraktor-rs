@@ -184,6 +184,7 @@ fn code(verdict: Verdict) -> Option<&'static str> {
     | Verdict::InterfaceReplayOffSurface => Some("INTERFACE_REPLAY_OFF_SURFACE"),
     | Verdict::KindUndeclared => Some("KIND_UNDECLARED"),
     | Verdict::KindUnderstated => Some("KIND_UNDERSTATED"),
+    | Verdict::TestSupportMisdeclared => Some("TEST_SUPPORT_MISDECLARED"),
   }
 }
 

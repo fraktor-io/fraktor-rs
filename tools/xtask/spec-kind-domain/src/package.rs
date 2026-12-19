@@ -6,4 +6,7 @@ pub enum Package {
   Library,
   /// A tool, the examples, or any package outside the root workspace.
   Other,
+  /// A test-support crate whose declaration holds (`support_verdict`): helpers a replay uses to
+  /// drive a library crate, not part of the replayed surface.
+  TestSupport,
 }

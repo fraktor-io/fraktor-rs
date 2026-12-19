@@ -18,12 +18,37 @@ mod remedy;
 pub use remedy::Remedy;
 mod mode;
 pub use mode::Mode;
+mod support;
+pub use support::Support;
 
-/// A library crate under `crates/` is public API; a tool or the examples is not.
+/// A library crate under `crates/` is public API; a tool or the examples is not. A test-support
+/// crate does not count: the replay is judged by the library crates it drives.
 pub fn package_surface(class: Package) -> Surface {
   match class {
-    | Package::Library => Surface::Public,
+    | Package::Library | Package::TestSupport => Surface::Public,
     | Package::Other => Surface::Internal,
+  }
+}
+
+/// A test-support declaration holds when the crate is unpublished, a dev-dependency only, and free
+/// of library crates.
+pub fn support_verdict(facts: Support) -> Verdict {
+  if facts.unpublished && facts.dev_only && facts.no_product_dependency {
+    Verdict::Allowed
+  } else {
+    Verdict::TestSupportMisdeclared
+  }
+}
+
+/// The class of a package outside `crates/`: a test-support crate only when it declares the role
+/// and the declaration holds, any other package otherwise.
+pub fn support_class(declared: Option<Support>) -> Package {
+  match declared {
+    | Some(facts) => match support_verdict(facts) {
+      | Verdict::Allowed => Package::TestSupport,
+      | _ => Package::Other,
+    },
+    | None => Package::Other,
   }
 }
 
@@ -79,5 +104,6 @@ pub fn hint(outcome: Verdict) -> Option<Remedy> {
     | Verdict::InterfaceReplayOffSurface => Some(Remedy::ReplayThroughLibraries),
     | Verdict::KindUndeclared => Some(Remedy::DeclareKind),
     | Verdict::KindUnderstated => Some(Remedy::DeclareInterface),
+    | Verdict::TestSupportMisdeclared => Some(Remedy::KeepTestSupportApart),
   }
 }
