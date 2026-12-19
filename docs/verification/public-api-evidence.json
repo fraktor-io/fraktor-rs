@@ -2289,6 +2289,12 @@
     ],
     "scope": "The gzip decoder reads header bytes, skips the fixed header tail and consumed input, retains remaining data and reads little-endian trailer words. The replay compares completion and failure for valid, corrupt and truncated input."
   },
+  "stream-byte-reader-le": {
+    "mbt": [
+      "stream-byte-reader-le"
+    ],
+    "scope": "Read a byte, an unsigned little-endian short and a signed little-endian integer at every input split. Compare the value or NeedMoreData, cursor and unread bytes after each read."
+  },
   "stream-io-byte-cursor": {
     "mbt": [
       "stream-io-byte-cursor"
