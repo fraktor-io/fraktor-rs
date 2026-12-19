@@ -30,11 +30,14 @@ pub enum Mode {
 /// Why a package is not compiled for wasm32 in a mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Reason {
-  /// Its `std::net`, thread and runtime code cannot run on wasm32.
+  /// Its host code cannot run on wasm32: `std::net`, threads, an async runtime, or file I/O through
+  /// `std::fs` and blocking `std::io`.
   HostAdaptor,
   /// The testkit's dependency graph brings in a host adaptor in this mode.
   HostTestkit,
-  /// The bundle's default features bring in a host adaptor; without them it still checks.
+  /// The bundle's default mode reaches a host adaptor. Its mode without default features is
+  /// checked anyway, even when that graph reaches the same host adaptor, as in `fraktor-stream`,
+  /// which depends on `fraktor-stream-adaptor-std` unconditionally.
   HostBundle,
 }
 

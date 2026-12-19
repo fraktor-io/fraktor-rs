@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace wasm32_check_domain
 
 /-- [wasm32_check_domain::verdict]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 64:0-76:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 67:0-79:1
     Visibility: public -/
 def verdict (package : Package) : Result Verdict := do
   match package.role with
@@ -45,7 +45,7 @@ def verdict (package : Package) : Result Verdict := do
         else ok Verdict.Check
 
 /-- [wasm32_check_domain::cause]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 88:0-96:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 91:0-99:1
     Visibility: public -/
 def cause
   (reaches_getrandom : Bool) (reaches_mio : Bool) : Result (Option Cause) := do
