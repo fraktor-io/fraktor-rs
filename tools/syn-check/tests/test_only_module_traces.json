@@ -134,6 +134,45 @@
         "siblingPath"
       ],
       "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "pathLoaded"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "parentPath"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "cfgAttrPath"
+      ],
+      "exempt": false
     }
   ]
 ]

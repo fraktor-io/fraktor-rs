@@ -7,11 +7,13 @@
 // (`#[cfg(test)] #[path = "x_test.rs"] mod tests;`, so the exemption follows the chain), as
 // `cfg(any(test, feature = ..))`, a macro call that may expand to the declaration (`macro` in
 // code built without tests, `testMacro` in a test file reached through a `cfg(test)` hook), or
-// nowhere, or as a production `#[path]` in a sibling file (`siblingPath`). A macro call is
+// nowhere, or as a production declaration the rule resolves only partly: a `#[path]` in a sibling
+// file (`siblingPath`), a `mod x;` in a file loaded by `#[path]` (`pathLoaded`), a `#[path]` with
+// `..` (`parentPath`), or a `path` in `cfg_attr` (`cfgAttrPath`). A macro call is
 // speculative: the expansion is not read, so it never counts as the one declaration that a
 // test-only file needs.
 module test_only_module {
-  pure val GATES = Set("item", "inline", "innerInline", "file", "hook", "anyTest", "macro", "testMacro", "siblingPath", "none")
+  pure val GATES = Set("item", "inline", "innerInline", "file", "hook", "anyTest", "macro", "testMacro", "siblingPath", "pathLoaded", "parentPath", "cfgAttrPath", "none")
   pure val MAX_DECLS = 3
 
   var decls: List[str]
@@ -68,4 +70,10 @@ module test_only_module {
     .then(declare("item")).expect(exempt)
     .then(restart("inline")).expect(exempt)
     .then(declare("siblingPath")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("pathLoaded")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("parentPath")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("cfgAttrPath")).expect(not(exempt))
 }

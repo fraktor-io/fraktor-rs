@@ -1,12 +1,13 @@
 use std::{
   fs,
-  path::{Path, PathBuf},
+  path::{Component, Path, PathBuf},
   rc::Rc,
 };
 
 use syn::{
-  AttrStyle, Attribute, Expr, Item, ItemUse, Lit, Meta, MetaList, UseTree,
+  AttrStyle, Attribute, Expr, Item, ItemUse, Lit, Meta, MetaList, Token, UseTree,
   ext::IdentExt,
+  punctuated::Punctuated,
   visit::{self, Visit},
 };
 
@@ -171,16 +172,16 @@ fn declared_only_for_tests(path: &Path, workspace: &Workspace) -> bool {
 }
 
 /// `visiting` holds the files on the current chain. A file that no `mod` item
-/// declares is not test-only, whatever macro calls might expand to, and a
-/// cycle of `mod` items is not a test-only chain. A macro call in a file on the
-/// chain adds nothing of its own: whatever it expands to is built exactly when
-/// that file is, which the frame deciding that file already checks.
+/// surely declares is not test-only, whatever speculative declarations say,
+/// and a cycle of `mod` items is not a test-only chain. A speculative
+/// declaration in a file on the chain adds nothing of its own: it is built
+/// exactly when that file is, which the frame deciding that file checks.
 fn only_for_tests(path: &Path, workspace: &Workspace, visiting: &mut Vec<PathBuf>) -> bool {
   if visiting.iter().any(|file| file == path) {
     return false;
   }
   let declarations = declarations_of(path, workspace);
-  if declarations.iter().all(|declaration| declaration.from_macro) {
+  if declarations.iter().all(|declaration| declaration.speculative) {
     return false;
   }
   visiting.push(path.to_path_buf());
@@ -189,7 +190,7 @@ fn only_for_tests(path: &Path, workspace: &Workspace, visiting: &mut Vec<PathBuf
     .map(|declaration| {
       declaration.under_cfg_test
         || file_is_cfg_test(&declaration.file, workspace)
-        || (declaration.from_macro && visiting.contains(&declaration.file))
+        || (declaration.speculative && visiting.contains(&declaration.file))
         || only_for_tests(&declaration.file, workspace, visiting)
     })
     .collect();
@@ -203,8 +204,10 @@ struct Declaration {
   file: PathBuf,
   /// The item, or an inline module around it, is under `cfg(test)`.
   under_cfg_test: bool,
-  /// The item is a macro call that might expand to the `mod` item.
-  from_macro: bool,
+  /// The item might not declare the file: a macro call that might expand to
+  /// the `mod` item, or a `mod` item read as if its file were loaded by
+  /// `#[path]`, which the rule cannot tell.
+  speculative: bool,
 }
 
 /// Whether the file has `#![cfg(test)]`, which removes it and every module it
@@ -226,7 +229,7 @@ fn file_is_cfg_test(path: &Path, workspace: &Workspace) -> bool {
 fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<Declaration> {
   let mut declarations: Vec<Declaration> = sibling_test_hooks(path, workspace)
     .into_iter()
-    .map(|(file, under_cfg_test)| Declaration { file, under_cfg_test, from_macro: false })
+    .map(|(file, under_cfg_test)| Declaration { file, under_cfg_test, speculative: false })
     .collect();
   for children in path.ancestors().skip(1) {
     for (file, scope) in module_files_with_children_in(children, workspace) {
@@ -235,10 +238,10 @@ fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<Declaration> {
       };
       let mut found = Vec::new();
       scope.collect(&ast.items, path, false, &mut found);
-      declarations.extend(found.into_iter().map(|(under_cfg_test, from_macro)| Declaration {
+      declarations.extend(found.into_iter().map(|(under_cfg_test, speculative)| Declaration {
         file: file.path().to_path_buf(),
         under_cfg_test,
-        from_macro,
+        speculative,
       }));
     }
     declarations.extend(path_declarations_in(children, path, workspace));
@@ -277,12 +280,23 @@ fn path_declarations_in(dir: &Path, target: &Path, workspace: &Workspace) -> Vec
     for item in &ast.items {
       if let Item::Mod(module) = item
         && module.content.is_none()
-        && path_attribute(&module.attrs).is_some_and(|path| dir.join(path) == target)
+        && declared_paths(&module.attrs).iter().any(|path| lexical(&dir.join(path)) == target)
       {
         let under_cfg_test = module.attrs.iter().any(attr_is_cfg_test);
-        declarations.push(Declaration { file: file.clone(), under_cfg_test, from_macro: false });
+        declarations.push(Declaration { file: file.clone(), under_cfg_test, speculative: false });
       }
     }
+    // The file may itself be loaded by `#[path]` and then reads its children from `dir`. Its
+    // `mod` items are read that way; its macro calls are not, which would guess twice.
+    let mut found = Vec::new();
+    ModuleScope { dir: dir.to_path_buf(), children: dir.to_path_buf() }.collect(&ast.items, target, false, &mut found);
+    declarations.extend(
+      found.into_iter().filter(|(_, from_macro)| !from_macro).map(|(under_cfg_test, _)| Declaration {
+        file: file.clone(),
+        under_cfg_test,
+        speculative: true,
+      }),
+    );
   }
   declarations
 }
@@ -344,18 +358,18 @@ impl ModuleScope {
       match &module.content {
         | Some((_, items)) => {
           let dir = match path {
-            | Some(path) => self.dir.join(path),
+            | Some(path) => lexical(&self.dir.join(path)),
             | None => self.children.join(name),
           };
           Self { dir: dir.clone(), children: dir }.collect(items, target, under_cfg_test, found);
         },
         | None => {
           let declares = match path {
-            | Some(path) => self.dir.join(path) == target,
+            | Some(path) => lexical(&self.dir.join(path)) == target,
             | None => {
               self.children.join(format!("{name}.rs")) == target || self.children.join(&name).join("mod.rs") == target
             },
-          };
+          } || cfg_attr_paths(&module.attrs).iter().any(|path| lexical(&self.dir.join(path)) == target);
           if declares {
             found.push((under_cfg_test, false));
           }
@@ -407,6 +421,60 @@ fn sibling_test_hooks(path: &Path, workspace: &Workspace) -> Vec<(PathBuf, bool)
       | _ => None,
     })
     .collect()
+}
+
+/// The plain `#[path]` of a `mod` item and the paths that `cfg_attr` may give it.
+fn declared_paths(attrs: &[Attribute]) -> Vec<String> {
+  path_attribute(attrs).into_iter().chain(cfg_attr_paths(attrs)).collect()
+}
+
+/// The `path = ".."` values inside `#[cfg_attr(..)]`, also through a nested
+/// `cfg_attr`. The predicate is not evaluated, so each value counts as a place
+/// the item may load.
+fn cfg_attr_paths(attrs: &[Attribute]) -> Vec<String> {
+  fn from_meta(meta: &Meta, paths: &mut Vec<String>) {
+    let Meta::List(list) = meta else {
+      return;
+    };
+    if !list.path.is_ident("cfg_attr") {
+      return;
+    }
+    let Ok(metas) = list.parse_args_with(Punctuated::<Meta, Token![,]>::parse_terminated) else {
+      return;
+    };
+    for meta in metas.iter().skip(1) {
+      match meta {
+        | Meta::NameValue(name_value) if name_value.path.is_ident("path") => {
+          if let Expr::Lit(literal) = &name_value.value
+            && let Lit::Str(value) = &literal.lit
+          {
+            paths.push(value.value());
+          }
+        },
+        | _ => from_meta(meta, paths),
+      }
+    }
+  }
+  let mut paths = Vec::new();
+  attrs.iter().for_each(|attr| from_meta(&attr.meta, &mut paths));
+  paths
+}
+
+/// `path` without `.` and `..`, worked out without reading the file system. A
+/// `#[path]` with `..` names this file unless a directory on the way is a
+/// symbolic link.
+fn lexical(path: &Path) -> PathBuf {
+  let mut normal = PathBuf::new();
+  for component in path.components() {
+    match component {
+      | Component::CurDir => {},
+      | Component::ParentDir if normal.file_name().is_some() => {
+        normal.pop();
+      },
+      | other => normal.push(other),
+    }
+  }
+  normal
 }
 
 fn path_attribute(attrs: &[Attribute]) -> Option<String> {

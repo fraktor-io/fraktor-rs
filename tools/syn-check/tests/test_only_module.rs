@@ -45,7 +45,9 @@ impl Model {
 /// `file` the hook has no `cfg(test)` and the test file has `#![cfg(test)]`; under `hook`
 /// `kernel.rs` declares `<name>.rs` and the `cfg(test)` is on the hook, so the exemption follows
 /// the chain to the declaring file. `siblingPath` is a production `kernel/<name>.rs` with
-/// `#[path = "inner/leaf.rs"] mod leaf;`. Each
+/// `#[path = "inner/leaf.rs"] mod leaf;`. `pathLoaded` loads `kernel/inner/loaded<i>.rs` by `#[path]`,
+/// and it declares `mod leaf;` next to itself; `parentPath` and `cfgAttrPath` reach the leaf by a
+/// `#[path]` with `..` and by `cfg_attr(.., path = ..)`. Each
 /// hooked test file also calls `noise!();`, which might expand to a `mod` item loading the other
 /// test files of the directory; with two `hook` declarations those calls form a cycle that must
 /// not make either file production code.
@@ -82,6 +84,12 @@ fn declare(src: &Path, kernel: &mut String, index: usize, gate: &str) {
       fs::write(src.join(format!("kernel/sibling{index}.rs")), "#[path = \"inner/leaf.rs\"]\nmod leaf;\n").unwrap();
       format!("mod sibling{index};\n")
     },
+    | "pathLoaded" => {
+      fs::write(src.join(format!("kernel/inner/loaded{index}.rs")), "mod leaf;\n").unwrap();
+      format!("#[path = \"kernel/inner/loaded{index}.rs\"]\nmod loaded{index};\n")
+    },
+    | "parentPath" => format!("#[path = \"kernel/../kernel/inner/leaf.rs\"]\nmod parent{index};\n"),
+    | "cfgAttrPath" => format!("#[cfg_attr(all(), path = \"kernel/inner/leaf.rs\")]\nmod aliased{index};\n"),
     | other => panic!("unknown gate {other}"),
   });
 }
@@ -123,7 +131,7 @@ fn replay(model: Model) -> Vec<(usize, &'static str)> {
   assert!(rule_ids().contains(&(RULE, true)));
   let traces: Vec<Vec<Value>> = serde_json::from_str(include_str!("test_only_module_traces.json")).unwrap();
   assert_eq!(traces.len(), 1);
-  assert_eq!(traces[0].len(), 21);
+  assert_eq!(traces[0].len(), 27);
   let mut differences = Vec::new();
   for (step, state) in traces[0].iter().enumerate() {
     let decls: Vec<&str> = state["decls"].as_array().unwrap().iter().map(|gate| gate.as_str().unwrap()).collect();
@@ -144,13 +152,26 @@ fn replay_test_only_module() {
 fn catches_first_declaration_only() {
   assert_eq!(
     replay(Model::FirstDeclarationOnly),
-    vec![(2, "exempt"), (8, "exempt"), (12, "exempt"), (14, "exempt"), (18, "exempt"), (20, "exempt")]
+    vec![
+      (2, "exempt"),
+      (8, "exempt"),
+      (12, "exempt"),
+      (14, "exempt"),
+      (18, "exempt"),
+      (20, "exempt"),
+      (22, "exempt"),
+      (24, "exempt"),
+      (26, "exempt")
+    ]
   );
 }
 
 #[test]
 fn catches_ignored_enclosing_cfg() {
-  assert_eq!(replay(Model::IgnoreEnclosingCfg), vec![(3, "exempt"), (4, "exempt"), (5, "exempt"), (19, "exempt")]);
+  assert_eq!(
+    replay(Model::IgnoreEnclosingCfg),
+    vec![(3, "exempt"), (4, "exempt"), (5, "exempt"), (19, "exempt"), (21, "exempt"), (23, "exempt"), (25, "exempt")]
+  );
 }
 
 #[test]
