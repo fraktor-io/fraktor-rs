@@ -4243,10 +4243,6 @@
     ],
     "scope": "RemoteDeathWatch correlates Identify replies by peer and ID, emits ReWatch on the first and changed UID, and forwards NotifyTerminated to each observer once. The replay compares event payloads, watch counts, pending replies and quarantine UIDs across two peers."
   },
-  "remote-watcher-pending": {
-    "exclude": "pending-issue:#464",
-    "reason": "The remaining RemoteWatcher and RemoteDeathWatch entries await multi-node coverage under #464, including remote termination and watch removal."
-  },
   "stream-scan-async": {
     "mbt": [
       "stream-async-callback-map"
