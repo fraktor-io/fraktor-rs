@@ -38,6 +38,12 @@ theorem imported_run_iff (ic ir checked : Bool) :
     imported_run ic ir checked = ok true ↔ ic = true ∧ ir = true ∧ checked = true := by
   cases ic <;> cases ir <;> cases checked <;> simp [imported_run]
 
+-- A helper parameter carries the registered spec only from an aligned, immutable, matching argument.
+theorem parameter_spec_iff (aligned : Condition) (immutable argument : Bool) :
+    parameter_spec aligned immutable argument = ok true ↔
+      aligned = .Always ∧ immutable = true ∧ argument = true := by
+  cases aligned <;> cases immutable <;> cases argument <;> simp [parameter_spec]
+
 theorem driver_read_iff (c : Context) (d p : Bool) :
     driver_read c d p = ok true ↔ c = .Quint ∧ d = true ∧ p = true := by
   cases c <;> cases d <;> cases p <;> simp [driver_read]

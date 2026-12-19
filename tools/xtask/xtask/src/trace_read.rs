@@ -14,12 +14,14 @@ use serde::Deserialize;
 use syn::{
   punctuated::Punctuated,
   visit::{self, Visit},
-  BinOp, Block, Expr, ExprBinary, ExprCall, ExprClosure, ExprLit, ExprMatch, ExprPath, Item, ItemFn, Lit, LitStr,
-  Local, Macro, MetaNameValue, Pat, ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
+  BinOp, Block, Expr, ExprBinary, ExprCall, ExprClosure, ExprLit, ExprMatch, ExprPath, FnArg, Item, ItemFn, Lit,
+  LitStr, Local, Macro, MetaNameValue, Pat, PatIdent, ReturnType, Signature, Stmt, Token, Type, TypeParamBound,
+  UseTree,
 };
 use trace_read_domain::{
-  block_halts, branch_runs, builtin_macro, cfg_all, cfg_any, cfg_not, closure_runs, driver_read, imported_run, reads,
-  runner_call, statement_runs, Callee, ClosureSite, Condition, Context, MacroBinding, Observation,
+  block_halts, branch_runs, builtin_macro, cfg_all, cfg_any, cfg_not, closure_runs, driver_read, imported_run,
+  parameter_spec, reads, runner_call, statement_runs, Callee, ClosureSite, Condition, Context, MacroBinding,
+  Observation,
 };
 
 #[derive(Deserialize)]
@@ -491,9 +493,9 @@ impl<'a> Index<'a> {
   // Keep the two sets of config bindings separate. An imported config requires a checked call.
   fn scan(&self, name: &str, context: Context, base: &Path, target: &Path, imported: bool) -> bool {
     let mut seen = BTreeSet::new();
-    let mut pending = vec![(name.to_owned(), false)];
-    while let Some((key, binding)) = pending.pop() {
-      if !seen.insert((key.clone(), binding)) {
+    let mut pending = vec![(name.to_owned(), false, BTreeSet::new())];
+    while let Some((key, binding, specs)) = pending.pop() {
+      if !seen.insert((key.clone(), binding, specs.clone())) {
         continue;
       }
       let macros = self.macros_at(&key);
@@ -524,6 +526,7 @@ impl<'a> Index<'a> {
         }
         let mut args = Scope::default();
         args.visit_signature(&f.sig);
+        args.specs = specs;
         scan.locals.push(args);
         scan.visit_block(&f.block);
       }
@@ -544,7 +547,7 @@ struct ClosureBinding {
 
 #[derive(Clone, Default)]
 struct Scope {
-  visited:         BTreeSet<String>,
+  visited:         BTreeSet<(String, BTreeSet<String>)>,
   functions:       BTreeMap<String, Option<ItemFn>>,
   /// Macro bindings visible at each local function's declaration.
   function_macros: BTreeMap<String, Option<Macros>>,
@@ -553,6 +556,8 @@ struct Scope {
   items:           BTreeMap<String, Option<Expr>>,
   strings:         BTreeMap<String, LitStr>,
   configs:         BTreeMap<String, bool>,
+  /// Parameters whose argument at the call being scanned names the registered spec (#1427).
+  specs:           BTreeSet<String>,
   /// A `let`-bound closure with the scopes at its definition, which its captures resolve in.
   closures:        BTreeMap<String, ClosureBinding>,
   /// The block imports a glob or holds a statement the scan cannot read, either of which may hide
@@ -565,7 +570,7 @@ struct Scan<'a> {
   base:     &'a Path,
   target:   &'a Path,
   index:    &'a Index<'a>,
-  pending:  &'a mut Vec<(String, bool)>,
+  pending:  &'a mut Vec<(String, bool, BTreeSet<String>)>,
   locals:   Vec<Scope>,
   macros:   Vec<Macros>,
   found:    bool,
@@ -598,10 +603,46 @@ impl Scan<'_> {
     self.locals.iter().rposition(|s| s.defines(name))
   }
 
+  /// The parameters of the function `name` resolves to whose argument in `call` names the
+  /// registered spec.
+  fn spec_params(&self, name: &str, call: &ExprCall) -> BTreeSet<String> {
+    let function = match self.binding(name) {
+      | Some(i) => self.locals[i].functions.get(name).cloned().flatten(),
+      | None => self.index.functions.get(name).copied().flatten().cloned(),
+    };
+    function.map_or_else(BTreeSet::new, |f| self.matching_params(&f.sig, &call.args))
+  }
+
+  pub(super) fn matching_params(&self, sig: &Signature, args: &Punctuated<Expr, Token![,]>) -> BTreeSet<String> {
+    // A `cfg` on any parameter or argument can shift every later position, so no parameter is bound.
+    let parameters = sig.inputs.iter().map(|input| match input {
+      | FnArg::Typed(typed) => reach::cfg(&typed.attrs),
+      | FnArg::Receiver(receiver) => reach::cfg(&receiver.attrs),
+    });
+    let arguments = args.iter().map(|arg| reach::cfg(reach::expr_attrs(arg)));
+    let aligned = parameters.chain(arguments).fold(Condition::Always, cfg_all);
+    let params = sig.inputs.iter().map(|input| match input {
+      | FnArg::Typed(typed) => match typed.pat.as_ref() {
+        | Pat::Ident(PatIdent { ident, subpat: None, mutability, .. }) => {
+          Some((ident.to_string(), mutability.is_none()))
+        },
+        | _ => None,
+      },
+      | FnArg::Receiver(_) => None,
+    });
+    params
+      .zip(args)
+      .filter_map(|(param, arg)| {
+        let (name, immutable) = param?;
+        parameter_spec(aligned, immutable, self.spec_matches(arg)).then_some(name)
+      })
+      .collect()
+  }
+
   // Local items see the declarations in their block, never the caller's inner scopes.
-  fn follow(&mut self, name: String, binding: bool) {
+  fn follow(&mut self, name: String, binding: bool, specs: BTreeSet<String>) {
     let Some(i) = self.binding(&name) else {
-      self.pending.push((name, binding));
+      self.pending.push((name, binding, specs));
       return;
     };
     let caller = self.locals.split_off(i + 1);
@@ -615,7 +656,7 @@ impl Scan<'_> {
       let function = scope
         .functions
         .get(&name)
-        .filter(|_| scope.visited.insert(name.clone()))
+        .filter(|_| scope.visited.insert((name.clone(), specs.clone())))
         .cloned()
         .flatten()
         .filter(|f| !imported || (f.sig.asyncness.is_none() && reach::cfg(&f.attrs) == Condition::Always));
@@ -623,6 +664,7 @@ impl Scan<'_> {
       if let Some(f) = function {
         let mut args = Scope::default();
         args.visit_signature(&f.sig);
+        args.specs = specs;
         self.locals.push(args);
         self.macros.push(macros.unwrap_or_default());
         self.visit_block(&f.block);
@@ -684,6 +726,7 @@ impl Scope {
 
   fn bind(&mut self, name: String, config: bool, source: bool) {
     self.copies.remove(&name);
+    self.specs.remove(&name);
     self.closures.remove(&name);
     if source {
       self.sources.insert(name.clone());
@@ -960,7 +1003,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       let name = segment.ident.to_string();
       if path.path.segments.len() == 1 {
         let local = self.binding(&name).is_some();
-        self.follow(name.clone(), false);
+        let specs = self.spec_params(&name, call);
+        self.follow(name.clone(), false, specs);
         let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
         if local || runner_name && !runner_call(self.index.callee(&name)) {
           visit::visit_expr_call(self, call);
@@ -976,7 +1020,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
       }
       if name == "rejected_as_named" && call.args.len() == 5 {
         if let Some(key) = runner::ident(&call.args[4]) {
-          self.follow(key, false);
+          self.follow(key, false, BTreeSet::new());
         }
       }
       let observed = match name.as_str() {
@@ -1006,7 +1050,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     let name = id.to_string();
     self.wake(&name);
     if self.context == Context::Fixture {
-      self.follow(name, true);
+      self.follow(name, true, BTreeSet::new());
     }
   }
 

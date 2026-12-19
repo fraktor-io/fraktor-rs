@@ -151,6 +151,7 @@ impl Scan<'_> {
     }
     let mut scope = Scope::block(&f.block, self.macros(), self.imported);
     scope.visit_signature(&f.sig);
+    scope.specs = self.matching_params(&f.sig, &call.args);
     scopes.push(scope);
     self.matches_config(config, &scopes)
   }
@@ -201,7 +202,9 @@ impl Scan<'_> {
       // On the imported route, a glob or an unreadable statement in this scope may hide every outer
       // definition of the name.
       let outer = outer && !(self.imported && scope.opaque);
-      let binding = if scope.configs.contains_key(&name) {
+      let binding = if scope.specs.contains(&name) {
+        Some(true)
+      } else if scope.configs.contains_key(&name) {
         Some(false)
       } else {
         scope.items.get(&name).map(|_| scope.strings.get(&name).is_some_and(|p| self.same_path(p)))
