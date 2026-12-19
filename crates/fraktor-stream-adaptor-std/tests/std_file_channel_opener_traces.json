@@ -1,0 +1,6 @@
+{
+"readFailuresTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"readDirectory","contents":"missing","outcome":"IsDirectory"},{"action":"readFile","contents":"missing","outcome":"NotFound"}],
+"exclusiveTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"requireExisting","contents":"missing","outcome":"NotFound"},{"action":"createNew","contents":"abcd","outcome":"written"},{"action":"createNew","contents":"abcd","outcome":"AlreadyExists"},{"action":"conflictingFlags","contents":"abcd","outcome":"InvalidArgument"}],
+"positionTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"createNew","contents":"abcd","outcome":"written"},{"action":"writeAtTwo","contents":"abXd","outcome":"written"},{"action":"appendAtOne","contents":"abXdY","outcome":"written"},{"action":"readFile","contents":"abXdY","outcome":"abXdY"},{"action":"overwrite","contents":"X","outcome":"written"},{"action":"readFile","contents":"X","outcome":"X"}],
+"createTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"conflictingFlags","contents":"missing","outcome":"InvalidArgument"},{"action":"overwrite","contents":"X","outcome":"written"},{"action":"readFile","contents":"X","outcome":"X"}]
+}

@@ -2788,9 +2788,14 @@
     ],
     "scope": "StdBlockingByteSource construction, interrupted and short reads, permission errors, recovery, EOF and idempotent close."
   },
-  "stream-io-std-boundary": {
-    "exclude": "pending-issue:#79",
-    "reason": "The file and converter replays use in-memory ports. Standard file opening, seeking, partial reads and writes and error conversion need adaptor coverage."
+  "stream-std-file-channel-opener": {
+    "mbt": [
+      "stream-std-file-channel-opener"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt#invariant"
+    ],
+    "scope": "StdFileChannelOpener distinguishes missing files and directories on read, applies creation, truncation, seek and append options, and preserves file contents on rejected opens."
   },
   "stream-io-tcp": {
     "mbt": [
