@@ -100,6 +100,9 @@ impl<T> SinkValue<T> {
   }
 
   /// Takes the terminal outcome once the sink has completed or failed.
+  ///
+  /// This is the only way to read a value whose type is not `Clone`. After it, awaiting any clone
+  /// resolves to a [`StreamError`] instead of the value.
   #[must_use]
   pub fn take_value(&self) -> Option<Result<T, StreamError>> {
     self.outcome.with(|cell| match cell.slot {
