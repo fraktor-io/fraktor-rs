@@ -132,8 +132,30 @@ def violation_clean
     else ok false
   else ok false
 
-/-- [quint_fixtures_domain::role_carried]:
+/-- [quint_fixtures_domain::simulation_outcome_ok]:
     Source: 'quint-fixtures-domain/src/lib.rs', lines 237:0-243:1
+    Visibility: public -/
+def simulation_outcome_ok
+  (counterexample : Bool) (exit_code : Std.I32) (observed : Bool)
+  (violated : Bool) :
+  Result Bool
+  := do
+  if counterexample
+  then if exit_code = 1#i32
+       then ok violated
+       else ok false
+  else if exit_code = 0#i32
+       then ok observed
+       else ok false
+
+/-- [quint_fixtures_domain::simulation_has_rows]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 246:0-248:1
+    Visibility: public -/
+def simulation_has_rows (states : Std.Usize) : Result Bool := do
+  ok (states > 1#usize)
+
+/-- [quint_fixtures_domain::role_carried]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 252:0-258:1
     Visibility: public -/
 def role_carried
   (negative : Bool) (carries_fixed : Bool) (carries_counterexamples : Bool) :
