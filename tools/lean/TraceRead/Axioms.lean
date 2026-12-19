@@ -15,3 +15,4 @@ import TraceRead
 #print axioms TraceRead.branch_runs_iff
 #print axioms TraceRead.closure_runs_iff
 #print axioms TraceRead.runner_call_iff
+#print axioms TraceRead.builtin_macro_iff

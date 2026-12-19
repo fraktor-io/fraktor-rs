@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // The tasks of CoordinatedShutdown and the run of its phases, from Pekko v2.0.0
 // actor/src/main/scala/org/apache/pekko/actor/CoordinatedShutdown.scala:

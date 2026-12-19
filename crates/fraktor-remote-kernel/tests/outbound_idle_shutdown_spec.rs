@@ -249,6 +249,7 @@ struct Harness {
   association: OutboundIdleAssociation,
   transport: ArteryTransportShutdown,
   now: Duration,
+  last_traffic: Duration,
   streams: Vec<u8>,
 }
 
@@ -262,6 +263,7 @@ impl Harness {
       association: OutboundIdleAssociation::new(settings, Duration::ZERO),
       transport: ArteryTransportShutdown::new(),
       now: Duration::ZERO,
+      last_traffic: Duration::ZERO,
       streams: Vec::new(),
     }
   }
@@ -273,7 +275,10 @@ impl Harness {
       | "init" => *self = Self::new(),
       | "handshake" => assert!(a.complete_handshake(args[0].parse().expect("uid"), self.now)),
       | "elapse" => self.now += UNIT * args[0].parse::<u32>().expect("units"),
-      | "send" => assert!(a.send(self.now)),
+      | "send" => {
+        assert!(a.send(self.now));
+        self.last_traffic = a.last_used();
+      },
       | "sendControl" => assert!(a.send_control(self.now)),
       | "quarantine" => assert!(a.quarantine(a.peer_uid().expect("peer uid"), false, self.now)),
       | "fireTimers" => {
@@ -305,6 +310,8 @@ impl Harness {
     let quarantined = [1_u64, 2].into_iter().filter(|uid| a.quarantine_policy(*uid).is_quarantined());
     let due = |deadline: Option<Duration>| bigint(deadline.map_or(-1, units));
     json!({
+      "now": bigint(units(self.now)),
+      "lastTraffic": bigint(units(self.last_traffic)),
       "lastUsed": bigint(units(a.last_used())),
       "ordinary": stream_name(a.ordinary_state()),
       "control": stream_name(a.control_state()),
@@ -333,6 +340,20 @@ fn remote_idle_shutdown_replay() {
 
 #[test]
 fn remote_idle_shutdown_rejects_mutants() {
+  for (run, step, action, field, actual, mutant) in [
+    ("idleStopAndResumeTest", 5, "fireTimers", "ordinary", "stopped_idle", "active"),
+    ("quarantineRemovalTest", 10, "fireTimers", "control", "stopped_quarantined", "active"),
+    ("transportStreamsTimeoutTest", 4, "flushFinished(true)", "tPhase", "draining", "terminated"),
+  ] {
+    let mut traces = load::<Value>(include_str!("remote_idle_shutdown_traces.json"));
+    let rows = traces.get_mut(run).unwrap();
+    rows[step].state[field] = json!(mutant);
+    let mut harness = Harness::new();
+    let diff = mismatch(rows, |a| harness.apply(a)).expect("phase mutant must diverge");
+    assert_eq!((diff.step, diff.action.as_str()), (step, action), "{run}");
+    assert_eq!((&diff.actual[field], &diff.expected[field]), (&json!(actual), &json!(mutant)), "{run} {field}");
+  }
+
   let cases = [
     (
       include_str!("remote_idle_shutdown_traffic_keeps_idle_traces.json"),

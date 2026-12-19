@@ -32,6 +32,13 @@ pub use scope::Scope;
 
 use crate::{parse_failure::ParseFailure, run_error::RunError, source_file::SourceFile, workspace::Workspace};
 
+pub(crate) fn analyze_parsed(source: &SourceFile, classify_path: &Path) -> Vec<FunctionMetric> {
+  source
+    .ast()
+    .map(|syntax| complexity::analyze_file(source.path(), classify_path, source.text(), syntax).functions)
+    .unwrap_or_default()
+}
+
 /// Parses and analyzes a single Rust source snippet for tests and callers.
 use std::slice;
 pub fn analyze_source(path: &Path, text: &str) -> FileAnalysis {

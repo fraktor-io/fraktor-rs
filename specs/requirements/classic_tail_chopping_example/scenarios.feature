@@ -1,11 +1,11 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: 応答が遅いときに予備の問い合わせ先を使う
+# language: en
+Feature: Use a backup destination when a reply is slow
 
   @SCN-CTC-001 @EARS-CTC-001 @status:reverse-draft
-  シナリオ: 最初の応答か最終期限切れを一度だけ返す
-    前提 主系への問い合わせを開始した
-    もし 最初の期限までに主系から応答が届かない
-    ならば 予備にも問い合わせて最終期限の計測を始める
-    かつ 先に届いた応答を返すか、どちらも応答しなければ最終期限切れを返す
-    かつ その後の応答は依頼者に届かない
+  Scenario: Return the first reply or a final timeout exactly once
+    Given a query to the primary has been started
+    When no reply arrives from the primary by the initial deadline
+    Then also query the backup and start the final timer
+    And return the reply that arrives first, or return a final timeout if neither replies
+    And subsequent replies do not reach the caller

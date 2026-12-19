@@ -33,6 +33,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          components: llvm-tools
 
       - name: Verify Linux coverage per object
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin coverage -- run

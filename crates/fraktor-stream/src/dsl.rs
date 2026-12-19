@@ -21,11 +21,15 @@
 mod compression;
 mod file_io;
 mod framing;
+mod input_stream;
+mod input_stream_sink;
 mod json_framing;
 mod stream_converters;
 
 pub use compression::Compression;
 pub use file_io::FileIO;
 pub use framing::Framing;
+pub use input_stream::InputStream;
+pub use input_stream_sink::InputStreamSink;
 pub use json_framing::JsonFraming;
 pub use stream_converters::StreamConverters;

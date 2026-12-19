@@ -213,3 +213,9 @@
     前提 優先度付きメールボックスに複数優先度の通常メッセージが残っている
     もし メールボックスを閉じて cleanUp を実行し、その後に追加メッセージを送る
     ならば 残っていた通常メッセージはコンパレータ優先順（同優先度は到着順）で DeadLetter へ送られ、閉鎖後の送信もキューに入らず DeadLetter になる
+
+  @SCN-MBX-036 @EARS-MBX-001 @EARS-MBX-004 @status:reverse-draft
+  シナリオ: 単一消費者用のメールボックスで連続送信と応答を処理する
+    前提 dispatcher の throughput を 1 にし、SingleConsumerOnlyUnboundedMailbox または容量 1 の NonBlockingBoundedMailbox を選ぶ
+    もし 受信前に 2 通送り、その後に同じ設定の 2 つのアクターが互いに応答を繰り返す
+    ならば 非有界では両方を順に受け取り、有界では後の 1 通が DeadLetter になり、応答を終えた両アクターが停止する

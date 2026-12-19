@@ -5,7 +5,7 @@ requirements:
 - id: EARS-CPS-001
   parent: SRS-CPS-001
   pattern: event_driven
-  text: 外出の依頼を受け取ったとき、親は依頼ごとに子を起動し、子は自分の鍵と財布が両方そろってから依頼者に一度だけ返事をして停止しなければならない。
+  text: When a request to leave home arrives, the parent shall start a child for each request, and the child shall wait for both the keys and the wallet for its own request before replying to the requester exactly once and stopping.
   status: reverse-draft
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:366-459

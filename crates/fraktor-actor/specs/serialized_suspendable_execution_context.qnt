@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/util/SerializedSuspendableExecutionContext.scala:46-117
 // and actor-tests/src/test/scala/org/apache/pekko/dispatch/ExecutionContextSpec.scala:259-338.
 // A sweep is one run of the context on its underlying context: it runs tasks while the state is On,

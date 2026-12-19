@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // The unsubscriber publishes Debug within its Register turn before watching
 // (Pekko v2.0.0 EventStreamUnsubscriber.scala:39-47). A Register followed by
 // Kill is already in its unbounded mailbox. Finishing the active turn leaves

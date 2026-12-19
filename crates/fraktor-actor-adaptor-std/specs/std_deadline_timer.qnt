@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for the standard library's deadline timer
 // (`crates/fraktor-actor-adaptor-std/src/deadline.rs`: `DeadlineTimer` for
 // `StdExecutionHost`, its timer thread and its delivery threads) (#2176).

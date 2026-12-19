@@ -65,21 +65,8 @@ impl DispatcherLookupVerdict {
   ) -> DispatcherRef {
     match selection {
       | DispatcherSelection::FromDeploy => deploy,
-      | DispatcherSelection::FromParent => match parent {
-        | DispatcherRef::NotGiven | DispatcherRef::SameAsParent => DispatcherRef::Default,
-        | DispatcherRef::Default => DispatcherRef::Default,
-        | DispatcherRef::Internal => DispatcherRef::Internal,
-        | DispatcherRef::BlockingIo => DispatcherRef::BlockingIo,
-        | DispatcherRef::Custom => DispatcherRef::Custom,
-      },
-      | DispatcherSelection::FromProps => match props {
-        | DispatcherRef::NotGiven => DispatcherRef::Default,
-        | DispatcherRef::SameAsParent => DispatcherRef::SameAsParent,
-        | DispatcherRef::Default => DispatcherRef::Default,
-        | DispatcherRef::Internal => DispatcherRef::Internal,
-        | DispatcherRef::BlockingIo => DispatcherRef::BlockingIo,
-        | DispatcherRef::Custom => DispatcherRef::Custom,
-      },
+      | DispatcherSelection::FromParent => resolve_inherited_parent(parent),
+      | DispatcherSelection::FromProps => resolve_inherited_props(props),
       | DispatcherSelection::UseDefault => DispatcherRef::Default,
     }
   }
@@ -102,5 +89,19 @@ impl DispatcherLookupVerdict {
         }
       },
     }
+  }
+}
+
+const fn resolve_inherited_parent(parent: DispatcherRef) -> DispatcherRef {
+  match parent {
+    | DispatcherRef::NotGiven | DispatcherRef::SameAsParent => DispatcherRef::Default,
+    | other => other,
+  }
+}
+
+const fn resolve_inherited_props(props: DispatcherRef) -> DispatcherRef {
+  match props {
+    | DispatcherRef::NotGiven => DispatcherRef::Default,
+    | other => other,
   }
 }

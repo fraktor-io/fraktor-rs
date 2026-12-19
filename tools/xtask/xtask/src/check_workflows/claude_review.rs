@@ -3,7 +3,7 @@
 //! wording. YAML comments and the spacing inside a `claude_args` line carry no meaning and are not
 //! compared.
 //! A change fails with the path of the first differing value, so a reviewer sees what moved.
-use claude_review_domain::SCOPE;
+use claude_review_domain::{literal_read, SecretRead, SecretSelector, SCOPE};
 use serde_json::{json, Value};
 use std::error::Error;
 
@@ -26,6 +26,19 @@ fn key_for(place: u8) -> String {
 /// The gate reads only whether each secret is registered.
 fn registered(place: u8) -> String {
   format!("${{{{ secrets.CLAUDE_API_KEY_{place} != '' }}}}")
+}
+
+/// Whether a secret starts like a Console API key: a boolean, never the value.
+fn api_prefix(key: u8) -> String {
+  format!("${{{{ startsWith(secrets.CLAUDE_API_KEY_{key}, 'sk-ant-api') }}}}")
+}
+
+/// Whether a secret holds a space, a line break or a tab. The control characters come from
+/// `fromJSON` of a JSON literal, so the secret itself is only compared, never serialized.
+fn whitespace(key: u8) -> String {
+  let secret = format!("secrets.CLAUDE_API_KEY_{key}");
+  let has = |c: &str| format!("contains({secret}, fromJSON('\"\\{c}\"'))");
+  format!("${{{{ contains({secret}, ' ') || {} || {} || {} }}}}", has("n"), has("r"), has("t"))
 }
 const TOKEN: &str = "${{ github.token }}";
 const SHA: &str = "${{ needs.gate.outputs.sha }}";
@@ -90,7 +103,7 @@ fn step(timeout: u64, body: Value) -> Value {
 fn gate() -> Value {
   let outputs = ["run", "number", "sha", "base"].map(|key| (key, format!("${{{{ steps.gate.outputs.{key} }}}}")));
   let mut outputs: serde_json::Map<String, Value> = outputs.into_iter().map(|(k, v)| (k.to_owned(), json!(v))).collect();
-  for key in ["order", "key_1", "key_2", "key_3", "model"] {
+  for key in ["order", "key_1", "key_2", "key_3", "model", "checks"] {
     outputs.insert(key.into(), json!(format!("${{{{ steps.gate.outputs.{key} }}}}")));
   }
   outputs.insert("artifact".into(), json!("${{ steps.package.outputs.artifact-id }}"));
@@ -111,6 +124,8 @@ fn gate() -> Value {
         "run": "echo \"digest=$(sha256sum tools/xtask/target/debug/xtask | cut -d' ' -f1)\" >> \"$GITHUB_OUTPUT\""})),
       step(2, json!({"id": "gate", "run": "UNIX_SECONDS=\"$(date +%s)\" tools/xtask/target/debug/xtask claude-review gate",
         "env": {"GH_TOKEN": TOKEN, "KEY_1_SET": registered(1), "KEY_2_SET": registered(2), "KEY_3_SET": registered(3),
+          "KEY_1_API_PREFIX": api_prefix(1), "KEY_2_API_PREFIX": api_prefix(2), "KEY_3_API_PREFIX": api_prefix(3),
+          "KEY_1_WHITESPACE": whitespace(1), "KEY_2_WHITESPACE": whitespace(2), "KEY_3_WHITESPACE": whitespace(3),
           "MODEL": "${{ vars.CLAUDE_REVIEW_MODEL }}"}})),
       step(2, json!({"id": "package", "if": "steps.gate.outputs.run == 'true'",
         "uses": "actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02",
@@ -135,19 +150,21 @@ fn next(tried: u8) -> Value {
     "run": "\"$RUNNER_TEMP/claude-review-bin/xtask\" claude-review next",
     "env": {"ORDER": "${{ needs.gate.outputs.order }}", "TRIED": tried.to_string(),
       "CONCLUSION": format!("${{{{ steps.attempt{tried}.outputs.conclusion }}}}"),
-      "EXECUTION_FILE": format!("${{{{ steps.attempt{tried}.outputs.execution_file }}}}")}}))
+      "EXECUTION_FILE": format!("${{{{ steps.attempt{tried}.outputs.execution_file }}}}"),
+      "CHECKS": "${{ needs.gate.outputs.checks }}"}}))
 }
 
 /// The review job with the prompt and `claude_args` of the first attempt, which `review_args` and
 /// `prompt` check on their own; the other two attempts must carry the same.
 fn review(actual: &Value) -> Value {
   let with = &actual["steps"][4]["with"];
-  let summary = "${{ steps.attempt1.outputs.structured_output || steps.attempt2.outputs.structured_output || steps.attempt3.outputs.structured_output }}";
+  let summary = "${{ steps.next1.outputs.report == 'reviewed' && steps.attempt1.outputs.structured_output || steps.next2.outputs.report == 'reviewed' && steps.attempt2.outputs.structured_output || steps.next3.outputs.report == 'reviewed' && steps.attempt3.outputs.structured_output }}";
+  let failure = "${{ steps.next3.outputs.report == 'failed' && steps.next3.outputs.failure || steps.next2.outputs.report == 'failed' && steps.next2.outputs.failure || steps.next1.outputs.report == 'failed' && steps.next1.outputs.failure }}";
   json!({
     "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 45,
     "permissions": {"contents": "read", "pull-requests": "read"},
     "concurrency": {"group": format!("claude-review-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
-    "outputs": {"summary": summary},
+    "outputs": {"summary": summary, "failure": failure, "report": "${{ steps.next3.outputs.report || steps.next2.outputs.report || steps.next1.outputs.report }}"},
     "steps": [
       step(3, json!({"id": "checkout", "if": RUN,
         "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
@@ -185,6 +202,7 @@ fn post() -> Value {
         "env": {"DIGEST": "${{ needs.gate.outputs.digest }}"}})),
       step(2, json!({"if": format!("{RUN} && steps.verify.outcome == 'success'"), "run": "./xtask claude-review post",
         "env": {"GH_TOKEN": TOKEN, "PR_NUMBER": "${{ needs.gate.outputs.number }}", "SHA": SHA,
+          "REPORT": "${{ needs.review.outputs.report }}", "FAILURE": "${{ needs.review.outputs.failure }}",
           "SUMMARY": "${{ needs.review.outputs.summary }}"}})),
     ],
   })
@@ -246,7 +264,10 @@ pub(super) fn check(doc: &Value) -> Check {
   }
   let mut read = vec![];
   expressions("", doc, &mut read);
-  ensure(read.iter().all(|expression| reads_secrets_literally(expression)), "may read a secret only by a literal name")?;
+  ensure(
+    read.iter().all(|expression| reads_secrets_literally(expression)),
+    "may read a secret only by a literal name and never inside toJSON",
+  )?;
   same("name", &doc["name"], &json!("Claude Review"))?;
   let on = &doc["on"];
   // A comment, `pull_request_target` or `workflow_run` event runs with the base branch's secrets
@@ -262,10 +283,17 @@ pub(super) fn check(doc: &Value) -> Check {
   same("on", on, &triggers)?;
   let mut found = vec![];
   secrets("", doc, &mut found);
+  // The gate sees only booleans computed from each key: registered, prefix and whitespace.
   let allowed = [
+    ".jobs.gate.steps[5].env.KEY_1_API_PREFIX",
     ".jobs.gate.steps[5].env.KEY_1_SET",
+    ".jobs.gate.steps[5].env.KEY_1_WHITESPACE",
+    ".jobs.gate.steps[5].env.KEY_2_API_PREFIX",
     ".jobs.gate.steps[5].env.KEY_2_SET",
+    ".jobs.gate.steps[5].env.KEY_2_WHITESPACE",
+    ".jobs.gate.steps[5].env.KEY_3_API_PREFIX",
     ".jobs.gate.steps[5].env.KEY_3_SET",
+    ".jobs.gate.steps[5].env.KEY_3_WHITESPACE",
     ".jobs.review.steps[4].with.anthropic_api_key",
     ".jobs.review.steps[6].with.anthropic_api_key",
     ".jobs.review.steps[8].with.anthropic_api_key",
@@ -303,7 +331,7 @@ pub(super) fn other_workflow(name: &str, text: &str) -> Check {
   let mut found = vec![];
   expressions("", &doc, &mut found);
   if found.iter().any(|expression| !reads_secrets_literally(expression)) {
-    return Err(format!("{name}: may read a secret only by a literal name outside claude-review.yml").into());
+    return Err(format!("{name}: may read a secret only by a literal name and never inside toJSON").into());
   }
   Ok(())
 }
@@ -381,13 +409,35 @@ fn skip_space(chars: &[char], mut at: usize) -> usize {
   at
 }
 
+fn secret_selector(chars: &[char], at: usize) -> SecretSelector {
+  let next = skip_space(chars, at);
+  match chars.get(next) {
+    // A property name, never `*`, which selects every secret.
+    | Some('.') if chars.get(skip_space(chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') => {
+      SecretSelector::Property
+    },
+    | Some('[') => {
+      let quote = skip_space(chars, next + 1);
+      if chars.get(quote) == Some(&'\'') && chars.get(skip_space(chars, skip_literal(chars, quote))) == Some(&']') {
+        SecretSelector::Quoted
+      } else {
+        SecretSelector::Other
+      }
+    },
+    | _ => SecretSelector::Other,
+  }
+}
+
 /// Whether every use of the `secrets` context in `expression` is `secrets.NAME` or
-/// `secrets['NAME']`. Text inside quoted literals and properties such as `steps.secrets` do not
+/// `secrets['NAME']` outside `toJSON`. Quoted text and properties such as `steps.secrets` do not
 /// count; context names match without regard to case.
 fn reads_secrets_literally(expression: &str) -> bool {
   let chars: Vec<char> = expression.chars().collect();
   let word = |c: char| c.is_ascii_alphanumeric() || c == '_' || c == '-';
   let (mut i, mut previous) = (0, ' ');
+  // The functions whose argument lists enclose the current position, `""` for a bare parenthesis.
+  let mut calls: Vec<String> = vec![];
+  let mut name = String::new();
   while i < chars.len() {
     let c = chars[i];
     if c == '\'' {
@@ -398,24 +448,21 @@ fn reads_secrets_literally(expression: &str) -> bool {
       while i < chars.len() && word(chars[i]) {
         i += 1;
       }
-      let name: String = chars[start..i].iter().collect();
+      name = chars[start..i].iter().collect();
       if previous != '.' && name.eq_ignore_ascii_case("secrets") {
-        let next = skip_space(&chars, i);
-        let literal = match chars.get(next) {
-          // A property name, never `*`, which selects every secret.
-          | Some('.') => chars.get(skip_space(&chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_'),
-          | Some('[') => {
-            let quote = skip_space(&chars, next + 1);
-            chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']')
-          },
-          | _ => false,
-        };
-        if !literal {
+        let selector = secret_selector(&chars, i);
+        let serialized = calls.iter().any(|call| call.eq_ignore_ascii_case("tojson"));
+        if !literal_read(SecretRead { selector, serialized }) {
           return false;
         }
       }
       previous = 'a';
     } else {
+      match c {
+        | '(' => calls.push(if previous == 'a' { std::mem::take(&mut name) } else { String::new() }),
+        | ')' => drop(calls.pop()),
+        | _ => (),
+      }
       if !c.is_whitespace() {
         previous = c;
       }

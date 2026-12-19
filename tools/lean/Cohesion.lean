@@ -212,4 +212,27 @@ theorem module_root_not_leaf (d : Bool) : is_leaf false false false true d = ok 
 
 theorem mod_file_not_leaf : is_leaf false false false false true = ok false := rfl
 
+/-- A file that is not a leaf even without its sibling directory is never a head. -/
+theorem head_not_candidate (m : U32) : head_joins false m = ok false := rfl
+
+/-- A head, leaf or module root, joins a group that has a member. -/
+theorem head_joins_member (m : U32) (h : m > 0#u32) : head_joins true m = ok true := by
+  simp [head_joins, h]
+
+/-- A head alone forms no group. -/
+theorem head_alone (m : U32) (h : ¬ m > 0#u32) : head_joins true m = ok false := by
+  simp [head_joins, h]
+
+/-- Safety: a head joins only as a candidate of a group with a member. -/
+theorem head_joins_sound (c : Bool) (m : U32) (h : head_joins c m = ok true) : c = true ∧ m > 0#u32 := by
+  cases c with
+  | false =>
+    rw [head_not_candidate m] at h
+    cases Result.ok_injective h
+  | true =>
+    by_cases member : m > 0#u32
+    · exact ⟨rfl, member⟩
+    · rw [head_alone m member] at h
+      cases Result.ok_injective h
+
 end cohesion_domain

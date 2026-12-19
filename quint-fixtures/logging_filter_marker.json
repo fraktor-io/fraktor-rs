@@ -1,0 +1,33 @@
+{
+  "spec": "crates/fraktor-actor/specs/logging_filter_marker.qnt",
+  "out": "crates/fraktor-actor/tests/logging_filter_marker_traces.json",
+  "fields": ["created", "accepts", "acceptsWithMarker", "published"],
+  "projection": {"bigint": "integer"},
+  "runs": ["levelSweepTest", "markedAtInfoTest", "markedBelowInfoTest"],
+  "mutants": [
+    {
+      "name": "BugOffByOne",
+      "runs": ["levelSweepTest"],
+      "edits": [{"before": "pure val MODE: Mode = \"Fixed\"", "after": "pure val MODE: Mode = \"BugOffByOne\""}],
+      "violates": ["filterFollowsLevel", "init"]
+    },
+    {
+      "name": "BugSetupIgnored",
+      "runs": ["levelSweepTest"],
+      "edits": [{"before": "pure val MODE: Mode = \"Fixed\"", "after": "pure val MODE: Mode = \"BugSetupIgnored\""}],
+      "violates": ["setupBuildsTheFilter", "init"]
+    },
+    {
+      "name": "BugInfoUnfiltered",
+      "runs": ["markedBelowInfoTest"],
+      "edits": [{"before": "pure val MODE: Mode = \"Fixed\"", "after": "pure val MODE: Mode = \"BugInfoUnfiltered\""}],
+      "violates": ["publishedPassFilter", "markedInfo"]
+    },
+    {
+      "name": "BugErrorDropsMarker",
+      "runs": ["markedAtInfoTest"],
+      "edits": [{"before": "pure val MODE: Mode = \"Fixed\"", "after": "pure val MODE: Mode = \"BugErrorDropsMarker\""}],
+      "violates": ["publishedCarryMarker", "markedError"]
+    }
+  ]
+}

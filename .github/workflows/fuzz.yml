@@ -36,6 +36,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       # Every [[bin]] of fuzz/Cargo.toml is a target, so adding one needs no change here.
       - name: List the [[bin]] targets of fuzz/Cargo.toml
         id: list
@@ -59,6 +60,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       - name: Install the nightly toolchain and cargo-fuzz
         run: |
           rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal

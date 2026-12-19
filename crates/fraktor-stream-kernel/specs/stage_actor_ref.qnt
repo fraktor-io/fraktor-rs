@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of GraphStageLogic.getStageActor / StageActor
 // (single FunctionRef per stage, become, watch / unwatch, Terminated filtering, PoisonPill / Kill,
 // lazy MPSC dispatch with IDLE / SCHEDULED / STOPPED election, stop on stage completion)

@@ -71,7 +71,7 @@ requirements:
   - id: SRS-MBX-008
     parent: SRS-MBX-000
     title: Rust のメールボックスの実現の制約
-    description: 2 種類の要求を持つ。1 つ目（EARS-MBX-013・025）は Rust 固有の経路で、メールボックスの実行の門（gate）を持ったまま起床・アクターの解放・再入をしないこと、システムメッセージのドレイン中のパニックと致死的なパニックの後に状態を戻すこと（原典の Mailbox は門を持たず状態を CAS で変え、パニックを持たない）。2 つ目（EARS-MBX-019）は、原典の cleanUp と enqueue の競合で起こりうる結果のうち DeadLetter の側へ決定的に寄せる実現で、破棄されたキューへの取り残しを起こさず、負の pushTimeOut を含め、閉じたときに待つ送信者を起こして DeadLetter にすること。原典の cleanUp（Mailbox.scala:354-368・542-550）は dequeue が null を返すまで 1 件ずつ dead letters へ移し、待つ送信者を起こす処理を持たない。enqueue（Mailbox.scala:581-595）は閉じたかどうかを見ずに offer で pushTimeOut まで待ち（負なら put で待ち）、取り出しで空いた所へ入った封筒はループの途中なら dead letters へ流れ、後なら破棄されたキューに残る。原典との差には数えない（オーナー裁定）。fraktor の実現は crates/fraktor-actor/specs/bounded_push_wait.qnt:7-13 に書いてある。
+    description: 2 種類の要求を持つ。1 つ目（EARS-MBX-013・025）は Rust 固有の経路で、メールボックスの実行の門（gate）を持ったまま起床・アクターの解放・再入をしないこと、システムメッセージのドレイン中のパニックと致死的なパニックの後に状態を戻すこと（原典の Mailbox は門を持たず状態を CAS で変え、パニックを持たない）。2 つ目（EARS-MBX-019）は、原典の cleanUp と enqueue の競合で起こりうる結果のうち DeadLetter の側へ決定的に寄せる実現で、破棄されたキューへの取り残しを起こさず、負の pushTimeOut を含め、閉じたときに待つ送信者を起こして DeadLetter にすること。原典の cleanUp（Mailbox.scala:354-368・542-550）は dequeue が null を返すまで 1 件ずつ dead letters へ移し、待つ送信者を起こす処理を持たない。enqueue（Mailbox.scala:581-595）は閉じたかどうかを見ずに offer で pushTimeOut まで待ち（負なら put で待ち）、取り出しで空いた所へ入った封筒はループの途中なら dead letters へ流れ、後なら破棄されたキューに残る。原典との差には数えない（オーナー裁定）。fraktor の実現は crates/fraktor-actor/specs/bounded_push_wait.qnt:8-14 に書いてある。
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/dispatch/Mailbox.scala:134-302

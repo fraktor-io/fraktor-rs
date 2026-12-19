@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of per-run stage state isolation, shared user
 // function capture, and SharedKillSwitch lifecycle across reused blueprints (#107).
 //

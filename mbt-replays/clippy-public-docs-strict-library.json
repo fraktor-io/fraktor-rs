@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/clippy_public_docs.qnt",
+  "source": "tools/xtask/xtask/tests/clippy_public_docs.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/clippy_docs.rs",
+    "tools/xtask/xtask/src/bin/clippy-public-docs.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "clippy_public_docs",
+  "test": "rejects_the_strict_library_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "fixture": "tools/xtask/xtask/tests/data/clippy_public_docs_strict_library_traces.json"
+}

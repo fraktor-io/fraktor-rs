@@ -55,6 +55,33 @@ enum DrainItem<T> {
   Error(StreamError),
 }
 
+impl<T> OutputBoundaryState<T> {
+  fn next_item(&mut self) -> Option<DrainItem<T>> {
+    if self.subscribing || self.terminal_sent || self.subscriber.is_none() {
+      return None;
+    }
+    if self.failed && (!self.fail_after_drain || self.pending_elements.is_empty()) {
+      self.terminal_sent = true;
+      return self.upstream_error.take().map(DrainItem::Error);
+    }
+    if self.downstream_cancelled {
+      return None;
+    }
+    if !self.pending_elements.is_empty() {
+      let next_demand = self.demand.consume_one()?;
+      let elem = self.pending_elements.pop_front()?;
+      self.demand = next_demand;
+      self.delivered += 1;
+      return Some(DrainItem::Next(elem));
+    }
+    if self.upstream_completed {
+      self.terminal_sent = true;
+      return Some(self.upstream_error.take().map_or(DrainItem::Complete, DrainItem::Error));
+    }
+    None
+  }
+}
+
 struct OutputBoundarySubscription<T> {
   boundary: Weak<ActorOutputBoundary<T>>,
 }
@@ -349,60 +376,21 @@ impl<T: Send + 'static> ActorOutputBoundary<T> {
     }
 
     loop {
-      let (next, dropped_sub) = self.state.with(|st| {
-        if st.subscribing || st.terminal_sent || st.subscriber.is_none() {
+      let (sub, item) = self.state.with(|st| {
+        let item = st.next_item();
+        if item.is_none() {
           st.draining = false;
-          return (None, None);
         }
-        if st.failed && (!st.fail_after_drain || st.pending_elements.is_empty()) {
-          st.terminal_sent = true;
-          let sub = st.subscriber.take();
-          if let Some(err) = st.upstream_error.take() {
-            if let Some(sub) = sub {
-              return (Some((sub, DrainItem::Error(err))), None);
-            }
-          }
-          st.draining = false;
-          return (None, sub);
-        }
-        if st.downstream_cancelled {
-          st.draining = false;
-          return (None, None);
-        }
-        if !st.pending_elements.is_empty() {
-          if let Some(next_demand) = st.demand.consume_one() {
-            let Some(elem) = st.pending_elements.pop_front() else {
-              st.draining = false;
-              return (None, None);
-            };
-            st.demand = next_demand;
-            st.delivered += 1;
-            let Some(sub) = st.subscriber.clone() else {
-              st.draining = false;
-              return (None, None);
-            };
-            return (Some((sub, DrainItem::Next(elem))), None);
-          }
-          st.draining = false;
-          return (None, None);
-        }
-        if st.upstream_completed {
-          st.terminal_sent = true;
-          let Some(sub) = st.subscriber.take() else {
-            st.draining = false;
-            return (None, None);
-          };
-          if let Some(err) = st.upstream_error.take() {
-            return (Some((sub, DrainItem::Error(err))), None);
-          }
-          return (Some((sub, DrainItem::Complete)), None);
-        }
-        st.draining = false;
-        (None, None)
+        let sub = if st.terminal_sent {
+          st.subscriber.take()
+        } else if item.is_some() {
+          st.subscriber.clone()
+        } else {
+          None
+        };
+        (sub, item)
       });
-      drop(dropped_sub);
-
-      let Some((sub, item)) = next else {
+      let (Some(sub), Some(item)) = (sub, item) else {
         break;
       };
       match item {

@@ -55,3 +55,4 @@ pub fn inventory_parity(cargo: Presence, nextest: Presence) -> InventoryComparis
 }
 
 pub mod merge_group_gate;
+pub mod replay_control;

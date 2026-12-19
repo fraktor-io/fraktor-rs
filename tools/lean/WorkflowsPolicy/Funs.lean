@@ -27,8 +27,26 @@ namespace workflows_domain
 @[global_simps, irreducible]
 def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
 
+/-- [workflows_domain::heavy::heavy_run_due]:
+    Source: 'workflows-domain/src/heavy.rs', lines 34:0-46:1
+    Visibility: public -/
+def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
+  match last with
+  | none => ok true
+  | some last1 =>
+    if last1.interval_elapsed
+    then
+      match last1.outcome with
+      | heavy.LastOutcome.Running => ok false
+      | heavy.LastOutcome.Succeeded =>
+        if last1.same_head
+        then ok false
+        else ok true
+      | heavy.LastOutcome.Failed => ok true
+    else ok false
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
+    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -89,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 67:0-72:1
+    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -101,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 75:0-77:1
+    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -118,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 102:0-114:1
+    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -136,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 136:0-146:1
+    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -150,8 +168,105 @@ def main_cadence_fault
       else ok (some MainCadenceFault.SmokeGrown)
     else ok (some MainCadenceFault.NoHourlySchedule)
 
+/-- [workflows_domain::makers::makefile_fault]:
+    Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
+    Visibility: public -/
+def makers.makefile_fault
+  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
+  (args : Bool) :
+  Result (Option makers.MakefileFault)
+  := do
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || fields)))))
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || skip_core)))))
+  if fields
+  then
+    if skip_core
+    then
+      if root_only
+      then
+        if cargo
+        then
+          if args
+          then massert root_only
+               massert cargo
+               ok none
+          else ok (some makers.MakefileFault.Arguments)
+        else ok (some makers.MakefileFault.Command)
+      else ok (some makers.MakefileFault.Workspace)
+    else ok (some makers.MakefileFault.CoreTasks)
+  else ok (some makers.MakefileFault.Fields)
+
+/-- [workflows_domain::mbt_gate::is_call]:
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/
+def mbt_gate.is_call
+  (call : mbt_gate.GateCall) (interpreter : mbt_gate.Interpreter)
+  (layers : mbt_gate.Layers) :
+  Result Bool
+  := do
+  let same_interpreter ←
+    match call.interpreter with
+    | mbt_gate.Interpreter.Uv =>
+      match interpreter with
+      | mbt_gate.Interpreter.Uv => ok true
+      | mbt_gate.Interpreter.Python3 => ok false
+    | mbt_gate.Interpreter.Python3 =>
+      match interpreter with
+      | mbt_gate.Interpreter.Uv => ok false
+      | mbt_gate.Interpreter.Python3 => ok true
+  if same_interpreter
+  then
+    match call.layers with
+    | mbt_gate.Layers.Every =>
+      match layers with
+      | mbt_gate.Layers.Every => ok true
+      | mbt_gate.Layers.IoAdaptor => ok false
+      | mbt_gate.Layers.TraceRules => ok false
+      | mbt_gate.Layers.Other => ok false
+    | mbt_gate.Layers.IoAdaptor =>
+      match layers with
+      | mbt_gate.Layers.Every => ok false
+      | mbt_gate.Layers.IoAdaptor => ok true
+      | mbt_gate.Layers.TraceRules => ok false
+      | mbt_gate.Layers.Other => ok false
+    | mbt_gate.Layers.TraceRules => ok false
+    | mbt_gate.Layers.Other => ok false
+  else ok false
+
+/-- [workflows_domain::mbt_gate::runs_both_modes]:
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 46:0-54:1
+    Visibility: public -/
+def mbt_gate.runs_both_modes
+  (calls : Slice mbt_gate.GateCall) : Result Bool := do
+  let i := Slice.len calls
+  if i != 4#usize
+  then ok false
+  else
+    let gc ← Slice.index_usize calls 0#usize
+    let b ← mbt_gate.is_call gc mbt_gate.Interpreter.Uv mbt_gate.Layers.Every
+    if b
+    then
+      let gc1 ← Slice.index_usize calls 1#usize
+      let b1 ←
+        mbt_gate.is_call gc1 mbt_gate.Interpreter.Uv mbt_gate.Layers.IoAdaptor
+      if b1
+      then
+        let gc2 ← Slice.index_usize calls 2#usize
+        let b2 ←
+          mbt_gate.is_call gc2 mbt_gate.Interpreter.Python3
+            mbt_gate.Layers.Every
+        if b2
+        then
+          let gc3 ← Slice.index_usize calls 3#usize
+          mbt_gate.is_call gc3 mbt_gate.Interpreter.Python3
+            mbt_gate.Layers.IoAdaptor
+        else ok false
+      else ok false
+    else ok false
+
 /-- [workflows_domain::routing::route]:
-    Source: 'workflows-domain/src/routing.rs', lines 133:0-170:1
+    Source: 'workflows-domain/src/routing.rs', lines 151:0-200:1
     Visibility: public -/
 def routing.route
   (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
@@ -170,7 +285,10 @@ def routing.route
     | routing.Event.MergeGroup => ok routing.Runner.QueuePool
     | routing.Event.Push => ok routing.Runner.UbuntuLatest
     | routing.Event.Schedule => ok routing.Runner.PrPool
-    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
   | routing.Job.Heavy =>
     match run.event with
     | routing.Event.PullRequest =>
@@ -183,7 +301,10 @@ def routing.route
     | routing.Event.MergeGroup => ok routing.Runner.QueuePool
     | routing.Event.Push => ok routing.Runner.UbuntuLatest
     | routing.Event.Schedule => ok routing.Runner.PrPool
-    | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
   | routing.Job.Quint =>
     match run.event with
     | routing.Event.PullRequest =>
@@ -197,9 +318,12 @@ def routing.route
     | routing.Event.Push => ok routing.Runner.UbuntuLatest
     | routing.Event.Schedule => ok routing.Runner.PrPool
     | routing.Event.Dispatch =>
-      match run.dispatch with
-      | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
-      | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
+      match run.hourly with
+      | routing.Hourly.Absent =>
+        match run.dispatch with
+        | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
+        | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
   | routing.Job.HostLink =>
     match run.os with
     | routing.Os.Linux =>
@@ -214,7 +338,10 @@ def routing.route
       | routing.Event.MergeGroup => ok routing.Runner.QueuePool
       | routing.Event.Push => ok routing.Runner.UbuntuLatest
       | routing.Event.Schedule => ok routing.Runner.PrPool
-      | routing.Event.Dispatch => ok routing.Runner.UbuntuLatest
+      | routing.Event.Dispatch =>
+        match run.hourly with
+        | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+        | routing.Hourly.Trusted => ok routing.Runner.PrPool
     | routing.Os.Macos => ok routing.Runner.MatrixOs
   | routing.Job.QuintFull =>
     match run.event with

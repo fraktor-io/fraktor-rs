@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::{
-  aggregate, check_refusal, may_send, must_repair, observed as observed_write, posted, refusal_fatal, unknown,
+  aggregate, check_refusal, may_send, must_repair, observed as observed_write, posted, refusal_fatal, retains, unknown,
   Delivery, Digest, Groups, Refusal, Row, Status, Written,
 };
 use alloc::{
@@ -75,16 +75,21 @@ impl Journal {
         return None;
       }
     }
-    // No successful rewrite from incomplete or ambiguous evidence in this run.
+    // No successful rewrite from incomplete or ambiguous evidence in this run. A failure is held
+    // as `changes` holds it: only until a complete, clear review read lets the pending replace it.
+    let cleared = rows.is_some_and(|current| !current.is_empty() && current.iter().all(|r| r.cleared));
     if matches!(observed.0, "success" | "pending") {
-      if sent.0 == "failure" {
-        return Some(sent.clone());
-      }
-      if let Some(last) = self.acknowledged.get(h).filter(|s| s.0 == "failure") {
-        return Some(last.clone());
-      }
-      if rows.is_some_and(|current| current.iter().any(Row::was_blocked)) {
-        return Some(Status("failure", "Prior blocker awaiting confirmation".into()));
+      let held = if sent.0 == "failure" {
+        Some(sent.clone())
+      } else if let Some(last) = self.acknowledged.get(h).filter(|s| s.0 == "failure") {
+        Some(last.clone())
+      } else if rows.is_some_and(|current| current.iter().any(Row::was_blocked)) {
+        Some(Status("failure", "Prior blocker awaiting confirmation".into()))
+      } else {
+        None
+      };
+      if let Some(failure) = held.filter(|_| retains(true, cleared)) {
+        return Some(failure);
       }
     }
     if observed.0 == "success" {

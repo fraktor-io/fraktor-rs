@@ -41,6 +41,7 @@ jobs:
             tools/xtask/draft-ready
             tools/xtask/draft-ready-domain
             tools/xtask/workflows-domain
+      - run: rustup toolchain install --no-self-update --profile minimal
       - name: Build from main
         run: cargo build --locked
       - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0

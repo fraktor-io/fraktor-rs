@@ -27,9 +27,10 @@ use std::{cell::RefCell, rc::Rc, time::Duration};
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::InboundCompression,
   connection::{ControlConnection, InboundConnection, OutboundConnection},
   control::{ControlCodec, HandshakeReq, ProtoWriter, UniqueAddress},
-  envelope::{EnvelopeError, EnvelopeHeader},
+  envelope::{EnvelopeError, EnvelopeHeader, HeaderRef},
   handshake::{ArteryAssociation, AssociationState, HandshakeMessage, HandshakeTransportSettings},
 };
 use fraktor_remote_kernel_domain::{
@@ -91,29 +92,6 @@ impl Wire {
   }
 }
 
-struct BytesSerializer;
-
-impl RemoteSerializerPort<Vec<u8>> for BytesSerializer {
-  type Error = ();
-
-  fn identifier(&self, _: &Vec<u8>) -> u32 {
-    99
-  }
-
-  fn manifest<'a>(&'a self, _: &'a Vec<u8>) -> &'a str {
-    "s"
-  }
-
-  fn serialize(&self, message: &Vec<u8>, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
-    write(message);
-    Ok(())
-  }
-
-  fn deserialize(&self, _: u32, _: &str, _: &[u8]) -> Option<Vec<u8>> {
-    None
-  }
-}
-
 struct NoTimers;
 
 impl RemoteTimerPort for NoTimers {
@@ -163,11 +141,13 @@ fn bad_control_frame(peer: &UniqueAddress, local: &UniqueAddress) -> Vec<u8> {
 struct Harness {
   peer: UniqueAddress,
   local: UniqueAddress,
-  association: ArteryAssociation<Vec<u8>, OutboundConnection<Vec<u8>, Wire, BytesSerializer>, NoTimers, Epoch>,
-  control_outbound: ControlConnection<Vec<u8>, Wire, BytesSerializer>,
+  association: ArteryAssociation<String, OutboundConnection<String, Wire, TextSerializer>, NoTimers, Epoch>,
+  control_outbound: ControlConnection<String, Wire, TextSerializer>,
   control_wire: Wire,
   ordinary_wire: Wire,
-  inbound: InboundConnection,
+  inbound: InboundConnection<TextSerializer>,
+  serializer: TextSerializer,
+  manifests: InboundCompression<String>,
   active_lane: Option<StreamId>,
   closed: bool,
   delivered: usize,
@@ -181,7 +161,7 @@ impl Harness {
     let ordinary_wire = Wire::default();
     let ordinary = OutboundConnection::new(
       ordinary_wire.clone(),
-      BytesSerializer,
+      TextSerializer::default(),
       TcpMagic::DEFAULT,
       StreamId::Ordinary,
       local.uid(),
@@ -197,8 +177,13 @@ impl Harness {
     );
     let control_wire = Wire::default();
     let control_outbound =
-      ControlConnection::new(control_wire.clone(), BytesSerializer, TcpMagic::DEFAULT, local.uid());
-    let inbound = InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT);
+      ControlConnection::new(control_wire.clone(), TextSerializer::default(), TcpMagic::DEFAULT, local.uid());
+    let serializer = TextSerializer::default();
+    let inbound =
+      InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT, serializer.clone());
+    let mut manifests = InboundCompression::new(peer.uid());
+    let version = manifests.advertise(vec!["other".to_owned(), "s".to_owned()]).expect("initial advertisement");
+    manifests.confirm(version);
     Self {
       peer,
       local,
@@ -207,6 +192,8 @@ impl Harness {
       control_wire,
       ordinary_wire,
       inbound,
+      serializer,
+      manifests,
       active_lane: None,
       closed: false,
       delivered: 0,
@@ -220,7 +207,8 @@ impl Harness {
       bytes,
       &mut self.association,
       &mut self.control_outbound,
-      |_| *delivered += 1,
+      &mut self.manifests,
+      |_, _| *delivered += 1,
       |error| dropped.push(error),
     );
     if result.is_err() {
@@ -230,7 +218,8 @@ impl Harness {
 
   fn ensure_lane(&mut self, lane: StreamId) {
     if self.active_lane != Some(lane) {
-      self.inbound = InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT);
+      self.inbound =
+        InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT, self.serializer.clone());
       self.active_lane = Some(lane);
       self.feed(&lane_header(lane));
     }
@@ -351,4 +340,149 @@ fn inbound_connection_rejects_each_mutant() {
   let diff = mismatch(&traces["bugReplyOnRequestLaneTest"], |action| harness.apply(action)).expect("reply lane mutant");
   assert_eq!((diff.step, diff.action.as_str()), (1, "receiveHandshakeWith(ordinaryStream, false)"));
   assert_eq!((diff.actual.conn.replies, diff.expected.conn.replies), (vec![1], vec![2]));
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct DecodeCall {
+  serializer: u32,
+  manifest: String,
+  bytes: Vec<u8>,
+}
+
+#[derive(Clone, Default)]
+struct TextSerializer(Rc<RefCell<Vec<DecodeCall>>>);
+
+impl RemoteSerializerPort<String> for TextSerializer {
+  type Error = ();
+
+  fn identifier(&self, _: &String) -> u32 {
+    99
+  }
+
+  fn manifest<'a>(&'a self, _: &'a String) -> &'a str {
+    "s"
+  }
+
+  fn serialize(&self, message: &String, write: &mut dyn FnMut(&[u8])) -> Result<(), ()> {
+    write(message.as_bytes());
+    Ok(())
+  }
+
+  fn deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<String> {
+    self.0.borrow_mut().push(DecodeCall { serializer, manifest: manifest.to_owned(), bytes: bytes.to_vec() });
+    if serializer != 99 || manifest.is_empty() || !manifest.bytes().all(|byte| byte == b's') {
+      return None;
+    }
+    String::from_utf8(bytes.to_vec()).ok()
+  }
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Observation {
+  calls: Vec<DecodeCall>,
+  dropped: Vec<String>,
+  delivered: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
+struct DeliveryState {
+  observation: Observation,
+}
+
+impl Harness {
+  fn compressed_frame(&self, version: u8, index: u16) -> Vec<u8> {
+    let header = EnvelopeHeader {
+      version: FixedHeader::HIGHEST_VERSION,
+      actor_ref_table_version: 0,
+      manifest_table_version: version,
+      origin_uid: self.peer.uid(),
+      serializer: 99,
+      sender: None,
+      recipient: None,
+      manifest: HeaderRef::Compressed(index),
+      metadata: None,
+    };
+    let mut body = Vec::new();
+    header.encode(&mut body).expect("compressed header");
+    body.extend_from_slice(b"AB");
+    let size = u32::try_from(body.len()).expect("frame size");
+    [FrameLength::encode_header(size).as_slice(), &body].concat()
+  }
+
+  fn text_chunk(&mut self, action: &str) -> Vec<u8> {
+    let (name, args) = call(action);
+    let uid = self.peer.uid();
+    let frame = |id, tag: &str, payload: &[u8]| ControlCodec::frame(id, tag, uid, payload).expect("user frame");
+    match name {
+      | "init" => {
+        self.ensure_lane(StreamId::Ordinary);
+        let request = HandshakeMessage::Request(HandshakeReq::new(self.peer.clone(), self.local.address().clone()));
+        ControlCodec::encode(&request, uid).expect("handshake frame")
+      },
+      | "unadmitted" => ControlCodec::frame(99, "s", uid + 1, b"AB").expect("unknown sender"),
+      | "first" | "duplicate" => frame(99, "s", b"AB"),
+      | "invalidBytes" | "dispatchFailed" => frame(99, "s", &[255]),
+      | "nextMessage" => frame(99, "s", b"C"),
+      | "unknownId" => frame(100, "s", b"AB"),
+      | "unknownManifest" => frame(99, "other", b"AB"),
+      | "compressed" => self.compressed_frame(args[0].parse().expect("version"), args[1].parse().expect("index")),
+      | "recoverInChunk" => [frame(99, "s", &[255]), frame(99, "s", b"C")].concat(),
+      | other => panic!("unexpected delivery action {other}"),
+    }
+  }
+
+  fn receive_text(&mut self, action: &str) -> DeliveryState {
+    let bytes = self.text_chunk(action);
+    let mut delivered = Vec::new();
+    let mut dropped = Vec::new();
+    self
+      .inbound
+      .receive(
+        &bytes,
+        &mut self.association,
+        &mut self.control_outbound,
+        &mut self.manifests,
+        |envelope, message| {
+          assert_eq!(envelope.header().origin_uid, self.peer.uid(), "delivery origin");
+          delivered.push(message);
+        },
+        |error| match error {
+          | EnvelopeError::UnknownManifest => dropped.push("manifest".to_owned()),
+          | EnvelopeError::InvalidUserPayload => dropped.push("payload".to_owned()),
+          | other => panic!("unexpected envelope failure: {other:?}"),
+        },
+      )
+      .expect("well-formed framing");
+    assert_eq!(self.association.state().peer_uid(), Some(self.peer.uid()), "admitted sender");
+    let calls = self.serializer.0.take();
+    DeliveryState { observation: Observation { calls, dropped, delivered } }
+  }
+}
+
+#[test]
+fn inbound_deserialization_replays() {
+  for (run, rows) in load::<DeliveryState>(include_str!("remote_inbound_deserialization_traces.json")) {
+    let mut harness = Harness::new();
+    assert_eq!(mismatch(&rows, |action| harness.receive_text(action)), None, "{run}");
+  }
+}
+
+#[test]
+fn inbound_deserialization_rejects_mutants() {
+  let traces = load::<DeliveryState>(include_str!("remote_inbound_deserialization_mutants_traces.json"));
+  for (run, step, action, drops, actual, expected) in [
+    ("duplicateTest", 1, "duplicate", vec![], vec!["AB"], vec!["AB", "AB"]),
+    ("dispatchFailedTest", 2, "dispatchFailed", vec!["payload"], vec![], vec!["AB"]),
+  ] {
+    let mut harness = Harness::new();
+    let diff = mismatch(&traces[run], |action| harness.receive_text(action)).expect("delivery divergence");
+    assert_eq!((diff.step, diff.action.as_str()), (step, action));
+    assert_eq!(diff.actual.observation.delivered, actual, "{run} actual delivery");
+    assert_eq!(diff.expected.observation.delivered, expected, "{run} mutant delivery");
+    assert_eq!(diff.actual.observation.calls, diff.expected.observation.calls, "{run} serializer input");
+    assert_eq!(diff.actual.observation.dropped, drops, "{run} decode result");
+    assert_eq!(diff.expected.observation.dropped, drops, "{run} mutant result");
+  }
 }

@@ -184,6 +184,10 @@ fn single_averaging_gauge_emits_unified_and_dedicated_sections() {
 fn averaging_gauge_shortest_round_trip_and_half_up_rounding() {
   let large_val = 2_671_382_013_561_037_f64 / 4.0;
   assert_eq!(format_half_up_2dp(0.125), "0.13");
+  let carry_gauge = AveragingGauge::new();
+  carry_gauge.add_slice(&[9, 10, 11]);
+  assert_eq!(carry_gauge.value(), 10.0);
+  assert_eq!(format_half_up_2dp(carry_gauge.value()), "10.00");
   assert_eq!(format_half_up_2dp(large_val), "667845503390259.20");
   assert_eq!(format_java_double(large_val), "6.678455033902592E14");
   assert_eq!(format_half_up_2dp(f64::NAN), "NaN");

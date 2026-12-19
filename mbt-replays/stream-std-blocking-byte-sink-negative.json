@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt",
+  "source": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-adaptor-std",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-stream-adaptor-std",
+  "target": "std_blocking_byte_sink_mbt_test",
+  "test": "rejects_writer_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_short_write_traces.json",
+    "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_skip_flush_traces.json",
+    "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_lose_error_traces.json",
+    "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_sink_retain_writer_traces.json"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

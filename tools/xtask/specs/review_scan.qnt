@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module review_scan {
   // Fixed head and IDs 1..101. Only the resolutions at the two ends change.
   var phase: int

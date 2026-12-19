@@ -6,3 +6,6 @@ import LedgerScalaCases
 #print axioms LedgerScalaCases.sites_of_none
 #print axioms LedgerScalaCases.sites_of_one
 #print axioms LedgerScalaCases.sites_of_several
+#print axioms LedgerScalaCases.declared_twice
+#print axioms LedgerScalaCases.no_case
+#print axioms LedgerScalaCases.read_distinct

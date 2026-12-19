@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of Sink.actorRef and Sink.actorRefWithBackpressure
 // (forwarding order, init / ack protocol, input buffer, completion / failure signals,
 // target termination, abrupt termination)

@@ -18,7 +18,7 @@
 
 - ハンドラーは `PoisonPill`・`Kill`・`Identify` を `TestActor` に渡さない。`Kill` は `PoisonPill` と同じく、系のガーディアンに止める要求を送る。そのあとに届いたメッセージは、#1191 と同じく dead letters に送る。`Identify` には、自分の ref を名乗る `ActorIdentity` を、自分の ref から送り手へ返す。どれも送り手のスレッドで系の permit を取らないので、系を別のスレッドが駆動している間に送っても失敗しない。
 - 停止時の受信キューの dead letters 送りは、既存の公開の口 `WeakActorSystem::on_termination` で受ける。止まったのが自分の ref なら、`TestActor::post_stop` がキューの写しを `DeadLetter` にして dead letters へ送る。何で止まっても同じ道を通る（`PoisonPill`、`Kill`、`ActorSystem::stop`、系の終了）。callback は `TestActor` を弱参照で持つので、probe を捨てたあとまで受信キューを残さない。
-- `post_stop` は止まったことを `TestActor` に残す。止まったときに AutoPilot が処理していたメッセージは、あとで受信キューに入るときに dead letters にも送る。原典では `receive` が戻ってから `postStop` が走り、そのメッセージはキューにある。処理を待っていたメッセージは、AutoPilot に渡さず dead letters に送る。原典では、止まったアクターの mailbox の残りが dead letters に送られる。`receive_while` が取り出して戻したメッセージは、取り出したのが停止の前のときだけ、戻すときに dead letters に送る。停止の後に取り出したものは、`post_stop` か受信キューへの追加の時点で送り済みなので、二度は送らない（`src/test_kit/test_actor_test.rs`）。
+- `post_stop` は止まったことを `TestActor` に残す。止まったときに AutoPilot が処理していたメッセージは、あとで受信キューに入るときに dead letters にも送る。原典では `receive` が戻ってから `postStop` が走り、そのメッセージはキューにある。処理を待っていたメッセージは、AutoPilot に渡さず dead letters に送る。原典では、止まったアクターの mailbox の残りが dead letters に送られる。`receive_while` が取り出して戻したメッセージは、取り出したのが停止の前のときだけ、戻すときに dead letters に送る。停止の後に取り出したものは、`post_stop` か受信キューへの追加の時点で送り済みなので、二度は送らない（`src/test_kit/actor_test.rs`）。
 
 ## 検証
 

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Ordering and slot-reuse view of stream_typed_actor_flow.qnt for Apalache at depth 10.
 //
 // The third emission needs at least 9 transitions (10 when slot 1 is involved, because a

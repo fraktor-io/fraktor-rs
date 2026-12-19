@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_failure_detector {
   // PhiAccrualFailureDetector.scala:105-226,254-294, DefaultFailureDetectorRegistry.scala:32-89,
   // and RemoteWatcher.scala:139-207,239-246,284-288,305-340. One address and its last watch.

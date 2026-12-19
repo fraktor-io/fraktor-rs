@@ -31,6 +31,8 @@ class CheckPrKacheTest(unittest.TestCase):
         self.repo = self.root / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         shutil.copy(SCRIPTS / "check_pr.sh", self.repo / "scripts" / "check_pr.sh")
+        shutil.copy(SCRIPTS / "syn_check.sh", self.repo / "scripts" / "syn_check.sh")
+        (self.repo / "crates" / "demo").mkdir(parents=True)
         self.write(self.repo / "scripts" / "local_rust_pause_guard.py", "pass\n")
         self.write(self.repo / "scripts" / "select_rust_scope.py", "print('')\n")
         self.write(self.repo / "scripts" / "select_check_pr_jobs.py", "print('')\n")
@@ -147,6 +149,7 @@ class CheckPrKacheTest(unittest.TestCase):
         self.write(
             self.bin / "cargo",
             "#!/usr/bin/env bash\n"
+            '[ "${RUSTFLAGS:-}" = "-C instrument-coverage" ] || exit 0\n'
             "printf 'RUSTFLAGS=%s\\nRUSTC_WRAPPER=%s\\nCARGO_BUILD_RUSTC_WRAPPER=%s\\nKACHE_DISABLED=%s\\n' "
             '"${RUSTFLAGS:-}" "${RUSTC_WRAPPER:-}" "${CARGO_BUILD_RUSTC_WRAPPER:-}" "${KACHE_DISABLED:-}" '
             f'> "{coverage_env}"\n',
@@ -177,6 +180,7 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
         self.repo = self.root / "repo"
         (self.repo / "scripts").mkdir(parents=True)
         shutil.copy(SCRIPTS / "check_pr.sh", self.repo / "scripts" / "check_pr.sh")
+        shutil.copy(SCRIPTS / "syn_check.sh", self.repo / "scripts" / "syn_check.sh")
         self.write(self.repo / "scripts" / "local_rust_pause_guard.py", "pass\n")
         self.write(self.repo / "scripts" / "select_rust_scope.py", "print('')\n")
         self.write(self.repo / "scripts" / "select_check_pr_jobs.py", "print('')\n")
@@ -230,6 +234,17 @@ class CheckPrBuildOutputCleanupTest(unittest.TestCase):
 
     def present(self) -> list[str]:
         return [path for path in self.REMOVED + self.KEPT if (self.repo / path).exists()]
+
+    def test_default_check_shows_warnings_and_propagates_structural_failure(self) -> None:
+        self.write(
+            self.bin / "cargo",
+            "#!/bin/sh\n"
+            "echo 'crates/x/src/lib.rs:3:1: warning[function-complexity]: sample cyclomatic 16, limit 15'\n"
+            'exit "${STRUCTURAL_CHECK_EXIT:-0}"\n',
+        )
+        warning = "warning[function-complexity]: sample cyclomatic 16, limit 15"
+        self.assertIn(warning, self.run_core())
+        self.assertIn(warning, self.run_core(code=1, STRUCTURAL_CHECK_EXIT="1"))
 
     def assert_removed(self) -> None:
         self.assertEqual(self.present(), list(self.KEPT))

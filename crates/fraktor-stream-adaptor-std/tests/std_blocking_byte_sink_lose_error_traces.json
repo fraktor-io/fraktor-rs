@@ -1,0 +1,3 @@
+{
+"retryFlushTest":[{"action":"init","events":[],"closed":false,"outcome":"Ok"},{"action":"writePair","events":["a","b"],"closed":false,"outcome":"Ok"},{"action":"flushFailure","events":["a","b","flushError"],"closed":false,"outcome":"Ok"},{"action":"flush","events":["a","b","flushError","flush"],"closed":false,"outcome":"Ok"},{"action":"close","events":["a","b","flushError","flush","flush","drop"],"closed":true,"outcome":"Ok"}]
+}

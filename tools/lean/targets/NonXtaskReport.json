@@ -1,0 +1,26 @@
+{
+  "rust_paths": [
+    "tools/xtask/xtask-domain/src/script_report.rs",
+    "tools/xtask/xtask-domain/src/script_source.rs",
+    "tools/xtask/xtask/src/non_xtask_report.rs",
+    "tools/xtask/xtask/src/script_tree.rs",
+    "tools/xtask/specs/non_xtask_report.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/NonXtaskReport.lean",
+    "tools/lean/NonXtaskReport/*"
+  ],
+  "axioms_file": "NonXtaskReport/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/xtask-domain",
+    "start_from": "crate::script_report::outcome,crate::script_report::exit_code,crate::script_source::FileMode::is_regular,crate::script_source::python_suffix",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "NonXtaskReport.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/NonXtaskReport/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/NonXtaskReport/Funs.lean"}
+    ]
+  }
+}

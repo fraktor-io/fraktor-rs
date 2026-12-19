@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // The forwarder behind the typed event stream (#431), from Pekko v2.0.0:
 // - actor-typed internal/adapter/EventStreamAdapter.scala:38,41,44: `Publish`,

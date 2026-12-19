@@ -1,3 +1,4 @@
+// spec-kind: boundary
 // How the seven Quint Verify PR shards share one plan (#2620), the model of
 // tools/quint-shards-domain. The detector (`Detect Quint Changes` in
 // .github/workflows/quint-verify.yml) fixes the plan with
