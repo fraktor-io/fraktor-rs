@@ -75,6 +75,12 @@ on:
           only on main from GitHub Actions itself, so a manual or branch run stays on GitHub's runners (#1349).
         type: boolean
         default: false
+      cargo_mutants_mbt:
+        description: >-
+          Include the ignored Quint MBT replays in jobs=cargo-mutants. Installs Quint and its pinned
+          Rust evaluator before the run.
+        type: boolean
+        default: false
 
 # Every run takes a group of its own and is never cancelled (#1217). A shared
 # group keeps one pending run and ends the replaced one as cancelled, and a call
@@ -1455,7 +1461,7 @@ jobs:
           echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $archive" | sha256sum -c -
           tar -xzf "$archive" -C "$RUNNER_TEMP" cargo-mutants
           echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Test the baseline and CounterMatrix mutants
+      - name: Prepare the cargo-mutants output
         shell: bash
         run: |
           output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
@@ -1466,12 +1472,46 @@ jobs:
             cargo -V
             cargo mutants --version
           } | tee "$output/environment.txt"
+      - name: Install Node for Quint MBT replays
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: Install Quint for MBT replays
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        with:
+          token: ${{ github.token }}
+      - name: Test the baseline and CounterMatrix mutants
+        if: ${{ inputs.cargo_mutants_mbt != true }}
+        shell: bash
+        run: |
+          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
           status=0
           /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
             --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
             --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
             -f counter_matrix.rs \
-            --output "$output" -- kernel::frequency_sketch:: \
+            --output "$output" -- kernel::collections::frequency_sketch:: \
+            2>&1 | tee "$output/console.txt" || status=$?
+          echo "$status" > "$output/exit-code.txt"
+          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
+          exit "$status"
+      - name: Test the baseline and CounterMatrix mutants with Quint MBT replays
+        if: ${{ inputs.cargo_mutants_mbt == true }}
+        shell: bash
+        run: |
+          export PATH="$PWD/node_modules/.bin:$PATH"
+          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
+          status=0
+          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
+            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
+            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
+            -f counter_matrix.rs \
+            --output "$output" -- kernel::collections::frequency_sketch:: -- --include-ignored \
             2>&1 | tee "$output/console.txt" || status=$?
           echo "$status" > "$output/exit-code.txt"
           git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
