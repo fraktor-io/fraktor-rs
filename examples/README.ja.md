@@ -64,7 +64,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 題材 | Classic | Typed | 主な違い |
 |---|---|---|---|
 | 入門・アクター生成 | [`classic_01_hello`](examples/classic_01_hello.rs) | [`typed_intro_hello_world`](examples/typed_intro_hello_world.rs) | `Props`・`actor_of`・型なし `tell` と、guardian `Behavior`・型付き `ActorRef<T>` |
-| リクエスト応答・ask | [`classic_02_request_response_ask`](examples/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/typed_request_response.rs), [`typed_actor_ask`](examples/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/typed_actor_ask_with_status.rs) | 暗黙の `sender()`・`ask_with_timeout` と、明示の `reply_to`・`ActorContext::ask` / `ask_with_status` |
+| リクエスト応答・ask | [`classic_02_request_response_ask`](examples/classic_02_request_response_ask.rs) | [`typed_request_response`](examples/typed_request_response.rs), [`typed_actor_ask`](examples/typed_actor_ask.rs), [`typed_actor_ask_with_status`](examples/typed_actor_ask_with_status.rs), [`typed_standalone_ask`](examples/typed_standalone_ask.rs), [`typed_standalone_ask_with_status`](examples/typed_standalone_ask_with_status.rs) | 暗黙の `sender()`・`ask_with_timeout` と、明示の `reply_to`・`ActorContext::ask` / `ask_with_status`、アクターシステム外からの `AskPattern::ask` / `ask_with_status` |
 | 非同期結果の転送（pipe） | [`classic_pipe_to`](examples/classic_pipe_to.rs) | [`typed_pipe_to_self`](examples/typed_pipe_to_self.rs) | `AskFuture::pipe_to` と `ActorContext::pipe_to_self` |
 | セッション別子アクター | [`classic_per_session_child`](examples/classic_per_session_child.rs) | [`typed_per_session_child`](examples/typed_per_session_child.rs) | 依頼ごとの子生成（`context.actor_of` と `ActorContext::spawn_anonymous`） |
 | 応答集約（Aggregator） | [`classic_aggregator`](examples/classic_aggregator.rs) | [`typed_aggregator`](examples/typed_aggregator.rs) | 受信タイムアウト付きの複数応答集約（Typed は `message_adapter` を使用） |
@@ -207,7 +207,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_scheduler` は `ActorContext::schedule_once`・`Scheduler::schedule_with_fixed_delay`・`Scheduler::schedule_at_fixed_rate`・キャンセル、および 0 周期・終了後スケジュールの拒否を確かめる（`cargo test -p fraktor-examples --test integration typed_scheduler`）。
 - `typed_graceful_stop` は `Shutdown` 前の仕事転送、停止中の仕事拒否、ワーカー終了後のコーディネーター停止、および `Shutdown` を無視するアクターでの `AskError::AskTimedOut` を確かめる（`cargo test -p fraktor-examples --test integration typed_graceful_stop`）。
 - `typed_receive_timeout` は初期タイムアウト設定、`Hello` での更新、`Ping` でのリセット、`IdleTimeout` 発火とキャンセル、および `cancel_receive_timeout` 後の古い `ReceiveTimeout` 破棄を確かめる（`cargo test -p fraktor-examples --test integration typed_receive_timeout`）。
-- `typed_standalone_ask_test` は `ActorTestKit` 上で `cookie_fabric` と `cookie_fabric_with_status` を起動し、スタンドアロン `AskPattern::ask` と `AskPattern::ask_with_status` の成功応答、上限（5 件以上）での拒否、および無応答アクターでの `AskError::AskTimedOut` を確かめる（`cargo test -p fraktor-examples --test typed_standalone_ask_test`）。
+- `typed_standalone_ask_test` は `ActorTestKit` 上で `cookie_fabric` と `cookie_fabric_with_status` を起動し、スタンドアロン `AskPattern::ask` と `AskPattern::ask_with_status` の成功応答に加え、上限（5 件以上）での拒否と無応答アクターでの `AskError::AskTimedOut` を負の対照として確かめる（`cargo test -p fraktor-examples --test typed_standalone_ask_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

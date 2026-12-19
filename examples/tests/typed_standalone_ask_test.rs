@@ -15,6 +15,8 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Integration tests for the standalone `AskPattern` (`ask` and `ask_with_status`) examples.
+//!
+//! Threshold rejections and silent-actor timeouts serve as negative controls for both patterns.
 
 use std::time::Duration;
 
