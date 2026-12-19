@@ -76,7 +76,7 @@ theorem runner_call_iff (c : Callee) :
   cases c <;> simp [runner_call]
 
 -- A built-in macro keeps its meaning exactly when the invocation resolves to the built-in macro.
-theorem builtin_macro_iff (b : macro_binding.MacroBinding) :
+theorem builtin_macro_iff (b : MacroBinding) :
     builtin_macro b = ok true ↔ b = .Builtin := by
   cases b <;> simp [builtin_macro]
 
