@@ -7,7 +7,7 @@
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-stream-typed/tests/stream_typed_pub_sub_missing_dead_letter_traces.json",
-  "generator": "scripts/quint_run_fixtures.py",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "layer": "runtime",
   "target_crate": "fraktor-stream-typed",
   "role": "negative",
