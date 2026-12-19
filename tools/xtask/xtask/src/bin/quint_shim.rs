@@ -123,8 +123,10 @@ fn run_as_quint(exe: &Path) -> ! {
   }
 }
 
-/// Ends a shim whose quint succeeded but whose stdout was cut: the way a writer to a closed pipe
-/// ends when our reader went away first, and with code 1 for any other failure.
+/// Ends a shim whose quint succeeded but whose stdout was cut, so that a cut stdout never reads as
+/// success: with SIGPIPE when our reader went away first, and with code 1 for any other failure.
+/// This holds even where quint without the shim would end with 0, as Node does when it swallows
+/// EPIPE; the shim only turns success into failure, never the reverse.
 fn exit_after_stdout_failure(captured: &Captured) -> ! {
   #[cfg(unix)]
   if captured.write_error.as_ref().is_some_and(|error| error.kind() == ErrorKind::BrokenPipe) {
@@ -153,7 +155,7 @@ fn stdout_is_pipe() -> bool {
 }
 
 /// Copies quint's stdout to ours and keeps its last bytes. When ours fails, it stops reading and
-/// drops quint's stdout, so that quint meets the closed pipe as it would without the shim.
+/// drops quint's stdout, so that quint's later writes meet a closed pipe.
 fn forward(mut stdout: ChildStdout) -> Captured {
   let mut out = io::stdout().lock();
   let mut captured = Captured { seen: 0, tail: Vec::new(), read_error: None, write_error: None };
@@ -275,10 +277,15 @@ fn child_started(pid: u32) {
   }
 }
 
-/// Stops relaying once quint is reaped, so that a late signal never reaches a reused pid.
+/// Stops relaying once quint is reaped, so that a late signal never reaches a reused pid and a
+/// relayed signal stops the shim itself again.
 #[cfg(unix)]
 fn child_reaped() {
   CHILD.store(0, std::sync::atomic::Ordering::SeqCst);
+  for signal in RELAYED {
+    // SAFETY: restoring the default disposition has no memory-safety preconditions.
+    unsafe { libc::signal(signal, libc::SIG_DFL) };
+  }
 }
 
 /// Ends the shim the way quint ended, re-raising quint's signal so the caller sees the same status.
