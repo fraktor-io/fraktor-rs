@@ -9,6 +9,10 @@ on:
   # Base edits do not trigger a run. Sweep all open PRs for retargeting and thread changes.
   schedule:
     - cron: "*/5 * * * *"
+  # A merge queue entry is a tree no PR head has checked. Report PR readiness on the
+  # group's head too, so the required check is produced in both queue modes.
+  merge_group:
+    types: [checks_requested]
 
 permissions: {}
 
@@ -61,6 +65,7 @@ jobs:
           retention-days: 1
 
   reconcile:
+    if: ${{ github.event_name != 'merge_group' }}
     env:
       BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}
     needs: trusted-build
@@ -83,5 +88,32 @@ jobs:
           DIGEST: ${{ needs.trusted-build.outputs.digest }}
       - run: chmod +x "./$BINARY"
       - run: '"./$BINARY" reconcile'
+        env:
+          GH_TOKEN: ${{ github.token }}
+
+  merge-group:
+    if: ${{ github.event_name == 'merge_group' }}
+    env:
+      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}
+    needs: trusted-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - run: test -n "$ARTIFACT_ID"
+        env:
+          ARTIFACT_ID: ${{ needs.trusted-build.outputs.artifact }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.trusted-build.outputs.artifact }}
+          merge-multiple: true
+      - run: echo "$DIGEST  $BINARY" | sha256sum --check --strict -
+        env:
+          DIGEST: ${{ needs.trusted-build.outputs.digest }}
+      - run: chmod +x "./$BINARY"
+      - run: '"./$BINARY" merge-group'
         env:
           GH_TOKEN: ${{ github.token }}
