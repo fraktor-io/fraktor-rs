@@ -23,8 +23,8 @@ use std::sync::Mutex;
 use std::time::Duration;
 
 use fraktor_remote_adaptor_tokio::{
-  TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTcpConnection, TokioTcpListener, TokioTransportError,
-  TokioTransportKind,
+  tcp::{TokioTcpConnection, TokioTcpListener},
+  TokioBindConfig, TokioRemoteClock, TokioRemoteTimer, TokioTransportError, TokioTransportKind,
 };
 use fraktor_remote_port::{
   FrameSinkPort, RemoteClockPort, RemoteFlightRecorderPort, RemoteTimerPort, RemoteTransportPort, TimerKey,
