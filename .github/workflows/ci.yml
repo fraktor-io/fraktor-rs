@@ -1069,8 +1069,9 @@ jobs:
         && github.event.pull_request.head.repo.full_name == github.repository
         && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
         || 'ubuntu-latest' }}
-    # A first measured run sets a tighter bound (#221).
-    timeout-minutes: 15
+    # A first measured run sets a tighter bound (#221). On the loaded Mac the #751 replay took 4 to
+    # 5 minutes for both LTO settings (#1718).
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -1084,6 +1085,7 @@ jobs:
           workspaces: |
             tools/no-std-reentry-verify
             tools/wasm-browser-prototype
+            tools/xtask
       - name: no-std reentry verify (#689)
         run: |
           step="no-std reentry verify (#689)"
@@ -1098,6 +1100,22 @@ jobs:
           step="wasm browser host verify (#765)"
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
           cargo build -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "24"
+      # The #751 regression for named Wasm extension registration, at both LTO settings (#1718).
+      - name: wasm registration replay (#751)
+        if: ${{ !cancelled() }}
+        run: |
+          RESULTS="$RUNNER_TEMP/wasm-registration" bash tools/wasm-registration/replay.sh off
+          RESULTS="$RUNNER_TEMP/wasm-registration" bash tools/wasm-registration/replay.sh fat
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: ${{ always() }}
+        with:
+          name: wasm-registration-replay
+          if-no-files-found: ignore
+          overwrite: true
+          path: ${{ runner.temp }}/wasm-registration/*/*.log
       - name: MBT replays are selected
         if: ${{ !cancelled() }}
         run: python3 scripts/mbt_test_selection.py --job no-std-reentry check
