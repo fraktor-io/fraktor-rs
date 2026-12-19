@@ -1,16 +1,16 @@
 use std::{
-  collections::HashMap,
-  fs,
+  collections::{HashMap, HashSet},
   path::{Path, PathBuf},
-  rc::Rc,
 };
 
 use syn::{
-  AttrStyle, Attribute, Expr, Item, ItemMod, ItemUse, Lit, Meta, MetaList, UseTree,
+  AttrStyle, Attribute, Expr, Item, ItemUse, Lit, Meta, MetaList, UseTree,
   visit::{self, Visit},
 };
 
-use super::module_wiring::module_dir::{FileModule, ModuleDir};
+use module_file_domain::test_only;
+
+use super::module_wiring::module_dir::{ModuleDir, lexical};
 use crate::{
   ast, check_context::CheckContext, layout::Layout, paths, position::Position, remediation::Remediation, rule::Rule,
   sink::Sink, source_file::SourceFile, workspace::Workspace,
@@ -167,151 +167,114 @@ fn attr_enables_lint(attr: &Attribute) -> bool {
 ///
 /// rustc did not compile such a file into the old lint's view unless tests were
 /// built, and a `cfg(test)` inline module was exempt. The exemption is carried
-/// across the file boundary here. A file nothing declares is checked.
+/// across the file boundary here. A crate root and a file nothing declares are
+/// checked. Paths are compared after `.` and `..` are removed, so the verdict
+/// does not depend on how the checked root was written.
 fn declared_only_for_tests(path: &Path, workspace: &Workspace) -> bool {
-  Chain { workspace, verdicts: HashMap::new(), declarations: HashMap::new(), visiting: Vec::new() }.verdict(path)
+  let target = lexical(path);
+  ModuleGraph::of(&target, workspace).verdict(&target, &mut HashMap::new(), &mut Vec::new())
 }
 
 /// One `mod` item that loads a file.
-#[derive(Clone)]
 struct Declaration {
   /// The file the item is in.
   file: PathBuf,
   /// The item is under `cfg(test)`.
   under_cfg_test: bool,
-  /// The item loads the file by its name, not by `#[path]`.
-  by_name: bool,
 }
 
-/// Decides whether files are built only with tests, and remembers the
-/// declarations and the answer of each file.
-struct Chain<'a> {
-  workspace: &'a Workspace,
-  verdicts: HashMap<PathBuf, bool>,
-  declarations: HashMap<PathBuf, Rc<Vec<Declaration>>>,
-  /// The files whose answer or declarations are being worked out. A cycle of
-  /// `mod` items is not a test-only chain.
-  visiting: Vec<PathBuf>,
+/// The `mod` items of a crate, walked from its roots as rustc loads them.
+struct ModuleGraph {
+  /// The items that load each file.
+  declarations: HashMap<PathBuf, Vec<Declaration>>,
+  /// The directories of items whose path attribute cannot be read, with the
+  /// file each item is in. Such an item may load any file under the directory,
+  /// in every build.
+  unreadable: Vec<(PathBuf, PathBuf)>,
 }
 
-impl Chain<'_> {
-  fn verdict(&mut self, path: &Path) -> bool {
-    if let Some(known) = self.verdicts.get(path) {
-      return *known;
-    }
-    let declarations = self.declarations_of(path);
-    if self.visiting.iter().any(|file| file == path) {
-      return false;
-    }
-    self.visiting.push(path.to_path_buf());
-    let mut test_only = !declarations.is_empty();
-    for declaration in declarations.iter() {
-      test_only = test_only && (declaration.under_cfg_test || self.verdict(&declaration.file));
-    }
-    self.visiting.pop();
-    self.verdicts.insert(path.to_path_buf(), test_only);
-    test_only
-  }
-
-  /// Every top-level `mod` item in the files of `path`'s ancestor directories
-  /// that loads `path`. Each file reads its items as rustc does, through
-  /// module-wiring's `ModuleDir`: a `#[path]` from the file's own directory,
-  /// `..` removed, every `path` in `cfg_attr`, and the children of a file
-  /// loaded by `#[path]` from its own directory (#1808). How a file is loaded
-  /// comes from its own declarations. An item whose path attribute cannot be
-  /// read counts as a declaration of every file under its directory.
-  fn declarations_of(&mut self, path: &Path) -> Rc<Vec<Declaration>> {
-    if let Some(known) = self.declarations.get(path) {
-      return Rc::clone(known);
-    }
-    let mut declarations = Vec::new();
-    for dir in path.ancestors().skip(1) {
-      for file in rust_files(dir) {
-        let Some(source) = self.workspace.source(&file).filter(|_| file != path) else {
+impl ModuleGraph {
+  /// Walks the top-level `mod` items from `src/lib.rs` and `src/main.rs` of
+  /// the crate of `path`. Each file reads its items as rustc does, through
+  /// module-wiring's `ModuleDir`: a `#[path]` from the file's own directory
+  /// with `..` removed, every `path` in `cfg_attr`, and the children of a file
+  /// from the directory named after it when it is loaded by name and from its
+  /// own directory otherwise (#1808). A file loaded both ways is walked both
+  /// ways.
+  fn of(path: &Path, workspace: &Workspace) -> Self {
+    let mut graph = Self { declarations: HashMap::new(), unreadable: Vec::new() };
+    let Some(src) = path.ancestors().find(|dir| dir.file_name().is_some_and(|name| name == "src")) else {
+      return graph;
+    };
+    let mut queue: Vec<(PathBuf, ModuleDir)> = ["lib.rs", "main.rs"]
+      .iter()
+      .map(|root| (src.join(root), ModuleDir::own(src.to_path_buf())))
+      .filter(|(root, _)| workspace.source(root).is_some())
+      .collect();
+    let mut walked = HashSet::new();
+    while let Some((file, module_dir)) = queue.pop() {
+      let Some(source) = workspace.source(&file) else {
+        continue;
+      };
+      let Some(ast) = source.ast() else {
+        continue;
+      };
+      for item in &ast.items {
+        let Item::Mod(module) = item else {
           continue;
         };
-        let Some(ast) = source.ast() else {
-          continue;
-        };
-        let modules: Vec<&ItemMod> = ast
-          .items
-          .iter()
-          .filter_map(|item| match item {
-            | Item::Mod(module) if module.content.is_none() => Some(module),
-            | _ => None,
-          })
-          .collect();
-        if modules.is_empty() {
+        if module.content.is_some() {
           continue;
         }
-        for module_dir in self.module_dirs(&source) {
-          for module in &modules {
-            let under_cfg_test = module.attrs.iter().any(attr_is_cfg_test);
-            match module_dir.declared_files(module) {
-              | Some(declared) => declarations.extend(
-                declared.into_iter().filter(|(declared, _)| declared == path).map(|(_, by_name)| Declaration {
-                  file: file.clone(),
-                  under_cfg_test,
-                  by_name,
-                }),
-              ),
-              | None if path.starts_with(dir) => {
-                declarations.push(Declaration { file: file.clone(), under_cfg_test, by_name: false })
-              },
-              | None => {},
-            }
+        let under_cfg_test = module.attrs.iter().any(attr_is_cfg_test);
+        let Some(declared) = module_dir.declared_files(module) else {
+          graph.unreadable.push((file.parent().unwrap_or(Path::new("")).to_path_buf(), file.clone()));
+          continue;
+        };
+        for (child, by_name) in declared {
+          if workspace.source(&child).is_none() {
+            continue;
+          }
+          graph.declarations.entry(child.clone()).or_default().push(Declaration { file: file.clone(), under_cfg_test });
+          if walked.insert((child.clone(), by_name)) {
+            let dir = child.parent().unwrap_or(Path::new("")).to_path_buf();
+            let stem = child.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
+            let child_dir = if stem == "mod" { ModuleDir::own(dir) } else { ModuleDir::file(dir, stem, by_name) };
+            queue.push((child, child_dir));
           }
         }
       }
-      if dir.file_name().is_some_and(|name| name == "src") {
-        break;
-      }
     }
-    let declarations = Rc::new(declarations);
-    self.declarations.insert(path.to_path_buf(), Rc::clone(&declarations));
-    declarations
+    graph
   }
 
-  /// Where the `mod` items of `file` read from, once for each way the file is
-  /// loaded: by name, by `#[path]`, or both. A crate root and a `mod.rs` read
-  /// from their own directory. A file nothing is found to load, or one on the
-  /// current chain, falls back to module-wiring's guess.
-  fn module_dirs(&mut self, file: &SourceFile) -> Vec<ModuleDir> {
-    let path = file.path();
-    let dir = path.parent().unwrap_or(Path::new("")).to_path_buf();
-    let stem = path.file_stem().and_then(|stem| stem.to_str()).unwrap_or_default();
-    if matches!(file.file_name(), "lib.rs" | "main.rs" | "mod.rs") {
-      return vec![ModuleDir::own(dir)];
+  /// `known` remembers each answer, and `visiting` holds the files on the
+  /// current chain: a cycle of `mod` items is not a test-only chain.
+  fn verdict(&self, path: &Path, known: &mut HashMap<PathBuf, bool>, visiting: &mut Vec<PathBuf>) -> bool {
+    if let Some(known) = known.get(path) {
+      return *known;
     }
-    if self.visiting.iter().any(|visiting| visiting == path) {
-      return vec![FileModule::of(file, self.workspace).dir];
+    if visiting.iter().any(|file| file == path) {
+      return false;
     }
-    self.visiting.push(path.to_path_buf());
-    let declarations = self.declarations_of(path);
-    self.visiting.pop();
-    if declarations.is_empty() {
-      return vec![FileModule::of(file, self.workspace).dir];
+    visiting.push(path.to_path_buf());
+    let mut gated: Vec<bool> = Vec::new();
+    for declaration in self.declarations.get(path).into_iter().flatten() {
+      gated.push(declaration.under_cfg_test || self.verdict(&declaration.file, known, visiting));
     }
-    let mut dirs = Vec::new();
-    if declarations.iter().any(|declaration| declaration.by_name) {
-      dirs.push(ModuleDir::file(dir.clone(), stem, true));
-    }
-    if declarations.iter().any(|declaration| !declaration.by_name) {
-      dirs.push(ModuleDir::file(dir, stem, false));
-    }
-    dirs
+    gated.extend(self.unreadable.iter().filter(|(dir, _)| path.starts_with(dir)).map(|_| false));
+    visiting.pop();
+    let verdict = test_only(is_crate_root(path), &gated);
+    known.insert(path.to_path_buf(), verdict);
+    verdict
   }
 }
 
-fn rust_files(dir: &Path) -> Vec<PathBuf> {
-  let mut files: Vec<PathBuf> = fs::read_dir(dir)
-    .into_iter()
-    .flatten()
-    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-    .filter(|file| file.extension().is_some_and(|extension| extension == "rs"))
-    .collect();
-  files.sort();
-  files
+/// Whether `path` is a crate root: `lib.rs` or `main.rs` directly in `src`.
+/// Cargo builds it whatever declares it.
+fn is_crate_root(path: &Path) -> bool {
+  let in_src = path.parent().and_then(Path::file_name).is_some_and(|dir| dir == "src");
+  in_src && path.file_name().is_some_and(|name| name == "lib.rs" || name == "main.rs")
 }
 
 fn attr_is_cfg_test(attr: &Attribute) -> bool {

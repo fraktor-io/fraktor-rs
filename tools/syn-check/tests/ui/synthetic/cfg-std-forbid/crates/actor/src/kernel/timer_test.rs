@@ -18,3 +18,9 @@ mod attr_leaf;
 mod sealed_leaf;
 
 mod helper_named;
+
+#[path = "sealed/broken.rs"]
+mod broken;
+
+#[path = "../lib.rs"]
+mod again;

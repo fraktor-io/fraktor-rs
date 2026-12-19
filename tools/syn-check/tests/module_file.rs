@@ -69,14 +69,56 @@ fn observe(loaded: &str, has_path: bool) -> bool {
   reported[0] == sub
 }
 
+/// Whether the CLI treats a file whose `mod` items are gated as `gated` as test-only. For a
+/// crate root the file is `lib.rs`, declared again from `kernel.rs`, and the observed file is
+/// `kernel.rs`, which only `lib.rs` declares, so it is test-only exactly when `lib.rs` is.
+fn observe_verdict(root: bool, gated: &[bool]) -> bool {
+  static NEXT: AtomicUsize = AtomicUsize::new(0);
+  let root_dir =
+    env::temp_dir().join(format!("module-verdict-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+  let src = root_dir.join("crates/pkg/src");
+  fs::create_dir_all(src.join("kernel/inner")).unwrap();
+  fs::write(src.join("lib.rs"), "pub mod kernel;\n").unwrap();
+  let (target, mut kernel) = if root {
+    ("crates/pkg/src/kernel.rs", "use std::time::Duration;\n".to_string())
+  } else {
+    fs::write(src.join("kernel/inner/leaf.rs"), "use std::time::Duration;\n").unwrap();
+    ("crates/pkg/src/kernel/inner/leaf.rs", String::new())
+  };
+  let loads = if root { "lib.rs" } else { "kernel/inner/leaf.rs" };
+  for (index, gate) in gated.iter().enumerate() {
+    let cfg = if *gate { "#[cfg(test)]\n" } else { "" };
+    kernel.push_str(&format!("{cfg}#[path = \"{loads}\"]\nmod declared{index};\n"));
+  }
+  fs::write(src.join("kernel.rs"), kernel).unwrap();
+  let output = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(&root_dir)
+    .args(["--format", "json", "--rules", RULE, "crates/pkg"])
+    .output()
+    .unwrap();
+  fs::remove_dir_all(&root_dir).unwrap();
+  let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+  let findings = report["violations"].as_array().unwrap();
+  assert!(findings.iter().all(|finding| finding["path"].as_str().unwrap().replace('\\', "/") == target), "{report}");
+  findings.is_empty()
+}
+
 /// The steps where the CLI disagrees with `model`. The faithful model must also agree with the
 /// trace, which Quint produced.
 fn replay(model: Model) -> Vec<(usize, &'static str)> {
   assert!(rule_ids().contains(&(RULE, true)));
   let traces: Vec<Vec<Value>> = serde_json::from_str(include_str!("module_file_traces.json")).unwrap();
-  assert_eq!(traces.iter().map(Vec::len).collect::<Vec<_>>(), vec![5]);
+  assert_eq!(traces.iter().map(Vec::len).collect::<Vec<_>>(), vec![5, 6]);
   let mut differences = Vec::new();
-  for (step, state) in traces[0].iter().enumerate() {
+  for (step, state) in traces.iter().flatten().enumerate() {
+    if state["kind"] == "verdict" {
+      let root = state["crateRoot"].as_bool().unwrap();
+      let gated: Vec<bool> = state["gated"].as_array().unwrap().iter().map(|gate| gate.as_bool().unwrap()).collect();
+      if Value::Bool(observe_verdict(root, &gated)) != state["testOnly"] {
+        differences.push((step, "testOnly"));
+      }
+      continue;
+    }
     let loaded = state["loaded"].as_str().unwrap();
     let has_path = state["hasPath"].as_bool().unwrap();
     assert_eq!(Value::Bool(Model::Faithful.reads_own_dir(loaded, has_path)), state["readsOwnDir"], "step {step}");

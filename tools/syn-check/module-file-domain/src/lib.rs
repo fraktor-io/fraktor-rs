@@ -9,3 +9,24 @@
 pub fn reads_own_dir(loaded_by_name: bool, has_path: bool) -> bool {
   has_path || !loaded_by_name
 }
+
+/// Whether a file is built only with tests, given whether each `mod` item
+/// that loads it is under `cfg(test)`, directly or through its own file. A
+/// crate root is built whatever declares it, and a file nothing declares is
+/// not built through a `mod` item, so neither is.
+pub fn test_only(crate_root: bool, gated: &[bool]) -> bool {
+  let declared = gated.len();
+  if crate_root || declared == 0 {
+    false
+  } else {
+    let mut i = 0;
+    let mut all = true;
+    while i < gated.len() {
+      if !gated[i] {
+        all = false;
+      }
+      i += 1;
+    }
+    all
+  }
+}

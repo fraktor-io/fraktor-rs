@@ -151,3 +151,31 @@ fn ng_unresolved_or_cfg_attr_paths_keep_the_check() {
   assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/attr/leaf.rs"), vec![1]);
   assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/sealed/leaf.rs"), vec![1]);
 }
+
+// crate のルートは、それを読む宣言が試験専用でも試験専用にならない。試験専用の `timer_test.rs` の
+// `#[path = "../lib.rs"] mod again;` があっても、`kernel.rs` から下は検査する（#1808）。
+// 読めない `#[path]` は `cfg(test)` の下でも、そのディレクトリの下を検査に残す（上の `sealed/leaf.rs`）。
+#[test]
+fn ng_a_crate_root_is_never_test_only() {
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel.rs"), vec![4]);
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/orphan_test.rs"), vec![1]);
+}
+
+// 走査の根の書き方（`./` の有無）で判定が変わらない（#1808）。
+#[test]
+fn ng_the_verdict_does_not_depend_on_how_the_root_is_written() {
+  let all = |root: PathBuf| {
+    let options = Options { layout: Layout::Ng, rules: Some(vec!["cfg-std-forbid".to_string()]) };
+    let report = syn_check::run(&[root.join("crates")], &options).expect("run the checker");
+    let mut found: Vec<(String, usize)> = report
+      .violations
+      .into_iter()
+      .map(|violation| (violation.path.to_string_lossy().trim_start_matches("./").to_string(), violation.position.line))
+      .collect();
+    found.sort();
+    found
+  };
+  let plain = all(PathBuf::from(ROOT));
+  assert!(!plain.is_empty());
+  assert_eq!(all(PathBuf::from(".").join(ROOT)), plain);
+}

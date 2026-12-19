@@ -84,7 +84,10 @@ impl ModuleDir {
     if path_value(module).is_none() {
       let name = module.ident.unraw().to_string();
       let children = self.children_dir();
-      files.extend([(children.join(format!("{name}.rs")), true), (children.join(&name).join("mod.rs"), true)]);
+      files.extend([
+        (lexical(&children.join(format!("{name}.rs"))), true),
+        (lexical(&children.join(&name).join("mod.rs")), true),
+      ]);
     }
     Some(files)
   }
@@ -124,7 +127,7 @@ fn cfg_attr_paths(meta: &Meta, paths: &mut Vec<String>) -> Option<()> {
 /// `path` without `.` and `..`, worked out without reading the file system. A
 /// `#[path]` with `..` names this file unless a directory on the way is a
 /// symbolic link.
-fn lexical(path: &Path) -> PathBuf {
+pub(crate) fn lexical(path: &Path) -> PathBuf {
   let mut normal = PathBuf::new();
   for component in path.components() {
     match component {

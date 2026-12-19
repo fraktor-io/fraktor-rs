@@ -28,4 +28,34 @@ def reads_own_dir (loaded_by_name : Bool) (has_path : Bool) : Result Bool := do
   then ok true
   else ok (¬ loaded_by_name)
 
+/-- [module_file_domain::test_only]: loop 0:
+    Source: 'module-file-domain/src/lib.rs', lines 24:4-29:5
+    Visibility: public -/
+@[rust_loop]
+def test_only_loop
+  (gated : Slice Bool) (i : Std.Usize) (all : Bool) : Result Bool := do
+  let i1 := Slice.len gated
+  if i < i1
+  then
+    let b ← Slice.index_usize gated i
+    let all1 ← if b
+                 then ok all
+                 else ok false
+    let i2 ← i + 1#usize
+    test_only_loop gated i2 all1
+  else ok all
+partial_fixpoint
+
+/-- [module_file_domain::test_only]:
+    Source: 'module-file-domain/src/lib.rs', lines 17:0-32:1
+    Visibility: public -/
+def test_only (crate_root : Bool) (gated : Slice Bool) : Result Bool := do
+  let declared := Slice.len gated
+  if crate_root
+  then ok false
+  else
+    if declared = 0#usize
+    then ok false
+    else test_only_loop gated 0#usize true
+
 end module_file_domain
