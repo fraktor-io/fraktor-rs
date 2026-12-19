@@ -10,7 +10,7 @@
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "fraktor_actor_adaptor_std",
-  "test": "sync::tests::std_raw_lock_mbt_test::std_raw_lock_rejects_negative_control_runs",
+  "test": "std_lock_factory::tests::std_raw_lock_mbt_test::std_raw_lock_rejects_negative_control_runs",
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-actor-adaptor-std/tests/std_raw_lock_traces.json",

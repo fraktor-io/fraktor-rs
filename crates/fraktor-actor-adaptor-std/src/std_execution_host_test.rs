@@ -128,7 +128,7 @@ fn utc_offset_follows_new_york_transitions_at_the_supplied_instant() {
   // Isolate TZ and the process-wide system time zone cache from other tests.
   if env::var_os("FRAKTOR_TZ_CHILD").is_none() {
     let output = Command::new(env::current_exe().unwrap())
-      .args(["--exact", "host::tests::utc_offset_follows_new_york_transitions_at_the_supplied_instant"])
+      .args(["--exact", "std_execution_host::tests::utc_offset_follows_new_york_transitions_at_the_supplied_instant"])
       .env("FRAKTOR_TZ_CHILD", "1")
       .env("TZ", "America/New_York")
       .output()
