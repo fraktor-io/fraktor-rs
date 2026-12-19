@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/wasm_reports.qnt",
+  "source": "tools/xtask/xtask/tests/wasm_reports_mbt.rs",
+  "layer": "domain",
+  "target_crate": "wasm-reports-domain",
+  "target_files": [
+    "tools/xtask/wasm-reports-domain/src/lib.rs",
+    "tools/xtask/xtask/src/wasm.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "wasm_reports_mbt",
+  "test": "missing_field_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/wasm_reports.json",
+  "generator": "tools/xtask/examples/wasm_reports_trace.rs"
+}

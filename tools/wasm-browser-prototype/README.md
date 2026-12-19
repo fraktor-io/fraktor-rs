@@ -39,7 +39,18 @@ node run-node.mjs "$WASM" extensions.json "$RESULTS/approval.json" > "$RESULTS/n
 node run-browser.mjs "/path/to/chrome" "$WASM" extensions.json "$RESULTS/approval.json" > "$RESULTS/browser.json"
 ```
 
-Each runner exits with status 0 only when every check of the scenario held.
+Each runner exits with status 0 only when every check of the scenario held. CI runs this sequence through `xtask wasm run` in the `no-std-reentry` job, which then checks that the two reports agree (#1718).
+
+`scripts/check_pr.sh` runs the same sequence through `xtask wasm run`, which reads the Chrome binary from `CHROME`. Set it before running the script, for example:
+
+```bash
+# macOS
+export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# Linux, with Chrome or Chrome for Testing on PATH
+export CHROME="$(command -v google-chrome || command -v chrome)"
+```
+
+CI pins Chrome 159.0.8154.112. Without `CHROME`, the Node run still happens, a `NOT RUN: headless Chrome` banner says that Chrome did not, and the check exits 1.
 
 To check that the MBT fixtures match the specs, run the pinned Quint:
 
