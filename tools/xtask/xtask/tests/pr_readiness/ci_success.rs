@@ -12,6 +12,9 @@ use serde_json::json;
 
 use crate::{block, graph, pr, Run, Value};
 
+#[path = "ci_success_recovery.rs"]
+mod recovery;
+
 const SPEC: &str = "../specs/ci_success.qnt";
 const CREATED: &str = "2026-12-18T10:00:00Z";
 const READY: &str = "2026-12-18T12:00:00Z";
@@ -30,6 +33,10 @@ enum Mutant {
   MainDone,
   /// The suites of the previous head are reported for the new head.
   PreviousHead,
+  /// The rerun Main PR CI run is still reported cancelled.
+  StillCancelled,
+  /// The resolved review thread is still reported open.
+  ThreadStillOpen,
   /// The failed Ready-time Main PR CI run is hidden, so only the late Draft-time run shows.
   HideReadyTimeMain,
   /// The Main PR CI check job is reported passed while it has no check run yet or still runs.
@@ -209,6 +216,7 @@ impl Cli {
         | "pushDispatchMain"
         | "pushForeignFileMain"
         | "pushCheckMissing"
+        | "pushDraftAgain"
         | "pushOwnRuns"
     ) {
       self.published = None;
@@ -232,9 +240,10 @@ impl Cli {
       },
       | Some(Mutant::CheckReportedDone) => world = update(world, "Main PR CI", "success", "passed"),
       | Some(Mutant::FailedJobStillRunning) => world = update(world, "Main PR CI", "running", "running"),
-      | None => {},
+      | Some(Mutant::StillCancelled) => world = update(world, "Main PR CI", "cancelled", "failed"),
+      | Some(Mutant::ThreadStillOpen) | None => {},
     }
-    let open = self.threads;
+    let open = self.threads || mutant == Some(Mutant::ThreadStillOpen);
     let published = publish(self, &world, open, mutant == Some(Mutant::BranchProtectionView));
     self.state = StateView { phase, status: published.0.clone() };
     self.published = Some(published);
@@ -306,12 +315,18 @@ impl Driver for Cli {
     checkRuns=>self.advance("checkRuns", update(s, "Main PR CI", "success", "checkrunning")),
     checkPasses=>self.advance("checkPasses", update(s, "Main PR CI", "success", "passed")),
     mainRunAgain=>self.advance("mainRunAgain", [s, vec![suite("Main PR CI", false, "running", "running")]].concat()),
-    mainJobFailsEarly=>self.advance("mainJobFailsEarly", update(s, "Main PR CI", "running", "failed"))
+    mainJobFailsEarly=>self.advance("mainJobFailsEarly", update(s, "Main PR CI", "running", "failed")),
+    pushDraftAgain=>{ self.ready(true); self.advance("pushDraftAgain", created("queued", "none")) },
+    draftRunCancelled=>self.advance("draftRunCancelled", update(update_all(s, "success", "skipped"), "Main PR CI", "cancelled", "failed")),
+    draftRerun=>self.advance("draftRerun", update(s, "Main PR CI", "running", "running")),
+    draftRerunPasses=>self.advance("draftRerunPasses", update(s, "Main PR CI", "success", "skipped")),
+    threadOpens=>{ self.threads = true; self.advance("threadOpens", s) },
+    threadResolved=>{ self.threads = false; self.advance("threadResolved", s) }
     })
   }
 }
 
-#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 40)]
+#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 46)]
 fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
@@ -362,4 +377,10 @@ fn rejects_a_core_job_reported_in_a_state_it_is_not_in() {
   diverges(36, "pushCheckMissing", Mutant::CheckReportedDone);
   diverges(37, "checkRuns", Mutant::CheckReportedDone);
   diverges(40, "mainJobFailsEarly", Mutant::FailedJobStillRunning);
+}
+
+#[test]
+fn rejects_a_failure_that_outlives_its_rerun_or_its_blocker() {
+  diverges(43, "draftRerun", Mutant::StillCancelled);
+  diverges(46, "threadResolved", Mutant::ThreadStillOpen);
 }

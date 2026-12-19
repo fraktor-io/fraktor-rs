@@ -308,8 +308,16 @@ def decision.decide
       then ok verdict.Verdict.Pending
       else ok verdict.Verdict.Success
 
+/-- [pr_readiness_domain::decision::retains]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 24:0-26:1
+    Visibility: public -/
+def decision.retains (blocked : Bool) (cleared : Bool) : Result Bool := do
+  if blocked
+  then ok (¬ cleared)
+  else ok false
+
 /-- [pr_readiness_domain::decision::classify]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 21:0-27:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 28:0-34:1
     Visibility: public -/
 def decision.classify
   (denied : Bool) (retryable : Bool) (incomplete : Bool) :
@@ -326,7 +334,7 @@ def decision.classify
   else ok decision.Input.Transient
 
 /-- [pr_readiness_domain::decision::refused_status]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 54:0-56:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 61:0-63:1
     Visibility: public -/
 def decision.refused_status (status : Std.U16) : Result Bool := do
   let b ←
@@ -338,7 +346,7 @@ def decision.refused_status (status : Std.U16) : Result Bool := do
   ok (¬ b)
 
 /-- [pr_readiness_domain::decision::retryable_status]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 59:0-61:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 66:0-68:1
     Visibility: public -/
 def decision.retryable_status
   (status : Std.U16) (secondary : Bool) : Result Bool := do

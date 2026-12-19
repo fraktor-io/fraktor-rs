@@ -9,7 +9,8 @@
 // changed ("fresh"), is a pull_request run from the canonical workflow file, and is not Draft-shaped.
 // Every counted run counts, not only the newest, so a Draft-time run created late, after Ready, never
 // masks the Ready-time run. A failed or cancelled run or core job is failure; anything unfinished or
-// uncounted is pending; a Draft is never success.
+// uncounted is pending; a Draft is never success. A published failure gives way once the head
+// recovers.
 module ci_success {
   // state: queued, running, success, failure or cancelled.
   // jobs (Main PR CI only): none (not created yet), running, passed, docs (skipped by a docs-only
@@ -26,8 +27,7 @@ module ci_success {
   var status: str
 
   // A run counts when it is a fresh pull_request run from the canonical file and not Draft-shaped.
-  pure def counted(s: List[Suite], wf: str): List[Suite] =
-    s.select(x => x.wf == wf and x.fresh and x.file and x.pr and x.jobs != "skipped")
+  pure def counts(x: Suite, wf: str): bool = x.wf == wf and x.fresh and x.file and x.pr and x.jobs != "skipped"
   pure def rank(state: str): int =
     if (state == "failure" or state == "cancelled") 3
     else if (state == "queued" or state == "running") 2
@@ -35,19 +35,19 @@ module ci_success {
     else 0
   // The worst counted run of `wf`, or "missing" when none counts.
   pure def observed(s: List[Suite], wf: str): str =
-    counted(s, wf).foldl("missing", (acc, x) =>
-      if (rank(x.state) > rank(acc)) (if (x.state == "queued") "running" else x.state) else acc)
+    s.foldl("missing", (acc, x) =>
+      if (counts(x, wf) and rank(x.state) > rank(acc)) (if (x.state == "queued") "running" else x.state) else acc)
   pure def unfinished(jobs: str): bool = Set("none", "running", "nocheck", "checkrunning").contains(jobs)
   pure def jobRank(jobs: str): int =
     if (jobs == "failed") 3 else if (unfinished(jobs)) 2 else 1
   pure def core(s: List[Suite]): str =
-    counted(s, "Main PR CI").foldl("none", (acc, x) =>
-      if (acc == "none" or jobRank(x.jobs) > jobRank(acc)) x.jobs else acc)
+    s.foldl("none", (acc, x) =>
+      if (counts(x, "Main PR CI") and (acc == "none" or jobRank(x.jobs) > jobRank(acc))) x.jobs else acc)
   pure def ci(isDraft: bool, s: List[Suite]): str = {
-    val runs = Set(observed(s, "Main PR CI"))
+    val runs = observed(s, "Main PR CI")
     val jobs = core(s)
-    if (runs.contains("failure") or runs.contains("cancelled") or jobs == "failed") "failure"
-    else if (runs != Set("success") or unfinished(jobs)) "pending"
+    if (runs == "failure" or runs == "cancelled" or jobs == "failed") "failure"
+    else if (runs != "success" or unfinished(jobs)) "pending"
     else if (isDraft) "pending"
     else "success"
   }
@@ -64,8 +64,8 @@ module ci_success {
     WORKFLOWS.foldl([], (acc, wf) => acc.append(suite(wf, false, state, jobs)))
   // The newest run of `wf` this PR started from its own files, not a late Draft-time one.
   pure def target(s: List[Suite], wf: str): int =
-    s.indices().fold(-1, (acc, i) =>
-      if (s[i].wf == wf and s[i].file and s[i].pr and not(s[i].late) and i > acc) i else acc)
+    s.foldl({ at: 0, last: -1 }, (acc, x) =>
+      { at: acc.at + 1, last: if (x.wf == wf and x.file and x.pr and not(x.late)) acc.at else acc.last }).last
   pure def update(s: List[Suite], wf: str, state: str, jobs: str): List[Suite] = {
     val i = target(s, wf)
     if (i < 0) s else s.replaceAt(i, { ...s[i], state: state, jobs: if (wf == "Main PR CI") jobs else "none" })
@@ -137,6 +137,16 @@ module ci_success {
   action mainRunAgain = move(38, false, suites.append(suite("Main PR CI", false, "running", "running")))
   action mainJobFailsEarly = move(39, false, update(suites, "Main PR CI", "running", "failed"))
 
+  // Recovery: a Draft head whose Draft-time run is cancelled, then rerun, and a review thread that
+  // opens and is resolved. A published failure gives way once the head recovers.
+  action pushDraftAgain = move(40, true, created("queued", "none"))
+  action draftRunCancelled = move(41, true,
+    update(updateAll(suites, "success", "skipped"), "Main PR CI", "cancelled", "failed"))
+  action draftRerun = move(42, true, update(suites, "Main PR CI", "running", "running"))
+  action draftRerunPasses = move(43, true, update(suites, "Main PR CI", "success", "skipped"))
+  action threadOpens = go(44, true, 1, suites)
+  action threadResolved = go(45, true, 0, suites)
+
   action step = any {
     openDraft, draftRunPasses, promote, readyQueued, readyRunning, mainPasses, rerunMain, rerunFails,
     rerunPasses, push, pushPasses, pushDocs, docsPass, pushDraft, readyAgain, readyRunsPass,
@@ -144,7 +154,8 @@ module ci_success {
     readyMainRerunPasses, toDraft, pushDraftPasses, readyLateMainOnly, readyMainArrives, mainCancelled,
     mainRerunPasses, pushDispatchMain, pushForeignFileMain, mainArrives, forcePushBack, pushOwnRuns,
     mainFailsAgain, mainReopened, pushCheckMissing, checkRuns, checkPasses, mainRunAgain,
-    mainJobFailsEarly
+    mainJobFailsEarly,
+    pushDraftAgain, draftRunCancelled, draftRerun, draftRerunPasses, threadOpens, threadResolved
   }
 
   val safe = all {
@@ -153,12 +164,12 @@ module ci_success {
     },
     // No counted run failed: a late or foreign green run never hides one.
     status == "success" implies WORKFLOWS.foldl(true, (good, wf) =>
-      good and counted(suites, wf).foldl(true, (each, x) => each and x.state == "success")),
+      good and suites.foldl(true, (each, x) => each and (not(counts(x, wf)) or x.state == "success"))),
     draft implies status != "success",
     // A head whose blockers are cleared is never stuck at failure.
     (threads == 0 and ci(draft, suites) != "failure") implies status != "failure",
-    phase.in(Set(1, 2, 3, 4, 5, 7, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 25, 29, 30, 32, 36, 37, 39)) implies status == "pending",
-    phase.in(Set(8, 21, 27, 34, 35, 40)) implies status == "failure",
+    phase.in(Set(1, 2, 3, 4, 5, 7, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 25, 29, 30, 32, 36, 37, 39, 41, 43, 44, 46)) implies status == "pending",
+    phase.in(Set(8, 21, 27, 34, 35, 40, 42, 45)) implies status == "failure",
     phase.in(Set(6, 9, 11, 13, 16, 22, 26, 28, 31, 33, 38)) implies status == "success"
   }
 
@@ -202,5 +213,11 @@ module ci_success {
     .then(all { assert(status == "pending"), checkPasses })
     .then(all { assert(status == "success"), mainRunAgain })
     .then(all { assert(status == "pending"), mainJobFailsEarly })
-    .then(all { assert(safe and status == "failure"), init })
+    .then(all { assert(status == "failure"), pushDraftAgain })
+    .then(all { assert(status == "pending"), draftRunCancelled })
+    .then(all { assert(status == "failure"), draftRerun })
+    .then(all { assert(status == "pending"), draftRerunPasses })
+    .then(all { assert(status == "pending"), threadOpens })
+    .then(all { assert(status == "failure"), threadResolved })
+    .then(all { assert(safe and status == "pending"), init })
 }

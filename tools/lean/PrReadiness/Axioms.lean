@@ -38,6 +38,9 @@ import PrReadiness
 #print axioms PrReadiness.draft_shaped_core_never_passes
 #print axioms PrReadiness.queued_ready_run_waits
 #print axioms PrReadiness.cancelled_run_fails
+#print axioms PrReadiness.cancelled_run_recovers
 #print axioms PrReadiness.ci_success_iff_ready
 #print axioms PrReadiness.ci_failure_iff_broken
+#print axioms PrReadiness.unknown_evidence_keeps_blocker
+#print axioms PrReadiness.cleared_head_never_stuck_at_failure
 #print axioms PrReadiness.stale_run_never_counts
