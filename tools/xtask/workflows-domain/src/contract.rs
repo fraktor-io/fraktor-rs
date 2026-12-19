@@ -38,6 +38,7 @@ pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_
 pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   (
@@ -65,6 +66,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
 pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "b5e090737062c644dee0756e9b57d14c291bb3f5e639e8331dd20ef5274a3dda"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
@@ -76,7 +78,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("cargo clippy", "02508e4203ee3ba8902df816611aa3fea25f09ebc2d9534627532ad90b49bb41"),
   ("cargo clippy (kernel crate alone,", "1c67fe0bf897bb28132d75816c31a51e3b1bf5658e3b73c289c63f063724fc46"),
   ("cargo fmt", "6931f6b80a794f5cdc6edd6577d8ef2362933a418abac13f4ded1d6de5f01336"),
-  ("cargo check (no_std, thumbv7em)", "dbf8d13a0090e689b6d91326b1a671d01f0fb5c709aebd60731249acec07616f"),
+  ("cargo check (no_std, thumbv7em)", "9fe738629caf4ab49590631770941a58cf5feb7fe76fd2d5e7bbbd48557c5e55"),
   (
     "cargo check (no_std, thumbv7em, blocking waits)",
     "64f6325806a79cf805621ab8a85b7b42164ba5abfcdde5c7fbd3859927b52d14",
@@ -93,6 +95,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
 ];
 pub const CHECK: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Validate workflow and dependencies", "9af0c3470ad99fc3926f279ea1be2e7024cb1b18711e9abdec6e20b3709a03c2"),
   ("Verify check evidence", "681ed9996e910c59a0a4b127b1f9e95562caf791a0fd996f7cc1cdc02f2b8e7d"),
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
@@ -151,6 +154,7 @@ pub const CI_ONLY: &[&str] =
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   (
@@ -171,7 +175,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("cargo clippy", "d2b4b2620ae6d2ff10fb5dd4ff869b385fab13fbe3b09a270df88fcbb85be23f"),
   ("cargo clippy (kernel crate alone,", "1f7137c619fdb39fc794f938220cbab4da5900677d166a4e1c46c925df6f6040"),
   ("cargo fmt", "0c8d73889b5f7d0f0310b92e9ca5c6ea2d724ee4db7d589a968ea432d1d728cf"),
-  ("cargo check (no_std, thumbv7em)", "44032602c87a8e8d3278a3672d057e1da652997d410924f363c3bf8b80ef1c9f"),
+  ("cargo check (no_std, thumbv7em)", "0680cf8f3e31a3672fc308fe1cb71b7c71c48e037d55a1470afbf767ec2f8b71"),
   (
     "cargo check (no_std, thumbv7em, blocking waits)",
     "d6615711ba6d9e76d28339381988aaecc1dee2188ceadee4ba9ec2528f2b54c0",
@@ -190,6 +194,7 @@ pub const SINGLE: &[(&str, &str)] = &[
 ];
 pub const FAST_GATES: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Fetch the commits the gates compare with", "d57bfaca9928617c901b7807cee5a2cac7b3ad099eff47b144256d1c9cc74e35"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
   ("Swatinem/rust-cache", "b8ed98f067d8ff6b70b4e48d120ff3ac094a05ee744c30119e9730ec3373a75c"),
@@ -205,6 +210,7 @@ pub const FAST_GATES: &[(&str, &str)] = &[
 ];
 pub const DOCS_CHECK: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   (
@@ -227,6 +233,7 @@ pub const EVENTS: &[(&str, &str)] = &[
 pub const LEAN_PROOFS_TIMEOUT_MINUTES: u64 = 45;
 pub const LEAN_PROOFS: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Cap Lean threads to the CPU quota", "1c0a61b11b79a64b8db8bfe0f2bb79e5606074a2009c252e9b660eedc298456c"),
   ("Use the runner host's Lean Layer 1", "bc82f2ad7805837a02981abcabe151310ae4525ce37a26ac34d53bc7a2d8cac5"),
   ("Cache the Aeneas release", "3c3f93c9b13d9b14e99fc1fdf3b1a4dd56b058562d23dc0d3e66e0e83031fc6b"),
@@ -337,6 +344,7 @@ pub const SMOKE_RUNNER: &[&str] = &["self-hosted", "linux", "fraktor", "fraktor-
 pub const SMOKE_JOBS: &[&str] = &["build", "fast-gates"];
 pub const SMOKE_BUILD: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Swatinem/rust-cache", "f92602bbbffd512604a5df678fa3723b05684e8db82f16eed7756d392016f9d5"),
   ("cargo test --no-run", "94cfcbbd63fcceb19cd980a567a9c33acce385fd8d377e6191e1d93c5aec8ec5"),
 ];
@@ -421,6 +429,7 @@ pub const QUINT_VERIFY_SCHEDULE: [&str; 2] = ["0 18 * * 6", "23 * * * *"];
 /// the pull request adds or modifies and nothing else (Refs #1352).
 pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("actions/checkout", "f91402906065745c8e0b38812b3b265ee88d9f7c8925be74d0c26b84202f1389"),
+  ("./.github/actions/workspace-rust", "129c08a59ff7fed4baebd173747922d64154576b36a44a632fc702ab3d50fb7c"),
   ("Swatinem/rust-cache", "a62e1f1e5eabea477b3a83e4e2cc98e984d75f185d1702125d43d47e16eb03d5"),
   ("Swatinem/rust-cache", "cd1e83def4554f0cc270838d57602f58c36e3f9a23128908bc46f22bc07d4d4f"),
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
@@ -445,6 +454,7 @@ pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
 /// The steps of heavy-dispatch.yml's `decide` job, which builds xtask with a read-only token (#1349).
 pub const HEAVY_DECIDE: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Decide whether the hourly heavy run is due", "f834cf050e8ce2d05f6812d5432c438ce20616febd78c4537854062168474423"),
 ];
 /// The step of heavy-dispatch.yml's `dispatch` job, the only holder of `actions: write` (#1349). It
@@ -454,6 +464,7 @@ pub const HEAVY_DISPATCH: &[(&str, &str)] =
 /// The steps of heavy-dispatch.yml's `settle` job, which holds the group until the dispatched run is listed (#1349).
 pub const HEAVY_SETTLE: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),
+  ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
   ("Wait until the hourly heavy run is listed", "ddfcf18cbdf02e3d7df102a2e69fbb339afdbb65f542d88f2892ddbe47706708"),
 ];
 /// The `if` of quint-verify.yml's hourly shards. heavy-dispatch.yml dispatches Quint Verify without a

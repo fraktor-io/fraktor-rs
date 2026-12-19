@@ -143,6 +143,7 @@ jobs:
         name: Record the job's start
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - &verify_pr
         name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
@@ -343,6 +344,9 @@ jobs:
     steps:
       - *check_start
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -408,7 +412,6 @@ jobs:
         env:
           RUSTFLAGS: -D warnings
         run: |
-          rustup target add thumbv7em-none-eabihf
           cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf
@@ -541,6 +544,7 @@ jobs:
       full-check: ${{ steps.publish.outputs.full-check }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - name: Validate workflow and dependencies
         env:
           CHECK_NEEDS: ${{ toJSON(needs) }}
@@ -593,6 +597,7 @@ jobs:
       last-step-result: ${{ steps.aislop.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       # The gates that compare with a base (check_direct_spin_mutex.py,
       # check_changed_origins.py, spec_port_gaps_guard.py) read the test
       # merge's first parent on a pull_request and MBT_BASE_SHA otherwise.
@@ -782,6 +787,8 @@ jobs:
         with:
           fetch-depth: 2
       # Only the MBT part builds Rust; the others would save an empty cache.
+      - uses: ./.github/actions/workspace-rust
+        if: matrix.part == 'mbt'
       # Cache per shard so shards never contend, and omit the root workspace
       # on Shard 2 (which builds only tools/kernel-source-tests) (#127, #168).
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
@@ -890,6 +897,8 @@ jobs:
         with:
           fetch-depth: 2
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        if: github.event_name == 'pull_request' && github.event.pull_request.draft
       - name: Choose the heavy jobs
         id: select
         continue-on-error: true
@@ -947,6 +956,7 @@ jobs:
       last-step-result: ${{ steps.fast_gates.outcome }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
         shell: bash
@@ -1030,6 +1040,9 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1038,7 +1051,6 @@ jobs:
             tools/wasm-browser-prototype
       - name: no-std reentry verify (#689)
         run: |
-          rustup target add thumbv7em-none-eabihf
           step="no-std reentry verify (#689)"
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
@@ -1047,7 +1059,6 @@ jobs:
       # nightly of fuzz.yml turns into a cfg.
       - name: wasm browser host verify (#765)
         run: |
-          rustup target add wasm32-unknown-unknown
           rustup toolchain install nightly-2026-11-25 --profile minimal --target wasm32-unknown-unknown
           step="wasm browser host verify (#765)"
           python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
@@ -1090,6 +1101,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1137,6 +1149,9 @@ jobs:
       CARGO_TARGET_ARMV5TE_UNKNOWN_LINUX_GNUEABI_RUNNER: qemu-arm -L /usr/arm-linux-gnueabi
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: armv5te-unknown-linux-gnueabi
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1145,7 +1160,6 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends gcc-arm-linux-gnueabi libc6-dev-armel-cross qemu-user
-          rustup target add armv5te-unknown-linux-gnueabi
       - name: armv5te has no 64-bit atomics
         run: |
           rustc --print cfg --target armv5te-unknown-linux-gnueabi | grep target_has_atomic
@@ -1211,6 +1225,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
@@ -1227,7 +1244,6 @@ jobs:
         env:
           ALSO_LINK: ${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}
         run: |
-          rustup target add thumbv7em-none-eabihf ${ALSO_LINK:+"$ALSO_LINK"}
           python3 tools/execution-host-link-check/check_test.py
           python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target "$ALSO_LINK"}
 
@@ -1261,13 +1277,15 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          targets: thumbv7em-none-eabihf
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
           workspaces: tools/embedded-link-check
       - name: embedded link check (#1013)
         run: |
-          rustup target add thumbv7em-none-eabihf
           python3 tools/embedded-link-check/check_test.py
           python3 tools/embedded-link-check/check.py
 
@@ -1295,12 +1313,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          components: llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: fsm-timer-scan-coverage
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - name: Install LLVM coverage tools
-        run: rustup component add llvm-tools
       - name: Build and check FSM timer cancellation with coverage
         run: |
           set -o pipefail
@@ -1338,12 +1357,13 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          components: llvm-tools
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           key: condition-one-coverage
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      - name: Install LLVM coverage tools
-        run: rustup component add llvm-tools
       - name: Build and count the clones per message with coverage
         run: |
           set -o pipefail
@@ -1367,6 +1387,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
         with:
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
