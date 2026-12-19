@@ -19,14 +19,9 @@
 //! integers, booleans, strings and lists only, so a small reader parses them
 //! without a JSON library, which this dependency-free crate cannot use.
 
-use alloc::{
-  boxed::Box,
-  string::{String, ToString},
-  vec::Vec,
-};
 use core::str::from_utf8;
 
-use crate::eventstream::SubclassLinks;
+use fraktor_actor_typed_domain::eventstream::SubclassLinks;
 
 enum Json {
   Int(i64),
@@ -220,13 +215,12 @@ fn diverges_at(json: &str, run: &str, action: &str) -> Box<Mismatch> {
 
 #[test]
 fn typed_event_subclass_links_replays_the_runs() {
-  replay_fixture(include_str!("../../tests/typed_event_subclass_links_traces.json"))
-    .expect("positive traces must match");
+  replay_fixture(include_str!("typed_event_subclass_links_traces.json")).expect("positive traces must match");
 }
 
 #[test]
 fn typed_event_subclass_links_rejects_skipping_routes_above_the_parent() {
-  let json = include_str!("../../tests/typed_event_subclass_links_skips_above_traces.json");
+  let json = include_str!("typed_event_subclass_links_skips_above_traces.json");
   let mismatch = diverges_at(json, "declareBelowFirstTest", "declare(2, 1)");
   assert_eq!(mismatch.model_routes, [(1, 0), (2, 1), (3, 1), (3, 2)]);
   assert_eq!(mismatch.routes, [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)]);
@@ -236,7 +230,7 @@ fn typed_event_subclass_links_rejects_skipping_routes_above_the_parent() {
 
 #[test]
 fn typed_event_subclass_links_rejects_skipping_routes_below_the_child() {
-  let json = include_str!("../../tests/typed_event_subclass_links_skips_below_traces.json");
+  let json = include_str!("typed_event_subclass_links_skips_below_traces.json");
   let mismatch = diverges_at(json, "declareChainTest", "declare(1, 0)");
   assert_eq!(mismatch.model_routes, [(1, 0), (2, 1)]);
   assert_eq!(mismatch.routes, [(1, 0), (2, 0), (2, 1)]);
@@ -246,7 +240,7 @@ fn typed_event_subclass_links_rejects_skipping_routes_below_the_child() {
 
 #[test]
 fn typed_event_subclass_links_rejects_keeping_self_routes() {
-  let json = include_str!("../../tests/typed_event_subclass_links_keeps_self_routes_traces.json");
+  let json = include_str!("typed_event_subclass_links_keeps_self_routes_traces.json");
   let mismatch = diverges_at(json, "declareCycleTest", "declare(1, 0)");
   assert_eq!(mismatch.model_routes, [(0, 0), (0, 1), (1, 0), (1, 1)]);
   assert_eq!(mismatch.routes, [(0, 1), (1, 0)]);

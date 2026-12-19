@@ -26,17 +26,10 @@
 //! step applies `on_command` with the commands stashed so far, and the mode
 //! the run starts in answers `writes_journal` and `retains_writes`.
 
-extern crate alloc;
-
-use alloc::{
-  boxed::Box,
-  format,
-  string::{String, ToString},
-  vec::Vec,
+use fraktor_persistence_domain::{
+  effector::{CommandDecision, EffectorEvent, EffectorPhase},
+  PersistenceMode,
 };
-
-use super::{CommandDecision, EffectorEvent, EffectorPhase};
-use crate::PersistenceMode;
 
 /// The spec's `STASH_CAPACITY`.
 const STASH_CAPACITY: u64 = 2;
@@ -218,7 +211,7 @@ fn view(
 
 #[test]
 fn persistence_effector_replays_the_runs() {
-  if let Err(departure) = replay(include_str!("../../tests/persistence_effector_traces.json")) {
+  if let Err(departure) = replay(include_str!("persistence_effector_traces.json")) {
     let (run, step, action, expected, actual) = *departure;
     panic!("{run} departs at step {step} ({action}): expected {expected:?}, the effector shows {actual:?}");
   }
@@ -230,7 +223,7 @@ fn persistence_effector_rejects_each_broken_effector() {
     // A write that completes after a stop was requested makes the broken
     // effector ready again; the real one stops.
     (
-      include_str!("../../tests/persistence_effector_BugCompletionDropsStop_traces.json"),
+      include_str!("persistence_effector_BugCompletionDropsStop_traces.json"),
       "stopDuringWriteTest",
       4,
       "persistCompleted",
@@ -240,7 +233,7 @@ fn persistence_effector_rejects_each_broken_effector() {
     // The broken effector stashes a command after a stop; the real one
     // discards it.
     (
-      include_str!("../../tests/persistence_effector_BugStashWhileStopping_traces.json"),
+      include_str!("persistence_effector_BugStashWhileStopping_traces.json"),
       "stopDuringRecoveryTest",
       2,
       "command",
@@ -249,7 +242,7 @@ fn persistence_effector_rejects_each_broken_effector() {
     ),
     // The broken effector takes an event after it terminated.
     (
-      include_str!("../../tests/persistence_effector_BugStoppedTakesEvents_traces.json"),
+      include_str!("persistence_effector_BugStoppedTakesEvents_traces.json"),
       "stopDuringRecoveryTest",
       5,
       "recoveryCompleted",
@@ -258,7 +251,7 @@ fn persistence_effector_rejects_each_broken_effector() {
     ),
     // The broken effector stashes a command beyond the stash's capacity.
     (
-      include_str!("../../tests/persistence_effector_BugOverflowStashes_traces.json"),
+      include_str!("persistence_effector_BugOverflowStashes_traces.json"),
       "fullStashOverflowsTest",
       3,
       "command",
@@ -267,7 +260,7 @@ fn persistence_effector_rejects_each_broken_effector() {
     ),
     // The broken mode keeps the writes of `Deferred`.
     (
-      include_str!("../../tests/persistence_effector_BugDeferredRetains_traces.json"),
+      include_str!("persistence_effector_BugDeferredRetains_traces.json"),
       "stopDuringRecoveryTest",
       0,
       "initDeferred",
