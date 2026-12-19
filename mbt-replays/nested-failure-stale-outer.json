@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/nested_failure.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/nested_failure_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "nested_failure_mbt_test",
+  "test": "rejects_stale_outer",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/nested_failure_stale_outer_traces.json",
+  "generator": "scripts/quint_run_fixtures.py"
+}

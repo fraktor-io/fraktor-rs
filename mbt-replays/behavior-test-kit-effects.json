@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-testkit-typed",
+  "mode": "fixture",
+  "package": "fraktor-testkit-typed",
+  "target": "behavior_test_kit_effects_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "generator": "scripts/quint_run_fixtures.py",
+  "role": "positive",
+  "test": "behavior_test_kit_effects_replays_positive_runs",
+  "fixture": "crates/fraktor-testkit-typed/tests/behavior_test_kit_effects_traces.json",
+  "negative_controls": [
+    "behavior-test-kit-effects-cancel-inactive-records",
+    "behavior-test-kit-effects-restart-not-overriding",
+    "behavior-test-kit-effects-cancel-all-records-one"
+  ]
+}

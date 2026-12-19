@@ -184,6 +184,15 @@
     "exclude": "pending-issue:#1301",
     "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
   },
+  "behavior-test-kit-recorded-effects": {
+    "mbt": [
+      "behavior-test-kit-effects"
+    ],
+    "quint": [
+      "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt#invariant"
+    ],
+    "scope": "A real BehaviorTestKit replays the Quint runs of behavior_test_kit_effects.qnt: each command the behavior handles records, through StubbedActorContext, the Effect variant Pekko EffectfulActorContext records (Spawned with its child name, SpawnedAnonymous, Stopped, Watched, Unwatched, Scheduled, TimerScheduled with its key and overriding flag, TimerCancelled only for an active key, and one TimerCancelled per active key on cancel-all), checked step by step with negative controls."
+  },
   "bounded-control-aware-queue": {
     "mbt": [
       "control-aware-mailbox"
@@ -635,7 +644,7 @@
   },
   "erased-actor-context-pending": {
     "exclude": "pending-issue:#1242",
-    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
   },
   "erased-actor-context-replayed": {
     "mbt": [
@@ -1031,6 +1040,12 @@
   "namespace-type": {
     "exclude": "pure-dto-accessor",
     "reason": "DSL の関連関数をまとめる単位構造体。関数が組み立てるステージは各操作の台帳行で扱う。"
+  },
+  "nested-failure": {
+    "mbt": [
+      "nested-failure"
+    ],
+    "scope": "ErasedActorContext::take_nested_behavior_on_failure_erased on a live typed actor matches depth and runtime type. A miss preserves both layers and the outer behavior. A hit returns the matching layer once and clears all three slots."
   },
   "optimal-resizer-action": {
     "lean": [
@@ -3044,6 +3059,18 @@
     ],
     "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
   },
+  "stream-timeout-error": {
+    "mbt": [
+      "stream-timeout-error"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/stream_timeout_error_mbt_test.rs#timeout_text_at_unit_boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timeout_error.qnt#invariant"
+    ],
+    "scope": "StreamTimeoutError::new preserves the operator kind and renders the timeout in the coarsest exact unit. The replay checks the message and Display for all four operators."
+  },
   "stream-timeout-stages": {
     "mbt": [
       "stream-timeout-stages"
@@ -3055,7 +3082,7 @@
   },
   "stream-timers-timeout-pending": {
     "exclude": "pending-issue:#1272",
-    "reason": "No replay, PBT or proof checks the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 adds PBT or Lean evidence for both."
+    "reason": "No replay, PBT or proof checks IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 tracks the missing interval evidence."
   },
   "stream-timers-keep-alive": {
     "mbt": [
@@ -3336,7 +3363,16 @@
   },
   "typed-adapter-ops-pending": {
     "exclude": "pending-issue:#1232",
-    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+    "reason": "No MBT replay calls TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-watch": {
+    "mbt": [
+      "classic-typed-watch"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/classic_typed_watch.qnt#invariant"
+    ],
+    "scope": "A classic parent calls watch_typed, unwatch_typed and stop_typed on its typed child. Each step checks the watch, child termination and the full sequence of Terminated targets."
   },
   "typed-classic-adapter-ops": {
     "mbt": [
@@ -4097,9 +4133,20 @@
     ],
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
   },
+  "remote-death-watch": {
+    "mbt": [
+      "remote-death-watch"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#firstOnly",
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#latestUid",
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#onceOnly"
+    ],
+    "scope": "Two peers exercise first-heartbeat scheduling and firing, ReWatch after a UID change, detector expiry with known and unknown UIDs, address publication and unknown-host fan-out. The replay checks ordered effects and events, per-peer watches, total subscriptions and distinct watched nodes."
+  },
   "remote-watcher-pending": {
     "exclude": "pending-issue:#464",
-    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+    "reason": "The remaining RemoteWatcher and RemoteDeathWatch entries await multi-node coverage under #464, including remote termination and watch removal."
   },
   "stream-scan-async": {
     "mbt": [

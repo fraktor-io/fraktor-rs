@@ -585,6 +585,7 @@ name = "lean-layer1"
 version = "0.0.0"
 dependencies = [
  "lean-layer1-domain",
+ "sha2",
 ]
 
 [[package]]
@@ -777,6 +778,10 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "quint-pr-specs-domain"
+version = "0.1.0"
 
 [[package]]
 name = "quint-shards-domain"
@@ -1410,6 +1415,7 @@ dependencies = [
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
+ "quint-pr-specs-domain",
  "quint-shards-domain",
  "serde_json",
  "tempfile",

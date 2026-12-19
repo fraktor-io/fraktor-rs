@@ -11,7 +11,7 @@
   "axioms_file": "LeanLayer1/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/lean-layer1-domain",
-    "start_from": "crate::lean_threads",
+    "start_from": "crate::decide,crate::lean_threads",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "LeanLayer1.llbc",
