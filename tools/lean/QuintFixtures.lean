@@ -79,4 +79,20 @@ theorem violation_clean_iff (baseline_holds invariant_ok term_ok traces_agree : 
   cases baseline_holds <;> cases invariant_ok <;> cases term_ok <;>
     cases traces_agree <;> simp [violation_clean]
 
+theorem simulation_outcome_ok_iff (counterexample : Bool) (code : Std.I32) (observed violated : Bool) :
+    simulation_outcome_ok counterexample code observed violated = ok true ↔
+      (counterexample = true ∧ code = 1#i32 ∧ violated = true) ∨
+      (counterexample = false ∧ code = 0#i32 ∧ observed = true) := by
+  cases counterexample <;> by_cases h1 : code = 1#i32 <;> by_cases h0 : code = 0#i32 <;>
+    simp [simulation_outcome_ok, h1, h0]
+
+theorem simulation_has_rows_iff (states : Std.Usize) :
+    simulation_has_rows states = ok true ↔ 1#usize < states := by
+  simp [simulation_has_rows]
+
+theorem role_carried_iff (negative fixed counterexamples : Bool) :
+    role_carried negative fixed counterexamples = ok true ↔
+      (negative = true ∧ counterexamples = true) ∨ (negative = false ∧ fixed = true) := by
+  cases negative <;> cases fixed <;> cases counterexamples <;> simp [role_carried]
+
 end quint_fixtures_domain

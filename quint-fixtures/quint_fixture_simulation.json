@@ -1,0 +1,29 @@
+{
+  "spec": "tools/xtask/specs/quint_fixture_simulation.qnt",
+  "out": "tools/xtask/xtask/tests/data/quint_fixture_simulation_traces.json",
+  "fields": ["current", "result"],
+  "projection": {"bigint": "integer"},
+  "runs": ["verdictsTest"],
+  "mutants": [
+    {
+      "name": "counterexample_unchecked",
+      "runs": ["verdictsTest"],
+      "edits": [{"before": "if (c.counterexample) c.exitCode == 1 and c.violated else", "after": "if (c.counterexample) true else"}]
+    },
+    {
+      "name": "message_unchecked",
+      "runs": ["verdictsTest"],
+      "edits": [{"before": "if (c.counterexample) c.exitCode == 1 and c.violated else", "after": "if (c.counterexample) c.exitCode == 1 else"}]
+    },
+    {
+      "name": "rows_unchecked",
+      "runs": ["verdictsTest"],
+      "edits": [{"before": "pure def hasRows(c: Case): bool = c.states > 1", "after": "pure def hasRows(c: Case): bool = c.states > 0"}]
+    },
+    {
+      "name": "roles_unchecked",
+      "runs": ["verdictsTest"],
+      "edits": [{"before": "pure def roleOk(c: Case): bool = if (c.negative) c.declared else true", "after": "pure def roleOk(c: Case): bool = true"}]
+    }
+  ]
+}

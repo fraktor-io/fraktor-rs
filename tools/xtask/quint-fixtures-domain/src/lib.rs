@@ -231,3 +231,28 @@ pub fn violation_traces_agree(both_fail: bool, same_trace: bool) -> bool {
 pub fn violation_clean(baseline_holds: bool, invariant_ok: bool, term_ok: bool, traces_agree: bool) -> bool {
   baseline_holds && invariant_ok && term_ok && traces_agree
 }
+
+/// A simulation's fixed run must reach its observation, and each counterexample run must
+/// violate the invariant, both with the exit code Quint gives that outcome.
+pub fn simulation_outcome_ok(counterexample: bool, exit_code: i32, observed: bool, violated: bool) -> bool {
+  if counterexample {
+    exit_code == 1 && violated
+  } else {
+    exit_code == 0 && observed
+  }
+}
+
+/// A simulation fixture row is a state after the initial one.
+pub fn simulation_has_rows(states: usize) -> bool {
+  states > 1
+}
+
+/// A registration's role names content the output carries: a positive role the fixed
+/// run, a negative role the counterexamples.
+pub fn role_carried(negative: bool, carries_fixed: bool, carries_counterexamples: bool) -> bool {
+  if negative {
+    carries_counterexamples
+  } else {
+    carries_fixed
+  }
+}

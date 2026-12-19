@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/quint_fixture_simulation.qnt",
+  "main": "quint_fixture_simulation",
+  "invariant": "invariant",
+  "max_steps": 7,
+  "timeout_sec": 30,
+  "full_max_steps": 8,
+  "full_timeout_sec": 60
+}
