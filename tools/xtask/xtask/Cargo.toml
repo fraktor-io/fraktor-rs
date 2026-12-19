@@ -38,6 +38,7 @@ toml = "0.8"
 veil-domain = { path = "../veil-domain" }
 chrome-pin-domain = { path = "../chrome-pin-domain" }
 wasm-deps-domain = { path = "../wasm-deps-domain" }
+wasm-reports-domain = { path = "../wasm-reports-domain" }
 xtask-domain = { path = "../xtask-domain" }
 selection-scope-domain = { path = "../selection-scope-domain" }
 xtask-release-domain = { path = "../xtask-release-domain" }
