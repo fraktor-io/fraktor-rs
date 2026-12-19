@@ -6,34 +6,36 @@ module erased_context_access {
   var boundary: bool
   var lent: bool
   var callback: str
+  var crossed: bool
+  var lookedUp: bool
 
   action init = all {
     child' = "", missing' = false, boundary' = false,
-    lent' = false, callback' = "",
+    lent' = false, callback' = "", crossed' = false, lookedUp' = false,
   }
 
   action startActor = all {
     callback == "",
     child' = "", missing' = false, boundary' = false,
-    lent' = true, callback' = "empty",
+    lent' = true, callback' = "empty", crossed' = false, lookedUp' = false,
   }
 
   action spawnChild = all {
     lent, child == "",
     child' = "worker", missing' = false, boundary' = false,
-    lent' = lent, callback' = "with child",
+    lent' = lent, callback' = "with child", crossed' = false, lookedUp' = false,
   }
 
   action crossBoundary = all {
-    callback == "with child", not(boundary),
+    callback == "with child", not(crossed),
     child' = child, missing' = false, boundary' = true,
-    lent' = lent, callback' = callback,
+    lent' = lent, callback' = callback, crossed' = true, lookedUp' = lookedUp,
   }
 
   action lookupAgain = all {
-    callback == "with child",
+    callback == "with child", crossed,
     child' = child, missing' = missing, boundary' = boundary,
-    lent' = lent, callback' = callback,
+    lent' = lent, callback' = callback, crossed' = crossed, lookedUp' = true,
   }
 
   action step = any { startActor, spawnChild, crossBoundary, lookupAgain }
@@ -42,6 +44,8 @@ module erased_context_access {
     not(missing),
     lent == (callback != ""),
     (child == "worker") == (callback == "with child"),
+    crossed implies boundary,
+    lookedUp implies crossed,
     boundary implies child == "worker",
   }
 
