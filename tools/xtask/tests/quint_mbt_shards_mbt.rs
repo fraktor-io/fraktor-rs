@@ -24,8 +24,12 @@ const OTHER_STEP: &str = "Typed delivery MBT";
 /// Records its arguments, tab-separated, one call per line. The call numbered `@FAIL@` exits 1,
 /// or, under `FAKE_SWALLOW`, leaves `failed` behind and exits 0. Under `FAKE_DUP` it records every
 /// `--test <target>` twice, and under `FAKE_SPLIT` it records the words of a step as arguments of
-/// their own, as a command passed through a shell would arrive.
+/// their own, as a command passed through a shell would arrive. Under `FAKE_DROP_SUITES` it ignores
+/// every `run` command but the kernel one.
 const FAKE_PYTHON: &str = r#"#!/bin/sh
+if [ -n "$FAKE_DROP_SUITES" ]; then
+  case " $* " in *" --manifest-path "*) ;; *" run "*) exit 0 ;; esac
+fi
 prev=
 for a in "$@"; do
   if [ -n "$FAKE_SPLIT" ] && [ "$prev" = --step ]; then
@@ -192,6 +196,38 @@ done"#
 fi
 FAKE_DUP=1 exec "$BIN" "$@""#
     },
+    // Runs only the kernel command in shard 3, dropping the suites the shard owns.
+    | "drops_owned_suites" => {
+      r#"if [ "$QUINT_SHARD" = 3 ]; then
+  if [ "$1" = plan ]; then
+    out=$("$BIN" plan); rc=$?
+    [ -n "$out" ] && printf '%s\n' "$out" | grep -- --manifest-path
+    exit $rc
+  fi
+  FAKE_DROP_SUITES=1 exec "$BIN" "$@"
+fi
+exec "$BIN" "$@""#
+    },
+    // Exits 0 when the last command fails.
+    | "swallows_last_failure" => {
+      r#""$BIN" "$@"; rc=$?
+if [ "$1" = run ] && [ $rc -ne 0 ] && [ -f calls.log ] && [ "$(wc -l < calls.log)" -eq "$("$BIN" plan | wc -l)" ]; then
+  exit 0
+fi
+exit $rc"#
+    },
+    // Drops the features a suite's targets require.
+    | "drops_features" => {
+      r#"out=$("$BIN" "$@"); rc=$?
+[ -n "$out" ] && printf '%s\n' "$out" | sed 's/ --features [^ ]*//'
+exit $rc"#
+    },
+    // Skips the files `skip.list` names and reads a missing `mbt-replays/` as an empty one.
+    | "skips_listed" => {
+      r#"mkdir -p mbt-replays
+while read -r f; do rm -f "mbt-replays/$f"; done < skip.list
+exec "$BIN" "$@""#
+    },
     | other => panic!("unknown mutant {other}"),
   };
   let path = dir.join("impl");
@@ -206,6 +242,7 @@ fn binary(program: &str, dir: &Path, mode: &str, shard: i64, shards: i64) -> Out
     .env_remove("FAKE_SWALLOW")
     .env_remove("FAKE_DUP")
     .env_remove("FAKE_SPLIT")
+    .env_remove("FAKE_DROP_SUITES")
     .env("QUINT_SHARD", shard.to_string())
     .env("QUINT_SHARDS", shards.to_string())
     .arg(mode)
@@ -387,6 +424,8 @@ fn rejects_quint_mbt_shards_mutants() {
     ("runs_after_failure", (9, vec!["ran"])),
     ("suite_in_two_shards", (0, vec!["ran", "plan", "order", "picks"])),
     ("duplicates_target", (2, vec!["plan", "order", "duplicate"])),
+    ("drops_owned_suites", (2, vec!["ran", "plan", "picks"])),
+    ("swallows_last_failure", (12, vec!["exit"])),
   ] {
     assert_eq!(replay(Some(mutant)), Err(expected), "mutant {mutant}");
   }
@@ -472,33 +511,146 @@ fn a_binary_that_skips_malformed_registrations_fails_the_check() {
   }
 }
 
-#[test]
-fn unreadable_inputs_fail_closed() {
-  let dir = tempfile::tempdir().unwrap();
-  workspace(dir.path(), &[], -1);
-  let broken = dir.path().join("mbt-replays/broken.json");
-  fs::write(&broken, "{").unwrap();
-  let output = binary(&bin(), dir.path(), "run", 3, 3);
-  assert_eq!(output.status.code(), Some(1));
-  assert!(
-    String::from_utf8_lossy(&output.stderr).starts_with("quint-mbt-shards: cannot parse mbt-replays/broken.json:")
-  );
-  fs::write(&broken, "{}").unwrap();
-  fs::set_permissions(&broken, fs::Permissions::from_mode(0o000)).unwrap();
-  let output = binary(&bin(), dir.path(), "run", 3, 3);
-  fs::set_permissions(&broken, fs::Permissions::from_mode(0o644)).unwrap();
-  assert_eq!(output.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&output.stderr).starts_with("quint-mbt-shards: cannot read mbt-replays/broken.json:"));
-  fs::remove_file(&broken).unwrap();
-  fs::remove_dir_all(dir.path().join("mbt-replays")).unwrap();
-  let output = binary(&bin(), dir.path(), "run", 3, 3);
-  assert_eq!(output.status.code(), Some(1));
-  assert!(String::from_utf8_lossy(&output.stderr).starts_with("quint-mbt-shards: cannot read mbt-replays:"));
-  assert!(!dir.path().join("calls.log").exists());
+/// Runs every mode on shard `shard` of a workspace holding `regs`, after `setup`, and fails on the
+/// first mode that does not exit 1 with `reason` on stderr, or that prints a plan or runs a
+/// command.
+fn rejected_in_every_mode(
+  program_of: impl Fn(&Path) -> String,
+  regs: &[Value],
+  shard: i64,
+  setup: impl Fn(&Path),
+  reason: &str,
+) -> Result<(), String> {
+  for mode in ["plan", "run", "check-selection"] {
+    let dir = tempfile::tempdir().unwrap();
+    workspace(dir.path(), regs, -1);
+    fs::write(dir.path().join("skip.list"), "").unwrap();
+    setup(dir.path());
+    let output = binary(&program_of(dir.path()), dir.path(), mode, shard, 3);
+    for file in ["broken.json", "locked.json"] {
+      let path = dir.path().join("mbt-replays").join(file);
+      if path.exists() {
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o644)).unwrap();
+      }
+    }
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    if output.status.code() != Some(1) {
+      return Err(format!("{mode}: exit {:?}", output.status.code()));
+    }
+    if !stderr.contains(reason) {
+      return Err(format!("{mode}: stderr {stderr:?}"));
+    }
+    if !output.stdout.is_empty() || dir.path().join("calls.log").exists() {
+      return Err(format!("{mode}: ran or printed"));
+    }
+  }
+  Ok(())
+}
+
+/// One input the command cannot read: its name, the setup that breaks it and the reason printed.
+type UnreadableCase = (&'static str, fn(&Path), &'static str);
+
+/// Each input the command cannot read, as `(name, setup, reason)`. The setup names the file it
+/// breaks in `skip.list`.
+fn unreadable_cases() -> Vec<UnreadableCase> {
+  vec![
+    (
+      "unparsable",
+      |dir| {
+        fs::write(dir.join("mbt-replays/broken.json"), "{").unwrap();
+        fs::write(dir.join("skip.list"), "broken.json\n").unwrap();
+      },
+      "cannot parse mbt-replays/broken.json:",
+    ),
+    (
+      "unreadable",
+      |dir| {
+        let path = dir.join("mbt-replays/locked.json");
+        fs::write(&path, "{}").unwrap();
+        fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+        fs::write(dir.join("skip.list"), "locked.json\n").unwrap();
+      },
+      "cannot read mbt-replays/locked.json:",
+    ),
+    ("no directory", |dir| fs::remove_dir_all(dir.join("mbt-replays")).unwrap(), "cannot read mbt-replays:"),
+  ]
 }
 
 #[test]
-fn passes_the_required_features_of_its_targets() {
+fn unreadable_inputs_fail_closed() {
+  for (name, setup, reason) in unreadable_cases() {
+    assert_eq!(rejected_in_every_mode(|_| bin(), &[], 3, setup, reason), Ok(()), "{name}");
+  }
+}
+
+#[test]
+fn a_binary_that_skips_unreadable_inputs_fails_the_check() {
+  for (name, setup, reason) in unreadable_cases() {
+    let result = rejected_in_every_mode(|dir| implementation(dir, Some("skips_listed")), &[], 3, setup, reason);
+    assert_eq!(result, Err("plan: exit Some(0)".to_string()), "{name}");
+  }
+}
+
+/// The missing target and unowned package states of the spec, with the wrapper that skips them.
+fn rejected_states() -> Vec<(usize, &'static str, &'static str)> {
+  vec![
+    (5, "skips_missing_target", "cargo metadata reports no target"),
+    (6, "skips_missing_target", "cargo metadata reports no target"),
+    (14, "skips_unowned", "no shard owns package"),
+  ]
+}
+
+#[test]
+fn missing_and_unowned_registrations_fail_in_every_mode() {
+  let states: Vec<Value> = serde_json::from_str(include_str!("quint_mbt_shards.json")).unwrap();
+  for (index, _, reason) in rejected_states() {
+    let state = &states[index];
+    let regs = state["regs"].as_array().unwrap();
+    let result = rejected_in_every_mode(|_| bin(), regs, state["shard"].as_i64().unwrap(), |_| {}, reason);
+    assert_eq!(result, Ok(()), "state {index}");
+  }
+}
+
+#[test]
+fn a_binary_that_skips_missing_or_unowned_registrations_fails_the_check() {
+  let states: Vec<Value> = serde_json::from_str(include_str!("quint_mbt_shards.json")).unwrap();
+  for (index, mutant, reason) in rejected_states() {
+    let state = &states[index];
+    let regs = state["regs"].as_array().unwrap();
+    let program_of = |dir: &Path| implementation(dir, Some(mutant));
+    let result = rejected_in_every_mode(program_of, regs, state["shard"].as_i64().unwrap(), |_| {}, reason);
+    assert_eq!(result, Err("plan: exit Some(0)".to_string()), "state {index}");
+  }
+}
+
+/// A registration of the other step's step and package with another target of that package.
+fn another_target_of_the_other_step(dir: &Path) {
+  let row = json!({ "job": "quint", "step": OTHER_STEP, "package": "fraktor-testkit-typed", "target": "typed_supervision", "test": "t" });
+  fs::write(dir.join("mbt-replays/typed-supervision.json"), row.to_string()).unwrap();
+  fs::write(dir.join("skip.list"), "typed-supervision.json\n").unwrap();
+  let path = dir.join("metadata.json");
+  let mut metadata: Value = serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+  for package in metadata["packages"].as_array_mut().unwrap() {
+    if package["name"] == "fraktor-testkit-typed" {
+      package["targets"].as_array_mut().unwrap().push(json!({ "name": "typed_supervision", "kind": ["test"] }));
+    }
+  }
+  fs::write(&path, metadata.to_string()).unwrap();
+}
+
+#[test]
+fn the_other_step_covers_only_its_own_target() {
+  let states: Vec<Value> = serde_json::from_str(include_str!("quint_mbt_shards.json")).unwrap();
+  let regs = states[0]["regs"].as_array().unwrap();
+  let reason = "typed-supervision: no shard owns package `fraktor-testkit-typed`";
+  assert_eq!(rejected_in_every_mode(|_| bin(), regs, 1, another_target_of_the_other_step, reason), Ok(()));
+  let skipping = |dir: &Path| implementation(dir, Some("skips_listed"));
+  let result = rejected_in_every_mode(skipping, regs, 1, another_target_of_the_other_step, reason);
+  assert_eq!(result, Err("plan: exit Some(0)".to_string()));
+}
+
+/// The second plan line of shard 3 when the target `ask` requires `tokio` and `std`.
+fn plan_with_required_features(program_of: impl Fn(&Path) -> String) -> Option<String> {
   let states: Vec<Value> = serde_json::from_str(include_str!("quint_mbt_shards.json")).unwrap();
   let dir = tempfile::tempdir().unwrap();
   workspace(dir.path(), states[2]["regs"].as_array().unwrap(), -1);
@@ -512,15 +664,22 @@ fn passes_the_required_features_of_its_targets() {
     }
   }
   fs::write(&path, metadata.to_string()).unwrap();
-  let output = binary(&bin(), dir.path(), "plan", 3, 3);
+  let output = binary(&program_of(dir.path()), dir.path(), "plan", 3, 3);
   assert_eq!(output.status.code(), Some(0));
+  String::from_utf8(output.stdout).unwrap().lines().nth(1).map(str::to_string)
+}
+
+#[test]
+fn passes_the_required_features_of_its_targets() {
+  let with_features = "scripts/mbt_test_selection.py --job quint run --step ask MBT -- cargo test -p fraktor-actor \
+                       --features std,tokio --test ask -- --ignored";
+  assert_eq!(plan_with_required_features(|_| bin()).as_deref(), Some(with_features));
+  let dropped = plan_with_required_features(|dir| implementation(dir, Some("drops_features")));
   assert_eq!(
-    String::from_utf8(output.stdout).unwrap().lines().nth(1),
-    Some(
-      "scripts/mbt_test_selection.py --job quint run --step ask MBT -- cargo test -p fraktor-actor --features std,tokio \
-       --test ask -- --ignored"
-    )
+    dropped.as_deref(),
+    Some("scripts/mbt_test_selection.py --job quint run --step ask MBT -- cargo test -p fraktor-actor --test ask -- --ignored")
   );
+  assert_ne!(dropped.as_deref(), Some(with_features));
 }
 
 #[test]

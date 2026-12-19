@@ -4,17 +4,19 @@
 // registrations of job quint in mbt-replays/ and the targets cargo metadata reports. Every shard
 // runs its part of the kernel replays first. Every other registration runs in the shard that owns
 // its package, by the kind of target it names, one command per step, package and kind. A
-// registration naming a target cargo metadata does not report, or one the command cannot run as
-// written, fails the run before anything runs. The commands run in order and the first failure ends
-// the run with its status, the last command included.
+// registration naming a target cargo metadata does not report, one the command cannot run as
+// written, or one of a package no shard owns that no other step replays, fails the run before
+// anything runs. The commands run in order and the first failure ends the run with its status,
+// the last command included.
 module quint_mbt_shards {
   pure val SHARDS = 3
 
   // One file of mbt-replays/ with job quint, numbered by `id` within its job.
-  // origin: "package" (a package and no manifest), "otherStep" (a package whose step another step
-  //   of ci.yml runs, Typed delivery MBT), "kernel" (the manifest, target and step of the kernel
-  //   source tests) or "malformed" (an unknown or missing job, a missing field, both or neither of
-  //   package and manifest, or another manifest, target or step).
+  // origin: "package" (a package and no manifest), "otherStep" (the step, package and target that
+  //   another step of ci.yml runs: Typed delivery MBT, fraktor-testkit-typed,
+  //   reliable_delivery_spec), "kernel" (the manifest, target and step of the kernel source tests)
+  //   or "malformed" (an unknown or missing job, a missing field, both or neither of package and
+  //   manifest, or another manifest, target or step).
   // unit: its package, "testkit" (fraktor-testkit), "actor" (fraktor-actor) or "other" (a package
   //   no shard owns, such as fraktor-testkit-typed). A "package" registration of "other" is
   //   "unowned" and fails the run.
@@ -73,7 +75,7 @@ module quint_mbt_shards {
   pure val testkit = { id: 1, origin: "package", unit: "testkit", kind: "lib", step: "kernel", name: "testkit" }
   pure val askPositive = { id: 2, origin: "package", unit: "actor", kind: "test", step: "ask MBT", name: "ask" }
   pure val askNegative = { id: 3, origin: "package", unit: "actor", kind: "test", step: "ask MBT", name: "ask" }
-  pure val delivery = { id: 4, origin: "otherStep", unit: "other", kind: "test", step: "delivery", name: "delivery" }
+  pure val delivery = { id: 4, origin: "otherStep", unit: "other", kind: "test", step: "delivery", name: "reliable_delivery_spec" }
   pure val switchPositive = { id: 5, origin: "package", unit: "actor", kind: "test", step: "contract MBT", name: "switch" }
   pure val switchNegative = { id: 6, origin: "package", unit: "actor", kind: "test", step: "contract MBT", name: "switch" }
   pure val malformed = { id: 5, origin: "malformed", unit: "other", kind: "lib", step: "kernel", name: "gone" }
@@ -93,7 +95,7 @@ module quint_mbt_shards {
       failing: -1,
     },
     { shard: 3, shards: 3, regs: mainRegs.concat([{ ...switchPositive, kind: "absent" }]), failing: -1 },
-    { shard: 1, shards: 3, regs: mainRegs.concat([{ ...delivery, id: 5, kind: "absent", name: "gone" }]), failing: -1 },
+    { shard: 1, shards: 3, regs: [kernel, testkit, askPositive, askNegative, { ...delivery, kind: "absent" }], failing: -1 },
     { shard: 4, shards: 3, regs: mainRegs, failing: -1 },
     { shard: 1, shards: 2, regs: mainRegs, failing: -1 },
     { shard: 1, shards: 3, regs: mainRegs, failing: 0 },

@@ -26,8 +26,8 @@ use serde_json::Value;
 const KERNEL_STEP: &str = "quint-connect MBT";
 const KERNEL_MANIFEST: &str = "tools/kernel-source-tests/Cargo.toml";
 const KERNEL_TARGET: &str = "kernel_source_tests";
-/// The steps of ci.yml's quint job that replay a package themselves, with that package.
-const OTHER_STEPS: &[(&str, &str)] = &[("Typed delivery MBT", "fraktor-testkit-typed")];
+/// The steps of ci.yml's quint job that replay a target themselves, with its package and target.
+const OTHER_STEPS: &[(&str, &str, &str)] = &[("Typed delivery MBT", "fraktor-testkit-typed", "reliable_delivery_spec")];
 /// The jobs of `scripts/mbt_test_selection.py` that collect test lists (`COLLECTING_JOBS`).
 const JOBS: &[&str] = &["check", "quint", "no-std-reentry", "kernel-no-std"];
 const KERNEL_CARGO: &[&str] = &[
@@ -273,7 +273,7 @@ fn replay_of(id: String, row: &Value) -> Option<Replay> {
   };
   let package = text("package");
   let origin = match (package.as_deref(), row.get("manifest")) {
-    | (Some(name), None) if OTHER_STEPS.contains(&(step.as_str(), name)) => Origin::OtherStep,
+    | (Some(name), None) if OTHER_STEPS.contains(&(step.as_str(), name, target.as_str())) => Origin::OtherStep,
     | (Some(_), None) => Origin::Package,
     | (None, Some(manifest))
       if manifest.as_str() == Some(KERNEL_MANIFEST) && target == KERNEL_TARGET && step == KERNEL_STEP =>
