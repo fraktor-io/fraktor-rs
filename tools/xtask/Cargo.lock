@@ -1246,6 +1246,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "veil-domain"
+version = "0.1.0"
+
+[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1416,6 +1420,7 @@ dependencies = [
  "serde_json",
  "tempfile",
  "trace-read-domain",
+ "veil-domain",
  "workflows-domain",
 ]
 
@@ -1455,6 +1460,7 @@ dependencies = [
  "toml",
  "toml_edit 0.25.15+spec-1.1.0",
  "trace-read-domain",
+ "veil-domain",
  "workflows-domain",
  "xtask-domain",
  "xtask-release-domain",
