@@ -751,3 +751,54 @@ fn real_workflow_gate_scripts_match_domain() {
     ("FULL_RESULT", "skipped"),
   ],));
 }
+
+/// A merge group has no Draft, so a stray `DRAFT=true` must not let the real
+/// gate skip the core checks that `fraktor_ci_gate` requires (#1803).
+#[test]
+fn merge_group_gate_script_ignores_draft() {
+  let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
+  let empty = tempfile::tempdir().unwrap();
+  assert_eq!(
+    run_cli(&[
+      "merge-group-gate",
+      "fraktor-gate",
+      "merge_group",
+      "false",
+      "true",
+      "success",
+      "skipped",
+      "success",
+      "skipped",
+      "false",
+      "false",
+      "false",
+    ]),
+    "fail",
+    "fraktor_ci_gate must fail a merge group whose check was skipped, Draft or not"
+  );
+  for attempt in ["1", "2"] {
+    let out = Command::new("/bin/bash")
+      .args(["-e", "-c", &fraktor])
+      .env("PATH", empty.path())
+      .env("GITHUB_STEP_SUMMARY", "")
+      .env("EVENT", "merge_group")
+      .env("DRAFT", "true")
+      .env("ATTEMPT", attempt)
+      .env("DOCS_ONLY", "false")
+      .env("CI_RESULT", "success")
+      .env("CHECK_RESULT", "skipped")
+      .env("FAST_GATES_RESULT", "success")
+      .env("DOCS_CHECK_RESULT", "skipped")
+      .env("FULL_CHECK", "false")
+      .env("QUINT_SPECS", "")
+      .env("QUINT_RAN", "")
+      .output()
+      .unwrap();
+    assert_eq!(
+      (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next()),
+      (Some(1), Some("Required CI returned workflow=success, check=skipped, fast-gates=success")),
+      "attempt {attempt}: the real gate took the Draft branch in a merge group; stdout={}",
+      String::from_utf8_lossy(&out.stdout)
+    );
+  }
+}
