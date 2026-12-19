@@ -1,4 +1,8 @@
 {
+  "testkit-default-timeout-test-harness": {
+    "exclude": "test-harness",
+    "reason": "DefaultTimeout is a testkit helper re-exported at the crate root; its callers are test code and the DefaultTimeout specs exercise the timeout path."
+  },
   "typed-default-mailbox": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",

@@ -5694,12 +5694,12 @@ pub fn fraktor_stream_typed::materializer::TypedMaterializer::stream_materialize
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-typed-materializer
 pub fn fraktor_stream_typed::pub_sub::PubSub::sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> TopicSink<T>	stream-typed-pub-sub
 pub fn fraktor_stream_typed::pub_sub::PubSub::source<T: Clone + Send + Sync + 'static>(topic: ActorRef<TopicCommand<T>>, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TopicSource<T>	stream-typed-pub-sub
+pub fn fraktor_testkit::DefaultTimeout::timeout(system: &ActorSystem) -> Timeout	testkit-default-timeout-test-harness
 pub fn fraktor_testkit::coroner::WatchHandle::cancel(&self)	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::ready(&self, max: Duration) -> &Self	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::result(&self, max: Duration) -> bool	gap-testkit-state
 pub fn fraktor_testkit::coroner::print_report(report_title: &str, out: &mut dyn Write) -> io::Result<()>	gap-testkit-state
 pub fn fraktor_testkit::coroner::watch<W>(duration: Duration, report_title: &str, out: W) -> WatchHandle where W: Write + Send + 'static	gap-testkit-state
-pub fn fraktor_testkit::default_timeout::DefaultTimeout::timeout(system: &ActorSystem) -> Timeout	gap-testkit-state
 pub fn fraktor_testkit::event_filter::CauseHierarchy::declare_subclass(&mut self, child: impl Into<String>, parent: impl Into<String>)	gap-testkit-state
 pub fn fraktor_testkit::event_filter::CauseHierarchy::is_instance(&self, actual: &str, expected: &str) -> bool	gap-testkit-state
 pub fn fraktor_testkit::event_filter::CauseHierarchy::new() -> Self	gap-testkit-state
@@ -7978,7 +7978,6 @@ pub mod fraktor_stream_typed::actor_source	stream-typed-actor-source-sink
 pub mod fraktor_stream_typed::materializer	stream-typed-materializer
 pub mod fraktor_stream_typed::pub_sub	stream-typed-pub-sub
 pub mod fraktor_testkit::coroner	namespace
-pub mod fraktor_testkit::default_timeout	namespace
 pub mod fraktor_testkit::event_filter	namespace
 pub mod fraktor_testkit::fraktorspec	namespace
 pub mod fraktor_testkit::implicit_sender	namespace
@@ -8930,8 +8929,8 @@ pub struct fraktor_stream_typed::materializer::TypedMaterializer	stream-typed-ma
 pub struct fraktor_stream_typed::pub_sub::PubSub	stream-typed-pub-sub
 pub struct fraktor_stream_typed::pub_sub::TopicSink<T>	stream-typed-pub-sub
 pub struct fraktor_stream_typed::pub_sub::TopicSource<T>	stream-typed-pub-sub
+pub struct fraktor_testkit::DefaultTimeout	testkit-default-timeout-test-harness
 pub struct fraktor_testkit::coroner::WatchHandle	gap-testkit-state
-pub struct fraktor_testkit::default_timeout::DefaultTimeout	gap-testkit-state
 pub struct fraktor_testkit::event_filter::CauseHierarchy	gap-testkit-state
 pub struct fraktor_testkit::event_filter::EventFilter	gap-testkit-state
 pub struct fraktor_testkit::event_filter::EventSinkRegistry	gap-testkit-state
