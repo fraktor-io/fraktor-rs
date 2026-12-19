@@ -54,6 +54,19 @@ pub fn configured_read(
   }
 }
 
+/// An imported quint-connect runner config accepts either generator under any local name.
+pub fn imported_read(ctx: Context, imported: bool, generator: ConfigKind, source: SpecSource, same_path: bool) -> bool {
+  match (ctx, generator, source) {
+    | (Context::Fixture, ..) | (_, ConfigKind::Other, _) | (.., SpecSource::Other) => false,
+    | _ => imported && same_path,
+  }
+}
+
+/// A caller can drop a propagated result, so the imported runner must be checked at the call.
+pub fn imported_run(imported_config: bool, imported_runner: bool, checked: bool) -> bool {
+  imported_config && imported_runner && checked
+}
+
 /// A Quint test generates the replay from its driver's attribute.
 pub fn driver_read(ctx: Context, driver: bool, same_path: bool) -> bool {
   match ctx {

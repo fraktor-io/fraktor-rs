@@ -28,6 +28,16 @@ theorem configured_read_iff (c : Context) (r g : config_kind.ConfigKind)
       c ≠ .Fixture ∧ s ≠ .Other ∧ same = true := by
   cases r <;> cases g <;> cases c <;> cases s <;> simp [configured_read]
 
+theorem imported_read_iff (c : Context) (i : Bool) (g : config_kind.ConfigKind)
+    (s : spec_source.SpecSource) (same : Bool) :
+    imported_read c i g s same = ok true ↔
+      c ≠ .Fixture ∧ g ≠ .Other ∧ s ≠ .Other ∧ i = true ∧ same = true := by
+  cases c <;> cases g <;> cases s <;> cases i <;> cases same <;> simp [imported_read]
+
+theorem imported_run_iff (ic ir checked : Bool) :
+    imported_run ic ir checked = ok true ↔ ic = true ∧ ir = true ∧ checked = true := by
+  cases ic <;> cases ir <;> cases checked <;> simp [imported_run]
+
 theorem driver_read_iff (c : Context) (d p : Bool) :
     driver_read c d p = ok true ↔ c = .Quint ∧ d = true ∧ p = true := by
   cases c <;> cases d <;> cases p <;> simp [driver_read]

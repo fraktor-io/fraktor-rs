@@ -1,0 +1,18 @@
+{
+  "issue": 1435,
+  "behavior": "xtask trace-read reads the spec of quint-connect's runner config under any imported local name (`Config`, `ReplayConfig`, `RunnerConfig`) with either generator, when the test's module imports the config and `run_test` from `quint_connect::runner` and checks `run_test`'s result",
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "module": "trace_read",
+  "run": "importTest",
+  "replay": "trace-read-imports",
+  "evidence": {
+    "operation": "Each importTest state writes a Rust test and runs xtask trace-read on its registration. The test uses Config, ReplayConfig or a helper returning RunnerConfig with the registered spec or another file.",
+    "observation": "The CLI exits 0 exactly when the state is accepted, and otherwise exits 1 naming the test and the trace it does not read",
+    "pending": {
+      "reach": "The CI job URL is known once the PR runs.",
+      "quint": "The CI job URL is known once the PR runs.",
+      "rust": "The CI job URL is known once the PR runs.",
+      "before_fix": "On main at 9a9f82fb the CLI rejects the 14 runner registrations in #1435 and protection-pin-negative, which reads its spec through the same aliased config. Before the match-arm fix, importTest step 46 (matchSettledArm) was accepted: a wildcard arm after an arm that always takes the literal scrutinee was credited although it never runs."
+    }
+  }
+}
