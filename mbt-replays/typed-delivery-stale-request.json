@@ -9,7 +9,7 @@
   "job": "quint",
   "step": "Typed delivery MBT",
   "role": "negative",
-  "test": "rejects_demand_from_replaced_consumer",
+  "test": "rejects_ignored_late_request",
   "target_files": [
     "crates/fraktor-actor-typed-domain/src/delivery.rs",
     "crates/fraktor-actor-typed/src/delivery/confirmed.rs",

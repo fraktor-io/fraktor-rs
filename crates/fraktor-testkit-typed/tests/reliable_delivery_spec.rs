@@ -147,12 +147,13 @@ fn replacement_after_every_message_is_confirmed_starts_at_the_next_sequence() {
   kit.shutdown_test_kit();
 }
 
-// ProducerControllerImpl.scala L463-522 never lowers the requested sequence
-// for a late Request. Here a replaced consumer's Request must not grant demand
-// beyond what the current consumer requested.
+// ProducerControllerImpl.scala L463-522 keeps the highest requested sequence,
+// so a late Request from a replaced consumer can grant demand past the new
+// consumer's window. ConsumerControllerImpl.scala L296-330 still accepts the
+// next expected sequence, so nothing is lost.
 #[test]
-fn request_from_replaced_consumer_grants_no_demand() {
-  let mut kit = ActorTestKit::new("ReliableDeliveryStaleRequest");
+fn late_request_from_replaced_consumer_keeps_delivery_in_order() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryLateRequest");
   let requests = kit.create_test_probe::<RequestNext<u64>>();
   let producer = kit.spawn(ProducerController::create("p-1"));
   producer.tell(ProducerController::start(requests.actor_ref().clone()));
@@ -172,27 +173,28 @@ fn request_from_replaced_consumer_grants_no_demand() {
   let new_controller = kit.spawn(ConsumerController::with_window(4));
   new_controller.tell(ConsumerController::start(new_deliveries.actor_ref().clone()));
   new_controller.tell(ConsumerController::register_to_producer_controller(producer.clone()));
-  let resent = new_deliveries.receive_message();
-  assert_eq!(resent.seq_nr, 1);
+  let mut delivery = new_deliveries.receive_message();
+  assert_eq!(delivery.seq_nr, 1);
 
   for seq_nr in 1..=2 {
-    let stale = old_deliveries.receive_message();
-    assert_eq!(stale.seq_nr, seq_nr);
-    stale.confirm_to.tell(Confirmed);
+    let late = old_deliveries.receive_message();
+    assert_eq!(late.seq_nr, seq_nr);
+    late.confirm_to.tell(Confirmed);
   }
-  requests.expect_no_message();
-
-  resent.confirm_to.tell(Confirmed);
-  let second = new_deliveries.receive_message();
-  assert_eq!(second.seq_nr, 2);
-  second.confirm_to.tell(Confirmed);
   let request = requests.receive_message();
-  assert_eq!((request.current_seq_nr, request.confirmed_seq_nr), (5, 2));
+  assert_eq!(
+    (request.current_seq_nr, request.confirmed_seq_nr),
+    (5, 2),
+    "the replaced consumer's request through 6 is the highest demand"
+  );
   request.send_next_to.tell(5);
-  for seq_nr in 3..=5 {
-    let delivery = new_deliveries.receive_message();
+
+  for seq_nr in 1..=5 {
     assert_eq!(delivery.seq_nr, seq_nr, "the current consumer receives every message in order");
     delivery.confirm_to.tell(Confirmed);
+    if seq_nr < 5 {
+      delivery = new_deliveries.receive_message();
+    }
   }
   kit.stop(&producer);
   kit.stop(&old_controller);
@@ -308,13 +310,14 @@ struct Session {
   retired: Vec<TestProbe<Delivery<u64>>>,
   request: Option<RequestNext<u64>>,
   delivery: Option<Delivery<u64>>,
-  stale: Option<Delivery<u64>>,
+  stale: Option<(Delivery<u64>, u64)>,
   sent: u64,
   confirmed: u64,
   acknowledged: u64,
   advertised: u64,
   first: u64,
   limit: u64,
+  window: u64,
   fresh: bool,
 }
 
@@ -344,6 +347,7 @@ impl Session {
       advertised: 0,
       first: 1,
       limit: 1,
+      window: 0,
       fresh: true,
     }
   }
@@ -354,13 +358,22 @@ impl Session {
     self.request = Some(request);
   }
 
+  fn observe_renewal(&mut self) {
+    if self.request.is_none() && self.sent < self.limit {
+      self.observe_request();
+    } else {
+      self.requests.expect_no_message();
+    }
+  }
+
   fn send(&mut self) {
     let request = self.request.take().expect("send requires demand");
     self.sent += 1;
     let opens = self.fresh && self.sent == self.first;
     let accepted = opens || !self.fresh;
     if opens {
-      self.limit = self.first + 3;
+      self.window = self.first + 3;
+      self.limit = self.limit.max(self.window);
       self.fresh = false;
     }
     request.send_next_to.tell(self.sent);
@@ -369,11 +382,7 @@ impl Session {
     } else {
       self.deliveries.expect_no_message();
     }
-    if self.sent < self.limit {
-      self.observe_request();
-    } else {
-      self.requests.expect_no_message();
-    }
+    self.observe_renewal();
   }
 
   fn confirm(&mut self) {
@@ -381,33 +390,39 @@ impl Session {
     delivery.confirm_to.tell(Confirmed);
     self.confirmed = delivery.seq_nr;
     let n = self.confirmed;
-    let extend = self.limit - n == 2;
+    let extend = self.window.checked_sub(n) == Some(2);
     if n == self.first || extend {
-      self.advertised = n;
+      self.advertised = self.advertised.max(n);
     }
     if extend {
-      self.limit += 2;
+      self.window += 2;
+      self.limit = self.limit.max(self.window);
     }
     if n < self.sent {
       self.delivery = Some(self.deliveries.receive_message());
     } else {
       self.deliveries.expect_no_message();
     }
-    if extend && self.request.is_none() {
-      self.observe_request();
-    } else {
-      self.requests.expect_no_message();
-    }
+    self.observe_renewal();
   }
 
   fn restart(&mut self) {
-    let held = self.delivery.take();
-    self.stale = held.filter(|d| d.seq_nr == self.first || self.limit - d.seq_nr == 2);
+    let (first, window) = (self.first, self.window);
+    self.stale = self.delivery.take().and_then(|held| {
+      if held.seq_nr == first {
+        Some((held, window))
+      } else if window.checked_sub(held.seq_nr) == Some(2) {
+        Some((held, window + 2))
+      } else {
+        None
+      }
+    });
     let resend = self.sent > self.advertised;
     self.confirmed = self.advertised;
     if resend {
       self.first = self.advertised + 1;
-      self.limit = self.advertised + 4;
+      self.window = self.advertised + 4;
+      self.limit = self.limit.max(self.window);
     } else {
       self.first = self.sent + 1;
     }
@@ -423,16 +438,15 @@ impl Session {
     } else {
       self.deliveries.expect_no_message();
     }
-    if self.request.is_none() && self.sent < self.limit {
-      self.observe_request();
-    } else {
-      self.requests.expect_no_message();
-    }
+    self.observe_renewal();
   }
 
   fn replaced(&mut self) {
-    self.stale.take().expect("replaced consumer holds a delivery").confirm_to.tell(Confirmed);
-    self.requests.expect_no_message();
+    let (held, through) = self.stale.take().expect("replaced consumer holds a delivery");
+    held.confirm_to.tell(Confirmed);
+    self.advertised = self.advertised.max(held.seq_nr);
+    self.limit = self.limit.max(through);
+    self.observe_renewal();
   }
 }
 
@@ -507,9 +521,10 @@ fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: u
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_matches_quint() {
-  run_mbt("typed_delivery", SPEC, "0x433", 16, Replay::default())
-    .expect("idle and resending restarts follow the trace");
-  run_mbt("typed_delivery", SPEC, "0x436", 16, Replay::default()).expect("demand renewal follows the window trace");
+  run_mbt("typed_delivery", SPEC, "0x5f0", 20, Replay::default())
+    .expect("idle restarts and late requests follow the trace");
+  run_mbt("typed_delivery", SPEC, "0x5d2", 20, Replay::default())
+    .expect("sequences past the current window follow the trace");
 }
 
 fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expected: Divergence) {
@@ -524,8 +539,8 @@ fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expect
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_skipped_delivery() {
   assert_mutant_diverges(
-    "if (n < sent) n + 1",
-    "if (n < sent) n + 2",
+    "if (n < received) n + 1",
+    "if (n < received) n + 2",
     "0x431",
     4,
     Divergence { action: "confirm".into(), model: 3, actual: 2, same_demand: true },
@@ -558,12 +573,24 @@ fn rejects_idle_restart_without_first() {
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
-fn rejects_demand_from_replaced_consumer() {
+fn rejects_ignored_late_request() {
   assert_mutant_diverges(
-    "val applied = limit",
-    "val applied = stale",
-    "0x444",
-    9,
-    Divergence { action: "replaced".into(), model: 3, actual: 3, same_demand: false },
+    "max(limit, staleThrough)",
+    "limit",
+    "0x61c",
+    8,
+    Divergence { action: "replaced".into(), model: 2, actual: 2, same_demand: false },
+  );
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_dropped_sequence_past_the_window() {
+  assert_mutant_diverges(
+    "val accepted = opens or not(fresh)",
+    "val accepted = opens or (not(fresh) and seq <= window)",
+    "0x9fa",
+    14,
+    Divergence { action: "confirm".into(), model: 0, actual: 6, same_demand: true },
   );
 }

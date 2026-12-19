@@ -16,8 +16,8 @@
 
 //! Cumulative demand and acknowledgements for a single local producer.
 
-/// Highest sequence accepted by the consumer and the last acknowledgement
-/// advertised to the producer. Before the first delivery only sequence one is allowed.
+/// Highest sequence requested from the producer and the last acknowledgement
+/// advertised to it. Before the first delivery only sequence one is allowed.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct DeliveryWindow {
   /// Last sequence confirmed to the producer.
@@ -69,10 +69,12 @@ impl DeliveryWindow {
     }
   }
 
-  /// Applies a consumer request, keeping the highest confirmation and the requested limit.
+  /// Applies a consumer request, keeping the highest confirmation and the highest
+  /// requested limit, so a late request from a replaced consumer never lowers demand.
   #[must_use]
   pub const fn apply_request(self, request: Self) -> Self {
     let confirmed = if request.confirmed > self.confirmed { request.confirmed } else { self.confirmed };
-    Self { confirmed, through: request.through, first: request.first }
+    let through = if request.through > self.through { request.through } else { self.through };
+    Self { confirmed, through, first: request.first }
   }
 }

@@ -26,5 +26,5 @@ pub(super) enum ProducerCommand<T> {
   Start(ActorRef<RequestNext<T>>),
   Register(ActorRef<ConsumerController<T>>),
   Send(T),
-  Request { consumer: ActorRef<ConsumerController<T>>, window: DeliveryWindow },
+  Request(DeliveryWindow),
 }

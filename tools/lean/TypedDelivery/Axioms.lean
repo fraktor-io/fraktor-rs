@@ -13,3 +13,5 @@ import TypedDelivery.Proofs
 #print axioms TypedDelivery.Proofs.restarted_half_window_renews_demand
 #print axioms TypedDelivery.Proofs.request_keeps_latest_confirmation
 #print axioms TypedDelivery.Proofs.request_advances_confirmation
+#print axioms TypedDelivery.Proofs.late_request_raises_limit
+#print axioms TypedDelivery.Proofs.lower_request_keeps_limit

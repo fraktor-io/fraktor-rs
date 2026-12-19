@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace fraktor_actor_typed_domain
 
 /-- [fraktor_actor_typed_domain::delivery::DeliveryWindow]
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 6:0-14:1
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 22:0-30:1
     Visibility: public -/
 structure delivery.DeliveryWindow where
   confirmed : Std.U64
@@ -29,7 +29,7 @@ structure delivery.DeliveryWindow where
   first : Std.U64
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::open]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 22:2-24:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 38:2-40:3
     Visibility: public -/
 def delivery.DeliveryWindow.open
   (size : Std.U32) : Result delivery.DeliveryWindow := do
@@ -37,7 +37,7 @@ def delivery.DeliveryWindow.open
   ok { confirmed := 0#u64, through := i, first := 1#u64 }
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::open_at]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 28:2-30:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 44:2-46:3
     Visibility: public -/
 def delivery.DeliveryWindow.open_at
   (first : Std.U64) (size : Std.U32) : Result delivery.DeliveryWindow := do
@@ -47,7 +47,7 @@ def delivery.DeliveryWindow.open_at
   ok { confirmed := 0#u64, through := i2, first }
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::next]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 34:2-40:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 50:2-56:3
     Visibility: public -/
 def delivery.DeliveryWindow.next
   (self : delivery.DeliveryWindow) (sent : Std.U64) :
@@ -59,7 +59,7 @@ def delivery.DeliveryWindow.next
   else ok none
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::confirm]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 45:2-54:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 61:2-70:3
     Visibility: public -/
 def delivery.DeliveryWindow.confirm
   (self : delivery.DeliveryWindow) (seq : Std.U64) (size : Std.U32) :
@@ -97,14 +97,18 @@ def delivery.DeliveryWindow.confirm
     else ok self
 
 /-- [fraktor_actor_typed_domain::delivery::{fraktor_actor_typed_domain::delivery::DeliveryWindow}::apply_request]:
-    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 58:2-61:3
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery.rs', lines 75:2-79:3
     Visibility: public -/
 def delivery.DeliveryWindow.apply_request
   (self : delivery.DeliveryWindow) (request : delivery.DeliveryWindow) :
   Result delivery.DeliveryWindow
   := do
-  if request.confirmed > self.confirmed
-  then ok request
-  else ok { request with confirmed := self.confirmed }
+  let confirmed ←
+    if request.confirmed > self.confirmed
+    then ok request.confirmed
+    else ok self.confirmed
+  if request.through > self.through
+  then ok { request with confirmed }
+  else ok { self with confirmed, first := request.first }
 
 end fraktor_actor_typed_domain

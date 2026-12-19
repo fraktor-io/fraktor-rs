@@ -74,12 +74,7 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           }
         },
         | ProducerCommand::Send(message) => state.send(message),
-        | ProducerCommand::Request { consumer, window } => {
-          // Pekko keeps the highest request from any sender, but this consumer drops
-          // sequences beyond its own window, so a replaced consumer must not set demand.
-          if state.consumer.as_ref() != Some(&consumer) {
-            return Behaviors::same();
-          }
+        | ProducerCommand::Request(window) => {
           let exhausted = state.window.next(state.sent).is_none();
           state.window = state.window.apply_request(window);
           state.trim_confirmed();

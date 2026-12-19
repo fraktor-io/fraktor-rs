@@ -2,10 +2,11 @@ import TypedDelivery.Generated
 
 /-! Demand and confirmation boundaries of the extracted DeliveryWindow.
 Translated from `crates/fraktor-actor-typed/specs/typed_delivery.qnt`
-(actions `send`, `confirm` and `restart`; invariant `invariant`).
+(actions `send`, `confirm`, `restart` and `replaced`; invariant `invariant`).
 The four-slot examples follow the Quint model and the twenty-slot
 examples cover the window used by ReliableDeliverySpec. A replacement
-consumer opens its window at the first unconfirmed sequence. -/
+consumer opens its window at the first unconfirmed sequence, and the
+producer keeps the highest requested limit from any consumer. -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery
@@ -188,6 +189,18 @@ theorem request_keeps_latest_confirmation :
 theorem request_advances_confirmation :
     DeliveryWindow.apply_request ⟨40#u64, 60#u64, 1#u64⟩ ⟨41#u64, 60#u64, 41#u64⟩ =
       ok ⟨41#u64, 60#u64, 41#u64⟩ := by
+  unfold DeliveryWindow.apply_request
+  simp
+
+theorem late_request_raises_limit :
+    DeliveryWindow.apply_request ⟨1#u64, 5#u64, 2#u64⟩ ⟨2#u64, 6#u64, 1#u64⟩ =
+      ok ⟨2#u64, 6#u64, 1#u64⟩ := by
+  unfold DeliveryWindow.apply_request
+  simp
+
+theorem lower_request_keeps_limit :
+    DeliveryWindow.apply_request ⟨2#u64, 6#u64, 1#u64⟩ ⟨1#u64, 5#u64, 2#u64⟩ =
+      ok ⟨2#u64, 6#u64, 2#u64⟩ := by
   unfold DeliveryWindow.apply_request
   simp
 
