@@ -1,0 +1,3 @@
+{
+"pollAfterFinishTest":[{"action":"init","outcome":"pending","wakesA":0,"wakesB":0,"seenA":"none","seenB":"none","polled":"none"},{"action":"finish","outcome":"ok","wakesA":0,"wakesB":0,"seenA":"none","seenB":"none","polled":"none"},{"action":"pollA","outcome":"ok","wakesA":0,"wakesB":0,"seenA":"none","seenB":"none","polled":"pending"},{"action":"pollB","outcome":"ok","wakesA":0,"wakesB":0,"seenA":"none","seenB":"none","polled":"ok"}]
+}

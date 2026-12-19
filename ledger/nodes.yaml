@@ -10148,7 +10148,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "The point-to-point case is ported. Ask, relative producer and consumer speeds, and replacement remain open under #433."
+    reason: "The point-to-point case and replacement of destination are ported. Ask, relative producer and consumer speeds, and replacement of producer remain open under #433."
   needs:
     testkit: ['actor-test-kit', 'expect-terminated', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -10157,12 +10157,22 @@ nodes:
     coverage: approx
   cases:
     total: 7
-    ported: 1
-    passing: 0
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/reliable_delivery_spec.rs
+    tests_not_counted:
+    - test: replacement_after_every_message_is_confirmed_starts_at_the_next_sequence
+      kind: auxiliary
+      reason: 'Regression test added under #433: a replacement registered with nothing unconfirmed starts at the next sequence, marked first (ProducerControllerImpl.scala:696-711, 768). Not an upstream case.'
+    - test: late_request_from_replaced_consumer_keeps_delivery_in_order
+      kind: auxiliary
+      reason: 'Regression test added under #433: a late Request from a replaced consumer raises demand past the new consumer window (ProducerControllerImpl.scala:463-522), and the new consumer still receives every sequence in order (ConsumerControllerImpl.scala:296-330). Not an upstream case.'
+    - test: window_of_two_grants_no_demand_after_the_first_window_as_in_pekko
+      kind: auxiliary
+      reason: 'Auxiliary test added under #433 that pins the Pekko first-confirmation rule for a window of two (ConsumerControllerImpl.scala:564-584). Not an upstream case.'
   goal: null
 - id: actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala
   name: actor-typed-tests:RouterSpec

@@ -26,10 +26,10 @@ use fraktor_actor_kernel::kernel::{
 };
 use fraktor_actor_typed::{behavior::Behaviors, pattern::AskPattern};
 use fraktor_examples::typed_standalone_ask::{
-  cookie_fabric, cookie_fabric_with_status, CookieJarReply, Cookies, GiveMeCookies, GiveMeCookiesWithStatus,
-  TOO_MANY_COOKIES_REASON, TOO_MANY_COOKIES_THRESHOLD,
+  cookie_fabric, cookie_fabric_with_status, request_cookies_ignoring_reply, CookieJarReply, Cookies, GiveMeCookies,
+  GiveMeCookiesWithStatus, TOO_MANY_COOKIES_REASON, TOO_MANY_COOKIES_THRESHOLD,
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 fn quiet_kit(name: &str) -> ActorTestKit {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
@@ -139,6 +139,25 @@ fn standalone_ask_with_status_times_out_when_actor_never_replies() {
     matches!(error, StatusAskError::Ask(AskError::AskTimedOut(_))),
     "expected StatusAskError::Ask(AskError::AskTimedOut), got {error:?}"
   );
+
+  kit.shutdown_test_kit();
+}
+
+#[test]
+fn ignored_reply_is_dropped_without_a_dead_letter() {
+  let mut kit = ActorTestKit::new("typed-standalone-ask-ignore-reply-test");
+  let fabric = kit.spawn_named(cookie_fabric(), "cookie-fabric");
+
+  LoggingTestKit::dead_letters()
+    .with_occurrences(0)
+    .expect(kit.system(), || request_cookies_ignoring_reply(&fabric, kit.system(), 3));
+
+  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let future = AskPattern::ask(&fabric, timeout, kit.system().scheduler().as_ref(), |reply_to| GiveMeCookies {
+    count: 2,
+    reply_to,
+  });
+  assert_eq!(future.try_await_result(timeout).expect("the fabric still replies"), CookieJarReply::Cookies(2));
 
   kit.shutdown_test_kit();
 }

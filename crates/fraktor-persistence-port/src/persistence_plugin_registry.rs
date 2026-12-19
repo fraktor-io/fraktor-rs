@@ -17,8 +17,7 @@
 //! Type-safe registry contract for resolving persistence plugins by identifier.
 
 use crate::{
-  read_journal::ReadJournalPort,
-  registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId,
 };
 
@@ -67,7 +66,7 @@ pub trait PersistencePluginRegistry: Send + Sync + 'static {
   fn durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore>;
 
   /// Returns the read journal plugin registered under `plugin_id`, if any.
-  fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ReadJournalPort>;
+  fn read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal>;
 
   /// Returns the default journal plugin identifier, if configured.
   fn default_journal_id(&self) -> Option<&PersistencePluginId> {

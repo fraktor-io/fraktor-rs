@@ -2,5 +2,7 @@
 [broadcast] broadcast_handled=4 broadcast_routees=4 unicast_handled=1
 [group] registered=2 handled=4 all_registered=true
 [strategy:group-round-robin] worker-1=2 worker-2=2
+[consistent-hashing:group] key-123=2(routees=1) key-zh3=2(routees=1)
 [strategy:pool-consistent-hash] tenant-a=3(routees=1) tenant-b=3(routees=1)
 [strategy:pool-random] handled=4
+[pool-dispatcher] handled=4 on_blocking_dispatcher=true

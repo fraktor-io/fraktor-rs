@@ -10,7 +10,7 @@ English | [日本語](README.ja.md)
 [![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/fraktor-io/fraktor-rs?utm_source=oss&utm_medium=github&utm_campaign=fraktor-io%2Ffraktor-rs&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)](https://coderabbit.ai)
 [![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=fraktor-io_fraktor-rs&metric=alert_status)](https://sonarcloud.io/dashboard?id=fraktor-io_fraktor-rs)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE-APACHE)
-[![Rust: stable](https://img.shields.io/badge/rust-stable-orange.svg)](rust-toolchain.toml)
+[![MSRV: 1.95](https://img.shields.io/badge/rust-msrv-1.95-orange.svg)](Cargo.toml)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)
 [![Renovate](https://img.shields.io/badge/renovate-enabled-brightgreen.svg)](https://renovatebot.com)
 [![Dependabot Alerts](https://img.shields.io/badge/dependabot-alerts-025e8c.svg)](https://github.com/fraktor-io/fraktor-rs/security/dependabot)
@@ -68,7 +68,7 @@ Trivy also runs on non-draft pull requests. Its badge shows the overall result o
 
 ### Requirements
 
-- Rust with the stable toolchain ([rust-toolchain.toml](rust-toolchain.toml) names `stable`)
+- Rust toolchain `1.100.1` pinned in [rust-toolchain.toml](rust-toolchain.toml), with minimum supported Rust version `1.95` declared in [Cargo.toml](Cargo.toml)
 - Git
 
 ### Install
@@ -205,10 +205,11 @@ The bundle `fraktor-actor` enables the `std` feature by default and also offers 
 
 ## Documentation
 
-- Documentation site: [docs.fraktor.io](https://docs.fraktor.io/) (source in [website/docs/index.md](website/docs/index.md))
+- Documentation: [website/docs/index.md](website/docs/index.md)
 - [Repository rules and verification records](docs/README.md)
-- Release notes: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
+- Release notes: no product release has been made yet; see the [release policy](docs/guides/releasing.md)
 - Developer guides (porting, coding rules, testing, Quint/MBT, Lean 4/Aeneas, GitHub workflow): [docs/guides/README.md](docs/guides/README.md)
+- Security guidance: [website/docs/user/security.md](website/docs/user/security.md)
 - Runnable examples: [examples/README.md](examples/README.md)
 - Differences from Pekko v2.0.0: [docs/pekko-differences/](docs/pekko-differences/README.md)
 - Structural checker (`syn-check`): [tools/syn-check/README.md](tools/syn-check/README.md)

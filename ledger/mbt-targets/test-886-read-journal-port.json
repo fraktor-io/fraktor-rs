@@ -1,0 +1,18 @@
+{
+  "issue": 886,
+  "behavior": "Read journal pages resume strictly after a tag offset and terminate on a finite empty page.",
+  "spec": "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt",
+  "module": "persistence_read_journal_port",
+  "run": "tagTest",
+  "replay": "persistence-read-journal-port",
+  "evidence": {
+    "operation": "Read one tagged event, resume at its offset for two more events, then query after the last offset.",
+    "observation": "The first page contains offset one, the second contains two and three, and the final page is empty through typed and registry dispatch.",
+    "pending": {
+      "reach": "The local tagTest replay exercises three bounded calls. A CI job for read_journal_replays_all_runs is pending.",
+      "quint": "BugInclusive resumes at the prior offset. A CI verification job is pending.",
+      "rust": "The negative replay checks the first offset at step two of tagTest. A CI job for read_journal_rejects_broken_traces is pending.",
+      "before_fix": "The previous callback API could not lend a page future borrowing the tag and offset to the driver."
+    }
+  }
+}
