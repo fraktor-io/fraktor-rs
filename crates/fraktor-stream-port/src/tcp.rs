@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // Licensed to the Apache Software Foundation (ASF) under one or more
-// license agreements; and to You under the Apache License, version 2.0:
+// license agreements; and to You under the Apache License, Version 2.0:
 //
 //   https://www.apache.org/licenses/LICENSE-2.0
 //
@@ -17,10 +17,10 @@
 //! TCP connection port: the connection the connection stage drives, the events it reports, and
 //! the close commands it accepts (`TcpStages.scala`).
 
-mod close_command;
-mod connection_event;
-mod connection_port;
+mod tcp_close_command;
+mod tcp_connection_event;
+mod tcp_connection_port;
 
-pub use close_command::TcpCloseCommand;
-pub use connection_event::TcpConnectionEvent;
-pub use connection_port::TcpConnectionPort;
+pub use tcp_close_command::TcpCloseCommand;
+pub use tcp_connection_event::TcpConnectionEvent;
+pub use tcp_connection_port::TcpConnectionPort;

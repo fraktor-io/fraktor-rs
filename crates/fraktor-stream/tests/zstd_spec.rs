@@ -43,9 +43,9 @@ use fraktor_stream_kernel::kernel::{
   operators::FlowStage,
   traversal::NotUsed,
 };
+use fraktor_stream_port::zstd::progress::ZstdCompressProgress;
 use fraktor_stream_port::zstd::{
-  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress, ZstdDecompressContextPort, ZstdDictCompressPort,
-  ZstdEndDirective,
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort, ZstdEndDirective,
 };
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::{CoderSpecTexts, LinearStreamProbe};

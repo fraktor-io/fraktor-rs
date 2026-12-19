@@ -7634,15 +7634,15 @@ pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedTask	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedUnwrap	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedWrap	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NotHandshaking	stream-io-tls
-pub fraktor_stream_port::zstd::ZstdCompressProgress::consumed: usize	data-value
-pub fraktor_stream_port::zstd::ZstdCompressProgress::flushed: bool	data-value
-pub fraktor_stream_port::zstd::ZstdCompressProgress::produced: usize	data-value
-pub fraktor_stream_port::zstd::ZstdDecompressProgress::consumed: usize	data-value
-pub fraktor_stream_port::zstd::ZstdDecompressProgress::frame_complete: bool	data-value
-pub fraktor_stream_port::zstd::ZstdDecompressProgress::produced: usize	data-value
 pub fraktor_stream_port::zstd::ZstdEndDirective::Continue	data-value
 pub fraktor_stream_port::zstd::ZstdEndDirective::End	data-value
 pub fraktor_stream_port::zstd::ZstdEndDirective::Flush	data-value
+pub fraktor_stream_port::zstd::progress::ZstdCompressProgress::consumed: usize	data-value
+pub fraktor_stream_port::zstd::progress::ZstdCompressProgress::flushed: bool	data-value
+pub fraktor_stream_port::zstd::progress::ZstdCompressProgress::produced: usize	data-value
+pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::consumed: usize	data-value
+pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::frame_complete: bool	data-value
+pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::produced: usize	data-value
 pub fraktor_stream_testkit::testkit::ProbeSignal::Complete	gap-testkit-state
 pub fraktor_stream_testkit::testkit::ProbeSignal::Error(StreamError)	gap-testkit-state
 pub fraktor_stream_testkit::testkit::ProbeSignal::Next(T)	gap-testkit-state
@@ -7964,6 +7964,7 @@ pub mod fraktor_stream_port::file	namespace
 pub mod fraktor_stream_port::tcp	namespace
 pub mod fraktor_stream_port::tls	namespace
 pub mod fraktor_stream_port::zstd	namespace
+pub mod fraktor_stream_port::zstd::progress	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_testkit::testkit::async_time	namespace
 pub mod fraktor_stream_testkit::testkit::graph	namespace
@@ -8890,8 +8891,8 @@ pub struct fraktor_stream_port::InflateProgress	stream-compression-port
 pub struct fraktor_stream_port::PortIoError	data-value
 pub struct fraktor_stream_port::file::FileWriteOptions	data-value
 pub struct fraktor_stream_port::tls::TlsEngineResult	stream-io-tls
-pub struct fraktor_stream_port::zstd::ZstdCompressProgress	stream-compression-port
-pub struct fraktor_stream_port::zstd::ZstdDecompressProgress	stream-compression-port
+pub struct fraktor_stream_port::zstd::progress::ZstdCompressProgress	stream-compression-port
+pub struct fraktor_stream_port::zstd::progress::ZstdDecompressProgress	stream-compression-port
 pub struct fraktor_stream_testkit::testkit::CoderSpecTexts	data-value
 pub struct fraktor_stream_testkit::testkit::DispatchedFuture<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::LinearStreamProbe<S, T>	gap-testkit-state

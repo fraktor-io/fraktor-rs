@@ -16,7 +16,8 @@
 
 //! A zstd compression context (`ZstdCompressCtx`).
 
-use super::{ZstdCompressProgress, ZstdDictCompressPort, ZstdEndDirective};
+use super::progress::ZstdCompressProgress;
+use super::{ZstdDictCompressPort, ZstdEndDirective};
 use crate::PortIoError;
 
 /// One zstd compression context.
