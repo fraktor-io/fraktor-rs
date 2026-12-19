@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// Which required step runs one test target of a member of the tools/xtask workspace (#1805).
+// Which required step runs one test target of a Cargo workspace under tools/xtask, and which found
+// manifests count (#1805).
 module xtask_tests {
   // The facts `xtask xtask-tests` reads about one target, matching workflows_domain::XtaskTestTarget:
   // `root` is whether the root package workflow-verify runs the same file as a [[test]],
@@ -10,6 +11,13 @@ module xtask_tests {
 
   pure def verdict(t: Target): str =
     if (t.named) "named" else if (t.root) "root" else if (t.elsewhere) "elsewhere" else "unrun"
+
+  // Where a Cargo.toml found by scanning tools/xtask lies, matching workflows_domain::ManifestPlace: under a
+  // directory named tests (an input of a test, such as a fixture) or named target (a build output).
+  type Place = { tests: bool, target: bool }
+
+  // Whether the workspace of the manifest counts, so its targets must run in a required step.
+  pure def counts(p: Place): bool = not(p.tests) and not(p.target)
 
   pure def target(root: bool, named: bool, elsewhere: bool): Target =
     { root: root, named: named, elsewhere: elsewhere }
@@ -34,14 +42,26 @@ module xtask_tests {
     target(true, true, true),
   ]
 
+  // Every place, visited beside the cases in turn.
+  pure val places = [
+    { tests: false, target: false },
+    { tests: true, target: false },
+    { tests: false, target: true },
+    { tests: true, target: true },
+  ]
+
   var index: int
   var current: Target
   var result: str
+  var manifest: Place
+  var counted: bool
 
   action visit(i: int): bool = all {
     index' = i,
     current' = cases[i],
     result' = verdict(cases[i]),
+    manifest' = places[i % places.length()],
+    counted' = counts(places[i % places.length()]),
   }
   action init = visit(0)
   action step = visit((index + 1) % cases.length())
@@ -60,14 +80,15 @@ module xtask_tests {
     covered,
     (result == "unrun") == noneHolds,
     namesAHoldingFact,
+    counted == not(manifest.tests or manifest.target),
   }
 
-  run verdictsTest = init.expect(result == "named")
-    .then(step).expect(result == "root")
-    .then(step).expect(result == "elsewhere")
-    .then(step).expect(result == "unrun")
-    .then(step).expect(result == "named")
-    .then(step).expect(result == "named")
-    .then(step).expect(result == "root")
-    .then(step).expect(result == "named")
+  run verdictsTest = init.expect(result == "named" and counted)
+    .then(step).expect(result == "root" and not(counted))
+    .then(step).expect(result == "elsewhere" and not(counted))
+    .then(step).expect(result == "unrun" and not(counted))
+    .then(step).expect(result == "named" and counted)
+    .then(step).expect(result == "named" and not(counted))
+    .then(step).expect(result == "root" and not(counted))
+    .then(step).expect(result == "named" and not(counted))
 }

@@ -387,4 +387,13 @@ def xtask_tests.xtask_test_run
       then ok xtask_tests.XtaskTestRun.Elsewhere
       else ok xtask_tests.XtaskTestRun.Unrun
 
+/-- [workflows_domain::xtask_tests::counts_manifest]:
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 73:0-75:1
+    Visibility: public -/
+def xtask_tests.counts_manifest
+  (place : xtask_tests.ManifestPlace) : Result Bool := do
+  if place.in_tests
+  then ok false
+  else ok (¬ place.in_target)
+
 end workflows_domain

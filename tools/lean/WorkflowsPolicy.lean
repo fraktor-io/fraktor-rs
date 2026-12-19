@@ -276,4 +276,11 @@ theorem xtask_test_unrun (t : xtask_tests.XtaskTestTarget)
   repeat' first | contradiction | split at h
   all_goals simp_all
 
+/-- A manifest found by scanning `tools/xtask` counts exactly when no directory above it is named `tests` or
+`target` (#1805). -/
+theorem counts_manifest_iff (p : xtask_tests.ManifestPlace) :
+    xtask_tests.counts_manifest p = ok (!p.in_tests && !p.in_target) := by
+  obtain ⟨t, g⟩ := p
+  cases t <;> cases g <;> rfl
+
 end workflows_domain

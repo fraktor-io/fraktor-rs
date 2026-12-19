@@ -18,7 +18,7 @@ pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
   When,
 };
-pub use xtask_tests::{xtask_test_run, XtaskTestRun, XtaskTestTarget};
+pub use xtask_tests::{counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget};
 
 /// One action and one event valuation, checked universally by the workflow reader.
 pub struct Policy {
