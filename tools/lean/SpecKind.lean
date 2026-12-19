@@ -14,7 +14,7 @@ extraction of `tools/xtask/spec-kind-domain`.
 | `replay_surface_spec`, `one_internal_item_denies_interface` | `surface`, `interfaceNeedsLibraries` |
 | `undeclared_rejected` | `everySpecDeclared` |
 | `run_passes_spec` | `passesIffClean` (`Check` mode only) |
-| `test_support_not_counted`, `support_verdict_iff`, `undeclared_support_counts`, `misdeclared_support_counts` | `supportNotCounted`, `misdeclaredReported` (`spec_kind_support.qnt`) |
+| `driven_surface_public`, `test_support_not_counted`, `support_verdict_iff`, `undeclared_support_counts`, `misdeclared_support_counts` | `supportNotCounted`, `misdeclaredReported` (`spec_kind_support.qnt`) |
 | `hint_total` | every code `found` reports has one `fix:` line |
 -/
 open Aeneas Aeneas.Std Result
@@ -122,6 +122,12 @@ it found. An input the command cannot read never reaches this decision. -/
 theorem run_passes_spec (clean : Bool) :
     run_passes .Check clean = ok clean ∧ run_passes .Warn clean = ok true := by
   simp [run_passes]
+
+/-- A replay proves a public surface only when it drives a library crate: one that names only
+test-support crates is internal. -/
+theorem driven_surface_public (s : surface.Surface) (b : Bool) :
+    driven_surface s b = ok .Public ↔ (s = .Public ∧ b = true) := by
+  cases s <;> cases b <;> simp [driven_surface]
 
 /-- A test-support crate does not count against an external replay of an interface spec. -/
 theorem test_support_not_counted : package_surface .TestSupport = ok .Public := rfl

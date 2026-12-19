@@ -14,9 +14,15 @@ const RUNS: [&str; 1] = ["supportTest"];
 const FIELDS: [&str; 3] = ["facts", "violations", "passes"];
 
 /// Each mutant: its name, the run it is replayed on, and the model text it replaces.
-const MUTANTS: [(&str, &str, &str, &str); 3] = [
+const MUTANTS: [(&str, &str, &str, &str); 4] = [
   ("normal_dependency_accepted", "supportTest", "and not(f.contains(\"normal\")) and", "and"),
   ("published_accepted", "supportTest", "not(f.contains(\"published\")) and not", "not"),
+  (
+    "product_dependency_accepted",
+    "supportTest",
+    "not(f.contains(\"normal\")) and not(f.contains(\"product\"))",
+    "not(f.contains(\"normal\"))",
+  ),
   (
     "undeclared_support_accepted",
     "supportTest",

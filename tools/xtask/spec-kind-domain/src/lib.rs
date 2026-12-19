@@ -30,6 +30,15 @@ pub fn package_surface(class: Package) -> Surface {
   }
 }
 
+/// A replay is judged by the library crates it drives: one whose packages are all public but that
+/// names no library crate, only test-support crates, proves nothing public.
+pub fn driven_surface(surface: Surface, drives_a_library: bool) -> Surface {
+  match (surface, drives_a_library) {
+    | (Surface::Public, true) => Surface::Public,
+    | _ => Surface::Internal,
+  }
+}
+
 /// A test-support declaration holds when the crate is unpublished, a dev-dependency only, and free
 /// of library crates.
 pub fn support_verdict(facts: Support) -> Verdict {
