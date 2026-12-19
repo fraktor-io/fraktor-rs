@@ -2284,6 +2284,12 @@
     ],
     "scope": "The gzip decoder reads header bytes, skips the fixed header tail and consumed input, retains remaining data and reads little-endian trailer words. The replay compares completion and failure for valid, corrupt and truncated input."
   },
+  "stream-io-byte-cursor": {
+    "mbt": [
+      "stream-io-byte-cursor"
+    ],
+    "scope": "ByteReader starts at offset zero. The cursor replay checks the consumed prefix, unread bytes and offset after each skip, including a short skip followed by a retry."
+  },
   "stream-byte-reader": {
     "exclude": "pending-issue:#79",
     "reason": "The inflate fixtures omit optional gzip fields. Cursor queries, slicing, zero-terminated strings and the remaining integer widths and byte orders need direct replay coverage."
