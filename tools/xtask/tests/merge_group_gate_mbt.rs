@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   env, fs,
-  io::Write,
+  io::{ErrorKind, Write},
   path::{Path, PathBuf},
   process::{id, Command, Output, Stdio},
 };
@@ -284,7 +284,12 @@ fn net_cli_for(repo: &str, url: &str, metadata: &Value) -> Output {
     .stderr(Stdio::piped())
     .spawn()
     .unwrap();
-  child.stdin.take().unwrap().write_all(metadata.to_string().as_bytes()).unwrap();
+  // The CLI rejects an invalid URL before reading stdin, so the child may close it first.
+  match child.stdin.take().unwrap().write_all(metadata.to_string().as_bytes()) {
+    | Ok(()) => {},
+    | Err(error) if error.kind() == ErrorKind::BrokenPipe => {},
+    | Err(error) => panic!("failed to write report metadata: {error}"),
+  }
   child.wait_with_output().unwrap()
 }
 
