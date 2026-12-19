@@ -133,3 +133,27 @@ fn ng_forbids_direct_alloc_sync_arc_in_kernel_except_sync_rs() {
   assert!(found[0].1.contains("crate::kernel::sync::{Arc, Weak}"), "{}", found[0].1);
   assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/sync.rs"), Vec::<usize>::new());
 }
+
+// `#[cfg(test)] #[path = "x_test.rs"] mod tests;` で読むテストファイルのインラインの `mod only { mod leaf; }` が
+// 宣言した子は、試験のビルドでだけ組み込まれるので対象外（#1780）。
+#[test]
+fn ng_modules_declared_inside_inline_modules_of_a_test_file_are_exempt() {
+  assert_eq!(lines(Layout::Ng, "crates/actor/src/kernel/hooked/only/leaf.rs"), Vec::<usize>::new());
+}
+
+// 同じファイルを `cfg(test)` の宣言と本番のビルドに入る宣言の両方が読むときは、本番のコードなので例外にならない。
+// 最初に見つけた宣言だけで決める検査は、どの形でも `cfg(test)` の側を先に見つけて例外にしてしまう（#1780）。
+#[test]
+fn ng_a_file_also_declared_outside_cfg_test_is_checked() {
+  for fixture in [
+    // 形 A：同じインラインの mod の中の `#[cfg(test)] #[path]` の別名。
+    "crates/actor/src/kernel/doubles/alias/leaf.rs",
+    // 形 B：`cfg(test)` と `cfg(not(test))` で分けた同名のインラインの mod。両方の順。
+    "crates/actor/src/kernel/doubles/twin/leaf.rs",
+    "crates/actor/src/kernel/doubles/twin_rev/leaf.rs",
+    // 形 C：近い階層の試験用ファイルの宣言と、遠い階層の本番の宣言。
+    "crates/actor/src/kernel/hooked/b/leaf.rs",
+  ] {
+    assert_eq!(lines(Layout::Ng, fixture), vec![1], "{fixture}");
+  }
+}

@@ -15,6 +15,7 @@ serde_json = "1"
 syn-check-judge = { path = "judge" }
 cohesion-domain = { path = "cohesion-domain" }
 complexity-domain = { path = "complexity-domain" }
+test-only-module-domain = { path = "test-only-module-domain" }
 type-file-name-domain = { path = "type-file-name-domain" }
 syn = { version = "2", features = ["full", "visit"] }
 

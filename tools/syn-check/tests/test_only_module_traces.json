@@ -1,0 +1,74 @@
+[
+  [
+    {
+      "decls": [],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "item"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "item",
+        "none"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "innerInline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "innerInline",
+        "file"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "anyTest"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "file"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "file",
+        "anyTest"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "none"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "none",
+        "item"
+      ],
+      "exempt": false
+    }
+  ]
+]
