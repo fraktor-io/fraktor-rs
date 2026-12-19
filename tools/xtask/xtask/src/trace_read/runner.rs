@@ -1,9 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve the second argument of run_test without treating unrelated fields as paths.
 use syn::{visit::Visit, Expr, ExprCall, ExprLit, ExprStruct, ItemConst, Lit, LitStr, Member, Stmt, Type};
-use trace_read_domain::{configured_read, mutant_read, resolve, runner_call, ConfigKind, SpecSource};
+use trace_read_domain::{
+  configured_read, imported_read, mutant_read, resolve, runner_call, Condition, ConfigKind, SpecSource,
+};
 
-use super::{Scan, Scope};
+use super::{reach, Scan, Scope};
 
 pub(super) fn string_const(item: &ItemConst) -> Option<&LitStr> {
   let Type::Reference(reference) = item.ty.as_ref() else { return None };
@@ -21,8 +23,17 @@ fn literal(expr: &Expr) -> Option<&LitStr> {
   }
 }
 
-fn field<'a>(expr: &'a ExprStruct, name: &str) -> Option<&'a Expr> {
-  expr.fields.iter().find(|field| matches!(&field.member, Member::Named(id) if id == name)).map(|field| &field.expr)
+fn field<'a>(expr: &'a ExprStruct, name: &str, imported: bool) -> Option<&'a Expr> {
+  let mut fields = expr.fields.iter().filter(|f| matches!(&f.member, Member::Named(id) if id == name));
+  if !imported {
+    return fields.next().map(|f| &f.expr);
+  }
+  let mut candidates = fields.filter(|f| reach::cfg(&f.attrs) != Condition::Never);
+  let only = candidates.next()?;
+  (candidates.next().is_none()
+    && reach::cfg(&only.attrs) == Condition::Always
+    && reach::cfg(reach::expr_attrs(&only.expr)) == Condition::Always)
+    .then_some(&only.expr)
 }
 
 fn spec_value(expr: &Expr) -> &Expr {
@@ -118,7 +129,7 @@ impl Scan<'_> {
     } else if name == "named_mbt_config"
       && (local.is_none() && path.path.get_ident().is_none() || runner_call(self.index.callee(&name)))
     {
-      return call.args.len() == 3 && self.spec_matches(&call.args[0]);
+      return !self.imported && call.args.len() == 3 && self.spec_matches(&call.args[0]);
     } else {
       let Some(id) = path.path.get_ident() else { return false };
       let Some(Some(f)) = self.index.functions.get(&id.to_string()) else { return false };
@@ -135,8 +146,8 @@ impl Scan<'_> {
   }
 
   fn matches_config(&self, config: &ExprStruct, scopes: &[Scope]) -> bool {
-    let Some(Expr::Struct(generator)) = field(config, "gen_config") else { return false };
-    let Some(spec) = field(generator, "spec") else { return false };
+    let Some(Expr::Struct(generator)) = field(config, "gen_config", self.imported) else { return false };
+    let Some(spec) = field(generator, "spec", self.imported) else { return false };
     let Some(runner) = config.path.segments.last() else { return false };
     let Some(kind) = generator.path.segments.last() else { return false };
     let runner = match runner.ident.to_string().as_str() {
@@ -150,7 +161,7 @@ impl Scan<'_> {
       | _ => ConfigKind::Other,
     };
     let value = spec_value(spec);
-    if matches!((runner, kind), (ConfigKind::Run, ConfigKind::Test)) {
+    if !self.imported && matches!((runner, kind), (ConfigKind::Run, ConfigKind::Test)) {
       let derived = Self::copied_path(value, scopes);
       return mutant_read(self.context, self.index.negative, derived);
     }
@@ -159,7 +170,15 @@ impl Scan<'_> {
       | Expr::Lit(_) => SpecSource::Literal,
       | _ => SpecSource::Other,
     };
-    configured_read(self.context, runner, kind, source, self.matches_path(value, scopes))
+    let same = self.matches_path(value, scopes);
+    if self.imported {
+      let imported = config.path.get_ident().is_some_and(|id| {
+        let name = id.to_string();
+        self.index.runner_configs.contains(&name) && !scopes.iter().any(|scope| scope.defines(&name))
+      });
+      return imported_read(self.context, imported, kind, source, same);
+    }
+    configured_read(self.context, runner, kind, source, same)
   }
 
   fn matches_path(&self, expr: &Expr, scopes: &[Scope]) -> bool {

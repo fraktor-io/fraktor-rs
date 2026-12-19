@@ -4,6 +4,8 @@ import TraceRead
 #print axioms TraceRead.exact_read
 #print axioms TraceRead.named_requires_run
 #print axioms TraceRead.configured_read_iff
+#print axioms TraceRead.imported_read_iff
+#print axioms TraceRead.imported_run_iff
 #print axioms TraceRead.driver_read_iff
 #print axioms TraceRead.mutant_read_iff
 #print axioms TraceRead.cfg_fold_identity

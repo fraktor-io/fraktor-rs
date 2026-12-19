@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "out": "tools/xtask/tests/trace_read_imports_traces.json",
+  "fields": ["route", "same", "accepted"],
+  "projection": { "bigint": "integer" },
+  "runs": ["importTest"],
+  "mutants": [
+    {
+      "name": "credit_broken",
+      "runs": ["importTest"],
+      "edits": [{ "before": "importedLive.contains(r)\n", "after": "importedLive.contains(r) or importedBroken.contains(r)\n" }]
+    }
+  ]
+}

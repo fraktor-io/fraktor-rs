@@ -44,7 +44,7 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
       r#"run_test(driver, TestRunner { gen_config: TestConfig { spec: "other.qnt".to_string(), seed: SPEC.to_string() } });"#
     },
     | "wrongType" => "run_test(driver, TestRunner { gen_config: Other { spec: SPEC.to_string() } });",
-    | _ => return (copy_source(route, spec), Context::Quint),
+    | _ => return (import_source(route, spec).unwrap_or_else(|| copy_source(route, spec)), Context::Quint),
   };
   let (spec, shadow) = match route {
     | "shadowSpec" => (spec, r#"const SPEC: &str = "other.qnt";"#),
@@ -58,6 +58,111 @@ fn runner_source(route: &str, same: bool) -> (String, Context) {
     #[test] fn replay() {{ {body} }}"#
   );
   (code, Context::Quint)
+}
+
+fn import_source(route: &str, spec: &str) -> Option<String> {
+  let call = match route {
+    | "importedConfig" | "importedForeign" | "importedFakeModule" | "disabledSpec" | "disabledGenerator"
+    | "aliasedModule" | "lateAlias" | "activeSpec" | "ambiguousSpec" | "absoluteRunner" | "selfGroupRelative"
+    | "selfGroupAbsolute" => "run_test(driver, config).unwrap();",
+    | "importedErr" => r#"let err = run_test(driver, config).expect_err("mutant survived");"#,
+    | "importedHelper" => r#"run_test(driver, build()).expect("replay");"#,
+    | "importedDiscarded" => "let _ = run_test(driver, config);",
+    | "importedUnchecked" => "run_test(driver, config);",
+    | "importedPropagated" => "run_test(driver, config)?;",
+    | "importedLocalRunner" => "other::run_test(driver, config).unwrap();",
+    | "importedStub" => "use other::run_test; run_test(driver, config).unwrap();",
+    | "importedShadow" => "use other::Config; run_test(driver, config).unwrap();",
+    | "importedRebound" => "let config = different(); run_test(driver, config).unwrap();",
+    | "importedWrongKind" => "run_test(driver, config).unwrap_err();",
+    | "importedNested" => "ignore(run_test(driver, config)).unwrap();",
+    | "importedAsync" => "let _later = async { run_test(driver, config).unwrap(); };",
+    | "importedCfgAttr" => "#[cfg_attr(all(), cfg(any()))] run_test(driver, config).unwrap();",
+    | "importedAsyncHelper" => "let _later = deferred();",
+    | "importedIgnoredClosure" => "drop(|| run_test(driver, config).unwrap());",
+    | "conditionalRebound" => {
+      "#[cfg_attr(all(), cfg(all()))] let config = different(); run_test(driver, config).unwrap();"
+    },
+    | "removedRebound" => "#[cfg(any())] let config = different(); run_test(driver, config).unwrap();",
+    | "nestedRebound" => "{ #[cfg(feature = \"x\")] let config = different(); } run_test(driver, config).unwrap();",
+    | "disabledArgument" => "sink(#[cfg(any())] run_test(driver, config).unwrap());",
+    | "activeArgument" => "sink(#[cfg(all())] run_test(driver, config).unwrap());",
+    | "disabledHelper" => "sink(#[cfg(any())] check());",
+    | "nestedDisabled" => "sink(#[cfg(any())] (run_test(driver, config).unwrap()));",
+    | "earlyReturn" => "if true { return; } run_test(driver, config).unwrap();",
+    | "earlyElse" => "if false {} else { return; } run_test(driver, config).unwrap();",
+    | "bothReturn" => "if cond { return; } else { return; } run_test(driver, config).unwrap();",
+    | "liveAfterIf" => "if false { return; } run_test(driver, config).unwrap();",
+    | "nestedReturn" => "if (true) { { return; } } run_test(driver, config).unwrap();",
+    | "removedReturn" => "if true { #[cfg(any())] return; } run_test(driver, config).unwrap();",
+    | "andRightSkipped" => "if (false) && { run_test(driver, config).unwrap(); true } {}",
+    | "andRightRuns" => "if true && { run_test(driver, config).unwrap(); true } {}",
+    | "orRightSkipped" => "if (true) || { run_test(driver, config).unwrap(); false } {}",
+    | "orRightRuns" => "if false || { run_test(driver, config).unwrap(); true } {}",
+    | "falseMatchGuard" => "match () { _ if (false) => run_test(driver, config).unwrap(), _ => () }",
+    | "trueMatchGuard" => "match () { _ if true => run_test(driver, config).unwrap(), _ => () }",
+    | "matchSkippedArm" => "match false { true => run_test(driver, config).unwrap(), false => () }",
+    | "matchLiveArm" => "match true { true => run_test(driver, config).unwrap(), false => () }",
+    | "matchSettledArm" => "match true { true => (), _ => run_test(driver, config).unwrap() }",
+    | "matchOpenArm" => "match false { true => (), _ => run_test(driver, config).unwrap() }",
+    | _ => return None,
+  };
+  let module = match route {
+    | "importedFakeModule" => "mod quint_connect { pub mod runner {} }",
+    | "aliasedModule" | "absoluteRunner" => "use support as quint_connect;",
+    | "selfGroupRelative" | "selfGroupAbsolute" => {
+      "mod support { pub mod quint_connect { pub mod runner {
+        pub use ::quint_connect::runner::{Config, TestConfig};
+        pub fn run_test<D, C>(_: D, _: C) -> Result<(), ()> { Ok(()) }
+      } } }
+      use self::support::quint_connect::{self};"
+    },
+    | _ => "",
+  };
+  let root = match route {
+    | "importedForeign" => "support",
+    | "absoluteRunner" | "selfGroupAbsolute" => "::quint_connect",
+    | _ => "quint_connect",
+  };
+  let late = if route == "lateAlias" { "use crate::{support as quint_connect};" } else { "" };
+  let (import, config, generator) = match route {
+    | "importedErr" => ("Config as ReplayConfig", "ReplayConfig", "RunConfig"),
+    | "importedHelper" | "andRightSkipped" | "andRightRuns" | "orRightSkipped" | "orRightRuns" | "falseMatchGuard"
+    | "trueMatchGuard" | "matchSkippedArm" | "matchLiveArm" | "matchSettledArm" | "matchOpenArm"
+    | "selfGroupRelative" | "selfGroupAbsolute" => ("Config as RunnerConfig", "RunnerConfig", "TestConfig"),
+    | "importedWrongKind" => ("Config", "Config", "Other"),
+    | _ => ("Config", "Config", "TestConfig"),
+  };
+  let value = match route {
+    | "activeSpec" => r#"Config { gen_config: TestConfig {
+      #[cfg(any())] spec: "other.qnt".into(), spec: SPEC.to_string()
+    } }"#.to_owned(),
+    | "ambiguousSpec" => r#"Config { gen_config: TestConfig {
+      #[cfg(feature = "x")] spec: SPEC.into(), #[cfg(not(feature = "x"))] spec: "other.qnt".into()
+    } }"#.to_owned(),
+    | "disabledSpec" => r#"Config { gen_config: TestConfig {
+      #[cfg(any())] spec: SPEC.to_string(), spec: "other.qnt".into()
+    } }"#.to_owned(),
+    | "disabledGenerator" => r#"Config {
+      #[cfg(any())] gen_config: TestConfig { spec: SPEC.to_string() }, gen_config: TestConfig { spec: "other.qnt".into() }
+    }"#.to_owned(),
+    | _ => format!("{config} {{ gen_config: {generator} {{ spec: SPEC.to_string() }} }}"),
+  };
+  Some(format!(
+    r#"{module}
+    use {root}::{{runner::{{run_test, {import}, {generator}}}}};
+    {late}
+    mod other {{ pub fn run_test<D, C>(_: D, _: C) -> Result<(), ()> {{ Ok(()) }} }}
+    const SPEC: &str = "{spec}";
+    fn build() -> {config} {{ {value} }}
+    fn different() -> Config {{ Config {{ gen_config: TestConfig {{ spec: "other.qnt".into() }} }} }}
+    fn check() {{ run_test(driver, build()).unwrap(); }}
+    async fn deferred() {{ run_test(driver, build()).unwrap(); }}
+    #[test] fn replay() {{
+      let config = {value};
+      {call}
+    }}"#
+  ))
 }
 
 fn copy_source(route: &str, spec: &str) -> String {
@@ -386,13 +491,19 @@ fn observe(root: &Path, state: &Value) -> bool {
   }
 }
 
-fn replay(traces: &str) -> Result<(), String> {
+fn replay_root() -> tempfile::TempDir {
   let dir = tempfile::tempdir().unwrap();
   let root = dir.path();
   fs::create_dir(root.join("tools")).unwrap();
   for file in ["trace.json", "trace.qnt", "other.json", "other.qnt", "Cargo.toml"] {
     fs::write(root.join("tools").join(file), "").unwrap();
   }
+  dir
+}
+
+fn replay(traces: &str) -> Result<(), String> {
+  let dir = replay_root();
+  let root = dir.path();
   let runs: BTreeMap<String, Vec<Value>> = serde_json::from_str(traces).unwrap();
   let mut failures = Vec::new();
   for (run, states) in runs {
@@ -413,6 +524,75 @@ fn replay(traces: &str) -> Result<(), String> {
 #[test]
 fn trace_read_replay() {
   replay(include_str!("trace_read_traces.json")).unwrap();
+}
+
+#[test]
+fn replays_imported_runners() {
+  replay(include_str!("trace_read_imports_traces.json")).unwrap();
+}
+
+#[test]
+fn imported_runner_scope_and_reachability() {
+  let dir = replay_root();
+  let reads = |route: &str| observe(dir.path(), &json!({"route": route, "same": true}));
+  for (broken, live) in [
+    ("disabledSpec", "activeSpec"),
+    ("ambiguousSpec", "importedConfig"),
+    ("conditionalRebound", "removedRebound"),
+    ("importedRebound", "nestedRebound"),
+    ("disabledArgument", "activeArgument"),
+    ("nestedDisabled", "activeArgument"),
+    ("aliasedModule", "absoluteRunner"),
+    ("lateAlias", "importedConfig"),
+    ("earlyReturn", "liveAfterIf"),
+    ("nestedReturn", "removedReturn"),
+    ("andRightSkipped", "andRightRuns"),
+    ("orRightSkipped", "orRightRuns"),
+    ("falseMatchGuard", "trueMatchGuard"),
+    ("matchSkippedArm", "matchLiveArm"),
+    ("matchSettledArm", "matchOpenArm"),
+    ("selfGroupRelative", "selfGroupAbsolute"),
+  ] {
+    assert!(!reads(broken), "trace-read credited {broken}");
+    assert!(reads(live), "trace-read rejected {live}");
+  }
+}
+
+#[test]
+fn rejects_unearned_imports() {
+  assert_eq!(
+    replay(include_str!("trace_read_imports_credit_broken_traces.json")).unwrap_err(),
+    r#"importTest[5] "inspect(\"importedDiscarded\", true)" accepted=false
+importTest[6] "inspect(\"importedUnchecked\", true)" accepted=false
+importTest[7] "inspect(\"importedPropagated\", true)" accepted=false
+importTest[8] "inspect(\"importedLocalRunner\", true)" accepted=false
+importTest[9] "inspect(\"importedForeign\", true)" accepted=false
+importTest[12] "inspect(\"importedShadow\", true)" accepted=false
+importTest[13] "inspect(\"importedStub\", true)" accepted=false
+importTest[14] "inspect(\"importedRebound\", true)" accepted=false
+importTest[15] "inspect(\"importedWrongKind\", true)" accepted=false
+importTest[16] "inspect(\"importedNested\", true)" accepted=false
+importTest[17] "inspect(\"importedFakeModule\", true)" accepted=false
+importTest[18] "inspect(\"importedAsync\", true)" accepted=false
+importTest[19] "inspect(\"importedCfgAttr\", true)" accepted=false
+importTest[20] "inspect(\"importedAsyncHelper\", true)" accepted=false
+importTest[21] "inspect(\"importedIgnoredClosure\", true)" accepted=false
+importTest[22] "inspect(\"disabledSpec\", true)" accepted=false
+importTest[23] "inspect(\"disabledGenerator\", true)" accepted=false
+importTest[24] "inspect(\"conditionalRebound\", true)" accepted=false
+importTest[25] "inspect(\"disabledArgument\", true)" accepted=false
+importTest[27] "inspect(\"aliasedModule\", true)" accepted=false
+importTest[28] "inspect(\"earlyReturn\", true)" accepted=false
+importTest[29] "inspect(\"earlyElse\", true)" accepted=false
+importTest[30] "inspect(\"bothReturn\", true)" accepted=false
+importTest[36] "inspect(\"disabledHelper\", true)" accepted=false
+importTest[38] "inspect(\"andRightSkipped\", true)" accepted=false
+importTest[40] "inspect(\"orRightSkipped\", true)" accepted=false
+importTest[42] "inspect(\"falseMatchGuard\", true)" accepted=false
+importTest[44] "inspect(\"matchSkippedArm\", true)" accepted=false
+importTest[46] "inspect(\"matchSettledArm\", true)" accepted=false
+importTest[48] "inspect(\"selfGroupRelative\", true)" accepted=false"#
+  );
 }
 
 #[test]

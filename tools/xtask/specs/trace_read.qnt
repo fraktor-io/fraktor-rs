@@ -33,11 +33,24 @@ module trace_read {
   // A built-in macro shadowed by a local definition or import must not credit a fixture read.
   pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
+  pure val importedLive = Set("importedConfig", "importedErr", "importedHelper", "activeArgument", "liveAfterIf",
+                             "andRightRuns", "orRightRuns", "trueMatchGuard", "matchLiveArm", "matchOpenArm",
+                             "selfGroupAbsolute")
+  pure val importedBroken = Set("importedDiscarded", "importedUnchecked", "importedPropagated", "importedLocalRunner",
+                                "importedForeign", "importedShadow", "importedStub", "importedRebound",
+                                "importedWrongKind", "importedNested", "importedFakeModule",
+                                "importedAsync", "importedCfgAttr", "importedAsyncHelper", "importedIgnoredClosure",
+                                "disabledSpec", "disabledGenerator", "conditionalRebound", "disabledArgument",
+                                "aliasedModule", "earlyReturn", "earlyElse", "bothReturn", "disabledHelper",
+                                "andRightSkipped", "orRightSkipped", "falseMatchGuard", "matchSkippedArm", "matchSettledArm",
+                                "selfGroupRelative")
+
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
-    r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r)
+    r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r) or
+    importedLive.contains(r)
 
   action inspect(r: str, matches: bool): bool = all {
     route' = r,
@@ -52,7 +65,8 @@ module trace_read {
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
-                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).oneOf()
+                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).union(importedLive)
+                   .union(importedBroken).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -61,7 +75,8 @@ module trace_read {
     "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver")
-    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros).contains(route)))
+    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros)
+    .union(importedBroken).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -163,5 +178,33 @@ module trace_read {
     .then(inspect("cfgDisabledIncludeModule", true))
     .then(inspect("cfgDisabledPanicFn", true)).then(inspect("cfgDisabledPanicBlock", true))
     .then(inspect("cfgEnabledPanicMacro", true)).then(inspect("cfgDisabledUseModule", true))
+    .expect(invariant and not(accepted))
+
+  run importTest = init
+    .then(inspect("importedConfig", true)).then(inspect("importedConfig", false))
+    .then(inspect("importedErr", true)).then(inspect("importedErr", false))
+    .then(inspect("importedDiscarded", true)).then(inspect("importedUnchecked", true))
+    .then(inspect("importedPropagated", true))
+    .then(inspect("importedLocalRunner", true)).then(inspect("importedForeign", true))
+    .then(inspect("importedHelper", true)).then(inspect("importedHelper", false))
+    .then(inspect("importedShadow", true)).then(inspect("importedStub", true))
+    .then(inspect("importedRebound", true)).then(inspect("importedWrongKind", true))
+    .then(inspect("importedNested", true)).then(inspect("importedFakeModule", true))
+    .then(inspect("importedAsync", true)).then(inspect("importedCfgAttr", true))
+    .then(inspect("importedAsyncHelper", true)).then(inspect("importedIgnoredClosure", true))
+    .then(inspect("disabledSpec", true)).then(inspect("disabledGenerator", true))
+    .then(inspect("conditionalRebound", true)).then(inspect("disabledArgument", true))
+    .then(inspect("activeArgument", true)).then(inspect("aliasedModule", true))
+    .then(inspect("earlyReturn", true)).then(inspect("earlyElse", true))
+    .then(inspect("bothReturn", true)).then(inspect("liveAfterIf", true))
+    .then(inspect("mutant", true)).then(inspect("mutant", false))
+    .then(inspect("unrelated", true)).then(inspect("positiveCopy", true))
+    .then(inspect("disabledHelper", true))
+    .then(inspect("andRightRuns", true)).then(inspect("andRightSkipped", true))
+    .then(inspect("orRightRuns", true)).then(inspect("orRightSkipped", true))
+    .then(inspect("trueMatchGuard", true)).then(inspect("falseMatchGuard", true))
+    .then(inspect("matchLiveArm", true)).then(inspect("matchSkippedArm", true))
+    .then(inspect("matchOpenArm", true)).then(inspect("matchSettledArm", true))
+    .then(inspect("selfGroupAbsolute", true)).then(inspect("selfGroupRelative", true))
     .expect(invariant and not(accepted))
 }
