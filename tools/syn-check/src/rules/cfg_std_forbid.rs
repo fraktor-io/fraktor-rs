@@ -241,8 +241,47 @@ fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<Declaration> {
         from_macro,
       }));
     }
+    declarations.extend(path_declarations_in(children, path, workspace));
     if children.file_name().is_some_and(|name| name == "src") {
       break;
+    }
+  }
+  declarations
+}
+
+/// The top-level `#[path]` declarations of `target` in the other files of `dir`.
+/// A file loaded by name reads such a path from its own directory, so a
+/// production file in `dir` can load `target` without being a module file
+/// of `target`'s ancestors (#1851). Module files of those ancestors and
+/// hooked test files are left out: their items are collected with their
+/// scope above.
+fn path_declarations_in(dir: &Path, target: &Path, workspace: &Workspace) -> Vec<Declaration> {
+  let mut files: Vec<PathBuf> = fs::read_dir(dir)
+    .into_iter()
+    .flatten()
+    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+    .filter(|file| file.extension().is_some_and(|extension| extension == "rs") && file != target)
+    .filter(|file| !matches!(file.file_name().and_then(|name| name.to_str()), Some("mod.rs" | "lib.rs" | "main.rs")))
+    .filter(|file| !target.starts_with(file.with_extension("")))
+    .filter(|file| sibling_test_hooks(file, workspace).is_empty())
+    .collect();
+  files.sort();
+  let mut declarations = Vec::new();
+  for file in files {
+    let Some(source) = workspace.source(&file) else {
+      continue;
+    };
+    let Some(ast) = source.ast() else {
+      continue;
+    };
+    for item in &ast.items {
+      if let Item::Mod(module) = item
+        && module.content.is_none()
+        && path_attribute(&module.attrs).is_some_and(|path| dir.join(path) == target)
+      {
+        let under_cfg_test = module.attrs.iter().any(attr_is_cfg_test);
+        declarations.push(Declaration { file: file.clone(), under_cfg_test, from_macro: false });
+      }
     }
   }
   declarations

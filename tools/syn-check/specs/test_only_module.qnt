@@ -7,10 +7,11 @@
 // (`#[cfg(test)] #[path = "x_test.rs"] mod tests;`, so the exemption follows the chain), as
 // `cfg(any(test, feature = ..))`, a macro call that may expand to the declaration (`macro` in
 // code built without tests, `testMacro` in a test file reached through a `cfg(test)` hook), or
-// nowhere. A macro call is speculative: the expansion is not read, so it never counts as the one
-// declaration that a test-only file needs.
+// nowhere, or as a production `#[path]` in a sibling file (`siblingPath`). A macro call is
+// speculative: the expansion is not read, so it never counts as the one declaration that a
+// test-only file needs.
 module test_only_module {
-  pure val GATES = Set("item", "inline", "innerInline", "file", "hook", "anyTest", "macro", "testMacro", "none")
+  pure val GATES = Set("item", "inline", "innerInline", "file", "hook", "anyTest", "macro", "testMacro", "siblingPath", "none")
   pure val MAX_DECLS = 3
 
   var decls: List[str]
@@ -65,4 +66,6 @@ module test_only_module {
     .then(declare("hook")).expect(exempt)
     .then(restart("testMacro")).expect(not(exempt))
     .then(declare("item")).expect(exempt)
+    .then(restart("inline")).expect(exempt)
+    .then(declare("siblingPath")).expect(not(exempt))
 }

@@ -121,6 +121,19 @@
         "item"
       ],
       "exempt": true
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "siblingPath"
+      ],
+      "exempt": false
     }
   ]
 ]

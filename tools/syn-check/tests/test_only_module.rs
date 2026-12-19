@@ -42,8 +42,10 @@ impl Model {
 
 /// Writes one declaration of `kernel/inner/leaf.rs`. The `file` and `hook` gates declare it from a
 /// test file that `kernel/<name>.rs` loads with `#[path = "<name>_test.rs"] mod tests;`. Under
-/// `file` the hook has no `cfg(test)` and the test file has `#![cfg(test)]`; under `hook` `kernel.rs`
-/// declares `<name>.rs` and the `cfg(test)` is on the hook, so the exemption follows the chain to the declaring file. Each
+/// `file` the hook has no `cfg(test)` and the test file has `#![cfg(test)]`; under `hook`
+/// `kernel.rs` declares `<name>.rs` and the `cfg(test)` is on the hook, so the exemption follows
+/// the chain to the declaring file. `siblingPath` is a production `kernel/<name>.rs` with
+/// `#[path = "inner/leaf.rs"] mod leaf;`. Each
 /// hooked test file also calls `noise!();`, which might expand to a `mod` item loading the other
 /// test files of the directory; with two `hook` declarations those calls form a cycle that must
 /// not make either file production code.
@@ -75,6 +77,10 @@ fn declare(src: &Path, kernel: &mut String, index: usize, gate: &str) {
       .unwrap();
       fs::write(src.join(format!("kernel/{name}_test.rs")), "mod inner {\n    noise!();\n}\n").unwrap();
       format!("mod {name};\n")
+    },
+    | "siblingPath" => {
+      fs::write(src.join(format!("kernel/sibling{index}.rs")), "#[path = \"inner/leaf.rs\"]\nmod leaf;\n").unwrap();
+      format!("mod sibling{index};\n")
     },
     | other => panic!("unknown gate {other}"),
   });
@@ -117,7 +123,7 @@ fn replay(model: Model) -> Vec<(usize, &'static str)> {
   assert!(rule_ids().contains(&(RULE, true)));
   let traces: Vec<Vec<Value>> = serde_json::from_str(include_str!("test_only_module_traces.json")).unwrap();
   assert_eq!(traces.len(), 1);
-  assert_eq!(traces[0].len(), 19);
+  assert_eq!(traces[0].len(), 21);
   let mut differences = Vec::new();
   for (step, state) in traces[0].iter().enumerate() {
     let decls: Vec<&str> = state["decls"].as_array().unwrap().iter().map(|gate| gate.as_str().unwrap()).collect();
@@ -138,13 +144,13 @@ fn replay_test_only_module() {
 fn catches_first_declaration_only() {
   assert_eq!(
     replay(Model::FirstDeclarationOnly),
-    vec![(2, "exempt"), (8, "exempt"), (12, "exempt"), (14, "exempt"), (18, "exempt")]
+    vec![(2, "exempt"), (8, "exempt"), (12, "exempt"), (14, "exempt"), (18, "exempt"), (20, "exempt")]
   );
 }
 
 #[test]
 fn catches_ignored_enclosing_cfg() {
-  assert_eq!(replay(Model::IgnoreEnclosingCfg), vec![(3, "exempt"), (4, "exempt"), (5, "exempt")]);
+  assert_eq!(replay(Model::IgnoreEnclosingCfg), vec![(3, "exempt"), (4, "exempt"), (5, "exempt"), (19, "exempt")]);
 }
 
 #[test]
