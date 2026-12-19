@@ -148,6 +148,30 @@ theorem trusted_hourly_dispatch_routes_like_the_schedule (d : routing.Draft) (o 
       routing.route ⟨routing.Event.Schedule, d, o, p, w, s, routing.Hourly.Absent⟩ j := by
   cases d <;> cases o <;> cases p <;> cases w <;> cases s <;> cases j <;> rfl
 
+/-- The first hourly heavy run is always due (#1349). -/
+theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
+
+/-- After the interval, a moved head runs unless the last run is still going. -/
+theorem heavy_changed_head_runs (o : heavy.LastOutcome) (h : o ≠ heavy.LastOutcome.Running) :
+    heavy.heavy_run_due (some ⟨false, o, true⟩) = ok true := by
+  cases o <;> first | rfl | exact absurd rfl h
+
+/-- An unchanged head after a success never runs again. -/
+theorem heavy_unchanged_success_never_runs (e : Bool) :
+    heavy.heavy_run_due (some ⟨true, heavy.LastOutcome.Succeeded, e⟩) = ok false := by
+  cases e <;> rfl
+
+/-- A failed last run reruns once the interval has passed, on the same or a moved head. -/
+theorem heavy_failure_reruns (same : Bool) :
+    heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Failed, true⟩) = ok true := by
+  cases same <;> rfl
+
+/-- Nothing runs before the interval has passed, or while the last run is still going. -/
+theorem heavy_waits (same : Bool) (o : heavy.LastOutcome) :
+    heavy.heavy_run_due (some ⟨same, o, false⟩) = ok false ∧
+      heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Running, true⟩) = ok false := by
+  cases same <;> cases o <;> exact ⟨rfl, rfl⟩
+
 /-! CI Success pin (#1269, G5). main's required status checks are accepted only when CI Success is
 the only one and is pinned to the App that publishes it. -/
 

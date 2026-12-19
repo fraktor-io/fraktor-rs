@@ -20,8 +20,25 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::heavy::LastOutcome]
+    Source: 'workflows-domain/src/heavy.rs', lines 10:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive heavy.LastOutcome where
+| Running : heavy.LastOutcome
+| Succeeded : heavy.LastOutcome
+| Failed : heavy.LastOutcome
+
+/-- [workflows_domain::heavy::LastHeavyRun]
+    Source: 'workflows-domain/src/heavy.rs', lines 19:0-25:1
+    Visibility: public -/
+structure heavy.LastHeavyRun where
+  same_head : Bool
+  outcome : heavy.LastOutcome
+  interval_elapsed : Bool
+
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 17:0-30:1
+    Source: 'workflows-domain/src/lib.rs', lines 19:0-32:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -38,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-87:1
+    Source: 'workflows-domain/src/lib.rs', lines 84:0-89:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -47,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 91:0-100:1
+    Source: 'workflows-domain/src/lib.rs', lines 93:0-102:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -57,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 119:0-123:1
+    Source: 'workflows-domain/src/lib.rs', lines 121:0-125:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -65,7 +82,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 127:0-134:1
+    Source: 'workflows-domain/src/lib.rs', lines 129:0-136:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where

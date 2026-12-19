@@ -53,6 +53,10 @@ name = "ledger_scala_cases_read_mbt"
 path = "xtask/tests/ledger_scala_cases_read_mbt.rs"
 
 [[test]]
+name = "heavy_dispatch_mbt"
+path = "xtask/tests/heavy_dispatch_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
