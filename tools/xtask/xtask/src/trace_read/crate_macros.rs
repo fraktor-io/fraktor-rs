@@ -23,8 +23,26 @@ fn key(ident: &Ident) -> String {
 const STANDARD: [&str; 3] = ["std", "core", "alloc"];
 
 thread_local! {
-  /// Each package is read at most once per run, however many registrations share it.
-  static SCANNED: RefCell<BTreeMap<PathBuf, Scanned>> = RefCell::default();
+  /// Each directory is read at most once per run, under its canonical path, so a symlink into a
+  /// tree that another package also holds, such as `kernel_src`, is not read twice. `None` marks a
+  /// directory being read, so a symlink cycle counts as unreadable.
+  static SCANNED: RefCell<BTreeMap<PathBuf, Option<Scanned>>> = RefCell::default();
+}
+
+/// What the Rust files under `dir` define or import, read once per run.
+fn scan_dir(dir: &Path) -> Scanned {
+  let unreadable = || Scanned { all: true, ..Scanned::default() };
+  let Ok(canonical) = dir.canonicalize() else { return unreadable() };
+  match SCANNED.with(|cache| cache.borrow().get(&canonical).cloned()) {
+    | Some(Some(scanned)) => return scanned,
+    | Some(None) => return unreadable(),
+    | None => {},
+  }
+  SCANNED.with(|cache| cache.borrow_mut().insert(canonical.clone(), None));
+  let mut scanned = Scanned::default();
+  scanned.walk(dir);
+  SCANNED.with(|cache| cache.borrow_mut().insert(canonical, Some(scanned.clone())));
+  scanned
 }
 
 /// The packages of a registration, read only when the imported route first asks whether one of the
@@ -45,19 +63,7 @@ impl Replaced {
     let scanned = self.scanned.get_or_init(|| {
       let mut all = Scanned::default();
       for package in &self.packages {
-        let one = SCANNED.with(|cache| {
-          cache
-            .borrow_mut()
-            .entry(package.clone())
-            .or_insert_with(|| {
-              let mut one = Scanned::default();
-              one.walk(package);
-              one
-            })
-            .clone()
-        });
-        all.names.extend(one.names);
-        all.all |= one.all;
+        all.merge(scan_dir(package));
       }
       all
     });
@@ -76,6 +82,11 @@ struct Scanned {
 }
 
 impl Scanned {
+  fn merge(&mut self, other: Scanned) {
+    self.names.extend(other.names);
+    self.all |= other.all;
+  }
+
   /// Reads every Rust file under `dir`, leaving out `target`, hidden directories and nested
   /// packages.
   fn walk(&mut self, dir: &Path) {
@@ -89,7 +100,7 @@ impl Scanned {
         let name = entry.file_name();
         let skipped = name == "target" || name.to_string_lossy().starts_with('.') || path.join("Cargo.toml").is_file();
         if !skipped {
-          self.walk(&path);
+          self.merge(scan_dir(&path));
         }
       } else if path.extension().is_some_and(|ext| ext == "rs") {
         self.read(&path);

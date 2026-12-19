@@ -49,7 +49,7 @@ module trace_read {
                                 "cfgMatchSkipped", "itemCfgConst", "itemCfgBuilder", "armUnitSettled",
                                 "armTupleSettled", "matchReturnBefore", "globSpec", "globRunner", "macroGlob", "macroUseModShadow",
                                 "parentMacroShadow", "macroUseExternCrate", "helperGlobFollow", "helperMacroFollow",
-                                "builderGlobBody", "unitStructSpec", "qualifiedMacroCall")
+                                "builderGlobBody", "unitStructSpec", "qualifiedMacroCall", "useImportShadow", "useRenameShadow")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -233,6 +233,7 @@ module trace_read {
     .then(inspect("macroUseExternCrate", true))
     .then(inspect("helperGlobFollow", true)).then(inspect("helperMacroFollow", true))
     .then(inspect("builderGlobBody", true)).then(inspect("unitStructSpec", true)).then(inspect("qualifiedMacroCall", true))
+    .then(inspect("useImportShadow", true)).then(inspect("useRenameShadow", true))
     .then(inspect("cfgMatchLive", true)).then(inspect("cfgMatchSkipped", true))
     .expect(invariant and not(accepted))
 }

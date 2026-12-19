@@ -143,6 +143,11 @@ fn builtin_shadow_source(route: &str, spec: &str) -> Option<String> {
     | "macroUseExternCrate" => {
       format!("#[macro_use] extern crate shadow_macros;\n{imports}\nconst SPEC: &str = \"{spec}\";\n{other}\n{body}")
     },
+    | "useImportShadow" | "useRenameShadow" => {
+      let import = if route == "useImportShadow" { "shadow_macros::assert" } else { "shadow_macros::check as assert" };
+      let body = body.replace("assert!(true)", "std::assert!(true)");
+      format!("{imports}\nconst SPEC: &str = \"{spec}\";\n{other}\nmod std {{ pub(crate) use {import}; }}\n{body}")
+    },
     | _ => return None,
   };
   Some(code)
@@ -678,6 +683,18 @@ fn replays_imported_runners() {
   replay(include_str!("trace_read_imports_traces.json")).unwrap();
 }
 
+/// A file of the test's package that mentions `macro_rules` but cannot be parsed may replace every
+/// built-in expression macro, so a block that calls one is not readable (#1435).
+#[test]
+fn rejects_a_package_with_an_unparsable_file() {
+  let dir = replay_root();
+  let reads = |route: &str| observe(dir.path(), &json!({"route": route, "same": true}));
+  assert!(reads("stdMacroStatement"), "trace-read rejected stdMacroStatement in a package it can read");
+  fs::write(dir.path().join("tools/broken.rs"), "macro_rules! assert { ($($t:tt)*) => { use crate::other_spec::*; };")
+    .unwrap();
+  assert!(!reads("stdMacroStatement"), "trace-read credited stdMacroStatement next to tools/broken.rs");
+}
+
 #[test]
 fn imported_runner_scope_and_reachability() {
   let dir = replay_root();
@@ -715,6 +732,8 @@ fn imported_runner_scope_and_reachability() {
     ("macroUseModShadow", "stdMacroStatement"),
     ("parentMacroShadow", "stdMacroStatement"),
     ("macroUseExternCrate", "stdMacroStatement"),
+    ("useImportShadow", "stdMacroStatement"),
+    ("useRenameShadow", "stdMacroStatement"),
     ("helperGlobFollow", "stdMacroStatement"),
     ("helperMacroFollow", "stdMacroStatement"),
     ("builderGlobBody", "stdMacroStatement"),
@@ -750,7 +769,9 @@ armTest[27] "inspect(\"helperMacroFollow\", true)" accepted=false
 armTest[28] "inspect(\"builderGlobBody\", true)" accepted=false
 armTest[29] "inspect(\"unitStructSpec\", true)" accepted=false
 armTest[30] "inspect(\"qualifiedMacroCall\", true)" accepted=false
-armTest[32] "inspect(\"cfgMatchSkipped\", true)" accepted=false
+armTest[31] "inspect(\"useImportShadow\", true)" accepted=false
+armTest[32] "inspect(\"useRenameShadow\", true)" accepted=false
+armTest[34] "inspect(\"cfgMatchSkipped\", true)" accepted=false
 importTest[5] "inspect(\"importedDiscarded\", true)" accepted=false
 importTest[6] "inspect(\"importedUnchecked\", true)" accepted=false
 importTest[7] "inspect(\"importedPropagated\", true)" accepted=false
