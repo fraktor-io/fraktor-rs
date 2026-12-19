@@ -780,6 +780,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quint-fixtures-domain"
+version = "0.1.0"
+
+[[package]]
 name = "quint-pr-specs-domain"
 version = "0.1.0"
 
@@ -1415,6 +1419,7 @@ dependencies = [
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
+ "quint-fixtures-domain",
  "quint-pr-specs-domain",
  "quint-shards-domain",
  "serde_json",
@@ -1447,6 +1452,7 @@ dependencies = [
  "proc-macro2",
  "pulldown-cmark",
  "quint-connect",
+ "quint-fixtures-domain",
  "quint-shards-domain",
  "quote",
  "rustc-demangle",
