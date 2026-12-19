@@ -15,4 +15,7 @@ import SpecKind
 #print axioms spec_kind_domain.support_verdict_iff
 #print axioms spec_kind_domain.undeclared_support_counts
 #print axioms spec_kind_domain.misdeclared_support_counts
+#print axioms spec_kind_domain.pair_verdict_loop_spec
+#print axioms spec_kind_domain.pair_verdict_spec
+#print axioms spec_kind_domain.one_own_variable_distinguishes
 #print axioms spec_kind_domain.hint_total

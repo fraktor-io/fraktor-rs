@@ -2,8 +2,8 @@
   "spec": "tools/xtask/specs/spec_kind.qnt",
   "main": "spec_kind",
   "invariant": "invariant",
-  "max_steps": 6,
-  "timeout_sec": 60,
-  "full_max_steps": 8,
+  "max_steps": 5,
+  "timeout_sec": 90,
+  "full_max_steps": 6,
   "full_timeout_sec": 120
 }

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace spec_kind_domain
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 26:0-31:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 29:0-34:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -32,7 +32,7 @@ def package_surface
   | package.Package.TestSupport => ok surface.Surface.Public
 
 /-- [spec_kind_domain::driven_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 35:0-40:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 38:0-43:1
     Visibility: public -/
 def driven_surface
   (surface : surface.Surface) (drives_a_library : Bool) :
@@ -46,7 +46,7 @@ def driven_surface
   | surface.Surface.Internal => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::support_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 44:0-50:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 47:0-53:1
     Visibility: public -/
 def support_verdict (facts : support.Support) : Result verdict.Verdict := do
   if facts.unpublished
@@ -60,7 +60,7 @@ def support_verdict (facts : support.Support) : Result verdict.Verdict := do
   else ok verdict.Verdict.TestSupportMisdeclared
 
 /-- [spec_kind_domain::support_class]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 54:0-62:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 57:0-65:1
     Visibility: public -/
 def support_class
   (declared : Option support.Support) : Result package.Package := do
@@ -75,9 +75,10 @@ def support_class
     | verdict.Verdict.KindUndeclared => ok package.Package.Other
     | verdict.Verdict.KindUnderstated => ok package.Package.Other
     | verdict.Verdict.TestSupportMisdeclared => ok package.Package.Other
+    | verdict.Verdict.PairUndistinguished => ok package.Package.Other
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 68:2-74:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 71:2-77:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -98,7 +99,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 65:0-76:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 68:0-79:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -106,7 +107,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 82:0-90:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 85:0-93:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -137,7 +138,7 @@ def replay_verdict
     | host.Host.InCrate => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 93:0-98:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 96:0-101:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
@@ -145,15 +146,43 @@ def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   | declared.Declared.Undeclared => ok verdict.Verdict.KindUndeclared
 
 /-- [spec_kind_domain::run_passes]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 101:0-106:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 104:0-109:1
     Visibility: public -/
 def run_passes (mode : mode.Mode) (clean : Bool) : Result Bool := do
   match mode with
   | mode.Mode.Check => ok clean
   | mode.Mode.Warn => ok true
 
+/-- [spec_kind_domain::pair_verdict]: loop 0:
+    Source: 'spec-kind-domain/src/lib.rs', lines 118:2-124:3
+    Visibility: public -/
+@[rust_loop]
+def pair_verdict_loop
+  (items : Slice seen.Seen) (outcome : verdict.Verdict) (i : Std.Usize) :
+  Result verdict.Verdict
+  := do
+  let i1 := Slice.len items
+  if i < i1
+  then
+    let s ← Slice.index_usize items i
+    let outcome1 ←
+      match s with
+      | seen.Seen.Shared => ok outcome
+      | seen.Seen.Own => ok verdict.Verdict.Allowed
+    let i2 ← i + 1#usize
+    pair_verdict_loop items outcome1 i2
+  else ok outcome
+partial_fixpoint
+
+/-- [spec_kind_domain::pair_verdict]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 115:0-126:1
+    Visibility: public -/
+@[reducible]
+def pair_verdict (items : Slice seen.Seen) : Result verdict.Verdict := do
+  pair_verdict_loop items verdict.Verdict.PairUndistinguished 0#usize
+
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 109:0-118:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 129:0-139:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with
@@ -166,5 +195,7 @@ def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   | verdict.Verdict.KindUnderstated => ok (some remedy.Remedy.DeclareInterface)
   | verdict.Verdict.TestSupportMisdeclared =>
     ok (some remedy.Remedy.KeepTestSupportApart)
+  | verdict.Verdict.PairUndistinguished =>
+    ok (some remedy.Remedy.SeparateObservations)
 
 end spec_kind_domain

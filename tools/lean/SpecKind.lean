@@ -15,6 +15,7 @@ extraction of `tools/xtask/spec-kind-domain`.
 | `undeclared_rejected` | `everySpecDeclared` |
 | `run_passes_spec` | `passesIffClean` (`Check` mode only) |
 | `driven_surface_public`, `test_support_not_counted`, `support_verdict_iff`, `undeclared_support_counts`, `misdeclared_support_counts` | `supportNotCounted`, `misdeclaredReported` (`spec_kind_support.qnt`) |
+| `pair_verdict_spec`, `one_own_variable_distinguishes` | `undistinguished`, `pairDistinguished` |
 | `hint_total` | every code `found` reports has one `fix:` line |
 -/
 open Aeneas Aeneas.Std Result
@@ -149,6 +150,69 @@ theorem misdeclared_support_counts (f : support.Support)
     support_class (some f) = ok .Other := by
   rcases f with ⟨u, d, n⟩
   cases u <;> cases d <;> cases n <;> simp_all [support_class, support_verdict]
+
+/-- From index `i` with accumulator `acc`, the loop gives `Allowed` when an item from `i` on is
+the `impl` spec's own, and `acc` otherwise. Induction on the number of items left. -/
+theorem pair_verdict_loop_spec (items : Slice seen.Seen) :
+    ∀ (k : Nat) (acc : verdict.Verdict) (i : Usize), i.val + k = items.val.length →
+      pair_verdict_loop items acc i ⦃ r =>
+        (seen.Seen.Own ∈ items.val.drop i.val → r = .Allowed) ∧
+        (seen.Seen.Own ∉ items.val.drop i.val → r = acc) ⦄ := by
+  intro k
+  induction k with
+  | zero =>
+    intro acc i hi
+    rw [pair_verdict_loop]
+    have hnot : ¬ (i < Slice.len items) := by scalar_tac
+    have hdrop : items.val.drop i.val = [] := List.drop_eq_nil_of_le (by scalar_tac)
+    simp [hnot, hdrop]
+  | succ k ih =>
+    intro acc i hi
+    rw [pair_verdict_loop]
+    have hlt : i < Slice.len items := by scalar_tac
+    have hlt_nat : i.val < items.val.length := by scalar_tac
+    have hidx : Slice.index_usize items i = ok (items.val[i.val]'hlt_nat) := by
+      simp [Slice.index_usize, hlt_nat]
+    simp only [hlt, ↓reduceIte, hidx, bind_ok]
+    cases hx : items.val[i.val]'hlt_nat with
+    | Shared =>
+      simp only [bind_ok]
+      step as ⟨ i1, hi1 ⟩
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+      refine WP.spec_mono (ih acc i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hi1'] at hr
+      rw [List.drop_eq_getElem_cons hlt_nat, hx]
+      simpa using hr
+    | Own =>
+      simp only [bind_ok]
+      step as ⟨ i1, hi1 ⟩
+      have hi1' : i1.val = i.val + 1 := by scalar_tac
+      refine WP.spec_mono (ih .Allowed i1 (by scalar_tac)) ?_
+      intro r hr
+      rw [hi1'] at hr
+      have hr_allowed : r = .Allowed := by
+        rcases Classical.em (seen.Seen.Own ∈ items.val.drop (i.val + 1)) with hm | hm
+        · exact hr.1 hm
+        · exact hr.2 hm
+      rw [List.drop_eq_getElem_cons hlt_nat, hx]
+      exact ⟨fun _ => hr_allowed, fun hn => absurd (List.mem_cons.mpr (Or.inl rfl)) hn⟩
+
+/-- A dimension of a contract pair is distinguished exactly when the `impl` spec has a variable of
+its own in it; shared variables alone, or none at all, are rejected. -/
+theorem pair_verdict_spec (items : Slice seen.Seen) :
+    pair_verdict items ⦃ r =>
+      (seen.Seen.Own ∈ items.val → r = .Allowed) ∧
+      (seen.Seen.Own ∉ items.val → r = .PairUndistinguished) ⦄ := by
+  unfold pair_verdict
+  refine WP.spec_mono (pair_verdict_loop_spec items items.val.length .PairUndistinguished 0#usize (by simp)) ?_
+  intro r hr
+  simpa using hr
+
+/-- One variable of its own is enough, however many the contract shares. -/
+theorem one_own_variable_distinguishes (items : Slice seen.Seen) (ho : seen.Seen.Own ∈ items.val) :
+    pair_verdict items ⦃ r => r = .Allowed ⦄ :=
+  WP.spec_mono (pair_verdict_spec items) (fun _ hr => hr.1 ho)
 
 /-- `Allowed` has no hint and every rejection has one. -/
 theorem hint_total (v : verdict.Verdict) :

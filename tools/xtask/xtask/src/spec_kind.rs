@@ -2,8 +2,10 @@
 //! `spec-kind <root> [--list]` (#1191): every Quint spec declares the kind its replays prove. An
 //! `interface` spec is replayed only from an external test crate that names library crates under
 //! `crates/` and none of their hidden items, and a `boundary` or `impl` spec has no such replay.
+//! The `impl` spec `<stem>.qnt` of a contract `<stem>_contract.qnt` observes state of its own.
 //! Reading the files is tested; every decision on what they yield is in `spec-kind-domain`
 //! (docs/design/spec-kind.md).
+mod pair;
 mod source;
 mod support;
 
@@ -18,8 +20,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use source::Reach;
 use spec_kind_domain::{
-  driven_surface, header_verdict, hint, package_surface, replay_surface, replay_verdict, run_passes, support_class,
-  support_verdict, Declared, Host, Kind, Mode, Package, Remedy, Surface, Verdict,
+  driven_surface, header_verdict, hint, package_surface, pair_verdict, replay_surface, replay_verdict, run_passes,
+  support_class, support_verdict, Declared, Host, Kind, Mode, Package, Remedy, Seen, Surface, Verdict,
 };
 
 #[derive(Deserialize)]
@@ -43,6 +45,7 @@ struct Target {
 
 struct Replay {
   id:     String,
+  source: String,
   host:   Host,
   /// Why the replay is in-crate, the rest of `replay <id> ...`; empty when it is external.
   inside: String,
@@ -80,6 +83,7 @@ fn code(verdict: Verdict) -> &'static str {
     | Verdict::KindUndeclared => "KIND_UNDECLARED",
     | Verdict::KindUnderstated => "KIND_UNDERSTATED",
     | Verdict::TestSupportMisdeclared => "TEST_SUPPORT_MISDECLARED",
+    | Verdict::PairUndistinguished => "PAIR_UNDISTINGUISHED",
   }
 }
 
@@ -101,6 +105,10 @@ fn advice(remedy: Remedy) -> &'static str {
     },
     | Remedy::DeclareInterface => {
       "set the header to `// spec-kind: interface`: the replay drives the spec through public API only"
+    },
+    | Remedy::SeparateObservations => {
+      "keep the mechanism's own state in the impl spec, its invariant and its replay, and out of the contract; only \
+       the driving actions and the state a rollback restores, such as `on`, may be shared"
     },
   }
 }
@@ -310,7 +318,7 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
       .collect();
     let why = reader.inside(source, &reach, &named)?;
     let host = if why.is_some() { Host::InCrate } else { Host::External };
-    let replay = Replay { id: id.to_owned(), host, inside: why.unwrap_or_default(), named };
+    let replay = Replay { id: id.to_owned(), source: source.to_owned(), host, inside: why.unwrap_or_default(), named };
     by_spec.entry(field(&entry, "spec", &file)?.to_owned()).or_default().push(replay);
   }
   Ok(by_spec)
@@ -335,11 +343,12 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
         | Verdict::KindUnderstated => {
           "runs from an external test crate and names library crates only, with no hidden item".to_owned()
         },
-        | Verdict::InterfaceReplayOffSurface | Verdict::KindUndeclared | Verdict::TestSupportMisdeclared => {
-          match off_surface(replay).as_slice() {
-            | [] => "names no library crate, only test-support crates".to_owned(),
-            | names => format!("names {}", names.join(", ")),
-          }
+        | Verdict::InterfaceReplayOffSurface
+        | Verdict::KindUndeclared
+        | Verdict::TestSupportMisdeclared
+        | Verdict::PairUndistinguished => match off_surface(replay).as_slice() {
+          | [] => "names no library crate, only test-support crates".to_owned(),
+          | names => format!("names {}", names.join(", ")),
         },
       };
       Some((verdict, format!("replay {} {detail}", replay.id)))
@@ -347,10 +356,137 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
     .collect()
 }
 
-fn listing(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Replay>>) -> String {
+/// The invariant each `quint-verify/*.json` registers, by spec.
+fn invariants(root: &Path) -> Result<BTreeMap<String, String>, String> {
+  let Ok(directory) = fs::read_dir(root.join("quint-verify")) else { return Ok(BTreeMap::new()) };
+  let mut found = BTreeMap::new();
+  for file in directory.flatten() {
+    let name = file.file_name().to_string_lossy().into_owned();
+    if !name.ends_with(".json") {
+      continue;
+    }
+    let file = format!("quint-verify/{name}");
+    let text = fs::read_to_string(root.join(&file)).map_err(|err| input(&file, err))?;
+    let entry: Value = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
+    if let (Some(spec), Some(invariant)) = (entry["spec"].as_str(), entry["invariant"].as_str()) {
+      found.insert(spec.to_owned(), invariant.to_owned());
+    }
+  }
+  Ok(found)
+}
+
+/// What one side of a pair observes, by dimension.
+struct Observed {
+  state:     BTreeSet<String>,
+  invariant: BTreeSet<String>,
+  /// `None` when the spec has no positive replay.
+  compared:  Option<BTreeSet<String>>,
+}
+
+fn observed(
+  root: &Path,
+  path: &str,
+  invariants: &BTreeMap<String, String>,
+  replays: &[Replay],
+) -> Result<Observed, String> {
+  let text = fs::read_to_string(root.join(path)).map_err(|err| input(path, err))?;
+  let module = pair::module(path, &text).map_err(|err| input("pair spec", err))?;
+  let name = invariants.get(path).ok_or_else(|| input(path, "no `quint-verify/*.json` registers its invariant"))?;
+  let invariant = module.reads(path, name).map_err(|err| input("pair spec", err))?;
+  let mut compared: Option<BTreeSet<String>> = None;
+  for replay in replays {
+    let text = fs::read_to_string(root.join(&replay.source)).map_err(|err| input(&replay.source, err))?;
+    let fields = pair::compared(&replay.source, &text).map_err(|err| input("pair replay", err))?;
+    compared.get_or_insert_with(BTreeSet::new).extend(fields);
+  }
+  Ok(Observed { state: module.vars, invariant, compared })
+}
+
+/// One dimension of a contract pair: the `impl` side's variables split by whether the contract
+/// observes them too.
+struct Dimension {
+  contract:  String,
+  mechanism: String,
+  /// The dimension as `--list` names it, and as the report line describes it.
+  what:      (&'static str, &'static str),
+  own:       Vec<String>,
+  shared:    Vec<String>,
+  verdict:   Verdict,
+}
+
+impl Dimension {
+  fn finding(&self) -> Option<(String, Verdict, String)> {
+    let detail = format!(
+      "{} has no {} of its own; the contract observes every one: {}",
+      self.mechanism,
+      self.what.1,
+      self.shared.join(", ")
+    );
+    (self.verdict != Verdict::Allowed).then(|| (self.contract.clone(), self.verdict, detail))
+  }
+}
+
+/// Every `<stem>_contract.qnt` with an `<stem>.qnt` beside it: in each dimension the `impl` side
+/// must observe a variable the contract does not. Without a positive replay of the `impl` spec
+/// there is no compared field to judge.
+fn pairs(
+  root: &Path,
+  specs: &BTreeMap<String, Declared>,
+  replays: &BTreeMap<String, Vec<Replay>>,
+) -> Result<Vec<Dimension>, String> {
+  let invariants = invariants(root)?;
+  let mut found = vec![];
+  for contract in specs.keys() {
+    let Some(stem) = contract.strip_suffix("_contract.qnt") else { continue };
+    let mechanism = format!("{stem}.qnt");
+    if !specs.contains_key(&mechanism) {
+      continue;
+    }
+    let side = |path: &str| observed(root, path, &invariants, replays.get(path).map(Vec::as_slice).unwrap_or_default());
+    let (inner, outer) = (side(&mechanism)?, side(contract)?);
+    let empty = BTreeSet::new();
+    let dimensions = [
+      (("state", "state variable"), Some(&inner.state), &outer.state),
+      (("invariant", "variable its invariant reads"), Some(&inner.invariant), &outer.invariant),
+      (
+        ("compared", "field its positive replays compare"),
+        inner.compared.as_ref(),
+        outer.compared.as_ref().unwrap_or(&empty),
+      ),
+    ];
+    for (what, mine, theirs) in dimensions {
+      let Some(mine) = mine else { continue };
+      let seen: Vec<Seen> =
+        mine.iter().map(|name| if theirs.contains(name) { Seen::Shared } else { Seen::Own }).collect();
+      let (shared, own): (Vec<String>, Vec<String>) = mine.iter().cloned().partition(|name| theirs.contains(name));
+      let (contract, mechanism) = (contract.clone(), mechanism.clone());
+      found.push(Dimension { contract, mechanism, what, own, shared, verdict: pair_verdict(&seen) });
+    }
+  }
+  Ok(found)
+}
+
+fn names(list: &[String]) -> String {
+  if list.is_empty() {
+    "-".to_owned()
+  } else {
+    list.join(",")
+  }
+}
+
+fn listing(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<Replay>>, pairs: &[Dimension]) -> String {
   let mut out = String::new();
   for (path, declared) in specs {
     out.push_str(&format!("{path} {}\n", label(*declared)));
+    for dimension in pairs.iter().filter(|dimension| &dimension.contract == path) {
+      out.push_str(&format!(
+        "  pair {} {} own:{} shared:{}\n",
+        dimension.mechanism,
+        dimension.what.0,
+        names(&dimension.own),
+        names(&dimension.shared)
+      ));
+    }
     for replay in replays.get(path).into_iter().flatten() {
       let host = if replay.host == Host::External { "external" } else { "in-crate" };
       let off = off_surface(replay);
@@ -387,8 +523,10 @@ fn findings(
   specs: &BTreeMap<String, Declared>,
   replays: &BTreeMap<String, Vec<Replay>>,
   workspace: &Workspace,
+  pairs: &[Dimension],
 ) -> Vec<String> {
   let mut found: Vec<(String, Verdict, String)> = support_findings(workspace);
+  found.extend(pairs.iter().filter_map(Dimension::finding));
   for (path, declared) in specs {
     let mine = replays.get(path).map(Vec::as_slice).unwrap_or_default();
     found.extend(replay_findings(*declared, mine).into_iter().map(|(verdict, detail)| (path.clone(), verdict, detail)));
@@ -422,10 +560,11 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   let specs = specs(root)?;
   let workspace = workspace(root)?;
   let replays = replays(root, &workspace)?;
+  let pairs = pairs(root, &specs, &replays)?;
   if list {
-    print!("{}", listing(&specs, &replays));
+    print!("{}", listing(&specs, &replays, &pairs));
   }
-  let found = findings(&specs, &replays, &workspace);
+  let found = findings(&specs, &replays, &workspace, &pairs);
   let passes = run_passes(mode, found.is_empty());
   if found.is_empty() {
     println!("spec-kind: ok ({} specs)", specs.len());

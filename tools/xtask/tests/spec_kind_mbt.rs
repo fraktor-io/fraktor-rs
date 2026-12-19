@@ -65,21 +65,66 @@ fn fresh_root() -> PathBuf {
   root
 }
 
-/// Write one trace state as a repository: specs with their headers, and each replay
-/// with `target_crate` `lib-a` and a source that names its `extra` package by `use` only. An
+const IMPL: &str = "crates/lib-b/specs/c.qnt";
+const CONTRACT: &str = "crates/lib-b/specs/c_contract.qnt";
+
+/// The body of a spec. The pair `c.qnt` and `c_contract.qnt` share `on` and an invariant named
+/// `bounded`; the impl spec has `held` and `mark` as state of its own, its invariant reads `depth`,
+/// and its replay compares `mark`. A merged dimension gives the contract all of them.
+fn module_body(path: &str, merged: &BTreeSet<&str>) -> String {
+  let has = |dimension: &str| merged.contains(dimension);
+  match path {
+    | IMPL => "module c {\n  var on: bool\n  var held: bool\n  var depth: int\n  var mark: int\n  val bounded = depth \
+               <= 2\n  val invariant = bounded\n}\n"
+      .to_owned(),
+    | CONTRACT => {
+      let own = if has("state") { "  var held: bool\n  var mark: int\n" } else { "" };
+      let bound = if has("invariant") { "depth <= 2 and outcome <= 2" } else { "outcome <= 2" };
+      format!(
+        "module c_contract {{\n  var on: bool\n  var outcome: int\n  var depth: int\n{own}  val bounded = {bound}\n  val \
+         invariant = bounded\n}}\n"
+      )
+    },
+    | _ => "module m {}\n".to_owned(),
+  }
+}
+
+/// The `State` a replay of a pair spec compares; none for any other spec.
+fn compared_state(spec: &str, merged: &BTreeSet<&str>) -> &'static str {
+  match (spec, merged.contains("compared")) {
+    | (IMPL, _) => {
+      "#[derive(serde::Deserialize)]\nstruct S {\n  on: bool,\n  #[serde(rename = \"mark\")]\n  tally: i64,\n}\n"
+    },
+    | (CONTRACT, false) => "#[derive(Deserialize)]\nstruct S {\n  on: bool,\n  outcome: i64,\n}\n",
+    | (CONTRACT, true) => "#[derive(Deserialize)]\nstruct S {\n  on: bool,\n  outcome: i64,\n  mark: i64,\n}\n",
+    | _ => "",
+  }
+}
+
+/// Write one trace state as a repository: specs with their headers and bodies, the invariant of
+/// each in `quint-verify/`, and each replay with `target_crate` `lib-a` and a source that names its
+/// `extra` package by `use` only, and compares a `State` when its spec is one of the pair. An
 /// in-crate source sits directly in `src/`, two directories down, or in `src/tests/`.
 fn write_state(root: &Path, state: &Value) {
+  let merged: BTreeSet<&str> = members(&state["merged"]).iter().map(text).collect();
   for pair in state["specs"]["#map"].as_array().expect("an ITF map") {
     let header = match text(&pair[1]) {
       | "absent" => continue,
       | "none" => String::new(),
       | kind => format!("// spec-kind: {kind}\n"),
     };
-    write(root, text(&pair[0]), &format!("// SPDX-License-Identifier: Apache-2.0\n{header}module m {{}}\n"));
+    let path = text(&pair[0]);
+    write(root, path, &format!("// SPDX-License-Identifier: Apache-2.0\n{header}{}", module_body(path, &merged)));
+    let registration = serde_json::json!({"spec": path, "main": "m", "invariant": "invariant"});
+    write(root, &format!("quint-verify/{}.json", path.replace('/', "-")), &registration.to_string());
   }
   for (n, replay) in members(&state["replays"]).iter().enumerate() {
     let extra = text(&replay["extra"]);
-    let uses = if extra.is_empty() { String::new() } else { format!("use {}::Probe;\n", extra.replace('-', "_")) };
+    let mut uses = if extra.is_empty() { String::new() } else { format!("use {}::Probe;\n", extra.replace('-', "_")) };
+    let compared = compared_state(text(&replay["spec"]), &merged);
+    if !compared.is_empty() {
+      uses.push_str(&format!("{compared}struct R;\nimpl quint_connect::Driver for R {{\n  type State = S;\n}}\n"));
+    }
     let source = match (text(&replay["host"]), n % 3) {
       | ("external", _) => format!("crates/lib-a/tests/replay_{n}.rs"),
       | (_, 0) => format!("crates/lib-a/src/replay_{n}.rs"),
@@ -177,6 +222,12 @@ fn understated_accepted() {
   assert_eq!(replay("understated_accepted"), Err(expected));
 }
 
+#[test]
+fn pair_accepted() {
+  let expected = divergence("pairTest", 5, "PAIR_UNDISTINGUISHED crates/lib-b/specs/c_contract.qnt");
+  assert_eq!(replay("pair_accepted"), Err(expected));
+}
+
 fn code(verdict: Verdict) -> Option<&'static str> {
   match verdict {
     | Verdict::Allowed => None,
@@ -185,6 +236,7 @@ fn code(verdict: Verdict) -> Option<&'static str> {
     | Verdict::KindUndeclared => Some("KIND_UNDECLARED"),
     | Verdict::KindUnderstated => Some("KIND_UNDERSTATED"),
     | Verdict::TestSupportMisdeclared => Some("TEST_SUPPORT_MISDECLARED"),
+    | Verdict::PairUndistinguished => Some("PAIR_UNDISTINGUISHED"),
   }
 }
 
@@ -201,6 +253,7 @@ fn spec_kind_traces_cover_every_verdict() {
     Verdict::InterfaceReplayOffSurface,
     Verdict::KindUndeclared,
     Verdict::KindUnderstated,
+    Verdict::PairUndistinguished,
   ] {
     assert!(code(verdict).is_none_or(|label| reported.contains(label)), "{verdict:?} is never replayed");
   }
@@ -557,4 +610,164 @@ fn spec_kind_fails_closed_on_an_unreadable_specs_directory() {
   let stderr = String::from_utf8(output.stderr).unwrap();
   let shown = root.join("crates/lib-a/specs").display().to_string();
   assert!(stderr.starts_with(&format!("[SPEC_KIND_INPUT] {shown}: ")), "{stderr}");
+}
+
+/// A repository with the pair `c.qnt` (`impl`, in-crate replay) and `c_contract.qnt` (`interface`,
+/// external replay), the impl side as `module_body` and `compared_state` write it, and the contract
+/// side as given. Returns the exit code, stdout of `--list` and stderr.
+fn run_pair(contract: &str, contract_state: &str) -> (Option<i32>, String, String) {
+  let root = fresh_root();
+  let none = BTreeSet::new();
+  write(&root, IMPL, &format!("// spec-kind: impl\n{}", module_body(IMPL, &none)));
+  write(&root, CONTRACT, &format!("// spec-kind: interface\n{contract}"));
+  for (spec, source, state) in [
+    (IMPL, "crates/lib-b/src/c_mbt.rs", compared_state(IMPL, &none)),
+    (CONTRACT, "crates/lib-b/tests/c_contract_mbt.rs", contract_state),
+  ] {
+    let driver = "struct R;\nimpl quint_connect::Driver for R {\n  type State = S;\n}\n";
+    write(&root, source, &format!("{state}{driver}"));
+    let name = spec.rsplit('/').next().unwrap();
+    let entry = serde_json::json!({"spec": spec, "source": source, "target_crate": "lib-b", "role": "positive"});
+    write(&root, &format!("mbt-replays/{name}.json"), &entry.to_string());
+    let registration = serde_json::json!({"spec": spec, "main": "m", "invariant": "invariant"});
+    write(&root, &format!("quint-verify/{name}.json"), &registration.to_string());
+  }
+  let output = xtask_cli().arg("spec-kind").arg(&root).arg("--list").output().unwrap();
+  fs::remove_dir_all(&root).unwrap();
+  (output.status.code(), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap())
+}
+
+const CONTRACT_STATE: &str = "#[derive(Deserialize)]\nstruct S {\n  on: bool,\n  outcome: i64,\n}\n";
+
+fn contract_module(vars: &str, bound: &str) -> String {
+  format!("module c_contract {{\n  var on: bool\n{vars}  val bounded = {bound}\n  val invariant = bounded\n}}\n")
+}
+
+/// Variables are told apart by name: an invariant of the same name over another variable
+/// (`depthIsBounded` over `frames` and over `sections`), and a variable of another name with the
+/// same shape as one of the impl spec's own, keep the pair distinguished. `--list` shows what each
+/// dimension found.
+#[test]
+fn spec_kind_tells_pair_variables_apart_by_name() {
+  let contract = contract_module("  var outcome: int\n  var sections: int\n", "sections <= 2");
+  let (code, stdout, stderr) = run_pair(&contract, CONTRACT_STATE);
+  assert_eq!((code, stderr.as_str()), (Some(0), ""));
+  assert_eq!(
+    stdout,
+    "crates/lib-b/specs/c.qnt impl\n  c.qnt in-crate non-library:-\ncrates/lib-b/specs/c_contract.qnt interface\n  pair \
+     crates/lib-b/specs/c.qnt state own:depth,held,mark shared:on\n  pair crates/lib-b/specs/c.qnt invariant own:depth \
+     shared:-\n  pair crates/lib-b/specs/c.qnt compared own:mark shared:on\n  c_contract.qnt external non-library:-\nspec-kind: ok (2 specs)\n"
+  );
+}
+
+/// Each dimension alone erases the distinction, and the report names it.
+#[test]
+fn spec_kind_names_each_undistinguished_dimension() {
+  let rejected = |line: &str| {
+    format!(
+      "[PAIR_UNDISTINGUISHED] {CONTRACT}: {IMPL} has no {line}\n  fix: keep the mechanism's own state in the impl spec, \
+       its invariant and its replay, and out of the contract; only the driving actions and the state a rollback \
+       restores, such as `on`, may be shared\n"
+    )
+  };
+  let separate = "  var outcome: int\n";
+  for (contract, state, line) in [
+    (
+      contract_module("  var held: bool\n  var depth: int\n  var mark: int\n", "outcome <= 2"),
+      CONTRACT_STATE,
+      "state variable of its own; the contract observes every one: depth, held, mark, on",
+    ),
+    (
+      contract_module("  var outcome: int\n  var depth: int\n", "depth <= 2"),
+      CONTRACT_STATE,
+      "variable its invariant reads of its own; the contract observes every one: depth",
+    ),
+    (
+      contract_module(separate, "outcome <= 2"),
+      "#[derive(Deserialize)]\nstruct S {\n  on: bool,\n  mark: i64,\n}\n",
+      "field its positive replays compare of its own; the contract observes every one: mark, on",
+    ),
+  ] {
+    let (code, _, stderr) = run_pair(&contract, state);
+    assert_eq!((code, stderr), (Some(1), rejected(line)), "{contract}");
+  }
+}
+
+/// Sharing some of the impl spec's variables is allowed while it keeps one of its own in every
+/// dimension: the rule cannot tell a leaked variable from a rollback check such as `on` without a
+/// list, and it keeps none.
+#[test]
+fn spec_kind_admits_a_pair_that_shares_part_of_the_mechanism() {
+  let contract = contract_module("  var held: bool\n  var depth: int\n", "held or on");
+  let (code, stdout, stderr) = run_pair(&contract, CONTRACT_STATE);
+  assert_eq!((code, stderr.as_str()), (Some(0), ""));
+  assert!(stdout.contains("state own:mark shared:depth,held,on\n"), "{stdout}");
+}
+
+/// What the pair reader cannot read is an input error, not a pass.
+#[test]
+fn spec_kind_fails_closed_on_unread_pair_inputs() {
+  let contract = contract_module("  var outcome: int\n", "outcome <= 2");
+  for (state, reason) in [
+    ("struct S;\n", "no `type State` names a struct that derives `Deserialize`"),
+    (
+      "#[derive(Deserialize)]\n#[serde(rename_all = \"camelCase\")]\nstruct S {\n  on: bool,\n}\n",
+      "spec-kind reads only `#[serde(rename = \"...\")]` on a compared state",
+    ),
+  ] {
+    let (code, _, stderr) = run_pair(&contract, state);
+    assert_eq!(code, Some(1));
+    assert!(stderr.starts_with("[SPEC_KIND_INPUT] pair replay: crates/lib-b/tests/c_contract_mbt.rs: "), "{stderr}");
+    assert!(stderr.contains(reason), "{stderr}");
+  }
+  let (code, _, stderr) = run_pair("module c_contract {\n  var on: bool\n}\n", CONTRACT_STATE);
+  assert_eq!(
+    (code, stderr.as_str()),
+    (Some(1), "[SPEC_KIND_INPUT] pair spec: crates/lib-b/specs/c_contract.qnt: no definition of the registered invariant `invariant`\n")
+  );
+}
+
+/// A Quint form the pair reader does not follow is an input error, not a pass: an `import` or
+/// `export` could bring the mechanism's variables in, and a definition inside another without
+/// braces would end the outer definition early and drop the names after it.
+#[test]
+fn spec_kind_fails_closed_on_unread_quint_forms() {
+  let reason = |line: &str| format!("[SPEC_KIND_INPUT] pair spec: {CONTRACT}: {line}\n");
+  for (contract, expected) in [
+    (
+      "module c_contract {\n  import c.* from \"./c\"\n  val invariant = held\n}\n",
+      reason("uses `import`, which spec-kind does not follow; state the pair in one module each"),
+    ),
+    (
+      "module c_contract {\n  var on: bool\n  export c.*\n  val invariant = on\n}\n",
+      reason("uses `export`, which spec-kind does not follow; state the pair in one module each"),
+    ),
+    (
+      "module c_contract {\n  var outcome: int\n  def f(x: int): bool =\n    val y = x\n    outcome <= y\n  val invariant = \
+       f(2)\n}\n",
+      reason("a `val` inside a definition without braces, which spec-kind does not read; wrap the body in `{ }`"),
+    ),
+  ] {
+    let (code, _, stderr) = run_pair(contract, CONTRACT_STATE);
+    assert_eq!((code, stderr), (Some(1), expected), "{contract}");
+  }
+}
+
+/// A definition called after `.` is followed, so a contract cannot read the mechanism's variables
+/// through `outcome.check()`; the name after `.` is never a state variable itself.
+#[test]
+fn spec_kind_follows_a_definition_called_after_a_dot() {
+  let contract =
+    "module c_contract {\n  var on: bool\n  var outcome: int\n  var depth: int\n  def check(o: int): bool = \
+                  depth <= 2\n  val invariant = outcome.check()\n}\n";
+  let (code, stdout, stderr) = run_pair(contract, CONTRACT_STATE);
+  assert_eq!(code, Some(1), "{stderr}");
+  assert!(stdout.contains("  pair crates/lib-b/specs/c.qnt invariant own:- shared:depth\n"), "{stdout}");
+  assert!(
+    stderr.starts_with(&format!(
+      "[PAIR_UNDISTINGUISHED] {CONTRACT}: {IMPL} has no variable its invariant reads of its own; the contract observes \
+       every one: depth\n"
+    )),
+    "{stderr}"
+  );
 }
