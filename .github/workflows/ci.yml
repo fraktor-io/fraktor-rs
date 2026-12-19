@@ -150,6 +150,8 @@ jobs:
         run: echo "CHECK_STARTED_AT=$(date +%s)" >> "$GITHUB_ENV"
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+        with:
+          targets: wasm32-unknown-unknown
       - &verify_pr
         name: Verify PR test merge parents
         if: ${{ github.event_name == 'pull_request' && github.base_ref == 'main' }}
@@ -364,7 +366,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
         with:
-          targets: thumbv7em-none-eabihf
+          targets: thumbv7em-none-eabihf wasm32-unknown-unknown
       - *verify_pr
       - *verify_group
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
@@ -449,6 +451,11 @@ jobs:
       - name: cargo check (no_std, thumbv7em, blocking waits)
         id: Blocking
         run: cargo check -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf
+      # Every workspace package and feature mode gets one verdict from its role, and each one that
+      # must check compiles for wasm32-unknown-unknown; a package without a role fails (#1711).
+      - name: cargo check (wasm32)
+        id: Wasm32
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check
       # The actor-core API must not depend on test-support (#440). The verify
       # crate sits outside the workspace so fraktor-testkit's dev-dependency
       # does not unify the feature; it checks the public system API under

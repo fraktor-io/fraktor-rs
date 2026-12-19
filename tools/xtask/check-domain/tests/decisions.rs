@@ -24,7 +24,7 @@ fn plan_is_an_exact_partition() {
       assert!(!CheckPlan::complete(lane, &v));
     }
   }
-  assert_eq!(all, 24);
+  assert_eq!(all, 25);
 }
 #[test]
 fn unsupported_platform_has_no_download() {

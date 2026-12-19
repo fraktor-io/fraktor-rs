@@ -15,6 +15,7 @@ pub enum Obligation {
   Fmt,
   Thumb,
   Blocking,
+  Wasm32,
   Support,
   Lock,
   Dependencies,

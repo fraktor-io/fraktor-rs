@@ -137,6 +137,7 @@ fn requires_current_complete_uncancelled_receipts() {
     "Fmt",
     "Thumb",
     "Blocking",
+    "Wasm32",
     "Support",
     "Lock",
     "Dependencies",
