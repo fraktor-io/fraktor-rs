@@ -404,6 +404,25 @@ fn skip_space(chars: &[char], mut at: usize) -> usize {
   at
 }
 
+fn secret_selector(chars: &[char], at: usize) -> SecretSelector {
+  let next = skip_space(chars, at);
+  match chars.get(next) {
+    // A property name, never `*`, which selects every secret.
+    | Some('.') if chars.get(skip_space(chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') => {
+      SecretSelector::Property
+    },
+    | Some('[') => {
+      let quote = skip_space(chars, next + 1);
+      if chars.get(quote) == Some(&'\'') && chars.get(skip_space(chars, skip_literal(chars, quote))) == Some(&']') {
+        SecretSelector::Quoted
+      } else {
+        SecretSelector::Other
+      }
+    },
+    | _ => SecretSelector::Other,
+  }
+}
+
 /// Whether every use of the `secrets` context in `expression` is `secrets.NAME` or
 /// `secrets['NAME']`. Text inside quoted literals and properties such as `steps.secrets` do not
 /// count; context names match without regard to case.
@@ -426,22 +445,7 @@ fn reads_secrets_literally(expression: &str) -> bool {
       }
       name = chars[start..i].iter().collect();
       if previous != '.' && name.eq_ignore_ascii_case("secrets") {
-        let next = skip_space(&chars, i);
-        let selector = match chars.get(next) {
-          // A property name, never `*`, which selects every secret.
-          | Some('.') if chars.get(skip_space(&chars, next + 1)).is_some_and(|c| c.is_ascii_alphanumeric() || *c == '_') => {
-            SecretSelector::Property
-          },
-          | Some('[') => {
-            let quote = skip_space(&chars, next + 1);
-            if chars.get(quote) == Some(&'\'') && chars.get(skip_space(&chars, skip_literal(&chars, quote))) == Some(&']') {
-              SecretSelector::Quoted
-            } else {
-              SecretSelector::Other
-            }
-          },
-          | _ => SecretSelector::Other,
-        };
+        let selector = secret_selector(&chars, i);
         let serialized = calls.iter().any(|call| call.eq_ignore_ascii_case("tojson"));
         if !literal_read(SecretRead { selector, serialized }) {
           return false;
