@@ -22,7 +22,7 @@ use std::net::SocketAddr;
 use fraktor_remote_port::RemoteFlightRecorderPort;
 use tokio::net::TcpListener;
 
-use crate::{TokioBindConfig, TokioTcpConnection, TokioTransportError};
+use crate::{tcp::TokioTcpConnection, TokioBindConfig, TokioTransportError};
 
 /// Bound Tokio asynchronous TCP listener for Artery connections.
 #[derive(Debug)]

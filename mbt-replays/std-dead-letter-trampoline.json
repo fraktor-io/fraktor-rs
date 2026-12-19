@@ -9,7 +9,7 @@
     "std-dead-letter-trampoline-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/dead_letter.rs"
+    "crates/fraktor-actor-adaptor-std/src/sender_thread_trampoline.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_dead_letter_trampoline_mbt_test",

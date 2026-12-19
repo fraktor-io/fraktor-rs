@@ -10,8 +10,8 @@
   ],
   "target_files": [
     "crates/fraktor-remote-adaptor-std/src/recording_flight_recorder.rs",
-    "crates/fraktor-remote-adaptor-std/src/tcp/connection.rs",
-    "crates/fraktor-remote-adaptor-std/src/tcp/listener.rs",
+    "crates/fraktor-remote-adaptor-std/src/tcp/std_tcp_connection.rs",
+    "crates/fraktor-remote-adaptor-std/src/tcp/std_tcp_listener.rs",
     "crates/fraktor-remote-adaptor-std/src/tracing_flight_recorder.rs"
   ],
   "package": "fraktor-remote-adaptor-std",

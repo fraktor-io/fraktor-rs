@@ -276,7 +276,7 @@ impl DeadLettersShared {
 
   /// Answers `identify` with `ActorIdentity(_, None)` from the dead letters
   /// handle, as Pekko's dead letter and empty references do.
-  fn reply_identity(identify: &Identify, reply_to: &ActorRef, dead_letters: &ActorRef) {
+  pub(crate) fn reply_identity(identify: &Identify, reply_to: &ActorRef, dead_letters: &ActorRef) {
     reply_to.tell(ActorIdentity::from_message(identify.message_id().clone(), None), dead_letters.clone());
   }
 

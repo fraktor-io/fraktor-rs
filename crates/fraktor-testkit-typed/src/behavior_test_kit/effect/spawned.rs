@@ -19,12 +19,13 @@
 //! Mirrors `Effect.Spawned`, `Effect.SpawnedAnonymous` and
 //! `Effect.SpawnedAnonymousAdapter` of Pekko's `Effect.scala`.
 
-mod adapter;
-mod anonymous;
-mod anonymous_adapter;
-mod spawned_value;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod spawned;
+mod spawned_adapter;
+mod spawned_anonymous;
+mod spawned_anonymous_adapter;
 
-pub use adapter::SpawnedAdapter;
-pub use anonymous::SpawnedAnonymous;
-pub use anonymous_adapter::SpawnedAnonymousAdapter;
-pub use spawned_value::Spawned;
+pub use spawned::Spawned;
+pub use spawned_adapter::SpawnedAdapter;
+pub use spawned_anonymous::SpawnedAnonymous;
+pub use spawned_anonymous_adapter::SpawnedAnonymousAdapter;

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // One step runs the synchronous CLI to completion. A later invocation must read
 // the output again, even after an interrupted write or an unsuccessful check.
 module quint_fixtures {
