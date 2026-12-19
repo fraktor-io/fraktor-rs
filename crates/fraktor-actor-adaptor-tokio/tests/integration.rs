@@ -16,6 +16,7 @@
 
 //! Consolidated integration test harness for `fraktor-actor-adaptor-tokio`.
 
+mod tokio_channel_mbt_test;
 mod tokio_clock_mbt_test;
 mod tokio_spawner_mbt_test;
 mod tokio_tick_driver_mbt_test;

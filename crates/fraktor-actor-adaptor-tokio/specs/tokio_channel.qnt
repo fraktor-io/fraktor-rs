@@ -346,7 +346,8 @@ module tokio_channel {
     initDropQueuedOnClose
       .then(post)
       .then(close)
-      .expect(s.pending == 1 and s.queue.length() == 0 and not(pendingMatchesQueue) and not(invariant))
+      .then(poll)
+      .expect(s.pending == 1 and s.queue.length() == 0 and s.lastPolled == 0 and not(pendingMatchesQueue) and not(invariant))
 
   run dropBeforePendingRollbackViolatesInvariantTest =
     initDropBeforePendingRollback

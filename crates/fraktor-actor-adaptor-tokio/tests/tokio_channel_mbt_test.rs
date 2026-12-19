@@ -14,12 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Model-based replay tests for [`TokioChannel`](crate::TokioChannel) against
-//! `crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt`.
+//! Model-based replay tests for [`TokioChannel`] against
+//! `crates/fraktor-actor-adaptor-tokio/specs/tokio_channel.qnt`, through its
+//! public API only.
+//!
+//! The model's `pending` count is read through `has_pending`, which is `true`
+//! exactly when the count is above zero. The queue is read through what `poll`
+//! returns.
 
-use crate::tests::dilated;
 use std::{
   collections::BTreeMap,
+  env,
   sync::{
     atomic::{AtomicBool, Ordering},
     mpsc,
@@ -30,10 +35,9 @@ use std::{
   time::{Duration, Instant},
 };
 
+use fraktor_actor_adaptor_tokio::TokioChannel;
 use fraktor_actor_port::{Transport, WakeSignal};
 use serde::Deserialize;
-
-use crate::TokioChannel;
 
 const SYNC_TIMEOUT: Duration = Duration::from_secs(2);
 const EMPTY_POLL_TIMEOUT: Duration = Duration::from_millis(80);
@@ -42,7 +46,6 @@ const WAKE_POLL_TIMEOUT: Duration = Duration::from_secs(2);
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct ExpectedState {
-  queue: Vec<u32>,
   pending: usize,
   closed: bool,
   signal_raised: bool,
@@ -264,24 +267,13 @@ impl Driver {
       });
     }
     if self.poll_handle.is_none() && expected.closed_post_phase != "RejectedBeforeRollback" {
-      let actual_pending = self.channel.pending.load(Ordering::Acquire);
-      if actual_pending != expected.pending {
+      let actual_pending = self.channel.has_pending();
+      let expected_pending = expected.pending > 0;
+      if actual_pending != expected_pending {
         return Err(Diverged {
           step,
           action: action.to_string(),
-          detail: format!("pending: expected {}, got {actual_pending}", expected.pending),
-        });
-      }
-      let actual_queue_empty = self.channel.lock_receiver().is_empty();
-      let expected_queue_empty = expected.queue.is_empty();
-      if actual_queue_empty != expected_queue_empty {
-        return Err(Diverged {
-          step,
-          action: action.to_string(),
-          detail: format!(
-            "queue empty mismatch: expected {expected_queue_empty} (queue {:?}), got {actual_queue_empty}",
-            expected.queue
-          ),
+          detail: format!("hasPending: expected {expected_pending}, got {actual_pending}"),
         });
       }
     }
@@ -318,7 +310,7 @@ impl Drop for Driver {
 }
 
 fn load_traces() -> BTreeMap<String, Vec<TraceRow>> {
-  serde_json::from_str(include_str!("../tests/tokio_channel_traces.json")).expect("tokio_channel fixture decodes")
+  serde_json::from_str(include_str!("tokio_channel_traces.json")).expect("tokio_channel fixture decodes")
 }
 
 fn replay(name: &str) -> Result<(), Diverged> {
@@ -349,10 +341,10 @@ fn tokio_channel_replays_positive_runs() {
 #[test]
 fn tokio_channel_rejects_negative_control_runs() {
   for (run, expected_action, expected_detail) in [
-    ("leakPendingOnClosedPostViolatesInvariantTest", "rollbackClosedPost", "pending: expected 1, got 0"),
+    ("leakPendingOnClosedPostViolatesInvariantTest", "rollbackClosedPost", "hasPending: expected true, got false"),
     ("signalOnClosedPostViolatesInvariantTest", "post", "signalRaised: expected true, got false"),
     ("losePostDuringPollWithinViolatesInvariantTest", "parkPollWithin", "waiter: expected ChParked, got ChIdle"),
-    ("dropQueuedOnCloseViolatesInvariantTest", "close", "queue empty mismatch: expected true"),
+    ("dropQueuedOnCloseViolatesInvariantTest", "poll", "lastPolled: expected 0, got 1"),
     (
       "dropBeforePendingRollbackViolatesInvariantTest",
       "dropRejectedItem",
@@ -367,4 +359,16 @@ fn tokio_channel_rejects_negative_control_runs() {
       err.detail
     );
   }
+}
+
+fn dilated(duration: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|value| value.trim().parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor > 0.0)
+    .map_or(1.0, |factor| factor.max(1.0));
+  if duration.is_zero() {
+    return Duration::ZERO;
+  }
+  Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
