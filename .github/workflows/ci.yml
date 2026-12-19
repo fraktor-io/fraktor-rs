@@ -268,6 +268,7 @@ jobs:
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
           python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
