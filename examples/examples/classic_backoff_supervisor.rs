@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::{
     actor_ref::ActorRef, actor_system::ActorSystem, logging::LogLevel, setup::ActorSystemSetup, LoggingSettings,
     PoisonPill, Props, SchedulerSettings,
   },
-  pattern::{BackoffSupervisor, CurrentChild, RestartCount},
+  pattern::{backoff::BackoffSupervisor, backoff::CurrentChild, backoff::RestartCount},
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_examples::{

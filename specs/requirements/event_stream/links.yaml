@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: Apache-2.0
-# event_stream 領域の結び（#2093）。読むのは tools/requirements-trace/requirements_trace.py。
-# シナリオから EARS への結びは scenarios.feature のタグが正で、ここには書かない。
+# Links for the event_stream domain (#2093), read by tools/requirements-trace/requirements_trace.py.
+# The tags in scenarios.feature define the scenario-to-EARS links. Do not duplicate them here.
 domain: event_stream
 domain_code: ES
 quint:
@@ -30,7 +30,7 @@ quint:
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
-# この領域が全部のケースを受け持つ台帳（ledger/nodes.yaml）のノード。
+# Nodes in the ledger (ledger/nodes.yaml) whose cases this domain owns entirely.
 ledger:
   nodes:
     - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
@@ -112,7 +112,7 @@ scenarios:
     quint_runs: [event_stream_init::singleWinnerAndTwoLosersTest]
     quint_invariants: [event_stream_init::atMostOneWinner, event_stream_init::atMostOneInitDebug, event_stream_init::slotHoldsWinner, event_stream_init::onlyWinnerRegisters, event_stream_init::loserDebugMatchesSlot, event_stream_init::loserDebugCountMatchesLosers, event_stream_init::initDebugCountMatchesWinners]
     quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
-    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests:
       - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_not_allow_initializing_a_terminated_unsubscriber_twice
     pekko_sources:
@@ -122,7 +122,7 @@ scenarios:
     quint_runs: [event_stream_init::concurrentSubscribeAroundInstallWindowTest]
     quint_invariants: [event_stream_init::noLostRegistration]
     quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
-    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
@@ -130,7 +130,7 @@ scenarios:
     quint_runs: [event_stream_init::noBoundaryRejectsWithoutInstallOrDebugTest]
     quint_invariants: [event_stream_init::noInstallWithoutBoundary]
     quint_actions: [event_stream_init::initNoBoundary, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
-    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
@@ -151,7 +151,7 @@ scenarios:
     quint_runs: [event_stream_unsubscriber::listenerIsWatchedFromTheStartTest, event_stream_unsubscriber::systemStartsListenerAndRemovesStoppedSubscriberTest, event_stream_unsubscriber::systemStartsUnsubscriberWithLoggingOffTest]
     quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::watchedAreAlive, event_stream_unsubscriber::noRefusedLend]
     quint_actions: [event_stream_unsubscriber::listenerSubscribesBeforeStart, event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
-    mbt_excluded_reason: event_stream_unsubscriber.qnt の開始・監視の証人は quint test・quint run が見る
+    mbt_excluded_reason: The start and watch witnesses of event_stream_unsubscriber.qnt are checked by quint test and quint run
     rust_tests:
       - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_manage_subscriptions
     pekko_sources:
@@ -160,7 +160,7 @@ scenarios:
     quint_runs: [event_stream_unsubscriber::stoppedSubscriberIsRemovedTest, event_stream_unsubscriber::alreadyTerminatedSubscriberIsRemovedTest, event_stream_unsubscriber::stopBeforeTheRegisterIsDeliveredTest, event_stream_unsubscriber::foreignSubscriberIsWatchedAndRemovedTest]
     quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::watchedAreAlive]
     quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith, event_stream_unsubscriber::stop, event_stream_unsubscriber::deliverTerminated]
-    mbt_excluded_reason: event_stream_unsubscriber.qnt の終了自動解除の証人は quint test・quint run が見る
+    mbt_excluded_reason: quint test and quint run check the witnesses for automatic unsubscription on termination in event_stream_unsubscriber.qnt
     rust_tests:
       - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_an_actor_on_its_termination
       - crates/fraktor-actor/tests/event_stream_spec.rs::an_event_stream_must_unsubscribe_the_actor_when_it_subscribes_already_in_terminated_state
@@ -171,7 +171,7 @@ scenarios:
     quint_runs: [event_stream_unsubscriber::crossedNoticesKeepTheWatchTest]
     quint_invariants: [event_stream_unsubscriber::noStoppedSubscriber, event_stream_unsubscriber::noWatchWithoutSubscription, event_stream_unsubscriber::liveSubscribersAreWatched]
     quint_actions: [event_stream_unsubscriber::startUnsubscriber, event_stream_unsubscriber::subscribe, event_stream_unsubscriber::unsubscribe, event_stream_unsubscriber::post, event_stream_unsubscriber::deliverNoticeWith]
-    mbt_excluded_reason: event_stream_unsubscriber.qnt の交差通知の証人は quint test・quint run が見る
+    mbt_excluded_reason: quint test and quint run check the witnesses for out-of-order notifications in event_stream_unsubscriber.qnt
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStreamUnsubscriber.scala:28-60
@@ -255,7 +255,7 @@ scenarios:
     quint_runs: [event_bus_cleanup::droppedActorBusTest, event_bus_cleanup::forwarderReleasesStreamTest]
     quint_invariants: [event_bus_cleanup::droppedBusReleasesRegistration, event_bus_cleanup::droppedStreamReleasesTable]
     quint_actions: [event_bus_cleanup::registerSubscriber, event_bus_cleanup::dropActorBus, event_bus_cleanup::startForwarder, event_bus_cleanup::publishUnhandled, event_bus_cleanup::dropStreamSystem]
-    mbt_excluded_reason: event_bus_cleanup.qnt は所有権解放の形式仕様で quint test・quint run が見る
+    mbt_excluded_reason: event_bus_cleanup.qnt is a formal specification of ownership release, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:279-320
@@ -302,7 +302,7 @@ scenarios:
     quint_runs: [dead_letter_warning_subscription::directAndRoutedBeforeStopTest, dead_letter_warning_subscription::noWarningAfterStopTest]
     quint_invariants: [dead_letter_warning_subscription::directWarningsMatch, dead_letter_warning_subscription::routedWarningsMatch, dead_letter_warning_subscription::removedOnStop]
     quint_actions: [dead_letter_warning_subscription::start, dead_letter_warning_subscription::publishDirect, dead_letter_warning_subscription::publishRouted, dead_letter_warning_subscription::stop, dead_letter_warning_subscription::publishAfterStop]
-    mbt_excluded_reason: dead_letter_warning_subscription.qnt は fraktor-testkit の購読仕様で quint test・quint run が見る
+    mbt_excluded_reason: dead_letter_warning_subscription.qnt is the fraktor-testkit subscription specification, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
@@ -330,7 +330,7 @@ scenarios:
     quint_runs: [event_stream_init::debugDisabledSuppressesInitAndLoserDebugTest]
     quint_invariants: [event_stream_init::noDebugWhenDisabled]
     quint_actions: [event_stream_init::initInstall, event_stream_init::initSnapshotAndRegister, event_stream_init::initReject, event_stream_init::subscribeAdd, event_stream_init::subscribeRegister]
-    mbt_excluded_reason: event_stream_init.qnt は並行ロック分離の形式仕様で quint test・quint run が見る
+    mbt_excluded_reason: event_stream_init.qnt is a formal specification of concurrent lock separation, checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - actor/src/main/scala/org/apache/pekko/event/EventStream.scala:104-136
@@ -338,7 +338,7 @@ scenarios:
     quint_runs: [dead_letter_warning_subscription::classicErrorFilterTest, dead_letter_warning_subscription::typedErrorFilterTest, dead_letter_warning_subscription::noCauseErrorFilterTest, dead_letter_warning_subscription::classicWarningFilterTest]
     quint_invariants: [dead_letter_warning_subscription::filterDecisionMatchesSpec, dead_letter_warning_subscription::filterCountsConsistent]
     quint_actions: [dead_letter_warning_subscription::start, dead_letter_warning_subscription::armFilter, dead_letter_warning_subscription::disarmFilter, dead_letter_warning_subscription::publishLogEvent]
-    mbt_excluded_reason: dead_letter_warning_subscription.qnt の EventFilter 仕様は quint test・quint run が見る
+    mbt_excluded_reason: The EventFilter specification of dead_letter_warning_subscription.qnt is checked by quint test and quint run
     rust_tests: []
     pekko_sources:
       - testkit/src/main/scala/org/apache/pekko/testkit/TestEventListener.scala:564-580
@@ -460,16 +460,16 @@ scenarios:
       - actor/src/main/scala/org/apache/pekko/event/EventBus.scala:395-400
       - actor-tests/src/test/scala/org/apache/pekko/event/EventBusSpec.scala:99-155
 
-# 壊した版（FaultMode / bug*）で不変条件が破れる run。シナリオにせず EARS に直接結ぶ。
+# These runs violate invariants in deliberately broken versions (FaultMode / bug*). They link directly to EARS without scenarios.
 negative_control_runs:
   event_stream_subscriptions::bugDeclareWithoutInheritingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-001]
     breaks: [event_stream_subscriptions::inheritedSubscriptionsReachChildren]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_subscriptions::bugStartLoggersKeepsStaleLevelsBreaksTheInvariantTest:
     ears_ids: [EARS-ES-002]
     breaks: [event_stream_subscriptions::loggerHasExactSubscriptions]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_subscriptions::bugPublishFromSubscriberBreaksTheInvariantTest:
     ears_ids: [EARS-ES-003]
     breaks: [event_stream_subscriptions::deliveriesComeFromNoSender]
@@ -497,15 +497,15 @@ negative_control_runs:
   event_stream_init::bugCheckStoreSplitViolatesSingleWinnerTest:
     ears_ids: [EARS-ES-008]
     breaks: [event_stream_init::atMostOneWinner, event_stream_init::atMostOneInitDebug, event_stream_init::onlyWinnerRegisters]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_init::bugReverseSnapshotLosesSubscriberTest:
     ears_ids: [EARS-ES-009]
     breaks: [event_stream_init::noLostRegistration]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_init::bugInstallBeforeBoundaryCheckViolatesNoBoundaryTest:
     ears_ids: [EARS-ES-010]
     breaks: [event_stream_init::noInstallWithoutBoundary]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscribe_order::bugPublishFirstKeepsWatchTest:
     ears_ids: [EARS-ES-011]
     breaks: [event_stream_unsubscribe_order::noWatchWithoutSubscription]
@@ -517,31 +517,31 @@ negative_control_runs:
   event_stream_unsubscriber::bugSystemWithoutUnsubscriberTest:
     ears_ids: [EARS-ES-012]
     breaks: [event_stream_unsubscriber::liveSubscribersAreWatched]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscriber::bugSystemWithoutListenerTest:
     ears_ids: [EARS-ES-012]
     breaks: [event_stream_unsubscriber::liveSubscribersAreWatched]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscriber::bugSystemKeepsStoppedSubscriberTest:
     ears_ids: [EARS-ES-012]
     breaks: [event_stream_unsubscriber::noStoppedSubscriber]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscriber::bugLockToWatchRefusesTheDriverTest:
     ears_ids: [EARS-ES-012]
     breaks: [event_stream_unsubscriber::noRefusedLend]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscriber::bugOwnedOnlyKeepsAStoppedForeignSubscriberTest:
     ears_ids: [EARS-ES-013]
     breaks: [event_stream_unsubscriber::liveSubscribersAreWatched, event_stream_unsubscriber::noStoppedSubscriber]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscriber::bugNoUnregisterRecheckKeepsAStoppedSubscriberTest:
     ears_ids: [EARS-ES-014]
     breaks: [event_stream_unsubscriber::noStoppedSubscriber]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_unsubscriber::bugNoRegisterRecheckLeaksAWatchTest:
     ears_ids: [EARS-ES-014]
     breaks: [event_stream_unsubscriber::noWatchWithoutSubscription]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   actor_event_bus_order::bugSubscriptionOrderBreaksTheOrderTest:
     ears_ids: [EARS-ES-015]
     breaks: [actor_event_bus_order::publishFollowsTheOrder]
@@ -569,59 +569,59 @@ negative_control_runs:
   actor_event_bus_order::bugUnsubscribeAllKeepsWatchBreaksTheInvariantTest:
     ears_ids: [EARS-ES-031]
     breaks: [actor_event_bus_order::unsubscribeUnwatches]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_bus_cleanup::bugDropActorBusLeaksRegistrationTest:
     ears_ids: [EARS-ES-019]
     breaks: [event_bus_cleanup::droppedBusReleasesRegistration]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_bus_cleanup::bugForwarderStrongRefLeaksStreamTest:
     ears_ids: [EARS-ES-019]
     breaks: [event_bus_cleanup::droppedStreamReleasesTable]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugSuppressedCountsBreaksCountTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::countIsUnsuppressedSeen]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugLogsWhileSuspendedBreaksNoLogTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::noLogWhileSuspended]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugSuspendsBeforeLimitBreaksSuspendAtLimitTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::suspendAtLimit]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugResumeNoResetBreaksResumeResetsCountTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::resumeResetsCount]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugResumeAtDeadlineBreaksDeadlineIsStrictTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::deadlineIsStrict]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugResumeOffByOneBreaksNotLoggedIsExactTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::resumeNotLoggedIsExact]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::noResetBreaksResumeTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::resumeResetsCount]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::countsSuppressedBreaksCountTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::countIsUnsuppressedSeen]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::logsWhileSuspendedBreaksNoLogTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::noLogWhileSuspended]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::resumeAtDeadlineBreaksStrictTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::deadlineIsStrict]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::offByOneBreaksNotLoggedTest:
     ears_ids: [EARS-ES-020]
     breaks: [dead_letter_listener::resumeNotLoggedIsExact]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_listener::bugUnlimitedStoppedSubscriberCycleTest:
     ears_ids: [EARS-ES-021]
     breaks: [dead_letter_listener::noLifecycleCycle]
@@ -645,7 +645,7 @@ negative_control_runs:
   event_stream_subscriptions::bugStartWithoutWaitingBreaksTheInvariantTest:
     ears_ids: [EARS-ES-025]
     breaks: [event_stream_subscriptions::onlyAnsweringLoggersStart]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_subscriptions::bugAcceptingAnUnexpectedReplyBreaksTheInvariantTest:
     ears_ids: [EARS-ES-025]
     breaks: [event_stream_subscriptions::onlyAnsweringLoggersStart]
@@ -653,43 +653,43 @@ negative_control_runs:
   event_stream_subscriptions::bugStartWithoutDebugBreaksTheInvariantTest:
     ears_ids: [EARS-ES-026]
     breaks: [event_stream_subscriptions::startedLoggersPublishStartDebug]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_init::bugInitDebugEmittedWhenDisabledViolatesInvariantTest:
     ears_ids: [EARS-ES-027]
     breaks: [event_stream_init::noDebugWhenDisabled]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_init::bugRejectDebugEmittedWhenDisabledViolatesInvariantTest:
     ears_ids: [EARS-ES-027]
     breaks: [event_stream_init::noDebugWhenDisabled]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugDropDirectWarningTest:
     ears_ids: [EARS-ES-024]
     breaks: [dead_letter_warning_subscription::directWarningsMatch]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugStopLeavesSubscribedTest:
     ears_ids: [EARS-ES-024]
     breaks: [dead_letter_warning_subscription::removedOnStop]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugWarningAfterStopTest:
     ears_ids: [EARS-ES-024]
     breaks: [dead_letter_warning_subscription::directWarningsMatch]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugTypedFilterMatchesNoCauseTest:
     ears_ids: [EARS-ES-028]
     breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugTypedFilterMatchesUnrelatedCauseTest:
     ears_ids: [EARS-ES-028]
     breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugNoCauseFilterRejectsCauseTest:
     ears_ids: [EARS-ES-028]
     breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   dead_letter_warning_subscription::bugWarningFilterMatchesErrorTest:
     ears_ids: [EARS-ES-028]
     breaks: [dead_letter_warning_subscription::filterDecisionMatchesSpec]
-    mbt_excluded_reason: 壊れたモード。quint test が破れを見る
+    mbt_excluded_reason: Broken mode. quint test observes the violation
   event_stream_subchannel::bugAcceptNullSubscribeBreaksInvariantTest:
     ears_ids: [EARS-ES-029]
     breaks: [event_stream_subchannel::nullArgumentsAreRejected]
@@ -739,7 +739,7 @@ negative_control_runs:
     breaks: [event_bus_classification::deliveryMatchesPairs]
     mbt_replays: [mbt-replays/event-bus-classification-mutants.json]
 
-# 原典のケース（ledger/nodes.yaml のノード ID とケース名を親にする）。
+# Upstream cases (parented by ledger/nodes.yaml node ID and case name).
 source_cases:
   # EventStreamSpec.scala (18 cases)
   - node: actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala
@@ -954,13 +954,13 @@ source_cases:
     other_domain:
       domain: mailbox_dead_letter_routing
       spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
-      reason: DeadLetterSuppression の SuppressedDeadLetter と DeadLetter の振り分けは mailbox_dead_letter_routing.qnt が持つ（#1878 解消済み）
+      reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/DeadLetterSupressionSpec.scala
     case: "must suppress message from default dead-letters logging (sent to dead: ${Logging.simpleName(system.deadLetters)})"
     other_domain:
       domain: mailbox_dead_letter_routing
       spec: crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt
-      reason: DeadLetterSuppression の SuppressedDeadLetter と DeadLetter の振り分けは mailbox_dead_letter_routing.qnt が持つ（#1878 解消済み）
+      reason: The routing between SuppressedDeadLetter and DeadLetter of DeadLetterSuppression is owned by mailbox_dead_letter_routing.qnt (#1878 resolved)
 
   # TestEventListenerSpec.scala (9 cases)
   - node: testkit/src/test/scala/org/apache/pekko/testkit/TestEventListenerSpec.scala

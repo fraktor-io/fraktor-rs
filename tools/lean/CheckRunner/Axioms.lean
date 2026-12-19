@@ -11,3 +11,5 @@ import CheckRunner
 #print axioms CheckRunner.one_lane
 #print axioms CheckRunner.unknown_asset
 #print axioms CheckRunner.pinned_assets
+#print axioms CheckRunner.valid_control_iff
+#print axioms CheckRunner.missing_control_iff

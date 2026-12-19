@@ -17,7 +17,7 @@
 - 既定の振る舞いは Pekko v2.0.0 の観察できる振る舞いと同一に保つ。設計の選択肢や承認案に、既定の振る舞いを変える案を並べない（作り直し・検査の追加・試験の除外・性能最適化も同様）。
 - 互換性を保ったままの拡張（新しい API・設定・利用者が選んで使う補助）や調整は選択肢に含めてよい。
 - 各選択肢には Pekko 互換への影響を 1 行で記載し、根拠として原典の `file:line` または原典での実行観測を添える。拡張案には「既定の振る舞いが原典と同一であること」「拡張を使わない利用者から見て何も変わらないこと」の根拠を添える。
-- Rust や `no_std` の制約により既定の互換を保てない場合は、制約と代替案を示してオーナーの判断を求める。「環境の違い」として記録できるのは、オーナーが承認した範囲に限る。差異の記録には原典の位置と承認の根拠を添える。[差異の記録方法](../pekko-differences/README.md)
+- Rust や `no_std` の制約により既定の互換を保てない場合は、制約と代替案を示してオーナーの判断を求める。「環境の違い」として記録できるのは、オーナーが承認した範囲に限る。差異の記録には原典の位置と承認の根拠を添える。[差異の記録方法](../pekko-differences/README.ja.md)
   - 出どころ：オーナー（2026-12-06「どんな選択肢をとってもPekko互換の目的を壊したらダメです」「fraktor-rs extends Pekkoならよいです。互換性があってさらなる拡張や調整ならよいです」）
 
 ## 3. 失敗・`null`・例外の型の写し方
@@ -45,6 +45,9 @@
 - 原典の「例外を投げることを確かめる」ケースは JVM 固有として除外せず、`#[should_panic]` または `Err` を検証する試験として移すか、型で起こり得ないこと（`Option`・符号なし型など）の根拠を付けて扱う。
   - 出どころ：オーナー（2026-12-06、2026-12-07 #1646）、`j5ik2o/ai-tools` error-handling guidelines
 
+- `no_std` の実行ホストは typed のメッセージアダプターで起きた panic を捕捉できないため、その panic を `MessageAdaptionFailure` として通知できない。
+  回復可能な変換エラーを監督に委ねるには、アダプターで失敗を表すメッセージを返し、それを受け取った振る舞いで `Err` を返す。
+
 ### 3.4 公開 API 境界の `Option` / `Result`
 
 - 型の境界面（公開 API）に現れる `Option` と `Result` の形は、原典の「`null` になり得る・失敗の返し方」と一致させる。
@@ -55,6 +58,8 @@
 - **無制限な期間（`Duration.Inf`・`MinusInf`・`Undefined`）**：汎用の無限期間代数型は作らず、文脈ごとの型（`Option<Duration>` や `AskDeadline`・`PrettyDurationInput` のような専用 enum）で表す。
 - **名前渡しとリフレクション**：名前渡し引数は遅延評価の `FnOnce() -> A` クロージャに写す。`classOf[...]` やリフレクションによる生成・拡張検索は型付きクロージャ（`Props::new`）や `TypeId` キーに写し、JVM クラス名（`getClass` / `Class.toString`）は `"class "` に `core::any::type_name::<T>()` を続けて整形する。
 - **番兵戻り値とオブジェクト同一性**：見つからないことを表す `-1` は `Option::None` に、`AtomicBoolean` とモニターロックは `core::sync::atomic::AtomicBool` と `spin::Mutex<()>` に、`Throwable` の同一性（`assertSame`）は `Arc<dyn Any + Send + Sync>` 上の `Arc::ptr_eq` に写す。
+- Pekko の監督用の部分関数を移植するときは、どのパターンにも一致しない失敗原因に対して `Directive::Escalate` を返す。
+  Rust の `Decider` はすべての `FailureCause` に対して指示を返す必要がある。
 
 ## 4. Java・Scala 固有ケースの除外基準
 
@@ -81,7 +86,7 @@
 - **ファイル・ディレクトリ名**：Pekko の名前を写す場合でも、Rust のモジュールファイル名・ディレクトリ名は `snake_case` の小文字にする（例：`Logging/` ではなく `logging/`）。
   - 出どころ：オーナー（2026-12-05、`kernel/actor/Logging/` に関する指摘）
 - **1 型 1 ファイル・再エクスポート・`syn-check`**：
-  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
+  - 構造規約の検査は [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)と [syn-check の定義](../../tools/syn-check/README.md) を参照する。
   - 再エクスポートは利用者向けの公開面であり、crate 内部のコード・試験・`tools` は定義元の crate のパスから直接参照する。許可されるのは末端モジュールの直属の親による `mod x; pub use x::X;` のみ（#1045）。
   - `syn-check` に抑制コメントの仕組みは無い（#1044）。`// syn-check: allow(...)` 等の抑制コメントはルール違反となるため、構造を直して対応する。
   - モジュールを再配置する PR では、呼び出し元を新しい定義元へ移す。旧パスだけを残す `pub use` や委譲用の互換シムは置かない。
@@ -118,7 +123,7 @@
 
 ## 8. `docs/pekko-differences/` の運用
 
-基本規則は [docs/pekko-differences/README.md](../pekko-differences/README.md) 冒頭の 4 ルールを正本とする。
+基本規則は [docs/pekko-differences/README.ja.md](../pekko-differences/README.ja.md) 冒頭の 4 ルールを正本とする。
 
 - `docs/pekko-differences/<issue>-<slug>.yaml` に「一時的」のエントリを追加する PR は、同じ PR 内で戻すか、すぐ後に続く issue（番号）で戻す道筋を PR 本文とファイルに明記する。戻す道筋の無い一時的なずれは追加しない。
 - 一時的なずれを戻す作業は bug と同じ扱いとし、新しい移植より優先する。

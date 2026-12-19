@@ -1,7 +1,7 @@
 import HeavyQueueGuard
 /-
 Proofs about `ReceiveTimeoutState`
-(`crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs`, #1704),
+(`crates/fraktor-actor-kernel-domain/src/receive_timeout/state.rs`, #1704),
 against the Spec translated from `crates/fraktor-actor/specs/receive_timeout.qnt`:
 
 | `receive_timeout.qnt`           | theorem                                          |
@@ -40,9 +40,9 @@ import ReceiveTimeout.Spec
 namespace ReceiveTimeout.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
-open receive_timeout.receive_timeout_setting
-open receive_timeout.receive_timeout_task
-open receive_timeout.receive_timeout_state
+open receive_timeout.setting
+open receive_timeout.task
+open receive_timeout.state
 
 /-! ## Abstraction maps from extracted Rust types to `ReceiveTimeout.Spec` -/
 

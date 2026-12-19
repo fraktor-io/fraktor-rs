@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The typed group router (#134), modeling Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/internal/routing/GroupRouterImpl.scala:62-138`
 //   (`InitialGroupRouterImpl` subscribes to the receptionist, stashes up to

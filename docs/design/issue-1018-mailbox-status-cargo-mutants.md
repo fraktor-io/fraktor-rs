@@ -36,7 +36,7 @@ PR 差分の自動実行と定時の全体計測を検討するため、`Mailbox
 | 79行の `suspend_count()` が定数0、定数1、剰余、積を返す | 4 | 状態語 `8` の中断回数は1で、定数0・剰余・積への変更はそれぞれ0、0、64を返す。状態語 `0` では定数1が差を生む。 |
 | 30行と112行のビット OR を XOR に置き換える | 2 | 30行の `SCHEDULED` と `HAS_SYSTEM_MESSAGES` はそれぞれ2と4。112行の `CLOSED` と `SCHEDULED` は1と2。どちらの組も立っているビットが重ならず、OR と XOR が同じマスクになる。 |
 
-通常試験は状態語から予約済みビットと中断回数を直接読み取ってモデルと照合する。Quint の再生はスナップショットを取るときに `is_scheduled()` と `suspend_count()` を呼ぶ。その2つのメソッドを変えた5件では、`mailbox_scheduling_mbt` と `mailbox_scheduling_mbt_rejects_each_mutant` が失敗した。`executor_value` にも `suspend_count()` の値を検査する試験がある。今回選んだのは `kernel::dispatch::mailbox` に一致する試験だ。 [通常試験](../../crates/fraktor-actor/src/kernel/dispatch/mailbox_status_test.rs#L136-L175) · [Quint の再生](../../crates/fraktor-actor/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs#L280-L297) · [executor の試験](https://github.com/fraktor-io/fraktor-rs/blob/c2a952b2c5a26e217b8d8112459a0a5a9c61ca78/crates/fraktor-actor/src/kernel/executor/executor_value_test.rs#L4860-L4886)
+通常試験は状態語から予約済みビットと中断回数を直接読み取ってモデルと照合する。Quint の再生はスナップショットを取るときに `is_scheduled()` と `suspend_count()` を呼ぶ。その2つのメソッドを変えた5件では、`mailbox_scheduling_mbt` と `mailbox_scheduling_mbt_rejects_each_mutant` が失敗した。`executor_value` にも `suspend_count()` の値を検査する試験がある。今回選んだのは `kernel::dispatch::mailbox` に一致する試験だ。 [通常試験](../../crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/status_test.rs) · [Quint の再生](../../crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs) · [executor の試験](https://github.com/fraktor-io/fraktor-rs/blob/c2a952b2c5a26e217b8d8112459a0a5a9c61ca78/crates/fraktor-actor/src/kernel/executor/executor_value_test.rs#L4860-L4886)
 
 再生付きの `missed` は、等価なマスクの変更2件だった。両設定の `missed` は全件を差分とログで確認し、判定できなかった `missed` は0件だった。
 
@@ -97,7 +97,7 @@ mailbox_status::tests::random_long_sequences_match_the_spec
 
 ## 手で選んだ3つの退行に近い自動変異
 
-`mailbox_scheduling_mbt_rejects_each_mutant` は、3種類の壊れた Quint モデルからトレースを作る。Rust で再生し、各モデルが変えた状態項目に最初の差が出ることを確かめる。 [負の対照の実装](../../crates/fraktor-actor/src/kernel/dispatch/mailbox_scheduling_mbt_test.rs#L409-L450)
+`mailbox_scheduling_mbt_rejects_each_mutant` は、3種類の壊れた Quint モデルからトレースを作る。Rust で再生し、各モデルが変えた状態項目に最初の差が出ることを確かめる。 [負の対照の実装](../../crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/scheduling_mbt_test.rs)
 
 | 手で選んだ退行 | 試験が見る差 | 自動変異で変わる挙動 |
 |---|---|---|

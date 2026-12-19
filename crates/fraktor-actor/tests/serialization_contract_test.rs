@@ -22,9 +22,10 @@ use fraktor_actor_kernel::kernel::{
   bytes::{byte_string::ByteString, ByteBuffer},
   message::Message,
   serialization::{
+    setup::{SerializationSetup, SerializerDetails},
     DeserializeContext, NullSerializer, SerializableType, SerializableTypes, SerializationError,
-    SerializationErrorKind, SerializationExtension, SerializationSettings, SerializationSetup, Serializer,
-    SerializerDetails, SerializerId, SerializerWithStringManifest, Serializers,
+    SerializationErrorKind, SerializationExtension, SerializationSettings, Serializer, SerializerId,
+    SerializerWithStringManifest, Serializers,
   },
 };
 
@@ -53,7 +54,7 @@ impl Serializer for TaggedSerializer {
     Ok(vec![*message.downcast_ref::<u8>().unwrap()])
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     bytes: &[u8],
     manifest: Option<&SerializableType>,
@@ -73,7 +74,7 @@ impl SerializerWithStringManifest for TaggedSerializer {
     format!("tag:{}", message.downcast_ref::<u8>().unwrap())
   }
 
-  fn from_binary_with_manifest(
+  fn deserialize_binary_with_manifest(
     &self,
     bytes: &[u8],
     manifest: &str,

@@ -7,6 +7,7 @@ quint:
   step_action: step
   model_internal:
   - init
+  - initDropped
   - step
   - idle
 pekko:
@@ -42,34 +43,66 @@ scenarios:
     - sinkUpstreamFinish
     - sinkUpstreamFails
     - readerSeeMarker
-    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
-    rust_tests: []
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input.json
+    - mbt-replays/stream-io-stream-converters-public-input.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::read_bytes_correctly_if_requested_by_input_stream_not_in_chunk_size
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::block_read_until_get_requested_number_of_bytes_from_upstream
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::successfully_read_several_chunks_at_once
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::work_when_read_chunks_bigger_than_stream_chunks
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::return_io_exception_when_stream_is_failed
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::a_read_of_length_0_should_not_request_bytes_from_upstream
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_exception_when_call_read_with_wrong_parameters
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:70-111
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:158-226
   SCN-SSC-002:
     quint_runs:
     - inputStreamAbruptStopWakesReaderTest
+    - inputStreamDroppedBeforeStartTest
+    - inputStreamReadThroughFailureTest
     - inputStreamCloseCompletesStageTest
+    - inputStreamCloseDropsDetachedChunkTest
     quint_invariants:
     - stoppedStageWakesReader
+    - blockingTimeoutAfterCopy
+    - ackOnlyAfterChunkConsumed
     quint_actions:
     - sinkAbruptStop
+    - readerInitFailed
+    - sinkUpstreamFails
+    - readerReadThroughFailure
+    - readerAfterFailure
     - readerInit
     - readerSeeMarker
     - sinkOnPush
     - readerClose
-    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
-    rust_tests: []
+    - readerTakeChunk
+    - readerPartialRead
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input.json
+    - mbt-replays/stream-io-stream-converters-public-input.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_replays_reader_runs
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_replays_reader_runs
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_error_when_reactive_stream_is_closed
+    - crates/fraktor-stream/tests/input_stream_sink_spec.rs::throw_from_inputstream_read_if_terminated_abruptly
+    - crates/fraktor-stream/tests/input_stream_read_timeout_test.rs::a_failure_after_copying_data_leaves_the_next_read_waiting_for_data
+    - crates/fraktor-stream/tests/input_stream_read_timeout_test.rs::partial_read_defers_the_original_error_once
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:109-111
-    - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-206
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:201-207
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/InputStreamSinkStage.scala:240-251
   SCN-SSC-003:
     quint_runs:
     - outputStreamWritesAndClosesTest
     - outputStreamStopReleasesBlockedWriterTest
     quint_invariants:
     - permitsConserved
+    - writerBlockedOnlyWithoutPermits
     - stoppedStageReleasesWriter
     quint_actions:
     - writerWrite
@@ -77,7 +110,7 @@ scenarios:
     - stageEmitSend
     - writerClose
     - outStageStops
-    mbt_excluded_reason: pending-issue:#702 the adapter stages lack a production path for this replay.
+    mbt_excluded_reason: pending-issue:#1209 the asInputStream and asOutputStream stages lack a production path for this replay (#702).
     rust_tests: []
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/OutputStreamSourceStage.scala:53-121
@@ -129,8 +162,12 @@ negative_control_runs:
     - EARS-SSC-002
     breaks:
     - ackOnlyAfterChunkConsumed
-    mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
-      CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input-negative.json
+    - mbt-replays/stream-io-stream-converters-public-input-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
   bugAbruptStopWithoutMarkerTest:
     ears_ids:
     - EARS-SSC-003
@@ -153,6 +190,34 @@ negative_control_runs:
     - stoppedStageReleasesWriter
     mbt_excluded_reason: 壊れたモード。段 10A では quint test の負の run（CI の quint (specs)）で不変条件破綻を検証する。Apalache の mutantStep は手元の実測だけで
       CI では流れない（設計書 §7）。段 10B 以降（#1900）で Rust 負の対照へ接続する
+  bugCloseAcksDetachedChunkTest:
+    ears_ids:
+    - EARS-SSC-002
+    breaks:
+    - ackOnlyAfterChunkConsumed
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input-negative.json
+    - mbt-replays/stream-io-stream-converters-public-input-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
+  bugFinishChunkWithoutAckTest:
+    ears_ids:
+    - EARS-SSC-002
+    breaks:
+    - ackOnlyAfterChunkConsumed
+    mbt_replays:
+    - mbt-replays/stream-io-stream-converters-input-negative.json
+    - mbt-replays/stream-io-stream-converters-public-input-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/io_stream_converters_input_mbt_test.rs::input_stream_adapter_rejects_premature_and_missing_acknowledgements
+    - crates/fraktor-stream/tests/input_stream_public_mbt_test.rs::public_input_stream_rejects_ack_mutants
+  bugEmitStrandsBlockedWriterTest:
+    ears_ids:
+    - EARS-SSC-005
+    breaks:
+    - writerBlockedOnlyWithoutPermits
+    mbt_excluded_reason: pending-issue:#1209 bugEmitStrandsBlockedWriterTest is a broken mode checked by quint test until the asOutputStream stage exists to replay it (#702).
   bugCloseStreamTwiceTest:
     ears_ids:
     - EARS-SSC-007
@@ -176,122 +241,82 @@ source_cases:
   case: read bytes from InputStream
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: read bytes correctly if requested by InputStream not in chunk size
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: returns less than was expected when the data source has provided some but not enough data
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: block read until get requested number of bytes from upstream
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: ignore an empty ByteString
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: fill up buffer by default
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: throw error when reactive stream is closed
   scenarios:
   - SCN-SSC-002
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: return all data when upstream is completed
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: work when read chunks smaller than stream chunks
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: throw exception when call read with wrong parameters
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: successfully read several chunks at once
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: work when read chunks bigger than stream chunks
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: return -1 when read after stream is completed
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: return IOException when stream is failed
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: work when more bytes pulled from InputStream than available
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: read next byte as an int from InputStream
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: fail to materialize with zero sized input buffer
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: throw from inputstream read if terminated abruptly
   scenarios:
   - SCN-SSC-002
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: propagate error to InputStream
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSinkSpec.scala
   case: a read of length 0 should not request bytes from upstream
   scenarios:
   - SCN-SSC-001
-  gaps:
-  - GAP-SSC-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/io/InputStreamSourceSpec.scala
   case: read bytes from InputStream
   scenarios:
@@ -429,6 +454,5 @@ gaps:
   note: emit as soon as read は読み込みを試験のスレッドの latch で止めるので、段を blocking-io の dispatcher の自分のスレッドで動かす必要がある（#256）
 - id: GAP-SSC-003
   kind: cross-issue-dependency
-  issue: '#75'
-  note: asInputStream（InputStreamSinkStage）と asOutputStream（OutputStreamSourceStage）は getAsyncCallback（stream-port-plan.md
-    §2.4、async_callback_map.qnt）で読み手・書き手のスレッドから段へ知らせる。kernel に AsyncCallback が入る段 6（#1893）の後で段と Spec を移植する
+  issue: '#1209'
+  note: asInputStream は移植済み。asOutputStream（OutputStreamSourceStage）の段と Spec は後続の変更で移植する。

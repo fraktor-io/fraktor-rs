@@ -36,7 +36,7 @@ bash tools/pekko-source/prepare_pekko_source.sh
 
 ## Lean の検証対象を変更する場合
 
-抽出結果の再生成には Lean 4、Charon、Aeneas が必要です。`tools/lean/scripts/build.sh` を使い、`heavy-queue` の Lean 用スロット内で実行します。手順はリポジトリの `docs/guides/lean-aeneas.ja.md` を参照してください。
+Charon と Aeneas による抽出には `tools/lean/scripts/build.sh` を使います。スクリプトがマシン全体でロックを取り、抽出を 1 件ずつ実行します。証明のビルドと公理の監査は CI の Lean Verify が実行します。詳しくは [Lean ガイド](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/guides/lean-aeneas.ja.md)を参照してください。
 
 ## 関連ガイド
 

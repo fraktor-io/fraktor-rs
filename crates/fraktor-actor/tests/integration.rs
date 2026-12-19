@@ -139,6 +139,7 @@ mod dispatcher_pool_test;
 mod dispatcher_shutdown_spec;
 mod dispatcher_shutdown_timeout_test;
 mod dispatchers_spec;
+mod dns_settings_property_test;
 mod dns_settings_spec;
 mod domain_name_spec;
 mod double_linked_list_model_test;
@@ -284,6 +285,7 @@ mod serialization_setup_spec;
 mod serialize_spec;
 #[cfg(unix)]
 mod settings_user_name_redaction_test;
+mod single_consumer_mailbox_spec;
 mod smallest_mailbox_contract_test;
 mod smallest_mailbox_spec;
 mod stable_priority_dispatcher_spec;

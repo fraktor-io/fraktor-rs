@@ -17,13 +17,13 @@
 //! Where a handle sends its messages.
 
 use crate::kernel::actor::actor_ref::ActorRef;
-use crate::kernel::dispatch::{Mailbox, SystemMessage};
+use crate::kernel::dispatch::{mailbox::Mailbox, SystemMessage};
 use crate::kernel::executor::ActorCell;
 use crate::kernel::executor::BoundaryGate;
 use crate::kernel::executor::ShardBoundary;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::message::Envelope;
-use crate::kernel::routing::RoutedEndpoint;
+use crate::kernel::routing::routed_endpoint::RoutedEndpoint;
 use crate::kernel::sync::{Arc, Weak};
 
 /// System-message handler attached to a boundary-backed handle (function

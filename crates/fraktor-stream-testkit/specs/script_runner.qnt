@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // ScriptedTest.scala:44-131,149-228. The phase script consumes two inputs
 // before one output. The runner script maps each input and has one extra request.
 module script_runner {

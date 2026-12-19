@@ -26,7 +26,7 @@ use super::{downstream_boundary_event::DownstreamBoundaryEvent, upstream_boundar
 use crate::kernel::{
   error::{AbruptTerminationError, StreamError},
   shape::OutletId,
-  stage::{AsyncCallback, OutHandler, StageContext, StageLogic},
+  stage::{callback::AsyncCallback, OutHandler, StageContext, StageLogic},
   sync::{Arc, LockCell},
 };
 

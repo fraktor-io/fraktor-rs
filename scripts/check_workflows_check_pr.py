@@ -81,6 +81,7 @@ def check_pr_run(check_pr: Path, *args: str, scope: str = "", jobs: str = "") ->
         scripts = repo / "scripts"
         scripts.mkdir(parents=True)
         shutil.copy(check_pr, scripts / "check_pr.sh")
+        shutil.copy(ROOT / "scripts" / "syn_check.sh", scripts / "syn_check.sh")
         stubs = {
             **{name: RECORD if name.endswith(".py") else RECORD_SHELL for name in STUBBED_SCRIPTS},
             "scripts/select_rust_scope.py": SCOPE,

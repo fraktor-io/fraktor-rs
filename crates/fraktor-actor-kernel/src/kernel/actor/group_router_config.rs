@@ -21,13 +21,13 @@ use alloc::vec::Vec;
 
 use crate::kernel::actor::deploy::GroupKind;
 use crate::kernel::dispatch::DEFAULT_DISPATCHER_ID;
-use crate::kernel::routing::ConsistentHashMapping;
+use crate::kernel::routing::consistent_hashing::ConsistentHashMapping;
 
 /// Configuration for a group router that routes to pre-existing external actors
 /// addressed by path.
 ///
 /// Mirrors `org.apache.pekko.routing.Group`: routees are resolved via
-/// [`ActorSelection`](crate::kernel::actor::ActorSelection) and are not watched
+/// [`ActorSelection`](crate::kernel::actor::actor_selection::ActorSelection) and are not watched
 /// by the router head.
 #[derive(Clone, Debug)]
 pub struct GroupRouterConfig {

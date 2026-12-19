@@ -14,7 +14,13 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! The queue of normal messages that a mailbox reads.
+//! The queue of normal messages that a mailbox reads, and the bounded queues
+//! that implement it.
+
+mod bounded;
+mod bounded_control_aware;
+mod bounded_priority;
+mod single_consumer;
 
 use alloc::vec::Vec;
 use core::time::Duration;
@@ -22,6 +28,11 @@ use core::time::Duration;
 use crate::kernel::dispatch::ClassifiedEnvelope;
 use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::message::Envelope;
+
+pub use bounded::BoundedQueue;
+pub use bounded_control_aware::BoundedControlAwareQueue;
+pub use bounded_priority::BoundedPriorityQueue;
+pub(crate) use single_consumer::SingleConsumerQueue;
 
 #[cfg(test)]
 #[path = "message_queue_test.rs"]

@@ -1,6 +1,10 @@
-# Lean による形式検証の試行（#1148）
+# Lean による形式検証の試行
 
 [English](./lean-pilot.md) | 日本語
+
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。ただし platform のジョブ（Windows、`id-allocator`、link check の macOS の行）は 03:17 UTC の run でだけ流れる。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
 
 Rust の純粋な計算から Lean 4 の定義を生成し、性質を証明できるかを試した。手間と得られた保証を測り、Lean による検証の対象を選ぶ材料にした。並行と actor の寿命は Quint と MBT で検証する。
 
@@ -18,11 +22,11 @@ Rust の純粋な計算から Lean 4 の定義を生成し、性質を証明で�
 
 | # | 関数 | 不変条件の候補 | 過去の bug と issue | 既存の試験（proptest は使っていない。乱数の性質の試験は自前の SplitMix64 で書く） | 道具で扱える見込み |
 |---|---|---|---|---|---|
-| 1 | `Bits::ceiling_power_of_two`、`power_of_two_exponent` | `1 ≤ v ≤ 2^30` なら結果は2の冪で `v ≤ r < 2v`。`power_of_two_exponent` はどの入力でも桁あふれで panic しない | 移植は #177。容量が0以下の扱いは #205 の後に決めた | `bits_test.rs` の試験4件。うち `bits_follow_their_definitions` は、境界値11件と、固定 seed の SplitMix64 で作った20,000件の入力を元の定義と比べる性質の試験。スケッチ全体の MBT（`frequency_sketch_mbt_test.rs`） | **実測で通った。** 使う演算（`wrapping_sub`、`leading_zeros`、`wrapping_shl`、`as`）は全部 Aeneas の標準の模型にある |
-| 2 | `round_up`、`wheel_deadline_for_ticks`、`fixed_rate_next_deadline` | 関数ごとに分ける。`round_up`：`delay` か `tick` が0なら `delay` をそのまま返す。それ以外では結果は `tick` の倍数で `delay ≤ r < delay + tick`、あふれたら `Duration::MAX`。`wheel_deadline_for_ticks`：`ticks` か `tick` が0なら `at`、それ以外は起点からの tick の境界、あふれたら `None`。`fixed_rate_next_deadline`：`delay < tick` なら `now` に正の遅延を足した期限（tick の倍数とは限らない）。`delay ≥ tick` では、残りの遅延（`delay - drift` を 1ns 以上に切り上げた値）が1 tick 以上なら tick の境界、1 tick 未満なら `now`。どちらでも、計算か期限があふれたら `None` | #777（受信タイムアウトと FSM タイマーの期限を tick に揃える。#526、#587、#588） | `round_up_test.rs` の試験4件（固定の入力の表。乱数の試験はない）。tick を扱う MBT は `fsm_timing.qnt` と `executor_timer_deadline.qnt` にあるが、`round_up` の式を直接表すかは確かめていない（仕様の中の `tick` の grep での判断） | 抽出は通った。`Duration` の型と `MAX`・`new`・`is_zero`・`as_nanos`、`u128::saturating_mul`、`u64::try_from(u128)` の7件が `axiom` で残る |
-| 3 | `TokenBucket::offer` | どの入力でも `0 ≤ available_tokens ≤ capacity`（原典と違えて `saturating_add` にした箇所が守るもの） | 移植は #188 | `token_bucket.qnt` と `token_bucket_mbt_test.rs`、`token_bucket_value_test.rs`。後者の `the_state_stays_within_the_invariants_for_random_offers` は、64 の seed で乱数の `offer` を流して不変条件を確かめる性質の試験 | `&mut self` と時計の trait `Clock` を抽出できた。`Duration` と `Duration::as_nanos` が `axiom` として残った |
-| 4 | `CounterMatrix::locate`、`new` の mask の計算 | `column < row_width`、`slot + bits ≤ 64` | #177（深さ0で行を作らない直し 76d8d22） | `fast_frequency_sketch_test.rs` と上の MBT | 未試行。`Vec` を持つ構造体なので、`locate` だけを起点にする必要がある |
-| 5 | `WheelState` の添字の式（`(future_tick as usize) & wheel_mask`） | `wheel_size` が2の冪なら添字は `wheel_size` 未満。tick の wrapping の算術 | #610、#777、#938 | `wheel_state_test.rs` | 未試行。構造体が `Arc<TaskHolder>` と `VecDeque` を持つので、式を純粋な関数として切り出さない限り抽出は重い |
+| 1 | `Bits::ceiling_power_of_two`、`power_of_two_exponent` | `1 ≤ v ≤ 2^30` なら結果は2の冪で `v ≤ r < 2v`。`power_of_two_exponent` はどの入力でも桁あふれで panic しない | 移植は legacy-177。容量が0以下の扱いは legacy-205 の後に決めた | `bits_test.rs` の試験4件。うち `bits_follow_their_definitions` は、境界値11件と、固定 seed の SplitMix64 で作った20,000件の入力を元の定義と比べる性質の試験。スケッチ全体の MBT（`frequency_sketch_mbt_test.rs`） | **実測で通った。** 使う演算（`wrapping_sub`、`leading_zeros`、`wrapping_shl`、`as`）は全部 Aeneas の標準の模型にある |
+| 2 | `round_up`、`wheel_deadline_for_ticks`、`fixed_rate_next_deadline` | 関数ごとに分ける。`round_up`：`delay` か `tick` が0なら `delay` をそのまま返す。それ以外では結果は `tick` の倍数で `delay ≤ r < delay + tick`、あふれたら `Duration::MAX`。`wheel_deadline_for_ticks`：`ticks` か `tick` が0なら `at`、それ以外は起点からの tick の境界、あふれたら `None`。`fixed_rate_next_deadline`：`delay < tick` なら `now` に正の遅延を足した期限（tick の倍数とは限らない）。`delay ≥ tick` では、残りの遅延（`delay - drift` を 1ns 以上に切り上げた値）が1 tick 以上なら tick の境界、1 tick 未満なら `now`。どちらでも、計算か期限があふれたら `None` | legacy-777（受信タイムアウトと FSM タイマーの期限を tick に揃える。legacy-526、legacy-587、legacy-588） | `round_up_test.rs` の試験4件（固定の入力の表。乱数の試験はない）。tick を扱う MBT は `fsm_timing.qnt` と `executor_timer_deadline.qnt` にあるが、`round_up` の式を直接表すかは確かめていない（仕様の中の `tick` の grep での判断） | 抽出は通った。`Duration` の型と `MAX`・`new`・`is_zero`・`as_nanos`、`u128::saturating_mul`、`u64::try_from(u128)` の7件が `axiom` で残る |
+| 3 | `TokenBucket::offer` | どの入力でも `0 ≤ available_tokens ≤ capacity`（原典と違えて `saturating_add` にした箇所が守るもの） | 移植は legacy-188 | `token_bucket.qnt` と `token_bucket_mbt_test.rs`、`token_bucket_value_test.rs`。後者の `the_state_stays_within_the_invariants_for_random_offers` は、64 の seed で乱数の `offer` を流して不変条件を確かめる性質の試験 | `&mut self` と時計の trait `Clock` を抽出できた。`Duration` と `Duration::as_nanos` が `axiom` として残った |
+| 4 | `CounterMatrix::locate`、`new` の mask の計算 | `column < row_width`、`slot + bits ≤ 64` | legacy-177（深さ0で行を作らない直し 76d8d22） | `fast_frequency_sketch_test.rs` と上の MBT | 未試行。`Vec` を持つ構造体なので、`locate` だけを起点にする必要がある |
+| 5 | `WheelState` の添字の式（`(future_tick as usize) & wheel_mask`） | `wheel_size` が2の冪なら添字は `wheel_size` 未満。tick の wrapping の算術 | legacy-610、legacy-777、legacy-938 | `wheel_state_test.rs` | 未試行。構造体が `Arc<TaskHolder>` と `VecDeque` を持つので、式を純粋な関数として切り出さない限り抽出は重い |
 
 外したもの：`IdAllocator` は critical section を使い、外部の状態を持つ。`pattern::retry` は非同期で、算術を持たない。
 
@@ -189,9 +193,9 @@ Charon と Aeneas を使わず、Lean で関数のモデルを手で書き、性
 
 対応試験は、`RoundUpModel.lean` の自然数モデルと Rust の `round_up` が、試験に使った入力で同じ結果を返すことを確かめる。Aeneas の証明を Rust に適用するには、`CoreTime.lean` の `Duration` 模型が Rust の標準ライブラリの振る舞いと一致するという前提を別途確かめる必要がある。
 
-## 本番の CI（#1198）
+## 本番の CI
 
-Lean Verify は PR、マージキュー、main への push で、変更されたファイルをもとに `tools/lean/targets.json` から検証対象を選ぶ。手動実行と週次実行（月曜 03:00 JST）では全対象を検証する。PR とマージキューでは、main の必須チェック `Lean Verify Gate` が結果を判定する。 [.github/workflows/lean-verify.yml](../../.github/workflows/lean-verify.yml)
+Lean Verify は PR で、変更されたファイルをもとに `tools/lean/targets/<Name>.json`（対象ごとに 1 ファイル）から検証対象を選ぶ。手動実行と `main` の 1 時間ごとの schedule では全対象を検証する。PR では、main の必須チェック `Lean Verify Gate` が結果を判定する。 [.github/workflows/lean-verify.yml](../../.github/workflows/lean-verify.yml)
 
 Charon と Aeneas で再生成した Lean に対して証明を検査する。コミット済みの生成物との差分は警告として報告する。`RoundUp` または `RoundUpModel` が対象に含まれるときは、手書きのモデルと Rust の対応も確かめる。
 
@@ -216,7 +220,7 @@ CI はアーカイブを展開する前に、対象アーキテクチャの2フ�
 
 Spark のイメージにバイナリと依存パッケージがそろい、Aeneas のタグと Lean のツールチェーンが設定と一致するときは、その環境を再利用する。タグやツールチェーンが変わると、対応するイメージが用意されるまでアーカイブで検証する。
 
-ローカルで検証するときは、実行するマシン向けの Aeneas を `tools/lean/.aeneas` に用意する。Charon、Aeneas、Lake は `tools/lean/scripts/build.sh` を通して実行する。リポジトリのルートで `bash tools/lean/scripts/build.sh lake build` を実行すると証明をビルドできる。 [Lean のローカル実行時の計算資源保護](../guides/lean-aeneas.md#6-ローカル実行時の計算資源保護)
+ローカルで検証するときは、実行するマシン向けの Aeneas を `tools/lean/.aeneas` に用意する。Charon、Aeneas、Lake は `tools/lean/scripts/build.sh` を通して実行する。リポジトリのルートで `bash tools/lean/scripts/build.sh lake build` を実行すると証明をビルドできる。 [Lean のローカル実行時の計算資源保護](../guides/lean-aeneas.ja.md#6-ローカル実行時の計算資源保護)
 
 ## `TokenBucket::offer` の試行
 
@@ -224,7 +228,7 @@ Spark のイメージにバイナリと依存パッケージがそろい、Aenea
 
 ### Aeneas が扱えたもの
 
-- **`&mut self`**：Aeneas は `offer` を、元の `self` を受け取り、戻り値と更新後の `self` の組を返す純粋な関数に訳した（`offer : Clock C → TokenBucket C → I64 → Result (Result I64 TokenBucketError × TokenBucket C)`）。手で書き足したものはない。
+- **`&mut self`**：Aeneas は `offer` を、元の `self` を受け取り、戻り値と更新後の `self` の組を返す純粋な関数に訳した（`offer : Clock C → TokenBucket C → I64 → Result (I64 × TokenBucket C)`）。手で書き足したものはない。#50 以降、負のコストの `assert!` は `massert (cost >= 0#i64)` に訳される。
 - **時計の trait `Clock`（`Send + Sync` を親に持つ）**：`monotonic` を持つ構造体 `Clock C` になり、`offer` の引数として明示的に渡される。`Send` と `Sync` は消えた。`C` は型の引数になった。証明は、時計の実装を問わず、任意の `Clock C` について成り立つ。
 - **外部の模型**：`axiom` は `Duration` と `Duration::as_nanos` の2件だけだった。`round_up` の模型を `CoreTime.lean` に切り出し、両方で使う。新しく書いた模型はない。
 
@@ -234,7 +238,7 @@ Spark のイメージにバイナリと依存パッケージがそろい、Aenea
 
 | 定理 | 示すこと | `token_bucket.qnt` の対応 |
 |---|---|---|
-| `offer_negative` | `cost < 0` なら、状態を変えずに `NegativeCost` を返す | （仕様の外。Rust の単体試験の範囲） |
+| `offer_negative` | `cost < 0` なら、時計を読む前に `assertionFailure` で失敗する（Rust の panic、#50） | （仕様の外。Rust の単体試験の範囲） |
 | `offer_keeps_state` | `0 < period`、`0 ≤ available ≤ capacity`、`0 ≤ cost` のとき、時計がどんな値を返しても（時刻の差が `i64` で一回りしても）、`offer` は panic せず、後でも `0 ≤ available ≤ capacity` が成り立つ。`capacity` と `period` は変わらない | `availableWithinCapacity` |
 | `offer_step` | 一回りがないとき（呼び出し側が `last_update` より前に offer しない、経過時間・`2 * period`・`cost * period`・`now + cost * period` が `i64` に収まる）、`offer` は `offerWith("none", cost)` の遷移そのものになる。経過時間を `e`、到着後の数を `A = min(available + e / period, capacity)` とすると、`cost ≤ A` なら delay 0・`available = A - cost`・`last_update = last_update + (e / period) * period`。そうでなければ delay `(cost - A) * period - e % period`・`available = 0`・`last_update = last_update + (e / period + cost - A) * period` | `offerWith("none", cost)` |
 | `offer_qnt_invariants` | `offer_step` から、`lastRemaining = cost - A` として4つの不変条件を導く | `availableWithinCapacity`、`lastUpdateOnGrid`、`delayNonNegative`、`delayIsEarliest` |
@@ -263,8 +267,8 @@ Lean は、1回の offer の算術を全入力で押さえる。MBT は、呼び
 | 新しく書いた模型 | なし（`CoreTime.lean` 37 行を `round_up` と共有） |
 | 証明 | 359 行。補題5つ（`saturating_add` の値、範囲の中の `bmod`、商の範囲、offer の後半の2つ）と定理4つ |
 | 手間 | 最初の版は手元の `lake env lean` で15回ほど直して約6分、レビューの指摘を受けた書き直しは約2分で通した（エージェントの作業時間） |
-| CI の時間 | `Bits`・`round_up`・`TokenBucket` を合わせて2分23秒（run [47494996540](https://github.com/fraktor-io/fraktor-rs/actions/runs/47494996540)、cache が当たった run）。cache の無い初回は5分40秒だった（#1199 の run [47490560066](https://github.com/fraktor-io/fraktor-rs/actions/runs/47490560066)） |
+| CI の時間 | `Bits`・`round_up`・`TokenBucket` を合わせて2分23秒（run [47494996540](https://github.com/fraktor-io/fraktor-rs/actions/runs/47494996540)、cache が当たった run）。cache の無い初回は5分40秒だった（legacy-1199 の run [47490560066](https://github.com/fraktor-io/fraktor-rs/actions/runs/47490560066)） |
 
 Aeneas の `saturating_add` には値の補題がなかったので、`sat_add_val` を書いた。
 
-Refs #1148
+Refs legacy-1148

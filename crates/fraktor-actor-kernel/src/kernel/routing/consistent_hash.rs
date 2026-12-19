@@ -25,7 +25,8 @@ use core::fmt::Display;
 
 use fraktor_actor_kernel_domain::routing::ConsistentHashRing;
 
-use crate::kernel::routing::{ConsistentHashKey, MurmurHash};
+use crate::kernel::routing::consistent_hashing::ConsistentHashKey;
+use crate::kernel::routing::MurmurHash;
 
 /// Consistent-hashing node ring with virtual nodes and order-independent
 /// collision resolution.

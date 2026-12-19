@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/claude_review_model.qnt",
+  "main": "claude_review_model",
+  "invariant": "safe",
+  "max_steps": 7,
+  "timeout_sec": 60,
+  "full_max_steps": 14,
+  "full_timeout_sec": 120
+}

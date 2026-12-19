@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Clean-room model of typed `ActorContext::delegate` and `ActorRefResolver`
 // (#264, mirroring Apache Pekko v2.0.0 `ActorContextDelegateSpec` and
 // `ActorRefResolverSpec`).

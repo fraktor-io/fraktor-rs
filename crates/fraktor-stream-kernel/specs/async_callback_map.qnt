@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of AsyncCallback and MapAsync / MapAsyncUnordered /
 // MapAsyncPartitioned / FoldAsync / ScanAsync / Sink.foreachAsync
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
@@ -8,6 +9,8 @@
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Ops.scala:468-756,1321-1635
 //   - stream/src/main/scala/org/apache/pekko/stream/MapAsyncPartitioned.scala:72-315
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Sink.scala:352-375
+//
+// AsyncCallbackPhase maps PreStart, Running and Stopped to cbPhase 0, 1 and 2.
 module async_callback_map {
   pure val MAX_PARALLELISM = 2
   pure val MAX_PRESTART = 2

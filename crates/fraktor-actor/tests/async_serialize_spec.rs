@@ -30,8 +30,9 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{
-    AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest, Serialization, SerializationError,
-    SerializationErrorKind, SerializationExtension, SerializationSettings, SerializationSetup, SerializerId,
+    setup::SerializationSetup, AsyncDelegatingSerializer, AsyncSerializer, AsyncSerializerWithStringManifest,
+    Serialization, SerializationError, SerializationErrorKind, SerializationExtension, SerializationSettings,
+    SerializerId,
   },
 };
 use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, test_kit_extension::TestKitSettings};
@@ -64,7 +65,7 @@ impl AsyncSerializer for TestAsyncSerializer {
     Box::pin(ready(bytes))
   }
 
-  fn from_binary_async(
+  fn deserialize_binary_async(
     &self,
     bytes: Vec<u8>,
     manifest: String,
@@ -164,7 +165,7 @@ fn find_async_serializers() {
   let manifest = serializer.as_string_manifest().expect("a string-manifest serializer").manifest(&o1);
   let async_serializer = serializer.as_async().expect("an async serializer");
   let binary = future_value(async_serializer.to_binary_async(&o1), patience).unwrap();
-  let back = future_value(async_serializer.from_binary_async(binary, manifest), patience).unwrap();
+  let back = future_value(async_serializer.deserialize_binary_async(binary, manifest), patience).unwrap();
   assert_eq!(back.downcast_ref::<Message1>(), o1.downcast_ref::<Message1>());
 }
 
@@ -241,7 +242,7 @@ fn async_and_sync_operations_round_trip_every_payload() {
       let async_serializer = serializer.as_async().expect("an async serializer");
       let binary = future_value(async_serializer.to_binary_async(&message), patience).unwrap();
       assert_eq!(binary, text.as_bytes());
-      let back = future_value(async_serializer.from_binary_async(binary, manifest.clone()), patience).unwrap();
+      let back = future_value(async_serializer.deserialize_binary_async(binary, manifest.clone()), patience).unwrap();
       assert_eq!(payload(&back), payload(&message));
       let sync_back = ser.deserialize(&ser.serialize(&message).unwrap(), serializer.identifier(), &manifest).unwrap();
       assert_eq!(payload(&sync_back), payload(&message));

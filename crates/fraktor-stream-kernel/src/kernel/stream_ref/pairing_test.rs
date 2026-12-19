@@ -24,8 +24,8 @@ use fraktor_actor_kernel::kernel::actor::{actor_path::RootActorPath, address::Ad
 use serde::Deserialize;
 
 use crate::kernel::stream_ref::{
-  MaterializationClaim, SinkRefState, SourceRefState, StreamRefCommand, StreamRefMessage, StreamRefResolver,
-  StreamRefTimer, UpstreamFinish,
+  DownstreamFinish, MaterializationClaim, SinkRefState, SourceRefState, StreamRefCommand, StreamRefMessage,
+  StreamRefResolver, StreamRefTimer, UpstreamFinish,
 };
 
 // The spec's addresses: LOCAL (no host), DEFAULT_ADDRESS and a foreign one.
@@ -78,6 +78,7 @@ fn carry_out(commands: Vec<StreamRefCommand>, own: &mut Endpoint, partner: &mut 
       | StreamRefCommand::UnwatchPartner => own.unwatched_partner = true,
       | StreamRefCommand::Schedule(StreamRefTimer::CancellationDeadline) => own.cancel_deadline = true,
       | StreamRefCommand::Schedule(StreamRefTimer::TerminationDeadline) => own.termination_deadline = true,
+      | StreamRefCommand::CancelTimer(StreamRefTimer::CancellationDeadline) => own.cancel_deadline = false,
       | StreamRefCommand::CompleteStage | StreamRefCommand::CancelStage | StreamRefCommand::FailStage => {
         own.cancel_deadline = false;
         own.termination_deadline = false;
@@ -86,7 +87,9 @@ fn carry_out(commands: Vec<StreamRefCommand>, own: &mut Endpoint, partner: &mut 
       | other @ (StreamRefCommand::WatchPartner
       | StreamRefCommand::CancelTimer(_)
       | StreamRefCommand::PullUpstream
-      | StreamRefCommand::Schedule(StreamRefTimer::SubscriptionTimeout)) => {
+      | StreamRefCommand::BufferElement
+      | StreamRefCommand::PushDownstream
+      | StreamRefCommand::Schedule(StreamRefTimer::SubscriptionTimeout | StreamRefTimer::DemandRedelivery)) => {
         panic!("the termination exchange never issues {other:?}")
       },
     }
@@ -147,9 +150,9 @@ impl Probe {
       | "materialize" | "bugRematerialize" | "bugCheckThenSetRead" | "bugCheckThenSetWrite" => self.materialize(),
       | "resolveRef" | "bugResolveWithoutAddress" => self.resolve(args[0], args[1], args[2]),
       | "srcDownstreamCancel" | "bugCancelWithoutDeadline" => {
-        carry_out(self.source.on_downstream_cancel(0, 0), &mut self.src, &mut self.snk)
+        carry_out(self.source.on_downstream_finish(0, 0, DownstreamFinish::Cancelled), &mut self.src, &mut self.snk)
       },
-      | "snkUpstreamComplete" => {
+      | "snkUpstreamComplete" | "bugStayRunningAfterCompletion" => {
         carry_out(self.sink.on_upstream_finish(0, UpstreamFinish::Completed), &mut self.snk, &mut self.src)
       },
       | "deliverToSnk" => {
@@ -226,7 +229,10 @@ impl Probe {
         | SourceRefState::Running => 0,
         | SourceRefState::WaitingForCancelAck => 1,
         | SourceRefState::Stopped => 2,
-        | state @ (SourceRefState::UpstreamCompleted | SourceRefState::UpstreamTerminated) => {
+        | state @ (SourceRefState::AwaitingPartner
+        | SourceRefState::AwaitingSubscription
+        | SourceRefState::UpstreamCompleted
+        | SourceRefState::UpstreamTerminated) => {
           panic!("the spec has no source state for {state:?}")
         },
       },
@@ -271,7 +277,9 @@ fn replays_stream_ref_pairing() {
   let traces: Traces = serde_json::from_str(include_str!("../../../tests/stream_ref_pairing_traces.json")).unwrap();
   assert_eq!(traces.len(), 8);
   for (name, rows) in traces {
-    assert_eq!(replay(&rows), None, "{name}");
+    if let Some((index, actual)) = replay(&rows) {
+      assert_eq!(actual, rows[index].p, "{name} step {index} {}", rows[index].action);
+    }
   }
 }
 
@@ -279,8 +287,9 @@ fn replays_stream_ref_pairing() {
 fn rejects_stream_ref_pairing_defects() {
   let traces: Traces =
     serde_json::from_str(include_str!("../../../tests/stream_ref_pairing_defects_traces.json")).unwrap();
-  assert_eq!(traces.len(), 4);
+  assert_eq!(traces.len(), 5);
   for (run, action, index) in [
+    ("bugStayRunningAfterCompletionTest", "bugStayRunningAfterCompletion", 1),
     ("bugRematerializeTest", "bugRematerialize", 2),
     ("bugCheckThenSetTest", "bugCheckThenSetRead", 1),
     ("bugResolveWithoutAddressTest", "bugResolveWithoutAddress(1, 1, 2)", 1),
@@ -292,6 +301,7 @@ fn rejects_stream_ref_pairing_defects() {
     assert_eq!(rows[first].action, action);
     let mut corrected = rows[first].p.clone();
     match action {
+      | "bugStayRunningAfterCompletion" => corrected.snk_st = 1,
       | "bugRematerialize" => {
         corrected.successes = 1;
         corrected.failures = 1;

@@ -38,7 +38,7 @@ use fraktor_actor_port::sync::LockFactory;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_id, next_actor_ref};
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDeadline;
+use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::actor::Status;
 use crate::kernel::executor::FunctionBoundary;
 #[cfg(feature = "blocking-api")]
@@ -50,8 +50,10 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::WeakActorSystem,
     logging::{
-      Debug, DefaultLoggingFilter, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException,
-      LoggerInitialized, LoggerSpec, LoggersSetup, LoggingFilter, LoggingFilterSetup, StandardOutLogger, Warning,
+      filter::{DefaultLoggingFilter, LoggingFilter, LoggingFilterSetup},
+      std_out::StandardOutLogger,
+      Debug, Error, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException, LoggerInitialized,
+      LoggerSpec, LoggersSetup, Warning,
     },
     setup::ActorSystemSetup,
     supervision::ErrorCause,
@@ -285,10 +287,12 @@ impl EventStream {
   /// Records that `Child` is a subclass of `Parent`.
   ///
   /// Rust has no run-time class hierarchy, so a stream declares the links that
-  /// Pekko reads from `Class.isAssignableFrom`. `Parent` may be an unsized trait
-  /// object, which names one channel for every type declared below it;
-  /// [`EventStream::new`] already declares `Error`, `Warning`, `Info`, and
-  /// `Debug` under `dyn LogEvent`, so only further event kinds need a call here.
+  /// Pekko reads from `Class.isAssignableFrom` (an environment difference,
+  /// `docs/pekko-differences/570-event-stream-declare-subclass.yaml`, #570).
+  /// `Parent` may be an unsized trait object, which names one channel for every
+  /// type declared below it; [`EventStream::new`] already declares `Error`,
+  /// `Warning`, `Info`, and `Debug` under `dyn LogEvent`, so only further event
+  /// kinds need a call here.
   pub fn declare_subclass<Child: 'static, Parent: ?Sized + 'static>(&self) {
     self.bus.declare_subclass(EventClass::of::<Child>(), EventClass::of::<Parent>());
   }

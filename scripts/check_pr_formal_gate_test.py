@@ -40,6 +40,8 @@ def write_executable(path: Path, text: str) -> None:
 
 def stub_core_gates(repo: Path, bin_dir: Path) -> None:
     """Stand-ins for everything check_pr.sh runs before the formal gates, with nothing in scope."""
+    shutil.copy(SCRIPTS / "syn_check.sh", repo / "scripts" / "syn_check.sh")
+    (repo / "crates" / "demo").mkdir(parents=True, exist_ok=True)
     write_executable(repo / "scripts" / "local_rust_pause_guard.py", "pass\n")
     write_executable(repo / "scripts" / "select_rust_scope.py", "print('')\n")
     write_executable(repo / "scripts" / "select_check_pr_jobs.py", "print('')\n")
@@ -348,6 +350,7 @@ class SelectFormalTargetsTest(unittest.TestCase):
             [(item["name"], item["rust_changed"]) for item in l_core_time],
             [
                 ("BoundedPushWait", False),
+                ("DnsTtl", False),
                 ("ReceiveTimeout", False),
                 ("RestartHistory", False),
                 ("RoundUp", False),

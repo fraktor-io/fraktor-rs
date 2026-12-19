@@ -10,6 +10,8 @@
 
 `website/docs/` のうち、トップページ、`common/`（共通）、`user/`（ユーザー向け）、`dev/`（開発者向け）、`assets/` だけを `website/scripts/build_site.py` がビルド用にコピーします。リポジトリ直下の `docs/` はサイトの対象外です。
 
+[規約や検証記録の保存先](https://github.com/fraktor-io/fraktor-rs/blob/main/docs/README.ja.md)は、リポジトリの `docs/` で確認できます。詳しい手順が必要な箇所から該当ガイドにリンクします。
+
 議論中のメモは `website/docs/wip/` に置き、内容を仕様書やガイドに反映したら削除します。メモはコピー対象外で、`website/zensical.toml` でも `exclude_docs = "wip/**"` を指定します。
 
 ## 英語版と日本語版の更新
@@ -18,7 +20,8 @@
 - 各ページの先頭に GitHub ネイティブな相対リンクで言語切替リンクを置きます。
   - 英語ページ: `English | [日本語](<name>.ja.md)`
   - 日本語ページ: `[English](<name>.md) | 日本語`
-- ステージング時に `website/scripts/markdown_links.py` が `.md` および `.ja.md` の相対リンクを自動書き換えし、英語版を `/`、日本語版を `/ja/` に公開します。
+- リンクは同じ言語の中で張ります。日本語ページは `foo.ja.md` があればそちらへ張り、英語ページは `*.ja.md` へ張りません。例外は、自分の対訳ページへの言語切替リンクだけです。`cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links` が、リポジトリで追跡しているすべての Markdown について、この規則と、相対リンクが追跡中のファイルを指すことを検査します。
+- ステージング時に `website/scripts/markdown_links.py` が `.md` および `.ja.md` の相対リンクを自動書き換えし、英語版を `/`、日本語版を `/ja/` に公開します。ステージング後に両言語のリンク先を確認します。
 - 新しいページを追加したら、`website/zensical.toml` の `nav` に英語エントリを追加し、`website/scripts/build_site.py` の `JA_NAV_LABELS` に日本語ラベルを登録します。
 
 ## 公開前の確認

@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0 testkit/metrics/MetricsKit.scala:88,96-110,154-174,
 // MetricsKitOps.scala (averageGauge), and reporter/PekkoConsoleReporter.scala
 // (report). PrintStream records write/flush errors and returns, so a

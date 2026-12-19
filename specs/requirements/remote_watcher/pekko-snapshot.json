@@ -1,0 +1,47 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "remote/src/main/scala/org/apache/pekko/remote/RemoteWatcher.scala": {
+      "lines": 342
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/RemoteDeathWatchSpec.scala": {
+      "cases": [
+        {
+          "line": 70,
+          "name": "receive Terminated when system of de-serialized ActorRef is not running"
+        },
+        {
+          "line": 96,
+          "name": "receive Terminated when watched node is unknown host"
+        },
+        {
+          "line": 112,
+          "name": "receive ActorIdentity(None) when identified node is unknown host"
+        }
+      ],
+      "lines": 122
+    },
+    "remote/src/test/scala/org/apache/pekko/remote/artery/RemoteWatcherSpec.scala": {
+      "cases": [
+        {
+          "line": 111,
+          "name": "have correct interaction when watching"
+        },
+        {
+          "line": 170,
+          "name": "generate AddressTerminated when missing heartbeats"
+        },
+        {
+          "line": 207,
+          "name": "generate AddressTerminated when missing first heartbeat"
+        },
+        {
+          "line": 242,
+          "name": "generate AddressTerminated for new watch after broken connection that was re-established and broken again"
+        }
+      ],
+      "lines": 327
+    }
+  },
+  "ref": "v2.0.0"
+}

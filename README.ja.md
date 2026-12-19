@@ -4,9 +4,11 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 
 [English](README.md) | 日本語
 
-[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?event=merge_group)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=event%3Amerge_group)
-[![CodeQL](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml/badge.svg?branch=main&event=push)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml?query=branch%3Amain+event%3Apush)
-[![Trivy](https://img.shields.io/github/actions/workflow/status/fraktor-io/fraktor-rs/security.yml?branch=main&event=push&label=Trivy)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/security.yml?query=branch%3Amain+event%3Apush)
+**プロジェクトの状況**　Main Smoke は `main` への push ごとに実行します。PR の検査結果は [Main PR CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=event%3Apull_request) で確認できます。
+
+[![Main Smoke](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-smoke.yml/badge.svg?branch=main&event=push)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-smoke.yml?query=branch%3Amain+event%3Apush)
+[![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/fraktor-io/fraktor-rs?utm_source=oss&utm_medium=github&utm_campaign=fraktor-io%2Ffraktor-rs&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)](https://coderabbit.ai)
+[![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=fraktor-io_fraktor-rs&metric=alert_status)](https://sonarcloud.io/dashboard?id=fraktor-io_fraktor-rs)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE-APACHE)
 [![Rust: stable](https://img.shields.io/badge/rust-stable-orange.svg)](rust-toolchain.toml)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)
@@ -14,9 +16,44 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 [![Dependabot Alerts](https://img.shields.io/badge/dependabot-alerts-025e8c.svg)](https://github.com/fraktor-io/fraktor-rs/security/dependabot)
 [![Lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 [![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
+[![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/coverage.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
 
-> **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクター・ストリーム・リモート・永続化の各カーネルとドメイン crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.md) で管理しています。
+**main の毎時起動と手動実行（混在）**　Heavy Dispatch による毎時実行と、手動実行（一部の検証だけを実行した場合も含む）の結果が混在します。
+
+[![Quint Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml?query=branch%3Amain+event%3Aworkflow_dispatch)
+[![Lean Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml?query=branch%3Amain+event%3Aworkflow_dispatch)
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml?query=branch%3Amain+event%3Aworkflow_dispatch)
+
+Main Smoke が完了すると、Heavy Dispatch が次の毎時実行の要否を判定します。 [![Main Smoke 完了後の Heavy Dispatch](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml/badge.svg?branch=main&event=workflow_run)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml?query=branch%3Amain+event%3Aworkflow_run)
+
+**main の定期実行一覧**　各バッジを開くと、そのワークフローの定期実行だけをまとめて確認できます。
+
+[![Quint Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml?query=branch%3Amain+event%3Aschedule)
+[![Lean Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml?query=branch%3Amain+event%3Aschedule)
+[![Fuzz](https://github.com/fraktor-io/fraktor-rs/actions/workflows/fuzz.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/fuzz.yml?query=branch%3Amain+event%3Aschedule)
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml?query=branch%3Amain+event%3Aschedule)
+[![Ignored tests](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ignored-tests.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ignored-tests.yml?query=branch%3Amain+event%3Aschedule)
+[![Trivy](https://img.shields.io/github/actions/workflow/status/fraktor-io/fraktor-rs/security.yml?branch=main&event=schedule&label=Trivy)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/security.yml?query=branch%3Amain+event%3Aschedule)
+[![SonarQube Cloud](https://github.com/fraktor-io/fraktor-rs/actions/workflows/sonarqube-cloud.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/sonarqube-cloud.yml?query=branch%3Amain+event%3Aschedule)
+[![Line count](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml?query=branch%3Amain+event%3Aschedule)
+[![Actor Compare Benchmarks](https://github.com/fraktor-io/fraktor-rs/actions/workflows/bench-actor-compare.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/bench-actor-compare.yml?query=branch%3Amain+event%3Aschedule)
+[![Requirements trace daily](https://github.com/fraktor-io/fraktor-rs/actions/workflows/requirements-trace-daily.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/requirements-trace-daily.yml?query=branch%3Amain+event%3Aschedule)
+[![Spec port gaps](https://github.com/fraktor-io/fraktor-rs/actions/workflows/spec-port-gaps.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/spec-port-gaps.yml?query=branch%3Amain+event%3Aschedule)
+[![PR Readiness](https://github.com/fraktor-io/fraktor-rs/actions/workflows/pr-readiness.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/pr-readiness.yml?query=branch%3Amain+event%3Aschedule)
+[![Labeler](https://github.com/fraktor-io/fraktor-rs/actions/workflows/labeler.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/labeler.yml?query=branch%3Amain+event%3Aschedule)
+
+Trivy はドラフト以外の PR でも実行します。Trivy バッジには、`main` での定期実行に限り、Security ワークフロー全体の結果を表示します。
+
+**初回の定期実行待ち（2026年12月19日時点）**　各バッジから `main` の定期実行履歴を開けます。初回の結果が出ると、バッジの `no status` が実行結果に変わります。Heavy Dispatch の毎時起動は予備です。
+
+[![CodeQL](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml?query=branch%3Amain+event%3Aschedule)
+[![Scorecard](https://github.com/fraktor-io/fraktor-rs/actions/workflows/scorecard.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/scorecard.yml?query=branch%3Amain+event%3Aschedule)
+[![Linux line coverage](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml?query=branch%3Amain+event%3Aschedule)
+[![CodSpeed](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codspeed.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codspeed.yml?query=branch%3Amain+event%3Aschedule)
+[![Heavy Dispatch](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml?query=branch%3Amain+event%3Aschedule)
+
+> **開発中です。** crate はまだ crates.io に公開していません（すべての crate が `publish = false` です）。アクター・ストリーム・リモート・永続化の各カーネルとドメイン crate は `std` なしでビルドでき、アクター層は CI で `thumbv7em-none-eabihf` 向けのビルドを確認しています。振る舞いは [Apache Pekko](https://pekko.apache.org/) v2.0.0 に準拠しており、残っている差分は [docs/pekko-differences/](docs/pekko-differences/README.ja.md) で管理しています。
 
 ## 主な特徴
 
@@ -25,7 +62,7 @@ Rust 向けの型付き（Typed ファースト）アクター・ストリーム
 - **Sans-IO リモート通信と永続化基盤。** `fraktor-remote-kernel`・`fraktor-remote-port`・`fraktor-remote-adaptor-std` が Artery リモート通信を実装し、`fraktor-remote-testkit` が決定論的なテスト用ポートを提供します。`fraktor-persistence-port` と `fraktor-persistence-domain` は `no_std` の sans-IO プラグイン SPI と純粋な永続化ドメインロジックを定義します。
 - **`no_std` カーネルと Port & Adaptor 構成。** 各カーネルは標準ライブラリや非同期ランタイムを直接呼び出しません。外部環境とのやり取りは `*-port` の trait だけを通し、`*-adaptor-std` と `fraktor-actor-adaptor-tokio` が実行環境ごとの実装を提供します。最終的なバイナリは実行ホストを 1 つリンクします。
 - **形式検証と静的アーキテクチャ検査。** 状態遷移や並行プロトコルは Quint（`.qnt`）で仕様化し、Rust 実装に対して 1 対 1 のモデルベーステスト（MBT）で再生しています。`fraktor-actor-kernel-domain`・`fraktor-actor-typed-domain`・`fraktor-stream-kernel-domain`・`fraktor-remote-kernel-domain`・`fraktor-persistence-domain` の純粋な判定ロジックは、Aeneas を通じて Lean 4 で証明しています。さらに `tools/syn-check` が `package-cohesion` を含む構造ルールを抑制コメントなしで検査し、[fuzz/](fuzz/README.ja.md) の日次 `cargo-fuzz` ターゲットが外部入力のパーサーとコーデックを検証します。
-- **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
+- **Apache Pekko v2.0.0 互換。** ランタイムの意味論は Apache Pekko v2.0.0（Akka 由来）に合わせています。既知の差分は [docs/pekko-differences/](docs/pekko-differences/README.ja.md) に記録し、テストクラス単位の互換状況は [ledger/nodes.yaml](ledger/nodes.yaml) の台帳で追跡しています。
 
 ## クイックスタート
 
@@ -169,24 +206,25 @@ fn main() {
 ## ドキュメント
 
 - ドキュメントサイト: [docs.fraktor.io](https://docs.fraktor.io/)（ソースは [website/docs/index.ja.md](website/docs/index.ja.md)）
+- [リポジトリ内の規約と検証記録の案内](docs/README.ja.md)
 - リリースノート: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
-- 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)（[English](docs/guides/README.md)）
-- 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)（[English](examples/README.md)）
-- Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.md)
+- 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)
+- 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)
+- Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.ja.md)
 - 構造チェッカー（`syn-check`）: [tools/syn-check/README.md](tools/syn-check/README.md)
-- ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)（[English](fuzz/README.md)）
+- ファジング対象一覧: [fuzz/README.ja.md](fuzz/README.ja.md)
 - サブシステム設計計画: [actor-typed](docs/design/actor-typed-plan.ja.md)、[stream](docs/design/stream-port-plan.ja.md)、[remote](docs/design/remote-port-plan.md)
 - 進捗台帳: [ledger/README.md](ledger/README.md)
-- ビルドと検査の規約: [AGENTS.ja.md](AGENTS.ja.md)（[English](AGENTS.md)）
+- ビルドと検査の規約: [AGENTS.ja.md](AGENTS.ja.md)
 
 ## 困ったときは
 
 - Issue: https://github.com/fraktor-io/fraktor-rs/issues
-- Pekko と異なる振る舞いを見つけたときは、先に [docs/pekko-differences/](docs/pekko-differences/README.md) を確認してください。すでに一覧に載っていれば、追跡している issue がそこに書かれています。
+- Pekko と異なる振る舞いを見つけたときは、先に [docs/pekko-differences/](docs/pekko-differences/README.ja.md) を確認してください。すでに一覧に載っていれば、追跡している issue がそこに書かれています。
 
 ## 参加する
 
-[AGENTS.ja.md](AGENTS.ja.md)（[English](AGENTS.md)）に変更が従う規約をまとめています。規約ごとに、それを確かめるローカルのコマンドを表で対応づけています。Pekko v2.0.0 の意味論を基準とし、各ケースは実装の前にテストを書きます。
+[AGENTS.ja.md](AGENTS.ja.md)に変更が従う規約をまとめています。規約ごとに、それを確かめるローカルのコマンドを表で対応づけています。Pekko v2.0.0 の意味論を基準とし、各ケースは実装の前にテストを書きます。
 
 ## 謝辞
 

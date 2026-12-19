@@ -1,6 +1,10 @@
-# Formal verification pilot with Lean (#1148)
+# Formal verification pilot with Lean
 
 English | [日本語](./lean-pilot.ja.md)
+
+> **Current mechanisms (`main`, 2026-12-19).** The merge queue for `main` is disabled (#1244). A pull request lands by auto-merge (`gh pr merge --auto --squash`) once its required checks are green and every conversation is resolved, so the `merge_group` runs this document describes no longer happen. Which runner each job uses for each event is rendered from the routing table by `xtask workflow-route render` (#1319). The heavy checks run on `main` once an hour (the `ci.yml` and `lean-verify.yml` schedules), and the platform jobs (Windows, `id-allocator`, and the macOS row of the link check) run only in the 03:17 UTC run; while GitHub delivers those schedules sparsely, an hourly `workflow_dispatch` run on `main` stands in (#1349). Lean Verify reads one file per target, `tools/lean/targets/<Name>.json`.
+>
+> **Issue numbers.** References written `legacy-N` are issue or pull request numbers from the tracker used before this repository was re-created on 2026-12-14. They do not resolve here and are kept only as labels.
 
 This pilot tested generating Lean 4 definitions from pure Rust computations and proving their properties. It measured effort and guarantees to guide target selection for Lean verification. Concurrency and actor lifetimes remain verified with Quint and MBT.
 
@@ -18,11 +22,11 @@ Searched the kernel for computations free of allocation, concurrency, and extern
 
 | # | Function | Candidate invariants | Past bugs and issues | Existing tests (no `proptest`; randomized property tests use a custom `SplitMix64`) | Tooling outlook |
 |---|---|---|---|---|---|
-| 1 | `Bits::ceiling_power_of_two`, `power_of_two_exponent` | For `1 ≤ v ≤ 2^30`, result is a power of two with `v ≤ r < 2v`. `power_of_two_exponent` never panics from overflow for any input | Ported in #177. Behavior for capacity `<= 0` decided after #205 | 4 tests in `bits_test.rs`, including `bits_follow_their_definitions` checking 11 boundary values and 20,000 fixed-seed `SplitMix64` inputs against the specification, plus full-sketch MBT (`frequency_sketch_mbt_test.rs`) | **Succeeded in practice.** All used operations (`wrapping_sub`, `leading_zeros`, `wrapping_shl`, `as`) exist in Aeneas's standard model |
-| 2 | `round_up`, `wheel_deadline_for_ticks`, `fixed_rate_next_deadline` | Split per function. `round_up`: returns `delay` if `delay` or `tick` is 0; otherwise a multiple of `tick` with `delay ≤ r < delay + tick`, or `Duration::MAX` on overflow. `wheel_deadline_for_ticks`: returns `at` if `ticks` or `tick` is 0; otherwise a tick boundary from origin, or `None` on overflow. `fixed_rate_next_deadline`: if `delay < tick`, adds positive delay to `now` (not necessarily a tick multiple); if `delay ≥ tick`, aligns to a tick boundary when remaining delay (`delay - drift` clamped to at least 1ns) is at least 1 tick, otherwise `now`; returns `None` on arithmetic or deadline overflow | #777 (align receive timeouts and FSM timer deadlines to ticks; #526, #587, #588) | 4 tests in `round_up_test.rs` (fixed input table, no randomized tests). Tick-related MBT exists in `fsm_timing.qnt` and `executor_timer_deadline.qnt`, though direct coverage of the `round_up` formula was not verified (judged by grepping `tick`) | Extraction succeeded. 7 items remain as `axiom`: `Duration` type, `MAX`, `new`, `is_zero`, `as_nanos`, `u128::saturating_mul`, and `u64::try_from(u128)` |
-| 3 | `TokenBucket::offer` | For all inputs, `0 ≤ available_tokens ≤ capacity` (protected where `saturating_add` diverges from upstream) | Ported in #188 | `token_bucket.qnt`, `token_bucket_mbt_test.rs`, and `token_bucket_value_test.rs` (whose `the_state_stays_within_the_invariants_for_random_offers` checks invariants across 64 seeds of random `offer` calls) | Extracted `&mut self` and the `Clock` trait. `Duration` and `Duration::as_nanos` remained as `axiom` |
-| 4 | `CounterMatrix::locate`, mask calculation in `new` | `column < row_width`, `slot + bits ≤ 64` | #177 (fix avoiding row creation at depth 0, `76d8d22`) | `fast_frequency_sketch_test.rs` and the sketch MBT above | Not tried. The struct owns a `Vec`, so extraction must start at `locate` alone |
-| 5 | `WheelState` index formula (`(future_tick as usize) & wheel_mask`) | If `wheel_size` is a power of two, index is below `wheel_size`; wrapping tick arithmetic | #610, #777, #938 | `wheel_state_test.rs` | Not tried. Struct holds `Arc<TaskHolder>` and `VecDeque`, making extraction heavy unless the formula is factored into a pure function |
+| 1 | `Bits::ceiling_power_of_two`, `power_of_two_exponent` | For `1 ≤ v ≤ 2^30`, result is a power of two with `v ≤ r < 2v`. `power_of_two_exponent` never panics from overflow for any input | Ported in legacy-177. Behavior for capacity `<= 0` decided after legacy-205 | 4 tests in `bits_test.rs`, including `bits_follow_their_definitions` checking 11 boundary values and 20,000 fixed-seed `SplitMix64` inputs against the specification, plus full-sketch MBT (`frequency_sketch_mbt_test.rs`) | **Succeeded in practice.** All used operations (`wrapping_sub`, `leading_zeros`, `wrapping_shl`, `as`) exist in Aeneas's standard model |
+| 2 | `round_up`, `wheel_deadline_for_ticks`, `fixed_rate_next_deadline` | Split per function. `round_up`: returns `delay` if `delay` or `tick` is 0; otherwise a multiple of `tick` with `delay ≤ r < delay + tick`, or `Duration::MAX` on overflow. `wheel_deadline_for_ticks`: returns `at` if `ticks` or `tick` is 0; otherwise a tick boundary from origin, or `None` on overflow. `fixed_rate_next_deadline`: if `delay < tick`, adds positive delay to `now` (not necessarily a tick multiple); if `delay ≥ tick`, aligns to a tick boundary when remaining delay (`delay - drift` clamped to at least 1ns) is at least 1 tick, otherwise `now`; returns `None` on arithmetic or deadline overflow | legacy-777 (align receive timeouts and FSM timer deadlines to ticks; legacy-526, legacy-587, legacy-588) | 4 tests in `round_up_test.rs` (fixed input table, no randomized tests). Tick-related MBT exists in `fsm_timing.qnt` and `executor_timer_deadline.qnt`, though direct coverage of the `round_up` formula was not verified (judged by grepping `tick`) | Extraction succeeded. 7 items remain as `axiom`: `Duration` type, `MAX`, `new`, `is_zero`, `as_nanos`, `u128::saturating_mul`, and `u64::try_from(u128)` |
+| 3 | `TokenBucket::offer` | For all inputs, `0 ≤ available_tokens ≤ capacity` (protected where `saturating_add` diverges from upstream) | Ported in legacy-188 | `token_bucket.qnt`, `token_bucket_mbt_test.rs`, and `token_bucket_value_test.rs` (whose `the_state_stays_within_the_invariants_for_random_offers` checks invariants across 64 seeds of random `offer` calls) | Extracted `&mut self` and the `Clock` trait. `Duration` and `Duration::as_nanos` remained as `axiom` |
+| 4 | `CounterMatrix::locate`, mask calculation in `new` | `column < row_width`, `slot + bits ≤ 64` | legacy-177 (fix avoiding row creation at depth 0, `76d8d22`) | `fast_frequency_sketch_test.rs` and the sketch MBT above | Not tried. The struct owns a `Vec`, so extraction must start at `locate` alone |
+| 5 | `WheelState` index formula (`(future_tick as usize) & wheel_mask`) | If `wheel_size` is a power of two, index is below `wheel_size`; wrapping tick arithmetic | legacy-610, legacy-777, legacy-938 | `wheel_state_test.rs` | Not tried. Struct holds `Arc<TaskHolder>` and `VecDeque`, making extraction heavy unless the formula is factored into a pure function |
 
 Excluded: `IdAllocator` uses a critical section and holds external state. `pattern::retry` is asynchronous and has no arithmetic.
 
@@ -189,9 +193,9 @@ Pure integer calculations without standard-library types (like `Bits`) get full-
 
 Correspondence tests confirm that `RoundUpModel.lean` and Rust `round_up` return the same outputs on tested inputs. Applying the Aeneas proof to Rust separately requires checking that the `Duration` model in `CoreTime.lean` matches Rust's standard library.
 
-## Production CI (#1198)
+## Production CI
 
-On PRs, merge queues, and pushes to `main`, Lean Verify selects targets from `tools/lean/targets.json` based on changed files. Manual runs and weekly runs (Monday 03:00 JST) verify all targets. On PRs and merge queues, the required `main` check `Lean Verify Gate` evaluates the result. [.github/workflows/lean-verify.yml](../../.github/workflows/lean-verify.yml)
+On PRs, Lean Verify selects targets from `tools/lean/targets/<Name>.json` (one file per target) based on changed files. Manual runs and the hourly schedule on `main` verify all targets. On PRs, the required `main` check `Lean Verify Gate` evaluates the result. [.github/workflows/lean-verify.yml](../../.github/workflows/lean-verify.yml)
 
 CI checks proofs against Lean regenerated by Charon and Aeneas and reports diffs against committed generated files as warnings. When `RoundUp` or `RoundUpModel` is selected, CI also checks correspondence between the hand-written model and Rust.
 
@@ -224,7 +228,7 @@ Added `TokenBucket::offer` (45 body lines) to Lean Verify, proved theorems match
 
 ### What Aeneas handled
 
-- **`&mut self`.** Aeneas translated `offer` into a pure function taking `self` and returning a pair of the return value and updated `self` (`offer : Clock C → TokenBucket C → I64 → Result (Result I64 TokenBucketError × TokenBucket C)`), with no manual additions.
+- **`&mut self`.** Aeneas translated `offer` into a pure function taking `self` and returning a pair of the return value and updated `self` (`offer : Clock C → TokenBucket C → I64 → Result (I64 × TokenBucket C)`), with no manual additions. Since #50, the negative-cost `assert!` is extracted as `massert (cost >= 0#i64)`.
 - **`Clock` trait (supertraits `Send + Sync`).** Translated to a struct `Clock C` carrying `monotonic`, passed explicitly to `offer`. `Send` and `Sync` disappeared and `C` became a type parameter, so proofs hold for any `Clock C` implementation.
 - **External models.** Only 2 `axiom` items remained (`Duration` and `Duration::as_nanos`). Factored the `round_up` model into `CoreTime.lean` and shared it between both targets, writing zero new models.
 
@@ -234,7 +238,7 @@ Added `TokenBucket::offer` (45 body lines) to Lean Verify, proved theorems match
 
 | Theorem | Statement | Mapping to `token_bucket.qnt` |
 |---|---|---|
-| `offer_negative` | If `cost < 0`, returns `NegativeCost` without mutating state | Outside spec (covered by Rust unit tests) |
+| `offer_negative` | If `cost < 0`, `offer` fails with `assertionFailure` (the Rust panic, #50) before reading the clock | Outside spec (covered by Rust unit tests) |
 | `offer_keeps_state` | When `0 < period`, `0 ≤ available ≤ capacity`, and `0 ≤ cost`, for any clock value (even if time deltas wrap `i64`), `offer` never panics and preserves `0 ≤ available ≤ capacity` as well as `capacity` and `period` | `availableWithinCapacity` |
 | `offer_step` | Without wraparound (caller does not offer before `last_update`, and elapsed time, `2 * period`, `cost * period`, and `now + cost * period` fit in `i64`), `offer` matches `offerWith("none", cost)` exactly. With elapsed time `e` and post-arrival tokens `A = min(available + e / period, capacity)`: if `cost ≤ A`, delay is 0, `available = A - cost`, `last_update = last_update + (e / period) * period`; otherwise delay is `(cost - A) * period - e % period`, `available = 0`, `last_update = last_update + (e / period + cost - A) * period` | `offerWith("none", cost)` |
 | `offer_qnt_invariants` | Derives all 4 invariants from `offer_step` with `lastRemaining = cost - A` | `availableWithinCapacity`, `lastUpdateOnGrid`, `delayNonNegative`, `delayIsEarliest` |
@@ -263,8 +267,8 @@ Lean covers single-`offer` arithmetic across the full input domain. MBT covers c
 | New models written | None (shared 37-line `CoreTime.lean` with `round_up`) |
 | Proof | 359 lines: 5 lemmas (`saturating_add` value, bounded `bmod`, quotient bounds, two second-half `offer` lemmas) and 4 theorems |
 | Effort | Initial version took ~15 local `lake env lean` iterations (~6 min); review rewrite took ~2 min (agent time) |
-| CI time | 2m 23s combined for `Bits`, `round_up`, and `TokenBucket` (run [47494996540](https://github.com/fraktor-io/fraktor-rs/actions/runs/47494996540), warm cache); initial cold-cache run took 5m 40s (#1199, run [47490560066](https://github.com/fraktor-io/fraktor-rs/actions/runs/47490560066)) |
+| CI time | 2m 23s combined for `Bits`, `round_up`, and `TokenBucket` (run [47494996540](https://github.com/fraktor-io/fraktor-rs/actions/runs/47494996540), warm cache); initial cold-cache run took 5m 40s (legacy-1199, run [47490560066](https://github.com/fraktor-io/fraktor-rs/actions/runs/47490560066)) |
 
 Because Aeneas lacked a value lemma for `saturating_add`, wrote `sat_add_val`.
 
-Refs #1148
+Refs legacy-1148

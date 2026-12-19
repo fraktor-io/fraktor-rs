@@ -26,6 +26,7 @@ use alloc::collections::BTreeSet;
 use core::any::TypeId;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_selection::ActorSelectionMessage;
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
 #[cfg(feature = "test-support")]
@@ -33,14 +34,13 @@ use crate::kernel::actor::logging::EventSink;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
 use crate::kernel::actor::ActorIdentity;
-use crate::kernel::actor::ActorSelectionMessage;
 use crate::kernel::actor::Identify;
 use crate::kernel::actor::PoisonPill;
 use crate::kernel::actor::Terminated;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::event::EventStreamBusWeak;
 use crate::kernel::message::Message;
-use crate::kernel::pattern::{ResetRestartCount, StartChild};
+use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::DeadLetterTrampoline;

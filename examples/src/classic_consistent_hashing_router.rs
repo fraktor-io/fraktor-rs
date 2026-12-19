@@ -23,7 +23,7 @@ mod get;
 
 use fraktor_actor_kernel::kernel::{
   actor::{PoolKind, Props, RouterConfig},
-  routing::{ConsistentHashKey, ConsistentHashMapping},
+  routing::consistent_hashing::{ConsistentHashKey, ConsistentHashMapping},
 };
 
 pub use cache::Cache;

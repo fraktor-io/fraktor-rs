@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of subgraph attribute inheritance into
 // wrapped GraphStage instances (`GraphFragment::from_stage`, `from_partial`,
 // `with_attributes`, nested `GraphFragment`, and `ClosedGraph`, #113).

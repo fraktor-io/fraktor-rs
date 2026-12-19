@@ -45,6 +45,9 @@ For the foundational semantics-first rule and ownership model summary, see [port
 - Do not exclude upstream "throws exception" cases as JVM-specific; port them as `#[should_panic]` or `Err` assertions, or document why the type system makes the state unrepresentable (such as `Option` or unsigned integers).
   - Source: Owner (2026-12-06, 2026-12-07 on #1646), `j5ik2o/ai-tools` error-handling guidelines.
 
+- The `no_std` execution host cannot catch a typed message adapter's panic, so it cannot send `MessageAdaptionFailure` for that panic.
+  To let supervision handle a recoverable conversion failure, return a message that represents the failure and have the behavior return `Err`.
+
 ### 3.4 `Option` and `Result` at Public API Boundaries
 
 - Ensure `Option` and `Result` signatures across public API boundaries match upstream nullability and failure-reporting semantics.
@@ -55,6 +58,8 @@ For the foundational semantics-first rule and ownership model summary, see [port
 - **Unbounded durations (`Duration.Inf`, `MinusInf`, `Undefined`)**: Do not build a generic infinite-duration algebra type; express unbounded states with context-specific types (such as `Option<Duration>` or dedicated enums like `AskDeadline` and `PrettyDurationInput`).
 - **Call-by-name and reflection**: Map call-by-name parameters to lazy `FnOnce() -> A` closures. Map `classOf[...]` and reflective constructor or extension lookups to typed closures (`Props::new`) or `TypeId` keys; format JVM class names (`getClass` / `Class.toString`) as `"class "` followed by `core::any::type_name::<T>()`.
 - **Sentinel returns and object identity**: Map `-1` "not found" returns to `Option::None`, `AtomicBoolean` + monitor locks to `core::sync::atomic::AtomicBool` + `spin::Mutex<()>`, and `Throwable` identity (`assertSame`) to `Arc::ptr_eq` on `Arc<dyn Any + Send + Sync>`.
+- When porting a Pekko supervision decider, return `Directive::Escalate` for causes the partial function leaves unmatched.
+  A Rust `Decider` must return a directive for every `FailureCause`.
 
 ## 4. Criteria for Excluding Java / Scala-Specific Cases
 

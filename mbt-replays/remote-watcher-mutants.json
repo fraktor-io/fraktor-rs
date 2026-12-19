@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_watcher.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_watcher_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_watcher_heartbeat_unwatched_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_watcher_duplicate_address_terminated_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_watcher_recover_quarantined_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_watcher_reentrant_during_publish_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_watcher_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_watcher_rejects_mutants"
+}

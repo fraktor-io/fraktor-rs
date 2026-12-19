@@ -23,7 +23,9 @@ use std::{collections::BTreeMap, string::String, vec::Vec};
 
 use serde::Deserialize;
 
-use crate::kernel::stream_ref::{SinkRefStage, StreamRefCommand, StreamRefMessage, StreamRefTimer, UpstreamFinish};
+use crate::kernel::stream_ref::{
+  SinkRefStage, SinkRefState, StreamRefCommand, StreamRefMessage, StreamRefTimer, UpstreamFinish,
+};
 
 const HANDSHAKE: StreamRefCommand = StreamRefCommand::SendToPartner(StreamRefMessage::OnSubscribeHandshake);
 const CANCEL_SUBSCRIPTION_TIMEOUT: StreamRefCommand =
@@ -78,7 +80,7 @@ fn demand(value: u64) -> NonZeroU64 {
 #[derive(Default)]
 struct Probe {
   stage: Option<SinkRefStage>,
-  st: usize,
+  stopped: Option<usize>,
   sub_timer: bool,
   term_timer: bool,
   pull_requested: bool,
@@ -101,7 +103,7 @@ impl Probe {
   }
 
   fn carry_out(&mut self, commands: Vec<StreamRefCommand>) {
-    self.sent_after_terminal |= self.st != 0 && !commands.is_empty();
+    self.sent_after_terminal |= self.stopped.is_some() && !commands.is_empty();
     for command in commands {
       match command {
         | StreamRefCommand::SendToPartner(StreamRefMessage::SequencedOnNext { seq_nr }) => {
@@ -125,7 +127,11 @@ impl Probe {
         | StreamRefCommand::CompleteStage => self.stop(1),
         | StreamRefCommand::FailStage => self.stop(2),
         | StreamRefCommand::CancelStage => self.stop(3),
-        | other @ (StreamRefCommand::Schedule(_) | StreamRefCommand::CancelTimer(_)) => {
+        | other @ (StreamRefCommand::Schedule(_)
+        | StreamRefCommand::CancelTimer(_)
+        | StreamRefCommand::SendToPartner(StreamRefMessage::CumulativeDemand { .. })
+        | StreamRefCommand::BufferElement
+        | StreamRefCommand::PushDownstream) => {
           panic!("the sink stage never issues {other:?}")
         },
       }
@@ -133,7 +139,7 @@ impl Probe {
   }
 
   fn stop(&mut self, st: usize) {
-    self.st = st;
+    self.stopped = Some(st);
     self.sub_timer = false;
     self.term_timer = false;
   }
@@ -230,14 +236,27 @@ impl Probe {
     self.demand_seen = received;
   }
 
-  fn observe(&self) -> State {
+  fn observe(&self, index: usize) -> State {
     let stage = self.stage.as_ref().expect("the run starts with initWith");
     let (awaiting, final_seq) = match self.final_signal {
       | Some((finish, seq_nr)) => (outcome_code(Some(finish)), seq_nr),
       | None => (0, 0),
     };
+    assert_eq!(stage.termination == SinkRefState::Stopped, self.stopped.is_some(), "step {index} st");
+    let st = match stage.termination {
+      | SinkRefState::Running | SinkRefState::WaitingForFinalSignal => {
+        assert_eq!(stage.termination == SinkRefState::WaitingForFinalSignal, self.term_timer, "step {index} termTimer");
+        assert_eq!(awaiting, 0, "step {index} awaiting");
+        0
+      },
+      | SinkRefState::AwaitingPartnerTermination(finish) => {
+        assert_eq!(outcome_code(Some(finish)), awaiting, "step {index} awaiting");
+        0
+      },
+      | SinkRefState::Stopped => self.stopped.expect("a stopped stage reports how it stopped"),
+    };
     State {
-      st: self.st,
+      st,
       partner_known: stage.partner_known,
       sub_timer: self.sub_timer,
       term_timer: self.term_timer,
@@ -265,7 +284,7 @@ fn replay(rows: &[Row]) -> Option<(usize, State)> {
   let mut probe = Probe::default();
   for (index, row) in rows.iter().enumerate() {
     probe.drive(&row.action);
-    let actual = probe.observe();
+    let actual = probe.observe(index);
     if actual != row.k {
       return Some((index, actual));
     }
@@ -278,7 +297,9 @@ fn replays_stream_ref_sink_stage() {
   let traces: Traces = serde_json::from_str(include_str!("../../../tests/stream_ref_sink_stage_traces.json")).unwrap();
   assert_eq!(traces.len(), 8);
   for (name, rows) in traces {
-    assert_eq!(replay(&rows), None, "{name}");
+    if let Some((index, actual)) = replay(&rows) {
+      assert_eq!(actual, rows[index].k, "{name} step {index} {}", rows[index].action);
+    }
   }
 }
 

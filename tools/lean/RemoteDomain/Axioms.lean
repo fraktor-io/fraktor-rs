@@ -89,3 +89,9 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.heavy_hitter_qualifies_new_strict
 #print axioms RemoteDomain.Proofs.heavy_hitter_hash_slot_in_bounds
 #print axioms RemoteDomain.Proofs.heavy_hitter_next_slot_in_bounds
+#print axioms RemoteDomain.Proofs.watched_node_heartbeat_eligibility_iff
+#print axioms RemoteDomain.Proofs.watched_node_unreachable_emits_once
+#print axioms RemoteDomain.Proofs.watched_node_recovery_clears_unreachable_unless_quarantined
+#print axioms RemoteDomain.Proofs.watched_node_register_and_unregister_spec
+#print axioms RemoteDomain.Proofs.watched_node_quarantine_blocks_heartbeat_and_recovery
+#print axioms RemoteDomain.Proofs.reentrancy_decision_spec

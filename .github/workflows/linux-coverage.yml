@@ -2,10 +2,18 @@
 name: Linux line coverage
 
 on:
+  # Daily on main, 53 minutes before line-count.yml (23 4 * * *).
+  schedule:
+    - cron: '30 3 * * *'
   workflow_dispatch:
 
 permissions:
   contents: read
+
+# Never cancel an in-progress run, so a badge push is never interrupted.
+concurrency:
+  group: linux-coverage-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   coverage:
@@ -25,6 +33,9 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+        with:
+          components: llvm-tools
 
       - name: Verify Linux coverage per object
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin coverage -- run
@@ -53,3 +64,81 @@ jobs:
           path: llvm.info
           if-no-files-found: error
           retention-days: 14
+
+      - name: Render coverage badge
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/badge"
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin coverage-badge -- \
+            --lcov llvm.info --out "$RUNNER_TEMP/badge/coverage.json" >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        id: badge
+        with:
+          name: linux-coverage-badge
+          path: ${{ runner.temp }}/badge/coverage.json
+          if-no-files-found: error
+          retention-days: 14
+
+  publish-badge:
+    name: Publish coverage badge
+    needs: [coverage]
+    if: ${{ github.ref == 'refs/heads/main' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # Push coverage.json to the badges branch.
+      contents: write
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: linux-coverage-badge
+          path: ${{ runner.temp }}/badge
+
+      - name: Publish badges branch
+        shell: bash
+        env:
+          BADGES_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          askpass="$work/askpass.sh"
+          cat > "$askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            Username*) printf '%s\n' x-access-token ;;
+            *) printf '%s\n' "$BADGES_TOKEN" ;;
+          esac
+          ASKPASS
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          # Rebuild a single-commit orphan from the current badges tree plus coverage.json, and
+          # push it only if badges still points at the commit it was built from.
+          for attempt in 1 2 3 4 5; do
+            repo="$work/attempt-$attempt"
+            git init -q -b badges "$repo"
+            base=$(git -c credential.helper= ls-remote "$remote" refs/heads/badges | cut -f1)
+            if [ -n "$base" ]; then
+              git -C "$repo" -c credential.helper= fetch -q --depth=1 "$remote" refs/heads/badges
+              base=$(git -C "$repo" rev-parse FETCH_HEAD)
+              git -C "$repo" read-tree FETCH_HEAD
+            fi
+            cp "$RUNNER_TEMP/badge/coverage.json" "$repo/coverage.json"
+            git -C "$repo" add coverage.json
+            git -C "$repo" \
+              -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "chore(badges): publish coverage badge for ${GITHUB_SHA}"
+            if git -C "$repo" -c credential.helper= push -q --force-with-lease="refs/heads/badges:${base}" "$remote" HEAD:refs/heads/badges; then
+              # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
+              printf 'Published `coverage.json` to the `badges` branch for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep "$attempt"
+          done
+          echo "::error::badges moved during 5 publish attempts; coverage.json was not published" >&2
+          exit 1

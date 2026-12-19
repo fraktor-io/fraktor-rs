@@ -6,7 +6,7 @@
 
 ## 1. 原典 Spec 移植で落ちるケースと `#[ignore]`
 
-- 原典の Spec が同じインスタンスを再利用する場合は、Rust の試験でも同じインスタンスを使う。たとえば、同じストリームの設計図を複数回実体化する試験では、設計図を毎回作り直すと再利用の可否を検証できない。再利用できない場合は、原典のケースと差を issue に記録する。[ストリームの設計図の再利用](../design/issue-2504-stream-blueprint-reuse.md)
+- 原典の Spec が同じインスタンスを再利用する場合は、Rust の試験でも同じインスタンスを使う。たとえば、同じストリームの設計図を複数回実体化する試験では、設計図を毎回作り直すと再利用の可否を検証できない。再利用できない場合は、原典のケースと差を issue に記録する。[ストリームの設計図の再利用](../design/issue-2504-stream-blueprint-reuse.ja.md)
 - 原典の Spec を移植して落ちるケースは、対応する `bug` issue を起票し、`#[ignore = "<開いている bug の issue の URL>"]` を付けて `main` に入れてよい。
 - 理由の無い `#[ignore]`（`cfg_attr` 内の `ignore` を含む）は付けない（`scripts/check_ignored_tests.py` で機械検査される）。
 - その `bug` を直す PR は、**同じ PR 内で**該当の `#[ignore]` を外す（CI の `Ignored tests name no issue this PR closes` で機械検査される）。
@@ -39,15 +39,15 @@
 - **2 段の数え方**：
   - **ケース数（ケース単位）**：原典との差を観測するケースと `#[ignore]` の残るケースだけを、移植済みのケースに数えない。
   - **ノードの `green`（ノード単位）**：差を観測するケースか `#[ignore]` の残るケースが 1 件でもあるノード、および対象機能そのものに一時的なずれがあるノードは `green` にしない。
-  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.md`）
+  - 出どころ：オーナー（2026-12-06、#1609・`docs/pekko-differences/README.ja.md`）
 - **`kind: fixture` の基準**：
   - 原典 v2.0.0 でケースが 0 件、かつ他テストが継承するだけの土台（基底クラス・trait・ヘルパ）のノードは `kind: fixture` として分母から外す対象となる（TCK、テスト記述があるもの、CompileOnly・文書・Java API には適用しない）。
-  - 合格率の分母が変わるため、ノードを `kind: fixture` に変更する前に人間の承認を得る（[docs/decisions/ledger-schema-draft.md](../decisions/ledger-schema-draft.md)）。1 件ずつ確認して根拠を PR に書く。
+  - 合格率の分母が変わるため、ノードを `kind: fixture` に変更する前に人間の承認を得る（[docs/decisions/ledger-schema-draft.ja.md](../decisions/ledger-schema-draft.ja.md)）。1 件ずつ確認して根拠を PR に書く。
   - 出どころ：オーナー承認（2026-11-25、オーナー承認）、`docs/decisions/ledger-schema-draft.md`
 
 ## 3. Quint と MBT
 
-MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json` 拡張スキーマ・構造品質厳守ゲートの正本は [docs/design/mbt-definition-and-gate.md](../design/mbt-definition-and-gate.md) とする。構造・運用詳細は [coding-rules.md](coding-rules.md)（[日本語](coding-rules.ja.md)）および [docs/design/issue-1341-registry-split.md](../design/issue-1341-registry-split.md) を参照する。
+MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json` 拡張スキーマ・構造品質厳守ゲートの正本は [docs/design/mbt-definition-and-gate.ja.md](../design/mbt-definition-and-gate.ja.md) とする。構造・運用詳細は [coding-rules.ja.md](coding-rules.ja.md)および [docs/design/issue-1341-registry-split.ja.md](../design/issue-1341-registry-split.ja.md) を参照する。
 
 - **バグ修正時の MBT 徹底**：
   - 状態遷移・順序・ロック・再入・並行に関わる修正や移植では、既存の `crates/*/specs/*.qnt` へ追記するか新規作成し、Rust の再生（`*_mbt_test` または fixture 再生）と負の対照（修正前の振る舞いを表す壊した版を Rust の再生が退けること）を同じ PR に入れる。
@@ -73,6 +73,9 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
 - **登録は 1 件 1 ファイル**：
   - 新しい登録は `ledger/mbt-targets/<ID>.json`・`mbt-replays/<再生 ID>.json`・`quint-verify/<.qnt 名>.json` に 1 件 1 ファイルで追加する。まとめたファイル（`mbt-targets.json` 等）は廃止済み（#1417）であり追記しない。
   - 出どころ：設計・実装（2026-12-06、#1341・#1417・#1458、`docs/design/issue-1341-registry-split.md`）
+- 仕様ごとに `scripts/quint_fixtures/<name>.py` で `FIXTURE` を定義する。実行スクリプトがモジュール名で自動検出するため、一覧への登録は不要。
+  アクターの既定のパスには `actor_fixture` を使い、別のパスを指定する場合は `Fixture(spec=..., out=..., ...)` を使う。
+  `python3 scripts/quint_run_fixtures.py <name>` でトレースを生成し、同じコマンドに `--check` を付けて照合する。
 - **変異テスト（`cargo-mutants`）の位置づけ**：
   - `cargo-mutants` と `.qnt` の壊した版・手書きの変異は目的に応じて使い分ける。`cargo-mutants` は重いため必須 CI には入れず、PR では差分のみ、全体は手動または定時で実行する。
   - 出どころ：オーナー（2026-12-05、#1007・#1016）
@@ -94,7 +97,7 @@ MBT のレイヤ別定義基準（案 B）・成立条件・`mbt-replays/*.json`
 
 ## 4. バグのシフトレフト
 
-分類・型・検査の詳細は [シフトレフトの定義](../design/bug-shift-left.md) と [ルールと強制手段の対応表](../../AGENTS.md#rule-to-enforcement-mapping)を参照する。
+分類・型・検査の詳細は [シフトレフトの定義](../design/bug-shift-left.md) と [ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
 - Quint で表す振る舞いの不具合を起票するときは、同じ失敗を起こす変異を対象の `.qnt` で試し、結果を issue に書く。不変条件が破れなかった場合や対応する仕様がない場合は、仕様の不足を受け入れ条件に加える。修正では、該当する不変条件が失敗を検出する負の対照を残す。
 - 文面・値だけの修正で状態遷移や判定ロジックを持たない場合は 4 分類の対象外とし、通常の回帰試験で確かめる。Quint と Lean の範囲外にある不具合は 4.1 節の原則 3 に従って検証する。`unsafe` 同期層の不具合には Miri を使う。

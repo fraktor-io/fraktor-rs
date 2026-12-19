@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of IslandTracking slot/wiring locality,
 // ActorGraphInterpreter SyncProcessingLimit / batch delivery / subfused shell
 // lifetime / abrupt postStop, Materializer shutdown guard, and Detacher

@@ -37,7 +37,8 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::{
-  AddRoutee, AdjustPoolSize, Broadcast, GetRoutees, RemoveRoutee, RoundRobinRoutingLogic, Routee, Routees, Router,
+  management::AddRoutee, management::AdjustPoolSize, management::GetRoutees, management::RemoveRoutee,
+  management::Routees, Broadcast, RoundRobinRoutingLogic, Routee, Router,
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

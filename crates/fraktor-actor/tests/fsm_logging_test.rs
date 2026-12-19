@@ -26,7 +26,8 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use fraktor_actor_kernel::kernel::actor::logging::{Debug, LogEvent, LogLevel};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{
-  ActorContext, DebugSettings, Fsm, FsmState, FsmView, LoggingSettings, Props, StateTimeout,
+  fsm::{Fsm, FsmState, FsmView, StateTimeout},
+  ActorContext, DebugSettings, LoggingSettings, Props,
 };
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;

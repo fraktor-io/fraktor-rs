@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/stream_future_source.qnt",
+  "source": "crates/fraktor-stream-testkit/tests/stream_future_source_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-testkit/tests/stream_future_source_mutant.json",
+  "generator": "crates/fraktor-stream-testkit/tests/stream_future_source_traces.sh",
+  "package": "fraktor-stream-testkit",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "test": "stream_future_source_mbt_test::rejects_incorrect_dispatch_signals"
+}

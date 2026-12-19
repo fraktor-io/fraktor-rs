@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for `ThreadPoolExecutor`
-// (`crates/fraktor-actor-adaptor-std/src/thread_pool_executor.rs`) with one
+// (`crates/fraktor-actor-adaptor-std/src/thread_pool/executor.rs`) with one
 // thread, and `StdThreadFactory`
 // (`crates/fraktor-actor-adaptor-std/src/std_thread_factory.rs`) (#2176).
 //

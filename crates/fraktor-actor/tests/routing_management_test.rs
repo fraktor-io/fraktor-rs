@@ -38,7 +38,10 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::routing::{AddRoutee, AdjustPoolSize, GetRoutees, RemoveRoutee, Routee, Routees};
+use fraktor_actor_kernel::kernel::routing::{
+  management::AddRoutee, management::AdjustPoolSize, management::GetRoutees, management::RemoveRoutee,
+  management::Routees, Routee,
+};
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_port::scheduler::TickOutcome;

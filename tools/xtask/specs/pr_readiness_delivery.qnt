@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // PR readiness writes on one head SHA across runs. GitHub keeps the status it accepted last, and a
 // write whose response was lost may land after a later acknowledged write. Each action is one
 // `pr-readiness reconcile` run. A pending late write lands at the first read of the next run.
@@ -27,11 +28,12 @@ module pr_readiness_delivery {
   var delivery: str
   // Whether the run exited successfully.
   var runOk: bool
+  var warning: bool
   // The status the last run's evidence called for, or "none" before the first run.
   var desired: str
 
   action init = all {
-    accepted' = List(), late' = "none", posts' = 0, delivery' = "Idle", runOk' = true, desired' = "none"
+    accepted' = List(), late' = "none", posts' = 0, delivery' = "Idle", runOk' = true, warning' = false, desired' = "none"
   }
 
   val landed = if (late == "none") accepted else accepted.append(late)
@@ -41,12 +43,13 @@ module pr_readiness_delivery {
     late' = pending,
     posts' = sent,
     delivery' = state,
-    runOk' = not(mustRepair(state)),
+    runOk' = true,
+    warning' = mustRepair(state),
     desired' = target,
   }
 
   // Clear evidence, then a blocker. The success times out and lands later. The acknowledged
-  // failure can be overtaken, so the run fails and leaves the repair to the next run.
+  // failure can be overtaken, so the run warns and leaves the repair to the next run.
   action lateSuccess = all {
     latest(landed) != "success",
     finish(landed.append("failure"), "success", 2, posted(posted("Idle", false, false), true, true), "failure"),
@@ -96,9 +99,9 @@ module pr_readiness_delivery {
   val nextRunMayRepair = maySend("Idle") and not(mustRepair("Idle"))
 
   // Run outcomes.
-  val exitMatchesDelivery = runOk == not(mustRepair(delivery))
-  val lateSuccessNeverLast = (late == "none" and desired != "none" and runOk) implies latest(accepted) == desired
-  val lostWriteBlocksSuccess = late != "none" implies (not(runOk) and delivery == "Overtakable")
+  val exitMatchesDelivery = runOk and (warning == mustRepair(delivery))
+  val lateSuccessNeverLast = (late == "none" and desired != "none" and not(warning)) implies latest(accepted) == desired
+  val lostWriteWarns = late != "none" implies (warning and delivery == "Overtakable")
   val atMostOneCorrection = posts <= 2
 
   val safe = and {
@@ -110,13 +113,13 @@ module pr_readiness_delivery {
     nextRunMayRepair,
     exitMatchesDelivery,
     lateSuccessNeverLast,
-    lostWriteBlocksSuccess,
+    lostWriteWarns,
     atMostOneCorrection,
   }
 
   run lateThenRepairTest = init
     .then(lateSuccess)
-    .then(all { assert(accepted == ["failure"] and late == "success" and not(runOk)), repairTo("failure") })
+    .then(all { assert(accepted == ["failure"] and late == "success" and runOk and warning), repairTo("failure") })
     .then(all { assert(safe), rejectedCorrection })
     .then(all { assert(delivery == "Blocked" and posts == 2), repairTo("failure") })
     .then(all { assert(accepted == ["failure", "success", "failure", "success", "failure"]), confirmedLoss })

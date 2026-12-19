@@ -1,22 +1,22 @@
-# #2474 の FSM 検証
+# FSM verification for #2474
 
-[要求台帳](links.yaml)のシナリオから Quint の run と Rust の再生をたどれる。Rust は正しい run を再生し、負の対照では同じ操作を実行して、変異が指定する観測値との最初の不一致を検査する。
+The [requirements ledger](links.yaml) links each scenario to its Quint runs and Rust replays. Rust replays the correct runs. For negative controls, it performs the same operations and checks where the first observation differs from the value the mutant specifies.
 
-## Full と負の対照
+## Full verification and negative controls
 
-正しいモデルの検証は `quint-verify/` の登録に従う。変更した仕様について `bash scripts/check_pr.sh` が登録した Full の段数で不変条件を確かめる。
+The registrations in `quint-verify/` define how to verify the correct model. For each changed specification, `bash scripts/check_pr.sh` checks the invariant up to the registered Full step bound.
 
-| 仕様 | Full の段数 | spark2 の実測 |
+| Spec | Full steps | Time on spark2 |
 | --- | ---: | ---: |
-| `fsm_logging` | 7 | 4.268 秒 |
-| `fsm_timer_boundaries` | 6 | 4.517 秒 |
-| `fsm_failed_initialize_timers` | 12 | 5.513 秒 |
+| `fsm_logging` | 7 | 4.268 s |
+| `fsm_timer_boundaries` | 6 | 4.517 s |
+| `fsm_failed_initialize_timers` | 12 | 5.513 s |
 
-実測は Quint 0.35.0、Apalache 0.62.4 の `[ok]` の秒数。待ち時間とコンテナの起動は含まない。計測したコミットは `7aff99929ac4df5a6951860057f55df8d8696228`。12 の変異が対象の不変条件を破った時間は 3.478〜4.151 秒だった。
+The table shows the times that Quint 0.35.0 and Apalache 0.62.4 reported with `[ok]` at commit `7aff99929ac4df5a6951860057f55df8d8696228`. These times exclude waiting and container startup. The 12 mutants took between 3.478 and 4.151 seconds to violate their target invariants.
 
-既存の `fsm_timing` は main `2dd20be5e1` と同じ Full 6 段で、AMD は 43.702 秒、spark2 は 76.352 秒だった。この仕様と登録は本件の差分に含まれない。ホスト間の実測を追加仕様の換算には使わない。
+The existing `fsm_timing` model used the same Full bound as main `2dd20be5e1`, namely 6 steps. On AMD, verification took 43.702 seconds. On spark2, it took 76.352 seconds. This change excludes that model and its registration. Do not use the difference between hosts to estimate verification times for the added models.
 
-下の表の変異は、正しい `step` と同じ遷移のうち対象を壊した遷移を選ぶ。各行について次のコマンドに仕様名、ステップ、不変条件、Full の段数を渡す。`[violation]` と対象の不変条件が出ることを確認する。
+Each mutant below selects a faulty version of a transition from the correct `step`. For each row, pass the spec name, step, invariant, and Full step bound to the following command. Check that the output includes `[violation]` and names the target invariant.
 
 ```sh
 heavy-queue-quint-verify -- --main "$spec" --step "$step" \
@@ -24,7 +24,7 @@ heavy-queue-quint-verify -- --main "$spec" --step "$step" \
   "crates/fraktor-actor/specs/$spec.qnt"
 ```
 
-| 穴 | 仕様 | 変異の run | 検証のステップ | 破れる不変条件 |
+| Gap | Spec | Mutant run | Verification step | Broken invariant |
 | --- | --- | --- | --- | --- |
 | GAP-FSM-002 | `fsm_logging` | `bugIgnoresDebugSettingTest` | `stepIgnoresDebug` | `debugLinesMatchSettings` |
 | GAP-FSM-003 | `fsm_logging` | `bugReadsNewestFirstTest` | `stepReadsNewest` | `rollingLogKeepsLatestBeforeHandling` |
@@ -39,10 +39,10 @@ heavy-queue-quint-verify -- --main "$spec" --step "$step" \
 | GAP-FSM-008 | `fsm_failed_initialize_timers` | `bugKeepsTimersTest` | `stepKeepsEarlier` | `failedInitializeKeepsOnlyLaterTimers` |
 | GAP-FSM-008 | `fsm_failed_initialize_timers` | `bugStopEndsLaterTimersTest` | `stepClearsLater` | `failedInitializeKeepsOnlyLaterTimers` |
 
-## 原典と Rust の観測
+## Upstream and Rust observations
 
-- GAP-FSM-002・003 は `FSMActorSpec.scala:263-333` に対応する。設定の読み取り、処理前の記録、ログの並び順は `FSM.scala:963-1023` にある。Rust の再生は EventStream が出すデバッグ行と、状態関数が `get_log()` から読んで返信した履歴を取り込む。
-- GAP-FSM-005 は `FSMTimingSpec.scala:77-100,131-140` に対応する。配送元の根拠は `FSM.scala:141-150,822-833` と `Scheduler.scala:151-158,291-298,355-358` の既定引数と、`ActorCell.scala:615-619` の noSender の扱いにある。Rust の再生はタイマー表、スケジューラの予約と、対象 FSM が処理時に読んだ送信元を照合する。
-- GAP-FSM-006 の根拠は原典の実装にある。`LightArrayRevolverScheduler.scala:248-253` が上限を判定する。`FSM.scala:596-605` は予約に成功してから名前付きタイマーを表に載せ、`FSM.scala:886-912` は遷移通知と状態の更新を済ませてから状態タイマーを予約する。Rust の再生は上限ちょうどと 1 tick 超の予約、遷移通知、状態、例外を照合する。
-- GAP-FSM-007 は `FSMActorSpec.scala:224-261` と `FSMTimingSpec.scala:55-62` に対応する。`FSM.scala:924-945` が停止時に予約を取り消す。Rust の再生は停止直後の名前付き予約と、停止後に仮想時計が両方の期限に達したときの死信を照合する。
-- GAP-FSM-008 の根拠は原典の実装にある。`FSM.scala:700-702,885-890` は未定義の初期状態で終了処理に入り、`FSM.scala:933-945` はその時点のタイマーを解除して停止理由を記録する。その後も `FSM.scala:593-618` の開始と取消は有効で、`FSM.scala:924-945` の再度の終了処理は記録済みの停止理由により解除を繰り返さない。Rust の再生は構築を終えた時点と停止後の予約を読む。
+- GAP-FSM-002 and GAP-FSM-003 correspond to `FSMActorSpec.scala:263-333`. `FSM.scala:963-1023` shows how the FSM reads settings, records events before processing, and orders log entries. The Rust replay captures the debug lines that EventStream emits and the history that the state function reads from `get_log()` and sends in its reply.
+- GAP-FSM-005 corresponds to `FSMTimingSpec.scala:77-100,131-140`. The default arguments in `FSM.scala:141-150,822-833` and `Scheduler.scala:151-158,291-298,355-358`, together with the handling of noSender in `ActorCell.scala:615-619`, determine the sender. The Rust replay checks the timer table, scheduler reservations, and the sender the target FSM sees when it processes the message.
+- GAP-FSM-006 follows the upstream implementation. `LightArrayRevolverScheduler.scala:248-253` checks the limit. `FSM.scala:596-605` adds a named timer to the table only after the reservation succeeds. `FSM.scala:886-912` reserves the state timer only after sending transition notifications and updating the state. The Rust replay checks reservations at the limit and 1 tick above it, transition notifications, state, and exceptions.
+- GAP-FSM-007 corresponds to `FSMActorSpec.scala:224-261` and `FSMTimingSpec.scala:55-62`. `FSM.scala:924-945` cancels reservations on stop. The Rust replay checks the named timer reservation immediately after the stop and the dead letters when the virtual clock reaches both deadlines after the stop.
+- GAP-FSM-008 follows the upstream implementation. An undefined initial state triggers termination in `FSM.scala:700-702,885-890`. `FSM.scala:933-945` cancels the timers active at that point and records the stop reason. Subsequent starts and cancellations in `FSM.scala:593-618` still take effect. Because the stop reason is already recorded, a second termination in `FSM.scala:924-945` skips cancellation. The Rust replay reads the reservations at the end of construction and after the stop.

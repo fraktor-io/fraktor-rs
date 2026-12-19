@@ -32,9 +32,8 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::{
-  IoErrorKind, PortIoError, TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus,
-};
+use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
+use fraktor_stream_port::{IoErrorKind, PortIoError};
 use serde::Deserialize;
 
 use super::{
@@ -76,6 +75,7 @@ struct TlsState {
   session_established: bool,
   accepted: usize,
   wrapped: usize,
+  plaintext: usize,
   outbound_done: bool,
   inbound_done: bool,
   user_in_depleted: bool,
@@ -93,8 +93,9 @@ struct TlsState {
 enum Unwrap {
   Finished,
   NeedWrap,
-  PlaintextNeedWrap,
-  Plaintext,
+  Plaintext(TlsEngineStatus, TlsHandshakeStatus),
+  Partial(TlsEngineStatus),
+  Overflow,
   CloseNotify,
 }
 
@@ -147,21 +148,27 @@ impl TlsEnginePort for ScriptedEngine {
     let (status, handshake) = match script {
       | Unwrap::Finished => (TlsEngineStatus::Ok, TlsHandshakeStatus::Finished),
       | Unwrap::NeedWrap => (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap),
-      | Unwrap::PlaintextNeedWrap => {
+      | Unwrap::Plaintext(status, handshake) => {
         destination.push(b'p');
-        (TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap)
+        (status, handshake)
       },
-      | Unwrap::Plaintext => {
-        destination.push(b'p');
-        (TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking)
+      | Unwrap::Partial(status) => {
+        record.next_unwrap = Some(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking));
+        (status, TlsHandshakeStatus::NotHandshaking)
       },
+      | Unwrap::Overflow => (TlsEngineStatus::BufferOverflow, TlsHandshakeStatus::NotHandshaking),
       | Unwrap::CloseNotify => {
         record.inbound_done = true;
         (TlsEngineStatus::Closed, TlsHandshakeStatus::NotHandshaking)
       },
     };
     record.handshake = Some(handshake);
-    Ok(engine_result(status, handshake, source.len(), destination.len() - before))
+    let consumed = match script {
+      | Unwrap::Partial(_) => 1,
+      | Unwrap::Overflow => 0,
+      | _ => source.len(),
+    };
+    Ok(engine_result(status, handshake, consumed, destination.len() - before))
   }
 
   fn handshake_status(&self) -> TlsHandshakeStatus {
@@ -304,7 +311,8 @@ impl Harness {
 
   fn receive(&mut self, unwrap: Unwrap) {
     self.engine.lock().unwrap().next_unwrap = Some(unwrap);
-    self.on_probe(CIPHER_SOURCE, |cx| cx.push(OUT, ByteString::from_array(b"r", 0, 1)).unwrap());
+    let len = if matches!(unwrap, Unwrap::Partial(_)) { 2 } else { 1 };
+    self.on_probe(CIPHER_SOURCE, |cx| cx.push(OUT, ByteString::from_array(b"rr", 0, len)).unwrap());
   }
 
   fn receive_need_wrap(&mut self) {
@@ -321,7 +329,15 @@ impl Harness {
       | "selectIgnoreCancel" => return self.select(true, false),
       | "selectIgnoreComplete" => return self.select(false, true),
       | "handshakeFinished" => self.receive(Unwrap::Finished),
-      | "flushToUser" => self.receive(Unwrap::Plaintext),
+      | "flushToUser" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NotHandshaking)),
+      | "needUnwrap" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedUnwrap)),
+      | "needTask" => self.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedTask)),
+      | "partialOk" => self.receive(Unwrap::Partial(TlsEngineStatus::Ok)),
+      | "partialUnderflow" => self.receive(Unwrap::Partial(TlsEngineStatus::BufferUnderflow)),
+      | "underflowWithPlaintext" => {
+        self.receive(Unwrap::Plaintext(TlsEngineStatus::BufferUnderflow, TlsHandshakeStatus::NotHandshaking));
+      },
+      | "bufferOverflow" => self.receive(Unwrap::Overflow),
       | "peerCloseNotify" => self.receive(Unwrap::CloseNotify),
       | "unwrapNeedsWrap" | "bugUnboundedUnwrapReentry" => self.receive_need_wrap(),
       | "userPush" => self.on_probe(PLAIN_SOURCE, |cx| cx.push(OUT, ByteString::from_array(b"x", 0, 1)).unwrap()),
@@ -362,6 +378,7 @@ impl Harness {
           session_established: core.session_established,
           accepted: core.accepted.len(),
           wrapped: engine.plaintext_wraps,
+          plaintext: plain.plaintext.iter().filter(|event| matches!(event, TlsInbound::SessionBytes(_))).count(),
           outbound_done: engine.close_outbound_calls > 0,
           inbound_done: engine.inbound_done,
           user_in_depleted: core.user_in_finished,
@@ -414,7 +431,7 @@ fn diverge(bug_runs: &str, run: &str) -> Divergence {
 fn io_tls_runs_replay() {
   let traces = include_str!("../../../../tests/io_tls_traces.json");
   let runs: BTreeMap<String, Vec<Row>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 14);
+  assert_eq!(runs.len(), 22);
   for run in runs.keys() {
     replay(traces, run).unwrap_or_else(|(step, actual, expected)| {
       panic!("io_tls run {run} diverged at step {step}: actual={actual:?}, expected={expected:?}");
@@ -457,6 +474,32 @@ fn io_tls_rejects_bug_runs() {
 }
 
 #[test]
+fn io_tls_rejects_engine_mutants() {
+  let mutants = include_str!("../../../../tests/io_tls_engine_traces.json");
+  let (step, stage, spec) = diverge(mutants, "partialUnderflowTest");
+  assert_eq!((step, spec.plaintext), (2, 1));
+  assert_eq!(stage, TlsState { plaintext: 0, ..spec });
+
+  let (step, stage, spec) = diverge(mutants, "underflowWithPlaintextTest");
+  assert_eq!((step, spec.plaintext), (1, 0));
+  assert_eq!(stage, TlsState { plaintext: 1, ..spec });
+
+  let (step, stage, spec) = diverge(mutants, "bufferOverflowTest");
+  assert_eq!((step, spec.failed, spec.stage_closed, spec.accepted, spec.buffer_releases), (3, false, false, 1, 0));
+  assert_eq!(stage, TlsState { failed: true, stage_closed: true, accepted: 0, buffer_releases: 1, ..spec });
+
+  for run in ["needUnwrapTest", "needTaskTest"] {
+    let (step, stage, spec) = diverge(mutants, run);
+    assert_eq!((step, spec.session_established), (2, true), "{run}");
+    assert_eq!(stage, TlsState { session_established: false, ..spec }, "{run}");
+  }
+
+  let (step, stage, spec) = diverge(mutants, "peerClosePhaseTest");
+  assert_eq!((step, spec.phase), (3, 1));
+  assert_eq!(stage, TlsState { phase: 6, ..spec });
+}
+
+#[test]
 fn io_tls_reports_truncation_when_transport_input_ends_without_close_notify() {
   let mut harness = Harness::new(TlsClosing::EagerClose).apply("handshakeFinished");
   harness.on_probe(CIPHER_SOURCE, |cx| cx.complete(OUT));
@@ -481,7 +524,7 @@ fn io_tls_keeps_need_wrap_plaintext_handshake_finished_by_wrap_and_plaintext_bac
   let mut harness = Harness::new(TlsClosing::EagerClose);
   harness.engine.lock().unwrap().wrap_finishes = true;
   harness.plain.lock().unwrap().hold = true;
-  harness.receive(Unwrap::PlaintextNeedWrap);
+  harness.receive(Unwrap::Plaintext(TlsEngineStatus::Ok, TlsHandshakeStatus::NeedWrap));
   let cipher_pulled =
     |harness: &mut Harness| harness.graph.with_stage_context(CIPHER_SOURCE, |cx| cx.is_available_out(OUT));
   assert_eq!(

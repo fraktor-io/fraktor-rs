@@ -42,7 +42,7 @@ fn replay(bypass: bool) -> Result<(), usize> {
   for (i, state) in states.iter().enumerate() {
     let (stem, trigger) = match state["signal"].as_str().unwrap() {
       | "review" => ("pr-review-signal", "{pull_request_review: {}}"),
-      | "agent" => ("pr-agent-signal", "pull_request"),
+      | "agent" => ("pr-example-signal", "pull_request"),
       | "renamed" => ("renamed", "[pull_request_review_comment]"),
       | other => panic!("unknown signal {other}"),
     };

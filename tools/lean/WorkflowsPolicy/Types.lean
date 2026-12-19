@@ -20,8 +20,25 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::heavy::LastOutcome]
+    Source: 'workflows-domain/src/heavy.rs', lines 10:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive heavy.LastOutcome where
+| Running : heavy.LastOutcome
+| Succeeded : heavy.LastOutcome
+| Failed : heavy.LastOutcome
+
+/-- [workflows_domain::heavy::LastHeavyRun]
+    Source: 'workflows-domain/src/heavy.rs', lines 19:0-25:1
+    Visibility: public -/
+structure heavy.LastHeavyRun where
+  same_head : Bool
+  outcome : heavy.LastOutcome
+  interval_elapsed : Bool
+
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 15:0-28:1
+    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -37,35 +54,174 @@ structure Policy where
   tests : Bool
   lints : Bool
 
-/-- [workflows_domain::pr_agent::Diagnostic]
-    Source: 'workflows-domain/src/pr_agent.rs', lines 9:0-17:1
+/-- [workflows_domain::MainPushConcurrency]
+    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
     Visibility: public -/
-@[discriminant isize]
-inductive pr_agent.Diagnostic where
-| MissingEndpoint : pr_agent.Diagnostic
-| VersionMismatch : pr_agent.Diagnostic
-| EndpointConnRefused : pr_agent.Diagnostic
-| EndpointTimeout : pr_agent.Diagnostic
-| EndpointHttp5xx : pr_agent.Diagnostic
-| EndpointHttpError : pr_agent.Diagnostic
-| CommandFailed : pr_agent.Diagnostic
+structure MainPushConcurrency where
+  block : Bool
+  group_names_sha : Bool
+  cancel_reviewed : Bool
+  group_reviewed : Bool
 
-/-- [workflows_domain::pr_agent::Outcome]
-    Source: 'workflows-domain/src/pr_agent.rs', lines 46:0-50:1
+/-- [workflows_domain::MainPushFault]
+    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
     Visibility: public -/
 @[discriminant isize]
-inductive pr_agent.Outcome where
-| Pass : pr_agent.Outcome
-| AdvisoryWarn : pr_agent.Diagnostic → pr_agent.Outcome
-| HardFail : pr_agent.Diagnostic → pr_agent.Outcome
+inductive MainPushFault where
+| NoConcurrency : MainPushFault
+| GroupWithoutSha : MainPushFault
+| CancelsMainPush : MainPushFault
+| GroupChanged : MainPushFault
 
-/-- [workflows_domain::pr_agent::Attempt]
-    Source: 'workflows-domain/src/pr_agent.rs', lines 86:0-90:1
+/-- [workflows_domain::MainCadence]
+    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
+    Visibility: public -/
+structure MainCadence where
+  heavy_on_push : Bool
+  heavy_hourly : Bool
+  smoke_shape : Bool
+
+/-- [workflows_domain::MainCadenceFault]
+    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
     Visibility: public -/
 @[discriminant isize]
-inductive pr_agent.Attempt where
-| Succeeded : pr_agent.Attempt
-| Retry : Std.U8 → pr_agent.Attempt
-| Exhausted : pr_agent.Attempt
+inductive MainCadenceFault where
+| HeavyOnPush : MainCadenceFault
+| NoHourlySchedule : MainCadenceFault
+| SmokeGrown : MainCadenceFault
+
+/-- [workflows_domain::makers::MakefileFault]
+    Source: 'workflows-domain/src/makers.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive makers.MakefileFault where
+| Fields : makers.MakefileFault
+| CoreTasks : makers.MakefileFault
+| Workspace : makers.MakefileFault
+| Command : makers.MakefileFault
+| Arguments : makers.MakefileFault
+
+/-- [workflows_domain::mbt_gate::Interpreter]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 8:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mbt_gate.Interpreter where
+| Uv : mbt_gate.Interpreter
+| Python3 : mbt_gate.Interpreter
+
+/-- [workflows_domain::mbt_gate::Layers]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 15:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mbt_gate.Layers where
+| Every : mbt_gate.Layers
+| IoAdaptor : mbt_gate.Layers
+| TraceRules : mbt_gate.Layers
+| Other : mbt_gate.Layers
+
+/-- [workflows_domain::mbt_gate::GateCall]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 28:0-31:1
+    Visibility: public -/
+structure mbt_gate.GateCall where
+  interpreter : mbt_gate.Interpreter
+  layers : mbt_gate.Layers
+
+/-- [workflows_domain::routing::Event]
+    Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Event where
+| PullRequest : routing.Event
+| MergeGroup : routing.Event
+| Push : routing.Event
+| Schedule : routing.Event
+| Dispatch : routing.Event
+
+/-- [workflows_domain::routing::Draft]
+    Source: 'workflows-domain/src/routing.rs', lines 18:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Draft where
+| Draft : routing.Draft
+| Ready : routing.Draft
+
+/-- [workflows_domain::routing::Origin]
+    Source: 'workflows-domain/src/routing.rs', lines 25:0-28:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Origin where
+| SameRepository : routing.Origin
+| Fork : routing.Origin
+
+/-- [workflows_domain::routing::Phase]
+    Source: 'workflows-domain/src/routing.rs', lines 34:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Phase where
+| BeforeReady : routing.Phase
+| AfterReady : routing.Phase
+
+/-- [workflows_domain::routing::DispatchRunner]
+    Source: 'workflows-domain/src/routing.rs', lines 41:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.DispatchRunner where
+| Hosted : routing.DispatchRunner
+| Pool : routing.DispatchRunner
+
+/-- [workflows_domain::routing::Hourly]
+    Source: 'workflows-domain/src/routing.rs', lines 50:0-53:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Hourly where
+| Absent : routing.Hourly
+| Trusted : routing.Hourly
+
+/-- [workflows_domain::routing::Os]
+    Source: 'workflows-domain/src/routing.rs', lines 57:0-60:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Os where
+| Linux : routing.Os
+| Macos : routing.Os
+
+/-- [workflows_domain::routing::Run]
+    Source: 'workflows-domain/src/routing.rs', lines 63:0-71:1
+    Visibility: public -/
+structure routing.Run where
+  event : routing.Event
+  draft : routing.Draft
+  origin : routing.Origin
+  phase : routing.Phase
+  dispatch : routing.DispatchRunner
+  os : routing.Os
+  hourly : routing.Hourly
+
+/-- [workflows_domain::routing::Job]
+    Source: 'workflows-domain/src/routing.rs', lines 75:0-91:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Job where
+| Entry : routing.Job
+| Gate : routing.Job
+| FastGates : routing.Job
+| Heavy : routing.Job
+| Quint : routing.Job
+| HostLink : routing.Job
+| QuintFull : routing.Job
+| LeanProofs : routing.Job
+
+/-- [workflows_domain::routing::Runner]
+    Source: 'workflows-domain/src/routing.rs', lines 95:0-103:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Runner where
+| UbuntuLatest : routing.Runner
+| Ubuntu2404 : routing.Runner
+| MatrixOs : routing.Runner
+| PrPool : routing.Runner
+| QueuePool : routing.Runner
+| SharedPool : routing.Runner
+| LeanPool : routing.Runner
 
 end workflows_domain

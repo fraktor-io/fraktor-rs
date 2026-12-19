@@ -13,7 +13,9 @@ permissions:
 
 # Never cancel an in-progress run, so a badges push is never interrupted.
 concurrency:
-  group: line-count-${{ github.ref }}
+  group: >-
+    ${{ github.event_name == 'push' && format('line-count-push-{0}', github.sha)
+      || format('line-count-{0}', github.ref) }}
   cancel-in-progress: false
 
 env:
@@ -111,6 +113,7 @@ jobs:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
+      - run: rustup toolchain install --no-self-update --profile minimal
 
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
@@ -122,7 +125,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/badges"
-          python3 scripts/render_loc_badges.py "$RUNNER_TEMP/tokei/loc.json" "$RUNNER_TEMP/badges"
+          cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin loc-badges -- "$RUNNER_TEMP/tokei/loc.json" "$RUNNER_TEMP/badges" >> "$GITHUB_STEP_SUMMARY"
 
       - name: Publish badges branch
         shell: bash
@@ -132,9 +135,6 @@ jobs:
           set -euo pipefail
           work=$(mktemp -d)
           trap 'rm -rf "$work"' EXIT
-          badges="$work/badges"
-          mkdir "$badges"
-          cp "$RUNNER_TEMP/badges/loc.json" "$RUNNER_TEMP/badges/loc-rust.json" "$badges/"
 
           askpass="$work/askpass.sh"
           cat > "$askpass" <<'ASKPASS'
@@ -148,20 +148,45 @@ jobs:
           export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
           remote="https://github.com/${GITHUB_REPOSITORY}.git"
 
-          # A rerun of an older commit must not overwrite badges for a newer main.
-          main_head=$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)
-          if [ "$main_head" != "$GITHUB_SHA" ]; then
-            # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
-            printf 'Skipped badge publish: main is at `%s`, this run counted `%s`.\n' "$main_head" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
-            exit 0
-          fi
+          # A run of an older commit must not overwrite badges for a newer main. Push runs of
+          # different commits can overlap (#1217), so every attempt checks main again after it
+          # reads the badges commit it will lease against: a newer run moves main before it
+          # publishes, so an older run either sees the newer main here or loses the lease.
+          skip_if_main_moved() {
+            main_head=$(git -c credential.helper= ls-remote "$remote" refs/heads/main | cut -f1)
+            if [ "$main_head" != "$GITHUB_SHA" ]; then
+              # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
+              printf 'Skipped badge publish: main is at `%s`, this run counted `%s`.\n' "$main_head" "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+          }
+          skip_if_main_moved
 
-          git -C "$badges" init -q -b badges
-          git -C "$badges" add loc.json loc-rust.json
-          git -C "$badges" \
-            -c user.name="github-actions[bot]" \
-            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
-            commit -q -m "chore(badges): publish LOC badges for ${GITHUB_SHA}"
-          git -C "$badges" -c credential.helper= push -q --force "$remote" HEAD:refs/heads/badges
-          # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
-          printf 'Published `loc.json` and `loc-rust.json` to the `badges` branch for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+          # Rebuild a single-commit orphan from the current badges tree (keeping coverage.json from
+          # linux-coverage.yml) plus the LOC badges, and push it only if badges still points at the
+          # commit it was built from.
+          for attempt in 1 2 3 4 5; do
+            repo="$work/attempt-$attempt"
+            git init -q -b badges "$repo"
+            base=$(git -c credential.helper= ls-remote "$remote" refs/heads/badges | cut -f1)
+            if [ -n "$base" ]; then
+              git -C "$repo" -c credential.helper= fetch -q --depth=1 "$remote" refs/heads/badges
+              base=$(git -C "$repo" rev-parse FETCH_HEAD)
+              git -C "$repo" read-tree FETCH_HEAD
+            fi
+            skip_if_main_moved
+            cp "$RUNNER_TEMP/badges/loc.json" "$RUNNER_TEMP/badges/loc-rust.json" "$repo/"
+            git -C "$repo" add loc.json loc-rust.json
+            git -C "$repo" \
+              -c user.name="github-actions[bot]" \
+              -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+              commit -q -m "chore(badges): publish LOC badges for ${GITHUB_SHA}"
+            if git -C "$repo" -c credential.helper= push -q --force-with-lease="refs/heads/badges:${base}" "$remote" HEAD:refs/heads/badges; then
+              # shellcheck disable=SC2016 # Backticks are Markdown code spans, not command substitution.
+              printf 'Published `loc.json` and `loc-rust.json` to the `badges` branch for `%s`.\n' "$GITHUB_SHA" >> "$GITHUB_STEP_SUMMARY"
+              exit 0
+            fi
+            sleep "$attempt"
+          done
+          echo "::error::badges moved during 5 publish attempts; LOC badges were not published" >&2
+          exit 1

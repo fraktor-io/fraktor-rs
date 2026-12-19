@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/md_links.qnt",
+  "source": "tools/xtask/xtask/tests/md_links_mbt.rs",
+  "layer": "domain",
+  "target_crate": "md-links-domain",
+  "target_files": [
+    "tools/xtask/md-links-domain/src/lib.rs",
+    "tools/xtask/xtask/src/md_links.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "md_links_mbt",
+  "test": "ignored_sibling_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/md_links.json",
+  "generator": "tools/xtask/examples/md_links_trace.rs"
+}

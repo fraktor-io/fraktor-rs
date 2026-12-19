@@ -36,7 +36,7 @@ use fraktor_actor_typed::{
 };
 use fraktor_testkit_typed::{
   actor_test_kit::ActorTestKit,
-  behavior_test_kit::{BehaviorTestKit, Effect},
+  behavior_test_kit::{effect::Effect, BehaviorTestKit},
 };
 
 fn spawned_props(effects: &[Effect<String>]) -> Vec<Props> {

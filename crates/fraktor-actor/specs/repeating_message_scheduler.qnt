@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // One recipient and one repeating reservation. The first delivery and each
 // subsequent delivery are separated by one period. Each period is polled once.

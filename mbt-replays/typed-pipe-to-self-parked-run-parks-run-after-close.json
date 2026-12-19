@@ -1,17 +1,17 @@
 {
   "spec": "crates/fraktor-actor-typed/specs/typed_pipe_to_self.qnt",
-  "source": "crates/fraktor-actor-typed/src/internal/adapter/parked_run_test.rs",
+  "source": "crates/fraktor-actor-typed/src/internal/adapter/pipe/parked_run_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-typed",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-typed/src/internal/adapter/parked_run.rs",
-    "crates/fraktor-actor-typed/src/internal/adapter/actor_context_adapter.rs"
+    "crates/fraktor-actor-typed/src/internal/adapter/pipe/parked_run.rs",
+    "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs"
   ],
   "package": "fraktor-actor-typed",
   "target": "fraktor_actor_typed",
-  "test": "internal::adapter::parked_run::tests::parked_run_rejects_parking_a_delayed_run_after_close",
+  "test": "internal::adapter::pipe::parked_run::tests::parked_run_rejects_parking_a_delayed_run_after_close",
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-actor-typed/tests/typed_pipe_to_self_parked_run_parks_run_after_close_traces.json",

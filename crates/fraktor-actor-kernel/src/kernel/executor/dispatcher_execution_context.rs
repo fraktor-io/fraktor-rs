@@ -31,7 +31,7 @@ use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{
-  DispatchFailureReporting, LazyDispatcherExecutor, ManualExecutor, DEFAULT_SHUTDOWN_TIMEOUT,
+  calling_thread::ManualExecutor, DispatchFailureReporting, LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};

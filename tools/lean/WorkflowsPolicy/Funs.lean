@@ -21,8 +21,32 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::contract::CI_SUCCESS_APP_ID]
+    Source: 'workflows-domain/src/contract.rs', lines 6:0-6:43
+    Visibility: public -/
+@[global_simps, irreducible]
+def contract.CI_SUCCESS_APP_ID : Std.I64 := 6226862#i64
+
+/-- [workflows_domain::heavy::heavy_run_due]:
+    Source: 'workflows-domain/src/heavy.rs', lines 34:0-46:1
+    Visibility: public -/
+def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
+  match last with
+  | none => ok true
+  | some last1 =>
+    if last1.interval_elapsed
+    then
+      match last1.outcome with
+      | heavy.LastOutcome.Running => ok false
+      | heavy.LastOutcome.Succeeded =>
+        if last1.same_head
+        then ok false
+        else ok true
+      | heavy.LastOutcome.Failed => ok true
+    else ok false
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 31:0-40:1
+    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -82,8 +106,20 @@ def accepts_workflow (p : Policy) : Result Bool := do
     else ok false
   else ok false
 
+/-- [workflows_domain::pinned]:
+    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Visibility: public -/
+def pinned
+  (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
+  match app_id with
+  | none => ok false
+  | some id =>
+    if only_ci_success
+    then ok (id = contract.CI_SUCCESS_APP_ID)
+    else ok false
+
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 61:0-63:1
+    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -99,100 +135,239 @@ def should_run_workflows
          then ok true
          else ok (¬ diff_readable)
 
-/-- [workflows_domain::pr_agent::MAX_ATTEMPTS]
-    Source: 'workflows-domain/src/pr_agent.rs', lines 4:0-4:31
+/-- [workflows_domain::main_push_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
     Visibility: public -/
-@[global_simps, irreducible] def pr_agent.MAX_ATTEMPTS : Std.U8 := 2#u8
-
-/-- [workflows_domain::pr_agent::fails_closed]:
-    Source: 'workflows-domain/src/pr_agent.rs', lines 53:0-55:1
-    Visibility: public -/
-def pr_agent.fails_closed
-  (diagnostic : pr_agent.Diagnostic) : Result Bool := do
-  match diagnostic with
-  | pr_agent.Diagnostic.MissingEndpoint => ok true
-  | pr_agent.Diagnostic.VersionMismatch => ok true
-  | pr_agent.Diagnostic.EndpointConnRefused => ok false
-  | pr_agent.Diagnostic.EndpointTimeout => ok false
-  | pr_agent.Diagnostic.EndpointHttp5xx => ok false
-  | pr_agent.Diagnostic.EndpointHttpError => ok false
-  | pr_agent.Diagnostic.CommandFailed => ok false
-
-/-- [workflows_domain::pr_agent::classify_probe]:
-    Source: 'workflows-domain/src/pr_agent.rs', lines 58:0-72:1
-    Visibility: public -/
-def pr_agent.classify_probe
-  (curl_exit : Std.U8) (http_code : Std.U16) :
-  Result (Option pr_agent.Diagnostic)
-  := do
-  if curl_exit = 7#u8
-  then ok (some pr_agent.Diagnostic.EndpointConnRefused)
-  else
-    if curl_exit = 28#u8
-    then ok (some pr_agent.Diagnostic.EndpointTimeout)
-    else
-      if curl_exit != 0#u8
-      then ok (some pr_agent.Diagnostic.EndpointHttpError)
-      else
-        let i ← http_code / 100#u16
-        match i with
-        | 2#uscalar => ok none
-        | 5#uscalar => ok (some pr_agent.Diagnostic.EndpointHttp5xx)
-        | _ => ok (some pr_agent.Diagnostic.EndpointHttpError)
-
-/-- [workflows_domain::pr_agent::preflight]:
-    Source: 'workflows-domain/src/pr_agent.rs', lines 75:0-83:1
-    Visibility: public -/
-def pr_agent.preflight
-  (endpoint_set : Bool) (version_ok : Bool) (curl_exit : Std.U8)
-  (http_code : Std.U16) :
-  Result (Option pr_agent.Diagnostic)
-  := do
-  if endpoint_set
+def main_push_fault
+  (c : MainPushConcurrency) : Result (Option MainPushFault) := do
+  if c.block
   then
-    if version_ok
-    then pr_agent.classify_probe curl_exit http_code
-    else ok (some pr_agent.Diagnostic.VersionMismatch)
-  else ok (some pr_agent.Diagnostic.MissingEndpoint)
+    if c.group_names_sha
+    then
+      if c.cancel_reviewed
+      then
+        if c.group_reviewed
+        then ok none
+        else ok (some MainPushFault.GroupChanged)
+      else ok (some MainPushFault.CancelsMainPush)
+    else ok (some MainPushFault.GroupWithoutSha)
+  else ok (some MainPushFault.NoConcurrency)
 
-/-- [workflows_domain::pr_agent::after_attempt]:
-    Source: 'workflows-domain/src/pr_agent.rs', lines 93:0-101:1
+/-- [workflows_domain::main_cadence_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
     Visibility: public -/
-def pr_agent.after_attempt
-  (attempt : Std.U8) (succeeded : Bool) : Result pr_agent.Attempt := do
-  if succeeded
-  then ok pr_agent.Attempt.Succeeded
+def main_cadence_fault
+  (c : MainCadence) : Result (Option MainCadenceFault) := do
+  if c.heavy_on_push
+  then ok (some MainCadenceFault.HeavyOnPush)
   else
-    if attempt < pr_agent.MAX_ATTEMPTS
-    then let i ← attempt + 1#u8
-         ok (pr_agent.Attempt.Retry i)
-    else ok pr_agent.Attempt.Exhausted
+    if c.heavy_hourly
+    then
+      if c.smoke_shape
+      then ok none
+      else ok (some MainCadenceFault.SmokeGrown)
+    else ok (some MainCadenceFault.NoHourlySchedule)
 
-/-- [workflows_domain::pr_agent::run_outcome]:
-    Source: 'workflows-domain/src/pr_agent.rs', lines 104:0-111:1
+/-- [workflows_domain::makers::makefile_fault]:
+    Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
     Visibility: public -/
-def pr_agent.run_outcome
-  (preflight : Option pr_agent.Diagnostic) (command_exhausted : Bool) :
-  Result pr_agent.Outcome
+def makers.makefile_fault
+  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
+  (args : Bool) :
+  Result (Option makers.MakefileFault)
   := do
-  match preflight with
-  | none =>
-    if command_exhausted
-    then ok (pr_agent.Outcome.AdvisoryWarn pr_agent.Diagnostic.CommandFailed)
-    else ok pr_agent.Outcome.Pass
-  | some diagnostic =>
-    let b ← pr_agent.fails_closed diagnostic
-    if b
-    then ok (pr_agent.Outcome.HardFail diagnostic)
-    else ok (pr_agent.Outcome.AdvisoryWarn diagnostic)
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || fields)))))
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || skip_core)))))
+  if fields
+  then
+    if skip_core
+    then
+      if root_only
+      then
+        if cargo
+        then
+          if args
+          then massert root_only
+               massert cargo
+               ok none
+          else ok (some makers.MakefileFault.Arguments)
+        else ok (some makers.MakefileFault.Command)
+      else ok (some makers.MakefileFault.Workspace)
+    else ok (some makers.MakefileFault.CoreTasks)
+  else ok (some makers.MakefileFault.Fields)
 
-/-- [workflows_domain::pr_agent::exit_code]:
-    Source: 'workflows-domain/src/pr_agent.rs', lines 113:0-118:1
+/-- [workflows_domain::mbt_gate::is_call]:
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/
+def mbt_gate.is_call
+  (call : mbt_gate.GateCall) (interpreter : mbt_gate.Interpreter)
+  (layers : mbt_gate.Layers) :
+  Result Bool
+  := do
+  let same_interpreter ←
+    match call.interpreter with
+    | mbt_gate.Interpreter.Uv =>
+      match interpreter with
+      | mbt_gate.Interpreter.Uv => ok true
+      | mbt_gate.Interpreter.Python3 => ok false
+    | mbt_gate.Interpreter.Python3 =>
+      match interpreter with
+      | mbt_gate.Interpreter.Uv => ok false
+      | mbt_gate.Interpreter.Python3 => ok true
+  if same_interpreter
+  then
+    match call.layers with
+    | mbt_gate.Layers.Every =>
+      match layers with
+      | mbt_gate.Layers.Every => ok true
+      | mbt_gate.Layers.IoAdaptor => ok false
+      | mbt_gate.Layers.TraceRules => ok false
+      | mbt_gate.Layers.Other => ok false
+    | mbt_gate.Layers.IoAdaptor =>
+      match layers with
+      | mbt_gate.Layers.Every => ok false
+      | mbt_gate.Layers.IoAdaptor => ok true
+      | mbt_gate.Layers.TraceRules => ok false
+      | mbt_gate.Layers.Other => ok false
+    | mbt_gate.Layers.TraceRules => ok false
+    | mbt_gate.Layers.Other => ok false
+  else ok false
+
+/-- [workflows_domain::mbt_gate::runs_both_modes]:
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 46:0-54:1
     Visibility: public -/
-def pr_agent.exit_code (outcome : pr_agent.Outcome) : Result Std.U8 := do
-  match outcome with
-  | pr_agent.Outcome.Pass => ok 0#u8
-  | pr_agent.Outcome.AdvisoryWarn _ => ok 0#u8
-  | pr_agent.Outcome.HardFail _ => ok 1#u8
+def mbt_gate.runs_both_modes
+  (calls : Slice mbt_gate.GateCall) : Result Bool := do
+  let i := Slice.len calls
+  if i != 4#usize
+  then ok false
+  else
+    let gc ← Slice.index_usize calls 0#usize
+    let b ← mbt_gate.is_call gc mbt_gate.Interpreter.Uv mbt_gate.Layers.Every
+    if b
+    then
+      let gc1 ← Slice.index_usize calls 1#usize
+      let b1 ←
+        mbt_gate.is_call gc1 mbt_gate.Interpreter.Uv mbt_gate.Layers.IoAdaptor
+      if b1
+      then
+        let gc2 ← Slice.index_usize calls 2#usize
+        let b2 ←
+          mbt_gate.is_call gc2 mbt_gate.Interpreter.Python3
+            mbt_gate.Layers.Every
+        if b2
+        then
+          let gc3 ← Slice.index_usize calls 3#usize
+          mbt_gate.is_call gc3 mbt_gate.Interpreter.Python3
+            mbt_gate.Layers.IoAdaptor
+        else ok false
+      else ok false
+    else ok false
+
+/-- [workflows_domain::routing::route]:
+    Source: 'workflows-domain/src/routing.rs', lines 151:0-200:1
+    Visibility: public -/
+def routing.route
+  (run : routing.Run) (job : routing.Job) : Result routing.Runner := do
+  match job with
+  | routing.Job.Entry => ok routing.Runner.UbuntuLatest
+  | routing.Job.Gate => ok routing.Runner.UbuntuLatest
+  | routing.Job.FastGates =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
+  | routing.Job.Heavy =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
+  | routing.Job.Quint =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.UbuntuLatest
+    | routing.Event.Schedule => ok routing.Runner.PrPool
+    | routing.Event.Dispatch =>
+      match run.hourly with
+      | routing.Hourly.Absent =>
+        match run.dispatch with
+        | routing.DispatchRunner.Hosted => ok routing.Runner.UbuntuLatest
+        | routing.DispatchRunner.Pool => ok routing.Runner.SharedPool
+      | routing.Hourly.Trusted => ok routing.Runner.PrPool
+  | routing.Job.HostLink =>
+    match run.os with
+    | routing.Os.Linux =>
+      match run.event with
+      | routing.Event.PullRequest =>
+        match run.draft with
+        | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+        | routing.Draft.Ready =>
+          match run.origin with
+          | routing.Origin.SameRepository => ok routing.Runner.PrPool
+          | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+      | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+      | routing.Event.Push => ok routing.Runner.UbuntuLatest
+      | routing.Event.Schedule => ok routing.Runner.PrPool
+      | routing.Event.Dispatch =>
+        match run.hourly with
+        | routing.Hourly.Absent => ok routing.Runner.UbuntuLatest
+        | routing.Hourly.Trusted => ok routing.Runner.PrPool
+    | routing.Os.Macos => ok routing.Runner.MatrixOs
+  | routing.Job.QuintFull =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.UbuntuLatest
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.PrPool
+        | routing.Origin.Fork => ok routing.Runner.UbuntuLatest
+    | routing.Event.MergeGroup => ok routing.Runner.QueuePool
+    | routing.Event.Push => ok routing.Runner.SharedPool
+    | routing.Event.Schedule => ok routing.Runner.SharedPool
+    | routing.Event.Dispatch => ok routing.Runner.SharedPool
+  | routing.Job.LeanProofs =>
+    match run.event with
+    | routing.Event.PullRequest =>
+      match run.draft with
+      | routing.Draft.Draft => ok routing.Runner.Ubuntu2404
+      | routing.Draft.Ready =>
+        match run.origin with
+        | routing.Origin.SameRepository => ok routing.Runner.LeanPool
+        | routing.Origin.Fork => ok routing.Runner.Ubuntu2404
+    | routing.Event.MergeGroup => ok routing.Runner.LeanPool
+    | routing.Event.Push => ok routing.Runner.LeanPool
+    | routing.Event.Schedule => ok routing.Runner.LeanPool
+    | routing.Event.Dispatch => ok routing.Runner.LeanPool
 
 end workflows_domain

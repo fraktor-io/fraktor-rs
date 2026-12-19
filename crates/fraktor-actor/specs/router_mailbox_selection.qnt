@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: ActorRefProvider.scala:691-708,739-762, Mailboxes.scala:157-200,314-321,
 // routing/RoutedActorCell.scala:114-128,203-215 and routing/RouterConfig.scala:212.
 module router_mailbox_selection {

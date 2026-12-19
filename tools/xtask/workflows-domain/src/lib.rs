@@ -1,30 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
-mod contract;
+pub mod contract;
+mod heavy;
+pub mod makers;
+mod mbt_gate;
+mod routing;
 pub use contract::{
-  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, LINTS, LOCAL, ROUTE, SELECT,
-  SELECTED, SINGLE, TESTS,
+  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
+  HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED,
+  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
-mod pr_agent;
-pub use pr_agent::{
-  after_attempt, classify_probe, exit_code, fails_closed, preflight, run_outcome, Attempt, Diagnostic, Outcome,
-  MAX_ATTEMPTS,
+pub use heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome, HEAVY_INTERVAL_MINUTES};
+pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
+pub use routing::{
+  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
+  When,
 };
 
 /// One action and one event valuation, checked universally by the workflow reader.
 pub struct Policy {
-  pub layout: bool,
-  pub gate: bool,
-  pub routing: bool,
-  pub cache_write: bool,
-  pub push: bool,
-  pub main: bool,
-  pub external: bool,
+  pub layout:          bool,
+  pub gate:            bool,
+  pub routing:         bool,
+  pub cache_write:     bool,
+  pub push:            bool,
+  pub main:            bool,
+  pub external:        bool,
   pub revision_length: usize,
-  pub lower_hex: bool,
-  pub cancelled: bool,
-  pub tests: bool,
-  pub lints: bool,
+  pub lower_hex:       bool,
+  pub cancelled:       bool,
+  pub tests:           bool,
+  pub lints:           bool,
 }
 
 /// Reject incomplete or cancelled dependencies even if both producers report success.
@@ -51,13 +58,99 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
     revision_length: revision.len(),
     lower_hex: revision.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
     cache_write: cache || policy.cache_write,
-    push: if cache { event == "github.event_name == 'push'" } else { policy.push },
+    // A cache is written only by a run on main: main-smoke.yml on push, ci.yml on its hourly schedule (#1217).
+    push: if cache {
+      event == "github.event_name == 'push'" || event == "github.event_name == 'schedule'"
+    } else {
+      policy.push
+    },
     main: if cache { reference == "github.ref == 'refs/heads/main'" } else { policy.main },
     ..*policy
   })
+}
+
+/// main's required status checks are pinned when CI Success is the only one and GitHub reports it
+/// pinned to the App that publishes it. No pin (any source), another App and -1 (any App) fail.
+pub fn pinned(only_ci_success: bool, app_id: Option<i64>) -> bool {
+  match app_id {
+    | Some(id) => only_ci_success && id == contract::CI_SUCCESS_APP_ID,
+    | None => false,
+  }
 }
 
 /// Run the checker on Python gate inputs or a changed or unreadable local tooling diff.
 pub fn should_run_workflows(python_selected: bool, docs_only: bool, xtask_changed: bool, diff_readable: bool) -> bool {
   python_selected || (!docs_only && (xtask_changed || !diff_readable))
 }
+
+/// The concurrency block of one workflow that runs on a push to main, as check-workflows read it.
+pub struct MainPushConcurrency {
+  pub block: bool,
+  pub group_names_sha: bool,
+  pub cancel_reviewed: bool,
+  pub group_reviewed: bool,
+}
+
+/// Why a push run on main could end as `cancelled` (#1217).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MainPushFault {
+  /// No block: nothing pins how the run is grouped.
+  NoConcurrency,
+  /// GitHub keeps one pending run per group, so a group shared by several commits replaces the older pending run.
+  GroupWithoutSha,
+  /// `cancel-in-progress` is not a value that is false on a push.
+  CancelsMainPush,
+  /// The group names `github.sha` but is not the reviewed one in `MAIN_PUSH_GROUPS`.
+  GroupChanged,
+}
+
+/// Accept a main push concurrency block only when it is present, names the commit, cannot cancel the run and is the
+/// reviewed group; otherwise name the first fault.
+pub fn main_push_fault(c: &MainPushConcurrency) -> Option<MainPushFault> {
+  if !c.block {
+    Some(MainPushFault::NoConcurrency)
+  } else if !c.group_names_sha {
+    Some(MainPushFault::GroupWithoutSha)
+  } else if !c.cancel_reviewed {
+    Some(MainPushFault::CancelsMainPush)
+  } else if !c.group_reviewed {
+    Some(MainPushFault::GroupChanged)
+  } else {
+    None
+  }
+}
+
+/// How main is checked, as check-workflows read ci.yml and main-smoke.yml (#1217).
+pub struct MainCadence {
+  pub heavy_on_push: bool,
+  pub heavy_hourly: bool,
+  pub smoke_shape: bool,
+}
+
+/// Why the split between the hourly heavy checks and the push smoke test broke (#1217).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum MainCadenceFault {
+  /// ci.yml starts on a push to main again, so each merge runs every heavy job.
+  HeavyOnPush,
+  /// ci.yml lacks the hourly schedule, so main gets no heavy check.
+  NoHourlySchedule,
+  /// main-smoke.yml runs more than the build and the fast gates on the fraktor-pr pool, or not only on a push to main.
+  SmokeGrown,
+}
+
+/// Accept only heavy checks off push and on the hourly schedule, and a smoke test of the build and the fast gates;
+/// otherwise name the first fault.
+pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
+  if c.heavy_on_push {
+    Some(MainCadenceFault::HeavyOnPush)
+  } else if !c.heavy_hourly {
+    Some(MainCadenceFault::NoHourlySchedule)
+  } else if !c.smoke_shape {
+    Some(MainCadenceFault::SmokeGrown)
+  } else {
+    None
+  }
+}
+
+mod clippy_docs;
+pub use clippy_docs::{doc_advisory, DocAdvisory};

@@ -29,8 +29,8 @@ use fraktor_actor_kernel::kernel::actor::{
 use crate::{
   behavior::Behavior,
   internal::{
-    adapter::{ActorAdapter, CarriedMessage},
-    context::{ErasedActorContext, ErasedContextView},
+    adapter::{actor::ActorAdapter, carried::CarriedMessage},
+    context::erased::{ErasedActorContext, ErasedContextView},
   },
   props::Props as TypedProps,
 };

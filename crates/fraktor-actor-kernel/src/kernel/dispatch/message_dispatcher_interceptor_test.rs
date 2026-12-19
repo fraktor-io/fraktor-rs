@@ -49,8 +49,8 @@ use crate::kernel::actor::setup::{ActorSystemSetup, BootstrapSetup};
 use crate::kernel::actor::supervision::ActorError;
 use crate::kernel::actor::{Actor, ActorContext, Props};
 use crate::kernel::dispatch::{
-  DispatcherPool, DispatcherPrerequisites, Dispatchers, LazyDispatcherExecutor, Mailbox, ManualExecutor, RunLimits,
-  SystemMessage, Throughput, UnboundedQueue, DEFAULT_DISPATCHER_ID,
+  calling_thread::ManualExecutor, mailbox::Mailbox, DispatcherPool, DispatcherPrerequisites, Dispatchers,
+  LazyDispatcherExecutor, RunLimits, SystemMessage, Throughput, UnboundedQueue, DEFAULT_DISPATCHER_ID,
 };
 use crate::kernel::executor::ActorCell;
 use crate::kernel::message::{Envelope, Message};

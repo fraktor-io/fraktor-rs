@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 InteractionPatternsSpec.scala:366-459.
 // Start two requests together. A bounded caller wait leaves the child live.
 // A stopped child cannot process a queued reply. There is no deferred callback

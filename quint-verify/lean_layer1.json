@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/lean_layer1.qnt",
+  "main": "lean_layer1",
+  "invariant": "safe",
+  "max_steps": 5,
+  "timeout_sec": 30,
+  "full_max_steps": 6,
+  "full_timeout_sec": 60
+}

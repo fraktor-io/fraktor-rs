@@ -31,17 +31,90 @@ namespace cohesion_domain
     Visibility: public -/
 @[global_simps, irreducible] def PREFIX_LIMIT : Std.U32 := 5#u32
 
-/-- [cohesion_domain::rejects]:
-    Source: 'cohesion-domain/src/lib.rs', lines 13:0-18:1
+/-- [cohesion_domain::judge]:
+    Source: 'cohesion-domain/src/lib.rs', lines 41:0-69:1
     Visibility: public -/
-def rejects
-  (count : Std.U32) (limit : Std.U32) (locked : Option Std.U32) :
+def judge (facts : DirFacts) : Result Verdict := do
+  match facts.cand_cap with
+  | none =>
+    if facts.count > facts.limit
+    then ok Verdict.Overflow
+    else ok Verdict.Clean
+  | some cap =>
+    match facts.base_cap with
+    | none => ok Verdict.NewRow
+    | some base =>
+      if cap > base
+      then ok Verdict.RaisedRow
+      else
+        if facts.count <= facts.limit
+        then ok Verdict.Stale
+        else
+          if facts.added_leaf
+          then ok Verdict.ClosedDirAddition
+          else
+            if facts.count > cap
+            then ok Verdict.Growth
+            else
+              if facts.count < cap
+              then ok Verdict.Tighten
+              else ok Verdict.Clean
+
+/-- [cohesion_domain::FIRST_BURN_DOWN]
+    Source: 'cohesion-domain/src/lib.rs', lines 72:0-72:38
+    Visibility: public -/
+@[global_simps, irreducible] def FIRST_BURN_DOWN : Std.U32 := 1081#u32
+
+/-- [cohesion_domain::LAST_BURN_DOWN]
+    Source: 'cohesion-domain/src/lib.rs', lines 73:0-73:37
+    Visibility: public -/
+@[global_simps, irreducible] def LAST_BURN_DOWN : Std.U32 := 1084#u32
+
+/-- [cohesion_domain::track]:
+    Source: 'cohesion-domain/src/lib.rs', lines 86:0-99:1
+    Visibility: public -/
+def track
+  (issue : Option Std.U32) (first : Std.U32) (last : Std.U32) (closed : Bool) :
+  Result Tracking
+  := do
+  match issue with
+  | none => ok Tracking.Missing
+  | some id =>
+    if id < first
+    then ok Tracking.Outside
+    else
+      if id > last
+      then ok Tracking.Outside
+      else if closed
+           then ok Tracking.Closed
+           else ok Tracking.Open
+
+/-- [cohesion_domain::is_leaf]:
+    Source: 'cohesion-domain/src/lib.rs', lines 104:0-106:1
+    Visibility: public -/
+def is_leaf
+  (test_or_output : Bool) (target_root : Bool) (crate_root : Bool)
+  (module_root : Bool) (mod_file : Bool) :
   Result Bool
   := do
-  match locked with
-  | none => ok (count > limit)
-  | some cap => if count <= limit
-                then ok true
-                else ok (count != cap)
+  if test_or_output
+  then ok false
+  else
+    if target_root
+    then ok false
+    else
+      if crate_root
+      then ok false
+      else if module_root
+           then ok false
+           else ok (¬ mod_file)
+
+/-- [cohesion_domain::head_joins]:
+    Source: 'cohesion-domain/src/lib.rs', lines 111:0-113:1
+    Visibility: public -/
+def head_joins (candidate : Bool) (members : Std.U32) : Result Bool := do
+  if candidate
+  then ok (members > 0#u32)
+  else ok false
 
 end cohesion_domain

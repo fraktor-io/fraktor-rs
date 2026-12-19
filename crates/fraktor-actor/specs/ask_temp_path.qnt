@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // ask_temp_path: temporary reply-to actor naming and post-completion path
 // preservation (Issue #126, Pekko v2.0.0 pattern/AskSupport.scala:375-381,

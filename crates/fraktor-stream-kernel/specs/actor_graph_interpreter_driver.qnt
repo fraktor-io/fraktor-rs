@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint spec of the ActorGraphInterpreter runtime driver
 // (Pekko v2.0.0: ActorGraphInterpreter.scala:944-1082, PhasedFusingActorMaterializer.scala:475-596,829-875).
 module actor_graph_interpreter_driver {
@@ -203,7 +204,7 @@ module actor_graph_interpreter_driver {
 
   action scheduleStageTimer = all {
     keepCancelState,
-    driverState != "Stopped", not(timerArmed), timerArmed' = true, timerDue' = false, pendingEvents' = pendingEvents, lastAction' = "scheduleStageTimer", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
+    (driverState == "Created" or driverState == "Running"), not(timerArmed), timerArmed' = true, timerDue' = false, pendingEvents' = pendingEvents, lastAction' = "scheduleStageTimer", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
     driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, boundaryDemand' = boundaryDemand,
     boundaryCancelled' = boundaryCancelled, currentLimit' = currentLimit, resumePending' = resumePending,
     deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted, postStopCount' = postStopCount,
@@ -360,15 +361,42 @@ module actor_graph_interpreter_driver {
     shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = starvedDueTimer,
   }
 
+  // Given a fresh host, refuse an untimed delay or an island the supervisor cannot own.
+  // With a clock, upstream must stay open until the delayed callback runs (GraphStage.scala:777-785).
+  action hostIsland(label: str, hasClock: bool, ownsIsland: bool): bool = all {
+    cancelWakePending' = false, cancelOutReady' = false,
+    lastAction == "init", lastAction' = label,
+    driverState' = if (hasClock and ownsIsland) "PendingCancel" else "Refused",
+    boundaryCancelled' = false, postStopCount' = 0,
+    asyncPending' = 0, wakeScheduled' = false, timerArmed' = false, timerDue' = false,
+    boundaryDemand' = 0, currentLimit' = SYNC_LIMIT, pendingEvents' = 0, resumePending' = false, deliveredCount' = 0,
+    timerFires' = 0, aborted' = false, shortCircuit' = 0, resumeFireTimers' = true, starvedDueTimer' = false,
+  }
+
+  action startAfterDelay = hostIsland("startAfterDelay", true, true)
+  action missingClock = hostIsland("missingClock", false, true)
+  action ownershipRefused = hostIsland("ownershipRefused", true, false)
+
+  action delayElapsed = all {
+    keepCancelState,
+    driverState == "PendingCancel", lastAction' = "delayElapsed",
+    driverState' = "Stopped", boundaryCancelled' = true, postStopCount' = postStopCount + 1,
+    asyncPending' = asyncPending, wakeScheduled' = wakeScheduled, timerArmed' = timerArmed, timerDue' = timerDue,
+    boundaryDemand' = boundaryDemand, currentLimit' = currentLimit, pendingEvents' = pendingEvents, resumePending' = resumePending,
+    deliveredCount' = deliveredCount, timerFires' = timerFires, aborted' = aborted,
+    shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
+  }
+
   action idle = all {
     keepCancelState,
-    driverState == "Stopped", driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled,
+    (driverState == "Stopped" or driverState == "Refused"), driverState' = driverState, asyncPending' = asyncPending, wakeScheduled' = wakeScheduled,
     timerArmed' = timerArmed, timerDue' = timerDue, boundaryDemand' = boundaryDemand, boundaryCancelled' = boundaryCancelled,
     currentLimit' = currentLimit, resumePending' = resumePending, deliveredCount' = deliveredCount, timerFires' = timerFires,
     aborted' = aborted, postStopCount' = postStopCount, pendingEvents' = pendingEvents, lastAction' = "idle", shortCircuit' = shortCircuit, resumeFireTimers' = resumeFireTimers, starvedDueTimer' = starvedDueTimer,
   }
 
   action step = any {
+    startAfterDelay, missingClock, ownershipRefused, delayElapsed,
     enqueueShortCircuit, startDriver, enqueueAsyncInput, deliverAsyncWake, scheduleStageTimer, clockAdvanceDue,
     deliverTimerTick, boundaryRequest, boundaryCancel, handleResume, completeGraph, abortDriver, idle,
   }
@@ -384,8 +412,17 @@ module actor_graph_interpreter_driver {
   val cancelledHasZeroDemand = boundaryCancelled implies boundaryDemand == 0
   val timerDueRequiresArmed = timerDue implies timerArmed
   val noStarvedTimerOnResume = not(starvedDueTimer)
-  val invariant = all { noLostAsyncWake, suspendedRequiresResume, resumeOnlyWhenBudgetExhausted, budgetBounded, postStopAtMostOnce, stoppedClearsDriverState, abruptStopRunsPostStop, cancelledHasZeroDemand, timerDueRequiresArmed, noStarvedTimerOnResume }
+  val delayPending = lastAction == "startAfterDelay" implies
+    (driverState == "PendingCancel" and not(boundaryCancelled) and postStopCount == 0)
+  val delayDelivered = lastAction == "delayElapsed" implies
+    (driverState == "Stopped" and boundaryCancelled and postStopCount == 1)
+  val admissionFailed = (lastAction == "missingClock" or lastAction == "ownershipRefused") implies driverState == "Refused"
+  val completionStopsActor = lastAction == "completeGraph" implies driverState == "Stopped"
+  val invariant = all { delayPending, delayDelivered, admissionFailed, completionStopsActor, noLostAsyncWake, suspendedRequiresResume, resumeOnlyWhenBudgetExhausted, budgetBounded, postStopAtMostOnce, stoppedClearsDriverState, abruptStopRunsPostStop, cancelledHasZeroDemand, timerDueRequiresArmed, noStarvedTimerOnResume }
 
+  run afterDelayTest = init.then(startAfterDelay).then(delayElapsed).expect(delayDelivered)
+  run missingClockTest = init.then(missingClock).expect(admissionFailed)
+  run ownershipRefusedTest = init.then(ownershipRefused).expect(admissionFailed)
   run asyncCallbackAutoProgressTest = init.then(startDriver).then(boundaryRequest).then(enqueueAsyncInput).then(deliverAsyncWake).then(completeGraph).expect(driverState == "Stopped" and deliveredCount == 1 and currentLimit == 0 and postStopCount == 1 and not(aborted))
   run stageTimerAutoFireTest = init.then(startDriver).then(scheduleStageTimer).then(clockAdvanceDue).then(deliverTimerTick).then(completeGraph).expect(driverState == "Stopped" and timerFires == 1 and currentLimit == 1 and not(timerArmed) and postStopCount == 1)
   run boundaryDemandAndCancelTest = init.then(startDriver).then(boundaryRequest).then(boundaryCancel).then(completeGraph).expect(driverState == "Stopped" and boundaryCancelled and boundaryDemand == 0 and postStopCount == 1)

@@ -48,44 +48,41 @@ use portable_atomic::AtomicU64;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 #[cfg(feature = "blocking-api")]
-use super::reply_address::SYSTEM_BOUND_PRUNE_MIN;
+use super::timing::SYSTEM_BOUND_PRUNE_MIN;
 use super::{
-  all_for_one_children::AllForOneChildren,
   boundary_gate::BoundaryGate,
-  cell_activity::CellActivity,
-  cell_frame::CellFrame,
+  cell::{AllForOneChildren, CellActivity, CellFrame, SupervisionSends},
   child_names::ChildNames,
-  clock_generation::ClockGeneration,
   dispatcher_execution_context::{DispatcherExecutionContext, DISPATCHER_LOG_SOURCE},
   dispatcher_mailbox::{DefaultExecutorFallback, DispatcherLookup},
   dispatcher_task_executor::DispatcherTaskExecutor,
   end_stage::{EndStage, SystemDown},
   executor_id::ExecutorId,
-  fsm_timers::{FsmScheduledTimer, FsmTimerSlot},
+  guardian::{
+    Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder, UserGuardianSenderGeneration,
+    UserGuardianWatchDelivery,
+  },
   internal_task_executor::{DeferredCompletionGuard, InternalTaskExecutor},
-  not_influence_registry::NotInfluenceRegistry,
-  receive_timeout::{ReceiveTimeoutIndex, ReceiveTimeoutIndexed},
-  reply_address::ScatterGatherTimeout,
   routing::DeferredPool,
   settle_attention::SettleAttention,
-  supervision_sends::SupervisionSends,
-  system_lifecycle::{Guardian, SystemGuardianPhase, SystemLifecycle, TerminationOrder},
   timer_floor::TimerFloor,
-  user_guardian_sender_generation::UserGuardianSenderGeneration,
-  user_guardian_watch_delivery::UserGuardianWatchDelivery,
+  timing::{
+    ClockGeneration, FsmScheduledTimer, FsmTimerSlot, NotInfluenceRegistry, ReceiveTimeoutIndex, ReceiveTimeoutIndexed,
+    ScatterGatherTimeout,
+  },
 };
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
+#[cfg(feature = "test-support")]
+use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorControl;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 #[cfg(feature = "test-support")]
-use crate::kernel::actor::test_support::SyncSetStateReply;
-#[cfg(feature = "test-support")]
 use crate::kernel::dispatch::AcquireCell;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::executor::SystemBoundDeadline;
+use crate::kernel::executor::timing::SystemBoundDeadline;
 #[cfg(not(target_has_atomic = "64"))]
 use crate::kernel::id_allocator::IdAllocator;
 use crate::kernel::{
@@ -94,6 +91,7 @@ use crate::kernel::{
     actor_ref::{
       next_actor_id, next_actor_ref, next_actor_uid, ActorRef, ActorRefKind, DeadLettersEndpoint, SystemRoute,
     },
+    actor_selection::{ActorSelection, ActorSelectionMessage},
     actor_system::{
       FatalErrorSettings, RejectedExecutionException, TerminationFailure, TerminationFuture, TerminationOutcome,
     },
@@ -110,16 +108,20 @@ use crate::kernel::{
       run_actor_hook, ActorError, CauseLink, DeathPactException, Directive, ErrorCause, FailureCause,
       FailureDescriptions, FailureKind, HookOutcome, SupervisorStrategy,
     },
-    ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, ActorSelection, ActorSelectionMessage,
-    BehaviorStack, DebugSettings, FunctionRef, Identify, IllegalStateException, InvalidActorNameException, Kill,
-    PoisonPill, Props, ReceiveTimeoutState, RegisterTerminationHook, SharedTrampoline, Terminated, TerminationHook,
-    TerminationHookDone, TimerSchedulerImpl, UnhandledMessage, UnsupportedOperationException, WatchNotice,
+    system_guardian::{RegisterTerminationHook, TerminationHook, TerminationHookDone},
+    timer::TimerSchedulerImpl,
+    ActorContext, ActorCreationError, ActorIdentity, ActorKilledException, BehaviorStack, DebugSettings, FunctionRef,
+    Identify, IllegalStateException, InvalidActorNameException, Kill, PoisonPill, Props, ReceiveTimeoutState,
+    SharedTrampoline, Terminated, UnhandledMessage, UnsupportedOperationException, WatchNotice,
   },
   dispatch::{
-    ActorInitializationException, CallingThreadRunner, CauseOrigin, DispatchFailureReporting, DispatcherKind,
-    Dispatchers, Failure, InitializationWrapper, LoggerQueue, Mailbox, MailboxCell, MailboxRun, ManualExecutor,
-    ManualTask, Next, ReadyTask, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome, SystemMessage,
-    Throughput, UserTurn, DEFAULT_DISPATCHER_ID,
+    calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
+    mailbox::Mailbox,
+    mailbox::MailboxCell,
+    mailbox::MailboxRun,
+    ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
+    InitializationWrapper, LoggerQueue, Next, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome,
+    SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
   executor::{
@@ -156,6 +158,7 @@ use core::any::TypeId;
 use core::cell::Cell;
 use core::hint;
 use core::mem;
+use core::mem::ManuallyDrop;
 use core::ops::Deref;
 #[cfg(all(feature = "test-support", target_has_atomic = "64"))]
 static NEXT_SPAWN: AtomicU64 = AtomicU64::new(0);
@@ -6239,7 +6242,7 @@ impl SharedTables {
         | RunOutcome::Completed | RunOutcome::Failed { payload: None, .. } => return,
       }
     }
-    mem::forget(later);
+    let _leaked = ManuallyDrop::new(later);
   }
 
   /// Ends one live function reference.

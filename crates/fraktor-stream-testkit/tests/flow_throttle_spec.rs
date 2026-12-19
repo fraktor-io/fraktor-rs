@@ -26,13 +26,16 @@ use std::{collections::BTreeMap, ops::RangeInclusive, time::Duration};
 
 use fraktor_stream_kernel::{
   async_time::{
-    RateExceededError, StageTimerRegistry, ThrottleMode,
-    ThrottleMode::{Enforcing, Shaping},
-    ThrottleStage,
+    throttle::{
+      RateExceededError, ThrottleMode,
+      ThrottleMode::{Enforcing, Shaping},
+      ThrottleStage,
+    },
+    StageTimerRegistry,
   },
   kernel::{error::StreamError, stage::StageLogic, supervision::SupervisionDecider},
 };
-use fraktor_stream_testkit::testkit::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
+use fraktor_stream_testkit::testkit::async_time::{AsyncTimeChain, AsyncTimeProbe, AsyncTimeSignal};
 
 type Build = Box<dyn FnOnce(usize, usize, usize, &StageTimerRegistry) -> StageLogic>;
 

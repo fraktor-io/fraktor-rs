@@ -1,0 +1,7 @@
+category: 環境の違い（Rust の命名の決まり。写していないのではない）
+topic: 直列化器の逆直列化の操作の名前（`fromBinary` 系）
+pekko_source: '`actor/src/main/scala/org/apache/pekko/serialization/Serializer.scala:81`（`Serializer.fromBinary`）、`:176`（`SerializerWithStringManifest.fromBinary`）、`:235`（`ByteBufferSerializer.fromBinary`）、`actor/src/main/scala/org/apache/pekko/serialization/AsyncSerializer.scala:45`（`AsyncSerializer.fromBinaryAsync`）'
+current_behavior: '**違う点**：名前だけが違う。原典の `fromBinary`・`fromBinaryAsync` に当たる fraktor の操作は、`Serializer::deserialize_binary`・`SerializerWithStringManifest::deserialize_binary_with_manifest`・`ByteBufferSerializer::deserialize_binary_buffer`・`AsyncSerializer::deserialize_binary_async` である。Rust では `from_` で始まる名前は `self` を取らない変換の関数に使う決まり（`clippy::wrong_self_convention`）で、これらは `&self` を取る操作なので `from_binary` 系の名前にすると lint に反する。lint を `#[expect]` で黙らせる代わりに名前を変え、古い名前の別名は残さない（#1234）。**同じ点**：引数・戻り値・失敗・入れ子の深さの扱いなど、振る舞いは変わらない。直列化の側の `to_binary` 系の名前は原典の `toBinary` に揃えたままである'
+issue: '#1234'
+resolution_plan: 環境の違いとして確定（オーナー判断、#1234 の Wave 3）
+status: —

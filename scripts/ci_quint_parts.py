@@ -2,17 +2,19 @@
 # SPDX-License-Identifier: Apache-2.0
 """Chooses the parts of ci.yml's quint job (#1457).
 
-A PR to main and a merge group run the spec, fixture and mutant parts only when they
-change what those parts read: a Quint spec, a fixture, an MBT or Quint Verify
-registration, a script of the Quint steps, the pinned and patched quint or its
-evaluator, or this choice and its workflow. These parts read no Rust source
-(the Rust replays are the mbt part, which always runs). A PR compares its test
-merge commit with its first parent. A merge group compares its head with the
-group's base, so every PR of the group counts (#1786). A merge group run that
-leaves the parts out reports specs=unchanged, which Fraktor CI Gate accepts
-with the reason; any other merge group run without them fails the gate. Every
-other event (push, workflow_dispatch, a PR to another branch) runs every part,
-and the push to main is the net that runs them after each merge.
+A pull request, to main or to another branch, runs only the mbt part, which
+replays the Rust code against the specs and gates merging through Fraktor CI
+Gate. The spec, fixture and mutant parts check the specs themselves and run in
+the hourly run on main, where Quint Net opens a bug issue for a failure (owner
+decision of 2026-12-19). A merge group runs the spec, fixture and mutant parts
+only when it changes what those parts read: a Quint spec, a fixture, an MBT or
+Quint Verify registration, a script of the Quint steps, the pinned and patched
+quint or its evaluator, or this choice and its workflow. These parts read no
+Rust source. A merge group compares its head with the group's base, so every
+PR of the group counts (#1786). A merge group run that leaves the parts out
+reports specs=unchanged, which Fraktor CI Gate accepts with the reason; any
+other merge group run without them fails the gate. Every other event
+(schedule, workflow_dispatch) runs every part.
 Design: docs/design/merge-queue-heavy-jobs.md.
 """
 
@@ -28,13 +30,14 @@ import sys
 # mutants runs the quint run mutant checks apart from specs, whose time is near its bound (#1743).
 # Each part is (name, timeout in minutes, shards). With three specs shards
 # simulating every spec, repeated quint process startup pushed shards past the
-# 20-minute bound on ubuntu-latest (#169). Each of four specs shards now checks
-# and simulates only its own specs. scripts/quint_fixture_checks.py splits
+# 20-minute bound on ubuntu-latest (#169). Each specs shard now checks and
+# simulates only its own specs, and two shards replaced four to free self-hosted
+# runners (#1066). scripts/quint_fixture_checks.py splits
 # fixtures into three shards (#2691).
 # scripts/quint_mbt_checks.py splits mbt into three shards (#127, #168).
 # Each limit carries 15 extra minutes until Node is preinstalled on the self-hosted
 # runners: a slow setup-node npm cache restore alone took 13 minutes (#589, #567).
-PARTS = (("specs", 35, 4), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
+PARTS = (("specs", 35, 2), ("mbt", 30, 3), ("fixtures", 40, 3), ("mutants", 20, 1))
 SPEC_PARTS = {"specs", "fixtures", "mutants"}
 SPEC_INPUTS = re.compile(
     r"\.qnt$"
@@ -65,8 +68,8 @@ def touches_spec_inputs(paths: list[str]) -> bool:
 
 
 def selective(event: str, base_ref: str) -> bool:
-    """A PR to main and a merge group may leave out the spec parts."""
-    return event == "merge_group" and MERGE_GROUP_SELECTIVE or event == "pull_request" and base_ref == "main"
+    """A merge group may leave out the spec parts; a pull request always does (see `choose`)."""
+    return event == "merge_group" and MERGE_GROUP_SELECTIVE
 
 
 def entries(part: str, timeout: int, shards: int) -> list[dict]:
@@ -84,6 +87,8 @@ def matrix_of(chosen: list[str]) -> list[dict]:
 
 
 def choose(event: str, base_ref: str, paths: list[str]) -> list[dict]:
+    if event == "pull_request":
+        return matrix_of(["mbt"])
     run_specs = not selective(event, base_ref) or touches_spec_inputs(paths)
     return matrix_of([part for part, _, _ in PARTS if run_specs or part not in SPEC_PARTS])
 

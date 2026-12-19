@@ -25,9 +25,9 @@ use std::sync::Mutex;
 use crate::kernel::actor::actor_system::ActorSystem;
 use crate::kernel::actor::dispatch_settings::{MailboxSemantics, DEFAULT_BOUNDED_MAILBOX_CAPACITY, DEFAULT_MAILBOX_ID};
 use crate::kernel::actor::supervision::FailureCause;
-use crate::kernel::actor::{Actor, FsmTimerMode, ReceiveTimeoutSetting, StashOverflowException};
-use crate::kernel::dispatch::{AcquireCell, BoundedQueue, MessageQueue};
-use crate::kernel::executor::FsmTimerRequest;
+use crate::kernel::actor::{fsm::FsmTimerMode, Actor, ReceiveTimeoutSetting, StashOverflowException};
+use crate::kernel::dispatch::{message_queue::BoundedQueue, message_queue::MessageQueue, AcquireCell};
+use crate::kernel::executor::timing::FsmTimerRequest;
 use crate::kernel::tests::ChannelBoundary;
 use crate::kernel::tests::UnwindCatcher;
 
@@ -514,7 +514,7 @@ fn a_discarded_gather_timeout_is_cancelled_without_a_clock() {
 
 #[test]
 fn replying_to_a_gather_cancels_its_timeout_after_the_clock_moves_either_way() {
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   for installed in [Duration::from_secs(100), Duration::from_secs(1)] {
     let executor = death_watch_executor();
@@ -536,7 +536,7 @@ fn replying_to_a_gather_cancels_its_timeout_after_the_clock_moves_either_way() {
 
 #[test]
 fn an_expired_gather_reply_address_releases_the_request() {
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let clock = Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10))));
   let executor = death_watch_executor();
@@ -559,7 +559,7 @@ fn an_expired_gather_reply_address_releases_the_request() {
 // still finds it at its rebased deadline (#2322).
 #[test]
 fn a_gather_deadline_moved_earlier_by_a_clock_switch_still_expires() {
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let executor = death_watch_executor();
   executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(100)))));
@@ -581,7 +581,7 @@ fn a_gather_deadline_moved_earlier_by_a_clock_switch_still_expires() {
 
 #[test]
 fn a_gather_piped_twice_answers_only_the_first_sender() {
-  use crate::kernel::routing::ScatterGatherRequest;
+  use crate::kernel::routing::scatter_gather::ScatterGatherRequest;
 
   let executor = death_watch_executor();
   let replies = Arc::new(Mutex::new(Vec::new()));
@@ -610,7 +610,7 @@ fn a_gather_piped_twice_answers_only_the_first_sender() {
 fn stopping_a_gather_reply_address_fails_the_ask_as_stopped_once() {
   use crate::kernel::actor::{ActorKilledException, Status};
   use crate::kernel::dispatch::SystemMessage;
-  use crate::kernel::routing::{ScatterGatherReply, ScatterGatherRequest};
+  use crate::kernel::routing::{scatter_gather::ScatterGatherReply, scatter_gather::ScatterGatherRequest};
 
   let executor = death_watch_executor();
   executor.set_clock(Arc::new(ControlledClock(Mutex::new(Duration::from_secs(10)))));
@@ -2425,7 +2425,7 @@ mod stage3 {
   use crate::kernel::actor::Kill;
   use crate::kernel::actor::PoisonPill;
   use crate::kernel::actor::Props;
-  use crate::kernel::dispatch::ManualTask;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;
   use crate::kernel::message::Message;
@@ -7018,9 +7018,9 @@ mod closed_mailbox_system_messages {
   use crate::kernel::actor::ActorContext;
   use crate::kernel::actor::Props;
   use crate::kernel::actor::Terminated;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
+  use crate::kernel::dispatch::mailbox::Mailbox;
   use crate::kernel::dispatch::Failure;
-  use crate::kernel::dispatch::Mailbox;
-  use crate::kernel::dispatch::ManualTask;
   use crate::kernel::dispatch::RestartCause;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::DeadLetterListener;
@@ -7756,9 +7756,9 @@ mod full_bounded_mailbox {
   use crate::kernel::actor::actor_ref::ActorRef;
   use crate::kernel::actor::dead_letter::DeadLetter;
   use crate::kernel::actor::dead_letter::SuppressedDeadLetter;
-  use crate::kernel::dispatch::BoundedQueue;
-  use crate::kernel::dispatch::Mailbox;
-  use crate::kernel::dispatch::MessageQueue;
+  use crate::kernel::dispatch::mailbox::Mailbox;
+  use crate::kernel::dispatch::message_queue::BoundedQueue;
+  use crate::kernel::dispatch::message_queue::MessageQueue;
   use crate::kernel::dispatch::RunLimits;
   use crate::kernel::dispatch::Throughput;
   use crate::kernel::event::EventClass;
@@ -8829,7 +8829,7 @@ mod issue_444_stop_closed_child {
   use crate::kernel::actor::Actor;
   use crate::kernel::actor::ActorContext;
   use crate::kernel::actor::Props;
-  use crate::kernel::dispatch::ManualTask;
+  use crate::kernel::dispatch::calling_thread::ManualTask;
   use crate::kernel::dispatch::SystemMessage;
   use crate::kernel::event::EventClass;
   use crate::kernel::executor::Executor;
@@ -10034,7 +10034,7 @@ mod stage4c2_tests {
   #[cfg(feature = "test-support")]
   #[test]
   fn nested_sync_set_state_frames_preserve_outer_stop_observation() {
-    use crate::kernel::actor::test_support::SyncSetStateReply;
+    use crate::kernel::actor::test_support::fsm::SyncSetStateReply;
 
     let executor = stage4c2_executor();
     let shared = executor.shared_arc();

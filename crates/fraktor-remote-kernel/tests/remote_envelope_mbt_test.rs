@@ -15,12 +15,12 @@
 // This file has been modified from the Apache Pekko original.
 
 //! 1:1 MBT replay of `crates/fraktor-remote-kernel/specs/remote_envelope.qnt` against
-//! `EnvelopeDecoder` (#2404). Each `acquire` builds the bytes of the wire the model holds next.
+//! `EnvelopeDecoder` (#2404). Each `acquire` builds the wire from the action argument.
 
 mod support {
   mod remote_mbt;
 
-  pub(super) use remote_mbt::{call, load, mismatch, Row};
+  pub(super) use remote_mbt::{call, load, mismatch};
 }
 
 use std::iter::repeat_n;
@@ -64,6 +64,7 @@ struct Wire {
   available: usize,
   metadata_width: usize,
   literal_width: usize,
+  longest_literal: usize,
   manifest: String,
   payload: Payload,
 }
@@ -96,8 +97,7 @@ struct Decoder {
   phase: Tag,
   owns_buffer: bool,
   in_callback: bool,
-  #[serde(skip)]
-  wire: Option<Wire>,
+  wire: Wire,
   result: Outcome,
 }
 
@@ -106,14 +106,63 @@ struct State {
   decoder: Decoder,
 }
 
-#[derive(Deserialize)]
-struct WireOnly {
-  decoder: WireField,
+fn input_wire(arg: &str) -> Wire {
+  let mut wire = Wire {
+    fixed: vec![0, 0, 127, 255, 1, 2, 3, 4, 5, 6, 7, 8, 2, 1, 0, 0, 7, 0, 0, 255, 28, 0, 0, 0, 33, 0, 0, 0],
+    available: 39,
+    metadata_width: 0,
+    literal_width: 8,
+    longest_literal: 3,
+    manifest: "app".into(),
+    payload: Payload::Opaque(serde_json::json!({ "#tup": [] })),
+  };
+  match arg {
+    | "exampleWire" => {},
+    | "shortWire" => wire.available = 27,
+    | "futureWire" => wire.fixed[0] = 1,
+    | "metadataWire" | "{ ...metadataWire, available: 34 }" => {
+      wire.fixed[1] = 1;
+      wire.fixed[20] = 35;
+      wire.fixed[24] = 40;
+      wire.metadata_width = 3;
+      wire.available = if arg == "metadataWire" { 46 } else { 34 };
+    },
+    | "maxLiteralWire" | "longLiteralWire" => {
+      wire.fixed[24..].copy_from_slice(&[1, 0, 0, 255]);
+      wire.longest_literal = if arg == "maxLiteralWire" { 32767 } else { 32768 };
+      wire.literal_width = wire.longest_literal + 2;
+      wire.available = 28 + wire.literal_width + 3;
+    },
+    | _ => return control_wire(arg),
+  }
+  wire
 }
 
-#[derive(Deserialize)]
-struct WireField {
-  wire: Wire,
+fn control_wire(arg: &str) -> Wire {
+  let (manifest, outer) = match arg {
+    | "invalidRequest" => ("d", vec![10, 16]),
+    | "controlWire(\"d\", request)" => ("d", vec![10, 18]),
+    | "controlWire(\"?\", request)" => ("?", vec![10, 18]),
+    | "controlWire(\"e\", { ...request, outer: Set(10), to: Set() })" => ("e", vec![10]),
+    | "controlWire(\"f\", { ...request, outer: Set(10, 16, 24, 34, 40) })" => ("f", vec![10, 16, 24, 34, 40]),
+    | "controlWire(\"i\", { ...request, outer: Set(10, 16) })" => ("i", vec![10, 16]),
+    | _ => panic!("unknown wire {arg}"),
+  };
+  let address = Keys { keys: vec![10, 18, 26, 32] };
+  Wire {
+    fixed: vec![0, 0, 0, 0, 1, 2, 3, 4, 5, 6, 7, 8, 17, 0, 0, 0, 28, 0, 0, 0, 30, 0, 0, 0, 32, 0, 0, 0],
+    available: 100,
+    metadata_width: 0,
+    literal_width: 7,
+    longest_literal: 1,
+    manifest: manifest.into(),
+    payload: Payload::Proto(Fields {
+      outer: Keys { keys: outer },
+      from: Keys { keys: vec![10, 16] },
+      from_address: address.clone(),
+      to: if manifest == "e" { Keys { keys: vec![] } } else { address },
+    }),
+  }
 }
 
 fn word(bytes: &[u8], offset: usize) -> u32 {
@@ -187,20 +236,23 @@ fn bytes(wire: &Wire) -> Vec<u8> {
 
 struct Harness {
   decoder: EnvelopeDecoder,
+  wire: Wire,
   /// The bytes handed to `acquire`, which delivery must give back unchanged.
   held: Option<Vec<u8>>,
 }
 
 impl Harness {
   fn new() -> Self {
-    Self { decoder: EnvelopeDecoder::new(), held: None }
+    Self { decoder: EnvelopeDecoder::new(), held: None, wire: input_wire("exampleWire") }
   }
 
-  fn apply(&mut self, action: &str, next_wire: &Wire) -> State {
-    match call(action).0 {
+  fn apply(&mut self, action: &str) -> State {
+    let (name, args) = call(action);
+    match name {
       | "init" | "reopen" => *self = Self::new(),
       | "acquire" => {
-        let buffer = bytes(next_wire);
+        self.wire = input_wire(args[0]);
+        let buffer = bytes(&self.wire);
         self.held = Some(buffer.clone());
         self.decoder.acquire(buffer).expect("an idle stage takes the buffer");
       },
@@ -244,7 +296,7 @@ impl Harness {
         phase: Tag { tag: phase.into() },
         owns_buffer: self.decoder.owns_buffer(),
         in_callback: self.decoder.phase() == DecoderPhase::Publishing,
-        wire: None,
+        wire: self.wire.clone(),
         result,
       },
     }
@@ -265,46 +317,31 @@ const fn header(fixed: &FixedHeader) -> Header {
   }
 }
 
-/// The first step whose observed state differs from the model: (step, action, actual, expected).
-/// The wire of each step is the one the model holds after it, which `acquire` turns into bytes.
-fn replay(rows: &[support::Row<State>], wires: &[Wire]) -> Option<(usize, String, State, State)> {
-  let mut harness = Harness::new();
-  let mut step = 0;
-  let diff = mismatch(rows, |action| {
-    let state = harness.apply(action, &wires[step]);
-    step += 1;
-    state
-  })?;
-  Some((diff.step, diff.action, diff.actual, diff.expected))
-}
-
-fn runs(fixture: &str) -> Vec<(String, Vec<support::Row<State>>, Vec<Wire>)> {
-  let states = load::<State>(fixture);
-  let mut wires = load::<WireOnly>(fixture);
-  states
-    .into_iter()
-    .map(|(run, rows)| {
-      let run_wires = wires.remove(&run).expect("same runs").into_iter().map(|row| row.state.decoder.wire).collect();
-      (run, rows, run_wires)
-    })
-    .collect()
-}
-
 #[test]
 fn remote_envelope_runs_replay() {
-  for (run, rows, wires) in runs(include_str!("remote_envelope_traces.json")) {
-    assert_eq!(replay(&rows, &wires), None, "{run}");
+  for (run, rows) in load::<State>(include_str!("remote_envelope_traces.json")) {
+    let mut harness = Harness::new();
+    assert_eq!(mismatch(&rows, |action| harness.apply(action)), None, "{run}");
   }
 }
 
 fn divergence(fixture: &str, run: &str) -> (usize, String, Decoder, Decoder) {
-  let (_, rows, wires) = runs(fixture).into_iter().find(|(name, ..)| name == run).expect("the run");
-  let (step, action, actual, expected) = replay(&rows, &wires).expect("the mutant diverges");
-  (step, action, actual.decoder, expected.decoder)
+  let traces = load::<State>(fixture);
+  let mut harness = Harness::new();
+  let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("the mutant diverges");
+  (diff.step, diff.action, diff.actual.decoder, diff.expected.decoder)
 }
 
 #[test]
 fn remote_envelope_rejects_each_mutant() {
+  let mut traces = load::<State>(include_str!("remote_envelope_traces.json"));
+  let rows = traces.get_mut("fixedOffsetsAndMixedTagsTest").unwrap();
+  rows[1].state.decoder.wire.longest_literal = 4;
+  let mut harness = Harness::new();
+  let diff = mismatch(rows, |action| harness.apply(action)).expect("wire mutant must diverge");
+  assert_eq!((diff.step, diff.action.as_str()), (1, "acquire(exampleWire)"));
+  assert_eq!((diff.actual.decoder.wire.longest_literal, diff.expected.decoder.wire.longest_literal), (3, 4));
+
   for (fixture, run, broken) in [
     (
       include_str!("remote_envelope_bug_decode_short_header_traces.json"),

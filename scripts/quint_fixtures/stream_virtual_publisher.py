@@ -20,6 +20,9 @@ FIXTURE = Fixture(
         "registerBeforeSubscribeAttachesOnceTest",
         "cancelTimeoutBeforeRegisterRejectsLaterUserTest",
         "cancelTimeoutAfterRegisterRejectsLaterUserTest",
+        "noopBeforeRegisterTest",
+        "noopBeforeCancelTest",
+        "noopBeforeWarnTest",
         "warnTimeoutAllowsSubsequentSubscriptionTest",
     ),
     fields=(
@@ -30,8 +33,32 @@ FIXTURE = Fixture(
         "rejectedSubscribers",
         "timedOut",
         "warnLogged",
+        "duplicateSubscribeViolation",
+        "postTimeoutAcceptedViolation",
     ),
     mutants=(
+        Mutant(
+            name="noop_cancels",
+            edits=(
+                (
+                    "    cancellingSubscribed' = false,\n    rejectedSubscribers' = rejectedSubscribers,",
+                    "    cancellingSubscribed' = true,\n    rejectedSubscribers' = rejectedSubscribers,",
+                ),
+            ),
+            runs=("noopBeforeWarnTest",),
+            violates=("timeoutRecorded", "timeoutNoop"),
+        ),
+        Mutant(
+            name="noop_logs",
+            edits=(
+                (
+                    "    rejectedSubscribers' = rejectedSubscribers,\n    timedOut' = false,\n    warnLogged' = false,",
+                    "    rejectedSubscribers' = rejectedSubscribers,\n    timedOut' = false,\n    warnLogged' = true,",
+                ),
+            ),
+            runs=("noopBeforeRegisterTest",),
+            violates=("timeoutRecorded", "timeoutNoop"),
+        ),
         Mutant(
             name="skip_reject_count",
             edits=(("rejectedSubscribers' = rejectedSubscribers + 1,", "rejectedSubscribers' = rejectedSubscribers,"),),

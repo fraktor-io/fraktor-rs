@@ -64,12 +64,12 @@ namespace RemoteDomain.Proofs
 open Aeneas Aeneas.Std Result fraktor_remote_kernel_domain
 
 abbrev StreamId := framing.stream_id.StreamId
-abbrev FrameLimits := framing.frame_limits.FrameLimits
-abbrev FrameLength := framing.frame_length.FrameLength
+abbrev FrameLimits := framing.limits.FrameLimits
+abbrev FrameLength := framing.length.FrameLength
 abbrev TcpMagic := framing.tcp_magic.TcpMagic
 abbrev ControlManifest := envelope_header.control_manifest.ControlManifest
-abbrev HandshakePhase := handshake.handshake_phase.HandshakePhase
-abbrev HandshakeKind := handshake.handshake_kind.HandshakeKind
+abbrev HandshakePhase := handshake.phase.HandshakePhase
+abbrev HandshakeKind := handshake.kind.HandshakeKind
 abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
 abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
@@ -106,25 +106,25 @@ theorem unknown_stream_rejected (b : U8) (h1 : b.val ≠ 1) (h2 : b.val ≠ 2) (
 
 /- Informal: `limit_for` matches on the stream; only `Large` takes the large maximum. -/
 theorem large_limit_only_for_large_stream (limits : FrameLimits) :
-    framing.frame_limits.FrameLimits.limit_for limits .Large = ok limits.maximum_large_frame_size ∧
-      framing.frame_limits.FrameLimits.limit_for limits .Ordinary = ok limits.maximum_frame_size ∧
-      framing.frame_limits.FrameLimits.limit_for limits .Control = ok limits.maximum_frame_size := by
-  simp [framing.frame_limits.FrameLimits.limit_for]
+    framing.limits.FrameLimits.limit_for limits .Large = ok limits.maximum_large_frame_size ∧
+      framing.limits.FrameLimits.limit_for limits .Ordinary = ok limits.maximum_frame_size ∧
+      framing.limits.FrameLimits.limit_for limits .Control = ok limits.maximum_frame_size := by
+  simp [framing.limits.FrameLimits.limit_for]
 
 /- Informal: each accepted chunk transfers its byte count from remaining capacity to envelope
 length. The sum is preserved even when the chunk exhausts the remaining space. -/
 theorem envelope_capacity_conserved (room bytes : Usize) (size limit : Nat)
     (fits : bytes.val ≤ room.val) (total : size + room.val = limit) :
-    framing.frame_limits.FrameLimits.remaining_after (some room) bytes ⦃ r =>
+    framing.limits.FrameLimits.remaining_after (some room) bytes ⦃ r =>
       ∃ left, r = some left ∧ size + bytes.val + left.val = limit ⦄ := by
-  unfold framing.frame_limits.FrameLimits.remaining_after
+  unfold framing.limits.FrameLimits.remaining_after
   simp only [UScalar.le_equiv, fits, ↓reduceIte]
   step with UScalar.sub_spec as ⟨left, hleft, _⟩
   exact ⟨left, rfl, by scalar_tac⟩
 
 /- Informal: writing exactly the available capacity succeeds with a zero remainder. -/
 theorem envelope_exact_limit_accepted (room : Usize) :
-    framing.frame_limits.FrameLimits.remaining_after (some room) room ⦃ r => r = some 0#usize ⦄ := by
+    framing.limits.FrameLimits.remaining_after (some room) room ⦃ r => r = some 0#usize ⦄ := by
   apply WP.spec_mono (envelope_capacity_conserved room room 0 room.val (by rfl) (by simp))
   rintro r ⟨left, rfl, hleft⟩
   congr 1
@@ -132,20 +132,20 @@ theorem envelope_exact_limit_accepted (room : Usize) :
 
 /- Informal: a write that exceeds the available space is rejected before subtracting its size. -/
 theorem envelope_oversize_rejected (room bytes : Usize) (h : room.val < bytes.val) :
-    framing.frame_limits.FrameLimits.remaining_after (some room) bytes = ok none := by
-  simp [framing.frame_limits.FrameLimits.remaining_after, Nat.not_le.mpr h]
+    framing.limits.FrameLimits.remaining_after (some room) bytes = ok none := by
+  simp [framing.limits.FrameLimits.remaining_after, Nat.not_le.mpr h]
 
 /- Informal: rejection is an absorbing state, including for a later zero-byte chunk. -/
 theorem rejected_envelope_stays_rejected (bytes : Usize) :
-    framing.frame_limits.FrameLimits.remaining_after none bytes = ok none := by rfl
+    framing.limits.FrameLimits.remaining_after none bytes = ok none := by rfl
 
 /- Informal: the sign byte is checked first; past it every partial sum stays below `2^31`, and
 an accepted length passed `value ≤ limit`. -/
 theorem frame_length_decode_spec (bytes : Array U8 4#usize) (limit : U32) :
-    framing.frame_length.FrameLength.decode bytes limit ⦃ r =>
+    framing.length.FrameLength.decode bytes limit ⦃ r =>
       (∀ l, r = .Ok l → l.value.val ≤ limit.val) ∧
       (128 ≤ (bytes.val[3]'(by scalar_tac)).val → r = .Err .Negative) ⦄ := by
-  unfold framing.frame_length.FrameLength.decode
+  unfold framing.length.FrameLength.decode
   step as ⟨ i, hi ⟩
   split
   · simp
@@ -156,10 +156,10 @@ theorem frame_length_decodes_little_endian (bytes : Array U8 4#usize) (limit : U
     (hSign : (bytes.val[3]'(by scalar_tac)).val < 128) :
     let size := (bytes.val[0]'(by scalar_tac)).val + 256 * (bytes.val[1]'(by scalar_tac)).val +
       65536 * (bytes.val[2]'(by scalar_tac)).val + 16777216 * (bytes.val[3]'(by scalar_tac)).val
-    framing.frame_length.FrameLength.decode bytes limit ⦃ r =>
+    framing.length.FrameLength.decode bytes limit ⦃ r =>
       (∀ l, r = .Ok l → l.value.val = size) ∧ ((∃ l, r = .Ok l) ↔ size ≤ limit.val) ⦄ := by
   dsimp
-  unfold framing.frame_length.FrameLength.decode
+  unfold framing.length.FrameLength.decode
   step as ⟨ i, hi ⟩
   have hNonnegative : ¬ (i ≥ 128#u8) := by scalar_tac
   simp only [hNonnegative, ↓reduceIte]
@@ -814,125 +814,125 @@ theorem control_manifest_required_keys (m : ControlManifest) :
 
 /- Informal: the timers are functions of the phase, as `timersMatchLanePhase` requires. -/
 theorem timers_follow_phase (p : HandshakePhase) :
-    (handshake.handshake_phase.HandshakePhase.retry_armed p = ok true ↔ p = .Waiting) ∧
-      (handshake.handshake_phase.HandshakePhase.deadline_armed p = ok true ↔ (p = .Start ∨ p = .Waiting)) := by
+    (handshake.phase.HandshakePhase.retry_armed p = ok true ↔ p = .Waiting) ∧
+      (handshake.phase.HandshakePhase.deadline_armed p = ok true ↔ (p = .Start ∨ p = .Waiting)) := by
   cases p <;>
-    simp [handshake.handshake_phase.HandshakePhase.deadline_armed,
-      handshake.handshake_phase.HandshakePhase.retry_armed]
+    simp [handshake.phase.HandshakePhase.deadline_armed,
+      handshake.phase.HandshakePhase.retry_armed]
 
 /- Informal: only the first pull from `Start` moves the lane; a known peer completes it. -/
 theorem first_pull_from_start_only (p : HandshakePhase) (known : Bool) :
     (p = .Start →
-        handshake.handshake_phase.HandshakePhase.on_first_pull p known =
+        handshake.phase.HandshakePhase.on_first_pull p known =
           ok (some (if known then .Completed else .Waiting))) ∧
-      (p ≠ .Start → handshake.handshake_phase.HandshakePhase.on_first_pull p known = ok none) := by
-  cases p <;> cases known <;> simp [handshake.handshake_phase.HandshakePhase.on_first_pull]
+      (p ≠ .Start → handshake.phase.HandshakePhase.on_first_pull p known = ok none) := by
+  cases p <;> cases known <;> simp [handshake.phase.HandshakePhase.on_first_pull]
 
 /- Informal: a waiting lane completes, and a completed lane arms neither timer. -/
 theorem peer_known_completes_waiting_lane :
-    handshake.handshake_phase.HandshakePhase.on_peer_known .Waiting = ok .Completed ∧
-      handshake.handshake_phase.HandshakePhase.deadline_armed .Completed = ok false ∧
-      handshake.handshake_phase.HandshakePhase.retry_armed .Completed = ok false := by
-  simp [handshake.handshake_phase.HandshakePhase.on_peer_known,
-    handshake.handshake_phase.HandshakePhase.deadline_armed,
-    handshake.handshake_phase.HandshakePhase.retry_armed]
+    handshake.phase.HandshakePhase.on_peer_known .Waiting = ok .Completed ∧
+      handshake.phase.HandshakePhase.deadline_armed .Completed = ok false ∧
+      handshake.phase.HandshakePhase.retry_armed .Completed = ok false := by
+  simp [handshake.phase.HandshakePhase.on_peer_known,
+    handshake.phase.HandshakePhase.deadline_armed,
+    handshake.phase.HandshakePhase.retry_armed]
 
 /- Informal: the deadline fires only in `Start` and `Waiting`, and `TimedOut` no longer runs. -/
 theorem deadline_only_while_armed (p : HandshakePhase) :
-    (handshake.handshake_phase.HandshakePhase.on_deadline p = ok (some .TimedOut) ↔
+    (handshake.phase.HandshakePhase.on_deadline p = ok (some .TimedOut) ↔
         (p = .Start ∨ p = .Waiting)) ∧
-      handshake.handshake_phase.HandshakePhase.is_running .TimedOut = ok false := by
+      handshake.phase.HandshakePhase.is_running .TimedOut = ok false := by
   cases p <;>
-    simp [handshake.handshake_phase.HandshakePhase.on_deadline,
-      handshake.handshake_phase.HandshakePhase.deadline_armed,
-      handshake.handshake_phase.HandshakePhase.is_running]
+    simp [handshake.phase.HandshakePhase.on_deadline,
+      handshake.phase.HandshakePhase.deadline_armed,
+      handshake.phase.HandshakePhase.is_running]
 
 /- Informal: an earlier deadline stays pending. A fresh deadline is remembered only when the
 timer is armed and no first pull has been received. -/
 theorem callback_deadline_order (p : HandshakePhase) (demand deferred : Bool) :
-    handshake.handshake_phase.HandshakePhase.callback_deadline p demand deferred =
+    handshake.phase.HandshakePhase.callback_deadline p demand deferred =
       ok (deferred || (!demand && (match p with | .Start | .Waiting => true | _ => false))) := by
   cases p <;> cases demand <;> cases deferred <;>
-    simp [handshake.handshake_phase.HandshakePhase.callback_deadline,
-      handshake.handshake_phase.HandshakePhase.deadline_armed]
+    simp [handshake.phase.HandshakePhase.callback_deadline,
+      handshake.phase.HandshakePhase.deadline_armed]
 
 /- Informal: a pending deadline wins at callback return; only a first pull in Start can resume. -/
 theorem callback_return_priority (p : HandshakePhase) (demand deferred : Bool) :
-    handshake.handshake_phase.HandshakePhase.callback_action p demand deferred = ok
+    handshake.phase.HandshakePhase.callback_action p demand deferred = ok
       (match deferred, p, demand with
        | true, _, _ => .TimeOut
        | false, .Start, true => .FirstPull
        | _, _, _ => .Continue) := by
   cases p <;> cases demand <;> cases deferred <;>
-    simp [handshake.handshake_phase.HandshakePhase.callback_action]
+    simp [handshake.phase.HandshakePhase.callback_action]
 
 /- Informal: a completed lane can deliver only outside a callback with unconsumed demand.
 A probe or injection that took the demand leaves the message pending. -/
 theorem user_input_disposition (p : HandshakePhase) (callback demand probe inject : Bool) :
-    handshake.handshake_phase.HandshakePhase.input_disposition p callback demand probe inject = ok
+    handshake.phase.HandshakePhase.input_disposition p callback demand probe inject = ok
       (match p, callback, demand, probe, inject with
        | .Completed, false, true, _, false => some .Deliver
        | .Completed, false, true, _, true | .Completed, false, false, true, _ => some .Retain
        | _, _, _, _, _ => none) := by
   cases p <;> cases callback <;> cases demand <;> cases probe <;> cases inject <;>
-    simp [handshake.handshake_phase.HandshakePhase.input_disposition,
-      handshake.handshake_phase.HandshakePhase.passes_user_messages]
+    simp [handshake.phase.HandshakePhase.input_disposition,
+      handshake.phase.HandshakePhase.passes_user_messages]
 
 /- Informal: a running lane stops, an ended one stays ended. -/
 theorem stopped_lane_ends (p : HandshakePhase) :
-    handshake.handshake_phase.HandshakePhase.on_stop p = ok none ↔ (p = .TimedOut ∨ p = .Stopped) := by
+    handshake.phase.HandshakePhase.on_stop p = ok none ↔ (p = .TimedOut ∨ p = .Stopped) := by
   cases p <;>
-    simp [handshake.handshake_phase.HandshakePhase.on_stop,
-      handshake.handshake_phase.HandshakePhase.is_running]
+    simp [handshake.phase.HandshakePhase.on_stop,
+      handshake.phase.HandshakePhase.is_running]
 
 /- Informal: the result is a conjunction of the guards of `receiveWith(_, _, true)`. -/
 theorem completion_requires_peer_and_destination (kind : HandshakeKind) (control targets fromPeer : Bool)
-    (h : handshake.handshake_acceptance.HandshakeAcceptance.completes kind control targets fromPeer = ok true) :
+    (h : handshake.acceptance.HandshakeAcceptance.completes kind control targets fromPeer = ok true) :
     fromPeer = true ∧ (kind = .Request → targets = true) ∧
       (kind = .Response → control = true) := by
   cases kind <;> cases control <;> cases targets <;> cases fromPeer <;>
-    simp [handshake.handshake_acceptance.HandshakeAcceptance.completes] at h ⊢
+    simp [handshake.acceptance.HandshakeAcceptance.completes] at h ⊢
 
 /- Informal: only a control-stream response from the peer's address records use on receipt. -/
 theorem response_records_use (kind : HandshakeKind) (control fromPeer : Bool) :
-    handshake.handshake_acceptance.HandshakeAcceptance.records_use kind control fromPeer = ok true ↔
+    handshake.acceptance.HandshakeAcceptance.records_use kind control fromPeer = ok true ↔
       kind = .Response ∧ control = true ∧ fromPeer = true := by
   cases kind <;> cases control <;> cases fromPeer <;>
-    simp [handshake.handshake_acceptance.HandshakeAcceptance.records_use]
+    simp [handshake.acceptance.HandshakeAcceptance.records_use]
 
 /- Informal: a completion renews the timestamp exactly when a different UID replaces a registered
 one (`newQuarantined` keeps the old address). -/
 theorem renews_only_on_replacement (registered : Option U64) (uid : U64) :
-    handshake.handshake_acceptance.HandshakeAcceptance.renews registered uid = ok true ↔
+    handshake.acceptance.HandshakeAcceptance.renews registered uid = ok true ↔
       ∃ r, registered = some r ∧ r ≠ uid := by
   cases registered with
-  | none => simp [handshake.handshake_acceptance.HandshakeAcceptance.renews]
+  | none => simp [handshake.acceptance.HandshakeAcceptance.renews]
   | some r =>
-    by_cases h : r = uid <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.renews, h]
+    by_cases h : r = uid <;> simp [handshake.acceptance.HandshakeAcceptance.renews, h]
     exact fun equal => h (UScalar.val_eq_imp r uid equal)
 
 /- Informal: `delivers` requires the origin not to be retired. -/
 theorem retired_uid_never_delivered (origin : U64) (peer : Option U64) :
-    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin peer true = ok false := by
-  cases peer <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+    handshake.acceptance.HandshakeAcceptance.delivers origin peer true = ok false := by
+  cases peer <;> simp [handshake.acceptance.HandshakeAcceptance.delivers]
 
 /- Informal: nothing is delivered before a peer UID is registered, whatever the origin UID. -/
 theorem unregistered_peer_never_delivered (origin : U64) (retired : Bool) :
-    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin none retired = ok false := by
-  simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+    handshake.acceptance.HandshakeAcceptance.delivers origin none retired = ok false := by
+  simp [handshake.acceptance.HandshakeAcceptance.delivers]
 
 /- Informal: delivery succeeds exactly when the registered UID matches the origin and has not
 retired. The none and mismatched branches both return false. -/
 theorem delivers_exact_peer (origin : U64) (peer : Option U64) (retired : Bool) :
-    handshake.handshake_acceptance.HandshakeAcceptance.delivers origin peer retired = ok true ↔
+    handshake.acceptance.HandshakeAcceptance.delivers origin peer retired = ok true ↔
       peer = some origin ∧ retired = false := by
   cases peer with
-  | none => simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
+  | none => simp [handshake.acceptance.HandshakeAcceptance.delivers]
   | some uid =>
     by_cases h : origin = uid
     · subst uid
-      cases retired <;> simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers]
-    · simp [handshake.handshake_acceptance.HandshakeAcceptance.delivers, h, Ne.symm h]
+      cases retired <;> simp [handshake.acceptance.HandshakeAcceptance.delivers]
+    · simp [handshake.acceptance.HandshakeAcceptance.delivers, h, Ne.symm h]
 
 theorem liveness_probe_interval_max (quarantineIdle retry : U128) :
     handshake.liveness_probe_interval.LivenessProbeInterval.nanos quarantineIdle retry ⦃ interval =>
@@ -1761,5 +1761,146 @@ theorem heavy_hitter_next_slot_in_bounds (c : HeavyHitterCapacity) (slot : U32) 
     compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot c slot ⦃ s => s.val < c.table_capacity.val ⦄ := by
   unfold compression_table.heavy_hitter_capacity.HeavyHitterCapacity.next_slot
   simp only [lift, bind_ok]; step with UScalar.rem_spec as ⟨r, hr⟩; scalar_tac
+
+-- ============================================================================
+-- 11. RemoteWatcher domain invariants (`remote_watcher.qnt`)
+-- ============================================================================
+
+open remote_watcher.node_reachability
+open remote_watcher.unreachable_decision
+open remote_watcher.recovery_decision
+open remote_watcher.reentrancy_decision
+open remote_watcher.watched_node_state
+
+/- Informal: `should_send_heartbeat` returns `false` whenever `watched_count = 0`, and returns
+`true` iff the watcher is active, not publishing `AddressTerminated`, watches at least one actor,
+and the node is `Reachable` (`remote_watcher.qnt`: `zeroWatchedExcludedFromHeartbeats`). -/
+theorem watched_node_heartbeat_eligibility_iff
+    (s : WatchedNodeState) (stopped publishing : Bool) :
+    remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
+      s stopped publishing ⦃ b =>
+      (s.watched_count = 0#u32 → b = false) ∧
+      (b = true ↔
+        (stopped = false ∧ publishing = false ∧
+         0 < s.watched_count.val ∧ s.reachability = NodeReachability.Reachable)) ⦄ := by
+  unfold remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
+  cases stopped <;> cases publishing
+  · by_cases hpos : s.watched_count > 0#u32
+    · cases hr : s.reachability <;> simp only [hpos, ↓reduceIte]
+      · refine (WP.spec_ok _).2 ⟨fun h0 => by rw [h0] at hpos; scalar_tac,
+          ⟨fun _ => ⟨trivial, trivial, by scalar_tac, trivial⟩, fun _ => rfl⟩⟩
+      · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
+          ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hc⟩ => NodeReachability.noConfusion hc⟩⟩
+      · refine (WP.spec_ok _).2 ⟨fun _ => rfl,
+          ⟨fun h => Bool.noConfusion h, fun ⟨_, _, _, hc⟩ => NodeReachability.noConfusion hc⟩⟩
+    · simp only [hpos, ↓reduceIte]
+      exact (WP.spec_ok _).2 ⟨fun _ => rfl, ⟨fun h => Bool.noConfusion h, fun ⟨_, _, hgt, _⟩ => by scalar_tac⟩⟩
+  · simp [WP.spec_ok]
+  · simp [WP.spec_ok]
+  · simp [WP.spec_ok]
+
+/- Informal: `mark_unreachable` ignores unwatched nodes, emits `AddressTerminated` once on the
+`Reachable -> Unreachable` transition (triggering quarantine iff `has_known_uid`), and suppresses
+duplicate emissions on subsequent reap cycles (`remote_watcher.qnt`: `singleAddressTerminated`). -/
+theorem watched_node_unreachable_emits_once
+    (s : WatchedNodeState) (has_uid : Bool) :
+    (s.watched_count = 0#u32 →
+      remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable s has_uid ⦃ r =>
+        r.1 = s ∧ r.2 = UnreachableDecision.IgnoredUnwatched ⦄) ∧
+    (s.watched_count ≠ 0#u32 → s.reachability = NodeReachability.Reachable →
+      remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable s has_uid ⦃ r =>
+        r.1.watched_count = s.watched_count ∧
+        r.1.reachability = NodeReachability.Unreachable ∧
+        r.2 = UnreachableDecision.EmitAddressTerminated has_uid ∧
+        remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable r.1 has_uid ⦃ r2 =>
+          r2.1 = r.1 ∧ r2.2 = UnreachableDecision.AlreadyUnreachable ⦄ ⦄) ∧
+    (s.watched_count ≠ 0#u32 → s.reachability = NodeReachability.Quarantined →
+      remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable s has_uid ⦃ r =>
+        r.1 = s ∧ r.2 = UnreachableDecision.AlreadyQuarantined ⦄) := by
+  refine ⟨?_, ?_, ?_⟩
+  · intro h0; unfold remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable; simp [h0, WP.spec_ok]
+  · intro hne hr
+    unfold remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable
+    simp only [hne, hr, ↓reduceIte]
+    refine (WP.spec_ok _).2 ⟨rfl, rfl, rfl, ?_⟩
+    simp [hne, WP.spec_ok]
+  · intro hne hq; unfold remote_watcher.watched_node_state.WatchedNodeState.mark_unreachable; simp [hne, hq, WP.spec_ok]
+
+/- Informal: `mark_reachable` clears `Unreachable` back to `Reachable` with `Recovered`, preserves
+`Reachable` with `AlreadyReachable`, and blocks recovery when `Quarantined`
+(`remote_watcher.qnt`: `quarantineBlocksRecovery`). -/
+theorem watched_node_recovery_clears_unreachable_unless_quarantined
+    (s : WatchedNodeState) :
+    remote_watcher.watched_node_state.WatchedNodeState.mark_reachable s ⦃ r =>
+      r.1.watched_count = s.watched_count ∧
+      (s.reachability = NodeReachability.Unreachable →
+        r.1.reachability = NodeReachability.Reachable ∧ r.2 = RecoveryDecision.Recovered) ∧
+      (s.reachability = NodeReachability.Quarantined →
+        r.1.reachability = NodeReachability.Quarantined ∧ r.2 = RecoveryDecision.BlockedByQuarantine) ∧
+      (s.reachability = NodeReachability.Reachable →
+        r.1.reachability = NodeReachability.Reachable ∧ r.2 = RecoveryDecision.AlreadyReachable) ⦄ := by
+  unfold remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
+  cases hr : s.reachability <;> simp [hr, WP.spec_ok]
+
+/- Informal: `register_watch` saturating-increments `watched_count` (`≥ 1`), and `unregister_watch`
+clears transient `Unreachable` status on last-watch removal while preserving `Quarantined`. -/
+theorem watched_node_register_and_unregister_spec (s : WatchedNodeState) :
+    remote_watcher.watched_node_state.WatchedNodeState.register_watch s ⦃ r =>
+      1 ≤ r.watched_count.val ∧ r.reachability = s.reachability ⦄ ∧
+    (s.watched_count = 0#u32 →
+      remote_watcher.watched_node_state.WatchedNodeState.unregister_watch s ⦃ r =>
+        r.1 = s ∧ r.2 = false ⦄) ∧
+    (s.watched_count = 1#u32 →
+      remote_watcher.watched_node_state.WatchedNodeState.unregister_watch s ⦃ r =>
+        r.1.watched_count = 0#u32 ∧ r.2 = true ∧
+        (s.reachability = NodeReachability.Quarantined →
+          r.1.reachability = NodeReachability.Quarantined) ∧
+        (s.reachability ≠ NodeReachability.Quarantined →
+          r.1.reachability = NodeReachability.Reachable) ⦄) ∧
+    (1 < s.watched_count.val →
+      remote_watcher.watched_node_state.WatchedNodeState.unregister_watch s ⦃ r =>
+        r.1.watched_count.val = s.watched_count.val - 1 ∧
+        r.1.reachability = s.reachability ∧ r.2 = false ⦄) := by
+  refine ⟨?_, ?_, ?_, ?_⟩
+  · unfold remote_watcher.watched_node_state.WatchedNodeState.register_watch
+    simp only [lift, bind_ok]
+    exact (WP.spec_ok _).2 ⟨u32_saturating_add_one_pos s.watched_count, rfl⟩
+  · intro h0; unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch; simp [h0, WP.spec_ok]
+  · intro h1; unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
+    cases hr : s.reachability <;> simp [h1, WP.spec_ok]
+  · intro hgt1
+    unfold remote_watcher.watched_node_state.WatchedNodeState.unregister_watch
+    have hne0 : ¬ (s.watched_count = 0#u32) := by intro h; rw [h] at hgt1; scalar_tac
+    have hne1 : ¬ (s.watched_count = 1#u32) := by intro h; rw [h] at hgt1; scalar_tac
+    simp only [hne0, hne1, ↓reduceIte]
+    step with UScalar.sub_spec as ⟨d, hd⟩
+    scalar_tac
+
+/- Informal: `mark_quarantined` seals the node in `Quarantined`, blocking heartbeats and recovery. -/
+theorem watched_node_quarantine_blocks_heartbeat_and_recovery
+    (s : WatchedNodeState) (stopped publishing : Bool) :
+    remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined s ⦃ q =>
+      q.reachability = NodeReachability.Quarantined ∧
+      remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat q stopped publishing ⦃ b =>
+        b = false ⦄ ∧
+      remote_watcher.watched_node_state.WatchedNodeState.mark_reachable q ⦃ r =>
+        r.1 = q ∧ r.2 = RecoveryDecision.BlockedByQuarantine ⦄ ⦄ := by
+  unfold remote_watcher.watched_node_state.WatchedNodeState.mark_quarantined
+  refine (WP.spec_ok _).2 ⟨rfl, ?_, ?_⟩
+  · unfold remote_watcher.watched_node_state.WatchedNodeState.should_send_heartbeat
+    cases stopped <;> cases publishing <;> by_cases hpos : s.watched_count > 0#u32 <;> simp [hpos, WP.spec_ok]
+  · unfold remote_watcher.watched_node_state.WatchedNodeState.mark_reachable
+    simp [WP.spec_ok]
+
+/- Informal: `ReentrancyDecision.evaluate` rejects commands when stopped, defers reentrant
+watch/unwatch during `AddressTerminated` publication, and applies immediately otherwise
+(`remote_watcher.qnt`: `publicationSerialized`). -/
+theorem reentrancy_decision_spec (stopped publishing : Bool) :
+    remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate stopped publishing ⦃ d =>
+      (stopped = true → d = ReentrancyDecision.RejectStopped) ∧
+      (stopped = false → publishing = true → d = ReentrancyDecision.DeferDuringPublication) ∧
+      (stopped = false → publishing = false → d = ReentrancyDecision.ApplyImmediately) ⦄ := by
+  unfold remote_watcher.reentrancy_decision.ReentrancyDecision.evaluate
+  cases stopped <;> cases publishing <;> simp [WP.spec_ok]
 
 end RemoteDomain.Proofs

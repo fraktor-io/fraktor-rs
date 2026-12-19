@@ -1,15 +1,22 @@
 name: Quint Net
 
-# The net under #1786. A merge group whose change has no Quint input leaves
-# out quint (specs) and (fixtures); the push to main runs every part again
-# (scripts/ci_quint_parts.py). When that push run fails one of those parts,
-# this reports the result in an issue for that part and reason, with the
+# The net under #1786. ci.yml's spec, fixture and mutant parts run only in the
+# hourly CI run on main, not on a pull request, and the mbt part runs on both
+# (scripts/ci_quint_parts.py, #1217). Quint Verify's weekly Full run checks every
+# spec with its full budget. When a scheduled or dispatched run of either fails one of those
+# parts, this reports the result in an issue for that part and reason, with the
 # commit and steps to investigate the failure.
 # It runs as its own workflow because ci.yml is also called by Main PR CI,
 # whose grant has no issues: write.
 on:
+  workflow_dispatch:
+    inputs:
+      run_url:
+        description: Run returned by Heavy Dispatch
+        type: string
+        required: true
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Quint Verify]
     types: [completed]
     branches: [main]
 
@@ -21,11 +28,11 @@ jobs:
     # Different commits can share an issue, so lookup and publication take turns.
     # queue: max keeps every waiting report; a plain group would let a third
     # report replace a waiting one that saw the failure.
-    concurrency:
+    concurrency: &publication
       group: quint-net
       queue: max
     if: >-
-      ${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_branch == 'main'
+      ${{ github.event.workflow_run.event == 'schedule' && github.event.workflow_run.head_branch == 'main'
         && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
     permissions:
       actions: read
@@ -45,4 +52,85 @@ jobs:
           RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
           RUN_URL: ${{ github.event.workflow_run.html_url }}
           HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 scripts/quint_net_report.py
+
+  # Preserve the event's own attempt for manual runs and for later reruns.
+  report-dispatched:
+    name: Report a failed Quint part of a dispatched run on main
+    concurrency: *publication
+    if: >-
+      ${{ github.event.workflow_run.event == 'workflow_dispatch' && github.event.workflow_run.head_branch == 'main'
+        && (github.event.workflow_run.conclusion == 'failure' || github.event.workflow_run.conclusion == 'cancelled') }}
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Open an issue for a failed Quint part
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+          RUN_ATTEMPT: ${{ github.event.workflow_run.run_attempt }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+        run: python3 scripts/quint_net_report.py
+
+  # Wait outside the publication queue and without issue permissions. A rerun
+  # cannot replace the first attempt that Heavy Dispatch handed to this job.
+  # github.actor identifies the original dispatch even when a maintainer retries this job.
+  watch:
+    if: >-
+      ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+        && github.actor == 'github-actions[bot]' }}
+    permissions:
+      actions: read
+      contents: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    outputs:
+      id: ${{ steps.result.outputs.id }}
+      sha: ${{ steps.result.outputs.sha }}
+      report: ${{ steps.result.outputs.report }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
+      - id: result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ inputs.run_url }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- quint-net watch "$RUN_URL" >> "$GITHUB_OUTPUT"
+
+  # Both paths serialize publication. The reporter deduplicates by attempt,
+  # failed part and reason if GitHub also delivers workflow_run.
+  report-hourly:
+    name: Report a failed hourly Quint part
+    needs: watch
+    if: ${{ needs.watch.outputs.report == 'true' }}
+    concurrency: *publication
+    permissions:
+      actions: read
+      checks: read
+      contents: read
+      issues: write
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Open an issue for a failed Quint part
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ needs.watch.outputs.id }}
+          RUN_ATTEMPT: '1'
+          RUN_URL: ${{ inputs.run_url }}
+          HEAD_SHA: ${{ needs.watch.outputs.sha }}
         run: python3 scripts/quint_net_report.py

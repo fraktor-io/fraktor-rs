@@ -6,7 +6,7 @@
 
 ## 前提条件
 
-- Rust の stable ツールチェイン（リポジトリルートの `rust-toolchain.toml` で `stable` を指定）
+- Rust 1.95 以降の stable ツールチェイン（ワークスペースで `rust-version = "1.95"` を指定）
 - Git
 
 ## 依存関係を追加する

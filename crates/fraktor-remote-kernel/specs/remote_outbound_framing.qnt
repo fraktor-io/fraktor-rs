@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_outbound_framing {
   // Codecs.scala:153-175,189-209; ArteryTcpTransport.scala:184-192.
   // A write is either the connection header or a frame whose size excludes its length prefix.

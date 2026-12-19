@@ -1,0 +1,3 @@
+{
+"publicGaugesTest":[{"action":"init","names":[],"unix":[],"unsupported":[]},{"action":"gauges","names":["file-descriptors.open","file-descriptors.max","file-descriptors.ratio"],"unix":[],"unsupported":[]},{"action":"read","names":["file-descriptors.open","file-descriptors.max","file-descriptors.ratio"],"unix":["Open","Max","Ratio"],"unsupported":["Unsupported","Unsupported","NaN"]},{"action":"gauges","names":["file-descriptors.open","file-descriptors.max","file-descriptors.ratio"],"unix":[],"unsupported":[]},{"action":"read","names":["file-descriptors.open","file-descriptors.max","file-descriptors.ratio"],"unix":["Open","Max","Ratio"],"unsupported":["Unsupported","Unsupported","NaN"]}]
+}

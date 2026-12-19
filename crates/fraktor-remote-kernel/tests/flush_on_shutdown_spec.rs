@@ -24,7 +24,7 @@ mod support {
 }
 
 use fraktor_remote_kernel::kernel::{
-  flush::{FlushOnShutdownCoordinator, FlushShutdownState},
+  flush::flush_on_shutdown::{FlushOnShutdownCoordinator, FlushShutdownState},
   large_message::LargeMessageRouter,
 };
 use serde_json::{json, Value};
@@ -54,6 +54,7 @@ struct Harness {
   router: LargeMessageRouter,
   enqueued: usize,
   last_stream_id: u8,
+  last_payload: usize,
   last_accepted: bool,
 }
 
@@ -61,7 +62,14 @@ impl Harness {
   fn new() -> Self {
     let min = LargeMessageRouter::MIN_FRAME_SIZE;
     let router = LargeMessageRouter::new(vec!["/user/large1".into()], 1, min, min).expect("router");
-    Self { coordinator: FlushOnShutdownCoordinator::new(), router, enqueued: 0, last_stream_id: 0, last_accepted: true }
+    Self {
+      coordinator: FlushOnShutdownCoordinator::new(),
+      router,
+      enqueued: 0,
+      last_stream_id: 0,
+      last_payload: 0,
+      last_accepted: true,
+    }
   }
 
   fn apply(&mut self, action: &str) -> Value {
@@ -74,6 +82,7 @@ impl Harness {
         self.router = LargeMessageRouter::new(vec!["/user/large1".into()], 1, max_ord, max_large).expect("router");
         self.enqueued = 0;
         self.last_stream_id = 0;
+        self.last_payload = 0;
         self.last_accepted = true;
       },
       | "enqueuePreShutdown" => {
@@ -94,14 +103,14 @@ impl Harness {
       | "receiveUnexpectedAck" => {
         assert_eq!(self.coordinator.on_flush_ack(PEER_UID + 999), FlushShutdownState::Flushing)
       },
-      | "flushTimeout" => assert_eq!(self.coordinator.on_timeout(), FlushShutdownState::TimedOut),
-      | "sendOrdinary" => {
-        self.last_stream_id = LargeMessageRouter::ORDINARY_STREAM_ID;
-        self.last_accepted = self.router.enqueue("/user/regular", 1, args[0].parse().expect("len")).is_ok();
+      | "flushTimeout" => {
+        self.coordinator.on_timeout();
       },
-      | "sendLarge" => {
-        self.last_stream_id = LargeMessageRouter::LARGE_STREAM_ID;
-        self.last_accepted = self.router.enqueue("/user/large1", 2, args[0].parse().expect("len")).is_ok();
+      | "sendOrdinary" | "sendLarge" => {
+        let (path, uid) = if name == "sendLarge" { ("/user/large1", 2) } else { ("/user/regular", 1) };
+        self.last_payload = args[0].parse().expect("len");
+        self.last_stream_id = self.router.select_route(path, uid).stream_id();
+        self.last_accepted = self.router.enqueue(path, uid, self.last_payload).is_ok();
       },
       | "drainOrdinary" => assert!(self.router.poll_ordinary(0).is_some()),
       | "drainLarge" => assert!(self.router.poll_large().is_some()),
@@ -115,6 +124,9 @@ impl Harness {
     };
     json!({
       "phase": phase,
+      "maxOrdinaryFrame": { "#bigint": self.router.select_route("/user/regular", 1).max_frame_size().to_string() },
+      "maxLargeFrame": { "#bigint": self.router.select_route("/user/large1", 2).max_frame_size().to_string() },
+      "lastPayload": { "#bigint": self.last_payload.to_string() },
       "enqueued": { "#bigint": self.enqueued.to_string() },
       "delivered": { "#bigint": self.coordinator.delivered_for(PEER_UID).len().to_string() },
       "remainingAcks": { "#bigint": self.coordinator.total_remaining_acks().to_string() },
@@ -138,31 +150,48 @@ fn remote_flush_and_large_stream_replay() {
 
 #[test]
 fn remote_flush_and_large_stream_rejects_mutants() {
+  let mut traces = load::<Value>(include_str!("remote_flush_and_large_stream_traces.json"));
+  let rows = traces.get_mut("flushTimeoutPathTest").unwrap();
+  rows[4].state["phase"] = json!("completed");
+  let mut harness = Harness::new();
+  let diff = mismatch(rows, |action| harness.apply(action)).expect("timeout must diverge");
+  assert_eq!((diff.step, diff.action.as_str()), (4, "flushTimeout"));
+  assert_eq!((&diff.actual["phase"], &diff.expected["phase"]), (&json!("timed_out"), &json!("completed")));
+
   let cases = [
     (
       include_str!("remote_flush_and_large_stream_duplicate_flush_bypass_traces.json"),
       "flushDedupAndDrainTest",
       5,
       "initiateShutdown(1)",
+      "flushSent",
+      json!({"#bigint":"1"}),
+      json!({"#bigint":"2"}),
     ),
     (
       include_str!("remote_flush_and_large_stream_premature_shutdown_traces.json"),
       "flushDedupAndDrainTest",
       7,
       "receiveFlushAck",
+      "delivered",
+      json!({"#bigint":"3"}),
+      json!({"#bigint":"0"}),
     ),
     (
       include_str!("remote_flush_and_large_stream_large_budget_bleed_traces.json"),
       "largeStreamBudgetAndIsolationTest",
       2,
       "sendOrdinary(2000000)",
+      "lastAccepted",
+      json!(false),
+      json!(true),
     ),
   ];
-  for (json_text, run, expected_step, expected_action) in cases {
+  for (json_text, run, expected_step, expected_action, field, actual, mutant) in cases {
     let traces = load::<Value>(json_text);
     let mut harness = Harness::new();
     let diff = mismatch(&traces[run], |action| harness.apply(action)).expect("mutant must diverge");
     assert_eq!((diff.step, diff.action.as_str()), (expected_step, expected_action), "{run}");
-    assert_ne!(diff.actual, diff.expected, "{run}");
+    assert_eq!((&diff.actual[field], &diff.expected[field]), (&actual, &mutant), "{run} {field}");
   }
 }

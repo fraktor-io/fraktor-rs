@@ -24,10 +24,11 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{GraphDsl, WireTap},
   stage::MaterializationEnv,
 };
-use fraktor_stream_testkit::testkit::{
-  GraphInterpreterSpecKit, GraphSinkProbe, GraphVecSource,
+use fraktor_stream_testkit::testkit::graph::{
+  GraphInterpreterSpecKit,
   InterpreterTestEvent::{self, OnComplete, OnNext},
 };
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphVecSource};
 
 const LIMIT: usize = 1000;
 

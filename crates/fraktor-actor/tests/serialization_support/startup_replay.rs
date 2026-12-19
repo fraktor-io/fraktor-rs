@@ -23,8 +23,9 @@ use fraktor_actor_kernel::kernel::{
   actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
   message::Message,
   serialization::{
+    setup::{SerializationSetup, SerializerDetails, SerializerFactoryContext},
     DeserializeContext, SerializableType, Serialization, SerializationError, SerializationExtension,
-    SerializationSettings, SerializationSetup, Serializer, SerializerDetails, SerializerFactoryContext, SerializerId,
+    SerializationSettings, Serializer, SerializerId,
   },
 };
 
@@ -66,7 +67,7 @@ impl Serializer for Candidate {
     Ok(vec![self.value])
   }
 
-  fn from_binary(
+  fn deserialize_binary(
     &self,
     _bytes: &[u8],
     _manifest: Option<&SerializableType>,

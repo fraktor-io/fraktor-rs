@@ -38,7 +38,12 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, PoisonPill, Props, SchedulerSettings,
   },
   message::Message,
-  pattern::{calculate_delay, seed_calculate_delay, BackoffOpts, BackoffSupervisor, CurrentChild, RestartCount},
+  pattern::{
+    backoff::CurrentChild,
+    backoff::RestartCount,
+    backoff::{BackoffOpts, BackoffSupervisor},
+    calculate_delay, seed_calculate_delay,
+  },
 };
 use fraktor_actor_port::{scheduler::TickOutcome, Clock};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;

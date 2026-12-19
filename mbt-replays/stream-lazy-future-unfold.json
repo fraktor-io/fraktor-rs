@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt",
+  "source": "crates/fraktor-stream-kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-kernel/tests/lazy_future_unfold_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "negative_controls": [
+    "stream-lazy-future-unfold-mutants"
+  ],
+  "package": "fraktor-stream-kernel",
+  "target": "fraktor_stream_kernel",
+  "job": "check",
+  "step": "cargo test",
+  "test": "kernel::operators::lazy_future_unfold::lazy_future_unfold_mbt_test::replays_lazy_future_unfold"
+}

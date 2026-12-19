@@ -26,7 +26,7 @@ use fraktor_remote_kernel::kernel::{
   handshake::HandshakeTransportSettings,
 };
 use fraktor_remote_kernel_domain::{
-  association_state::{InboundDeliveryDecision, IncarnationTransition, UidRegistrationDecision},
+  association_state::{InboundDeliveryDecision, IncarnationTransition, UidQuarantineStatus, UidRegistrationDecision},
   framing::StreamId,
 };
 use serde::Deserialize;
@@ -50,6 +50,7 @@ impl BigInt {
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase")]
 struct TraceState {
+  action: String,
   inc1: BigInt,
   inc2: BigInt,
   peer1: BigInt,
@@ -61,6 +62,9 @@ struct TraceState {
   last_trans: String,
   last_delivery: String,
   last_sent_quarantined: bool,
+  uid_state1: String,
+  uid_state2: String,
+  last_status: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -71,6 +75,33 @@ struct Snapshot {
   last_trans: String,
   last_delivery: String,
   last_sent_quarantined: bool,
+  uid_state: [String; 2],
+  last_status: String,
+}
+
+impl Snapshot {
+  fn first_difference(&self, expected: &Self) -> Option<&'static str> {
+    [
+      ("inc", self.inc == expected.inc),
+      ("peer", self.peer == expected.peer),
+      ("last_reg", self.last_reg == expected.last_reg),
+      ("last_trans", self.last_trans == expected.last_trans),
+      ("last_delivery", self.last_delivery == expected.last_delivery),
+      ("last_sent_quarantined", self.last_sent_quarantined == expected.last_sent_quarantined),
+      ("uid_state", self.uid_state == expected.uid_state),
+      ("last_status", self.last_status == expected.last_status),
+    ]
+    .into_iter()
+    .find_map(|(field, equal)| (!equal).then_some(field))
+  }
+}
+
+/// The first step where the runtime left the Quint trace, and the first field that differed.
+struct Divergence {
+  step: usize,
+  action: String,
+  field: &'static str,
+  detail: String,
 }
 
 struct RuntimeHarness {
@@ -79,6 +110,7 @@ struct RuntimeHarness {
   last_trans: &'static str,
   last_delivery: &'static str,
   last_sent_quarantined: bool,
+  last_target: (u32, u64),
 }
 
 impl RuntimeHarness {
@@ -89,7 +121,14 @@ impl RuntimeHarness {
     let assoc1 = registry.ensure_association(Address::with_host_port("pekko", "peer1", "127.0.0.1", 2551), 0);
     let assoc2 = registry.ensure_association(Address::with_host_port("pekko", "peer2", "127.0.0.1", 2552), 0);
     assert_eq!((assoc1, assoc2), (1, 2));
-    Self { registry, last_reg: "none", last_trans: "none", last_delivery: "none", last_sent_quarantined: false }
+    Self {
+      registry,
+      last_reg: "none",
+      last_trans: "none",
+      last_delivery: "none",
+      last_sent_quarantined: false,
+      last_target: (0, 0),
+    }
   }
 
   fn snapshot(&self) -> Snapshot {
@@ -102,11 +141,21 @@ impl RuntimeHarness {
       last_trans: self.last_trans.to_owned(),
       last_delivery: self.last_delivery.to_owned(),
       last_sent_quarantined: self.last_sent_quarantined,
+      uid_state: [format!("{:?}", a1.uid_state()), format!("{:?}", a2.uid_state())],
+      last_status: format!("{:?}", self.last_status()),
     }
+  }
+
+  /// The quarantine status of the step's UID on its association; a missing
+  /// association quarantines nothing.
+  fn last_status(&self) -> UidQuarantineStatus {
+    let (assoc, uid) = self.last_target;
+    self.registry.association(assoc).map_or(UidQuarantineStatus::NotQuarantined, |a| a.quarantine_status(uid))
   }
 
   fn apply(&mut self, state: &TraceState) {
     let (assoc, uid) = (state.last_assoc.as_u32(), state.last_uid.as_u64());
+    self.last_target = (assoc, uid);
     match state.last_op.as_str() {
       | "init" => *self = Self::new(),
       | "complete_handshake" => self.apply_complete_handshake(assoc, uid),
@@ -153,7 +202,7 @@ impl RuntimeHarness {
   }
 }
 
-fn replay_run(name: &str, steps: &[TraceState]) -> Result<(), String> {
+fn replay_run(steps: &[TraceState]) -> Result<(), Divergence> {
   let mut harness = RuntimeHarness::new();
   for (idx, step) in steps.iter().enumerate() {
     harness.apply(step);
@@ -165,9 +214,12 @@ fn replay_run(name: &str, steps: &[TraceState]) -> Result<(), String> {
       last_trans: step.last_trans.clone(),
       last_delivery: step.last_delivery.clone(),
       last_sent_quarantined: step.last_sent_quarantined,
+      uid_state: [step.uid_state1.clone(), step.uid_state2.clone()],
+      last_status: step.last_status.clone(),
     };
-    if actual != expected {
-      return Err(format!("run {name} step {idx} diverged: actual={actual:?}, expected={expected:?}"));
+    if let Some(field) = actual.first_difference(&expected) {
+      let detail = format!("actual={actual:?}, expected={expected:?}");
+      return Err(Divergence { step: idx, action: step.action.clone(), field, detail });
     }
   }
   Ok(())
@@ -179,24 +231,44 @@ fn remote_association_runs_replay() {
     serde_json::from_str(include_str!("remote_association_traces.json")).expect("valid positive trace fixture");
   assert_eq!(traces.len(), 5, "all 5 Quint positive runs must be replayed");
   for (name, steps) in &traces {
-    replay_run(name, steps).expect("positive Quint trace must match runtime AssociationRegistry");
+    if let Err(Divergence { step, action, field, detail }) = replay_run(steps) {
+      panic!("positive run {name} step {step} ({action}) diverged at {field}: {detail}");
+    }
   }
 }
 
 #[test]
 fn remote_association_rejects_mutants() {
   let mutants = [
-    ("reject_local_uid", include_str!("remote_association_reject_local_uid_traces.json")),
-    ("collision_overwrites_owner", include_str!("remote_association_collision_overwrites_owner_traces.json")),
-    ("deliver_quarantined_uid", include_str!("remote_association_deliver_quarantined_uid_traces.json")),
+    (include_str!("remote_association_reject_local_uid_traces.json"), (1, "completeHandshake(1, LOCAL_UID)", "peer")),
+    (
+      include_str!("remote_association_collision_overwrites_owner_traces.json"),
+      (2, "completeHandshake(2, 10)", "peer"),
+    ),
+    (
+      include_str!("remote_association_deliver_quarantined_uid_traces.json"),
+      (5, "inboundMessage(1, 10)", "last_delivery"),
+    ),
+    // The broken classification calls the quarantined peer UID known.
+    (
+      include_str!("remote_association_quarantined_peer_known_traces.json"),
+      (4, "completeHandshake(1, 10)", "uid_state"),
+    ),
+    // The broken classification reports a harmless quarantine as a plain one.
+    (
+      include_str!("remote_association_harmless_is_plain_traces.json"),
+      (3, "quarantineUid(1, 10, true)", "last_status"),
+    ),
   ];
-  for (mutant_name, raw_json) in mutants {
+  for (raw_json, (step, action, field)) in mutants {
     let traces: BTreeMap<String, Vec<TraceState>> = serde_json::from_str(raw_json).expect("valid mutant trace fixture");
-    assert!(!traces.is_empty(), "mutant {mutant_name} must contain at least one trace");
+    assert_eq!(traces.len(), 1, "each mutant fixture holds one run");
     for (run_name, steps) in &traces {
-      assert!(
-        replay_run(run_name, steps).is_err(),
-        "mutant {mutant_name} ({run_name}) unexpectedly matched the real runtime AssociationRegistry"
+      let divergence = replay_run(steps).map_err(|d| (d.step, d.action, d.field));
+      assert_eq!(
+        divergence,
+        Err((step, action.to_owned(), field)),
+        "mutant run {run_name} must diverge at its mutated action"
       );
     }
   }

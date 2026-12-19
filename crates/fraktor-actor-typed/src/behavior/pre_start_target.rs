@@ -24,7 +24,7 @@ use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use crate::{
   behavior::Behavior,
   context::ActorContext,
-  internal::context::{ErasedContextView, RewrapBehaviorFn},
+  internal::context::erased::{ErasedContextView, RewrapBehaviorFn},
 };
 
 /// Starts the intercepted behavior on behalf of an interceptor.

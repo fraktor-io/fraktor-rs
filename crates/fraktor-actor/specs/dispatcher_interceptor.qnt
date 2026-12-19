@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: impl
 // SPDX-License-Identifier: Apache-2.0
 //
 // What a thread pool dispatcher reports to its interceptor about one actor

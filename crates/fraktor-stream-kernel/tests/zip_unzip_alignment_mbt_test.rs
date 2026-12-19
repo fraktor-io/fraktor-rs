@@ -17,9 +17,10 @@
 //! 1:1 replay of `specs/zip_unzip_alignment.qnt` on the real `Zip`, `ZipAll`, `ZipLatest` and
 //! `Unzip` stages wired by `GraphDsl` (#718).
 //!
-//! A push action pushes from a source, an emit or unzip pull is a sink pull, a close completes a
-//! source and an unzip cancel cancels a sink. Sinks never pull on their own, so each push and emit
-//! stays its own step. Every spec field is read from the running graph after every step:
+//! A push action pushes from a source, an emit, zip-all pull or unzip pull is a sink pull, a close
+//! completes a source and an unzip cancel cancels a sink. Sinks never pull on their own, so a push
+//! emits only while a zip-all pull is pending. Every spec field is read from the running graph after
+//! every step:
 //! - `inNAvail`: an element waits on the junction inlet (Zip, ZipAll); for ZipLatest, which grabs on
 //!   push, the latest element of side `N` is not yet in an emitted pair.
 //! - `inNClosed`: source `N` completed rather than being cancelled by the junction.
@@ -30,6 +31,8 @@
 //! - `emitCount`: elements the sinks received.
 //! - `zipEmittedIncomplete`: a Zip or ZipAll pair joined elements of different rounds without a pad.
 //! - `unzipPulledEarly`: the unzip pulled upstream while an open output had not pulled.
+//! - `zipAllCompletedWithoutDemand`: the ZipAll sink received completion on a step that neither
+//!   pulled the sink nor started with a sink pull pending.
 //! - Ports a stage kind lacks (the second zip outlet, the unzip's zip inlets) read as initial.
 
 extern crate fraktor_actor;
@@ -60,6 +63,15 @@ use serde::Deserialize;
 const LIMIT: usize = 1_000;
 const PADS: (i64, i64) = (-1, -2);
 const ROUND: i64 = 100;
+/// Quint actions replayed as a pull from the zip sink.
+const ZIP_DEMANDS: [&str; 6] = [
+  "zipEmitPair",
+  "zipAllEmitPadded",
+  "zipAllPull",
+  "zipLatestEmit",
+  "bugZipEmitsSingleInput",
+  "bugZipLatestEmitsBeforeBothReady",
+];
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -82,6 +94,7 @@ struct TraceRow {
   emit_count: i64,
   zip_emitted_incomplete: bool,
   unzip_pulled_early: bool,
+  zip_all_completed_without_demand: bool,
 }
 
 type Flag = Arc<AtomicBool>;
@@ -209,7 +222,7 @@ const UNZIP_IN: usize = 0;
 const UNZIP_OUTS: [usize; 2] = [1, 2];
 
 enum Wiring {
-  Zip { pairs: Arc<Received<(i64, i64)>>, cancelled: [Flag; 2], pushed: [Vec<i64>; 2] },
+  Zip { pairs: Arc<Received<(i64, i64)>>, cancelled: [Flag; 2], pushed: [Vec<i64>; 2], completed_without_demand: bool },
   Unzip { outs: [Arc<Received<i64>>; 2], cancelled: Flag, pulled_early: bool },
 }
 
@@ -273,7 +286,7 @@ impl Replay {
         | 2 => wire_zip(ZipLatest::<i64, i64>::new(eager_complete), &pairs, &cancelled),
         | other => panic!("unknown opKind {other}"),
       };
-      (interpreter, Wiring::Zip { pairs, cancelled, pushed: [Vec::new(), Vec::new()] })
+      (interpreter, Wiring::Zip { pairs, cancelled, pushed: [Vec::new(), Vec::new()], completed_without_demand: false })
     };
     Self { op_kind, eager_complete, interpreter, wiring }
   }
@@ -316,18 +329,16 @@ impl Replay {
   }
 
   fn apply(&mut self, action: &str) {
+    let demanded = ZIP_DEMANDS.contains(&action);
+    let before = self.zip_completion_watch();
     match action {
       | "zipPush0" => self.push(0),
       | "zipPush1" => self.push(1),
-      | "zipEmitPair"
-      | "zipAllEmitPadded"
-      | "zipLatestEmit"
-      | "bugZipEmitsSingleInput"
-      | "bugZipLatestEmitsBeforeBothReady" => self.demand(ZIP_SINK),
+      | _ if demanded => self.demand(ZIP_SINK),
       | "zipUpstream0Finish" | "zipAllClose0" | "zipLatestClose0" | "bugZipAllCompletesOnFirstClose" => {
         self.complete(0)
       },
-      | "zipAllClose1" | "zipLatestClose1" => self.complete(1),
+      | "zipAllClose1" | "zipLatestClose1" | "bugZipAllCompletesWithoutDemand" => self.complete(1),
       | "unzipPull0" | "bugUnzipPullsWithOneMissing" => self.demand(UNZIP_SINKS[0]),
       | "unzipPull1" => self.demand(UNZIP_SINKS[1]),
       | "unzipCancel0" => self.cancel(UNZIP_SINKS[0]),
@@ -336,6 +347,22 @@ impl Replay {
       | other => panic!("unexpected Quint action: {other}"),
     }
     self.latch_unzip_pull();
+    self.latch_zip_all_completion(before, demanded);
+  }
+
+  /// Whether a zip sink pull is pending and whether the zip sink already completed.
+  fn zip_completion_watch(&self) -> (bool, bool) {
+    match &self.wiring {
+      | Wiring::Zip { pairs, .. } => (self.pulled(ZIP_OUT), raised(&pairs.finished)),
+      | Wiring::Unzip { .. } => (false, false),
+    }
+  }
+
+  fn latch_zip_all_completion(&mut self, (pending, finished_before): (bool, bool), demanded: bool) {
+    let op_kind = self.op_kind;
+    if let Wiring::Zip { pairs, completed_without_demand, .. } = &mut self.wiring {
+      *completed_without_demand |= op_kind == 1 && !finished_before && raised(&pairs.finished) && !pending && !demanded;
+    }
   }
 
   fn latch_unzip_pull(&mut self) {
@@ -351,7 +378,7 @@ impl Replay {
   fn observe(&self) -> Observed {
     let mut observed = Observed { op_kind: self.op_kind, eager_complete: self.eager_complete, ..Observed::default() };
     match &self.wiring {
-      | Wiring::Zip { pairs, cancelled, pushed } => {
+      | Wiring::Zip { pairs, cancelled, pushed, completed_without_demand } => {
         let emitted = pairs.elements.lock().unwrap().clone();
         let last = emitted.last().map(|&(left, right)| [left, right]);
         let avail = |side: usize| match self.op_kind {
@@ -368,6 +395,7 @@ impl Replay {
         observed.emit_count = emitted.len() as i64;
         observed.zip_emitted_incomplete = self.op_kind != 2
           && emitted.iter().any(|&(left, right)| left != PADS.0 && right != PADS.1 && left % ROUND != right % ROUND);
+        observed.zip_all_completed_without_demand = *completed_without_demand;
       },
       | Wiring::Unzip { outs, cancelled, pulled_early } => {
         observed.in_closed[0] = self.port(UNZIP_IN).out_closed && !raised(cancelled);
@@ -405,6 +433,7 @@ struct Observed {
   emit_count: i64,
   zip_emitted_incomplete: bool,
   unzip_pulled_early: bool,
+  zip_all_completed_without_demand: bool,
 }
 
 /// The first step and spec field whose observed value differs from the trace, with the trace's
@@ -439,7 +468,8 @@ fn compare(step: usize, o: &Observed, row: &TraceRow) -> Result<(), Mismatch> {
   check(step, "stageState", o.stage_state, row.stage_state)?;
   check(step, "emitCount", o.emit_count, row.emit_count)?;
   check(step, "zipEmittedIncomplete", o.zip_emitted_incomplete, row.zip_emitted_incomplete)?;
-  check(step, "unzipPulledEarly", o.unzip_pulled_early, row.unzip_pulled_early)
+  check(step, "unzipPulledEarly", o.unzip_pulled_early, row.unzip_pulled_early)?;
+  check(step, "zipAllCompletedWithoutDemand", o.zip_all_completed_without_demand, row.zip_all_completed_without_demand)
 }
 
 /// Replays `rows` and returns the pairs the zip sink received.
@@ -464,10 +494,12 @@ fn traces(json: &str) -> BTreeMap<String, Vec<TraceRow>> {
 }
 
 /// Side `N`'s `k`-th accepted push carries `100 * (N + 1) + k`; a completed ZipAll side pads with `PADS`.
-const EXPECTED_PAIRS: [(&str, &[(i64, i64)]); 5] = [
+const EXPECTED_PAIRS: [(&str, &[(i64, i64)]); 7] = [
   ("unzipBothOutputsPullSyncTest", &[]),
   ("unzipContinuesAfterOneCancelAndCancelsOnBothTest", &[]),
+  ("zipAllDrainedWaitsForDemandTest", &[]),
   ("zipAllNormalPairThenPadAndCompleteTest", &[(101, 201), (PADS.0, 202)]),
+  ("zipAllPendingPullEmitsAndCompletesTest", &[(101, 201), (PADS.0, 202)]),
   ("zipLatestNonEagerAndEagerCloseTest", &[(101, 201), (101, 202)]),
   ("zipSyncPairAndCompleteTest", &[(101, 201)]),
 ];
@@ -483,9 +515,10 @@ fn zip_unzip_alignment_runs_replay() {
   }
 }
 
-const EXPECTED_REJECTIONS: [(&str, Mismatch); 6] = [
+const EXPECTED_REJECTIONS: [(&str, Mismatch); 7] = [
   ("bugZipEmitsSingleInputTest", Mismatch { step: 2, field: "in0Avail", expected: 0, actual: 1 }),
   ("bugZipAllCompletesOnFirstCloseTest", Mismatch { step: 1, field: "stageState", expected: 1, actual: 0 }),
+  ("bugZipAllCompletesWithoutDemandTest", Mismatch { step: 2, field: "stageState", expected: 1, actual: 0 }),
   ("bugZipLatestEmitsBeforeBothReadyTest", Mismatch { step: 2, field: "in0Avail", expected: 0, actual: 1 }),
   ("bugUnzipPullsWithOneMissingTest", Mismatch { step: 1, field: "upPulled", expected: 1, actual: 0 }),
   ("zipSyncPairAndCompleteTest", Mismatch { step: 4, field: "stageState", expected: 0, actual: 1 }),

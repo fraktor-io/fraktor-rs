@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of Flow.switchMap (impl.fusing.Switch)
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).
 //
 // Sources:
 //   - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/Switch.scala:40-135
 //   - stream/src/main/scala/org/apache/pekko/stream/scaladsl/Flow.scala:2898
+//   - stream/src/main/scala/org/apache/pekko/stream/stage/GraphStage.scala:1713 (SubSinkInlet)
 //
 // Rust-specific abnormal transitions (owner approval 2026-12-10):
 //   (1) deferred: an element pushed by the current substream waits in the
@@ -91,7 +93,8 @@ module switch_map {
 
   action mainFail: bool = all { st.stage == 0, stopStage(2) }
 
-  action subFail: bool = all { st.stage == 0, st.curActive, stopStage(2) }
+  // GraphStage.scala:1713 — SubSinkInlet ignores a failure that arrives after completion.
+  action subFail: bool = all { st.stage == 0, st.curActive, not(st.subClosed), stopStage(2) }
 
   action downstreamCancel: bool = all { st.stage == 0, stopStage(3) }
 

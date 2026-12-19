@@ -32,37 +32,18 @@ mod ask_message_part;
 #[cfg(feature = "blocking-api")]
 mod ask_protocol;
 mod ask_start;
-mod backoff_core;
-mod backoff_on_failure_options;
-mod backoff_on_restart_supervisor;
-mod backoff_on_stop_options;
-mod backoff_on_stop_supervisor;
-mod backoff_options;
-mod backoff_opts;
-mod backoff_reset_policy;
-mod backoff_reset_restart_count;
-mod backoff_restart_bridge;
-mod backoff_start_child;
-mod backoff_supervisor;
+pub mod backoff;
 pub mod circuit_breaker;
-mod current_child;
 mod error_message;
 #[cfg(feature = "blocking-api")]
 mod explicit_ask;
-mod get_current_child;
-mod get_restart_count;
 #[cfg(feature = "blocking-api")]
 mod graceful_stop;
 #[cfg(feature = "blocking-api")]
 mod graceful_stop_future;
-mod handling_while_stopped;
 #[cfg(feature = "blocking-api")]
 mod non_positive_ask_timeout_error;
 mod pipe;
-mod reply_outcome;
-mod reply_sink;
-mod reset;
-mod restart_count;
 mod retry;
 #[cfg(feature = "blocking-api")]
 mod status_ask_error;
@@ -73,7 +54,7 @@ mod status_reply;
 mod status_reply_ack;
 #[cfg(feature = "blocking-api")]
 mod stop_on_unwind;
-mod temporary_reply;
+pub(crate) mod temporary_reply;
 mod timeout;
 
 pub use after::after;
@@ -86,34 +67,14 @@ pub(crate) use ask_message_part::AskMessagePart;
 #[cfg(feature = "blocking-api")]
 pub(crate) use ask_protocol::{AskDeadline, AskFailure, AskHandle, AskTimer};
 pub use ask_start::AskStart;
-pub(crate) use backoff_core::BackoffCore;
-pub use backoff_on_failure_options::BackoffOnFailureOptions;
-pub(crate) use backoff_on_restart_supervisor::BackoffOnRestartSupervisor;
-pub use backoff_on_stop_options::BackoffOnStopOptions;
-pub(crate) use backoff_on_stop_supervisor::{BackoffOnStopSupervisor, FinalStopPredicate};
-pub use backoff_options::BackoffOptions;
-pub use backoff_opts::BackoffOpts;
-pub(crate) use backoff_reset_policy::BackoffResetPolicy;
-pub(crate) use backoff_reset_restart_count::ResetRestartCount;
-pub(crate) use backoff_restart_bridge::BackoffRestartBridge;
-pub(crate) use backoff_start_child::StartChild;
-pub use backoff_supervisor::BackoffSupervisor;
-pub use current_child::CurrentChild;
 pub use error_message::ErrorMessage;
-pub use get_current_child::GetCurrentChild;
-pub use get_restart_count::GetRestartCount;
 #[cfg(feature = "blocking-api")]
 pub use graceful_stop::{graceful_stop, graceful_stop_with};
 #[cfg(feature = "blocking-api")]
 pub use graceful_stop_future::GracefulStopFuture;
-pub(crate) use handling_while_stopped::HandlingWhileStopped;
 #[cfg(feature = "blocking-api")]
 pub use non_positive_ask_timeout_error::NonPositiveAskTimeoutError;
 pub use pipe::{pipe_to, pipe_to_selection};
-pub(crate) use reply_outcome::ReplyOutcome;
-pub(crate) use reply_sink::ReplySink;
-pub use reset::Reset;
-pub use restart_count::RestartCount;
 pub use retry::{calculate_delay, retry, retry_with, seed_calculate_delay};
 #[cfg(feature = "blocking-api")]
 pub use status_ask_error::StatusAskError;
@@ -124,5 +85,4 @@ pub use status_reply::StatusReply;
 pub use status_reply_ack::StatusReplyAck;
 #[cfg(feature = "blocking-api")]
 pub(crate) use stop_on_unwind::StopOnUnwind;
-pub(crate) use temporary_reply::{ReplyWatchers, TemporaryReply};
 pub use timeout::timeout;

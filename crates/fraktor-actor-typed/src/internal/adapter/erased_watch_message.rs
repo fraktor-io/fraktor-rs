@@ -22,7 +22,7 @@ use core::{
   fmt,
 };
 
-use crate::internal::adapter::{CarriedMessage, LentMessage};
+use crate::internal::adapter::{carried::CarriedMessage, carried::LentMessage};
 
 #[cfg(test)]
 #[path = "erased_watch_message_test.rs"]

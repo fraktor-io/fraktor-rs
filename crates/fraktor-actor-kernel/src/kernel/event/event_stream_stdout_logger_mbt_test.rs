@@ -34,7 +34,7 @@ use super::super::EventStream;
 use crate::kernel::{
   actor::{
     actor_system::ActorSystem,
-    logging::{LogLevel, LoggerSpec, LoggersSetup, StandardOutLogger},
+    logging::{std_out::StandardOutLogger, LogLevel, LoggerSpec, LoggersSetup},
     setup::ActorSystemSetup,
   },
   sync::Arc,

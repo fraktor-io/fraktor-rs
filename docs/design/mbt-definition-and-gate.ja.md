@@ -2,7 +2,9 @@
 
 [English](./mbt-definition-and-gate.md) | 日本語
 
-- 関連 Issue: 親 `#2173`、段 1 `#2174`、段 2 `#2175`、段 3 `#2176`、合流先 `#2163`・`#2164`
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+- 関連 Issue: 親 legacy-2173、段 1 legacy-2174、段 2 legacy-2175、段 3 legacy-2176、合流先 legacy-2163・legacy-2164
 - 位置づけ: 本リポジトリにおける Model-Based Testing（MBT）の定義基準、拡張スキーマ、および構造品質厳守ゲート `scripts/check_mbt_gate.py` の正本。
 
 ## 1. 案 B：Lean 4 と MBT のレイヤ別住み分け
@@ -11,7 +13,7 @@
 
 | `layer` 値 | 対象クレート | Lean 4 定理証明 | Quint `.qnt` ＋ MBT | 備考 |
 |---|---|---|---|---|
-| `domain` | `fraktor-actor-kernel-domain`（および将来の `*-domain`） | **必須**（`#2163`・`#2164`） | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
+| `domain` | `fraktor-actor-kernel-domain`（および将来の `*-domain`） | **必須** | 任意（状態遷移を持つモデルのみ併用可） | 状態遷移のない値オブジェクトには MBT を強制しない |
 | `runtime` | `fraktor-actor-kernel`, `fraktor-actor`, `fraktor-actor-typed`, `fraktor-actor-port`, `fraktor-testkit`, `fraktor-testkit-typed`, `tools/no-std-reentry-verify` | 純粋判定は切り出して必須 | **必須** | ランタイム挙動・並行・再入・ライフサイクルの主対象 |
 | `io-adaptor` | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio` | 純粋計算のみ対象 | **必須**（状態・並行プリミティブを持つ全ファイル） | 自由記述の除外表を置かず、ソース構造で機械判定する（第 4 節） |
 
@@ -103,15 +105,15 @@
 
 逆に、上記プリミティブを一切持たないファイル（モジュール宣言・re-export のみ、エラー型定義のみ、ステートレスな薄いファクトリ・純粋計算・OS FFI のみ）は自動的に MBT 対象外となる。
 
-### 4.2 ライブラリ `.qnt` およびツール入力 `.qnt` の機械判定
+### 4.2 ライブラリ `.qnt` の機械判定
 
 - **ライブラリ `.qnt`**:
   - 雑なファイル名除外リストではなく、次の 2 条件を **両方** 満たす `.qnt` だけをライブラリ `.qnt` と機械判定する。
     1. 他の `.qnt` ファイルから `import ... from "..."` で参照されている。
     2. 自身のファイル内に `run` 定義も `action` 定義も持たない（純粋な型・関数・定数ライブラリである）。
   - 逆に、他から `import` されていても自身に `action` や `run` を持つ `.qnt`（例: `mailbox_selection.qnt`）は実行可能仕様として扱い、登録を必須とする。
-- **ツール入力 `.qnt`**:
-  - `mbt-replays` ではなく `scripts/` の専用検証スクリプトが直接入力として読み込む `.qnt`（例: `crates/fraktor-actor/specs/condition_one_clones.qnt`、`scripts/condition_one_clones_sections.py` および `scripts/condition_one_coverage.py` が参照）は、ツール入力としての非実行根拠（参照先スクリプトの実在）を確認したうえで `mbt-replays` 未登録対象から区別する。
+- **ツール入力の除外は無い**:
+  - `scripts/` の専用スクリプトが読む `.qnt` も、`mbt-replays` と `quint-verify` への登録が要る。`scripts/condition_one_clones_sections.py` と `scripts/condition_one_coverage.py` が読む `crates/fraktor-actor/specs/condition_one_clones.qnt` には、呼び出し単位の再生がある（#1158）。手順ごとの複製数の比較は #1291 で扱う。
 
 ## 5. 厳守ゲート `scripts/check_mbt_gate.py` と違反コード一覧
 
@@ -126,7 +128,7 @@
 | 5 | `DEAD_REGISTRATION` | `mbt-replays` の `spec`/`source`/`fixture`/`fixtures`/`generator`/`test` 関数、`quint-verify` の `spec`、`ledger/mbt-targets` の `spec`/`replay`/`run` が実在しない |
 | 6 | `DUPLICATE_REPLAY_TEST` | `(package\|manifest, target, test)` の組が複数の `mbt-replays/*.json` で重複 |
 | 7 | `UNREGISTERED_MBT_FILE` | テスト関数を持つ `*mbt*.rs` / `*_replay_test.rs` が `mbt-replays/*.json` に未登録 |
-| 8 | `UNREGISTERED_QNT` | 実行可能 `.qnt`（ライブラリ `.qnt`・根拠付きツール入力 `.qnt` 除く）が `mbt-replays` または `quint-verify` に未登録 |
+| 8 | `UNREGISTERED_QNT` | 実行可能 `.qnt`（ライブラリ `.qnt` を除く）が `mbt-replays` または `quint-verify` に未登録 |
 | 9 | `STRAY_QNT_LOCATION` | `docs/` 配下など `crates/*/specs/`・`tools/*/specs/` 外に配置された `.qnt` |
 | 10 | `NO_PRODUCTION_CRATE_IMPORT` | 登録済み MBT テスト `source` が `crate::` または `fraktor_*` 本番クレートを一切 import しない |
 | 11 | `SWALLOWED_ACTION_WILDCARD` | 登録済み MBT テスト `source` 内に未知アクションを握り潰す `_ => {}` / `_ => Ok(())` / `_ => continue` がある |
@@ -138,15 +140,16 @@
 
 ## 6. 段階適用（段 1 → 段 2 → 段 3）
 
-- **段 1（`#2174`）**: 本定義文書・`scripts/check_mbt_gate.py`・Fail-First 負の対照単体テスト `scripts/check_mbt_gate_test.py` を導入し、`scripts/select_fast_gates.py` 経由で `check_fast_gates.sh` における単体テスト実行を必須化する。
-- **段 2（`#2175`）**: 既存レジストリのゴミ一掃（死んだ登録・重複・`docs/design` `.qnt`・未登録 30 ファイル）および全 `mbt-replays/*.json` の拡張スキーマ一括移行を実施し、`scripts/check_fast_gates.sh` での `scripts/check_mbt_gate.py` 常時実行を有効化する。
-- **段 3（`#2176`）**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
+- **段 1**: 本定義文書・`scripts/check_mbt_gate.py`・Fail-First 負の対照単体テスト `scripts/check_mbt_gate_test.py` を導入し、`scripts/select_fast_gates.py` 経由で `check_fast_gates.sh` における単体テスト実行を必須化する。
+- **段 2**: 既存レジストリのゴミ一掃（死んだ登録・重複・`docs/design` `.qnt`・未登録 30 ファイル）および全 `mbt-replays/*.json` の拡張スキーマ一括移行を実施し、`scripts/check_fast_gates.sh` での `scripts/check_mbt_gate.py` 常時実行を有効化する。
+- **段 3**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
+- **#1225**　CI は通常の差分でも文書だけの差分（`--docs-only`）でも `scripts/check_fast_gates.sh` を実行する。どちらでも `scripts/check_mbt_gate.py` を全層で実行し、さらに `--io-adaptor` 付きで実行する。xtask への移行（#1226）まで io-adaptor 固有の規則を維持するためである。`xtask check-workflows` は `workflows_domain::runs_both_modes` で各インタプリタの 2 行を検査する。モデルは `tools/xtask/specs/mbt_gate_layers.qnt`、証明は `tools/lean/WorkflowsPolicy.lean`、再生試験は `tools/xtask/tests/mbt_gate_layers_mbt.rs` にある。
 
-`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。#2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
+`--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。legacy-2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
 
 登録 3 ディレクトリの JSON 構文と、各ファイルの最上位がオブジェクトであることは両モードで調べる。台帳の参照先の実在と、対象層の再生が使う試験の重複は、全再生登録に照らして確認する。共有仕様に対する runtime の再生も、台帳が指定した仕様を再生するなら有効とする。
 
-## 7. トレース読み込みと負の対照の規則（`#2306`）
+## 7. トレース読み込みと負の対照の規則
 
 第 2 節の原則 2・4 を、登録の宣言ではなく MBT ソースの中身で確かめる規則を `scripts/check_mbt_gate_traces.py` に置く。既定の `python3 scripts/check_mbt_gate.py` に含まれ、`--trace-rules` を付けるとこの規則だけを流す。
 
@@ -155,12 +158,11 @@
 | `TRACE_NOT_LOADED` | `mbt-replays/*.json` の再生について、`source` が無い、または登録の `test` が source の関数として解決できない（マクロの本体の中など。ファイル全体では代えない）、または登録の `test` から呼ぶ関数と定数のどこでも、登録の `fixture`/`fixtures` を `include_str!`・`read_to_string`・`fs::read`・`File::open` の引数として読んでいない。引数は Rust のリテラルを復号し、定数と `use ... as` の別名をたどり、パスを解決して登録のパスと比べる（ファイル名だけでは比べない。負の対照の `NEGATIVE_CONTROL_MISSING_TRACE` と同じ読み方）。`mode: quint-connect` の再生（fixture を持たない）は、`.json` の読み込みでは代えられず、登録の test から quint-connect の runner（`run_test`・`run_mbt` などの補助）を呼ばず、登録の test 自身に `#[quint_run]`/`#[quint_test]`（`use ... as` の別名を解決した名前で見る）も無い。文字列や未使用の import の `quint_connect` は数えない |
 | `MBT_FILE_WITHOUT_TRACE` | テスト関数を持つ `*mbt*.rs` / `*_replay_test.rs` が、関数か定数のどこにも `.json` を引数にした `include_str!`・ファイル読み込みを持たず、quint-connect の runner の呼び出しも `#[quint_run]`/`#[quint_test]` も無い（登録の有無を問わない。引数の読み方は `TRACE_NOT_LOADED` と同じ） |
 | `SPEC_WITHOUT_NEGATIVE_CONTROL` | 負でない再生を持つ `spec` に、`role: "negative"` の再生が無い。`negative_controls` に名指されるだけでは数えない（正の再生が自分や別の正の再生を名指して通るのを防ぐ） |
-| `INVALID_TRACE_BASELINE` | ベースラインの行に既知の `code`・`path`・`#N` 形式の `issue` が無い、導入時に無かった issue を書いた、行数が上限（`BASELINE_CEILING`）を超えた、または base のコミットのベースラインに無い `(code, path)` の行を足した |
 
-既知の違反は `scripts/mbt-trace-gate-baseline.json` に 1 違反 1 行で置き、各行に解消する issue（段 4〜11 の `#1889`・`#1891`・`#1893`・`#1895`・`#1896`・`#1898`・`#1900`・`#1901`、旧スキーマの `#2175`）を書く。ベースラインに無い違反は失敗し、違反でなくなった行は `[STALE_TRACE_BASELINE]` として名指しする（失敗にはしない。別の PR が既知の違反を直して先にマージされても main を壊さないため）。ベースラインは縮むだけで、base のコミットのベースラインに無い行は足せない（行を1つ消して別の違反を1つ足す入れ替えも落ちる）。行数の上限（`BASELINE_CEILING`）と使える issue（`BASELINE_ISSUES`）を `scripts/check_mbt_gate_traces.py` に固定した。上限や issue を広げることは除外の追加にあたり、人間の判断を要する。
+トレース規則の違反はすべてゲートを落とす。トレース規則にはベースライン・許可リスト・除外リストは無い。`scripts/mbt-trace-gate-baseline.json` とその読み込みは、行が無くなった時点で削除した（#1225）。
 
 負の対照が正の再生と同じ fixture を読むことは違反にしない。壊した実装で正のトレースを再生して食い違いを確かめる形（例：`tokio-*-controls`）は正当な負の対照である。
 
-`scripts/check_mbt_gate_traces_test.py` が合成リポジトリでの Fail-First（トレースを読まない MBT の追加、fixture の読み込みの削除、コメントだけの言及、負の対照の削除・正への付け替え、ベースラインの扱い）と、実リポジトリでベースライン外の違反が 0 件であることを確かめる。後者は fast gates の python ゲートで毎回流れる。
+`scripts/check_mbt_gate_traces_test.py` が合成リポジトリでの Fail-First（トレースを読まない MBT の追加、fixture の読み込みの削除、コメントだけの言及、負の対照の削除・正への付け替え、置き直したベースラインのファイルが違反を許さないこと）と、実リポジトリで違反が 0 件であることを確かめる。後者は fast gates の python ゲートで毎回流れる。
 
-`--io-adaptor` はこの節の診断を対象の再生・仕様・アダプタ配下のファイルに絞る。ベースライン自体の検査と全層のトレース検査は `scripts/check_mbt_gate_traces_test.py` と `--trace-rules` が担う。
+`--io-adaptor` はこの節の診断を対象の再生・仕様・アダプタ配下のファイルに絞る。全層のトレース検査は `scripts/check_mbt_gate_traces_test.py` と `--trace-rules` が担う。

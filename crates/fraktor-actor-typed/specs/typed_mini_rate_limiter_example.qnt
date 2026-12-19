@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Fraktor extension. Pekko has no original for this fixed-delay example.
 // Each tick is one interval on the real scheduler, after the actor has drained.
 module typed_mini_rate_limiter_example {

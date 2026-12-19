@@ -17,7 +17,7 @@
 //! Reusable stage blueprint for `SharedKillSwitch.flow` (`KillSwitch.scala:286-320`).
 
 use alloc::format;
-use core::marker::PhantomData;
+use core::{fmt, marker::PhantomData};
 
 use super::{kill_switch_handler::build_kill_switch_logic, SharedKillSwitch};
 use crate::kernel::{
@@ -42,6 +42,12 @@ impl<T> Clone for SharedKillSwitchFlow<T> {
 impl<T: Send + 'static> SharedKillSwitchFlow<T> {
   pub(crate) const fn new(switch: SharedKillSwitch) -> Self {
     Self { switch, _element: PhantomData }
+  }
+}
+
+impl<T> fmt::Display for SharedKillSwitchFlow<T> {
+  fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    write!(f, "SharedKillSwitchFlow(switch: {})", self.switch.name())
   }
 }
 

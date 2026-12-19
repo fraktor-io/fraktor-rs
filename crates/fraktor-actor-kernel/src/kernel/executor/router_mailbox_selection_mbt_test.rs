@@ -38,9 +38,9 @@ use crate::kernel::{
     },
     ActorCreationError, ActorIdentity, BehaviorStack, GroupRouterConfig, Identify, PoolKind, RouterConfig,
   },
-  dispatch::{MessageQueue, MessageQueueFactory},
+  dispatch::{message_queue::MessageQueue, MessageQueueFactory},
   executor::CellLocalState,
-  routing::{AdjustPoolSize, GetRoutees, Routees},
+  routing::{management::AdjustPoolSize, management::GetRoutees, management::Routees},
   sync::Arc,
 };
 

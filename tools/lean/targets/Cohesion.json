@@ -10,7 +10,7 @@
   "axioms_file": "Cohesion/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/cohesion-domain",
-    "start_from": "crate::rejects,crate::FLAT_LIMIT,crate::PREFIX_LIMIT",
+    "start_from": "crate::judge,crate::is_leaf,crate::head_joins,crate::track,crate::FLAT_LIMIT,crate::PREFIX_LIMIT,crate::FIRST_BURN_DOWN,crate::LAST_BURN_DOWN",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "Cohesion.llbc",

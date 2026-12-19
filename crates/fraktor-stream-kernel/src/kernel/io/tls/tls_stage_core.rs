@@ -23,14 +23,14 @@ use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
 use core::mem::take;
 
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
-use fraktor_stream_port::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
+use fraktor_stream_port::tls::{TlsEnginePort, TlsEngineResult, TlsEngineStatus, TlsHandshakeStatus};
 
 use super::{TlsClosing, TlsInbound};
 use crate::kernel::{
   error::StreamError,
   io::port_call,
   shape::{InletId, OutletId},
-  stage::{AsyncCallback, StageContext},
+  stage::{callback::AsyncCallback, StageContext},
 };
 
 pub(super) const PLAIN_IN: InletId = InletId::new(0);
@@ -253,25 +253,8 @@ impl TlsStageCore {
   }
 
   fn next_transition(&self, cx: &StageContext<'_>) -> Option<TlsTransition> {
-    let drained = self.accepted.is_empty();
     match self.phase {
-      | TlsPhase::Bidirectional | TlsPhase::InboundClosed => {
-        let inbound_closed = self.phase == TlsPhase::InboundClosed;
-        if self.session_established
-          && !drained
-          && !self.outbound_closed
-          && !self.transport_out_cancelled
-          && cx.is_available_out(CIPHER_OUT)
-        {
-          Some(TlsTransition::WrapAccepted)
-        } else if drained && inbound_closed && self.user_out_cancelled && !self.closing.ignore_cancel() {
-          Some(TlsTransition::DrainFinished)
-        } else if drained && self.user_in_finished && (!inbound_closed || self.closing.ignore_cancel()) {
-          Some(TlsTransition::CloseOnUserFinish)
-        } else {
-          None
-        }
-      },
+      | TlsPhase::Bidirectional | TlsPhase::InboundClosed => self.next_outbound_transition(cx),
       | TlsPhase::FlushingOutbound => {
         (cx.is_available_out(CIPHER_OUT) || cx.is_closed_out(CIPHER_OUT)).then_some(TlsTransition::FlushCloseNotify)
       },
@@ -282,6 +265,21 @@ impl TlsStageCore {
       },
       | TlsPhase::Completed => Some(TlsTransition::CompleteStage),
     }
+  }
+
+  fn next_outbound_transition(&self, cx: &StageContext<'_>) -> Option<TlsTransition> {
+    if !self.accepted.is_empty() {
+      let can_wrap = self.session_established
+        && !self.outbound_closed
+        && !self.transport_out_cancelled
+        && cx.is_available_out(CIPHER_OUT);
+      return can_wrap.then_some(TlsTransition::WrapAccepted);
+    }
+
+    if self.phase == TlsPhase::InboundClosed && !self.closing.ignore_cancel() {
+      return self.user_out_cancelled.then_some(TlsTransition::DrainFinished);
+    }
+    self.user_in_finished.then_some(TlsTransition::CloseOnUserFinish)
   }
 
   fn apply(&mut self, cx: &mut StageContext<'_>, transition: TlsTransition) -> Result<(), StreamError> {

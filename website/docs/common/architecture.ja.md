@@ -2,17 +2,17 @@
 
 [English](architecture.md) | 日本語
 
-`fraktor-rs` は各サブシステムを `*-port`、`*-domain`、`*-kernel`、`*-adaptor-*`、公開ファサードの 5 つの役割に分けています。この分割によって `no_std` 互換性を保ち、ホスト I/O を分離し、純粋な判定ロジックを形式検証へ接続できます。
+ワークスペースではランタイムの処理とホストの I/O を分離しています。アクター、ストリーム、リモート通信には次の 5 つの役割があり、永続化には現在ドメインとポートのクレートだけがあります。
 
 ## 層の構成
 
 | 層 | 代表クレート | 依存先 | 実行環境 |
 |:---|:---|:---|:---|
-| **ポート（`*-port`）** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port` | ワークスペース内・外部ともに依存なし | `no_std` |
-| **ドメイン（`*-domain`）** | `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **ポート（`*-port`）** | `fraktor-actor-port`, `fraktor-stream-port`, `fraktor-remote-port`, `fraktor-persistence-port` | ワークスペース内・外部ともに依存なし | `no_std` |
+| **ドメイン（`*-domain`）** | `fraktor-actor-kernel-domain`, `fraktor-actor-typed-domain`, `fraktor-stream-kernel-domain`, `fraktor-remote-kernel-domain`, `fraktor-persistence-domain` | ワークスペース内・外部ともに依存なし | `no_std` |
 | **カーネル（`*-kernel`, `*-typed`）** | `fraktor-actor-kernel`, `fraktor-actor-typed`, `fraktor-stream-kernel`, `fraktor-stream-typed`, `fraktor-remote-kernel` | 対応する `*-port`・`*-domain` と下位のカーネル（`fraktor-actor-typed` と `fraktor-stream-kernel` は `fraktor-actor-kernel` の上に、`fraktor-stream-typed` はアクターカーネル・型付き・ストリームカーネルの上に載り、`fraktor-remote-kernel` は `fraktor-actor-kernel-domain` も使う）、必要に応じて最小限の `no_std` 同期クレート | `no_std` + `alloc` |
-| **アダプター（`*-adaptor-*`）** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd` | 対応する `*-port` と対象ランタイムまたはコーデッククレート | `std`（`deflate` のみ `no_std` + `alloc`） |
-| **公開ファサード / バンドル** | `fraktor-actor`, `fraktor-stream` | `fraktor-actor`: アクターカーネル・ポート・feature で選ぶアクターアダプター（`std`、`tokio`）。`fraktor-stream`: ストリームカーネル・ポート・ドメインと、`std`・`deflate`・`zstd` の各ストリームアダプター（すべて無条件） | `std` 任意（`fraktor-actor`）/ `std`（`fraktor-stream`） |
+| **アダプター（`*-adaptor-*`）** | `fraktor-actor-adaptor-std`, `fraktor-actor-adaptor-tokio`, `fraktor-stream-adaptor-std`, `fraktor-stream-adaptor-deflate`, `fraktor-stream-adaptor-zstd`, `fraktor-remote-adaptor-std`, `fraktor-remote-adaptor-tokio` | 対応する `*-port` と対象ランタイムまたはコーデッククレート | `std`（`deflate` のみ `no_std` + `alloc`） |
+| **公開ファサード / バンドル** | `fraktor-actor`, `fraktor-stream`, `fraktor-remote` | カーネルとポートに、feature で選ぶアクター・リモートのアダプター、または全ストリームアダプターを接続 | アクターとリモートでは `std` は任意、ストリームでは必須 |
 
 ## 各層を分ける理由
 
@@ -34,7 +34,9 @@
 
 ### 公開ファサードバンドル
 
-公開ファサード（`fraktor-actor`、`fraktor-stream`）は、カーネルとアダプターを束ね、通常の `std` や Tokio ビルドで使いやすい入口を提供します。`fraktor-actor` はアクターアダプターを feature（`std`、`tokio`）で選びます。`fraktor-stream` は 3 つのストリームアダプターを無条件にリンクします。`fraktor-actor` は `define_execution_host!` でバイナリの実行ホストを定義し、`links = "fraktor_actor_execution_host"` を宣言しています。Cargo が `links` の値を比べるのは同じ値を宣言したパッケージどうしだけなので、この宣言が防ぐのは `fraktor-actor` のビルドが 2 つリンクされることです。宣言を持たないクレートが 2 つ目のホストを定義することは防げません。ホストの定義が 2 つあると、バイナリは重複シンボルでリンクに失敗するか、どちらか一方だけをリンクします。
+公開ファサード（`fraktor-actor`、`fraktor-stream`、`fraktor-remote`）は、カーネルとアダプターを束ね、通常の `std` や Tokio ビルドで使いやすい入口を提供します。`fraktor-actor` はアクターアダプターを feature（`std`、`tokio`）で選びます。`fraktor-stream` は 3 つのストリームアダプターを無条件にリンクします。`fraktor-actor` は `define_execution_host!` でバイナリの実行ホストを定義し、`links = "fraktor_actor_execution_host"` を宣言しています。Cargo が `links` の値を比べるのは同じ値を宣言したパッケージどうしだけなので、この宣言が防ぐのは `fraktor-actor` のビルドが 2 つリンクされることです。宣言を持たないクレートが 2 つ目のホストを定義することは防げません。ホストの定義が 2 つあると、バイナリは重複シンボルでリンクに失敗するか、どちらか一方だけをリンクします。
+
+`fraktor-remote` は既定で標準ライブラリの TCP アダプターを有効にします。`tokio` は `std` も有効にするため、両方のバンドルを使えます。両 feature を無効にすると、どちらのバンドルも公開されません。
 
 ## 依存の向き
 
@@ -42,7 +44,7 @@
 
 ```text
                  +---------------------+
-                 |  公開ファサード      |  (fraktor-actor, fraktor-stream)
+                 |  公開ファサード      |  (fraktor-actor, fraktor-stream, fraktor-remote)
                  +----------+----------+
                      /             \
                     v               v
@@ -65,7 +67,7 @@
 - `fraktor-stream-kernel` は `fraktor-actor-kernel`、`fraktor-actor-port`、`fraktor-stream-port`、`fraktor-stream-kernel-domain` に依存します。
 - `fraktor-stream-typed` は `fraktor-actor-kernel`、`fraktor-actor-typed`、`fraktor-stream-kernel` に依存し、型付きアクターとストリームのステージをつなぎます。
 - `fraktor-remote-kernel` は `fraktor-remote-port`、`fraktor-remote-kernel-domain`、`fraktor-actor-kernel-domain` に依存し、リモートプロトコルを sans-IO に保ちます。
-- テストキット（`fraktor-testkit`、`fraktor-testkit-typed`、`fraktor-stream-testkit`）は本番クレートの外に置き、テスト専用コードが本番ビルドに混ざらないようにしています。
+- テストキット（`fraktor-testkit`、`fraktor-testkit-typed`、`fraktor-stream-testkit`、`fraktor-remote-testkit`）は本番クレートの外に置き、テスト専用コードが本番ビルドに混ざらないようにしています。
 
 ## `no_std` と `std` の境界
 

@@ -30,11 +30,9 @@ use fraktor_actor_kernel::kernel::{
 use crate::{
   actor_ref::ActorRef,
   adapter::PropsAdapter,
-  internal::{adapter::ClassicRef, receptionist::LocalReceptionist},
+  internal::{adapter::classic::ClassicRef, receptionist::LocalReceptionist},
   props::Props,
-  receptionist::{
-    receptionist_id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKey,
-  },
+  receptionist::{id::ReceptionistId, CommandKind, Deregistered, Listing, ReceptionistCommand, Registered, ServiceKey},
 };
 
 /// System extension that provides the entry point for publishing and

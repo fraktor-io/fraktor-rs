@@ -12,8 +12,15 @@ on:
 
 permissions: {}
 
+# Every run takes a group of its own and is never cancelled. GitHub keeps one pending run per group
+# and ends a replaced one as cancelled, and workflow_run and schedule runs belong to the head commit
+# of main, so a shared group left a red X on main (#1217, #1342). Many workflow_run runs start on
+# the same main commit, so only the run id keeps them apart. A run builds and reconciles in under a
+# minute, so overlapping runs are short.
 concurrency:
-  group: pr-readiness
+  group: >-
+    ${{ github.event_name == 'push' && format('pr-readiness-push-{0}', github.sha)
+      || format('pr-readiness-run-{0}', github.run_id) }}
   cancel-in-progress: false
 
 jobs:
@@ -38,7 +45,7 @@ jobs:
         env:
           SOURCE: ${{ steps.source.outputs.main }}
           GH_TOKEN: ${{ github.token }}
-      - run: tar -xzf main.tar.gz --strip-components=1 --wildcards '*/tools/xtask/*'
+      - run: tar -xzf main.tar.gz --strip-components=1 --wildcards '*/tools/xtask/*' '*/tools/quint-shards-domain/*'
       - run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin pr-readiness
       - id: hash
         run: echo "digest=$(sha256sum tools/xtask/target/debug/pr-readiness | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"

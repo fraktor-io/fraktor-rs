@@ -1,8 +1,10 @@
-# stream 段 10 検証設計書：io の順方向仕様鎖・クリーンルーム Quint・port／adaptor／バンドル境界・Lean 4 引き継ぎ契約（#1900）
+# stream 段 10 検証設計書：io の順方向仕様鎖・クリーンルーム Quint・port／adaptor／バンドル境界・Lean 4 引き継ぎ契約（#79）
 
 [English](stream-stage10-verification-design.md) | 日本語
 
-- **対象 Issue**: `#1900`（親: `#1842`、`docs/design/stream-port-plan.md` 段 10）
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
+- **対象 Issue**: #79（親: legacy-1842、`docs/design/stream-port-plan.md` 段 10）
 - **原典固定版**: Apache Pekko `v2.0.0`（commit `9fbd2283b1cf701c90a1223bf621942c191db61f`）
 - **対象範囲**: 段 10A（順方向仕様鎖 6 ドメイン・クリーンルーム Quint 6 仕様・`quint-verify/io_*.json`・`mbt-replays/stream-io-*.json`）から段 10B 以降（`fraktor-stream-port`・`fraktor-stream-adaptor-std`・`fraktor-stream-adaptor-tokio`・バンドル `fraktor-stream` の作成、実装、Lean 4、MBT、Pekko Spec 移植）への引き継ぎ契約。
 - **Lean 対象外（厳格 4 類 ③）**: 段 10A は仕様・設計文書・Quint 定義と登録だけを足す。製品の Rust コードも Lean 4 の証明も含まない。§4 の判定は段 10B 以降で `fraktor-stream-kernel-domain` に切り出して Lean 4 で証明する。
@@ -21,11 +23,11 @@
 | 6 | `stream_stage10_tls` | `STL` | `io_tls.qnt` | `stream-io-tls.json`・`-negative.json` | 7 | 80 |
 | — | **合計** | — | **8** | **16** | **27** | **289** |
 
-- 静的ケース数は `requirements_trace.py snapshot` の数え方による。289 件はすべて `links.yaml` の `source_cases` でシナリオと `GAP-*-001`（`#1900`、未移植）に結んだ（`requirements_trace.py check --all` で穴 0）。
-- Issue 本文の 291 件との差 2 件は `TcpSpec.scala:696`（`bind and unbind correctly`）と `TcpSpec.scala:892`（`show host and port in bind exception message`）。どちらも `" in EventFilter[...].intercept {` の形で、スナップショットの正規表現が拾わない。`#1846` の数え直しで台帳に入れ、段 10E で移植する。
+- 静的ケース数は `requirements_trace.py snapshot` の数え方による。289 件はすべて `links.yaml` の `source_cases` でシナリオと `GAP-*-001`（#79、未移植）に結んだ（`requirements_trace.py check --all` で穴 0）。
+- Issue 本文の 291 件との差 2 件は `TcpSpec.scala:696`（`bind and unbind correctly`）と `TcpSpec.scala:892`（`show host and port in bind exception message`）。どちらも `" in EventFilter[...].intercept {` の形で、スナップショットの正規表現が拾わない。legacy-1846 の数え直しで台帳に入れ、段 10E で移植する。
 - `DeflateAutoFlushSpec`・`GzipAutoFlushSpec`・`ZstdAutoFlushSpec` はファイルの中のケースが 0 件。ケースは別ファイルの抽象クラス `CoderSpec` から継承するので、ノードだけを `stream_stage10_compression` が受け持つ。
 - ドメインの名前は段 10 の範囲を区別するため `stream_stage10_` を前に付けた（段 4A〜6A は接頭辞なし）。
-- 段 10 の外への依存 GAP：`GAP-STC-002`（TcpSpec 全件、actor 側の `IO(Tcp)` `#1390`）、`GAP-SFI-002`（dispatcher の既定と上書き、blocking-io dispatcher `#256`）。
+- 段 10 の外への依存 GAP：`GAP-STC-002`（TcpSpec 全件、actor 側の `IO(Tcp)` #61）、`GAP-SFI-002`（dispatcher の既定と上書き、blocking-io dispatcher #17）。
 - TLS 系 7 Spec の静的 80 件のうち、`TlsEngineSelectionSpec` の 2 件を除く 78 件は除外しない（2026-12-09 のオーナー承認の引き継ぎ「TLS 残 83 件」。83・85 は `stream-port-plan.md` の数え方による）。`GAP-STL-002` で段 10B の前の実装の試行と一次実測に結ぶ。`TlsEngineSelectionSpec` の 2 件は条件付き除外が承認されているが、承認の記録が台帳の行に無いので `excluded` にせず、`GAP-STL-003` と pure def `configuredEngineSource` に結んだ。
 
 ---
@@ -67,12 +69,12 @@
 | `fraktor-stream-adaptor-tokio`（新規、feature `tokio`） | tokio の TCP port（試行の結果による） | 同上 |
 | `fraktor-stream`（バンドル、新規） | adaptor の port を kernel のステージへ配線する利用者向けの `FileIO`・`StreamConverters`・`Tcp`・`TLS`・`Compression` と、blocking-io dispatcher の既定 | 再エクスポート（利用者向けのまとめはリリース前の別作業） |
 
-段 10B の前に試して決める項目（Issue `#1900` の受け入れ条件。段 10A では決めない）：
+段 10B の前に試して決める項目（Issue #79 の受け入れ条件。段 10A では決めない）：
 
 1. **TCP を std と tokio のどちらで作るか。** `TcpConnectionPort` は ack つき write と close の種類だけを持ち、どちらの実装も同じ port の裏に置ける。試行では TcpSpec の half-close 4 件（175・209・241・277 行）を両方で流し、観察の差を一次実測で出す。
 2. **TLS をどの実装で原典と同じ観察にするか。** `TlsEnginePort` は `SSLEngine` と同じ wrap／unwrap の形にする。`rustls` の `Connection` は sans-IO なのでこの形に合う見込みだが未測。`TlsTransportOutputCancelSpec`・`TlsGraphStageIsolatedSpec` の打ち切り報告と TLS 1.2 の再交渉（`NegotiateNewSession`）が同じに観察できるかを試行で測り、オーナーへの判断材料にする（`GAP-STL-002`）。
 3. **圧縮の実装と外部依存。** 2026-12-11 にオーナーが案 3A を承認した（オーナー承認。codec は `fraktor-stream-adaptor-std` に置かず、独立 crate に隔離する。deflate・gzip は `fraktor-stream-adaptor-deflate`（`miniz_oxide`、純 Rust、no_std）と kernel の自前の gzip ヘッダ・CRC-32、zstd は `fraktor-stream-adaptor-zstd`（`zstd` crate、libzstd、MIT/Apache-2.0）。`fraktor-stream-kernel` と `fraktor-stream-adaptor-std` の外部依存は増やさず、`parking_lot` は使わない（`scripts/check_crate_dependencies.py` の `EXTERNAL_ALLOWED` が強制する）。
-4. **blocking-io dispatcher（`#256`）。** FileIO と StreamConverters の既定の dispatcher は actor 側の `#256` が入ってからバンドルで配線する（`GAP-SFI-002`）。
+4. **blocking-io dispatcher（#17）。** FileIO と StreamConverters の既定の dispatcher は actor 側の #17 が入ってからバンドルで配線する（`GAP-SFI-002`）。
 
 ---
 
@@ -112,11 +114,11 @@
 ## 6. 段階 PR 引き継ぎ順（段 10A → 段 10B〜10F）
 
 1. **段 10A（本設計の対象）**: 6 ドメインの仕様鎖、6 `.qnt`、6 `quint-verify/io_*.json`、12 `mbt-replays/stream-io-*.json`。製品コードなし。
-2. **段 10B-1（2026-12-10 オーナー承認の案 A）**: 試行（TCP の std／tokio、TLS 実装、圧縮の依存）の一次実測と判断の材料、`fraktor-stream-port`・`fraktor-stream-adaptor-std`・バンドル `fraktor-stream` の作成、framing と `ByteStringParser`（`SFR` の 3 Spec、58 件中 56 件）、FileIO（`SFI` の 2 Spec、22 件中 18 件）、StreamConverters の `fromInputStream`・`fromOutputStream`（`SSC` の 2 Spec、17 件中 16 件）、`domain::framing`・`domain::byte_string_parser`・`domain::file_io`・`domain::converters`（12 定理）、`io_framing`・`io_file` の MBT 再生と負の対照、`stream-io-framing*.json`・`stream-io-file*.json` の `selection_tracking_issue` 解除。残りは `GAP-SFR-002`（BidiFlow、#1891）、`GAP-SFR-003`（throttle、#1893）、`GAP-SFI-002`（blocking-io dispatcher、#256）、`GAP-SSC-002`（#256）、`GAP-SSC-003`（`asInputStream`・`asOutputStream` は `getAsyncCallback` が要る、#1893）。
-3. **段 10B-2 圧縮（案 3A、オーナー承認**: 圧縮（`SCO` の 10 Spec、56 件中 55 件が通り、原典 v2.0.0 自身が pending の 1 件（`CoderSpec.scala:93-96`）は原典どおり `#[ignore]`、`GAP-SCO-003`）。`fraktor-stream-port` の codec port（`DeflaterPort`・`InflaterPort`・`DeflateCodecFactoryPort`・`ZstdCompressContextPort`・`ZstdDecompressContextPort`・`ZstdDictCompressPort`・`ZstdCodecFactoryPort`）、kernel の `kernel::compression`（`CompressorStage`・`DeflateCompressor`・`GzipCompressor`・`ZstdCompressor`・`InflateDecoderStep`・`ZstdDecompressorStage`・設定と辞書）、`fraktor-stream-adaptor-deflate`・`fraktor-stream-adaptor-zstd`、バンドルの `dsl::Compression`、`domain::compression`（Lean 4 で証明）、`io_compression`・`io_inflate`・`io_zstd_decompression` の MBT（Quint の run を実ステージと台本付き codec port で再生し、変異トレースを退ける）、登録の解除。`ByteStringParser` の `ParseStep::on_truncation` は完了も選べる `Truncation` を返し、`on_stop` で段の停止に資源を返す（`DeflateDecompressor` の `onTruncation = completeStage()` と `postStop = inflater.end()`）。
-4. **段 10D（`#256`・`#1893` 依存）**: FileIO と StreamConverters の残り（dispatcher の 4 件、`emit as soon as read`、`asInputStream`・`asOutputStream` の 30 件）、`io_stream_converters` の MBT と登録の解除。`domain::file_io`・`domain::converters`（5 定理）は段 10B-1 で入れた。
-5. **段 10E（`#1390` 依存）**: TCP（`STC`）、`domain::tcp`（3 定理）、`io_tcp` の MBT、登録の解除、`TcpSpec.scala:696`・`:892` の 2 件の移植。
-6. **段 10F（TLS 試行の判断の後）**: TLS（`STL` の 7 Spec）、`domain::tls`（5 定理）、`io_tls` の MBT、登録の解除、`#1900` の完了確認（残る `selection_tracking_issue` 0）。
+2. **段 10B-1（2026-12-10 オーナー承認の案 A）**: 試行（TCP の std／tokio、TLS 実装、圧縮の依存）の一次実測と判断の材料、`fraktor-stream-port`・`fraktor-stream-adaptor-std`・バンドル `fraktor-stream` の作成、framing と `ByteStringParser`（`SFR` の 3 Spec、58 件中 56 件）、FileIO（`SFI` の 2 Spec、22 件中 18 件）、StreamConverters の `fromInputStream`・`fromOutputStream`（`SSC` の 2 Spec、17 件中 16 件）、`domain::framing`・`domain::byte_string_parser`・`domain::file_io`・`domain::converters`（12 定理）、`io_framing`・`io_file` の MBT 再生と負の対照、`stream-io-framing*.json`・`stream-io-file*.json` の `selection_tracking_issue` 解除。残りは `GAP-SFR-002`（BidiFlow、#74）、`GAP-SFR-003`（throttle、#75）、`GAP-SFI-002`（blocking-io dispatcher、#17）、`GAP-SSC-002`（#17）、`GAP-SSC-003`（`asInputStream`・`asOutputStream` は `getAsyncCallback` が要る、#75）。
+3. **段 10B-2 圧縮（案 3A、オーナー承認**: 圧縮（`SCO` の 10 Spec、56 件中 55 件が通り、原典 v2.0.0 自身が pending の 1 件（`CoderSpec.scala:93-96`）は写さず、その入力に対する原典の復号器の振る舞いを `emits_decoded_prefix_then_fails_on_corrupt_subsequent_block` で確かめる、`GAP-SCO-003`、#1228）。`fraktor-stream-port` の codec port（`DeflaterPort`・`InflaterPort`・`DeflateCodecFactoryPort`・`ZstdCompressContextPort`・`ZstdDecompressContextPort`・`ZstdDictCompressPort`・`ZstdCodecFactoryPort`）、kernel の `kernel::compression`（`CompressorStage`・`DeflateCompressor`・`GzipCompressor`・`ZstdCompressor`・`InflateDecoderStep`・`ZstdDecompressorStage`・設定と辞書）、`fraktor-stream-adaptor-deflate`・`fraktor-stream-adaptor-zstd`、バンドルの `dsl::Compression`、`domain::compression`（Lean 4 で証明）、`io_compression`・`io_inflate`・`io_zstd_decompression` の MBT（Quint の run を実ステージと台本付き codec port で再生し、変異トレースを退ける）、登録の解除。`ByteStringParser` の `ParseStep::on_truncation` は完了も選べる `Truncation` を返し、`on_stop` で段の停止に資源を返す（`DeflateDecompressor` の `onTruncation = completeStage()` と `postStop = inflater.end()`）。
+4. **段 10D（#17・#75 依存）**: FileIO と StreamConverters の残り（dispatcher の 4 件、`emit as soon as read`、`asInputStream`・`asOutputStream` の 30 件）、`io_stream_converters` の MBT と登録の解除。`domain::file_io`・`domain::converters`（5 定理）は段 10B-1 で入れた。
+5. **段 10E（#61 依存）**: TCP（`STC`）、`domain::tcp`（3 定理）、`io_tcp` の MBT、登録の解除、`TcpSpec.scala:696`・`:892` の 2 件の移植。
+6. **段 10F（TLS 試行の判断の後）**: TLS（`STL` の 7 Spec）、`domain::tls`（5 定理）、`io_tls` の MBT、登録の解除、#79 の完了確認（残る `selection_tracking_issue` 0）。
 
 ---
 

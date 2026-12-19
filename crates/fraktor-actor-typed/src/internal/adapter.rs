@@ -20,55 +20,22 @@
 //! actor is a kernel actor that interprets its behavior, its context wraps
 //! the kernel's context, and its reference wraps the kernel's reference.
 
-mod actor_adapter;
-mod actor_adapter_state;
-mod actor_context_adapter;
+pub(crate) mod actor;
 mod adapt_message;
 mod adapt_with_registered_message_adapter;
 #[cfg(not(feature = "blocking-api"))]
 pub(crate) mod ask;
-mod carried_message;
-mod carried_slot;
-mod classic_message_ref;
-mod classic_ref;
-mod deferred_piped_run;
-mod erased_classic_ref;
+pub(crate) mod carried;
+pub(crate) mod classic;
 mod erased_watch_message;
-mod kernel_actor_logger;
 mod kernel_actor_system_view;
-mod lent_message;
-mod parked_run;
-mod pipe_handles;
-mod pipe_handles_release_guard;
-mod pipe_poll_actor;
-mod pipe_to_self_poller;
-mod pipe_to_self_poller_id;
-mod poll_piped;
+pub(crate) mod logger;
+pub(crate) mod pipe;
 pub(crate) mod supervision;
-mod system_actor_logger;
 mod typed_children;
 
-pub(crate) use actor_adapter::ActorAdapter;
-pub(crate) use actor_adapter_state::ActorAdapterState;
-pub(crate) use actor_context_adapter::ActorContextAdapter;
 pub(crate) use adapt_message::AdaptMessage;
 pub(crate) use adapt_with_registered_message_adapter::AdaptWithRegisteredMessageAdapter;
-pub(crate) use carried_message::CarriedMessage;
-pub(crate) use carried_slot::CarriedSlot;
-pub(crate) use classic_message_ref::ClassicMessageRef;
-pub(crate) use classic_ref::ClassicRef;
-pub(crate) use deferred_piped_run::DeferredPipedRun;
-pub(crate) use erased_classic_ref::ErasedClassicRef;
 pub(crate) use erased_watch_message::ErasedWatchMessage;
-pub(crate) use kernel_actor_logger::KernelActorLogger;
 pub(crate) use kernel_actor_system_view::KernelActorSystemView;
-pub(crate) use lent_message::LentMessage;
-pub(crate) use parked_run::ParkedRun;
-pub(crate) use pipe_handles::PipeHandles;
-pub(crate) use pipe_handles_release_guard::PipeHandlesReleaseGuard;
-pub(crate) use pipe_poll_actor::PipePollActor;
-pub(crate) use pipe_to_self_poller::PipeToSelfPoller;
-pub(crate) use pipe_to_self_poller_id::PipeToSelfPollerId;
-pub(crate) use poll_piped::PollPiped;
-pub(crate) use system_actor_logger::SystemActorLogger;
 pub(crate) use typed_children::TypedChildren;

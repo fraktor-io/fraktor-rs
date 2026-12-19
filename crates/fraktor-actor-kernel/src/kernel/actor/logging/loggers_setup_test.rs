@@ -32,8 +32,8 @@ use crate::kernel::{
     actor_system::ActorSystem,
     dispatch_settings::{DispatchSettings, MailboxDefinition},
     logging::{
-      Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException, LoggerInitialized, LoggerSpec,
-      LoggersSetup, StandardOutLogger,
+      std_out::StandardOutLogger, Info, InitializeLogger, LogEvent, LogLevel, LoggerInitializationException,
+      LoggerInitialized, LoggerSpec, LoggersSetup,
     },
     setup::ActorSystemSetup,
     Actor, ActorContext, InvalidActorNameException, LoggingSettings, Props,

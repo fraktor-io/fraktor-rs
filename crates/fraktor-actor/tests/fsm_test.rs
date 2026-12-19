@@ -58,11 +58,14 @@ use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, EventSink, LogEvent, LogLevel, Warning};
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-use fraktor_actor_kernel::kernel::actor::test_support::{FsmControl, FsmTimerKind};
+use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::{
   dead_letter::{DeadLetter, SuppressedDeadLetter},
-  Actor, ActorContext, CurrentState, DebugSettings, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView, PoisonPill,
-  Props, StateTimeout, SubscribeTransitionCallBack, Terminated, Transition, FSM_TIMER_MAX_DELAY,
+  fsm::{
+    CurrentState, Fsm, FsmState, FsmStopReason, FsmTimeout, FsmView, StateTimeout, SubscribeTransitionCallBack,
+    Transition, FSM_TIMER_MAX_DELAY,
+  },
+  Actor, ActorContext, DebugSettings, PoisonPill, Props, Terminated,
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, Dispatchers};
 use fraktor_actor_kernel::kernel::event::EventClass;
@@ -76,7 +79,6 @@ use fraktor_testkit::test_kit::TestProbe;
 
 use core::any::Any;
 use core::fmt;
-use fraktor_actor_kernel::kernel::actor;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 const SPEC_SYSTEM_NAME: &str = "FsmTest";
 
@@ -92,7 +94,7 @@ fn counting_fsm(probe: ActorRef) -> Fsm<&'static str, u32> {
   fsm.start_with("start", 0);
   fsm.when(
     "start",
-    move |context: &mut ActorContext<'_>, _view: &actor::FsmView<&'static str>, event: &Message, data: &u32| {
+    move |context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, event: &Message, data: &u32| {
       match *event.downcast_ref::<&'static str>()? {
         | "stay" => Some(FsmState::stay().using(data + 1)),
         | "same" => {
@@ -105,10 +107,8 @@ fn counting_fsm(probe: ActorRef) -> Fsm<&'static str, u32> {
       }
     },
   );
-  fsm.when(
-    "next",
-    |_context: &mut ActorContext<'_>, _view: &actor::FsmView<&'static str>, _event: &Message, _data: &u32| None,
-  );
+  fsm
+    .when("next", |_context: &mut ActorContext<'_>, _view: &FsmView<&'static str>, _event: &Message, _data: &u32| None);
   fsm.initialize();
   fsm
 }

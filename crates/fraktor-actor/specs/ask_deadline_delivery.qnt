@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Concurrent delivery of ask deadline notifications (watcher `Terminated` and
 // piped `Status::failure`) when user `function_ref` handlers block on external
 // signals (#1501).

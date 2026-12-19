@@ -94,7 +94,8 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(ids.len(), 15, "expected 15 registered rules (14 AST/path rules + package-cohesion)");
+  assert_eq!(ids.len(), 17);
+  assert!(ids.contains(&("function-complexity", true)));
   assert_eq!(helps.len(), ids.len());
 
   for ((id, _), (help_id, help)) in ids.iter().zip(helps.iter()) {
@@ -123,7 +124,7 @@ fn bypass_guidance_detector_rejects_negative_controls() {
 #[test]
 fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   let root = sandbox("all-rules");
-  let lock = root.join("tools/syn-check/cohesion.lock");
+  let lock = root.join("cohesion.lock");
   write_file(
     &lock,
     "crates/cohesion-growth/src - 21\ncrates/cohesion-tighten/src - 23\ncrates/cohesion-stale/src - 22\n",
@@ -183,7 +184,9 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   write_file(&root.join("crates/demo/src/internal/helper.rs"), "pub fn unused_internal_helper() {}\n");
   // 14. tell-self-sender
   write_file(&root.join("crates/demo/src/self_sender.rs"), "fn send(actor: &ActorRef) { actor.tell(1, actor); }\n");
-  // 15. package-cohesion (overflow, growth, tighten, stale)
+  // 15. no-compat-shim
+  write_file(&root.join("crates/demo/src/shim.rs"), "pub type Thing = inner::Thing;\n");
+  // 16. package-cohesion (overflow, growth, tighten, stale)
   for i in 0..21 {
     write_file(&root.join(format!("crates/cohesion-overflow/src/leaf_{i}.rs")), "");
   }
@@ -196,21 +199,25 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   for i in 0..3 {
     write_file(&root.join(format!("crates/cohesion-stale/src/leaf_{i}.rs")), "");
   }
-  // 16. suppression
+  // 17. suppression
   write_file(
     &root.join("crates/demo/src/suppressed.rs"),
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",
   );
 
+  write_file(&root.join("crates/demo/src/complex.rs"), &format!("fn sample() {{ {} }}", "if true {} ".repeat(15)));
   let options = Options { layout: Layout::Ng, rules: None };
   let report = syn_check::run_with_baseline(&[root.join("crates")], &options, Some(&lock)).expect("run syn-check");
   assert!(report.parse_failures.is_empty(), "{:?}", report.parse_failures);
   assert_report_has_valid_help(&report);
 
-  let observed_rules: BTreeSet<&str> = report.violations.iter().map(|v| v.rule.as_str()).collect();
+  let observed_rules: BTreeSet<&str> =
+    report.violations.iter().chain(&report.warnings).map(|v| v.rule.as_str()).collect();
   let mut expected_rules: BTreeSet<&str> = syn_check::rule_ids().into_iter().map(|(id, _)| id).collect();
   expected_rules.insert("suppression");
   assert_eq!(observed_rules, expected_rules, "every rule plus suppression must be covered");
+  assert_eq!(report.warnings.len(), 1);
+  validate_no_bypass_guidance(report.warnings[0].help.as_str()).unwrap();
 
   // Also verify package-cohesion emitted all 4 action variants with valid help.
   let cohesion_msgs: Vec<&str> =

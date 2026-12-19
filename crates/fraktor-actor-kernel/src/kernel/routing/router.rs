@@ -20,8 +20,8 @@ use alloc::vec::Vec;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::message::Message;
+use crate::kernel::routing::consistent_hashing::ConsistentHashableEnvelope;
 use crate::kernel::routing::Broadcast;
-use crate::kernel::routing::ConsistentHashableEnvelope;
 use crate::kernel::routing::Routee;
 use crate::kernel::routing::RoutingLogic;
 use crate::kernel::sync::Arc;

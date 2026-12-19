@@ -22,7 +22,7 @@ scenarios:
     - dictionaryRoundTripTest
     quint_invariants: []
     quint_actions: []
-    mbt_excluded_reason: dictionaryRoundTripTest は状態を持たない式の run で、遷移が無いので再生しない。quint test が式を検査し、Rust は compression_table_spec.rs の逆引き（should_invert）・0 始まり（enforce_to_start_allocating_from_0th_index）・欠番（should_not_allow_having_gaps_in_compression_ids）と、outbound_compression_spec.rs の未登録の照会（not_compress_unknown_actor_ref）が同じことを直接確かめる
+    mbt_excluded_reason: The run dictionaryRoundTripTest evaluates a stateless expression with no transitions to replay. The quint test command checks the expression. In Rust, compression_table_spec.rs tests reverse lookup (should_invert), IDs starting at 0 (enforce_to_start_allocating_from_0th_index), and gaps (should_not_allow_having_gaps_in_compression_ids). The test for unknown values in outbound_compression_spec.rs is not_compress_unknown_actor_ref.
     rust_tests:
     - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_invert
     - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::enforce_to_start_allocating_from_0th_index
@@ -95,7 +95,7 @@ scenarios:
     - writeFrame
     mbt_replays:
     - mbt-replays/remote-compression.json
-    mbt_excluded_reason: dictionaryRoundTripTest は状態を持たない式の run で再生しない。quint test と compression_table_spec.rs::should_invert が受ける。installSnapshotTest は再生する
+    mbt_excluded_reason: The run dictionaryRoundTripTest evaluates a stateless expression and is not replayed. The quint test command and compression_table_spec.rs::should_invert cover it. The replay includes installSnapshotTest.
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_compression_mbt_test.rs::remote_compression_runs_replay
     - crates/fraktor-remote-kernel/tests/compression_table_spec.rs::should_invert
@@ -125,7 +125,7 @@ scenarios:
     - bucketBoundsTest
     quint_invariants: []
     quint_actions: []
-    mbt_excluded_reason: bucketBoundsTest は状態を持たない式の run で再生しない。quint test が式を検査し、Rust は compression_table_test.rs::indices_and_buckets_stay_in_range、Lean は bucket_within_width と bucket_at_1024_is_mathematical_remainder で範囲と計算結果を確認する
+    mbt_excluded_reason: The run bucketBoundsTest evaluates a stateless expression and is not replayed. The quint test command checks the expression. The Rust test compression_table_test.rs::indices_and_buckets_stay_in_range and the Lean proofs bucket_within_width and bucket_at_1024_is_mathematical_remainder verify the range and the computed values.
     rust_tests:
     - crates/fraktor-remote-kernel-domain/src/compression_table_test.rs::indices_and_buckets_stay_in_range
     pekko_sources:
@@ -227,7 +227,7 @@ source_cases:
 gaps:
 - id: GAP-RCP-001
   issue: '#1'
-  reason: CompressionTableSpec と OutboundCompressionSpec は段 1B（#2404）で移植し、実経路 MBT と変異の負の対照を mbt-replays/remote-compression*.json に登録した。HandshakeShouldDropCompressionTableSpec は実 ActorSystem の再起動を要するため段 6 で移植し、#179 で追跡する。
+  reason: Stage 1B (#2404) ported CompressionTableSpec and OutboundCompressionSpec and registered real-path MBT replays and mutation-based negative controls in mbt-replays/remote-compression*.json. HandshakeShouldDropCompressionTableSpec requires restarting a real ActorSystem, so its port is scheduled for stage 6 and tracked in #179.
   ears_ids:
   - EARS-RCP-001
   - EARS-RCP-002

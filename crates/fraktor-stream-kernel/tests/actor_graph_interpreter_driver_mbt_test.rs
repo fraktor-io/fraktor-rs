@@ -61,7 +61,10 @@ use fraktor_stream_kernel::{
     interpreter::{Connection, ConnectionSnapshotState, GraphInterpreter},
     materializer::{InterpreterSnapshot, MaterializerState, StreamMaterializer},
     shape::{InletId, OutletId},
-    stage::{AsyncCallback, CancellationStrategy, CreateContext, InHandler, OutHandler, StageContext, StageLogic},
+    stage::{
+      callback::AsyncCallback, CancellationStrategy, CreateContext, InHandler, MaterializationEnv, OutHandler,
+      StageContext, StageLogic,
+    },
     stage_actor::StreamSupervisor,
     supervision::SupervisionDecider,
     traversal::NotUsed,
@@ -84,6 +87,10 @@ enum Action {
   Init,
   EnqueueShortCircuit,
   StartDriver,
+  StartAfterDelay,
+  DelayElapsed,
+  MissingClock,
+  OwnershipRefused,
   EnqueueAsyncInput,
   DeliverAsyncWake,
   ScheduleStageTimer,
@@ -134,6 +141,7 @@ struct Metrics {
   cancel_posted: AtomicBool,
   cancel_callbacks: AtomicUsize,
   cancel_events: AtomicUsize,
+  cancel_requested: AtomicBool,
   clock_nanos: AtomicU64,
 }
 impl Clock for Metrics {
@@ -227,6 +235,17 @@ type Cb = AsyncCallback<Option<i32>>;
 type Wired = (GraphInterpreter, Cb, Sub, mpsc::Receiver<Result<i32, StreamError>>);
 type Live = (ActorSystem, StreamMaterializer, ActorRef, StageTimerRegistry, Cb, Sub);
 
+// StageLogic has a single post-stop slot. Pair attach with the same release as install.
+fn count_stop(logic: &mut StageLogic, reg: Option<&StageTimerRegistry>, m: Arc<Metrics>) {
+  let timers = reg.map(|r| r.stage_timers(0));
+  logic.set_post_stop(move || {
+    if let Some(t) = timers {
+      t.release();
+    }
+    m.post_stop.fetch_add(1, SeqCst);
+  });
+}
+
 fn wire_graph(
   bnd: &Arc<ActorOutputBoundary<i32>>,
   counter: Option<i32>,
@@ -236,10 +255,9 @@ fn wire_graph(
   let (mut src, mut sink) = (StageLogic::new(vec![], vec![0]), StageLogic::new(vec![0], vec![]));
   src.set_out_handler(0, Box::new(TestOut(counter, m.clone())));
   if let Some(reg) = timers {
-    reg.install(&mut src, 0, Box::new(PushTimer(m.clone())));
+    reg.attach(0, Box::new(PushTimer(m.clone())));
   }
-  let m2 = m.clone();
-  src.set_post_stop(move || _ = m2.post_stop.fetch_add(1, SeqCst));
+  count_stop(&mut src, timers, m.clone());
   let m_cb = m.clone();
   let cb = src.async_callback(move |cx, msg: Option<i32>| {
     match msg {
@@ -361,7 +379,7 @@ struct Harness {
   wake_scheduled: bool,
   current_limit: u32,
   resume_pending: bool,
-  stopped: bool,
+  delayed: Option<(ActorSystem, StreamMaterializer, ActorRef)>,
   short_circuit: usize,
   backlog: Backlog,
   seeded_timer: bool,
@@ -381,7 +399,7 @@ impl Harness {
       wake_scheduled: false,
       current_limit: SYNC_LIMIT,
       resume_pending: false,
-      stopped: false,
+      delayed: None,
       short_circuit: 0,
       backlog: Backlog::default(),
       seeded_timer: false,
@@ -425,8 +443,44 @@ impl Harness {
     }
   }
 
+  fn start_after_delay(&mut self) {
+    let mut sys = ActorSystem::new("DriverDelayed", Arc::new(ChannelBoundary::new()));
+    let sup = StreamSupervisor::start(&sys).expect("supervisor");
+    let mat = StreamMaterializer::defaults().with_supervisor(&sup).with_clock(SharedClock::new(self.m.clone()));
+    let actor = mat.materialize_interpreter(after_delay_graph(&self.m), None).expect("host delay");
+    sys.run_until_idle();
+    assert!(self.m.cancel_requested.load(SeqCst), "the hosted sink requested cancellation");
+    self.delayed = Some((sys, mat, actor));
+  }
+
+  fn elapse_delay(&mut self) {
+    let (sys, _, actor) = self.delayed.as_mut().expect("hosted delay");
+    let deadline = Instant::now() + TestTime::dilated(WAIT);
+    while !actor.is_terminated() && Instant::now() < deadline {
+      // The sink cancels during shell init, but the actor reads the clock for the deadline only
+      // on its first turn, so keep advancing until any deadline it recorded is due.
+      self.m.clock_nanos.fetch_add(TIMER_DELAY.as_nanos() as u64, SeqCst);
+      sys.run_until_idle();
+      thread::sleep(TestTime::dilated(Duration::from_millis(2)));
+    }
+  }
+
+  fn clockless_refused(&self) -> bool {
+    let sys = ActorSystem::new("DriverNoClock", Arc::new(Clockless(ChannelBoundary::new())));
+    let sup = StreamSupervisor::start(&sys).expect("supervisor");
+    let mat = StreamMaterializer::defaults().with_supervisor(&sup);
+    let refused = mat.materialize_interpreter(after_delay_graph(&self.m), None).is_err();
+    assert_eq!(mat.retained_count(), 0);
+    refused
+  }
+
   fn apply(&mut self, action: Action) -> State {
+    let mut refused = false;
     match action {
+      | Action::MissingClock => refused = self.clockless_refused(),
+      | Action::OwnershipRefused => refused = stopping_supervisor_refuses_spawn(),
+      | Action::StartAfterDelay => self.start_after_delay(),
+      | Action::DelayElapsed => self.elapse_delay(),
       | Action::Init => *self = Self::new(),
       | Action::StartDriver => {
         let disp =
@@ -530,25 +584,29 @@ impl Harness {
           }
         }
         self.run();
-        self.stopped = true;
         self.wake_scheduled = false;
         self.resume_pending = false;
         (self.short_circuit, self.fire_timers) = (0, true);
       },
     }
     let name = format!("{action:?}");
-    let driver_state = match &self.live {
-      | None => "Created",
-      | Some(l) if self.stopped || l.2.is_terminated() => "Stopped",
-      | Some(_) => "Running",
+    let driver_state = match (&self.live, &self.delayed) {
+      | (_, Some((_, _, actor))) if actor.is_terminated() => "Stopped",
+      | (_, Some(_)) => "PendingCancel",
+      | (Some(l), _) if l.2.is_terminated() => "Stopped",
+      | (Some(_), _) => "Running",
+      | _ if refused => "Refused",
+      | _ => "Created",
     };
-    let (aborted, cancelled) = (self.m.aborted.load(SeqCst), self.bnd.is_downstream_cancelled());
+    let aborted = self.m.aborted.load(SeqCst);
+    let shut_down = matches!(action, Action::CompleteGraph | Action::AbortDriver) && driver_state == "Stopped";
+    let cancelled =
+      if self.delayed.is_some() { self.m.cancel_events.load(SeqCst) > 0 } else { self.bnd.is_downstream_cancelled() };
     let demand =
       if (driver_state == "Stopped" && aborted) || cancelled { 0 } else { self.bnd.remaining_demand().max(0) };
-    let async_pending =
-      if self.stopped { 0 } else { self.enqueued_async.saturating_sub(self.m.async_ran.load(SeqCst)) };
+    let async_pending = if shut_down { 0 } else { self.enqueued_async.saturating_sub(self.m.async_ran.load(SeqCst)) };
     let pending_events =
-      if self.stopped { 0 } else { self.m.queued_events.load(SeqCst).saturating_sub(self.m.ran_events.load(SeqCst)) };
+      if shut_down { 0 } else { self.m.queued_events.load(SeqCst).saturating_sub(self.m.ran_events.load(SeqCst)) };
     State {
       driver_state: String::from(driver_state),
       async_pending,
@@ -641,14 +699,14 @@ impl GraphStage for TimedClosed {
   ) -> Result<(StageLogic, NotUsed), StreamError> {
     let reg = ctx.env().timers().ok_or_else(|| StreamError::from_message("missing timers"))?.clone();
     let mut logic = StageLogic::new(vec![], vec![]);
-    reg.install(&mut logic, 0, Box::new(TestTimer(self.0.clone(), Some((self.1.clone(), self.2)))));
+    reg.attach(0, Box::new(TestTimer(self.0.clone(), Some((self.1.clone(), self.2)))));
     let (t, m) = (reg.stage_timers(0), self.0.clone());
     logic.set_pre_start(move |cx| {
       cx.set_keep_going(true);
       t.schedule_with_fixed_delay(TIMER_KEY, TIMER_DELAY, TIMER_DELAY);
       Ok(())
     });
-    logic.set_post_stop(move || _ = m.post_stop.fetch_add(1, SeqCst));
+    count_stop(&mut logic, Some(&reg), m);
     Ok((logic, NotUsed))
   }
 }
@@ -1124,11 +1182,14 @@ impl InHandler for Discard {
 fn after_delay_graph(m: &Arc<Metrics>) -> GraphInterpreter {
   let mut src = StageLogic::new(vec![], vec![0]);
   src.set_out_handler(0, Box::new(TestOut(None, m.clone())));
+  count_stop(&mut src, None, m.clone());
   let mut sink = StageLogic::new(vec![0], vec![]);
   sink.set_in_handler(0, Box::new(Discard));
   sink.set_cancellation_strategy(CancellationStrategy::after_delay(TIMER_DELAY, CancellationStrategy::CompleteStage));
-  sink.set_pre_start(|cx| {
+  let metrics = m.clone();
+  sink.set_pre_start(move |cx| {
     cx.cancel(IN0, None);
+    metrics.cancel_requested.store(true, SeqCst);
     Ok(())
   });
   GraphInterpreter::new(vec![src, sink], vec![Connection::new(Some((0, 0)), Some((1, 0)))])
@@ -1266,6 +1327,10 @@ fn materialize_graph_hosts_the_island_on_the_graph_scoped_dispatcher() {
 
 #[test]
 fn spawn_refused_by_a_stopping_supervisor_returns_err() {
+  assert!(stopping_supervisor_refuses_spawn());
+}
+
+fn stopping_supervisor_refuses_spawn() -> bool {
   let b = Arc::new(ChannelBoundary::new());
   let disp = Dispatchers::with_defaults()
     .with_executor(DEFAULT_DISPATCHER_ID, b.default_dispatcher_executor_factory().unwrap(), Throughput::new(5))
@@ -1287,8 +1352,9 @@ fn spawn_refused_by_a_stopping_supervisor_returns_err() {
   mat.materialize_interpreter(GraphInterpreter::new(vec![first], vec![]), None).expect("first island");
   sup.actor_ref().tell(PoisonPill, sup.actor_ref().no_sender());
   wait_until(|| refused.lock().unwrap().is_some(), "the first island stops with its supervisor");
-  assert_eq!(*refused.lock().unwrap(), Some(true), "a supervisor that refused ownership must fail materialization");
+  let rejected = refused.lock().unwrap().expect("spawn result");
   wait_until(|| mat.retained_count() == 0, "the refused island leaves no retention");
+  rejected
 }
 
 fn hosted_connections(mat: &StreamMaterializer) -> Vec<Vec<ConnectionSnapshotState>> {
@@ -1608,4 +1674,82 @@ fn queued_async_callback_does_not_starve_under_repeating_timer_with_limit_one() 
     ran >= 2 && fired >= 1,
     "queued async callback starved under repeating due timer with SyncProcessingLimit(1) (async_runs={ran}, timer_fires={fired})"
   );
+}
+
+#[test]
+fn stopping_wired_stage_releases_timer_before_registry_shutdown() {
+  let m = Arc::new(Metrics::default());
+  let reg = StageTimerRegistry::new(SharedClock::new(m.clone()));
+  let (mut gi, ..) = wire_graph(&ActorOutputBoundary::new(), None, Some(&reg), &m);
+  gi.init();
+  reg.stage_timers(0).schedule_once(TIMER_KEY, TIMER_DELAY);
+  assert!(reg.has_handler(0) && reg.queued() == 1);
+  gi.finish();
+  assert_eq!(m.post_stop.load(SeqCst), 1);
+  assert!(!reg.has_handler(0) && reg.queued() == 0);
+}
+
+#[test]
+fn stopping_timed_closed_releases_repeating_timer() {
+  let m = Arc::new(Metrics::default());
+  let reg = StageTimerRegistry::new(SharedClock::new(m.clone()));
+  let env = MaterializationEnv::empty().with_timers(reg.clone());
+  let attrs = Attributes::none();
+  let ctx = CreateContext::new(&attrs, &env);
+  let stage = TimedClosed(m.clone(), mpsc::channel().0, 3);
+  let (logic, _) = stage.create_logic_and_materialized_value(vec![], vec![], &ctx).unwrap();
+  let mut gi = GraphInterpreter::new(vec![logic], vec![]);
+  gi.init();
+  assert!(reg.has_handler(0) && reg.queued() == 1);
+  gi.finish();
+  assert_eq!(m.post_stop.load(SeqCst), 1);
+  assert!(!reg.has_handler(0) && reg.queued() == 0);
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_early_cancel_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_early_cancel_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["afterDelayTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::StartAfterDelay);
+  assert!(!diff.actual.boundary_cancelled && diff.expected.boundary_cancelled);
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_live_completion_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_live_completion_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["asyncCallbackAutoProgressTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::CompleteGraph);
+  assert_eq!(diff.actual.driver_state, "Stopped");
+  assert_eq!(diff.expected.driver_state, "Running");
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_leaked_timer_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_leaked_timer_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["abruptShutdownAbortsLiveGraphTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::AbortDriver);
+  assert!(!diff.actual.timer_armed && diff.expected.timer_armed);
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_clockless_admission_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_clockless_admission_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["missingClockTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::MissingClock);
+  assert_eq!(diff.actual.driver_state, "Refused");
+  assert_eq!(diff.expected.driver_state, "PendingCancel");
+}
+
+#[test]
+fn actor_graph_interpreter_driver_rejects_unowned_admission_mutant() {
+  let traces = load::<Action, State>(include_str!("actor_graph_interpreter_driver_unowned_admission_traces.json"));
+  let mut h = Harness::new();
+  let diff = mismatch(&traces["ownershipRefusedTest"], |a| h.apply(a)).expect("mutant must diverge");
+  assert_eq!(diff.action, Action::OwnershipRefused);
+  assert_eq!(diff.actual.driver_state, "Refused");
+  assert_eq!(diff.expected.driver_state, "PendingCancel");
 }

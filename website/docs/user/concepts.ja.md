@@ -54,6 +54,8 @@
 
 `StreamMaterializer::shutdown` は実行中のストリームを中断し、新たなマテリアライズを拒否します。購読中のサブスクライバーには `AbruptTerminationError` が届くことがあります。すべての要素が必要な場合は、ストリームの完了を待ってからマテリアライザを終了してください。
 
+型付きアクターでは、`fraktor-stream-typed` の `ActorSource` と `ActorSink` でメッセージとストリームをつなぎます。各入力に対する応答が必要なステージでは `ActorFlow::ask` を使います。
+
 ## Apache Pekko v2.0.0 互換性と形式検証
 
 `fraktor-rs` は Apache Pekko v2.0.0 の挙動をクリーンルームの Apache-2.0 実装として再現しています。既知の挙動差はリポジトリ内の `docs/pekko-differences/` で追跡しています。
@@ -62,7 +64,7 @@
 
 - **Quint 仕様**: アクターのライフサイクル、スーパービジョン、タイマー、ルーティング、ストリームのプロトコルを状態機械として記述します。
 - **モデルベーステスト（MBT）**: Quint のトレースを Rust 実装に対して直接リプレイします。
-- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-remote-kernel-domain`）に抽出した純粋な判定ロジックを形式証明します。
+- **Lean 4 と Aeneas による証明**: 依存関係ゼロのドメインクレート（`fraktor-actor-kernel-domain`、`fraktor-actor-typed-domain`、`fraktor-stream-kernel-domain`、`fraktor-persistence-domain`、`fraktor-remote-kernel-domain`）に抽出した純粋な判定ロジックを形式証明します。
 
 ## 関連ページ
 

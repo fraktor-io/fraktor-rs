@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of FlattenMerge (flatMapMerge / flatMapConcat),
 // FlattenConcat (flatMapConcat with parallelism), concatAllLazy, and mergeAll:
 // explicit 2-slot FIFO queue (head ordering preserved across F1->F2->S3),

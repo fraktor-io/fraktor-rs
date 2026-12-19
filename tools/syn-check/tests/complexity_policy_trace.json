@@ -1,0 +1,121 @@
+[
+  [
+    {
+      "scan": {
+        "cognitive": 15,
+        "cognitiveFinding": "within",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 15,
+        "cyclomaticFinding": "within",
+        "cyclomaticPolicy": "warn",
+        "event": "limit",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 15,
+        "cognitiveFinding": "within",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "cyclomatic",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 15,
+        "cyclomaticFinding": "within",
+        "cyclomaticPolicy": "warn",
+        "event": "cognitive",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "both",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "repeat",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "error",
+        "cognitivePolicy": "error",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "error",
+        "cyclomaticPolicy": "error",
+        "event": "error",
+        "source": "valid",
+        "status": 1
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "error",
+        "cyclomaticPolicy": "error",
+        "event": "mixed",
+        "source": "valid",
+        "status": 1
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "structure",
+        "source": "structure",
+        "status": 1
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "parse",
+        "source": "parse",
+        "status": 1
+      }
+    }
+  ]
+]

@@ -76,12 +76,20 @@ name = "logging_test_kit_mbt_test"
 path = "tests/logging_test_kit_mbt_test.rs"
 
 [[test]]
+name = "behavior_test_kit_effects_mbt_test"
+path = "tests/behavior_test_kit_effects_mbt_test.rs"
+
+[[test]]
 name = "manual_time_mbt_test"
 path = "tests/manual_time_mbt_test.rs"
 
 [[test]]
 name = "message_adaption_failure_mbt_test"
 path = "tests/message_adaption_failure_mbt_test.rs"
+
+[[test]]
+name = "nested_failure_mbt_test"
+path = "tests/nested_failure_mbt_test.rs"
 
 [[test]]
 name = "spawn_protocol_mbt_test"
@@ -222,6 +230,10 @@ path = "tests/typed_actor_ref_ignore_mbt_test.rs"
 [[test]]
 name = "typed_context_delegate_resolver_mbt_test"
 path = "tests/typed_context_delegate_resolver_mbt_test.rs"
+
+[[test]]
+name = "classic_typed_watch_mbt_test"
+path = "tests/classic_typed_watch_mbt_test.rs"
 
 [lints]
 workspace = true

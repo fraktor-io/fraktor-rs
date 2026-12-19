@@ -1,0 +1,40 @@
+{
+  "rust_paths": [
+    "tools/xtask/claude-review-domain/src/*",
+    "tools/xtask/xtask/src/claude_review.rs",
+    "tools/xtask/specs/claude_review_gate.qnt",
+    "tools/xtask/specs/claude_review_keys.qnt",
+    "tools/xtask/specs/claude_review_model.qnt",
+    "tools/xtask/specs/claude_review_diagnosis.qnt",
+    "tools/xtask/specs/claude_review_secret_reads.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ClaudeReview.lean",
+    "tools/lean/ClaudeReview/*"
+  ],
+  "axioms_file": "ClaudeReview/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/claude-review-domain",
+    "start_from": "crate::decide,crate::try_order,crate::next_step,crate::classify,crate::choose_model,crate::check_key,crate::diagnose,crate::report_failure,crate::literal_read",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "ClaudeReview.llbc",
+    "aeneas_flags": [
+      "-all-computable",
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/ClaudeReview/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/ClaudeReview/Funs.lean"
+      }
+    ]
+  }
+}

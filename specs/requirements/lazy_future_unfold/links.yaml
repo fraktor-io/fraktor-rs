@@ -2,13 +2,11 @@
 domain: lazy_future_unfold
 domain_code: SLF
 quint:
-  spec: crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt
-  invariant_root: invariant
-  step_action: step
-  model_internal:
-  - init
-  - step
-  - idle
+  specs:
+  - spec: crates/fraktor-stream-kernel/specs/lazy_future_unfold.qnt
+    model_internal: [init, step, idle]
+  - spec: crates/fraktor-stream-kernel/specs/stream_future_source.qnt
+    model_internal: [init, step, idle]
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -27,24 +25,25 @@ ledger:
 scenarios:
   SCN-SLF-001:
     quint_runs:
-    - lazyTriggerAndResourceLifecycleTest
+    - lazy_future_unfold::lazyTriggerAndResourceLifecycleTest
     quint_invariants:
-    - factoryNeverCalledBeforeTrigger
-    - closeAtMostOncePerGeneration
-    - noCloseWhileAsyncReadPending
-    - noCloseWithoutCreate
+    - lazy_future_unfold::factoryNeverCalledBeforeTrigger
+    - lazy_future_unfold::closeAtMostOncePerGeneration
+    - lazy_future_unfold::noCloseWhileAsyncReadPending
+    - lazy_future_unfold::noCloseWithoutCreate
     quint_actions:
-    - triggerLazyCreate
-    - eagerFutureSinkResolve
-    - resourceCreate
-    - resourceStartAsyncRead
-    - resourceFinishAsyncRead
-    - resourceClose
-    - resourceRestartClose
-    - aggregateFlushBoundary
-    - completeLazyStage
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    - lazy_future_unfold::triggerLazyCreate
+    - lazy_future_unfold::eagerFutureSinkResolve
+    - lazy_future_unfold::resourceCreate
+    - lazy_future_unfold::resourceStartAsyncRead
+    - lazy_future_unfold::resourceFinishAsyncRead
+    - lazy_future_unfold::resourceClose
+    - lazy_future_unfold::resourceRestartClose
+    - lazy_future_unfold::aggregateFlushBoundary
+    - lazy_future_unfold::completeLazyStage
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs::replays_lazy_future_unfold
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:53-67
     - stream/src/main/scala/org/apache/pekko/stream/impl/Sinks.scala:655-773
@@ -52,59 +51,108 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/AggregateWithBoundary.scala:30-182
   SCN-SLF-002:
     quint_runs:
-    - lazyCancelBeforeTriggerTest
+    - lazy_future_unfold::lazyCancelBeforeTriggerTest
     quint_invariants:
-    - factoryNeverCalledBeforeTrigger
-    - neverMatHasZeroFactoryCalls
+    - lazy_future_unfold::factoryNeverCalledBeforeTrigger
+    - lazy_future_unfold::neverMatHasZeroFactoryCalls
     quint_actions:
-    - cancelBeforeLazyTrigger
-    mbt_excluded_reason: pending-issue:#680 the spec has no MBT replay yet; its placeholder registration named a test that was never written.
-    rust_tests: []
+    - lazy_future_unfold::cancelBeforeLazyTrigger
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold.json]
+    rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/operators/lazy_future_unfold/lazy_future_unfold_mbt_test.rs::replays_lazy_future_unfold
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/impl/LazySource.scala:48-52
+  SCN-SLF-003:
+    quint_runs:
+    - stream_future_source::demandFirstTest
+    - stream_future_source::valueFirstTest
+    quint_invariants: [stream_future_source::invariant]
+    quint_actions:
+    - stream_future_source::resolve
+    - stream_future_source::dispatch
+    - stream_future_source::request
+    mbt_replays: [mbt-replays/stream-future-source.json]
+    rust_tests:
+    - crates/fraktor-stream-testkit/tests/stream_future_source_mbt_test.rs::replays_future_source
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
+  SCN-SLF-004:
+    quint_runs:
+    - stream_future_source::failureTest
+    - stream_future_source::emptyTest
+    quint_invariants: [stream_future_source::invariant]
+    quint_actions:
+    - stream_future_source::resolve
+    - stream_future_source::dispatch
+    mbt_replays: [mbt-replays/stream-future-source.json]
+    rust_tests:
+    - crates/fraktor-stream-testkit/tests/stream_future_source_mbt_test.rs::replays_future_source
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
+  SCN-SLF-005:
+    quint_runs:
+    - stream_future_source::lateTest
+    - stream_future_source::queuedTest
+    - stream_future_source::bufferedTest
+    quint_invariants: [stream_future_source::invariant]
+    quint_actions:
+    - stream_future_source::resolve
+    - stream_future_source::cancel
+    - stream_future_source::request
+    - stream_future_source::dispatch
+    mbt_replays: [mbt-replays/stream-future-source.json]
+    rust_tests:
+    - crates/fraktor-stream-testkit/tests/stream_future_source_mbt_test.rs::replays_future_source
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/fusing/GraphStages.scala:406-433
 negative_control_runs:
-  bugEagerCreateInLazySourceTest:
+  stream_future_source::bugEarlyValueTest:
+    ears_ids: [EARS-SLF-006]
+    breaks: [stream_future_source::invariant]
+    mbt_replays: [mbt-replays/stream-future-source-mutant.json]
+  stream_future_source::bugSilentFailureTest:
+    ears_ids: [EARS-SLF-007]
+    breaks: [stream_future_source::invariant]
+    mbt_replays: [mbt-replays/stream-future-source-mutant.json]
+  stream_future_source::bugAfterCancelTest:
+    ears_ids: [EARS-SLF-008]
+    breaks: [stream_future_source::invariant]
+    mbt_replays: [mbt-replays/stream-future-source-mutant.json]
+  lazy_future_unfold::bugEagerCreateInLazySourceTest:
     ears_ids:
     - EARS-SLF-001
     breaks:
-    - factoryNeverCalledBeforeTrigger
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugFactoryCalledAfterNeverMatTest:
+    - lazy_future_unfold::factoryNeverCalledBeforeTrigger
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
+  lazy_future_unfold::bugFactoryCalledAfterNeverMatTest:
     ears_ids:
     - EARS-SLF-002
     breaks:
-    - neverMatHasZeroFactoryCalls
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugDoubleCloseResourceTest:
+    - lazy_future_unfold::neverMatHasZeroFactoryCalls
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
+  lazy_future_unfold::bugDoubleCloseResourceTest:
     ears_ids:
     - EARS-SLF-003
     breaks:
-    - closeAtMostOncePerGeneration
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugCloseDuringPendingReadTest:
+    - lazy_future_unfold::closeAtMostOncePerGeneration
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
+  lazy_future_unfold::bugCloseDuringPendingReadTest:
     ears_ids:
     - EARS-SLF-004
     breaks:
-    - noCloseWhileAsyncReadPending
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
-  bugCloseWithoutCreateTest:
+    - lazy_future_unfold::noCloseWhileAsyncReadPending
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
+  lazy_future_unfold::bugCloseWithoutCreateTest:
     ears_ids:
     - EARS-SLF-005
     breaks:
-    - noCloseWithoutCreate
-    mbt_excluded_reason: 壊れたモード。段 6A では quint test と Apalache 負の対照で不変条件破綻を検証し、段 6B〜6G（#1893）で
-      Rust 負の対照へ接続する
+    - lazy_future_unfold::noCloseWithoutCreate
+    mbt_replays: [mbt-replays/stream-lazy-future-unfold-mutants.json]
 source_cases:
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce one element from already successful Future
-  scenarios:
-  - SCN-SLF-001
-  gaps:
-  - GAP-SLF-001
+  scenarios: [SCN-SLF-003]
+  rust_tests: [crates/fraktor-stream-testkit/tests/flow_from_future_spec.rs::already_successful_future_waits_for_demand]
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce error from already failed Future
   scenarios:
@@ -113,22 +161,16 @@ source_cases:
   - GAP-SLF-001
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: fails flow from already failed Future even no demands
-  scenarios:
-  - SCN-SLF-001
-  gaps:
-  - GAP-SLF-001
+  scenarios: [SCN-SLF-004]
+  rust_tests: [crates/fraktor-stream-testkit/tests/flow_from_future_spec.rs::already_failed_future_preserves_the_failure]
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce one element when Future is completed
-  scenarios:
-  - SCN-SLF-001
-  gaps:
-  - GAP-SLF-001
+  scenarios: [SCN-SLF-003]
+  rust_tests: [crates/fraktor-stream-testkit/tests/flow_from_future_spec.rs::requested_element_arrives_only_when_the_future_completes]
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce one element when Future is completed but not before request
-  scenarios:
-  - SCN-SLF-001
-  gaps:
-  - GAP-SLF-001
+  scenarios: [SCN-SLF-003]
+  rust_tests: [crates/fraktor-stream-testkit/tests/flow_from_future_spec.rs::resolved_element_waits_for_the_first_request]
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowFromFutureSpec.scala
   case: produce elements with multiple subscribers
   scenarios:
@@ -925,12 +967,14 @@ source_cases:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
   case: split aggregator by total duration
   scenarios:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
   case: down stream back pressure should not miss data on completion with pull on
     start
@@ -938,12 +982,14 @@ source_cases:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 - node: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AggregateWithBoundarySpec.scala
   case: drop current aggregate when timer predicate throws and supervision is Resume
   scenarios:
   - SCN-SLF-001
   gaps:
   - GAP-SLF-001
+  - GAP-SLF-003
 gaps:
 - id: GAP-SLF-001
   kind: unported-stage6
@@ -953,3 +999,7 @@ gaps:
   kind: cross-stage-dependency
   issue: '#77'
   note: LazySourceSpec の KillSwitch 利用ケースは段 8（#1896）着地後に検証
+- id: GAP-SLF-003
+  kind: unported-stage6
+  issue: '#75'
+  note: AggregateWithBoundaryStage has no emitOnTimer option yet, so the timer-driven harvest cases wait for #75

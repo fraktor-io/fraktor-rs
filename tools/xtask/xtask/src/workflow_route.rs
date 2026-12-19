@@ -1,0 +1,171 @@
+// SPDX-License-Identifier: Apache-2.0
+use std::{collections::BTreeMap, error::Error, fs, path::Path};
+
+use serde_json::Value;
+use workflows_domain::{
+  route, rules, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner, When, ROUTED,
+};
+
+type Check = Result<(), Box<dyn Error>>;
+
+const EVENT_NAMES: &[(&str, Event)] = &[
+  ("pull_request", Event::PullRequest),
+  ("merge_group", Event::MergeGroup),
+  ("push", Event::Push),
+  ("schedule", Event::Schedule),
+  ("workflow_dispatch", Event::Dispatch),
+];
+const DRAFT_NAMES: &[(&str, Draft)] = &[("draft", Draft::Draft), ("ready", Draft::Ready)];
+const ORIGIN_NAMES: &[(&str, Origin)] = &[("same-repository", Origin::SameRepository), ("fork", Origin::Fork)];
+const PHASE_NAMES: &[(&str, Phase)] = &[("before-ready", Phase::BeforeReady), ("after-ready", Phase::AfterReady)];
+const DISPATCH_NAMES: &[(&str, DispatchRunner)] =
+  &[("ubuntu-latest", DispatchRunner::Hosted), ("fraktor", DispatchRunner::Pool)];
+const OS_NAMES: &[(&str, Os)] = &[("linux", Os::Linux), ("macos", Os::Macos)];
+const HOURLY_NAMES: &[(&str, Hourly)] = &[("none", Hourly::Absent), ("trusted", Hourly::Trusted)];
+const JOB_NAMES: &[(&str, Job)] = &[
+  ("entry", Job::Entry),
+  ("gate", Job::Gate),
+  ("fast-gates", Job::FastGates),
+  ("heavy", Job::Heavy),
+  ("quint", Job::Quint),
+  ("host-link", Job::HostLink),
+  ("quint-full", Job::QuintFull),
+  ("lean-proofs", Job::LeanProofs),
+];
+const RUNNER_NAMES: &[(&str, Runner)] = &[
+  ("ubuntu-latest", Runner::UbuntuLatest),
+  ("ubuntu-24.04", Runner::Ubuntu2404),
+  ("matrix.os", Runner::MatrixOs),
+  ("fraktor-pr", Runner::PrPool),
+  ("fraktor-mq", Runner::QueuePool),
+  ("fraktor", Runner::SharedPool),
+  ("fraktor-lean", Runner::LeanPool),
+];
+
+fn parse<T: Copy>(names: &[(&str, T)], key: &str, value: &str) -> Result<T, Box<dyn Error>> {
+  names.iter().find(|(name, _)| *name == value).map(|(_, v)| *v).ok_or_else(|| format!("unknown {key} {value}").into())
+}
+
+fn name<T: Copy + PartialEq>(names: &[(&'static str, T)], value: T) -> &'static str {
+  names.iter().find(|(_, v)| *v == value).map(|(name, _)| *name).unwrap_or("?")
+}
+
+fn terms(when: When) -> &'static [&'static str] {
+  match when {
+    | When::MacosRow => &["matrix.os != 'ubuntu-latest'"],
+    | When::MergeGroup => &["github.event_name == 'merge_group'"],
+    | When::Hourly => &[
+      "(github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == \
+       'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')",
+    ],
+    | When::PoolDispatch => &["github.event_name == 'workflow_dispatch'", "inputs.runner == 'fraktor'"],
+    | When::NotPullRequest => &["github.event_name != 'pull_request'"],
+    | When::ReadySameRepository => &[
+      "github.event_name == 'pull_request'",
+      "!github.event.pull_request.draft",
+      "github.event.pull_request.head.repo.full_name == github.repository",
+    ],
+    | When::Otherwise => &[],
+  }
+}
+
+fn label(runner: Runner) -> &'static str {
+  match runner {
+    | Runner::UbuntuLatest => "'ubuntu-latest'",
+    | Runner::Ubuntu2404 => "'ubuntu-24.04'",
+    | Runner::MatrixOs => "matrix.os",
+    | Runner::PrPool => r#"fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')"#,
+    | Runner::QueuePool => r#"fromJSON('["self-hosted", "linux", "fraktor-mq"]')"#,
+    | Runner::SharedPool => r#"fromJSON('["self-hosted", "linux", "fraktor"]')"#,
+    | Runner::LeanPool => r#"fromJSON('["self-hosted", "linux", "fraktor-lean"]')"#,
+  }
+}
+
+/// The `runs-on` expression of `job`: one `||` line per rule and one `&&` line per condition term.
+pub(crate) fn render(job: Job) -> String {
+  if let [(When::Otherwise, runner)] = rules(job) {
+    return label(*runner).trim_matches('\'').to_owned();
+  }
+  let mut text = String::from("${{ ");
+  for (index, (when, runner)) in rules(job).iter().enumerate() {
+    if index > 0 {
+      text.push_str("\n  || ");
+    }
+    for term in terms(*when) {
+      text.push_str(term);
+      text.push_str("\n  && ");
+    }
+    text.push_str(label(*runner));
+  }
+  text.push_str(" }}");
+  text
+}
+
+/// Each routed job asks for its rendered route, and no other job of a workflow with routed jobs can
+/// take a self-hosted runner. The other contracted workflows are pinned by their `EVENTS` digests,
+/// and `check-workflows` rejects a self-hosted job in any workflow outside the contract.
+pub(crate) fn check() -> Check {
+  let mut docs = BTreeMap::new();
+  for (file, _, _) in ROUTED {
+    let path = Path::new(".github/workflows").join(file);
+    docs.insert(*file, pr_signal_yaml::parse::<Value>(&fs::read(path)?)?);
+  }
+  for (file, job, kind) in ROUTED {
+    let doc = &docs[file];
+    let Some(runs_on) = doc["jobs"].get(*job).map(|j| &j["runs-on"]) else { continue };
+    if runs_on.as_str() != Some(render(*kind).as_str()) {
+      let kind = name(JOB_NAMES, *kind);
+      return Err(
+        format!("{file}: job {job} runs-on is not the {kind} route of the workflow routing table (#1319)").into(),
+      );
+    }
+  }
+  for (file, doc) in &docs {
+    for (job, body) in doc["jobs"].as_object().into_iter().flatten() {
+      let routed = ROUTED.iter().any(|(f, j, _)| f == file && j == job);
+      if !routed && body["runs-on"].to_string().contains("self-hosted") {
+        return Err(
+          format!(
+            "{file}: job {job} can take a self-hosted runner without a row in the workflow routing table (#1319)"
+          )
+          .into(),
+        );
+      }
+    }
+  }
+  Ok(())
+}
+
+/// `workflow-route render <job>` prints a job's `runs-on`; `workflow-route key=value...` prints the
+/// runner of one run, given every input.
+pub(crate) fn execute(args: &[String]) -> Check {
+  if let [mode, job] = args {
+    if mode == "render" {
+      println!("{}", render(parse(JOB_NAMES, "job", job)?));
+      return Ok(());
+    }
+  }
+  let mut fields = BTreeMap::new();
+  for arg in args {
+    let (key, value) = arg.split_once('=').ok_or_else(|| format!("expected key=value, got {arg}"))?;
+    if fields.insert(key, value).is_some() {
+      return Err(format!("duplicate {key}").into());
+    }
+  }
+  let mut take = |key: &str| fields.remove(key).ok_or_else(|| format!("missing {key}"));
+  let run = Run {
+    event:    parse(EVENT_NAMES, "event", take("event")?)?,
+    draft:    parse(DRAFT_NAMES, "draft", take("draft")?)?,
+    origin:   parse(ORIGIN_NAMES, "origin", take("origin")?)?,
+    phase:    parse(PHASE_NAMES, "phase", take("phase")?)?,
+    dispatch: parse(DISPATCH_NAMES, "dispatch", take("dispatch")?)?,
+    os:       parse(OS_NAMES, "os", take("os")?)?,
+    hourly:   parse(HOURLY_NAMES, "hourly", take("hourly")?)?,
+  };
+  let job = parse(JOB_NAMES, "job", take("job")?)?;
+  if let Some(key) = fields.keys().next() {
+    return Err(format!("unknown key {key}").into());
+  }
+  println!("{}", name(RUNNER_NAMES, route(run, job)));
+  Ok(())
+}

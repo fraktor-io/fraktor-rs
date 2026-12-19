@@ -26,10 +26,10 @@ use super::Mailbox;
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
 use crate::kernel::actor::actor_ref::next_actor_ref;
-use crate::kernel::dispatch::MailboxCell;
-use crate::kernel::dispatch::ManualExecutor;
-use crate::kernel::dispatch::ManualTask;
-use crate::kernel::dispatch::MessageQueue;
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::dispatch::calling_thread::ManualTask;
+use crate::kernel::dispatch::mailbox::MailboxCell;
+use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::Next;
 use crate::kernel::dispatch::RunLimits;
 use crate::kernel::dispatch::RunOutcome;
@@ -53,7 +53,7 @@ mod mailbox_send_admission_mbt_test;
 
 // A cell that keeps the numbers of the messages it handled.
 use crate::kernel::dispatch;
-use crate::kernel::dispatch::BoundedQueue;
+use crate::kernel::dispatch::message_queue::BoundedQueue;
 use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::dispatch::PriorityQueue;
 use crate::kernel::sync::Weak;
@@ -619,7 +619,7 @@ fn an_envelope_is_dropped_outside_the_gate_when_the_priority_function_panics() {
 
 #[test]
 fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_refused() {
-  let manual = Arc::new(dispatch::ManualExecutor::new(0, None, &CheckedLocks));
+  let manual = Arc::new(ManualExecutor::new(0, None, &CheckedLocks));
   let queue = Arc::new(BoundedQueue::new(2, &CheckedLocks));
   let mailbox = Arc::new(Mailbox::for_actor(
     queue,
@@ -638,7 +638,7 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
   assert!(manual.pop().is_some(), "partial send_first must schedule the mailbox");
   assert_eq!(mailbox.queue.drain().iter().map(number).collect::<Vec<_>>(), [2, 10]);
 
-  let manual_full = Arc::new(dispatch::ManualExecutor::new(0, None, &CheckedLocks));
+  let manual_full = Arc::new(ManualExecutor::new(0, None, &CheckedLocks));
   let queue_full = Arc::new(BoundedQueue::new(1, &CheckedLocks));
   let mailbox_full = Arc::new(Mailbox::for_actor(
     queue_full,
@@ -872,12 +872,7 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Creates the mailbox of `cell` with a queue of its own and no way back to
   /// a dispatcher. Closing the mailbox takes what the queue still holds.
-  pub(crate) fn new(
-    cell: C,
-    queue: Arc<dyn dispatch::MessageQueue>,
-    limits: RunLimits,
-    locks: &dyn LockFactory,
-  ) -> Self {
+  pub(crate) fn new(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
       queue,
@@ -891,12 +886,7 @@ impl<C: MailboxCell> Mailbox<C> {
 
   /// Creates the mailbox of `cell` for a balancing team that shares `queue`.
   /// Closing the mailbox leaves the queue to the rest of the team.
-  pub(crate) fn sharing(
-    cell: C,
-    queue: Arc<dyn dispatch::MessageQueue>,
-    limits: RunLimits,
-    locks: &dyn LockFactory,
-  ) -> Self {
+  pub(crate) fn sharing(cell: C, queue: Arc<dyn MessageQueue>, limits: RunLimits, locks: &dyn LockFactory) -> Self {
     Self::with_queue(
       Some(boxed::Box::new(cell)),
       queue,
@@ -922,7 +912,7 @@ impl<C: MailboxCell> Mailbox<C> {
   }
 
   /// Returns the status word of the mailbox, for a replay that moves it
-  /// step by step (`mailbox_scheduling_mbt_test.rs`).
+  /// step by step (`mailbox/scheduling_mbt_test.rs`).
   pub(crate) fn status_for_replay(&self) -> &super::MailboxStatus {
     &self.status
   }

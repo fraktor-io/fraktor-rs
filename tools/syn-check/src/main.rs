@@ -1,12 +1,19 @@
 use std::{env, path::PathBuf, process::ExitCode};
 
-use syn_check::{layout::Layout, metrics::MetricsOptions, options::Options};
+use syn_check::{
+  cohesion_lock::CohesionLock,
+  layout::Layout,
+  lock_issues::{self, IssueStates},
+  metrics::MetricsOptions,
+  options::Options,
+};
 
 use syn_check::metrics;
 const USAGE: &str = "\
 usage:
   syn-check [options] <path>...
   syn-check metrics [metrics-options] <path>...
+  syn-check lock-issues [--offline] [<checkout>]
 
 Checks every .rs file under the given paths. The target code is not compiled.
 
@@ -15,6 +22,7 @@ options:
   --rules <id,id,...>    run only these rules (default: every rule enabled by default)
   --format <json|text>   output format (default: json)
   --cohesion-baseline <path>  use an independent lock file for an external source tree
+  --cohesion-base-lock <path> compare directory roots with <base>/tools/syn-check/cohesion.lock and its files
   --list-rules           print the rule ids and exit
   -h, --help             print this help and exit
 
@@ -24,7 +32,12 @@ metrics-options:
   --top <n>                    worst functions limit in JSON output (default: 20)
   -h, --help                   print this help and exit
 
-exit status: 0 no violations, 1 violations or unparsable files, 2 usage or I/O error
+lock-issues:
+  Every row of <checkout>/tools/syn-check/cohesion.lock (default checkout: .) must name an
+  open burn-down issue. The closed state is read with `gh issue view`.
+  --offline                    skip only the closed-issue check, and say so on stderr
+
+exit status: 0 no errors (warnings may be present), 1 violations or unparsable files, 2 usage or I/O error
 ";
 
 enum Format {
@@ -40,8 +53,9 @@ enum MetricsFormat {
 enum Command {
   Help,
   ListRules,
-  Check { roots: Vec<PathBuf>, options: Options, baseline: Option<PathBuf>, format: Format },
+  Check { roots: Vec<PathBuf>, options: Options, lock: CohesionLock, format: Format },
   Metrics { roots: Vec<PathBuf>, options: MetricsOptions, format: MetricsFormat },
+  LockIssues { checkout: PathBuf, states: IssueStates },
 }
 
 fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
@@ -49,6 +63,10 @@ fn parse(args: impl Iterator<Item = String>) -> Result<Command, String> {
   if iter.peek().is_some_and(|first| first == "metrics") {
     iter.next();
     return parse_metrics(iter);
+  }
+  if iter.peek().is_some_and(|first| first == "lock-issues") {
+    iter.next();
+    return parse_lock_issues(iter);
   }
   parse_check(iter)
 }
@@ -83,16 +101,37 @@ fn parse_metrics(mut args: impl Iterator<Item = String>) -> Result<Command, Stri
   Ok(Command::Metrics { roots, options, format })
 }
 
+fn parse_lock_issues(args: impl Iterator<Item = String>) -> Result<Command, String> {
+  let mut checkout = None;
+  let mut states = IssueStates::Github;
+  for arg in args {
+    match arg.as_str() {
+      | "-h" | "--help" => return Ok(Command::Help),
+      | "--offline" => states = IssueStates::Offline,
+      | option if option.starts_with('-') => return Err(format!("unknown option `{option}`")),
+      | path if checkout.is_none() => checkout = Some(PathBuf::from(path)),
+      | path => return Err(format!("lock-issues takes one checkout, got another: `{path}`")),
+    }
+  }
+  Ok(Command::LockIssues { checkout: checkout.unwrap_or_else(|| PathBuf::from(".")), states })
+}
+
 fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String> {
   let mut roots = Vec::new();
   let mut options = Options::default();
-  let mut baseline = None;
+  let mut lock = CohesionLock::Embedded;
   let mut format = Format::Json;
   while let Some(arg) = args.next() {
     let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
     match arg.as_str() {
       | "-h" | "--help" => return Ok(Command::Help),
-      | "--cohesion-baseline" => baseline = Some(PathBuf::from(value("--cohesion-baseline")?)),
+      | "--cohesion-baseline" | "--cohesion-base-lock" => {
+        if !matches!(lock, CohesionLock::Embedded) {
+          return Err("specify only one cohesion lock".into());
+        }
+        let path = PathBuf::from(value(&arg)?);
+        lock = if arg == "--cohesion-baseline" { CohesionLock::External(path) } else { CohesionLock::Base(path) };
+      },
       | "--list-rules" => return Ok(Command::ListRules),
       | "--layout" => {
         let name = value("--layout")?;
@@ -116,7 +155,7 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
   if roots.is_empty() {
     return Err("no path given".to_string());
   }
-  Ok(Command::Check { roots, options, baseline, format })
+  Ok(Command::Check { roots, options, lock, format })
 }
 
 fn main() -> ExitCode {
@@ -131,8 +170,8 @@ fn main() -> ExitCode {
       }
       ExitCode::SUCCESS
     },
-    | Ok(Command::Check { roots, options, baseline, format }) => {
-      match syn_check::run_with_baseline(&roots, &options, baseline.as_deref()) {
+    | Ok(Command::Check { roots, options, lock, format }) => {
+      match syn_check::run_with_cohesion(&roots, &options, &lock) {
         | Ok(report) => {
           match format {
             | Format::Json => println!("{}", report.to_json()),
@@ -158,6 +197,23 @@ fn main() -> ExitCode {
         eprintln!("syn-check: {error}");
         ExitCode::from(2)
       },
+    },
+    | Ok(Command::LockIssues { checkout, states }) => {
+      if states == IssueStates::Offline {
+        eprintln!("syn-check lock-issues: --offline skipped the closed-issue check");
+      }
+      match lock_issues::check(&checkout, states) {
+        | Ok(findings) => {
+          for finding in &findings {
+            println!("{finding}");
+          }
+          if findings.is_empty() { ExitCode::SUCCESS } else { ExitCode::from(1) }
+        },
+        | Err(error) => {
+          eprintln!("syn-check: {error}");
+          ExitCode::from(2)
+        },
+      }
     },
     | Err(message) => {
       eprintln!("syn-check: {message}\n\n{USAGE}");

@@ -31,7 +31,10 @@ use std::{
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, LoggingSettings};
 use fraktor_actor_typed::actor_system::ActorSystem;
-use fraktor_examples::{mailbox_selection_parent, mailbox_selection_setup, run_example};
+use fraktor_examples::{
+  run_example,
+  typed_props::{mailbox_selection_parent, mailbox_selection_setup},
+};
 
 fn main() -> io::Result<()> {
   let (bounded_delivery, bounded_received) = mpsc::channel();

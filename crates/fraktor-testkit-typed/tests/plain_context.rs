@@ -33,7 +33,7 @@ use fraktor_actor_typed::{
   props::Props,
   timer::TimerScheduler,
 };
-use fraktor_testkit_typed::behavior_test_kit::StubbedActorContext;
+use fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContext;
 
 /// A context that implements only the required methods of `ActorContext`, so
 /// it has no erased view (#510).

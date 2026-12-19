@@ -3,7 +3,7 @@ name: Docs CI
 on:
   pull_request:
     branches: [main]
-    types: [opened, synchronize, reopened]
+    types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
   push:
@@ -20,7 +20,7 @@ concurrency:
       || github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('docs-ci-pr-{0}', github.event.pull_request.number)
       || github.event_name == 'push' && github.ref == 'refs/heads/main' && github.run_attempt == '1'
-      && 'docs-ci-push-main'
+      && format('docs-ci-push-main-{0}', github.sha)
       || format('docs-ci-run-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
@@ -94,15 +94,19 @@ jobs:
     if: >-
       ${{ !cancelled()
         && needs.detect-doc-changes.result == 'success'
-        && needs.detect-doc-changes.outputs.run_docs_hygiene == 'true' }}
+        && needs.detect-doc-changes.outputs.run_docs_hygiene == 'true'
+        && !(github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1') }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+      - uses: ./.github/actions/workspace-rust
       - name: Public hygiene check
         run: python3 scripts/check_public_hygiene.py
+      - name: Markdown links (#1124)
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
 
   website-check:
     name: Website check
@@ -186,7 +190,10 @@ jobs:
         env:
           EVENT: ${{ github.event_name }}
           DETECT_RESULT: ${{ needs.detect-doc-changes.result }}
-          RUN_HYGIENE: ${{ needs.detect-doc-changes.outputs.run_docs_hygiene }}
+          # A gate-only rerun can reuse detection from the Draft. Require the original selection on every retry.
+          RUN_HYGIENE: >-
+            ${{ github.event_name == 'pull_request' && github.event.pull_request.draft && github.run_attempt == '1'
+            && 'false' || needs.detect-doc-changes.outputs.run_docs_hygiene }}
           HYGIENE_RESULT: ${{ needs.docs-hygiene.result }}
           RUN_WEBSITE: ${{ needs.detect-doc-changes.outputs.run-website }}
           WEBSITE_RESULT: ${{ needs.website-check.result }}

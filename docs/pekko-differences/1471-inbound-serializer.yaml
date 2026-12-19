@@ -1,0 +1,11 @@
+category: Environment difference (sans-IO kernel)
+topic: How inbound Artery messages obtain a serializer
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:658-686'
+current_behavior: >-
+  Pekko looks up SerializationExtension lazily on the actor system. InboundConnection
+  takes a RemoteSerializerPort at construction. The no_std kernel has no actor
+  system registry, so the host supplies the serializer and controls its lifetime.
+  Both paths pass the serializer ID, resolved class manifest and payload to the decoder.
+issue: '#1471'
+resolution_plan: Keep injection at the kernel boundary so hosts can provide their own serializer registry.
+status: —

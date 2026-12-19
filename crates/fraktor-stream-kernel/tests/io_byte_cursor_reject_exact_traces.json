@@ -1,0 +1,3 @@
+{
+"exactTest":[{"action":"init","st":{"before":0,"count":0,"offset":0,"ok":true,"prefix":[],"remaining":[31,139,0,255]}},{"action":"skip(4)","st":{"before":0,"count":4,"offset":4,"ok":false,"prefix":[31,139,0,255],"remaining":[]}}]
+}

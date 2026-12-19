@@ -1,5 +1,9 @@
 # ブランチだけで CI を流す
 
+> **現在の仕組み（`main`、2026-12-19）。** `main` のマージキューは無効である（#1244）。PR は必須チェックが緑になり、会話がすべて解決すると auto-merge（`gh pr merge --auto --squash`）で入る。この文書が書く `merge_group` の run はもう起きない。各ジョブがイベントごとにどのランナーで流れるかは、`xtask workflow-route render` がルーティング表から生成する（#1319）。重い検査は `main` で 1 時間に 1 回流れる（`ci.yml` と `lean-verify.yml` の schedule）。ただし platform のジョブ（Windows、`id-allocator`、link check の macOS の行）は 03:17 UTC の run でだけ流れる。GitHub がその schedule をまばらにしか届けない間は、`main` への 1 時間ごとの `workflow_dispatch` の run が代わりを務める（#1349）。Lean Verify は対象ごとに 1 ファイルの `tools/lean/targets/<Name>.json` を読む。
+>
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
+
 PR はマージするために作る。検証のために PR を作らず、必要なときだけ作業ブランチに対して `.github/workflows/ci.yml` を手動で流す（`workflow_dispatch`）。
 
 なお、修正前の RED 確認のためだけの `probe/*` ブランチは作らない（オーナー指示 2026-12-05）。状態遷移・順序・ロック・再入・並行処理に関わる修正では、同一 PR に Rust の MBT 再生と負の対照（修正前の振る舞いを表す壊した版を退ける）を入れることが必須であり（[docs/guides/testing-and-verification.md](../guides/testing-and-verification.md) §3）、状態を持たない修正は通常の回帰試験で示す。
@@ -10,7 +14,7 @@ PR はマージするために作る。検証のために PR を作らず、必�
 gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=check
 ```
 
-`jobs` には `all`（既定）・`check`・`quint`・`no-std-reentry`・`kernel-no-std`・`id-allocator`・`execution-host-link-check`・`embedded-link-check`・`fsm-timer-scan-coverage`・`condition-one-coverage`・`windows`・`cargo-mutants`・`bug-pr-mbt`・`ignored-tests` のどれかを渡す。`quint` は、仕様の検査（3 shard）・MBT・フィクスチャの検査（2 shard）・変異の検査のジョブを並べて流す。`-f runner=fraktor` を付けると、`quint-parts` と `quint` を merge group と同じ自前のランナーで流す（既定は `ubuntu-latest`。所要の計測用、#2541）。`embedded-link-check` は、組み込みのバイナリを `-Tfraktor-ext.x` でリンクし、`library_extension!` の登録がフラッシュに置かれることを検査する。`fsm-timer-scan-coverage` は、FSM のタイマ取り消しで走査した行数を検査する。`cargo-mutants`・`bug-pr-mbt`・`ignored-tests` の3つは `jobs=all` および通常の PR / `merge_group` / `push` CI には含まれない手動専用ジョブであり、`bug-pr-mbt` では対象 PR をスペース区切りで渡す `-f pr_numbers="<PR番号>"` が必須である（空だとエラーになる）。通常の PR CI（`Main PR CI` 経由の `ci.yml`）では全通常ジョブ（`check`・`quint` とその外の OS 固有・境界ジョブ）が走る一方、`merge_group` では核（`check`・`fast-gates`・`quint-parts`・`quint`・`Fraktor CI Gate`）だけを流す（#2043）。`check` を選ぶと、Rust の段の `check` と、そこから分けた fast gates の `fast-gates` の2つのジョブが並んで走る（#2704）。`jobs=all` は手動専用3ジョブを除く全通常ジョブを実行し、PR だけのステップや `quint` の差分絞り込みを適用せず Quint の全段を流す点が PR の run と異なる（下の「結果の読み方」参照）。手動の起動は、デフォルトブランチの ci.yml にこの定義があるときに使える。ブランチ側の ci.yml も読まれるので、古いブランチでは先に main を取り込む。
+`jobs` には `all`（既定）・`check`・`quint`・`no-std-reentry`・`kernel-no-std`・`id-allocator`・`execution-host-link-check`・`embedded-link-check`・`fsm-timer-scan-coverage`・`condition-one-coverage`・`windows`・`cargo-mutants`・`bug-pr-mbt`・`ignored-tests` のどれかを渡す。`quint` は、仕様の検査（2 shard）・MBT・フィクスチャの検査（3 shard）・変異の検査のジョブを並べて流す。`-f runner=fraktor` を付けると、`quint` を自前のランナーで流す（既定は `ubuntu-latest`。所要の計測用、legacy-2541。`quint-parts` は常に `ubuntu-latest`、#1066）。`embedded-link-check` は、組み込みのバイナリを `-Tfraktor-ext.x` でリンクし、`library_extension!` の登録がフラッシュに置かれることを検査する。`fsm-timer-scan-coverage` は、FSM のタイマ取り消しで走査した行数を検査する。`cargo-mutants`・`bug-pr-mbt`・`ignored-tests` の3つは `jobs=all` および通常の PR / `merge_group` / `push` CI には含まれない手動専用ジョブであり、`bug-pr-mbt` では対象 PR をスペース区切りで渡す `-f pr_numbers="<PR番号>"` が必須である（空だとエラーになる）。通常の PR CI（`Main PR CI` 経由の `ci.yml`）では全通常ジョブ（`check`・`quint` とその外の OS 固有・境界ジョブ）が走る一方、`merge_group` では核（`check`・`fast-gates`・`quint-parts`・`quint`・`Fraktor CI Gate`）だけを流す。`check` を選ぶと、Rust の段の `check` と、そこから分けた fast gates の `fast-gates` の2つのジョブが並んで走る。`jobs=all` は手動専用3ジョブを除く全通常ジョブを実行し、PR だけのステップや `quint` の差分絞り込みを適用せず Quint の全段を流す点が PR の run と異なる（下の「結果の読み方」参照）。手動の起動は、デフォルトブランチの ci.yml にこの定義があるときに使える。ブランチ側の ci.yml も読まれるので、古いブランチでは先に main を取り込む。
 
 ### cargo-mutants
 
@@ -21,7 +25,7 @@ gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=car
 gh run download <run ID> -R fraktor-io/fraktor-rs -n cargo-mutants-counter-matrix
 ```
 
-成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 [#1016](https://github.com/fraktor-io/fraktor-rs/issues/1016)
+成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
 
 ## 結果の読み方
 
@@ -39,7 +43,7 @@ PR の run とは次の点が違う。
 
 ## 段の前と後で試験を比べる
 
-試験を動かす段（#931 の S5、S6a、S6b、S9、S10）では、段の前（main）と後（ブランチ）で試験が1つも減っていないことを、2つの一覧で確かめる（`docs/design/issue-931-crate-split.md` §9.7）。比べるのは `scripts/compare_test_runs.py` である。
+試験を動かす段（legacy-931 の S5、S6a、S6b、S9、S10）では、段の前（main）と後（ブランチ）で試験が1つも減っていないことを、2つの一覧で確かめる（`docs/design/issue-931-crate-split.md` §9.7）。比べるのは `scripts/compare_test_runs.py` である。
 
 ### 実際に流れた試験
 
@@ -79,6 +83,6 @@ ran	unittests src/lib.rs [fraktor_actor]::adaptor::*	unittests src/lib.rs [frakt
 
 - `ran` は実際に流れた試験（`バイナリ::名前`）、`source` はソースの試験（`ファイル::関数`）の読み替えである。
 - `*` で終わる名前は、その前の部分で始まる名前をまとめて読み替える。後の名前も `*` で終える。
-- 別の job や step に移った試験は、`place` の行で、前と後の場所も書く：`place	前の job	前の step	前の名前	後の job	後の step	後の名前`（7つの欄）。`place` の行は `ran` の行より先に照らす。#950 で、kernel の単体試験が `check / cargo test` から `kernel-no-std` の job に移ったときに足した。
+- 別の job や step に移った試験は、`place` の行で、前と後の場所も書く：`place	前の job	前の step	前の名前	後の job	後の step	後の名前`（7つの欄）。`place` の行は `ran` の行より先に照らす。legacy-950 で、kernel の単体試験が `check / cargo test` から `kernel-no-std` の job に移ったときに足した。
 - 1つの run が流した試験の一覧は、`python3 scripts/compare_test_runs.py list --run <id>`（保存したログは `--log`）で出る。`--select` で名前の頭を絞れる。
 - 対応表は、段の PR に置く（例：`docs/design/issue-931-s6a-test-moves.tsv`）。

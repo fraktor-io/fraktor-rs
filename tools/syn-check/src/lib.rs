@@ -5,15 +5,19 @@
 //! does not expand macros, and does not resolve names.
 
 use std::{
+  io,
   path::{Path, PathBuf},
   time::Instant,
 };
 
 pub mod ast;
+mod base_files;
 mod cargo_targets;
 pub mod check_context;
 mod cohesion;
+pub mod cohesion_lock;
 pub mod layout;
+pub mod lock_issues;
 pub mod metrics;
 pub mod options;
 pub mod parse_failure;
@@ -35,11 +39,13 @@ pub mod workspace;
 pub use time_factor_helpers::non_wall_clock_call_sites;
 
 use check_context::CheckContext;
+use cohesion_lock::CohesionLock;
 use options::Options;
 use parse_failure::ParseFailure;
 use remediation::Remediation;
 use report::Report;
 use rule::Rule;
+use rules::function_complexity;
 use run_error::RunError;
 use sink::Sink;
 use suppression::SUPPRESSION_RULE;
@@ -48,12 +54,20 @@ use workspace::Workspace;
 
 /// The id of every rule, and whether it runs by default.
 pub fn rule_ids() -> Vec<(&'static str, bool)> {
-  rules::all().iter().map(|rule| (rule.id(), rule.default_enabled())).chain([(cohesion::ID, true)]).collect()
+  rules::all()
+    .iter()
+    .map(|rule| (rule.id(), rule.default_enabled()))
+    .chain([(cohesion::ID, true), (function_complexity::ID, true)])
+    .collect()
 }
 
 /// The id and default remediation guidance of every rule.
 pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
-  rules::all().iter().map(|rule| (rule.id(), rule.help())).chain([(cohesion::ID, cohesion::HELP)]).collect()
+  rules::all()
+    .iter()
+    .map(|rule| (rule.id(), rule.help()))
+    .chain([(cohesion::ID, cohesion::HELP), (function_complexity::ID, function_complexity::HELP)])
+    .collect()
 }
 
 /// Checks every `.rs` file under `roots`.
@@ -63,9 +77,15 @@ pub fn run(roots: &[PathBuf], options: &Options) -> Result<Report, RunError> {
 
 /// Check a separate source tree with its own cohesion locks, or use the workspace ratchet.
 pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<&Path>) -> Result<Report, RunError> {
+  let lock = baseline.map_or(CohesionLock::Embedded, |path| CohesionLock::External(path.into()));
+  run_with_cohesion(roots, options, &lock)
+}
+
+/// Run the checker with an explicit source for the package-cohesion lock.
+pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLock) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
-  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID]).collect();
+  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID, function_complexity::ID]).collect();
   if let Some(unknown) = options.rules.iter().flatten().find(|id| !known.contains(&id.as_str())) {
     return Err(RunError::UnknownRule(unknown.clone()));
   }
@@ -78,7 +98,23 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
     })
     .collect();
 
+  if matches!(lock, CohesionLock::Base(_))
+    && let Some(file) = roots.iter().find(|root| !root.is_dir())
+  {
+    return Err(RunError::Io(
+      file.clone(),
+      io::Error::new(io::ErrorKind::InvalidInput, "--cohesion-base-lock requires directory roots"),
+    ));
+  }
   let files = Workspace::discover(roots)?;
+  let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
+  let complexity = enabled(function_complexity::ID).then(function_complexity::Policy::load).transpose()?;
+  if complexity.is_some() && files.is_empty() {
+    return Err(RunError::Io(
+      PathBuf::from("."),
+      io::Error::new(io::ErrorKind::InvalidInput, "function-complexity did not run: no Rust files discovered"),
+    ));
+  }
   let workspace = Workspace::new();
   let cx = CheckContext { layout: options.layout, workspace: &workspace };
   let mut report = Report {
@@ -86,13 +122,17 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
     rules: selected.iter().map(|rule| rule.id()).collect(),
     files_checked: files.len(),
     violations: Vec::new(),
+    warnings: Vec::new(),
     parse_failures: Vec::new(),
     elapsed: started.elapsed(),
   };
 
-  if options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == cohesion::ID)) {
+  if enabled(cohesion::ID) {
     report.rules.push(cohesion::ID);
-    report.violations = cohesion::check(roots, &files, baseline)?;
+    report.violations = cohesion::check(roots, &files, lock)?;
+  }
+  if complexity.is_some() {
+    report.rules.push(function_complexity::ID);
   }
 
   for path in files {
@@ -102,6 +142,9 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
     };
     if let Some(message) = file.parse_error() {
       report.parse_failures.push(ParseFailure { path: path.clone(), message: message.to_string() });
+    }
+    if let Some(policy) = &complexity {
+      policy.check(&file, &mut report);
     }
 
     for rule in &selected {

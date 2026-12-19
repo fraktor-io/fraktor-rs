@@ -11,6 +11,8 @@ pinned Quint CLI. Add `--check` to compare them or a fixture name to select one.
 `--shard=K/N` keeps every N-th of the selected fixtures from the K-th on, so the
 N shards of ci.yml's quint (fixtures) part check each fixture once (#2541).
 The fixtures are the modules of scripts/quint_fixtures, one per spec (#1103).
+Each fixture prints `[fixture] <name>: <ms>ms (<s>s)`, the time it took, which
+`xtask quint-shards --fixtures-log` reads to judge the shard balance (#1065).
 """
 
 from __future__ import annotations
@@ -23,6 +25,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import time
 from collections.abc import Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -244,6 +247,12 @@ def shard_of(names: list[str], shard: str) -> list[str]:
     return names[index - 1 :: count]
 
 
+def timing_line(name: str, elapsed_ns: int) -> str:
+    """`[fixture] <name>: <ms>ms (<s>s)`, the time in whole milliseconds and in seconds to one decimal."""
+    ms = elapsed_ns // 1_000_000
+    return f"[fixture] {name}: {ms}ms ({ms // 1000}.{ms % 1000 // 100}s)"
+
+
 def main(argv: list[str]) -> int:
     jobs = fixture_jobs()
     fixtures = load_fixtures()
@@ -258,6 +267,7 @@ def main(argv: list[str]) -> int:
         return 2
     failed = False
     for name in names:
+        started = time.monotonic_ns()
         fixture = fixtures[name]
         for path, source, runs, mutant in fixture.outputs():
             text = generate(fixture, source, runs, mutant)
@@ -273,6 +283,7 @@ def main(argv: list[str]) -> int:
         for error in violation_errors(fixture, jobs=jobs):
             print(error, file=sys.stderr)
             failed = True
+        print(timing_line(name, time.monotonic_ns() - started), flush=True)
     return 1 if failed else 0
 
 

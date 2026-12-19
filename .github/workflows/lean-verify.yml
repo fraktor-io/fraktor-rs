@@ -11,13 +11,16 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
   merge_group:
     types: [checks_requested]
-  push:
-    branches: [main]
   workflow_dispatch:
+  # A push to main starts no proof (#1217). The merge group already proved the
+  # targets its change touches on the tree that lands on main, and a push that
+  # changes a shared input would select all targets again. main is proved in
+  # full once an hour, with ci.yml's heavy checks. The run on main also keeps
+  # the caches below alive, since GitHub evicts a cache that is not read for 7
+  # days. A run that uses the runner host's Layer 1 (#1336) reads only Layer 2,
+  # so the Layer 1 and Aeneas release caches stay warm only while runs fall back.
   schedule:
-    # Weekly, Monday 03:00 JST. The run on main also keeps the caches below
-    # alive, since GitHub evicts a cache that is not read for 7 days.
-    - cron: "0 18 * * 0"
+    - cron: "17 * * * *"
 
 permissions:
   contents: read
@@ -27,6 +30,7 @@ concurrency:
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('lean-verify-pr-{0}', github.event.pull_request.number)
       || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'
+      || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
       || format('lean-verify-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
 
@@ -41,6 +45,7 @@ env:
 jobs:
   changes:
     name: Detect Lean Changes
+    # Rendered by `xtask workflow-route render entry` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -96,46 +101,49 @@ jobs:
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
     # code never runs on self-hosted Spark runners.
+    # Rendered by `xtask workflow-route render lean-proofs` from the routing table (#1319).
     runs-on: >-
-      ${{ (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository)
-          && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
-          || 'ubuntu-24.04' }}
-    timeout-minutes: 20
+      ${{ github.event_name != 'pull_request'
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor-lean"]')
+        || 'ubuntu-24.04' }}
+    # Successful runs take up to about 19 min, and a run whose 2.1 GB Layer 1
+    # restore fails after 10 min can take about 27 min (#1335).
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
 
-      - name: Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)
-        id: prebaked
-        run: |
-          set -euo pipefail
-          mkdir -p out
-          expected_toolchain=$(tr -d '[:space:]' < "$LEAN_DIR/lean-toolchain")
-          prebaked_aeneas_tag="${AENEAS_TAG_PREBAKED:-${AENEAS_TAG:-}}"
-          if [ -n "${AENEAS_PREBAKED_DIR:-}" ] \
-             && [ -n "$prebaked_aeneas_tag" ] \
-             && [ "$prebaked_aeneas_tag" = "$AENEAS_RELEASE_TAG" ] \
-             && [ "${LEAN_TOOLCHAIN_PREBAKED:-}" = "$expected_toolchain" ] \
-             && [ -x "${AENEAS_PREBAKED_DIR}/charon" ] \
-             && [ -x "${AENEAS_PREBAKED_DIR}/aeneas" ] \
-             && [ -d "${LEAN_PACKAGES_PREBAKED_DIR:-}" ]; then
-            echo "hit=true" >> "$GITHUB_OUTPUT"
-            ln -s "$AENEAS_PREBAKED_DIR" "$LEAN_DIR/.aeneas"
-            mkdir -p "$LEAN_DIR/.lake"
-            ln -s "$LEAN_PACKAGES_PREBAKED_DIR" "$LEAN_DIR/.lake/packages"
-            { "$LEAN_DIR/.aeneas/charon" version; "$LEAN_DIR/.aeneas/aeneas" -version; } | tee out/versions.txt
-          else
-            echo "hit=false" >> "$GITHUB_OUTPUT"
-          fi
+      # Lean starts one thread per visible core, and a runner container sees
+      # every core of its host under a quota of a few CPUs (#1336).
+      - name: Cap Lean threads to the CPU quota
+        run: >-
+          cargo run --locked --quiet --release --manifest-path tools/xtask/Cargo.toml -p lean-layer1 --
+          threads --github-env "$GITHUB_ENV"
+
+      # A self-hosted runner host keeps Layer 1 (Aeneas, the Lean toolchain and
+      # the Lean packages with Mathlib's build) read-only at
+      # /opt/lean-layer1/<key>, sealed by a host-side writer that builds from
+      # main. The job uses it only when its key and content digest match, and
+      # otherwise takes the actions/cache path below (#1336).
+      - name: Use the runner host's Lean Layer 1
+        id: layer1
+        run: >-
+          cargo run --locked --quiet --release --manifest-path tools/xtask/Cargo.toml -p lean-layer1 --
+          probe --store /opt/lean-layer1 --github-output "$GITHUB_OUTPUT" --github-path "$GITHUB_PATH"
 
       - name: Cache the Aeneas release
-        if: steps.prebaked.outputs.hit != 'true'
+        if: steps.layer1.outputs.hit != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: ~/aeneas-release
           key: aeneas-release-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ runner.arch == 'ARM64' && env.AENEAS_SHA256_ARM64 || env.AENEAS_SHA256 }}-${{ runner.arch == 'ARM64' && env.AENEAS_LEAN_BUILD_SHA256_ARM64 || env.AENEAS_LEAN_BUILD_SHA256 }}
 
       - name: Download and check the Aeneas release
-        if: steps.prebaked.outputs.hit != 'true'
+        if: steps.layer1.outputs.hit != 'true'
         run: |
           set -euo pipefail
           arch=$(uname -m)
@@ -175,9 +183,9 @@ jobs:
           tar xzf "$HOME/aeneas-release/$lean_build_tar" -C .aeneas/backends/lean/.lake/build
 
       - name: Install the Charon toolchain
-        if: steps.prebaked.outputs.hit != 'true'
         run: |
           set -euo pipefail
+          mkdir -p out
           channel=$(sed -n 's/^channel = "\(.*\)"/\1/p' "$LEAN_DIR/.aeneas/rust-toolchain")
           rustup toolchain install "$channel" --profile minimal -c rustc-dev,rust-src,llvm-tools
           { "$LEAN_DIR/.aeneas/charon" version; "$LEAN_DIR/.aeneas/aeneas" -version; } | tee out/versions.txt
@@ -210,7 +218,7 @@ jobs:
         run: echo "::warning::The committed Lean differs from the regenerated Lean; see generated.diff in the artifact."
 
       - name: Install Lean
-        if: steps.prebaked.outputs.hit != 'true'
+        if: steps.layer1.outputs.hit != 'true'
         run: |
           set -euo pipefail
           if ! command -v elan >/dev/null 2>&1; then
@@ -234,9 +242,9 @@ jobs:
           fi
           echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
 
-      # Layer 1 (Mathlib + Aeneas deps): only needed on ubuntu-24.04 fallback.
+      # Layer 1 (Mathlib + Aeneas deps) when the runner host has no verified copy.
       - name: Cache Lean Layer 1 (dependencies)
-        if: steps.prebaked.outputs.hit != 'true'
+        if: steps.layer1.outputs.hit != 'true'
         uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: |
@@ -245,7 +253,7 @@ jobs:
           key: lean-deps-${{ runner.arch }}-${{ env.AENEAS_RELEASE_TAG }}-${{ hashFiles('tools/lean/lean-toolchain', 'tools/lean/lake-manifest.json') }}
 
       - name: Fetch the Mathlib cache
-        if: steps.prebaked.outputs.hit != 'true'
+        if: steps.layer1.outputs.hit != 'true'
         working-directory: ${{ env.LEAN_DIR }}
         run: lake exe cache get
 
@@ -296,6 +304,7 @@ jobs:
     if: ${{ always() && (github.event_name == 'pull_request' || github.event_name == 'merge_group') }}
     permissions:
       pull-requests: read
+    # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

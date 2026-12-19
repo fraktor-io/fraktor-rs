@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // event_stream_unsubscribe_order: the order of the three effects of an
 // explicit unsubscribe on a debug stream (Issue #1399, Pekko v2.0.0

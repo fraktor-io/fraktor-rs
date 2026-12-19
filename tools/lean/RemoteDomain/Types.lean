@@ -206,24 +206,24 @@ structure envelope_header.varint_read.VarintRead where
   value : Std.U64
   next : Std.Usize
 
-/-- [fraktor_remote_kernel_domain::framing::frame_length::FrameLength]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length.rs', lines 23:0-25:1
+/-- [fraktor_remote_kernel_domain::framing::length::FrameLength]
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/length.rs', lines 23:0-25:1
     Visibility: public -/
-structure framing.frame_length.FrameLength where
+structure framing.length.FrameLength where
   value : Std.U32
 
-/-- [fraktor_remote_kernel_domain::framing::frame_length_error::FrameLengthError]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_length_error.rs', lines 21:0-26:1
+/-- [fraktor_remote_kernel_domain::framing::length_error::FrameLengthError]
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/length_error.rs', lines 21:0-26:1
     Visibility: public -/
 @[discriminant isize]
-inductive framing.frame_length_error.FrameLengthError where
-| Negative : framing.frame_length_error.FrameLengthError
-| TooLarge : framing.frame_length_error.FrameLengthError
+inductive framing.length_error.FrameLengthError where
+| Negative : framing.length_error.FrameLengthError
+| TooLarge : framing.length_error.FrameLengthError
 
-/-- [fraktor_remote_kernel_domain::framing::frame_limits::FrameLimits]
-    Source: 'crates/fraktor-remote-kernel-domain/src/framing/frame_limits.rs', lines 23:0-26:1
+/-- [fraktor_remote_kernel_domain::framing::limits::FrameLimits]
+    Source: 'crates/fraktor-remote-kernel-domain/src/framing/limits.rs', lines 23:0-26:1
     Visibility: public -/
-structure framing.frame_limits.FrameLimits where
+structure framing.limits.FrameLimits where
   maximum_frame_size : Std.U32
   maximum_large_frame_size : Std.U32
 
@@ -242,6 +242,14 @@ inductive framing.stream_id.StreamId where
 structure framing.tcp_magic.TcpMagic where
   word : Std.U32
 
+/-- [fraktor_remote_kernel_domain::handshake::kind::HandshakeKind]
+    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/kind.rs', lines 21:0-26:1
+    Visibility: public -/
+@[discriminant isize]
+inductive handshake.kind.HandshakeKind where
+| Request : handshake.kind.HandshakeKind
+| Response : handshake.kind.HandshakeKind
+
 /-- [fraktor_remote_kernel_domain::handshake::callback_action::CallbackAction]
     Source: 'crates/fraktor-remote-kernel-domain/src/handshake/callback_action.rs', lines 21:0-28:1
     Visibility: public -/
@@ -251,25 +259,6 @@ inductive handshake.callback_action.CallbackAction where
 | FirstPull : handshake.callback_action.CallbackAction
 | Continue : handshake.callback_action.CallbackAction
 
-/-- [fraktor_remote_kernel_domain::handshake::handshake_kind::HandshakeKind]
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_kind.rs', lines 21:0-26:1
-    Visibility: public -/
-@[discriminant isize]
-inductive handshake.handshake_kind.HandshakeKind where
-| Request : handshake.handshake_kind.HandshakeKind
-| Response : handshake.handshake_kind.HandshakeKind
-
-/-- [fraktor_remote_kernel_domain::handshake::handshake_phase::HandshakePhase]
-    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/handshake_phase.rs', lines 24:0-35:1
-    Visibility: public -/
-@[discriminant isize]
-inductive handshake.handshake_phase.HandshakePhase where
-| Start : handshake.handshake_phase.HandshakePhase
-| Waiting : handshake.handshake_phase.HandshakePhase
-| Completed : handshake.handshake_phase.HandshakePhase
-| TimedOut : handshake.handshake_phase.HandshakePhase
-| Stopped : handshake.handshake_phase.HandshakePhase
-
 /-- [fraktor_remote_kernel_domain::handshake::input_disposition::InputDisposition]
     Source: 'crates/fraktor-remote-kernel-domain/src/handshake/input_disposition.rs', lines 21:0-26:1
     Visibility: public -/
@@ -277,6 +266,17 @@ inductive handshake.handshake_phase.HandshakePhase where
 inductive handshake.input_disposition.InputDisposition where
 | Deliver : handshake.input_disposition.InputDisposition
 | Retain : handshake.input_disposition.InputDisposition
+
+/-- [fraktor_remote_kernel_domain::handshake::phase::HandshakePhase]
+    Source: 'crates/fraktor-remote-kernel-domain/src/handshake/phase.rs', lines 24:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive handshake.phase.HandshakePhase where
+| Start : handshake.phase.HandshakePhase
+| Waiting : handshake.phase.HandshakePhase
+| Completed : handshake.phase.HandshakePhase
+| TimedOut : handshake.phase.HandshakePhase
+| Stopped : handshake.phase.HandshakePhase
 
 /-- [fraktor_remote_kernel_domain::quarantine::quarantine_stream_state::QuarantineStreamState]
     Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantine_stream_state.rs', lines 22:0-29:1
@@ -286,6 +286,53 @@ inductive quarantine.quarantine_stream_state.QuarantineStreamState where
 | Active : quarantine.quarantine_stream_state.QuarantineStreamState
 | Idle : quarantine.quarantine_stream_state.QuarantineStreamState
 | Removed : quarantine.quarantine_stream_state.QuarantineStreamState
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::node_reachability::NodeReachability]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/node_reachability.rs', lines 22:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.node_reachability.NodeReachability where
+| Reachable : remote_watcher.node_reachability.NodeReachability
+| Unreachable : remote_watcher.node_reachability.NodeReachability
+| Quarantined : remote_watcher.node_reachability.NodeReachability
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::recovery_decision::RecoveryDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/recovery_decision.rs', lines 22:0-29:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.recovery_decision.RecoveryDecision where
+| Recovered : remote_watcher.recovery_decision.RecoveryDecision
+| AlreadyReachable : remote_watcher.recovery_decision.RecoveryDecision
+| BlockedByQuarantine : remote_watcher.recovery_decision.RecoveryDecision
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/reentrancy_decision.rs', lines 23:0-30:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.reentrancy_decision.ReentrancyDecision where
+| ApplyImmediately : remote_watcher.reentrancy_decision.ReentrancyDecision
+| DeferDuringPublication :
+  remote_watcher.reentrancy_decision.ReentrancyDecision
+| RejectStopped : remote_watcher.reentrancy_decision.ReentrancyDecision
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::unreachable_decision::UnreachableDecision]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/unreachable_decision.rs', lines 22:0-35:1
+    Visibility: public -/
+@[discriminant isize]
+inductive remote_watcher.unreachable_decision.UnreachableDecision where
+| IgnoredUnwatched : remote_watcher.unreachable_decision.UnreachableDecision
+| EmitAddressTerminated :
+  Bool →
+  remote_watcher.unreachable_decision.UnreachableDecision
+| AlreadyUnreachable : remote_watcher.unreachable_decision.UnreachableDecision
+| AlreadyQuarantined : remote_watcher.unreachable_decision.UnreachableDecision
+
+/-- [fraktor_remote_kernel_domain::remote_watcher::watched_node_state::WatchedNodeState]
+    Source: 'crates/fraktor-remote-kernel-domain/src/remote_watcher/watched_node_state.rs', lines 33:0-36:1
+    Visibility: public -/
+structure remote_watcher.watched_node_state.WatchedNodeState where
+  watched_count : Std.U32
+  reachability : remote_watcher.node_reachability.NodeReachability
 
 /-- [fraktor_remote_kernel_domain::restart_window::RestartWindow]
     Source: 'crates/fraktor-remote-kernel-domain/src/restart_window.rs', lines 29:0-34:1

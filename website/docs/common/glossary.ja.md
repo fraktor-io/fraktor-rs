@@ -22,7 +22,7 @@
 
 ## Artery / Remote（リモート）
 
-ネットワーク越しにアクター間メッセージを送るための Pekko v2.0.0 のリモーティングプロトコルです。`fraktor-rs` では `fraktor-remote-port`、`fraktor-remote-kernel-domain`、`fraktor-remote-kernel` が、フレーミング、ハンドシェイク、隔離（quarantine）、障害検知といった状態機械を `no_std` の sans-IO コアとして実装します。
+Artery は Pekko のリモート通信プロトコルです。`fraktor-remote-kernel` はソケットを開かずにフレーミングやハンドシェイクを処理します。`fraktor-remote` は標準ライブラリまたは Tokio を通して TCP、時計、タイマーを提供します。
 
 ## Backpressure（バックプレッシャー）
 
@@ -51,6 +51,10 @@
 ## Materializer（マテリアライザー）
 
 `Source`・`Flow`・`Sink` から成る宣言的なストリーム設計図（`Graph`）を、アクター上で実際に動くストリーム実行へ実体化し、マテリアライズされた値を返すランタイムエンジンです。
+
+## Persistence plugin（永続化プラグイン）
+
+`fraktor-persistence-port` が定める保存処理の実装です。たとえば、ジャーナルはイベントを、スナップショットストアはある時点の状態を保存します。
 
 ## Port / Adaptor（ポート / アダプター）
 
