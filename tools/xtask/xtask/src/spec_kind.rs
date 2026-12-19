@@ -43,14 +43,25 @@ struct Target {
   kind: Vec<String>,
 }
 
+/// What a positive replay compares, by its `mode`.
+enum Compared {
+  /// `quint-connect`: the fields of its `type State`.
+  State,
+  /// `fixture`: the keys of the trace states in this file, if it names one.
+  Fixture(Option<String>),
+  /// Any other mode, which the pair reader does not read.
+  Unknown(String),
+}
+
 struct Replay {
-  id:     String,
-  source: String,
-  host:   Host,
+  id:       String,
+  source:   String,
+  compared: Compared,
+  host:     Host,
   /// Why the replay is in-crate, the rest of `replay <id> ...`; empty when it is external.
-  inside: String,
+  inside:   String,
   /// Every package the replay names, with its class.
-  named:  BTreeMap<String, Package>,
+  named:    BTreeMap<String, Package>,
 }
 
 /// The library crates under `crates/` with their repository-relative directories, and the
@@ -318,7 +329,13 @@ fn replays(root: &Path, workspace: &Workspace) -> Result<BTreeMap<String, Vec<Re
       .collect();
     let why = reader.inside(source, &reach, &named)?;
     let host = if why.is_some() { Host::InCrate } else { Host::External };
-    let replay = Replay { id: id.to_owned(), source: source.to_owned(), host, inside: why.unwrap_or_default(), named };
+    let compared = match entry["mode"].as_str() {
+      | Some("quint-connect") => Compared::State,
+      | Some("fixture") => Compared::Fixture(entry["fixture"].as_str().map(str::to_owned)),
+      | other => Compared::Unknown(other.unwrap_or("none").to_owned()),
+    };
+    let replay =
+      Replay { id: id.to_owned(), source: source.to_owned(), compared, host, inside: why.unwrap_or_default(), named };
     by_spec.entry(field(&entry, "spec", &file)?.to_owned()).or_default().push(replay);
   }
   Ok(by_spec)
@@ -357,7 +374,7 @@ fn replay_findings(declared: Declared, replays: &[Replay]) -> Vec<(Verdict, Stri
 }
 
 /// The invariant each `quint-verify/*.json` registers, by spec.
-fn invariants(root: &Path) -> Result<BTreeMap<String, String>, String> {
+fn invariants(root: &Path) -> Result<BTreeMap<String, Vec<(String, String)>>, String> {
   let Ok(directory) = fs::read_dir(root.join("quint-verify")) else { return Ok(BTreeMap::new()) };
   let mut found = BTreeMap::new();
   for file in directory.flatten() {
@@ -368,8 +385,10 @@ fn invariants(root: &Path) -> Result<BTreeMap<String, String>, String> {
     let file = format!("quint-verify/{name}");
     let text = fs::read_to_string(root.join(&file)).map_err(|err| input(&file, err))?;
     let entry: Value = serde_json::from_str(&text).map_err(|err| input(&file, err))?;
-    if let (Some(spec), Some(invariant)) = (entry["spec"].as_str(), entry["invariant"].as_str()) {
-      found.insert(spec.to_owned(), invariant.to_owned());
+    if let (Some(spec), Some(main), Some(invariant)) =
+      (entry["spec"].as_str(), entry["main"].as_str(), entry["invariant"].as_str())
+    {
+      found.entry(spec.to_owned()).or_insert_with(Vec::new).push((main.to_owned(), invariant.to_owned()));
     }
   }
   Ok(found)
@@ -386,17 +405,41 @@ struct Observed {
 fn observed(
   root: &Path,
   path: &str,
-  invariants: &BTreeMap<String, String>,
+  invariants: &BTreeMap<String, Vec<(String, String)>>,
   replays: &[Replay],
 ) -> Result<Observed, String> {
   let text = fs::read_to_string(root.join(path)).map_err(|err| input(path, err))?;
-  let module = pair::module(path, &text).map_err(|err| input("pair spec", err))?;
-  let name = invariants.get(path).ok_or_else(|| input(path, "no `quint-verify/*.json` registers its invariant"))?;
+  let (main, name) = match invariants.get(path).map(Vec::as_slice) {
+    | Some([registration]) => registration,
+    | Some([]) | None => return Err(input(path, "no `quint-verify/*.json` registers its main and invariant")),
+    | Some(_) => return Err(input(path, "more than one `quint-verify/*.json` registers it")),
+  };
+  let module = pair::module(path, &text, main).map_err(|err| input("pair spec", err))?;
   let invariant = module.reads(path, name).map_err(|err| input("pair spec", err))?;
   let mut compared: Option<BTreeSet<String>> = None;
   for replay in replays {
-    let text = fs::read_to_string(root.join(&replay.source)).map_err(|err| input(&replay.source, err))?;
-    let fields = pair::compared(&replay.source, &text).map_err(|err| input("pair replay", err))?;
+    let fields = match &replay.compared {
+      | Compared::State => {
+        let text = fs::read_to_string(root.join(&replay.source)).map_err(|err| input(&replay.source, err))?;
+        pair::compared(&replay.source, &text).map_err(|err| input("pair replay", err))?
+      },
+      | Compared::Fixture(Some(fixture)) => {
+        let text = fs::read_to_string(root.join(fixture)).map_err(|err| input(fixture, err))?;
+        pair::fixture_fields(fixture, &text, &module.vars).map_err(|err| input("pair replay", err))?
+      },
+      | Compared::Fixture(None) => {
+        return Err(input(
+          format!("mbt-replays/{}.json", replay.id),
+          "a fixture replay of a pair spec names no `fixture`",
+        ))
+      },
+      | Compared::Unknown(mode) => {
+        return Err(input(
+          format!("mbt-replays/{}.json", replay.id),
+          format!("mode `{mode}`, which the pair reader does not read"),
+        ))
+      },
+    };
     compared.get_or_insert_with(BTreeSet::new).extend(fields);
   }
   Ok(Observed { state: module.vars, invariant, compared })
