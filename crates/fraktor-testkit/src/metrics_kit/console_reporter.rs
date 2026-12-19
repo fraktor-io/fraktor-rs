@@ -240,58 +240,84 @@ impl ConsoleReporter {
     snapshot: &mut ReportSnapshot<'_>,
     output: &mut dyn Write,
   ) -> Result<(), InternalReportError> {
-    if !snapshot.unified_gauges.is_empty() {
-      let banner_title = gauge_banner_title(&snapshot.unified_gauges[0].1);
-      write_banner(output, banner_title).map_err(InternalReportError::Output)?;
-      for (key, entry) in &mut snapshot.unified_gauges {
-        write!(output, "  {key}{NL}").map_err(InternalReportError::Output)?;
-        match entry {
-          | GaugeSnapshot::Averaging(value) => {
-            write!(output, "             value = {}{NL}", format_java_double(*value))
-              .map_err(InternalReportError::Output)?;
-          },
-          | GaugeSnapshot::FileDescriptor { result, .. } => {
-            if let Some(read_result) = result.take() {
-              let value = read_result.map_err(InternalReportError::GaugeRead)?;
-              write!(output, "             value = {}{NL}", format_fd_value(value))
-                .map_err(InternalReportError::Output)?;
-            }
-          },
-        }
-      }
-      output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)?;
-    }
-
-    if !snapshot.timers.is_empty() {
-      write_banner(output, "KnownOpsInTimespanTimer").map_err(InternalReportError::Output)?;
-      for (key, timer_snapshot) in &snapshot.timers {
-        write_timer_snapshot(output, key, *timer_snapshot)?;
-      }
-      output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)?;
-    }
-
-    if !snapshot.histograms.is_empty() {
-      write_banner(output, "HdrHistogram").map_err(InternalReportError::Output)?;
-      for (key, hist_snapshot, unit) in &snapshot.histograms {
-        write_histogram(output, key, hist_snapshot, unit, self.verbose).map_err(InternalReportError::Output)?;
-      }
-      output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)?;
-    }
-
-    if !snapshot.averaging_gauges.is_empty() {
-      write_banner(output, "AveragingGauge").map_err(InternalReportError::Output)?;
-      for (key, value) in &snapshot.averaging_gauges {
-        write!(output, "  {key}{NL}").map_err(InternalReportError::Output)?;
-        write!(output, "                avg = {}{NL}", format_half_up_2dp(*value))
-          .map_err(InternalReportError::Output)?;
-      }
-      output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)?;
-    }
+    write_unified_gauges_section(output, &mut snapshot.unified_gauges)?;
+    write_timers_section(output, &snapshot.timers)?;
+    write_histograms_section(output, &snapshot.histograms, self.verbose)?;
+    write_averaging_gauges_section(output, &snapshot.averaging_gauges)?;
 
     output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)?;
     output.flush().map_err(InternalReportError::Output)?;
     Ok(())
   }
+}
+
+fn write_unified_gauges_section(
+  output: &mut dyn Write,
+  entries: &mut [(&str, GaugeSnapshot)],
+) -> Result<(), InternalReportError> {
+  if entries.is_empty() {
+    return Ok(());
+  }
+  let banner_title = gauge_banner_title(&entries[0].1);
+  write_banner(output, banner_title).map_err(InternalReportError::Output)?;
+  for (key, entry) in entries {
+    write!(output, "  {key}{NL}").map_err(InternalReportError::Output)?;
+    write_gauge_entry(output, entry)?;
+  }
+  output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)
+}
+
+fn write_gauge_entry(output: &mut dyn Write, entry: &mut GaugeSnapshot) -> Result<(), InternalReportError> {
+  match entry {
+    | GaugeSnapshot::Averaging(value) => {
+      write!(output, "             value = {}{NL}", format_java_double(*value)).map_err(InternalReportError::Output)
+    },
+    | GaugeSnapshot::FileDescriptor { result, .. } => {
+      if let Some(read_result) = result.take() {
+        let value = read_result.map_err(InternalReportError::GaugeRead)?;
+        write!(output, "             value = {}{NL}", format_fd_value(value)).map_err(InternalReportError::Output)?;
+      }
+      Ok(())
+    },
+  }
+}
+
+fn write_timers_section(output: &mut dyn Write, timers: &[(&str, TimerSnapshot)]) -> Result<(), InternalReportError> {
+  if timers.is_empty() {
+    return Ok(());
+  }
+  write_banner(output, "KnownOpsInTimespanTimer").map_err(InternalReportError::Output)?;
+  for (key, timer_snapshot) in timers {
+    write_timer_snapshot(output, key, *timer_snapshot)?;
+  }
+  output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)
+}
+
+fn write_histograms_section(
+  output: &mut dyn Write,
+  histograms: &[(&str, HistogramSnapshot, &str)],
+  verbose: bool,
+) -> Result<(), InternalReportError> {
+  if histograms.is_empty() {
+    return Ok(());
+  }
+  write_banner(output, "HdrHistogram").map_err(InternalReportError::Output)?;
+  for (key, hist_snapshot, unit) in histograms {
+    write_histogram(output, key, hist_snapshot, unit, verbose).map_err(InternalReportError::Output)?;
+  }
+  output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)
+}
+
+fn write_averaging_gauges_section(output: &mut dyn Write, gauges: &[(&str, f64)]) -> Result<(), InternalReportError> {
+  if gauges.is_empty() {
+    return Ok(());
+  }
+  write_banner(output, "AveragingGauge").map_err(InternalReportError::Output)?;
+  for (key, value) in gauges {
+    write!(output, "  {key}{NL}").map_err(InternalReportError::Output)?;
+    write!(output, "                avg = {}{NL}", format_half_up_2dp(*value)).map_err(InternalReportError::Output)?;
+  }
+  output.write_all(NL.as_bytes()).map_err(InternalReportError::Output)
 }
 
 fn cmp_utf16(a: &str, b: &str) -> Ordering {
