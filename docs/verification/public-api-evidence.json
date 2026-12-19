@@ -1,4 +1,25 @@
 {
+  "typed-default-mailbox": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers"
+    ],
+    "mbt": ["typed-default-mailbox"],
+    "quint": ["crates/fraktor-actor-typed/specs/typed_default_mailbox.qnt#invariant"],
+    "scope": "Map pekko.actor.typed.default-mailbox to SingleConsumerOnlyUnboundedMailbox while preserving explicit selection, config overrides, and classic default on balancing dispatchers (#139)."
+  },
+  "single-consumer-mailbox": {
+    "lean": [
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_capacity_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_unbounded_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
+      "tools/lean/DispatcherResolution/Proofs.lean#single_consumer_unbounded_markers",
+      "tools/lean/DispatcherResolution/Proofs.lean#non_blocking_bounded_markers"
+    ],
+    "mbt": ["single-consumer-mailbox"],
+    "quint": ["crates/fraktor-actor/specs/single_consumer_mailbox.qnt#invariant"],
+    "scope": "Select both single-consumer mailbox classes, check the MultipleConsumer marker, and observe FIFO delivery, overflow and peer termination on an ActorSystem (#60)."
+  },
   "actor-address": {
     "lean": [
       "tools/lean/Address/Proofs.lean#with_optional_host_port_preserves_fields",
@@ -172,9 +193,26 @@
     ],
     "scope": "子の停止・失敗からの遅延つき再起動、再起動回数の上限、自動リセットと手動リセット、停止中の返信とハンドラ転送、監督戦略の差し替え（stopping・resume・既定停止戦略）、最終停止メッセージでの終了、問い合わせコマンド生成関数、乱数種つきバックオフ遅延、ActorContext::parent による子から親への転送を、BackoffOpts で組んだ監督者の再生と負の対照で照合する。"
   },
+  "behavior-test-kit-effect-equality": {
+    "pbt": [
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#scheduled_is_equal_exactly_when_delay_target_and_message_are_equal",
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#watched_with_is_equal_exactly_when_target_and_message_are_equal",
+      "crates/fraktor-testkit-typed/tests/behavior_test_kit_effect_equality_property_test.rs#ask_initiated_is_equal_exactly_when_target_timeout_and_response_type_are_equal"
+    ],
+    "scope": "On random pairs drawn from small domains, Scheduled, WatchedWithErased, and AskInitiated built with expected compare equal exactly when the fields of Pekko's first parameter list are equal (delay, target, and message; target and message; target, response timeout, and response type), and their getters return the values they were built with."
+  },
   "behavior-test-kit-effects-pending": {
     "exclude": "pending-issue:#1301",
     "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
+  },
+  "behavior-test-kit-recorded-effects": {
+    "mbt": [
+      "behavior-test-kit-effects"
+    ],
+    "quint": [
+      "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt#invariant"
+    ],
+    "scope": "A real BehaviorTestKit replays the Quint runs of behavior_test_kit_effects.qnt: each command the behavior handles records, through StubbedActorContext, the Effect variant Pekko EffectfulActorContext records (Spawned with its child name, SpawnedAnonymous, Stopped, Watched, Unwatched, Scheduled, TimerScheduled with its key and overriding flag, TimerCancelled only for an active key, and one TimerCancelled per active key on cancel-all), checked step by step with negative controls."
   },
   "bounded-control-aware-queue": {
     "mbt": [
@@ -188,9 +226,11 @@
     ],
     "scope": "The bounded priority mailbox queues that new and new_stable build: priority order, FIFO order within one priority for new_stable, and the capacity bound."
   },
-  "bounded-queue-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "BoundedQueue holds at most its capacity in first-in, first-out order. The mailbox-selection and routed-startup MBT replays build it through BoundedQueue::new, but the evidence checker misses how they read their traces (a fixture loaded outside the test body, and the TestRunner and run_test shape). #1247 extends the checker so those replays count."
+  "bounded-queue": {
+    "mbt": [
+      "mailbox-selection"
+    ],
+    "scope": "Mailbox selection builds a BoundedQueue through new and checks FIFO delivery and the first message sent to dead letters when the queue fills."
   },
   "calling-thread-lock": {
     "lean": [
@@ -301,6 +341,28 @@
     ],
     "scope": "All eight-operation drop and upgrade sequences preserve shared failure counts and expire after the final owner drops."
   },
+  "classic-actor-selection-ask": {
+    "mbt": [
+      "actor-selection-ask"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/actor_selection_ask.qnt#invariant"
+    ],
+    "scope": "The actor-selection-ask replay checks timed and untimed asks, Identify replies, and missing targets through ActorSelection::resolve_one, ResolveOneFuture and ResolveOneError::not_found."
+  },
+  "classic-actor-selection-delivery": {
+    "mbt": [
+      "selection-anchor"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/selection_anchor.qnt#invariant"
+    ],
+    "scope": "ActorSelection::from_path, tell, and path walk the selection from its anchor and deliver to the actors it names. The selection-anchor MBT replay runs selection_anchor.qnt against a real actor system."
+  },
+  "classic-actor-selection-pending": {
+    "exclude": "pending-issue:#1303",
+    "reason": "No Quint, MBT, PBT, or Lean evidence calls ActorSelection::forward, from_elements, or to_serialization_format; only example tests do. #1303 adds the replaying evidence."
+  },
   "classic-actor-timers": {
     "mbt": [
       "actor-timers",
@@ -330,9 +392,11 @@
     ],
     "scope": "Fsm::new, start_with, when, and initialize build a classic FSM inside its Props factory: initialize fixes the initial state and data, arms the state timeout, and runs the initial transition handlers. The fsm-construction MBT replay runs fsm_construction.qnt against a real Fsm."
   },
-  "classic-fsm-logging-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "The fsm-logging replay drives enable_logging_fsm, with_log_depth, with_state_display, with_data_display, and FsmLogReader::get_log against fsm_logging.qnt, but its positive test reads the spec through named_mbt_config, which the public API evidence check does not yet accept as a Quint trace reader. #1247 tracks that gap; these rows point at fsm-logging once it is closed."
+  "classic-fsm-logging": {
+    "mbt": [
+      "fsm-logging"
+    ],
+    "scope": "The replay configures an Fsm with enable_logging_fsm, with_log_depth, with_state_display and with_data_display, then reads the recorded FsmLogEntry values through FsmLogReader::get_log."
   },
   "classic-fsm-termination": {
     "mbt": [
@@ -607,7 +671,7 @@
   },
   "erased-actor-context-pending": {
     "exclude": "pending-issue:#1242",
-    "reason": "No MBT replay reaches these ErasedActorContext methods on its real path: child, current_behavior_erased, has_heterogeneous_boundary, keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, lend_classic, nesting_depth, take_behavior_on_failure_erased, and take_nested_behavior_on_failure_erased. #1242 adds replays with negative controls and moves these rows to evidence."
+    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, take_behavior_on_failure_erased, and take_nested_behavior_on_failure_erased. #1242 adds replays with negative controls and moves these rows to evidence."
   },
   "erased-actor-context-replayed": {
     "mbt": [
@@ -623,6 +687,18 @@
       "typed-watch-lifecycle"
     ],
     "scope": "Each ErasedActorContext method is reached on the real replay path of one of these MBT runs: actor-context-adapter-ask reaches ask_erased, message_adapter_erased, and spawn_message_adapter_erased; actor-context-timers reaches schedule_once_erased and timer_scheduler_erased; actor-context-log-real-system reaches log and set_logger_name; typed-watch-lifecycle reaches watch_ref, unwatch_ref, and watch_ref_with; actor-context-adapter-real-system reaches stop_child; typed-context-delegate-resolver reaches on_unhandled; typed-classic-adapter reaches classic_actor_of and self_ref; typed-pool-router reaches children; stash-unstash-failure reaches forget_behavior_on_failure; actor-timers-real-system restarts an actor and reaches cancel_all_timers, now_monotonic, and restart_stash_capacity."
+  },
+  "erased-context-access": {
+    "mbt": [
+      "erased-context-access"
+    ],
+    "scope": "ErasedActorContext::child resolves a named child after spawn and rejects an unknown name. has_heterogeneous_boundary stays true inside a same-type monitor nested under a message transformation. lend_classic invokes the callback once with the same actor and child visibility in the runtime and declines the loan in BehaviorTestKit."
+  },
+  "erased-context-stack": {
+    "mbt": [
+      "erased-context-stack"
+    ],
+    "scope": "ErasedActorContext::nesting_depth starts at zero, increases through two heterogeneous interceptors and returns to zero. ErasedActorContext::current_behavior_erased reports the starting Behavior<u8> during live child setup and exposes Behavior<u8>, Behavior<u16> and Behavior<u32> at the corresponding depths during live message delivery. A separate check confirms that the test-kit starting child has no current behavior."
   },
   "event-sink-replacement": {
     "mbt": [
@@ -928,9 +1004,28 @@
     ],
     "scope": "別の終了メッセージで登録したとき、失敗文に利用者が指定する表現を出す。"
   },
-  "logging-filter-stdout-marker-pending": {
-    "exclude": "pending-issue:#1160",
-    "reason": "No evidence profile maps to the level and marker decisions of LoggingFilter, the factory of LoggingFilterSetup, the standard-output line format of StdOutLogger, or the marked events LogMarkerAdapter publishes. #1160 maps the existing stdout-logger and tracing-logger-marker replays where they drive these operations and adds PBT or MBT evidence for the rest."
+  "log-marker-adapter-info": {
+    "mbt": [
+      "logging-filter-marker",
+      "tracing-logger-marker"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/logging_filter_marker.qnt#invariant",
+      "crates/fraktor-actor/specs/tracing_logger_marker.qnt#invariant"
+    ],
+    "scope": "LogMarkerAdapter::info publishes an Info event with the marker attached exactly when the default filter enables Info, and the tracing logger turns the marker's name and properties into fields. The logging-filter-marker MBT drives it at several stream levels; the tracing-logger-marker MBT drives it on the enabled path through TracingLogger."
+  },
+  "logging-filter-marker": {
+    "mbt": [
+      "logging-filter-marker"
+    ],
+    "pbt": [
+      "crates/fraktor-actor/tests/logging_filter_property_test.rs#logging_filter_enables_a_level_exactly_when_pekko_does"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/logging_filter_marker.qnt#invariant"
+    ],
+    "scope": "The LoggingFilter level decisions, with and without a marker, of the DefaultLoggingFilter that a LoggingFilterSetup builds once with the system's event stream and that the system then asks: a level is enabled exactly when it is at most the stream's level, whatever the log class, source, and marker, and Off enables none. LogMarkerAdapter::info_with_args and LogMarkerAdapter::error publish one event with the marker attached exactly when the default filter enables the level. The logging-filter-marker MBT replays logging_filter_marker.qnt on a real actor system, and its negative control rejects an off-by-one level, an ignored setup, an unfiltered info, and an error without its marker. A fixed-seed PBT draws stream levels, log classes, sources, and markers and compares all eight methods of the system's filter and of a DefaultLoggingFilter with Pekko's DefaultLoggingFilter."
   },
   "message-adaption-failure": {
     "mbt": [
@@ -964,9 +1059,11 @@
     ],
     "scope": "The MessageQueue contract a mailbox drives: classify and enqueue_classified on offer, enqueue, dequeue, number_of_messages and has_messages while the mailbox schedules and runs, wait_for_room for a sender on a full bounded queue, and drain and wake_waiting_senders on close."
   },
-  "message-queue-enqueue-first-pending": {
-    "exclude": "pending-issue:#1247",
-    "reason": "MessageQueue::enqueue_first puts envelopes back ahead of the queue for Mailbox::send_first. The receive-timeout-schedule MBT replay drives it, but the evidence checker misses that replay's TestRunner and run_test shape. #1247 extends the checker so it counts."
+  "message-queue-enqueue-first": {
+    "mbt": [
+      "receive-timeout-schedule"
+    ],
+    "scope": "Mailbox::send_first calls MessageQueue::enqueue_first to place envelopes ahead of queued messages during the receive timeout replay."
   },
   "message-shared-payload": {
     "mbt": [
@@ -978,6 +1075,20 @@
       "crates/fraktor-stream-kernel/specs/actor_ref_backpressure_source.qnt#handleSharedOutOfType"
     ],
     "scope": "通常・背圧付きの actorRef Source が共有された型外の値を要求に従って配送し、型を指定せず元の値を借りて読める。"
+  },
+  "metrics-kit-file-descriptor": {
+    "mbt": [
+      "metrics-kit-file-descriptor",
+      "descriptor-reads"
+    ],
+    "pbt": [
+      "crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs#readings_preserve_counts_and_divide_only_after_both_reads_succeed"
+    ],
+    "quint": [
+      "crates/fraktor-testkit/specs/file_descriptor.qnt#invariant",
+      "crates/fraktor-testkit/specs/descriptor_reads.qnt#invariant"
+    ],
+    "scope": "An external replay calls FileDescriptorMetricSet::new, gauges and FileDescriptorGauge::value to observe ordered names and OS result variants. Internal reader tests separately check exact counts, first errors, zero limits and finite ratios."
   },
   "named-execution-context": {
     "lean": [
@@ -1002,6 +1113,12 @@
     "exclude": "pure-dto-accessor",
     "reason": "DSL の関連関数をまとめる単位構造体。関数が組み立てるステージは各操作の台帳行で扱う。"
   },
+  "nested-failure": {
+    "mbt": [
+      "nested-failure"
+    ],
+    "scope": "ErasedActorContext::take_nested_behavior_on_failure_erased on a live typed actor matches depth and runtime type. A miss preserves both layers and the outer behavior. A hit returns the matching layer once and clears all three slots."
+  },
   "optimal-resizer-action": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#select_action_prioritizes_downsize",
@@ -1014,6 +1131,10 @@
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#clamp_size_within_bounds"
     ],
     "scope": "サイズ変更後の提案値を設定上の下限と上限の範囲に収める。"
+  },
+  "optimal-resizer-default-exploration": {
+    "exclude": "pending-issue:#1728",
+    "reason": "The optimal-resizer-stop-exploring replay checks the ten constructor defaults and replays only resizes whose outcome needs no random draw: the initial resize, the action interval boundary, an optimize clamped at the upper bound, and a downsize, with exploration stopped whenever the performance log is non-empty. The default explore branch at explorationProbability 0.4 is not verified, because resize draws its rolls from the host's random source and the resizer has no way to inject one."
   },
   "optimal-resizer-downsize": {
     "lean": [
@@ -1061,6 +1182,13 @@
     ],
     "scope": "連続して全 routee が利用中で、正の処理件数を測れた観測だけを性能ログの候補にする。"
   },
+  "optimal-resizer-stop-exploring": {
+    "mbt": [
+      "optimal-resizer-stop-exploring"
+    ],
+    "scope": "set_stop_exploring under a manual clock and a seeded performance log in a real pool. With explorationProbability 1 and chanceOfScalingDownWhenFull 1, resizes optimize while the flag is set, explore one routee down once it is cleared, and optimize again when it is set again. The probabilistic explore branch is not replayed: a probability strictly between 0 and 1 draws from the host's random source (#1728)."
+  },
+
   "optimal-resizer-streak": {
     "lean": [
       "tools/lean/OptimalSizeExploringResizer/Proofs.lean#next_underutilization_streak_clears_when_full",
@@ -1069,9 +1197,11 @@
     ],
     "scope": "routee が十分に使われたときに連続区間を消し、区間が続く間は開始時刻と最大利用数を保つ。"
   },
-  "optimal-resizer-test-inputs": {
-    "exclude": "pending-issue:#2306",
-    "reason": "公開コンストラクタの設定検査と、時計・計測ログ・記録・探索停止フラグの注入経路には、ルータの状態遷移とは別に境界値の検証が要る。"
+  "optimal-resizer-replay": {
+    "mbt": [
+      "optimal-size-exploring-resizer"
+    ],
+    "scope": "The configured resizer uses a manual clock and seeded performance samples for optimization and restores its previous record when the initial resize fails."
   },
   "optimal-resizer-time": {
     "lean": [
@@ -1091,8 +1221,13 @@
     "scope": "Issue consecutive delivery ids under the unconfirmed cap and count only the first confirm of an issued id, in the persistence domain value object and Lean 4."
   },
   "persistence-durable-state-port": {
-    "exclude": "pending-issue:#943",
-    "reason": "Sans-IO durable state store plugin SPI contract; optimistic revision CAS and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#943) and Plugin TCK (#944)."
+    "mbt": [
+      "persistence-state-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_state_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry calls preserve state records, tags, revision conflicts, checked and unchecked deletion and tombstone revisions through the kernel driver. A controlled store supplies the revision policy."
   },
   "persistence-durable-state-revision": {
     "lean": [
@@ -1118,8 +1253,13 @@
     "scope": "Move the effector through recovery, ready, persisting and stopping phases and gate commands into handle, stash, overflow or discard, in the persistence domain value object and Lean 4."
   },
   "persistence-journal-port": {
-    "exclude": "pending-issue:#942",
-    "reason": "Sans-IO journal plugin SPI contract; atomic write, replay, deletion, and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#942) and Plugin TCK (#944)."
+    "mbt": [
+      "persistence-journal-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_journal_port.qnt#invariant"
+    ],
+    "scope": "Journal calls through concrete futures and plugin lookup preserve batch decisions, store errors, raw pages and partial failures. Deletion and highest-sequence requests check argument and result forwarding. Storage and recovery policy remain outside this interface test."
   },
   "persistence-mode": {
     "lean": [
@@ -1135,7 +1275,7 @@
   },
   "persistence-plugin-registry": {
     "exclude": "pending-issue:#942",
-    "reason": "Type-safe plugin_id normalization/registry and non-blocking PortCompletion SPI contract; end-to-end plugin resolution and callback dispatch are verified in fraktor-persistence-kernel (#942)."
+    "reason": "Plugin identifier validation and default ID selection await kernel integration (#942). Each storage lookup has separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -1145,9 +1285,23 @@
     ],
     "scope": "Journal write batches accept only records of their own persistence id and report the min and max sequence numbers; snapshot selections match exactly their inclusive sequence-number and timestamp bounds."
   },
+  "persistence-port-future": {
+    "mbt": [
+      "persistence-port-future"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-kernel/specs/persistence_port_future.qnt#invariant"
+    ],
+    "scope": "Drive concrete futures through pending polls, repeated or late wakes, shutdown, timeout and a single terminal result on a synchronous worker."
+  },
   "persistence-read-journal-port": {
-    "exclude": "pending-issue:#951",
-    "reason": "Sans-IO read journal cursor and offset query SPI contract; stream Source integration and 1:1 Quint MBT are verified in fraktor-persistence-query (#951)."
+    "mbt": [
+      "persistence-read-journal-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_read_journal_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry reads preserve bounded ranges, exclusive tag and change offsets, sorted ID pages, invalid offsets and cancellation through the kernel driver. The test plugin supplies the rows. Stream behavior is separate."
   },
   "persistence-recovery": {
     "lean": [
@@ -1179,8 +1333,13 @@
     "scope": "Advance journal sequence numbers by exactly one with no successor at u64::MAX in the persistence domain value object and Lean 4."
   },
   "persistence-snapshot-port": {
-    "exclude": "pending-issue:#942",
-    "reason": "Sans-IO snapshot store plugin SPI contract; snapshot selection, lifecycle, and 1:1 Quint MBT are verified in fraktor-persistence-kernel (#942) and Plugin TCK (#944)."
+    "mbt": [
+      "persistence-snapshot-port"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-port/specs/persistence_snapshot_port.qnt#invariant"
+    ],
+    "scope": "Typed and registry calls preserve selection, absence, load failures, saved records and both deletion forms. A controlled store exercises immediate and pending operations through the kernel driver. Actor recovery and backend durability are outside this test."
   },
   "persistence-snapshot-selection": {
     "lean": [
@@ -1648,9 +1807,18 @@
     ],
     "scope": "転送の設定からレーンごとのハンドシェイクの設定を作る。生存確認の間隔は制御レーンだけに max(quarantine-idle-outbound-after / 10, handshake-retry-interval) を渡し、通常と large のレーンには渡さない。"
   },
-  "remote-inbound-deserialization-pending": {
-    "exclude": "pending-issue:#179",
-    "reason": "段 1B は受信した封筒を呼び出し側へ渡す。製品経路での利用者メッセージの逆シリアル化は、受信の実システム接続で照合する。"
+  "remote-inbound-deserialization": {
+    "mbt": [
+      "remote-inbound-deserialization"
+    ],
+    "pbt": [
+      "crates/fraktor-remote-kernel/tests/artery_minimal_connection_test.rs#two_systems_complete_the_handshake_over_bytes"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_inbound_deserialization.qnt#singleDelivery",
+      "crates/fraktor-remote-kernel/specs/remote_inbound_deserialization.qnt#rejectsUndecodable"
+    ],
+    "scope": "Resolve admitted user frames with literal or compressed manifests. Pass the serializer ID, resolved manifest and payload to the port. Deliver each decoded message once and continue after an unknown manifest or rejected payload."
   },
   "remote-outbound-size-limit": {
     "lean": [
@@ -1973,6 +2141,13 @@
     ],
     "scope": "CondvarSignal keeps a notify raised until a wait takes it, so a notify before the wait is not lost, and a wait lowers it. The std-boundary MBT replays post, poll, close, and wake steps against the real ChannelBoundary and the CondvarSignal it hands out."
   },
+  "std-out-logger-format": {
+    "pbt": [
+      "crates/fraktor-actor/tests/std_out_logger_property_test.rs#std_out_logger_prints_the_line_of_pekko_for_random_events",
+      "crates/fraktor-actor/tests/std_out_logger_property_test.rs#std_out_logger_level_methods_print_their_own_tag_and_timestamp_follows_the_zone"
+    ],
+    "scope": "StdOutLogger::print routes each level to error, warning, info, or debug, prints nothing for Off, and hands println the line of Pekko's StdOutLogger format strings: the level tag, the optional marker, the timestamp in MM/dd/yyyy HH:mm:ss.SSS of the system's zone (StdOutLogger::timestamp, empty without a time), the thread, the source, the MDC, the message or null, and for an error a cause in the NoStackTrace form that docs/pekko-differences/304-stdout-logger-cause.yaml records. Random real kernel events and random events with every field drawn are compared with an oracle written from the Pekko format strings, and the negative control rejects a logger without the timestamp and one that prints a warning as an info."
+  },
   "std-scaled-dispatcher-factories": {
     "pbt": [
       "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
@@ -2209,9 +2384,33 @@
     ],
     "scope": "ゼロ容量の拒否と固定長バッファを選ぶ条件を証明する。"
   },
+  "stream-io-inflate": {
+    "mbt": [
+      "stream-io-inflate"
+    ],
+    "scope": "The gzip decoder reads header bytes, skips the fixed header tail and consumed input, retains remaining data and reads little-endian trailer words. The replay compares completion and failure for valid, corrupt and truncated input."
+  },
+  "stream-byte-reader-le": {
+    "mbt": [
+      "stream-byte-reader-le"
+    ],
+    "scope": "Read a byte, an unsigned little-endian short and a signed little-endian integer at every input split. Compare the value or NeedMoreData, cursor and unread bytes after each read."
+  },
+  "stream-io-byte-cursor": {
+    "mbt": [
+      "stream-io-byte-cursor"
+    ],
+    "scope": "ByteReader starts at offset zero. The cursor replay checks the consumed prefix, unread bytes and offset after each skip, including a short skip followed by a retry."
+  },
+  "stream-byte-reader-integers": {
+    "mbt": [
+      "stream-byte-reader-integers"
+    ],
+    "scope": "ByteReader decodes big-endian shorts and ints and both long byte orders across split inputs. Short reads leave the cursor and unread bytes unchanged."
+  },
   "stream-byte-reader": {
-    "exclude": "pending-issue:#1900",
-    "reason": "部分入力時のカーソル移動、バイト順、バイト列の切り出しは Reader 固有の契約。既存の例示テストに加えて入力長と断片化の組み合わせを照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The inflate fixtures omit optional gzip fields. Cursor queries, slicing, zero-terminated strings and the remaining integer widths and byte orders need direct replay coverage."
   },
   "stream-compression-codec-adaptor": {
     "pbt": [
@@ -2357,6 +2556,15 @@
     ],
     "scope": "zstd の level・windowLog・伸長の windowLogMax とチャンクの上限を範囲で判定する。windowLog 0 は既定値として受け入れ、チャンクの上限は正でなければならない。"
   },
+  "stream-connection-snapshot": {
+    "mbt": [
+      "stream-connection-snapshot"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/connection_snapshot.qnt#invariant"
+    ],
+    "scope": "The replay compares the phase, both closure flags and ConnectionSnapshotState after each operation on a single GraphInterpreter connection. It checks ShouldPull and ShouldPush during delivery and Closed when either side closes."
+  },
   "stream-consume-demand": {
     "lean": [
       "tools/lean/StreamDomain/Proofs.lean#consume_demand_decrements_positive",
@@ -2364,9 +2572,36 @@
     ],
     "scope": "需要が正のときだけ 1 減らせることを証明する。"
   },
-  "stream-converter-flush": {
-    "exclude": "pending-issue:#1900",
-    "reason": "出力ストリームを明示的に flush したときの失敗と完了の順番を、クローズの契約に加えて照合する。"
+  "stream-converter-stop": {
+    "mbt": [
+      "stream-io-stream-converters",
+      "stream-std-blocking-byte-sink"
+    ],
+    "scope": "The output stage flushes its writer before closing it on stop. The replay checks close counts and preserves the earlier upstream failure with a successful flush. The standard sink replay also checks explicit flush, failure and retry before close."
+  },
+  "stream-converter-input-sink": {
+    "lean": [
+      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_needs_two_free_slots",
+      "tools/lean/StreamDomain/Proofs.lean#sink_pull_gate_no_double_pull",
+      "tools/lean/StreamDomain/Proofs.lean#read_request_valid_iff"
+    ],
+    "mbt": [
+      "stream-io-stream-converters-input",
+      "stream-io-stream-converters-public-input"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkOnPush",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#readerTakeChunk",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#readerFinishChunk",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#stageOnAck",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#readerClose",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#sinkAbruptStop",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#queueWithinCapacity",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#ackOnlyAfterChunkConsumed",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#blockingTimeoutAfterCopy",
+      "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt#stoppedStageWakesReader"
+    ],
+    "scope": "asInputStream の段は待ち行列に空きが 2 つ以上あるときだけ pull し、読み手は読み切ったチャンクだけを知らせ、close は途中のチャンクを知らせずに捨てて段を完了させ、止まった段は読み手を失敗で起こす。"
   },
   "stream-converter-pull": {
     "lean": [
@@ -2439,9 +2674,14 @@
     ],
     "scope": "属性に指定した dispatcher を優先し、指定が空の場合は blocking I/O の既定値を使う。"
   },
-  "stream-file-force": {
-    "exclude": "pending-issue:#1900",
-    "reason": "ファイルポートの force により書き込みを同期する。永続化の失敗と終了順序は実 I/O で照合する。"
+  "stream-std-file-channel": {
+    "mbt": [
+      "stream-std-file-channel"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt#invariant"
+    ],
+    "scope": "StdFileChannel preserves the write position across positional reads, exposes written bytes on reopen, reports force failures before close and rejects operations after close."
   },
   "stream-file-read": {
     "lean": [
@@ -2475,16 +2715,46 @@
     "scope": "ファイル source は読み取り用に開き、先読みしたデータを下流へ渡し、完了・失敗・キャンセル後に一度だけ閉じる。"
   },
   "stream-frame-prefix-encoder": {
-    "exclude": "pending-issue:#1900",
-    "reason": "長さプレフィックスを書き出すエンコーダ。フレームを受信するモデルに加え、実出力の長さ表現と最大長を送信側で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The framing replay covers receive-side parsing. The encoder still needs checks for prefix bytes and size limits."
+  },
+  "stream-future-source": {
+    "mbt": [
+      "stream-future-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_future_source.qnt#invariant"
+    ],
+    "scope": "FutureSource emits a successful value once on demand, propagates failure or an empty result without demand, and discards buffered and queued signals on cancellation."
   },
   "stream-future-test-harness": {
     "exclude": "test-harness",
     "reason": "試験の中で Future を外から完了させる、または 1 回の wake の後に完了させる道具と、probe が非同期の入力を流し切る入口。実行した stage の公開経路は個別に記録する。"
   },
+  "stream-graph-build-status": {
+    "mbt": [
+      "stream-graph-dsl-topology"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/graph_dsl_topology.qnt#invariant"
+    ],
+    "scope": "The replay reads GraphDsl::status during wiring. After build_partial consumes the builder, its result distinguishes Built from Rejected. Mutants accept duplicate wiring or an unwired internal port."
+  },
+  "stream-bidi-identity": {
+    "mbt": [
+      "stream-bidi-coupled-flow"
+    ],
+    "scope": "BidiFlow::identity builds two typed identity flows. The graph connects the top and bottom ports and checks that termination of one direction leaves the other open."
+  },
+  "stream-graph-dsl-topology": {
+    "mbt": [
+      "stream-graph-dsl-topology"
+    ],
+    "scope": "GraphDsl::to selects an inlet and ReversePortOps::from wires the outlet. A second connection to the same ports is rejected."
+  },
   "stream-graph-fragment-composition": {
-    "exclude": "pending-issue:#1891",
-    "reason": "型付きの部分グラフの組み立て、逆方向の配線、BidiFlow の合成・反転・join と Framing の往復アダプターは、Pekko の移植試験だけが確かめる。合成の結合則と物化値の組み合わせの照合は段 5 で決める。"
+    "exclude": "pending-issue:#74",
+    "reason": "The topology and attribute replays omit reversed bidirectional flows, fragment naming, PortOps::via and reverse connections through flows and fan-out stages."
   },
   "stream-graph-kit-boundary-probes": {
     "mbt": [
@@ -2493,7 +2763,25 @@
     "quint": [
       "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt#invariant"
     ],
-    "scope": "GraphInterpreterSpecKit::one_bounded wires the upstream probe to the downstream probe; request_downstream records RequestOne on the upstream probe, push_upstream records OnNext, complete_upstream and fail_upstream record OnComplete and OnError with or without outstanding demand, cancel_downstream records Cancel on the upstream probe, and last_events drains exactly the events of the last call. The replay drives the real kit against the model and rejects a silent request, a completion reported as an error, and a cancellation recorded on the wrong probe."
+    "scope": "The replay drives GraphInterpreterSpecKit::one_bounded and a GraphSinkProbe created with new and materialized on the second GraphDsl connection. It checks the sink's inlet and outlet counts, shape and labels at setup. Each step compares outstanding demand, upstream and downstream state and the caller's drained event log, including RequestOne, OnNext, OnComplete, OnError and Cancel. Negative controls change a request, a completion event, the failure state or the cancellation label."
+  },
+  "stream-graph-seq-sink": {
+    "mbt": [
+      "stream-graph-seq-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt#invariant"
+    ],
+    "scope": "GraphSeqSink and its clone materialize independent results. Each requests an element on startup and after each push, preserves input order and retains its own terminal outcome and prefix after completion or failure."
+  },
+  "stream-graph-terminal-source": {
+    "mbt": [
+      "stream-graph-terminal-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt#invariant"
+    ],
+    "scope": "GraphTerminalSource::completed and ::failed signal once at startup or on the first lazy pull. The replay checks error messages, graph completion and the entire probe log across idle execution, demand and cancellation before demand."
   },
   "stream-io-result": {
     "quint": [
@@ -2503,9 +2791,23 @@
     ],
     "scope": "読み書きで扱ったバイト数と終端結果を返し、I/O の結果は一度だけ確定する。"
   },
-  "stream-io-std-boundary": {
-    "exclude": "pending-issue:#1900",
-    "reason": "std の Read・Write・File を受け取るアダプタ。カーネルのモデルはポート越しの動作を扱うため、OS のフラグや位置指定、エラー変換は std 経路で照合する。"
+  "stream-io-std-blocking-source": {
+    "mbt": [
+      "stream-io-std-blocking-source"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_source.qnt#invariant"
+    ],
+    "scope": "StdBlockingByteSource construction, interrupted and short reads, permission errors, recovery, EOF and idempotent close."
+  },
+  "stream-std-file-channel-opener": {
+    "mbt": [
+      "stream-std-file-channel-opener"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt#invariant"
+    ],
+    "scope": "StdFileChannelOpener distinguishes missing files and directories on read, applies creation, truncation, seek and append options, and preserves file contents on rejected opens."
   },
   "stream-io-tcp": {
     "mbt": [
@@ -2523,7 +2825,7 @@
     "quint": [
       "crates/fraktor-stream-kernel/specs/io_tls.qnt#invariant"
     ],
-    "scope": "Sans-IO TLS stage: closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound truncation reporting on transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
+    "scope": "Sans-IO TLS stage: BufferOverflow fails the stage and releases the codec, BufferUnderflow stops the unwrap loop but delivers produced plaintext, and NeedTask and NeedUnwrap leave the handshake unfinished. The replay also covers closing modes (EagerClose, IgnoreCancel, IgnoreComplete, IgnoreBoth), accepted plaintext drained before the outbound side closes, close_notify flushing, inbound close attempts on transport EOF before and after local or peer close, truncation reporting on EOF and transport output cancellation, the inline unwrap re-entry bound, and the one-time release of the TLS codec when the stage stops."
   },
   "stream-iterator-completion": {
     "lean": [
@@ -2541,9 +2843,11 @@
     ],
     "scope": "After a push, complete when the remaining iterator upper bound is zero. For a positive or unknown bound, await demand until a later pull establishes exhaustion."
   },
-  "stream-json-byte-classification": {
-    "exclude": "pending-issue:#1900",
-    "reason": "JSON の開始印と読み飛ばせる文字の集合を、生バイト全域と入力の境界で照合する。"
+  "stream-io-framing": {
+    "mbt": [
+      "stream-io-framing"
+    ],
+    "scope": "The JSON scanner recognizes an opening brace, emits a complete object and fails when the stream ends inside the object."
   },
   "stream-json-framing": {
     "quint": [
@@ -2720,7 +3024,7 @@
     "quint": [
       "crates/fraktor-stream-kernel/specs/port_protocol.qnt#invariant"
     ],
-    "scope": "インタープリタ上で pull、push、終端、cancel と grab の到達条件を照合する。"
+    "scope": "インタープリタ上で pull、push、終端、cancel と grab の到達条件を照合する。各ステップで 4 つのフラグから決まる PortPhase を port_state が返す値と照合する。"
   },
   "stream-port-pull-in": {
     "lean": [
@@ -2744,7 +3048,8 @@
   },
   "stream-bounded-queue": {
     "mbt": [
-      "stream-bounded-queue"
+      "stream-bounded-queue",
+      "stream-bounded-queue-state"
     ],
     "quint": [
       "crates/fraktor-stream-kernel/specs/bounded_queue.qnt#invariant"
@@ -2883,9 +3188,13 @@
     "exclude": "test-harness",
     "reason": "ScriptedTest port: Script (inputs and expected outputs per phase) and ScriptRunner (random demand and input timing over a LinearStreamProbe operator chain), plus the non-blocking LinearStreamProbe polls they use. script_runner_test.rs covers the Script transitions, seeded runs, and negative controls for a wrong element and a premature completion (#677)."
   },
-  "stream-source-stage-contract": {
-    "exclude": "pending-issue:#1900",
-    "reason": "属性を継承して SourceStage のロジックを組み立てる契約。ファイル以外の source と属性の組み合わせも同じ入口で照合する。"
+  "stream-source-materialization": {
+    "mbt": [
+      "stream-io-file",
+      "stream-io-stream-converters",
+      "stream-source-stage-attributes"
+    ],
+    "scope": "File and input stream replays check the materialized I/O result on reads, failure and cancellation. ActorRefSource checks cancellation strategy precedence (stage, graph, default), the graph-to-stage name suffix on the materialized actor and its downstream output."
   },
   "stream-stage-actor": {
     "lean": [
@@ -2911,9 +3220,18 @@
     ],
     "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
   },
+  "stream-io-tcp-demand": {
+    "mbt": [
+      "stream-io-tcp-demand"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp_demand.qnt#invariant"
+    ],
+    "scope": "TcpConnectionStage resumes once per pull, drains the event queue, delivers partial reads in order and waits for both write acknowledgements before half-close."
+  },
   "stream-tcp-port": {
-    "exclude": "pending-issue:#1900",
-    "reason": "TCP のポート契約と通知。読み取り再開、書き込み完了、正常・異常切断の順序は段 10 の TCP 実装で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The TCP replays do not queue Aborted or ErrorClosed on the connection port."
   },
   "stream-cancellation-lifecycle": {
     "mbt": [
@@ -2955,9 +3273,30 @@
     ],
     "scope": "The throttle operator in shaping and enforcing modes, driven on the real GraphInterpreter with a resuming supervision decider: the token bucket stays within its burst, an enforcing throttle fails on a deficit instead of delaying, upstream completion waits for the delayed element, and resuming a failed cost function keeps the bucket."
   },
+  "stream-timeout-error": {
+    "mbt": [
+      "stream-timeout-error"
+    ],
+    "pbt": [
+      "crates/fraktor-stream-kernel/tests/stream_timeout_error_mbt_test.rs#timeout_text_at_unit_boundaries"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timeout_error.qnt#invariant"
+    ],
+    "scope": "StreamTimeoutError::new preserves the operator kind and renders the timeout in the coarsest exact unit. The replay checks the message and Display for all four operators."
+  },
+  "stream-timeout-stages": {
+    "mbt": [
+      "stream-timeout-stages"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timeout_stages.qnt#invariant"
+    ],
+    "scope": "The initial, completion, idle and backpressure timeout stages and the initial delay stage, each built and driven on the real GraphInterpreter and StageTimerRegistry tick by tick: a timeout fails the stage with its StreamTimeoutKind only once its deadline has passed, an element resets the idle deadline, downstream demand stops the backpressure deadline, completion stops the timers, and the initial delay holds the upstream pull until the delay passed."
+  },
   "stream-timers-timeout-pending": {
     "exclude": "pending-issue:#1272",
-    "reason": "No replay, PBT or proof drives the initial, completion, idle and backpressure timeout stages or the initial delay stage, the StreamTimeoutException messages that StreamTimeoutError::new renders from the coarsest unit of the timeout, or the idle-timeout check interval of IdleTimeoutStage::check_interval. Only the ported Pekko example specs in fraktor-stream-testkit cover them. #1272 adds MBT for the stages and PBT or Lean evidence for the message and the interval against Pekko's Timers.scala."
+    "reason": "No replay, PBT or proof checks IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 tracks the missing interval evidence."
   },
   "stream-timers-keep-alive": {
     "mbt": [
@@ -2969,8 +3308,8 @@
     "scope": "The keep-alive operator driven on the real GraphInterpreter and StageTimerRegistry: it injects an element only after its idle timeout with demand pending, and stale or cancelled timer generations never fire."
   },
   "stream-tls-port": {
-    "exclude": "pending-issue:#1900",
-    "reason": "TLS のポート契約とエンジンの結果。handshake、wrap・unwrap、入出力の終了は段 10 の TLS 実装で照合する。"
+    "exclude": "pending-issue:#79",
+    "reason": "The TLS replay does not query is_outbound_done."
   },
   "stream-typed-actor-flow": {
     "mbt": [
@@ -3018,6 +3357,23 @@
       "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#noReentrantDoubleAbrupt"
     ],
     "scope": "Typed SystemMaterializer extension registration, additional system materializers, actor-context-bound TypedMaterializer abrupt termination and re-entrant stop idempotency (#257), and explicit shutdown stopping the lifecycle actor (#310)."
+  },
+  "stream-typed-pub-sub": {
+    "mbt": [
+      "stream-typed-pub-sub"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSourceMaterialize",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubTopicConfirmSubscribe",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSinkPublish",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSourceDeliver",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubSourceCancel",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#topicActorStops",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubBufferWithinBound",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#cancelledPubSubHasEmptyBuffer",
+      "crates/fraktor-stream-kernel/specs/stream_typed_materializer_pubsub.qnt#pubSubConservation"
+    ],
+    "scope": "Typed topic subscription, delivery, overflow, cancellation and publishing after topic stop (#260)."
   },
   "stream-virtual-publisher": {
     "mbt": [
@@ -3238,7 +3594,16 @@
   },
   "typed-adapter-ops-pending": {
     "exclude": "pending-issue:#1232",
-    "reason": "No MBT replay calls ClassicActorContextOps::watch_typed, unwatch_typed, or stop_typed, or TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+    "reason": "No MBT replay calls TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  },
+  "typed-classic-watch": {
+    "mbt": [
+      "classic-typed-watch"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/classic_typed_watch.qnt#invariant"
+    ],
+    "scope": "A classic parent calls watch_typed, unwatch_typed and stop_typed on its typed child. Each step checks the watch, child termination and the full sequence of Terminated targets."
   },
   "typed-classic-adapter-ops": {
     "mbt": [
@@ -3466,8 +3831,8 @@
     "scope": "列から得た dispatcher 一覧の先頭が、先頭検索で得た dispatcher と一致する。"
   },
   "typed-props-all-mailboxes": {
-    "exclude": "pending-issue:#2306",
-    "reason": "メールボックス列の抽出では、複数のメールボックスと dispatcher が混ざった順序を独立した入力列で検証する必要がある。"
+    "exclude": "pending-issue:#1473",
+    "reason": "Spawning an actor does not check the order or multiplicity of mailbox selectors returned by Props::all_mailboxes."
   },
   "typed-props-count-kind": {
     "lean": [
@@ -3517,6 +3882,23 @@
       "tools/lean/TypedProps/Proofs.lean#rust_first_index_of_head_match"
     ],
     "scope": "空の列では該当位置がなく、先頭が指定した種類なら位置ゼロを返す。"
+  },
+  "typed-delivery": {
+    "lean": [
+      "tools/lean/TypedDelivery/Proofs.lean#exhausted_has_no_demand",
+      "tools/lean/TypedDelivery/Proofs.lean#initial_request",
+      "tools/lean/TypedDelivery/Proofs.lean#first_confirmation_preserves_limit",
+      "tools/lean/TypedDelivery/Proofs.lean#half_window_renews_demand",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_window_opens_at_first_unconfirmed",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_first_confirmation_acknowledges",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
+      "tools/lean/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
+      "tools/lean/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
+      "tools/lean/TypedDelivery/Proofs.lean#request_advances_confirmation"
+    ],
+    "mbt": ["typed-delivery"],
+    "quint": ["crates/fraktor-actor-typed/specs/typed_delivery.qnt#invariant"],
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, and replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence."
   },
   "typed-pubsub-topic": {
     "mbt": [
@@ -3740,6 +4122,18 @@
     ],
     "scope": "tcp-magic の各値を UTF-8 先頭4バイトに切り詰めて設定順に重複なく受理し、空の一覧と4バイトに満たない値を拒否する。"
   },
+  "scatter-gather-routing-logic": {
+    "mbt": [
+      "selection-cellless-anchor",
+      "temporary-reply-clock-rebase",
+      "temporary-reply-death-watch",
+      "temporary-reply-no-routee",
+      "temporary-reply-race",
+      "temporary-reply-stop",
+      "temporary-reply-termination"
+    ],
+    "scope": "Scatter-gather selects a custom routee and forwards the first completed ask. Replays cover competing replies, deadlines, DeathWatch, stops, system termination, and the absence of replies and timers for a lone NoRoutee or Several."
+  },
   "scheduler-setup-injection": {
     "mbt": [
       "explicitly-triggered-scheduler"
@@ -3786,6 +4180,8 @@
     "quint": [
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#uidStateFollowsPeerAndQuarantine",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessStatusIsHarmless",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#quarantinedPredicateFollowsQuarantine",
+      "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessPredicateFollowsHarmless",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#incarnationPositive",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#harmlessSubsetOfQuarantined",
       "crates/fraktor-remote-kernel/specs/remote_association.qnt#collisionSendsQuarantined",
@@ -3973,6 +4369,15 @@
     ],
     "scope": "RemoteWatcher node-tracking, heartbeat exclusion for zero-watched nodes, single AddressTerminated emission, re-reachable recovery before quarantine, quarantine trigger, and callback-reentrancy serialization verified by Lean 4, Quint, and 1:1 MBT with negative controls."
   },
+  "watcher-termination": {
+    "mbt": [
+      "watcher-termination"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/watcher_termination.qnt#invariant"
+    ],
+    "scope": "RemoteWatcher::terminated removes all observers of the target, forwards confirmation once per observer and suppresses notifications on address loss. The replay checks effects, active bindings and watch counts across two nodes."
+  },
   "remote-watcher-runtime": {
     "mbt": [
       "remote-watcher"
@@ -3987,9 +4392,45 @@
     ],
     "scope": "Sans-IO RemoteWatcher per-node watch, unwatch, heartbeat tick, unreachable reap, publication finish, quarantine, recovery, and stop replayed 1:1 against remote_watcher.qnt through the runtime, with negative controls naming step, action, field, expected, and actual values."
   },
-  "remote-watcher-pending": {
-    "exclude": "pending-issue:#464",
-    "reason": "RemoteWatcher heartbeat-response ReWatch, first-heartbeat timer, detector-driven multi-node reap sweep, remote Terminated handling, and watch statistics, and the RemoteDeathWatch fan-out of Terminated, ActorIdentity, and quarantine events, are covered by the RemoteWatcherSpec and RemoteDeathWatchSpec ports and example tests only. The Stage 8c multi-node DeathWatch specs (#464) exercise them end to end."
+  "remote-subscriptions": {
+    "mbt": [
+      "remote-subscriptions"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_subscriptions.qnt#subscriptionEffects",
+      "crates/fraktor-remote-kernel/specs/remote_subscriptions.qnt#serialized"
+    ],
+    "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and the ordered WatchCommand queue drained by RemoteWatcher after address termination publication."
+  },
+  "death-watch-heartbeat": {
+    "mbt": [
+      "death-watch-heartbeat"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt#heartbeatRecipients",
+      "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt#firstHeartbeatTimers"
+    ],
+    "scope": "RemoteDeathWatch heartbeat ticks send one SendHeartbeat per watched peer and schedule first heartbeats until monitoring begins. The replay compares the complete WatcherEffect sequence across two peers, timer delivery, removal and resubscription."
+  },
+  "remote-death-watch": {
+    "mbt": [
+      "remote-death-watch"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#firstOnly",
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#latestUid",
+      "crates/fraktor-remote-kernel/specs/remote_death_watch.qnt#onceOnly"
+    ],
+    "scope": "Two peers exercise first-heartbeat scheduling and firing, ReWatch after a UID change, detector expiry with known and unknown UIDs, address publication and unknown-host fan-out. The replay checks ordered effects and events, per-peer watches, total subscriptions and distinct watched nodes."
+  },
+  "remote-death-watch-replies": {
+    "mbt": [
+      "remote-death-watch-replies"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/remote_death_watch_replies.qnt#invariant"
+    ],
+    "scope": "RemoteDeathWatch correlates Identify replies by peer and ID, emits ReWatch on the first and changed UID, and forwards NotifyTerminated to each observer once. The replay compares event payloads, watch counts, pending replies and quarantine UIDs across two peers."
   },
   "stream-scan-async": {
     "mbt": [
@@ -3999,5 +4440,14 @@
       "crates/fraktor-stream-kernel/specs/async_callback_map.qnt#invariant"
     ],
     "scope": "ScanAsyncStage emits its zero on the first pull, then scans one element at a time and pushes each result from its future callback (MBT replays the zero, the slot fields and the emitted values). Stop fails the stage, Resume skips the element, and Restart skips it and starts again from the zero (FlowScanAsyncSpec)."
+  },
+  "stream-std-blocking-byte-sink": {
+    "mbt": [
+      "stream-std-blocking-byte-sink"
+    ],
+    "quint": [
+      "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_sink.qnt#invariant"
+    ],
+    "scope": "The standard byte sink finishes short writes, maps write and flush errors, and releases the writer after the final flush even when it fails."
   }
 }

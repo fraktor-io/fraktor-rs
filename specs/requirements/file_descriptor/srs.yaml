@@ -1,0 +1,17 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: file_descriptor
+domain_code: FDG
+requirements:
+- id: SRS-FDG-000
+  parent: null
+  title: File descriptor metrics
+  description: Expose the operating system's descriptor readings through named gauges.
+  status: reverse-draft
+- id: SRS-FDG-001
+  parent: SRS-FDG-000
+  title: Descriptor counts and ratio
+  description: Preserve exact counts and propagate the first reader error. A zero limit yields a successful NaN ratio.
+  status: reverse-draft
+  sources:
+  - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala:31-41
+  - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala:30-40

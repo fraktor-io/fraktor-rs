@@ -1,3 +1,4 @@
+// spec-kind: interface
 // One `after` or one `timeout` over a value that completes only when told
 // to, with a wait whose time passes only when told to. Every action ends with
 // one look at the combined future. Only ElapseAndSucceed lets the wait pass and

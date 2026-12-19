@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Instances and tests of the model in frequency_sketch.qnt.
 //
 // The instances follow the shapes the sketches take:

@@ -1,0 +1,9 @@
+{
+  "commit": "9fbd2283b1cf701c90a1223bf621942c191db61f",
+  "files": {
+    "stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala": {
+      "lines": 266
+    }
+  },
+  "ref": "v2.0.0"
+}

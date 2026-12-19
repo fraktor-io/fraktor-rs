@@ -19,6 +19,8 @@ FIXTURE = Fixture(
     ),
     fields=(
         "lastUsed",
+        "now",
+        "lastTraffic",
         "ordinary",
         "control",
         "killSwitch",

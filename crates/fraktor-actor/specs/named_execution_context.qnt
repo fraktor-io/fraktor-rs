@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 // SPDX-License-Identifier: Apache-2.0
 //
 // Named dispatcher execution context selection (#1750):

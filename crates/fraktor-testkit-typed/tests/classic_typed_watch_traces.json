@@ -1,0 +1,5 @@
+{
+"watchedTest":[{"action":"init","stopped":false,"watching":false,"notices":[]},{"action":"watch","stopped":false,"watching":true,"notices":[]},{"action":"stop","stopped":true,"watching":false,"notices":["child"]},{"action":"drain","stopped":true,"watching":false,"notices":["child"]}],
+"cancelledTest":[{"action":"init","stopped":false,"watching":false,"notices":[]},{"action":"watch","stopped":false,"watching":true,"notices":[]},{"action":"unwatch","stopped":false,"watching":false,"notices":[]},{"action":"stop","stopped":true,"watching":false,"notices":[]},{"action":"drain","stopped":true,"watching":false,"notices":[]}],
+"renewedTest":[{"action":"init","stopped":false,"watching":false,"notices":[]},{"action":"watch","stopped":false,"watching":true,"notices":[]},{"action":"unwatch","stopped":false,"watching":false,"notices":[]},{"action":"watch","stopped":false,"watching":true,"notices":[]},{"action":"watch","stopped":false,"watching":true,"notices":[]},{"action":"stop","stopped":true,"watching":false,"notices":["child"]}]
+}

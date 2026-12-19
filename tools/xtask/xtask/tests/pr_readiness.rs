@@ -94,9 +94,13 @@ impl Run {
   }
 
   fn exit_code(&self, name: &str, event: Value) -> i32 {
+    self.exit_code_of("reconcile", name, event)
+  }
+
+  fn exit_code_of(&self, command: &str, name: &str, event: Value) -> i32 {
     self.set("event", event);
     Command::new(env!("CARGO_BIN_EXE_pr-readiness"))
-      .arg("reconcile")
+      .arg(command)
       .current_dir(&self.0)
       .env_clear()
       .env("PATH", &self.0)
@@ -114,6 +118,10 @@ impl Run {
 
   fn sweep(&self) -> bool {
     self.trigger("workflow_run", json!({"action":"completed"}))
+  }
+
+  fn ci_sweep(&self) -> bool {
+    self.exit_code_of("ci-success", "workflow_run", json!({"action":"completed"})) == 0
   }
 }
 #[test]
@@ -316,6 +324,10 @@ fn selection() {
     assert!(!std::path::Path::new("../../../scripts").join(name).exists())
   }
 }
+#[path = "pr_readiness/ci_success.rs"]
+mod ci_success;
+#[path = "pr_readiness/protection_pin.rs"]
+mod protection_pin;
 mod replay {
   use quint_connect::runner::{run_test, Config as ReplayConfig, RunConfig};
   use std::{cell::Cell, collections::BTreeSet, fs, rc::Rc};
@@ -595,7 +607,13 @@ fn recalculating_shared_head() {
   let states = ["error", "failure", "pending", "success"];
   for (i, a) in states.iter().enumerate() {
     for (k, b) in states.iter().enumerate() {
-      let row = |number, state| Row { number, base: sha(9), status: Status(state, "detail".into()), previous: None };
+      let row = |number, state| Row {
+        number,
+        base: sha(9),
+        status: Status(state, "detail".into()),
+        previous: None,
+        cleared: false,
+      };
       assert_eq!(aggregate(&[row(1, a), row(2, b)], |_| unreachable!()).0, states[i.min(k)]);
     }
   }
@@ -613,13 +631,31 @@ fn recalculating_correction() {
   journal.record("p", pending.clone(), true, false);
   assert_eq!(compensate(&journal.acknowledged), Written::from([("h".into(), unknown())]));
   journal.record("h", pending.clone(), false, false);
-  let row = |status| Row { number: 1, base: sha(9), status, previous: None };
+  let row = |status| Row { number: 1, base: sha(9), status, previous: None, cleared: false };
   assert_eq!(journal.correction("h", Some(&[row(success)]), |_| unreachable!()), Some(unknown()));
   let correction = journal.correction("h", Some(&[row(pending)]), |_| unreachable!()).unwrap();
   assert_eq!(correction.0, "pending");
   journal.record("h", correction, true, true);
   assert!(journal.needs_repair() && journal.outstanding() == 0);
   assert!(!journal.needs_correction("h"));
+}
+
+/// A recovery pending whose write response was lost replaces the published failure when the
+/// reread cannot confirm it but every row's review read is clear, and keeps it otherwise (#1269).
+#[test]
+fn lost_recovery_write_does_not_restore_failure() {
+  use pr_readiness_domain::*;
+  let failure = Status("failure", "#1 Main PR CI cancelled".into());
+  let pending = Status("pending", "#1 Main PR CI running".into());
+  for cleared in [false, true] {
+    let mut journal = Journal::default();
+    journal.record("h", failure.clone(), true, false);
+    journal.record("h", pending.clone(), false, false);
+    let row =
+      Row { number: 1, base: sha(9), status: Status("pending", "Main PR CI running".into()), previous: None, cleared };
+    let correction = journal.correction("h", Some(&[row]), |_| unreachable!());
+    assert_eq!(correction, Some(if cleared { pending.clone() } else { failure.clone() }), "cleared={cleared}");
+  }
 }
 
 #[test]
@@ -1076,6 +1112,7 @@ fn lean_vectors() {
         base: sha(9),
         status: Status(state, "detail".into()),
         previous: echo.then(|| (state.to_owned(), "#1 detail".into())),
+        cleared: false,
       };
       let mut j = Journal::default();
       j.record("h", Status(state, "#1 detail".into()), false, false);

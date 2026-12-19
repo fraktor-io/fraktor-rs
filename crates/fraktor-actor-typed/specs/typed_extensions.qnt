@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Typed actor system extension registry model (Issue #431).
 module typed_extensions {
   pure val KEYS: Set[int] = Set(1, 2)

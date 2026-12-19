@@ -57,38 +57,21 @@ impl Version {
   /// The dynver number is read without failing the parse: when it does not fit,
   /// the remainder stays with the qualifier.
   pub fn parse(text: &str) -> Result<Self, VersionParseError> {
-    let segments: Vec<&str> = if text.contains('.') {
-      let mut segments: Vec<&str> = text.split('.').collect();
-      while segments.last() == Some(&"") {
-        segments.pop();
-      }
-      segments
-    } else {
-      vec![text]
-    };
+    let segments = split_segments(text);
     let mut numbers = [0i32; 4];
-    let mut qualifier = "";
-    match segments.as_slice() {
+    let qualifier = match segments.as_slice() {
       | [] => return Err(VersionParseError::UnsupportedSegmentCount),
       | [single] => {
-        if single.is_empty() {
-          return Err(VersionParseError::Empty);
-        }
-        if single.starts_with(|character: char| character.is_ascii_digit()) {
-          match to_int(single) {
-            | Some(number) => numbers[0] = number,
-            | None => qualifier = single,
-          }
-        } else {
-          qualifier = single;
-        }
+        let (number, remainder) = parse_single_segment(single)?;
+        numbers[0] = number;
+        remainder
       },
       | [major, rest] => {
         let (last, dynver, remainder) = last_parts(rest)?;
         numbers[0] = to_int_checked(major)?;
         numbers[1] = last;
         numbers[2] = dynver;
-        qualifier = remainder;
+        remainder
       },
       | [major, minor, rest] => {
         let (last, dynver, remainder) = last_parts(rest)?;
@@ -96,16 +79,40 @@ impl Version {
         numbers[1] = to_int_checked(minor)?;
         numbers[2] = last;
         numbers[3] = dynver;
-        qualifier = remainder;
+        remainder
       },
       | _ => return Err(VersionParseError::UnsupportedSegmentCount),
-    }
+    };
     Ok(Self { text: text.to_string(), numbers, qualifier: qualifier.to_string() })
   }
 
   /// Returns the original text this version was parsed from.
   pub fn as_str(&self) -> &str {
     &self.text
+  }
+}
+
+fn split_segments(text: &str) -> Vec<&str> {
+  if !text.contains('.') {
+    return vec![text];
+  }
+  let mut segments: Vec<&str> = text.split('.').collect();
+  while segments.last() == Some(&"") {
+    segments.pop();
+  }
+  segments
+}
+
+fn parse_single_segment(single: &str) -> Result<(i32, &str), VersionParseError> {
+  if single.is_empty() {
+    return Err(VersionParseError::Empty);
+  }
+  if !single.starts_with(|character: char| character.is_ascii_digit()) {
+    return Ok((0, single));
+  }
+  match to_int(single) {
+    | Some(number) => Ok((number, "")),
+    | None => Ok((0, single)),
   }
 }
 

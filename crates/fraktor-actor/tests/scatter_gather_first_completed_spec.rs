@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
-use fraktor_actor_kernel::kernel::routing::{AddRoutee, AskTimeoutException, Broadcast, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, AskTimeoutException, Broadcast, Routee};
 use fraktor_actor_port::Clock;
 
 use core::error;

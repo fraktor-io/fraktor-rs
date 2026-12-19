@@ -25,6 +25,12 @@ gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=car
 gh run download <run ID> -R fraktor-io/fraktor-rs -n cargo-mutants-counter-matrix
 ```
 
+対象は `tools/kernel-source-tests` の `kernel::collections::frequency_sketch::` に一致する試験である。`-f cargo_mutants_mbt=true` を付けると、通常の試験に加えて、通常は `#[ignore]` の Quint MBT の再生と負の対照も libtest の `--include-ignored` で実行する。MBT を含める実行では Node.js と Quint をインストールし、`.github/actions/quint-evaluator` で Rust evaluator を用意してから cargo-mutants を流す。既定の `false` では通常の試験だけを実行する。
+
+```sh
+gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=cargo-mutants -f cargo_mutants_mbt=true
+```
+
 成果物には対象 SHA とツールの版、cargo-mutants の経過時間と終了コード、変異ごとの判定、差分、試験ログが入る。見逃しやタイムアウトがあればジョブは失敗し、結果は成果物から確認できる。 legacy-1016
 
 ## 結果の読み方

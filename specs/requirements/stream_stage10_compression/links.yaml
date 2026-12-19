@@ -18,6 +18,10 @@ quint:
     - init
     - step
     - idle
+  - spec: crates/fraktor-stream-kernel/specs/byte_reader_le.qnt
+    model_internal:
+    - init
+    - step
 pekko:
   ref: v2.0.0
   commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
@@ -88,6 +92,7 @@ scenarios:
     - io_inflate::bufferedDeflateRejectsDuplicateUpstreamFinishTest
     - io_inflate::inflateChunkLimitTest
     quint_invariants:
+    - io_inflate::phaseMatchesFraming
     - io_inflate::decoderCompletesOnMemberBoundary
     - io_inflate::deflateTruncationCompletes
     - io_inflate::deflateDrainsPendingOutput
@@ -103,9 +108,13 @@ scenarios:
     - io_inflate::decDrainBuffered
     - io_inflate::decFinishOnPull
     mbt_replays:
+    - mbt-replays/stream-io-inflate-phase.json
+    - mbt-replays/stream-io-inflate-phase-negative.json
     - mbt-replays/stream-io-inflate.json
     - mbt-replays/stream-io-inflate-negative.json
     rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_replays
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_rejects_skipped_framing
     - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
     - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_rejects_negative_controls
     - crates/fraktor-stream/tests/gzip_spec.rs::decode_concatenated_compressions
@@ -122,20 +131,27 @@ scenarios:
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/DeflateDecompressor.scala:31-33
   SCN-SCO-004:
     quint_runs:
+    - io_inflate::gzipMemberBoundaryTest
     - io_inflate::corruptHeaderFailsEarlyTest
     - io_inflate::corruptSecondMagicFailsEarlyTest
     - io_inflate::corruptTrailerFailsTest
     quint_invariants:
+    - io_inflate::phaseMatchesFraming
     - io_inflate::corruptHeaderFailsEarly
     quint_actions:
     - io_inflate::decHeaderCorrupt
     - io_inflate::decHeaderOk
     - io_inflate::decInflateEnd
+    - io_inflate::decTrailerOk
     - io_inflate::decTrailerCorrupt
     mbt_replays:
+    - mbt-replays/stream-io-inflate-phase.json
+    - mbt-replays/stream-io-inflate-phase-negative.json
     - mbt-replays/stream-io-inflate.json
     - mbt-replays/stream-io-inflate-negative.json
     rust_tests:
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_replays
+    - crates/fraktor-stream-kernel/src/kernel/compression/inflate_decoder_step_test.rs::inflate_phase_rejects_skipped_framing
     - crates/fraktor-stream-kernel/tests/io_compression_mbt_test.rs::io_inflate_runs_replay_on_interpreter
     - crates/fraktor-stream/tests/gzip_spec.rs::throw_early_if_header_is_corrupt
     - crates/fraktor-stream/tests/deflate_spec.rs::throw_early_if_header_is_corrupt
@@ -254,7 +270,33 @@ scenarios:
     pekko_sources:
     - stream/src/main/scala/org/apache/pekko/stream/ZstdDecompressionSettings.scala:36-39
     - stream/src/main/scala/org/apache/pekko/stream/impl/io/compression/ZstdDecompressor.scala:52-62
+  SCN-SCO-010:
+    quint_runs:
+    - byte_reader_le::signedTrailerTest
+    - byte_reader_le::partialReadsTest
+    - byte_reader_le::exactShortTest
+    quint_invariants:
+    - byte_reader_le::cursorMatchesSuffix
+    quint_actions:
+    - byte_reader_le::readByte
+    - byte_reader_le::readShortLe
+    - byte_reader_le::readIntLe
+    mbt_replays:
+    - mbt-replays/stream-byte-reader-le.json
+    - mbt-replays/stream-byte-reader-le-negative.json
+    rust_tests:
+    - crates/fraktor-stream-kernel/tests/byte_reader_le_mbt_test.rs::replay_byte_reader_le
+    - crates/fraktor-stream-kernel/tests/byte_reader_le_mbt_test.rs::reject_byte_reader_le_mutants
+    pekko_sources:
+    - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264
 negative_control_runs:
+  byte_reader_le::bugAdvanceOnShortInputTest:
+    ears_ids:
+    - EARS-SCO-016
+    breaks:
+    - byte_reader_le::cursorMatchesSuffix
+    mbt_replays:
+    - mbt-replays/stream-byte-reader-le-negative.json
   io_compression::bugDoubleCloseContextTest:
     ears_ids:
     - EARS-SCO-003

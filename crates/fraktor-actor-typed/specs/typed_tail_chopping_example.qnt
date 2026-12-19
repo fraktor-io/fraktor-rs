@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Pekko v2.0.0 TailChopping.scala:30–62 (#behavior), instantiated with
 // two requests: sendRequest returns true for primary and false for backup.
 // Reply payloads identify which lookup was answered in the replay.

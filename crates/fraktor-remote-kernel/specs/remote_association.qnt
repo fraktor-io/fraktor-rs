@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_association {
   // Pure association state model (`ArteryTransport.scala:107-221,775-800`,
   // `Association.scala:289-330,1184-1204`, `InboundQuarantineCheck.scala:31-55`).
@@ -8,11 +9,12 @@ module remote_association {
   // `UidQuarantined` while the current peer UID is quarantined, `UidKnown`
   // otherwise. `lastStatus` is the `UidQuarantineStatus` of the step's
   // association and UID (`isQuarantined`, `quarantinedButHarmless`,
-  // Association.scala:142-160).
+  // Association.scala:142-160). `lastIsQuarantined` and `lastIsHarmless` are
+  // that status's `is_quarantined` and `is_harmless` predicates.
   //
-  // "Fixed", or the name of a broken classification: "BugQuarantinedPeerKnown"
-  // or "BugHarmlessIsPlain". A misspelt name breaks nothing, so its negative
-  // control fails.
+  // "Fixed", or the name of a broken classification: "BugQuarantinedPeerKnown",
+  // "BugHarmlessIsPlain", "BugHarmlessNotQuarantined" or "BugPlainIsHarmless".
+  // A misspelt name breaks nothing, so its negative control fails.
   pure val BUG: str = "Fixed"
   val LOCAL_UID = 100
   val ASSOCS = Set(1, 2)
@@ -38,6 +40,8 @@ module remote_association {
   var uidState1: str
   var uidState2: str
   var lastStatus: str
+  var lastIsQuarantined: bool
+  var lastIsHarmless: bool
 
   pure def peerOf(a: int, p1: int, p2: int): int = if (a == 1) p1 else p2
   pure def incOf(a: int, i1: int, i2: int): int = if (a == 1) i1 else i2
@@ -53,6 +57,14 @@ module remote_association {
     if (peer == 0) "UidUnknown"
     else if (statusIn(bug, quarantined, harmless, peer) == "NotQuarantined" or bug == "BugQuarantinedPeerKnown") "UidKnown"
     else "UidQuarantined"
+
+  // `UidQuarantineStatus::is_quarantined`.
+  pure def isQuarantinedOf(bug: str, status: str): bool =
+    status == "Quarantined" or (status == "HarmlessQuarantined" and bug != "BugHarmlessNotQuarantined")
+
+  // `UidQuarantineStatus::is_harmless`.
+  pure def isHarmlessOf(bug: str, status: str): bool =
+    status == "HarmlessQuarantined" or (status == "Quarantined" and bug == "BugPlainIsHarmless")
 
   // The quarantine status of `uid` on association `a`; a missing association
   // quarantines nothing.
@@ -89,6 +101,7 @@ module remote_association {
     lastOp' = "init", lastAssoc' = 0, lastUid' = 0,
     lastReg' = "none", lastTrans' = "none", lastDelivery' = "none", lastSentQuarantined' = false,
     uidState1' = "UidUnknown", uidState2' = "UidUnknown", lastStatus' = "NotQuarantined",
+    lastIsQuarantined' = false, lastIsHarmless' = false,
   }
 
   action completeHandshakeWith(
@@ -108,6 +121,7 @@ module remote_association {
       else "new_incarnation"
     val nextInc = if (trans == "new_incarnation") curInc + 1 else curInc
     val nextPeer = if (permits) uid else curPeer
+    val status = lastStatusIn(BUG, assoc, uid, quar1, quar2, harmless1, harmless2)
     all {
       uidOwner' = nextOwner, firstOwner' = nextFirst,
       inc1' = if (assoc == 1) nextInc else inc1, inc2' = if (assoc == 2) nextInc else inc2,
@@ -118,7 +132,8 @@ module remote_association {
       lastSentQuarantined' = reg == "collision",
       uidState1' = uidStateIn(BUG, if (assoc == 1) nextPeer else peer1, quar1, harmless1),
       uidState2' = uidStateIn(BUG, if (assoc == 2) nextPeer else peer2, quar2, harmless2),
-      lastStatus' = lastStatusIn(BUG, assoc, uid, quar1, quar2, harmless1, harmless2),
+      lastStatus' = status,
+      lastIsQuarantined' = isQuarantinedOf(BUG, status), lastIsHarmless' = isHarmlessOf(BUG, status),
     }
   }
 
@@ -130,6 +145,7 @@ module remote_association {
     val q2 = if (assoc == 2) quar2.union(Set(uid)) else quar2
     val h1 = if (assoc == 1 and harmless) harmless1.union(Set(uid)) else harmless1
     val h2 = if (assoc == 2 and harmless) harmless2.union(Set(uid)) else harmless2
+    val status = lastStatusIn(BUG, assoc, uid, q1, q2, h1, h2)
     all {
       assoc.in(ASSOCS), uid.in(UIDS),
       uidOwner' = uidOwner, firstOwner' = firstOwner,
@@ -140,7 +156,8 @@ module remote_association {
       lastReg' = "none", lastTrans' = "none", lastDelivery' = "none", lastSentQuarantined' = false,
       uidState1' = uidStateIn(BUG, peer1, q1, h1),
       uidState2' = uidStateIn(BUG, peer2, q2, h2),
-      lastStatus' = lastStatusIn(BUG, assoc, uid, q1, q2, h1, h2),
+      lastStatus' = status,
+      lastIsQuarantined' = isQuarantinedOf(BUG, status), lastIsHarmless' = isHarmlessOf(BUG, status),
     }
   }
 
@@ -151,6 +168,7 @@ module remote_association {
       assoc, originUid, uidOwner.get(originUid), peerOf(assoc, peer1, peer2),
       isQuar, isHarmless, allowQuarantinedDelivery
     )
+    val status = lastStatusIn(BUG, assoc, originUid, quar1, quar2, harmless1, harmless2)
     all {
       assoc.in(ASSOCS), originUid.in(UIDS),
       uidOwner' = uidOwner, firstOwner' = firstOwner,
@@ -160,7 +178,8 @@ module remote_association {
       lastReg' = "none", lastTrans' = "none", lastDelivery' = decision, lastSentQuarantined' = false,
       uidState1' = uidStateIn(BUG, peer1, quar1, harmless1),
       uidState2' = uidStateIn(BUG, peer2, quar2, harmless2),
-      lastStatus' = lastStatusIn(BUG, assoc, originUid, quar1, quar2, harmless1, harmless2),
+      lastStatus' = status,
+      lastIsQuarantined' = isQuarantinedOf(BUG, status), lastIsHarmless' = isHarmlessOf(BUG, status),
     }
   }
 
@@ -206,10 +225,24 @@ module remote_association {
   val harmlessStatusIsHarmless: bool =
     (lastAssoc == 1 or lastAssoc == 2) implies
       (lastStatus == "HarmlessQuarantined") == lastUid.in(if (lastAssoc == 1) harmless1 else harmless2)
+  // `is_quarantined` holds exactly when the step's UID is quarantined on its
+  // association, whether harmlessly or not; a missing association quarantines
+  // nothing.
+  val quarantinedPredicateFollowsQuarantine: bool =
+    lastIsQuarantined == (
+      (lastAssoc == 1 and lastUid.in(quar1)) or (lastAssoc == 2 and lastUid.in(quar2))
+    )
+  // `is_harmless` holds exactly when the step's UID was quarantined as harmless
+  // on its association.
+  val harmlessPredicateFollowsHarmless: bool =
+    lastIsHarmless == (
+      (lastAssoc == 1 and lastUid.in(harmless1)) or (lastAssoc == 2 and lastUid.in(harmless2))
+    )
   val invariant: bool = and {
     incarnationPositive, harmlessSubsetOfQuarantined, collisionSendsQuarantined,
     uidOwnershipSticky, localUidAdmittedOnDistinctAddr, quarantinedUidNeverDelivered,
     uidStateFollowsPeerAndQuarantine, harmlessStatusIsHarmless,
+    quarantinedPredicateFollowsQuarantine, harmlessPredicateFollowsHarmless,
   }
 
   run localUidFromDistinctAddressAllowedTest =
@@ -239,7 +272,9 @@ module remote_association {
       .then(completeHandshake(1, 10)).expect(inc1 == 3 and peer1 == 10 and lastTrans == "new_incarnation")
       .then(inboundMessage(1, 10))
       .expect(lastDelivery == "drop_quarantined" and uidState1 == "UidQuarantined" and lastStatus == "Quarantined")
+      .expect(lastIsQuarantined and not(lastIsHarmless))
       .then(inboundMessage(1, 20)).expect(lastDelivery == "drop_unknown" and lastStatus == "NotQuarantined")
+      .expect(not(lastIsQuarantined) and not(lastIsHarmless))
 
   run selfAddressRejectedAndHarmlessQuarantineTest =
     init
@@ -248,6 +283,7 @@ module remote_association {
       .expect(uidState1 == "UidKnown" and uidState2 == "UidUnknown")
       .then(quarantineUid(1, 10, true))
       .expect(invariant and uidState1 == "UidQuarantined" and lastStatus == "HarmlessQuarantined")
+      .expect(lastIsQuarantined and lastIsHarmless)
       .then(inboundMessage(1, 10)).expect(lastDelivery == "drop_harmless")
 
   run bugQuarantinedPeerKnownViolatesInvariantTest =
@@ -261,4 +297,16 @@ module remote_association {
       .then(completeHandshake(1, 10))
       .then(quarantineUid(1, 10, true))
       .expect(statusIn("BugHarmlessIsPlain", quar1, harmless1, 10) == "Quarantined")
+
+  run bugHarmlessNotQuarantinedViolatesInvariantTest =
+    init
+      .then(completeHandshake(1, 10))
+      .then(quarantineUid(1, 10, true))
+      .expect(not(isQuarantinedOf("BugHarmlessNotQuarantined", lastStatus)))
+
+  run bugPlainIsHarmlessViolatesInvariantTest =
+    init
+      .then(completeHandshake(1, 10))
+      .then(quarantineUid(1, 10, false))
+      .expect(isHarmlessOf("BugPlainIsHarmless", lastStatus))
 }

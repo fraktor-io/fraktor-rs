@@ -1,0 +1,259 @@
+[
+  [
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "leaf": "journal_port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "leaf": "port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "read_journal_port.rs",
+        "kind": "trait",
+        "name": "ReadJournalPort",
+        "parent": "read_journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "leaf": "port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "read_journal_port.rs",
+        "kind": "trait",
+        "name": "ReadJournalPort",
+        "parent": "read_journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "leaf": "read_journal_port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "durable_state_store_port.rs",
+        "kind": "trait",
+        "name": "DurableStateStorePort",
+        "parent": "durable_state",
+        "short": "store_port.rs"
+      },
+      "extra": false,
+      "leaf": "store_port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "durable_state_store_port.rs",
+        "kind": "trait",
+        "name": "DurableStateStorePort",
+        "parent": "durable_state",
+        "short": "store_port.rs"
+      },
+      "extra": false,
+      "leaf": "durable_state_store_port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "snapshot_store_port.rs",
+        "kind": "trait",
+        "name": "SnapshotStorePort",
+        "parent": "snapshot",
+        "short": "store_port.rs"
+      },
+      "extra": false,
+      "leaf": "store_port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "snapshot_store_port.rs",
+        "kind": "trait",
+        "name": "SnapshotStorePort",
+        "parent": "snapshot",
+        "short": "store_port.rs"
+      },
+      "extra": false,
+      "leaf": "snapshot_store_port.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "http_server.rs",
+        "kind": "enum",
+        "name": "HTTPServer",
+        "parent": "http",
+        "short": "server.rs"
+      },
+      "extra": false,
+      "leaf": "server.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "http_server.rs",
+        "kind": "enum",
+        "name": "HTTPServer",
+        "parent": "http",
+        "short": "server.rs"
+      },
+      "extra": false,
+      "leaf": "http_server.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "value2_id.rs",
+        "kind": "struct",
+        "name": "Value2Id",
+        "parent": "value",
+        "short": "id.rs"
+      },
+      "extra": false,
+      "leaf": "id.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "value2_id.rs",
+        "kind": "struct",
+        "name": "Value2Id",
+        "parent": "value",
+        "short": "id.rs"
+      },
+      "extra": false,
+      "leaf": "value2_id.rs",
+      "multiple": false,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": false,
+      "leaf": "port.rs",
+      "multiple": false,
+      "visibility": "pub(crate)",
+      "wrongExtra": false,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": true,
+      "leaf": "port.rs",
+      "multiple": false,
+      "visibility": "",
+      "wrongExtra": true,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": true,
+      "leaf": "journal_port.rs",
+      "multiple": true,
+      "visibility": "pub",
+      "wrongExtra": true,
+      "wrongName": false
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": true,
+      "leaf": "extra.rs",
+      "multiple": true,
+      "visibility": "pub",
+      "wrongExtra": false,
+      "wrongName": true
+    },
+    {
+      "decl": {
+        "full": "journal_port.rs",
+        "kind": "trait",
+        "name": "JournalPort",
+        "parent": "journal",
+        "short": "port.rs"
+      },
+      "extra": true,
+      "leaf": "other.rs",
+      "multiple": true,
+      "visibility": "pub",
+      "wrongExtra": true,
+      "wrongName": true
+    }
+  ]
+]

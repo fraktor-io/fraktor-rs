@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of TimerGraphStageLogic, Timers (Initial/Completion/Idle/
 // BackpressureTimeout/DelayInitial/IdleInject), Delay (DelayOverflowStrategy::Fail),
 // GroupedWeightedWithin, TakeWithin, DropWithin, and TickSource

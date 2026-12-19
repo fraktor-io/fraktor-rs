@@ -1,3 +1,4 @@
+// spec-kind: interface
 // How the system of an ActorTestKit describes the value a typed actor panics
 // with, in the Error it publishes for the failure (#1796).
 //

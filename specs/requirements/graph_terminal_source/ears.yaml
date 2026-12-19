@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: graph_terminal_source
+domain_code: GTS
+requirements:
+- id: EARS-GTS-001
+  parent: SRS-GTS-001
+  pattern: event_driven
+  text: When a subscriber connects, the eager publisher shall complete or signal its supplied error exactly once without demand.
+  status: reverse-draft
+  sources:
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:56-59
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:69-72
+- id: EARS-GTS-002
+  parent: SRS-GTS-001
+  pattern: event_driven
+  text: When the first request arrives, the lazy publisher shall complete or signal its supplied error exactly once.
+  status: reverse-draft
+  sources:
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:61-67
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:74-80
+- id: EARS-GTS-003
+  parent: SRS-GTS-001
+  pattern: event_driven
+  text: When the subscriber cancels before requesting, the lazy publisher shall close without a signal.
+  status: reverse-draft
+  sources:
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:61-67
+  - stream-testkit/src/main/scala/org/apache/pekko/stream/testkit/StreamTestKit.scala:74-80

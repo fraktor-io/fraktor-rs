@@ -28,6 +28,8 @@
 
 | .qnt | 種別 | 項目名 | 状態 | Lean 定理 / Rust 対象 | 追跡 / 根拠 |
 |---|---|---|---|---|---|
+| `crates/fraktor-actor/specs/single_consumer_mailbox.qnt` | `action` | `selectKind` | L | `tools/lean/DispatcherResolution/Proofs.lean::fifo_capacity_refines`, `tools/lean/DispatcherResolution/Proofs.lean::fifo_unbounded_refines`, `tools/lean/DispatcherResolution/Proofs.lean::fifo_sharing_refines` | Extracted FIFO capacity and consumer requirements |
+| `crates/fraktor-actor/specs/single_consumer_mailbox.qnt` | `val` | `invariant` | L | `tools/lean/DispatcherResolution/Proofs.lean::single_consumer_unbounded_markers`, `tools/lean/DispatcherResolution/Proofs.lean::non_blocking_bounded_markers` | Queue markers only. MBT checks delivery, overflow and termination. |
 | `crates/fraktor-actor/specs/restart_permission.qnt` | `action` | `requestWith` | L | `tools/lean/RestartHistory/Proofs.lean::request_permission_refines`, `tools/lean/RestartHistory/Proofs.lean::retries_in_window_okay_refines` | Aeneas 抽出＋洗練証明 |
 | `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `belowOneDenies` | L | `tools/lean/RestartHistory/Proofs.lean::below_one_denies` | Aeneas 抽出＋不変条件証明 |
 | `crates/fraktor-actor/specs/restart_permission.qnt` | `val` | `noLimitNoWindowPermits` | L | `tools/lean/RestartHistory/Proofs.lean::no_limit_no_window_permits` | Aeneas 抽出＋不変条件証明 |
@@ -89,6 +91,12 @@
 | `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `transitive` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_transitive` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
 | `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `witnessed` | L | `tools/lean/EventSubclassLinks/Proofs.lean::declare_witnessed` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
 | `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt` | `val` | `recipesValid` | L | `tools/lean/EventSubclassLinks/Proofs.lean::added_recipesValid` | The model proof applies to the Aeneas extraction via `declare_refines`. (#431) |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `def` | `verdictOf` | L | `tools/lean/QuintFixtures.lean::violation_baseline_iff`, `tools/lean/QuintFixtures.lean::violation_action_ok_iff`, `tools/lean/QuintFixtures.lean::violation_traces_agree_iff` | Aeneas 抽出＋判定証明 |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `def` | `clean` | L | `tools/lean/QuintFixtures.lean::violation_clean_iff` | Aeneas 抽出＋総合判定証明 |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `val` | `invariant` | M | - | 判定フィールドの組み合わせは Quint Verify（`invariant`、max_steps 3）と MBT `replay_violation_checks` で検証し、抽出した純粋判定は `violation_*_iff` が証明する |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `observe` | M | - | 観測値から判定を記録する遷移。Quint Verify と MBT `replay_violation_checks` が実 CLI を再生する |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `init` | M | - | 初期状態。Quint Verify と MBT `replay_violation_checks` が再生する |
+| `tools/xtask/specs/quint_fixture_violations.qnt` | `action` | `step` | M | - | 全真偽値組み合わせを探索する遷移。Quint Verify が不変条件を検査し、MBT が固定実行を再生する |
 
 ## Quint 外の Lean 証明モジュール
 

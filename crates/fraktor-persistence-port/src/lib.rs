@@ -16,10 +16,9 @@
 
 //! Sans-IO non-blocking plugin SPI and plugin registry contracts for persistence (#886, #941).
 //!
-//! This crate is `#![no_std]` with `alloc` and zero Cargo dependencies. It defines the
-//! executor-free completion-callback boundary (`PortCompletion`), the type-safe `plugin_id`
-//! registry (`PersistencePluginId`, `PersistencePluginRegistry`), and the four persistence
-//! plugin ports (`JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort`).
+//! This `no_std` crate requires only `alloc`. All storage operations
+//! return borrowing [`PortFuture`]s. Resolve a plugin by [`PersistencePluginId`] through
+//! [`PersistencePluginRegistry`].
 
 #![no_std]
 #![deny(
@@ -40,10 +39,11 @@ pub mod durable_state;
 pub mod journal;
 mod persistence_plugin_id;
 mod persistence_plugin_registry;
-mod port_completion;
+mod port_future;
 pub mod read_journal;
+pub mod registry;
 pub mod snapshot;
 
 pub use persistence_plugin_id::PersistencePluginId;
 pub use persistence_plugin_registry::PersistencePluginRegistry;
-pub use port_completion::PortCompletion;
+pub use port_future::PortFuture;

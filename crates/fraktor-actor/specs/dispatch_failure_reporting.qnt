@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The guard of a dispatch failure report (#1386, #1855;
 // crates/fraktor-actor-kernel/src/kernel/dispatch/dispatch_failure_reporting.rs),
 // read from Pekko v2.0.0 `DispatchFailureReporting`

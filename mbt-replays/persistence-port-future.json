@@ -1,0 +1,26 @@
+{
+  "spec": "crates/fraktor-persistence-kernel/specs/persistence_port_future.qnt",
+  "source": "crates/fraktor-persistence-kernel/tests/persistence_port_future_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-persistence-kernel/tests/persistence_port_future_traces.json",
+  "negative_controls": [
+    "persistence-port-future-mutants"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-persistence-kernel",
+  "target": "persistence_port_future_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "synchronous_driver_replays_all_runs",
+  "fidelity": {
+    "operations": [
+      "drive"
+    ],
+    "comparators": [
+      "replay"
+    ]
+  }
+}

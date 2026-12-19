@@ -580,6 +580,7 @@ struct SelectionStep {
 struct SelectionTraces {
   fixed: Vec<SelectionStep>,
   without_fallback: SelectionStep,
+  without_default_dispatcher_requirement: SelectionStep,
   without_dispatcher_check: SelectionStep,
   without_balancing_control: SelectionStep,
   without_default_kind: SelectionStep,
@@ -651,6 +652,25 @@ fn mailbox_selection_rejects_quint_counterexamples() {
     );
     assert_eq!(mutant.input.observe(), fixed.observed, "{case}: Rust replay of the counterexample input");
   }
+
+  let case = "default-dispatcher-requirement";
+  let fixed = &traces.fixed[8];
+  let mutant = &traces.without_default_dispatcher_requirement;
+  assert_eq!(fixed.input.name, case, "first divergent creation at index 8");
+  assert_eq!(mutant.input, fixed.input, "{case}: counterexample input");
+  assert_eq!(fixed.input.dispatcher, DispatcherInput::Omitted, "{case}: dispatcher input");
+  assert!(fixed.input.mailbox.is_empty(), "{case}: omitted mailbox input");
+  assert_eq!(fixed.input.actor_need, Need::None, "{case}: actorNeed input");
+  assert_eq!(fixed.input.dispatcher_need, Need::Bounded, "{case}: dispatcherNeed input");
+  assert_eq!(fixed.input.default_caps.mailbox, 2, "{case}: defaultCaps.mailbox input");
+  assert_eq!(fixed.observed, SelectionObservation::new(bounded_fifo, 3, 0), "{case}: Quint fixed observation");
+  assert_eq!(mutant.observed.delivered.as_slice(), fifo, "{case}: counterexample delivered");
+  assert_eq!(mutant.observed.first_dead_letter, 0, "{case}: counterexample firstDeadLetter");
+  assert_eq!(mutant.observed.first_stash_overflow, 0, "{case}: counterexample firstStashOverflow");
+  let actual = mutant.input.observe();
+  assert_eq!(actual.delivered, fixed.observed.delivered, "{case}: delivered");
+  assert_eq!(actual.first_dead_letter, fixed.observed.first_dead_letter, "{case}: firstDeadLetter");
+  assert_eq!(actual.first_stash_overflow, fixed.observed.first_stash_overflow, "{case}: firstStashOverflow");
 }
 
 // The cases of `ActorMailboxSpec` (Pekko v2.0.0), one test per case, in

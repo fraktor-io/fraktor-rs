@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Triple-quoted strings, replaced across the whole file before it is split into lines.
 
-use alloc::{format, string::String, vec::Vec};
+use alloc::{collections::BTreeSet, format, string::String, vec::Vec};
 
 use crate::{
   bound::{within_bound, StepsPerCharacter},
@@ -15,13 +15,20 @@ use crate::{
 /// `bound` allows for the file. One pass tells comments, character literals, plain
 /// strings and triple-quoted strings apart, so a triple quote inside a comment or a plain string
 /// is not a delimiter.
-pub(crate) fn blank_triple_quoted(text: &[char], bound: StepsPerCharacter) -> Result<Vec<char>, String> {
+pub(crate) fn blank_triple_quoted(text: &[char], bound: StepsPerCharacter) -> Result<Blanked, String> {
   let mut reader = Reader { text, bound: bound.get(), steps: 0, exceeded: false };
   let blanked = reader.blank();
   if reader.exceeded {
     return Err(format!("the lexer examined more than {} characters per character of the file", bound.get()));
   }
   blanked
+}
+
+/// The source with every triple-quoted string replaced by `""` and its line breaks, and the
+/// 1-based lines (counting `\n` only) where such a string opened.
+pub(crate) struct Blanked {
+  pub(crate) text:         Vec<char>,
+  pub(crate) triple_lines: BTreeSet<usize>,
 }
 
 struct Reader<'a> {
@@ -66,10 +73,11 @@ impl Reader<'_> {
     (from..to).filter(|&k| self.at(k) == Some('\n')).count()
   }
 
-  fn blank(&mut self) -> Result<Vec<char>, String> {
+  fn blank(&mut self) -> Result<Blanked, String> {
     let len = self.text.len();
     // The line breaks before `counted`, carried forward so each one is counted once.
     let (mut out, mut i, mut counted, mut breaks) = (Vec::new(), 0, 0, 0);
+    let mut triple_lines = BTreeSet::new();
     while i < len {
       let end = match self.at(i) {
         | Some('/') if self.at(i + 1) == Some('/') => self.find("\n", i).unwrap_or(len),
@@ -77,6 +85,7 @@ impl Reader<'_> {
         | Some('"') if self.starts(i + 1, "\"\"") => {
           breaks += self.line_breaks(counted, i);
           let close = self.triple_close(i, breaks + 1)?;
+          triple_lines.insert(breaks + 1);
           let inner = self.line_breaks(i, close);
           (counted, breaks) = (close, breaks + inner);
           out.extend_from_slice(&['"', '"']);
@@ -92,7 +101,7 @@ impl Reader<'_> {
       out.extend_from_slice(&self.text[i..end.min(len)]);
       i = end;
     }
-    Ok(out)
+    Ok(Blanked { text: out, triple_lines })
   }
 
   /// The index of the closing triple quote of the string that opens at `i` (extra quotes before

@@ -16,10 +16,10 @@
 
 //! Durable state store plugin SPI and the records and errors it exchanges.
 
+mod durable_state_store_port;
 mod error;
 mod record;
-mod store_port;
 
+pub use durable_state_store_port::DurableStateStorePort;
 pub use error::DurableStateError;
 pub use record::DurableStateRecord;
-pub use store_port::DurableStateStorePort;

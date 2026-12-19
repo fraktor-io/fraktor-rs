@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // temp_container: which ask a selection under `/temp` reaches (Issue #1648,
 // Pekko v2.0.0 actor/ActorRef.scala:735-805, actor/ActorRefProvider.scala:

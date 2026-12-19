@@ -32,3 +32,11 @@
     前提 VirtualPublisher に実 Publisher が登録済みである
     もし WarnTermination タイムアウト後に利用者が subscribe する
     ならば 警告が記録され利用者は実 Publisher へ 1 回接続される
+
+  @SCN-SVP-006 @EARS-SVP-002 @EARS-SVP-003 @EARS-SVP-004 @status:reverse-draft
+  シナリオ: NoopTermination は購読枠を確保せず、後続の購読やタイムアウト処理に影響しない
+    前提 VirtualPublisher に購読者がいない
+    もし タイムアウト処理を NoopTermination で呼び出す
+    ならば 警告は記録されず、CancellingSubscriber も購読しない
+    かつ 実 Publisher の登録後に利用者が購読すれば 1 回だけ接続される
+    かつ 利用者の購読前に CancelTermination を指定すれば購読枠が確保され、WarnTermination を指定すれば警告が記録される

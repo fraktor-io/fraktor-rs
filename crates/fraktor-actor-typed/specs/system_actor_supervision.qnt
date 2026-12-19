@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Pekko v2.0.0 `ActorSystemAdapter.scala:128-136` installs stop supervision
 // with rethrowTypedFailure = false. `Supervision.scala:100-119,162-170` logs

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_quarantine {
   // ArteryTransport.scala:108-229,961-991, Association.scala:289-341,399-411,549-678,1210-1263,
   // and InboundQuarantineCheck.scala:43-83. One address, two UIDs, and three inbound lanes.

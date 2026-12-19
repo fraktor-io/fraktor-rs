@@ -28,8 +28,11 @@ use std::{
   time::Duration,
 };
 
-use crate::support::{assert_mailbox_holds, define_non_blocking_bounded_mailbox, dispatchers, setup};
-use fraktor_actor_kernel::kernel::actor::dispatch_settings::DispatchSettings;
+use crate::support::{assert_mailbox_holds, define_non_blocking_bounded_mailbox, dispatchers, executors, setup};
+use fraktor_actor_kernel::kernel::{
+  actor::dispatch_settings::{DispatchSettings, MailboxKind},
+  dispatch::{DispatcherConfig, DispatcherKind, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID},
+};
 use fraktor_actor_typed::{
   behavior::Behaviors,
   props::{MailboxSelector, Props},
@@ -37,6 +40,7 @@ use fraktor_actor_typed::{
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 const SPECIFIC_MAILBOX: &str = "specific-mailbox";
+const BALANCING_DISPATCHER: &str = "balancing-dispatcher";
 
 /// The test kit whose config defines `specific-mailbox`, a
 /// `NonBlockingBoundedMailbox` of capacity 4.
@@ -113,4 +117,66 @@ fn the_mailbox_selectors_must_select_an_arbitrary_mailbox_from_config() {
   let mut kit = spec_test_kit();
   assert_mailbox_holds(&kit, MailboxSelector::from_config(SPECIFIC_MAILBOX), 6, 4);
   kit.shutdown_test_kit();
+}
+
+fn balancing_test_kit(settings: DispatchSettings) -> ActorTestKit {
+  let balancing =
+    Dispatchers::new(vec![DispatcherConfig { id: BALANCING_DISPATCHER.to_owned(), kind: DispatcherKind::Balancing }])
+      .with_executor(DEFAULT_DISPATCHER_ID, executors(), Throughput::new(5))
+      .with_executor(BALANCING_DISPATCHER, executors(), Throughput::new(5));
+  ActorTestKit::with_setup("TypedDefaultBalancingSpec", setup(balancing).with_setup(settings))
+}
+
+#[test]
+fn typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_override_succeed() {
+  let mut kit = balancing_test_kit(DispatchSettings::new());
+  let default_on_balancing = Props::empty().with_dispatcher_from_config(BALANCING_DISPATCHER);
+  LoggingTestKit::error("Spawn failed").expect(kit.system(), || {
+    let _rejected = kit.spawn_with_props(Behaviors::empty::<usize>(), default_on_balancing);
+  });
+
+  let probe = kit.create_test_probe::<usize>();
+  let reply = probe.actor_ref().clone();
+  let explicit_unbounded =
+    Props::from(MailboxSelector::from_config("unbounded")).with_dispatcher_from_config(BALANCING_DISPATCHER);
+  let actor = kit.spawn_with_props(
+    Behaviors::receive_message(move |value: usize| {
+      reply.tell(value);
+      Behaviors::same()
+    }),
+    explicit_unbounded,
+  );
+  actor.tell(1);
+  actor.tell(2);
+  assert_eq!(probe.receive_messages(2), vec![1, 2]);
+
+  let bounded_probe = kit.create_test_probe::<usize>();
+  let bounded_reply = bounded_probe.actor_ref().clone();
+  let explicit_bounded = Props::from(MailboxSelector::bounded(2)).with_dispatcher_from_config(BALANCING_DISPATCHER);
+  let bounded_actor = kit.spawn_with_props(
+    Behaviors::receive_message(move |value: usize| {
+      bounded_reply.tell(value);
+      Behaviors::same()
+    }),
+    explicit_bounded,
+  );
+  bounded_actor.tell(10);
+  assert_eq!(bounded_probe.receive_message(), 10);
+  kit.shutdown_test_kit();
+
+  let mut overridden_settings = DispatchSettings::new();
+  overridden_settings.set_mailbox_kind(MailboxSelector::DEFAULT_MAILBOX_ID, MailboxKind::Unbounded);
+  let mut overridden_kit = balancing_test_kit(overridden_settings);
+  let override_probe = overridden_kit.create_test_probe::<usize>();
+  let override_reply = override_probe.actor_ref().clone();
+  let override_actor = overridden_kit.spawn_with_props(
+    Behaviors::receive_message(move |value: usize| {
+      override_reply.tell(value);
+      Behaviors::same()
+    }),
+    Props::empty().with_dispatcher_from_config(BALANCING_DISPATCHER),
+  );
+  override_actor.tell(42);
+  assert_eq!(override_probe.receive_message(), 42);
+  overridden_kit.shutdown_test_kit();
 }

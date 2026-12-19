@@ -433,8 +433,8 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [std-manifest]: ../../crates/fraktor-actor-adaptor-std/Cargo.toml#L12-L28
 [tokio-manifest]: ../../crates/fraktor-actor-adaptor-tokio/Cargo.toml#L12-L21
 [std-boundary]: ../../crates/fraktor-actor-adaptor-std/src/boundary.rs#L109
-[tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/boundary.rs#L111
-[tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/task_spawner.rs#L30-L47
+[tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs#L111
+[tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/tokio_spawner.rs#L30-L47
 [lean-guide]: ../guides/lean-aeneas.md
 [testing-guide]: ../guides/testing-and-verification.md
 [mbt-guide]: mbt-definition-and-gate.md

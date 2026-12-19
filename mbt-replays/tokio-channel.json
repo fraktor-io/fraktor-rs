@@ -9,11 +9,11 @@
     "tokio-channel-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/boundary.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "fraktor_actor_adaptor_tokio",
-  "test": "boundary::tests::tokio_channel_mbt_test::tokio_channel_replays_positive_runs",
+  "test": "tokio_channel::tests::tokio_channel_mbt_test::tokio_channel_replays_positive_runs",
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_channel_traces.json",

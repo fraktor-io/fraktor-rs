@@ -5,14 +5,14 @@ requirements:
 - id: EARS-CGS-001
   parent: SRS-CGS-001
   pattern: event_driven
-  text: 稼働中のコーディネーターが仕事を受け取るとき、コーディネーターはその仕事を子のワーカーに渡さなければならない。
+  text: When a running coordinator receives a job, the coordinator shall pass the job to its child worker.
   status: reverse-draft
   sources:
   - docs/src/test/scala/docs/actor/ActorDocSpec.scala:241-244
 - id: EARS-CGS-002
   parent: SRS-CGS-002
   pattern: state_driven
-  text: Shutdown を受け取ってから子の Terminated を受け取るまでの間、コーディネーターは仕事を断り、子の Terminated を受け取ったときに限り自分を止めなければならない。
+  text: While awaiting its child's Terminated message after receiving Shutdown, the coordinator shall reject jobs and stop itself only when it receives that Terminated message.
   status: reverse-draft
   sources:
   - docs/src/test/scala/docs/actor/ActorDocSpec.scala:245-253

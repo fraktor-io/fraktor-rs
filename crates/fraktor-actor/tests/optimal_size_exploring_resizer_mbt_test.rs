@@ -34,7 +34,10 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, PoolKind, Props, RouterConfig,
   },
   message::Message,
-  routing::{DefaultOptimalSizeExploringResizer, GetRoutees, OptimalSizeExploringResizer, Routee, Routees},
+  routing::{
+    management::GetRoutees, management::Routees, DefaultOptimalSizeExploringResizer, OptimalSizeExploringResizer,
+    Routee,
+  },
 };
 use fraktor_actor_port::Clock;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;

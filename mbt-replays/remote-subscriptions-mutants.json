@@ -1,0 +1,25 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_subscriptions.qnt",
+  "source": "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_death_watch_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "target_files": [
+    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_death_watch.rs",
+    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_watcher_state.rs",
+    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/watch_command.rs",
+    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/watcher_effect.rs"
+  ],
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_subscriptions_early_unwatch_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_subscriptions_extra_watch_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_subscriptions_undrained_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "fraktor_remote_kernel",
+  "job": "check",
+  "step": "cargo test",
+  "test": "kernel::remote_watcher::remote_death_watch::tests::remote_subscriptions_reject_mutants"
+}

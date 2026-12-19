@@ -4,16 +4,16 @@ domain_code: DW
 requirements:
   - id: SRS-DW-000
     parent: null
-    title: Pekko v2.0.0 との DeathWatch 振る舞い互換
-    description: DeathWatch について、Apache Pekko v2.0.0 と外部から観察できる振る舞いが同じであること。
+    title: DeathWatch compatibility with Pekko v2.0.0
+    description: The externally observable behavior of DeathWatch matches that of Apache Pekko v2.0.0.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:128-316
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:24-216
   - id: SRS-DW-001
     parent: SRS-DW-000
-    title: 監視登録と自己監視の禁止
-    description: 生存中のアクターは同一系および別アクターシステムの他アクターを監視登録でき、自分自身は監視登録しないこと。
+    title: Watch registration and prohibition of self-watch
+    description: A live actor can register watches on other actors in the same system and in other actor systems, and does not register a watch on itself.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:36-66
@@ -21,8 +21,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/event/EventStreamSpec.scala:349-378
   - id: SRS-DW-002
     parent: SRS-DW-000
-    title: 監視解除・未監視の抑止・停止時クリーンアップ
-    description: 監視解除済みまたは未監視の相手、および停止処理に入ったアクター自身の監視については、終了通知を配送せず監視先へ解除を伝えること。
+    title: Unwatch, suppression when not watching, and cleanup on stop
+    description: For actors the watcher has stopped watching or has never watched, and for the watcher's own watches once it starts stopping, the system delivers no termination notice and sends an unwatch request to the target.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:68-119
@@ -32,8 +32,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:256-290
   - id: SRS-DW-003
     parent: SRS-DW-000
-    title: 停止完了後の終了通知と重複防止
-    description: 被監視アクターが停止を完了したとき、監視者へ終了通知が停止後にのみ重複なく届くこと。
+    title: Termination notice after stop completion and duplicate prevention
+    description: The watcher receives the termination notice only after the watched actor has stopped, without duplicates.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/DeathWatch.scala:134-164
@@ -42,8 +42,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:134-166
   - id: SRS-DW-004
     parent: SRS-DW-000
-    title: 親子終了順序と親の既定 preRestart
-    description: 子アクター停止時に親の子管理解放が監視通知より先に完了し、親の既定 preRestart は子を監視解除してから停止すること。
+    title: Parent-child termination order and the parent's default preRestart
+    description: When a child actor stops, the parent finishes removing the child from its records before the watch notification. The parent's default preRestart unwatches the child before stopping it.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/dungeon/FaultHandling.scala:92-114
@@ -52,8 +52,8 @@ requirements:
       - actor/src/main/scala/org/apache/pekko/actor/Actor.scala:627-633
   - id: SRS-DW-005
     parent: SRS-DW-000
-    title: 閉じたメールボックスと deadLetters の経路制御
-    description: 閉じたメールボックスや deadLetters に届いた Watch・Unwatch・DeathWatchNotification が Pekko v2.0.0 の規則どおりに返答または抑止されること。
+    title: Routing of Watch, Unwatch, and DeathWatchNotification to a closed mailbox and deadLetters
+    description: Watch, Unwatch, and DeathWatchNotification arriving at a closed mailbox or deadLetters are answered or suppressed according to the rules of Pekko v2.0.0.
     status: reverse-draft
     sources:
       - actor/src/main/scala/org/apache/pekko/actor/ActorRef.scala:643-728
@@ -61,8 +61,8 @@ requirements:
       - actor-tests/src/test/scala/org/apache/pekko/actor/DeathWatchSpec.scala:144-151
   - id: SRS-DW-006
     parent: SRS-DW-000
-    title: 同名子の再作成と UID 世代識別
-    description: 停止した子と同名の子を新しい UID で再作成したとき、旧 UID の遅延 DeathWatchNotification が新世代の監視に誤一致しないこと。
+    title: Distinguishing generations by UID when recreating a child with the same name
+    description: When a child with the same name as a stopped child is recreated with a new UID, a delayed DeathWatchNotification for the old UID does not falsely match the new generation's watch.
     status: reverse-draft
     sources:
       - actor-tests/src/test/scala/org/apache/pekko/actor/UidClashTest.scala:67-112

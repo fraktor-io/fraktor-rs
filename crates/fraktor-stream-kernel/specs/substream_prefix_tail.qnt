@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of PrefixAndTail and FlatMapPrefix:
 // prefix countdown (n < 0 clamp vs require n >= 0), tail substream handoff & keepGoing,
 // NestedMaterializationCancellationPolicy (defer early downstream cancel applied only to

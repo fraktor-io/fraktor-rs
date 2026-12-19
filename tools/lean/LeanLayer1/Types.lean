@@ -20,8 +20,26 @@ set_option maxRecDepth 2048
 
 namespace lean_layer1_domain
 
+/-- [lean_layer1_domain::Probe]
+    Source: 'lean-layer1-domain/src/lib.rs', lines 8:0-15:1
+    Visibility: public -/
+structure Probe where
+  present : Bool
+  key_matches : Bool
+  digest_matches : Bool
+
+/-- [lean_layer1_domain::Decision]
+    Source: 'lean-layer1-domain/src/lib.rs', lines 19:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive Decision where
+| Use : Decision
+| Missing : Decision
+| KeyMismatch : Decision
+| DigestMismatch : Decision
+
 /-- [lean_layer1_domain::Quota]
-    Source: 'lean-layer1-domain/src/lib.rs', lines 8:0-13:1
+    Source: 'lean-layer1-domain/src/lib.rs', lines 54:0-59:1
     Visibility: public -/
 @[discriminant isize]
 inductive Quota where

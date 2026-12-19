@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/ci_success_recovery.qnt",
+  "source": "tools/xtask/xtask/tests/pr_readiness/ci_success_recovery.rs",
+  "layer": "runtime",
+  "target_crate": "xtask",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/xtask/Cargo.toml",
+  "target": "pr_readiness",
+  "job": "check",
+  "selection_tracking_issue": 923,
+  "step": "Run PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
+  "role": "positive",
+  "test": "ci_success::recovery::replays_lost_pending",
+  "negative_controls": [
+    "ci-success-lost-pending-negative"
+  ],
+  "target_files": [
+    "tools/xtask/pr-readiness-domain/src/decision.rs",
+    "tools/xtask/pr-readiness-domain/src/delivery.rs",
+    "tools/xtask/pr-readiness-domain/src/journal.rs",
+    "tools/xtask/pr-readiness-domain/src/pr_readiness.rs",
+    "tools/xtask/pr-readiness-domain/src/row.rs",
+    "tools/xtask/xtask/src/bin/pr-readiness.rs"
+  ]
+}

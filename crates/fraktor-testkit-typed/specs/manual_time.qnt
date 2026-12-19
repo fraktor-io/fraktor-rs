@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // ManualTime of the typed test kit (#574,
 // crates/fraktor-testkit-typed/src/manual_time.rs), written from the Pekko

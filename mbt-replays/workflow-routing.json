@@ -1,8 +1,8 @@
 {
   "spec": "tools/xtask/specs/workflow_routing.qnt",
   "source": "tools/xtask/xtask/tests/workflow_routing_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "xtask",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
   "target_files": [
     "tools/xtask/workflows-domain/src/routing.rs",
     "tools/xtask/workflows-domain/src/contract.rs",
@@ -15,7 +15,9 @@
     "workflow-routing-fork",
     "workflow-routing-draft-heavy",
     "workflow-routing-hosted-heavy",
-    "workflow-routing-pooled-entry"
+    "workflow-routing-pooled-entry",
+    "workflow-routing-hourly-actor",
+    "workflow-routing-hourly-ref"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",

@@ -90,27 +90,8 @@ impl DomainName {
         return Ok(Self { text });
       }
       match length_byte & POINTER_TAG {
-        | POINTER_TAG => {
-          hops += 1;
-          if hops > MAX_POINTER_HOPS {
-            return Err(WireFormatError::TooManyCompressionPointers);
-          }
-          let offset = (usize::from(length_byte & !POINTER_TAG) << 8) | usize::from(current.read_u8()?);
-          followed = Some(current.jump_to(offset));
-        },
-        | 0 => {
-          if !text.is_empty() {
-            text.push('.');
-            length += 1;
-          }
-          for &byte in current.read_up_to(usize::from(length_byte)) {
-            text.push(scala_byte_to_char(byte));
-            length += 1;
-          }
-          if length > MAX_NAME_LENGTH {
-            return Err(WireFormatError::NameTooLong);
-          }
-        },
+        | POINTER_TAG => followed = Some(follow_pointer(current, length_byte, &mut hops)?),
+        | 0 => append_label(&mut text, &mut length, current, length_byte)?,
         | reserved => return Err(WireFormatError::ReservedLabelType(reserved >> 6)),
       }
     }
@@ -127,6 +108,39 @@ impl fmt::Display for DomainName {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(&self.text)
   }
+}
+
+fn follow_pointer<'a>(
+  current: &mut WireReader<'a>,
+  length_byte: u8,
+  hops: &mut usize,
+) -> Result<WireReader<'a>, WireFormatError> {
+  *hops += 1;
+  if *hops > MAX_POINTER_HOPS {
+    return Err(WireFormatError::TooManyCompressionPointers);
+  }
+  let offset = (usize::from(length_byte & !POINTER_TAG) << 8) | usize::from(current.read_u8()?);
+  Ok(current.jump_to(offset))
+}
+
+fn append_label(
+  text: &mut String,
+  length: &mut usize,
+  current: &mut WireReader<'_>,
+  length_byte: u8,
+) -> Result<(), WireFormatError> {
+  if !text.is_empty() {
+    text.push('.');
+    *length += 1;
+  }
+  for &byte in current.read_up_to(usize::from(length_byte)) {
+    text.push(scala_byte_to_char(byte));
+    *length += 1;
+  }
+  if *length > MAX_NAME_LENGTH {
+    return Err(WireFormatError::NameTooLong);
+  }
+  Ok(())
 }
 
 // Scala's `Byte.toChar` widens the signed byte to a 16-bit code unit, so a byte

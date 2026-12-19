@@ -5,7 +5,8 @@
   "target_crate": "workflow-verify",
   "target_files": [
     "tools/xtask/check-domain/src/merge_group_gate.rs",
-    "tools/xtask/xtask/src/merge_group_gate.rs"
+    "tools/xtask/xtask/src/merge_group_gate.rs",
+    "tools/xtask/xtask/src/quint_net.rs"
   ],
   "role": "positive",
   "mode": "fixture",

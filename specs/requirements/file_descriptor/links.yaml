@@ -1,0 +1,56 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: file_descriptor
+domain_code: FDG
+quint:
+  specs:
+  - spec: crates/fraktor-testkit/specs/file_descriptor.qnt
+    model_internal: [init, step]
+  - spec: crates/fraktor-testkit/specs/descriptor_reads.qnt
+    model_internal: [init, step]
+pekko:
+  ref: v2.0.0
+  commit: 9fbd2283b1cf701c90a1223bf621942c191db61f
+ledger:
+  nodes:
+  - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala
+scenarios:
+  SCN-FDG-001:
+    quint_runs:
+    - file_descriptor::publicGaugesTest
+    - descriptor_reads::readsTest
+    quint_actions:
+    - file_descriptor::gauges
+    - file_descriptor::read
+    - descriptor_reads::sample
+    quint_invariants:
+    - file_descriptor::invariant
+    - descriptor_reads::invariant
+    mbt_replays:
+    - mbt-replays/metrics-kit-file-descriptor.json
+    - mbt-replays/descriptor-reads.json
+    rust_tests:
+    - crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs::public_descriptor_gauges_follow_quint
+    - crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs::rejects_swapped_gauge_names
+    - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::gauges_follow_file_descriptor_samples
+    - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::rejects_premature_division
+    - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::readings_preserve_counts_and_divide_only_after_both_reads_succeed
+    - crates/fraktor-testkit/tests/file_descriptor_metric_set_spec.rs::read_file_descriptor_counts_through_the_public_management_interface
+    pekko_sources:
+    - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSet.scala:31-41
+    - testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala:30-40
+negative_control_runs:
+  file_descriptor::publicGaugesTest:
+    ears_ids: [EARS-FDG-001]
+    breaks: [file_descriptor::invariant]
+    mbt_replays:
+    - mbt-replays/metrics-kit-file-descriptor-mutants.json
+  descriptor_reads::readsTest:
+    ears_ids: [EARS-FDG-001]
+    breaks: [descriptor_reads::invariant]
+    mbt_replays:
+    - mbt-replays/descriptor-reads-mutants.json
+source_cases:
+- node: testkit/src/test/scala/org/apache/pekko/testkit/metrics/FileDescriptorMetricSetSpec.scala
+  case: read file descriptor counts through the public management interface
+  line: 30
+  scenarios: [SCN-FDG-001]

@@ -1,0 +1,30 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel_opener.qnt",
+  "out": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_opener_traces.json",
+  "fields": ["contents", "outcome"],
+  "projection": {"bigint": "integer"},
+  "runs": ["readFailuresTest", "exclusiveTest", "positionTest", "createTest"],
+  "mutants": [
+    {
+      "name": "directory",
+      "runs": ["readFailuresTest"],
+      "edits": [
+        {"before": "= \"IsDirectory\" }", "after": "= \"NotFound\" }"}
+      ]
+    },
+    {
+      "name": "exclusive",
+      "runs": ["exclusiveTest"],
+      "edits": [
+        {"before": "else \"AlreadyExists\"", "after": "else \"written\""}
+      ]
+    },
+    {
+      "name": "append",
+      "runs": ["positionTest"],
+      "edits": [
+        {"before": "contents' = \"abXdY\"", "after": "contents' = \"aYXd\""}
+      ]
+    }
+  ]
+}

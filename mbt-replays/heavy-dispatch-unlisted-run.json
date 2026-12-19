@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/heavy_dispatch.qnt",
+  "source": "tools/xtask/xtask/tests/heavy_dispatch_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/heavy.rs",
+    "tools/xtask/xtask/src/heavy_dispatch.rs",
+    "tools/xtask/xtask/src/check_workflows.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "heavy_dispatch_mbt",
+  "test": "rejects_a_listed_run_read_as_no_run",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/heavy_dispatch.json",
+  "generator": "tools/xtask/examples/heavy_dispatch_trace.rs"
+}

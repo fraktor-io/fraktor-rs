@@ -1,3 +1,4 @@
+// spec-kind: interface
 // FSM transition listeners, nextStateData lifecycle, and Stash coupling.
 //
 // Pekko v2.0.0:

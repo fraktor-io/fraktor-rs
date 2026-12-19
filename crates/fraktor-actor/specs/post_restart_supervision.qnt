@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 
 // #301 candidate for docs/design/issue-301-post-restart-supervision.md.
 // This projection has one parent and one child slot. The two local queues

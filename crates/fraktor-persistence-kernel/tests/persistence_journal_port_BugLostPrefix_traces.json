@@ -1,0 +1,3 @@
+{
+"prefixTest":[{"action":"init","offset":0,"limit":0,"fault":-1,"rawRows":[],"prefix":[],"batchResults":[],"status":"idle"},{"action":"read(0, 2, -1)","offset":0,"limit":2,"fault":-1,"rawRows":["1/A/deleted","2/A"],"prefix":[],"batchResults":[],"status":"page"},{"action":"read(2, 1, 1)","offset":2,"limit":1,"fault":1,"rawRows":[],"prefix":[],"batchResults":[],"status":"io failure"}]
+}

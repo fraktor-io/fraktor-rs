@@ -1,0 +1,7 @@
+category: '環境の違い（Rust の所有権。値を共有するのに `Clone` が要る。直さない。オーナー承認 2026-12-20）'
+topic: '`SinkValue<M>` の await は `M: Clone` のときだけ'
+pekko_source: '`Sink.scala:195`・`:209`・`:246`・`:747`・`:777`・`:789`、`Source.scala:638`・`:686`・`:706`、`Flow.scala:4170`（いずれも `Future[M]` を materialize する）'
+current_behavior: '原典の `Future[M]` は何度でも値を読め、どの観測者も同じ値を見る。Rust では値を複数の観測者に渡すのに `Clone` が要るので、fraktor の `SinkValue<T>` は `T: Clone` のときだけ `Future` を実装し、await した各 clone に値の複製を渡す。`LazySource`・`EagerFutureSink`・`FlatMapPrefixStage` は `Clone` の制約がない `M` で `SinkValue<M>` を作るので、`M` が `Clone` でないときは await できず、`take_value()` で値を 1 回だけ取り出す。`take_value()` で取り出したあとの await は、待ち続けずに `StreamError` で終わる'
+issue: '#1745'
+resolution_plan: 環境の違いとして確定（直さない）
+status: —

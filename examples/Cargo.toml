@@ -11,12 +11,20 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "no_std_minimal_test"
+path = "tests/no_std_minimal_test.rs"
+
+[[test]]
 name = "typed_aggregator_test"
 path = "tests/typed_aggregator_test.rs"
 
 [[test]]
 name = "typed_event_stream_test"
 path = "tests/typed_event_stream_test.rs"
+
+[[test]]
+name = "typed_manual_time_test"
+path = "tests/typed_manual_time_test.rs"
 
 [[test]]
 name = "typed_per_session_child_test"
@@ -27,12 +35,20 @@ name = "typed_pipe_to_self_test"
 path = "tests/typed_pipe_to_self_test.rs"
 
 [[test]]
+name = "typed_pubsub_topic_test"
+path = "tests/typed_pubsub_topic_test.rs"
+
+[[test]]
 name = "typed_receptionist_test"
 path = "tests/typed_receptionist_test.rs"
 
 [[test]]
 name = "typed_routers_test"
 path = "tests/typed_routers_test.rs"
+
+[[test]]
+name = "typed_standalone_ask_test"
+path = "tests/typed_standalone_ask_test.rs"
 
 [lints]
 workspace = true

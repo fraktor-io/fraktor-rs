@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-stream-testkit/specs/graph_terminal_source.qnt",
+  "source": "crates/fraktor-stream-testkit/tests/graph_terminal_source_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-testkit",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-stream-testkit/tests/graph_terminal_source_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "negative_controls": [
+    "stream-graph-terminal-source-premature",
+    "stream-graph-terminal-source-wrong-error",
+    "stream-graph-terminal-source-duplicate",
+    "stream-graph-terminal-source-noisy-cancel"
+  ],
+  "package": "fraktor-stream-testkit",
+  "target": "integration",
+  "job": "check",
+  "step": "cargo test",
+  "test": "graph_terminal_source_mbt_test::terminal_sources_replay"
+}

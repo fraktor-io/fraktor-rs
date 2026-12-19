@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The runner of each job of the contracted workflows that can take a self-hosted runner (#1319).
 // tools/xtask/workflows-domain/src/routing.rs is the Rust table; xtask workflow-route replays it 1:1.
 module workflow_routing {
   // One run of one job. A field the event does not carry keeps the value of `base`.
-  type Run = { event: str, draft: str, origin: str, phase: str, dispatch: str, os: str, job: str }
+  type Run = { event: str, draft: str, origin: str, phase: str, dispatch: str, os: str, hourly: str, job: str }
 
   pure val base: Run = { event: "", draft: "ready", origin: "same-repository", phase: "after-ready",
-    dispatch: "ubuntu-latest", os: "linux", job: "" }
-  // Thirteen event payloads: every pull request payload, then the other events.
+    dispatch: "ubuntu-latest", os: "linux", hourly: "none", job: "" }
+  // Fourteen event payloads: every pull request payload, then the other events, and the trusted
+  // hourly dispatch that GitHub Actions starts on main (#1349).
   pure val events: List[Run] = [
     base.with("event", "pull_request").with("draft", "draft").with("origin", "same-repository").with("phase", "before-ready"),
     base.with("event", "pull_request").with("draft", "draft").with("origin", "same-repository").with("phase", "after-ready"),
@@ -22,6 +24,7 @@ module workflow_routing {
     base.with("event", "schedule"),
     base.with("event", "workflow_dispatch"),
     base.with("event", "workflow_dispatch").with("dispatch", "fraktor"),
+    base.with("event", "workflow_dispatch").with("hourly", "trusted"),
   ]
   // Nine job rows: only host-link has matrix rows, and its macOS row follows its Linux row.
   pure val rows: List[{ job: str, os: str }] = [
@@ -35,12 +38,16 @@ module workflow_routing {
     { job: "quint-full", os: "linux" },
     { job: "lean-proofs", os: "linux" },
   ]
-  pure val caseCount = 117
+  pure val caseCount = 126
   // Case i pairs event i / 9 with row i % 9, so Apalache needs no list built by folds.
   pure def caseAt(i: int): Run = events[i / 9].with("job", rows[i % 9].job).with("os", rows[i % 9].os)
 
   pure def ready(r: Run): bool =
     r.event == "pull_request" and r.draft == "ready" and r.origin == "same-repository"
+
+  // The schedule, or the hourly dispatch that GitHub Actions starts on main.
+  pure def hourly(r: Run): bool =
+    r.event == "schedule" or (r.event == "workflow_dispatch" and r.hourly == "trusted")
 
   pure def route(r: Run): str =
     // The light entry jobs and gates stay on GitHub's runners for every event, so they never queue behind
@@ -48,18 +55,18 @@ module workflow_routing {
     if (r.job == "entry" or r.job == "gate") "ubuntu-latest"
     else if (r.job == "fast-gates" or r.job == "heavy")
       if (r.event == "merge_group") "fraktor-mq"
-      else if (r.event == "schedule" or ready(r)) "fraktor-pr"
+      else if (hourly(r) or ready(r)) "fraktor-pr"
       else "ubuntu-latest"
     else if (r.job == "quint")
       if (r.event == "merge_group") "fraktor-mq"
-      else if (r.event == "schedule") "fraktor-pr"
+      else if (hourly(r)) "fraktor-pr"
       else if (r.event == "workflow_dispatch" and r.dispatch == "fraktor") "fraktor"
       else if (ready(r)) "fraktor-pr"
       else "ubuntu-latest"
     else if (r.job == "host-link")
       if (r.os == "macos") "matrix.os"
       else if (r.event == "merge_group") "fraktor-mq"
-      else if (r.event == "schedule" or ready(r)) "fraktor-pr"
+      else if (hourly(r) or ready(r)) "fraktor-pr"
       else "ubuntu-latest"
     else if (r.job == "quint-full")
       if (r.event == "merge_group") "fraktor-mq"
@@ -82,6 +89,8 @@ module workflow_routing {
     (ready(r) and heavyRequiredPath.contains(r.job)) implies pools.contains(runner),
     light.contains(r.job) implies runner == "ubuntu-latest",
     route(r.with("phase", "before-ready")) == route(r.with("phase", "after-ready")),
+    // Only the trusted hourly dispatch sends a manual run to the PR pool, whatever the job.
+    (r.event == "workflow_dispatch" and r.hourly != "trusted") implies runner != "fraktor-pr",
   }
 
   var index: int

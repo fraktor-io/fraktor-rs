@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-testkit/specs/file_descriptor.qnt",
+  "out": "crates/fraktor-testkit/tests/file_descriptor_traces.json",
+  "fields": ["names", "unix", "unsupported"],
+  "projection": {"bigint": "integer"},
+  "runs": ["publicGaugesTest"],
+  "mutants": [
+    {
+      "name": "swapped",
+      "runs": ["publicGaugesTest"],
+      "edits": [
+        {
+          "before": "names' = [\"file-descriptors.open\", \"file-descriptors.max\",",
+          "after": "names' = [\"file-descriptors.max\", \"file-descriptors.open\","
+        }
+      ]
+    }
+  ]
+}
