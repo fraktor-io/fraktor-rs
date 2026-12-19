@@ -6,10 +6,6 @@ skip_git_env_info = true
 skip_rust_env_info = true
 skip_crate_env_info = true
 
-[tasks.ci-check-workflows-download]
-command = "cargo"
-args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "check-workflows", "--download"]
-
 [tasks.ci-line-count]
 command = "cargo"
 args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "--bin", "line-count", "--", "${RUNNER_TEMP}/loc.json"]
@@ -17,3 +13,7 @@ args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "--bin",
 [tasks.ci-line-count-badges]
 command = "cargo"
 args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "--bin", "loc-badges", "--", "${RUNNER_TEMP}/tokei/loc.json", "${RUNNER_TEMP}/badges"]
+
+[tasks.ci-check-workflows-download]
+command = "cargo"
+args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "check-workflows", "--download"]

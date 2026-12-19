@@ -79,7 +79,11 @@ fn mutate(s: &mut String, from: &str, to: &str) {
 fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &mut String) -> &'static str {
   match case {
     | "make-script" => {
-      mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
+      mutate(
+        makefile,
+        "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"",
+        "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nscript = [\"echo fallback\"]",
+      );
       "Makefile.toml: expected only the reviewed config and tasks"
     },
     | "make-core" => {
@@ -92,16 +96,23 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
     },
     | "make-shell" | "make-no-command" => {
       let replacement = if case == "make-shell" { "command = \"sh\"\n" } else { "" };
-      mutate(makefile, "command = \"cargo\"\n", replacement);
+      mutate(
+        makefile,
+        "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\n",
+        &format!("[tasks.ci-check-workflows-download]\n{replacement}"),
+      );
       "Makefile.toml: ci-check-workflows-download must run cargo"
     },
     | "make-rebound" | "make-substitution" | "make-dropped-flag" => {
-      let (from, to) = match case {
-        | "make-rebound" => ("\"check-workflows\", \"--download\"", "\"check-inventory\""),
-        | "make-substitution" => ("\"--download\"", "\"${MODE}\""),
-        | _ => ("\"--locked\", ", ""),
-      };
-      mutate(makefile, from, to);
+      match case {
+        | "make-rebound" => mutate(makefile, "\"check-workflows\", \"--download\"", "\"check-inventory\""),
+        | "make-substitution" => mutate(makefile, "\"--download\"", "\"${MODE}\""),
+        | _ => mutate(
+          makefile,
+          "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nargs = [\"run\", \"--locked\", ",
+          "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nargs = [\"run\", ",
+        ),
+      }
       "Makefile.toml: ci-check-workflows-download must keep the reviewed ordered cargo arguments"
     },
     | "make-latest" => {
