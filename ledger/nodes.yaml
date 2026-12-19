@@ -9602,6 +9602,10 @@ nodes:
   rust:
     crate: fraktor-testkit-typed
     test_file: crates/fraktor-testkit-typed/tests/mailbox_selector_spec.rs
+    tests_not_counted:
+    - test: typed_default_mailbox_is_rejected_on_balancing_dispatcher_while_explicit_and_override_succeed
+      kind: auxiliary
+      reason: 'The four Pekko MailboxSelectorSpec cases cover mailbox selection and capacity. This additional regression checks balancing dispatcher rejection of the typed default and acceptance of explicit selections and overrides (#139).'
   goal: null
   verified_against: v2.0.0
 - id: actor-typed-tests/src/test/scala/org/apache/pekko/actor/typed/scaladsl/MailboxSelectorSpec.scala
