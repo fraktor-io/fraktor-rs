@@ -550,6 +550,36 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
     None
   }
 
+  fn ready_subscriber_step(st: &mut FanoutBridgeState<T>, id: u64) -> Option<(FanoutDelivery<T>, Vec<Arc<T>>)> {
+    let entry = st.subscribers.get_mut(&id)?;
+    if entry.subscribing {
+      return None;
+    }
+    let completed = matches!(st.upstream_state, FanoutUpstreamState::Completed);
+    if st.ring.remaining_for(entry.cursor) == 0 {
+      if !completed {
+        return None;
+      }
+      let entry = st.subscribers.remove(&id)?;
+      let reclaimed = st.ring.remove_cursor_reclaiming(entry.cursor);
+      if st.subscribers.is_empty() && st.ring.is_empty() {
+        st.stage_completed = true;
+      }
+      return Some((FanoutDelivery::Complete(entry.subscriber), reclaimed));
+    }
+
+    let next_demand = entry.demand.consume_one()?;
+    let (elem, reclaimed) = st.ring.read_reclaiming(entry.cursor).ok()?;
+    entry.demand = next_demand;
+    let sub = entry.subscriber.clone();
+    let caught_up = st.ring.remaining_for(entry.cursor) == 0;
+    let requeue = if caught_up { completed } else { entry.demand.remaining() > 0 };
+    if requeue {
+      st.enqueue_ready(id);
+    }
+    Some((FanoutDelivery::Next(sub, elem), reclaimed))
+  }
+
   fn next_delivery_step(&self) -> DeliveryStep<T> {
     self.state.with(|st| {
       // 1. Subscriber-specific pending errors (e.g. SpecViolationError from request(<=0)) take precedence.
@@ -569,35 +599,8 @@ impl<T: Clone + Send + Sync + 'static> FanoutPublisherBridge<T> {
       // 3. O(1) pop from ready_queue for demand-driven Next or terminal Complete.
       while let Some(id) = st.ready_queue.pop_front() {
         st.ready_set.remove(&id);
-        let Some(entry) = st.subscribers.get_mut(&id) else {
-          continue;
-        };
-        if entry.subscribing {
-          continue;
-        }
-        if st.ring.remaining_for(entry.cursor) > 0 {
-          if let Some(next_demand) = entry.demand.consume_one() {
-            if let Ok((elem_arc, reclaimed)) = st.ring.read_reclaiming(entry.cursor) {
-              entry.demand = next_demand;
-              let sub = entry.subscriber.clone();
-              let has_more = (st.ring.remaining_for(entry.cursor) > 0 && entry.demand.remaining() > 0)
-                || (matches!(st.upstream_state, FanoutUpstreamState::Completed)
-                  && st.ring.remaining_for(entry.cursor) == 0);
-              if has_more {
-                st.enqueue_ready(id);
-              }
-              return (Some(FanoutDelivery::Next(sub, elem_arc)), reclaimed, None);
-            }
-          }
-        }
-        if matches!(st.upstream_state, FanoutUpstreamState::Completed) && st.ring.remaining_for(entry.cursor) == 0 {
-          if let Some(entry) = st.subscribers.remove(&id) {
-            let reclaimed = st.ring.remove_cursor_reclaiming(entry.cursor);
-            if st.subscribers.is_empty() && st.ring.is_empty() {
-              st.stage_completed = true;
-            }
-            return (Some(FanoutDelivery::Complete(entry.subscriber)), reclaimed, None);
-          }
+        if let Some((delivery, reclaimed)) = Self::ready_subscriber_step(st, id) {
+          return (Some(delivery), reclaimed, None);
         }
       }
       if matches!(st.upstream_state, FanoutUpstreamState::Completed) && st.subscribers.is_empty() && st.ring.is_empty()
