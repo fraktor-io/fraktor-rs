@@ -332,18 +332,17 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       ok (decide (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val)) := by
   have s1 := U64.checked_add_bv_spec t.caught t.missed
   unfold cargo_mutants.adds_up
-  try simp only [bind_tc_ok]
+  simp only [lift, bind_tc_ok]
   cases h1 : U64.checked_add t.caught t.missed with
   | none =>
     rw [h1] at s1
     simp only at s1
     have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
       scalar_tac
-    simp [lift, over]
+    simp [over]
   | some a =>
     rw [h1] at s1
     obtain ⟨_, ha, _⟩ := s1
-    try simp only [lift, bind_tc_ok]
     have s2 := U64.checked_add_bv_spec a t.timeout
     cases h2 : U64.checked_add a t.timeout with
     | none =>
@@ -351,11 +350,10 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
       simp only at s2
       have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
         scalar_tac
-      simp [lift, over]
+      simp [h2, over]
     | some b =>
       rw [h2] at s2
       obtain ⟨_, hb, _⟩ := s2
-      try simp only [lift, bind_tc_ok]
       have s3 := U64.checked_add_bv_spec b t.unviable
       cases h3 : U64.checked_add b t.unviable with
       | none =>
@@ -363,14 +361,13 @@ theorem cargo_mutants_adds_up_spec (t : cargo_mutants.Tally) :
         simp only at s3
         have over : ¬ (t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val) := by
           scalar_tac
-        simp [lift, over]
+        simp [h2, h3, over]
       | some c =>
         rw [h3] at s3
         obtain ⟨_, hc, _⟩ := s3
-        try simp only [lift, bind_tc_ok]
         have same : c = t.total ↔ c.val = t.total.val :=
           ⟨fun h => h ▸ rfl, fun h => UScalar.eq_of_val_eq h⟩
-        simp only [same, hc, hb, ha]
+        simp only [h2, h3, same, hc, hb, ha]
 
 /-- `expected_exit` is cargo-mutants 27.1.0's exit code: a timeout before a missed mutant. -/
 theorem cargo_mutants_expected_exit (t : cargo_mutants.Tally) :
