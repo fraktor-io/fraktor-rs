@@ -2,7 +2,7 @@
   "spec": "tools/xtask/specs/claude_review_diagnosis.qnt",
   "main": "claude_review_diagnosis",
   "invariant": "safe",
-  "max_steps": 18,
+  "max_steps": 20,
   "timeout_sec": 60,
   "full_max_steps": 32,
   "full_timeout_sec": 120

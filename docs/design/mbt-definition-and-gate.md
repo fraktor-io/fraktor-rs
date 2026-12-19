@@ -74,6 +74,7 @@ No compatibility shim accepts the legacy schema. Every `mbt-replays/<id>.json` f
 | `generator` | `string` | Required when `mode == "fixture"` | Existing generator script path |
 | `target_files` | `string[]` | Optional | Explicit list of production source files covered by this replay (primarily used in `io-adaptor` to declare coverage; all paths must exist) |
 | `excluded_runs` | `object` | Optional | Every value is a non-empty reason string |
+| `fidelity` | `object` | Optional | `operations` and `comparators` are non-empty arrays whose names identify a called operation and a function in the replay source. The registered positive replay and every linked negative control must reach all declared operations and comparators. Each comparator must compare observed values and diverge on a difference, and each negative control must assert a concrete divergence through the same calls (`REPLAY_OPERATION_NOT_REACHED`, `REPLAY_COMPARATOR_NOT_REACHED`, `REPLAY_COMPARISON_MISSING`, `NEGATIVE_CONTROL_MISSING_DIVERGENCE`). |
 
 ### `layer` and `target_crate` consistency rules
 
@@ -137,6 +138,12 @@ The gate is implemented in `scripts/check_mbt_gate.py` and detects the violation
 | 14 | `INVALID_SCHEMA` | Missing or unknown `role`/`mode`, violation of `package` vs. `manifest` mutual exclusion, or missing/empty required string field (`spec`, `source`, `target`, `test`, `job`, `step`) |
 | 15 | `SPEC_WITHOUT_POSITIVE_REPLAY` | In default mode, a spec has only negative-control replays across all registrations. In `--io-adaptor`, a spec with negative controls must have a `layer: "io-adaptor"` positive replay; a `runtime` positive replay on a shared spec does not count |
 | 16 | `TARGET_REPLAY_SPEC_MISMATCH` | `spec` in a `ledger/mbt-targets` entry selected by `--io-adaptor` does not match the `spec` of its referenced replay |
+| 17 | `REPLAY_OPERATION_NOT_REACHED` | A selected `fidelity` registration or linked negative control does not reach a declared operation |
+| 18 | `REPLAY_COMPARATOR_NOT_REACHED` | A selected `fidelity` registration or linked negative control does not reach a declared comparator |
+| 19 | `REPLAY_COMPARISON_MISSING` | A declared comparator does not compare observed values and diverge on a difference |
+| 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | A linked negative control does not assert a concrete divergence through the declared calls and comparators |
+
+The `fidelity` rules live in the Rust xtask command `mbt-fidelity` (#1641). `scripts/check_mbt_gate.py` runs it only when the selected registrations declare a `fidelity` object, and `--io-adaptor` keeps the same layer selection. Other registrations are not checked by this rule yet (#1570 keeps the operation-level prototype).
 
 ## 6. Phased rollout (Stage 1 -> Stage 2 -> Stage 3)
 

@@ -74,6 +74,7 @@
 | `generator` | `string` | `mode == "fixture"` 時に必須 | 実在する生成スクリプトパス |
 | `target_files` | `string[]` | 任意 | この再生がカバーする本番ソースファイルの明示一覧（主に `io-adaptor` 層で対象ファイルとの紐付けを明示する際に使用。全パスが実在すること） |
 | `excluded_runs` | `object` | 任意 | 値は空でない理由文字列 |
+| `fidelity` | `object` | 任意 | `operations` と `comparators` は非空の名前配列で、それぞれ再生ソース内で呼ばれる操作と関数の名前を指す。登録された正の再生と紐付くすべての負の対照は、宣言した全操作・全比較関数に到達すること。各比較関数は観測値を比較して差があれば逸脱し、各負の対照は同じ呼び出しを通じて具体的な逸脱を表明すること（`REPLAY_OPERATION_NOT_REACHED`、`REPLAY_COMPARATOR_NOT_REACHED`、`REPLAY_COMPARISON_MISSING`、`NEGATIVE_CONTROL_MISSING_DIVERGENCE`）。 |
 
 ### `layer` と `target_crate` の整合規則
 
@@ -137,6 +138,12 @@
 | 14 | `INVALID_SCHEMA` | `role` / `mode` の欠落・未知値、`package` と `manifest` の排他違反、または必須文字列フィールド（`spec`/`source`/`target`/`test`/`job`/`step`）の欠落・空文字 |
 | 15 | `SPEC_WITHOUT_POSITIVE_REPLAY` | 既定モードでは全再生登録で、対象の仕様に負の対照しかないと違反。`--io-adaptor` では対象の再生登録を調べ、負の対照がある仕様の正の再生に `layer: "io-adaptor"` を求める。共有仕様の runtime の正の再生は、このモードの正の再生に数えない |
 | 16 | `TARGET_REPLAY_SPEC_MISMATCH` | `--io-adaptor` の対象になった `ledger/mbt-targets` の `spec` と、指定された再生の `spec` が一致しない |
+| 17 | `REPLAY_OPERATION_NOT_REACHED` | 選択された `fidelity` 登録または紐付く負の対照が、宣言した操作に到達しない |
+| 18 | `REPLAY_COMPARATOR_NOT_REACHED` | 選択された `fidelity` 登録または紐付く負の対照が、宣言した比較関数に到達しない |
+| 19 | `REPLAY_COMPARISON_MISSING` | 宣言した比較関数が観測値を比較して差で逸脱しない |
+| 20 | `NEGATIVE_CONTROL_MISSING_DIVERGENCE` | 紐付く負の対照が、宣言した呼び出しと比較関数を通じて具体的な逸脱を表明しない |
+
+`fidelity` の規則は Rust の xtask コマンド `mbt-fidelity` にある（#1641）。`scripts/check_mbt_gate.py` は選択した登録が `fidelity` オブジェクトを宣言しているときだけこれを実行し、`--io-adaptor` では同じ層選択を保つ。その他の登録はまだこの規則で検査しない（操作レベルの試作は #1570 に残す）。
 
 ## 6. 段階適用（段 1 → 段 2 → 段 3）
 

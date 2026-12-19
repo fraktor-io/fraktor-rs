@@ -14,6 +14,7 @@ mod envelope;
 mod fsm_timer_scan;
 mod heavy_dispatch;
 mod ledger_scala_cases;
+mod mbt_fidelity;
 mod mbt_manifest;
 mod mbt_negative;
 mod md_links;
@@ -152,6 +153,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("trace-read")) {
     return trace_read::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("mbt-fidelity")) {
+    return mbt_fidelity::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("mbt-manifest")) {
     return mbt_manifest::execute(&args).map_err(|e| eprintln!("{e}")).ok();

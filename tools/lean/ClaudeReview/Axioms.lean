@@ -31,5 +31,7 @@ import ClaudeReview
 #print axioms ClaudeReview.diagnose_whitespace_first
 #print axioms ClaudeReview.diagnose_source_unconfirmed
 #print axioms ClaudeReview.diagnose_authentication_rejected_iff
+#print axioms ClaudeReview.failure_observation_unknown
+#print axioms ClaudeReview.failure_observation_known
 #print axioms ClaudeReview.report_failure_iff
 #print axioms ClaudeReview.literal_read_iff
