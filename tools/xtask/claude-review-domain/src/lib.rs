@@ -280,8 +280,7 @@ pub enum Step {
   Unconfigured,
 }
 
-/// A failed attempt moves on only when the key itself failed: authentication, rate limit, or
-/// exhausted credit. A failure of the review or of the pull request content stops the run.
+/// Retry authentication, rate limit and billing errors with the next registered key.
 pub fn classify(succeeded: bool, key_error: bool) -> Outcome {
   if succeeded {
     Outcome::Reviewed
@@ -315,7 +314,7 @@ pub fn next_step(order: KeyOrder, tried: Tried, last: Outcome) -> Step {
   }
 }
 
-/// The SDK error codes that mean the key, not the review, failed.
+/// SDK errors that permit the next attempt.
 pub fn is_key_error(code: &str) -> bool {
   ApiError::parse(code).is_key_error()
 }
@@ -348,8 +347,8 @@ impl Step {
     match self {
       | Self::Try(_) => "try",
       | Self::Reviewed => "reviewed",
-      | Self::Stopped => "stopped: the review failed for a reason other than its key",
-      | Self::Exhausted => "skipped: every registered key failed (authentication, rate limit, or credit)",
+      | Self::Stopped => "stopped: the review failed without a retryable API error",
+      | Self::Exhausted => "stopped after all attempts (authentication, rate limit, or billing)",
       | Self::Unconfigured => "skipped: no CLAUDE_API_KEY_1 to CLAUDE_API_KEY_3 secret is registered",
     }
   }
@@ -501,8 +500,7 @@ impl ApiError {
     }
   }
 
-  /// The key, not the review, failed: authentication, rate limit, or exhausted credit. Every other
-  /// code, an account on hold included, stops the run instead of trying another key.
+  /// Only these three SDK errors permit another attempt.
   pub const fn is_key_error(self) -> bool {
     matches!(self, Self::AuthenticationFailed | Self::RateLimit | Self::BillingError)
   }
@@ -514,7 +512,7 @@ pub struct KeyShape {
   pub registered: bool,
   /// The workflow passed the shape flags; an older workflow file does not.
   pub checked: bool,
-  /// Starts with `sk-ant-api`, the prefix of a Console API key.
+  /// Starts with `sk-ant-api`, a historical prefix, independent of validity.
   pub api_prefix: bool,
   /// Holds a space, a line break or a tab anywhere, a trailing newline from a paste included.
   pub whitespace: bool,
@@ -526,8 +524,8 @@ pub enum KeyCheck {
   Unset,
   Unchecked,
   Whitespace,
-  NotApiKey,
-  WellFormed,
+  PrefixMismatch,
+  PrefixMatch,
 }
 
 pub fn check_key(shape: KeyShape) -> KeyCheck {
@@ -538,22 +536,22 @@ pub fn check_key(shape: KeyShape) -> KeyCheck {
   } else if shape.whitespace {
     KeyCheck::Whitespace
   } else if !shape.api_prefix {
-    KeyCheck::NotApiKey
+    KeyCheck::PrefixMismatch
   } else {
-    KeyCheck::WellFormed
+    KeyCheck::PrefixMatch
   }
 }
 
 impl KeyCheck {
-  pub const ALL: [Self; 5] = [Self::Unset, Self::Unchecked, Self::Whitespace, Self::NotApiKey, Self::WellFormed];
+  pub const ALL: [Self; 5] = [Self::Unset, Self::Unchecked, Self::Whitespace, Self::PrefixMismatch, Self::PrefixMatch];
 
   pub const fn code(self) -> &'static str {
     match self {
       | Self::Unset => "unset",
       | Self::Unchecked => "unchecked",
       | Self::Whitespace => "whitespace",
-      | Self::NotApiKey => "not_api_key",
-      | Self::WellFormed => "well_formed",
+      | Self::PrefixMismatch => "prefix_mismatch",
+      | Self::PrefixMatch => "prefix_match",
     }
   }
 
@@ -592,87 +590,57 @@ impl KeySource {
   }
 }
 
-/// Why an attempt's key was rejected.
+/// Observations from one attempt, without inferring account or credential state.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Diagnosis {
   NotAuthentication,
   Whitespace,
-  NotApiKey,
-  NotPassed,
+  SourceUnconfirmed,
   Unchecked,
-  Revoked,
-  /// The API accepted the key but its organization's budget is used up (`billing_error`).
-  OutOfCredit,
+  AuthenticationRejected,
+  BillingRejected,
 }
 
-/// Narrows a rejected key in order: its shape, then whether the CLI saw it, then the key itself.
-/// A used-up budget is named `OutOfCredit` whatever the shape or source, since the API accepted
-/// the key; only an authentication failure is narrowed. `check` is the attempted key's own verdict.
 pub fn diagnose(check: KeyCheck, source: KeySource, error: ApiError) -> Diagnosis {
   match error {
-    | ApiError::BillingError => Diagnosis::OutOfCredit,
-    | ApiError::AuthenticationFailed => match check {
-      | KeyCheck::Whitespace => Diagnosis::Whitespace,
-      | KeyCheck::NotApiKey => Diagnosis::NotApiKey,
-      | KeyCheck::Unset | KeyCheck::Unchecked | KeyCheck::WellFormed => match source {
-        | KeySource::Environment => match check {
-          | KeyCheck::WellFormed => Diagnosis::Revoked,
-          | _ => Diagnosis::Unchecked,
-        },
-        | _ => Diagnosis::NotPassed,
-      },
+    | ApiError::BillingError => Diagnosis::BillingRejected,
+    | ApiError::AuthenticationFailed => match (check, source) {
+      | (KeyCheck::Whitespace, _) => Diagnosis::Whitespace,
+      | (_, KeySource::Absent | KeySource::Other) => Diagnosis::SourceUnconfirmed,
+      | (KeyCheck::Unset | KeyCheck::Unchecked, _) => Diagnosis::Unchecked,
+      | _ => Diagnosis::AuthenticationRejected,
     },
     | _ => Diagnosis::NotAuthentication,
   }
 }
 
 impl Diagnosis {
-  pub const ALL: [Self; 7] = [
-    Self::NotAuthentication,
-    Self::Whitespace,
-    Self::NotApiKey,
-    Self::NotPassed,
-    Self::Unchecked,
-    Self::Revoked,
-    Self::OutOfCredit,
-  ];
-
   pub const fn code(self) -> &'static str {
     match self {
       | Self::NotAuthentication => "not_authentication",
       | Self::Whitespace => "whitespace",
-      | Self::NotApiKey => "not_api_key",
-      | Self::NotPassed => "not_passed",
+      | Self::SourceUnconfirmed => "source_unconfirmed",
       | Self::Unchecked => "unchecked",
-      | Self::Revoked => "revoked",
-      | Self::OutOfCredit => "out_of_credit",
+      | Self::AuthenticationRejected => "authentication_rejected",
+      | Self::BillingRejected => "billing_rejected",
     }
   }
 
-  /// Anything but a known code, an empty output included, is `NotAuthentication`.
-  pub fn parse(code: &str) -> Self {
-    Self::ALL.iter().copied().find(|d| d.code() == code).unwrap_or(Self::NotAuthentication)
-  }
-
-  /// What the diagnosis says about the key. Only a rejected key gets a remedy; any other error
-  /// says the key is not blamed.
   pub const fn advice(self) -> &'static str {
     match self {
-      | Self::NotAuthentication => "the API error is not an authentication failure, so the key is not blamed",
-      | Self::Whitespace => "the secret holds a space or a line break; set it again without them",
-      | Self::NotApiKey => "the secret does not start with `sk-ant-api`; store a Console API key",
-      | Self::NotPassed => "the CLI did not read the key from `ANTHROPIC_API_KEY`; check the attempt's `anthropic_api_key` input",
-      | Self::Unchecked => "the workflow passed no shape flags for the secret, so its shape is unknown",
-      | Self::Revoked => {
-        "the key passed the shape checks and reached the CLI, yet the API rejected it; it may be revoked, deleted, \
-         expired or mistyped, so check it in the Console and create a new key if needed"
-      },
-      | Self::OutOfCredit => {
-        "the API accepted the key but its budget is used up (credit balance too low); add credit or raise the spend \
-         limit in the Console, the key itself need not be replaced"
-      },
+      | Self::NotAuthentication => "no authentication rejection was reported",
+      | Self::Whitespace => "check the configured input for spaces, tabs or line breaks",
+      | Self::SourceUnconfirmed => "the session did not confirm the environment as the key source",
+      | Self::Unchecked => "key shape information was unavailable",
+      | Self::AuthenticationRejected => "authentication was rejected. Check the configured credential and access",
+      | Self::BillingRejected => "the service reported a billing error. Check account billing and spending limits",
     }
   }
+}
+
+/// Only a terminal failure warrants an unmarked failure comment.
+pub fn report_failure(step: Step) -> bool {
+  matches!(step, Step::Stopped | Step::Exhausted)
 }
 
 /// How a workflow expression selects from `secrets` (`tools/xtask/specs/claude_review_secret_reads.qnt`).

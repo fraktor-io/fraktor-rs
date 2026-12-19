@@ -17,14 +17,12 @@ use workflow_verify::xtask_cli;
 const REPO: &str = "org/project";
 const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
 const BASE: &str = "89abcdef0123456789abcdef0123456789abcdef";
-/// The log claude-code-action wrote for a rejected key (Claude Code 2.1.345, invalid
-/// `ANTHROPIC_API_KEY`): its init message has `apiKeySource` `ANTHROPIC_API_KEY`.
-const REJECTED_KEY: &str = include_str!("claude_review_rejected_key.json");
 const GH: &str = r#"#!/bin/sh
 case "$*" in
   "api --paginate repos/org/project/pulls/42") cat "$MOCK/pull.json" ;;
   "api --paginate repos/org/project/pulls/42/files") echo '[{"filename":"crates/fraktor-actor/src/lib.rs"}]' ;;
   "api --paginate repos/org/project/issues/42/comments") echo '[]' ;;
+  "pr comment 42 --repo org/project --body-file $MOCK/claude-review.md") cat "$MOCK/claude-review.md" >> "$MOCK/posted"; echo sent >> "$MOCK/count" ;;
   *) exit 1 ;;
 esac
 "#;
@@ -38,8 +36,11 @@ fn scratch() -> PathBuf {
   fs::write(bin.join("gh"), GH).unwrap();
   #[cfg(unix)]
   fs::set_permissions(bin.join("gh"), fs::Permissions::from_mode(0o755)).unwrap();
-  fs::write(dir.join("pull.json"), json!({"head": {"sha": SHA, "repo": {"full_name": REPO}}, "base": {"sha": BASE}}).to_string())
-    .unwrap();
+  fs::write(
+    dir.join("pull.json"),
+    json!({"head": {"sha": SHA, "repo": {"full_name": REPO}}, "base": {"sha": BASE}}).to_string(),
+  )
+  .unwrap();
   fs::write(dir.join("event.json"), json!({"action": "opened", "pull_request": {"number": 42}}).to_string()).unwrap();
   dir
 }
@@ -56,40 +57,35 @@ fn get(lines: &[(String, String)], key: &str) -> String {
   lines.iter().rev().find(|(k, _)| k == key).map(|(_, v)| v.clone()).unwrap_or_default()
 }
 
-/// The log of a session that saw its key from `source` and ended on API error `error` (any SDK
-/// error code, or any text), or on a failure of the review itself for `none`.
 fn session_log(source: &str, error: &str) -> Value {
-  let mut log: Value = serde_json::from_str(REJECTED_KEY).unwrap();
-  let messages = log.as_array_mut().unwrap();
-  let status = match error {
-    | "authentication_failed" => Some((401, "authentication_error")),
-    | "billing_error" => Some((400, "invalid_request_error")),
-    | "rate_limit" => Some((429, "rate_limit_error")),
-    | "model_not_found" => Some((404, "not_found_error")),
-    | "account_on_hold" => Some((403, "permission_error")),
-    | "none" => None,
-    | _ => Some((400, "invalid_request_error")),
-  };
-  for message in messages.iter_mut() {
-    if message["type"] == "system" {
-      message["apiKeySource"] = json!(source);
-    }
-    if let Some((code, kind)) = status {
-      if message["type"] == "assistant" {
-        message["error"] = json!(error);
-      }
-      if message["type"] == "assistant" || message["type"] == "result" {
-        message["api_error_status"] = json!(code);
-        message["api_error_type"] = json!(kind);
-      }
-    }
+  json!([
+    {"type": "system", "subtype": "init", "apiKeySource": source},
+    {"type": "assistant", "is_api_error_message": error != "none", "error": error},
+    {"type": "result", "is_error": true}
+  ])
+}
+
+fn post(dir: &Path, report: &str) -> (usize, bool) {
+  let out = xtask_cli()
+    .args(["claude-review", "post"])
+    .env_clear()
+    .env("PATH", format!("{}:/usr/bin:/bin", dir.join("bin").display()))
+    .env("MOCK", dir)
+    .env("RUNNER_TEMP", dir)
+    .env("GITHUB_REPOSITORY", REPO)
+    .env("PR_NUMBER", "42")
+    .env("SHA", SHA)
+    .env("REPORT", report)
+    .env("SUMMARY", r#"{"summary":"synthetic review"}"#)
+    .output()
+    .unwrap();
+  assert!(out.status.success(), "post exit {:?}: {}", out.status.code(), String::from_utf8_lossy(&out.stderr));
+  let count = fs::read_to_string(dir.join("count")).unwrap_or_default().lines().count();
+  let body = fs::read_to_string(dir.join("posted")).unwrap_or_default();
+  if report == "failed" {
+    assert_eq!(body, "Claude Review could not complete this review. See the workflow job summary for details.");
   }
-  if status.is_none() {
-    messages.retain(|m| m["type"] == "system");
-    messages.push(json!({"type": "assistant", "message": {"model": "claude-opus-5-5", "content": []}}));
-    messages.push(json!({"type": "result", "subtype": "error_max_turns", "is_error": true}));
-  }
-  log
+  (count, body.starts_with(&format!("<!-- claude-review sha={SHA} -->")))
 }
 
 /// Runs `next` after attempt 1 of `order` with the gate's `checks`, as the workflow does, and
@@ -116,7 +112,12 @@ fn next(dir: &Path, order: &str, checks: Option<&str>, conclusion: &str, log: Op
   }
   let out = command.output().unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-  outputs(&out_file)
+  let lines = outputs(&out_file);
+  if conclusion == "failure" {
+    let notice = String::from_utf8(out.stdout).unwrap();
+    assert!(notice.contains(&format!("diagnosis `{}`", get(&lines, "diagnosis"))), "diagnosis notice");
+  }
+  lines
 }
 
 /// A world in which one input disagrees with the diagnosis trace on purpose.
@@ -130,8 +131,9 @@ enum DiagnosisMutant {
   OtherSource,
   /// The SDK reports an error code this version does not know.
   UnknownCode,
-  /// The SDK reports a used-up budget as a rate limit.
-  CreditAsRateLimit,
+  /// The SDK reports a billing rejection as a rate limit.
+  BillingAsRateLimit,
+  MarkFailure,
 }
 
 /// What the real `gate` and `next` reported for one trace row.
@@ -142,6 +144,7 @@ struct Observed {
   error: String,
   /// The job summary names the attempt's error code.
   journal_names_error: bool,
+  publication: (usize, bool),
 }
 
 /// Runs the gate with the row's shape flags and returns its `checks`.
@@ -170,7 +173,9 @@ fn gate_checks(dir: &Path, shapes: &[Value], mutant: Option<DiagnosisMutant>) ->
   }
   let out = command.output().unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
-  get(&outputs(&out_file), "checks")
+  let checks = get(&outputs(&out_file), "checks");
+  assert!(String::from_utf8(out.stdout).unwrap().contains(&format!("key shapes {checks}")));
+  checks
 }
 
 /// The gate's `checks`, and `next`'s `diagnosis`, `error` and job summary, for one trace row.
@@ -186,19 +191,30 @@ fn diagnose_row(row: &Value, mutant: Option<DiagnosisMutant>) -> Observed {
   let key = row["key"]["#bigint"].as_str().unwrap();
   let error = match mutant {
     | Some(DiagnosisMutant::UnknownCode) => "brand_new_code",
-    | Some(DiagnosisMutant::CreditAsRateLimit) => "rate_limit",
+    | Some(DiagnosisMutant::BillingAsRateLimit) => "rate_limit",
     | _ => row["error"].as_str().unwrap(),
   };
-  let lines = next(&dir, &format!("{key},none,none"), Some(&checks), "failure", Some(session_log(source, error)));
+  let order = if row["more"] == true { "1,2,none".to_owned() } else { format!("{key},none,none") };
+  let success = row["succeeded"] == true;
+  let (conclusion, log) = if success {
+    ("success", json!([{"type":"result","is_error":false}]))
+  } else {
+    ("failure", session_log(source, error))
+  };
+  let lines = next(&dir, &order, Some(&checks), conclusion, Some(log));
   let journal = fs::read_to_string(dir.join("summary.md")).unwrap_or_default();
+  let report = if mutant == Some(DiagnosisMutant::MarkFailure) { "reviewed".to_owned() } else { get(&lines, "report") };
+  let publication = post(&dir, &report);
   fs::remove_dir_all(&dir).unwrap();
   let error = get(&lines, "error");
-  Observed { checks, diagnosis: get(&lines, "diagnosis"), journal_names_error: journal.contains(&format!("API error `{error}`")), error }
+  let journal_names_error =
+    if success { journal.ends_with("reviewed\n") } else { journal.contains(&format!("API error `{error}`")) };
+  Observed { checks, diagnosis: get(&lines, "diagnosis"), journal_names_error, error, publication }
 }
 
 fn replay_diagnosis(mutation: Option<(usize, DiagnosisMutant)>) -> Result<(), usize> {
   let states: Vec<Value> = serde_json::from_str(include_str!("claude_review_diagnosis.json")).unwrap();
-  assert_eq!(states.len(), 16);
+  assert_eq!(states.len(), 18);
   for (i, state) in states.iter().enumerate() {
     let mutant = mutation.filter(|(at, _)| *at == i).map(|(_, m)| m);
     let expected_checks: Vec<&str> = state["checks"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
@@ -207,6 +223,10 @@ fn replay_diagnosis(mutation: Option<(usize, DiagnosisMutant)>) -> Result<(), us
       diagnosis: state["diagnosis"].as_str().unwrap().to_owned(),
       error: state["reportedError"].as_str().unwrap().to_owned(),
       journal_names_error: true,
+      publication: (
+        state["comments"]["#bigint"].as_str().unwrap().parse().unwrap(),
+        state["marked"].as_bool().unwrap(),
+      ),
     };
     if diagnose_row(&state["row"], mutant) != expected {
       return Err(i);
@@ -222,20 +242,76 @@ fn claude_review_diagnosis_replays() {
 
 #[test]
 fn rejects_claude_review_diagnosis_mutants() {
-  let row = |at: usize| serde_json::from_str::<Vec<Value>>(include_str!("claude_review_diagnosis.json")).unwrap()[at]["row"].clone();
-  // Row 1 attempts secret 2, which has whitespace; row 0 attempts a well-formed secret 1 that the
-  // CLI read from `ANTHROPIC_API_KEY`; row 12 ends on `model_not_found`; row 14 on a used-up
-  // budget. Each mutant names the checks, diagnosis and error code it must produce.
+  let row = |at: usize| {
+    serde_json::from_str::<Vec<Value>>(include_str!("claude_review_diagnosis.json")).unwrap()[at]["row"].clone()
+  };
   for (index, mutant, checks, diagnosis, error) in [
-    (1, DiagnosisMutant::SwapFlags, "whitespace,well_formed,well_formed", "revoked", "authentication_failed"),
+    (
+      0,
+      DiagnosisMutant::MarkFailure,
+      "prefix_match,prefix_match,prefix_match",
+      "authentication_rejected",
+      "authentication_failed",
+    ),
+    (
+      1,
+      DiagnosisMutant::SwapFlags,
+      "whitespace,prefix_match,prefix_match",
+      "authentication_rejected",
+      "authentication_failed",
+    ),
     (1, DiagnosisMutant::DropFlags, "unchecked,unchecked,unchecked", "unchecked", "authentication_failed"),
-    (0, DiagnosisMutant::OtherSource, "well_formed,well_formed,well_formed", "not_passed", "authentication_failed"),
-    (12, DiagnosisMutant::UnknownCode, "well_formed,well_formed,well_formed", "not_authentication", "unrecognized"),
-    (14, DiagnosisMutant::CreditAsRateLimit, "well_formed,well_formed,well_formed", "not_authentication", "rate_limit"),
+    (
+      0,
+      DiagnosisMutant::OtherSource,
+      "prefix_match,prefix_match,prefix_match",
+      "source_unconfirmed",
+      "authentication_failed",
+    ),
+    (12, DiagnosisMutant::UnknownCode, "prefix_match,prefix_match,prefix_match", "not_authentication", "unrecognized"),
+    (
+      14,
+      DiagnosisMutant::BillingAsRateLimit,
+      "prefix_match,prefix_match,prefix_match",
+      "not_authentication",
+      "rate_limit",
+    ),
   ] {
     assert_eq!(replay_diagnosis(Some((index, mutant))), Err(index));
-    let expected = Observed { checks: checks.into(), diagnosis: diagnosis.into(), error: error.into(), journal_names_error: true };
+    let expected = Observed {
+      checks: checks.into(),
+      diagnosis: diagnosis.into(),
+      error: error.into(),
+      journal_names_error: true,
+      publication: (1, mutant == DiagnosisMutant::MarkFailure),
+    };
     assert_eq!(diagnose_row(&row(index), Some(mutant)), expected);
+  }
+}
+
+#[test]
+fn rejection_reports_evidence_without_guessing_key_identity_or_balance() {
+  for (identity, prefix, error, diagnosis) in [
+    ("personal", false, "authentication_failed", "authentication_rejected"),
+    ("service account", false, "authentication_failed", "authentication_rejected"),
+    ("legacy workspace", true, "authentication_failed", "authentication_rejected"),
+    ("unknown", false, "billing_error", "billing_rejected"),
+  ] {
+    let dir = scratch();
+    let shape = json!({"registered": true, "checked": true, "apiPrefix": prefix, "whitespace": false});
+    let checks = gate_checks(&dir, &[shape.clone(), shape.clone(), shape], None);
+    let log = session_log("ANTHROPIC_API_KEY", error);
+    let lines = next(&dir, "1,none,none", Some(&checks), "failure", Some(log));
+    let summary = fs::read_to_string(dir.join("summary.md")).unwrap();
+    fs::remove_dir_all(&dir).unwrap();
+    let observed = if prefix { "prefix_match" } else { "prefix_mismatch" };
+    assert_eq!(checks, [observed; 3].join(","), "{identity} shape");
+    assert_eq!(get(&lines, "error"), error, "{identity} API error");
+    assert_eq!(get(&lines, "diagnosis"), diagnosis, "{identity} diagnosis");
+    assert!(summary.contains(&format!("diagnosis `{diagnosis}`")), "{identity} summary");
+    for claim in ["not_api_key", "revoked", "out_of_credit", "budget is used up"] {
+      assert!(!summary.contains(claim), "{identity} unsupported claim: {claim}");
+    }
   }
 }
 
@@ -257,7 +333,7 @@ fn gate_never_echoes_a_misplaced_shape_flag() {
     .env("KEY_1_SET", "true")
     .env("KEY_2_SET", "false")
     .env("KEY_3_SET", "false")
-    .env("KEY_1_API_PREFIX", "sk-ant-api03-LEAK")
+    .env("KEY_1_API_PREFIX", "nonboolean-LEAK")
     .env("KEY_1_WHITESPACE", "false")
     .output()
     .unwrap();

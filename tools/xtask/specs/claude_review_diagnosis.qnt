@@ -1,22 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-// Why an attempt's key was rejected, narrowed without ever reading a secret. The gate gets three
-// flags per secret from workflow expressions: registered, has whitespace or a line break, starts
-// with `sk-ant-api`. `next` reads which key source the CLI saw (`apiKeySource` of the session's
-// init message) and the API error. A rejected key is blamed on its shape first, then on the value
-// not reaching the CLI, and only then on the key itself (revoked or deleted). A key whose budget
-// is used up (`billing_error`, such as a credit balance too low) is named `out_of_credit`: the API
-// accepted the key, so it is never mistaken for a revoked one, and the run still tries the next key.
+// Gate observations and the final comment after a failed, successful or retryable attempt.
+// A prefix comparison cannot establish the identity or validity of a credential.
 module claude_review_diagnosis {
   // `checked` is false when the workflow passed no shape flags (an older workflow file).
   type Shape = { registered: bool, checked: bool, apiPrefix: bool, whitespace: bool }
   // `key` is the attempted secret (1 to 3); `source` is "env" (`ANTHROPIC_API_KEY`), "none" (no
   // key or no session), or "other".
-  type Row = { shapes: List[Shape], key: int, source: str, error: str }
+  type Row = { succeeded: bool, more: bool, shapes: List[Shape], key: int, source: str, error: str }
 
   pure val GOOD: Shape = { registered: true, checked: true, apiPrefix: true, whitespace: false }
   pure val UNSET: Shape = { registered: false, checked: true, apiPrefix: false, whitespace: false }
-  pure val CHECKS = Set("unset", "unchecked", "whitespace", "not_api_key", "well_formed")
-  pure val DIAGNOSES = Set("not_authentication", "whitespace", "not_api_key", "not_passed", "unchecked", "revoked", "out_of_credit")
+  pure val CHECKS = Set("unset", "unchecked", "whitespace", "prefix_mismatch", "prefix_match")
+  pure val DIAGNOSES = Set("not_authentication", "whitespace", "source_unconfirmed", "unchecked", "authentication_rejected", "billing_rejected")
   // The SDK's assistant error codes (`SDKAssistantMessageError`), and `none` for no API error.
   // `next` reports each by its own code, so an unavailable model and an account on hold differ.
   pure val ERRORS = Set(
@@ -25,43 +20,47 @@ module claude_review_diagnosis {
     "cloud_credential_error", "none",
   )
 
-  // Each step of the narrowing, a shape fault on a key that is not the attempted one, both faults
-  // at once, errors that are not authentication failures, and a rejected unregistered key, which
-  // the try order never attempts and which is never blamed on the key itself.
+  // The last two rows cover a successful review and a retry with another key available.
   pure val ROWS: List[Row] = [
-    { shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "authentication_failed" },
-    { shapes: [GOOD, { ...GOOD, whitespace: true }, GOOD], key: 2, source: "env", error: "authentication_failed" },
-    { shapes: [GOOD, GOOD, { ...GOOD, apiPrefix: false }], key: 3, source: "env", error: "authentication_failed" },
-    { shapes: [{ ...GOOD, whitespace: true, apiPrefix: false }, GOOD, UNSET], key: 1, source: "env", error: "authentication_failed" },
-    { shapes: [GOOD, GOOD, GOOD], key: 2, source: "none", error: "authentication_failed" },
-    { shapes: [GOOD, GOOD, GOOD], key: 3, source: "other", error: "authentication_failed" },
-    { shapes: [{ ...GOOD, checked: false }, GOOD, GOOD], key: 1, source: "env", error: "authentication_failed" },
-    { shapes: [GOOD, { ...GOOD, whitespace: true }, GOOD], key: 1, source: "env", error: "authentication_failed" },
-    { shapes: [GOOD, GOOD, { ...GOOD, apiPrefix: false }], key: 3, source: "env", error: "billing_error" },
-    { shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "none" },
-    { shapes: [UNSET, GOOD, UNSET], key: 2, source: "env", error: "rate_limit" },
-    { shapes: [UNSET, GOOD, GOOD], key: 1, source: "env", error: "authentication_failed" },
-    { shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "model_not_found" },
-    { shapes: [GOOD, GOOD, GOOD], key: 2, source: "env", error: "account_on_hold" },
-    { shapes: [GOOD, GOOD, GOOD], key: 2, source: "env", error: "billing_error" },
-    { shapes: [GOOD, GOOD, GOOD], key: 1, source: "none", error: "billing_error" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, { ...GOOD, whitespace: true }, GOOD], key: 2, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, { ...GOOD, apiPrefix: false }], key: 3, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [{ ...GOOD, whitespace: true, apiPrefix: false }, GOOD, UNSET], key: 1, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 2, source: "none", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 3, source: "other", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [{ ...GOOD, checked: false }, GOOD, GOOD], key: 1, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, { ...GOOD, whitespace: true }, GOOD], key: 1, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, { ...GOOD, apiPrefix: false }], key: 3, source: "env", error: "billing_error" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "none" },
+    { succeeded: false, more: false, shapes: [UNSET, GOOD, UNSET], key: 2, source: "env", error: "rate_limit" },
+    { succeeded: false, more: false, shapes: [UNSET, GOOD, GOOD], key: 1, source: "env", error: "authentication_failed" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "model_not_found" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 2, source: "env", error: "account_on_hold" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 2, source: "env", error: "billing_error" },
+    { succeeded: false, more: false, shapes: [GOOD, GOOD, GOOD], key: 1, source: "none", error: "billing_error" },
+    { succeeded: true, more: false, shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "none" },
+    { succeeded: false, more: true, shapes: [GOOD, GOOD, GOOD], key: 1, source: "env", error: "rate_limit" },
   ]
 
   pure def check(s: Shape): str =
     if (not(s.registered)) "unset"
     else if (not(s.checked)) "unchecked"
     else if (s.whitespace) "whitespace"
-    else if (not(s.apiPrefix)) "not_api_key"
-    else "well_formed"
+    else if (not(s.apiPrefix)) "prefix_mismatch"
+    else "prefix_match"
 
   pure def diagnose(c: str, source: str, error: str): str =
-    if (error == "billing_error") "out_of_credit"
+    if (error == "billing_error") "billing_rejected"
     else if (error != "authentication_failed") "not_authentication"
-    else if (c == "whitespace" or c == "not_api_key") c
-    else if (source != "env") "not_passed"
-    else if (c == "well_formed") "revoked"
+    else if (c == "whitespace") c
+    else if (source != "env") "source_unconfirmed"
+    else if (c == "prefix_match" or c == "prefix_mismatch") "authentication_rejected"
     else "unchecked"
 
+  var reviewed: bool
+  var retry: bool
+  var comments: int
+  var marked: bool
   var index: int
   var current: Row
   // The gate's verdict for each secret, by its number.
@@ -72,8 +71,14 @@ module claude_review_diagnosis {
 
   action visit(i: int): bool = {
     val r = ROWS[i]
+    val again = not(r.succeeded) and r.more and Set("authentication_failed", "billing_error", "rate_limit").contains(r.error)
+    val report = if (r.succeeded) "reviewed" else if (again) "retry" else "failed"
     val cs = r.shapes.foldl([], (acc, s) => acc.append(check(s)))
     all {
+      reviewed' = r.succeeded,
+      retry' = again,
+      comments' = if (report == "retry") 0 else 1,
+      marked' = report == "reviewed",
       index' = i,
       current' = r,
       checks' = cs,
@@ -89,45 +94,40 @@ module claude_review_diagnosis {
   val known = CHECKS.contains(attempted) and DIAGNOSES.contains(diagnosis)
   // The verdict is the attempted key's own: a fault on another secret is never blamed.
   val unset_iff_unregistered = 0.to(2).forall(i => (checks[i] == "unset") == not(current.shapes[i].registered))
-  val credit = current.error == "billing_error"
-  val only_authentication_is_narrowed = not(auth or credit) iff diagnosis == "not_authentication"
-  // A used-up budget is named as such whatever the key's shape or source, and never as revoked.
-  val credit_named = credit iff diagnosis == "out_of_credit"
-  // (1) The shape is blamed first.
-  val shape_first = (auth and (attempted == "whitespace" or attempted == "not_api_key")) implies diagnosis == attempted
-  // (2) Then a value the CLI never saw.
-  val passed_second = (auth and Set("well_formed", "unchecked").contains(attempted) and current.source != "env")
-    implies diagnosis == "not_passed"
-  // (3) The key itself only when it is well-formed and reached the CLI.
-  val revoked_last = diagnosis == "revoked" iff (auth and attempted == "well_formed" and current.source == "env")
-  // Every documented code is reported as itself, never folded into another.
-  val error_reported_as_itself = ERRORS.contains(current.error) and reportedError == current.error
+  val billing = current.error == "billing_error"
+  val prefix_checked = Set("prefix_match", "prefix_mismatch").contains(attempted)
   val safe = and {
     known,
-    error_reported_as_itself,
+    ERRORS.contains(current.error) and reportedError == current.error,
     unset_iff_unregistered,
-    only_authentication_is_narrowed,
-    credit_named,
-    shape_first,
-    passed_second,
-    revoked_last,
+    not(auth or billing) iff diagnosis == "not_authentication",
+    billing iff diagnosis == "billing_rejected",
+    (auth and attempted == "whitespace") iff diagnosis == "whitespace",
+    (auth and attempted != "whitespace" and current.source != "env") iff diagnosis == "source_unconfirmed",
+    (auth and prefix_checked and current.source == "env") iff diagnosis == "authentication_rejected",
+    (auth and Set("unset", "unchecked").contains(attempted) and current.source == "env") iff diagnosis == "unchecked",
+    (not(reviewed) and not(retry)) implies (comments == 1 and not(marked)),
+    reviewed implies (comments == 1 and marked),
+    retry implies (comments == 0 and not(marked)),
   }
 
   run diagnosisTest = init
-    .then(all { assert(diagnosis == "revoked"), step })
+    .then(all { assert(diagnosis == "authentication_rejected"), step })
     .then(all { assert(checks[1] == "whitespace" and diagnosis == "whitespace"), step })
-    .then(all { assert(checks[2] == "not_api_key" and diagnosis == "not_api_key"), step })
-    .then(all { assert(checks == ["whitespace", "well_formed", "unset"] and diagnosis == "whitespace"), step })
-    .then(all { assert(diagnosis == "not_passed"), step })
-    .then(all { assert(diagnosis == "not_passed"), step })
+    .then(all { assert(checks[2] == "prefix_mismatch" and diagnosis == "authentication_rejected"), step })
+    .then(all { assert(checks == ["whitespace", "prefix_match", "unset"] and diagnosis == "whitespace"), step })
+    .then(all { assert(diagnosis == "source_unconfirmed"), step })
+    .then(all { assert(diagnosis == "source_unconfirmed"), step })
     .then(all { assert(checks[0] == "unchecked" and diagnosis == "unchecked"), step })
-    .then(all { assert(diagnosis == "revoked"), step })
-    .then(all { assert(diagnosis == "out_of_credit"), step })
+    .then(all { assert(diagnosis == "authentication_rejected"), step })
+    .then(all { assert(diagnosis == "billing_rejected"), step })
     .then(all { assert(diagnosis == "not_authentication"), step })
-    .then(all { assert(checks == ["unset", "well_formed", "unset"] and diagnosis == "not_authentication"), step })
+    .then(all { assert(checks == ["unset", "prefix_match", "unset"] and diagnosis == "not_authentication"), step })
     .then(all { assert(checks[0] == "unset" and diagnosis == "unchecked"), step })
     .then(all { assert(reportedError == "model_not_found" and diagnosis == "not_authentication"), step })
     .then(all { assert(reportedError == "account_on_hold" and diagnosis == "not_authentication"), step })
-    .then(all { assert(checks[1] == "well_formed" and diagnosis == "out_of_credit"), step })
-    .then(all { assert(current.source == "none" and diagnosis == "out_of_credit"), step })
+    .then(all { assert(checks[1] == "prefix_match" and diagnosis == "billing_rejected"), step })
+    .then(all { assert(current.source == "none" and diagnosis == "billing_rejected"), step })
+    .then(all { assert(reviewed and marked and comments == 1), step })
+    .then(all { assert(retry and not(marked) and comments == 0), step })
 }

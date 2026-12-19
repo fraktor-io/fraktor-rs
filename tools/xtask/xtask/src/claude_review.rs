@@ -1,13 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask claude-review gate|prepare|post|next`: the trusted half of the advisory Claude review
 //! workflow. `gate` runs before any pull request code is checked out and never sees the API key,
-//! only whether it is set. `prepare` makes the checkout safe for the model and writes its diff.
+//! only boolean flags. `prepare` makes the checkout safe for the model and writes its diff.
 //! `post` publishes the model's summary through `comment`, never verbatim.
 //! `gate` also writes which of `CLAUDE_API_KEY_1` to `CLAUDE_API_KEY_3` a run tries, rotating every
 //! 60 seconds, and a verdict on each secret's shape from flags the workflow computes; `next` decides
-//! after each attempt whether to try the next key and why a rejected key failed.
+//! whether to try the next key and records fixed observations.
 use claude_review_domain::{
-  check_key, classify, comment, decide, diagnose, in_scope, is_sha, marks, model, next_step, try_order, ApiError,
+  check_key, classify, comment, decide, diagnose, in_scope, is_sha, marks, model, next_step, report_failure, try_order, ApiError,
   Decision, Diagnosis, KeyCheck, KeyChoice, KeyOrder, KeyShape, KeySource, Request, Step, Tried,
 };
 use serde_json::{Deserializer, Value};
@@ -120,8 +120,8 @@ fn gate() -> Outcome {
   lines.push(("model", model));
   let checks = checks_from_env()?;
   for (index, check) in checks.iter().enumerate() {
-    if matches!(check, KeyCheck::Whitespace | KeyCheck::NotApiKey) {
-      let advice = diagnose(*check, KeySource::Environment, ApiError::AuthenticationFailed).advice();
+    if *check == KeyCheck::Whitespace {
+      let advice = Diagnosis::Whitespace.advice();
       println!("::warning title=Claude Review::CLAUDE_API_KEY_{}: {advice}", index + 1);
     }
   }
@@ -291,7 +291,7 @@ fn take_log(execution_file: &str) -> Result<Vec<Value>, Box<dyn Error>> {
 }
 
 /// After attempt `TRIED`, decides from its `CONCLUSION` and `EXECUTION_FILE` whether to try the
-/// next key. Writes `go`, `key`, `reason`, `error` and `diagnosis`, and records each failed
+/// next key. Writes `go`, `key`, `reason`, `report`, `error` and `diagnosis`, and records each failed
 /// attempt and why a run ends in the job summary.
 fn next() -> Outcome {
   let order = parse_order(&env::var("ORDER")?)?;
@@ -311,11 +311,17 @@ fn next() -> Outcome {
     journal.push((step.reason().to_owned(), step != Step::Reviewed));
   }
   record(&journal)?;
+  let report = match step {
+    | Step::Reviewed => "reviewed",
+    | step if report_failure(step) => "failed",
+    | _ => "",
+  };
   let (go, key, reason) = match step {
     | Step::Try(key) => ("true", key, "try"),
     | step => ("false", KeyChoice::NoKey, step.reason()),
   };
   output(&[
+    ("report", report.into()),
     ("go", go.into()),
     ("key", key.code().into()),
     ("reason", reason.into()),
@@ -390,7 +396,12 @@ fn post() -> Outcome {
   let sha = env::var("SHA")?;
   let raw = env::var("SUMMARY").unwrap_or_default();
   let summary = serde_json::from_str::<Value>(&raw).ok().and_then(|v| v["summary"].as_str().map(str::to_owned));
-  let Some(body) = comment(&sha, summary.as_deref().unwrap_or_default()) else {
+  let body = match env::var("REPORT").as_deref() {
+    | Ok("failed") if is_sha(&sha) => Some("Claude Review could not complete this review. See the workflow job summary for details.".to_owned()),
+    | Ok("reviewed") | Err(env::VarError::NotPresent) => comment(&sha, summary.as_deref().unwrap_or_default()),
+    | _ => None,
+  };
+  let Some(body) = body else {
     println!("::warning title=Claude Review::the review returned no summary, so nothing was posted");
     return Ok(());
   };

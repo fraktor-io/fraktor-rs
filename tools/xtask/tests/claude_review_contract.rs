@@ -52,6 +52,7 @@ fn only_claude_review_may_name_a_claude_api_key() {
     ("security.yml", job_env("${{ secrets['CLAUDE_API_KEY_3'] }}"), named),
     ("security.yml", job_env("${{ secrets[format('CLAUDE_API_KEY{0}', '_1')] }}"), named),
     ("security.yml", job_env("${{ toJSON(secrets) }}"), dynamic),
+    ("security.yml", job_env("${{ toJSON(format('{0}', secrets.OTHER)) }}"), dynamic),
     // `secrets.*` is every secret's value, and a `}}` inside a quoted string does not end the
     // expression for GitHub.
     ("security.yml", job_env("${{ toJSON(secrets.*) }}"), dynamic),
@@ -86,6 +87,7 @@ fn only_claude_review_may_name_a_claude_api_key() {
     "${{ steps.secrets.outcome }}",
     "${{ 'no secrets here' }}",
     "${{ format('}}{0}', secrets.OTHER) }}",
+    "${{ toJSON('secrets.OTHER') != '' && (secrets.OTHER != '') }}",
   ] {
     fs::write(dir.join("security.yml"), job_env(value)).unwrap();
     let output = check(root.path());
@@ -201,6 +203,9 @@ fn claude_review_contract_rejects_each_widening() {
     ("--setting-sources user", "--setting-sources user,project", "claude_args --setting-sources changed"),
     ("            --json-schema", "            --add-dir /\n            --json-schema", "unreviewed claude_args flag --add-dir"),
     ("            --json-schema '{\"type\":\"object\",\"properties\":{\"summary\":{\"type\":\"string\"}},\"required\":[\"summary\"]}'\n", "", "missing claude_args flag --json-schema"),
+    ("REPORT: ${{ needs.review.outputs.report }}", "REPORT: reviewed", "jobs.post.steps[2].env.REPORT differs"),
+    ("steps.next3.outputs.report || ", "", "jobs.review.outputs.report differs"),
+    ("steps.next1.outputs.report == 'reviewed' && ", "", "jobs.review.outputs.summary differs"),
     // The post job (M8) and the binary.
     ("run: ./xtask claude-review post", "run: ./xtask claude-review post && gh pr review \"$PR_NUMBER\" --approve", "jobs.post.steps[2].run differs"),
     ("sha256sum --check --strict - && chmod +x xtask", "chmod +x xtask", "jobs.review.steps[2].run differs"),

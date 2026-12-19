@@ -158,12 +158,12 @@ fn next(tried: u8) -> Value {
 /// `prompt` check on their own; the other two attempts must carry the same.
 fn review(actual: &Value) -> Value {
   let with = &actual["steps"][4]["with"];
-  let summary = "${{ steps.attempt1.outputs.structured_output || steps.attempt2.outputs.structured_output || steps.attempt3.outputs.structured_output }}";
+  let summary = "${{ steps.next1.outputs.report == 'reviewed' && steps.attempt1.outputs.structured_output || steps.next2.outputs.report == 'reviewed' && steps.attempt2.outputs.structured_output || steps.next3.outputs.report == 'reviewed' && steps.attempt3.outputs.structured_output }}";
   json!({
     "name": "Claude review", "needs": "gate", "runs-on": "ubuntu-latest", "timeout-minutes": 45,
     "permissions": {"contents": "read", "pull-requests": "read"},
     "concurrency": {"group": format!("claude-review-{NUMBER}-{REVIEWING}"), "cancel-in-progress": true},
-    "outputs": {"summary": summary},
+    "outputs": {"summary": summary, "report": "${{ steps.next3.outputs.report || steps.next2.outputs.report || steps.next1.outputs.report }}"},
     "steps": [
       step(3, json!({"id": "checkout", "if": RUN,
         "uses": "actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803",
@@ -201,7 +201,7 @@ fn post() -> Value {
         "env": {"DIGEST": "${{ needs.gate.outputs.digest }}"}})),
       step(2, json!({"if": format!("{RUN} && steps.verify.outcome == 'success'"), "run": "./xtask claude-review post",
         "env": {"GH_TOKEN": TOKEN, "PR_NUMBER": "${{ needs.gate.outputs.number }}", "SHA": SHA,
-          "SUMMARY": "${{ needs.review.outputs.summary }}"}})),
+          "REPORT": "${{ needs.review.outputs.report }}", "SUMMARY": "${{ needs.review.outputs.summary }}"}})),
     ],
   })
 }
@@ -262,7 +262,10 @@ pub(super) fn check(doc: &Value) -> Check {
   }
   let mut read = vec![];
   expressions("", doc, &mut read);
-  ensure(read.iter().all(|expression| reads_secrets_literally(expression)), "may read a secret only by a literal name")?;
+  ensure(
+    read.iter().all(|expression| reads_secrets_literally(expression)),
+    "may read a secret only by a literal name and never inside toJSON",
+  )?;
   same("name", &doc["name"], &json!("Claude Review"))?;
   let on = &doc["on"];
   // A comment, `pull_request_target` or `workflow_run` event runs with the base branch's secrets
@@ -326,7 +329,7 @@ pub(super) fn other_workflow(name: &str, text: &str) -> Check {
   let mut found = vec![];
   expressions("", &doc, &mut found);
   if found.iter().any(|expression| !reads_secrets_literally(expression)) {
-    return Err(format!("{name}: may read a secret only by a literal name outside claude-review.yml").into());
+    return Err(format!("{name}: may read a secret only by a literal name and never inside toJSON").into());
   }
   Ok(())
 }
@@ -424,7 +427,7 @@ fn secret_selector(chars: &[char], at: usize) -> SecretSelector {
 }
 
 /// Whether every use of the `secrets` context in `expression` is `secrets.NAME` or
-/// `secrets['NAME']`. Text inside quoted literals and properties such as `steps.secrets` do not
+/// `secrets['NAME']` outside `toJSON`. Quoted text and properties such as `steps.secrets` do not
 /// count; context names match without regard to case.
 fn reads_secrets_literally(expression: &str) -> bool {
   let chars: Vec<char> = expression.chars().collect();
@@ -452,7 +455,6 @@ fn reads_secrets_literally(expression: &str) -> bool {
         }
       }
       previous = 'a';
-      continue;
     } else {
       match c {
         | '(' => calls.push(if previous == 'a' { std::mem::take(&mut name) } else { String::new() }),

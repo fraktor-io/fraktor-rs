@@ -115,71 +115,8 @@ structure ModelValue where
   separator : Bool
   too_long : Bool
 
-/-- [claude_review_domain::ApiError]
-    Source: 'claude-review-domain/src/lib.rs', lines 438:0-456:1
-    Visibility: public -/
-@[discriminant isize]
-inductive ApiError where
-| AuthenticationFailed : ApiError
-| OauthOrgNotAllowed : ApiError
-| AccountOnHold : ApiError
-| VerificationRequired : ApiError
-| BillingError : ApiError
-| RateLimit : ApiError
-| Overloaded : ApiError
-| InvalidRequest : ApiError
-| ModelNotFound : ApiError
-| ServerError : ApiError
-| Unknown : ApiError
-| MaxOutputTokens : ApiError
-| CloudCredentialError : ApiError
-| Unrecognized : ApiError
-| Absent : ApiError
-
-/-- [claude_review_domain::KeyShape]
-    Source: 'claude-review-domain/src/lib.rs', lines 513:0-521:1
-    Visibility: public -/
-structure KeyShape where
-  registered : Bool
-  checked : Bool
-  api_prefix : Bool
-  whitespace : Bool
-
-/-- [claude_review_domain::KeyCheck]
-    Source: 'claude-review-domain/src/lib.rs', lines 525:0-531:1
-    Visibility: public -/
-@[discriminant isize]
-inductive KeyCheck where
-| Unset : KeyCheck
-| Unchecked : KeyCheck
-| Whitespace : KeyCheck
-| NotApiKey : KeyCheck
-| WellFormed : KeyCheck
-
-/-- [claude_review_domain::KeySource]
-    Source: 'claude-review-domain/src/lib.rs', lines 568:0-575:1
-    Visibility: public -/
-@[discriminant isize]
-inductive KeySource where
-| Environment : KeySource
-| Absent : KeySource
-| Other : KeySource
-
-/-- [claude_review_domain::Diagnosis]
-    Source: 'claude-review-domain/src/lib.rs', lines 597:0-606:1
-    Visibility: public -/
-@[discriminant isize]
-inductive Diagnosis where
-| NotAuthentication : Diagnosis
-| Whitespace : Diagnosis
-| NotApiKey : Diagnosis
-| NotPassed : Diagnosis
-| Unchecked : Diagnosis
-| Revoked : Diagnosis
-| OutOfCredit : Diagnosis
-
 /-- [claude_review_domain::SecretSelector]
-    Source: 'claude-review-domain/src/lib.rs', lines 680:0-687:1
+    Source: 'claude-review-domain/src/lib.rs', lines 436:0-443:1
     Visibility: public -/
 @[discriminant isize]
 inductive SecretSelector where
@@ -188,7 +125,7 @@ inductive SecretSelector where
 | Other : SecretSelector
 
 /-- [claude_review_domain::SecretRead]
-    Source: 'claude-review-domain/src/lib.rs', lines 691:0-695:1
+    Source: 'claude-review-domain/src/lib.rs', lines 447:0-451:1
     Visibility: public -/
 structure SecretRead where
   selector : SecretSelector

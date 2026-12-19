@@ -252,67 +252,8 @@ def choose_model (value : ModelValue) : Result ModelChoice := do
         then ok ModelChoice.Rejected
         else ok ModelChoice.Named
 
-/-- [claude_review_domain::check_key]:
-    Source: 'claude-review-domain/src/lib.rs', lines 533:0-545:1
-    Visibility: public -/
-def check_key (shape : KeyShape) : Result KeyCheck := do
-  if shape.registered
-  then
-    if shape.checked
-    then
-      if shape.whitespace
-      then ok KeyCheck.Whitespace
-      else
-        if shape.api_prefix
-        then ok KeyCheck.WellFormed
-        else ok KeyCheck.NotApiKey
-    else ok KeyCheck.Unchecked
-  else ok KeyCheck.Unset
-
-/-- [claude_review_domain::diagnose]:
-    Source: 'claude-review-domain/src/lib.rs', lines 611:0-627:1
-    Visibility: public -/
-def diagnose
-  (check : KeyCheck) (source : KeySource) (error : ApiError) :
-  Result Diagnosis
-  := do
-  match error with
-  | ApiError.AuthenticationFailed =>
-    match check with
-    | KeyCheck.Unset =>
-      match source with
-      | KeySource.Environment => ok Diagnosis.Unchecked
-      | KeySource.Absent => ok Diagnosis.NotPassed
-      | KeySource.Other => ok Diagnosis.NotPassed
-    | KeyCheck.Unchecked =>
-      match source with
-      | KeySource.Environment => ok Diagnosis.Unchecked
-      | KeySource.Absent => ok Diagnosis.NotPassed
-      | KeySource.Other => ok Diagnosis.NotPassed
-    | KeyCheck.Whitespace => ok Diagnosis.Whitespace
-    | KeyCheck.NotApiKey => ok Diagnosis.NotApiKey
-    | KeyCheck.WellFormed =>
-      match source with
-      | KeySource.Environment => ok Diagnosis.Revoked
-      | KeySource.Absent => ok Diagnosis.NotPassed
-      | KeySource.Other => ok Diagnosis.NotPassed
-  | ApiError.OauthOrgNotAllowed => ok Diagnosis.NotAuthentication
-  | ApiError.AccountOnHold => ok Diagnosis.NotAuthentication
-  | ApiError.VerificationRequired => ok Diagnosis.NotAuthentication
-  | ApiError.BillingError => ok Diagnosis.OutOfCredit
-  | ApiError.RateLimit => ok Diagnosis.NotAuthentication
-  | ApiError.Overloaded => ok Diagnosis.NotAuthentication
-  | ApiError.InvalidRequest => ok Diagnosis.NotAuthentication
-  | ApiError.ModelNotFound => ok Diagnosis.NotAuthentication
-  | ApiError.ServerError => ok Diagnosis.NotAuthentication
-  | ApiError.Unknown => ok Diagnosis.NotAuthentication
-  | ApiError.MaxOutputTokens => ok Diagnosis.NotAuthentication
-  | ApiError.CloudCredentialError => ok Diagnosis.NotAuthentication
-  | ApiError.Unrecognized => ok Diagnosis.NotAuthentication
-  | ApiError.Absent => ok Diagnosis.NotAuthentication
-
 /-- [claude_review_domain::literal_read]:
-    Source: 'claude-review-domain/src/lib.rs', lines 698:0-703:1
+    Source: 'claude-review-domain/src/lib.rs', lines 454:0-459:1
     Visibility: public -/
 def literal_read (read : SecretRead) : Result Bool := do
   match read.selector with

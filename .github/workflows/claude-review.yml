@@ -114,7 +114,8 @@ jobs:
       group: claude-review-${{ github.event.pull_request.number }}-${{ needs.gate.outputs.run == 'true' && 'review' || github.run_id }}
       cancel-in-progress: true
     outputs:
-      summary: ${{ steps.attempt1.outputs.structured_output || steps.attempt2.outputs.structured_output || steps.attempt3.outputs.structured_output }}
+      report: ${{ steps.next3.outputs.report || steps.next2.outputs.report || steps.next1.outputs.report }}
+      summary: ${{ steps.next1.outputs.report == 'reviewed' && steps.attempt1.outputs.structured_output || steps.next2.outputs.report == 'reviewed' && steps.attempt2.outputs.structured_output || steps.next3.outputs.report == 'reviewed' && steps.attempt3.outputs.structured_output }}
     steps:
       - id: checkout
         if: needs.gate.outputs.run == 'true'
@@ -327,4 +328,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.gate.outputs.number }}
           SHA: ${{ needs.gate.outputs.sha }}
+          REPORT: ${{ needs.review.outputs.report }}
           SUMMARY: ${{ needs.review.outputs.summary }}

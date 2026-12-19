@@ -5074,13 +5074,13 @@ pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_stage_
 pub fn fraktor_stream_kernel::kernel::interpreter::GraphInterpreter::with_supervisor(mut self, supervisor: StreamSupervisor) -> Self	stream-stage-actor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::from_start_to_here(&self) -> ByteString	stream-io-byte-cursor
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::has_remaining(&self) -> bool	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_byte(&mut self) -> Result<u8, NeedMoreData>	stream-io-inflate
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_byte(&mut self) -> Result<u8, NeedMoreData>	stream-byte-reader-le
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_be(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_le(&mut self) -> Result<i32, NeedMoreData>	stream-io-inflate
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_int_le(&mut self) -> Result<i32, NeedMoreData>	stream-byte-reader-le
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_long_be(&mut self) -> Result<i64, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_long_le(&mut self) -> Result<i64, NeedMoreData>	stream-byte-reader
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_be(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader
-pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_le(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader
+pub fn fraktor_stream_kernel::kernel::io::ByteReader::read_short_le(&mut self) -> Result<u16, NeedMoreData>	stream-byte-reader-le
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_data(&self) -> ByteString	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::remaining_size(&self) -> usize	stream-io-inflate
 pub fn fraktor_stream_kernel::kernel::io::ByteReader::skip(&mut self, n: usize) -> Result<(), NeedMoreData>	stream-io-byte-cursor
