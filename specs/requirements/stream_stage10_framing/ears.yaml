@@ -75,3 +75,10 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/JsonObjectParser.scala:147-168
+- id: EARS-SFR-011
+  parent: SRS-SFR-004
+  pattern: event_driven
+  text: skip を呼んだとき、ByteReader は指定したバイト数だけ進むか、未読のバイト数が足りなければ位置を変えずに NeedMoreData を返さなければならない。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264

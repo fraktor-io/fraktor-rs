@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/workflow_routing.qnt",
+  "source": "tools/xtask/xtask/tests/workflow_routing_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/routing.rs",
+    "tools/xtask/workflows-domain/src/contract.rs",
+    "tools/xtask/xtask/src/workflow_route.rs",
+    "tools/xtask/xtask/src/check_workflows.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflow_routing_mbt",
+  "test": "rejects_an_hourly_route_that_trusts_any_ref",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/workflow_routing.json",
+  "generator": "tools/xtask/examples/workflow_routing_trace.rs"
+}
