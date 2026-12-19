@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/mbt_control_links.qnt",
+  "main": "mbt_control_links",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 10,
+  "full_timeout_sec": 60
+}
