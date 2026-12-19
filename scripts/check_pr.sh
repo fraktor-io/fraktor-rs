@@ -385,7 +385,7 @@ else
   # stays in charge, so no check is lost.
   docs_only=""
   if [ "${GITHUB_ACTIONS:-}" != "true" ]; then
-    docs_only="$(cargo run --quiet --locked --manifest-path "$repo_root/tools/xtask/Cargo.toml" -p xtask -- scope-select --root "$repo_root" || true)"
+    docs_only="$(cargo run -j "$jobs" --quiet --locked --manifest-path "$repo_root/tools/xtask/Cargo.toml" -p xtask -- scope-select --root "$repo_root" || true)"
   fi
   if [ "$docs_only" = "docs-only" ]; then
     echo "==> documentation-only change: skipping the Rust stages (#1656)"
