@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for `CondvarQueueCondition`
 // (`crates/fraktor-actor-adaptor-std/src/condvar/queue_condition.rs`), the
 // standard library's `QueueCondition` (#2176).

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module signal_policy {
   // A shared group can hold one running and one pending signal for the same commit.
   pure def burst(cancel, isolated, arrivals) =

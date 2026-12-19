@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0 CircuitBreakersRegistry.scala:65-100, reference.conf:1454-1493,
 // CircuitBreaker.scala:69-70,747-757,804-852 and CircuitBreakerSpec.scala:762-800.
 // Slots 0 and 1 use one ActorSystem, slots 2 and 3 use another. Slot 2 has

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: DeflateDecompressorBase.scala:40-62, GzipDecompressor.scala:29-73
 // and DeflateDecompressor.scala:28-38. The decoder can hold inflated output
 // after upstream finishes, and stop still ends the inflater.

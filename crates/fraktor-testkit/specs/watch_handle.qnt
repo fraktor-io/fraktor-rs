@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Coroner WatchHandle (crates/fraktor-testkit/src/coroner/watch_handle.rs and
 // src/coroner.rs).
 //

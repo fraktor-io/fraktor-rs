@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 // Clean-room Quint specification of the TLS graph stage: the phase machine, TLSClosing
 // (EagerClose / IgnoreCancel / IgnoreComplete / IgnoreBoth), draining accepted plaintext on
 // output cancellation, inbound truncation reporting, the inline unwrap re-entry bound and

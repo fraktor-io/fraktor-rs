@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // The fields a log event becomes in the logger that hands the event stream's
 // log events to a backend (#1354; crates/fraktor-actor/src/adaptor/tracing_logger.rs,
 // `TracingLogger::log`).

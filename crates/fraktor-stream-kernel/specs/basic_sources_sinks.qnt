@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of basic Sources (Empty, Failed, Single, Repeat,
 // Maybe, Never, Iterator) and basic Sinks (Head, HeadOption, Last, LastOption,
 // TakeLast, Seq, Cancelled, Never)

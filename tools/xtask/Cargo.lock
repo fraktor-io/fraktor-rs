@@ -780,6 +780,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "quint-pr-specs-domain"
+version = "0.1.0"
+
+[[package]]
 name = "quint-shards-domain"
 version = "0.0.0"
 
@@ -1407,6 +1411,7 @@ dependencies = [
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
+ "quint-pr-specs-domain",
  "quint-shards-domain",
  "serde_json",
  "tempfile",

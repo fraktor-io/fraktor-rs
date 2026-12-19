@@ -184,6 +184,15 @@
     "exclude": "pending-issue:#1301",
     "reason": "No MBT, PBT, or Lean evidence checks the effects that the typed behavior test kit records (Effect and its payloads, including the Spawned effects) or the StubbedActorContext that records them. #1301 adds an MBT replay with negative controls and a PBT of the payload equality, and moves these rows to evidence."
   },
+  "behavior-test-kit-recorded-effects": {
+    "mbt": [
+      "behavior-test-kit-effects"
+    ],
+    "quint": [
+      "crates/fraktor-testkit-typed/specs/behavior_test_kit_effects.qnt#invariant"
+    ],
+    "scope": "A real BehaviorTestKit replays the Quint runs of behavior_test_kit_effects.qnt: each command the behavior handles records, through StubbedActorContext, the Effect variant Pekko EffectfulActorContext records (Spawned with its child name, SpawnedAnonymous, Stopped, Watched, Unwatched, Scheduled, TimerScheduled with its key and overriding flag, TimerCancelled only for an active key, and one TimerCancelled per active key on cancel-all), checked step by step with negative controls."
+  },
   "bounded-control-aware-queue": {
     "mbt": [
       "control-aware-mailbox"
@@ -3006,9 +3015,18 @@
     ],
     "scope": "Subgraph attribute inheritance into wrapped GraphStage instances across GraphFragment::from_stage, GraphFragment::from_partial, nested fragments, and ClosedGraph outer attributes (#113)."
   },
+  "stream-io-tcp-demand": {
+    "mbt": [
+      "stream-io-tcp-demand"
+    ],
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/io_tcp_demand.qnt#invariant"
+    ],
+    "scope": "TcpConnectionStage resumes once per pull, drains the event queue, delivers partial reads in order and waits for both write acknowledgements before half-close."
+  },
   "stream-tcp-port": {
     "exclude": "pending-issue:#79",
-    "reason": "The TCP replay injects connection loss through the handle. It never queues Received, Aborted or ErrorClosed on the connection port."
+    "reason": "The TCP replays do not queue Aborted or ErrorClosed on the connection port."
   },
   "stream-cancellation-lifecycle": {
     "mbt": [
@@ -4133,6 +4151,16 @@
       "crates/fraktor-remote-kernel/specs/remote_subscriptions.qnt#serialized"
     ],
     "scope": "RemoteDeathWatch subscriptions on two peers, first and last watcher effects, duplicate commands, and the ordered WatchCommand queue drained by RemoteWatcher after address termination publication."
+  },
+  "death-watch-heartbeat": {
+    "mbt": [
+      "death-watch-heartbeat"
+    ],
+    "quint": [
+      "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt#heartbeatRecipients",
+      "crates/fraktor-remote-kernel/specs/death_watch_heartbeat.qnt#firstHeartbeatTimers"
+    ],
+    "scope": "RemoteDeathWatch heartbeat ticks send one SendHeartbeat per watched peer and schedule first heartbeats until monitoring begins. The replay compares the complete WatcherEffect sequence across two peers, timer delivery, removal and resubscription."
   },
   "remote-death-watch": {
     "mbt": [

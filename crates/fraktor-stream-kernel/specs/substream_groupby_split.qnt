@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of GroupBy and Split (splitWhen / splitAfter):
 // maxSubstreams accounting (GroupBy only), allowClosedSubstreamRecreation, per-substream
 // firstPush & backpressure nextElement ownership, Split normal rollover, supervision

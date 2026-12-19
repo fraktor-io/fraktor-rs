@@ -1,3 +1,4 @@
+// spec-kind: interface
 // A system created with a guardian of its own (#734), from Pekko v2.0.0:
 // `ActorSystemImpl` takes `guardianProps` (`ActorSystem.scala:827-834`) and
 // `LocalActorRefProvider.guardian` makes `/user` an actor of those props,

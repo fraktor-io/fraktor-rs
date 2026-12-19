@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of Attributes priority resolution, `and`
 // composition, mandatory lookup, nameLifted ordering, isAsync detection, and
 // fromMaterializer inner-wins merging (Pekko v2.0.0,

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Which files of a package count toward the flat limit (20). Five directories: the package
 // root, its `src`, a module directory `src/inner`, `src/inner/src`, which is not a package's
 // `src`, and `other`, a direct child of the package that is not `src`. Each holds `plain`

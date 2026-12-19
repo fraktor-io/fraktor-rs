@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of elementwise linear transforms and stateful folds:
 // Map, Filter, Collect, CollectFirst, CollectWhile, MapConcat, Scan, Fold, FoldWhile,
 // Reduce, StatefulMap, StatefulMapConcat

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Issue #219: Actor.unhandled Terminated branch (DeathPactException and default Stop).
 //

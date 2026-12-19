@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // One synchronous recovery attempt within an actor turn. The adapter holds
 // Behavior<u8> at depth 1 and Behavior<u16> at depth 2. No callback, timer
 // or Drop drives the transition.

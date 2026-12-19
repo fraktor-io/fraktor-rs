@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Index (crates/fraktor-actor-kernel/src/kernel/collections/index/index_value.rs), #1283, #1875.
 //
 // The index is a concurrent multi-map (Pekko v2.0.0 Index.scala:39-188) that

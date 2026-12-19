@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of FileIO: the file sink (FileOutputStage) and the
 // file source (FileSource) with read-ahead, materialized IOResult and channel lifecycle
 // (Pekko v2.0.0, commit 9fbd2283b1cf701c90a1223bf621942c191db61f).

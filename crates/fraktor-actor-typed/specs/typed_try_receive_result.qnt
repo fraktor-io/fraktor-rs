@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Clean-room model of Typed `Behavior` Result<Behavior<T>, ActorError>
 // interpretation and `ActorAdapter` lifecycle transitions (#2195).
 //

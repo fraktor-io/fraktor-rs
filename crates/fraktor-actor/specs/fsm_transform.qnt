@@ -1,3 +1,4 @@
+// spec-kind: interface
 // FSM state function transformation (crates/fraktor-actor-kernel/src/kernel/actor/fsm/transform_helper.rs).
 //
 // The model of Pekko v2.0.0's `FSM.transform(func).using(andThen)`

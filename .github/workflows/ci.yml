@@ -694,6 +694,11 @@ jobs:
   # check the specs themselves and run in the hourly run on main, where Quint
   # Net opens a bug issue for a failure (owner decision of 2026-12-19; on that
   # day the four parts took about 75 self-hosted runner-minutes per PR).
+  # The second MBT shard of a pull request still typechecks, tests and briefly
+  # runs the crates/*/specs/*.qnt files the pull request adds or modifies, and
+  # nothing when it changes none (owner decision of 2026-12-19, Refs #1352):
+  # quint-pr-specs in tools/xtask picks them (quint_pr_specs.qnt) and passes
+  # them to scripts/quint-check-specs.sh.
   # scripts/ci_quint_parts.py picks the parts. In merge_group, quint-parts and
   # quint are skipped (#959) because PRs pass the MBT part before enqueueing and
   # the hourly run on main runs every part.
@@ -763,7 +768,10 @@ jobs:
     outputs:
       ran: ${{ steps.ran.outputs.ran }}
     steps:
+      # The test merge commit's first parent is the base quint-pr-specs diffs against.
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          fetch-depth: 2
       # Only the MBT part builds Rust; the others would save an empty cache.
       # Cache per shard so shards never contend, and omit the root workspace
       # on Shard 2 (which builds only tools/kernel-source-tests) (#127, #168).
@@ -837,6 +845,10 @@ jobs:
           QUINT_SHARD: ${{ matrix.shard }}
           QUINT_SHARDS: ${{ matrix.shards }}
         run: python3 scripts/quint_fixture_checks.py
+      # The specs a pull request adds or modifies, on the shortest MBT shard.
+      - name: quint typecheck, test, and a short run of the changed specs
+        if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1
       # Keep this step last and without an `if`: it runs only when every
       # step before it passed, and Fraktor CI Gate fails a run without it.
       - name: Report that the part ran

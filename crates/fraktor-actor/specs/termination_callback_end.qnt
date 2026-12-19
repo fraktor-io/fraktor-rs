@@ -1,3 +1,4 @@
+// spec-kind: interface
 // #707: an end of the system that a termination callback starts waits for
 // that callback, and keeps the notices the callback queued.
 //
