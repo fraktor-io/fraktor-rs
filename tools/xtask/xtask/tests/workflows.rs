@@ -685,7 +685,7 @@ fn workflow_and_local_drift_are_rejected() {
     (draft, "actions/create-github-app-token@", "actions/other-token@", "draft-ready.yml: missing app token step"),
     (
       script,
-      r#"cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings"#,
+      "clippy_public_docs -p fraktor-actor-kernel --all-targets -- -D warnings",
       ":",
       "missing local command",
     ),

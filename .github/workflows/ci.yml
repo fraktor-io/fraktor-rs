@@ -394,10 +394,12 @@ jobs:
       - name: cargo clippy
         id: Clippy
         run: |
-          cargo clippy-public-docs
-          cargo clippy --workspace --all-targets -- -D warnings
-          cargo clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
-          cargo clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --workspace --all-targets -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
       # The kernel crate is one a user can depend on alone (#950), so each
       # combination of its features that a user can select passes clippy on
       # its own, not only the one the workspace unifies. A warning fails it:
@@ -405,9 +407,12 @@ jobs:
       - name: cargo clippy (kernel crate alone, #950)
         id: KernelClippy
         run: |
-          cargo clippy -p fraktor-actor-kernel --all-targets -- -D warnings
-          cargo clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
-          cargo clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- \
+            clippy -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
       - name: cargo fmt
         id: Fmt
         run: cargo fmt --check
@@ -1418,7 +1423,9 @@ jobs:
           cargo test -p fraktor-actor-adaptor-std --lib windows_adapter
           cargo test -p fraktor-actor-adaptor-std --lib windows_ip_helper
       - name: cargo clippy
-        run: cargo clippy -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
+        run: >-
+          cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy
+          -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
 
   cargo-mutants:
     name: cargo-mutants (CounterMatrix)
