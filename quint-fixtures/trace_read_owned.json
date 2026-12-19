@@ -1,0 +1,14 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "out": "tools/xtask/tests/trace_read_owned_traces.json",
+  "fields": ["route", "same", "accepted"],
+  "projection": { "bigint": "integer" },
+  "runs": ["ownedTest"],
+  "mutants": [
+    {
+      "name": "credit_other",
+      "runs": ["ownedTest"],
+      "edits": [{ "before": "accepted' = (matches and reachable(r)),", "after": "accepted' = reachable(r)," }]
+    }
+  ]
+}
