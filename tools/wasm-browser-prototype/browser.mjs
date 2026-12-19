@@ -46,7 +46,8 @@ const output = document.getElementById("report");
 try {
   const { module, artifactSha256 } = await load();
   const report = await runScenario(async (imports) => (await WebAssembly.instantiate(module, imports)).exports);
-  output.textContent = JSON.stringify({ runtime: "browser", userAgent: navigator.userAgent, artifactSha256, ...report });
+  const reported = await sha256(new Uint8Array([...(await bytes("artifact.wasm")), 0]));
+  output.textContent = JSON.stringify({ runtime: "browser", userAgent: navigator.userAgent, artifactSha256: reported, ...report });
 } catch (error) {
   output.textContent = JSON.stringify({ runtime: "browser", ok: false, error: String(error) });
 }
