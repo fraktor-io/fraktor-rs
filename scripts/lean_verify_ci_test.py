@@ -52,7 +52,7 @@ class TargetSelectionTests(unittest.TestCase):
     def test_receive_timeout_rust_change_selects_restart_history_dependents_and_receive_timeout(self) -> None:
         selected = lean_verify_ci.select_targets(
             self.targets,
-            {"crates/fraktor-actor-kernel-domain/src/receive_timeout/state.rs"},
+            {"crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_state.rs"},
             run_all=False,
         )
         names = [t["name"] for t in selected]
