@@ -14,8 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage, relative producer and
-//! consumer speeds, and destination replacement.
+//! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage with and without ask,
+//! relative producer and consumer speeds, and destination replacement.
 
 use std::{
   cell::RefCell,
@@ -29,7 +29,7 @@ use std::{
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
-  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+  delivery::{Confirmed, ConsumerController, Delivery, MessageWithConfirmation, ProducerController, RequestNext},
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use quint_connect::{
@@ -234,6 +234,7 @@ fn window_of_two_grants_no_demand_after_the_first_window_as_in_pekko() {
   kit.shutdown_test_kit();
 }
 
+const PRODUCER_DELAY: Duration = Duration::from_millis(20);
 const CONSUMER_DELAY: Duration = Duration::from_millis(10);
 
 // ReliableDeliverySpec.scala L125-127: "work with slow producer and fast consumer"
@@ -286,6 +287,115 @@ fn test_with_delays(name: &str, producer_delay: Duration, consumer_delay: Durati
   kit.stop(&producer_controller);
   kit.stop(&consumer);
   kit.shutdown_test_kit();
+}
+
+// ReliableDeliverySpec.scala L74-103: "illustrate point-to-point usage with ask"
+#[test]
+fn illustrate_point_to_point_usage_with_ask() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryAsk");
+  let settings = kit.test_kit_settings();
+  let end = kit.create_test_probe::<Collected>();
+  let replies = kit.create_test_probe::<u64>();
+  let violations = kit.create_test_probe::<String>();
+  let consumer = kit.spawn(ConsumerController::with_window(20));
+  kit.spawn(test_consumer(
+    settings.dilated(CONSUMER_DELAY),
+    42,
+    end.actor_ref().clone(),
+    violations.actor_ref().clone(),
+    consumer.clone(),
+  ));
+  let producer_controller = kit.spawn(ProducerController::create("p-1"));
+  let producer = kit.spawn(test_producer_with_ask(
+    settings.dilated(PRODUCER_DELAY),
+    settings.dilated(Duration::from_secs(10)),
+    replies.actor_ref().clone(),
+    violations.actor_ref().clone(),
+    producer_controller.clone(),
+  ));
+  consumer.tell(ConsumerController::register_to_producer_controller(producer_controller.clone()));
+
+  let message_count = end.receive_message_within(Duration::from_secs(5)).message_count;
+  let replied: BTreeSet<u64> =
+    replies.receive_messages_within(message_count, Duration::from_secs(5)).into_iter().collect();
+  assert_eq!(replied, (1..=42).collect::<BTreeSet<_>>(), "every confirmed sequence is replied to");
+  violations.expect_no_message();
+
+  kit.stop(&producer);
+  kit.stop(&producer_controller);
+  kit.stop(&consumer);
+  kit.shutdown_test_kit();
+}
+
+#[derive(Clone, Debug)]
+enum TestProducerWithAskCommand {
+  RequestNext(ActorRef<MessageWithConfirmation<u64>>),
+  Tick,
+  Confirmed(u64),
+  AskTimeout,
+}
+
+// TestProducerWithAsk.scala L37-98: asks on each tick and forwards every
+// confirmed sequence number to `replies`.
+fn test_producer_with_ask(
+  delay: Duration,
+  ask_timeout: Duration,
+  replies: ActorRef<u64>,
+  violations: ActorRef<String>,
+  controller: ActorRef<ProducerController<u64>>,
+) -> Behavior<TestProducerWithAskCommand> {
+  Behaviors::setup(move |ctx| {
+    let request_next =
+      ctx.message_adapter(|request: RequestNext<u64>| TestProducerWithAskCommand::RequestNext(request.ask_next_to));
+    controller.tell(ProducerController::start(request_next));
+    let (replies, violations) = (replies.clone(), violations.clone());
+    Behaviors::with_timers(move |timers| {
+      timers.start_timer_with_fixed_delay("tick", TestProducerWithAskCommand::Tick, delay);
+      asking_producer(0, None, ask_timeout, replies.clone(), violations.clone())
+    })
+  })
+}
+
+fn asking_producer(
+  n: u64,
+  send_to: Option<ActorRef<MessageWithConfirmation<u64>>>,
+  ask_timeout: Duration,
+  replies: ActorRef<u64>,
+  violations: ActorRef<String>,
+) -> Behavior<TestProducerWithAskCommand> {
+  Behaviors::receive(move |ctx, command| match command {
+    | TestProducerWithAskCommand::Tick => match &send_to {
+      | Some(send_to) => {
+        ctx.ask(
+          send_to,
+          ask_timeout,
+          move |reply_to| MessageWithConfirmation { message: n, reply_to },
+          |reply| match reply {
+            | Ok(seq_nr) => TestProducerWithAskCommand::Confirmed(seq_nr),
+            | Err(_) => TestProducerWithAskCommand::AskTimeout,
+          },
+        );
+        asking_producer(n, None, ask_timeout, replies.clone(), violations.clone())
+      },
+      | None => Behaviors::same(),
+    },
+    | TestProducerWithAskCommand::RequestNext(next) => {
+      if send_to.is_some() {
+        violations.tell(format!("unexpected RequestNext before sending {n}"));
+        Behaviors::same()
+      } else {
+        asking_producer(n + 1, Some(next), ask_timeout, replies.clone(), violations.clone())
+      }
+    },
+    | TestProducerWithAskCommand::Confirmed(seq_nr) => {
+      replies.tell(seq_nr);
+      Behaviors::same()
+    },
+    | TestProducerWithAskCommand::AskTimeout => {
+      violations.tell(format!("ask timed out after sending {n}"));
+      Behaviors::same()
+    },
+  })
 }
 
 #[derive(Clone, Debug)]

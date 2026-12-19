@@ -3912,11 +3912,16 @@
       "tools/lean/TypedDelivery/Proofs.lean#restarted_next_confirmation_preserves_limit",
       "tools/lean/TypedDelivery/Proofs.lean#restarted_half_window_renews_demand",
       "tools/lean/TypedDelivery/Proofs.lean#request_keeps_latest_confirmation",
-      "tools/lean/TypedDelivery/Proofs.lean#request_advances_confirmation"
+      "tools/lean/TypedDelivery/Proofs.lean#request_advances_confirmation",
+      "tools/lean/TypedDelivery/Proofs.lean#acknowledgement_confirms_highest",
+      "tools/lean/TypedDelivery/Proofs.lean#acknowledgement_keeps_demand"
     ],
-    "mbt": ["typed-delivery"],
-    "quint": ["crates/fraktor-actor-typed/specs/typed_delivery.qnt#invariant"],
-    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, and replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence."
+    "mbt": ["typed-delivery", "typed-delivery-ask"],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_delivery.qnt#invariant",
+      "crates/fraktor-actor-typed/specs/typed_delivery_ask.qnt#invariant"
+    ],
+    "scope": "Register a local producer and consumer, fill a bounded window, observe sequenced deliveries, cumulative acknowledgements and renewed demand after confirmation, replace the consumer so unconfirmed messages are resent from the first unconfirmed sequence, and ask through askNextTo so the producer replies with each sequence the consumer confirms."
   },
   "typed-pubsub-topic": {
     "mbt": [

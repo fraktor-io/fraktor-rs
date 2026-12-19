@@ -18,6 +18,7 @@
 
 use alloc::string::String;
 
+use super::MessageWithConfirmation;
 use crate::actor_ref::ActorRef;
 
 /// Permission to send exactly one message to the producer controller.
@@ -31,4 +32,6 @@ pub struct RequestNext<T> {
   pub confirmed_seq_nr: u64,
   /// Destination for one payload.
   pub send_next_to: ActorRef<T>,
+  /// Destination for one payload whose sender wants a reply after confirmation.
+  pub ask_next_to: ActorRef<MessageWithConfirmation<T>>,
 }
