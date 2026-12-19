@@ -12,5 +12,5 @@
   "negative_controls": [
     "descriptor-reads-mutants"
   ],
-  "test": "metrics_kit::file_descriptor_gauge_test::descriptor_reads_mbt_test::gauges_follow_file_descriptor_samples"
+  "test": "metrics_kit::file_descriptor_gauge::tests::descriptor_reads_mbt_test::gauges_follow_file_descriptor_samples"
 }

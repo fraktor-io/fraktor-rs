@@ -20,7 +20,7 @@ use std::io::{self, Write};
 
 use hdrhistogram::Histogram;
 
-use super::file_descriptor::FileDescriptorGaugeKind;
+use super::file_descriptor_gauge::FileDescriptorGaugeKind;
 use super::{FileDescriptorValue, KnownOpsInTimespanTimer, Metric};
 
 #[cfg(test)]

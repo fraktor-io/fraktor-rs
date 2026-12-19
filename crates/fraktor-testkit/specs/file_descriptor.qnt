@@ -1,4 +1,5 @@
 // spec-kind: interface
+// The non-Unix fallback has no upstream Pekko test counterpart.
 // Pekko v2.0.0 FileDescriptorMetricSet.scala:35-40. Live counts can
 // change between calls. Observe names and result variants, not a ratio
 // computed from separate OS samples. Non-Unix platforms lack a reader.

@@ -24,8 +24,7 @@ mod averaging_gauge;
 mod console_reporter;
 mod console_reporter_settings;
 pub mod file_descriptor;
-#[cfg(test)]
-mod file_descriptor_gauge_test;
+mod file_descriptor_gauge;
 mod file_descriptor_value;
 mod hdr_histogram;
 mod known_ops_in_timespan_timer;
@@ -39,6 +38,7 @@ mod metrics_reporter_kind;
 pub use averaging_gauge::AveragingGauge;
 pub use console_reporter::ConsoleReporter;
 pub use console_reporter_settings::ConsoleReporterSettings;
+pub use file_descriptor_gauge::FileDescriptorGauge;
 pub use file_descriptor_value::FileDescriptorValue;
 pub use hdr_histogram::HdrHistogram;
 pub use known_ops_in_timespan_timer::KnownOpsInTimespanTimer;

@@ -20,27 +20,30 @@ use libc::{getrlimit, rlimit, RLIMIT_NOFILE};
 use std::fs;
 use std::io::{self, Result};
 
-use super::super::FileDescriptorValue;
+use super::FileDescriptorValue;
+
+#[cfg(test)]
+#[path = "file_descriptor_gauge_test.rs"]
+mod tests;
 
 #[derive(Clone, Copy)]
-pub(in crate::metrics_kit) struct FileDescriptorReads {
-  pub(in crate::metrics_kit) open: fn() -> io::Result<u64>,
-  pub(in crate::metrics_kit) max: fn() -> io::Result<u64>,
+pub(super) struct FileDescriptorReads {
+  pub(super) open: fn() -> io::Result<u64>,
+  pub(super) max: fn() -> io::Result<u64>,
   #[cfg(not(unix))]
-  pub(in crate::metrics_kit) is_os: bool,
+  pub(super) is_os: bool,
 }
 
 impl FileDescriptorReads {
   #[cfg(unix)]
-  pub(in crate::metrics_kit) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors };
+  pub(super) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors };
 
   #[cfg(not(unix))]
-  pub(in crate::metrics_kit) const OS: Self =
-    Self { open: read_open_file_descriptors, max: read_max_file_descriptors, is_os: true };
+  pub(super) const OS: Self = Self { open: read_open_file_descriptors, max: read_max_file_descriptors, is_os: true };
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(in crate::metrics_kit) enum FileDescriptorGaugeKind {
+pub(super) enum FileDescriptorGaugeKind {
   Open,
   Max,
   Ratio,
@@ -54,19 +57,19 @@ pub struct FileDescriptorGauge {
 }
 
 impl FileDescriptorGauge {
-  pub(in crate::metrics_kit) fn open(reads: FileDescriptorReads) -> Self {
+  pub(super) fn open(reads: FileDescriptorReads) -> Self {
     Self { kind: FileDescriptorGaugeKind::Open, reads }
   }
 
-  pub(in crate::metrics_kit) fn max(reads: FileDescriptorReads) -> Self {
+  pub(super) fn max(reads: FileDescriptorReads) -> Self {
     Self { kind: FileDescriptorGaugeKind::Max, reads }
   }
 
-  pub(in crate::metrics_kit) fn ratio(reads: FileDescriptorReads) -> Self {
+  pub(super) fn ratio(reads: FileDescriptorReads) -> Self {
     Self { kind: FileDescriptorGaugeKind::Ratio, reads }
   }
 
-  pub(in crate::metrics_kit) fn kind(&self) -> FileDescriptorGaugeKind {
+  pub(super) fn kind(&self) -> FileDescriptorGaugeKind {
     self.kind
   }
 

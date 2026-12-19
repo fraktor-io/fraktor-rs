@@ -71,7 +71,7 @@
 | `.../metrics_kit/hdr_histogram.rs` | `HdrHistogram`（値の分布の記録） |
 | `.../metrics_kit/known_ops_in_timespan_timer.rs` | `KnownOpsInTimespanTimer`（既知の操作回数の一回限りのタイマー） |
 | `.../metrics_kit/file_descriptor/file_descriptor_metric_set.rs` | `FileDescriptorMetricSet`（開数・上限・比率の3つのゲージを返す） |
-| `.../metrics_kit/file_descriptor/file_descriptor_gauge.rs` | `FileDescriptorGauge`（OS から値を読むゲージ） |
+| `.../metrics_kit/file_descriptor_gauge.rs` | `FileDescriptorGauge`（OS から値を読むゲージ） |
 | `.../metrics_kit/file_descriptor_value.rs` | `FileDescriptorValue`（取得に成功した値） |
 | `.../metrics_kit/metrics_kit_settings.rs` | `MetricsKitSettings`（型付きの設定。公開型はこの1つだけ） |
 | `.../metrics_kit/metrics_reporter_kind.rs` | `MetricsReporterKind`（公開型はこの1つだけ） |

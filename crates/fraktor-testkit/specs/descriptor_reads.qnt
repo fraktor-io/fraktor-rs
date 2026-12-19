@@ -1,4 +1,5 @@
 // spec-kind: boundary
+// Injecting read failures has no upstream Pekko test counterpart.
 // FileDescriptorReads supplies the two fallible inputs to gauges_from.
 // Scripted failures belong to this Rust reader boundary. The public set
 // has no reader parameter. Its OS-backed results are in file_descriptor.qnt.

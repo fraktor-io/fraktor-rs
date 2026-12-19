@@ -31,8 +31,7 @@
 use std::io::ErrorKind;
 
 use fraktor_testkit::metrics_kit::{
-  file_descriptor::{FileDescriptorGauge, FileDescriptorMetricSet},
-  FileDescriptorValue,
+  file_descriptor::FileDescriptorMetricSet, FileDescriptorGauge, FileDescriptorValue,
 };
 use serde::Deserialize;
 

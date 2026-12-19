@@ -23,9 +23,8 @@ use std::thread::{self, JoinHandle};
 
 use super::console_reporter::KitReportOutcome;
 use super::{
-  file_descriptor::{FileDescriptorGauge, FileDescriptorMetricSet},
-  AveragingGauge, ConsoleReporter, HdrHistogram, KnownOpsInTimespanTimer, Metric, MetricKey, MetricsError,
-  MetricsKitSettings, MetricsReporterKind,
+  file_descriptor::FileDescriptorMetricSet, AveragingGauge, ConsoleReporter, FileDescriptorGauge, HdrHistogram,
+  KnownOpsInTimespanTimer, Metric, MetricKey, MetricsError, MetricsKitSettings, MetricsReporterKind,
 };
 
 #[cfg(test)]

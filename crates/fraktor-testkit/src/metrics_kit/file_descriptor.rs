@@ -18,9 +18,6 @@
 //!
 //! Mirrors `org.apache.pekko.testkit.metrics.FileDescriptorMetricSet`.
 
-mod file_descriptor_gauge;
 mod file_descriptor_metric_set;
 
-pub use file_descriptor_gauge::FileDescriptorGauge;
-pub(super) use file_descriptor_gauge::{FileDescriptorGaugeKind, FileDescriptorReads};
 pub use file_descriptor_metric_set::FileDescriptorMetricSet;

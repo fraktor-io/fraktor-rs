@@ -20,7 +20,7 @@ use std::fmt;
 use std::io::{self, Write};
 use std::sync::{Arc, Mutex};
 
-use super::file_descriptor::FileDescriptorReads;
+use super::FileDescriptorReads;
 use crate::metrics_kit::{
   file_descriptor::FileDescriptorMetricSet, ConsoleReporter, FileDescriptorValue, Metric, MetricKey, MetricsKit,
   MetricsKitSettings,

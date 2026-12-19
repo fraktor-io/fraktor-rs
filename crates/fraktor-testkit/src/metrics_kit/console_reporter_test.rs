@@ -24,11 +24,11 @@ use std::time::{Duration, Instant};
 
 use hdrhistogram::Histogram;
 
-use super::super::file_descriptor::FileDescriptorReads;
+use super::super::file_descriptor_gauge::FileDescriptorReads;
 use super::super::known_ops_in_timespan_timer::operations_per_second;
 use super::super::{
-  file_descriptor::FileDescriptorGauge, AveragingGauge, HdrHistogram, KnownOpsInTimespanTimer, Metric, MetricKey,
-  MetricsError, MetricsKit, MetricsKitSettings,
+  AveragingGauge, FileDescriptorGauge, HdrHistogram, KnownOpsInTimespanTimer, Metric, MetricKey, MetricsError,
+  MetricsKit, MetricsKitSettings,
 };
 use super::{
   format_half_up_2dp, format_half_up_fixed, format_java_double, format_pretty_duration, percentile_rank,

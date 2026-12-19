@@ -5733,6 +5733,7 @@ pub fn fraktor_testkit::metrics_kit::AveragingGauge::new() -> Self	gap-testkit-s
 pub fn fraktor_testkit::metrics_kit::AveragingGauge::value(&self) -> f64	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::ConsoleReporter::new(verbose: bool) -> Self	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::ConsoleReporter::report(&self, metrics: &BTreeMap<String, Metric>, output: &mut dyn Write) -> io::Result<()>	gap-testkit-state
+pub fn fraktor_testkit::metrics_kit::FileDescriptorGauge::value(&self) -> Result<FileDescriptorValue>	metrics-kit-file-descriptor
 pub fn fraktor_testkit::metrics_kit::HdrHistogram::count(&self) -> u64	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::HdrHistogram::max(&self) -> u64	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::HdrHistogram::min(&self) -> u64	gap-testkit-state
@@ -5760,7 +5761,6 @@ pub fn fraktor_testkit::metrics_kit::MetricsKit::report_metrics(&self) -> io::Re
 pub fn fraktor_testkit::metrics_kit::MetricsKit::shutdown_metrics(&self)	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::MetricsKit::timed_with_known_ops<T>(&self, key: &MetricKey, ops: i64, run: impl FnOnce() -> T) -> Result<T, MetricsError>	gap-testkit-state
 pub fn fraktor_testkit::metrics_kit::MetricsKit::with_output(settings: MetricsKitSettings, output: Box<dyn Write + Send>) -> Self	gap-testkit-state
-pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorGauge::value(&self) -> Result<FileDescriptorValue>	metrics-kit-file-descriptor
 pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet::gauges(&self) -> [(&'static str, FileDescriptorGauge); 3]	metrics-kit-file-descriptor
 pub fn fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet::new() -> Self	metrics-kit-file-descriptor
 pub fn fraktor_testkit::test_actor_ref::TestActorRef::actor_ref(&self) -> ActorRef	gap-testkit-state
@@ -8870,12 +8870,12 @@ pub struct fraktor_testkit::manual_scheduler::ManualSchedulerTask	gap-testkit-st
 pub struct fraktor_testkit::metrics_kit::AveragingGauge	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::ConsoleReporter	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::ConsoleReporterSettings	gap-testkit-state
+pub struct fraktor_testkit::metrics_kit::FileDescriptorGauge	metrics-kit-file-descriptor
 pub struct fraktor_testkit::metrics_kit::HdrHistogram	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::KnownOpsInTimespanTimer	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::MetricKey	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::MetricsKit	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::MetricsKitSettings	gap-testkit-state
-pub struct fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorGauge	metrics-kit-file-descriptor
 pub struct fraktor_testkit::metrics_kit::file_descriptor::FileDescriptorMetricSet	metrics-kit-file-descriptor
 pub struct fraktor_testkit::test_actor_ref::TestActorRef	gap-testkit-state
 pub struct fraktor_testkit::test_actors::EchoActor	gap-testkit-state

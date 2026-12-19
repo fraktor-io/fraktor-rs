@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "metrics_kit::file_descriptor_gauge_test::descriptor_reads_mbt_test::rejects_premature_division"
+  "test": "metrics_kit::file_descriptor_gauge::tests::descriptor_reads_mbt_test::rejects_premature_division"
 }
