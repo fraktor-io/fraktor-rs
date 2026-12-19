@@ -28,12 +28,12 @@ use crate::{
 
 #[derive(Clone)]
 pub(super) struct Producer<T> {
-  id:       String,
+  id: String,
   producer: Option<ActorRef<RequestNext<T>>>,
   consumer: Option<ActorRef<ConsumerController<T>>>,
-  send_to:  ActorRef<T>,
-  sent:     u64,
-  window:   DeliveryWindow,
+  send_to: ActorRef<T>,
+  sent: u64,
+  window: DeliveryWindow,
 }
 
 impl<T: Clone + Send + Sync + 'static> Producer<T> {
@@ -70,10 +70,10 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
   fn request_next(&self) {
     if let (Some(producer), Some(_), Some(seq)) = (&self.producer, &self.consumer, self.window.next(self.sent)) {
       producer.tell(RequestNext {
-        producer_id:      self.id.clone(),
-        current_seq_nr:   seq,
+        producer_id: self.id.clone(),
+        current_seq_nr: seq,
         confirmed_seq_nr: self.window.confirmed,
-        send_next_to:     self.send_to.clone(),
+        send_next_to: self.send_to.clone(),
       });
     }
   }

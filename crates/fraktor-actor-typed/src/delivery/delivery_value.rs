@@ -28,9 +28,9 @@ pub struct Delivery<T> {
   /// Stable identifier of the producer.
   pub producer_id: String,
   /// Sequence number assigned by the producer controller, starting at one.
-  pub seq_nr:      u64,
+  pub seq_nr: u64,
   /// Payload supplied by the producer.
-  pub message:     T,
+  pub message: T,
   /// Address for the consumer's acknowledgement.
-  pub confirm_to:  ActorRef<Confirmed>,
+  pub confirm_to: ActorRef<Confirmed>,
 }

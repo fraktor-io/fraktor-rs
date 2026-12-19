@@ -23,7 +23,7 @@ pub struct DeliveryWindow {
   /// Last sequence confirmed to the producer.
   pub confirmed: u64,
   /// Inclusive upper bound on the producer's sequence numbers.
-  pub through:   u64,
+  pub through: u64,
 }
 
 impl DeliveryWindow {

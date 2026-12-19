@@ -28,14 +28,14 @@ use crate::{
 
 #[derive(Clone)]
 pub(super) struct Consumer<T> {
-  size:        u32,
-  confirm_to:  ActorRef<Confirmed>,
-  producer:    Option<ActorRef<ProducerController<T>>>,
+  size: u32,
+  confirm_to: ActorRef<Confirmed>,
+  producer: Option<ActorRef<ProducerController<T>>>,
   destination: Option<ActorRef<Delivery<T>>>,
-  window:      DeliveryWindow,
-  received:    u64,
-  in_flight:   Option<u64>,
-  pending:     VecDeque<Arc<Delivery<T>>>,
+  window: DeliveryWindow,
+  received: u64,
+  in_flight: Option<u64>,
+  pending: VecDeque<Arc<Delivery<T>>>,
 }
 
 impl<T: Clone + Send + Sync + 'static> Consumer<T> {

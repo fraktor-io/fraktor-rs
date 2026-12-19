@@ -30,19 +30,19 @@ const SEED: &str = "0x433";
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
 struct Observation {
-  requested:    u64,
+  requested: u64,
   acknowledged: u64,
-  delivered:    u64,
+  delivered: u64,
 }
 
 struct Session {
-  kit:          ActorTestKit,
-  requests:     TestProbe<RequestNext<u64>>,
-  deliveries:   TestProbe<Delivery<u64>>,
-  request:      Option<RequestNext<u64>>,
-  delivery:     Option<Delivery<u64>>,
-  sent:         u64,
-  confirmed:    u64,
+  kit: ActorTestKit,
+  requests: TestProbe<RequestNext<u64>>,
+  deliveries: TestProbe<Delivery<u64>>,
+  request: Option<RequestNext<u64>>,
+  delivery: Option<Delivery<u64>>,
+  sent: u64,
+  confirmed: u64,
   acknowledged: u64,
 }
 
@@ -141,16 +141,22 @@ fn delivery_matches_quint() {
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_skipped_delivery() {
-  assert_rejects_mutants::<Replay>(SPEC, SEED, 1, 6, &[MbtMutant {
-    name:    "skip-first-buffered-delivery",
-    from:    "delivered' = delivered + 1",
-    to:      "delivered' = delivered + 2",
-    at:      "confirm",
-    differs: |model, rust| {
-      model.delivered == 3
-        && rust.delivered == 2
-        && model.requested == rust.requested
-        && model.acknowledged == rust.acknowledged
-    },
-  }]);
+  assert_rejects_mutants::<Replay>(
+    SPEC,
+    SEED,
+    1,
+    6,
+    &[MbtMutant {
+      name: "skip-first-buffered-delivery",
+      from: "delivered' = delivered + 1",
+      to: "delivered' = delivered + 2",
+      at: "confirm",
+      differs: |model, rust| {
+        model.delivered == 3
+          && rust.delivered == 2
+          && model.requested == rust.requested
+          && model.acknowledged == rust.acknowledged
+      },
+    }],
+  );
 }

@@ -24,11 +24,11 @@ use crate::actor_ref::ActorRef;
 #[derive(Clone, Debug)]
 pub struct RequestNext<T> {
   /// Stable identifier of the producer.
-  pub producer_id:      String,
+  pub producer_id: String,
   /// Sequence number that will be assigned to the next message.
-  pub current_seq_nr:   u64,
+  pub current_seq_nr: u64,
   /// Most recent cumulative confirmation received by the producer controller.
   pub confirmed_seq_nr: u64,
   /// Destination for one payload.
-  pub send_next_to:     ActorRef<T>,
+  pub send_next_to: ActorRef<T>,
 }
