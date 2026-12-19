@@ -256,4 +256,43 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
   simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
   exact ⟨ok4.1.1.1, ok4.1.2⟩
 
+/-! `quint_path.runs_pinned_quint` (#1819): quint-connect spawns the bare `quint`, so a ci.yml
+selection line that replays Quint must put the quint `npm ci` pins first on `PATH`. Without the
+prefix, ubuntu-latest finds no quint and the self-hosted image runs its own. -/
+
+theorem resolve_pinned (i : quint_path.QuintInstall) :
+    quint_path.resolve .Pinned i = ok .Pinned := by
+  cases i <;> simp [quint_path.resolve]
+
+/-- The line of #1819: no quint on ubuntu-latest, the image's quint on the self-hosted pool. -/
+theorem resolve_inherited :
+    quint_path.resolve .Inherited .NodeModules = ok .Missing ∧
+      quint_path.resolve .Inherited .NodeModulesAndGlobal = ok .Global := by
+  simp [quint_path.resolve]
+
+/-- The rule, stated without `resolve`: a line is accepted exactly when it replays no Quint or
+carries the pinned prefix. -/
+theorem runs_pinned_quint_iff (l : quint_path.SelectionLine) :
+    quint_path.runs_pinned_quint l = ok true ↔
+      (l.replays_quint = false ∨ l.path = .Pinned) := by
+  obtain ⟨r, p⟩ := l
+  cases r <;> cases p <;>
+    simp [quint_path.runs_pinned_quint, quint_path.resolve, quint_path.is_pinned]
+
+/-- An accepted replay line runs the pinned quint on every runner kind. -/
+theorem runs_pinned_quint_everywhere (l : quint_path.SelectionLine)
+    (h : quint_path.runs_pinned_quint l = ok true) (r : l.replays_quint = true)
+    (i : quint_path.QuintInstall) : quint_path.resolve l.path i = ok .Pinned := by
+  have hp : l.path = .Pinned := by
+    rcases (runs_pinned_quint_iff l).mp h with f | p
+    · simp [r] at f
+    · exact p
+  rw [hp]
+  exact resolve_pinned i
+
+/-- The line of #1819 is rejected. -/
+theorem inherited_replay_rejected :
+    quint_path.runs_pinned_quint ⟨true, .Inherited⟩ = ok false := by
+  simp [quint_path.runs_pinned_quint, quint_path.resolve, quint_path.is_pinned]
+
 end workflows_domain

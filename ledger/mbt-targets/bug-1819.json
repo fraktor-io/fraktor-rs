@@ -1,0 +1,17 @@
+{
+  "issue": 1819,
+  "behavior": "Every ci.yml line that runs scripts/mbt_test_selection.py for a job and step with a quint-connect registration starts with PATH=\"$PWD/node_modules/.bin:$PATH\", so the replay runs the quint npm ci pins on ubuntu-latest and on the self-hosted pool.",
+  "spec": "tools/xtask/specs/quint_path.qnt",
+  "module": "quint_path",
+  "run": "pathTest",
+  "replay": "quint-path",
+  "evidence": {
+    "operation": "Write each trace state's selection line and registration mode into a repository and run xtask mbt-quint-path.",
+    "observation": "Pinned replay lines and lines without a quint-connect registration pass; a replay line without the prefix is rejected. The dropped-prefix mutant diverges at step 0 (cli) and the fixture-mode mutant at step 1 (cli).",
+    "pending": {
+      "reach": "The CI job for pathTest has not been linked.",
+      "quint": "The CI job for the quint_path trace has not been linked.",
+      "rust": "The CI job for replays_quint_path_trace and its negative controls has not been linked."
+    }
+  }
+}

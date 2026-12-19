@@ -16,6 +16,7 @@ mod ledger_scala_cases;
 mod mbt_fidelity;
 mod mbt_manifest;
 mod mbt_negative;
+mod mbt_quint_path;
 mod md_links;
 mod merge_group_gate;
 mod non_xtask_report;
@@ -158,6 +159,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
     return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("mbt-quint-path")) {
+    return mbt_quint_path::execute(&args).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("quint-shards")) {
     return quint_shards::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();

@@ -262,11 +262,13 @@ jobs:
       - uses: ./.github/actions/quint-evaluator
         with:
           token: ${{ github.token }}
+      # quint-connect replays spawn the bare `quint`: put the one npm ci pins first on PATH, which
+      # ubuntu-latest otherwise lacks (#1819). xtask mbt-quint-path checks every such line.
       - name: Workflow replays
         id: Workflow
         run: |
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain

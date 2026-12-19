@@ -38,7 +38,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
+    Source: 'workflows-domain/src/lib.rs', lines 24:0-37:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
+    Source: 'workflows-domain/src/lib.rs', lines 89:0-94:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
+    Source: 'workflows-domain/src/lib.rs', lines 98:0-107:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
+    Source: 'workflows-domain/src/lib.rs', lines 126:0-130:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,7 +82,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
+    Source: 'workflows-domain/src/lib.rs', lines 134:0-141:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -125,6 +125,38 @@ inductive mbt_gate.Layers where
 structure mbt_gate.GateCall where
   interpreter : mbt_gate.Interpreter
   layers : mbt_gate.Layers
+
+/-- [workflows_domain::quint_path::QuintPath]
+    Source: 'workflows-domain/src/quint_path.rs', lines 8:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_path.QuintPath where
+| Pinned : quint_path.QuintPath
+| Inherited : quint_path.QuintPath
+
+/-- [workflows_domain::quint_path::QuintInstall]
+    Source: 'workflows-domain/src/quint_path.rs', lines 17:0-22:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_path.QuintInstall where
+| NodeModules : quint_path.QuintInstall
+| NodeModulesAndGlobal : quint_path.QuintInstall
+
+/-- [workflows_domain::quint_path::ResolvedQuint]
+    Source: 'workflows-domain/src/quint_path.rs', lines 26:0-33:1
+    Visibility: public -/
+@[discriminant isize]
+inductive quint_path.ResolvedQuint where
+| Pinned : quint_path.ResolvedQuint
+| Global : quint_path.ResolvedQuint
+| Missing : quint_path.ResolvedQuint
+
+/-- [workflows_domain::quint_path::SelectionLine]
+    Source: 'workflows-domain/src/quint_path.rs', lines 37:0-41:1
+    Visibility: public -/
+structure quint_path.SelectionLine where
+  replays_quint : Bool
+  path : quint_path.QuintPath
 
 /-- [workflows_domain::routing::Event]
     Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1

@@ -34,3 +34,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.runs_both_modes_not_four
 #print axioms workflows_domain.runs_both_modes_keeps_io_adaptor
 #print axioms workflows_domain.runs_both_modes_keeps_every_layer
+#print axioms workflows_domain.resolve_pinned
+#print axioms workflows_domain.resolve_inherited
+#print axioms workflows_domain.runs_pinned_quint_iff
+#print axioms workflows_domain.runs_pinned_quint_everywhere
+#print axioms workflows_domain.inherited_replay_rejected

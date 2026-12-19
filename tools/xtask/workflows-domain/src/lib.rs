@@ -4,6 +4,7 @@ pub mod contract;
 mod heavy;
 pub mod makers;
 mod mbt_gate;
+mod quint_path;
 mod routing;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
@@ -13,6 +14,7 @@ pub use contract::{
 };
 pub use heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome, HEAVY_INTERVAL_MINUTES};
 pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
+pub use quint_path::{resolve, runs_pinned_quint, QuintInstall, QuintPath, ResolvedQuint, SelectionLine};
 pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
   When,

@@ -70,13 +70,18 @@ fn validate_if_needed(gates: &str) -> Check {
   let python = selected("python");
   let docs = selected("docs");
   let changed = if python || docs { Some(false) } else { workflow_inputs_changed() };
-  if should_run_workflows(python, docs, changed.unwrap_or(false), changed.is_some()) {
+  let workflows = should_run_workflows(python, docs, changed.unwrap_or(false), changed.is_some());
+  if workflows {
     validate(None)?;
   }
   // The `python` gate is the one selected by MBT registrations and their replay sources.
   if python {
     crate::mbt_negative::enforce(Path::new("."))?;
     crate::mbt_manifest::enforce(Path::new("."))?;
+  }
+  // A registration or a ci.yml line can each drop the pinned quint of a replay (#1819).
+  if python || workflows {
+    crate::mbt_quint_path::enforce(Path::new("."))?;
   }
   Ok(())
 }

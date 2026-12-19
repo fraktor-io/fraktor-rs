@@ -46,7 +46,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 40:0-49:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Source: 'workflows-domain/src/lib.rs', lines 76:0-81:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 84:0-86:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 111:0-123:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 145:0-155:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -264,6 +264,49 @@ def mbt_gate.runs_both_modes
         else ok false
       else ok false
     else ok false
+
+/-- [workflows_domain::quint_path::resolve]:
+    Source: 'workflows-domain/src/quint_path.rs', lines 44:0-50:1
+    Visibility: public -/
+def quint_path.resolve
+  (path : quint_path.QuintPath) (install : quint_path.QuintInstall) :
+  Result quint_path.ResolvedQuint
+  := do
+  match path with
+  | quint_path.QuintPath.Pinned => ok quint_path.ResolvedQuint.Pinned
+  | quint_path.QuintPath.Inherited =>
+    match install with
+    | quint_path.QuintInstall.NodeModules =>
+      ok quint_path.ResolvedQuint.Missing
+    | quint_path.QuintInstall.NodeModulesAndGlobal =>
+      ok quint_path.ResolvedQuint.Global
+
+/-- [workflows_domain::quint_path::is_pinned]:
+    Source: 'workflows-domain/src/quint_path.rs', lines 52:0-54:1 -/
+def quint_path.is_pinned
+  (resolved : quint_path.ResolvedQuint) : Result Bool := do
+  match resolved with
+  | quint_path.ResolvedQuint.Pinned => ok true
+  | quint_path.ResolvedQuint.Global => ok false
+  | quint_path.ResolvedQuint.Missing => ok false
+
+/-- [workflows_domain::quint_path::runs_pinned_quint]:
+    Source: 'workflows-domain/src/quint_path.rs', lines 58:0-62:1
+    Visibility: public -/
+def quint_path.runs_pinned_quint
+  (line : quint_path.SelectionLine) : Result Bool := do
+  if line.replays_quint
+  then
+    let rq ← quint_path.resolve line.path quint_path.QuintInstall.NodeModules
+    let b ← quint_path.is_pinned rq
+    if b
+    then
+      let rq1 ←
+        quint_path.resolve line.path
+          quint_path.QuintInstall.NodeModulesAndGlobal
+      quint_path.is_pinned rq1
+    else ok false
+  else ok true
 
 /-- [workflows_domain::routing::route]:
     Source: 'workflows-domain/src/routing.rs', lines 151:0-200:1

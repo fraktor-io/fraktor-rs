@@ -151,6 +151,7 @@
 - **段 2**: 既存レジストリのゴミ一掃（死んだ登録・重複・`docs/design` `.qnt`・未登録 30 ファイル）および全 `mbt-replays/*.json` の拡張スキーマ一括移行を実施し、`scripts/check_fast_gates.sh` での `scripts/check_mbt_gate.py` 常時実行を有効化する。
 - **段 3**: `adaptor-tokio` / `adaptor-std` の状態・並行プリミティブを持つ全ファイルに `layer: "io-adaptor"` の Quint 仕様・MBT・負の対照を整備する。`scripts/check_fast_gates.sh` で `scripts/check_mbt_gate.py --io-adaptor` を常時実行し、`io-adaptor` 層の違反を 0 件にする。
 - **#1225**　CI は通常の差分でも文書だけの差分（`--docs-only`）でも `scripts/check_fast_gates.sh` を実行する。どちらでも `scripts/check_mbt_gate.py` を全層で実行し、さらに `--io-adaptor` 付きで実行する。xtask への移行（#1226）まで io-adaptor 固有の規則を維持するためである。`xtask check-workflows` は `workflows_domain::runs_both_modes` で各インタプリタの 2 行を検査する。モデルは `tools/xtask/specs/mbt_gate_layers.qnt`、証明は `tools/lean/WorkflowsPolicy.lean`、再生試験は `tools/xtask/tests/mbt_gate_layers_mbt.rs` にある。
+- **#1819**　quint-connect は `quint` というコマンド名だけで quint を起動する。そのため、`quint-connect` の登録が名指すジョブとステップについて `scripts/mbt_test_selection.py` を実行する `.github/workflows/ci.yml` の行は、すべて `PATH="$PWD/node_modules/.bin:$PATH"` で始める。これで `ubuntu-latest` でも自前の実行環境でも、`package.json` が固定する版の quint が動く。`xtask check-workflows --if-needed` が呼ぶ `xtask mbt-quint-path` が、各行を `workflows_domain::runs_pinned_quint` で検査する。モデルは `tools/xtask/specs/quint_path.qnt`、証明は `tools/lean/WorkflowsPolicy.lean`、再生試験は `tools/xtask/tests/quint_path_mbt.rs` にある。
 
 `--io-adaptor` は該当層の再生と参照先の負の対照、両アダプタ配下の `.qnt`・MBT・状態ファイル、およびそれらを指す `quint-verify/`・`ledger/mbt-targets/` の登録を検査する。legacy-2574 で移設予定の `crates/fraktor-actor/specs/` の Tokio 仕様 6 本は、再生登録の有無にかかわらず対象に含める。
 

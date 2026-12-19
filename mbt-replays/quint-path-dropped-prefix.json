@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/quint_path.qnt",
+  "source": "tools/xtask/tests/quint_path_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/quint_path.rs",
+    "tools/xtask/xtask/src/mbt_quint_path.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "quint_path_mbt",
+  "test": "dropped_prefix_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/quint_path.json",
+  "generator": "tools/xtask/examples/quint_path_trace.rs"
+}
