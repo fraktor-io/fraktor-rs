@@ -59,7 +59,7 @@ class Site:
 SITES = [
     Site(
         "paths",
-        KERNEL / "actor/actor_ref/actor_ref_value.rs",
+        KERNEL / "actor/actor_ref.rs",
         "impl Clone for ActorRef",
         "path: Arc::clone(&self.path)",
     ),

@@ -6,7 +6,7 @@
   "target_files": [
     "crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs",
     "crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox/dispatcher_observer.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_value.rs"
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs"
   ],
   "role": "negative",
   "mode": "fixture",

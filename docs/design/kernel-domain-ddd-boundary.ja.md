@@ -383,7 +383,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_value.rs:57` | `ActorRefKind`、`ActorRef` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:57` | `ActorRefKind`、`ActorRef` | ランタイム機構 | kernel 残置 | — | — | — | アトミック、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs:26` | `ActorUid` | VO | 要オーナー判断 6.2（W2） | `fraktor_actor_kernel_domain::actor_ref::actor_uid` | fraktor-actor-kernel、tools/lean | ChildSelection（抽出元を kernel-domain へ）：`get_eq`・`admits_eq`・`one_incarnation` | 丸ごと（crate 内）。ChildSelection は4ファイルを1つのターゲットで抽出するので、`SingleChild` と一緒に 6.2 を待つ |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/creator_key.rs:25` | `CreatorKey` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/endpoint.rs:31` | `SystemRoute`、`RoutedBoundary`、`GatedBoundary`、`DeadLettersEndpoint`、`Endpoint`、`WeakEndpoint` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |

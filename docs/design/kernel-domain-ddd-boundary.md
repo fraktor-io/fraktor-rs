@@ -383,7 +383,7 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_value.rs:57` | `ActorRefKind`, `ActorRef` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:57` | `ActorRefKind`, `ActorRef` | Runtime mechanism | Keep in kernel | — | — | — | Atomics, shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_uid.rs:26` | `ActorUid` | VO | Needs owner decision 6.2 (W2) | `fraktor_actor_kernel_domain::actor_ref::actor_uid` | fraktor-actor-kernel, tools/lean | ChildSelection (repoint extraction to `kernel-domain`): `get_eq`, `admits_eq`, `one_incarnation` | Whole move (crate-internal). ChildSelection extracts all 4 files as one target, so waits on 6.2 together with `SingleChild` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/creator_key.rs:25` | `CreatorKey` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/endpoint.rs:31` | `SystemRoute`, `RoutedBoundary`, `GatedBoundary`, `DeadLettersEndpoint`, `Endpoint`, `WeakEndpoint` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects, holds closures |

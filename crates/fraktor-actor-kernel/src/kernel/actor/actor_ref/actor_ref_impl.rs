@@ -16,6 +16,7 @@
 
 //! A handle that addresses one actor.
 
+use super::ActorRef;
 use core::{
   any::Any,
   fmt,
@@ -49,9 +50,8 @@ use crate::kernel::{
 };
 
 #[cfg(test)]
-#[path = "actor_ref_value_test.rs"]
+#[path = "actor_ref_impl_test.rs"]
 mod tests;
-
 /// The kind of actor a handle was created for.
 use alloc::vec::Vec;
 use core::cmp;
@@ -99,26 +99,6 @@ impl ActorRefKind {
 /// letters, temporary repliers and unresolved references name their path
 /// alone.
 pub(crate) const UNDEFINED_UID: i32 = 0;
-
-/// A handle that lets a caller address one actor.
-///
-/// Mirrors `org.apache.pekko.actor.ActorRef`. It carries an identifier, a
-/// generation number, the path of the actor, and where its messages go: the
-/// actor's mailbox, or a shard boundary for a handle without a cell behind
-/// it. A handle to a re-created actor carries a new identifier, so it does
-/// not compare equal to the handle of the actor it replaced. Equality and
-/// hashing use only the identifier and the generation; the path and the
-/// endpoint are carried along and never take part in comparing two handles.
-pub struct ActorRef {
-  id: u64,
-  generation: u32,
-  uid: ActorUid,
-  path: Arc<ActorPath>,
-  endpoint: Endpoint,
-  owner_executor: Option<ExecutorId>,
-  detached: bool,
-  kind: ActorRefKind,
-}
 
 impl ActorRef {
   pub(crate) fn new(id: u64, generation: u32, path: Arc<ActorPath>, boundary: Arc<dyn ShardBoundary>) -> Self {
