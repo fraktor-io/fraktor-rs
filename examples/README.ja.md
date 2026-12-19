@@ -211,6 +211,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_standalone_ask_test` は `ActorTestKit` 上で `cookie_fabric` と `cookie_fabric_with_status` を起動し、スタンドアロン `AskPattern::ask` と `AskPattern::ask_with_status` の成功応答に加え、上限（5 件以上）での拒否と無応答アクターでの `AskError::AskTimedOut` を負の対照として確かめる。`ignore_ref` に返した応答がデッドレターにならないことも確かめる（`cargo test -p fraktor-examples --test typed_standalone_ask_test`）。
 - `typed_pubsub_topic_test` は実行例と同じ `topic_behavior` と `subscriber` を `ActorTestKit` 上で起動し、ローカルの複数購読者への配信、複数トピックインスタンス間の配信、別トピック隔離、および `Topic::unsubscribe` を確かめる（`cargo test -p fraktor-examples --test typed_pubsub_topic_test`）。
 - `typed_manual_time_test` は `ManualTime::config()` を設定した `ActorTestKit` 上で `single_tick_actor`・`repeated_tick_actor`・`replaceable_timer_actor` を起動し、単発ティック、固定遅延の繰り返しティック、およびタイマー置換時の古いティック破棄を確かめる（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimerExampleSpec.scala`、`cargo test -p fraktor-examples --test typed_manual_time_test`）。
+- `typed_actor_ask_test` は `ActorTestKit` 上で `hal` と `dave` を起動し、`ActorContext::ask` の応答 2 件が変換され、2 件目だけが依頼 ID `1` を持つこと、無応答の HAL への問い合わせがタイムアウトして `Request failed` になることを確かめる（`cargo test -p fraktor-examples --test integration typed_actor_ask_test`）。
+- `typed_actor_ask_with_status_test` は `ActorTestKit` 上で `hal` と `dave` を起動し、`ActorContext::ask_with_status` が成功をその値に、`ErrorMessage` を `Request denied: <理由>` に、タイムアウトを拒否ではなく `Request failed: <エラー>` に変換することを確かめる（`cargo test -p fraktor-examples --test integration typed_actor_ask_with_status_test`）。
+- `typed_adapted_response_test` は `ActorTestKit` 上で `backend` と `frontend` を起動し、翻訳結果がそれぞれの依頼元に届くこと、変換した開始・進捗・完了の報告がジョブ ID ごとにログに出ること、完了済みのジョブへの 2 度目の完了が届かないことを確かめる（`cargo test -p fraktor-examples --test integration typed_adapted_response_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
