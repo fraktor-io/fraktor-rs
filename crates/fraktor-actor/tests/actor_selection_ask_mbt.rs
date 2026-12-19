@@ -16,11 +16,12 @@
 
 // Replays the named runs of `specs/actor_selection_ask.qnt` on a real
 // selection ask and `resolve_one` (the quint job). The negative control
-// (#1160) replays the run of each of three mutants of the spec, without the
+// (#1160) replays the run of each of four mutants of the spec, without the
 // runs' expectations: the second ask reuses the first one's sender, a clock
-// replacement expires the timed ask, and a zero caller wait resolves the
-// selection before its `Identify` is delivered. The replay must stop at the
-// command the mutant changes, on the field it changes.
+// replacement expires the timed ask, a zero caller wait resolves the
+// selection before its `Identify` is delivered, and the `Identify` of a
+// missing path waits for a drive of the system (#1748). The replay must stop
+// at the command the mutant changes, on the field it changes.
 
 use core::{result, time::Duration};
 use std::{
@@ -174,13 +175,20 @@ impl SelectionAskDriver {
     self.resolution = ResolveResult::IdentifyQueued;
   }
 
+  /// Resolves a missing path without driving the system, so the observed
+  /// resolution is what the selection settled on the caller's thread.
   fn start_resolve_missing(&mut self, timeout: Timeout) {
     let path = self.target.path().parent().with_child("missing-target");
     let future = self.system.actor_selection(&path).resolve_one(timeout);
-    assert!(!future.is_completed(), "Identify for missing target must start queued");
+    self.resolution = if future.is_completed() {
+      let error = future.try_await_result(Duration::ZERO).expect_err("missing target must fail with ActorNotFound");
+      assert_eq!(error.not_found().expect("an ActorNotFound").path(), &path);
+      ResolveResult::ActorNotFound
+    } else {
+      ResolveResult::IdentifyQueued
+    };
     self.identify = Some(future);
     self.resolve_path = Some(path);
-    self.resolution = ResolveResult::IdentifyQueued;
   }
 
   fn poll_resolve(&mut self) {
@@ -197,16 +205,6 @@ impl SelectionAskDriver {
     let future = self.identify.as_ref().expect("resolve started");
     assert_eq!(future.try_await_result(Duration::ZERO), Ok(self.target.clone()));
     self.resolution = ResolveResult::IdentifiedTarget;
-  }
-
-  fn deliver_missing_identify(&mut self) {
-    self.system.run_until_idle();
-    let future = self.identify.as_ref().expect("resolve started");
-    let expected_path = self.resolve_path.as_ref().expect("resolve path recorded");
-    assert!(future.is_completed(), "missing target Identify must complete after run_until_idle");
-    let error = future.try_await_result(Duration::ZERO).expect_err("missing target must fail with ActorNotFound");
-    assert_eq!(error.not_found().expect("an ActorNotFound").path(), expected_path);
-    self.resolution = ResolveResult::ActorNotFound;
   }
 }
 
@@ -248,7 +246,6 @@ impl Driver for SelectionAskDriver {
       | "ResolveMissing" => self.start_resolve_missing(trace_timeout(step)?),
       | "PollResolve" => self.poll_resolve(),
       | "DeliverIdentify" => self.deliver_identify(),
-      | "DeliverMissingIdentify" => self.deliver_missing_identify(),
       | other => return Err(io::Error::other(format!("unknown trace command {other}")).into()),
     }
     Ok(())
@@ -497,7 +494,7 @@ struct Mutant {
 
 const SPEC: &str = "specs/actor_selection_ask.qnt";
 
-const MUTANTS: [Mutant; 3] = [
+const MUTANTS: [Mutant; 4] = [
   // Both asks report the same sender.
   Mutant {
     name: "shared-sender",
@@ -535,6 +532,17 @@ const MUTANTS: [Mutant; 3] = [
     ],
     run: "identifyAfterZeroWaitTest",
     at: "PollResolve",
+    differs: |model, rust| model.resolution != rust.resolution,
+  },
+  // The Identify of a missing path waits for a drive of the system (#1748).
+  Mutant {
+    name: "missing-identify-queued",
+    edits: &[(
+      "command' = ResolveMissing({ seconds: AskTimeout }),\n    observed' = { ...observed, resolution: ActorNotFound },",
+      "command' = ResolveMissing({ seconds: AskTimeout }),\n    observed' = { ...observed, resolution: IdentifyQueued },",
+    )],
+    run: "resolveMissingActorNotFoundTest",
+    at: "ResolveMissing",
     differs: |model, rust| model.resolution != rust.resolution,
   },
 ];
