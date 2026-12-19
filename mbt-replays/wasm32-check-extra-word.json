@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/wasm32_check.qnt",
+  "source": "tools/xtask/xtask/tests/wasm32_check_mbt.rs",
+  "layer": "domain",
+  "target_crate": "wasm32-check-domain",
+  "target_files": [
+    "tools/xtask/wasm32-check-domain/src/lib.rs",
+    "tools/xtask/xtask/src/wasm32_check.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "wasm32_check_mbt",
+  "test": "extra_word_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/wasm32_check.json",
+  "generator": "tools/xtask/examples/wasm32_check_trace.rs"
+}
