@@ -354,11 +354,22 @@ fn findings(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<R
     .collect()
 }
 
+/// How the command ends when it reports findings.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+  /// Exit 1 on the first finding.
+  Check,
+  /// Print each finding as a GitHub warning with the count, and exit 0 (docs/design/spec-kind.md
+  /// section 3.2). An input the command cannot read still exits 1.
+  Warn,
+}
+
 pub fn execute(args: &[String]) -> Result<(), String> {
-  let (root, list) = match args {
-    | [root] => (root, false),
-    | [root, flag] if flag == "--list" => (root, true),
-    | _ => return Err("usage: xtask spec-kind <repository root> [--list]".into()),
+  let (root, list, mode) = match args {
+    | [root] => (root, false, Mode::Check),
+    | [root, flag] if flag == "--list" => (root, true, Mode::Check),
+    | [root, flag] if flag == "--warn" => (root, false, Mode::Warn),
+    | _ => return Err("usage: xtask spec-kind <repository root> [--list | --warn]".into()),
   };
   let root = Path::new(root);
   let specs = specs(root)?;
@@ -369,6 +380,16 @@ pub fn execute(args: &[String]) -> Result<(), String> {
   let found = findings(&specs, &replays);
   if found.is_empty() {
     println!("spec-kind: ok ({} specs)", specs.len());
+    Ok(())
+  } else if mode == Mode::Warn {
+    for finding in &found {
+      println!("::warning title=spec-kind::{}", finding.replace('\n', "%0A"));
+    }
+    println!(
+      "spec-kind: {} findings in {} specs, reported as warnings until they reach zero",
+      found.len(),
+      specs.len()
+    );
     Ok(())
   } else {
     Err(found.join("\n"))
