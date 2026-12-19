@@ -35,10 +35,14 @@ nightly ツールチェインと `cargo-fuzz` を入れ、リポジトリのル�
 rustup toolchain install nightly-2026-11-25 --profile minimal
 cargo install cargo-fuzz --locked --version 0.13.2
 cargo +nightly-2026-11-25 fuzz list
-cargo +nightly-2026-11-25 fuzz run remote_tcp_framing -- -max_total_time=60 -max_len=4096
+cargo +nightly-2026-11-25 fuzz run --sanitizer address --debug-assertions remote_tcp_framing -- -max_total_time=60 -max_len=4096
 ```
 
-定期ワークフロー `.github/workflows/fuzz.yml` が全ターゲットを毎日 `ubuntu-latest` で実行します。
+`--sanitizer address` は AddressSanitizer を有効にし、`--debug-assertions` はデバッグアサーションと
+オーバーフロー検査付きでターゲットをビルドします。どちらも cargo-fuzz 0.13.2 の既定と同じなので、
+この文書のほかのコマンドはフラグなしでも同じ設定でビルドします。どの検査が走るかをコマンド行に
+残すために、ワークフローと手元の実行コマンドでは明記しています。定期ワークフロー
+`.github/workflows/fuzz.yml` は全ターゲットを毎日 `ubuntu-latest` で両方のフラグ付きで実行します。
 `workflow_dispatch` で手動でも起動できます。`pull_request`・`merge_group`・`push` では走りません。
 
 ## クラッシュが見つかったとき

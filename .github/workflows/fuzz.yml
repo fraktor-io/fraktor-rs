@@ -68,7 +68,7 @@ jobs:
       - name: Fuzz
         env:
           TARGET: ${{ matrix.target }}
-        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run "$TARGET" -- -max_total_time=900 -max_len=4096 -rss_limit_mb=2048 -timeout=10
+        run: cargo "+$FUZZ_TOOLCHAIN" fuzz run --sanitizer address --debug-assertions "$TARGET" -- -max_total_time=900 -max_len=4096 -rss_limit_mb=2048 -timeout=10
       - name: Upload the crashing input
         if: ${{ failure() }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
