@@ -575,4 +575,44 @@ def merge_group_gate.lean_verify_gate
     else ok merge_group_gate.GateVerdict.Fail
   else ok merge_group_gate.GateVerdict.Fail
 
+/-- [check_domain::merge_group_gate::wait_for_first]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 211:0-213:1
+    Visibility: public -/
+def merge_group_gate.wait_for_first
+  (first : Bool) (completed : Bool) : Result Bool := do
+  if first
+  then ok (¬ completed)
+  else ok false
+
+/-- [check_domain::merge_group_gate::hourly_source]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 216:0-226:1
+    Visibility: public -/
+def merge_group_gate.hourly_source
+  (ci : Bool) (ci_title : Bool) (quint : Bool) (quint_title : Bool)
+  (shard : Bool) (actor : Bool) (trigger : Bool) :
+  Result Bool
+  := do
+  if actor
+  then
+    if trigger
+    then
+      if ci
+      then
+        if ci_title
+        then ok true
+        else
+          if quint
+          then if quint_title
+               then ok shard
+               else ok false
+          else ok false
+      else
+        if quint
+        then if quint_title
+             then ok shard
+             else ok false
+        else ok false
+    else ok false
+  else ok false
+
 end check_domain
