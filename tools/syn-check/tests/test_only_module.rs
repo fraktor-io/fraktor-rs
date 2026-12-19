@@ -35,7 +35,19 @@ impl Model {
 
   fn exempt(self, decls: &[&str]) -> bool {
     let considered = if self == Self::FirstDeclarationOnly { &decls[..decls.len().min(1)] } else { decls };
-    let real = considered.iter().any(|gate| !matches!(*gate, "macro" | "testMacro"));
+    let real = considered.iter().any(|gate| {
+      !matches!(
+        *gate,
+        "macro"
+          | "testMacro"
+          | "deepMacro"
+          | "includeMacro"
+          | "fnBodyPath"
+          | "fnBodyMacro"
+          | "attrMacro"
+          | "siblingMacro"
+      )
+    });
     real && considered.iter().all(|gate| self.gated(gate))
   }
 }
@@ -90,6 +102,15 @@ fn declare(src: &Path, kernel: &mut String, index: usize, gate: &str) {
     },
     | "parentPath" => format!("#[path = \"kernel/../kernel/inner/leaf.rs\"]\nmod parent{index};\n"),
     | "cfgAttrPath" => format!("#[cfg_attr(all(), path = \"kernel/inner/leaf.rs\")]\nmod aliased{index};\n"),
+    | "deepMacro" => "declare!();\n".to_string(),
+    | "includeMacro" => format!("include!(\"kernel/generated{index}.rs\");\n"),
+    | "fnBodyPath" => format!("fn body{index}() {{\n    #[path = \"kernel/inner/leaf.rs\"]\n    mod leaf;\n}}\n"),
+    | "fnBodyMacro" => format!("fn body{index}() {{\n    declare!();\n}}\n"),
+    | "attrMacro" => format!("#[declare_attr]\nfn attributed{index}() {{}}\n"),
+    | "siblingMacro" => {
+      fs::write(src.join(format!("kernel/expanding{index}.rs")), "declare!();\n").unwrap();
+      format!("mod expanding{index};\n")
+    },
     | other => panic!("unknown gate {other}"),
   });
 }
@@ -130,10 +151,9 @@ fn observe(decls: &[&str]) -> bool {
 fn replay(model: Model) -> Vec<(usize, &'static str)> {
   assert!(rule_ids().contains(&(RULE, true)));
   let traces: Vec<Vec<Value>> = serde_json::from_str(include_str!("test_only_module_traces.json")).unwrap();
-  assert_eq!(traces.len(), 1);
-  assert_eq!(traces[0].len(), 27);
+  assert_eq!(traces.iter().map(Vec::len).collect::<Vec<_>>(), vec![27, 13]);
   let mut differences = Vec::new();
-  for (step, state) in traces[0].iter().enumerate() {
+  for (step, state) in traces.iter().flatten().enumerate() {
     let decls: Vec<&str> = state["decls"].as_array().unwrap().iter().map(|gate| gate.as_str().unwrap()).collect();
     assert_eq!(Value::Bool(Model::Faithful.exempt(&decls)), state["exempt"], "model at step {step}");
     if observe(&decls) != model.exempt(&decls) {
@@ -150,31 +170,50 @@ fn replay_test_only_module() {
 
 #[test]
 fn catches_first_declaration_only() {
-  assert_eq!(
-    replay(Model::FirstDeclarationOnly),
-    vec![
-      (2, "exempt"),
-      (8, "exempt"),
-      (12, "exempt"),
-      (14, "exempt"),
-      (18, "exempt"),
-      (20, "exempt"),
-      (22, "exempt"),
-      (24, "exempt"),
-      (26, "exempt")
-    ]
-  );
+  let steps = [2, 8, 12, 14, 18, 20, 22, 24, 26, 29, 31, 33, 35, 37, 39];
+  assert_eq!(replay(Model::FirstDeclarationOnly), steps.map(|step| (step, "exempt")).to_vec());
 }
 
 #[test]
 fn catches_ignored_enclosing_cfg() {
-  assert_eq!(
-    replay(Model::IgnoreEnclosingCfg),
-    vec![(3, "exempt"), (4, "exempt"), (5, "exempt"), (19, "exempt"), (21, "exempt"), (23, "exempt"), (25, "exempt")]
-  );
+  let steps = [3, 4, 5, 19, 21, 23, 25, 28, 30, 32, 34, 36, 38];
+  assert_eq!(replay(Model::IgnoreEnclosingCfg), steps.map(|step| (step, "exempt")).to_vec());
 }
 
 #[test]
 fn catches_any_test_read_as_test() {
   assert_eq!(replay(Model::AnyTestAsTest), vec![(6, "exempt"), (8, "exempt"), (12, "exempt")]);
+}
+
+// A directory of hooked test files whose macro calls may each declare the others must not make the
+// chain walk every order of them (#1780): with 9 such files an earlier version ran for minutes.
+#[test]
+fn many_hooked_test_files_with_macros_finish_quickly() {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").ok().and_then(|value| value.parse::<u64>().ok()).unwrap_or(1);
+  let root = env::temp_dir().join(format!("test-only-module-many-{}", std::process::id()));
+  let kernel = root.join("crates/pkg/src/kernel");
+  fs::create_dir_all(&kernel).unwrap();
+  fs::write(root.join("crates/pkg/src/lib.rs"), "pub mod kernel;\n").unwrap();
+  let mut modules = String::new();
+  for index in 0..16 {
+    modules.push_str(&format!("mod t{index};\n"));
+    fs::write(
+      kernel.join(format!("t{index}.rs")),
+      format!("#[cfg(test)]\n#[path = \"t{index}_test.rs\"]\nmod tests;\n"),
+    )
+    .unwrap();
+    fs::write(kernel.join(format!("t{index}_test.rs")), "noise!();\n\nuse std::time::Duration;\n").unwrap();
+  }
+  fs::write(root.join("crates/pkg/src/kernel.rs"), modules).unwrap();
+  let started = std::time::Instant::now();
+  let output = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(&root)
+    .args(["--format", "json", "--rules", RULE, "crates/pkg"])
+    .output()
+    .unwrap();
+  let elapsed = started.elapsed();
+  fs::remove_dir_all(&root).unwrap();
+  let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
+  assert_eq!(report["summary"]["violations"], 0, "{report}");
+  assert!(elapsed < std::time::Duration::from_secs(30 * factor), "16 hooked test files took {elapsed:?}");
 }

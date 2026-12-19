@@ -9,18 +9,22 @@
 // code built without tests, `testMacro` in a test file reached through a `cfg(test)` hook), or
 // nowhere, or as a production declaration the rule resolves only partly: a `#[path]` in a sibling
 // file (`siblingPath`), a `mod x;` in a file loaded by `#[path]` (`pathLoaded`), a `#[path]` with
-// `..` (`parentPath`), or a `path` in `cfg_attr` (`cfgAttrPath`). A macro call is
-// speculative: the expansion is not read, so it never counts as the one declaration that a
-// test-only file needs.
+// `..` (`parentPath`), or a `path` in `cfg_attr` (`cfgAttrPath`). Items whose expansion is not
+// read are speculative and production code: a macro call reaching deeper than its scope
+// (`deepMacro`), `include!` (`includeMacro`), a `#[path]` module or a macro call in a function
+// body (`fnBodyPath`, `fnBodyMacro`), an attribute macro (`attrMacro`), and a macro call in a
+// sibling file (`siblingMacro`). A speculative declaration never counts as the one declaration
+// that a test-only file needs.
 module test_only_module {
-  pure val GATES = Set("item", "inline", "innerInline", "file", "hook", "anyTest", "macro", "testMacro", "siblingPath", "pathLoaded", "parentPath", "cfgAttrPath", "none")
+  pure val GATES = Set("item", "inline", "innerInline", "file", "hook", "anyTest", "macro", "testMacro", "siblingPath", "pathLoaded", "parentPath", "cfgAttrPath", "deepMacro", "includeMacro", "fnBodyPath", "fnBodyMacro", "attrMacro", "siblingMacro", "none")
   pure val MAX_DECLS = 3
 
   var decls: List[str]
   var exempt: bool
 
   pure def gatedByCfg(gate: str): bool = Set("item", "inline", "innerInline", "file", "hook", "testMacro").contains(gate)
-  pure def speculative(gate: str): bool = Set("macro", "testMacro").contains(gate)
+  pure def speculative(gate: str): bool =
+    Set("macro", "testMacro", "deepMacro", "includeMacro", "fnBodyPath", "fnBodyMacro", "attrMacro", "siblingMacro").contains(gate)
   pure def testOnly(ds: List[str]): bool =
     ds.foldl(false, (real, d) => real or not(speculative(d))) and ds.foldl(true, (gated, d) => gated and gatedByCfg(d))
 
@@ -76,4 +80,19 @@ module test_only_module {
     .then(declare("parentPath")).expect(not(exempt))
     .then(restart("inline")).expect(exempt)
     .then(declare("cfgAttrPath")).expect(not(exempt))
+
+  // Items whose expansion is not read, each after a cfg(test) declaration in an inline module.
+  run expansionsTest = init.expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("deepMacro")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("includeMacro")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("fnBodyPath")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("fnBodyMacro")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("attrMacro")).expect(not(exempt))
+    .then(restart("inline")).expect(exempt)
+    .then(declare("siblingMacro")).expect(not(exempt))
 }

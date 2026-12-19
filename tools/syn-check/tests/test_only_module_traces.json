@@ -174,5 +174,89 @@
       ],
       "exempt": false
     }
+  ],
+  [
+    {
+      "decls": [],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "deepMacro"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "includeMacro"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "fnBodyPath"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "fnBodyMacro"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "attrMacro"
+      ],
+      "exempt": false
+    },
+    {
+      "decls": [
+        "inline"
+      ],
+      "exempt": true
+    },
+    {
+      "decls": [
+        "inline",
+        "siblingMacro"
+      ],
+      "exempt": false
+    }
   ]
 ]

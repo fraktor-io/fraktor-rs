@@ -1,4 +1,5 @@
 use std::{
+  collections::HashMap,
   fs,
   path::{Component, Path, PathBuf},
   rc::Rc,
@@ -40,7 +41,7 @@ impl Rule for CfgStdForbid {
       | Layout::Legacy => lint_enabled_for(file, cx.workspace),
       | Layout::Ng => paths::is_ng_module_source(file.path(), "kernel"),
     };
-    if !in_scope || declared_only_for_tests(file.path(), cx.workspace) {
+    if !in_scope {
       return;
     }
 
@@ -48,6 +49,10 @@ impl Rule for CfgStdForbid {
     let mut visitor =
       Visitor { findings: Vec::new(), allow_std: ast.attrs.iter().any(attr_is_cfg_test), check_alloc_arc };
     visitor.visit_file(ast);
+    // The exemption walks the declarations around the file, so it is decided only when needed.
+    if visitor.findings.is_empty() || declared_only_for_tests(file.path(), cx.workspace) {
+      return;
+    }
     for (at, kind) in visitor.findings {
       sink.report_with_help(at, kind.message(cx.layout), kind.help(cx.layout));
     }
@@ -168,34 +173,52 @@ fn attr_enables_lint(attr: &Attribute) -> bool {
 /// across the file boundary here. A file nothing declares, or one that some
 /// declaration also loads into the build without tests, is checked (#1780).
 fn declared_only_for_tests(path: &Path, workspace: &Workspace) -> bool {
-  only_for_tests(path, workspace, &mut Vec::new())
+  Chain { workspace, known: HashMap::new(), visiting: Vec::new() }.verdict(path, false)
 }
 
-/// `visiting` holds the files on the current chain. A file that no `mod` item
-/// surely declares is not test-only, whatever speculative declarations say,
-/// and a cycle of `mod` items is not a test-only chain. A speculative
-/// declaration in a file on the chain adds nothing of its own: it is built
-/// exactly when that file is, which the frame deciding that file checks.
-fn only_for_tests(path: &Path, workspace: &Workspace, visiting: &mut Vec<PathBuf>) -> bool {
-  if visiting.iter().any(|file| file == path) {
-    return false;
+/// Decides whether files are built only with tests, and remembers each answer.
+/// A speculative declaration asks only whether its own file is test-only through
+/// the `mod` items that surely declare it, so the chain follows real `mod` items
+/// only, which form no cycle in code rustc accepts.
+struct Chain<'a> {
+  workspace: &'a Workspace,
+  known: HashMap<(PathBuf, bool), bool>,
+  visiting: Vec<(PathBuf, bool)>,
+}
+
+impl Chain<'_> {
+  /// Whether `path` is test-only, leaving out speculative declarations when
+  /// `real_only`. A file that no `mod` item surely declares is not test-only,
+  /// whatever speculative declarations say, and a cycle of `mod` items is not
+  /// a test-only chain.
+  fn verdict(&mut self, path: &Path, real_only: bool) -> bool {
+    let key = (path.to_path_buf(), real_only);
+    if let Some(known) = self.known.get(&key) {
+      return *known;
+    }
+    if self.visiting.contains(&key) {
+      return false;
+    }
+    let declarations: Vec<Declaration> = declarations_of(path, self.workspace)
+      .into_iter()
+      .filter(|declaration| !(real_only && declaration.speculative))
+      .collect();
+    let mut gated = Vec::with_capacity(declarations.len());
+    if !declarations.iter().all(|declaration| declaration.speculative) {
+      self.visiting.push(key.clone());
+      for declaration in &declarations {
+        gated.push(
+          declaration.under_cfg_test
+            || file_is_cfg_test(&declaration.file, self.workspace)
+            || self.verdict(&declaration.file, real_only || declaration.speculative),
+        );
+      }
+      self.visiting.pop();
+    }
+    let verdict = test_only(&gated);
+    self.known.insert(key, verdict);
+    verdict
   }
-  let declarations = declarations_of(path, workspace);
-  if declarations.iter().all(|declaration| declaration.speculative) {
-    return false;
-  }
-  visiting.push(path.to_path_buf());
-  let gated: Vec<bool> = declarations
-    .iter()
-    .map(|declaration| {
-      declaration.under_cfg_test
-        || file_is_cfg_test(&declaration.file, workspace)
-        || (declaration.speculative && visiting.contains(&declaration.file))
-        || only_for_tests(&declaration.file, workspace, visiting)
-    })
-    .collect();
-  visiting.pop();
-  test_only(&gated)
 }
 
 /// One item that may load a module file.
@@ -237,7 +260,7 @@ fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<Declaration> {
         continue;
       };
       let mut found = Vec::new();
-      scope.collect(&ast.items, path, false, &mut found);
+      scope.collect(&ast.items, path, false, &quiet_macros(ast), &mut found);
       declarations.extend(found.into_iter().map(|(under_cfg_test, speculative)| Declaration {
         file: file.path().to_path_buf(),
         under_cfg_test,
@@ -286,17 +309,16 @@ fn path_declarations_in(dir: &Path, target: &Path, workspace: &Workspace) -> Vec
         declarations.push(Declaration { file: file.clone(), under_cfg_test, speculative: false });
       }
     }
-    // The file may itself be loaded by `#[path]` and then reads its children from `dir`. Its
-    // `mod` items are read that way; its macro calls are not, which would guess twice.
+    // The file may itself be loaded by `#[path]` and then reads its children from `dir`, and its
+    // unread expansions may add a `#[path]` read from `dir` either way. Both are speculative.
     let mut found = Vec::new();
-    ModuleScope { dir: dir.to_path_buf(), children: dir.to_path_buf() }.collect(&ast.items, target, false, &mut found);
-    declarations.extend(
-      found.into_iter().filter(|(_, from_macro)| !from_macro).map(|(under_cfg_test, _)| Declaration {
-        file: file.clone(),
-        under_cfg_test,
-        speculative: true,
-      }),
-    );
+    let scope = ModuleScope { dir: dir.to_path_buf(), children: dir.to_path_buf() };
+    scope.collect(&ast.items, target, false, &quiet_macros(ast), &mut found);
+    declarations.extend(found.into_iter().map(|(under_cfg_test, _)| Declaration {
+      file: file.clone(),
+      under_cfg_test,
+      speculative: true,
+    }));
   }
   declarations
 }
@@ -342,15 +364,20 @@ impl ModuleScope {
   /// Pushes onto `found`, for every declaration of `target` among `items` or
   /// in an inline module among them, whether it is under `cfg(test)` and
   /// whether it is a macro call that might expand to it.
-  fn collect(&self, items: &[Item], target: &Path, outer_cfg_test: bool, found: &mut Vec<(bool, bool)>) {
+  fn collect(
+    &self,
+    items: &[Item],
+    target: &Path,
+    outer_cfg_test: bool,
+    quiet: &[String],
+    found: &mut Vec<(bool, bool)>,
+  ) {
     for item in items {
-      let module = match item {
-        | Item::Mod(module) => module,
-        | Item::Macro(call) if call.ident.is_none() && self.may_declare(target) => {
-          found.push((outer_cfg_test || call.attrs.iter().any(attr_is_cfg_test), true));
-          continue;
-        },
-        | _ => continue,
+      if self.may_declare(target) && expands_unseen(item, quiet) {
+        found.push((outer_cfg_test || ast::item_attrs(item).iter().any(attr_is_cfg_test), true));
+      }
+      let Item::Mod(module) = item else {
+        continue;
       };
       let under_cfg_test = outer_cfg_test || module.attrs.iter().any(attr_is_cfg_test);
       let name = module.ident.unraw().to_string();
@@ -361,7 +388,7 @@ impl ModuleScope {
             | Some(path) => lexical(&self.dir.join(path)),
             | None => self.children.join(name),
           };
-          Self { dir: dir.clone(), children: dir }.collect(items, target, under_cfg_test, found);
+          Self { dir: dir.clone(), children: dir }.collect(items, target, under_cfg_test, quiet, found);
         },
         | None => {
           let declares = match path {
@@ -378,18 +405,104 @@ impl ModuleScope {
     }
   }
 
-  /// Whether a macro called here could expand to a `mod` item that loads `target`: by name, as
-  /// `<name>/mod.rs`, or by a `#[path]` naming a file in this directory. The expansion is not
-  /// read, so such a call counts as a declaration outside `cfg(test)` unless the call itself is
-  /// under it.
+  /// Whether an item here whose expansion is not read could load `target`: a generated `mod`
+  /// item, nested inline modules or a `#[path]` reach any file under this directory or its
+  /// children's. Such an item counts as a declaration outside `cfg(test)` unless it is under it.
   fn may_declare(&self, target: &Path) -> bool {
-    let parent = target.parent();
-    let mod_rs_parent =
-      target.file_name().is_some_and(|name| name == "mod.rs").then(|| parent.and_then(Path::parent)).flatten();
-    parent == Some(self.children.as_path())
-      || parent == Some(self.dir.as_path())
-      || mod_rs_parent == Some(self.children.as_path())
+    target.starts_with(&self.children) || target.starts_with(&self.dir)
   }
+}
+
+/// Macros that never expand to items, separated by spaces.
+const QUIET_MACROS: &str = "assert assert_eq assert_ne debug_assert debug_assert_eq debug_assert_ne panic unreachable \
+  todo unimplemented vec format format_args write writeln print println eprint eprintln matches dbg concat stringify \
+  include_str include_bytes env option_env line column file module_path cfg compile_error thread_local macro_rules pin \
+  addr_of addr_of_mut ready offset_of";
+
+/// Attributes that do not rewrite the item they are on, separated by spaces.
+const INERT_ATTRIBUTES: &str = "cfg cfg_attr derive doc allow warn deny forbid expect deprecated must_use inline cold \
+  track_caller repr non_exhaustive path test ignore should_panic macro_export macro_use automatically_derived no_mangle \
+  export_name link_section used target_feature global_allocator panic_handler link link_name no_link collapse_debuginfo \
+  coverage instruction_set";
+
+/// The `macro_rules!` macros of `file` whose rules never mention `mod` or
+/// `include`, so their calls cannot add a module file.
+fn quiet_macros(file: &syn::File) -> Vec<String> {
+  fn mentions_mod(tokens: proc_macro2::TokenStream) -> bool {
+    tokens.into_iter().any(|token| match token {
+      | proc_macro2::TokenTree::Ident(ident) => ident == "mod" || ident == "include",
+      | proc_macro2::TokenTree::Group(group) => mentions_mod(group.stream()),
+      | _ => false,
+    })
+  }
+  file
+    .items
+    .iter()
+    .filter_map(|item| match item {
+      | Item::Macro(definition) if definition.mac.path.is_ident("macro_rules") => {
+        let name = definition.ident.as_ref()?.to_string();
+        (!mentions_mod(definition.mac.tokens.clone())).then_some(name)
+      },
+      | _ => None,
+    })
+    .collect()
+}
+
+/// Whether `item` may add a `mod` item the rule does not read: a macro call
+/// that may expand to items, an attribute macro, or a `mod` item or such a
+/// call inside a body.
+fn expands_unseen(item: &Item, quiet: &[String]) -> bool {
+  if ast::item_attrs(item).iter().any(|attr| !attr_is_inert(attr)) {
+    return true;
+  }
+  match item {
+    | Item::Macro(call) => call.ident.is_none() && may_emit_items(&call.mac, quiet),
+    | Item::Mod(_) => false,
+    | _ => {
+      let mut finder = UnseenItems { quiet, found: false };
+      finder.visit_item(item);
+      finder.found
+    },
+  }
+}
+
+struct UnseenItems<'a> {
+  quiet: &'a [String],
+  found: bool,
+}
+
+impl<'ast> Visit<'ast> for UnseenItems<'_> {
+  fn visit_item_mod(&mut self, _: &'ast syn::ItemMod) {
+    self.found = true;
+  }
+
+  // A macro in an expression expands inside that expression; only calls in item or statement
+  // position can add a `mod` item.
+  fn visit_item_macro(&mut self, call: &'ast syn::ItemMacro) {
+    self.found |= call.ident.is_none() && may_emit_items(&call.mac, self.quiet);
+  }
+
+  fn visit_stmt_macro(&mut self, call: &'ast syn::StmtMacro) {
+    self.found |= may_emit_items(&call.mac, self.quiet);
+  }
+}
+
+fn may_emit_items(mac: &syn::Macro, quiet: &[String]) -> bool {
+  let Some(name) = mac.path.segments.last().map(|segment| segment.ident.to_string()) else {
+    return true;
+  };
+  !QUIET_MACROS.split_whitespace().any(|quiet_name| quiet_name == name) && !quiet.contains(&name)
+}
+
+fn attr_is_inert(attr: &Attribute) -> bool {
+  let segments = &attr.path().segments;
+  let Some(first) = segments.first().map(|segment| segment.ident.to_string()) else {
+    return true;
+  };
+  if segments.len() > 1 {
+    return matches!(first.as_str(), "rustfmt" | "clippy" | "diagnostic" | "rustdoc");
+  }
+  INERT_ATTRIBUTES.split_whitespace().any(|inert| inert == first)
 }
 
 /// The declarations `#[path = "<module>_test.rs"] mod tests;` in the sibling
