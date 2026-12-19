@@ -1,0 +1,37 @@
+{
+  "spec": "crates/fraktor-stream-testkit/specs/graph_interpreter_spec_kit.qnt",
+  "out": "crates/fraktor-stream-testkit/tests/graph_interpreter_spec_kit_traces.json",
+  "fields": ["events", "pulled", "upstream", "downstream"],
+  "projection": {"bigint": "integer"},
+  "runs": ["pushThenCompleteTest", "completeWithoutDemandTest", "failWhilePulledTest", "cancelWhilePulledTest"],
+  "mutants": [
+    {
+      "name": "failure_as_completion",
+      "runs": ["failWhilePulledTest"],
+      "edits": [
+        {"before": "upstream' = \"failed\"", "after": "upstream' = \"completed\""}
+      ]
+    },
+    {
+      "name": "silent_request",
+      "runs": ["pushThenCompleteTest"],
+      "edits": [
+        {"before": "events' = [ev(\"RequestOne\", \"upstream\", NO_VALUE)],", "after": "events' = [],"}
+      ]
+    },
+    {
+      "name": "complete_as_error",
+      "runs": ["completeWithoutDemandTest"],
+      "edits": [
+        {"before": "events' = [ev(\"OnComplete\", \"downstream\", NO_VALUE)],", "after": "events' = [ev(\"OnError\", \"downstream\", NO_VALUE)],"}
+      ]
+    },
+    {
+      "name": "cancel_downstream_label",
+      "runs": ["cancelWhilePulledTest"],
+      "edits": [
+        {"before": "ev(\"Cancel\", \"upstream\", NO_VALUE)", "after": "ev(\"Cancel\", \"downstream\", NO_VALUE)"}
+      ]
+    }
+  ]
+}
