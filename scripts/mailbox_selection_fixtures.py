@@ -16,6 +16,7 @@ SPECS = (
         "0x696",
         (
             "withoutFallback",
+            "withoutDefaultDispatcherRequirement",
             "withoutDispatcherCheck",
             "withoutBalancingControl",
             "withoutDefaultKind",
