@@ -78,11 +78,19 @@ fn install(exe: &Path, dir: &Path) -> Result<PathBuf, String> {
   Ok(quint)
 }
 
-/// What the shim saw of quint's stdout: its size and last bytes, or why it could not read it.
+/// What the shim saw of quint's stdout: its size and last bytes, and why reading it or passing it
+/// on stopped early.
 struct Captured {
-  seen:  usize,
-  tail:  Vec<u8>,
-  error: Option<io::Error>,
+  seen:        usize,
+  tail:        Vec<u8>,
+  read_error:  Option<io::Error>,
+  write_error: Option<io::Error>,
+}
+
+impl Captured {
+  fn failed(&self) -> bool {
+    self.read_error.is_some() || self.write_error.is_some()
+  }
 }
 
 fn run_as_quint(exe: &Path) -> ! {
@@ -103,14 +111,26 @@ fn run_as_quint(exe: &Path) -> ! {
   child_started(child.id());
   let captured = child.stdout.take().map(forward);
   let status = child.wait().unwrap_or_else(|error| fail(&format!("cannot wait for quint: {error}")));
-  let read_failed = captured.as_ref().is_some_and(|captured| captured.error.is_some());
-  if !status.success() || read_failed {
+  #[cfg(unix)]
+  child_reaped();
+  let stdout_failed = captured.as_ref().is_some_and(Captured::failed);
+  if !status.success() || stdout_failed {
     eprintln!("quint-shim: quint {}; {}", describe(status), describe_stdout(captured.as_ref()));
   }
-  if read_failed && status.success() {
-    process::exit(1)
+  match captured {
+    | Some(captured) if status.success() && stdout_failed => exit_after_stdout_failure(&captured),
+    | _ => exit_like(status),
   }
-  exit_like(status)
+}
+
+/// Ends a shim whose quint succeeded but whose stdout was cut: the way a writer to a closed pipe
+/// ends when our reader went away first, and with code 1 for any other failure.
+fn exit_after_stdout_failure(captured: &Captured) -> ! {
+  #[cfg(unix)]
+  if captured.write_error.as_ref().is_some_and(|error| error.kind() == ErrorKind::BrokenPipe) {
+    raise(libc::SIGPIPE)
+  }
+  process::exit(1)
 }
 
 /// Whether our stdout is a pipe. quint-connect reads quint through one; any other stdout is handed
@@ -132,11 +152,11 @@ fn stdout_is_pipe() -> bool {
   }
 }
 
-/// Copies quint's stdout to ours and keeps its last bytes; keeps draining if ours is closed.
+/// Copies quint's stdout to ours and keeps its last bytes. When ours fails, it stops reading and
+/// drops quint's stdout, so that quint meets the closed pipe as it would without the shim.
 fn forward(mut stdout: ChildStdout) -> Captured {
   let mut out = io::stdout().lock();
-  let mut writable = true;
-  let mut captured = Captured { seen: 0, tail: Vec::new(), error: None };
+  let mut captured = Captured { seen: 0, tail: Vec::new(), read_error: None, write_error: None };
   let mut buffer = [0_u8; 8192];
   loop {
     let read = match stdout.read(&mut buffer) {
@@ -144,15 +164,18 @@ fn forward(mut stdout: ChildStdout) -> Captured {
       | Ok(read) => read,
       | Err(error) if error.kind() == ErrorKind::Interrupted => continue,
       | Err(error) => {
-        captured.error = Some(error);
+        captured.read_error = Some(error);
         break;
       },
     };
     let chunk = &buffer[..read];
-    writable = writable && out.write_all(chunk).and_then(|()| out.flush()).is_ok();
     captured.seen += read;
     captured.tail.extend_from_slice(chunk);
     captured.tail.drain(..captured.tail.len().saturating_sub(STDOUT_TAIL_BYTES));
+    if let Err(error) = out.write_all(chunk).and_then(|()| out.flush()) {
+      captured.write_error = Some(error);
+      break;
+    }
   }
   captured
 }
@@ -165,10 +188,9 @@ fn describe_stdout(captured: Option<&Captured>) -> String {
     captured.tail.len(),
     String::from_utf8_lossy(&captured.tail).escape_debug()
   );
-  match &captured.error {
-    | Some(error) => format!("{quoted}; reading stdout failed: {error}"),
-    | None => quoted,
-  }
+  let read = captured.read_error.as_ref().map(|error| format!("; reading stdout failed: {error}"));
+  let write = captured.write_error.as_ref().map(|error| format!("; writing stdout failed: {error}"));
+  format!("{quoted}{}{}", read.unwrap_or_default(), write.unwrap_or_default())
 }
 
 fn describe(status: ExitStatus) -> String {
@@ -213,7 +235,8 @@ static PENDING: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new
 #[cfg(unix)]
 const RELAYED: [libc::c_int; 4] = [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
 
-/// Passes a signal sent to the shim on to quint, so that quint does not outlive a stopped shim.
+/// Passes a signal sent to the shim on to quint, so that quint does not outlive a shim stopped by
+/// one of the relayed signals. SIGKILL and signals outside `RELAYED` are not passed on.
 #[cfg(unix)]
 extern "C" fn relay(signal: libc::c_int) {
   use std::sync::atomic::Ordering::SeqCst;
@@ -252,20 +275,31 @@ fn child_started(pid: u32) {
   }
 }
 
+/// Stops relaying once quint is reaped, so that a late signal never reaches a reused pid.
+#[cfg(unix)]
+fn child_reaped() {
+  CHILD.store(0, std::sync::atomic::Ordering::SeqCst);
+}
+
 /// Ends the shim the way quint ended, re-raising quint's signal so the caller sees the same status.
 fn exit_like(status: ExitStatus) -> ! {
   #[cfg(unix)]
   {
     use std::os::unix::process::ExitStatusExt;
     if let Some(signal) = status.signal() {
-      // SAFETY: restoring the default disposition and raising a signal at our own process have no
-      // memory-safety preconditions; nothing runs between them.
-      unsafe {
-        libc::signal(signal, libc::SIG_DFL);
-        libc::raise(signal);
-      }
-      process::exit(128 + signal)
+      raise(signal)
     }
   }
   process::exit(status.code().unwrap_or(1))
+}
+
+#[cfg(unix)]
+fn raise(signal: libc::c_int) -> ! {
+  // SAFETY: restoring the default disposition and raising a signal at our own process have no
+  // memory-safety preconditions; nothing runs between them.
+  unsafe {
+    libc::signal(signal, libc::SIG_DFL);
+    libc::raise(signal);
+  }
+  process::exit(128 + signal)
 }
