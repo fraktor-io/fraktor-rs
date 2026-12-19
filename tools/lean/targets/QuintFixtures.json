@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/quint-fixtures-domain/src/*",
     "tools/xtask/xtask/src/quint_fixtures.rs",
+    "tools/xtask/xtask/src/quint_fixtures/*",
     "tools/xtask/specs/quint_fixtures.qnt"
   ],
   "lean_paths": [
@@ -11,7 +12,7 @@
   "axioms_file": "QuintFixtures/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/quint-fixtures-domain",
-    "start_from": "crate::state_source,crate::shard,crate::aligned,crate::accept_edit,crate::include_key,crate::bound",
+    "start_from": "crate::state_source,crate::shard,crate::aligned,crate::accept_edit,crate::include_key,crate::bound,crate::status",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "QuintFixtures.llbc",

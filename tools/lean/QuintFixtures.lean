@@ -48,4 +48,15 @@ theorem shard_disjoint (p n x y : Std.Usize)
   rw [hx] at hy
   simpa using hy
 
+theorem empty_request (failed : Bool) : status 0#usize failed = ok 2#u8 := by
+  simp [status]
+
+theorem empty_shard (total : Std.Usize) (h : total ≠ 0#usize) :
+    status total (([] : List Bool).any id) = ok 0#u8 := by
+  simp [status, h]
+
+theorem difference_fails (total : Std.Usize) (h : total ≠ 0#usize) :
+    status total true = ok 1#u8 := by
+  simp [status, h]
+
 end quint_fixtures_domain

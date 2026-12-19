@@ -79,7 +79,7 @@ enum Mode {
   Inspect,
 }
 
-fn select(args: &[String], plans: &BTreeMap<String, Plan>) -> Result<(Mode, Vec<String>)> {
+fn select(args: &[String], plans: &BTreeMap<String, Plan>) -> Result<(Mode, usize, Vec<String>)> {
   let mut mode = Mode::Write;
   let mut shard = None;
   let mut names = Vec::new();
@@ -102,14 +102,12 @@ fn select(args: &[String], plans: &BTreeMap<String, Plan>) -> Result<(Mode, Vec<
   if names.is_empty() {
     names.extend(plans.keys().cloned());
   }
+  let requested = names.len();
   if let Some((owner, count)) = shard {
     names =
       names.into_iter().enumerate().filter(|(i, _)| domain::shard(*i, count) == Some(owner)).map(|(_, n)| n).collect();
   }
-  if names.is_empty() {
-    return Err("empty fixture selection".into());
-  }
-  Ok((mode, names))
+  Ok((mode, requested, names))
 }
 
 fn decode_bigint(value: &mut Value) -> Result<()> {
@@ -272,26 +270,29 @@ fn process(name: &str, plan: &Plan, mode: Mode) -> Result<bool> {
 pub fn execute(args: &[String]) -> ExitCode {
   let prepare = || -> Result<_> {
     let plans = registry::load()?;
-    let (mode, names) = select(args, &plans)?;
-    Ok((plans, mode, names))
+    let (mode, requested, names) = select(args, &plans)?;
+    Ok((plans, mode, requested, names))
   };
-  let (plans, mode, names) = match prepare() {
+  let (plans, mode, requested, names) = match prepare() {
     | Ok(selection) => selection,
     | Err(e) => {
       eprintln!("{e}");
       return ExitCode::from(2);
     },
   };
-  let mut status = ExitCode::SUCCESS;
+  if requested == 0 {
+    eprintln!("empty fixture selection");
+  }
+  let mut failed = false;
   for name in names {
     match process(&name, &plans[&name], mode) {
       | Ok(true) => {},
-      | Ok(false) => status = ExitCode::FAILURE,
+      | Ok(false) => failed = true,
       | Err(e) => {
         eprintln!("{name}: {e}");
-        status = ExitCode::FAILURE;
+        failed = true;
       },
     }
   }
-  status
+  ExitCode::from(domain::status(requested, failed))
 }

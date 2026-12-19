@@ -290,13 +290,14 @@ fn partitions(duplicate: bool) -> Result<(), (usize, Vec<String>)> {
         full = files;
         union.clear();
       },
-      | _ if op == "inspect" => {
+      | "1" | "2" | "3" if op == "inspect" => {
         union.extend(files);
         if state["part"]["#bigint"] == "3" {
           assert_eq!(union, full, "step {i} partition union");
         }
       },
-      | _ => {},
+      | "3" => {},
+      | other => panic!("unexpected shard {other} at step {i}"),
     }
     assert!(
       ["one_traces.json", "two_traces.json", "one_flip_traces.json"].iter().all(|path| !root.join(path).exists()),

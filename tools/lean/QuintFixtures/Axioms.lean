@@ -10,3 +10,6 @@ import QuintFixtures
 #print axioms quint_fixtures_domain.shard_zero
 #print axioms quint_fixtures_domain.shard_covers
 #print axioms quint_fixtures_domain.shard_disjoint
+#print axioms quint_fixtures_domain.empty_request
+#print axioms quint_fixtures_domain.empty_shard
+#print axioms quint_fixtures_domain.difference_fails

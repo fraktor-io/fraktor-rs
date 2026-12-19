@@ -247,8 +247,11 @@ jobs:
         with:
           node-version: "22"
           cache: npm
-      - name: Install pinned Quint for fixture replay
+      - name: npm ci
         run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
       - name: Workflow replays
         id: Workflow
         run: |

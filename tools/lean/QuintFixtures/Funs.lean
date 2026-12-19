@@ -81,4 +81,14 @@ def bound
        else ok false
   else ok false
 
+/-- [quint_fixtures_domain::status]:
+    Source: 'quint-fixtures-domain/src/lib.rs', lines 197:0-205:1
+    Visibility: public -/
+def status (requested : Std.Usize) (failed : Bool) : Result Std.U8 := do
+  if requested = 0#usize
+  then ok 2#u8
+  else if failed
+       then ok 1#u8
+       else ok 0#u8
+
 end quint_fixtures_domain

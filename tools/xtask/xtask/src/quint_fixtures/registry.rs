@@ -111,7 +111,7 @@ fn registrations(plans: &BTreeMap<String, Plan>) -> Result<()> {
     if !ours && !paths.iter().any(|p| p.as_str().is_some_and(|s| owners.contains_key(s))) {
       continue;
     }
-    if single.is_some() == plural.is_some() || paths.is_empty() {
+    if single.is_some() == entry.get("fixtures").is_some() || paths.is_empty() {
       return Err(format!("invalid fixture list in {}", path.display()).into());
     }
     let mut unique = BTreeSet::new();

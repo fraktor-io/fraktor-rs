@@ -192,3 +192,14 @@ pub fn actions(source: &str, run: &str) -> Result<Vec<String>, String> {
   expand(source, &code, body, &mut Vec::new(), &mut out)?;
   Ok(out)
 }
+
+/// The count belongs to the validated request before distributing it across shards.
+pub fn status(requested: usize, failed: bool) -> u8 {
+  if requested == 0 {
+    2
+  } else if failed {
+    1
+  } else {
+    0
+  }
+}
