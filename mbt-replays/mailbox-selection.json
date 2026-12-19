@@ -14,5 +14,5 @@
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-actor/tests/fixtures/mailbox_selection.json",
-  "generator": "scripts/mailbox_selection_fixtures.py"
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

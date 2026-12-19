@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/mailbox_selection.qnt",
+  "out": "crates/fraktor-actor/tests/fixtures/mailbox_selection.json",
+  "simulation": {
+    "seed": "0x696",
+    "keys": [
+      "input",
+      "observed"
+    ],
+    "counterexamples": [
+      "withoutFallback",
+      "withoutDefaultDispatcherRequirement",
+      "withoutDispatcherCheck",
+      "withoutBalancingControl",
+      "withoutDefaultKind",
+      "withoutEmptyDispatcherStash",
+      "withoutDefaultStash",
+      "withDefaultMailboxStashFirst",
+      "withoutBuiltinLookup",
+      "withoutBuiltinInheritance"
+    ]
+  }
+}
