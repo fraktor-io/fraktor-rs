@@ -1,3 +1,4 @@
+// spec-kind: interface
 // A stub has no kernel context. A live actor retains its children and
 // classic context when an interceptor changes the incoming message type.
 module erased_context_access {

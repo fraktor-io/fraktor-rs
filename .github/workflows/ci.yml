@@ -268,7 +268,9 @@ jobs:
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
           python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
@@ -853,6 +855,12 @@ jobs:
       - name: quint mutants of actor_termination.qnt
         if: ${{ matrix.part == 'mutants' }}
         run: python3 scripts/quint_actor_termination_mutants.py
+      # quint-connect reports only quint's stderr, so a quint killed by a signal fails a replay
+      # with an empty message. Every later quint call of the part goes through the shim, which
+      # keeps quint's behaviour and names how a failed quint ended (#1747).
+      - name: Install the quint shim for the MBT part
+        if: ${{ matrix.part == 'mbt' }}
+        run: cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim -- --install node_modules/.bin
       - name: Typed delivery MBT
         if: ${{ matrix.part == 'mbt' && matrix.shard == 1 }}
         run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored

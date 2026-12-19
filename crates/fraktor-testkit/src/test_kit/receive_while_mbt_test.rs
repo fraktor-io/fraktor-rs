@@ -272,6 +272,7 @@ fn rust_rejects_traces_that_take_one_message_past_the_limit() {
     ReceiveWhileDriver::default(),
     |model, rust| (model.done, &model.picked, model.last) != (rust.done, &rust.picked, rust.last),
     |step| step.nondet_picks.get("l").is_some(),
+    Some(SAMPLES),
     |observed| run_mbt("receive_while_past_limit", mutant.spec(), SEED, SAMPLES, STEPS, observed),
   );
 }

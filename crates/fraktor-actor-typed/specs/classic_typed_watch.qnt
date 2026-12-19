@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0 adapter/package.scala, ClassicActorContextOps.
 // Each step includes draining deferred deliveries. The parent keeps the
 // child reference throughout and records Terminated without re-entering stop.

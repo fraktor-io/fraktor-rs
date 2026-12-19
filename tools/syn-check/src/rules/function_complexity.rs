@@ -44,9 +44,18 @@ pub(crate) struct Policy {
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+struct TypeFileNamePolicy {
+  #[serde(rename = "severity")]
+  _severity: ConfiguredSeverity,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct Ledger {
   #[serde(rename = "function-complexity")]
   complexity: Policy,
+  #[serde(rename = "type-file-name", default)]
+  _type_file_name: Option<TypeFileNamePolicy>,
 }
 
 impl Policy {

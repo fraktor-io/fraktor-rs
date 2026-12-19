@@ -9,7 +9,7 @@
     "std-scheduler-driver-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/scheduler.rs"
+    "crates/fraktor-actor-adaptor-std/src/revolver_scheduler_driver.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_scheduler_driver_mbt_test",

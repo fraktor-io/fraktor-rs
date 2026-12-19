@@ -16,10 +16,11 @@
 
 //! The test kit that runs typed actors in a real system.
 
-mod actor_test_kit_value;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod actor_test_kit;
 mod event_stream_bridge;
 mod test_kit_command;
 
-pub use actor_test_kit_value::ActorTestKit;
+pub use actor_test_kit::ActorTestKit;
 pub(crate) use event_stream_bridge::EventStreamBridge;
 pub use test_kit_command::TestKitCommand;

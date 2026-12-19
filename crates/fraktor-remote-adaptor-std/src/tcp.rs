@@ -17,12 +17,12 @@
 //! Real-socket Artery TCP transport: connection, listener, bind configuration, and errors
 //! (Pekko `remote/artery/tcp/ArteryTcpTransport.scala`).
 
-mod bind_config;
-mod connection;
-mod listener;
-mod transport_error;
+mod std_tcp_connection;
+mod std_tcp_listener;
+mod tcp_bind_config;
+mod tcp_transport_error;
 
-pub use bind_config::TcpBindConfig;
-pub use connection::StdTcpConnection;
-pub use listener::StdTcpListener;
-pub use transport_error::TcpTransportError;
+pub use std_tcp_connection::StdTcpConnection;
+pub use std_tcp_listener::StdTcpListener;
+pub use tcp_bind_config::TcpBindConfig;
+pub use tcp_transport_error::TcpTransportError;

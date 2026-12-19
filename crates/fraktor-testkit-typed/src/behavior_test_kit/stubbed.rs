@@ -19,14 +19,14 @@
 //!
 //! Mirrors `org/apache/pekko/actor/testkit/typed/internal/StubbedActorContext.scala`.
 
-mod actor_context;
 mod cancellable;
 mod child;
 mod logger;
+mod stubbed_actor_context;
 mod timer_scheduler;
 
-pub use actor_context::StubbedActorContext;
 pub(crate) use cancellable::StubbedCancellable;
 pub(crate) use child::StubbedChild;
 pub(crate) use logger::StubbedLogger;
+pub use stubbed_actor_context::StubbedActorContext;
 pub(crate) use timer_scheduler::{ActiveTimers, StubbedTimerScheduler};
