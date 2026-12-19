@@ -1971,7 +1971,8 @@
   },
   "serialization-async-sync-call": {
     "mbt": [
-      "async-serializer-sync-call"
+      "async-serializer-sync-call",
+      "async-serializer-sync-call-without-blocking-waits"
     ],
     "quint": [
       "crates/fraktor-actor/specs/async_serializer_sync_call.qnt#invariant"
