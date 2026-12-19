@@ -12,7 +12,7 @@ module workflows_policy {
   pure val cmRun = { baseline: "success", shards: "success", expected: 2,
     artifacts: [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2)] }
   // The baseline's measurements as the plan step reads them.
-  pure val cpRun = { passed: 1657, secs: 11, mutants: 10713, shards: 64 }
+  pure val cpRun = { mbt: false, filter: "absent", factor: 3, passed: 1657, secs: 11, mutants: 10713, shards: 64 }
   pure val clean = { scenario: "valid", steps: 24, distinct: 24, skipped: 0, write: true,
     push: true, main: true, digits: 40, pr: "pr", mq: "mq", fork: "hosted",
     gate: true, outputs: true, needs: 2, guard: true, tests: "success", lints: "success",
@@ -91,6 +91,13 @@ module workflows_policy {
     clean.with("scenario","cp-edge-over").with("cp", cpRun.with("secs", 118)),
     clean.with("scenario","cp-no-tests").with("cp", cpRun.with("passed", 0)),
     clean.with("scenario","cp-no-mutants").with("cp", cpRun.with("mutants", 0)),
+    clean.with("scenario","cm-shard-failed-rerun").with("cm", cmRun
+      .with("artifacts", [shard(0, 2, 0, 2, 0, 0, 1), emptyShard(1, 2).with("exit", 1)])),
+    clean.with("scenario","cp-filter-option").with("cp", cpRun.with("filter", "option")),
+    clean.with("scenario","cp-unfiltered-mbt").with("cp", cpRun.with("mbt", true)),
+    clean.with("scenario","cp-mbt-wait").with("cp", cpRun.with("mbt", true).with("filter", "name")
+      .with("passed", 12).with("secs", 30)),
+    clean.with("scenario","cp-long-baseline").with("cp", cpRun.with("secs", 41)),
     clean.with("scenario","cm-workflow").with("cmWorkflow",false)
   ]
   var index: int
@@ -137,15 +144,28 @@ module workflows_policy {
   pure def largestShard(p) =
     if (p.shards == 0) p.mutants else (p.mutants + p.shards - 1) / p.shards
   pure def baselineSecs(p) = if (p.secs > 1800) 1800 else p.secs
+  pure def filterFault(p) =
+    if (p.filter == "option")
+      "cargo-mutants baseline: test_filter starts with '-', so Cargo would read it as an option"
+    else if (p.mbt and p.filter == "absent")
+      "cargo-mutants baseline: mbt=true needs a test_filter: every ignored replay takes about ten minutes"
+    else "none"
   pure def planFault(v) = {
     val p = v.cp
-    if (p.passed == 0) "cargo-mutants plan: the baseline ran no test, so every mutant would be missed"
+    if (filterFault(p) != "none") filterFault(p)
+    else if (p.passed == 0) "cargo-mutants plan: the baseline ran no test, so every mutant would be missed"
     else if (p.mutants == 0) "cargo-mutants plan: the files select no mutant"
     else if (largestShard(p) * baselineSecs(p) > 19800)
       "cargo-mutants plan: the largest shard needs more than 330 minutes even if each mutant only reran the baseline tests"
     else "none"
   }
-  pure def planTimeout(v) = if (baselineSecs(v.cp) * 5 < 20) 20 else baselineSecs(v.cp) * 5
+  // Five times the baseline, but at least the longest dilated wait (60s, or 600s in the MBT
+  // replays) times the time factor, plus cargo-mutants' 20s minimum.
+  pure def planTimeout(v) = {
+    val p = v.cp
+    val floor = (if (p.mbt) 600 else 60) * p.factor + 20
+    if (baselineSecs(p) * 5 < floor) floor else baselineSecs(p) * 5
+  }
   pure def accepts(v) = and {
     v.steps == 24, v.distinct == v.steps, v.skipped == 0, v.write implies (v.push and v.main),
     v.digits == 40, v.pr == "pr", v.mq == "mq", v.fork == "hosted", v.gate, v.outputs,
@@ -163,7 +183,7 @@ module workflows_policy {
     exit: int, outcomes: bool, listed: int, entries: int, total: int, caught: int, missed: int, timeout: int,
     unviable: int }] }
   // The plan step's inputs and what it decides: a fault, or the per-mutant timeout.
-  var plan: { passed: int, secs: int, mutants: int, shards: int }
+  var plan: { mbt: bool, filter: str, factor: int, passed: int, secs: int, mutants: int, shards: int }
   var planned: str
   var timeout: int
   action visit(i: int): bool = all {
@@ -181,7 +201,8 @@ module workflows_policy {
   run selectionTest = init.then(all { assert(selectionSafe), step })
   val safe = and {
     selectionSafe,
-    accepted == Set("valid", "complete", "cm-valid", "cp-edge-fits").contains(scenario),
+    accepted == Set("valid", "complete", "cm-valid", "cp-edge-fits", "cp-mbt-wait", "cp-long-baseline")
+      .contains(scenario),
     accepted implies fault == "none",
   }
   run validTest = init.then(all {assert(accepted), step}).then(all {assert(not(accepted)), step})

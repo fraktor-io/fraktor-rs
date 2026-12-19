@@ -30,7 +30,7 @@ pub enum BaselineFault {
   OverBudget,
 }
 
-/// cargo-mutants' own minimum test timeout, in seconds.
+/// cargo-mutants' own minimum test timeout, in seconds, added to the longest dilated wait.
 pub const MINIMUM_TEST_TIMEOUT_SECS: u64 = 20;
 /// cargo-mutants' own default ratio of the test timeout to the baseline test time.
 pub const TEST_TIMEOUT_MULTIPLIER: u64 = 5;
@@ -66,15 +66,48 @@ pub fn capped_secs(elapsed_secs: u64) -> u64 {
   }
 }
 
-/// The per-mutant test timeout in seconds, derived from the measured baseline as cargo-mutants
-/// derives it when it runs the baseline itself, or `NoTests` when the baseline ran no test.
-pub fn mutant_timeout(passed: u64, elapsed_secs: u64) -> Result<u64, BaselineFault> {
+/// The longest real-time wait in the actor-kernel tests, before `FRAKTOR_TEST_TIME_FACTOR`:
+/// `dilated(Duration::from_secs(60))` in `event_stream_test.rs`, `ask_protocol_test.rs` and
+/// `channel_boundary.rs`.
+pub const LONGEST_TEST_WAIT_SECS: u64 = 60;
+/// The longest real-time wait in the ignored MBT replays: `dilated(Duration::from_secs(600))` in
+/// `temp_container_mbt_test.rs`.
+pub const LONGEST_MBT_WAIT_SECS: u64 = 600;
+
+/// The shortest per-mutant timeout: a mutant on a failure path can make a test wait out its
+/// longest dilated wait before it fails, which the baseline's passing run never shows.
+#[must_use]
+pub fn minimum_timeout(mbt: bool, time_factor: u64) -> u64 {
+  let wait = if mbt { LONGEST_MBT_WAIT_SECS } else { LONGEST_TEST_WAIT_SECS };
+  match wait.checked_mul(time_factor) {
+    | Some(dilated) => dilated.saturating_add(MINIMUM_TEST_TIMEOUT_SECS),
+    | None => MAXIMUM_TEST_TIMEOUT_SECS,
+  }
+}
+
+/// Five times the measured baseline, as cargo-mutants derives its own timeout.
+#[must_use]
+pub fn measured_timeout(elapsed_secs: u64) -> u64 {
+  capped_secs(elapsed_secs).checked_mul(TEST_TIMEOUT_MULTIPLIER).unwrap_or(MAXIMUM_TEST_TIMEOUT_SECS)
+}
+
+/// `value`, or `floor` when `value` is below it.
+#[must_use]
+pub fn at_least(value: u64, floor: u64) -> u64 {
+  if value < floor {
+    floor
+  } else {
+    value
+  }
+}
+
+/// The per-mutant test timeout in seconds: [`measured_timeout`], but never shorter than
+/// [`minimum_timeout`]; or `NoTests` when the baseline ran no test.
+pub fn mutant_timeout(passed: u64, elapsed_secs: u64, mbt: bool, time_factor: u64) -> Result<u64, BaselineFault> {
   if passed == 0 {
     return Err(BaselineFault::NoTests);
   }
-  let secs = capped_secs(elapsed_secs);
-  let timeout = secs.checked_mul(TEST_TIMEOUT_MULTIPLIER).unwrap_or(MAXIMUM_TEST_TIMEOUT_SECS);
-  Ok(if timeout < MINIMUM_TEST_TIMEOUT_SECS { MINIMUM_TEST_TIMEOUT_SECS } else { timeout })
+  Ok(at_least(measured_timeout(elapsed_secs), minimum_timeout(mbt, time_factor)))
 }
 
 /// Seconds of a shard job's 360-minute limit left for testing mutants: 30 minutes go to checkout,

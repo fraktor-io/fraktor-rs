@@ -39,7 +39,6 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cargo_mutants_baseline_rejected
 #print axioms workflows_domain.cargo_mutants_shards_job_rejected
 #print axioms workflows_domain.cargo_mutants_start_spec
-#print axioms workflows_domain.cargo_mutants_absorb_keeps
 #print axioms workflows_domain.cargo_mutants_adds_up_spec
 #print axioms workflows_domain.cargo_mutants_unfinished_failed
 #print axioms workflows_domain.cargo_mutants_tested_shard
@@ -50,3 +49,11 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cargo_mutants_largest_shard_total
 #print axioms workflows_domain.cargo_mutants_budget_no_mutants
 #print axioms workflows_domain.cargo_mutants_budget_accepted
+#print axioms workflows_domain.cargo_mutants_absorb_spec
+#print axioms workflows_domain.cargo_mutants_coverage_spec
+#print axioms workflows_domain.cargo_mutants_belongs_spec
+#print axioms workflows_domain.cargo_mutants_at_least_spec
+#print axioms workflows_domain.cargo_mutants_at_least_bounds
+#print axioms workflows_domain.cargo_mutants_mutant_timeout_spec
+#print axioms workflows_domain.cargo_mutants_minimum_timeout_spec
+#print axioms workflows_domain.cargo_mutants_empty_shard

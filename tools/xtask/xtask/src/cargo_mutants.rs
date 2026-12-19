@@ -326,12 +326,22 @@ fn number_env(name: &str) -> Result<u64, Box<dyn Error>> {
   raw.trim().parse::<u64>().map_err(|_| format!("{name} must be a whole number, got {raw:?}").into())
 }
 
+/// `FRAKTOR_TEST_TIME_FACTOR` as `dilated` reads it, rounded up to whole seconds: unset, invalid
+/// or below 1 counts as 1.
+fn time_factor() -> u64 {
+  env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|value| value.trim().parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor > 1.0)
+    .map_or(1, |factor| factor.ceil().min(1_000.0) as u64)
+}
+
 fn plan_step() -> Check {
   let passed = number_env("CARGO_MUTANTS_BASELINE_PASSED")?;
   let secs = number_env("CARGO_MUTANTS_BASELINE_SECS")?;
   let mutants = number_env("CARGO_MUTANTS_MUTANTS")?;
   let shards = number_env("CARGO_MUTANTS_SHARDS")?;
-  let planned = mutant_timeout(passed, secs)
+  let planned = mutant_timeout(passed, secs, mbt()?, time_factor())
     .and_then(|timeout| budget_fault(secs, mutants, shards).map_or(Ok(timeout), Err));
   let timeout = planned.map_err(|fault| format!("cargo-mutants plan: {}", baseline_fault_name(fault)))?;
   write_outputs(&[("timeout", timeout)])
@@ -494,3 +504,7 @@ pub(crate) fn execute(args: &[String]) -> Check {
     | _ => Err("expected cargo-mutants <baseline|plan|shard|aggregate>".into()),
   }
 }
+
+#[cfg(test)]
+#[path = "cargo_mutants_test.rs"]
+mod tests;

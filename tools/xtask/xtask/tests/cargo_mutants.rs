@@ -272,7 +272,12 @@ fn shard_rejects_a_missing_timeout() {
 fn plan(env: &[(&str, &str)]) -> (Option<i32>, String, String) {
   let root = tempdir().unwrap();
   let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
-  command.args(["cargo-mutants", "plan"]).current_dir(root.path()).env_remove("GITHUB_OUTPUT");
+  command
+    .args(["cargo-mutants", "plan"])
+    .current_dir(root.path())
+    .env_remove("GITHUB_OUTPUT")
+    .env_remove("CARGO_MUTANTS_MBT")
+    .env_remove("FRAKTOR_TEST_TIME_FACTOR");
   for (key, value) in env {
     command.env(key, value);
   }
@@ -292,7 +297,18 @@ fn planned(passed: &str, secs: &str, mutants: &str) -> (Option<i32>, String, Str
 
 #[test]
 fn plan_derives_the_timeout_of_a_run_that_fits() {
-  assert_eq!(planned("1657", "11", "10713"), (Some(0), String::new(), "timeout=55\n".to_owned()));
+  assert_eq!(planned("1657", "11", "10713"), (Some(0), String::new(), "timeout=80\n".to_owned()));
+  let dilated = [
+    ("CARGO_MUTANTS_BASELINE_PASSED", "1657"),
+    ("CARGO_MUTANTS_BASELINE_SECS", "25"),
+    ("CARGO_MUTANTS_MUTANTS", "10713"),
+    ("CARGO_MUTANTS_SHARDS", "64"),
+    ("FRAKTOR_TEST_TIME_FACTOR", "3"),
+  ];
+  assert_eq!(plan(&dilated), (Some(0), String::new(), "timeout=200\n".to_owned()), "the 60s wait at factor 3");
+  let mut mbt = dilated.to_vec();
+  mbt.push(("CARGO_MUTANTS_MBT", "true"));
+  assert_eq!(plan(&mbt), (Some(0), String::new(), "timeout=1820\n".to_owned()), "the 600s MBT wait at factor 3");
 }
 
 #[test]
@@ -326,4 +342,41 @@ fn aggregate_rejects_shards_whose_every_mutant_was_unviable() {
     judged(&[shard(0, 2, 0, Some(tested(0, 0, 0, 3))), shard(1, 2, 0, Some(tested(0, 0, 0, 2)))], 2),
     rejected("no mutants were tested")
   );
+}
+
+/// The longest `dilated(Duration::from_secs(N))` in the actor-kernel sources, split into the MBT
+/// replay files and the rest.
+fn longest_dilated_waits() -> (u64, u64) {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../crates/fraktor-actor-kernel/src");
+  let mut pending = vec![root];
+  let (mut plain, mut mbt) = (0, 0);
+  while let Some(dir) = pending.pop() {
+    for entry in fs::read_dir(&dir).unwrap() {
+      let path = entry.unwrap().path();
+      if path.is_dir() {
+        pending.push(path);
+        continue;
+      }
+      let name = path.file_name().unwrap().to_string_lossy().into_owned();
+      if !name.ends_with(".rs") {
+        continue;
+      }
+      let text = fs::read_to_string(&path).unwrap();
+      for piece in text.split("dilated(Duration::from_secs(").skip(1) {
+        let digits: String = piece.chars().take_while(|c| c.is_ascii_digit() || *c == '_').filter(|c| *c != '_').collect();
+        let secs = digits.parse::<u64>().unwrap();
+        let longest = if name.contains("mbt") { &mut mbt } else { &mut plain };
+        *longest = (*longest).max(secs);
+      }
+    }
+  }
+  (plain, mbt)
+}
+
+#[test]
+fn minimum_timeout_covers_the_longest_dilated_wait() {
+  use workflows_domain::cargo_mutants::{LONGEST_MBT_WAIT_SECS, LONGEST_TEST_WAIT_SECS};
+  let (plain, mbt) = longest_dilated_waits();
+  assert_eq!(plain, LONGEST_TEST_WAIT_SECS, "update LONGEST_TEST_WAIT_SECS to the longest test wait");
+  assert_eq!(mbt, LONGEST_MBT_WAIT_SECS, "update LONGEST_MBT_WAIT_SECS to the longest MBT wait");
 }

@@ -314,13 +314,34 @@ fn cargo_replay(root: &Path, cargo: &Value) -> (bool, String) {
   (output.status.success(), fault)
 }
 
-/// Runs the real plan step with the trace's baseline measurements, and returns whether it let the
-/// shards start and what it printed: the per-mutant timeout, or its one error line.
+/// Runs the real baseline and plan steps with the trace's inputs, and returns whether the shards
+/// may start and what was printed: the per-mutant timeout, or the one error line. The baseline runs
+/// in an empty directory, so a filter it accepts fails only later, at the missing kernel manifest.
 fn plan_replay(root: &Path, plan: &Value) -> (bool, String) {
+  let mbt = plan["mbt"].as_bool().unwrap().to_string();
+  let filter = match plan["filter"].as_str().unwrap() {
+    | "option" => "--help",
+    | "name" => "kernel",
+    | _ => "",
+  };
+  let baseline = Command::new(xtask_binary())
+    .args(["cargo-mutants", "baseline"])
+    .current_dir(root)
+    .env_remove("GITHUB_OUTPUT")
+    .env("CARGO_MUTANTS_MBT", &mbt)
+    .env("CARGO_MUTANTS_TEST_FILTER", filter)
+    .output()
+    .unwrap();
+  let refused = String::from_utf8_lossy(&baseline.stderr).lines().last().unwrap_or("").to_owned();
+  if refused.starts_with("cargo-mutants baseline:") {
+    return (false, refused);
+  }
   let output = Command::new(xtask_binary())
     .args(["cargo-mutants", "plan"])
     .current_dir(root)
     .env_remove("GITHUB_OUTPUT")
+    .env("CARGO_MUTANTS_MBT", &mbt)
+    .env("FRAKTOR_TEST_TIME_FACTOR", int(&plan["factor"]).to_string())
     .env("CARGO_MUTANTS_BASELINE_PASSED", int(&plan["passed"]).to_string())
     .env("CARGO_MUTANTS_BASELINE_SECS", int(&plan["secs"]).to_string())
     .env("CARGO_MUTANTS_MUTANTS", int(&plan["mutants"]).to_string())
@@ -345,7 +366,7 @@ fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: 
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 63);
+  assert_eq!(states.len(), 68);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -504,6 +525,33 @@ fn rejects_cargo_mutant_plan_over_budget_started() {
     compare(Some(("cp-over-budget", "cp-edge-fits"))),
     Err(57),
     "state 57 must diverge if the plan starts shards that need 600s x 168 mutants"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_unfiltered_mbt_started() {
+  assert_eq!(
+    compare(Some(("cp-unfiltered-mbt", "cp-mbt-wait"))),
+    Err(64),
+    "state 64 must diverge if the baseline starts an MBT run over every ignored replay"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_short_mbt_timeout() {
+  assert_eq!(
+    compare(Some(("cp-mbt-wait", "cp-edge-fits"))),
+    Err(65),
+    "state 65 must diverge if an MBT run gets a timeout below its 600s wait at factor 3"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_failed_shard_unnamed() {
+  assert_eq!(
+    compare(Some(("cm-shard-failed-rerun", "cm-valid"))),
+    Err(62),
+    "state 62 must diverge if the aggregate accepts a shard artifact that recorded exit 1"
   );
 }
 

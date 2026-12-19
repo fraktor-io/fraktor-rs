@@ -92,6 +92,7 @@ jobs:
         run: makers ci-cargo-mutants-plan
         env:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+          CARGO_MUTANTS_MBT: ${{ inputs.mbt }}
           CARGO_MUTANTS_BASELINE_PASSED: ${{ steps.baseline.outputs.passed }}
           CARGO_MUTANTS_BASELINE_SECS: ${{ steps.baseline.outputs.secs }}
           CARGO_MUTANTS_MUTANTS: ${{ steps.baseline.outputs.mutants }}

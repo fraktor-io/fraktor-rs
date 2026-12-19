@@ -413,8 +413,8 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
-    (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
-    (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
+    (ci, " -p xtask --bin xtask --test workflows", "", "expected reviewed step: Workflow replays"),
+    (ci, "-p xtask --bin xtask --test workflows", "-p xtask --bin xtask --test workflows || true", "expected reviewed step: Workflow replays"),
     (ci, " -p ledger-scala-cases-domain", "", "expected reviewed step: Workflow replays"),
     (ci, "-p ledger-scala-cases-domain", "-p ledger-scala-cases-domain || true", "expected reviewed step: Workflow replays"),
     (

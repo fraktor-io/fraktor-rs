@@ -51,7 +51,7 @@ inductive cargo_mutants.BaselineFault where
 | OverBudget : cargo_mutants.BaselineFault
 
 /-- [workflows_domain::cargo_mutants::Tally]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 125:0-133:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 158:0-166:1
     Visibility: public -/
 structure cargo_mutants.Tally where
   entries : Std.U64
@@ -62,7 +62,7 @@ structure cargo_mutants.Tally where
   unviable : Std.U64
 
 /-- [workflows_domain::cargo_mutants::ShardRecord]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 137:0-144:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 170:0-177:1
     Visibility: public -/
 structure cargo_mutants.ShardRecord where
   exit : Std.U32
@@ -70,7 +70,7 @@ structure cargo_mutants.ShardRecord where
   tally : Option cargo_mutants.Tally
 
 /-- [workflows_domain::cargo_mutants::ShardVerdict]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 148:0-155:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 181:0-188:1
     Visibility: public -/
 @[discriminant isize]
 inductive cargo_mutants.ShardVerdict where
@@ -81,7 +81,7 @@ inductive cargo_mutants.ShardVerdict where
 | Tested : Bool → Bool → cargo_mutants.ShardVerdict
 
 /-- [workflows_domain::cargo_mutants::Findings]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 227:0-238:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 260:0-271:1
     Visibility: public -/
 structure cargo_mutants.Findings where
   baseline_ok : Bool
@@ -96,7 +96,7 @@ structure cargo_mutants.Findings where
   missed : Bool
 
 /-- [workflows_domain::cargo_mutants::Fault]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 280:0-291:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 313:0-324:1
     Visibility: public -/
 @[discriminant isize]
 inductive cargo_mutants.Fault where
