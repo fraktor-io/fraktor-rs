@@ -12,7 +12,7 @@
       "reach": "The CI job URL is known once the PR runs.",
       "quint": "The CI job URL is known once the PR runs.",
       "rust": "The CI job URL is known once the PR runs.",
-      "before_fix": "On main at edb4807d all 59 broken steps (37 of forwardTest, 22 of unresolvedTest) are accepted=true. On the first part (#1899, 3f9d1acc), every broken step this PR adds is accepted=true except crateAliasStub and modRenameExtern, which it already rejects, and the live crateAliasLive is rejected. On the second part (06a00d38), rawMacroRename, crateUnreadableMacro, coreAliasMacro, crateMacroArgument, toolchainPath and toolchainType are accepted=true. On 52e0a0a9, stdRenamedCrate, nestedCoreImport, inlinePathModule and inlinePathMacro are accepted=true. On 58b3306d, inlinePathEntry and coreSelfImport are accepted=true."
+      "before_fix": "On main at edb4807d all 64 broken steps (37 of forwardTest, 27 of unresolvedTest) are accepted=true. On the first part (#1899, 3f9d1acc), every broken step this PR adds is accepted=true except crateAliasStub and modRenameExtern, which it already rejects, and the live crateAliasLive is rejected. On the second part (06a00d38), rawMacroRename, crateUnreadableMacro, coreAliasMacro, crateMacroArgument, toolchainPath and toolchainType are accepted=true. On 52e0a0a9, stdRenamedCrate, nestedCoreImport, inlinePathModule and inlinePathMacro are accepted=true. On 58b3306d, inlinePathEntry and coreSelfImport are accepted=true. On 145e323c, nestedSelfImport and fileInnerPath are accepted=true; inlineInnerPath, inlineNestedPath and cfgAttrPath are already rejected and stay rejected."
     }
   }
 }

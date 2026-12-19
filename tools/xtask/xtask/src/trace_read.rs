@@ -387,7 +387,7 @@ impl Macros {
     for item in items {
       if let Item::Use(u) = item {
         if reach::compiled(&u.attrs) {
-          imported_macros(&u.tree, None, &mut self.shadowed);
+          imported_macros(&u.tree, None, None, &mut self.shadowed);
         }
       }
     }
@@ -397,7 +397,7 @@ impl Macros {
     for stmt in &block.stmts {
       if let Stmt::Item(Item::Use(u)) = stmt {
         if reach::compiled(&u.attrs) {
-          imported_macros(&u.tree, None, &mut self.shadowed);
+          imported_macros(&u.tree, None, None, &mut self.shadowed);
         }
       }
     }
@@ -423,26 +423,22 @@ impl Macros {
 /// The macro names a `use` imports from outside `std`, `core` and `alloc`. Only the first name of
 /// the path says where it comes from (`None` until it is read), so `helper::core::assert` is not
 /// standard (#1825).
-fn imported_macros(tree: &UseTree, from_std: Option<bool>, names: &mut BTreeSet<String>) {
+fn imported_macros(tree: &UseTree, from_std: Option<bool>, last: Option<&str>, names: &mut BTreeSet<String>) {
   match tree {
     | UseTree::Path(path) => {
       let from_std = from_std.unwrap_or_else(|| matches!(key(&path.ident).as_str(), "std" | "core" | "alloc"));
-      // `use helper::core::{self};` imports the name `core` itself.
-      let itself = |item: &UseTree| matches!(item, UseTree::Name(n) if n.ident == "self");
-      if !from_std && matches!(path.tree.as_ref(), UseTree::Group(g) if g.items.iter().any(itself)) {
-        names.insert(key(&path.ident));
-      }
-      imported_macros(&path.tree, Some(from_std), names);
+      imported_macros(&path.tree, Some(from_std), Some(&key(&path.ident)), names);
     },
+    // `use helper::core::{self};`, in braces at any depth, imports the name `core` itself.
     | UseTree::Name(name) if from_std != Some(true) => {
-      names.insert(key(&name.ident));
+      names.extend(if name.ident == "self" { last.map(str::to_owned) } else { Some(key(&name.ident)) });
     },
     | UseTree::Rename(rename) if from_std != Some(true) => {
       names.insert(key(&rename.rename));
     },
     | UseTree::Group(group) => {
       for item in &group.items {
-        imported_macros(item, from_std, names);
+        imported_macros(item, from_std, last, names);
       }
     },
     | _ => {},

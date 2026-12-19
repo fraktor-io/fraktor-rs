@@ -121,7 +121,7 @@ impl Visit<'_> for MacroNames {
   }
 
   fn visit_item_use(&mut self, item: &syn::ItemUse) {
-    super::imported_macros(&item.tree, None, &mut self.0);
+    super::imported_macros(&item.tree, None, None, &mut self.0);
   }
 
   fn visit_item_extern_crate(&mut self, item: &syn::ItemExternCrate) {
@@ -145,6 +145,15 @@ impl Visit<'_> for MacroNames {
 
 /// The crates of the toolchain, which every target may name without declaring them.
 const SYSROOT: [&str; 3] = ["std", "core", "alloc"];
+
+/// Attributes that may move where a file's out-of-line modules are read from: an inner `#![path]`
+/// or a `cfg_attr` that names `path`. Only an outer `#[path]` on a `mod name;` directly in a module
+/// is read; a file under any other one is unreadable (#1825).
+fn moves_children(attrs: &[syn::Attribute]) -> bool {
+  attrs.iter().any(|attr| {
+    attr.path().is_ident("path") || attr.path().is_ident("cfg_attr") && super::reach::names_path(&attr.meta)
+  })
+}
 
 fn path_attr(item: &ItemMod) -> Result<Option<String>, ()> {
   let mut found = None;
@@ -252,7 +261,7 @@ impl Crates {
     let (mut files, mut unreadable) = (BTreeMap::new(), false);
     let mut pending = vec![top.clone()];
     while let Some(module) = pending.pop() {
-      let Some(parsed) = self.parse(&module.file) else {
+      let Some(parsed) = self.parse(&module.file).filter(|parsed| !moves_children(&parsed.attrs)) else {
         unreadable = true;
         continue;
       };
@@ -419,7 +428,7 @@ impl Names {
 
 impl Resolver<'_> {
   fn items<R>(&self, module: &Module, read: impl FnOnce(&[Item]) -> R) -> Option<R> {
-    let parsed = self.crates.parse(&module.file)?;
+    let parsed = self.crates.parse(&module.file).filter(|parsed| !moves_children(&parsed.attrs))?;
     let mut items = parsed.items.as_slice();
     for name in &module.inline {
       let mut found = compiled(items).filter_map(|item| match item {

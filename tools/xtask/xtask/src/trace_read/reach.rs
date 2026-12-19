@@ -29,12 +29,21 @@ fn cfg_tokens(tokens: &proc_macro2::TokenStream) -> Condition {
   syn::parse2::<Meta>(quote::quote!(all(#tokens))).map_or(Condition::Unknown, |meta| predicate(&meta))
 }
 
-fn names_cfg(tokens: proc_macro2::TokenStream) -> bool {
+fn names(tokens: proc_macro2::TokenStream, word: &str) -> bool {
   tokens.into_iter().any(|token| match token {
-    | proc_macro2::TokenTree::Ident(id) => id == "cfg",
-    | proc_macro2::TokenTree::Group(group) => names_cfg(group.stream()),
+    | proc_macro2::TokenTree::Ident(id) => id == word,
+    | proc_macro2::TokenTree::Group(group) => names(group.stream(), word),
     | _ => false,
   })
+}
+
+fn names_cfg(tokens: proc_macro2::TokenStream) -> bool {
+  names(tokens, "cfg")
+}
+
+/// A `cfg_attr` that can expand to `path = ..` (#1825).
+pub(super) fn names_path(meta: &Meta) -> bool {
+  matches!(meta, Meta::List(list) if names(list.tokens.clone(), "path"))
 }
 
 /// `cfg_attr` that can expand to a `cfg` makes the statement's compilation unknown.

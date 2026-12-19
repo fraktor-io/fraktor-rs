@@ -62,7 +62,8 @@ module trace_read {
                                   "crateStringify", "rawBlockConst", "rawMacroRename", "crateUnreadableMacro",
                                   "coreAliasMacro", "crateMacroArgument", "toolchainPath", "toolchainType",
                                   "stdRenamedCrate", "nestedCoreImport", "inlinePathModule", "inlinePathMacro",
-                                  "inlinePathEntry", "coreSelfImport")
+                                  "inlinePathEntry", "coreSelfImport", "nestedSelfImport", "fileInnerPath",
+                                  "inlineInnerPath", "inlineNestedPath", "cfgAttrPath")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -241,5 +242,7 @@ module trace_read {
     .then(inspect("stdRenamedCrate", true)).then(inspect("nestedCoreImport", true))
     .then(inspect("inlinePathModule", true)).then(inspect("inlinePathMacro", true))
     .then(inspect("inlinePathEntry", true)).then(inspect("coreSelfImport", true))
+    .then(inspect("nestedSelfImport", true)).then(inspect("fileInnerPath", true))
+    .then(inspect("inlineInnerPath", true)).then(inspect("inlineNestedPath", true)).then(inspect("cfgAttrPath", true))
     .expect(invariant and not(accepted))
 }

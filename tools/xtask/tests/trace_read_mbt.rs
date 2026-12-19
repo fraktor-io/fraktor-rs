@@ -379,6 +379,7 @@ fn forward_source(route: &str, same: bool) -> Option<(String, Context)> {
       format!("{define} mod helper {{ pub mod core {{ pub(crate) use super::super::define; }} }} use helper::core::define as assert;"),
       format!("assert!(run_mbt); {run}"),
     ),
+    | "nestedSelfImport" => ("use helper::core::{{self}};".to_owned(), format!("core::assert!(true); {run}")),
     | "coreSelfImport" => ("use helper::core::{self};".to_owned(), format!("core::assert!(true); {run}")),
     | "rawMacroRename" => (format!("{define} use define as r#assert;"), format!("assert!(run_mbt); {run}")),
     | "coreAliasMacro" => ("mod helper {} use helper as core;".to_owned(), format!("core::assert!(true); {run}")),
@@ -413,6 +414,14 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
     | "crateRenamedExtern" => ("", "", format!("crate::stubs::renamed::{run}")),
     | "inlinePathModule" => (r#"#[path = "real"] mod m { pub mod support; }"#, "", format!("crate::m::support::{run}")),
     | "inlinePathMacro" => (r#"#[path = "real"] mod m {}"#, "", format!("assert!(true); crate::support::{run}")),
+    | "fileInnerPath" => ("mod m;", "", format!("crate::m::stubbed::{run}")),
+    | "inlineInnerPath" => (r#"mod n { #![path = "real"] pub mod support; }"#, "", format!("crate::n::support::{run}")),
+    | "inlineNestedPath" => {
+      (r#"mod q { #[path = "m/stubbed.rs"] pub mod support; }"#, "", format!("crate::q::support::{run}"))
+    },
+    | "cfgAttrPath" => {
+      (r#"#[cfg_attr(all(), path = "m/stubbed.rs")] mod support2;"#, "", format!("crate::support2::{run}"))
+    },
     | "inlinePathEntry" => ("", "", String::new()),
     | "crateUnreadableMacro" => {
       (r#"#[cfg_attr(all(), path = "defs.rs")] mod defs;"#, "", format!("assert!(true); crate::support::{run}"))
@@ -627,6 +636,15 @@ fn replay(traces: &str) -> Result<(), String> {
   fs::write(root.join("tools/helper/src/lib.rs"), HELPER).unwrap();
   // Under `#[path = "real"] mod m { pub mod support; }` rustc reads `src/real/support.rs`, a stub;
   // `src/m/support.rs` reaches the runner (#1825).
+  // `src/m.rs` starts with `#![path = "x"]`, so rustc reads its `stubbed` beside it, not the
+  // `src/m/stubbed.rs` that reaches the runner (#1825).
+  let live = "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }";
+  fs::create_dir_all(root.join("tools/src")).unwrap();
+  fs::write(root.join("tools/src/m.rs"), "#![path = \"x\"]\npub mod stubbed;\n").unwrap();
+  for (file, code) in [("m/stubbed.rs", live), ("n/support.rs", live), ("support2.rs", live)] {
+    fs::create_dir_all(root.join("tools/src").join(file).parent().unwrap()).unwrap();
+    fs::write(root.join("tools/src").join(file), code).unwrap();
+  }
   for (dir, code) in [
     ("test/m", "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }"),
     ("m", "pub fn run_mbt(spec: &str) { quint_connect::runner::run_mbt(spec); }"),
@@ -732,7 +750,12 @@ unresolvedTest[20] "inspect(\"nestedCoreImport\", true)" accepted=false
 unresolvedTest[21] "inspect(\"inlinePathModule\", true)" accepted=false
 unresolvedTest[22] "inspect(\"inlinePathMacro\", true)" accepted=false
 unresolvedTest[23] "inspect(\"inlinePathEntry\", true)" accepted=false
-unresolvedTest[24] "inspect(\"coreSelfImport\", true)" accepted=false"#
+unresolvedTest[24] "inspect(\"coreSelfImport\", true)" accepted=false
+unresolvedTest[25] "inspect(\"nestedSelfImport\", true)" accepted=false
+unresolvedTest[26] "inspect(\"fileInnerPath\", true)" accepted=false
+unresolvedTest[27] "inspect(\"inlineInnerPath\", true)" accepted=false
+unresolvedTest[28] "inspect(\"inlineNestedPath\", true)" accepted=false
+unresolvedTest[29] "inspect(\"cfgAttrPath\", true)" accepted=false"#
   );
 }
 
