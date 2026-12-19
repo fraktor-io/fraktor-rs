@@ -1,48 +1,34 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Stands in for `quint` in the MBT replays of CI (#1747).
+//! Stands in for `quint` in the quint job's MBT part of CI (#1747).
 //!
 //! quint-connect reports only quint's stderr, so a quint killed by a signal fails a replay with an
-//! empty message. This shim runs the real quint, `quint-real` next to the shim, with the same
-//! arguments, stdin, stdout, stderr and exit status. When quint fails, it appends one line to
-//! stderr naming the exit code or the signal, and the end of quint's stdout.
+//! empty message. Copied over `quint` (see `--install`), this binary runs the real quint,
+//! `quint-real` next to it, with the same arguments, stdin, stdout, stderr and exit status. When
+//! quint fails, it appends one line to stderr naming the exit code or the signal, and the end of
+//! quint's stdout when that stdout is a pipe. Any other stdout, such as the regular file
+//! `scripts/quint-check-specs.sh` uses against #2452, is handed to quint unchanged.
+//!
+//! `quint-shim --install <dir>` moves `<dir>/quint` to `<dir>/quint-real` and copies this binary to
+//! `<dir>/quint`. It refuses to run twice.
 use std::{
   env,
-  io::{self, Read, Write},
-  path::PathBuf,
+  ffi::OsStr,
+  fs,
+  io::{self, ErrorKind, Read, Write},
+  path::{Path, PathBuf},
   process::{self, ChildStdout, Command, ExitStatus, Stdio},
 };
 
+const SHIM_NAME: &str = "quint";
 const REAL_QUINT: &str = "quint-real";
 const STDOUT_TAIL_BYTES: usize = 4096;
 
 fn main() {
-  let real = real_quint().unwrap_or_else(|error| fail(&error));
-  let mut child = Command::new(&real)
-    .args(env::args_os().skip(1))
-    .stdout(Stdio::piped())
-    .spawn()
-    .unwrap_or_else(|error| fail(&format!("cannot start {}: {error}", real.display())));
-  let Some(stdout) = child.stdout.take() else { fail("quint has no stdout pipe") };
-  let (seen, tail) = forward(stdout);
-  let status = child.wait().unwrap_or_else(|error| fail(&format!("cannot wait for quint: {error}")));
-  if !status.success() {
-    eprintln!(
-      "quint-shim: quint {}; stdout ({seen} bytes, last {} shown): \"{}\"",
-      describe(status),
-      tail.len(),
-      String::from_utf8_lossy(&tail).escape_debug()
-    );
-  }
-  exit_like(status)
-}
-
-fn real_quint() -> Result<PathBuf, String> {
-  let shim = env::current_exe().map_err(|error| format!("cannot locate the shim: {error}"))?;
-  let real = shim.with_file_name(REAL_QUINT);
-  if real.is_file() {
-    Ok(real)
+  let exe = env::current_exe().unwrap_or_else(|error| fail(&format!("cannot locate the shim: {error}")));
+  if exe.file_name() == Some(OsStr::new(SHIM_NAME)) {
+    run_as_quint(&exe)
   } else {
-    Err(format!("the real quint is missing: expected {}", real.display()))
+    install_command(&exe)
   }
 }
 
@@ -51,21 +37,138 @@ fn fail(message: &str) -> ! {
   process::exit(127)
 }
 
+fn install_command(exe: &Path) -> ! {
+  let args: Vec<_> = env::args_os().skip(1).collect();
+  let [flag, dir] = args.as_slice() else { usage() };
+  if flag != "--install" {
+    usage()
+  }
+  match install(exe, Path::new(dir)) {
+    | Ok(shim) => {
+      eprintln!("quint-shim: installed {}, the real quint is {REAL_QUINT} next to it", shim.display());
+      process::exit(0)
+    },
+    | Err(error) => {
+      eprintln!("quint-shim: cannot install: {error}");
+      process::exit(1)
+    },
+  }
+}
+
+fn usage() -> ! {
+  eprintln!("usage: quint-shim --install <directory holding quint>");
+  process::exit(2)
+}
+
+fn install(exe: &Path, dir: &Path) -> Result<PathBuf, String> {
+  let quint = dir.join(SHIM_NAME);
+  let real = dir.join(REAL_QUINT);
+  if real.symlink_metadata().is_ok() {
+    return Err(format!("{} exists, so the shim is already installed", real.display()));
+  }
+  let target = fs::read(&quint).map_err(|error| format!("cannot read {}: {error}", quint.display()))?;
+  let shim = fs::read(exe).map_err(|error| format!("cannot read {}: {error}", exe.display()))?;
+  if target == shim {
+    return Err(format!("{} is already the shim", quint.display()));
+  }
+  let staged = dir.join(".quint-shim.tmp");
+  fs::copy(exe, &staged).map_err(|error| format!("cannot copy the shim: {error}"))?;
+  fs::rename(&quint, &real).map_err(|error| format!("cannot move {}: {error}", quint.display()))?;
+  fs::rename(&staged, &quint).map_err(|error| format!("cannot place {}: {error}", quint.display()))?;
+  Ok(quint)
+}
+
+/// What the shim saw of quint's stdout: its size and last bytes, or why it could not read it.
+struct Captured {
+  seen:  usize,
+  tail:  Vec<u8>,
+  error: Option<io::Error>,
+}
+
+fn run_as_quint(exe: &Path) -> ! {
+  let real = exe.with_file_name(REAL_QUINT);
+  if !real.is_file() {
+    fail(&format!("the real quint is missing: expected {}", real.display()))
+  }
+  let capture = stdout_is_pipe();
+  #[cfg(unix)]
+  relay_signals();
+  let mut command = Command::new(&real);
+  command.args(env::args_os().skip(1));
+  if capture {
+    command.stdout(Stdio::piped());
+  }
+  let mut child = command.spawn().unwrap_or_else(|error| fail(&format!("cannot start {}: {error}", real.display())));
+  #[cfg(unix)]
+  child_started(child.id());
+  let captured = child.stdout.take().map(forward);
+  let status = child.wait().unwrap_or_else(|error| fail(&format!("cannot wait for quint: {error}")));
+  let read_failed = captured.as_ref().is_some_and(|captured| captured.error.is_some());
+  if !status.success() || read_failed {
+    eprintln!("quint-shim: quint {}; {}", describe(status), describe_stdout(captured.as_ref()));
+  }
+  if read_failed && status.success() {
+    process::exit(1)
+  }
+  exit_like(status)
+}
+
+/// Whether our stdout is a pipe. quint-connect reads quint through one; any other stdout is handed
+/// to quint so that callers keep what they chose, such as a regular file against #2452.
+fn stdout_is_pipe() -> bool {
+  #[cfg(unix)]
+  {
+    use std::os::{fd::AsFd, unix::fs::FileTypeExt};
+    io::stdout()
+      .as_fd()
+      .try_clone_to_owned()
+      .map(fs::File::from)
+      .and_then(|file| file.metadata())
+      .is_ok_and(|metadata| metadata.file_type().is_fifo())
+  }
+  #[cfg(not(unix))]
+  {
+    false
+  }
+}
+
 /// Copies quint's stdout to ours and keeps its last bytes; keeps draining if ours is closed.
-fn forward(mut stdout: ChildStdout) -> (usize, Vec<u8>) {
+fn forward(mut stdout: ChildStdout) -> Captured {
   let mut out = io::stdout().lock();
   let mut writable = true;
-  let mut seen = 0;
-  let mut tail = Vec::new();
+  let mut captured = Captured { seen: 0, tail: Vec::new(), error: None };
   let mut buffer = [0_u8; 8192];
-  while let Ok(read @ 1..) = stdout.read(&mut buffer) {
+  loop {
+    let read = match stdout.read(&mut buffer) {
+      | Ok(0) => break,
+      | Ok(read) => read,
+      | Err(error) if error.kind() == ErrorKind::Interrupted => continue,
+      | Err(error) => {
+        captured.error = Some(error);
+        break;
+      },
+    };
     let chunk = &buffer[..read];
     writable = writable && out.write_all(chunk).and_then(|()| out.flush()).is_ok();
-    seen += read;
-    tail.extend_from_slice(chunk);
-    tail.drain(..tail.len().saturating_sub(STDOUT_TAIL_BYTES));
+    captured.seen += read;
+    captured.tail.extend_from_slice(chunk);
+    captured.tail.drain(..captured.tail.len().saturating_sub(STDOUT_TAIL_BYTES));
   }
-  (seen, tail)
+  captured
+}
+
+fn describe_stdout(captured: Option<&Captured>) -> String {
+  let Some(captured) = captured else { return "stdout not captured (not a pipe)".to_owned() };
+  let quoted = format!(
+    "stdout ({} bytes, last {} shown): \"{}\"",
+    captured.seen,
+    captured.tail.len(),
+    String::from_utf8_lossy(&captured.tail).escape_debug()
+  );
+  match &captured.error {
+    | Some(error) => format!("{quoted}; reading stdout failed: {error}"),
+    | None => quoted,
+  }
 }
 
 fn describe(status: ExitStatus) -> String {
@@ -100,6 +203,52 @@ fn signal_name(signal: i32) -> &'static str {
     | libc::SIGTERM => "SIGTERM",
     | libc::SIGXCPU => "SIGXCPU",
     | _ => "unnamed",
+  }
+}
+
+#[cfg(unix)]
+static CHILD: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(unix)]
+static PENDING: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+#[cfg(unix)]
+const RELAYED: [libc::c_int; 4] = [libc::SIGHUP, libc::SIGINT, libc::SIGQUIT, libc::SIGTERM];
+
+/// Passes a signal sent to the shim on to quint, so that quint does not outlive a stopped shim.
+#[cfg(unix)]
+extern "C" fn relay(signal: libc::c_int) {
+  use std::sync::atomic::Ordering::SeqCst;
+  let child = CHILD.load(SeqCst);
+  if child > 0 {
+    // SAFETY: kill is async-signal-safe and targets only the started child, never a group.
+    unsafe { libc::kill(child, signal) };
+  } else {
+    PENDING.store(signal, SeqCst);
+  }
+}
+
+#[cfg(unix)]
+fn relay_signals() {
+  for signal in RELAYED {
+    // SAFETY: the action is fully initialised before use, and `relay` is async-signal-safe.
+    unsafe {
+      let mut action: libc::sigaction = std::mem::zeroed();
+      action.sa_sigaction = relay as extern "C" fn(libc::c_int) as libc::sighandler_t;
+      action.sa_flags = libc::SA_RESTART;
+      libc::sigemptyset(&mut action.sa_mask);
+      libc::sigaction(signal, &action, std::ptr::null_mut());
+    }
+  }
+}
+
+#[cfg(unix)]
+fn child_started(pid: u32) {
+  use std::sync::atomic::Ordering::SeqCst;
+  let pid = libc::pid_t::try_from(pid).unwrap_or_else(|_| fail("quint has an out-of-range pid"));
+  CHILD.store(pid, SeqCst);
+  let pending = PENDING.swap(0, SeqCst);
+  if pending != 0 {
+    // SAFETY: kill has no memory-safety preconditions; the pid is the started child.
+    unsafe { libc::kill(pid, pending) };
   }
 }
 
