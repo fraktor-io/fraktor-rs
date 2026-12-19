@@ -12,6 +12,9 @@ use serde_json::json;
 
 use crate::{block, graph, pr, Run, Value};
 
+#[path = "ci_success_recovery.rs"]
+mod recovery;
+
 const SPEC: &str = "../specs/ci_success.qnt";
 const CREATED: &str = "2026-12-18T10:00:00Z";
 const READY: &str = "2026-12-18T12:00:00Z";
