@@ -36,6 +36,13 @@ module trace_read {
   // An owned copy of the spec string names the same spec as the string itself (#1426).
   pure val ownedConversions = Set("owned", "ownedImported")
 
+  // A helper parameter carries the spec its caller passes: the registered test must pass the registered spec
+  // to the parameter the config reads, which the helper does not rebind. Every parameter and argument of
+  // the call must be compiled unconditionally, and the parameter must not be `mut` (#1427).
+  pure val helperLive = Set("helperParam", "helperBuilt", "helperImported")
+  pure val helperBroken = Set("helperSwapped", "helperRebound", "helperOtherParam", "helperDisabledArgument",
+                              "helperDisabledParam", "helperMutParam")
+
   pure val importedLive = Set("importedConfig", "importedErr", "importedHelper", "activeArgument", "liveAfterIf",
                              "andRightRuns", "orRightRuns", "trueMatchGuard", "matchLiveArm", "matchOpenArm",
                              "selfGroupAbsolute", "armCfgRemovedFirst", "armGuardedWild", "armNoneThenWild",
@@ -57,7 +64,7 @@ module trace_read {
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
     r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r) or
-    ownedConversions.contains(r) or importedLive.contains(r)
+    helperLive.contains(r) or ownedConversions.contains(r) or importedLive.contains(r)
 
   action inspect(r: str, matches: bool): bool = all {
     route' = r,
@@ -73,7 +80,8 @@ module trace_read {
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
                    .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).union(importedLive)
-                   .union(importedBroken).union(ownedConversions).oneOf()
+                   .union(importedBroken).union(ownedConversions)
+                   .union(helperLive).union(helperBroken).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -83,7 +91,7 @@ module trace_read {
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver")
     .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros)
-    .union(importedBroken).contains(route)))
+    .union(importedBroken).union(helperBroken).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -232,5 +240,15 @@ module trace_read {
   run ownedTest = init
     .then(inspect("owned", true)).then(inspect("owned", false))
     .then(inspect("ownedImported", true)).then(inspect("ownedImported", false))
+    .expect(invariant and not(accepted))
+
+  run helperTest = init
+    .then(inspect("helperParam", true)).then(inspect("helperParam", false))
+    .then(inspect("helperBuilt", true)).then(inspect("helperBuilt", false))
+    .then(inspect("helperImported", true)).then(inspect("helperImported", false))
+    .then(inspect("helperSwapped", true)).then(inspect("helperRebound", true))
+    .then(inspect("helperOtherParam", true))
+    .then(inspect("helperDisabledArgument", true)).then(inspect("helperDisabledParam", true))
+    .then(inspect("helperMutParam", true))
     .expect(invariant and not(accepted))
 }

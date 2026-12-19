@@ -145,6 +145,7 @@ impl Scan<'_> {
     }
     let mut scope = Scope::block(&f.block, self.macros(), self.imported);
     scope.visit_signature(&f.sig);
+    scope.specs = self.matching_params(&f.sig, &call.args);
     scopes.push(scope);
     self.matches_config(config, &scopes)
   }
@@ -192,7 +193,9 @@ impl Scan<'_> {
     let Some(name) = ident(expr) else { return false };
     let module = self.index.bindings.get(&name).and_then(|v| v.as_ref()?.1).is_some_and(|p| self.same_path(p));
     scopes.iter().fold(module, |outer, scope| {
-      let binding = if scope.configs.contains_key(&name) {
+      let binding = if scope.specs.contains(&name) {
+        Some(true)
+      } else if scope.configs.contains_key(&name) {
         Some(false)
       } else {
         scope.items.get(&name).map(|_| scope.strings.get(&name).is_some_and(|p| self.same_path(p)))
