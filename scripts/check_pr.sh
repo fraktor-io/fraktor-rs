@@ -401,9 +401,6 @@ if [ -f "$repo_root/scripts/check_cargo_deny_licenses.py" ]; then
   python3 scripts/check_cargo_deny_licenses.py
 fi
 
-stage "cargo clippy (public documentation)"
-CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs
-
 in_scope() {
   [ "$scope" = all ] || [[ " $scope " == *" $1 "* ]]
 }
@@ -602,10 +599,10 @@ else
 fi
 
 stage "[rust 2/7] cargo clippy"
-cargo clippy -j "$jobs" "${packages[@]}" --all-targets -- -D warnings
+CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs -j "$jobs" "${packages[@]}" --all-targets -- -D warnings
 if in_scope fraktor-actor; then
-  cargo clippy -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
-  cargo clippy -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
+  CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract -- -D warnings
+  CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test -- -D warnings
 fi
 
 # The kernel crate is one a user can depend on alone (#950); the clippy above
@@ -613,9 +610,9 @@ fi
 # user can select (#1956).
 if in_scope fraktor-actor-kernel; then
   stage "[rust 2/7] cargo clippy (kernel crate alone, #950)"
-  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings
-  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
-  cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
+  CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings
+  CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support -- -D warnings
+  CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs -j "$jobs" -p fraktor-actor-kernel --all-targets --features test-support,blocking-api -- -D warnings
 else
   skip "${rust_stages[2]}" "fraktor-actor-kernel is not in the scope"
 fi

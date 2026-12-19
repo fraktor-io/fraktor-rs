@@ -150,3 +150,6 @@ pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
     None
   }
 }
+
+mod clippy_docs;
+pub use clippy_docs::{doc_advisory, DocAdvisory};

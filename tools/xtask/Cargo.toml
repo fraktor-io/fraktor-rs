@@ -29,6 +29,10 @@ name = "md_links_mbt"
 path = "xtask/tests/md_links_mbt.rs"
 
 [[test]]
+name = "clippy_public_docs"
+path = "xtask/tests/clippy_public_docs.rs"
+
+[[test]]
 name = "ledger_scala_cases_mbt"
 path = "xtask/tests/ledger_scala_cases_mbt.rs"
 

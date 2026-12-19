@@ -1,23 +1,5 @@
 [alias]
-# List the libraries that do not yet deny missing_docs in their crate roots.
 clippy-public-docs = [
-    "clippy", "--lib",
-    "-p", "fraktor-actor",
-    "-p", "fraktor-actor-adaptor-std",
-    "-p", "fraktor-actor-adaptor-tokio",
-    "-p", "fraktor-actor-kernel",
-    "-p", "fraktor-actor-kernel-domain",
-    "-p", "fraktor-actor-port",
-    "-p", "fraktor-actor-typed",
-    "-p", "fraktor-examples",
-    "-p", "fraktor-persistence-domain",
-    "-p", "fraktor-remote-kernel",
-    "-p", "fraktor-remote-kernel-domain",
-    "-p", "fraktor-stream",
-    "-p", "fraktor-stream-kernel",
-    "-p", "fraktor-stream-kernel-domain",
-    "-p", "fraktor-stream-typed",
-    "-p", "fraktor-testkit",
-    "-p", "fraktor-testkit-typed",
-    "--", "--no-deps", "--force-warn=missing_docs", "-D", "warnings",
+    "run", "--quiet", "--locked", "--manifest-path", "tools/xtask/Cargo.toml",
+    "-p", "xtask", "--bin", "clippy-public-docs", "--", "clippy",
 ]

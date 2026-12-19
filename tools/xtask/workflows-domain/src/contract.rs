@@ -78,8 +78,8 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("actor source dependency directions (#930)", "4558a985177296d2a97ea3512713a9a2043a64d8ded13b1c894ee57b95da6f34"),
   ("execution host definers carry links (#999)", "bf9faa34b79c1e27af03f34856c0f2360ed47dcacd9b368bf1b3da67b773974d"),
   ("kernel source tests manifest (#1021)", "5f0fcfecf7c1ffa9a965915a5a6b6e15df5c1e73aedb1f5aeedb8992d91200e8"),
-  ("cargo clippy", "10876e1dc5bc4e682328e7d68ab91f80078afab4813f55e07b2ceb421d6e7f10"),
-  ("cargo clippy (kernel crate alone,", "1c67fe0bf897bb28132d75816c31a51e3b1bf5658e3b73c289c63f063724fc46"),
+  ("cargo clippy", "6cbae7d33143d5d57acb92188819999158067b5c5da3da618fc7791a071476e6"),
+  ("cargo clippy (kernel crate alone,", "a72ad205720a079a43f87dce9349612132793722924493bf0d535264c0a91c3f"),
   ("cargo fmt", "6931f6b80a794f5cdc6edd6577d8ef2362933a418abac13f4ded1d6de5f01336"),
   ("cargo check (no_std, thumbv7em)", "9fe738629caf4ab49590631770941a58cf5feb7fe76fd2d5e7bbbd48557c5e55"),
   (
@@ -175,8 +175,8 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("cargo test", "57064581951f5def1e3dceffc4466db9d123859a9fb8f323215e6692688a0fc3"),
   ("cargo test (port contracts with tokio)", "c0986ae357910a9d6fec2e70439a3b50c77f65a60133b5a8b1097dffda5e3a17"),
   ("cargo test (tracing logger)", "11b3ec851e60717efe442fb0f3885928878a3f05d872a8f1dc5016b500fdcc60"),
-  ("cargo clippy", "7a8a16ebe5b905cf3d1a48f0b6b21ee30d382725b39a5ba60686a08d4aa05e52"),
-  ("cargo clippy (kernel crate alone,", "1f7137c619fdb39fc794f938220cbab4da5900677d166a4e1c46c925df6f6040"),
+  ("cargo clippy", "b20cc1b4e3a7e17d62eb1262db08a47db521a08ebe6e3d8215ef9119d0c4ffd1"),
+  ("cargo clippy (kernel crate alone,", "87831b19dd2c51af4292760be5ae5db990813ae64e8247c31677f1b4035b7369"),
   ("cargo fmt", "0c8d73889b5f7d0f0310b92e9ca5c6ea2d724ee4db7d589a968ea432d1d728cf"),
   ("cargo check (no_std, thumbv7em)", "0680cf8f3e31a3672fc308fe1cb71b7c71c48e037d55a1470afbf767ec2f8b71"),
   (
