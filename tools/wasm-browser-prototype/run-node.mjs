@@ -17,5 +17,6 @@ console.log(JSON.stringify({
   loader: "tools/wasm-registration/loader.cjs",
   artifactSha256: createHash("sha256").update(readFileSync(artifact)).digest("hex"),
   ...report,
+  ok: false,
 }));
 process.exitCode = report.ok ? 0 : 1;
