@@ -20,16 +20,8 @@ set_option maxRecDepth 2048
 
 namespace wasm_deps_domain
 
-/-- [wasm_deps_domain::File]
-    Source: 'wasm-deps-domain/src/lib.rs', lines 8:0-17:1
-    Visibility: public -/
-structure File where
-  compiler_artifact : Bool
-  rlib : Bool
-  for_target : Bool
-
 /-- [wasm_deps_domain::Outcome]
-    Source: 'wasm-deps-domain/src/lib.rs', lines 25:0-30:1
+    Source: 'wasm-deps-domain/src/lib.rs', lines 73:0-78:1
     Visibility: public -/
 @[discriminant isize]
 inductive Outcome where

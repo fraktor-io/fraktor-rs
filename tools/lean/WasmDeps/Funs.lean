@@ -21,18 +21,190 @@ set_option maxRecDepth 2048
 
 namespace wasm_deps_domain
 
-/-- [wasm_deps_domain::listed]:
-    Source: 'wasm-deps-domain/src/lib.rs', lines 20:0-22:1
+/-- [wasm_deps_domain::same_at]: loop body 0:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 15:2-22:1 -/
+@[rust_loop_body]
+def same_at_loop.body
+  (a : Slice Std.U8) (offset : Std.Usize) (b : Slice Std.U8) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  let i := Slice.len b
+  if j < i
+  then
+    let i1 ← offset + j
+    let i2 ← Slice.index_usize a i1
+    let i3 ← Slice.index_usize b j
+    if i2 != i3
+    then ok (done false)
+    else let j1 ← j + 1#usize
+         ok (cont j1)
+  else ok (done true)
+
+/-- [wasm_deps_domain::same_at]: loop 0:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 15:2-22:1 -/
+@[rust_loop]
+def same_at_loop
+  (a : Slice Std.U8) (offset : Std.Usize) (b : Slice Std.U8) (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 => same_at_loop.body a offset b j1)
+    j
+
+/-- [wasm_deps_domain::same_at]:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 13:0-22:1 -/
+@[reducible]
+def same_at
+  (a : Slice Std.U8) (offset : Std.Usize) (b : Slice Std.U8) :
+  Result Bool
+  := do
+  same_at_loop a offset b 0#usize
+
+/-- [wasm_deps_domain::same]:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 25:0-27:1
     Visibility: public -/
-def listed (file : File) : Result Bool := do
-  if file.compiler_artifact
-  then if file.rlib
-       then ok file.for_target
+def same (a : Slice Std.U8) (b : Slice Std.U8) : Result Bool := do
+  let i := Slice.len a
+  let i1 := Slice.len b
+  if i = i1
+  then same_at a 0#usize b
+  else ok false
+
+/-- [wasm_deps_domain::rlib]:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 31:0-33:1
+    Visibility: public -/
+def rlib («name» : Slice Std.U8) : Result Bool := do
+  let i := Slice.len «name»
+  if i >= 5#usize
+  then
+    let i1 := Slice.len «name»
+    let i2 ← i1 - 5#usize
+    let s ←
+      lift (Array.to_slice
+        (Array.make 5#usize [ 46#u8, 114#u8, 108#u8, 105#u8, 98#u8 ]))
+    same_at «name» i2 s
+  else ok false
+
+/-- [wasm_deps_domain::for_target]: loop body 0:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 1:0-51:1
+    Visibility: public -/
+@[rust_loop_body]
+def for_target_loop.body
+  (path : Slice Std.U8) (target : Slice Std.U8) (last : Std.Usize)
+  (start : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if start <= last
+  then
+    let i ← Slice.index_usize path start
+    if i = 47#u8
+    then
+      let i1 ← start + 1#usize
+      let b ← same_at path i1 target
+      if b
+      then
+        let i2 := Slice.len target
+        let i3 ← i1 + i2
+        let i4 ← Slice.index_usize path i3
+        if i4 = 47#u8
+        then ok (done true)
+        else ok (cont i1)
+      else ok (cont i1)
+    else let start1 ← start + 1#usize
+         ok (cont start1)
+  else ok (done false)
+
+/-- [wasm_deps_domain::for_target]: loop 0:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 1:0-51:1
+    Visibility: public -/
+@[rust_loop]
+def for_target_loop
+  (path : Slice Std.U8) (target : Slice Std.U8) (last : Std.Usize)
+  (start : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun start1 => for_target_loop.body path target last start1)
+    start
+
+/-- [wasm_deps_domain::for_target]:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 38:0-51:1
+    Visibility: public -/
+def for_target
+  (path : Slice Std.U8) (target : Slice Std.U8) : Result Bool := do
+  let i := Slice.len path
+  if i < 2#usize
+  then ok false
+  else
+    let i1 := Slice.len path
+    let i2 ← i1 - 2#usize
+    let i3 := Slice.len target
+    if i2 < i3
+    then ok false
+    else
+      let i4 := Slice.len path
+      let i5 ← i4 - 2#usize
+      let i6 := Slice.len target
+      let last ← i5 - i6
+      for_target_loop path target last 0#usize
+
+/-- [wasm_deps_domain::listed]:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 55:0-57:1
+    Visibility: public -/
+def listed
+  (compiler_artifact : Bool) (path : Slice Std.U8) (target : Slice Std.U8) :
+  Result Bool
+  := do
+  if compiler_artifact
+  then let b ← rlib path
+       if b
+       then for_target path target
        else ok false
   else ok false
 
+/-- [wasm_deps_domain::first]: loop body 0:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 63:2-70:1
+    Visibility: public -/
+@[rust_loop_body]
+def first_loop.body
+  (dirs : Slice (alloc.vec.Vec Std.U8)) (i : Std.Usize) (j : Std.Usize) :
+  Result (ControlFlow Std.Usize Bool)
+  := do
+  if j < i
+  then
+    let v ← Slice.index_usize dirs j
+    let s := alloc.vec.Vec.deref v
+    let v1 ← Slice.index_usize dirs i
+    let s1 := alloc.vec.Vec.deref v1
+    let b ← same s s1
+    if b
+    then ok (done false)
+    else let j1 ← j + 1#usize
+         ok (cont j1)
+  else ok (done true)
+
+/-- [wasm_deps_domain::first]: loop 0:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 63:2-70:1
+    Visibility: public -/
+@[rust_loop]
+def first_loop
+  (dirs : Slice (alloc.vec.Vec Std.U8)) (i : Std.Usize) (j : Std.Usize) :
+  Result Bool
+  := do
+  loop
+    (fun j1 => first_loop.body dirs i j1)
+    j
+
+/-- [wasm_deps_domain::first]:
+    Source: 'wasm-deps-domain/src/lib.rs', lines 61:0-70:1
+    Visibility: public -/
+@[reducible]
+def first
+  (dirs : Slice (alloc.vec.Vec Std.U8)) (i : Std.Usize) : Result Bool := do
+  first_loop dirs i 0#usize
+
 /-- [wasm_deps_domain::outcome]:
-    Source: 'wasm-deps-domain/src/lib.rs', lines 33:0-39:1
+    Source: 'wasm-deps-domain/src/lib.rs', lines 81:0-87:1
     Visibility: public -/
 def outcome (any_listed : Bool) : Result Outcome := do
   if any_listed

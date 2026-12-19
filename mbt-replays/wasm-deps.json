@@ -11,7 +11,10 @@
   "mode": "fixture",
   "negative_controls": [
     "wasm-deps-host-rlib",
-    "wasm-deps-rmeta"
+    "wasm-deps-rmeta",
+    "wasm-deps-keep-duplicates",
+    "wasm-deps-rlib-anywhere",
+    "wasm-deps-target-substring"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "wasm_deps_mbt",
