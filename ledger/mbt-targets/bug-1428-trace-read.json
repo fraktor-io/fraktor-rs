@@ -1,0 +1,18 @@
+{
+  "issue": 1428,
+  "behavior": "xtask trace-read reads `Path::new(env!(\"CARGO_MANIFEST_DIR\")).join(\"<relative>\")` with the built-in `env!` as the file `<relative>` names from the manifest directory of a quint-connect registration, also when a parameterless helper returns it and the config converts it with `to_str().expect(..)`",
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "module": "trace_read",
+  "run": "manifestTest",
+  "replay": "trace-read-manifest",
+  "evidence": {
+    "operation": "Each manifestTest state writes a Rust test whose config joins the registered spec or another file to CARGO_MANIFEST_DIR, inline or through `design_spec()` and a helper parameter, and runs xtask trace-read on its registration.",
+    "observation": "The CLI exits 0 exactly when the state is accepted, and otherwise exits 1 naming the test and the trace it does not read",
+    "pending": {
+      "reach": "The CI job URL is known once the PR runs.",
+      "quint": "The CI job URL is known once the PR runs.",
+      "rust": "The CI job URL is known once the PR runs.",
+      "before_fix": "On the #1427 fix cf9bc760 the CLI rejects child-order, and manifestTest steps 1 and 3 are accepted=false. Before the builder check, manifestTest step 7 (a builder body that imports a glob hiding design_spec) is accepted=true."
+    }
+  }
+}
