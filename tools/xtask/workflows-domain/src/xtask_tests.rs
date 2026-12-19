@@ -1,0 +1,60 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Which required step runs one integration test target of the `xtask` package (#1805).
+//! Modelled in `tools/xtask/specs/xtask_tests.qnt` and proved in `tools/lean/WorkflowsPolicy.lean`.
+//!
+//! `tools/xtask/Cargo.toml` is a workspace whose root package is `workflow-verify` and which
+//! has no `default-members`, so a bare `cargo test` there tests the root package only. A target
+//! under `tools/xtask/xtask/tests/` therefore runs only when the root package names its file in
+//! a `[[test]]`, when the `Workflow replays` step names the `xtask` package and the target, or
+//! when another reviewed command in `contract::XTASK_TESTS_ELSEWHERE` runs it.
+
+/// What `xtask xtask-tests` reads about one target from the manifests, the `Workflow replays` step and
+/// `contract::XTASK_TESTS_ELSEWHERE`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct XtaskTestTarget {
+  /// The root package `workflow-verify` has a `[[test]]` with the same file, which the bare
+  /// `cargo test` of the step runs.
+  pub root:      bool,
+  /// A `cargo test` of the step selects the `xtask` package and this target.
+  pub named:     bool,
+  /// The command `contract::XTASK_TESTS_ELSEWHERE` lists for this target is in its file.
+  pub elsewhere: bool,
+}
+
+/// How a required step runs the target, or that none does.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum XtaskTestRun {
+  /// The step names the target under `-p xtask`.
+  Named,
+  /// The step's bare `cargo test` runs the root package's copy of the target.
+  Root,
+  /// The reviewed command in `contract::XTASK_TESTS_ELSEWHERE` runs it.
+  Elsewhere,
+  /// No required step runs it, so its regressions fail no check.
+  Unrun,
+}
+
+/// Names the first way, in the order named, root, elsewhere, that a required step runs the target.
+pub fn xtask_test_run(target: &XtaskTestTarget) -> XtaskTestRun {
+  if target.named {
+    XtaskTestRun::Named
+  } else if target.root {
+    XtaskTestRun::Root
+  } else if target.elsewhere {
+    XtaskTestRun::Elsewhere
+  } else {
+    XtaskTestRun::Unrun
+  }
+}
+
+impl XtaskTestRun {
+  /// The code `xtask xtask-tests` prints and the Quint spec names.
+  pub fn code(self) -> &'static str {
+    match self {
+      | XtaskTestRun::Named => "named",
+      | XtaskTestRun::Root => "root",
+      | XtaskTestRun::Elsewhere => "elsewhere",
+      | XtaskTestRun::Unrun => "unrun",
+    }
+  }
+}

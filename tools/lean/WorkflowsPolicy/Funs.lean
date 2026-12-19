@@ -46,7 +46,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
+    Source: 'workflows-domain/src/lib.rs', lines 40:0-49:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
+    Source: 'workflows-domain/src/lib.rs', lines 76:0-81:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
+    Source: 'workflows-domain/src/lib.rs', lines 84:0-86:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 111:0-123:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
+    Source: 'workflows-domain/src/lib.rs', lines 145:0-155:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -369,5 +369,22 @@ def routing.route
     | routing.Event.Push => ok routing.Runner.LeanPool
     | routing.Event.Schedule => ok routing.Runner.LeanPool
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
+
+/-- [workflows_domain::xtask_tests::xtask_test_run]:
+    Source: 'workflows-domain/src/xtask_tests.rs', lines 38:0-48:1
+    Visibility: public -/
+def xtask_tests.xtask_test_run
+  (target : xtask_tests.XtaskTestTarget) :
+  Result xtask_tests.XtaskTestRun
+  := do
+  if target.named
+  then ok xtask_tests.XtaskTestRun.Named
+  else
+    if target.root
+    then ok xtask_tests.XtaskTestRun.Root
+    else
+      if target.elsewhere
+      then ok xtask_tests.XtaskTestRun.Elsewhere
+      else ok xtask_tests.XtaskTestRun.Unrun
 
 end workflows_domain
