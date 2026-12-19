@@ -58,9 +58,12 @@ pub(crate) enum TraceRead {
   NotRead(String),
 }
 
-/// Decide each registration path, relative to `root`, in the given order. Fails only when `root`
-/// cannot be resolved.
+/// Decide each registration path, relative to `root`, in the given order. Fails when there is no
+/// registration, so a caller cannot pass without checking one, or when `root` cannot be resolved.
 pub(crate) fn decide(root: &Path, registrations: &[String]) -> Result<Vec<(String, TraceRead)>, String> {
+  if registrations.is_empty() {
+    return Err("no registration to check".into());
+  }
   let root = root.canonicalize().map_err(|e| e.to_string())?;
   Ok(
     registrations

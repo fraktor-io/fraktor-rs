@@ -72,7 +72,18 @@ fn decide_credits_a_registered_replay() {
 }
 
 #[test]
-fn decide_fails_only_on_an_unresolved_root() {
+fn decide_rejects_an_empty_registration_list() {
+  let root = Root::new("empty");
+  assert_eq!(decide(&root.0, &[]), Err("no registration to check".to_owned()));
+  assert_eq!(
+    execute(&[root.0.to_str().unwrap().to_owned()]),
+    Err("usage: xtask trace-read ROOT REGISTRATION".to_owned())
+  );
+}
+
+#[test]
+fn decide_fails_on_an_unresolved_root() {
   let root = std::env::temp_dir().join(format!("xtask-trace-read-absent-{}", std::process::id()));
-  assert_eq!(decide(&root, &[]).unwrap_err(), root.canonicalize().unwrap_err().to_string());
+  let registrations = ["reads.json".to_owned()];
+  assert_eq!(decide(&root, &registrations).unwrap_err(), root.canonicalize().unwrap_err().to_string());
 }
