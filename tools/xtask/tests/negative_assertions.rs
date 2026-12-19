@@ -124,7 +124,10 @@ fn run(sources: &[(&str, &str, &str)]) -> (bool, String) {
   for (index, (role, test, source)) in sources.iter().enumerate() {
     let file = format!("case_{index}.rs");
     fs::write(root.join(&file), source).unwrap();
-    let entry = serde_json::json!({"role": role, "source": file, "test": test});
+    let mut entry = serde_json::json!({"role": role, "source": file, "test": test, "spec": "sample.qnt"});
+    if *role == "positive" {
+      entry["negative_controls"] = serde_json::json!(["case-1"]);
+    }
     fs::write(root.join(format!("mbt-replays/case-{index}.json")), entry.to_string()).unwrap();
   }
   let out = xtask_cli().args(["mbt-negative"]).arg(&root).output().unwrap();
@@ -170,8 +173,11 @@ fn accepts_named_divergences_and_other_status_checks() {
 }
 
 #[test]
-fn positive_registrations_are_out_of_scope() {
-  let (ok, stderr) = run(&[("positive", "remote_association_rejects_mutants", REMOTE_ASSOCIATION_BEFORE)]);
+fn positive_assertions_are_out_of_scope() {
+  let (ok, stderr) = run(&[
+    ("positive", "remote_association_rejects_mutants", REMOTE_ASSOCIATION_BEFORE),
+    ("negative", "rejects_mutants", NAMED_DIVERGENCES),
+  ]);
   assert!(ok, "{stderr}");
 }
 
@@ -209,4 +215,42 @@ fn every_negative_registration_in_the_repository_names_its_divergence() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
   let out = xtask_cli().args(["mbt-negative"]).arg(&root).output().unwrap();
   assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+}
+
+#[test]
+fn every_control_must_resolve_even_after_a_valid_link() {
+  let root = tempfile::tempdir().unwrap();
+  let directory = root.path().join("mbt-replays");
+  fs::create_dir(&directory).unwrap();
+  fs::write(directory.join("control.json"), r#"{"role":"negative","spec":"x.qnt"}"#).unwrap();
+  for (controls, reason) in [
+    ("null", "MISSING_NEGATIVE_CONTROL"),
+    (r#""control""#, "MISSING_NEGATIVE_CONTROL"),
+    (r#"["control",42]"#, "INVALID_NEGATIVE_CONTROL_REF"),
+    (r#"["control","absent"]"#, "INVALID_NEGATIVE_CONTROL_REF"),
+  ] {
+    let entry = format!(r#"{{"role":"positive","spec":"x.qnt","negative_controls":{controls}}}"#);
+    fs::write(directory.join("positive.json"), entry).unwrap();
+    let out = xtask_cli().arg("mbt-negative").arg(root.path()).output().unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{controls}: {err}");
+    assert!(err.starts_with(&format!("[{reason}] mbt-replays/positive.json:")), "{controls}: {err}");
+  }
+}
+
+#[test]
+fn malformed_registration_cannot_disappear_from_the_registry() {
+  let root = tempfile::tempdir().unwrap();
+  let directory = root.path().join("mbt-replays");
+  fs::create_dir(&directory).unwrap();
+  for (raw, reason) in [
+    ("{", "parse mbt-replays/broken.json:"),
+    ("[]", "[DEAD_REGISTRATION] mbt-replays/broken.json: registry entry must be a JSON object"),
+  ] {
+    fs::write(directory.join("broken.json"), raw).unwrap();
+    let out = xtask_cli().arg("mbt-negative").arg(root.path()).output().unwrap();
+    let err = String::from_utf8(out.stderr).unwrap();
+    assert_eq!(out.status.code(), Some(1), "{raw}: {err}");
+    assert!(err.starts_with(reason), "{raw}: {err}");
+  }
 }
