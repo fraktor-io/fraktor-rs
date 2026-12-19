@@ -1453,6 +1453,7 @@ dependencies = [
  "fsm-timer-scan-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
+ "libc",
  "md-5",
  "md-links-domain",
  "pr-readiness-domain",

@@ -853,6 +853,14 @@ jobs:
       - name: quint mutants of actor_termination.qnt
         if: ${{ matrix.part == 'mutants' }}
         run: python3 scripts/quint_actor_termination_mutants.py
+      # quint-connect reports only quint's stderr, so a quint killed by a signal fails a replay
+      # with an empty message. The shim keeps quint's behaviour and names its exit (#1747).
+      - name: Name how a failed quint ended in the MBT replays
+        if: ${{ matrix.part == 'mbt' }}
+        run: |
+          cargo build --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask --bin quint-shim
+          mv node_modules/.bin/quint node_modules/.bin/quint-real
+          cp tools/xtask/target/debug/quint-shim node_modules/.bin/quint
       - name: Typed delivery MBT
         if: ${{ matrix.part == 'mbt' && matrix.shard == 1 }}
         run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored
