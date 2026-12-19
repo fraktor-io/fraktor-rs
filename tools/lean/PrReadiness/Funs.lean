@@ -516,6 +516,20 @@ def delivery.must_repair (state : delivery.Delivery) : Result Bool := do
   | delivery.Delivery.Overtakable => ok true
   | delivery.Delivery.Blocked => ok true
 
+/-- [pr_readiness_domain::merge_group::decide]:
+    Source: 'pr-readiness-domain/src/merge_group.rs', lines 19:0-27:1
+    Visibility: public -/
+def merge_group.decide
+  (event_valid : Bool) (evidence_read : Bool) :
+  Result merge_group.MergeGroupOutcome
+  := do
+  if event_valid
+  then
+    if evidence_read
+    then ok merge_group.MergeGroupOutcome.Publish
+    else ok merge_group.MergeGroupOutcome.PublishError
+  else ok merge_group.MergeGroupOutcome.Refuse
+
 /-- [pr_readiness_domain::reconcile::reconcile_outcome]:
     Source: 'pr-readiness-domain/src/reconcile.rs', lines 17:0-25:1
     Visibility: public -/

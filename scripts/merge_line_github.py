@@ -9,9 +9,7 @@
 
 `gh` reads the credential from GH_TOKEN. In act mode it must be the GitHub App token:
 auto-merge, the merge group and update-branch started with GITHUB_TOKEN start no workflow
-run, so the merge group checks and the new head's checks would never report. The active
-`merge_queue` rule decides whether a PR behind main may be armed: only an enabled merge
-queue tests it on main before landing.
+run, so the merge group checks and the new head's checks would never report.
 """
 
 from __future__ import annotations
@@ -90,28 +88,20 @@ def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[fl
     return call
 
 
-def protection_state(run: Runner, repo: str) -> tuple[frozenset[str], bool]:
-    """The required status checks of main and whether its merge queue is active.
-
-    GitHub enforces classic branch protection and the active rulesets together, so both are
-    read and their union counts. A source that cannot be read or answers in an unknown shape
-    fails the run, and so does an empty union. The active `merge_queue` rule says whether a
-    merge group will test a PR behind main before it lands."""
+def required_names(run: Runner, repo: str) -> frozenset[str]:
+    """The required status checks of main. GitHub enforces classic branch protection and the
+    active rulesets together, so both are read and their union counts. A source that cannot be
+    read or answers in an unknown shape fails the run, and so does an empty union."""
     classic = json.loads(
         run(["api", f"repos/{repo}/branches/main", "--jq", ".protection.required_status_checks.contexts"])
     )
     pages = json.loads(run(["api", "--paginate", "--slurp", f"repos/{repo}/rules/branches/main?per_page=100"]))
-    rules = _rules(pages)
-    names = [*_listed(classic), *_rule_names(rules)]
+    names = [*_listed(classic), *_ruleset_names(pages)]
     if any(not isinstance(name, str) or not name for name in names):
         raise RuntimeError("unknown required status check name for main")
     if not names:
         raise RuntimeError("no required status checks could be read for main")
-    return frozenset(names), any(rule.get("type") == "merge_queue" for rule in rules)
-
-
-def required_names(run: Runner, repo: str) -> frozenset[str]:
-    return protection_state(run, repo)[0]
+    return frozenset(names)
 
 
 def _listed(value: object) -> list:
@@ -120,20 +110,12 @@ def _listed(value: object) -> list:
     return value
 
 
-def _rules(pages: object) -> list[dict]:
-    rules = []
-    for page in _listed(pages):
-        for rule in _listed(page):
-            if not isinstance(rule, dict):
-                raise RuntimeError("unknown ruleset rule for main")
-            rules.append(rule)
-    return rules
-
-
-def _rule_names(rules: list[dict]) -> list:
-    """The contexts of every `required_status_checks` rule across the active rules."""
+def _ruleset_names(pages: object) -> list:
+    """The contexts of every `required_status_checks` rule across the pages of active rules."""
     names = []
-    for rule in rules:
+    for rule in (rule for page in _listed(pages) for rule in _listed(page)):
+        if not isinstance(rule, dict):
+            raise RuntimeError("unknown ruleset rule for main")
         if rule.get("type") == "required_status_checks":
             checks = _listed((rule.get("parameters") or {}).get("required_status_checks"))
             names += [check.get("context") if isinstance(check, dict) else None for check in checks]
@@ -145,7 +127,6 @@ class Line:
     pulls: list[Pull]
     node_ids: dict[int, str]
     queued_outside: tuple[int, ...]
-    queue_enabled: bool
 
 
 def review_app(run: Runner, repo: str, head: str, check: dict) -> dict:
@@ -211,22 +192,21 @@ def verify_checks(run: Runner, repo: str, pr: dict, required: frozenset[str]) ->
 
 def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
     """The open non-draft PRs to main from this repository, their node ids for the mutations, and
-    the PRs in the merge queue that are not in the line (fork or draft), read before filtering.
-    Also whether the merge queue is active: without it a PR behind main cannot be armed."""
+    the PRs in the merge queue that are not in the line (fork or draft), read before filtering."""
     owner, name = repo.split("/")
     listed = list_open(run, owner, name)
     heads = {p["number"]: p["headRefOid"] for p in listed if not p["isDraft"] and not p["isCrossRepository"]}
     numbers = heads.keys()
     outside = tuple(p["number"] for p in listed if p["isInMergeQueue"] and p["number"] not in numbers)
     if not numbers:
-        return Line([], {}, outside, False)
+        return Line([], {}, outside)
     raw = read_details(run, repo, heads)
-    required, queue_enabled = protection_state(run, repo)
+    required = required_names(run, repo)
     now = dt.datetime.now(dt.timezone.utc)
     for n in numbers:
         verify_checks(run, repo, raw[f"p{n}"], required)
     pulls = [to_pull(raw[f"p{n}"], required, now) for n in numbers]
-    candidates = base_candidates(pulls, outside, stage, queue_enabled)
+    candidates = base_candidates(pulls, outside, stage)
     if candidates:
         main = json.loads(run(["api", f"repos/{repo}/commits/main", "--jq", "{sha: .sha}"]))["sha"]
         pulls = [replace(p, current=contains(run, repo, main, p.head)) if p.number in candidates else p for p in pulls]
@@ -235,7 +215,7 @@ def read_line(run: Runner, repo: str, stage: int = PARALLEL) -> Line:
             replace(p, conflict_noted=conflict_noted(run, repo, p.number, p.head)) if p.mergeable == CONFLICTING else p
             for p in pulls
         ]
-    return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside, queue_enabled)
+    return Line(pulls, {n: raw[f"p{n}"]["id"] for n in numbers}, outside)
 
 
 def conflict_comment(head: str) -> str:
@@ -382,7 +362,7 @@ def main(argv: list[str] | None = None) -> int:
     run = retrying(gh)
     line = read_line(run, args.repo, args.stage)
     pulls, node_ids = line.pulls, line.node_ids
-    decision = decide(pulls, line.queued_outside, args.stage, line.queue_enabled)
+    decision = decide(pulls, line.queued_outside, args.stage)
     if args.mode == ACT:
         apply(run, args.repo, node_ids, decision.actions)
     now = dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds")

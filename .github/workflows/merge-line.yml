@@ -5,10 +5,9 @@ run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE ==
 # `bug` label first, then larger change first, then oldest created first. PRs with a failed
 # or running required check, an unresolved review thread, a conflict or the `merge-hold`
 # label are skipped. Every remaining PR with a ready merge state and no auto-merge yet gets
-# auto-merge pinned to its head commit; while the merge queue is active a PR behind main is
-# armed too, because its merge group runs the checks on main plus the PR. When the merge queue
-# is disabled, only PRs that contain main are armed, and no branch is updated. The owner of a
-# conflicting PR gets one comment per head. A head the merge queue removed with a failure is skipped until a
+# auto-merge pinned to its head commit; a PR behind main is armed too, because its merge group
+# runs the checks on main plus the PR, and no branch is updated. The owner of a conflicting PR
+# gets one comment per head. A head the merge queue removed with a failure is skipped until a
 # new push (a rerun of the PR checks on the same head is not enough) and carries the
 # `queue:ejected` label meanwhile. The job summary lists armed PRs that touch the same files.
 #

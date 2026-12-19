@@ -30,6 +30,9 @@ use workflows_domain::{
 
 type Check = Result<(), Box<dyn Error>>;
 
+const PR_READINESS_CONTRACT: &str =
+  "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+
 mod claude_review;
 mod makers;
 
@@ -365,6 +368,9 @@ fn validate(needs: Option<Value>) -> Check {
     if name == "quint-net.yml" && digest(&doc) != QUINT_NET {
       return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
     }
+    if name == "pr-readiness.yml" {
+      pr_readiness_contract(&doc)?;
+    }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
@@ -612,6 +618,40 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   }
   if readers != ISSUE_READERS {
     return Err(format!("lock-issues runs in jobs {readers:?}, expected {ISSUE_READERS:?}").into());
+  }
+  Ok(())
+}
+
+// PR readiness must run on merge groups and keep reconciling PR heads on the other events.
+// The trigger and job conditions are pinned together so dropping merge_group, running reconcile
+// there, or publishing merge-group on other events cannot pass unnoticed.
+fn pr_readiness_contract(doc: &Value) -> Check {
+  let error = || PR_READINESS_CONTRACT;
+  let jobs = doc["jobs"].as_object().ok_or_else(error)?;
+  let names: BTreeSet<&str> = jobs.keys().map(String::as_str).collect();
+  let expected_names: BTreeSet<&str> = ["trusted-build", "reconcile", "merge-group"].into_iter().collect();
+  let writers = json!({"contents":"read","pull-requests":"read","statuses":"write"});
+  let reconcile = &doc["jobs"]["reconcile"];
+  let merge_group = &doc["jobs"]["merge-group"];
+  let trusted = &doc["jobs"]["trusted-build"];
+  if doc["on"]
+    != json!({
+      "workflow_run":{"workflows":["PR Review Signal"],"types":["completed"]},
+      "push":{"branches":["main"]},
+      "schedule":[{"cron":"*/5 * * * *"}],
+      "merge_group":{"types":["checks_requested"]},
+    })
+    || doc["permissions"] != json!({})
+    || names != expected_names
+    || trusted["permissions"] != json!({"contents":"read"})
+    || reconcile["if"] != "${{ github.event_name != 'merge_group' }}"
+    || reconcile["needs"] != "trusted-build"
+    || reconcile["permissions"] != writers
+    || merge_group["if"] != "${{ github.event_name == 'merge_group' }}"
+    || merge_group["needs"] != "trusted-build"
+    || merge_group["permissions"] != writers
+  {
+    return Err(error().into());
   }
   Ok(())
 }

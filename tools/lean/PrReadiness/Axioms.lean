@@ -50,3 +50,7 @@ import PrReadiness
 #print axioms PrReadiness.untagged_finished_run_ignored
 #print axioms PrReadiness.untagged_running_run_holds
 #print axioms PrReadiness.second_suite_verdict
+#print axioms PrReadiness.merge_group_invalid_event_refuses
+#print axioms PrReadiness.merge_group_unreadable_evidence_publishes_error
+#print axioms PrReadiness.merge_group_publish_iff
+#print axioms PrReadiness.merge_group_invalid_event_never_publishes

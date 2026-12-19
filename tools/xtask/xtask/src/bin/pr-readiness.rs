@@ -756,22 +756,38 @@ fn merge_group_status(repo: &Session, number: u64) -> Result<Status> {
 
 fn merge_group(repo: &Session) -> Result<()> {
   let event: Value = serde_json::from_slice(&fs::read(env::var("GITHUB_EVENT_PATH")?)?)?;
-  let (head, number) = merge_group_target(&event)?;
-  let status = match merge_group_status(repo, number) {
-    | Ok(status) => status,
-    | Err(err) => {
+  let target = merge_group_target(&event);
+  let read = match &target {
+    | Ok((_, number)) => Some(merge_group_status(repo, *number)),
+    | Err(_) => None,
+  };
+  match merge_group_decide(target.is_ok(), matches!(read, Some(Ok(_)))) {
+    | MergeGroupOutcome::Refuse => Err(target.err().unwrap_or_else(|| "invalid merge group event".into())),
+    | MergeGroupOutcome::PublishError => {
+      let (head, _) = target?;
+      let failure = match read {
+        | Some(Err(err)) => err,
+        | _ => "merge group PR evidence unavailable".into(),
+      };
       let failed = Status("error", "Readiness unavailable: PR evidence could not be read".into());
       if publish(repo, &head, &failed, false).is_err() {
         eprintln!("could not publish unavailable PR readiness for {head}");
       }
-      return Err(err);
+      Err(failure)
     },
-  };
-  publish(repo, &head, &status, false)?;
-  let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
-  writeln!(output, "## PR readiness merge group {head} (#{number})")?;
-  writeln!(output, "- #{number} observed {} / {}", status.0, status.1)?;
-  Ok(())
+    | MergeGroupOutcome::Publish => {
+      let (head, number) = target?;
+      let status = match read {
+        | Some(Ok(status)) => status,
+        | _ => return Err("merge group PR evidence unavailable".into()),
+      };
+      publish(repo, &head, &status, false)?;
+      let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
+      writeln!(output, "## PR readiness merge group {head} (#{number})")?;
+      writeln!(output, "- #{number} observed {} / {}", status.0, status.1)?;
+      Ok(())
+    },
+  }
 }
 
 fn reconcile(repo: &Session) -> Result<()> {

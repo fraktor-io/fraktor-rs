@@ -308,4 +308,25 @@ theorem cleared_head_never_stuck_at_failure (blocked draft : Bool) (runs : pr_re
   cases draft <;> cases runs <;> cases core <;>
     simp_all [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished, pr_readiness_domain.ci.verdict, bind_ok]
 
+/-! Merge group publication. An invalid merge group event publishes nothing, unreadable PR
+evidence publishes `error` and fails the run, and a valid event with readable evidence publishes
+the review verdict. -/
+
+theorem merge_group_invalid_event_refuses (evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide false evidence_read = ok pr_readiness_domain.merge_group.MergeGroupOutcome.Refuse := by
+  cases evidence_read <;> rfl
+
+theorem merge_group_unreadable_evidence_publishes_error :
+    pr_readiness_domain.merge_group.decide true false = ok pr_readiness_domain.merge_group.MergeGroupOutcome.PublishError := by
+  rfl
+
+theorem merge_group_publish_iff (event_valid evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide event_valid evidence_read = ok pr_readiness_domain.merge_group.MergeGroupOutcome.Publish ↔
+      event_valid = true ∧ evidence_read = true := by
+  cases event_valid <;> cases evidence_read <;> simp [pr_readiness_domain.merge_group.decide]
+
+theorem merge_group_invalid_event_never_publishes (evidence_read : Bool) :
+    pr_readiness_domain.merge_group.decide false evidence_read ≠ ok pr_readiness_domain.merge_group.MergeGroupOutcome.Publish := by
+  cases evidence_read <;> simp [pr_readiness_domain.merge_group.decide]
+
 end PrReadiness

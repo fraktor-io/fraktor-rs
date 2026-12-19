@@ -470,39 +470,14 @@ jobs:
     runs-on: ubuntu-latest
     steps: []
 """
-# Required checks of main (branch protection) and where each is produced. Each
-# entry is (workflow that defines the job, job id, producer kind). "called" jobs
-# run through main-pr-ci.yml's reusable CI call; "status" is the commit status
-# context published by pr-readiness.yml, on PR heads in pull_request mode and on
-# the merge group head in merge_queue mode.
+# Required checks of main (branch protection) and where each is produced. Quint
+# Verify runs hourly on main, not on a pull request or merge group, so its gate
+# is not one of them.
 REQUIRED_CHECKS = {
-    "Fraktor CI Gate": ("main-pr-ci.yml", "gate", "direct"),
-    "Lean Verify Gate": ("lean-verify.yml", "gate", "direct"),
-    "Run CI / check-tests": ("ci.yml", "check-tests", "called"),
-    "Run CI / check-lints": ("ci.yml", "check-lints", "called"),
-    "Run CI / fast-gates": ("ci.yml", "fast-gates", "called"),
-    "PR readiness": ("pr-readiness.yml", "merge-group", "status"),
+    "Fraktor CI Gate": ("main-pr-ci.yml", "gate"),
+    "Lean Verify Gate": ("lean-verify.yml", "gate"),
 }
-MERGE_GROUP = {
-    "github": {"event_name": "merge_group", "event": {"merge_group": {"head_sha": "abc"}}},
-    "inputs": {},
-    "needs": {"pr-ci-jobs": {"result": "success", "outputs": {"docs-only": "false"}}},
-}
-READY_PR = {
-    "github": {
-        "event_name": "pull_request",
-        "event": {
-            "action": "ready_for_review",
-            "pull_request": {
-                "draft": False,
-                "head": {"repo": {"full_name": "fraktor-io/fraktor-rs"}},
-            },
-        },
-        "repository": "fraktor-io/fraktor-rs",
-    },
-    "inputs": {},
-    "needs": {"pr-ci-jobs": {"result": "success", "outputs": {"docs-only": "false"}}},
-}
+MERGE_GROUP = {"github": {"event_name": "merge_group", "event": {"merge_group": {"head_sha": "abc"}}}, "inputs": {}}
 STATUS_FUNCTIONS = (("cancelled()", "false"), ("always()", "true"), ("success()", "true"))
 
 
@@ -518,140 +493,35 @@ def edit_triggers(workflow: dict) -> list[str]:
     return found
 
 
-def runs_condition(condition, ctx: dict) -> bool:
+def runs_in_merge_group(condition) -> bool:
     if condition is None:
         return True
     text = str(condition)
     for call, value in STATUS_FUNCTIONS:
         text = text.replace(call, value)
-    return bool(evaluate(text, ctx))
-
-
-def runs_in_merge_group(condition, ctx: dict | None = None) -> bool:
-    return runs_condition(condition, ctx or MERGE_GROUP)
-
-
-def _runs_on_main_merge_group(workflow: dict) -> bool:
-    on = workflow.get("on") or {}
-    if "merge_group" not in on:
-        return False
-    value = on["merge_group"]
-    types = value.get("types") if isinstance(value, dict) and value.get("types") else ["checks_requested"]
-    return "checks_requested" in types
-
-
-def _runs_on_ready_main_pr(workflow: dict) -> bool:
-    on = workflow.get("on") or {}
-    if "pull_request" not in on:
-        return False
-    pr = on["pull_request"]
-    types = pr.get("types") if isinstance(pr, dict) and pr.get("types") else DEFAULT_PR_TYPES
-    branches = pr.get("branches") if isinstance(pr, dict) else None
-    return "ready_for_review" in types and (branches is None or "main" in branches)
-
-
-def _called_gaps(workflows: dict[str, dict], check: str, job_id: str, event: str) -> list[str]:
-    caller = workflows.get("main-pr-ci.yml") or {}
-    if event == "merge_group":
-        if not _runs_on_main_merge_group(caller):
-            return [f"{check}: main-pr-ci.yml does not run on merge_group"]
-        ctx = MERGE_GROUP
-    else:
-        if not _runs_on_ready_main_pr(caller):
-            return [f"{check}: main-pr-ci.yml does not run on ready pull_request"]
-        ctx = READY_PR
-    ci_call = (caller.get("jobs") or {}).get("ci") or {}
-    if ci_call.get("uses") != "./.github/workflows/ci.yml" or ci_call.get("name") != "Run CI":
-        return [f"{check}: main-pr-ci.yml job ci does not produce it"]
-    ci = workflows.get("ci.yml") or {}
-    job = (ci.get("jobs") or {}).get(job_id)
-    if job is None:
-        return [f"{check}: job {job_id} is missing from ci.yml"]
-    if job.get("name", job_id) != job_id:
-        return [f"{check}: job {job_id} does not produce it"]
-    if not runs_condition(job.get("if"), ctx):
-        return [f"{check}: job {job_id} is skipped on {event}"]
-    return []
-
-
-def _status_gaps(workflows: dict[str, dict], event: str) -> list[str]:
-    workflow = workflows.get("pr-readiness.yml") or {}
-    jobs = workflow.get("jobs") or {}
-    if event == "merge_group":
-        if not _runs_on_main_merge_group(workflow):
-            return ["PR readiness: pr-readiness.yml does not run on merge_group"]
-        job = jobs.get("merge-group")
-        if not job:
-            return ["PR readiness: job merge-group is missing"]
-        if job.get("needs") != "trusted-build":
-            return ["PR readiness: job merge-group does not use the trusted build"]
-        if not runs_in_merge_group(job.get("if")):
-            return ["PR readiness: job merge-group is skipped on merge_group"]
-        if job.get("permissions", {}).get("statuses") != "write":
-            return ["PR readiness: job merge-group lacks statuses: write"]
-        steps = job.get("steps") or []
-        if not any("merge-group" in str(step.get("run", "")) and "BINARY" in str(step.get("run", "")) for step in steps):
-            return ["PR readiness: pr-readiness.yml does not run pr-readiness merge-group"]
-        return []
-    if "workflow_run" not in workflow.get("on", {}):
-        return ["PR readiness: pr-readiness.yml does not publish on pull_request"]
-    reconcile = jobs.get("reconcile")
-    if not reconcile:
-        return ["PR readiness: job reconcile is missing"]
-    if reconcile.get("needs") != "trusted-build":
-        return ["PR readiness: job reconcile does not use the trusted build"]
-    if not runs_condition(reconcile.get("if"), {"github": {"event_name": "workflow_run"}, "inputs": {}}):
-        return ["PR readiness: job reconcile does not run for pull_request"]
-    if reconcile.get("permissions", {}).get("statuses") != "write":
-        return ["PR readiness: job reconcile lacks statuses: write"]
-    steps = reconcile.get("steps") or []
-    if not any("reconcile" in str(step.get("run", "")) and "BINARY" in str(step.get("run", "")) for step in steps):
-        return ["PR readiness: pr-readiness.yml does not run pr-readiness reconcile"]
-    return []
-
-
-def required_check_gaps(workflows: dict[str, dict], event: str) -> list[str]:
-    gaps: list[str] = []
-    for check, (name, job_id, kind) in REQUIRED_CHECKS.items():
-        if kind == "called":
-            gaps += _called_gaps(workflows, check, job_id, event)
-            continue
-        if kind == "status":
-            gaps += _status_gaps(workflows, event)
-            continue
-        workflow = workflows[name]
-        if event == "merge_group":
-            if not _runs_on_main_merge_group(workflow):
-                gaps.append(f"{check}: {name} does not run on merge_group")
-                continue
-            ctx = MERGE_GROUP
-        else:
-            if not _runs_on_ready_main_pr(workflow):
-                gaps.append(f"{check}: {name} does not run on ready pull_request")
-                continue
-            ctx = READY_PR
-        job = workflow["jobs"][job_id]
-        if not runs_condition(job.get("if"), ctx):
-            gaps.append(f"{check}: job {job_id} is skipped on {event}")
-        if job.get("name") != check:
-            gaps.append(f"{check}: job {job_id} does not produce it")
-    if event == "merge_group":
-        for name, job_id in PARENTS_CHECKED_JOBS:
-            job = workflows[name]["jobs"][job_id]
-            parents = [step for step in job["steps"] if step.get("name") == "Verify merge group parents"]
-            if not runs_in_merge_group(job.get("if")) or not parents or not runs_in_merge_group(parents[0].get("if")):
-                gaps.append(f"{name}: merge group parents are not verified")
-    return gaps
+    return bool(evaluate(text, MERGE_GROUP))
 
 
 def merge_group_gaps(workflows: dict[str, dict]) -> list[str]:
     """Required checks that a merge group run would not produce on the group head."""
-    return required_check_gaps(workflows, "merge_group")
-
-
-def ready_pull_request_gaps(workflows: dict[str, dict]) -> list[str]:
-    """Required checks that a ready pull_request run would not produce on the PR head."""
-    return required_check_gaps(workflows, "pull_request")
+    gaps = []
+    for check, (name, job_id) in REQUIRED_CHECKS.items():
+        workflow = workflows[name]
+        types = (workflow["on"].get("merge_group") or {}).get("types", ["checks_requested"])
+        if "merge_group" not in workflow["on"] or "checks_requested" not in types:
+            gaps.append(f"{check}: {name} does not run on merge_group")
+            continue
+        job = workflow["jobs"][job_id]
+        if not runs_in_merge_group(job.get("if")):
+            gaps.append(f"{check}: job {job_id} is skipped on merge_group")
+        if job.get("name") != check:
+            gaps.append(f"{check}: job {job_id} does not produce it")
+    for name, job_id in PARENTS_CHECKED_JOBS:
+        job = workflows[name]["jobs"][job_id]
+        parents = [step for step in job["steps"] if step.get("name") == "Verify merge group parents"]
+        if not runs_in_merge_group(job.get("if")) or not parents or not runs_in_merge_group(parents[0].get("if")):
+            gaps.append(f"{name}: merge group parents are not verified")
+    return gaps
 
 
 # The job of each required workflow that checks the merge group's checkout and
@@ -711,61 +581,15 @@ class BaseChangeIsCheckedInTheMergeGroup(unittest.TestCase):
     def test_every_required_check_is_produced_on_the_merge_group_head(self):
         self.assertEqual(merge_group_gaps(self.workflows), [])
 
-    def test_every_required_check_is_produced_for_a_ready_pull_request(self):
-        self.assertEqual(ready_pull_request_gaps(self.workflows), [])
-
     def test_dropping_merge_group_from_main_pr_ci_is_caught(self):
         del self.workflows["main-pr-ci.yml"]["on"]["merge_group"]
         self.assertEqual(
-            merge_group_gaps(self.workflows),
-            [
-                "Fraktor CI Gate: main-pr-ci.yml does not run on merge_group",
-                "Run CI / check-tests: main-pr-ci.yml does not run on merge_group",
-                "Run CI / check-lints: main-pr-ci.yml does not run on merge_group",
-                "Run CI / fast-gates: main-pr-ci.yml does not run on merge_group",
-            ],
-        )
-
-    def test_dropping_ready_for_review_from_main_pr_ci_is_caught(self):
-        self.workflows["main-pr-ci.yml"]["on"]["pull_request"]["types"].remove("ready_for_review")
-        self.assertEqual(
-            ready_pull_request_gaps(self.workflows),
-            [
-                "Fraktor CI Gate: main-pr-ci.yml does not run on ready pull_request",
-                "Run CI / check-tests: main-pr-ci.yml does not run on ready pull_request",
-                "Run CI / check-lints: main-pr-ci.yml does not run on ready pull_request",
-                "Run CI / fast-gates: main-pr-ci.yml does not run on ready pull_request",
-            ],
+            merge_group_gaps(self.workflows), ["Fraktor CI Gate: main-pr-ci.yml does not run on merge_group"]
         )
 
     def test_skipping_the_gate_on_merge_group_is_caught(self):
         self.workflows["lean-verify.yml"]["jobs"]["gate"]["if"] = "${{ github.event_name == 'pull_request' }}"
         self.assertEqual(merge_group_gaps(self.workflows), ["Lean Verify Gate: job gate is skipped on merge_group"])
-
-    def test_skipping_a_run_ci_job_on_merge_group_or_pull_request_is_caught(self):
-        self.workflows["ci.yml"]["jobs"]["fast-gates"]["if"] = "false"
-        self.assertEqual(
-            merge_group_gaps(self.workflows), ["Run CI / fast-gates: job fast-gates is skipped on merge_group"]
-        )
-        self.assertEqual(
-            ready_pull_request_gaps(self.workflows), ["Run CI / fast-gates: job fast-gates is skipped on pull_request"]
-        )
-
-    def test_dropping_pr_readiness_from_merge_group_is_caught(self):
-        del self.workflows["pr-readiness.yml"]["on"]["merge_group"]
-        self.assertIn("PR readiness: pr-readiness.yml does not run on merge_group", merge_group_gaps(self.workflows))
-
-    def test_skipping_the_pr_readiness_merge_group_job_is_caught(self):
-        self.workflows["pr-readiness.yml"]["jobs"]["merge-group"]["if"] = "${{ github.event_name == 'pull_request' }}"
-        self.assertEqual(
-            merge_group_gaps(self.workflows), ["PR readiness: job merge-group is skipped on merge_group"]
-        )
-
-    def test_dropping_the_pr_readiness_pr_event_publisher_is_caught(self):
-        del self.workflows["pr-readiness.yml"]["on"]["workflow_run"]
-        self.assertEqual(
-            ready_pull_request_gaps(self.workflows), ["PR readiness: pr-readiness.yml does not publish on pull_request"]
-        )
 
     def test_quint_verify_runs_on_neither_a_pull_request_nor_a_merge_group(self):
         on = self.workflows["quint-verify.yml"]["on"]

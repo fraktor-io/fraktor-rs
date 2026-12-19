@@ -8,6 +8,7 @@ mod decision;
 mod delivery;
 mod evidence;
 mod journal;
+mod merge_group;
 mod pr_readiness;
 mod reconcile;
 mod retry;
@@ -23,6 +24,7 @@ pub use decision::{decide, refused_status, request_failure, retains, retryable_s
 pub use delivery::{may_send, must_repair, observed, posted, Delivery};
 pub use evidence::Evidence;
 pub use journal::Journal;
+pub use merge_group::{decide as merge_group_decide, MergeGroupOutcome};
 pub use pr_readiness::{
   admits, aggregate, changes, compensate, confirmed, incomplete_review, next_status, quota_allows, relevant, slot_ms,
   valid_oid, Digest, Groups, Heads, Threads, Written, GRAPH_BATCH, LIST_ATTEMPTS, SLOT_MS, WRITE_LIMIT,

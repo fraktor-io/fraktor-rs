@@ -126,7 +126,7 @@ Draft を解除した PR は、必須チェックがすべて通り、すべて�
 - **無効（現在の既定）:** 必須チェックは `ready_for_review` を含む `pull_request` で実行され、`PR readiness` は 5 分ごとの reconcile が PR の head に発行する。チェックが通ると auto-merge またはマージボタンで直接入る。
 - **有効:** 各 `merge_group` エントリで同じ必須チェックをキューのツリー（`main` とキューの PR 群）に対して実行する。`Main PR CI` が `Fraktor CI Gate` と 3 つの `Run CI` チェックを、`Lean Verify` が `Lean Verify Gate` を、`pr-readiness.yml` の `merge_group` ジョブが `PR readiness` を `merge_group.head_sha` に発行する。`Main PR CI` は `merge_group` で `quint-parts` と `quint` をスキップする（#959）。PR では MBT の部を実行し、`main` の毎時の実行が Quint の全 suite を実行する。Docs CI、Bug PR MBT、Requirements trace、PR readiness tests、Merge Group Sweep も `merge_group` で動く。
 
-Draft の自動解除と Merge Line はどちらのモードでも同じコードで動く。ブランチ保護は PR ブランチを最新の `main` に合わせることを求めていないため、Merge Line が `main` より遅れた PR に auto-merge を設定するのは、マージキューが有効なとき（マージグループが `main` の上で試験する）だけである。マージキューが無効なときは、その PR が `main` を含むまで待つ。競合の解消、`main` の変更が原因の検査失敗の修正、またはマージキュー無効時に `main` より遅れた PR を対象にするために、`main` を PR ブランチへ取り込む。
+ブランチ保護は PR ブランチを最新の `main` に合わせることを求めていない。競合を解消するときか、`main` の変更が原因で検査が失敗したときだけ、`main` を取り込む。
 
 1. `git fetch origin main` の後に `git merge-tree --write-tree origin/main HEAD` で競合の有無を確認する。
 2. 取り込みが必要なら `origin/main` をマージし、競合があれば解消する。`docs/design/issue-206-file-origin.tsv` が競合した場合は `main` 側を採る。

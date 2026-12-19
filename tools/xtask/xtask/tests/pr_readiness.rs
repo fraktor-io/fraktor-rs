@@ -1761,6 +1761,7 @@ fn scheduled_sweep_tracks_retargeting_into_and_out_of_main() {
 
 mod support {
   mod delivery;
+  mod merge_group;
   mod publication;
   mod reconcile;
   mod retry;

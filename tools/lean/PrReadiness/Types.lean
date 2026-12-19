@@ -115,6 +115,15 @@ inductive delivery.Delivery where
 | Overtakable : delivery.Delivery
 | Blocked : delivery.Delivery
 
+/-- [pr_readiness_domain::merge_group::MergeGroupOutcome]
+    Source: 'pr-readiness-domain/src/merge_group.rs', lines 6:0-13:1
+    Visibility: public -/
+@[discriminant isize]
+inductive merge_group.MergeGroupOutcome where
+| Refuse : merge_group.MergeGroupOutcome
+| PublishError : merge_group.MergeGroupOutcome
+| Publish : merge_group.MergeGroupOutcome
+
 /-- [pr_readiness_domain::reconcile::Scan]
     Source: 'pr-readiness-domain/src/reconcile.rs', lines 4:0-8:1
     Visibility: public -/
