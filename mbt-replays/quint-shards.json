@@ -17,5 +17,17 @@
     "quint-shards-publishes-without-every"
   ],
   "test": "quint_shards_replay",
-  "fixture": "tools/quint-shards-domain/tests/quint_shards_traces.json"
+  "fixture": "tools/quint-shards-domain/tests/quint_shards_traces.json",
+  "fidelity": {
+    "operations": [
+      "agrees",
+      "empty_shards"
+    ],
+    "comparators": [
+      "replay",
+      "check_detect",
+      "check_shard",
+      "check_finish"
+    ]
+  }
 }

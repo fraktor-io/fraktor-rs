@@ -10,6 +10,7 @@ from __future__ import annotations
 import argparse
 import json
 import re
+import subprocess
 import sys
 import tomllib
 from collections import Counter
@@ -38,6 +39,7 @@ VALID_LAYERS = frozenset({"runtime", "io-adaptor", "domain"})
 VALID_ROLES = frozenset({"positive", "negative"})
 VALID_MODES = frozenset({"fixture", "quint-connect"})
 REQUIRED_STR_FIELDS = ("spec", "source", "target", "test", "job", "step")
+FIDELITY_VIOLATION_RE = re.compile(r"^\[([A-Z0-9_]+)\] ([^:\s]+): (.*)$")
 
 
 def discover_crates(root: Path) -> set[str]:
@@ -236,6 +238,38 @@ def check_replays(
                 )
 
 
+def check_replay_fidelity(root: Path, replays: dict[str, ReplayEntry], io_adaptor_only: bool) -> list[Violation]:
+    """Run the Rust xtask fidelity contract for registrations that declare one (#1641)."""
+    if not any(isinstance(entry.data.get("fidelity"), dict) for entry in replays.values()):
+        return []
+    manifest = ROOT / "tools/xtask/Cargo.toml"
+    command = [
+        "cargo",
+        "run",
+        "--quiet",
+        "--locked",
+        "--manifest-path",
+        str(manifest),
+        "-p",
+        "xtask",
+        "--",
+        "mbt-fidelity",
+        str(root),
+    ]
+    if io_adaptor_only:
+        command.append("--io-adaptor")
+    completed = subprocess.run(command, capture_output=True, text=True, check=False)
+    violations: list[Violation] = []
+    for line in completed.stderr.splitlines():
+        match = FIDELITY_VIOLATION_RE.match(line)
+        if match:
+            violations.append(Violation(match.group(1), match.group(2), match.group(3)))
+    if completed.returncode != 0 and not violations:
+        detail = completed.stderr.strip() or completed.stdout.strip() or f"xtask exited {completed.returncode}"
+        violations.append(Violation("REPLAY_FIDELITY_FAILED", "tools/xtask", detail))
+    return violations
+
+
 def check_specs_have_positive_replays(
     replays: dict[str, ReplayEntry], violations: list[Violation], *, io_adaptor_only: bool = False
 ) -> None:
@@ -328,6 +362,7 @@ def check_repository(root: Path, io_adaptor_only: bool = False) -> list[Violatio
     check_mbt_source_quality(root, replays, violations)
     check_negative_replays(root, replays, violations)
     check_io_adaptor_coverage(root, replays, violations, require_unique_names=io_adaptor_only)
+    violations.extend(check_replay_fidelity(root, replays, io_adaptor_only))
     trace_violations = check_trace_rules(root, replays)
     if io_adaptor_only:
         in_scope = {entry.path for entry in replays.values()} | replay_specs

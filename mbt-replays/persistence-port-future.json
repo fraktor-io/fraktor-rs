@@ -14,5 +14,13 @@
   "target": "persistence_port_future_mbt_test",
   "job": "check",
   "step": "cargo test",
-  "test": "synchronous_driver_replays_all_runs"
+  "test": "synchronous_driver_replays_all_runs",
+  "fidelity": {
+    "operations": [
+      "drive"
+    ],
+    "comparators": [
+      "replay"
+    ]
+  }
 }
