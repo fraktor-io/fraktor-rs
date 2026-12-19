@@ -6,5 +6,5 @@
 mod dispatcher_selection;
 mod mailbox_selection;
 
-pub use dispatcher_selection::observe_dispatcher_selection;
+pub use dispatcher_selection::{observe_dispatcher_selection, observe_dispatcher_with_mailbox};
 pub use mailbox_selection::{mailbox_selection_parent, mailbox_selection_setup};

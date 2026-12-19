@@ -4,7 +4,7 @@ English | [日本語](enforcement.ja.md)
 
 For exact commands and the rules enforced by each gate, see the [Rule-to-Enforcement Mapping](../../AGENTS.md#rule-to-enforcement-mapping).
 
-- Locally, run only light checks: fmt, clippy, the tests you touched, `quint test` and Apalache for changed `.qnt` files, and Lean extraction regeneration when Rust under a Lean target changes. Heavy checks, including the full `check_pr.sh` and the Lean proof check, run in PR CI. Open the PR as a Draft and run `gh pr ready` once CI is green, without pushing again (#632).
+- Locally, run only light checks: fmt, clippy, the tests you touched, `quint test` and Apalache for changed `.qnt` files, and Lean extraction regeneration when Rust under a Lean target changes. Heavy checks, including the full `check_pr.sh` and the Lean proof check, run in PR CI. Open the PR as a Draft. Promotion to Ready is done by the landing automation or the maintainer; do not run `gh pr ready` yourself (#632).
 
 - Run workspace-wide verification with `--all`.
 - By default, `check_pr.sh` verifies changed crates and their dependents, diff-scoped fast gates, and affected Quint and Lean targets.

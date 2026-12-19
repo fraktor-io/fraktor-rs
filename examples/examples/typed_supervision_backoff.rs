@@ -21,54 +21,22 @@
 //! `cluster-typed/src/test/scala/docs/org/apache/pekko/cluster/typed/SingletonCompileOnlySpec.scala`
 //! (`#backoff`).
 //!
+//! The actor and its backoff supervision live in `fraktor_examples::typed_supervision_backoff`, so
+//! this example and its tests run the same code.
+//!
 //! Run with `cargo run -p fraktor-examples --example typed_supervision_backoff`.
 
 use std::{
   io::{self, Write},
-  time::{Duration, Instant},
+  time::Duration,
 };
 
 use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::{
-  actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors, Signal, SupervisorStrategy},
+use fraktor_examples::{
+  run_example,
+  typed_supervision_backoff::{backoff_health_responder, Command, RestartEvent},
 };
-use fraktor_examples::run_example;
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
-
-enum Command {
-  CheckHealth(ActorRef<&'static str>),
-  Fail,
-}
-
-#[derive(Debug)]
-enum RestartEvent {
-  Started(Instant),
-  PreRestart(Instant),
-}
-
-fn health_responder(events: ActorRef<RestartEvent>) -> Behavior<Command> {
-  Behaviors::setup(move |_| {
-    events.tell(RestartEvent::Started(Instant::now()));
-    let events = events.clone();
-    Behaviors::try_receive_with_signal(
-      |_, command| match command {
-        | Command::CheckHealth(reply_to) => {
-          reply_to.tell("ready");
-          Ok(Behaviors::same())
-        },
-        | Command::Fail => Err(io::Error::other("service unavailable").into()),
-      },
-      move |_, signal| match signal {
-        | Signal::PreRestart => {
-          events.tell(RestartEvent::PreRestart(Instant::now()));
-          Ok(Behaviors::same())
-        },
-        | _ => Ok(Behaviors::unhandled()),
-      },
-    )
-  })
-}
 
 fn expect_restart_after(events: &TestProbe<RestartEvent>, delay: Duration) {
   let RestartEvent::PreRestart(failed_at) = events.receive_message() else {
@@ -88,10 +56,9 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   let settings = kit.test_kit_settings();
   let minimum = settings.dilated(Duration::from_millis(200));
   let maximum = settings.dilated(Duration::from_secs(1));
-  let strategy = SupervisorStrategy::restart_with_backoff(minimum, maximum, 0.0)
-    .with_reset_backoff_after(settings.dilated(Duration::from_secs(30)));
+  let reset_after = settings.dilated(Duration::from_secs(30));
   let responder = kit.spawn_named(
-    Behaviors::supervise(health_responder(events.actor_ref().clone())).on_failure::<io::Error>(strategy),
+    backoff_health_responder(events.actor_ref().clone(), minimum, maximum, reset_after),
     "health-responder",
   );
   assert!(matches!(events.receive_message(), RestartEvent::Started(_)));

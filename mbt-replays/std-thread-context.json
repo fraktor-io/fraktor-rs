@@ -9,9 +9,9 @@
     "std-thread-context-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/host.rs",
+    "crates/fraktor-actor-adaptor-std/src/std_execution_host.rs",
     "crates/fraktor-actor-adaptor-std/src/id/random_id_generator.rs",
-    "crates/fraktor-actor-adaptor-std/src/sync.rs"
+    "crates/fraktor-actor-adaptor-std/src/std_lock_factory.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_thread_context_mbt_test",

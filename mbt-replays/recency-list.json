@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-actor/specs/recency_list.qnt",
+  "source": "crates/fraktor-actor-kernel/tests/recency_list_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/collections/recency_list/recency_list_value.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": ["recency-list-mutants"],
+  "package": "fraktor-actor-kernel",
+  "target": "recency_list_mbt_test",
+  "test": "recency_list_replays_the_quint_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-kernel/tests/recency_list_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

@@ -1,0 +1,3 @@
+{
+"rangeTest":[{"action":"init","query":"init","start":0,"end":0,"limit":0,"firstOffset":0,"secondOffset":0,"emitted":0,"result":"idle"},{"action":"page(\"id\", 2, 2, 2)","query":"id","start":2,"end":2,"limit":2,"firstOffset":2,"secondOffset":0,"emitted":1,"result":"ok"},{"action":"page(\"id\", 1, 3, 0)","query":"id","start":1,"end":3,"limit":0,"firstOffset":1,"secondOffset":0,"emitted":1,"result":"ok"}]
+}

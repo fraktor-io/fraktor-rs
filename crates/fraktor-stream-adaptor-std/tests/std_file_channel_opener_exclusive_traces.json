@@ -1,0 +1,3 @@
+{
+"exclusiveTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"requireExisting","contents":"missing","outcome":"NotFound"},{"action":"createNew","contents":"abcd","outcome":"written"},{"action":"createNew","contents":"abcd","outcome":"written"},{"action":"conflictingFlags","contents":"abcd","outcome":"InvalidArgument"}]
+}

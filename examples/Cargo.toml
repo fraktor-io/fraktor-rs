@@ -11,6 +11,10 @@ name = "integration"
 path = "tests/integration.rs"
 
 [[test]]
+name = "no_std_minimal_test"
+path = "tests/no_std_minimal_test.rs"
+
+[[test]]
 name = "typed_aggregator_test"
 path = "tests/typed_aggregator_test.rs"
 
@@ -52,7 +56,7 @@ workspace = true
 [features]
 default = ["std"]
 # Without `std` only the library builds (the thumbv7em check); the examples and tests need `std`.
-std = ["dep:fraktor-actor-typed"]
+std = ["dep:fraktor-actor-typed", "fraktor-actor-kernel/blocking-api"]
 tokio = ["std", "fraktor-actor/tokio", "dep:tokio"]
 
 [dependencies]

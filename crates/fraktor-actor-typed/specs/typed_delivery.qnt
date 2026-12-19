@@ -1,54 +1,156 @@
 // spec-kind: impl
-// Pekko v2.0.0 ReliableDeliverySpec and ConsumerControllerSpec.
-// Fill a four-message window before confirming. Only one delivery can be outstanding.
+// Pekko v2.0.0 ReliableDeliverySpec, ConsumerControllerSpec, ProducerControllerImpl and ConsumerControllerImpl.
+// A four-message window. Only one delivery can be outstanding.
+// A replacement consumer resumes at the first unconfirmed sequence, or at the next
+// sequence when every message was confirmed. The producer keeps the highest requested
+// sequence and the highest confirmation from any consumer (ProducerControllerImpl L463-522),
+// and the consumer accepts the next expected sequence even past its own window
+// (ConsumerControllerImpl L296-330).
 module typed_delivery {
   var sent: int
   var confirmed: int
+  // Highest confirmation the producer received from any consumer.
+  var advertised: int
+  // Highest sequence the producer was requested to send by any consumer.
   var limit: int
+  // Sequence the current consumer requested up to.
+  var window: int
   var requested: int
   var acknowledged: int
   var delivered: int
+  // Highest sequence the current consumer accepted.
+  var received: int
+  var first: int
+  // The consumer has not received the first message of its session yet.
+  var fresh: bool
+  // The Request the replaced consumer sends when it confirms its held delivery; 0 when none.
+  var staleSeq: int
+  var staleThrough: int
+
+  pure def max(a: int, b: int): int = if (a > b) a else b
 
   action init = all {
-    sent' = 0, confirmed' = 0, limit' = 1,
-    requested' = 1, acknowledged' = 0, delivered' = 0,
+    sent' = 0, confirmed' = 0, advertised' = 0, limit' = 1, window' = 0,
+    requested' = 1, acknowledged' = 0, delivered' = 0, received' = 0, first' = 1,
+    fresh' = true, staleSeq' = 0, staleThrough' = 0,
   }
 
   action send = all {
     requested > 0,
     val seq = sent + 1
-    val end = if (seq == 1) 4 else limit
+    val opens = fresh and seq == first
+    val accepted = opens or not(fresh)
+    val w = if (opens) first + 3 else window
+    val end = max(limit, w)
     all {
-      sent' = seq, confirmed' = confirmed, limit' = end,
+      sent' = seq, confirmed' = confirmed, advertised' = advertised, limit' = end, window' = w,
       requested' = if (seq < end) seq + 1 else 0,
-      acknowledged' = acknowledged,
-      delivered' = if (seq == 1) 1 else delivered,
+      acknowledged' = if (seq < end) advertised else acknowledged,
+      delivered' = if (delivered == 0 and accepted) seq else delivered,
+      received' = if (accepted) seq else received,
+      first' = first, fresh' = (fresh and not(opens)), staleSeq' = staleSeq, staleThrough' = staleThrough,
     },
   }
 
   action confirm = all {
-    requested == 0, delivered > confirmed,
-    val n = confirmed + 1
-    val extend = limit - n == 2
+    delivered > 0,
+    val n = delivered
+    val extend = window - n == 2
+    val w = if (extend) window + 2 else window
+    val end = max(limit, w)
+    val adv = if (n == first or extend) max(advertised, n) else advertised
+    val renewed = requested == 0 and sent < end
     all {
-      sent' = sent, confirmed' = n, limit' = if (extend) limit + 2 else limit,
-      requested' = if (extend) sent + 1 else 0,
-      acknowledged' = if (extend) n else acknowledged,
-      delivered' = delivered + 1,
+      sent' = sent, confirmed' = n, advertised' = adv, limit' = end, window' = w,
+      requested' = if (renewed) sent + 1 else requested,
+      acknowledged' = if (renewed) adv else acknowledged,
+      delivered' = if (n < received) n + 1 else 0, received' = received,
+      first' = first, fresh' = fresh, staleSeq' = staleSeq, staleThrough' = staleThrough,
     },
   }
 
-  action step = any { send, confirm }
+  action restart = all {
+    sent > 0,
+    val resend = sent > advertised
+    val w = if (resend) advertised + 4 else window
+    val end = max(limit, w)
+    val renewed = requested == 0 and sent < end
+    val held = delivered > 0
+    all {
+      sent' = sent, confirmed' = advertised, advertised' = advertised, limit' = end, window' = w,
+      requested' = if (renewed) sent + 1 else requested,
+      acknowledged' = if (renewed) advertised else acknowledged,
+      delivered' = if (resend) advertised + 1 else 0, received' = sent,
+      first' = if (resend) advertised + 1 else sent + 1,
+      fresh' = not(resend),
+      staleSeq' = if (held and (delivered == first or window - delivered == 2)) delivered else 0,
+      staleThrough' = if (held and delivered == first) window
+        else if (held and window - delivered == 2) window + 2 else 0,
+    },
+  }
+
+  action replaced = all {
+    staleSeq > 0,
+    val adv = max(advertised, staleSeq)
+    val end = max(limit, staleThrough)
+    val renewed = requested == 0 and sent < end
+    all {
+      sent' = sent, confirmed' = confirmed, advertised' = adv, limit' = end, window' = window,
+      requested' = if (renewed) sent + 1 else requested,
+      acknowledged' = if (renewed) adv else acknowledged,
+      delivered' = delivered, received' = received, first' = first, fresh' = fresh, staleSeq' = 0, staleThrough' = 0,
+    },
+  }
+
+  action step = any { send, confirm, restart, replaced }
+
+  // A late Request from a replaced consumer may raise the producer's demand past the
+  // current consumer's window (Pekko keeps the highest requestedSeqNr), so the bound
+  // is on the highest confirmation the producer received, not on the current
+  // consumer's window. `advertised` may also exceed the current consumer's confirmation.
+  // The consumer still accepts every sequence in order (`received == sent`).
   val invariant = and {
-    confirmed <= delivered, delivered <= sent, delivered <= confirmed + 1,
-    delivered == 0 iff sent == 0,
-    sent <= limit, limit <= confirmed + 4,
+    received == sent, confirmed <= sent, delivered <= sent,
+    delivered == 0 or delivered == confirmed + 1,
+    delivered == 0 iff confirmed == sent,
+    sent <= limit, window <= limit, limit <= advertised + 4,
     requested == (if (sent < limit) sent + 1 else 0),
-    acknowledged <= confirmed,
+    acknowledged <= advertised,
+    first <= confirmed + 1,
+    fresh implies sent == confirmed,
   }
 
   run windowTest = init.then(send).then(send).then(send).then(send)
     .expect(requested == 0 and delivered == 1)
     .then(confirm).expect(requested == 0 and delivered == 2)
     .then(confirm).expect(requested == 5 and acknowledged == 2 and delivered == 3)
+
+  run restartTest = init.then(send).then(send).then(send).then(send)
+    .expect(sent == 4 and requested == 0 and delivered == 1)
+    .then(confirm).expect(confirmed == 1 and advertised == 1 and acknowledged == 0 and delivered == 2)
+    .then(confirm).expect(limit == 6 and requested == 5 and acknowledged == 2 and advertised == 2 and delivered == 3)
+    .then(send).then(send).expect(sent == 6 and requested == 0 and delivered == 3)
+    .then(confirm).expect(confirmed == 3 and advertised == 2 and delivered == 4)
+    .then(restart).expect(first == 3 and confirmed == 2 and limit == 6 and delivered == 3 and requested == 0 and staleThrough == 8)
+    .then(replaced).expect(advertised == 4 and limit == 8 and requested == 7 and acknowledged == 4)
+    .then(send).expect(sent == 7 and window == 6 and delivered == 3)
+    .then(confirm).then(confirm).then(confirm).then(confirm)
+    .expect(confirmed == 6 and delivered == 7)
+    .then(confirm).expect(confirmed == 7 and delivered == 0)
+
+  // The counterexample from review: the replaced consumer's late Request(2, 6) grants
+  // sequence 6 past the current consumer's window (5), and 6 is still delivered.
+  run lateRequestTest = init.then(send).then(send).then(send).then(send)
+    .then(confirm).expect(advertised == 1 and delivered == 2)
+    .then(restart).expect(first == 2 and window == 5 and limit == 5 and requested == 5 and staleSeq == 2 and staleThrough == 6)
+    .then(replaced).expect(advertised == 2 and limit == 6 and requested == 5)
+    .then(send).then(send).expect(sent == 6 and window == 5 and requested == 0 and delivered == 2)
+    .then(confirm).then(confirm).expect(confirmed == 3 and window == 7 and requested == 7 and delivered == 4)
+    .then(confirm).then(confirm).then(confirm).expect(confirmed == 6 and delivered == 0)
+
+  run idleRestartTest = init.then(send).expect(requested == 2 and delivered == 1)
+    .then(confirm).expect(confirmed == 1 and advertised == 1 and delivered == 0 and requested == 2)
+    .then(restart).expect(first == 2 and fresh and delivered == 0 and requested == 2 and staleSeq == 0)
+    .then(send).expect(delivered == 2 and limit == 5 and requested == 3 and acknowledged == 1 and not(fresh))
+    .then(confirm).expect(advertised == 2 and delivered == 0)
 }

@@ -1,0 +1,3 @@
+{
+"nestedWinsTest":[{"action":"init","outer":"empty","nested":false,"result":"empty","startup":"empty"},{"action":"wrongNested","outer":"empty","nested":false,"result":"rejected","startup":"rejected"},{"action":"keepNested","outer":"unhandled","nested":true,"result":"kept","startup":"rejected"},{"action":"keep","outer":"same","nested":true,"result":"rejected","startup":"rejected"},{"action":"wrongTake","outer":"same","nested":true,"result":"empty","startup":"empty"},{"action":"take","outer":"empty","nested":false,"result":"same","startup":"empty"},{"action":"take","outer":"empty","nested":false,"result":"empty","startup":"empty"},{"action":"keep","outer":"same","nested":false,"result":"kept","startup":"rejected"}]
+}

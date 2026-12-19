@@ -21,7 +21,8 @@ mod actor_thread_guard;
 mod adapt_piped;
 mod adapt_registered;
 mod any_inbox_ref;
-mod behavior_test_kit_value;
+#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
+mod behavior_test_kit;
 mod captured_log_event;
 pub mod effect;
 mod effect_queue;
@@ -38,7 +39,7 @@ pub mod stubbed;
 mod test_inbox;
 
 pub use actor_system_stub::ActorSystemStub;
-pub use behavior_test_kit_value::BehaviorTestKit;
+pub use behavior_test_kit::BehaviorTestKit;
 pub use captured_log_event::CapturedLogEvent;
 pub use reply_inbox::ReplyInbox;
 pub use test_inbox::TestInbox;

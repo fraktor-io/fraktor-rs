@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/restart_pending_child.qnt",
+  "main": "restart_pending_child",
+  "invariant": "invariant",
+  "max_steps": 6,
+  "timeout_sec": 60,
+  "full_max_steps": 8,
+  "full_timeout_sec": 120
+}

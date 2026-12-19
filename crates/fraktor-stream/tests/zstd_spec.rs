@@ -33,9 +33,10 @@ use std::{
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
+use fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor;
 use fraktor_stream_kernel::kernel::{
   compression::{
-    zstd::{ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
+    zstd::{ZstdCompressionSettings, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
     Compressor,
   },
   error::StreamError,

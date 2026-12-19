@@ -18,8 +18,8 @@
 //! (`Codecs.scala:797-857`, `FlushOnShutdown.scala:30-101`).
 
 mod duplicate_flush_stage;
+mod flush_item;
 pub mod flush_on_shutdown;
-mod item;
 
 pub use duplicate_flush_stage::DuplicateFlushStage;
-pub use item::FlushItem;
+pub use flush_item::FlushItem;

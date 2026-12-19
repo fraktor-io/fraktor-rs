@@ -16,6 +16,9 @@
 
 //! Waiting for the [`ActorRef`] resolved by [`ActorSelection::resolve_one`].
 
+use core::future::Future;
+use core::pin::Pin;
+use core::task::{Context, Poll};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_path::ActorPath;
@@ -26,6 +29,7 @@ use crate::kernel::actor::actor_selection::ResolveOneError;
 use crate::kernel::actor::scheduler::ScheduleError;
 use crate::kernel::actor::ActorIdentity;
 use crate::kernel::actor::Identify;
+use crate::kernel::message::Message;
 use crate::kernel::pattern::{AskError, AskFuture};
 use crate::kernel::timing::timeout::Timeout;
 
@@ -36,6 +40,11 @@ use crate::kernel::timing::timeout::Timeout;
 /// through `ask_with_timeout`, resolves `ActorIdentity(_, Some(ref))` to
 /// `Ok(ref)`, and maps a negative identity, unexpected reply, or timeout to
 /// [`ActorNotFound`].
+///
+/// It can be read from the thread that waits for it or `.await`ed from a
+/// task, which the identification wakes once it settles, as for the
+/// [`AskFuture`] it is built on. Awaiting drives no actor system, and
+/// dropping the future does not cancel the identification.
 #[derive(Debug)]
 pub struct ResolveOneFuture {
   ask: AskFuture,
@@ -56,7 +65,13 @@ impl ResolveOneFuture {
   /// not be asked because the system's scheduler has shut down, which Pekko's
   /// `resolveOne` throws instead of completing with `ActorNotFound` (#1799).
   pub fn try_await_result(&self, max: Duration) -> Result<ActorRef, ResolveOneError> {
-    match self.ask.try_await_result(max) {
+    self.resolved(self.ask.try_await_result(max))
+  }
+
+  /// Maps the identification's outcome to the resolved [`ActorRef`], as the
+  /// `onComplete` of `ActorSelection.resolveOne` does.
+  fn resolved(&self, outcome: Result<Message, AskError>) -> Result<ActorRef, ResolveOneError> {
+    match outcome {
       | Ok(reply) => reply
         .downcast_ref::<ActorIdentity>()
         .and_then(|identity| identity.actor_ref().cloned())
@@ -66,6 +81,15 @@ impl ResolveOneFuture {
       ),
       | Err(_) => Err(ResolveOneError::NotFound(ActorNotFound::new(self.path.clone()))),
     }
+  }
+}
+
+impl Future for ResolveOneFuture {
+  type Output = Result<ActorRef, ResolveOneError>;
+
+  fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
+    let this = self.get_mut();
+    Pin::new(&mut this.ask).poll(cx).map(|outcome| this.resolved(outcome))
   }
 }
 

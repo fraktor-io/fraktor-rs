@@ -29,17 +29,17 @@
 
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
-mod boundary;
-mod dispatch;
-mod scheduler;
-mod task_spawner;
 #[cfg(test)]
 mod tests;
-mod time;
+mod tokio_channel;
+mod tokio_clock;
+mod tokio_signal;
+mod tokio_spawner;
+mod tokio_tick_driver;
 mod wait;
 
-pub use boundary::TokioChannel;
-pub use dispatch::TokioSignal;
-pub use scheduler::TokioTickDriver;
-pub use task_spawner::TokioSpawner;
-pub use time::TokioClock;
+pub use tokio_channel::TokioChannel;
+pub use tokio_clock::TokioClock;
+pub use tokio_signal::TokioSignal;
+pub use tokio_spawner::TokioSpawner;
+pub use tokio_tick_driver::TokioTickDriver;

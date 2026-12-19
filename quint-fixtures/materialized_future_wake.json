@@ -1,0 +1,44 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/materialized_future_wake.qnt",
+  "out": "crates/fraktor-stream-kernel/tests/materialized_future_wake_traces.json",
+  "fields": ["outcome", "wakesA", "wakesB", "seenA", "seenB", "polled"],
+  "projection": {"bigint": "integer"},
+  "runs": ["twoClonesFinishTest", "cloneFailTest", "pollAfterFinishTest"],
+  "mutants": [
+    {
+      "name": "wake_last_only",
+      "runs": ["twoClonesFinishTest"],
+      "edits": [
+        {"before": "registeredA' = false,\n    registeredB' = false,", "after": "registeredA' = (registeredA and registeredB),\n    registeredB' = false,"},
+        {"before": "wakesA' = wakesA + (if (registeredA) 1 else 0),", "after": "wakesA' = wakesA + (if (registeredA and not(registeredB)) 1 else 0),"},
+        {"before": "seenA' = if (registeredA) result else seenA,", "after": "seenA' = if (registeredA and not(registeredB)) result else seenA,"}
+      ],
+      "violates": ["noLostWake", "finish"]
+    },
+    {
+      "name": "late_waker_lost",
+      "runs": ["pollAfterFinishTest"],
+      "edits": [
+        {"before": "(task == \"A\" and outcome == \"pending\")", "after": "task == \"A\""},
+        {"before": "polled' = outcome,", "after": "polled' = if (task == \"A\") \"pending\" else outcome,"}
+      ],
+      "violates": ["readyAfterCompletion", "pollA"]
+    },
+    {
+      "name": "wake_before_store",
+      "runs": ["twoClonesFinishTest"],
+      "edits": [
+        {"before": "seenA' = if (registeredA) result else seenA,", "after": "seenA' = if (registeredA) outcome else seenA,"}
+      ],
+      "violates": ["wokenWithOutcome", "failure"]
+    },
+    {
+      "name": "duplicate_wake",
+      "runs": ["twoClonesFinishTest"],
+      "edits": [
+        {"before": "wakesA' = wakesA + (if (registeredA) 1 else 0),", "after": "wakesA' = wakesA + (if (registeredA) 2 else 0),"}
+      ],
+      "violates": ["wokenOnce", "failure"]
+    }
+  ]
+}

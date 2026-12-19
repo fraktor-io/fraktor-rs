@@ -58,9 +58,11 @@ This target is the `SynCheck` library in the `tools/lean` Lake project (`"src_di
 
 ```sh
 cd tools/lean
-ln -s <path to unpacked Aeneas release> .aeneas
-mkdir -p .lake && ln -s <path to packages containing prebuilt Mathlib> .lake/packages
+ln -sfn <path to unpacked Aeneas release> .aeneas
+mkdir -p .lake && ln -sfn <path to packages containing prebuilt Mathlib> .lake/packages
 ```
+
+Recreating the link without `-n` while `.aeneas` is already a symlink creates a symlink inside the target directory and can overwrite the extracted Aeneas executables; the same applies to `.lake/packages`. In a shared location, keep the target read-only, and also use a location that is not writable.
 
 Run Lean through `tools/lean/scripts/build.sh` (#1697, #632). This script acquires one machine-wide lock on macOS (`$HOME/.cache/lean/lean.lock`) and waits if another Lean run holds it. At most one Lean process runs at a time per Mac, with `LEAN_NUM_THREADS` defaulting to 4. Locally, run only Charon and Aeneas extraction regeneration. Draft PR CI runs proof verification (`lake build` and axiom checks). Run `mutants.py` only when you want to verify the negative controls.
 

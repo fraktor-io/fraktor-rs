@@ -17,10 +17,10 @@
 //! The throttle operator (`Throttle.scala`), its mode, and the error of an enforcing throttle
 //! (`ThrottleMode.scala`).
 
-mod mode;
 mod rate_exceeded_error;
-mod stage;
+mod throttle_mode;
+mod throttle_stage;
 
-pub use mode::ThrottleMode;
 pub use rate_exceeded_error::RateExceededError;
-pub use stage::ThrottleStage;
+pub use throttle_mode::ThrottleMode;
+pub use throttle_stage::ThrottleStage;

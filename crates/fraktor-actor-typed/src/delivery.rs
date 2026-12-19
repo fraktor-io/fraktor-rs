@@ -16,8 +16,9 @@
 
 //! Local point-to-point delivery with producer demand and explicit confirmation.
 //!
-//! Both controllers must remain alive for the session. Recovery after loss or
-//! restart and durable queues are outside this protocol.
+//! A registered consumer that stops can be replaced; the producer resends the
+//! messages the consumer has not confirmed yet. Recovery after transport loss
+//! and durable queues are outside this protocol.
 
 mod confirmed;
 mod consumer;

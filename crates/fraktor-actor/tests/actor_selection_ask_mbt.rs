@@ -16,13 +16,28 @@
 
 // Replays the named runs of `specs/actor_selection_ask.qnt` on a real
 // selection ask and `resolve_one` (the quint job). The negative control
-// (#1160) replays the run of each of three mutants of the spec, without the
+// (#1160) replays the run of each of four mutants of the spec, without the
 // runs' expectations: the second ask reuses the first one's sender, a clock
-// replacement expires the timed ask, and a zero caller wait resolves the
-// selection before its `Identify` is delivered. The replay must stop at the
-// command the mutant changes, on the field it changes.
+// replacement expires the timed ask, a zero caller wait resolves the
+// selection before its `Identify` is delivered, and the `Identify` of a
+// missing path waits for a drive of the system (#1748). The replay must stop
+// at the command the mutant changes, on the field it changes.
+//
+// The `resolve_one` runs and the mutants are replayed twice: once reading the
+// resolution through its blocking wait, and once through `.await` (#1742),
+// where a task polls the `ResolveOneFuture` with a counting waker and reads
+// the resolution only from that poll. A zero caller wait is a poll that finds
+// the identification pending, and the task must be woken exactly once when
+// the identification is delivered. A missing path is read as soon as
+// `resolve_one` returns, without any drive of the system, in both modes.
 
-use core::{result, time::Duration};
+use core::{
+  future::Future,
+  pin::Pin,
+  result,
+  task::{Context, Poll, Waker},
+  time::Duration,
+};
 use std::{
   cell::RefCell,
   env, fs,
@@ -30,13 +45,17 @@ use std::{
   path::{Path, PathBuf},
   process,
   rc::Rc,
-  sync::Arc,
+  sync::{
+    atomic::{AtomicUsize, Ordering},
+    Arc,
+  },
+  task::Wake,
 };
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::actor::actor_path::ActorPath;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture;
+use fraktor_actor_kernel::kernel::actor::actor_selection::{ResolveOneError, ResolveOneFuture};
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::pattern::{AskError, AskFuture};
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
@@ -80,6 +99,35 @@ struct Observation {
   untimed: AskResult,
   distinct_senders: bool,
   resolution: ResolveResult,
+}
+
+/// How the replay reads the resolution of `resolve_one`.
+#[derive(Clone, Copy, Debug)]
+enum Read {
+  /// Through `try_await_result`, on the replaying thread.
+  Wait,
+  /// Through `Future::poll`, as a task that `.await`s the resolution.
+  Await,
+}
+
+/// The waker of the task that awaits the resolution, which counts its wakes.
+#[derive(Default)]
+struct CountingWake(AtomicUsize);
+
+impl CountingWake {
+  fn wakes(&self) -> usize {
+    self.0.load(Ordering::SeqCst)
+  }
+}
+
+impl Wake for CountingWake {
+  fn wake(self: Arc<Self>) {
+    self.wake_by_ref();
+  }
+
+  fn wake_by_ref(self: &Arc<Self>) {
+    self.0.fetch_add(1, Ordering::SeqCst);
+  }
 }
 
 struct PendingAsk {
@@ -128,10 +176,12 @@ struct SelectionAskDriver {
   identify: Option<ResolveOneFuture>,
   resolve_path: Option<ActorPath>,
   resolution: ResolveResult,
+  read: Read,
+  wake: Arc<CountingWake>,
 }
 
 impl SelectionAskDriver {
-  fn new() -> Self {
+  fn new(read: Read) -> Self {
     let mut system = ActorSystem::new("SelectionAskModel", Arc::new(ChannelBoundary::new()));
     let probe = TestProbe::new(&mut system);
     let target = system.actor_of_named(echo_actor_props(), "identify-target").expect("spawn identify target");
@@ -144,6 +194,8 @@ impl SelectionAskDriver {
       identify: None,
       resolve_path: None,
       resolution: ResolveResult::NoResolve,
+      read,
+      wake: Arc::new(CountingWake::default()),
     }
   }
 
@@ -165,48 +217,97 @@ impl SelectionAskDriver {
     PendingAsk { future, sender, observed: AskResult::AwaitingReply }
   }
 
-  fn start_resolve(&mut self, timeout: Timeout) {
+  fn start_resolve(&mut self, timeout: Timeout) -> Result {
     let path = self.target.path();
-    let future = self.system.actor_selection(&path).resolve_one(timeout);
-    assert!(!future.is_completed(), "Identify must start queued");
-    self.identify = Some(future);
-    self.resolve_path = Some(path);
-    self.resolution = ResolveResult::IdentifyQueued;
+    self.start_identify(path, timeout)
   }
 
-  fn start_resolve_missing(&mut self, timeout: Timeout) {
+  fn start_resolve_missing(&mut self, timeout: Timeout) -> Result {
     let path = self.target.path().parent().with_child("missing-target");
+    self.start_identify(path, timeout)
+  }
+
+  fn start_identify(&mut self, path: ActorPath, timeout: Timeout) -> Result {
     let future = self.system.actor_selection(&path).resolve_one(timeout);
-    assert!(!future.is_completed(), "Identify for missing target must start queued");
     self.identify = Some(future);
     self.resolve_path = Some(path);
-    self.resolution = ResolveResult::IdentifyQueued;
+    self.resolution = match self.read {
+      | Read::Wait => {
+        let future = self.identify.as_ref().expect("resolve started");
+        if future.is_completed() {
+          let resolved = future.try_await_result(Duration::ZERO);
+          self.resolution_of(resolved)
+        } else {
+          ResolveResult::IdentifyQueued
+        }
+      },
+      | Read::Await => self.poll_identify("Resolve")?.unwrap_or(ResolveResult::IdentifyQueued),
+    };
+    Ok(())
   }
 
-  fn poll_resolve(&mut self) {
-    let future = self.identify.as_ref().expect("resolve started");
+  /// Polls the resolution as the task that awaits it, and returns what a
+  /// ready poll resolved to.
+  fn poll_identify(&mut self, command: &str) -> Result<Option<ResolveResult>> {
+    let wakes = self.wake.wakes();
+    let waker = Waker::from(Arc::clone(&self.wake));
+    let future = self.identify.as_mut().expect("resolve started");
+    match Pin::new(future).poll(&mut Context::from_waker(&waker)) {
+      | Poll::Pending if wakes == 0 => Ok(None),
+      | Poll::Pending => {
+        Err(io::Error::other(format!("{command}: the pending resolution woke its task {wakes} times")).into())
+      },
+      | Poll::Ready(resolved) => Ok(Some(self.resolution_of(resolved))),
+    }
+  }
+
+  fn resolution_of(&self, resolved: result::Result<ActorRef, ResolveOneError>) -> ResolveResult {
     let expected_path = self.resolve_path.as_ref().expect("resolve path recorded");
-    let error = future.try_await_result(Duration::ZERO).expect_err("zero caller wait must return ActorNotFound");
-    assert_eq!(error.not_found().expect("an ActorNotFound").path(), expected_path);
-    assert!(!future.is_completed(), "zero caller wait must leave Identify pending");
-    self.resolution = ResolveResult::WaitLimitWithIdentifyQueued;
+    match resolved {
+      | Ok(actor) if actor == self.target => ResolveResult::IdentifiedTarget,
+      | Err(ResolveOneError::NotFound(not_found)) if not_found.path() == expected_path => ResolveResult::ActorNotFound,
+      | other => panic!("unexpected resolution {other:?} of {expected_path}"),
+    }
   }
 
-  fn deliver_identify(&mut self) {
-    self.system.run_until_idle();
-    let future = self.identify.as_ref().expect("resolve started");
-    assert_eq!(future.try_await_result(Duration::ZERO), Ok(self.target.clone()));
-    self.resolution = ResolveResult::IdentifiedTarget;
+  fn poll_resolve(&mut self) -> Result {
+    self.resolution = match self.read {
+      | Read::Wait => {
+        let future = self.identify.as_ref().expect("resolve started");
+        let expected_path = self.resolve_path.as_ref().expect("resolve path recorded");
+        let error = future.try_await_result(Duration::ZERO).expect_err("zero caller wait must return ActorNotFound");
+        assert_eq!(error.not_found().expect("an ActorNotFound").path(), expected_path);
+        assert!(!future.is_completed(), "zero caller wait must leave Identify pending");
+        ResolveResult::WaitLimitWithIdentifyQueued
+      },
+      | Read::Await => self.poll_identify("PollResolve")?.unwrap_or(ResolveResult::WaitLimitWithIdentifyQueued),
+    };
+    Ok(())
   }
 
-  fn deliver_missing_identify(&mut self) {
+  fn deliver_identify(&mut self, command: &str) -> Result {
     self.system.run_until_idle();
-    let future = self.identify.as_ref().expect("resolve started");
-    let expected_path = self.resolve_path.as_ref().expect("resolve path recorded");
-    assert!(future.is_completed(), "missing target Identify must complete after run_until_idle");
-    let error = future.try_await_result(Duration::ZERO).expect_err("missing target must fail with ActorNotFound");
-    assert_eq!(error.not_found().expect("an ActorNotFound").path(), expected_path);
-    self.resolution = ResolveResult::ActorNotFound;
+    self.resolution = match self.read {
+      | Read::Wait => {
+        let future = self.identify.as_ref().expect("resolve started");
+        assert!(future.is_completed(), "{command} must complete the identification after run_until_idle");
+        let resolved = future.try_await_result(Duration::ZERO);
+        self.resolution_of(resolved)
+      },
+      | Read::Await => {
+        let wakes = self.wake.wakes();
+        if wakes != 1 {
+          return Err(
+            io::Error::other(format!(
+              "{command}: the delivered Identify woke the awaiting task {wakes} times, not once"
+            ))
+            .into(),
+          );
+        }
+        self.poll_identify(command)?.unwrap_or(self.resolution)
+      },
+    };
+    Ok(())
   }
 }
 
@@ -244,11 +345,10 @@ impl Driver for SelectionAskDriver {
       },
       | "PollTimed" => self.timed.as_mut().expect("timed ask started").poll()?,
       | "ExpireTimed" => self.timed.as_mut().expect("timed ask started").expire()?,
-      | "Resolve" => self.start_resolve(trace_timeout(step)?),
-      | "ResolveMissing" => self.start_resolve_missing(trace_timeout(step)?),
-      | "PollResolve" => self.poll_resolve(),
-      | "DeliverIdentify" => self.deliver_identify(),
-      | "DeliverMissingIdentify" => self.deliver_missing_identify(),
+      | "Resolve" => self.start_resolve(trace_timeout(step)?)?,
+      | "ResolveMissing" => self.start_resolve_missing(trace_timeout(step)?)?,
+      | "PollResolve" => self.poll_resolve()?,
+      | "DeliverIdentify" => self.deliver_identify("DeliverIdentify")?,
       | other => return Err(io::Error::other(format!("unknown trace command {other}")).into()),
     }
     Ok(())
@@ -276,7 +376,7 @@ impl State<SelectionAskDriver> for Observation {
 )]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn replies_across_clock_replacement() -> impl Driver {
-  SelectionAskDriver::new()
+  SelectionAskDriver::new(Read::Wait)
 }
 
 #[quint_test(
@@ -287,7 +387,18 @@ fn replies_across_clock_replacement() -> impl Driver {
 )]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn identify_after_zero_wait() -> impl Driver {
-  SelectionAskDriver::new()
+  SelectionAskDriver::new(Read::Wait)
+}
+
+#[quint_test(
+  spec = "specs/actor_selection_ask.qnt",
+  test = "identifyAfterZeroWaitTest",
+  seed = "0x569",
+  max_samples = 1
+)]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn identify_after_a_pending_poll_wakes_the_awaiting_task() -> impl Driver {
+  SelectionAskDriver::new(Read::Await)
 }
 
 #[quint_test(
@@ -298,7 +409,7 @@ fn identify_after_zero_wait() -> impl Driver {
 )]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn timed_ask_deadline_expired() -> impl Driver {
-  SelectionAskDriver::new()
+  SelectionAskDriver::new(Read::Wait)
 }
 
 #[quint_test(
@@ -309,7 +420,18 @@ fn timed_ask_deadline_expired() -> impl Driver {
 )]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn resolve_missing_actor_not_found() -> impl Driver {
-  SelectionAskDriver::new()
+  SelectionAskDriver::new(Read::Wait)
+}
+
+#[quint_test(
+  spec = "specs/actor_selection_ask.qnt",
+  test = "resolveMissingActorNotFoundTest",
+  seed = "0x569",
+  max_samples = 1
+)]
+#[ignore = "requires the repository's pinned quint on PATH"]
+fn resolve_missing_awaited_actor_not_found() -> impl Driver {
+  SelectionAskDriver::new(Read::Await)
 }
 
 /// The first command after which a trace differs from its model.
@@ -497,7 +619,7 @@ struct Mutant {
 
 const SPEC: &str = "specs/actor_selection_ask.qnt";
 
-const MUTANTS: [Mutant; 3] = [
+const MUTANTS: [Mutant; 4] = [
   // Both asks report the same sender.
   Mutant {
     name: "shared-sender",
@@ -535,6 +657,17 @@ const MUTANTS: [Mutant; 3] = [
     ],
     run: "identifyAfterZeroWaitTest",
     at: "PollResolve",
+    differs: |model, rust| model.resolution != rust.resolution,
+  },
+  // The Identify of a missing path waits for a drive of the system (#1748).
+  Mutant {
+    name: "missing-identify-queued",
+    edits: &[(
+      "command' = ResolveMissing({ seconds: AskTimeout }),\n    observed' = { ...observed, resolution: ActorNotFound },",
+      "command' = ResolveMissing({ seconds: AskTimeout }),\n    observed' = { ...observed, resolution: IdentifyQueued },",
+    )],
+    run: "resolveMissingActorNotFoundTest",
+    at: "ResolveMissing",
     differs: |model, rust| model.resolution != rust.resolution,
   },
 ];
@@ -576,9 +709,10 @@ fn reserve_temp_dir_in(base: &Path, prefix: &str) -> PathBuf {
   }
 }
 
-/// Replays the run of `mutant` and returns the deterministic negative-control
-/// verdict across all replayed traces.
-fn replay_mutant(mutant: &Mutant) -> result::Result<(), String> {
+/// Replays the run of `mutant`, reading the resolution as `read` does, and
+/// returns the deterministic negative-control verdict across all replayed
+/// traces.
+fn replay_mutant(mutant: &Mutant, read: Read) -> result::Result<(), String> {
   let mut source = fs::read_to_string(SPEC).expect("read the spec");
   for (from, to) in mutant.edits {
     assert_eq!(source.matches(from).count(), 1, "the {} mutation names one place in the spec", mutant.name);
@@ -588,7 +722,7 @@ fn replay_mutant(mutant: &Mutant) -> result::Result<(), String> {
   let spec = dir.path().join("actor_selection_ask.qnt");
   fs::write(&spec, without_expects(&source)).expect("write the mutant");
   let config = runner::Config {
-    test_name: format!("{} {}", mutant.run, mutant.name),
+    test_name: format!("{} {} ({read:?})", mutant.run, mutant.name),
     gen_config: runner::TestConfig {
       spec: spec.to_str().expect("a UTF-8 temporary path").to_string(),
       main: None,
@@ -598,9 +732,10 @@ fn replay_mutant(mutant: &Mutant) -> result::Result<(), String> {
     },
   };
   let watch = Rc::new(RefCell::new(Watch::default()));
-  let result = runner::run_test(WatchedDriver { driver: SelectionAskDriver::new(), watch: Rc::clone(&watch) }, config);
+  let result =
+    runner::run_test(WatchedDriver { driver: SelectionAskDriver::new(read), watch: Rc::clone(&watch) }, config);
   let verdict = watch.borrow().verdict(mutant, Some(1), result);
-  verdict
+  verdict.map_err(|failure| format!("{failure} ({read:?})"))
 }
 
 #[test]
@@ -666,6 +801,10 @@ fn temp_dir_allocates_fresh_name_without_touching_existing_dir() {
 #[test]
 #[ignore = "requires the repository's pinned quint on PATH"]
 fn the_selection_rejects_each_mutant_at_the_command_it_changes() {
-  let failures: Vec<String> = MUTANTS.iter().filter_map(|mutant| replay_mutant(mutant).err()).collect();
+  let failures: Vec<String> = [Read::Wait, Read::Await]
+    .into_iter()
+    .flat_map(|read| MUTANTS.iter().map(move |mutant| (mutant, read)))
+    .filter_map(|(mutant, read)| replay_mutant(mutant, read).err())
+    .collect();
   assert!(failures.is_empty(), "the selection does not reject these mutants as named:\n{}", failures.join("\n"));
 }

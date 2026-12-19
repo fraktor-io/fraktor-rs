@@ -257,6 +257,7 @@ fn rust_rejects_traces_whose_cancel_overrides_the_outcome() {
     WatchHandleDriver::default(),
     |model, rust| model.outcome != rust.outcome,
     |step| matches!(step.action_taken.as_str(), "init" | "step"),
+    Some(SAMPLES),
     |observed| run_mbt("watch_handle_cancel_overrides", mutant.spec(), SEED, SAMPLES, STEPS, observed),
   );
 }

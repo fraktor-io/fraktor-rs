@@ -1,0 +1,52 @@
+{
+  "spec": "crates/fraktor-actor/specs/restart_pending_child.qnt",
+  "out": "crates/fraktor-actor/tests/restart_pending_child_traces.json",
+  "fields": ["w"],
+  "projection": {
+    "bigint": "integer",
+    "keys": ["phase", "childAlive", "instances", "postRestarts", "toFailed", "toReplacement", "deadProbes"]
+  },
+  "runs": ["replacementStartsOnceAfterTheHeldChildTest", "stopWhileTheRestartIsPendingStartsNoReplacementTest"],
+  "mutants": [
+    {
+      "name": "early_replacement",
+      "runs": ["replacementStartsOnceAfterTheHeldChildTest"],
+      "edits": [
+        {"before": "w' = { ...w, phase: \"pendingRestart\" },", "after": "w' = { ...w, phase: \"pendingRestart\", instances: 2, postRestarts: 1 },"}
+      ],
+      "violates": ["replacementAfterChild", "failParent"]
+    },
+    {
+      "name": "double_replacement",
+      "runs": ["replacementStartsOnceAfterTheHeldChildTest"],
+      "edits": [
+        {"before": "instances: w.instances + 1, postRestarts: w.postRestarts + 1,", "after": "instances: w.instances + 2, postRestarts: w.postRestarts + 2,"}
+      ],
+      "violates": ["replacementOnce", "releaseChild"]
+    },
+    {
+      "name": "stop_restarts",
+      "runs": ["stopWhileTheRestartIsPendingStartsNoReplacementTest"],
+      "edits": [
+        {"before": "phase: \"stopped\", childAlive: false,", "after": "phase: \"running\", childAlive: false, instances: 2, postRestarts: 1,"}
+      ],
+      "violates": ["noReplacementAfterStop", "releaseChild"]
+    },
+    {
+      "name": "duplicate_probe",
+      "runs": ["replacementStartsOnceAfterTheHeldChildTest"],
+      "edits": [
+        {"before": "toReplacement: w.toReplacement + w.queued,", "after": "toReplacement: w.toReplacement + 2 * w.queued,"}
+      ],
+      "violates": ["probesAccounted", "releaseChild"]
+    },
+    {
+      "name": "probe_to_failed_instance",
+      "runs": ["replacementStartsOnceAfterTheHeldChildTest"],
+      "edits": [
+        {"before": "else { ...w, sent: w.sent + 1, queued: w.queued + 1 },", "after": "else { ...w, sent: w.sent + 1, toFailed: w.toFailed + 1 },"}
+      ],
+      "violates": ["nothingReachesTheFailedInstance", "sendProbe"]
+    }
+  ]
+}

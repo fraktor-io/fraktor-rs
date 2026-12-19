@@ -29,6 +29,7 @@
 //! Origin:
 //! Apache Pekko v2.0.0
 //! `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimerExampleSpec.scala`
+//! (`#manual-scheduling-simple`).
 //!
 //! Run:
 //! `cargo test -p fraktor-examples --test typed_manual_time_test`
