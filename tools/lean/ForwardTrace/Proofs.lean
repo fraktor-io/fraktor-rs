@@ -47,8 +47,8 @@ theorem anchor_excludes_delimiters :
       anchor_byte 58#u8 = ok false ∧ anchor_byte 64#u8 = ok false := by
   exact ⟨rfl, rfl, rfl, rfl, rfl⟩
 
-/-- The same delimiters never begin or continue a suite or case name, so a suite reference splits
-at its one `.scala::` and carries no directory or line number. `ident_continue` calls `ident_start`,
+/-- The same delimiters are not `ident_continue` bytes, so none of them can follow the first byte of
+a suite or case name. `ident_continue` calls `ident_start`,
 which calls `suite_start`, and `rfl` cannot evaluate through the bind of the irreducible `Result`, so
 each bind is stepped with `bind_tc_ok`. -/
 theorem name_excludes_delimiters :

@@ -50,6 +50,7 @@ fn malformed_references_name_the_broken_part() {
     ("hocon.md#substitutions@v1.4.9", RefVerdict::UnknownForm),
     ("", RefVerdict::UnknownForm),
     ("HOCON.md#substitutions", RefVerdict::Unpinned),
+    ("HOCON.md#Bad", RefVerdict::Unpinned),
     ("HOCON.md#substitutions@v1.4.8", RefVerdict::Unpinned),
     ("HOCON.md#a@v1.4.90", RefVerdict::Unpinned),
     ("HOCON.md#substitutions@", RefVerdict::Unpinned),
@@ -61,6 +62,7 @@ fn malformed_references_name_the_broken_part() {
     ("config/src/test/scala/com/typesafe/config/impl/ConfigTest.scala::test01Getting@v1.4.9", RefVerdict::BadSuite),
     ("configTest.scala::test01Getting@v1.4.9", RefVerdict::BadSuite),
     (".scala::test01Getting@v1.4.9", RefVerdict::BadSuite),
+    ("1Bad.scala::9bad@v1.4.9", RefVerdict::BadSuite),
     ("ConfigTest.scala::@v1.4.9", RefVerdict::BadCase),
     ("ConfigTest.scala::01Getting@v1.4.9", RefVerdict::BadCase),
     ("ConfigTest.scala::test01Getting:12@v1.4.9", RefVerdict::BadCase),
@@ -70,23 +72,27 @@ fn malformed_references_name_the_broken_part() {
   }
 }
 
-const FORMS: [RefForm; 7] = [
-  RefForm::Unknown,
-  RefForm::Hocon { anchor: false },
-  RefForm::Hocon { anchor: true },
-  RefForm::Suite { suite: false, case_name: false },
-  RefForm::Suite { suite: false, case_name: true },
-  RefForm::Suite { suite: true, case_name: false },
-  RefForm::Suite { suite: true, case_name: true },
-];
-
 #[test]
-fn a_reference_is_well_formed_only_when_pinned_with_every_part_well_formed() {
-  for form in FORMS {
-    for pinned in [false, true] {
-      let parts = matches!(form, RefForm::Hocon { anchor: true } | RefForm::Suite { suite: true, case_name: true });
-      assert_eq!(check_ref(form, pinned) == RefVerdict::WellFormed, pinned && parts, "{form:?} pinned={pinned}");
-    }
+fn a_reference_names_the_tag_before_the_suite_and_the_suite_before_the_case() {
+  use RefForm::{Hocon, Suite, Unknown};
+  use RefVerdict::*;
+  for (form, pinned, verdict) in [
+    (Unknown, false, UnknownForm),
+    (Unknown, true, UnknownForm),
+    (Hocon { anchor: false }, false, Unpinned),
+    (Hocon { anchor: false }, true, BadAnchor),
+    (Hocon { anchor: true }, false, Unpinned),
+    (Hocon { anchor: true }, true, WellFormed),
+    (Suite { suite: false, case_name: false }, false, Unpinned),
+    (Suite { suite: false, case_name: false }, true, BadSuite),
+    (Suite { suite: false, case_name: true }, false, Unpinned),
+    (Suite { suite: false, case_name: true }, true, BadSuite),
+    (Suite { suite: true, case_name: false }, false, Unpinned),
+    (Suite { suite: true, case_name: false }, true, BadCase),
+    (Suite { suite: true, case_name: true }, false, Unpinned),
+    (Suite { suite: true, case_name: true }, true, WellFormed),
+  ] {
+    assert_eq!(check_ref(form, pinned), verdict, "{form:?} pinned={pinned}");
   }
 }
 
