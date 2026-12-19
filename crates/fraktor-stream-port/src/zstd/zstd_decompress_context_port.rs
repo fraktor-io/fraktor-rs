@@ -16,7 +16,7 @@
 
 //! A zstd decompression context (`ZstdDecompressCtx`).
 
-use super::ZstdDecompressProgress;
+use super::progress::ZstdDecompressProgress;
 use crate::PortIoError;
 
 /// One zstd decompression context.

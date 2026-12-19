@@ -17,12 +17,12 @@
 //! TLS engine port driven by the TLS stage (`TLSActor.scala`): the engine, the result and status
 //! of its `wrap` and `unwrap` calls, and the handshake status it reports.
 
-mod handshake_status;
-mod port;
-mod result;
-mod status;
+mod tls_engine_port;
+mod tls_engine_result;
+mod tls_engine_status;
+mod tls_handshake_status;
 
-pub use handshake_status::TlsHandshakeStatus;
-pub use port::TlsEnginePort;
-pub use result::TlsEngineResult;
-pub use status::TlsEngineStatus;
+pub use tls_engine_port::TlsEnginePort;
+pub use tls_engine_result::TlsEngineResult;
+pub use tls_engine_status::TlsEngineStatus;
+pub use tls_handshake_status::TlsHandshakeStatus;
