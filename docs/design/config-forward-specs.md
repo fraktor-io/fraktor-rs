@@ -221,7 +221,7 @@ Each target has `tools/lean/targets/<Name>.json` with exact `rust_paths`, `start
 | `ConfigEnv` | `mangle_requires_prefix`, `mangle_triple_to_underscore`, `mangle_double_to_dash`, `mangle_single_to_dot`, `mangle_len_le_input`, `mangle_deterministic`, `probe_stops_at_first_gap`, `probe_count_eq_gap_index` |
 | `ConfigInclude` | `accepted_never_above_root`, `parent_escape_rejected_default`, `absolute_rejected_default`, `opt_in_accepts_valid`, `include_depth_le_max`, `include_bytes_le_max`, `include_enter_leave_id` |
 
-`tools/xtask` targets in the tooling sub-issues add `CrateBoundary` (`outbound_family_closed`, `inbound_kernel_free`, `facade_optional_only`, `external_crates_rejected`) and `ForwardTrace` (`status_closed_set`, `upstream_ref_well_formed`, `scenario_links_total`).
+`tools/xtask` targets in the tooling sub-issues add `CrateBoundary` (`outbound_family_closed`, `inbound_kernel_free`, `facade_optional_only`, `external_crates_rejected`) and `ForwardTrace` (`status_closed_set`, `upstream_ref_well_formed`, `scenario_links_total`). These two targets differ from the rule above. Their `start_from` lists only the decisions over facts and, for `ForwardTrace`, the byte classes, and `aeneas_flags` is `["-split-files"]`, because no extracted function loops. The functions that read text into those facts stay outside the extraction and are covered by tests with negative controls.
 
 ## 6. Fuzz oracles
 

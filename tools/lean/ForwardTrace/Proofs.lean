@@ -2,10 +2,12 @@
 import ForwardTrace.Funs
 
 /-!
-The trace rules of `specs/forward/` (#1001), over the facts that
-`tools/xtask/forward-trace-domain` reads from the text. Reading a status word, splitting a
-reference into its parts, and scanning each part byte by byte are covered by the Rust tests in
-`tools/xtask/tests/forward_trace_domain.rs`. The byte classes those scans use are proven here.
+The trace rules of `specs/forward/` (#1001). Target `ForwardTrace` extracts only the decisions
+over facts (`check_status`, `check_ref`, `check_links`) and the byte classes of the reference parts.
+The functions that read text into those facts (`parse_status`, `upstream_ref`, and the part scans
+behind it) are not extracted. The Rust tests in `tools/xtask/tests/forward_trace_domain.rs` cover
+them, with negative controls. For the byte classes, this file shows only that the five delimiters
+`#`, `.`, `/`, `:`, and `@` belong to none of them.
 -/
 
 open Aeneas Aeneas.Std Result

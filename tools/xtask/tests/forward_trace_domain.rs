@@ -35,6 +35,7 @@ fn both_reference_forms_are_accepted_when_pinned() {
     "ConfigSubstitutionTest.scala::substSelfReferenceAlongPath@v1.4.9",
     "ConfigTest.scala::test01Getting@v1.4.9",
     "TestUtils.scala::validJson@v1.4.9",
+    "A.scala::_@v1.4.9",
   ] {
     assert_eq!(upstream_ref(text.as_bytes()), RefVerdict::WellFormed, "{text}");
   }
@@ -50,6 +51,7 @@ fn malformed_references_name_the_broken_part() {
     ("", RefVerdict::UnknownForm),
     ("HOCON.md#substitutions", RefVerdict::Unpinned),
     ("HOCON.md#substitutions@v1.4.8", RefVerdict::Unpinned),
+    ("HOCON.md#a@v1.4.90", RefVerdict::Unpinned),
     ("HOCON.md#substitutions@", RefVerdict::Unpinned),
     ("ConfigTest.scala::test01Getting@main", RefVerdict::Unpinned),
     ("HOCON.md#@v1.4.9", RefVerdict::BadAnchor),
