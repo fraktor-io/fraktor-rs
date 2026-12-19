@@ -16,26 +16,29 @@
 
 //! Replay snapshot calls through the kernel driver and the public plugin registry.
 
+mod support {
+  mod port_route;
+
+  pub(super) use port_route::{routes, Route, Signal};
+}
+
 use std::{
   collections::BTreeMap,
   future::Future,
   pin::{pin, Pin},
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Arc,
-  },
-  task::{Context, Poll, Wake, Waker},
+  sync::{atomic::Ordering, Arc},
+  task::{Context, Poll, Waker},
 };
 
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::{
-  durable_state::DurableStateStorePort,
   read_journal::ReadJournalPort,
-  registry::{ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry, PortFuture,
 };
 use serde::{Deserialize, Serialize};
+use support::{routes, Route, Signal};
 
 const ID: &str = "orders";
 const BOUNDED: SnapshotSelection =
@@ -160,7 +163,7 @@ impl PersistencePluginRegistry for Store {
   fn journal(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
     None
   }
-  fn durable_state_store(&self, _: &PersistencePluginId) -> Option<&dyn DurableStateStorePort> {
+  fn durable_state_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
     None
   }
   fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ReadJournalPort> {
@@ -221,46 +224,7 @@ fn describe(result: Loaded) -> String {
   }
 }
 
-#[derive(Default)]
-struct Signal(AtomicUsize);
-
-impl Wake for Signal {
-  fn wake(self: Arc<Self>) {
-    self.0.fetch_add(1, Ordering::Relaxed);
-  }
-}
-
-#[derive(Clone, Copy, Debug)]
-struct Route {
-  registry: bool,
-  awaiting: bool,
-  deferred: bool,
-}
-
 impl Route {
-  fn run<F: PortFuture>(self, op: F) -> F::Output {
-    let signal = Arc::new(Signal::default());
-    let waker = Waker::from(signal.clone());
-    let mut waits = 0;
-    let wait = || {
-      assert_eq!(signal.0.swap(0, Ordering::Relaxed), 1, "pending.wakes");
-      waits += 1;
-      Ok::<(), ()>(())
-    };
-    let result = if self.awaiting {
-      let consumer = async {
-        let output = op.await;
-        assert_eq!(signal.0.load(Ordering::Relaxed), 0, "ready.wakes");
-        output
-      };
-      drive(consumer, &waker, wait)
-    } else {
-      drive(op, &waker, wait)
-    };
-    assert_eq!(waits, usize::from(self.deferred), "operation.waits");
-    result.unwrap()
-  }
-
   fn load(self, store: &mut Store, id: &str, request: &str) -> String {
     store.fault = request == "fault";
     let selection = match request {
@@ -392,14 +356,6 @@ fn replay(json: &str, route: Route) -> Result<(), String> {
     replay_run(&name, &steps, route)?;
   }
   Ok(())
-}
-
-fn routes() -> impl Iterator<Item = Route> {
-  [false, true].into_iter().flat_map(|registry| {
-    [false, true]
-      .into_iter()
-      .flat_map(move |awaiting| [false, true].map(|deferred| Route { registry, awaiting, deferred }))
-  })
 }
 
 #[test]

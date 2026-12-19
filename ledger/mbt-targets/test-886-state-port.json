@@ -1,0 +1,18 @@
+{
+  "issue": 886,
+  "behavior": "Durable state dispatch preserves a revision conflict and the previously committed state.",
+  "spec": "crates/fraktor-persistence-port/specs/persistence_state_port.qnt",
+  "module": "persistence_state_port",
+  "run": "staleTest",
+  "replay": "persistence-state-port",
+  "evidence": {
+    "operation": "Store a red record at revision one, attempt a blue replacement at the same revision and read the state.",
+    "observation": "The write reports expected revision two and actual revision one. Both typed and registry reads still return the red record at revision one.",
+    "pending": {
+      "reach": "The local staleTest trace covers both writes and the read. A CI job for state_replays_all_runs is pending.",
+      "quint": "BugAdvanceConflict advances the stored revision on the rejected upsert. CI verification is pending.",
+      "rust": "The negative replay checks the revision at step two of staleTest. A CI job for state_rejects_broken_traces is pending.",
+      "before_fix": "The previous callback API could not lend an exclusive mutation future to the driver."
+    }
+  }
+}
