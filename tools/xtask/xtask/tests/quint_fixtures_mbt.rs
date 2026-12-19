@@ -157,8 +157,8 @@ fn replay(replacement: i64) -> Result<(), (usize, String, String)> {
     if op == "corrupt" {
       assert!(
         stderr.contains("one_traces.json differs from sample.qnt")
-          && stderr.contains("two_traces.json differs from sample.qnt"),
-        "{stderr}"
+          && !stderr.contains("two_traces.json"),
+        "step {index} {op} owners {}: {stderr}", state["owners"]
       );
     }
     if op == "inspect" {
