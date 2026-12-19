@@ -6,8 +6,11 @@ use std::{
 
 use syn::{
   AttrStyle, Attribute, Expr, Item, ItemUse, Lit, Meta, MetaList, UseTree,
+  ext::IdentExt,
   visit::{self, Visit},
 };
+
+use test_only_module_domain::test_only;
 
 use crate::{
   ast, check_context::CheckContext, layout::Layout, paths, position::Position, remediation::Remediation, rule::Rule,
@@ -156,90 +159,171 @@ fn attr_enables_lint(attr: &Attribute) -> bool {
   }
 }
 
-/// Whether the module in this file, or one of its ancestors, is declared under
-/// `#[cfg(test)]`.
+/// Whether every declaration that loads this file is under `#[cfg(test)]`,
+/// on the declaration itself or on a file that declares it, transitively.
 ///
 /// rustc did not compile such a file into the old lint's view unless tests were
 /// built, and a `cfg(test)` inline module was exempt. The exemption is carried
-/// across the file boundary here.
+/// across the file boundary here. A file nothing declares, or one that some
+/// declaration also loads into the build without tests, is checked (#1780).
 fn declared_only_for_tests(path: &Path, workspace: &Workspace) -> bool {
-  let mut current = path.to_path_buf();
-  while let Some((declaring_file, under_cfg_test)) = declaration_of(&current, workspace) {
-    if under_cfg_test {
-      return true;
-    }
-    current = declaring_file;
+  only_for_tests(path, workspace, &mut Vec::new())
+}
+
+/// `visiting` holds the files on the current chain. A declaration cycle is
+/// not a test-only chain.
+fn only_for_tests(path: &Path, workspace: &Workspace, visiting: &mut Vec<PathBuf>) -> bool {
+  if visiting.iter().any(|file| file == path) {
+    return false;
   }
-  false
-}
-
-/// The file that declares the module in `path`, and whether that declaration
-/// is under `cfg(test)`. `None` for a crate root or a file nothing declares.
-fn declaration_of(path: &Path, workspace: &Workspace) -> Option<(PathBuf, bool)> {
-  if let Some(hook) = sibling_test_hook(path, workspace) {
-    return Some(hook);
-  }
-  declaration_in_parent(path, workspace).or_else(|| declaration_in_test_file(path, workspace))
-}
-
-/// The declaration of the module in `path` in its parent module file.
-fn declaration_in_parent(path: &Path, workspace: &Workspace) -> Option<(PathBuf, bool)> {
-  let (name, children_dir) = module_of(path)?;
-  let parent = parent_module_file(&children_dir, workspace)?;
-  let declaration = parent.ast()?.items.iter().find_map(|item| match item {
-    | Item::Mod(module) if module.content.is_none() && module.ident == name => Some(module),
-    | _ => None,
-  })?;
-  Some((parent.path().to_path_buf(), declaration.attrs.iter().any(attr_is_cfg_test)))
-}
-
-/// The declaration `mod <name>;` of the module in `path` in a sibling
-/// `<module>_test.rs` that `<module>.rs` loads with `#[path]`.
-///
-/// A file loaded with `#[path]` reads the modules it declares from its own
-/// directory, as a `mod.rs` does. A unit test file declares its model-based
-/// tests and helpers this way, and they are built only when it is.
-fn declaration_in_test_file(path: &Path, workspace: &Workspace) -> Option<(PathBuf, bool)> {
-  let name = path.file_stem()?.to_str()?;
-  let mut siblings: Vec<PathBuf> = fs::read_dir(path.parent()?)
-    .ok()?
-    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-    .filter(|sibling| {
-      sibling != path
-        && sibling.file_name().and_then(|file| file.to_str()).is_some_and(|file| file.ends_with("_test.rs"))
+  visiting.push(path.to_path_buf());
+  let gated: Vec<bool> = declarations_of(path, workspace)
+    .iter()
+    .map(|(declaring_file, under_cfg_test)| {
+      *under_cfg_test
+        || file_is_cfg_test(declaring_file, workspace)
+        || only_for_tests(declaring_file, workspace, visiting)
     })
     .collect();
-  siblings.sort();
-  siblings.into_iter().find_map(|sibling| {
-    sibling_test_hook(&sibling, workspace)?;
-    let source = workspace.source(&sibling)?;
-    let under_cfg_test = source.ast()?.items.iter().find_map(|item| match item {
-      | Item::Mod(module)
-        if module.content.is_none() && module.ident == name && path_attribute(&module.attrs).is_none() =>
-      {
-        Some(module.attrs.iter().any(attr_is_cfg_test))
-      },
-      | _ => None,
-    })?;
-    Some((sibling, under_cfg_test))
-  })
+  visiting.pop();
+  test_only(&gated)
 }
 
-/// The declaration `#[path = "<module>_test.rs"] mod tests;` in the sibling
+/// Whether the file has `#![cfg(test)]`, which removes it and every module it
+/// declares from a build without tests.
+fn file_is_cfg_test(path: &Path, workspace: &Workspace) -> bool {
+  workspace.source(path).is_some_and(|source| source.ast().is_some_and(|ast| ast.attrs.iter().any(attr_is_cfg_test)))
+}
+
+/// Every declaration that loads the module in `path`: the declaring file, and
+/// whether that declaration is under `cfg(test)`. Empty for a crate root or a
+/// file nothing declares.
+///
+/// Declarations are resolved forward from the module files of each ancestor
+/// directory, at their top level and through inline modules
+/// (`mod stage { mod x; }`) and `#[path]` attributes (#1780), plus the sibling
+/// test hook. A declaration is under `cfg(test)` when the `mod x;` item or any
+/// inline module around it is. An inline module's `#![cfg(test)]` is in its
+/// `attrs`.
+fn declarations_of(path: &Path, workspace: &Workspace) -> Vec<(PathBuf, bool)> {
+  let mut declarations = sibling_test_hooks(path, workspace);
+  for children in path.ancestors().skip(1) {
+    for (file, scope) in module_files_with_children_in(children, workspace) {
+      let Some(ast) = file.ast().filter(|_| file.path() != path) else {
+        continue;
+      };
+      let mut found = Vec::new();
+      scope.collect(&ast.items, path, false, &mut found);
+      declarations.extend(found.into_iter().map(|under_cfg_test| (file.path().to_path_buf(), under_cfg_test)));
+    }
+    if children.file_name().is_some_and(|name| name == "src") {
+      break;
+    }
+  }
+  declarations
+}
+
+/// The module files whose `mod x;` items read `x` from `children`: the
+/// non-mod-rs `<children>.rs`, `<children>/mod.rs`, the crate root when
+/// `children` is `src`, and the `*_test.rs` files loaded by a sibling test hook.
+fn module_files_with_children_in(children: &Path, workspace: &Workspace) -> Vec<(Rc<SourceFile>, ModuleScope)> {
+  let own = |file: PathBuf| (file, ModuleScope { dir: children.to_path_buf(), children: children.to_path_buf() });
+  let mut files = Vec::new();
+  if let Some(parent) = children.parent() {
+    files.push((
+      children.with_extension("rs"),
+      ModuleScope { dir: parent.to_path_buf(), children: children.to_path_buf() },
+    ));
+  }
+  files.push(own(children.join("mod.rs")));
+  if children.file_name().is_some_and(|name| name == "src") {
+    files.extend(["lib.rs", "main.rs"].map(|root| own(children.join(root))));
+  }
+  let mut test_files: Vec<PathBuf> = fs::read_dir(children)
+    .into_iter()
+    .flatten()
+    .filter_map(|entry| entry.ok().map(|entry| entry.path()))
+    .filter(|file| file.to_str().is_some_and(|name| name.ends_with("_test.rs")))
+    .filter(|file| !sibling_test_hooks(file, workspace).is_empty())
+    .collect();
+  test_files.sort();
+  files.extend(test_files.into_iter().map(own));
+  files.into_iter().filter_map(|(file, scope)| Some((workspace.source(&file)?, scope))).collect()
+}
+
+/// Where a module reads the files of its `mod x;` items, as rustc does
+/// (`rustc_expand::module`, mirrored by `ModuleDir` in module-wiring).
+struct ModuleScope {
+  /// The base of a `#[path]` on a declaration here.
+  dir: PathBuf,
+  /// Where `x.rs` and `x/mod.rs` are read from.
+  children: PathBuf,
+}
+
+impl ModuleScope {
+  /// Pushes onto `found`, for every declaration of `target` among `items` or
+  /// in an inline module among them, whether it is under `cfg(test)`.
+  fn collect(&self, items: &[Item], target: &Path, outer_cfg_test: bool, found: &mut Vec<bool>) {
+    for item in items {
+      let Item::Mod(module) = item else {
+        continue;
+      };
+      let under_cfg_test = outer_cfg_test || module.attrs.iter().any(attr_is_cfg_test);
+      let name = module.ident.unraw().to_string();
+      let path = path_attribute(&module.attrs);
+      match &module.content {
+        | Some((_, items)) => {
+          let dir = match path {
+            | Some(path) => self.dir.join(path),
+            | None => self.children.join(name),
+          };
+          Self { dir: dir.clone(), children: dir }.collect(items, target, under_cfg_test, found);
+        },
+        | None => {
+          let declares = match path {
+            | Some(path) => self.dir.join(path) == target,
+            | None => {
+              self.children.join(format!("{name}.rs")) == target || self.children.join(&name).join("mod.rs") == target
+            },
+          };
+          if declares {
+            found.push(under_cfg_test);
+          }
+        },
+      }
+    }
+  }
+}
+
+/// The declarations `#[path = "<module>_test.rs"] mod tests;` in the sibling
 /// `<module>.rs`. This is the form the `tests-location` rule asks for, so a
 /// test file is usually declared this way and not by its own name.
-fn sibling_test_hook(path: &Path, workspace: &Workspace) -> Option<(PathBuf, bool)> {
-  let file_name = path.file_name()?.to_str()?;
-  let module = file_name.strip_suffix("_test.rs")?;
+fn sibling_test_hooks(path: &Path, workspace: &Workspace) -> Vec<(PathBuf, bool)> {
+  let Some(file_name) = path.file_name().and_then(|name| name.to_str()) else {
+    return Vec::new();
+  };
+  let Some(module) = file_name.strip_suffix("_test.rs") else {
+    return Vec::new();
+  };
   let sibling = path.with_file_name(format!("{module}.rs"));
-  let source = workspace.source(&sibling)?;
-  let declaration = source.ast()?.items.iter().find_map(|item| match item {
-    | Item::Mod(module) if module.content.is_none() && path_attribute(&module.attrs).as_deref() == Some(file_name) => {
-      Some(module)
-    },
-    | _ => None,
-  })?;
-  Some((sibling, declaration.attrs.iter().any(attr_is_cfg_test)))
+  let Some(source) = workspace.source(&sibling) else {
+    return Vec::new();
+  };
+  let Some(ast) = source.ast() else {
+    return Vec::new();
+  };
+  ast
+    .items
+    .iter()
+    .filter_map(|item| match item {
+      | Item::Mod(module)
+        if module.content.is_none() && path_attribute(&module.attrs).as_deref() == Some(file_name) =>
+      {
+        Some((sibling.clone(), module.attrs.iter().any(attr_is_cfg_test)))
+      },
+      | _ => None,
+    })
+    .collect()
 }
 
 fn path_attribute(attrs: &[Attribute]) -> Option<String> {
@@ -253,25 +337,6 @@ fn path_attribute(attrs: &[Attribute]) -> Option<String> {
     },
     | _ => None,
   })
-}
-
-/// The module name of a file, and the directory its parent module's children live in.
-/// `None` for a crate root.
-fn module_of(path: &Path) -> Option<(String, PathBuf)> {
-  let dir = path.parent()?;
-  match path.file_name()?.to_str()? {
-    | "lib.rs" | "main.rs" => None,
-    | "mod.rs" => Some((dir.file_name()?.to_str()?.to_string(), dir.parent()?.to_path_buf())),
-    | _ => Some((path.file_stem()?.to_str()?.to_string(), dir.to_path_buf())),
-  }
-}
-
-fn parent_module_file(children_dir: &Path, workspace: &Workspace) -> Option<Rc<SourceFile>> {
-  let mut candidates = vec![children_dir.with_extension("rs"), children_dir.join("mod.rs")];
-  if children_dir.file_name().is_some_and(|name| name == "src") {
-    candidates.extend([children_dir.join("lib.rs"), children_dir.join("main.rs")]);
-  }
-  candidates.iter().find_map(|candidate| workspace.source(candidate))
 }
 
 fn attr_is_cfg_test(attr: &Attribute) -> bool {

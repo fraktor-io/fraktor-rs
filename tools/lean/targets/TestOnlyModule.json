@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "tools/syn-check/Cargo.toml",
+    "tools/syn-check/Cargo.lock",
+    "tools/syn-check/test-only-module-domain/Cargo.toml",
+    "tools/syn-check/test-only-module-domain/src/lib.rs",
+    "tools/syn-check/src/rules/cfg_std_forbid.rs",
+    "tools/syn-check/specs/test_only_module.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/TestOnlyModule.lean",
+    "tools/lean/TestOnlyModule/*"
+  ],
+  "axioms_file": "TestOnlyModule/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/syn-check/test-only-module-domain",
+    "start_from": "crate::test_only",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "Decision.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec"],
+    "generated_files": [
+      {"generated": "Decision.lean", "committed": "tools/lean/TestOnlyModule/Decision.lean"}
+    ]
+  },
+  "depends_on": []
+}

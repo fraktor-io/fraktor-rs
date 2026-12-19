@@ -1,0 +1,15 @@
+{
+  "spec": "tools/syn-check/specs/test_only_module.qnt",
+  "source": "tools/syn-check/tests/test_only_module.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "test_only_module",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "negative",
+  "test": "catches_any_test_read_as_test",
+  "fixture": "tools/syn-check/tests/test_only_module_traces.json"
+}
