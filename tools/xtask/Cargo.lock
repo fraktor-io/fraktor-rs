@@ -1322,6 +1322,10 @@ name = "wasm-deps-domain"
 version = "0.1.0"
 
 [[package]]
+name = "wasm-reports-domain"
+version = "0.1.0"
+
+[[package]]
 name = "windows-core"
 version = "0.62.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1438,6 +1442,7 @@ dependencies = [
  "trace-read-domain",
  "veil-domain",
  "wasm-deps-domain",
+ "wasm-reports-domain",
  "workflows-domain",
  "xtask-domain",
 ]
@@ -1483,6 +1488,7 @@ dependencies = [
  "trace-read-domain",
  "veil-domain",
  "wasm-deps-domain",
+ "wasm-reports-domain",
  "workflows-domain",
  "xtask-domain",
  "xtask-release-domain",

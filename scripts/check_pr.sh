@@ -717,6 +717,7 @@ if in_scope fraktor-actor; then
   cargo check -j "$jobs" --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
   mbt_run no-std-reentry "wasm browser host verify (#765)" cargo test -j "$jobs" --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
   cargo build -j "$jobs" --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
+  cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run tools/wasm-browser-prototype tools/wasm-browser-prototype/target/wasm32-unknown-unknown/debug/wasm_browser_prototype.wasm "$(mktemp -d)"
   mbt_check no-std-reentry
 else
   skip "${rust_stages[6]}" "fraktor-actor is not in the scope"
