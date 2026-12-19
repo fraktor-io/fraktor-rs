@@ -1,3 +1,4 @@
+// spec-kind: interface
 // token_bucket (crates/fraktor-actor-kernel/src/kernel/token_bucket/token_bucket_value.rs).
 //
 // The bucket holds up to Capacity tokens and gains one token every Period

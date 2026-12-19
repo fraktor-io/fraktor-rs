@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
 pub mod contract;
+mod heavy;
 mod routing;
 pub use contract::{
-  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE,
-  IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
-  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, ROUTED, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
-  TESTS,
+  Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
+  HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED,
+  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
+pub use heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome, HEAVY_INTERVAL_MINUTES};
 pub use routing::{
-  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Job, Origin, Os, Phase, Run, Runner, When,
+  holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
+  When,
 };
 
 /// One action and one event valuation, checked universally by the workflow reader.

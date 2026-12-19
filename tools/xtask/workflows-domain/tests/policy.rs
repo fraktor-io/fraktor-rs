@@ -103,3 +103,26 @@ fn caches_are_written_only_by_main_push_or_schedule() {
     assert_eq!(action_allowed(&policy, &cache, Some(&guard)), allowed, "{event}");
   }
 }
+
+#[test]
+fn heavy_run_due_truth_table() {
+  use workflows_domain::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome};
+  assert!(heavy_run_due(None));
+  for outcome in [LastOutcome::Running, LastOutcome::Succeeded, LastOutcome::Failed] {
+    for same_head in [false, true] {
+      for interval_elapsed in [false, true] {
+        let due = heavy_run_due(Some(LastHeavyRun { same_head, outcome, interval_elapsed }));
+        let expected = interval_elapsed
+          && match outcome {
+            | LastOutcome::Running => false,
+            | LastOutcome::Failed => true,
+            | LastOutcome::Succeeded => !same_head,
+          };
+        assert_eq!(due, expected, "{outcome:?} same_head={same_head} elapsed={interval_elapsed}");
+      }
+    }
+  }
+  assert!(!interval_elapsed(54));
+  assert!(interval_elapsed(55));
+  assert!(interval_elapsed(u64::MAX));
+}

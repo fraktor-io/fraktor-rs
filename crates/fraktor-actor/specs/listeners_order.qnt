@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // listeners_order: the order in which a broadcaster walks its listeners
 // (Issue #1510, Pekko v2.0.0 routing/Listeners.scala:40-60).

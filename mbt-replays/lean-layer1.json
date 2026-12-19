@@ -1,7 +1,7 @@
 {
   "spec": "tools/xtask/specs/lean_layer1.qnt",
   "source": "tools/xtask/xtask/tests/lean_layer1_mbt.rs",
-  "layer": "runtime",
+  "layer": "domain",
   "target_crate": "lean-layer1-domain",
   "target_files": [
     "tools/xtask/lean-layer1-domain/src/lib.rs",
@@ -10,8 +10,13 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
+    "lean-layer1-extra-file",
+    "lean-layer1-retargeted-symlink",
     "lean-layer1-cgroup-v1",
-    "lean-layer1-garbled-cpu-max"
+    "lean-layer1-garbled-cpu-max",
+    "lean-layer1-rewritten-key",
+    "lean-layer1-executable-bit",
+    "lean-layer1-renamed-file"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "lean_layer1_mbt",

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for `ChannelBoundary`
 // (`crates/fraktor-actor-adaptor-std/src/boundary.rs`) and the wake signal it
 // hands out, `CondvarSignal` (`crates/fraktor-actor-adaptor-std/src/condvar/signal.rs`)

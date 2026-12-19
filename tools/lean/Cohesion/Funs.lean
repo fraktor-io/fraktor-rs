@@ -109,4 +109,12 @@ def is_leaf
            then ok false
            else ok (¬ mod_file)
 
+/-- [cohesion_domain::head_joins]:
+    Source: 'cohesion-domain/src/lib.rs', lines 111:0-113:1
+    Visibility: public -/
+def head_joins (candidate : Bool) (members : Std.U32) : Result Bool := do
+  if candidate
+  then ok (members > 0#u32)
+  else ok false
+
 end cohesion_domain

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module pr_readiness {
   var phase: int
   var opened: Set[int]

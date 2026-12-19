@@ -15,7 +15,9 @@
     "workflow-routing-fork",
     "workflow-routing-draft-heavy",
     "workflow-routing-hosted-heavy",
-    "workflow-routing-pooled-entry"
+    "workflow-routing-pooled-entry",
+    "workflow-routing-hourly-actor",
+    "workflow-routing-hourly-ref"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflow_routing_mbt",

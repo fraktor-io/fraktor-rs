@@ -1,8 +1,8 @@
 {
   "spec": "tools/xtask/specs/ledger_scala_cases_lines.qnt",
   "source": "tools/xtask/xtask/tests/ledger_scala_cases_lines_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "xtask",
+  "layer": "domain",
+  "target_crate": "ledger-scala-cases-domain",
   "target_files": [
     "tools/xtask/ledger-scala-cases-domain/src/bound.rs",
     "tools/xtask/ledger-scala-cases-domain/src/chars.rs",

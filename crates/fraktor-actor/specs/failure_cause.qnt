@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // #714: the value a failure raised, as the deciders and the restart hooks
 // see it. Pekko v2.0.0 hands the same Throwable along the whole path:

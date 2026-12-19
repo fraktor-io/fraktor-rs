@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room model of typed `ActorContext::system` and `ActorSystemStub` (#1363),
 // mirroring Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/scaladsl/ActorContext.scala`

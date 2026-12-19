@@ -1,3 +1,4 @@
+// spec-kind: impl
 // How a typed message's envelope lends the message to its readers (#2476).
 //
 // Pekko v2.0.0's `DeadLetter` and `UnhandledMessage` hold their message as a

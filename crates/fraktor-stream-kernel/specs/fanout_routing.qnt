@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of fan-out routing stages: Broadcast (including
 // v2.0.0 nonEagerCancelOutputs), Balance (waitForAllDownstreams / eagerCancel),
 // Partition (bounds check / eagerCancel), and WireTap (non-backpressuring tap)

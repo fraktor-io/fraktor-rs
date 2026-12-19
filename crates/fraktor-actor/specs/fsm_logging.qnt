@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Pekko v2.0.0 FSMActorSpec.scala:263-333 and FSM.scala:596-613, 963-1023.
 module fsm_logging {

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Models four supervision lifecycle contracts from Apache Pekko v2.0.0:
 // - GAP-SUP-006: Pre-creation check failures for top-level/child actors and

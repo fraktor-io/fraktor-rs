@@ -1,8 +1,8 @@
 {
   "spec": "tools/xtask/specs/protection_pin.qnt",
   "source": "tools/xtask/xtask/tests/pr_readiness/protection_pin.rs",
-  "layer": "runtime",
-  "target_crate": "xtask",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
   "mode": "quint-connect",
   "manifest": "tools/xtask/xtask/Cargo.toml",
   "target": "pr_readiness",

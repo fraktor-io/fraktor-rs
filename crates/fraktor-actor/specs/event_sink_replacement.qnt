@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Replacing the event sink of a system while the drop of the sink it
 // replaces calls back into the system (#868;
 // crates/fraktor-actor-kernel/src/kernel/executor/executor_value.rs,

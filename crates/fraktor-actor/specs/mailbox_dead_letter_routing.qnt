@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0: BoundedQueueBasedMessageQueue.enqueue and
 // Mailboxes.onDeadLetterMailboxEnqueue send rejected envelopes to dead letters
 // inline. DeadLetterActorRef publishes plain rejected messages as DeadLetter

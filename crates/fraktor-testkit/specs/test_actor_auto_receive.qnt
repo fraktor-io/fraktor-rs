@@ -1,3 +1,4 @@
+// spec-kind: interface
 // The messages a test actor receives by itself, and the queue it leaves to
 // dead letters when it stops (#1192), from Pekko v2.0.0 only. A test probe's
 // ref is the plain `TestActor` of `TestKit.scala:117-150`, started by

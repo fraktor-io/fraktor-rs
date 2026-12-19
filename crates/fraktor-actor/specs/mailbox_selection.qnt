@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: Mailboxes.scala:157-212 and reference.conf:703-731.
 // The control-aware traits inherit multiple consumer semantics (Mailbox.scala:538,897,918-923).
 module mailbox_queue_selection {

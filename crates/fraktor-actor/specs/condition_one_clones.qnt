@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Condition 1 of the ownership model: the handle clones of one message
 // (docs/design/issue-234-multithread-executor.md section 11.11.7, #985).
 //
