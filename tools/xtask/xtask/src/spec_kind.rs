@@ -17,7 +17,8 @@ use serde::Deserialize;
 use serde_json::Value;
 use source::Reach;
 use spec_kind_domain::{
-  header_verdict, hint, package_surface, replay_surface, replay_verdict, Declared, Host, Kind, Package, Remedy, Verdict,
+  header_verdict, hint, package_surface, replay_surface, replay_verdict, run_passes, Declared, Host, Kind, Mode,
+  Package, Remedy, Verdict,
 };
 
 #[derive(Deserialize)]
@@ -360,14 +361,9 @@ fn findings(specs: &BTreeMap<String, Declared>, replays: &BTreeMap<String, Vec<R
     .collect()
 }
 
-/// How the command ends when it reports findings.
-#[derive(Clone, Copy, PartialEq)]
-enum Mode {
-  /// Exit 1 on the first finding.
-  Check,
-  /// Print each finding as a GitHub warning with the count, and exit 0 (docs/design/spec-kind.md
-  /// section 3.2). An input the command cannot read still exits 1.
-  Warn,
+/// A GitHub workflow command's message: `%`, `\r` and `\n` escaped.
+fn annotation(text: &str) -> String {
+  text.replace('%', "%25").replace('\r', "%0D").replace('\n', "%0A")
 }
 
 pub fn execute(args: &[String]) -> Result<(), String> {
@@ -384,18 +380,23 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     print!("{}", listing(&specs, &replays));
   }
   let found = findings(&specs, &replays);
+  let passes = run_passes(mode, found.is_empty());
   if found.is_empty() {
     println!("spec-kind: ok ({} specs)", specs.len());
-    Ok(())
-  } else if mode == Mode::Warn {
-    for finding in &found {
-      println!("::warning title=spec-kind::{}", finding.replace('\n', "%0A"));
-    }
-    println!(
-      "spec-kind: {} findings in {} specs, reported as warnings until they reach zero",
+  } else if passes {
+    // GitHub shows ten warnings per step, so the count comes first.
+    let count = format!(
+      "{} findings across {} specs read; they stay warnings until they reach zero (#1893)",
       found.len(),
       specs.len()
     );
+    println!("::warning title=spec-kind count::{}", annotation(&count));
+    for finding in &found {
+      println!("::warning title=spec-kind::{}", annotation(finding));
+    }
+    println!("spec-kind: {count}");
+  }
+  if passes {
     Ok(())
   } else {
     Err(found.join("\n"))

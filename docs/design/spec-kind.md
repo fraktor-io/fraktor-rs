@@ -3,7 +3,7 @@
 Issue #1191, the first step of #1190. Every Quint spec says which contract it states. `xtask spec-kind` rejects a spec without a declared kind, checks that an `interface` spec is replayed only through the public API, and checks that a `boundary` or `impl` spec has no replay that proves more. There is no lock and no exception list: every spec in the repository declares its kind.
 
 ```
-cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind <repository root> [--list]
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- spec-kind <repository root> [--list | --warn]
 ```
 
 ## 1. Kinds
@@ -95,8 +95,8 @@ A spec newer than the inventory takes the kind its replays prove. The 8 example 
 
 1. The declarations: every spec gets its header with its true kind.
 2. The replay moves: each of those replays moves to an external test crate, so that it names only public items. The moves are grouped by crate and module into slices of at most 8 points each. A slice whose model the public API cannot drive follows section 3.3.
-3. The command and its decisions, with their negative controls, Lean proofs, Quint model and replay. The check job then runs `xtask spec-kind . --warn` on the repository on every run: each finding is printed as a GitHub warning, followed by the count, and the step still passes. An input the command cannot read fails the step. Nothing is exempted and no count is locked.
-4. The test that runs the command on the repository and fails on any finding, once the replay moves of #1499 to #1526 bring the count to zero. It switches the warning to a failure.
+3. The command and its decisions, with their negative controls, Lean proofs, Quint model and replay. The check job then runs `xtask spec-kind . --warn` on the repository on every run: the count is printed as the first GitHub warning (GitHub shows ten per step), then each finding as a warning, and the step still passes. An input the command cannot read fails the step. Nothing is exempted and no count is locked.
+4. The test that runs the command on the repository and fails on any finding, once the replay moves of #1499 to #1526 bring the count to zero. It switches the warning to a failure (#1893).
 
 ### 3.3 When the public API cannot drive the model
 
@@ -118,7 +118,7 @@ The header is the line after a first SPDX or editor-mode line, otherwise the fir
 | The crate names a replay's files root a path at, and the module files it follows | Tested only: the replay (a non-library package arrives only by `use`), `spec_kind_names_every_path_root_form`, `spec_kind_ignores_comments_strings_and_nested_segments`, `spec_kind_reads_helper_modules` |
 | The host | Tested only: the replay writes in-crate sources directly in `src/`, two directories down and in `src/tests/`; `spec_kind_rejects_a_path_include_of_src`, `spec_kind_rejects_a_source_the_library_includes`, `spec_kind_rejects_hidden_and_test_support_items`, `spec_kind_admits_ambiguous_methods_and_negated_cfgs` |
 
-Every decision taken on the facts the readers yield is in the domain crate and proved. The readers are adaptor code, which is exemption category 3 of [the Lean guide](../guides/lean-aeneas.md#changes-exempt-from-lean-verification). The command does not call the `quint` CLI, because the fast gates do not install it.
+Every decision taken on the facts the readers yield is in the domain crate and proved, `run_passes` included: in `Warn` mode a run that read every input passes. The readers are adaptor code, which is exemption category 3 of [the Lean guide](../guides/lean-aeneas.md#changes-exempt-from-lean-verification). The command does not call the `quint` CLI, because the fast gates do not install it.
 
 A `target_crate` the command does not recognise counts as another package. A crate name in a source that is no package of the repository (`std`, `tokio`) names nothing.
 

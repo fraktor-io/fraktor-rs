@@ -223,8 +223,8 @@ fn spec_kind_reads_headers_and_kinds() {
   );
 }
 
-/// `--warn` prints every finding as a GitHub warning with the count and exits 0, and still exits 1
-/// on an input it cannot read.
+/// `--warn` prints the count as the first GitHub warning, since GitHub shows ten per step, then
+/// every finding, and exits 0; it still exits 1 on an input it cannot read.
 #[test]
 fn spec_kind_warns_with_the_count() {
   let root = fresh_root();
@@ -240,10 +240,9 @@ fn spec_kind_warns_with_the_count() {
     "{stdout}"
   );
   assert!(warnings[0].contains("%0A  fix: "), "{stdout}");
-  assert!(
-    stdout.ends_with("spec-kind: 2 findings in 2 specs, reported as warnings until they reach zero\n"),
-    "{stdout}"
-  );
+  let count = "2 findings across 2 specs read; they stay warnings until they reach zero (#1893)";
+  assert_eq!(stdout.lines().next(), Some(format!("::warning title=spec-kind count::{count}").as_str()), "{stdout}");
+  assert!(stdout.ends_with(&format!("spec-kind: {count}\n")), "{stdout}");
   write(&root, "crates/lib-b/specs/b.qnt", "// spec-kind: contract\nmodule m {}\n");
   let output = xtask_cli().arg("spec-kind").arg(&root).arg("--warn").output().unwrap();
   fs::remove_dir_all(&root).unwrap();

@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace spec_kind_domain
 
 /-- [spec_kind_domain::package_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 21:0-26:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 23:0-28:1
     Visibility: public -/
 def package_surface
   («class» : package.Package) : Result surface.Surface := do
@@ -31,7 +31,7 @@ def package_surface
   | package.Package.Other => ok surface.Surface.Internal
 
 /-- [spec_kind_domain::replay_surface]: loop 0:
-    Source: 'spec-kind-domain/src/lib.rs', lines 32:2-38:3
+    Source: 'spec-kind-domain/src/lib.rs', lines 34:2-40:3
     Visibility: public -/
 @[rust_loop]
 def replay_surface_loop
@@ -52,7 +52,7 @@ def replay_surface_loop
 partial_fixpoint
 
 /-- [spec_kind_domain::replay_surface]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 29:0-40:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 31:0-42:1
     Visibility: public -/
 @[reducible]
 def replay_surface
@@ -60,7 +60,7 @@ def replay_surface
   replay_surface_loop items surface.Surface.Public 0#usize
 
 /-- [spec_kind_domain::replay_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 46:0-54:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 48:0-56:1
     Visibility: public -/
 def replay_verdict
   (claim : kind.Kind) (place : host.Host) (exposure : surface.Surface) :
@@ -91,15 +91,23 @@ def replay_verdict
     | host.Host.InCrate => ok verdict.Verdict.Allowed
 
 /-- [spec_kind_domain::header_verdict]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 57:0-62:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 59:0-64:1
     Visibility: public -/
 def header_verdict (file : declared.Declared) : Result verdict.Verdict := do
   match file with
   | declared.Declared.Kind _ => ok verdict.Verdict.Allowed
   | declared.Declared.Undeclared => ok verdict.Verdict.KindUndeclared
 
+/-- [spec_kind_domain::run_passes]:
+    Source: 'spec-kind-domain/src/lib.rs', lines 67:0-72:1
+    Visibility: public -/
+def run_passes (mode : mode.Mode) (clean : Bool) : Result Bool := do
+  match mode with
+  | mode.Mode.Check => ok clean
+  | mode.Mode.Warn => ok true
+
 /-- [spec_kind_domain::hint]:
-    Source: 'spec-kind-domain/src/lib.rs', lines 65:0-73:1
+    Source: 'spec-kind-domain/src/lib.rs', lines 75:0-83:1
     Visibility: public -/
 def hint (outcome : verdict.Verdict) : Result (Option remedy.Remedy) := do
   match outcome with

@@ -9,4 +9,5 @@ import SpecKind
 #print axioms spec_kind_domain.replay_surface_spec
 #print axioms spec_kind_domain.one_internal_item_denies_interface
 #print axioms spec_kind_domain.undeclared_rejected
+#print axioms spec_kind_domain.run_passes_spec
 #print axioms spec_kind_domain.hint_total
