@@ -470,7 +470,8 @@ theorem fifo_capacity_refines (limit : Bool) :
 
 theorem fifo_unbounded_refines (limit : Bool) :
     FifoPolicy.accepts_unbounded (selectedFifo limit) = ok (selectKind limit).acceptsUnbounded := by
-  cases limit <;> rfl
+  cases limit <;>
+    simp [selectedFifo, FifoPolicy.accepts_unbounded, FifoPolicy.is_bounded, selectKind]
 
 theorem fifo_sharing_refines (limit : Bool) :
     FifoPolicy.supports_multiple_consumers (selectedFifo limit) = ok (!(selectKind limit).rejectsSharing) := by
