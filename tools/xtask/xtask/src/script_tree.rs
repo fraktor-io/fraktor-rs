@@ -157,7 +157,9 @@ fn git() -> Command {
     .env("GIT_CONFIG_NOSYSTEM", "1")
     .env("GIT_CONFIG_GLOBAL", "/dev/null")
     .env("GIT_ALLOW_PROTOCOL", "")
-    .args(["--no-replace-objects", "--no-lazy-fetch"]);
+    // Git 2.43 rejects `--no-lazy-fetch`. Git 2.44+ reads the same switch from this variable.
+    .env("GIT_NO_LAZY_FETCH", "1")
+    .arg("--no-replace-objects");
   git
 }
 

@@ -43,7 +43,8 @@ theorem python_suffix_handles_case :
     simp [script_source.python_suffix]
     apply bind_true
     · rfl
-    · simp <;> rfl
+    · simp
+      rfl
 
 theorem python_suffix_requires_dot (dot : U8) (h : dot ≠ 46#u8) (p y : U8) :
     script_source.python_suffix dot p y = ok false := by
