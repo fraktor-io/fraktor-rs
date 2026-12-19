@@ -1117,6 +1117,18 @@ jobs:
           # Chrome's profile goes under the job's own temporary directory.
           TMPDIR: ${{ runner.temp }}
         run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run "$WASM_PROTOTYPE" "$WASM_MODULE" "$RUNNER_TEMP/wasm-artifact"
+      - name: diagnose Chrome for Testing (diagnostic, do not merge)
+        if: ${{ !cancelled() }}
+        run: |
+          c="$RUNNER_TEMP/chrome-for-testing/chrome-linux64/chrome"
+          uname -a; cat /etc/os-release | head -3; id
+          sysctl kernel.apparmor_restrict_unprivileged_userns kernel.unprivileged_userns_clone 2>&1 || true
+          df -h /dev/shm; ls -ld /dev/shm
+          ls -l "$(dirname "$c")/chrome_sandbox" || true
+          echo "== missing libraries"; ldd "$c" | grep -i "not found" || echo none
+          echo "== chrome --headless=new"; timeout 30 "$c" --headless=new --user-data-dir="$RUNNER_TEMP/diag-a" --dump-dom about:blank > "$RUNNER_TEMP/diag-a.out" 2>&1; echo "exit=$?"; grep -v "^#[0-9]\|^  [a-z0-9]\{2,3\}:" "$RUNNER_TEMP/diag-a.out" | head -60
+          echo "== chrome --headless=new --no-sandbox"; timeout 30 "$c" --headless=new --no-sandbox --user-data-dir="$RUNNER_TEMP/diag-b" --dump-dom about:blank > "$RUNNER_TEMP/diag-b.out" 2>&1; echo "exit=$?"; head -20 "$RUNNER_TEMP/diag-b.out"
+          echo "== chrome --headless=new --disable-dev-shm-usage"; timeout 30 "$c" --headless=new --disable-dev-shm-usage --user-data-dir="$RUNNER_TEMP/diag-c" --dump-dom about:blank > "$RUNNER_TEMP/diag-c.out" 2>&1; echo "exit=$?"; grep -v "^#[0-9]\|^  [a-z0-9]\{2,3\}:" "$RUNNER_TEMP/diag-c.out" | head -20
       # The #751 regression for named Wasm extension registration, at both LTO settings (#1718).
       - name: wasm registration replay (#751)
         if: ${{ !cancelled() }}
