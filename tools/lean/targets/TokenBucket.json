@@ -1,7 +1,7 @@
 {
   "rust_paths": [
     "crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs",
-    "crates/fraktor-actor-port/src/time.rs"
+    "crates/fraktor-actor-port/src/clock.rs"
   ],
   "lean_paths": [
     "tools/lean/TokenBucket.lean",
