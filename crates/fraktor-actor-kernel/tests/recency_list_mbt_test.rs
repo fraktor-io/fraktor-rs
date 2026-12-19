@@ -113,7 +113,7 @@ impl Operation {
 }
 
 struct Runtime {
-  list:  RecencyList<Item>,
+  list: RecencyList<Item>,
   clock: Arc<ManualClock>,
 }
 
@@ -152,10 +152,10 @@ impl Runtime {
     Observation {
       least_to_most: self.list.least_to_most_recent().map(|item| item.held()).collect(),
       most_to_least: self.list.most_to_least_recent().map(|item| item.held()).collect(),
-      len:           self.list.len(),
-      is_empty:      self.list.is_empty(),
-      contains:      (0..KEY_COUNT).filter(|key| self.list.contains(&Item { key: *key, tag: 0 })).collect(),
-      removed:       removed.into_iter().map(Item::held).collect(),
+      len: self.list.len(),
+      is_empty: self.list.is_empty(),
+      contains: (0..KEY_COUNT).filter(|key| self.list.contains(&Item { key: *key, tag: 0 })).collect(),
+      removed: removed.into_iter().map(Item::held).collect(),
     }
   }
 }
@@ -164,10 +164,10 @@ impl Runtime {
 struct Observation {
   least_to_most: Vec<(u8, u8)>,
   most_to_least: Vec<(u8, u8)>,
-  len:           usize,
-  is_empty:      bool,
-  contains:      Vec<u8>,
-  removed:       Vec<(u8, u8)>,
+  len: usize,
+  is_empty: bool,
+  contains: Vec<u8>,
+  removed: Vec<(u8, u8)>,
 }
 
 impl Observation {
@@ -203,18 +203,18 @@ impl Observation {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Step {
-  action:  String,
-  order:   Vec<Item>,
+  action: String,
+  order: Vec<Item>,
   removed: Vec<Item>,
 }
 
 #[derive(Debug, PartialEq, Eq)]
 struct Divergence {
-  step:     usize,
-  action:   String,
-  field:    &'static str,
+  step: usize,
+  action: String,
+  field: &'static str,
   expected: Observation,
-  actual:   Observation,
+  actual: Observation,
 }
 
 fn replay(steps: Vec<Step>) -> Option<Divergence> {
@@ -235,10 +235,10 @@ fn replay(steps: Vec<Step>) -> Option<Divergence> {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Runs {
-  track_recency_test:           Option<Vec<Step>>,
+  track_recency_test: Option<Vec<Step>>,
   update_keeps_held_value_test: Option<Vec<Step>>,
-  window_boundary_test:         Option<Vec<Step>>,
-  count_clipping_test:          Option<Vec<Step>>,
+  window_boundary_test: Option<Vec<Step>>,
+  count_clipping_test: Option<Vec<Step>>,
 }
 
 fn runs(fixture: &str) -> BTreeMap<&'static str, Vec<Step>> {
