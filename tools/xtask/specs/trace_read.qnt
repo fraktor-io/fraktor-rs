@@ -59,7 +59,8 @@ module trace_read {
                                "missingGlob", "crateRenamedExtern")
   pure val unresolvedBroken = Set("bareMissing", "undeclaredCrate", "workspaceStub", "macroStmtTest",
                                   "macroStmtWrapper", "crateMacroStmt", "primitiveTrait", "typeParamWrapper",
-                                  "crateStringify", "rawBlockConst")
+                                  "crateStringify", "rawBlockConst", "rawMacroRename", "crateUnreadableMacro",
+                                  "coreAliasMacro", "crateMacroArgument", "toolchainPath", "toolchainType")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -232,5 +233,8 @@ module trace_read {
     .then(inspect("macroStmtTest", true)).then(inspect("macroStmtWrapper", true)).then(inspect("crateMacroStmt", true))
     .then(inspect("primitiveTrait", true)).then(inspect("typeParamWrapper", true))
     .then(inspect("crateStringify", true)).then(inspect("rawBlockConst", true))
+    .then(inspect("rawMacroRename", true)).then(inspect("crateUnreadableMacro", true))
+    .then(inspect("coreAliasMacro", true)).then(inspect("crateMacroArgument", true))
+    .then(inspect("toolchainPath", true)).then(inspect("toolchainType", true))
     .expect(invariant and not(accepted))
 }

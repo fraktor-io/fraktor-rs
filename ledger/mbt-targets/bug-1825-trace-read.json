@@ -12,7 +12,7 @@
       "reach": "The CI job URL is known once the PR runs.",
       "quint": "The CI job URL is known once the PR runs.",
       "rust": "The CI job URL is known once the PR runs.",
-      "before_fix": "On main at edb4807d all 47 broken steps (37 of forwardTest, 10 of unresolvedTest) are accepted=true. On the first part (#1899, 3f9d1acc), every broken step this PR adds is accepted=true except crateAliasStub and modRenameExtern, which it already rejects, and the live crateAliasLive is rejected."
+      "before_fix": "On main at edb4807d all 53 broken steps (37 of forwardTest, 16 of unresolvedTest) are accepted=true. On the first part (#1899, 3f9d1acc), every broken step this PR adds is accepted=true except crateAliasStub and modRenameExtern, which it already rejects, and the live crateAliasLive is rejected. On the second part (06a00d38), rawMacroRename, crateUnreadableMacro, coreAliasMacro, crateMacroArgument, toolchainPath and toolchainType are accepted=true."
     }
   }
 }

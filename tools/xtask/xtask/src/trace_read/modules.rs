@@ -58,6 +58,8 @@ pub(super) enum Target {
   /// of the module.
   Extern(String),
   Module(Module),
+  /// A crate of the toolchain or a path through it, which is never a runner.
+  Toolchain,
   /// A function of this crate, by the module that defines it and its name.
   Fn(Module, String),
   /// A type, constant, static, associated item or anything else that is not a function.
@@ -85,8 +87,10 @@ enum Namespace {
 /// The modules of one crate: its root and, for each out-of-line module file, the module it holds
 /// and the module that declares it. A file declared twice maps to `None`.
 struct Tree {
-  root:  Module,
-  files: BTreeMap<PathBuf, Option<(Module, Module)>>,
+  /// Some out-of-line module of the crate cannot be read, so it may define any macro.
+  unreadable: bool,
+  root:       Module,
+  files:      BTreeMap<PathBuf, Option<(Module, Module)>>,
 }
 
 /// A crate root and the manifest whose dependencies its modules may name.
@@ -103,10 +107,10 @@ pub(super) struct Crates {
 }
 
 /// The names a file defines with `macro_rules!` or imports with `use` from outside `std`, `core`
-/// and `alloc`, and `*` when it imports every macro of a crate with `#[macro_use]`. A standard
-/// macro under one of them is not standard.
-#[derive(Default)]
-struct MacroNames(BTreeSet<String>);
+/// and `alloc`, the names it gives `std`, `core` or `alloc`, and `*` when it imports every macro of
+/// a crate with `#[macro_use]` or, outside a crate, declares a module file. A standard macro under
+/// one of these names, or named through one of them, is not standard (#1825).
+struct MacroNames(BTreeSet<String>, bool);
 
 impl Visit<'_> for MacroNames {
   fn visit_item_macro(&mut self, item: &syn::ItemMacro) {
@@ -124,6 +128,18 @@ impl Visit<'_> for MacroNames {
     if item.attrs.iter().any(|attr| attr.path().is_ident("macro_use")) {
       self.0.insert("*".to_owned());
     }
+    if let Some((_, rename)) = &item.rename {
+      self.0.insert(key(rename));
+    }
+  }
+
+  fn visit_item_mod(&mut self, item: &ItemMod) {
+    if self.1 && item.content.is_none() {
+      self.0.insert("*".to_owned());
+    } else if SYSROOT.contains(&key(&item.ident).as_str()) {
+      self.0.insert(key(&item.ident));
+    }
+    visit::visit_item_mod(self, item);
   }
 }
 
@@ -233,10 +249,13 @@ impl Crates {
   fn crawl(&self, root: &Path, manifest: Option<&Path>) -> Tree {
     let dir = root.parent().map(Path::to_path_buf);
     let top = Module::top(root.to_owned(), dir, Some(root.to_owned()), manifest.map(Path::to_path_buf));
-    let mut files = BTreeMap::new();
+    let (mut files, mut unreadable) = (BTreeMap::new(), false);
     let mut pending = vec![top.clone()];
     while let Some(module) = pending.pop() {
-      let Some(parsed) = self.parse(&module.file) else { continue };
+      let Some(parsed) = self.parse(&module.file) else {
+        unreadable = true;
+        continue;
+      };
       let mut stack = vec![(module, parsed.items.as_slice())];
       while let Some((at, items)) = stack.pop() {
         for item in compiled(items) {
@@ -250,11 +269,13 @@ impl Crates {
               files.insert(child.file.clone(), Some((child.clone(), at.clone())));
               pending.push(child);
             }
+          } else {
+            unreadable = true;
           }
         }
       }
     }
-    Tree { root: top, files }
+    Tree { unreadable, root: top, files }
   }
 
   /// The resolver for a test file and the module it holds, found by walking down from the one crate
@@ -429,7 +450,7 @@ impl Resolver<'_> {
     let standard = EVALUATING_MACROS.contains(&name.as_str()) || QUOTING_MACROS.contains(&name.as_str());
     standard && {
       let shadows = self.shadows(module);
-      !shadows.contains(name) && !shadows.contains("*")
+      !shadows.contains(name) && !shadows.contains("*") && names.first().is_none_or(|first| !shadows.contains(first))
     }
   }
 
@@ -438,14 +459,17 @@ impl Resolver<'_> {
     if let Some(found) = self.crates.shadows.borrow().get(&scope) {
       return Rc::clone(found);
     }
+    let mut names = MacroNames(BTreeSet::new(), module.root.is_none());
     let files: Vec<PathBuf> = match &module.root {
       | Some(root) => {
         let tree = self.crates.tree(root, module.manifest.as_deref());
+        if tree.unreadable {
+          names.0.insert("*".to_owned());
+        }
         std::iter::once(root.clone()).chain(tree.files.keys().cloned()).collect()
       },
       | None => vec![module.file.clone()],
     };
-    let mut names = MacroNames::default();
     for file in files {
       match self.crates.parse(&file) {
         | Some(parsed) => names.visit_file(&parsed),
@@ -467,7 +491,7 @@ impl Resolver<'_> {
   /// dependency outside the workspace, or the root module of a workspace crate it depends on.
   fn dependency(&self, module: &Module, name: &str) -> Option<Target> {
     if SYSROOT.contains(&name) {
-      return Some(Target::Extern(name.to_owned()));
+      return Some(Target::Toolchain);
     }
     match self.crates.dependency(module.manifest.as_ref()?, name)? {
       | Dependency::External => Some(Target::Extern(name.to_owned())),
@@ -507,7 +531,7 @@ impl Resolver<'_> {
       let globbed = self.resolve_at(module, prefix, *leading, Namespace::Type, depth + 1);
       self.active.borrow_mut().remove(&glob);
       match globbed {
-        | Some(Target::Extern(_)) => hidden = true,
+        | Some(Target::Extern(_) | Target::Toolchain) => hidden = true,
         | Some(Target::Module(globbed)) => match self.lookup_in(&globbed, name, ns, depth + 1) {
           | Lookup::Found(target) if found.is_none() => found = Some(target),
           | Lookup::Missing => {},
@@ -537,6 +561,7 @@ impl Resolver<'_> {
     if leading {
       return match self.dependency(from, first)? {
         | Target::Extern(_) => outside(),
+        | Target::Toolchain => Some(Target::Toolchain),
         | crate_root => self.resolve_at(&self.module_of(crate_root)?, rest, false, ns, depth + 1),
       };
     }
@@ -558,6 +583,7 @@ impl Resolver<'_> {
       let step_ns = if i + 1 == rest.len() { ns } else { Namespace::Type };
       at = match at {
         | Target::Extern(_) => return outside(),
+        | Target::Toolchain => return Some(Target::Toolchain),
         | Target::Module(module) => match name.as_str() {
           | "self" => Target::Module(module),
           | "super" => Target::Module(self.parent(&module)?),
@@ -599,7 +625,7 @@ impl Resolver<'_> {
         return Some(false);
       }
       match self.resolve_at(from, prefix, *leading, Namespace::Type, 0) {
-        | Some(Target::Extern(_)) => return Some(false),
+        | Some(Target::Extern(_) | Target::Toolchain) => return Some(false),
         | Some(Target::Module(module)) => match self.lookup(&module, name) {
           | Lookup::Found(target) if found.is_none() => found = Some(self.reads(&target, name)),
           | Lookup::Missing => {},
@@ -621,7 +647,7 @@ impl Resolver<'_> {
         self.function(module, name).is_some_and(|f| super::runner::builds_config(&f))
       },
       | Target::Fn(module, name) => self.reaches(module, name, &mut BTreeSet::new()),
-      | Target::Module(_) | Target::Other => false,
+      | Target::Module(_) | Target::Toolchain | Target::Other => false,
     }
   }
 

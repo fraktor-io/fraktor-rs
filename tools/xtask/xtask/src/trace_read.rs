@@ -324,6 +324,14 @@ impl Visit<'_> for Bound {
 
   fn visit_stmt_macro(&mut self, mac: &syn::StmtMacro) {
     self.2.push(mac.mac.path.clone());
+    self.visit_macro(&mac.mac);
+  }
+
+  /// Reads every macro argument that parses as an expression, a superset of what `Reach` walks.
+  fn visit_macro(&mut self, mac: &Macro) {
+    if let Ok(args) = mac.parse_body_with(Punctuated::<Expr, Token![,]>::parse_terminated) {
+      args.iter().for_each(|arg| self.visit_expr(arg));
+    }
   }
 
   fn visit_item(&mut self, item: &Item) {
@@ -415,14 +423,14 @@ impl Macros {
 fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
   match tree {
     | UseTree::Path(path) => {
-      let from_std = from_std || matches!(path.ident.to_string().as_str(), "std" | "core" | "alloc");
+      let from_std = from_std || matches!(key(&path.ident).as_str(), "std" | "core" | "alloc");
       imported_macros(&path.tree, from_std, names);
     },
     | UseTree::Name(name) if !from_std => {
-      names.insert(name.ident.to_string());
+      names.insert(key(&name.ident));
     },
     | UseTree::Rename(rename) if !from_std => {
-      names.insert(rename.rename.to_string());
+      names.insert(key(&rename.rename));
     },
     | UseTree::Group(group) => {
       for item in &group.items {

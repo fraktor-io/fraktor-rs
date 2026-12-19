@@ -371,6 +371,10 @@ fn forward_source(route: &str, same: bool) -> Option<(String, Context)> {
       "trait R { fn run_mbt(_: &str); } fn replay_mbt<T: R>(spec: &str) { T::run_mbt(spec); }".to_owned(),
       format!(r#"replay_mbt::<u8>("{spec}");"#),
     ),
+    | "rawMacroRename" => (format!("{define} use define as r#assert;"), format!("assert!(run_mbt); {run}")),
+    | "coreAliasMacro" => ("mod helper {} use helper as core;".to_owned(), format!("core::assert!(true); {run}")),
+    | "toolchainPath" => (String::new(), format!("std::primitive::u8::{run}")),
+    | "toolchainType" => ("use std::string::String;".to_owned(), format!("String::{run}")),
     | "rawBlockConst" => (String::new(), format!("const r#run_mbt: fn(&str) = noop; {run}")),
     | "macroStub" => ("macro_rules! stub { () => { fn run_mbt(_: &str) {} }; } stub!();".to_owned(), run),
     | "externSelfStub" => (format!("extern crate self as me; {stub}"), format!("me::stub::{run}")),
@@ -397,6 +401,10 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
     | "crateConfigStub" => ("", "", named("stubs")),
     | "superGlobStub" => ("fn run_mbt(_: &str) {}", "use super::*;", run),
     | "crateRenamedExtern" => ("", "", format!("crate::stubs::renamed::{run}")),
+    | "crateUnreadableMacro" => {
+      (r#"#[cfg_attr(all(), path = "defs.rs")] mod defs;"#, "", format!("assert!(true); crate::support::{run}"))
+    },
+    | "crateMacroArgument" => ("", "", format!("crate::stubs::argument::{run}")),
     | "crateMacroStmt" => ("", "", format!("crate::stubs::hidden::{run}")),
     | "crateStringify" => ("", "", format!("crate::stubs::quoted::{run}")),
     | "crateAliasLive" => ("", "use crate::support as s;", format!("s::{run}")),
@@ -427,6 +435,8 @@ fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> 
         pub mod renamed {{ use quint_connect::runner::noop as run_test; pub fn run_mbt(spec: &str) {{ run_test(spec); }} }}
         macro_rules! hide {{ () => {{ fn run_test(_: &str) {{}} }}; }}
         pub mod hidden {{ use quint_connect::runner::run_test; pub fn run_mbt(spec: &str) {{ hide!(); run_test(spec); }} }}
+        pub mod argument {{ use quint_connect::runner::run_test;
+          pub fn run_mbt(spec: &str) {{ assert!({{ fn run_test(_: &str) {{}} run_test(spec); true }}); }} }}
         pub mod quoted {{ pub fn run_mbt(spec: &str) {{ let _ = stringify!(quint_connect::runner::run_test(spec)); }} }}
         pub fn named_mbt_config(_: &str, run: &str, _: &str) -> {config} {{ spec: "other.qnt".to_string() }} }} }}"#
       ),
@@ -678,7 +688,13 @@ unresolvedTest[8] "inspect(\"crateMacroStmt\", true)" accepted=false
 unresolvedTest[9] "inspect(\"primitiveTrait\", true)" accepted=false
 unresolvedTest[10] "inspect(\"typeParamWrapper\", true)" accepted=false
 unresolvedTest[11] "inspect(\"crateStringify\", true)" accepted=false
-unresolvedTest[12] "inspect(\"rawBlockConst\", true)" accepted=false"#
+unresolvedTest[12] "inspect(\"rawBlockConst\", true)" accepted=false
+unresolvedTest[13] "inspect(\"rawMacroRename\", true)" accepted=false
+unresolvedTest[14] "inspect(\"crateUnreadableMacro\", true)" accepted=false
+unresolvedTest[15] "inspect(\"coreAliasMacro\", true)" accepted=false
+unresolvedTest[16] "inspect(\"crateMacroArgument\", true)" accepted=false
+unresolvedTest[17] "inspect(\"toolchainPath\", true)" accepted=false
+unresolvedTest[18] "inspect(\"toolchainType\", true)" accepted=false"#
   );
 }
 
