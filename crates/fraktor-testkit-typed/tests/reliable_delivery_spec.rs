@@ -168,7 +168,7 @@ impl Session {
     self.delivery.take().expect("confirm requires delivery").confirm_to.tell(Confirmed);
     self.confirmed += 1;
     self.delivery = Some(self.deliveries.receive_message());
-    if self.confirmed % 2 == 0 {
+    if self.confirmed.is_multiple_of(2) {
       self.observe_request();
     } else {
       self.requests.expect_no_message();
@@ -220,7 +220,7 @@ impl State<Replay> for Snapshot {
   }
 }
 
-fn replay(driver: Replay, spec: &str, steps: usize) -> Result {
+fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay) -> Result {
   let gen_config = RunConfig {
     spec: spec.to_owned(),
     main: None,
@@ -228,29 +228,33 @@ fn replay(driver: Replay, spec: &str, steps: usize) -> Result {
     step: None,
     max_samples: Some(1),
     max_steps: Some(steps),
-    seed: "0x433".to_owned(),
+    seed: seed.to_owned(),
   };
-  run_test(driver, Config { test_name: "typed_delivery".to_owned(), gen_config })
+  run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
+}
+
+fn assert_rejects_mutants(spec: &str, from: &str, to: &str, steps: usize, driver: Replay) -> Result {
+  let source = fs::read_to_string(spec).expect("read delivery model");
+  assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
+  let dir = tempfile::tempdir().expect("isolate the delivery mutant");
+  let path = dir.path().join("typed_delivery.qnt");
+  fs::write(&path, source.replace(from, to)).expect("write delivery mutant");
+  run_mbt("typed_delivery_mutant", path.to_str().expect("UTF-8 model path"), "0x433", steps, driver)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_matches_quint() {
-  replay(Replay::default(), SPEC, 10).expect("delivery follows the window trace");
+  run_mbt("typed_delivery", SPEC, "0x433", 10, Replay::default()).expect("delivery follows the window trace");
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn rejects_skipped_delivery() {
-  let source = fs::read_to_string(SPEC).expect("read delivery model");
-  let update = "delivered' = delivered + 1";
-  assert_eq!(source.matches(update).count(), 1, "unique delivered update on confirm");
-  let dir = tempfile::tempdir().expect("isolate the skipped delivery mutant");
-  let path = dir.path().join("typed_delivery.qnt");
-  fs::write(&path, source.replace(update, "delivered' = delivered + 2")).expect("write delivery mutant");
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = replay(driver, path.to_str().expect("UTF-8 model path"), 6).expect_err("confirm must skip delivery 2");
+  let error = assert_rejects_mutants(SPEC, "delivered' = delivered + 1", "delivered' = delivered + 2", 6, driver)
+    .expect_err("confirm must skip delivery 2");
   assert_eq!(error.to_string(), "State invariant failed", "confirm state divergence");
   assert_eq!(
     mismatch.take(),
