@@ -21,10 +21,10 @@
 //! `TypedActorSystemOps` implicit classes of Pekko's
 //! `scaladsl/adapter/package.scala`.
 
-mod context_ops;
-mod ref_ops;
-mod system_ops;
+mod typed_actor_context_ops;
+mod typed_actor_ref_ops;
+mod typed_actor_system_ops;
 
-pub use context_ops::TypedActorContextOps;
-pub use ref_ops::TypedActorRefOps;
-pub use system_ops::TypedActorSystemOps;
+pub use typed_actor_context_ops::TypedActorContextOps;
+pub use typed_actor_ref_ops::TypedActorRefOps;
+pub use typed_actor_system_ops::TypedActorSystemOps;
