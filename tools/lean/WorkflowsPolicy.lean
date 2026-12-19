@@ -461,11 +461,11 @@ theorem cargo_mutants_capped_secs (e : Std.U64) :
 theorem cargo_mutants_largest_shard_total (m s : Std.U64) : ∃ l, cargo_mutants.largest_shard m s = ok l := by
   unfold cargo_mutants.largest_shard
   cases hd : U64.checked_div m s with
-  | none => simp [hd]
+  | none => simp [lift, hd]
   | some w =>
     cases hm : U64.checked_mul w s with
-    | none => simp [hd, hm]
-    | some c => by_cases hlt : c < m <;> simp [hd, hm, hlt]
+    | none => simp [lift, hd, hm]
+    | some c => by_cases hlt : c < m <;> simp [lift, hd, hm, hlt]
 
 /-- A run that selects no mutant never starts the shards. -/
 theorem cargo_mutants_budget_no_mutants (e s : Std.U64) :
@@ -485,13 +485,13 @@ theorem cargo_mutants_budget_accepted (e m s c l : Std.U64)
     unfold cargo_mutants.budget_fault at h
     have spec := U64.checked_mul_bv_spec l c
     cases hmul : U64.checked_mul l c with
-    | none => simp [hm, hc, hl, hmul] at h
+    | none => simp [lift, hm, hc, hl, hmul] at h
     | some needed =>
-      simp [hm, hc, hl, hmul] at h
+      simp [lift, hm, hc, hl, hmul] at h
       rw [hmul] at spec
       obtain ⟨_, hv, _⟩ := spec
       rw [← hv]
-      first | scalar_tac | simp_all | (simp at h ⊢; scalar_tac)
+      first | exact h | scalar_tac | simp_all
 
 /-- `at_least` is the larger of a value and its floor. -/
 theorem cargo_mutants_at_least_spec (v fl : Std.U64) :
@@ -523,7 +523,7 @@ theorem cargo_mutants_minimum_timeout_spec (mbt : Bool) (f d : Std.U64)
     cargo_mutants.minimum_timeout mbt f =
       ok (core.num.U64.saturating_add d cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS) := by
   unfold cargo_mutants.minimum_timeout
-  cases mbt <;> simp_all
+  cases mbt <;> simp_all [lift]
 
 /-- A baseline that ran no test never yields a timeout. -/
 theorem cargo_mutants_no_tests (elapsed : Std.U64) (mbt : Bool) (f : Std.U64) :
