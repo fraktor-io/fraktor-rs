@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification of the one-shot completion signal the
 // standard library's host makes for a typed extension registration (#2598):
 //   - `StdExecutionHost::new_completion_signal`

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // How a driver of the system runs the work of the system's scheduler (#938,
 // fixed in #962; #1421). `run_one` and `run_until_idle` of `ActorSystem` and

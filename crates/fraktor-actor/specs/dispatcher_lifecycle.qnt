@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: impl
 // SPDX-License-Identifier: Apache-2.0
 //
 // The life of one thread pool dispatcher's executor (#1513): the count of its

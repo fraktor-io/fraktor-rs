@@ -94,11 +94,8 @@ fn remediation_rejects_empty_and_whitespace() {
 fn every_registered_rule_has_non_empty_actionable_help() {
   let ids = syn_check::rule_ids();
   let helps = syn_check::rule_helps();
-  assert_eq!(
-    ids.len(),
-    17,
-    "expected 17 registered rules (15 AST/path rules + package-cohesion + function-complexity)"
-  );
+  assert_eq!(ids.len(), 17);
+  assert!(ids.contains(&("function-complexity", true)));
   assert_eq!(helps.len(), ids.len());
 
   for ((id, _), (help_id, help)) in ids.iter().zip(helps.iter()) {
@@ -202,27 +199,25 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   for i in 0..3 {
     write_file(&root.join(format!("crates/cohesion-stale/src/leaf_{i}.rs")), "");
   }
-  // 17. function-complexity (overflow)
-  write_file(
-    &root.join("crates/demo/src/branchy.rs"),
-    &format!("fn branchy(x: u32) {{ {} }}\n", "if x > 0 {} ".repeat(16)),
-  );
-  // 18. suppression
+  // 17. suppression
   write_file(
     &root.join("crates/demo/src/suppressed.rs"),
     "// syn-check: allow(type-per-file) -- forbidden\npub struct Suppressed;\n",
   );
 
+  write_file(&root.join("crates/demo/src/complex.rs"), &format!("fn sample() {{ {} }}", "if true {} ".repeat(15)));
   let options = Options { layout: Layout::Ng, rules: None };
-  let report =
-    syn_check::run_with_baseline(&[root.join("crates")], &options, Some(&lock), None).expect("run syn-check");
+  let report = syn_check::run_with_baseline(&[root.join("crates")], &options, Some(&lock)).expect("run syn-check");
   assert!(report.parse_failures.is_empty(), "{:?}", report.parse_failures);
   assert_report_has_valid_help(&report);
 
-  let observed_rules: BTreeSet<&str> = report.violations.iter().map(|v| v.rule.as_str()).collect();
+  let observed_rules: BTreeSet<&str> =
+    report.violations.iter().chain(&report.warnings).map(|v| v.rule.as_str()).collect();
   let mut expected_rules: BTreeSet<&str> = syn_check::rule_ids().into_iter().map(|(id, _)| id).collect();
   expected_rules.insert("suppression");
   assert_eq!(observed_rules, expected_rules, "every rule plus suppression must be covered");
+  assert_eq!(report.warnings.len(), 1);
+  validate_no_bypass_guidance(report.warnings[0].help.as_str()).unwrap();
 
   // Also verify package-cohesion emitted all 4 action variants with valid help.
   let cohesion_msgs: Vec<&str> =

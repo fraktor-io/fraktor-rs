@@ -33,8 +33,8 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
   routing::{
-    AddRoutee, AdjustPoolSize, Broadcast, GetRoutees, RemoveRoutee, Routee, Routees, RoutingLogic,
-    SmallestMailboxRoutingLogic,
+    management::AddRoutee, management::AdjustPoolSize, management::GetRoutees, management::RemoveRoutee,
+    management::Routees, Broadcast, Routee, RoutingLogic, SmallestMailboxRoutingLogic,
   },
 };
 use fraktor_examples::run_example;

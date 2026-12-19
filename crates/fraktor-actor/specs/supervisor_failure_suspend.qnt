@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // Pekko v2.0.0 SupervisorHierarchySpec.scala:834-861. One failure
 // in slowResumer -> boss -> middle -> worker. FaultHandling.scala:215-234

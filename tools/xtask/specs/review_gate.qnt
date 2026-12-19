@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 module review_gate {
   var phase: int
   var review: str

@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/trace_read.qnt",
+  "main": "trace_read",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 30,
+  "full_max_steps": 20,
+  "full_timeout_sec": 60
+}

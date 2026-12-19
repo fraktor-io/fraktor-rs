@@ -1,4 +1,5 @@
 // -*- mode: Bluespec; -*-
+// spec-kind: interface
 //
 // Specification of Pekko v2.0.0 built-in dispatchers
 // (`pekko.actor.internal-dispatcher`, `pekko.actor.default-blocking-io-dispatcher`)

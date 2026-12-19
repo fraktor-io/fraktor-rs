@@ -1,17 +1,19 @@
-# Serialization の移植の計画：crate の配置・型の割り当て・検証・段（#1759）
+# Serialization の移植の計画：crate の配置・型の割り当て・検証・段（#65）
+
+> **issue の番号。** `legacy-N` の形の参照は、このリポジトリを 2026-12-14 に作り直す前の tracker の issue や PR の番号である。ここでは解決しないので、ラベルとしてだけ残す。
 
 - 状態：計画。製品のコード、`ledger/nodes.yaml`、`docs/pekko-differences/` は変えていない。除外・`not_built`・`do_not_port` の候補は、すべて「オーナー未承認」の提案である。
 - 固定の版：原典 Apache Pekko v2.0.0（`9fbd2283b1cf701c90a1223bf621942c191db61f`）、fraktor-rs `5ce09a989`。原典は `git -C ~/Sources/github.com/j5ik2o/pekko show v2.0.0:<path>` で読んだ。以下、原典の `file:line` は `actor/src/main/scala/org/apache/pekko/serialization/` からの相対で書き、ほかのディレクトリはパスを全部書く。試験は `actor-tests/src/test/scala/org/apache/pekko/` からの相対で書く（例：`serialization/SerializeSpec.scala:186`）。
 - 判断の進め方：型の割り当て、`no_std` での文脈の運び方、Lean に載せる範囲、JVM 固有のケースの扱いは、設計者案をアドバイザー（Fable 5.2）に当てて確かめた。表の「出どころ」の欄の「設計者案」は、オーナーの承認を受けていない。
-- 前例：[stream-port-plan.md](stream-port-plan.md)（crate の配置と段の書き方）、[actor-typed-plan.md](actor-typed-plan.md)、[issue-190-bytestring-cases.md](issue-190-bytestring-cases.md)（#1400 の 7 件の出どころ）。
+- 前例：[stream-port-plan.md](stream-port-plan.md)（crate の配置と段の書き方）、[actor-typed-plan.md](actor-typed-plan.md)、[issue-190-bytestring-cases.md](issue-190-bytestring-cases.md)（legacy-1400 の 7 件の出どころ）。
 
 ## 結論
 
 1. **新しい crate は作らない。** 直列化の本体は `fraktor-actor-kernel` の `kernel::serialization` に置き、判定だけを `fraktor-actor-kernel-domain` の `serialization` に切り出して Lean 4 にかける。`fraktor-actor-port` に足すのは gzip の展開の口 1 つだけで、その段（W7）まで足さない。`fraktor-actor-adaptor-tokio` には何も足さない。非同期の直列化器は `core::future::Future` を返すだけで、実行の口を要らない（§1）。
 2. **型の割り当ては、名前つきの型の表と、宣言した親子の関係で解く（案 B2）。** 型は `TypeId` と安定した名前（`SerializableType`）で表の中に登録し、親子は `EventStream::declare_subclass`（`crates/fraktor-actor-kernel/src/kernel/event/event_stream.rs:286`）と同じ形で宣言する。原典の `isAssignableFrom` を使う規則（もっとも狭い型を先にする並べ替え、`unique`、Java の直列化器を後回しにすること、競合の警告）を、この宣言した関係の上でそのまま写す。`linkme` の新しい使い方も、`core::any::type_name` に頼る照合も入れない（§2）。
 3. **`reference.conf` の文字列の割り当ては、型つきの設定 `SerializationSettings` に写す。** fraktor には HOCON の読み手が無い（§0 の食い違い2）。`serializers`（別名から直列化器）と `serialization-bindings`（型の名前から別名）は 2 段の文字列の表として残し、`none` による無効化、未知の別名による起動の失敗も原典どおりにする（§2.4）。
-4. **逆直列化の入れ子の深さは、スレッドローカルではなく引数で運ぶ。** `from_binary` に `&mut DeserializeContext` を渡し、入れ子の逆直列化はその文脈を通す。`no_std` にスレッドローカルが無いことと、パニックで減算が抜ける穴の両方が、構造で消える（§3.2）。
-5. **Lean 4 にかけるのは、スカラーと列挙だけを受ける 8 個の判定である。** 割り当ての選び方、識別子の重複、manifest の扱い、入れ子の深さ、展開の上限とその設定の読み方、`serialize-messages` の検査を飛ばすか、Java の直列化器の警告を出すか。`fraktor-actor-kernel-domain` は今 `alloc` を使っておらず（`crates/fraktor-actor-kernel-domain/src/lib.rs`）、crate 全体を 1 本で抽出している（`tools/lean/targets.json:127-150`）。だから並べ替えのような列の処理は kernel に残し、Quint と MBT で見る（§4）。
+4. **逆直列化の入れ子の深さは、スレッドローカルではなく引数で運ぶ。** `deserialize_binary` に `&mut DeserializeContext` を渡し、入れ子の逆直列化はその文脈を通す。`no_std` にスレッドローカルが無いことと、パニックで減算が抜ける穴の両方が、構造で消える（§3.2）。
+5. **Lean 4 にかけるのは、スカラーと列挙だけを受ける 8 個の判定である。** 割り当ての選び方、識別子の重複、manifest の扱い、入れ子の深さ、展開の上限とその設定の読み方、`serialize-messages` の検査を飛ばすか、Java の直列化器の警告を出すか。`fraktor-actor-kernel-domain` は今 `alloc` を使っておらず（`crates/fraktor-actor-kernel-domain/src/lib.rs`）、crate 全体を 1 本で抽出している（`tools/lean/targets/RestartHistory.json`）。だから並べ替えのような列の処理は kernel に残し、Quint と MBT で見る（§4）。
 6. **Quint の仕様は 6 本で、どれも 1 本の MBT の再生と 1 対 1 で結ぶ。** 拡張の生成と再入、割り当ての解決とキャッシュの競合、manifest の扱いと入れ子の深さ、`serialize-messages` の検査とログの再入（Ticket 3165）、展開の上限、非同期の直列化器の同期の呼び出し（§5）。
 7. **ケースの数。** 8 Spec の原典のケースは、書かれた `in` の数で 100 件、`foreach` を展開すると 169 件ある。関連の 3 issue が 9 件で、合わせて 178 件である。`WireConfigSpec` の 7 件は HOCON の読み手の判断待ちにする。残る 171 件のうち、132 件はそのまま写し、25 件は目的を保った代わりの試験で写す。14 件は、オーナーの承認が要る除外か `not_built` の候補として §6.4 に並べる（§6）。
 8. **段は W1〜W8 の 8 段に分ける。** kernel-domain を触る段（W1・W2・W4・W5・W7）は、抽出のやり直しで生成物がぶつかるので、この順に1本ずつ進める。触らない段（W3・W3b・W6）は並べてよい。W7（展開）と W8（WireConfig）は、オーナーの判断が出てから始める（§7）。
@@ -20,7 +22,7 @@
 
 ## 0. 原典と issue の食い違い
 
-この計画を書く前に、#1759 の本文と原典を照らした。次の 6 点は issue の前提と原典が違う。計画は原典に合わせ、issue の受け入れ条件を直す材料としてここに置く。
+この計画を書く前に、#65 の本文と原典を照らした。次の 6 点は issue の前提と原典が違う。計画は原典に合わせ、issue の受け入れ条件を直す材料としてここに置く。
 
 | # | issue の前提 | 原典と fraktor の事実 | この計画の扱い |
 |:---|:---|:---|:---|
@@ -29,9 +31,9 @@
 | 3 | 「`WireConfig` の include 禁止パース」「include 拒否規則」 | 原典は include を**拒否しない**。どの形の include も空のオブジェクトに解く（`WireConfig.scala:61-76`）。`include required(...)` も失敗しない（`serialization/WireConfigSpec.scala:63-65`） | 「拒否」ではなく「空に解く」を規則として写す（§3.8） |
 | 4 | `Decompression`・`WireConfig` を actor の中で使う前提 | actor の中に呼び手は無い。`Decompression.gunzip` の呼び手は cluster・cluster-metrics・cluster-sharding・cluster-tools・distributed-data の直列化器、`WireConfig.parseString` の呼び手は cluster と remote の直列化器だけである（`git grep -n "Decompression\.\|WireConfig\." v2.0.0 -- '*/src/main/*'`）。actor-tests の Spec が直接呼ぶ | 段の最後に置き、actor の配送の経路にはつながない（§7） |
 | 5 | `NestedDeserialization` を 8 Spec で確かめる前提 | 8 Spec にも関連 3 issue にも深さのケースは無い。深さを確かめる原典の試験は `remote/src/test/scala/org/apache/pekko/remote/serialization/NestedPayloadDepthSpec.scala`（remote の範囲）である | 深さは Quint・Lean・kernel の単体試験で受け持つ（§4、§5）。remote の Spec はこの計画の範囲の外 |
-| 6 | 外部マクロ依存（`linkme` 等）を「増やさない」 | kernel はすでに `linkme = "=0.3.38"` に依存している（`crates/fraktor-actor-kernel/Cargo.toml:36`、#277 のライブラリ拡張）。原典の `SerializationExtension` はライブラリ拡張として起動時に読まれる（`actor/src/main/resources/reference.conf:78`） | 直列化器や型を集める新しい分散スライスは作らない。`SerializationExtension` の登録だけは、既存の `library_extension!` の列に 1 行足す形を案にする（§3.6、判断 J5） |
+| 6 | 外部マクロ依存（`linkme` 等）を「増やさない」 | kernel はすでに `linkme = "=0.3.38"` に依存している（`crates/fraktor-actor-kernel/Cargo.toml:36`、legacy-277 のライブラリ拡張）。原典の `SerializationExtension` はライブラリ拡張として起動時に読まれる（`actor/src/main/resources/reference.conf:78`） | 直列化器や型を集める新しい分散スライスは作らない。`SerializationExtension` の登録だけは、既存の `library_extension!` の列に 1 行足す形を案にする（§3.6、判断 J5） |
 
-**ケースの数の食い違い。** 台帳の `test_cases_approx` は `PrimitivesSerializationSpec` を 5 件、`SerializeSpec` を 45 件と書いている。#1759 は 23 件と 46 件と書いている。原典を数えると、`PrimitivesSerializationSpec` は書かれた `in` が 23 個で、`foreach` を展開すると 92 件になる（Long 7×3+1、Int 7×3+1、Boolean 4×3+1、String 4×3+1、ByteString 6×3+4）。`SerializeSpec.scala` は 7 クラスで 46 件である。台帳の台本 `ledger/tools/ledger_scala_cases.py` は、名前を文字列の補間で作るこのファイルを読めない（75 行目の `s"resolve serializer for value $item" in {` で止まる）。`SerializeSpec.scala` も 301 行目で読めない。移植の規約は「ケース数は近似でなく実数を数えて `cases` に記録する」（`docs/guides/porting-rules.md`）なので、この文書は展開した数を使う。台帳にどちらの数を書くかは、生成されるケースの数え方の前例に合わせて W3 の PR で決め、根拠をその PR に書く。
+**ケースの数の食い違い。** 台帳の `test_cases_approx` は `PrimitivesSerializationSpec` を 5 件、`SerializeSpec` を 45 件と書いている。#65 は 23 件と 46 件と書いている。原典を数えると、`PrimitivesSerializationSpec` は書かれた `in` が 23 個で、`foreach` を展開すると 92 件になる（Long 7×3+1、Int 7×3+1、Boolean 4×3+1、String 4×3+1、ByteString 6×3+4）。`SerializeSpec.scala` は 7 クラスで 46 件である。台帳の台本 `ledger/tools/ledger_scala_cases.py` は、名前を文字列の補間で作るこのファイルを読めない（75 行目の `s"resolve serializer for value $item" in {` で止まる）。`SerializeSpec.scala` も 301 行目で読めない。移植の規約は「ケース数は近似でなく実数を数えて `cases` に記録する」（`docs/guides/porting-rules.md`）なので、この文書は展開した数を使う。台帳にどちらの数を書くかは、生成されるケースの数え方の前例に合わせて W3 の PR で決め、根拠をその PR に書く。
 
 **原典の試験が何も確かめていない 5 件。** `PrimitivesSerializationSpec` の「have right serializer id」5 件（`serialization/PrimitivesSerializationSpec.scala:88-91`、`:111-114`、`:133-136`、`:157-160`、`:214-217`）は、`===` の結果を捨てているので何も確かめていない。しかも Int・String・ByteString の版は `1L` の型（Long、ID 18）を 19・20・21 と比べており、確かめれば偽になる。だから Rust の版は検索が成功することだけを見て、原典より強めない（`docs/guides/porting-rules.md` の「移植したテストを弱めない」と、原典の意味論を変えない決まりの両方を守る形）。この事実を移す PR に書く。
 
@@ -85,9 +87,9 @@ fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬─�
 | モジュール（ファイル） | 型と公開のシグネチャ（案） | 原典 | 段 |
 |:---|:---|:---|:---|
 | `serializer_id.rs` | `pub struct SerializerId(i32)`。`pub const fn new(i32) -> Self`、`pub const fn value(self) -> i32`。組み込みの ID を定数で持つ（`NULL = 0`、`JAVA = 1`、`BYTES = 4`、`PRIMITIVE_LONG = 18`、`PRIMITIVE_INT = 19`、`PRIMITIVE_STRING = 20`、`PRIMITIVE_BYTESTRING = 21`、`PRIMITIVE_BOOLEAN = 35`） | `Serializer.scala:62`、`actor/src/main/resources/reference.conf:887-895` | W1 |
-| `serializer.rs` | `pub trait Serializer: Send + Sync + 'static`。`fn identifier(&self) -> SerializerId`、`fn class_name(&self) -> &str`、`fn include_manifest(&self) -> bool`、`fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>`、`fn from_binary(&self, bytes: &[u8], manifest: Option<&SerializableType>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>`、`fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> { None }`、`fn as_byte_buffer(&self) -> Option<&dyn ByteBufferSerializer> { None }`、`fn as_async(&self) -> Option<&dyn AsyncSerializer> { None }` | `Serializer.scala:56-93` | W1 |
-| `serializer_with_string_manifest.rs` | `pub trait SerializerWithStringManifest: Serializer`。`fn manifest(&self, message: &Message) -> String`、`fn from_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>` | `Serializer.scala:140-186` | W1 |
-| `byte_buffer_serializer.rs` | `pub trait ByteBufferSerializer`。`fn to_binary_into(&self, message: &Message, buf: &mut ByteBuffer) -> Result<(), SerializationError>`、`fn from_binary_buffer(&self, buf: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>` | `Serializer.scala:223-236` | W1 |
+| `serializer.rs` | `pub trait Serializer: Send + Sync + 'static`。`fn identifier(&self) -> SerializerId`、`fn class_name(&self) -> &str`、`fn include_manifest(&self) -> bool`、`fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError>`、`fn deserialize_binary(&self, bytes: &[u8], manifest: Option<&SerializableType>, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>`、`fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> { None }`、`fn as_byte_buffer(&self) -> Option<&dyn ByteBufferSerializer> { None }`、`fn as_async(&self) -> Option<&dyn AsyncSerializer> { None }` | `Serializer.scala:56-93` | W1 |
+| `serializer_with_string_manifest.rs` | `pub trait SerializerWithStringManifest: Serializer`。`fn manifest(&self, message: &Message) -> String`、`fn deserialize_binary_with_manifest(&self, bytes: &[u8], manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>` | `Serializer.scala:140-186` | W1 |
+| `byte_buffer_serializer.rs` | `pub trait ByteBufferSerializer`。`fn to_binary_into(&self, message: &Message, buf: &mut ByteBuffer) -> Result<(), SerializationError>`、`fn deserialize_binary_buffer(&self, buf: &mut ByteBuffer, manifest: &str, cx: &mut DeserializeContext<'_>) -> Result<Message, SerializationError>` | `Serializer.scala:223-236` | W1 |
 | `serializers.rs` | `pub struct Serializers`。`pub fn manifest_for(serializer: &dyn Serializer, message: &Message, types: &SerializableTypes) -> Result<String, SerializationError>` | `Serializer.scala:95-102` | W1 |
 | `serializable_type.rs` | `pub struct SerializableType { type_id: Option<TypeId>, name: Arc<str> }`。`type_id` が `None` のものは抽象の型（原典の trait や基底クラス）を表す | `EventClass`（`crates/fraktor-actor-kernel/src/kernel/event/event_class.rs:36-66`）と同じ形 | W1 |
 | `serializable_types.rs` | `pub struct SerializableTypes`。`pub fn register<T: Any>(&mut self, name: &str)`、`pub fn register_abstract(&mut self, name: &str)`、`pub fn register_no_verification<T: NoSerializationVerificationNeeded>(&mut self, name: &str)`（W5）、`pub fn declare_subclass(&mut self, child: &str, parent: &str)`、`pub fn by_type_id(&self, TypeId) -> Option<&SerializableType>`、`pub fn by_name(&self, &str) -> Option<&SerializableType>`、`pub fn is_assignable_from(&self, parent: &SerializableType, child: &SerializableType) -> bool` | `Serialization.scala:465`（名前から型）、`:516`（`isAssignableFrom`） | W1（親子は W2） |
@@ -103,12 +105,12 @@ fraktor-actor (バンドル) ──┬──> fraktor-actor-kernel ──┬─�
 | `byte_array_serializer.rs` | `ByteArraySerializer`（ID 4、`Vec<u8>`、`ByteBufferSerializer` も実装） | `Serializer.scala:448-477` | W1 |
 | `disabled_java_serializer.rs` | `DisabledJavaSerializer`（ID 1）。送りと受けのどちらでも SECURITY の印つきの警告を出し、`JavaSerializationDisabled` を返す | `Serializer.scala:379-432` | W2 |
 | `primitive/long_serializer.rs` ほか 4 つ | `LongSerializer`（18、`i64`）、`IntSerializer`（19、`i32`）、`StringSerializer`（20、`String`）、`ByteStringSerializer`（21、`ByteString`）、`BooleanSerializer`（35、`bool`） | `PrimitiveSerializers.scala:27`、`:69`、`:107`、`:132`、`:166` | W3 |
-| `async_serializer.rs`・`async_serializer_with_string_manifest.rs` | `pub trait AsyncSerializer`。`fn to_binary_async(&self, &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>`、`fn from_binary_async(&self, Vec<u8>, String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>` | `AsyncSerializer.scala:33-96` | W6 |
+| `async_serializer.rs`・`async_serializer_with_string_manifest.rs` | `pub trait AsyncSerializer`。`fn to_binary_async(&self, &Message) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, SerializationError>> + Send>>`、`fn deserialize_binary_async(&self, Vec<u8>, String) -> Pin<Box<dyn Future<Output = Result<Message, SerializationError>> + Send>>` | `AsyncSerializer.scala:33-96` | W6 |
 | `serialization_check_failed.rs` | `SerializationCheckFailed`。文面は原典と同じ（`actor/src/main/scala/org/apache/pekko/actor/dungeon/Dispatch.scala:34-38`） | 同左 | W5 |
 | `decompression.rs` | `pub struct Decompression`。`pub fn gunzip(factory: &dyn GzipInflaterFactory, bytes: &[u8], max: MaxDecompressedSize) -> Result<Vec<u8>, SerializationError>` | `Decompression.scala:33-80` | W7 |
 | `wire_config.rs` | 判断 J8 の結果による | `WireConfig.scala:51-81` | W8 |
 
-`kernel::actor` に `no_serialization_verification_needed.rs`（`pub trait NoSerializationVerificationNeeded: Any {}`、原典 `actor/src/main/scala/org/apache/pekko/actor/Actor.scala:45`）を W5 で足す。`kernel::bytes::byte_string` には、#1400 のための原典の `SerializationProxy` に当たる書き方と読み方（`ByteString.scala:2150-2162`）を W3b で足す。
+`kernel::actor` に `no_serialization_verification_needed.rs`（`pub trait NoSerializationVerificationNeeded: Any {}`、原典 `actor/src/main/scala/org/apache/pekko/actor/Actor.scala:45`）を W5 で足す。`kernel::bytes::byte_string` には、legacy-1400 のための原典の `SerializationProxy` に当たる書き方と読み方（`ByteString.scala:2150-2162`）を W3b で足す。
 
 ### 1.5 `fraktor-actor-adaptor-std`
 
@@ -117,7 +119,7 @@ W7 で `GzipInflaterFactory` の std の実装を足す。実装の方式は外�
 ### 1.6 バンドルと試験の置き場
 
 - バンドル `fraktor-actor` は W7 で std の展開の実装を組み込む。ほかの段では変えない。
-- 原典の Spec は `crates/fraktor-actor/tests/<snake_case>_spec.rs` に移す（例：`serialize_spec.rs`、`primitives_serialization_spec.rs`）。既存の `crates/fraktor-actor/tests/logger_spec.rs`・`byte_string_spec.rs` と、#1387 が指す `dungeon_dispatch_spec` に、関連 3 issue のケースを足す。
+- 原典の Spec は `crates/fraktor-actor/tests/<snake_case>_spec.rs` に移す（例：`serialize_spec.rs`、`primitives_serialization_spec.rs`）。既存の `crates/fraktor-actor/tests/logger_spec.rs`・`byte_string_spec.rs` と、legacy-1387 が指す `dungeon_dispatch_spec` に、関連 3 issue のケースを足す。
 - kernel の単体試験と MBT は、ほかの kernel の試験と同じく `tools/kernel-source-tests` から流す（kernel の `[lib] test = false`、`crates/fraktor-actor-kernel/Cargo.toml` の `[lib]` の注記）。
 - 原典の試験の `ConfigFactory.parseString(...)` は、`SerializationSettings` と `SerializationSetup` を組む式に置き換える。設定の文字列の値（別名・型の名前）は原典と同じ文字列を使う。
 
@@ -154,7 +156,7 @@ W7 で `GzipInflaterFactory` の std の実装を足す。実装の方式は外�
 |:---|:---|:---|:---|
 | B1 | `TypeId` から直列化器への平らな表 | 写せない。親を通した解決、狭い型を先にすること、Java の直列化器を後回しにすること、競合の警告が表せず、206〜248 の 10 件が除外の候補になる | 採らない |
 | **B2** | **名前つきの型の表と、宣言した親子の関係** | **写せる。原典の型の名前（`SerializationTests$Marker` など）をそのまま登録し、親子を宣言すれば、規則を 1 対 1 で写せる** | **採る** |
-| B3 | `linkme` の分散スライスで型と直列化器をリンク時に集める | B2 と同じだけ写せるが、新しい分散スライスと組み込みの linker script の行が増える（`docs/pekko-differences/277.yaml` の ③） | 採らない。外部のマクロへの依存を増やさない方針（#1759 の進め方）に反する |
+| B3 | `linkme` の分散スライスで型と直列化器をリンク時に集める | B2 と同じだけ写せるが、新しい分散スライスと組み込みの linker script の行が増える（`docs/pekko-differences/277.yaml` の ③） | 採らない。外部のマクロへの依存を増やさない方針（#65 の進め方）に反する |
 | B4 | `core::any::type_name` の文字列で名前と前置きを照合する | 照合はできるが、`type_name` の出力は版によって変わりうると標準ライブラリが明記している。設定と manifest の文字列が、コンパイラの版で通らなくなる | 採らない |
 
 B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の `isAssignableFrom` によるチャネルの分類を、`TypeId` と宣言した親子で写している（`crates/fraktor-actor-kernel/src/kernel/event/event_class.rs:36-66`、`event_stream.rs:164-167`、`:286-288`）。直列化はこれに安定した名前を足す。名前は設定の文字列、manifest、`no-serialization-verification-needed-class-prefix`、Pekko の型かどうかの判定の 4 か所で使う。
@@ -205,7 +207,7 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 
 ### 2.7 Java の直列化の代わり
 
-- fraktor は Java の直列化（`ObjectOutputStream`・`ObjectInputStream`）を作らない。#1759 の「やらないこと」と #1400 のとおりである。
+- fraktor は Java の直列化（`ObjectOutputStream`・`ObjectInputStream`）を作らない。#65 の「やらないこと」と legacy-1400 のとおりである。
 - ID 1・別名 `java` には常に `DisabledJavaSerializer` を置く。原典の `allow-java-serialization = off` の振る舞い（送りも受けも SECURITY の警告と `JavaSerializationException`、`Serializer.scala:391-420`）を写す。受けた側で ID 1 のバイト列を渡されたときに、黙って捨てずに警告して失敗する、という守りが残る。
 - `SerializationSetup` で Java の直列化器を足す手段は無い（その型が無い）。原典の「足しても置き換える」（`Serialization.scala:434-445`）は、型が無いので構造で満たされる。
 - 原典の `shouldWarnAboutJavaSerializer`（`Serialization.scala:587-600`）は、`JavaSerializer` にも `DisabledJavaSerializer` にも当たる。だから「Java の直列化器を使った警告」のケースは、無効にした直列化器で写せる（§6.3）。
@@ -241,11 +243,11 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 | 案 | 中身 | 判定 |
 |:---|:---|:---|
 | C1 | port にスレッドローカルに当たる口を置き、std はスレッドローカル、`no_std` は単一コアの静的変数で実装する | 採らない。`no_std` の静的変数は割り込みと複数の系で壊れる。パニックで減算が抜けると、深さが戻らない（Rust 固有の異常の 2 つ目、未実行の `Drop`） |
-| **C2** | **`from_binary` に `&mut DeserializeContext` を渡し、入れ子の逆直列化は `cx.deserialize_nested` を通す** | **採る。深さは値として呼び出しの中にだけあり、戻れば元に戻る。パニックで抜けても文脈ごと捨てられるので、次の呼び出しに漏れない。`no_std` でもそのまま動く** |
+| **C2** | **`deserialize_binary` に `&mut DeserializeContext` を渡し、入れ子の逆直列化は `cx.deserialize_nested` を通す** | **採る。深さは値として呼び出しの中にだけあり、戻れば元に戻る。パニックで抜けても文脈ごと捨てられるので、次の呼び出しに漏れない。`no_std` でもそのまま動く** |
 
 - 深さの規則は原典と同じ結果にする。入る前に「今の深さ + 1 > 上限」なら深さを進めず `NotSerializable("Message exceeds the maximum deserialization nesting depth of [<max>]. Configure with 'pekko.actor.serialization-max-nesting-depth'.")` を返す。上限以下なら深さを 1 進めて本体を実行し、本体が成功しても失敗しても抜けるときに 1 引いて元に戻す（原典 `NestedDeserialization.scala:51-61` は可変カウンタを先に 1 足してから `finally` で戻すが、結果の深さと上限 32 で 33 段目が落ちる挙動は一致する）。
-- 深さを足す場所は原典と同じにする。原典が `atNextLevel` を通すのはバイト列の逆直列化（`Serialization.scala:204-243`）だけで、`ByteBufferSerializer` に直接渡す経路（`deserializeByteBuffer`、`:249-276`）は深さを足さない。fraktor も `deserialize_buffer` は深さを足さずに `from_binary_buffer` を呼ぶ。ただし `from_binary_buffer` にも文脈を渡し、その中からの入れ子は外側の深さから数える。原典でも、その中からの入れ子はスレッドの深さから数えるので、振る舞いは同じになる。
-- 非同期の `from_binary_async` には文脈を渡さない。原典の `fromBinaryAsync` も深さを足さず、future の本体は別のスレッドで動きうるので、そこでの深さは 0 から始まる。fraktor も同じく 0 から数える。
+- 深さを足す場所は原典と同じにする。原典が `atNextLevel` を通すのはバイト列の逆直列化（`Serialization.scala:204-243`）だけで、`ByteBufferSerializer` に直接渡す経路（`deserializeByteBuffer`、`:249-276`）は深さを足さない。fraktor も `deserialize_buffer` は深さを足さずに `deserialize_binary_buffer` を呼ぶ。ただし `deserialize_binary_buffer` にも文脈を渡し、その中からの入れ子は外側の深さから数える。原典でも、その中からの入れ子はスレッドの深さから数えるので、振る舞いは同じになる。
+- 非同期の `deserialize_binary_async` には文脈を渡さない。原典の `fromBinaryAsync` も深さを足さず、future の本体は別のスレッドで動きうるので、そこでの深さは 0 から始まる。fraktor も同じく 0 から数える。
 - 原典との違い：原典の深さはスレッドごとで、直列化器が `SerializationExtension` を自分で引いて入れ子を解いても数える。C2 では、文脈を通さずに `Serialization::deserialize` を呼び直すと、深さ 0 から数え直す。これは直列化器の trait の引数が増えることと合わせて、移す段（W4）で `docs/pekko-differences/` に足す候補にする（オーナーの承認が要る。判断 J2）。
 - 送り手の情報（`Information`）は、`ActorRef` の直列化器（remote の範囲）だけが使う。actor の範囲の 8 Spec と 3 issue は使わない。だから今は `DeserializeContext` に欄を予約するだけにし、`serializedActorPath`（`Serialization.scala:69-97`）と合わせて remote を移すときに足す。
 
@@ -275,7 +277,7 @@ fraktor での置き場：
 - 検査はメールボックスのロックの外で、`Mailbox::send`（`mailbox.rs:305`）の前に行う。直列化器は利用者のコードなので、ロックを持ったまま呼ばない（`lock-callback`）。
 - 失敗したら、メッセージを積まず、`SerializationCheckFailed` を Error のログとしてイベントストリームに出す。
 - 判定の 2〜4 は domain の `VerificationVerdict` が決める（§4）。
-- **Ticket 3165 の再入。** 検査の中の直列化がログを出すと（「Using serializer」の debug、`Serialization.scala:364`）、そのログのイベントがロガーの actor に送られ、また検査に入る。原典は `LogEvent` が `NoSerializationVerificationNeeded` であることで止める（`actor/src/main/scala/org/apache/pekko/event/Logging.scala:736`）。fraktor も §2.8 の宣言で同じ止め方をする。止まることは Quint の Q4 と、`LoggerSpec` の移植（#1185）で確かめる。
+- **Ticket 3165 の再入。** 検査の中の直列化がログを出すと（「Using serializer」の debug、`Serialization.scala:364`）、そのログのイベントがロガーの actor に送られ、また検査に入る。原典は `LogEvent` が `NoSerializationVerificationNeeded` であることで止める（`actor/src/main/scala/org/apache/pekko/event/Logging.scala:736`）。fraktor も §2.8 の宣言で同じ止め方をする。止まることは Quint の Q4 と、`LoggerSpec` の移植（#65）で確かめる。
 
 ### 3.5 `serialize-creators`
 
@@ -289,7 +291,7 @@ fraktor での置き場：
 ### 3.6 拡張の生成と、直列化器の生成の中からの再入
 
 - 原典の `SerializationExtension` はライブラリ拡張で、系の開始のときに作られる（`actor/src/main/resources/reference.conf:78`）。fraktor では、既存の `library_extension!` の列（`crates/fraktor-actor-kernel/src/kernel/actor/extension/library_extension.rs:42`、`:215`）に kernel が 1 行足し、`EXPECTED_FROM_FRAKTOR`（`:56`）を 2 にする案を推す。新しい分散スライスは作らない。代わりの案は、系の開始の手順の中で直接作ることである（判断 J5）。
-- 直列化器の生成の関数が `SerializationExtension` を引くと、今の拡張の表は「作っている途中」の失敗を返す（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/actor_system_extensions.rs:79-102`、`crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_error.rs:45-57`）。`Serialization` の生成はこの失敗を受けたら、原典の文面「A serializer must not access the SerializationExtension from its constructor. Use lazy init.」（`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1213-1217`）を持つ `IllegalState` の失敗で系の生成を止める。原典は `creation-timeout` の間待ってから失敗し、fraktor はすぐ失敗する。この違いは `extension_error.rs:45-57` に書いてある既存の違いと同じものである。
+- 直列化器の生成の関数が `SerializationExtension` を引くと、今の拡張の表は「作っている途中」の失敗を返す（`crates/fraktor-actor-kernel/src/kernel/actor/actor_system/extensions.rs:79-102`、`crates/fraktor-actor-kernel/src/kernel/actor/extension/extension_error.rs:45-57`）。`Serialization` の生成はこの失敗を受けたら、原典の文面「A serializer must not access the SerializationExtension from its constructor. Use lazy init.」（`actor/src/main/scala/org/apache/pekko/actor/ActorSystem.scala:1213-1217`）を持つ `IllegalState` の失敗で系の生成を止める。原典は `creation-timeout` の間待ってから失敗し、fraktor はすぐ失敗する。この違いは `extension_error.rs:45-57` に書いてある既存の違いと同じものである。
 
 ### 3.7 展開（`Decompression`）
 
@@ -330,7 +332,7 @@ fraktor での置き場：
 ### 4.1 形の決まり
 
 - `fraktor-actor-kernel-domain` は今 `alloc` を使っていない。抽出に通っている関数は、スカラーと列挙と `Copy` の構造体だけを受ける（例：`DispatcherLookupVerdict::resolve_inherited_ref`、`crates/fraktor-actor-kernel-domain/src/dispatch/dispatcher_lookup_verdict.rs`）。スライスを受ける関数の抽出の実績は、この crate にはまだ無い（`grep -rn '&\[' crates/fraktor-actor-kernel-domain/src` で試験の外は 0 件）。だから直列化の判定も、列を受けずにスカラーで受ける形にする。列の処理（並べ替え、候補の集め方）は kernel に残し、Quint と MBT で見る。
-- crate 全体が 1 本で抽出される（`tools/lean/targets.json:127-150`、`start_from: null`、生成物は `tools/lean/RestartHistory/Types.lean`・`Funs.lean`）。domain を触る PR は、生成物をすべて作り直す。だから domain を触る段は並べられない（§7）。新しい証明は `DispatcherResolution`（`tools/lean/targets.json:391-401`、`depends_on: ["RestartHistory"]`）と同じく、生成物に依存する別のターゲット `SerializationVerdicts` として置く。
+- crate 全体が 1 本で抽出される（`tools/lean/targets/RestartHistory.json`、`start_from: null`、生成物は `tools/lean/RestartHistory/Types.lean`・`Funs.lean`）。domain を触る PR は、生成物をすべて作り直す。だから domain を触る段は並べられない（§7）。新しい証明は `DispatcherResolution`（`tools/lean/targets/DispatcherResolution.json`、`depends_on: ["RestartHistory"]`）と同じく、生成物に依存する別のターゲット `SerializationVerdicts` として置く。
 - Lean の定理の文は、Quint Verify が通った `.qnt` の不変条件と action から翻訳する（`docs/guides/lean-aeneas.md` §2）。だから各判定の段では、`.qnt` を先に書き、Verify を通してから定理を書く。
 
 ### 4.2 判定と定理
@@ -403,9 +405,9 @@ fraktor での置き場：
 | `serialization/SerializeSpec.scala`（7 クラス） | 46 | 46 | 24 | 11 | 11 | W1・W2・W3・W5 |
 | `serialization/WireConfigSpec.scala` | 7 | 7 | 0 | 0 | 0 | W8（判断 J8 まで待ち。H1 の案なら 5 件を写し、1 件を代替、1 件が候補） |
 | `serialization/WireManifestClassLoadingSpec.scala` | 3 | 3 | 3 | 0 | 0 | W4 |
-| #1185 `event/LoggerSpec.scala` Ticket 3165 | 1 | 1 | 1 | 0 | 0 | W5 |
-| #1387 `actor/dungeon/DispatchSpec.scala` | 1 | 1 | 1 | 0 | 0 | W5 |
-| #1400 `util/ByteStringSpec.scala` の「serialize correctly」 | 7 | 7 | 0 | 7 | 0 | W3b |
+| #65 `event/LoggerSpec.scala` Ticket 3165 | 1 | 1 | 1 | 0 | 0 | W5 |
+| legacy-1387 `actor/dungeon/DispatchSpec.scala` | 1 | 1 | 1 | 0 | 0 | W5 |
+| legacy-1400 `util/ByteStringSpec.scala` の「serialize correctly」 | 7 | 7 | 0 | 7 | 0 | W3b |
 | 計 | 109 | 178 | 132 | 25 | 14 | |
 
 `WireConfigSpec` の 7 件は、判断 J8 が出るまで写すとも候補とも決めない。上の表の計は、この 7 件を除いた 171 件を 3 つの区分に分けたものである（132＋25＋14）。
@@ -534,9 +536,9 @@ fraktor での置き場：
 
 | issue | ケース | 区分 | 段 |
 |:---|:---|:---|:---|
-| #1185 | `event/LoggerSpec.scala:348-357`「not cause StackOverflowError」。設定 `:74-88` の `"org.apache.pekko.event.Logging$LogEvent" = bytes` と `"java.io.Serializable" = java` を `with_binding` で写す | 写す | W5 |
-| #1387 | `actor/dungeon/DispatchSpec.scala:36-41`。設定 `:29-32` | 写す | W5 |
-| #1400 | `util/ByteStringSpec.scala:2462`、`:2468`、`:2475`、`:2486`、`:2497`、`:2506`、`:2515` | 代替（原典の `serialize`・`deserialize`（`:91-102`）を、`SerializationProxy`（`actor/src/main/scala/org/apache/pekko/util/ByteString.scala:2150-2162`）に当たる fraktor の書き方と読み方に置き換える。オーナーの判断 2026-12-06、`issue-190-bytestring-cases.md:86`、`:90`） | W3b |
+| #65 | `event/LoggerSpec.scala:348-357`「not cause StackOverflowError」。設定 `:74-88` の `"org.apache.pekko.event.Logging$LogEvent" = bytes` と `"java.io.Serializable" = java` を `with_binding` で写す | 写す | W5 |
+| legacy-1387 | `actor/dungeon/DispatchSpec.scala:36-41`。設定 `:29-32` | 写す | W5 |
+| legacy-1400 | `util/ByteStringSpec.scala:2462`、`:2468`、`:2475`、`:2486`、`:2497`、`:2506`、`:2515` | 代替（原典の `serialize`・`deserialize`（`:91-102`）を、`SerializationProxy`（`actor/src/main/scala/org/apache/pekko/util/ByteString.scala:2150-2162`）に当たる fraktor の書き方と読み方に置き換える。オーナーの判断 2026-12-06、`issue-190-bytestring-cases.md:86`、`:90`） | W3b |
 
 ### 6.3 JVM 固有のケースの代わり
 
@@ -546,7 +548,7 @@ fraktor での置き場：
 | `ActorCell` を直列化しないケース（`SerializeSpec:193`、`AllowJava:507`） | actor の実体がメッセージとして外に出ないこと | actor の型は型の表に無く、割り当ても無い | `serializer_for` が `NotSerializable` を返すことを見る |
 | `null` を含むケース（`SerializeSpec:260`） | `null` の配列も往復すること | Rust に `null` は無い。`Vec<u8>` の空の配列で空の往復を見る | `null` の要素だけを除いて、残りの 2 つを写す。同じ実体であること（`theSameInstanceAs`）は値の等しさで見る |
 | 設定の文字列の読み（`SetupSpec:123`、`DecompressionSpec:84`・`:94`） | 設定の誤りで系の生成が失敗する。上限を設定から読む | 設定は型つきの値。誤りは「作り方の名前が無い」「型の名前が無い」の 2 つで、どちらも系の生成で失敗する | 型つきの値を組んで同じ結果を見る |
-| `ByteString` の Java の直列化（#1400 の 7 件） | 表現によらず中身が往復し、`ByteString2` は断片の形も保つ | 原典の `SerializationProxy` の書き方（表現の印 1 バイトと断片）を fraktor の `ByteString` に写す | 原典の 7 件を、写した書き方と読み方で回す |
+| `ByteString` の Java の直列化（legacy-1400 の 7 件） | 表現によらず中身が往復し、`ByteString2` は断片の形も保つ | 原典の `SerializationProxy` の書き方（表現の印 1 バイトと断片）を fraktor の `ByteString` に写す | 原典の 7 件を、写した書き方と読み方で回す |
 
 ### 6.4 オーナーの承認が要る候補
 
@@ -558,7 +560,7 @@ fraktor での置き場：
 | E2 | `VerifySerializabilitySpec:341` verify creators | `not_built` | `Props(classOf[...], args)` の引数の形が Rust に無い（§3.5） | 判断 J4 で P1 を選べば写す |
 | E3 | `VerifySerializabilitySpec:354` not verify pekko creators | `not_built` | 同上 | 同上 |
 | E4 | `ReferenceSerializationSpec:420` not allow serialize function | 除外 | 閉包の型は名前が無く登録できない。原典は `DisabledJavaSerializer` を選び、fraktor は割り当て無しで失敗する | 閉包を `Message` にして `serialize` が `NotSerializable` を返すことを見る |
-| E5 | `AllowJavaSerializationSpec:444` | 除外（環境の違い） | Java の直列化を作らない（#1759 のやらないこと） | — |
+| E5 | `AllowJavaSerializationSpec:444` | 除外（環境の違い） | Java の直列化を作らない（#65 のやらないこと） | — |
 | E6 | `AllowJavaSerializationSpec:466` | 除外（環境の違い） | 同上 | — |
 | E7 | `AllowJavaSerializationSpec:487` | 除外（環境の違い） | 同上 | — |
 | E8 | `AllowJavaSerializationSpec:494` | 除外（環境の違い） | 同上 | — |
@@ -586,9 +588,9 @@ fraktor での置き場：
 | W1 | 直列化の骨格。`SerializerId`、3 つの trait、`SerializableTypes`（具象の型だけ）、`SerializationSettings`・`SerializationSetup`・`SerializerDetails`、`Serialization` と拡張の生成（別名、`none`、識別子の重複、生成の中からの再入）、`NullSerializer`・`ByteArraySerializer`、`ByteBuffer`、`DeserializeContext`（深さはまだ数えない） | `SerializeSpec` の 193・254・260・273・298・401・416・448・462・507・598、`SerializationSetupSpec` の 113・118・123（14 件） | Q1、`SerializerIdVerdict` | kernel-domain、kernel | W0 |
 | W2 | 割り当ての解決。親子の宣言、並べ替え、`BindingChoice`、キャッシュ、`DisabledJavaSerializer`、Java の警告、Pekko の型の警告、`java.io.Serializable` の抽象の型 | `SerializeSpec` の 186・206〜248（10 件）・292、`ReferenceSerializationSpec` の 397、`AllowJava` の 475、`NoVerificationWarning*` の 4 件、`SerializationSetupSpec` の 199、`DisabledJavaSerializerWarningSpec` の 59（20 件） | Q2、`BindingChoice`・`JavaSerializerWarning`。スライスの抽出の試作 | kernel-domain、kernel | W1 |
 | W3 | プリミティブの 5 つの直列化器と既定の割り当て | `PrimitivesSerializationSpec` の 92 件、`ReferenceSerializationSpec` の 405、`AllowJava` の 452・481（95 件） | `primitive_serializer_bounds_and_null.qnt`（長さ境界・Boolean フラグ・欠損値の純粋判定、MBT なし） | kernel | W1。W2 と並べてよい |
-| W3b | `ByteString` の `SerializationProxy` に当たる書き方と読み方 | #1400 の 7 件 | なし | kernel | W1 |
+| W3b | `ByteString` の `SerializationProxy` に当たる書き方と読み方 | legacy-1400 の 7 件 | なし | kernel | W1 |
 | W4 | manifest の解き方と入れ子の深さ | `WireManifestClassLoadingSpec` の 3 件 | Q3、`ManifestHandling`・`NestingDepth` | kernel-domain、kernel | W2・W3（`java.lang.String` の名前を引くため） |
-| W5 | `serialize-messages`。`NoSerializationVerificationNeeded`、kernel の型の登録、メールボックスの検査の口、`SerializationCheckFailed`、Error のログ | `VerifySerializabilitySpec` の 336・364・376、`DisabledJavaSerializerWarningSpec` の 42・51、#1185 の 1 件、#1387 の 1 件（7 件） | Q4、`VerificationVerdict` | kernel-domain、kernel | W2・W3・W4 |
+| W5 | `serialize-messages`。`NoSerializationVerificationNeeded`、kernel の型の登録、メールボックスの検査の口、`SerializationCheckFailed`、Error のログ | `VerifySerializabilitySpec` の 336・364・376、`DisabledJavaSerializerWarningSpec` の 42・51、#65 の 1 件、legacy-1387 の 1 件（7 件） | Q4、`VerificationVerdict` | kernel-domain、kernel | W2・W3・W4 |
 | W6 | 非同期の直列化器 | `AsyncSerializeSpec` の 114・124（2 件） | Q6 | kernel | W1。W2〜W5 と並べてよい |
 | W7 | 展開。port の口、adaptor-std の実装、kernel の繰り返し | `DecompressionSpec` の 9 件 | Q5、`MaxDecompressedSize`・`DecompressionBudget` | kernel-domain、kernel、port、adaptor-std、バンドル | W5 と判断 J7 |
 | W8 | `WireConfig` | `WireConfigSpec` の 7 件（判断 J8 による） | 判断 J8 による | 判断 J8 による | 判断 J8 |
@@ -637,6 +639,6 @@ fraktor での置き場：
 - kernel の `no_std`：各段で `cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf` を通す。
 - 依存の向き：`scripts/check_crate_dependencies.py` を通す。domain は依存なしのまま、W7 で adaptor-std に外部の crate を足すなら判断 J7 の承認を PR に書く。
 - 構造の規約：`tools/syn-check`（1型1ファイル、`mod-file`、`module-wiring`、`use-placement`、`tests-location`、`port-adaptor-boundary`、`cfg-std-forbid`、`lock-callback`）の例外を 0 にする。
-- Lean：`sorry` 0。`tools/lean/targets.json` と `.github/workflows/lean-verify.yml` の `paths` と `tools/lean/lakefile.lean` の 3 点を、証明を足す段で同時に登録する（`docs/guides/lean-aeneas.md` §1）。
+- Lean：`sorry` 0。証明を足す段で、その対象を `tools/lean/targets/<Name>.json` に登録する。`tools/lean/lakefile.lean` はこのファイルから対象を宣言し、`scripts/check_lean_targets.py` は lakefile への直書きを落とすので、ほかに登録する場所は無い（`docs/guides/lean-aeneas.md` §1）。
 - Quint と MBT：1 対 1、登録は 1 件 1 ファイル、合格条件の 4 点（§5.2）。
 - 台帳：各段の PR で、そのノードの `cases` を実数で書く。除外の候補は承認が出るまで書かない。

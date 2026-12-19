@@ -516,7 +516,6 @@ rust_stages=(
 syn_check_stages=(
   "[rust 6/7] syn-check tests"
   "[rust 6/7] syn checker at the base"
-  "[rust 7/7] syn checker"
   "[rust 6/7] cohesion.lock issues"
 )
 
@@ -527,22 +526,15 @@ all_pass() {
   exit 0
 }
 
+stage "[rust 7/7] syn checker"
+CARGO_BUILD_JOBS="$jobs" bash scripts/syn_check.sh
+
 if [ -z "$scope" ]; then
   for name in "${rust_stages[@]}" "${syn_check_stages[@]}"; do
     skip "$name" "no Rust input changed"
   done
   all_pass "no Rust input changed; ALL PASS (run with --all to check the whole workspace)"
 fi
-
-syn_checker() {
-  stage "[rust 7/7] syn checker"
-  for dir in "${crate_dirs[@]+"${crate_dirs[@]}"}"; do
-    if ! output="$(cargo run -j "$jobs" --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- --format json "${dir%/}" 2>&1)"; then
-      printf '%s\n' "$output" >&2
-      exit 1
-    fi
-  done
-}
 
 # Every cohesion.lock row names an open burn-down issue, read with gh (#1172). Without network,
 # run `lock-issues --offline` by hand: it skips only the closed-issue check.
@@ -566,15 +558,13 @@ syn_checker_at_base() {
 }
 
 if [ "$scope" = syn-check ]; then
-  # Only tools/syn-check changed: its tests, then its checks of every crate and examples.
-  crate_dirs=(crates/*/ examples)
+  # Only tools/syn-check changed: run its tests and base-checker safeguards.
   for name in "${rust_stages[@]}"; do
     skip "$name" "only tools/syn-check changed"
   done
   stage "[rust 6/7] syn-check tests"
   cargo test -j "$jobs" --quiet --locked --manifest-path tools/syn-check/Cargo.toml
   syn_checker_at_base
-  syn_checker
   lock_issues
   all_pass "ALL PASS (scope: syn-check)"
 fi
@@ -584,18 +574,12 @@ cargo fmt --all -- --check
 
 if [ "$scope" = all ]; then
   packages=(--workspace)
-  crate_dirs=(crates/*/ examples)
 else
   echo "==> scope: $scope (run with --all to check the whole workspace)"
   packages=()
-  crate_dirs=()
   for package in $scope; do
     packages+=(-p "$package")
   done
-  syn_dirs="$(python3 scripts/select_rust_scope.py --syn-check-dirs $scope)"
-  while IFS= read -r dir; do
-    [ -n "$dir" ] && crate_dirs+=("$dir")
-  done <<< "$syn_dirs"
 fi
 
 stage "[rust 2/7] cargo clippy"
@@ -629,6 +613,7 @@ fi
 cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
 # The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).
@@ -725,9 +710,7 @@ if [ "$scope" = all ]; then
   lock_issues
 else
   skip "${syn_check_stages[1]}" "tools/syn-check did not change"
-  skip "${syn_check_stages[3]}" "tools/syn-check did not change"
+  skip "${syn_check_stages[2]}" "tools/syn-check did not change"
 fi
-
-syn_checker
 
 all_pass "ALL PASS (scope: $scope)"

@@ -111,11 +111,6 @@ def build_valid_repo(root: Path) -> None:
         "  action init = { x' = zero }\n  action step = { x' = x + 1 }\n"
         "  run sampleRunTest = init.then(step)\n}\n",
     )
-    # Verified tool-input .qnt
-    write_text(root, "crates/fraktor-actor/specs/condition_one_clones.qnt", "module c1 {\n  action init = true\n}\n")
-    write_text(
-        root, "scripts/condition_one_coverage.py", 'SPEC = "crates/fraktor-actor/specs/condition_one_clones.qnt"\n'
-    )
 
     # Runtime MBT source, fixture, generator, helper with 0 tests
     write_text(root, "crates/fraktor-actor/tests/sample_mbt_test.rs", VALID_SAMPLE_MBT_RS)
@@ -297,23 +292,6 @@ class MbtGateTests(unittest.TestCase):
             "module sample_lib {\n  pure val zero = 0\n  action init = true\n}\n",
         )
         self.assert_fails_with("UNREGISTERED_QNT", "crates/fraktor-actor/specs/sample_lib.qnt")
-
-    def test_08_apalache_exemption_needs_its_document(self) -> None:
-        spec = "crates/fraktor-actor/specs/actor_termination_tests.qnt"
-        doc = "docs/design/issue-1743-actor-termination-apalache.md"
-        write_text(self.root, spec, "module actor_termination_tests {\n  action init = true\n}\n")
-        data = json.loads((self.root / "mbt-replays/sample.json").read_text(encoding="utf-8"))
-        write_json(self.root, "mbt-replays/sample.json", {**data, "spec": spec})
-        data = json.loads((self.root / "mbt-replays/sample-mutants.json").read_text(encoding="utf-8"))
-        write_json(self.root, "mbt-replays/sample-mutants.json", {**data, "spec": spec})
-        self.assert_fails_with("UNREGISTERED_QNT", f"{spec}: executable `.qnt` is missing from quint-verify")
-
-        write_text(self.root, doc, "# Apalache does not check another spec\n")
-        self.assert_fails_with("UNREGISTERED_QNT", f"{spec}: executable `.qnt` is missing from quint-verify")
-
-        write_text(self.root, doc, f"# Apalache does not check `{spec}`\n")
-        rc, err = run_cli(self.root)
-        self.assertNotIn(spec, err)
 
     def test_09_stray_qnt_location(self) -> None:
         write_text(self.root, "docs/design/specs/stray.qnt", "module stray {\n  action init = true\n}\n")

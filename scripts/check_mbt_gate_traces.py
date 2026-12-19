@@ -5,32 +5,20 @@
 Every registered replay must read a Quint trace (its registered fixture as the
 argument of an `include_str!`/file read reachable from its test, or
 `quint_connect`), every MBT test file must read one, and every spec with a non-negative replay must have a negative-control replay.
-Known gaps live in `scripts/mbt-trace-gate-baseline.json`, one row per violation
-with the issue that removes it. A violation outside the baseline fails; a row
-that no longer matches a violation is reported so the baseline can shrink, and
-a row whose key the base commit's baseline lacks fails.
+Every violation fails; there is no baseline (#1225).
 Design: docs/design/mbt-definition-and-gate.md section 7.
 """
 
 from __future__ import annotations
 
-import json
-import re
 from pathlib import Path
 
 from bug_pr_mbt_routes import rust_identifier, rust_module_items, rust_tokens
-from check_direct_spin_mutex import _git_show_text, detect_base_ref
 from check_mbt_gate_negative import ReplaySource, RustPath, fixture_paths, fixture_references, read_paths
 from check_mbt_gate_scan import TEST_ATTR_RE, ReplayEntry, Violation, fail, iter_repo_files, strip_comments
 
-BASELINE_REL = "scripts/mbt-trace-gate-baseline.json"
-TRACE_CODES = ("TRACE_NOT_LOADED", "MBT_FILE_WITHOUT_TRACE", "SPEC_WITHOUT_NEGATIVE_CONTROL")
-# The baseline only shrinks: its size and issues when #2306 was last rebased onto main at dec18a4b4.
-BASELINE_CEILING = 151
-BASELINE_ISSUES = frozenset({"#1889", "#1891", "#1893", "#1895", "#1896", "#1898", "#1900", "#1901", "#2175"})
 QUINT_ATTRIBUTES = frozenset({"quint_run", "quint_test"})
 ITEM_MODIFIERS = frozenset({"pub", "async", "unsafe", "const", "extern"})
-ISSUE_RE = re.compile(r"^#[1-9][0-9]*$")
 
 
 class TraceSource:
@@ -203,77 +191,8 @@ def check_specs_have_negative_controls(replays: dict[str, ReplayEntry], violatio
             fail(violations, "SPEC_WITHOUT_NEGATIVE_CONTROL", spec, f"no negative-control replay among {sorted(ids)}")
 
 
-def base_baseline_keys(root: Path, base_ref: str | None) -> set[tuple[str, str]] | None:
-    """Keys of the baseline at the base commit, or None when the base has no baseline yet."""
-    text = _git_show_text(root, base_ref, BASELINE_REL) if base_ref else None
-    try:
-        rows = json.loads(text) if text is not None else None
-    except json.JSONDecodeError:
-        return None
-    if not isinstance(rows, list):
-        return None
-    return {(row.get("code"), row.get("path")) for row in rows if isinstance(row, dict)}
-
-
-def load_baseline(
-    root: Path, violations: list[Violation], base_keys: set[tuple[str, str]] | None
-) -> set[tuple[str, str]]:
-    """Read `(code, path)` keys from the baseline; a row without a tracking issue, or new since the base, is itself a violation."""
-    path = root / BASELINE_REL
-    if not path.is_file():
-        return set()
-    try:
-        rows = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError as error:
-        fail(violations, "INVALID_TRACE_BASELINE", BASELINE_REL, f"invalid JSON: {error}")
-        return set()
-    keys: set[tuple[str, str]] = set()
-    for row in rows if isinstance(rows, list) else [None]:
-        if not (
-            isinstance(row, dict)
-            and row.get("code") in TRACE_CODES
-            and isinstance(row.get("path"), str)
-            and isinstance(row.get("issue"), str)
-            and ISSUE_RE.match(row["issue"])
-        ):
-            fail(
-                violations,
-                "INVALID_TRACE_BASELINE",
-                BASELINE_REL,
-                f"row needs a known `code`, `path`, and `issue` like `#2294`: {row!r}",
-            )
-            continue
-        if row["issue"] not in BASELINE_ISSUES:
-            fail(
-                violations,
-                "INVALID_TRACE_BASELINE",
-                BASELINE_REL,
-                f"issue {row['issue']} is not one the baseline was created with",
-            )
-        key = (row["code"], row["path"])
-        if base_keys is not None and key not in base_keys:
-            fail(
-                violations,
-                "INVALID_TRACE_BASELINE",
-                BASELINE_REL,
-                f"row {row['code']} {row['path']} is not in the base baseline; fix the violation instead",
-            )
-            continue
-        keys.add(key)
-    if isinstance(rows, list) and len(rows) > BASELINE_CEILING:
-        fail(
-            violations,
-            "INVALID_TRACE_BASELINE",
-            BASELINE_REL,
-            f"{len(rows)} rows exceed the ceiling {BASELINE_CEILING}; fix the violation instead",
-        )
-    return keys
-
-
-def check_trace_rules(
-    root: Path, replays: dict[str, ReplayEntry], base_ref: str | None = None
-) -> tuple[list[Violation], list[str]]:
-    """Return `(violations outside the baseline, stale baseline keys)`; the baseline may only lose keys against `base_ref`."""
+def check_trace_rules(root: Path, replays: dict[str, ReplayEntry]) -> list[Violation]:
+    """Return every trace-loading and negative-control violation."""
     found: list[Violation] = []
     mbt_files = mbt_test_files(root)
     sources = {entry.data["source"] for entry in replays.values() if isinstance(entry.data.get("source"), str)}
@@ -285,8 +204,4 @@ def check_trace_rules(
     check_replay_trace_loading(root, replays, evidence, found)
     check_mbt_files_read_traces(evidence, mbt_files, found)
     check_specs_have_negative_controls(replays, found)
-    baseline_problems: list[Violation] = []
-    baseline = load_baseline(root, baseline_problems, base_baseline_keys(root, base_ref or detect_base_ref(root, None)))
-    current = {(v.code, v.path) for v in found}
-    stale = sorted(f"{code} {path}" for code, path in baseline - current)
-    return baseline_problems + [v for v in found if (v.code, v.path) not in baseline], stale
+    return found

@@ -17,7 +17,7 @@
 //! Port of `remote/src/test/scala/org/apache/pekko/remote/artery/SystemMessageAckerSpec.scala`
 //! (Pekko v2.0.0) onto `SystemMessageAcker` (#441).
 
-use fraktor_remote_kernel::kernel::system_message::{SystemMessageAcker, SystemMessageReply};
+use fraktor_remote_kernel::kernel::system_message::{acker::SystemMessageAcker, SystemMessageReply};
 use fraktor_remote_kernel_domain::system_message::{ReplyKind, SeqNo};
 
 const ADDRESS_A_UID: u64 = 1;

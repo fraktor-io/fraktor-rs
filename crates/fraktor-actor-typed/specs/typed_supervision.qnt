@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Clean-room Quint specification of Apache Pekko v2.0.0 Typed Supervision
 // (`Behaviors.supervise` / `Supervision.scala` / `SupervisorStrategy.scala` /

@@ -244,24 +244,7 @@ impl StreamMaterializer {
     timers: Option<StageTimerRegistry>,
     attributes: &Attributes,
   ) -> Result<ActorRef, StreamError> {
-    let supervisor = match self.active_supervisor() {
-      | Ok(supervisor) => supervisor,
-      | Err(err) => {
-        if let Some(timers) = timers.as_ref() {
-          timers.clear_all();
-        }
-        interpreter.try_abort(err.clone());
-        return Err(err);
-      },
-    };
-    let effective_clock = self.effective_clock(supervisor);
-    if timers.is_none() && effective_clock.is_none() && interpreter.defers_cancellation() {
-      let err = StreamError::from_message(
-        "IllegalStateException: AfterDelay cancellation needs a clock, and the materializer has none",
-      );
-      interpreter.try_abort(err.clone());
-      return Err(err);
-    }
+    let (supervisor, effective_clock) = self.validate_interpreter_host(&mut interpreter, timers.as_ref())?;
     let stream_name = attributes.name_lifted().unwrap_or_else(|| String::from("stream-island"));
     let sync_limit = attributes
       .get::<SyncProcessingLimitAttribute>()
@@ -325,6 +308,32 @@ impl StreamMaterializer {
         Err(err)
       },
     }
+  }
+
+  fn validate_interpreter_host(
+    &self,
+    interpreter: &mut GraphInterpreter,
+    timers: Option<&StageTimerRegistry>,
+  ) -> Result<(&StreamSupervisor, Option<SharedClock>), StreamError> {
+    let supervisor = match self.active_supervisor() {
+      | Ok(supervisor) => supervisor,
+      | Err(err) => {
+        if let Some(timers) = timers {
+          timers.clear_all();
+        }
+        interpreter.try_abort(err.clone());
+        return Err(err);
+      },
+    };
+    let effective_clock = self.effective_clock(supervisor);
+    if timers.is_none() && effective_clock.is_none() && interpreter.defers_cancellation() {
+      let err = StreamError::from_message(
+        "IllegalStateException: AfterDelay cancellation needs a clock, and the materializer has none",
+      );
+      interpreter.try_abort(err.clone());
+      return Err(err);
+    }
+    Ok((supervisor, effective_clock))
   }
 
   fn active_supervisor(&self) -> Result<&StreamSupervisor, StreamError> {
@@ -501,66 +510,17 @@ impl StreamMaterializer {
       | TraversalStep::MaterializeAtomic { inlets, input_offset, factory, .. } => {
         let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::MaterializeAtomic)
           .ok_or_else(|| StreamError::from_message("matValueStack overflow"))?;
-        let base_slot = island_tracking.global_offset();
-        for _ in 0..*inlets {
-          let _local_slot = island_tracking.wire_in()?;
-        }
-        let after_slot = island_tracking.global_offset();
-        let mut applied_explicit = false;
-        for &(_out_slot, in_slot) in explicit_wires {
-          let in_u32 =
-            u32::try_from(in_slot).map_err(|_| StreamError::from_message("explicit wire target slot exceeds u32"))?;
-          if in_u32 >= base_slot && in_u32 < after_slot {
-            let _locality = island_tracking.wire_out(in_u32)?;
-            applied_explicit = true;
-          }
-        }
-        if !applied_explicit && *inlets > 0 && !(*input_offset == -1 && base_slot == 0) {
-          let delta =
-            i32::try_from(*input_offset).map_err(|_| StreamError::from_message("wiring input_offset out of range"))?;
-          let target_slot = base_slot
-            .checked_add_signed(delta)
-            .ok_or_else(|| StreamError::from_message("wiring input_offset overflow"))?;
-          if target_slot < after_slot {
-            let _locality = island_tracking.wire_out(target_slot)?;
-          }
-        }
+        wire_atomic_inputs(island_tracking, *inlets, *input_offset, explicit_wires)?;
         let current_attrs = attr_stack.last().unwrap_or(&self.default_attributes);
         let value = factory(current_attrs)?;
         mat_stack.push(value);
         Ok(next_depth)
       },
-      | TraversalStep::Pop => {
-        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Pop)
-          .ok_or_else(|| StreamError::from_message("matValueStack underflow on Pop"))?;
-        let popped = mat_stack.pop();
-        drop(popped);
-        Ok(next_depth)
-      },
-      | TraversalStep::PushNotUsed => {
-        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::PushNotUsed)
-          .ok_or_else(|| StreamError::from_message("matValueStack overflow on PushNotUsed"))?;
-        mat_stack.push(MatValue::not_used());
-        Ok(next_depth)
-      },
-      | TraversalStep::Transform(transform) => {
-        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Transform)
-          .ok_or_else(|| StreamError::from_message("matValueStack underflow on Transform"))?;
-        let top = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Transform"))?;
-        let transformed = transform(top)?;
-        mat_stack.push(transformed);
-        Ok(next_depth)
-      },
+      | TraversalStep::Pop => pop_materialized(depth, mat_stack),
+      | TraversalStep::PushNotUsed => push_not_used(depth, mat_stack),
+      | TraversalStep::Transform(transform) => transform_materialized(depth, mat_stack, transform.as_ref()),
       | TraversalStep::Compose { combine, reverse } => {
-        let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Compose)
-          .ok_or_else(|| StreamError::from_message("matValueStack underflow on Compose"))?;
-        let first = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Compose"))?;
-        let second = mat_stack
-          .pop()
-          .ok_or_else(|| StreamError::from_message("matValueStack missing second operand on Compose"))?;
-        let combined = if *reverse { combine(second, first)? } else { combine(first, second)? };
-        mat_stack.push(combined);
-        Ok(next_depth)
+        compose_materialized(depth, mat_stack, combine.as_ref(), *reverse)
       },
       | TraversalStep::PushAttributes(attrs) => {
         let current = attr_stack.last().unwrap_or(&self.default_attributes);
@@ -646,6 +606,91 @@ impl Default for StreamMaterializer {
   fn default() -> Self {
     Self::defaults()
   }
+}
+
+fn wire_atomic_inputs(
+  island_tracking: &mut IslandTracking,
+  inlets: usize,
+  input_offset: isize,
+  explicit_wires: &[(usize, usize)],
+) -> Result<(), StreamError> {
+  let base_slot = island_tracking.global_offset();
+  for _ in 0..inlets {
+    let _local_slot = island_tracking.wire_in()?;
+  }
+  let after_slot = island_tracking.global_offset();
+  let mut applied_explicit = false;
+  for &(_out_slot, in_slot) in explicit_wires {
+    let in_u32 =
+      u32::try_from(in_slot).map_err(|_| StreamError::from_message("explicit wire target slot exceeds u32"))?;
+    if in_u32 >= base_slot && in_u32 < after_slot {
+      let _locality = island_tracking.wire_out(in_u32)?;
+      applied_explicit = true;
+    }
+  }
+  if !applied_explicit && inlets > 0 && !(input_offset == -1 && base_slot == 0) {
+    wire_relative_input(island_tracking, base_slot, after_slot, input_offset)?;
+  }
+  Ok(())
+}
+
+fn wire_relative_input(
+  island_tracking: &mut IslandTracking,
+  base_slot: u32,
+  after_slot: u32,
+  input_offset: isize,
+) -> Result<(), StreamError> {
+  let delta = i32::try_from(input_offset).map_err(|_| StreamError::from_message("wiring input_offset out of range"))?;
+  let target_slot =
+    base_slot.checked_add_signed(delta).ok_or_else(|| StreamError::from_message("wiring input_offset overflow"))?;
+  if target_slot < after_slot {
+    let _locality = island_tracking.wire_out(target_slot)?;
+  }
+  Ok(())
+}
+
+fn pop_materialized(depth: u32, mat_stack: &mut Vec<MatValue>) -> Result<u32, StreamError> {
+  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Pop)
+    .ok_or_else(|| StreamError::from_message("matValueStack underflow on Pop"))?;
+  let popped = mat_stack.pop();
+  drop(popped);
+  Ok(next_depth)
+}
+
+fn push_not_used(depth: u32, mat_stack: &mut Vec<MatValue>) -> Result<u32, StreamError> {
+  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::PushNotUsed)
+    .ok_or_else(|| StreamError::from_message("matValueStack overflow on PushNotUsed"))?;
+  mat_stack.push(MatValue::not_used());
+  Ok(next_depth)
+}
+
+fn transform_materialized(
+  depth: u32,
+  mat_stack: &mut Vec<MatValue>,
+  transform: &dyn Fn(MatValue) -> Result<MatValue, StreamError>,
+) -> Result<u32, StreamError> {
+  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Transform)
+    .ok_or_else(|| StreamError::from_message("matValueStack underflow on Transform"))?;
+  let top = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Transform"))?;
+  let transformed = transform(top)?;
+  mat_stack.push(transformed);
+  Ok(next_depth)
+}
+
+fn compose_materialized(
+  depth: u32,
+  mat_stack: &mut Vec<MatValue>,
+  combine: &dyn Fn(MatValue, MatValue) -> Result<MatValue, StreamError>,
+  reverse: bool,
+) -> Result<u32, StreamError> {
+  let next_depth = MatStackDelta::apply_delta(depth, MatOpKind::Compose)
+    .ok_or_else(|| StreamError::from_message("matValueStack underflow on Compose"))?;
+  let first = mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack empty on Compose"))?;
+  let second =
+    mat_stack.pop().ok_or_else(|| StreamError::from_message("matValueStack missing second operand on Compose"))?;
+  let combined = if reverse { combine(second, first)? } else { combine(first, second)? };
+  mat_stack.push(combined);
+  Ok(next_depth)
 }
 
 /// The snapshot of a retained boundary that hosts no interpreter of its own: the boundary as one

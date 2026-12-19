@@ -9,6 +9,7 @@ description = "Static checker for fraktor-rs structure rules. Parses with syn an
 [dependencies]
 proc-macro2 = { version = "1", features = ["span-locations"] }
 quote = "1"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 syn-check-judge = { path = "judge" }
 cohesion-domain = { path = "cohesion-domain" }

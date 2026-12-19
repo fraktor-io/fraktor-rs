@@ -1,0 +1,3 @@
+{
+"cancelWhilePulledTest":[{"action":"init","events":[]},{"action":"requestDownstream","events":[{"kind":"RequestOne","label":"upstream","value":0}]},{"action":"cancelDownstream","events":[{"kind":"Cancel","label":"downstream","value":0}]}]
+}

@@ -1,4 +1,5 @@
-// FSM construction (crates/fraktor-actor-kernel/src/kernel/actor/fsm_construction.rs).
+// spec-kind: interface
+// FSM construction (crates/fraktor-actor-kernel/src/kernel/actor/fsm/construction.rs).
 //
 // The model of what Pekko v2.0.0's FSM subclass does in its constructor
 // that #1209 and #1426 port (FSM.scala 553, 593, 611, 679-680, 690-701,

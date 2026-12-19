@@ -26,7 +26,7 @@ use fraktor_remote_kernel::kernel::{
   handshake::HandshakeTransportSettings,
 };
 use fraktor_remote_kernel_domain::{
-  association_state::{InboundDeliveryDecision, IncarnationTransition, UidRegistrationDecision},
+  association_state::{InboundDeliveryDecision, IncarnationTransition, UidQuarantineStatus, UidRegistrationDecision},
   framing::StreamId,
 };
 use serde::Deserialize;
@@ -62,6 +62,9 @@ struct TraceState {
   last_trans: String,
   last_delivery: String,
   last_sent_quarantined: bool,
+  uid_state1: String,
+  uid_state2: String,
+  last_status: String,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -72,6 +75,8 @@ struct Snapshot {
   last_trans: String,
   last_delivery: String,
   last_sent_quarantined: bool,
+  uid_state: [String; 2],
+  last_status: String,
 }
 
 impl Snapshot {
@@ -83,6 +88,8 @@ impl Snapshot {
       ("last_trans", self.last_trans == expected.last_trans),
       ("last_delivery", self.last_delivery == expected.last_delivery),
       ("last_sent_quarantined", self.last_sent_quarantined == expected.last_sent_quarantined),
+      ("uid_state", self.uid_state == expected.uid_state),
+      ("last_status", self.last_status == expected.last_status),
     ]
     .into_iter()
     .find_map(|(field, equal)| (!equal).then_some(field))
@@ -103,6 +110,7 @@ struct RuntimeHarness {
   last_trans: &'static str,
   last_delivery: &'static str,
   last_sent_quarantined: bool,
+  last_target: (u32, u64),
 }
 
 impl RuntimeHarness {
@@ -113,7 +121,14 @@ impl RuntimeHarness {
     let assoc1 = registry.ensure_association(Address::with_host_port("pekko", "peer1", "127.0.0.1", 2551), 0);
     let assoc2 = registry.ensure_association(Address::with_host_port("pekko", "peer2", "127.0.0.1", 2552), 0);
     assert_eq!((assoc1, assoc2), (1, 2));
-    Self { registry, last_reg: "none", last_trans: "none", last_delivery: "none", last_sent_quarantined: false }
+    Self {
+      registry,
+      last_reg: "none",
+      last_trans: "none",
+      last_delivery: "none",
+      last_sent_quarantined: false,
+      last_target: (0, 0),
+    }
   }
 
   fn snapshot(&self) -> Snapshot {
@@ -126,11 +141,21 @@ impl RuntimeHarness {
       last_trans: self.last_trans.to_owned(),
       last_delivery: self.last_delivery.to_owned(),
       last_sent_quarantined: self.last_sent_quarantined,
+      uid_state: [format!("{:?}", a1.uid_state()), format!("{:?}", a2.uid_state())],
+      last_status: format!("{:?}", self.last_status()),
     }
+  }
+
+  /// The quarantine status of the step's UID on its association; a missing
+  /// association quarantines nothing.
+  fn last_status(&self) -> UidQuarantineStatus {
+    let (assoc, uid) = self.last_target;
+    self.registry.association(assoc).map_or(UidQuarantineStatus::NotQuarantined, |a| a.quarantine_status(uid))
   }
 
   fn apply(&mut self, state: &TraceState) {
     let (assoc, uid) = (state.last_assoc.as_u32(), state.last_uid.as_u64());
+    self.last_target = (assoc, uid);
     match state.last_op.as_str() {
       | "init" => *self = Self::new(),
       | "complete_handshake" => self.apply_complete_handshake(assoc, uid),
@@ -189,6 +214,8 @@ fn replay_run(steps: &[TraceState]) -> Result<(), Divergence> {
       last_trans: step.last_trans.clone(),
       last_delivery: step.last_delivery.clone(),
       last_sent_quarantined: step.last_sent_quarantined,
+      uid_state: [step.uid_state1.clone(), step.uid_state2.clone()],
+      last_status: step.last_status.clone(),
     };
     if let Some(field) = actual.first_difference(&expected) {
       let detail = format!("actual={actual:?}, expected={expected:?}");
@@ -221,6 +248,16 @@ fn remote_association_rejects_mutants() {
     (
       include_str!("remote_association_deliver_quarantined_uid_traces.json"),
       (5, "inboundMessage(1, 10)", "last_delivery"),
+    ),
+    // The broken classification calls the quarantined peer UID known.
+    (
+      include_str!("remote_association_quarantined_peer_known_traces.json"),
+      (4, "completeHandshake(1, 10)", "uid_state"),
+    ),
+    // The broken classification reports a harmless quarantine as a plain one.
+    (
+      include_str!("remote_association_harmless_is_plain_traces.json"),
+      (3, "quarantineUid(1, 10, true)", "last_status"),
     ),
   ];
   for (raw_json, (step, action, field)) in mutants {

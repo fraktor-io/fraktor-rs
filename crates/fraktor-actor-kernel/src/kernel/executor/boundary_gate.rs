@@ -20,7 +20,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDrivers;
+use crate::kernel::actor::actor_system::blocking::WaitDrivers;
 use crate::kernel::executor::{ShardBoundary, SharedTables};
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::{Arc, Weak};

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Scope-exit automatic ActorSystem termination contract (GAP-LC-004, #132),
 // from Pekko v2.0.0:

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Typed `SpawnProtocol` child spawning, unique-name collision resolution,
 // anonymous child naming, and stopped-child name reuse (#426), modeling
 // Pekko v2.0.0:

@@ -16,10 +16,9 @@
 
 //! Sans-IO non-blocking plugin SPI and plugin registry contracts for persistence (#886, #941).
 //!
-//! This crate is `#![no_std]` with `alloc` and zero Cargo dependencies. It defines the
-//! executor-free completion-callback boundary (`PortCompletion`), the type-safe `plugin_id`
-//! registry (`PersistencePluginId`, `PersistencePluginRegistry`), and the four persistence
-//! plugin ports (`JournalPort`, `SnapshotStorePort`, `DurableStateStorePort`, `ReadJournalPort`).
+//! This `no_std` crate requires only `alloc`. Journal operations return borrowing
+//! [`PortFuture`]s. The other three ports use [`PortCompletion`]. Resolve a plugin
+//! by [`PersistencePluginId`] through [`PersistencePluginRegistry`].
 
 #![no_std]
 #![deny(
@@ -36,42 +35,17 @@
 
 extern crate alloc;
 
-mod durable_state_error;
-mod durable_state_record;
-mod durable_state_store_port;
-mod journal_error;
-mod journal_port;
-mod journal_record;
-mod journal_write_batch;
+pub mod durable_state;
+pub mod journal;
 mod persistence_plugin_id;
 mod persistence_plugin_registry;
 mod port_completion;
-mod read_journal_change;
-mod read_journal_envelope;
-mod read_journal_error;
-mod read_journal_offset;
-mod read_journal_port;
-mod snapshot_error;
-mod snapshot_record;
-mod snapshot_selection;
-mod snapshot_store_port;
+mod port_future;
+pub mod read_journal;
+pub mod registry;
+pub mod snapshot;
 
-pub use durable_state_error::DurableStateError;
-pub use durable_state_record::DurableStateRecord;
-pub use durable_state_store_port::DurableStateStorePort;
-pub use journal_error::JournalError;
-pub use journal_port::JournalPort;
-pub use journal_record::JournalRecord;
-pub use journal_write_batch::JournalWriteBatch;
 pub use persistence_plugin_id::PersistencePluginId;
 pub use persistence_plugin_registry::PersistencePluginRegistry;
 pub use port_completion::PortCompletion;
-pub use read_journal_change::ReadJournalChange;
-pub use read_journal_envelope::ReadJournalEnvelope;
-pub use read_journal_error::ReadJournalError;
-pub use read_journal_offset::ReadJournalOffset;
-pub use read_journal_port::ReadJournalPort;
-pub use snapshot_error::SnapshotError;
-pub use snapshot_record::SnapshotRecord;
-pub use snapshot_selection::SnapshotSelection;
-pub use snapshot_store_port::SnapshotStorePort;
+pub use port_future::PortFuture;

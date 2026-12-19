@@ -4,6 +4,7 @@ use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 use std::{
   cell::Cell,
+  collections::BTreeMap,
   env,
   error::Error,
   fmt::{Debug, Display, Formatter, Result as FmtResult},
@@ -29,6 +30,63 @@ impl Display for Fatal {
 }
 impl Error for Fatal {}
 
+#[derive(Debug)]
+struct Refused {
+  retry_floor_ms: Option<u64>,
+}
+
+impl Refused {
+  fn new(status: u16, bytes: &[u8], diagnostic: &str) -> Self {
+    let response = String::from_utf8_lossy(bytes);
+    let retry_after = response.lines().take_while(|line| !line.is_empty()).find_map(|line| {
+      let (name, value) = line.split_once(':')?;
+      name.eq_ignore_ascii_case("retry-after").then(|| value.trim().parse::<u64>().ok()).flatten()
+    });
+    let secondary = status == 403
+      && [response.as_ref(), diagnostic].iter().any(|text| {
+        let message = text.to_ascii_lowercase();
+        message.contains("secondary rate limit") || message.contains("abuse detection")
+      });
+    let retry_floor_ms = retryable_status(status, secondary).then(|| {
+      let seconds = retry_after.unwrap_or(if status == 429 || secondary { 60 } else { 0 });
+      seconds.saturating_mul(1_000)
+    });
+    Self { retry_floor_ms }
+  }
+}
+
+impl Display for Refused {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("GitHub refused the status write")
+  }
+}
+impl Error for Refused {}
+
+fn write_body<'a>(bytes: &'a [u8], diagnostic: &str) -> Result<&'a [u8]> {
+  if bytes.starts_with(b"HTTP/") {
+    let status = bytes.split(u8::is_ascii_whitespace).nth(1).ok_or(Fatal)?;
+    let code = std::str::from_utf8(status).ok().and_then(|s| s.parse().ok()).ok_or(Fatal)?;
+    if refused_status(code) {
+      return Err(Refused::new(code, bytes, diagnostic).into());
+    }
+    let offset = bytes
+      .windows(4)
+      .position(|w| w == b"\r\n\r\n")
+      .map(|i| i + 4)
+      .or_else(|| bytes.windows(2).position(|w| w == b"\n\n").map(|i| i + 2))
+      .ok_or(Fatal)?;
+    return Ok(&bytes[offset..]);
+  }
+  // Some gh errors carry the status only in a diagnostic such as "(HTTP 409)".
+  for suffix in diagnostic.to_ascii_lowercase().split("http ").skip(1) {
+    let digits = suffix.split(|c: char| !c.is_ascii_digit()).next().unwrap_or_default();
+    if let Some(code) = digits.parse().ok().filter(|&code| digits.len() == 3 && refused_status(code)) {
+      return Err(Refused::new(code, bytes, diagnostic).into());
+    }
+  }
+  Ok(bytes)
+}
+
 fn failure(err: &(dyn Error + 'static)) -> Input {
   if err.is::<Fatal>() {
     Input::Fatal
@@ -37,10 +95,16 @@ fn failure(err: &(dyn Error + 'static)) -> Input {
   }
 }
 #[derive(Debug)]
-struct NotSent;
+enum NotSent {
+  Budget,
+  Launch,
+}
 impl Display for NotSent {
   fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
-    f.write_str("not sent (budget or launch failure)")
+    match self {
+      | Self::Budget => f.write_str("GitHub request budget exhausted"),
+      | Self::Launch => f.write_str("could not launch gh"),
+    }
   }
 }
 impl Error for NotSent {}
@@ -56,25 +120,53 @@ impl Debug for TimedOut {
   }
 }
 impl Error for TimedOut {}
+/// What the run publishes: the review status (`PR readiness`) or the required aggregate
+/// (`CI Success`, #1269), which adds the head's Ready-time runs to the review status.
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+  Readiness,
+  CiSuccess,
+}
+impl Mode {
+  fn context(self) -> &'static str {
+    match self {
+      | Mode::Readiness => "PR readiness",
+      | Mode::CiSuccess => "CI Success",
+    }
+  }
+
+  fn fields(self) -> &'static str {
+    match self {
+      | Mode::Readiness => FIELDS,
+      | Mode::CiSuccess => CI_FIELDS,
+    }
+  }
+}
 struct Session {
   name: String,
+  mode: Mode,
   started: Instant,
   calls: Cell<usize>,
   held: Cell<usize>,
   read_cost: Cell<usize>,
   limited: Cell<bool>,
+  fatal_request: Cell<Option<Call>>,
+  write_retries: Cell<usize>,
   retries: Cell<usize>,
   waited: Cell<u64>,
 }
 impl Session {
-  fn new(name: String) -> Self {
+  fn new(name: String, mode: Mode) -> Self {
     Self {
       name,
+      mode,
       started: Instant::now(),
       calls: Cell::new(0),
       held: Cell::new(0),
       read_cost: Cell::new(0),
       limited: Cell::new(false),
+      fatal_request: Cell::new(None),
+      write_retries: Cell::new(0),
       retries: Cell::new(0),
       waited: Cell::new(0),
     }
@@ -88,30 +180,45 @@ impl Session {
   /// the calls reserved for corrections.
   fn gh(&self, args: &[&str], call: Call, correction: bool, reread: usize) -> Result<Value> {
     let (mut attempt, mut wait) = (Attempt::First, 0);
+    let mut refused = None;
     loop {
       let elapsed = self.started.elapsed().as_millis() as u64;
       if !admits(self.calls.get(), elapsed, slot_ms(call, wait), self.held.get(), reread, correction) {
         self.limited.set(true);
-        return Err(NotSent.into());
+        return Err(refused.unwrap_or_else(|| NotSent::Budget.into()));
       }
       if wait > 0 {
-        self.retries.set(self.retries.get() + 1);
-        self.waited.set(self.waited.get() + wait);
+        if call == Call::Write {
+          self.write_retries.set(self.write_retries.get() + 1);
+        } else {
+          self.retries.set(self.retries.get() + 1);
+          self.waited.set(self.waited.get() + wait);
+        }
         thread::sleep(Duration::from_millis(wait));
       }
       let err = match self.attempt(args, call) {
         | Ok(value) => return Ok(value),
         | Err(err) => err,
       };
-      let failure = if err.is::<TimedOut>() {
+      let floor = err.downcast_ref::<Refused>().and_then(|r| r.retry_floor_ms);
+      let failure = if floor.is_some() {
+        Failure::RetryableRefusal
+      } else if err.is::<TimedOut>() {
         Failure::TimedOut
-      } else if err.is::<Fatal>() {
+      } else if err.is::<Fatal>() || matches!(err.downcast_ref(), Some(NotSent::Launch)) {
+        self.fatal_request.set(Some(call));
         Failure::Fatal
       } else {
         Failure::Transient
       };
       match retry(call, failure, attempt) {
-        | Some((next, delay)) => (attempt, wait) = (next, delay),
+        | Some((next, delay)) => {
+          (attempt, wait) = (next, delay.max(floor.unwrap_or(0)));
+          // A budget denial on the next attempt must not erase a refusal we already received.
+          if call == Call::Write {
+            refused = Some(err);
+          }
+        },
         | None => return Err(err),
       }
     }
@@ -124,7 +231,7 @@ impl Session {
       .stdout(Stdio::piped())
       .stderr(Stdio::piped())
       .spawn()
-      .map_err(|_| NotSent)?;
+      .map_err(|_| NotSent::Launch)?;
     self.calls.set(self.calls.get() + 1);
     let mut stream = child.stdout.take().ok_or("missing gh stdout")?;
     let mut diagnostic = child.stderr.take().ok_or("missing gh stderr")?;
@@ -150,10 +257,12 @@ impl Session {
     };
     let bytes = reader.join().map_err(|_| "GitHub output unavailable")??;
     let stderr = errors.join().map_err(|_| "GitHub diagnostic unavailable")??;
-    let parsed = serde_json::from_slice::<Value>(&bytes);
+    let diagnostic = String::from_utf8_lossy(&stderr);
+    let body = if call == Call::Write { write_body(&bytes, &diagnostic)? } else { &bytes };
+    let parsed = serde_json::from_slice::<Value>(body);
     if !status.success() {
       let partial = parsed.as_ref().is_ok_and(|body| body["data"].is_object() && !body["errors"].is_null());
-      if matches!(request_failure(&String::from_utf8_lossy(&stderr), partial), Input::Fatal) {
+      if matches!(request_failure(&diagnostic, partial), Input::Fatal) {
         return Err(Fatal.into());
       }
       return Err("GitHub request interrupted or rate limited".into());
@@ -196,10 +305,11 @@ fn heads(repo: &Session) -> Result<Heads> {
   Err("listing did not stabilize".into())
 }
 const FIELDS:&str="number state headRefOid baseRefName baseRef{target{oid}} mergeable reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}}}}}";
+const CI_FIELDS:&str="number state isDraft createdAt headRefOid baseRefName baseRef{target{oid}} mergeable ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{...on ReadyForReviewEvent{createdAt}}} pushed:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{...on HeadRefForcePushedEvent{createdAt}}} reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}} checkSuites(first:100,filterBy:{appId:15368}){totalCount nodes{id databaseId status conclusion workflowRun{databaseId event createdAt file{path}}}}}}}";
 fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>) -> Result<Value> {
   let (owner, name) = repo.name.split_once('/').ok_or("invalid repo")?;
   let fields =
-    numbers.iter().map(|n| format!("p{n}:pullRequest(number:{n}){{{FIELDS}}}")).collect::<Vec<_>>().join(" ");
+    numbers.iter().map(|n| format!("p{n}:pullRequest(number:{n}){{{}}}", repo.mode.fields())).collect::<Vec<_>>().join(" ");
   let query=format!("query=query($owner:String!,$name:String!,$cursor:String){{repository(owner:$owner,name:$name){{main:ref(qualifiedName:\"refs/heads/main\"){{target{{oid}}}} {fields}}}}}");
   let owner = format!("owner={owner}");
   let name = format!("name={name}");
@@ -247,7 +357,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       }
       let status = commit.get("status")?;
       if next.is_none() && !status.is_null() {
-        if let Some(c) = status["contexts"].as_array()?.iter().find(|v| v["context"] == "PR readiness") {
+        if let Some(c) = status["contexts"].as_array()?.iter().find(|v| v["context"] == repo.mode.context()) {
           previous = Some((c["state"].as_str()?.to_ascii_lowercase(), c["description"].as_str()?.into()))
         }
       }
@@ -286,6 +396,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       incomplete_review(merge)
     },
     previous,
+    cleared: false,
   })
 }
 // A failed GraphQL batch has no trustworthy prior status. Read the same SHA
@@ -299,7 +410,7 @@ fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> 
       return Err("Cannot verify prior status SHA".into());
     }
     let items = body["statuses"].as_array().ok_or("Missing prior statuses")?;
-    if let Some(item) = items.iter().find(|s| s["context"] == "PR readiness") {
+    if let Some(item) = items.iter().find(|s| s["context"] == repo.mode.context()) {
       let state = item["state"].as_str().ok_or("Missing prior state")?;
       return Ok(Some((state.to_ascii_lowercase(), item["description"].as_str().unwrap_or_default().into())));
     }
@@ -310,11 +421,158 @@ fn prior_status(repo: &Session, head: &str) -> Result<Option<(String, String)>> 
   }
 }
 
+/// The workflow file of Main PR CI. A run from any other file, such as one a PR added under its
+/// name, is not counted.
+const MAIN_PR_CI: &str = ".github/workflows/main-pr-ci.yml";
+/// One pull_request run of Main PR CI on the head.
+struct Seen {
+  suite:       u64,
+  node:        String,
+  state:       Run,
+  fresh:       bool,
+}
+/// The CI evidence of one PR: its Draft state and the Main PR CI runs on its head.
+struct Runs {
+  draft: bool,
+  seen:  Vec<Seen>,
+}
+/// A GitHub timestamp, `YYYY-MM-DDTHH:MM:SSZ`, whose text order is its time order.
+fn moment(value: &Value) -> Option<&str> {
+  value.as_str().filter(|t| t.len() == 20 && t.ends_with('Z') && t.as_bytes()[10] == b'T')
+}
+fn runs(pr: &Value) -> Option<Runs> {
+  let mut since = moment(&pr["createdAt"])?;
+  for key in ["ready", "pushed"] {
+    if let Some(event) = pr[key]["nodes"].as_array()?.last() {
+      since = since.max(moment(&event["createdAt"])?);
+    }
+  }
+  let [node] = pr["commits"]["nodes"].as_array()?.as_slice() else {
+    return None;
+  };
+  let page = &node["commit"]["checkSuites"];
+  let nodes = page["nodes"].as_array()?;
+  if page["totalCount"].as_u64()? != nodes.len() as u64 {
+    return None;
+  }
+  let mut seen = Vec::new();
+  for node in nodes {
+    let run = &node["workflowRun"];
+    if run.is_null() || run["event"].as_str()? != "pull_request" {
+      continue;
+    }
+    if run["file"]["path"].as_str()? != MAIN_PR_CI {
+      continue;
+    }
+    let state = match (node["status"].as_str()?, node["conclusion"].as_str()) {
+      | ("COMPLETED", Some("SUCCESS")) => Run::Succeeded,
+      | ("COMPLETED", Some("CANCELLED")) => Run::Cancelled,
+      | ("COMPLETED", _) => Run::Failed,
+      | _ => Run::Running,
+    };
+    seen.push(Seen {
+      suite: node["databaseId"].as_u64()?,
+      node: node["id"].as_str()?.to_owned(),
+      state,
+      fresh: moment(&run["createdAt"])? >= since,
+    });
+  }
+  Some(Runs { draft: pr["isDraft"].as_bool()?, seen })
+}
+const CHECKS: &str = "query=query($ids:[ID!]!){nodes(ids:$ids){... on CheckSuite{databaseId runs:checkRuns(first:100,filterBy:{checkType:LATEST}){totalCount nodes{name status conclusion}}}}}";
+/// The latest check runs of each of `suites`, by name, read in one query per 100 suites.
+fn checks(repo: &Session, suites: &[(u64, String)]) -> Result<BTreeMap<u64, BTreeMap<String, Job>>> {
+  let mut found = BTreeMap::new();
+  for chunk in suites.chunks(100) {
+    let ids = chunk.iter().map(|(_, id)| format!("ids[]={id}")).collect::<Vec<_>>();
+    let mut args = vec!["graphql", "-f", CHECKS];
+    for id in &ids {
+      args.extend(["-f", id.as_str()]);
+    }
+    let body = repo.gh(&args, Call::Read, false, 0)?;
+    if body.get("errors").is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty())) {
+      return Err("partial GraphQL".into());
+    }
+    let nodes = body["data"]["nodes"].as_array().filter(|n| n.len() == chunk.len()).ok_or("bad suite page")?;
+    for ((suite, _), node) in chunk.iter().zip(nodes) {
+      let runs = node["runs"]["nodes"].as_array().ok_or("missing check runs")?;
+      if node["databaseId"].as_u64() != Some(*suite) || node["runs"]["totalCount"].as_u64() != Some(runs.len() as u64) {
+        return Err("suite mismatch or more check runs than one page".into());
+      }
+      let mut named = BTreeMap::new();
+      for run in runs {
+        let name = run["name"].as_str().ok_or("missing check run name")?;
+        named.insert(name.to_owned(), job(run).ok_or("bad check run")?);
+      }
+      found.insert(*suite, named);
+    }
+  }
+  Ok(found)
+}
+fn job(run: &Value) -> Option<Job> {
+  Some(if run["status"] != "COMPLETED" {
+    Job::Running
+  } else {
+    match run["conclusion"].as_str()? {
+      | "SUCCESS" => Job::Succeeded,
+      | "SKIPPED" => Job::Skipped,
+      | _ => Job::Failed,
+    }
+  })
+}
+/// The core jobs of a Main PR CI run, from its latest check runs.
+fn core_of(named: &BTreeMap<String, Job>) -> Core {
+  let read = |name: &str| named.get(name).copied().unwrap_or(Job::Missing);
+  core(
+    read("Run CI / check-tests"),
+    read("Run CI / check-lints"),
+    read("Run CI / fast-gates"),
+    read("Run CI / check"),
+    read("Run CI / docs-check"),
+  )
+}
+/// Folds the CI Success gate of each validated row's head into its review status.
+fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, Option<Runs>)]) {
+  let fresh = evidence
+    .iter()
+    .filter_map(|(_, _, r)| r.as_ref())
+    .flat_map(|r| r.seen.iter().filter(|s| s.fresh).map(|s| (s.suite, s.node.clone())))
+    .collect::<Vec<_>>();
+  let found = if fresh.is_empty() { Ok(BTreeMap::new()) } else { checks(repo, &fresh) };
+  for (head, n, evidence) in evidence {
+    let Some(row) = groups.get_mut(head).and_then(|rows| rows.iter_mut().find(|r| r.number == *n)) else {
+      continue;
+    };
+    let review = row.status.clone();
+    row.status = match (evidence, &found) {
+      | (Some(r), Err(err)) if r.seen.iter().any(|s| s.fresh) => {
+        worse(review, unavailable(failure(err.as_ref()), false))
+      },
+      | (Some(r), _) => {
+        // Only a complete, clear review read with readable CI evidence may lift a published failure.
+        row.cleared = review.0 == "success";
+        let none = BTreeMap::new();
+        let named = |suite: u64| found.as_ref().ok().and_then(|f| f.get(&suite)).unwrap_or(&none);
+        let suites = r
+          .seen
+          .iter()
+          .map(|s| Suite { suite: s.suite, state: s.state, count: counts(s.fresh) })
+          .collect::<Vec<_>>();
+        let main = counted(&suites).map(|s| (s.state, core_of(named(s.suite)))).collect::<Vec<_>>();
+        let (runs, core) = main_state(&main);
+        combine(review, gate(r.draft, runs, core))
+      },
+      | (None, _) => combine(review, Gate::Waiting),
+    };
+  }
+}
+
 fn collect(repo: &Session) -> Result<Groups> {
   let before = repo.calls.get();
   repo.limited.set(false);
   let all = heads(repo)?;
   let mut groups = Groups::new();
+  let mut evidence = Vec::new();
   for batch in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH) {
     let data = graph(repo, batch, None);
     for &n in batch {
@@ -326,6 +584,7 @@ fn collect(repo: &Session) -> Result<Groups> {
           base: String::new(),
           status: unavailable(failure(err.as_ref()), false),
           previous: None,
+          cleared: false,
         }),
       }
       .unwrap_or_else(|| Row {
@@ -333,15 +592,22 @@ fn collect(repo: &Session) -> Result<Groups> {
         base: String::new(),
         status: unavailable(Input::Fatal, false),
         previous: None,
+        cleared: false,
       });
       if view.status.0 == "pending" && view.base.is_empty() {
         view.previous = prior_status(repo, head)?;
       }
+      if let (Ok(body), false, Mode::CiSuccess) = (&data, view.base.is_empty(), repo.mode) {
+        evidence.push((head.clone(), n, runs(&body[&format!("p{n}")])));
+      }
       groups.entry(head.clone()).or_default().push(view);
     }
   }
+  if repo.mode == Mode::CiSuccess {
+    gate_rows(repo, &mut groups, &evidence);
+  }
   if repo.limited.get() {
-    return Err(NotSent.into());
+    return Err(NotSent::Budget.into());
   }
   repo.read_cost.set(repo.read_cost.get().max(repo.calls.get() - before));
   Ok(groups)
@@ -356,19 +622,20 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
     &[
       &format!("repos/{}/statuses/{head}", repo.name),
       "-f",
-      "context=PR readiness",
+      &format!("context={}", repo.mode.context()),
       "-f",
       &format!("state={}", status.0),
       "-f",
       &format!("description={}", status.1),
       "-f",
       &target,
+      "--include",
     ],
     Call::Write,
     correcting,
     if correcting { 0 } else { repo.read_cost.get() },
   )?;
-  if response["state"] != status.0 || response["context"] != "PR readiness" || response["description"] != status.1 {
+  if response["state"] != status.0 || response["context"] != repo.mode.context() || response["description"] != status.1 {
     return Err("Unconfirmed status response".into());
   }
   Ok(())
@@ -377,6 +644,10 @@ fn send(repo: &Session, j: &mut Journal, h: &str, status: Status, correcting: bo
   let held = j.outstanding();
   repo.held.set(if correcting { held.saturating_sub(1) } else { held + 1 });
   match publish(repo, h, &status, correcting) {
+    | Err(err) if err.is::<Refused>() => {
+      j.refuse(h);
+      true
+    },
     | Err(err) if err.is::<NotSent>() => {
       j.unsent(h, &status, correcting);
       false
@@ -423,6 +694,7 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
     repo.held.set(j.outstanding());
     match collect(repo) {
       | Ok(latest) => {
+        j.verify_refusals(groups, &latest);
         *groups = latest;
         retry_uncertain(repo, j, Some(groups));
       },
@@ -441,28 +713,46 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
 }
 fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
-  writeln!(output, "## PR readiness (display only, never a required gate)")?;
-  let mut groups = collect(repo).inspect_err(|_| {
-    let _ = writeln!(output, "Listing or prior status unavailable. No writes attempted.\n{}", repo.retried());
+  writeln!(output, "{}", match repo.mode {
+    | Mode::Readiness => "## PR readiness (display only, never a required gate)",
+    | Mode::CiSuccess => "## CI Success (the required check)",
   })?;
   let mut j = Journal::default();
-  let result = sync(repo, &mut groups, &mut j);
+  let (groups, result) = match collect(repo) {
+    | Ok(mut groups) => {
+      let result = sync(repo, &mut groups, &mut j);
+      if result.is_err() {
+        writeln!(output, "Confirmation unavailable. Observations below may be stale.")?;
+      }
+      (groups, result)
+    },
+    | Err(err) => {
+      writeln!(output, "Listing or prior status unavailable. No writes attempted.")?;
+      (Groups::new(), Err(err))
+    },
+  };
   if groups.values().flatten().any(|row| row.status.0 == "pending") {
     writeln!(output, "Pending pull requests need fresh evidence or GitHub is recalculating mergeability.")?;
   }
-  if result.is_err() {
-    writeln!(output, "Confirmation unavailable. Observations below may be stale.")?
+  if j.has_fatal_refusal() {
+    repo.fatal_request.set(Some(Call::Write));
+  }
+  if let Some(call) = repo.fatal_request.get() {
+    writeln!(output, "Fatal GitHub request failure ({call:?}).")?;
   }
   for (head, rows) in &groups {
     for row in rows {
       writeln!(output, "- #{} {} observed {} / {}", row.number, head, row.status.0, row.status.1)?
     }
-    if !j.history.contains_key(head) {
+    if !j.history.contains_key(head) && !j.refusals.contains_key(head) {
       writeln!(output, "- {head} no write in this run")?
     }
   }
   for (head, history) in &j.history {
     writeln!(output, "- {head} {}", history.join(" → "))?
+  }
+  for (head, refusal) in &j.refusals {
+    writeln!(output, "- {head} write refused ({refusal:?})")?
   }
   for (head, delivery) in j.deliveries() {
     let repair = if must_repair(delivery) { ", the next run repairs from GitHub's latest status" } else { "" };
@@ -470,17 +760,34 @@ fn reconcile(repo: &Session) -> Result<()> {
   }
   writeln!(output, "API invocations {} (one per REST page)", repo.calls.get())?;
   writeln!(output, "{}", repo.retried())?;
-  result?;
-  if j.failed() {
-    return Err("A status was deferred, rejected or unconfirmed. See the job summary.".into());
+  if repo.write_retries.get() > 0 {
+    writeln!(output, "Status write retries after a transient refusal {}", repo.write_retries.get())?;
   }
-  Ok(())
+  let scan = match &result {
+    | Ok(()) => Scan::Complete,
+    | Err(err) if matches!(err.downcast_ref(), Some(NotSent::Budget)) => Scan::Deferred,
+    | Err(_) => Scan::Failed,
+  };
+  match reconcile_outcome(scan, repo.fatal_request.get().is_some(), j.needs_repair()) {
+    | Reconcile::Failure => result.and(Err("Fatal GitHub request failure. See the job summary.".into())),
+    | Reconcile::Warning => {
+      println!("::warning::A status was deferred, rejected or unconfirmed. See the job summary.");
+      Ok(())
+    },
+    | Reconcile::Success => Ok(()),
+  }
 }
 fn main() -> Result<()> {
-  if env::args().skip(1).collect::<Vec<_>>() != ["reconcile"] {
-    return Err("expected reconcile".into());
-  }
+  let mode = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+    | [command] if command == "reconcile" => Mode::Readiness,
+    | [command] if command == "ci-success" => Mode::CiSuccess,
+    | _ => return Err("expected reconcile or ci-success".into()),
+  };
   match env::var("GITHUB_EVENT_NAME")?.as_str() {
+    // CI Success runs only from workflow_run and reads nothing from its payload: a relayed
+    // pull_request run executes the workflow file of the PR's own head.
+    | "workflow_run" if mode == Mode::CiSuccess => {},
+    | _ if mode == Mode::CiSuccess => return Err("CI Success runs on workflow_run only".into()),
     | "pull_request_target" => {
       let e: Value = serde_json::from_slice(&fs::read(env::var("GITHUB_EVENT_PATH")?)?)?;
       if !relevant(
@@ -494,5 +801,5 @@ fn main() -> Result<()> {
     | "workflow_run" | "push" | "schedule" => {},
     | _ => return Err("unrecognized event".into()),
   }
-  reconcile(&Session::new(env::var("GITHUB_REPOSITORY")?))
+  reconcile(&Session::new(env::var("GITHUB_REPOSITORY")?, mode))
 }

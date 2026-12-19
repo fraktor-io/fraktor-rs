@@ -4,9 +4,11 @@ A typed-first actor, stream, remoting, and persistence runtime for Rust. It pair
 
 English | [日本語](README.ja.md)
 
-[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?event=merge_group)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=event%3Amerge_group)
-[![CodeQL](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml/badge.svg?branch=main&event=push)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml?query=branch%3Amain+event%3Apush)
-[![Trivy](https://img.shields.io/github/actions/workflow/status/fraktor-io/fraktor-rs/security.yml?branch=main&event=push&label=Trivy)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/security.yml?query=branch%3Amain+event%3Apush)
+**Project status**
+
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml/badge.svg?branch=main)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/main-pr-ci.yml?query=branch%3Amain)
+[![CodeRabbit Pull Request Reviews](https://img.shields.io/coderabbit/prs/github/fraktor-io/fraktor-rs?utm_source=oss&utm_medium=github&utm_campaign=fraktor-io%2Ffraktor-rs&labelColor=171717&color=FF570A&link=https%3A%2F%2Fcoderabbit.ai&label=CodeRabbit+Reviews)](https://coderabbit.ai)
+[![SonarQube Cloud Quality Gate](https://sonarcloud.io/api/project_badges/measure?project=fraktor-io_fraktor-rs&metric=alert_status)](https://sonarcloud.io/dashboard?id=fraktor-io_fraktor-rs)
 [![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE-APACHE)
 [![Rust: stable](https://img.shields.io/badge/rust-stable-orange.svg)](rust-toolchain.toml)
 [![no_std](https://img.shields.io/badge/no__std-kernel-lightgrey.svg)](https://doc.rust-lang.org/reference/names/preludes.html#the-no_std-attribute)
@@ -16,6 +18,35 @@ English | [日本語](README.ja.md)
 [![Rust lines of code](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/loc-rust.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml)
 [![Coverage](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/fraktor-io/fraktor-rs/badges/coverage.json)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml)
 [![CodSpeed](https://img.shields.io/endpoint?url=https://codspeed.io/badge.json)](https://app.codspeed.io/fraktor-io/fraktor-rs?utm_source=badge)
+
+**Hourly and manual runs on main** · These badges combine hourly runs started by [Heavy Dispatch](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml?query=branch%3Amain+event%3Aworkflow_run) with manual runs, including partial checks.
+
+[![Quint Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml?query=branch%3Amain+event%3Aworkflow_dispatch)
+[![Lean Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml?query=branch%3Amain+event%3Aworkflow_dispatch)
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml/badge.svg?branch=main&event=workflow_dispatch)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml?query=branch%3Amain+event%3Aworkflow_dispatch)
+
+**Scheduled runs on main** · Each badge links to the workflow’s history across all its schedules.
+
+[![Quint Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/quint-verify.yml?query=branch%3Amain+event%3Aschedule)
+[![Lean Verify](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/lean-verify.yml?query=branch%3Amain+event%3Aschedule)
+[![Fuzz](https://github.com/fraktor-io/fraktor-rs/actions/workflows/fuzz.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/fuzz.yml?query=branch%3Amain+event%3Aschedule)
+[![CI](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ci.yml?query=branch%3Amain+event%3Aschedule)
+[![Ignored tests](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ignored-tests.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/ignored-tests.yml?query=branch%3Amain+event%3Aschedule)
+[![CodeQL](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codeql.yml?query=branch%3Amain+event%3Aschedule)
+[![Trivy](https://img.shields.io/github/actions/workflow/status/fraktor-io/fraktor-rs/security.yml?branch=main&event=schedule&label=Trivy)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/security.yml?query=branch%3Amain+event%3Aschedule)
+[![Scorecard](https://github.com/fraktor-io/fraktor-rs/actions/workflows/scorecard.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/scorecard.yml?query=branch%3Amain+event%3Aschedule)
+[![SonarQube Cloud](https://github.com/fraktor-io/fraktor-rs/actions/workflows/sonarqube-cloud.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/sonarqube-cloud.yml?query=branch%3Amain+event%3Aschedule)
+[![Linux line coverage](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/linux-coverage.yml?query=branch%3Amain+event%3Aschedule)
+[![Line count](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/line-count.yml?query=branch%3Amain+event%3Aschedule)
+[![Actor Compare Benchmarks](https://github.com/fraktor-io/fraktor-rs/actions/workflows/bench-actor-compare.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/bench-actor-compare.yml?query=branch%3Amain+event%3Aschedule)
+[![CodSpeed](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codspeed.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/codspeed.yml?query=branch%3Amain+event%3Aschedule)
+[![Requirements trace daily](https://github.com/fraktor-io/fraktor-rs/actions/workflows/requirements-trace-daily.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/requirements-trace-daily.yml?query=branch%3Amain+event%3Aschedule)
+[![Spec port gaps](https://github.com/fraktor-io/fraktor-rs/actions/workflows/spec-port-gaps.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/spec-port-gaps.yml?query=branch%3Amain+event%3Aschedule)
+[![PR Readiness](https://github.com/fraktor-io/fraktor-rs/actions/workflows/pr-readiness.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/pr-readiness.yml?query=branch%3Amain+event%3Aschedule)
+[![Labeler](https://github.com/fraktor-io/fraktor-rs/actions/workflows/labeler.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/labeler.yml?query=branch%3Amain+event%3Aschedule)
+[![Heavy Dispatch](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml/badge.svg?branch=main&event=schedule)](https://github.com/fraktor-io/fraktor-rs/actions/workflows/heavy-dispatch.yml?query=branch%3Amain+event%3Aschedule)
+
+Trivy also runs on non-draft pull requests. Its badge shows the overall result of the Security workflow only for scheduled runs on `main`.
 
 > **Development in progress.** The crates are not on crates.io yet (every crate has `publish = false`). The actor, stream, remote, and persistence kernels and domain crates build without `std` (checked against `thumbv7em-none-eabihf` in CI for the actor stack). Behavior aligns with [Apache Pekko](https://pekko.apache.org/) v2.0.0, with remaining differences tracked in [docs/pekko-differences/](docs/pekko-differences/README.md).
 

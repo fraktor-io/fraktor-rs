@@ -18,13 +18,14 @@
 //!
 //! `mapAsync` and `mapAsyncUnordered` poll the user's future once when the element arrives
 //! (`future.value`), and the future's waker invokes the stage's
-//! [`AsyncCallback`](crate::kernel::stage::AsyncCallback) when it is ready again
+//! [`AsyncCallback`](crate::kernel::stage::callback::AsyncCallback) when it is ready again
 //! (`future.onComplete(holder)`).
 
 mod failure_log;
 pub mod map_async;
 pub mod map_async_partitioned;
 pub mod map_async_unordered;
+mod scan_async_stage;
 mod stage_future;
 
 #[cfg(test)]
@@ -32,4 +33,5 @@ mod stage_future;
 mod tests;
 
 use failure_log::FailureLog;
+pub use scan_async_stage::ScanAsyncStage;
 pub use stage_future::StageFuture;

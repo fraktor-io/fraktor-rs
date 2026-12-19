@@ -29,7 +29,7 @@ use fraktor_actor_typed::{
   behavior::Behaviors,
   timer::{TimerKey, TimerMode, TimerScheduler},
 };
-use fraktor_testkit_typed::behavior_test_kit::{BehaviorTestKit, Effect};
+use fraktor_testkit_typed::behavior_test_kit::{effect::Effect, BehaviorTestKit};
 
 use std::fmt;
 use std::time::Instant;

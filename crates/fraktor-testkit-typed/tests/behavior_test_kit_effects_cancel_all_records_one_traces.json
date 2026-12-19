@@ -1,0 +1,3 @@
+{
+"cancelAllTimersTest":[{"action":"init","emitted":0,"lastKind":"none","lastName":"","overriding":false},{"action":"startTimer(\"k1\")","emitted":1,"lastKind":"TimerScheduled","lastName":"k1","overriding":false},{"action":"startTimer(\"k2\")","emitted":1,"lastKind":"TimerScheduled","lastName":"k2","overriding":false},{"action":"cancelAllTimers","emitted":1,"lastKind":"TimerCancelled","lastName":"","overriding":false},{"action":"startTimer(\"k1\")","emitted":1,"lastKind":"TimerScheduled","lastName":"k1","overriding":false},{"action":"cancelAllTimers","emitted":1,"lastKind":"TimerCancelled","lastName":"k1","overriding":false}]
+}

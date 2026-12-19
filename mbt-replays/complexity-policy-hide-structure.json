@@ -1,0 +1,15 @@
+{
+  "spec": "tools/syn-check/specs/complexity_policy.qnt",
+  "source": "tools/syn-check/tests/complexity_policy.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "complexity_policy",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "negative",
+  "test": "dropping_the_structural_error_changes_the_status",
+  "fixture": "tools/syn-check/tests/complexity_policy_trace.json"
+}

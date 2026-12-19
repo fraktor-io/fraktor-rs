@@ -25,7 +25,7 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
-use fraktor_actor_kernel::kernel::routing::{AddRoutee, Routee};
+use fraktor_actor_kernel::kernel::routing::{management::AddRoutee, Routee};
 use fraktor_actor_port::Clock;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

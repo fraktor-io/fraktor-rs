@@ -27,6 +27,9 @@ FIXTURE = Fixture(
         "lastTrans",
         "lastDelivery",
         "lastSentQuarantined",
+        "uidState1",
+        "uidState2",
+        "lastStatus",
     ),
     mutants=(
         Mutant(
@@ -50,6 +53,18 @@ FIXTURE = Fixture(
             edits=(("inboundMessageWith(assoc, originUid, false)", "inboundMessageWith(assoc, originUid, true)"),),
             runs=("delayedOldUidHandshakeRspAndQuarantineTest",),
             violates=("quarantinedUidNeverDelivered", "inboundMessage"),
+        ),
+        Mutant(
+            name="quarantined_peer_known",
+            edits=(('pure val BUG: str = "Fixed"', 'pure val BUG: str = "BugQuarantinedPeerKnown"'),),
+            runs=("delayedOldUidHandshakeRspAndQuarantineTest",),
+            violates=("uidStateFollowsPeerAndQuarantine", "quarantineUid"),
+        ),
+        Mutant(
+            name="harmless_is_plain",
+            edits=(('pure val BUG: str = "Fixed"', 'pure val BUG: str = "BugHarmlessIsPlain"'),),
+            runs=("selfAddressRejectedAndHarmlessQuarantineTest",),
+            violates=("harmlessStatusIsHarmless", "quarantineUid"),
         ),
     ),
 )

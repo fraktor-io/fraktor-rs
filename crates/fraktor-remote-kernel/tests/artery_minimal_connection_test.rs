@@ -27,6 +27,7 @@ use std::{
 
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
+  compression::InboundCompression,
   connection::{ConnectionError, ControlConnection, InboundConnection, OutboundConnection, OwnControlLane},
   control::{ControlCodec, ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
   envelope::{EnvelopeDecoder, EnvelopeError, EnvelopeHeader, HeaderRef},
@@ -113,7 +114,8 @@ type Outbound = ControlConnection<String, Socket, Strings<'static>>;
 struct System {
   association: ArteryAssociation<String, Outbound, NoTimers, Epoch>,
   socket: Socket,
-  inbound: InboundConnection,
+  inbound: InboundConnection<Strings<'static>>,
+  manifests: InboundCompression<String>,
   delivered: Vec<String>,
   dropped: Vec<EnvelopeError>,
 }
@@ -131,8 +133,9 @@ impl System {
       NoTimers,
       Epoch,
     );
-    let inbound = InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT);
-    Self { association, socket, inbound, delivered: Vec::new(), dropped: Vec::new() }
+    let inbound = InboundConnection::new(&[TcpMagic::DEFAULT, TcpMagic::LEGACY], FrameLimits::DEFAULT, Strings("s"));
+    let manifests = InboundCompression::new(0);
+    Self { association, socket, inbound, manifests, delivered: Vec::new(), dropped: Vec::new() }
   }
 
   fn receive(&mut self, bytes: &[u8]) {
@@ -145,13 +148,8 @@ impl System {
       bytes,
       &mut self.association,
       OwnControlLane,
-      |envelope| {
-        let header = envelope.header();
-        let HeaderRef::Literal(manifest) = &header.manifest else {
-          panic!("a literal string manifest is required");
-        };
-        delivered.push(Strings("s").deserialize(header.serializer, manifest, envelope.payload()).expect("a string"));
-      },
+      &mut self.manifests,
+      |_, message| delivered.push(message),
       |error| dropped.push(error),
     )
   }
@@ -286,7 +284,8 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
       &lane_a.drain(),
       &mut b.association,
       &mut b_control,
-      |_| panic!("handshake is not a user message"),
+      &mut b.manifests,
+      |_, _| panic!("handshake is not a user message"),
       |error| panic!("the envelope decodes: {error:?}"),
     )
     .expect("well-formed framing");
@@ -297,13 +296,14 @@ fn a_request_on_an_ordinary_lane_is_answered_on_the_control_stream() {
   assert!(b.socket.drain().is_empty(), "nothing went out on the lane of B");
   assert_eq!(b.inbound.end_of_input(), Ok(()), "EOF after a complete request");
 
-  let mut inbound_a = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT);
+  let mut inbound_a = InboundConnection::new(&[TcpMagic::DEFAULT], FrameLimits::DEFAULT, Strings("s"));
   inbound_a
     .receive(
       &answer,
       &mut a,
       &mut a_control,
-      |_| panic!("handshake is not a user message"),
+      &mut InboundCompression::new(address_b.uid()),
+      |_, _| panic!("handshake is not a user message"),
       |error| panic!("the envelope decodes: {error:?}"),
     )
     .expect("well-formed framing");
@@ -329,7 +329,8 @@ fn an_oversize_handshake_response_keeps_registration_and_the_control_connection(
       &a.socket.drain(),
       &mut b.association,
       &mut control,
-      |_| panic!("the request is a control message"),
+      &mut b.manifests,
+      |_, _| panic!("the request is a control message"),
       |error| panic!("the request decodes: {error:?}"),
     )
     .expect("well-formed request");
@@ -581,7 +582,8 @@ fn dispatches_the_complete_frame_before_rejecting_the_next_length() {
       &bytes,
       &mut system.association,
       OwnControlLane,
-      |_| panic!("handshake is not a user message"),
+      &mut system.manifests,
+      |_, _| panic!("handshake is not a user message"),
       |error| panic!("the envelope decodes: {error:?}"),
     );
     assert_eq!(received, Err(ConnectionError::Framing(FramingError::FrameLength(FrameLengthError::TooLarge))));

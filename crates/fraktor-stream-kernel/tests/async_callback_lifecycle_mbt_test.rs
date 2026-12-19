@@ -16,7 +16,7 @@
 
 //! 1:1 MBT replay of `crates/fraktor-stream-kernel/specs/async_callback_lifecycle.qnt`
 //! (`handlerFailureFailsFeedbackAndStageTest`, `stopWithQueuedInputsTest`) against an
-//! `AsyncCallback` of a stage on `GraphInterpreter` (#1893).
+//! `AsyncCallback` of a stage on `GraphInterpreter`.
 //!
 //! Each spec input is one `invoke_with_feedback` whose payload invokes the callback again from its
 //! `Drop` unless the handler ran it. `runOk` and `runFails` run one queued input, the latter with a
@@ -36,7 +36,10 @@ use std::{
 use fraktor_stream_kernel::kernel::{
   error::StreamError,
   interpreter::{Connection, GraphInterpreter},
-  stage::{AsyncCallback, AsyncFeedback, InHandler, OutHandler, StageContext, StageLogic},
+  stage::{
+    callback::{AsyncCallback, AsyncFeedback},
+    InHandler, OutHandler, StageContext, StageLogic,
+  },
 };
 use fraktor_stream_kernel_domain::async_slots::AsyncCallbackPhase;
 use serde::Deserialize;
@@ -44,7 +47,7 @@ use serde::Deserialize;
 const EVENT_LIMIT: usize = 1_000;
 
 #[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct TraceRow {
   action: String,
   phase: u8,
@@ -195,8 +198,12 @@ fn replay_run(run_name: &str, rows: &[TraceRow]) {
       | other => panic!("{run_name} step {idx}: unexpected Quint action: {other}"),
     }
     let at = format!("{run_name} step {idx} ({})", row.action);
-    let phase = u8::from(h.callback.phase() == AsyncCallbackPhase::Stopped);
-    assert_eq!(phase, row.phase, "{at} phase");
+    let expected_phase = match row.phase {
+      | 0 => AsyncCallbackPhase::Running,
+      | 1 => AsyncCallbackPhase::Stopped,
+      | other => panic!("{at} unknown phase {other}"),
+    };
+    assert_eq!(h.callback.phase(), expected_phase, "{at} phase");
     assert_eq!(h.feedbacks.len(), row.invoked, "{at} invoked");
     assert_eq!(h.interpreter.async_inputs().len(), row.queued, "{at} queued");
     assert_eq!(h.count(Option::is_none), row.pending, "{at} pending");
@@ -253,4 +260,11 @@ fn async_callback_lifecycle_rejects_a_stop_that_drops_the_queued_inputs_silently
   assert!(message.contains("stopWithQueuedInputsTest step 3 (stopWithQueued) failed"), "{message}");
   // The real system failed both queued feedbacks (2); the mutant failed none (0).
   assert!(message.contains("left: 2") && message.contains("right: 0"), "{message}");
+}
+
+#[test]
+fn async_callback_lifecycle_rejects_callback_revival() {
+  let message = rejection(include_str!("async_callback_lifecycle_revive_callback_traces.json"), "revive_callback");
+  assert!(message.contains("stopWithQueuedInputsTest step 4 (invokeAfterStop) phase"), "{message}");
+  assert!(message.contains("left: Stopped") && message.contains("right: Running"), "{message}");
 }

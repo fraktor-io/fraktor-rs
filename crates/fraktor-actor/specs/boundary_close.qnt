@@ -1,3 +1,4 @@
+// spec-kind: interface
 // #635: a system ends although the `close` of its shard boundary panics.
 //
 // Pekko v2.0.0 closes its scheduler from a termination callback, which runs

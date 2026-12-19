@@ -1,0 +1,12 @@
+category: Temporary
+topic: Timing and instrument hooks for inbound deserialization
+pekko_source: 'remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:674-693'
+current_behavior: >-
+  The inbound connection delivers the decoded message without measuring
+  deserialization time or notifying RemoteInstruments.
+issue: '#446'
+resolution_plan: >-
+  Add the optional timing, deserialize and messageReceived hooks during remote
+  instrumentation integration. Verify that they observe the decoded message
+  before delivery and do not report a successful receive for rejected payloads.
+status: open

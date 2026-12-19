@@ -26,7 +26,7 @@ use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, FromConfig, PoolKind, Props, RouterConfig};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::routing::{
-  BalancingRoutingLogic, Broadcast, GetRoutees, Routee, Routees, RoutingLogic,
+  management::GetRoutees, management::Routees, BalancingRoutingLogic, Broadcast, Routee, RoutingLogic,
 };
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

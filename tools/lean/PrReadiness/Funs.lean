@@ -21,6 +21,268 @@ set_option maxRecDepth 2048
 
 namespace pr_readiness_domain
 
+/-- [pr_readiness_domain::ci::counts]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 72:0-78:1
+    Visibility: public -/
+def ci.counts (fresh : Bool) : Result ci.Count := do
+  if fresh
+  then ok ci.Count.Counted
+  else ok ci.Count.Ignored
+
+/-- [pr_readiness_domain::ci::merge_run]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 82:0-91:1
+    Visibility: public -/
+def ci.merge_run (a : ci.Run) (b : ci.Run) : Result ci.Run := do
+  match a with
+  | ci.Run.Missing =>
+    match b with
+    | ci.Run.Missing => ok b
+    | ci.Run.Running => ok b
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok b
+  | ci.Run.Running =>
+    match b with
+    | ci.Run.Missing => ok a
+    | ci.Run.Running => ok a
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok a
+  | ci.Run.Cancelled => ok a
+  | ci.Run.Failed => ok a
+  | ci.Run.Succeeded =>
+    match b with
+    | ci.Run.Missing => ok a
+    | ci.Run.Running => ok b
+    | ci.Run.Cancelled => ok b
+    | ci.Run.Failed => ok b
+    | ci.Run.Succeeded => ok a
+
+/-- [pr_readiness_domain::ci::merge_core]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 96:0-107:1
+    Visibility: public -/
+def ci.merge_core (a : ci.Core) (b : ci.Core) : Result ci.Core := do
+  match a with
+  | ci.Core.Pending =>
+    match b with
+    | ci.Core.Pending => ok a
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok a
+    | ci.Core.Failed => ok b
+  | ci.Core.Passed =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok b
+    | ci.Core.Failed => ok b
+  | ci.Core.DocsOnly =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok b
+    | ci.Core.Failed => ok b
+  | ci.Core.Draft =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok b
+    | ci.Core.DocsOnly => ok b
+    | ci.Core.Draft => ok b
+    | ci.Core.Skipped => ok b
+    | ci.Core.Failed => ok b
+  | ci.Core.Skipped =>
+    match b with
+    | ci.Core.Pending => ok b
+    | ci.Core.Passed => ok a
+    | ci.Core.DocsOnly => ok a
+    | ci.Core.Draft => ok a
+    | ci.Core.Skipped => ok a
+    | ci.Core.Failed => ok b
+  | ci.Core.Failed => ok a
+
+/-- [pr_readiness_domain::ci::seen]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 120:0-127:1 -/
+def ci.seen (job : ci.Job) : Result ci.Seen := do
+  match job with
+  | ci.Job.Missing => ok ci.Seen.Pending
+  | ci.Job.Running => ok ci.Seen.Pending
+  | ci.Job.Succeeded => ok ci.Seen.Succeeded
+  | ci.Job.Skipped => ok ci.Seen.Skipped
+  | ci.Job.Failed => ok ci.Seen.Failed
+
+/-- [pr_readiness_domain::ci::both]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 130:0-138:1 -/
+def ci.both (a : ci.Seen) (b : ci.Seen) : Result ci.Seen := do
+  match a with
+  | ci.Seen.Failed => ok ci.Seen.Failed
+  | ci.Seen.Pending =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Pending
+    | ci.Seen.Skipped => ok ci.Seen.Pending
+    | ci.Seen.Mixed => ok ci.Seen.Pending
+  | ci.Seen.Succeeded =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Succeeded
+    | ci.Seen.Skipped => ok ci.Seen.Mixed
+    | ci.Seen.Mixed => ok ci.Seen.Mixed
+  | ci.Seen.Skipped =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Mixed
+    | ci.Seen.Skipped => ok ci.Seen.Skipped
+    | ci.Seen.Mixed => ok ci.Seen.Mixed
+  | ci.Seen.Mixed =>
+    match b with
+    | ci.Seen.Failed => ok ci.Seen.Failed
+    | ci.Seen.Pending => ok ci.Seen.Pending
+    | ci.Seen.Succeeded => ok ci.Seen.Mixed
+    | ci.Seen.Skipped => ok ci.Seen.Mixed
+    | ci.Seen.Mixed => ok ci.Seen.Mixed
+
+/-- [pr_readiness_domain::ci::shape]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 143:0-159:1 -/
+def ci.shape
+  (trio : ci.Seen) (fast : ci.Seen) (docs : ci.Seen) : Result ci.Core := do
+  match trio with
+  | ci.Seen.Failed => ok ci.Core.Skipped
+  | ci.Seen.Pending => ok ci.Core.Skipped
+  | ci.Seen.Succeeded =>
+    match fast with
+    | ci.Seen.Failed => ok ci.Core.Skipped
+    | ci.Seen.Pending => ok ci.Core.Skipped
+    | ci.Seen.Succeeded => ok ci.Core.Passed
+    | ci.Seen.Skipped => ok ci.Core.Skipped
+    | ci.Seen.Mixed => ok ci.Core.Skipped
+  | ci.Seen.Skipped =>
+    match docs with
+    | ci.Seen.Failed => ok ci.Core.Skipped
+    | ci.Seen.Pending => ok ci.Core.Skipped
+    | ci.Seen.Succeeded =>
+      match fast with
+      | ci.Seen.Failed => ok ci.Core.Skipped
+      | ci.Seen.Pending => ok ci.Core.Skipped
+      | ci.Seen.Succeeded => ok ci.Core.Skipped
+      | ci.Seen.Skipped => ok ci.Core.DocsOnly
+      | ci.Seen.Mixed => ok ci.Core.Skipped
+    | ci.Seen.Skipped => ok ci.Core.Draft
+    | ci.Seen.Mixed => ok ci.Core.Skipped
+  | ci.Seen.Mixed => ok ci.Core.Skipped
+
+/-- [pr_readiness_domain::ci::core]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 162:0-169:1
+    Visibility: public -/
+def ci.core
+  (tests : ci.Job) (lints : ci.Job) (fast : ci.Job) (check : ci.Job)
+  (docs : ci.Job) :
+  Result ci.Core
+  := do
+  let s ← ci.seen tests
+  let s1 ← ci.seen lints
+  let s2 ← ci.both s s1
+  let s3 ← ci.seen check
+  let trio ← ci.both s2 s3
+  let s4 ← ci.seen fast
+  let s5 ← ci.both trio s4
+  let s6 ← ci.seen docs
+  let s7 ← ci.both s5 s6
+  match s7 with
+  | ci.Seen.Failed => ok ci.Core.Failed
+  | ci.Seen.Pending => ok ci.Core.Pending
+  | ci.Seen.Succeeded => ci.shape trio s4 s6
+  | ci.Seen.Skipped => ci.shape trio s4 s6
+  | ci.Seen.Mixed => ci.shape trio s4 s6
+
+/-- [pr_readiness_domain::ci::broken]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 171:0-173:1 -/
+def ci.broken (run : ci.Run) : Result Bool := do
+  match run with
+  | ci.Run.Missing => ok false
+  | ci.Run.Running => ok false
+  | ci.Run.Cancelled => ok true
+  | ci.Run.Failed => ok true
+  | ci.Run.Succeeded => ok false
+
+/-- [pr_readiness_domain::ci::finished]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 175:0-177:1 -/
+def ci.finished (run : ci.Run) : Result Bool := do
+  match run with
+  | ci.Run.Missing => ok false
+  | ci.Run.Running => ok false
+  | ci.Run.Cancelled => ok false
+  | ci.Run.Failed => ok false
+  | ci.Run.Succeeded => ok true
+
+/-- [pr_readiness_domain::ci::gate]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 181:0-193:1
+    Visibility: public -/
+def ci.gate
+  (draft : Bool) (runs : ci.Run) (core : ci.Core) : Result ci.Gate := do
+  let b ← ci.broken runs
+  if b
+  then ok ci.Gate.Failed
+  else
+    let b1 ←
+      match core with
+      | ci.Core.Pending => ok false
+      | ci.Core.Passed => ok false
+      | ci.Core.DocsOnly => ok false
+      | ci.Core.Draft => ok false
+      | ci.Core.Skipped => ok false
+      | ci.Core.Failed => ok true
+    if b1
+    then ok ci.Gate.Failed
+    else
+      let b2 ← ci.finished runs
+      if b2
+      then
+        let b3 ←
+          match core with
+          | ci.Core.Pending => ok true
+          | ci.Core.Passed => ok false
+          | ci.Core.DocsOnly => ok false
+          | ci.Core.Draft => ok true
+          | ci.Core.Skipped => ok false
+          | ci.Core.Failed => ok false
+        if b3
+        then ok ci.Gate.Waiting
+        else
+          if draft
+          then ok ci.Gate.Draft
+          else
+            let b4 ←
+              match core with
+              | ci.Core.Pending => ok false
+              | ci.Core.Passed => ok true
+              | ci.Core.DocsOnly => ok true
+              | ci.Core.Draft => ok false
+              | ci.Core.Skipped => ok false
+              | ci.Core.Failed => ok false
+            if b4
+            then ok ci.Gate.Ready
+            else ok ci.Gate.Skipped
+      else ok ci.Gate.Waiting
+
+/-- [pr_readiness_domain::ci::verdict]:
+    Source: 'pr-readiness-domain/src/ci.rs', lines 195:0-201:1
+    Visibility: public -/
+def ci.verdict (gate : ci.Gate) : Result verdict.Verdict := do
+  match gate with
+  | ci.Gate.Failed => ok verdict.Verdict.Failure
+  | ci.Gate.Waiting => ok verdict.Verdict.Pending
+  | ci.Gate.Draft => ok verdict.Verdict.Pending
+  | ci.Gate.Skipped => ok verdict.Verdict.Failure
+  | ci.Gate.Ready => ok verdict.Verdict.Success
+
 /-- [pr_readiness_domain::decision::decide]:
     Source: 'pr-readiness-domain/src/decision.rs', lines 12:0-19:1
     Visibility: public -/
@@ -46,8 +308,16 @@ def decision.decide
       then ok verdict.Verdict.Pending
       else ok verdict.Verdict.Success
 
+/-- [pr_readiness_domain::decision::retains]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 24:0-26:1
+    Visibility: public -/
+def decision.retains (blocked : Bool) (cleared : Bool) : Result Bool := do
+  if blocked
+  then ok (¬ cleared)
+  else ok false
+
 /-- [pr_readiness_domain::decision::classify]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 21:0-27:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 28:0-34:1
     Visibility: public -/
 def decision.classify
   (denied : Bool) (retryable : Bool) (incomplete : Bool) :
@@ -62,6 +332,38 @@ def decision.classify
       then ok decision.Input.Transient
       else ok decision.Input.Fatal
   else ok decision.Input.Transient
+
+/-- [pr_readiness_domain::decision::refused_status]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 61:0-63:1
+    Visibility: public -/
+def decision.refused_status (status : Std.U16) : Result Bool := do
+  let b ←
+    if 200#u16 <= status
+    then if status <= 299#u16
+         then ok true
+         else ok false
+    else ok false
+  ok (¬ b)
+
+/-- [pr_readiness_domain::decision::retryable_status]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 66:0-68:1
+    Visibility: public -/
+def decision.retryable_status
+  (status : Std.U16) (secondary : Bool) : Result Bool := do
+  if status = 429#u16
+  then ok true
+  else
+    if status = 502#u16
+    then ok true
+    else
+      if status = 503#u16
+      then ok true
+      else
+        if status = 504#u16
+        then ok true
+        else if status = 403#u16
+             then ok secondary
+             else ok false
 
 /-- [pr_readiness_domain::delivery::posted]:
     Source: 'pr-readiness-domain/src/delivery.rs', lines 22:0-30:1
@@ -141,6 +443,50 @@ def delivery.must_repair (state : delivery.Delivery) : Result Bool := do
   | delivery.Delivery.Overtakable => ok true
   | delivery.Delivery.Blocked => ok true
 
+/-- [pr_readiness_domain::reconcile::reconcile_outcome]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 17:0-25:1
+    Visibility: public -/
+def reconcile.reconcile_outcome
+  (scan : reconcile.Scan) (fatal_request : Bool) (needs_repair : Bool) :
+  Result reconcile.Reconcile
+  := do
+  match scan with
+  | reconcile.Scan.Complete =>
+    if fatal_request
+    then ok reconcile.Reconcile.Failure
+    else
+      if needs_repair
+      then ok reconcile.Reconcile.Warning
+      else ok reconcile.Reconcile.Success
+  | reconcile.Scan.Deferred =>
+    if fatal_request
+    then ok reconcile.Reconcile.Failure
+    else ok reconcile.Reconcile.Warning
+  | reconcile.Scan.Failed => ok reconcile.Reconcile.Failure
+
+/-- [pr_readiness_domain::reconcile::check_refusal]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 35:0-43:1
+    Visibility: public -/
+def reconcile.check_refusal
+  (current : Bool) (all_observed : Bool) : Result reconcile.Refusal := do
+  if current
+  then ok reconcile.Refusal.Current
+  else
+    if all_observed
+    then ok reconcile.Refusal.Stale
+    else ok reconcile.Refusal.Unverified
+
+/-- [pr_readiness_domain::reconcile::refusal_fatal]:
+    Source: 'pr-readiness-domain/src/reconcile.rs', lines 45:0-47:1
+    Visibility: public -/
+def reconcile.refusal_fatal (refusal : reconcile.Refusal) : Result Bool := do
+  let b ←
+    match refusal with
+    | reconcile.Refusal.Unverified => ok false
+    | reconcile.Refusal.Current => ok false
+    | reconcile.Refusal.Stale => ok true
+  ok (¬ b)
+
 /-- [pr_readiness_domain::retry::timeout_ms]:
     Source: 'pr-readiness-domain/src/retry.rs', lines 33:0-38:1
     Visibility: public -/
@@ -150,7 +496,7 @@ def retry.timeout_ms (call : retry.Call) : Result Std.U64 := do
   | retry.Call.Write => ok 3000#u64
 
 /-- [pr_readiness_domain::retry::retry]:
-    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-48:1
+    Source: 'pr-readiness-domain/src/retry.rs', lines 42:0-51:1
     Visibility: public -/
 def retry.retry
   (call : retry.Call) (failure : retry.Failure) (attempt : retry.Attempt) :
@@ -164,8 +510,18 @@ def retry.retry
       | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
       | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
       | retry.Attempt.Third => ok none
+    | retry.Failure.RetryableRefusal => ok none
     | retry.Failure.Transient => ok none
     | retry.Failure.Fatal => ok none
-  | retry.Call.Write => ok none
+  | retry.Call.Write =>
+    match failure with
+    | retry.Failure.TimedOut => ok none
+    | retry.Failure.RetryableRefusal =>
+      match attempt with
+      | retry.Attempt.First => ok (some (retry.Attempt.Second, 1000#u64))
+      | retry.Attempt.Second => ok (some (retry.Attempt.Third, 2000#u64))
+      | retry.Attempt.Third => ok none
+    | retry.Failure.Transient => ok none
+    | retry.Failure.Fatal => ok none
 
 end pr_readiness_domain

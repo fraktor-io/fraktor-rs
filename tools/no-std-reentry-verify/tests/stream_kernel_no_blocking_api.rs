@@ -32,7 +32,7 @@ use fraktor_stream_kernel::kernel::materializer::StreamMaterializer;
 use fraktor_stream_kernel::kernel::{
   attributes::Attributes,
   interpreter::{Connection, GraphInterpreter},
-  operators::{FlowStage, ForeachSink, MapStage, RecoverSource, SinkStage, SourceStage},
+  operators::{recover::RecoverSource, sink::ForeachSink, FlowStage, MapStage, SinkStage, SourceStage},
   stage::{CreateContext, MaterializationEnv},
 };
 use no_std_reentry_verify::system;

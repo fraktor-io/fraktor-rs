@@ -52,6 +52,7 @@ scenarios:
     - peerCloseBeforeUserFinishCompletesTest
     - ignoreCompletePeerCloseFirstTest
     - ignoreCompletePeerCloseAfterUserFinishTest
+    - peerClosePhaseTest
     quint_invariants:
     - ignoreCompleteKeepsOutboundOpen
     - acceptedPlaintextDrainedBeforeClose
@@ -97,10 +98,25 @@ scenarios:
     quint_runs:
     - unwrapReentryBoundTest
     - unwrapReentryResetTest
+    - unwrapResetAfterCancelTest
+    - partialOkTest
+    - partialUnderflowTest
+    - underflowWithPlaintextTest
+    - bufferOverflowTest
+    - needUnwrapTest
+    - needTaskTest
     quint_invariants:
     - reentriesBounded
     - buffersReleasedOnce
     quint_actions:
+    - selectIgnoreCancel
+    - userOutCancel
+    - partialOk
+    - partialUnderflow
+    - underflowWithPlaintext
+    - bufferOverflow
+    - needUnwrap
+    - needTask
     - unwrapNeedsWrap
     - flushToUser
     - handshakeFinished

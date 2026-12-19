@@ -12,6 +12,7 @@ from __future__ import annotations
 import io
 import json
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -25,6 +26,20 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import check_workflows
 import check_workflows_check_pr
+
+
+class StructuralLintEntrypointTest(unittest.TestCase):
+    def test_regular_and_docs_lints_use_the_shared_command(self):
+        workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
+        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
+        regular = next(step for step in jobs["check-lints"]["steps"] if step.get("id") == "Syn")
+        docs = next(step for step in jobs["docs-check"]["steps"] if step.get("name") == "syn checker (docs-only)")
+        self.assertIn("bash scripts/syn_check.sh", regular["run"].splitlines())
+        self.assertFalse(
+            any("bash scripts/syn_check.sh" in step.get("run", "") for step in jobs["fast-gates"]["steps"]),
+        )
+        self.assertEqual(docs["run"], "bash scripts/syn_check.sh")
+        self.assertEqual(docs["if"], "${{ !cancelled() }}")
 
 MAIN_PR_CI_BEFORE_694 = """
 permissions: {}
@@ -338,7 +353,12 @@ jobs:
         self.assertEqual(rules(missing), ["rust-cache-save-policy"])
 
     def test_rust_cache_with_true_or_incomplete_save_if_does_not_pass(self):
-        for bad_value in ("true", "${{ github.ref == 'refs/heads/main' }}", "${{ github.event_name == 'push' }}"):
+        for bad_value in (
+            "true",
+            "${{ github.ref == 'refs/heads/main' }}",
+            "${{ github.event_name == 'push' }}",
+            "${{ github.event_name == 'schedule' }}",
+        ):
             wf = f"""
 permissions: {{}}
 on:
@@ -355,7 +375,12 @@ jobs:
                 self.assertEqual(rules(wf), ["rust-cache-save-policy"])
 
     def test_rust_cache_with_main_push_or_false_save_if_passes(self):
-        for good_value in (check_workflows.RUST_CACHE_SAVE_IF, "false", "'false'"):
+        for good_value in (
+            check_workflows.RUST_CACHE_SAVE_IF,
+            check_workflows.RUST_CACHE_SAVE_IF_SCHEDULE,
+            "false",
+            "'false'",
+        ):
             wf = f"""
 permissions: {{}}
 on:
@@ -499,6 +524,8 @@ class CheckPrJobsTest(unittest.TestCase):
             scripts = repo / "scripts"
             scripts.mkdir(parents=True)
             (scripts / "check_pr.sh").write_text(check_pr.read_text(encoding="utf-8"), encoding="utf-8")
+            shutil.copy(check_workflows_check_pr.CHECK_PR.with_name("syn_check.sh"), scripts / "syn_check.sh")
+            (repo / "crates" / "demo").mkdir(parents=True)
             stubs = {
                 **{
                     name: check_workflows_check_pr.RECORD if name.endswith(".py") else ""
@@ -610,61 +637,7 @@ jobs:
 
 
 class LeanVerifyRunnerSelectionTest(unittest.TestCase):
-    """Verify lean-verify.yml routes fork PRs to ubuntu-24.04 and trusted runs to fraktor-lean (#2109)."""
-
-    @staticmethod
-    def eval_lean_verify_runs_on(
-        runs_on_expr: str, *, event_name: str, repository: str, pr_head_repo: str | None = None
-    ) -> list[str] | str:
-        import json
-        import re
-
-        match = re.fullmatch(
-            r"\$\{\{\s*\(github\.event_name != 'pull_request' \|\| "
-            r"github\.event\.pull_request\.head\.repo\.full_name == github\.repository\)\s*"
-            r"&&\s*fromJSON\('([^']+)'\)\s*\|\|\s*'([^']+)'\s*\}\}",
-            runs_on_expr.strip(),
-        )
-        assert match is not None, f"unexpected runs-on expression: {runs_on_expr!r}"
-        trusted_runner = json.loads(match.group(1))
-        fallback_runner = match.group(2)
-        is_trusted = event_name != "pull_request" or pr_head_repo == repository
-        return trusted_runner if is_trusted else fallback_runner
-
-    def test_lean_verify_routes_trusted_events_and_fork_prs(self):
-        import yaml
-
-        wf_path = check_workflows.WORKFLOWS / "lean-verify.yml"
-        workflow = yaml.safe_load(wf_path.read_text(encoding="utf-8"))
-        runs_on = workflow["jobs"]["verify"]["runs-on"]
-        expected_self_hosted = ["self-hosted", "linux", "fraktor-lean"]
-
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(
-                runs_on,
-                event_name="pull_request",
-                repository="fraktor-io/fraktor-rs",
-                pr_head_repo="fraktor-io/fraktor-rs",
-            ),
-            expected_self_hosted,
-        )
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(
-                runs_on,
-                event_name="pull_request",
-                repository="fraktor-io/fraktor-rs",
-                pr_head_repo="external-contributor/fraktor-rs",
-            ),
-            "ubuntu-24.04",
-        )
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(runs_on, event_name="workflow_dispatch", repository="fraktor-io/fraktor-rs"),
-            expected_self_hosted,
-        )
-        self.assertEqual(
-            self.eval_lean_verify_runs_on(runs_on, event_name="schedule", repository="fraktor-io/fraktor-rs"),
-            expected_self_hosted,
-        )
+    """Verify lean-verify.yml's prebaked toolchain probe. Its runner comes from the routing table (#1319)."""
 
     @staticmethod
     def load_lean_verify_workflow() -> dict:
@@ -677,59 +650,6 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
             if step.get("name") == name:
                 return step
         raise AssertionError(f"step not found: {name}")
-
-    def run_prebaked_probe(self, script: str, wf_env: dict, extra_env: dict[str, str]) -> str:
-        with tempfile.TemporaryDirectory() as temporary:
-            root = Path(temporary)
-            lean_dir = root / "tools" / "lean"
-            lean_dir.mkdir(parents=True)
-            (lean_dir / "lean-toolchain").write_text("leanprover/lean4:v4.36.0\n", encoding="utf-8")
-            prebaked = root / "prebaked-aeneas"
-            prebaked.mkdir()
-            for tool in ("charon", "aeneas"):
-                binary = prebaked / tool
-                binary.write_text("#!/bin/sh\necho stub\n", encoding="utf-8")
-                binary.chmod(0o755)
-            packages = root / "prebaked-packages"
-            packages.mkdir()
-            github_output = root / "github_output.txt"
-            github_output.touch()
-            env = {
-                "PATH": "/usr/bin:/bin",
-                "HOME": temporary,
-                "GITHUB_OUTPUT": str(github_output),
-                "LEAN_DIR": wf_env["LEAN_DIR"],
-                "AENEAS_RELEASE_TAG": wf_env["AENEAS_RELEASE_TAG"],
-                "AENEAS_PREBAKED_DIR": str(prebaked),
-                "LEAN_TOOLCHAIN_PREBAKED": "leanprover/lean4:v4.36.0",
-                "LEAN_PACKAGES_PREBAKED_DIR": str(packages),
-                **extra_env,
-            }
-            result = subprocess.run(
-                ["bash", "-c", script], cwd=root, env=env, capture_output=True, text=True, timeout=30, check=False
-            )
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            return github_output.read_text(encoding="utf-8").strip()
-
-    def test_prebaked_aeneas_tag_check_rejects_stale_or_missing_image_tag(self):
-        workflow = self.load_lean_verify_workflow()
-        wf_env = workflow["env"]
-        self.assertNotIn("AENEAS_TAG", wf_env)
-        self.assertIn("AENEAS_RELEASE_TAG", wf_env)
-        script = self.find_step(workflow, "Detect prebaked Layer 1 (Aeneas + Lean + Mathlib)")["run"]
-        pinned = wf_env["AENEAS_RELEASE_TAG"]
-
-        self.assertEqual(self.run_prebaked_probe(script, wf_env, {"AENEAS_TAG": pinned}), "hit=true")
-        self.assertEqual(
-            self.run_prebaked_probe(script, wf_env, {"AENEAS_TAG": "nightly-2025.01.01-0000000"}), "hit=false"
-        )
-        self.assertEqual(
-            self.run_prebaked_probe(
-                script, wf_env, {"AENEAS_TAG": pinned, "AENEAS_TAG_PREBAKED": "nightly-2025.01.01-0000000"}
-            ),
-            "hit=false",
-        )
-        self.assertEqual(self.run_prebaked_probe(script, wf_env, {}), "hit=false")
 
     def run_aeneas_download(self, script: str, wf_env: dict, arch: str) -> tuple[int, str, str]:
         with tempfile.TemporaryDirectory() as temporary:

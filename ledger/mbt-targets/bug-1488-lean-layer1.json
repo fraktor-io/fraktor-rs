@@ -1,0 +1,15 @@
+{
+  "issue": 1488,
+  "behavior": "The lean-layer1 replay is registered at the domain layer against lean-layer1-domain, and its positive replay checks lean_layer1_domain::lean_threads at every trace state before it compares the LEAN_NUM_THREADS the lean-layer1 binary writes",
+  "spec": "tools/xtask/specs/lean_layer1.qnt",
+  "module": "lean_layer1",
+  "replay": "lean-layer1",
+  "evidence": {
+    "operation": "replays_lean_layer1_trace passes lean_threads to the replay of tools/xtask/xtask/tests/data/lean_layer1.json. Each of the six states becomes a real cpu.max file that the lean-layer1 binary reads.",
+    "observation": "lean_threads and the binary's LEAN_NUM_THREADS line both equal the trace's leanThreads at every step. A lean_threads that returns whole + 1 fails at domain step 0 (4 against 3). The cgroup-v1 and garbled cpu.max negative controls diverge at step 0 on leanThreads.",
+    "pending": {
+      "reach": "The CI job for replays_lean_layer1_trace has not been linked.",
+      "rust": "The CI job for cgroup_v1_host_diverges and garbled_cpu_max_diverges has not been linked."
+    }
+  }
+}

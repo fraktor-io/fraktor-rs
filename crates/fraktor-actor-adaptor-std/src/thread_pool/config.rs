@@ -31,11 +31,17 @@ mod tests;
 /// [`thread::available_parallelism`], or 1 when it cannot be read.
 use std::num;
 pub fn scaled_pool_size(floor: usize, multiplier: f64, ceiling: usize) -> usize {
-  let processors = thread::available_parallelism().map_or(1, num::NonZeroUsize::get);
+  let processors = available_processors();
   scaled(processors, floor, multiplier, ceiling)
 }
 
 /// A float that does not fit saturates, as Scala's `toInt` does.
-fn scaled(processors: usize, floor: usize, multiplier: f64, ceiling: usize) -> usize {
+pub(super) fn scaled(processors: usize, floor: usize, multiplier: f64, ceiling: usize) -> usize {
   ((processors as f64 * multiplier).ceil() as usize).max(floor).min(ceiling)
+}
+
+/// The number of processors [`thread::available_parallelism`] reads, or 1 when
+/// it cannot be read.
+pub(super) fn available_processors() -> usize {
+  thread::available_parallelism().map_or(1, num::NonZeroUsize::get)
 }

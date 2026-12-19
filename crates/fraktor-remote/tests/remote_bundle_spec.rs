@@ -21,8 +21,8 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_remote::StdRemoteBundle;
-use fraktor_remote_adaptor_std::{RecordingFlightRecorder, TcpTransportError};
-use fraktor_remote_kernel::kernel::artery::ArterySettings;
+use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
+use fraktor_remote_kernel::kernel::artery::artery_settings::ArterySettings;
 use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
 
 #[derive(Default)]

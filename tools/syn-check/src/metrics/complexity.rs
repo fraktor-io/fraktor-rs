@@ -21,12 +21,6 @@
 //! - Labeled `break 'lbl` and `continue 'lbl`: `+1`
 //! - Direct recursion: free call `f(...)` inside free `fn f`, `Self::m(...)` or
 //!   `Type::m(...)` inside `impl Type`, or `self.m(...)` inside `impl Type`: `+1`
-//!
-//! # Constant expressions outside bodies
-//! Array lengths, enum discriminants, and const generic arguments and defaults
-//! are scored with their owner: a signature with its function, the type of a
-//! `const` or `static` with its initializer, and every other item under its own
-//! name. A function, impl, or closure written inside them therefore counts.
 
 use std::path::Path;
 
@@ -236,31 +230,11 @@ impl<'a> ItemCollector<'a> {
           let fn_scope = effective_fn_scope(scope, &item_fn.attrs);
           let raw_name = item_fn.sig.ident.to_string();
           let name = qualify_name(type_prefix, &raw_name);
-          self.record_fn(item_fn, &name, &raw_name, type_prefix, fn_scope, (&item_fn.sig, &item_fn.block));
-        },
-        | Item::Const(item) => {
-          let exprs = initializer_exprs(&item.ty, Some(&item.expr));
-          self.record_exprs(item, &item.ident.to_string(), &item.attrs, type_prefix, scope, &exprs)
-        },
-        | Item::Static(item) => {
-          let exprs = initializer_exprs(&item.ty, Some(&item.expr));
-          self.record_exprs(item, &item.ident.to_string(), &item.attrs, type_prefix, scope, &exprs)
+          self.record_fn(item_fn, &name, &raw_name, type_prefix, fn_scope, &item_fn.block);
         },
         | Item::Mod(item_mod) => self.visit_mod(item_mod, scope),
-        | Item::Impl(item_impl) => {
-          self.record_shell(item, &impl_type_name(item_impl), &item_impl.attrs, scope);
-          self.visit_impl(item_impl, scope);
-        },
-        | Item::Trait(item_trait) => {
-          self.record_shell(item, &item_trait.ident.to_string(), &item_trait.attrs, scope);
-          self.visit_trait(item_trait, scope);
-        },
-        | Item::Struct(inner) => self.record_shell(item, &inner.ident.to_string(), &inner.attrs, scope),
-        | Item::Enum(inner) => self.record_shell(item, &inner.ident.to_string(), &inner.attrs, scope),
-        | Item::Union(inner) => self.record_shell(item, &inner.ident.to_string(), &inner.attrs, scope),
-        | Item::Type(inner) => self.record_shell(item, &inner.ident.to_string(), &inner.attrs, scope),
-        | Item::TraitAlias(inner) => self.record_shell(item, &inner.ident.to_string(), &inner.attrs, scope),
-        | Item::ForeignMod(inner) => self.record_shell(item, "extern", &inner.attrs, scope),
+        | Item::Impl(item_impl) => self.visit_impl(item_impl, scope),
+        | Item::Trait(item_trait) => self.visit_trait(item_trait, scope),
         | _ => {},
       }
     }
@@ -277,18 +251,11 @@ impl<'a> ItemCollector<'a> {
     let impl_scope = if has_cfg_test(&item_impl.attrs) { Scope::Test } else { scope };
     let prefix = impl_type_name(item_impl);
     for item in &item_impl.items {
-      match item {
-        | ImplItem::Fn(method) => {
-          let fn_scope = effective_fn_scope(impl_scope, &method.attrs);
-          let raw_name = method.sig.ident.to_string();
-          let name = qualify_name(Some(&prefix), &raw_name);
-          self.record_fn(method, &name, &raw_name, Some(&prefix), fn_scope, (&method.sig, &method.block));
-        },
-        | ImplItem::Const(item) => {
-          let exprs = initializer_exprs(&item.ty, Some(&item.expr));
-          self.record_exprs(item, &item.ident.to_string(), &item.attrs, Some(&prefix), impl_scope, &exprs)
-        },
-        | _ => {},
+      if let ImplItem::Fn(method) = item {
+        let fn_scope = effective_fn_scope(impl_scope, &method.attrs);
+        let raw_name = method.sig.ident.to_string();
+        let name = qualify_name(Some(&prefix), &raw_name);
+        self.record_fn(method, &name, &raw_name, Some(&prefix), fn_scope, &method.block);
       }
     }
   }
@@ -297,19 +264,13 @@ impl<'a> ItemCollector<'a> {
     let trait_scope = if has_cfg_test(&item_trait.attrs) { Scope::Test } else { scope };
     let prefix = item_trait.ident.to_string();
     for item in &item_trait.items {
-      if let TraitItem::Const(item) = item
-        && let Some((_, expr)) = &item.default
-      {
-        let exprs = initializer_exprs(&item.ty, Some(expr));
-        self.record_exprs(item, &item.ident.to_string(), &item.attrs, Some(&prefix), trait_scope, &exprs);
-      }
       if let TraitItem::Fn(method) = item
         && let Some(block) = &method.default
       {
         let fn_scope = effective_fn_scope(trait_scope, &method.attrs);
         let raw_name = method.sig.ident.to_string();
         let name = qualify_name(Some(&prefix), &raw_name);
-        self.record_fn(method, &name, &raw_name, Some(&prefix), fn_scope, (&method.sig, block));
+        self.record_fn(method, &name, &raw_name, Some(&prefix), fn_scope, block);
       }
     }
   }
@@ -321,14 +282,9 @@ impl<'a> ItemCollector<'a> {
     ident_name: &str,
     enclosing_type: Option<&str>,
     scope: Scope,
-    (sig, block): (&syn::Signature, &Block),
+    block: &Block,
   ) {
     let mut visitor = BodyComplexityVisitor::new(ident_name, enclosing_type);
-    let mut shell = ShellExprs::default();
-    shell.visit_signature(sig);
-    for expr in shell.exprs {
-      visitor.visit_expr(expr);
-    }
     visitor.visit_block(block);
     let start_line = ast::decl_start(node).line;
     let end_line = ast::end_line(node);
@@ -344,96 +300,6 @@ impl<'a> ItemCollector<'a> {
       lines,
     });
   }
-}
-
-impl ItemCollector<'_> {
-  /// Scores the constant expressions an item holds outside function bodies under the item's name.
-  fn record_shell(&mut self, item: &Item, name: &str, attrs: &[syn::Attribute], scope: Scope) {
-    let mut shell = ShellExprs::default();
-    shell.visit_item(item);
-    self.record_exprs(item, name, attrs, None, scope, &shell.exprs);
-  }
-
-  /// Scores expressions like a function body, so a function, impl, or closure written
-  /// inside them counts. Expressions with no branch are not recorded.
-  fn record_exprs<T: ToTokens>(
-    &mut self,
-    node: &T,
-    raw_name: &str,
-    attrs: &[syn::Attribute],
-    type_prefix: Option<&str>,
-    scope: Scope,
-    exprs: &[&Expr],
-  ) {
-    let mut visitor = BodyComplexityVisitor::new(raw_name, type_prefix);
-    for expr in exprs {
-      visitor.visit_expr(expr);
-    }
-    if visitor.cyclomatic == 1 && visitor.cognitive == 0 {
-      return;
-    }
-    let start_line = ast::decl_start(node).line;
-    self.functions.push(FunctionMetric {
-      file: self.path.to_path_buf(),
-      line: start_line,
-      function: qualify_name(type_prefix, raw_name),
-      crate_name: self.crate_name.clone(),
-      scope: effective_fn_scope(scope, attrs),
-      cyclomatic: visitor.cyclomatic,
-      cognitive: visitor.cognitive,
-      lines: ast::end_line(node).saturating_sub(start_line) + 1,
-    });
-  }
-}
-
-/// The constant expressions of an item that no function body or initializer holds:
-/// array lengths, enum discriminants, and const generic arguments and defaults.
-/// Bodies, nested modules, and items recorded on their own are skipped; macros are not expanded.
-#[derive(Default)]
-struct ShellExprs<'ast> {
-  exprs: Vec<&'ast Expr>,
-}
-
-impl<'ast> Visit<'ast> for ShellExprs<'ast> {
-  fn visit_expr(&mut self, expr: &'ast Expr) {
-    self.exprs.push(expr);
-  }
-
-  fn visit_block(&mut self, _: &'ast Block) {}
-
-  fn visit_attribute(&mut self, _: &'ast syn::Attribute) {}
-
-  fn visit_item_mod(&mut self, _: &'ast ItemMod) {}
-
-  fn visit_item_fn(&mut self, _: &'ast syn::ItemFn) {}
-
-  fn visit_item_const(&mut self, _: &'ast syn::ItemConst) {}
-
-  fn visit_item_static(&mut self, _: &'ast syn::ItemStatic) {}
-
-  fn visit_impl_item_fn(&mut self, _: &'ast syn::ImplItemFn) {}
-
-  fn visit_impl_item_const(&mut self, _: &'ast syn::ImplItemConst) {}
-
-  fn visit_trait_item_fn(&mut self, method: &'ast syn::TraitItemFn) {
-    if method.default.is_none() {
-      self.visit_signature(&method.sig);
-    }
-  }
-
-  fn visit_trait_item_const(&mut self, item: &'ast syn::TraitItemConst) {
-    if item.default.is_none() {
-      self.visit_type(&item.ty);
-    }
-  }
-}
-
-/// The type's constant expressions followed by the initializer of a `const` or `static`.
-fn initializer_exprs<'ast>(ty: &'ast syn::Type, expr: Option<&'ast Expr>) -> Vec<&'ast Expr> {
-  let mut shell = ShellExprs::default();
-  shell.visit_type(ty);
-  shell.exprs.extend(expr);
-  shell.exprs
 }
 
 fn effective_fn_scope(parent: Scope, attrs: &[syn::Attribute]) -> Scope {
@@ -520,7 +386,6 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
       | Expr::ForLoop(expr_for) => {
         self.cyclomatic += 1;
         self.cognitive += 1 + self.nesting;
-        self.visit_pat(&expr_for.pat);
         self.visit_expr(&expr_for.expr);
         self.nesting += 1;
         self.visit_block(&expr_for.body);
@@ -550,7 +415,6 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
           if !is_unguarded_wildcard {
             self.cyclomatic += 1;
           }
-          self.visit_pat(&arm.pat);
           if let Some((_, guard)) = &arm.guard {
             self.visit_expr(guard);
           }
@@ -560,10 +424,6 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
       },
       | Expr::Closure(expr_closure) => {
         self.nesting += 1;
-        for input in &expr_closure.inputs {
-          self.visit_pat(input);
-        }
-        self.visit_return_type(&expr_closure.output);
         self.visit_expr(&expr_closure.body);
         self.nesting -= 1;
       },
@@ -605,7 +465,6 @@ impl<'ast> Visit<'ast> for BodyComplexityVisitor<'_> {
 
   fn visit_item_fn(&mut self, item_fn: &'ast syn::ItemFn) {
     self.nesting += 1;
-    self.visit_signature(&item_fn.sig);
     self.visit_block(&item_fn.block);
     self.nesting -= 1;
   }

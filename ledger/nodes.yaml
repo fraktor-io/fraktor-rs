@@ -3811,7 +3811,7 @@ nodes:
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "let the built-in internal dispatcher use its own auto policy"
-      reason: "原典 L158-169。組み込み internal-dispatcher の設定と JDK の版から minimumRunnable を解決する機構を除外する。#2273 の crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory.rs:58-65 は scaled_pool_size(4, 1.0, 64) でネイティブプールの並列度を算出する。CPU 数の利用は crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs:41 the_size_reads_the_processors_of_this_machine、組み込み設定と配線は crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs:64 internal_dispatcher_uses_pekko_reference_conf_bounds と crates/fraktor-actor/tests/dispatcher_builtin_inheritance_test.rs:105 builtin_internal_and_blocking_io_dispatchers_work_without_configuration で確認する。"
+      reason: "原典 L158-169。組み込み internal-dispatcher の設定と JDK の版から minimumRunnable を解決する機構を除外する。#2273 の crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory.rs:62-64,84-86 は scaled(プロセッサ数, 4, 1.0, 64) でネイティブプールの並列度を算出する。CPU 数の利用は crates/fraktor-actor-adaptor-std/src/thread_pool/config_test.rs:41 the_size_reads_the_processors_of_this_machine、組み込み設定と配線は crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs:68 internal_dispatcher_uses_pekko_reference_conf_bounds と crates/fraktor-actor/tests/dispatcher_builtin_inheritance_test.rs:105 builtin_internal_and_blocking_io_dispatchers_work_without_configuration で確認する。"
       approved_by: j5ik2o（オーナー承認）
       approved_at: 2026-12-07
     - name: "auto-scale the default (minimum-runnable not set) on JDK 25+"
@@ -4912,10 +4912,10 @@ nodes:
     module: actor-tests
     class: MailboxConfigSpec
     test_cases_approx: 11
-  status: unported
+  status: red
   triage:
     kind: pending
-    reason: null
+    reason: "The eight MailboxSpec cases run for each single-consumer kind in crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs and count once each. Both dispatcher ping-pong cases pass. CustomMailboxSpec remains unported."
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'expect-msg', 'expect-terminated', 'event-filter', 'within', 'await-cond']
     premise_flags: []
@@ -4923,13 +4923,42 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 11
+    ported: 10
+    passing: 10
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-actor
+    test_file: crates/fraktor-actor/tests/single_consumer_mailbox_spec.rs
+    tests_not_counted:
+    - test: full_mailbox_dead_letters_the_original_envelopes_without_waiting
+      kind: auxiliary
+      reason: "Checks sender and recipient on the overflow path of the capacity-ten case (#60)."
+    cases_outside_test_file:
+    - case: 'name should: create an unbounded mailbox'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: unbounded_initially_empty
+    - case: 'name should: UnboundedMailbox.numberOfMessages should be consistent with queue size'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: unbounded_count_after_each_operation
+    - case: 'name should: BoundedMailbox.numberOfMessages should be consistent with queue size'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_count_with_large_capacity
+    - case: 'name should: create a bounded mailbox with 10 capacity and with push timeout'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_capacity_ten
+    - case: 'name should: dequeue what was enqueued properly for unbounded mailboxes'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: unbounded_concurrent_default
+    - case: 'name should: dequeue what was enqueued properly for bounded mailboxes'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_concurrent_infinite_timeout
+    - case: 'name should: dequeue what was enqueued properly for bounded mailboxes with 0 pushTimeout'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_zero_timeout
+    - case: 'name should: dequeue what was enqueued properly for bounded mailboxes with pushTimeout'
+      file: crates/fraktor-actor-kernel/src/kernel/executor/dispatcher_mailbox_test.rs
+      test: bounded_concurrent_positive_timeout
   goal: null
 - id: actor-tests/src/test/scala/org/apache/pekko/dispatch/MailboxTaskSubmissionSpec.scala
   name: actor-tests:MailboxTaskSubmissionSpec
@@ -31899,7 +31928,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 5B-1 (#1891) で原典 14 件のうち 13 件を flow_interleave_spec.rs へ移植・緑化済み。原典 pending の 1 件（work with one delayed failed and one nonempty publisher）は #[ignore] のまま #1891 で追跡する。原典は `in assertAllStagesStopped {` 形式を含み台帳と要求追跡の数えが読めない（#1846）ため cases.total は空にする。"
+    reason: "Stage 5B-1 (#1891) で原典 14 件のうち 13 件を flow_interleave_spec.rs へ移植・緑化済み。原典 pending の 1 件（work with one delayed failed and one nonempty publisher、FlowInterleaveSpec.scala:228-231、非決定）は写さず、原典の Merge・Interleave は失敗した入力でステージを失敗させるので、観測できるのは「空でない入力の要素を順に 0 件以上出し、そのあとエラーで終わる」という外枠である。これを自前の試験 one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234、#[ignore] なし、GAP-CIO-001）。原典は `in assertAllStagesStopped {` 形式を含み台帳と要求追跡の数えが読めない（#1846）ため cases.total は空にする。"
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -31915,6 +31944,9 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/flow_interleave_spec.rs
     tests_not_counted:
+    - test: one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix
+      kind: auxiliary
+      reason: "#1234 で足した、原典 v2.0.0 が pending（非決定）のケースの代わり。失敗した入力があるときの外枠（空でない入力の要素を順に出してからエラーで終わる）を確かめる自前の試験で、件数に含めない。"
     - test: work_with_two_immediately_completed_publishers
       kind: auxiliary
       reason: "#1891 で移植した、BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
@@ -32025,7 +32057,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "段 8B（#1896）で原典 18 件のうち 16 件を flow_kill_switch_spec.rs へ移植・緑化済み。原典 pending の use its name on the flows it hands out は #[ignore] のまま #1896 で追跡する。provide flows that materialize to its owner KillSwitch は、実体化の戻り値として共有 switch を取得する機能を #2504 で追跡する。"
+    reason: "段 8B（#1896）で原典 18 件のうち 16 件を flow_kill_switch_spec.rs へ移植・緑化済み。原典 pending の use its name on the flows it hands out（FlowKillSwitchSpec.scala:309-316）は写さず、原典の実装の toString（KillSwitch.scala:292 の KillSwitch(name)、:297 の SharedKillSwitchFlow(switch: name)）を自前の試験 shared_kill_switch_names_itself_and_the_flows_it_hands_out で確かめる（#77、#1234、#[ignore] なし、GAP-SKS-001）。provide flows that materialize to its owner KillSwitch は、実体化の戻り値として共有 switch を取得する機能を #2504 で追跡する。"
   needs:
     testkit: ['extends-stream-spec', 'expect-no-message', 'stream-testkit']
     premise_flags: []
@@ -32041,6 +32073,9 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/flow_kill_switch_spec.rs
     tests_not_counted:
+    - test: shared_kill_switch_names_itself_and_the_flows_it_hands_out
+      kind: auxiliary
+      reason: "#1234 で足した、原典 v2.0.0 が pending の use its name on the flows it hands out の代わり。原典の実装の toString（KillSwitch.scala:292,297）を確かめる自前の試験で、件数に含めない。"
     - test: a_cloned_shared_kill_switch_stops_its_flow
       kind: auxiliary
       reason: "共有 switch の複製でフローを停止する補助試験。実体化の戻り値として共有 switch を取得するケースは #2504 で追跡する。"
@@ -32732,7 +32767,7 @@ nodes:
     module: stream-tests
     class: FlowScanAsyncSpec
     test_cases_approx: 19
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -32743,14 +32778,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 19
+    ported: 19
+    passing: 19
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream-testkit
+    test_file: crates/fraktor-stream-testkit/tests/flow_scan_async_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FlowScanSpec.scala
   name: stream-tests:FlowScanSpec
   kind: test
@@ -34270,7 +34306,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "Stage 5B-1 (#1891) で原典 8 件のうち 6 件を graph_merge_spec.rs へ移植・緑化済み。原典 pending の 2 件（work with one immediately/delayed failed and one nonempty publisher）は #[ignore] のまま #1891 で追跡する。原典は `in assertAllStagesStopped {` 形式を含み台帳と要求追跡の数えが読めない（#1846）ため cases.total は空にする。"
+    reason: "Stage 5B-1 (#1891) で原典 8 件のうち 6 件を graph_merge_spec.rs へ移植・緑化済み。原典 pending の 2 件（work with one immediately/delayed failed and one nonempty publisher、GraphMergeSpec.scala:171-179、非決定）は写さず、原典の Merge・Interleave は失敗した入力でステージを失敗させるので、観測できるのは「空でない入力の要素を順に 0 件以上出し、そのあとエラーで終わる」という外枠である。これを自前の試験 one_immediately_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix と one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix で確かめる（#1234、#[ignore] なし、GAP-FMV-001）。原典は `in assertAllStagesStopped {` 形式を含み台帳と要求追跡の数えが読めない（#1846）ため cases.total は空にする。"
   needs:
     testkit: ['stream-testkit']
     premise_flags: []
@@ -34286,6 +34322,12 @@ nodes:
     crate: fraktor-stream-testkit
     test_file: crates/fraktor-stream-testkit/tests/graph_merge_spec.rs
     tests_not_counted:
+    - test: one_immediately_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix
+      kind: auxiliary
+      reason: "#1234 で足した、原典 v2.0.0 が pending（非決定）のケースの代わり。失敗した入力があるときの外枠（空でない入力の要素を順に出してからエラーで終わる）を確かめる自前の試験で、件数に含めない。"
+    - test: one_delayed_failed_and_one_nonempty_publisher_fail_after_an_in_order_prefix
+      kind: auxiliary
+      reason: "#1234 で足した、原典 v2.0.0 が pending（非決定）のケースの代わり。失敗した入力があるときの外枠（空でない入力の要素を順に出してからエラーで終わる）を確かめる自前の試験で、件数に含めない。"
     - test: work_with_two_immediately_completed_publishers
       kind: auxiliary
       reason: "#1891 で移植した、BaseTwoStreamsSetup.commonTests（stream-testkit/src/test/scala/org/apache/pekko/stream/testkit/BaseTwoStreamsSetup.scala:37-74）から継承するケース。この Spec ファイルが宣言するケースではないので件数に含めない。"
@@ -34845,7 +34887,7 @@ nodes:
     module: stream-tests
     class: InputStreamSinkSpec
     test_cases_approx: 20
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -34856,14 +34898,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 20
+    ported: 20
+    passing: 20
     excluded: []
   rust:
-    crate: null
-    test_file: null
+    crate: fraktor-stream
+    test_file: crates/fraktor-stream/tests/input_stream_sink_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: stream-tests/src/test/java/org/apache/pekko/stream/io/InputStreamSinkTest.java
   name: stream-tests:InputStreamSinkTest
   kind: test

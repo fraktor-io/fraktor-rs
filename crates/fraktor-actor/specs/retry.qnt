@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 
 // One retry_with future with zero to two additional attempts and a two-tick wait.
 // A positive result accepts the current attempt number. A negative result asks

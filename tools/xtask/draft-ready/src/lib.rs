@@ -13,23 +13,25 @@ pub struct Snapshot {
   pub checks: Nodes,
 }
 
+// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks is required.
 const REQUIRED: &[(&str, &str)] = &[
   ("Fraktor CI Gate", "Main PR CI"),
-  ("Quint Verify Gate", "Quint Verify"),
   ("Lean Verify Gate", "Lean Verify"),
   ("Docs CI Gate", "Docs CI"),
   ("Bug PR MBT evidence", "Bug PR MBT"),
   ("Run CI / pr-ci-jobs", "Main PR CI"),
   ("Detect Lean Changes", "Lean Verify"),
-  ("Detect Quint Changes", "Quint Verify"),
   ("Detect doc changes", "Docs CI"),
 ];
 
 fn success(check: &Value, workflow: &str) -> bool {
+  check["conclusion"] == "SUCCESS" && from_workflow(check, workflow)
+}
+
+fn from_workflow(check: &Value, workflow: &str) -> bool {
   let suite = &check["checkSuite"];
   check["__typename"] == "CheckRun"
     && check["status"] == "COMPLETED"
-    && check["conclusion"] == "SUCCESS"
     && suite["app"]["slug"] == "github-actions"
     && suite["workflowRun"]["event"] == "pull_request"
     && suite["workflowRun"]["workflow"]["name"] == workflow
@@ -70,6 +72,10 @@ fn optional_skip(name: &str) -> bool {
       | "Quint Verify (Full)"
       | "Quint Verify time margin"
       | "Quint Verify (PR, shard ${{ matrix.shard }}/7)"
+      // Advisory review (claude-review.yml): skipped for forks and while its secret is unset.
+      | "Claude review gate"
+      | "Claude review"
+      | "Claude review post"
   )
 }
 
@@ -113,7 +119,14 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
       | Some("SKIPPED") => {
-        optional_skip(name) || (docs && code_jobs.contains(name)) || (code && *name == "Run CI / docs-check")
+        let deferred = !ready
+          && workflows_domain::contract::READY_JOBS
+            .iter()
+            .any(|job| job.check == *name && runs.iter().all(|c| from_workflow(c, job.workflow)));
+        deferred
+          || optional_skip(name)
+          || (docs && code_jobs.contains(name))
+          || (code && *name == "Run CI / docs-check")
       },
       | _ => false,
     })

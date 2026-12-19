@@ -1,0 +1,22 @@
+{
+  "spec": "tools/xtask/specs/protection_pin.qnt",
+  "source": "tools/xtask/xtask/tests/pr_readiness/protection_pin.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "mode": "quint-connect",
+  "manifest": "tools/xtask/xtask/Cargo.toml",
+  "target": "pr_readiness",
+  "job": "check",
+  "selection_tracking_issue": 923,
+  "step": "Run PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
+  "role": "positive",
+  "test": "protection_pin::switch_over_and_drift",
+  "negative_controls": [
+    "protection-pin-negative"
+  ],
+  "target_files": [
+    "tools/xtask/workflows-domain/src/lib.rs",
+    "tools/xtask/workflows-domain/src/contract.rs",
+    "tools/xtask/xtask/src/protection_pin.rs"
+  ]
+}

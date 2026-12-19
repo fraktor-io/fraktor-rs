@@ -27,10 +27,8 @@ use fraktor_stream_kernel::kernel::{
   shape::{InletId, OutletId},
   stage::MaterializationEnv,
 };
-use fraktor_stream_testkit::testkit::{
-  GraphSeqResult, GraphSeqSink, GraphSinkProbe, GraphSourceProbe,
-  InterpreterTestEvent::{self, Cancel, OnComplete, OnError},
-};
+use fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::{self, Cancel, OnComplete, OnError};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqResult, GraphSeqSink, GraphSinkProbe, GraphSourceProbe};
 
 type EventLog = Arc<Mutex<Vec<InterpreterTestEvent>>>;
 

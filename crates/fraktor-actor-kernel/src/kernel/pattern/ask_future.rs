@@ -30,9 +30,9 @@ use core::task::{Context, Poll};
 use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
+use crate::kernel::actor::actor_selection::ActorSelection;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::WaitDeadline;
-use crate::kernel::actor::ActorSelection;
+use crate::kernel::actor::actor_system::blocking::WaitDeadline;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::{
   AskDeadline, AskError, AskFailure, AskHandle, AskStart, AskTimer, NonPositiveAskTimeoutError, StopOnUnwind,

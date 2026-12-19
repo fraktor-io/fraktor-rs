@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Typed `Props` chain resolution and `Spawned` / `SpawnedAnonymous` effect
 // recording (#1337), modeling Pekko v2.0.0:
 // - `actor-typed/src/main/scala/org/apache/pekko/actor/typed/Props.scala`

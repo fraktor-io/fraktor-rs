@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: impl
 //
 // Licensed to the Apache Software Foundation (ASF) under one or more
 // license agreements; and to You under the Apache License, version 2.0:
@@ -1392,4 +1393,13 @@ module actor_termination_tests {
       .then(stop("p")).then(runSysPostStopFail("p"))
       .expect(phaseOf("p") == Alive and hasFlag(w, F_POST_STOP_FAILURE_LEFT_OPEN)
         and not(postStopFailureStillTerminates) and not(invariant))
+}
+
+module actor_termination_tests_check {
+  import actor_termination_leaf.* from "./actor_termination"
+  action init = fixed
+  action unloggedInit = unlogged
+  action abortedInit = aborted
+  action step = finish(false)
+  val invariant = closedOnce(false)
 }
