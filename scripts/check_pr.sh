@@ -401,6 +401,9 @@ if [ -f "$repo_root/scripts/check_cargo_deny_licenses.py" ]; then
   python3 scripts/check_cargo_deny_licenses.py
 fi
 
+stage "cargo clippy (public documentation)"
+CARGO_BUILD_JOBS="$jobs" cargo clippy-public-docs
+
 in_scope() {
   [ "$scope" = all ] || [[ " $scope " == *" $1 "* ]]
 }
