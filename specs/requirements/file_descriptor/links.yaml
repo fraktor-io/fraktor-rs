@@ -29,8 +29,8 @@ scenarios:
     - mbt-replays/metrics-kit-file-descriptor.json
     - mbt-replays/descriptor-reads.json
     rust_tests:
-    - crates/fraktor-testkit/tests/file_descriptor_metric_set_spec.rs::public_descriptor_gauges_follow_quint
-    - crates/fraktor-testkit/tests/file_descriptor_metric_set_spec.rs::rejects_swapped_gauge_names
+    - crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs::public_descriptor_gauges_follow_quint
+    - crates/fraktor-testkit/tests/metrics_kit_file_descriptor_regression_test.rs::rejects_swapped_gauge_names
     - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::gauges_follow_file_descriptor_samples
     - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::rejects_premature_division
     - crates/fraktor-testkit/src/metrics_kit/file_descriptor_gauge_test.rs::readings_preserve_counts_and_divide_only_after_both_reads_succeed

@@ -25,7 +25,11 @@ use std::{
   time::Duration,
 };
 
-use fraktor_testkit::metrics_kit::{ConsoleReporter, Metric, MetricKey, MetricsKit, MetricsKitSettings};
+use fraktor_testkit::metrics_kit::{
+  file_descriptor::FileDescriptorMetricSet, ConsoleReporter, FileDescriptorGauge, FileDescriptorValue, Metric,
+  MetricKey, MetricsKit, MetricsKitSettings,
+};
+use serde::Deserialize;
 
 #[cfg(unix)]
 use std::env;
@@ -749,8 +753,6 @@ mod child {
 fn unsupported_platform_reports_each_gauge_separately() {
   use std::collections::BTreeMap;
 
-  use fraktor_testkit::metrics_kit::{file_descriptor::FileDescriptorMetricSet, FileDescriptorValue};
-
   let reporter = ConsoleReporter::new(false);
   for (key, gauge) in FileDescriptorMetricSet::new().gauges() {
     if key == "file-descriptors.ratio" {
@@ -795,4 +797,78 @@ fn unsupported_platform_reports_each_gauge_separately() {
   let capture = capture.lock().expect("manual capture");
   assert_eq!(capture.flushes, 0);
   assert!(capture.bytes.ends_with(format!("  sample.file-descriptors.file-descriptors-max{NL}").as_bytes()));
+}
+
+#[derive(Deserialize)]
+struct Trace {
+  #[serde(rename = "publicGaugesTest")]
+  steps: [Row; 5],
+}
+
+#[derive(Deserialize)]
+struct Row {
+  action: String,
+  names: Vec<String>,
+  unix: Vec<String>,
+  unsupported: Vec<String>,
+}
+
+fn observe(gauge: &FileDescriptorGauge) -> &'static str {
+  match gauge.value() {
+    | Ok(FileDescriptorValue::Open(_)) => "Open",
+    | Ok(FileDescriptorValue::Max(_)) => "Max",
+    | Ok(FileDescriptorValue::Ratio(value)) if value.is_nan() && cfg!(not(unix)) => "NaN",
+    | Ok(FileDescriptorValue::Ratio(value)) if value.is_nan() || value.is_finite() && value >= 0.0 => "Ratio",
+    | Err(error) if error.kind() == io::ErrorKind::Unsupported => "Unsupported",
+    | unexpected => panic!("unexpected file descriptor result: {unexpected:?}"),
+  }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct Difference {
+  step: usize,
+  action: String,
+  field: &'static str,
+  expected: Vec<String>,
+  actual: Vec<String>,
+}
+
+fn replay(json: &str) -> Result<(), Difference> {
+  let trace: Trace = serde_json::from_str(json).expect("file descriptor trace");
+  let set = FileDescriptorMetricSet::new();
+  let mut gauges = Vec::new();
+  for (step, row) in trace.steps.into_iter().enumerate() {
+    assert_eq!(row.action, ["init", "gauges", "read", "gauges", "read"][step], "action at step {step}");
+    let mut values = Vec::new();
+    match row.action.as_str() {
+      | "init" => gauges.clear(),
+      | "gauges" => gauges = set.gauges().to_vec(),
+      | "read" => values = gauges.iter().map(|(_, gauge)| observe(gauge).to_owned()).collect(),
+      | other => panic!("unknown gauge action {other}"),
+    }
+    let names = gauges.iter().map(|(name, _)| (*name).to_owned()).collect::<Vec<_>>();
+    if names != row.names {
+      return Err(Difference { step, action: row.action, field: "names", expected: row.names, actual: names });
+    }
+    let expected = if cfg!(unix) { row.unix } else { row.unsupported };
+    if values != expected {
+      return Err(Difference { step, action: row.action, field: "values", expected, actual: values });
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn public_descriptor_gauges_follow_quint() {
+  replay(include_str!("file_descriptor_traces.json")).expect("gauge names and public value variants");
+}
+
+#[test]
+fn rejects_swapped_gauge_names() {
+  let difference = replay(include_str!("file_descriptor_swapped_traces.json")).expect_err("swapped gauge names");
+  assert_eq!(difference.step, 1);
+  assert_eq!(difference.action, "gauges");
+  assert_eq!(difference.field, "names");
+  assert_eq!(difference.expected, ["file-descriptors.max", "file-descriptors.open", "file-descriptors.ratio"]);
+  assert_eq!(difference.actual, ["file-descriptors.open", "file-descriptors.max", "file-descriptors.ratio"]);
 }
