@@ -154,3 +154,32 @@ fn cargo_mutants_baseline_rules() {
   assert_eq!(mutant_timeout(1, u64::MAX, 0, 1), Ok(BASELINE_SECS_LIMIT * 5), "a long baseline does not overflow");
   assert_eq!(minimum_timeout(60, u64::MAX), MAXIMUM_TEST_TIMEOUT_SECS, "a huge factor does not overflow");
 }
+
+#[test]
+fn cargo_mutants_plan_refuses_a_run_that_cannot_finish() {
+  use workflows_domain::cargo_mutants::{budget_fault, largest_shard, mutant_timeout, test_budget_secs, BaselineFault};
+  let plan = |passed, secs, mutants, shards, minutes, wait| {
+    let timeout = mutant_timeout(passed, secs, wait, 1)?;
+    budget_fault(secs, mutants, shards, minutes, timeout).map_or(Ok(timeout), Err)
+  };
+  assert_eq!(test_budget_secs(360), 19_800, "330 of the shard job's 360 minutes");
+  assert_eq!(test_budget_secs(40), 600, "10 of the CounterMatrix job's 40 minutes");
+  assert_eq!(test_budget_secs(20), 0, "a job shorter than the reserve leaves nothing");
+  assert_eq!(test_budget_secs(u64::MAX), 0, "an overflowing limit leaves nothing");
+  assert_eq!(budget_fault(15, 40, 1, 40, 80), None, "40 mutants x 15s fit 600s");
+  assert_eq!(budget_fault(16, 40, 1, 40, 80), Some(BaselineFault::OverBudget), "40 x 16s do not");
+  assert_eq!(budget_fault(12, 36, 1, 40, 1820), Some(BaselineFault::TimeoutOverBudget), "1820s alone exceeds 600s");
+  assert_eq!(budget_fault(12, 36, 1, 40, 600), None, "a timeout equal to the budget fits");
+  assert_eq!(budget_fault(1, 1, 1, 40, 601), Some(BaselineFault::TimeoutOverBudget));
+  assert_eq!(largest_shard(10713, 64), 168);
+  assert_eq!(largest_shard(128, 64), 2);
+  assert_eq!(largest_shard(129, 64), 3);
+  assert_eq!(largest_shard(5, 0), 5);
+  assert_eq!(plan(1657, 11, 10713, 64, 360, 60), Ok(80));
+  assert_eq!(plan(1840, 600, 10713, 64, 360, 600), Err(BaselineFault::OverBudget), "mbt=true with test_filter=kernel");
+  assert_eq!(plan(1, 117, 10713, 64, 360, 0), Ok(585), "117s fits");
+  assert_eq!(plan(1, 118, 10713, 64, 360, 0), Err(BaselineFault::OverBudget));
+  assert_eq!(plan(1, 1, u64::MAX, 1, 360, 0), Err(BaselineFault::OverBudget), "a huge product does not wrap");
+  assert_eq!(plan(0, 11, 10713, 64, 360, 60), Err(BaselineFault::NoTests));
+  assert_eq!(plan(1657, 11, 0, 64, 360, 60), Err(BaselineFault::NoMutants));
+}

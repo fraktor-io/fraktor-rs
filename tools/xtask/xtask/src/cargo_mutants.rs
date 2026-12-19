@@ -13,7 +13,9 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use workflows_domain::cargo_mutants::{filter_fault, mutant_timeout, raise_wait, BaselineFault, Filter, TestWait};
+use workflows_domain::cargo_mutants::{
+  budget_fault, filter_fault, mutant_timeout, raise_wait, BaselineFault, Filter, TestWait,
+};
 
 type Check = Result<(), Box<dyn Error>>;
 
@@ -37,6 +39,15 @@ fn mbt() -> Result<bool, Box<dyn Error>> {
     | Ok(value) => Err(format!("CARGO_MUTANTS_MBT must be true or false, got {value:?}").into()),
     | Err(error) => Err(format!("CARGO_MUTANTS_MBT: {error}").into()),
   }
+}
+
+fn files() -> Result<Vec<String>, Box<dyn Error>> {
+  let Some(raw) = optional_env("CARGO_MUTANTS_FILES")? else { return Ok(Vec::new()) };
+  let files: Vec<_> = raw.split(',').map(str::trim).map(str::to_owned).collect();
+  if files.iter().any(String::is_empty) {
+    return Err("CARGO_MUTANTS_FILES contains an empty glob".into());
+  }
+  Ok(files)
 }
 
 fn with_node_on_path(command: &mut Command) -> Result<(), Box<dyn Error>> {
@@ -105,6 +116,29 @@ fn run_streamed(command: &mut Command, console: Option<&Path>) -> Result<(ExitSt
   Ok((child.wait()?, String::from_utf8_lossy(&captured).into_owned()))
 }
 
+/// `cargo mutants` over the production sources of fraktor-actor-kernel, narrowed to `files`.
+fn mutants_command(files: &[String]) -> Command {
+  let mut command = Command::new("cargo");
+  command.args([
+    "mutants",
+    "--dir",
+    "tools/kernel-source-tests",
+    "--no-default-features",
+    "--features",
+    "test-support,blocking-api",
+  ]);
+  for file in files {
+    command.arg("--file").arg(file);
+  }
+  command
+}
+
+fn listed_mutants(files: &[String]) -> Result<u64, Box<dyn Error>> {
+  let listing = capture(mutants_command(files).args(["--list", "--json"]))?;
+  let listed: Value = serde_json::from_str(&listing)?;
+  Ok(listed.as_array().ok_or("cargo mutants --list --json is not an array")?.len() as u64)
+}
+
 fn write_outputs(pairs: &[(&str, u64)]) -> Check {
   let text: String = pairs.iter().map(|(key, value)| format!("{key}={value}\n")).collect();
   print!("{text}");
@@ -128,6 +162,11 @@ fn baseline_fault_name(fault: BaselineFault) -> &'static str {
     | BaselineFault::FilterIsOption => "test_filter starts with '-', so Cargo would read it as an option",
     | BaselineFault::UnfilteredMbt => "mbt=true needs a test_filter: every ignored replay takes about ten minutes",
     | BaselineFault::NoTests => "the baseline ran no test, so every mutant would be missed",
+    | BaselineFault::NoMutants => "the files select no mutant",
+    | BaselineFault::TimeoutOverBudget => "one mutant's timeout alone exceeds the job's limit",
+    | BaselineFault::OverBudget => {
+      "the largest shard cannot finish within the job's limit even if each mutant only reran the baseline tests"
+    },
   }
 }
 
@@ -239,7 +278,8 @@ fn baseline() -> Check {
   }
   let passed = passed_tests(&stdout);
   let elapsed_secs = elapsed.as_secs() + u64::from(elapsed.subsec_nanos() > 0);
-  write_outputs(&[("passed", passed), ("secs", elapsed_secs)])
+  let mutants = listed_mutants(&files()?)?;
+  write_outputs(&[("passed", passed), ("secs", elapsed_secs), ("mutants", mutants)])
 }
 
 fn number_env(name: &str) -> Result<u64, Box<dyn Error>> {
@@ -268,12 +308,32 @@ fn selected_wait(path: &Path) -> Result<u64, Box<dyn Error>> {
   })
 }
 
+/// The `timeout-minutes` of CARGO_MUTANTS_BUDGET_JOB in the running workflow, read from the file
+/// GITHUB_WORKFLOW_REF names, so the limit is written once.
+fn budget_job_minutes() -> Result<u64, Box<dyn Error>> {
+  let job = env_value("CARGO_MUTANTS_BUDGET_JOB")?;
+  let workflow = env_value("GITHUB_WORKFLOW_REF")?;
+  let path = workflow
+    .split_once('@')
+    .and_then(|(path, _)| path.splitn(3, '/').nth(2))
+    .ok_or_else(|| format!("GITHUB_WORKFLOW_REF is not owner/repo/path@ref: {workflow:?}"))?;
+  let doc: Value = pr_signal_yaml::parse(&fs::read(path)?)?;
+  doc["jobs"][job.as_str()]["timeout-minutes"]
+    .as_u64()
+    .ok_or_else(|| format!("{path}: job {job} has no whole timeout-minutes").into())
+}
+
 fn plan_step() -> Check {
   let passed = number_env("CARGO_MUTANTS_BASELINE_PASSED")?;
   let secs = number_env("CARGO_MUTANTS_BASELINE_SECS")?;
+  let mutants = number_env("CARGO_MUTANTS_MUTANTS")?;
+  let shards = number_env("CARGO_MUTANTS_SHARDS")?;
   let longest_wait = selected_wait(Path::new(&env_value("CARGO_MUTANTS_TESTS")?))?;
-  let timeout = mutant_timeout(passed, secs, longest_wait, time_factor())
-    .map_err(|fault| format!("cargo-mutants plan: {}", baseline_fault_name(fault)))?;
+  let job_minutes = budget_job_minutes()?;
+  let planned = mutant_timeout(passed, secs, longest_wait, time_factor()).and_then(|timeout| {
+    budget_fault(secs, mutants, shards, job_minutes, timeout).map_or(Ok(timeout), Err)
+  });
+  let timeout = planned.map_err(|fault| format!("cargo-mutants plan: {}", baseline_fault_name(fault)))?;
   write_outputs(&[("timeout", timeout)])
 }
 

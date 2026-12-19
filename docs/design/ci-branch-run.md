@@ -33,13 +33,21 @@ gh workflow run ci.yml -R fraktor-io/fraktor-rs --ref <ブランチ> -f jobs=car
 
 変異を流す前に、ジョブは 2 つの段を通る。
 
-`makers ci-cargo-mutants-baseline` が同じフィルタで基準の試験を 1 度流し、通った試験の件数と秒数を出す。あわせて、カーネルの試験の一覧を書き出す。一覧の各試験には、このフィルタで選ばれるか（`mbt=true` なら無視された試験も含む）と、その試験の関数を定義するソースの最も長い `dilated` の待ちが付く。
+`makers ci-cargo-mutants-baseline` が同じフィルタで基準の試験を 1 度流し、通った試験の件数と秒数、`cargo mutants --list` の変異の件数を出す。あわせて、カーネルの試験の一覧を書き出す。一覧の各試験には、このフィルタで選ばれるか（`mbt=true` なら無視された試験も含む）と、その試験の関数を定義するソースの最も長い `dilated` の待ちが付く。
 
 `makers ci-cargo-mutants-plan` は、それを `workflows_domain::cargo_mutants` で判定する。試験 0 件、`-` で始まるフィルタ、フィルタなしの MBT は拒む。通れば、変異 1 件ごとの制限時間を決める。
 
 - 制限時間は、基準の 5 倍（cargo-mutants が自分で基準を流すときと同じ）にする。
 - ただし、「選ばれた試験の最も長い待ち × `FRAKTOR_TEST_TIME_FACTOR` + 20 秒」を下回らない（`raise_wait` と `minimum_timeout`）。変異が入った試験は、待ちを使い切ってから落ちることがある。基準が測る、試験が通る経路では、その待ちは見えない。
 - 選ばれない試験の待ちは数えない。このため、`kernel::collections::frequency_sketch::` に絞ったこのジョブは、`mbt=true` でも MBT の 600 秒の待ちを背負わない。
+
+制限時間が決まったら、ジョブの時間に収まるかを `budget_fault` で判定する。時間枠は、`CARGO_MUTANTS_BUDGET_JOB` が名指すジョブの `timeout-minutes` から 30 分を除いた値（`test_budget_secs`）とする。この値は、`GITHUB_WORKFLOW_REF` が指す workflow から読むので、ジョブの時間は 1 か所にしか書かない。このジョブは 40 分なので、時間枠は 600 秒になる。次のどれかに当たる起動は、変異を 1 件も流す前に拒む。
+
+- 変異 0 件。
+- 変異 1 件の制限時間だけで時間枠を超える。
+- 最大のシャードの変異数 × 基準の秒数が時間枠を超える。
+
+「制限時間 × 変異数」は規則にしない。制限時間を使い切るのは止まった変異だけで、ふつうの変異は基準の時間前後で終わるからである。基準の秒数の見積りはビルドの時間を含まないので、収まるための必要条件である。
 
 判定は `tools/lean/WorkflowsPolicy.lean` で証明する。`tools/xtask/tests/workflows_policy_mbt.rs` は、`tools/xtask/specs/workflows_policy.qnt` の `cp-*` の状態を、実際の `baseline` と `plan` の段に流して再生する。
 

@@ -17,6 +17,9 @@ pub enum BaselineFault {
   FilterIsOption,
   UnfilteredMbt,
   NoTests,
+  NoMutants,
+  TimeoutOverBudget,
+  OverBudget,
 }
 
 /// cargo-mutants' own minimum test timeout, in seconds, added to the longest dilated wait.
@@ -113,4 +116,68 @@ pub fn mutant_timeout(
     return Err(BaselineFault::NoTests);
   }
   Ok(at_least(measured_timeout(elapsed_secs), minimum_timeout(longest_wait_secs, time_factor)))
+}
+
+/// Seconds of a job's limit kept for checkout, the toolchain, the baseline, the first build and the
+/// artifact upload: 30 minutes.
+pub const JOB_RESERVE_SECS: u64 = 1_800;
+
+/// Seconds of a job's `timeout-minutes` left for testing mutants once [`JOB_RESERVE_SECS`] is set
+/// aside; none when the limit is shorter than the reserve or overflows.
+#[must_use]
+pub fn test_budget_secs(job_minutes: u64) -> u64 {
+  match job_minutes.checked_mul(60) {
+    | Some(limit) => limit.saturating_sub(JOB_RESERVE_SECS),
+    | None => 0,
+  }
+}
+
+/// The mutants of the largest shard when `mutants` are sliced into `shards` shards.
+#[must_use]
+pub fn largest_shard(mutants: u64, shards: u64) -> u64 {
+  match mutants.checked_div(shards) {
+    | None => mutants,
+    | Some(whole) => match whole.checked_mul(shards) {
+      | Some(covered) => {
+        if covered < mutants {
+          whole.saturating_add(1)
+        } else {
+          whole
+        }
+      },
+      | None => whole,
+    },
+  }
+}
+
+/// Refuses a run that selects no mutant, a per-mutant `timeout` that alone exceeds its job's
+/// [`test_budget_secs`], and a run whose largest shard cannot finish in that budget even if every
+/// mutant took only the baseline's test time, so a run bound to hit the job limit never takes the
+/// runners. `timeout` times the mutants is not the rule: a timeout runs out only on a hung mutant.
+#[must_use]
+pub fn budget_fault(
+  elapsed_secs: u64,
+  mutants: u64,
+  shards: u64,
+  job_minutes: u64,
+  timeout: u64,
+) -> Option<BaselineFault> {
+  if mutants == 0 {
+    return Some(BaselineFault::NoMutants);
+  }
+  let budget = test_budget_secs(job_minutes);
+  if timeout > budget {
+    return Some(BaselineFault::TimeoutOverBudget);
+  }
+  let secs = capped_secs(elapsed_secs);
+  match largest_shard(mutants, shards).checked_mul(secs) {
+    | Some(needed) => {
+      if needed <= budget {
+        None
+      } else {
+        Some(BaselineFault::OverBudget)
+      }
+    },
+    | None => Some(BaselineFault::OverBudget),
+  }
 }

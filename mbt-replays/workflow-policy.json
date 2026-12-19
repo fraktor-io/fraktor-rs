@@ -21,9 +21,12 @@
     "workflow-policy-ignored-negative",
     "workflow-policy-makers-negative",
     "workflow-policy-quint-fixtures-negative",
+    "workflow-policy-cargo-mutants-plan-over-budget-negative",
     "workflow-policy-cargo-mutants-unfiltered-mbt-negative",
     "workflow-policy-cargo-mutants-short-mbt-timeout-negative",
-    "workflow-policy-cargo-mutants-floor-from-unselected-negative"
+    "workflow-policy-cargo-mutants-job-limit-negative",
+    "workflow-policy-cargo-mutants-floor-from-unselected-negative",
+    "workflow-policy-cargo-mutants-timeout-over-budget-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",

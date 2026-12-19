@@ -1504,6 +1504,7 @@ jobs:
         env:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_MBT: ${{ inputs.cargo_mutants_mbt }}
+          CARGO_MUTANTS_FILES: counter_matrix.rs
           CARGO_MUTANTS_TEST_FILTER: 'kernel::collections::frequency_sketch::'
           CARGO_MUTANTS_TESTS: ${{ runner.temp }}/cargo-mutants-tests.json
       - name: Plan the mutants from the baseline
@@ -1513,7 +1514,10 @@ jobs:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_BASELINE_PASSED: ${{ steps.baseline.outputs.passed }}
           CARGO_MUTANTS_BASELINE_SECS: ${{ steps.baseline.outputs.secs }}
+          CARGO_MUTANTS_MUTANTS: ${{ steps.baseline.outputs.mutants }}
+          CARGO_MUTANTS_SHARDS: '1'
           CARGO_MUTANTS_TESTS: ${{ runner.temp }}/cargo-mutants-tests.json
+          CARGO_MUTANTS_BUDGET_JOB: cargo-mutants
       - name: Test the baseline and CounterMatrix mutants
         if: ${{ inputs.cargo_mutants_mbt != true }}
         shell: bash
