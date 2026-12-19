@@ -29,7 +29,8 @@ use fraktor_stream_kernel::kernel::{
   stage::{CancellationStrategy, CreateContext, MaterializationEnv, StageLogic},
   traversal::NotUsed,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphSeqResult, GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
 
 fn bidi() -> BidiFlow<i32, i64, Vec<u8>, String, NotUsed> {
   BidiFlow::from_flows(GraphFlow::from_fn(|x| i64::from(x) + 2), GraphFlow::from_fn(|x| String::from_utf8(x).unwrap()))
