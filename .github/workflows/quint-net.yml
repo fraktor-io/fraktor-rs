@@ -83,10 +83,11 @@ jobs:
 
   # Wait outside the publication queue and without issue permissions. A rerun
   # cannot replace the first attempt that Heavy Dispatch handed to this job.
+  # github.actor identifies the original dispatch even when a maintainer retries this job.
   watch:
     if: >-
       ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
-        && github.actor == 'github-actions[bot]' && github.triggering_actor == 'github-actions[bot]' }}
+        && github.actor == 'github-actions[bot]' }}
     permissions:
       actions: read
       contents: read

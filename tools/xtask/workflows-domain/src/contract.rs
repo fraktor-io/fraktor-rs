@@ -474,7 +474,7 @@ pub const HEAVY_NOTIFY: [&str; 2] = [
   "cdb51c1386d9e6d02e4be40dc224660e90a9fe772f6ad12e414eb70cb6450cc3",
 ];
 /// All three publishers share a single queue.
-pub const QUINT_NET: &str = "13baf1ed7a71ded3983f47cab7d40e913e2c310f38a62ff98c3660ddf9d70547";
+pub const QUINT_NET: &str = "7bcc0619de198eaf152b7a197d9c528d6c0df93f0bb28f3ed956cd431300dfa6";
 /// The steps of heavy-dispatch.yml's `settle` job, which holds the group until the dispatched run is listed (#1349).
 pub const HEAVY_SETTLE: &[(&str, &str)] = &[
   ("actions/checkout", "53bd7d801347a571c367a57d256ae6544e523ecd9b3bf9f54ebbc0fd2aac6173"),

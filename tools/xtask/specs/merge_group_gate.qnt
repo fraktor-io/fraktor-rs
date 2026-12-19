@@ -36,7 +36,7 @@ module merge_group_gate {
   var lastReport: bool
   var lastMain: bool
   var lastSource: str
-  var delivery: { phase: str, launches: int, url: str, callback: bool, first: str, latest: str, receipts: int }
+  var delivery: { phase: str, launches: int, url: str, callback: bool, first: str, latest: str, receipts: int, actor: str, trigger: str }
 
   pure val sources = ["quint", "ci", "actor", "trigger", "title", "full", "other"]
   pure def eligible(source: str): bool = and {
@@ -44,12 +44,16 @@ module merge_group_gate {
     source == "ci" or (Set("quint", "actor", "trigger", "title", "full").contains(source) and source != "title" and source != "full")
   }
 
-  pure val empty = { phase: "idle", launches: 0, url: "", callback: false, first: "pending", latest: "pending", receipts: 0 }
+  pure val empty = { phase: "idle", launches: 0, url: "", callback: false, first: "pending", latest: "pending", receipts: 0,
+    actor: "bot", trigger: "bot" }
+  pure def watchAllowed(d) = d.actor == "bot"
   pure def advance(d) =
     if (d.phase == "idle") d.with("phase", "launch").with("launches", d.launches + 1).with("url", "17")
     else if (d.phase == "launch") d.with("phase", "handoffFailed")
     else if (d.phase == "handoffFailed") d.with("phase", "retry")
-    else if (d.phase == "retry") d.with("phase", "poll").with("first", "failure").with("latest", "queued")
+    else if (d.phase == "retry") d.with("phase", "watchFailed")
+    else if (d.phase == "watchFailed") d.with("phase", "humanRetry").with("trigger", "human")
+    else if (d.phase == "humanRetry" and watchAllowed(d)) d.with("phase", "poll").with("first", "failure").with("latest", "queued")
     else if (d.phase == "poll" and d.first == "failure" and not(d.callback))
       d.with("phase", "reported").with("receipts", d.receipts + 1)
     else d
@@ -226,14 +230,19 @@ module merge_group_gate {
   run isolatesPrTest = init.then(apply(scenarios[4], true, "quint", "failure")).expect(not(lastDownstreamNet) and not(lastReport))
 
   run retryTest = init.then(replay).then(replay).then(replay).then(replay).then(replay)
-    .expect(delivery.receipts == 1 and delivery.latest == "queued")
+    .then(replay).then(replay)
+    .expect(delivery.receipts == 1 and delivery.latest == "queued" and delivery.trigger == "human")
+
+  run rejectHumanDispatchTest = init.expect(not(watchAllowed(delivery.with("actor", "human"))))
 
   val safe = and {
     index > 0 implies (delivery.launches == 1 and delivery.url == "17"),
     index == 2 implies delivery.phase == "handoffFailed",
     index == 3 implies delivery.phase == "retry",
-    index >= 4 implies (delivery.first == "failure" and delivery.latest == "queued" and not(delivery.callback)),
-    delivery.receipts == (if (index >= 5) 1 else 0),
+    index == 4 implies delivery.phase == "watchFailed",
+    index >= 5 implies (delivery.actor == "bot" and delivery.trigger == "human"),
+    index >= 6 implies (delivery.first == "failure" and delivery.latest == "queued" and not(delivery.callback)),
+    delivery.receipts == (if (index >= 7) 1 else 0),
     lastDownstreamNet == (lastEvent == "schedule" or lastEvent == "workflow_dispatch"),
     lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain and Set("quint", "ci").contains(lastSource)
       and Set("failure", "cancelled").contains(lastConclusion)),

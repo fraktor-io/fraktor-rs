@@ -658,6 +658,7 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/heavy-dispatch.yml", "needs.dispatch.outputs.quint }}", "needs.dispatch.outputs.ci }}", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "gh workflow run quint-net.yml", "gh workflow run ci.yml", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "true", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
+    (".github/workflows/quint-net.yml", "github.actor == 'github-actions[bot]'", "github.triggering_actor == 'github-actions[bot]'", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/quint-net.yml", "quint-net watch", "quint-net identify", "quint-net.yml: the dispatch handoff or publication policy changed (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),

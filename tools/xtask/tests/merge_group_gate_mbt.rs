@@ -357,12 +357,38 @@ fn hourly_attempt_one_survives_a_successful_rerun() {
 }
 
 #[cfg(unix)]
+fn watch_retry(phase: &Value, mutant: &str) -> Result<(), &'static str> {
+  let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/quint-net.yml")).unwrap();
+  let guard = workflow["jobs"]["watch"]["if"].as_str().unwrap();
+  let guard = match mutant {
+    | "retry_actor" => guard.replace("github.actor", "github.triggering_actor"),
+    | "open_dispatch" => guard.replace("github.actor == 'github-actions[bot]'", "true"),
+    | _ => guard.to_owned(),
+  };
+  let allows = |actor: &str| {
+    guard.trim_start_matches("${{ ").trim_end_matches(" }}").split("&&").all(|term| match term.trim() {
+      | "github.event_name == 'workflow_dispatch'" | "github.ref == 'refs/heads/main'" | "true" => true,
+      | "github.actor == 'github-actions[bot]'" => actor == "bot",
+      | "github.triggering_actor == 'github-actions[bot]'" => phase["trigger"] == "bot",
+      | other => panic!("unexpected watch condition {other}"),
+    })
+  };
+  if !allows(phase["actor"].as_str().unwrap()) {
+    return Err("skipped watch retry");
+  }
+  if allows("human") {
+    return Err("human dispatch");
+  }
+  Ok(())
+}
+
+#[cfg(unix)]
 fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
   use std::os::unix::fs::symlink;
 
   let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap();
   let jobs = &workflow["jobs"];
-  let phases = states.iter().map(|s| &s["delivery"]).take(5).collect::<Vec<_>>();
+  let phases = states.iter().map(|s| &s["delivery"]).take(7).collect::<Vec<_>>();
   let dir = tempfile::tempdir().unwrap();
   let gh = dir.path().join("gh");
   for kind in ["quint", "ci"] {
@@ -403,7 +429,7 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
             launches += 1;
           }
         },
-        | "poll" | "reported" => {},
+        | "watchFailed" | "humanRetry" | "poll" | "reported" => {},
         | other => panic!("unexpected handoff phase {other}"),
       }
       if phase["launches"]["#bigint"].as_str().and_then(|n| n.parse::<u32>().ok()) != Some(launches)
@@ -416,25 +442,38 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
   let run = dir.path().join("repos/o/r/actions/runs/17");
   fs::create_dir_all(run.join("attempts")).unwrap();
   fs::write(dir.path().join("api"), "").unwrap();
+  let watch = || {
+    cli()
+      .current_dir(dir.path())
+      .env("PATH", dir.path())
+      .env("GITHUB_REPOSITORY", "o/r")
+      .args(["quint-net", "watch", URL])
+      .output()
+      .unwrap()
+  };
+  symlink("/usr/bin/false", &gh).unwrap();
+  let failed = watch();
+  fs::remove_file(&gh).unwrap();
+  if phases[3]["phase"] != "watchFailed"
+    || failed.status.code() != Some(1)
+    || !String::from_utf8_lossy(&failed.stderr).contains("cannot read repos/o/r/actions/runs/17/attempts/1")
+  {
+    return Err("initial watch failure");
+  }
+  watch_retry(phases[4], mutant)?;
   symlink("/bin/cat", gh).unwrap();
-  let poll = phases[3];
+  let poll = phases[5];
   let first = run_metadata(&json!({"source":"ci","main":true,"event":"workflow_dispatch","conclusion":poll["first"]}));
   let mut latest = first.clone();
   latest["run_attempt"] = json!(2);
   latest["status"] = poll["latest"].clone();
   latest["conclusion"] = Value::Null;
   fs::write(run.join("attempts/1"), if mutant == "latest" { latest } else { first }.to_string()).unwrap();
-  let out = cli()
-    .current_dir(dir.path())
-    .env("PATH", dir.path())
-    .env("GITHUB_REPOSITORY", "o/r")
-    .args(["quint-net", "watch", URL])
-    .output()
-    .unwrap();
+  let out = watch();
   if !out.status.success()
     || out.stdout != format!("id=17\nreport=true\nsha={}\n", "a".repeat(40)).as_bytes()
-    || phases[4]["receipts"]["#bigint"] != "1"
-    || phases[4]["callback"] != false
+    || phases[6]["receipts"]["#bigint"] != "1"
+    || phases[6]["callback"] != false
   {
     return Err("attempt one report");
   }
@@ -506,6 +545,8 @@ fn rejects_merge_group_gate_mutants() {
     ("replace", "original URL"),
     ("relaunch", "launch count"),
     ("latest", "attempt one report"),
+    ("retry_actor", "skipped watch retry"),
+    ("open_dispatch", "human dispatch"),
   ] {
     let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
     assert_eq!(retry_delivery(&states, mutant), Err(reason), "wrong divergence for {mutant}");
