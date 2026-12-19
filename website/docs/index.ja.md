@@ -17,6 +17,7 @@
 
 - [はじめに](user/getting-started.ja.md) — 依存関係の追加と最初の型付きアクター実行手順。
 - [ガイド](user/guides.ja.md) — アダプター選択、リクエスト・レスポンス、スーパービジョン、タイマー、スタッシュ、テスト、ストリーム、`no_std` の実装手順。
+- [fraktor-rs を安全に使う](user/security.ja.md) — リモート通信の既定値、`TlsEnginePort` の境界、ファジング対象のパーサー、サイズ上限、脆弱性の報告。
 - [コンセプト](user/concepts.ja.md) — 型付きアクター、スーパービジョン階層、Port & Adaptor 境界、リアクティブストリーム、形式検証の設計。
 - [サンプル](user/examples.ja.md) — `fraktor-examples` の実行可能サンプルと統合テスト一覧。
 - [API リファレンス](user/api-reference.ja.md) — ワークスペースクレート構成、インポート規約、rustdoc 生成手順。

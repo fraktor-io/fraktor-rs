@@ -209,6 +209,7 @@ fn main() {
 - [リポジトリ内の規約と検証記録の案内](docs/README.ja.md)
 - リリースノート: 製品のリリースはまだありません。方針は[リリース方針](docs/guides/releasing.ja.md)を参照してください。
 - 開発ガイド（移植・コーディング規約・試験・Quint/MBT・Lean 4/Aeneas・GitHub 運用）: [docs/guides/README.ja.md](docs/guides/README.ja.md)
+- セキュリティガイド: [website/docs/user/security.ja.md](website/docs/user/security.ja.md)
 - 実行可能なサンプル集: [examples/README.ja.md](examples/README.ja.md)
 - Pekko v2.0.0 との差分一覧: [docs/pekko-differences/](docs/pekko-differences/README.ja.md)
 - 構造チェッカー（`syn-check`）: [tools/syn-check/README.md](tools/syn-check/README.md)
