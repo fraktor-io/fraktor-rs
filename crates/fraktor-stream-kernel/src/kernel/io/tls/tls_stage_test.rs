@@ -78,7 +78,7 @@ struct TlsState {
   plaintext: usize,
   outbound_done: bool,
   inbound_done: bool,
-  close_inbound_calls: usize,
+  close_inbound_calls: u8,
   user_in_depleted: bool,
   user_out_cancelled: bool,
   transport_out_cancelled: bool,
@@ -109,7 +109,7 @@ struct EngineRecord {
   plaintext_wraps: usize,
   close_outbound_calls: usize,
   inbound_done: bool,
-  close_inbound_calls: usize,
+  close_inbound_calls: u8,
   drops: usize,
 }
 
