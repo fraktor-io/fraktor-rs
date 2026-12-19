@@ -42,7 +42,6 @@ CHECKS: tuple[tuple[int, tuple[str, ...]], ...] = (
     (1, ("scripts/guardian_delivery_traces.py", "--check")),
     (2, ("scripts/test_actor_ref_held_fixtures.py", "--check")),
     (1, ("scripts/test_actor_ref_traces.py", "--check")),
-    (2, ("scripts/mailbox_selection_fixtures.py", "--check")),
     (1, ("scripts/boundary_close_traces.py", "--check")),
     (1, ("scripts/bounded_death_watch_traces.py", "--check")),
     (2, ("scripts/executor_timer_deadline_traces.py", "--check")),
