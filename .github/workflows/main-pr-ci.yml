@@ -89,11 +89,12 @@ jobs:
         # and quint (#959) because PRs pass Quint before enqueueing and push to
         # main runs the full Quint suite.
         # A Draft PR runs only the jobs on GitHub's runners (#640): the gate
+        # takes this branch only on a pull_request (#1803), as fraktor_ci_gate does, and
         # requires them, with the fast gates, and says the rest were skipped.
         # It passes, since a Draft can be neither merged nor enqueued; marking
         # the PR ready starts a newer run on the same head that requires all.
         run: |
-          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
             if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
               echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
               exit 1
@@ -112,7 +113,7 @@ jobs:
             printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
             exit 0
           fi
-          if [[ "$DRAFT" == true ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true ]]; then
             if [[ "$CI_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then
               printf 'Required CI for a Draft returned workflow=%s, fast-gates=%s\n' \
                 "${CI_RESULT:-<missing>}" "${FAST_GATES_RESULT:-<missing>}" >&2
