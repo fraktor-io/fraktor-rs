@@ -291,7 +291,8 @@ module io_tls {
   // --- Invariants ---
   val acceptedPlaintextDrainedBeforeClose = (st.outboundDone and not(st.failed)) implies st.accepted == 0
   val ignoreCancelKeepsOutboundOpen =
-    (st.ignoreCancel and st.userOutCancelled and not(st.userInDepleted) and not(st.failed)) implies not(st.outboundDone)
+    (st.ignoreCancel and st.userOutCancelled and not(st.userInDepleted) and not(st.failed)
+      and not(st.transportOutCancelled)) implies not(st.outboundDone)
   val ignoreCompleteKeepsOutboundOpen =
     (st.ignoreComplete and st.phase == OUTBOUND_CLOSED and not(st.userOutCancelled)) implies not(st.outboundDone)
   val truncationOnlyForEstablishedSession = (st.truncationPending or st.truncationReported) implies st.sessionEstablished
