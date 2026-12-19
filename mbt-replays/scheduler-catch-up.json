@@ -1,0 +1,23 @@
+{
+  "spec": "crates/fraktor-actor/specs/scheduler_catch_up.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_catch_up_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "target_files": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/light_array_revolver_scheduler.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/wheel_state.rs",
+    "crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs"
+  ],
+  "mode": "fixture",
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "kernel-no-std",
+  "step": "kernel unit tests with the blocking waits (#950)",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "role": "positive",
+  "negative_controls": [
+    "scheduler-catch-up-mutants"
+  ],
+  "test": "kernel_crate::kernel::actor::scheduler::light_array_revolver_scheduler::tests::scheduler_catch_up_mbt_test::scheduler_catch_up_replays_on_the_scheduler",
+  "fixture": "crates/fraktor-actor/tests/scheduler_catch_up_traces.json"
+}
