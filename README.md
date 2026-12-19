@@ -209,6 +209,7 @@ The bundle `fraktor-actor` enables the `std` feature by default and also offers 
 - [Repository rules and verification records](docs/README.md)
 - Release notes: [GitHub Releases](https://github.com/fraktor-io/fraktor-rs/releases)
 - Developer guides (porting, coding rules, testing, Quint/MBT, Lean 4/Aeneas, GitHub workflow): [docs/guides/README.md](docs/guides/README.md)
+- Security guidance: [website/docs/user/security.md](website/docs/user/security.md)
 - Runnable examples: [examples/README.md](examples/README.md)
 - Differences from Pekko v2.0.0: [docs/pekko-differences/](docs/pekko-differences/README.md)
 - Structural checker (`syn-check`): [tools/syn-check/README.md](tools/syn-check/README.md)

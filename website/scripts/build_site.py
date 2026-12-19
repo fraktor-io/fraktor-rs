@@ -38,6 +38,7 @@ JA_NAV_LABELS: dict[str, str] = {
     "User": "ユーザー",
     "Getting started": "はじめに",
     "Guides": "ガイド",
+    "Using fraktor securely": "fraktor-rs を安全に使う",
     "Concepts": "コンセプト",
     "Examples": "サンプル",
     "API reference": "API リファレンス",

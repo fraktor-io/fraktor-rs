@@ -17,6 +17,7 @@ Start here for project-wide concepts, crate structure, and compatibility policie
 
 - [Getting started](user/getting-started.md) — Add dependencies and run your first typed actor program.
 - [Guides](user/guides.md) — Task-oriented guides for adaptors, request-response messaging, supervision, timers, stashing, testing, streams, and `no_std`.
+- [Using fraktor securely](user/security.md) — Remote transport defaults, the `TlsEnginePort` boundary, fuzzed parsers, size limits, and vulnerability reporting.
 - [Concepts](user/concepts.md) — Typed actors, supervision hierarchies, Port & Adaptor boundaries, reactive streams, and verification.
 - [Examples](user/examples.md) — Catalog of runnable examples and integration tests in `fraktor-examples`.
 - [API reference](user/api-reference.md) — Workspace crate map, import conventions, and rustdoc generation.

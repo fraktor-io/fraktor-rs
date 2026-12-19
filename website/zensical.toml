@@ -20,6 +20,7 @@ nav = [
   { "User" = [
     { "Getting started" = "user/getting-started.md" },
     { "Guides" = "user/guides.md" },
+    { "Using fraktor securely" = "user/security.md" },
     { "Concepts" = "user/concepts.md" },
     { "Examples" = "user/examples.md" },
     { "API reference" = "user/api-reference.md" },

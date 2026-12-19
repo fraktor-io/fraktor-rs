@@ -313,6 +313,7 @@ class LocaleConfigTests(unittest.TestCase):
                 "ユーザー": [
                     {"はじめに": "user/getting-started.md"},
                     {"ガイド": "user/guides.md"},
+                    {"fraktor-rs を安全に使う": "user/security.md"},
                     {"コンセプト": "user/concepts.md"},
                     {"サンプル": "user/examples.md"},
                     {"API リファレンス": "user/api-reference.md"},
