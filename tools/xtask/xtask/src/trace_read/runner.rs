@@ -2,10 +2,11 @@
 //! Resolve the second argument of run_test without treating unrelated fields as paths.
 use syn::{visit::Visit, Expr, ExprCall, ExprLit, ExprStruct, ItemConst, Lit, LitStr, Member, Stmt, Type};
 use trace_read_domain::{
-  configured_read, imported_read, mutant_read, resolve, runner_call, Condition, ConfigKind, SpecSource,
+  builtin_macro, configured_read, imported_read, mutant_read, resolve, runner_call, Condition, ConfigKind, Context,
+  SpecSource,
 };
 
-use super::{reach, Scan, Scope};
+use super::{reach, Macros, Scan, Scope};
 
 pub(super) fn string_const(item: &ItemConst) -> Option<&LitStr> {
   let Type::Reference(reference) = item.ty.as_ref() else { return None };
@@ -54,6 +55,39 @@ fn spec_value(expr: &Expr) -> &Expr {
     },
     | _ => expr,
   }
+}
+
+/// `path.to_str().expect(..)` or `path.to_str().unwrap()` names the same file as `path`.
+fn path_value(expr: &Expr) -> &Expr {
+  let Expr::MethodCall(check) = expr else { return expr };
+  let Expr::MethodCall(text) = check.receiver.as_ref() else { return expr };
+  let checked =
+    (check.method == "expect" && check.args.len() == 1) || (check.method == "unwrap" && check.args.is_empty());
+  if checked && text.method == "to_str" && text.args.is_empty() {
+    &text.receiver
+  } else {
+    expr
+  }
+}
+
+/// The relative path of `Path::new(env!("CARGO_MANIFEST_DIR")).join("<relative>")` with the
+/// built-in `env!` (#1428).
+fn manifest_join<'a>(expr: &'a Expr, macros: &Macros) -> Option<&'a LitStr> {
+  let Expr::MethodCall(join) = expr else { return None };
+  let Expr::Call(new) = join.receiver.as_ref() else { return None };
+  let Expr::Path(func) = new.func.as_ref() else { return None };
+  let mut parts = func.path.segments.iter().rev().map(|s| s.ident.to_string());
+  let constructor = matches!(
+    (parts.next().as_deref(), parts.next().as_deref()),
+    (Some("new"), Some("Path")) | (Some("from"), Some("PathBuf"))
+  );
+  let [Expr::Macro(env)] = new.args.iter().collect::<Vec<_>>()[..] else { return None };
+  let variable = env.mac.parse_body::<LitStr>().ok()?;
+  let builtin = env.mac.path.is_ident("env") && builtin_macro(macros.binding(&env.mac.path));
+  let [relative] = join.args.iter().collect::<Vec<_>>()[..] else { return None };
+  (join.method == "join" && constructor && builtin && variable.value() == "CARGO_MANIFEST_DIR")
+    .then(|| literal(relative))
+    .flatten()
 }
 
 pub(super) fn ident(expr: &Expr) -> Option<String> {
@@ -170,9 +204,12 @@ impl Scan<'_> {
       let derived = Self::copied_path(value, scopes);
       return mutant_read(self.context, self.index.negative, derived);
     }
+    let value = path_value(value);
     let source = match value {
       | Expr::Path(_) => SpecSource::ConstStr,
       | Expr::Lit(_) => SpecSource::Literal,
+      | _ if self.manifest_path(value, self.macros()).is_some() => SpecSource::Literal,
+      | Expr::Call(_) if self.returned_path(value, scopes).is_some() => SpecSource::ConstStr,
       | _ => SpecSource::Other,
     };
     let same = self.matches_path(value, scopes);
@@ -186,8 +223,36 @@ impl Scan<'_> {
     configured_read(self.context, runner, kind, source, same)
   }
 
+  /// A `CARGO_MANIFEST_DIR` join names a file relative to the manifest directory, which is the base
+  /// of a quint-connect registration only.
+  fn manifest_path<'a>(&self, expr: &'a Expr, macros: &Macros) -> Option<&'a LitStr> {
+    manifest_join(expr, macros).filter(|_| self.context == Context::Quint)
+  }
+
+  /// The path a file-level function without parameters returns as its only expression, such as
+  /// `fn design_spec() -> PathBuf { Path::new(env!("CARGO_MANIFEST_DIR")).join("..") }`.
+  fn returned_path(&self, expr: &Expr, scopes: &[Scope]) -> Option<&LitStr> {
+    let Expr::Call(call) = expr else { return None };
+    let Expr::Path(func) = call.func.as_ref() else { return None };
+    let name = func.path.get_ident()?.to_string();
+    if !call.args.is_empty() || scopes.iter().any(|scope| scope.defines(&name)) {
+      return None;
+    }
+    let f = (*self.index.functions.get(&name)?)?;
+    let [Stmt::Expr(tail, None)] = &f.block.stmts[..] else { return None };
+    if !f.sig.inputs.is_empty() {
+      return None;
+    }
+    literal(tail).or_else(|| self.manifest_path(tail, &self.index.macros_at(&name)))
+  }
+
   fn matches_path(&self, expr: &Expr, scopes: &[Scope]) -> bool {
-    if let Some(path) = literal(expr) {
+    let expr = match path_value(expr) {
+      | Expr::Reference(reference) => path_value(&reference.expr),
+      | other => other,
+    };
+    let written = literal(expr).or_else(|| self.manifest_path(expr, self.macros()));
+    if let Some(path) = written.or_else(|| self.returned_path(expr, scopes)) {
       return self.same_path(path);
     }
     let Some(name) = ident(expr) else { return false };
