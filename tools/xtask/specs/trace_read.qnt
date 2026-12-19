@@ -33,17 +33,26 @@ module trace_read {
   // A built-in macro shadowed by a local definition or import must not credit a fixture read.
   pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
-  // A runner name defined in the test file reads a trace only when it forwards to a runner the file does not
-  // stub: not to a same-file stub, not to itself through `self::` or `crate::`, and not around a cycle. The
-  // same holds for a stub called through `self::` or `crate::`. A name the wrapper itself binds (a nested `fn`, a
-  // `let`, a parameter) is not the module's runner, `super::` never names the test's module, and a raw
-  // identifier names the same item as the plain one. A path through a module or type this file defines, or
-  // straight through `crate::` to a name, is never a runner either (#1825).
-  pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport", "selfWrapperLive", "wrapperSelfForwardLive")
+  // A runner name reads a trace only when every step of its path resolves: through `use` items, aliases,
+  // globs, `self::`, `super::` and `crate::` to the module files of the crate, ending in another crate or in
+  // a function of the crate that reaches one (a support `named_mbt_config` only builds its config from its
+  // first argument). A name in another crate reads a trace only under its own runner name, not renamed to one. A wrapper in the test file forwards to such a runner, not to a same-file stub, to
+  // itself or around a cycle, and a name it binds itself (a nested `fn`, a `let`, a parameter, a glob in its
+  // body) is not the module's runner. A step that does not resolve (an item macro that may define the name,
+  // `extern crate self`, a glob of a missing module file, a foreign `extern` function), a stub in another module, a closure a support function never passes on, a `<T>::`
+  // path and a rename (raw or not) never read a trace (#1825).
+  pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport", "selfWrapperLive", "wrapperSelfForwardLive",
+                             "globSelfLive", "crateDeepLive", "crateImportLive", "crateConfigLive", "superGlobLive",
+                             "crateAliasLive")
   pure val forwardBroken = Set("wrapperToStub", "wrapperSelf", "wrapperCrateSelf", "wrapperCycle",
                                "selfQualifiedStub", "selfQualifiedConst", "crateQualifiedStub", "wrapperNestedFn",
                                "wrapperLetClosure", "wrapperParamShadow", "superStub", "rawStub", "wrapperModStub",
-                               "modStubCall", "modStubImport", "assocStub", "crateStub")
+                               "modStubCall", "modStubImport", "assocStub", "crateStub", "globSelfStub",
+                               "bodyGlobStub", "wrapperGlobStub", "aliasStub", "qselfStub", "rawRename",
+                               "crateDeepCall", "crateDeepImport", "crateDeepWrapper", "crateAliasStub",
+                               "crateConfigStub", "superGlobStub", "macroStub", "externSelfStub",
+                               "crateDeadClosure", "modRenameExtern", "globRenameExtern", "foreignFn",
+                               "missingGlob", "crateRenamedExtern")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -193,5 +202,19 @@ module trace_read {
     .then(inspect("wrapperParamShadow", true)).then(inspect("superStub", true)).then(inspect("rawStub", true))
     .then(inspect("wrapperModStub", true)).then(inspect("modStubCall", true)).then(inspect("modStubImport", true))
     .then(inspect("assocStub", true)).then(inspect("crateStub", true))
+    .then(inspect("globSelfLive", true)).then(inspect("globSelfLive", false))
+    .then(inspect("crateDeepLive", true)).then(inspect("crateDeepLive", false))
+    .then(inspect("crateImportLive", true)).then(inspect("crateImportLive", false))
+    .then(inspect("crateConfigLive", true)).then(inspect("crateConfigLive", false))
+    .then(inspect("superGlobLive", true)).then(inspect("superGlobLive", false))
+    .then(inspect("globSelfStub", true)).then(inspect("bodyGlobStub", true)).then(inspect("wrapperGlobStub", true))
+    .then(inspect("aliasStub", true)).then(inspect("qselfStub", true)).then(inspect("rawRename", true))
+    .then(inspect("crateDeepCall", true)).then(inspect("crateDeepImport", true))
+    .then(inspect("crateDeepWrapper", true)).then(inspect("crateAliasStub", true))
+    .then(inspect("crateConfigStub", true)).then(inspect("superGlobStub", true))
+    .then(inspect("macroStub", true)).then(inspect("externSelfStub", true)).then(inspect("crateDeadClosure", true))
+    .then(inspect("crateAliasLive", true)).then(inspect("crateAliasLive", false))
+    .then(inspect("modRenameExtern", true)).then(inspect("globRenameExtern", true)).then(inspect("foreignFn", true))
+    .then(inspect("missingGlob", true)).then(inspect("crateRenamedExtern", true))
     .expect(invariant and not(accepted))
 }

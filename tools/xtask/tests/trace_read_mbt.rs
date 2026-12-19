@@ -337,7 +337,83 @@ fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
   ))
 }
 
+/// Shapes that reach a runner name through a glob, an alias, a `<T>::` path or a raw rename in one
+/// file (#1825).
+fn forward_source(route: &str, same: bool) -> Option<(String, Context)> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let run = format!(r#"run_mbt("{spec}");"#);
+  let stub = "mod stub { pub fn run_mbt(_: &str) {} pub fn run_test(_: &str) {} }";
+  let (items, body) = match route {
+    | "globSelfStub" => (format!("{stub} use self::stub::*;"), run),
+    | "bodyGlobStub" => (stub.to_owned(), format!("use stub::*; {run}")),
+    | "wrapperGlobStub" => (format!("{stub} fn run_mbt(spec: &str) {{ use stub::*; run_test(spec); }}"), run),
+    | "aliasStub" => (format!("{stub} use stub as s;"), format!("s::{run}")),
+    | "qselfStub" => ("struct S; impl S { fn run_mbt(_: &str) {} }".to_owned(), format!("<S>::{run}")),
+    | "rawRename" => ("fn helper(_: &str) {} use self::helper as r#run_mbt;".to_owned(), run),
+    | "modRenameExtern" => ("mod m { pub use support::noop as run_mbt; }".to_owned(), format!("m::{run}")),
+    | "globRenameExtern" => ("mod m { pub use support::noop as run_mbt; } use self::m::*;".to_owned(), run),
+    | "foreignFn" => (r#"extern "C" { fn run_mbt(_: &str); }"#.to_owned(), format!("unsafe {{ {run} }}")),
+    | "missingGlob" => ("mod gone; use self::gone::*;".to_owned(), run),
+    | "macroStub" => ("macro_rules! stub { () => { fn run_mbt(_: &str) {} }; } stub!();".to_owned(), run),
+    | "externSelfStub" => (format!("extern crate self as me; {stub}"), format!("me::stub::{run}")),
+    | "globSelfLive" => ("mod live { pub use support::run_mbt; } use self::live::*;".to_owned(), run),
+    | _ => return None,
+  };
+  Some((format!("{items}\n#[test]\nfn replay() {{ {body} }}"), Context::Quint))
+}
+
+/// Shapes that reach a runner name through `crate::` or `use super::*` in a crate laid out as
+/// `src/lib.rs` with a `support` module that reaches the runner of another crate, a `stubs`
+/// module that does not, and the test module `test` (#1825).
+fn crate_source(route: &str, same: bool) -> Option<[(&'static str, String); 4]> {
+  let spec = if same { "trace.qnt" } else { "other.qnt" };
+  let run = format!(r#"run_mbt("{spec}");"#);
+  let named = |module: &str| format!(r#"run_test(driver, crate::{module}::named_mbt_config("{spec}", "run", "s"));"#);
+  let (root, items, body) = match route {
+    | "crateDeepCall" => ("", "", format!("crate::stubs::{run}")),
+    | "crateDeepImport" => ("", "use crate::stubs::run_mbt;", run),
+    | "crateDeepWrapper" => ("", "fn run_mbt(spec: &str) { crate::stubs::run_test(spec); }", run),
+    | "crateAliasStub" => ("", "use crate::stubs as s;", format!("s::{run}")),
+    | "crateConfigStub" => ("", "", named("stubs")),
+    | "superGlobStub" => ("fn run_mbt(_: &str) {}", "use super::*;", run),
+    | "crateRenamedExtern" => ("", "", format!("crate::stubs::renamed::{run}")),
+    | "crateAliasLive" => ("", "use crate::support as s;", format!("s::{run}")),
+    | "crateDeadClosure" => ("", "", format!(r#"crate::stubs::replay_mbt("{spec}");"#)),
+    | "crateDeepLive" => ("", "", format!("crate::support::{run}")),
+    | "crateImportLive" => ("", "use crate::support::run_mbt;", run),
+    | "crateConfigLive" => ("", "", named("support")),
+    | "superGlobLive" => ("use support::run_mbt;", "use super::*;", run),
+    | _ => return None,
+  };
+  let config = "Config<TestConfig> { Config { test_name: run.to_string(), gen_config: TestConfig";
+  Some([
+    ("lib.rs", format!("mod stubs; mod support; mod test; {root}")),
+    (
+      "support.rs",
+      format!(
+        "use quint_connect::runner::{{run_test, Config, TestConfig}};
+        pub fn run_mbt(spec: &str) {{ if let Err(err) = replay(spec) {{ panic!(\"{{err}}\"); }} }}
+        fn replay(spec: &str) -> Result {{ run_test(spec) }}
+        pub fn named_mbt_config(spec: &str, run: &str, _: &str) -> {config} {{ spec: spec.to_string() }} }} }}"
+      ),
+    ),
+    (
+      "stubs.rs",
+      format!(
+        r#"pub fn run_mbt(_: &str) {{}} pub fn run_test(_: &str) {{}}
+        pub fn replay_mbt(spec: &str) {{ let _play = || quint_connect::runner::run_test(spec); }}
+        pub mod renamed {{ use quint_connect::runner::noop as run_test; pub fn run_mbt(spec: &str) {{ run_test(spec); }} }}
+        pub fn named_mbt_config(_: &str, run: &str, _: &str) -> {config} {{ spec: "other.qnt".to_string() }} }} }}"#
+      ),
+    ),
+    ("test.rs", format!("{items}\n#[test]\nfn replay() {{ {body} }}")),
+  ])
+}
+
 fn source(route: &str, same: bool) -> (String, Context) {
+  if let Some(found) = forward_source(route, same) {
+    return found;
+  }
   if route == "superStub" {
     // `super::` from the test's module names its parent, whose stub the test module does not see
     // (#1825).
@@ -428,10 +504,20 @@ fn observe(root: &Path, state: &Value) -> bool {
   } else {
     "positive"
   };
-  let (code, context) = source(route, state["same"].as_bool().unwrap());
+  let same = state["same"].as_bool().unwrap();
+  let (source, context) = if let Some(files) = crate_source(route, same) {
+    fs::create_dir_all(root.join("tools/src")).unwrap();
+    for (name, code) in files {
+      fs::write(root.join("tools/src").join(name), code).unwrap();
+    }
+    ("tools/src/test.rs", Context::Quint)
+  } else {
+    let (code, context) = source(route, same);
+    fs::write(root.join("tools/test.rs"), code).unwrap();
+    ("tools/test.rs", context)
+  };
   let mode = if context == Context::Fixture { "fixture" } else { "quint-connect" };
-  fs::write(root.join("tools/test.rs"), code).unwrap();
-  let entry = json!({"role":role, "source":"tools/test.rs", "spec":"tools/trace.qnt", "test":"replay",
+  let entry = json!({"role":role, "source":source, "spec":"tools/trace.qnt", "test":"replay",
     "manifest":"tools/Cargo.toml", "mode":mode, "fixture":"tools/trace.json"});
   fs::write(root.join("entry.json"), entry.to_string()).unwrap();
   let result = xtask_cli().arg("trace-read").arg(root).arg("entry.json").output().unwrap();
@@ -507,7 +593,27 @@ forwardTest[21] "inspect(\"wrapperModStub\", true)" accepted=false
 forwardTest[22] "inspect(\"modStubCall\", true)" accepted=false
 forwardTest[23] "inspect(\"modStubImport\", true)" accepted=false
 forwardTest[24] "inspect(\"assocStub\", true)" accepted=false
-forwardTest[25] "inspect(\"crateStub\", true)" accepted=false"#
+forwardTest[25] "inspect(\"crateStub\", true)" accepted=false
+forwardTest[36] "inspect(\"globSelfStub\", true)" accepted=false
+forwardTest[37] "inspect(\"bodyGlobStub\", true)" accepted=false
+forwardTest[38] "inspect(\"wrapperGlobStub\", true)" accepted=false
+forwardTest[39] "inspect(\"aliasStub\", true)" accepted=false
+forwardTest[40] "inspect(\"qselfStub\", true)" accepted=false
+forwardTest[41] "inspect(\"rawRename\", true)" accepted=false
+forwardTest[42] "inspect(\"crateDeepCall\", true)" accepted=false
+forwardTest[43] "inspect(\"crateDeepImport\", true)" accepted=false
+forwardTest[44] "inspect(\"crateDeepWrapper\", true)" accepted=false
+forwardTest[45] "inspect(\"crateAliasStub\", true)" accepted=false
+forwardTest[46] "inspect(\"crateConfigStub\", true)" accepted=false
+forwardTest[47] "inspect(\"superGlobStub\", true)" accepted=false
+forwardTest[48] "inspect(\"macroStub\", true)" accepted=false
+forwardTest[49] "inspect(\"externSelfStub\", true)" accepted=false
+forwardTest[50] "inspect(\"crateDeadClosure\", true)" accepted=false
+forwardTest[53] "inspect(\"modRenameExtern\", true)" accepted=false
+forwardTest[54] "inspect(\"globRenameExtern\", true)" accepted=false
+forwardTest[55] "inspect(\"foreignFn\", true)" accepted=false
+forwardTest[56] "inspect(\"missingGlob\", true)" accepted=false
+forwardTest[57] "inspect(\"crateRenamedExtern\", true)" accepted=false"#
   );
 }
 

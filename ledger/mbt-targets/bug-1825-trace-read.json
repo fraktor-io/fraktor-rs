@@ -1,18 +1,18 @@
 {
   "issue": 1825,
-  "behavior": "xtask trace-read treats a runner name as a runner only when it resolves to a runner of the test module or leads out of this file: a wrapper that forwards to a same-file stub, to itself, around a cycle, or to a name it binds itself is not a runner, and neither is a path through `super::`, straight through `crate::` to a name, or through a module or type the file defines, nor a name imported from such a path; a raw identifier names the same item as the plain one",
+  "behavior": "xtask trace-read credits a runner name only when every step of its path resolves: through `use` items, aliases, globs (at module level or in a function body), `self::`, `super::` and `crate::` to the module files of the crate, ending in the item of that runner name in another crate or in a function of the crate that reaches one (a support `named_mbt_config` only builds its config from its first argument); a wrapper in the test file forwards to such a runner and not to a same-file stub, to itself, around a cycle, or to a name it binds itself; a step that does not resolve (a missing module file, an item macro, `extern crate self`, a foreign function), a stub in another module of the crate, a `<T>::` path and a renamed import (raw or not, in the test's module or on the way to another crate) are rejected",
   "spec": "tools/xtask/specs/trace_read.qnt",
   "module": "trace_read",
   "run": "forwardTest",
   "replay": "trace-read-forwards",
   "evidence": {
-    "operation": "Each forwardTest state writes a Rust test that calls run_mbt through a wrapper chain, a wrapper to a same-file stub, to itself or around a cycle, or a same-file stub qualified by `self::` or `crate::`, and runs xtask trace-read on its registration.",
+    "operation": "Each forwardTest state writes a Rust test, as one file or as a crate with `src/lib.rs`, a `support` module that reaches another crate's runner and a `stubs` module that does not, that calls run_mbt or run_test through a wrapper chain, a stub, a glob, an alias, a `<T>::` path, a raw rename, `crate::` or `use super::*`, and runs xtask trace-read on its registration.",
     "observation": "The CLI exits 0 exactly when the state is accepted, and otherwise exits 1 naming the test and the trace it does not read",
     "pending": {
       "reach": "The CI job URL is known once the PR runs.",
       "quint": "The CI job URL is known once the PR runs.",
       "rust": "The CI job URL is known once the PR runs.",
-      "before_fix": "On main at f8e0fc75 the seven broken steps of the first forwardTest (wrapperToStub to crateQualifiedStub) are accepted=true. On the first fix 73062f90, wrapperNestedFn, wrapperLetClosure, wrapperParamShadow, superStub, rawStub, wrapperModStub, modStubCall, modStubImport and assocStub are still accepted=true."
+      "before_fix": "On main at f8e0fc75 all 37 broken steps of forwardTest are accepted=true. On the first fix 73062f90, wrapperNestedFn, wrapperLetClosure, wrapperParamShadow, superStub, rawStub, wrapperModStub, modStubCall, modStubImport and assocStub are still accepted=true. On the second fix 70d1ed59, globSelfStub, bodyGlobStub, wrapperGlobStub, aliasStub, qselfStub, rawRename, crateDeepCall, crateDeepImport, crateDeepWrapper, crateConfigStub, superGlobStub, macroStub, externSelfStub, crateDeadClosure, globRenameExtern, foreignFn, missingGlob and crateRenamedExtern are still accepted=true, crateAliasStub and modRenameExtern were already rejected, and the live crateAliasLive is rejected."
     }
   }
 }

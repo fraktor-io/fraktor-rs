@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve the second argument of run_test without treating unrelated fields as paths.
-use syn::{visit::Visit, Expr, ExprCall, ExprLit, ExprStruct, ItemConst, Lit, LitStr, Member, Stmt, Type};
+use syn::{
+  visit::Visit, Expr, ExprCall, ExprLit, ExprStruct, FnArg, ItemConst, ItemFn, Lit, LitStr, Member, Pat, Stmt, Type,
+};
 use trace_read_domain::{configured_read, mutant_read, resolve, ConfigKind, SpecSource};
 
 use super::{Scan, Scope};
@@ -39,6 +41,18 @@ fn spec_value(expr: &Expr) -> &Expr {
     },
     | _ => expr,
   }
+}
+
+/// A support `named_mbt_config` only returns `Config { gen_config: TestConfig { spec: <its first
+/// parameter>, .. }, .. }` (#1825).
+pub(super) fn builds_config(f: &ItemFn) -> bool {
+  let Some(FnArg::Typed(first)) = f.sig.inputs.first() else { return false };
+  let Pat::Ident(param) = first.pat.as_ref() else { return false };
+  let [Stmt::Expr(Expr::Struct(config), None)] = f.block.stmts.as_slice() else { return false };
+  let Some(Expr::Struct(generator)) = field(config, "gen_config") else { return false };
+  let kinds = config.path.segments.last().is_some_and(|s| s.ident == "Config")
+    && generator.path.segments.last().is_some_and(|s| s.ident == "TestConfig");
+  kinds && field(generator, "spec").and_then(|spec| ident(spec_value(spec))) == Some(super::key(&param.ident))
 }
 
 pub(super) fn ident(expr: &Expr) -> Option<String> {
@@ -115,7 +129,7 @@ impl Scan<'_> {
     let (f, mut scopes) = if let Some(i) = local {
       let Some(Some(f)) = self.locals[i].functions.get(&name) else { return false };
       (f, self.locals[..=i].to_vec())
-    } else if name == "named_mbt_config" && self.resolves_runner(&path.path) {
+    } else if name == "named_mbt_config" && self.resolves_runner(path) {
       return call.args.len() == 3 && self.spec_matches(&call.args[0]);
     } else {
       let Some(id) = path.path.get_ident() else { return false };
