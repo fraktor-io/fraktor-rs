@@ -142,7 +142,6 @@ scenarios:
       - actor_selection_ask::expireTimed
       - actor_selection_ask::pollResolve
       - actor_selection_ask::deliverIdentify
-      - actor_selection_ask::deliverMissingIdentify
     # ask-start は selectionPositiveRepliedTest、actor-selection-ask は
     # repliesAcrossClockReplacementTest の登録。残り3本の再生関数は下に直接記す。
     mbt_replays: [mbt-replays/ask-start.json, mbt-replays/actor-selection-ask.json]
@@ -692,11 +691,16 @@ negative_control_runs:
   actor_selection_ask::lateReplyAfterExpiryBugBreaksInvariantTest:
     ears_ids: [EARS-ASK-006]
     breaks: [actor_selection_ask::invariant]
-    mbt_excluded_reason: Quint のみ。Rust の変異3本は期限後の返信を変異させない。
+    mbt_excluded_reason: Quint のみ。Rust の変異4本は期限後の返信を変異させない。
   actor_selection_ask::missingTargetBugIdentifiesTargetTest:
     ears_ids: [EARS-ASK-006]
     breaks: [actor_selection_ask::invariant]
-    mbt_excluded_reason: Quint のみ。Rust の変異3本は不在対象への誤同定を変異させない。
+    mbt_excluded_reason: Quint のみ。Rust の変異4本は不在対象への誤同定を変異させない。
+  actor_selection_ask::missingTargetBugQueuesIdentifyTest:
+    ears_ids: [EARS-ASK-006]
+    # Rust の missing-identify-queued は resolveMissingActorNotFoundTest の ResolveMissing で発散する（#1748）。
+    breaks: [actor_selection_ask::invariant]
+    mbt_replays: [mbt-replays/actor-selection-ask-mutants.json]
   actor_selection_ask::liveTargetBugReturnsNotFoundTest:
     ears_ids: [EARS-ASK-006]
     breaks: [actor_selection_ask::invariant]
