@@ -22,6 +22,8 @@ pub struct Module {
 
 enum Token {
   Name(String),
+  /// A string or a number.
+  Literal,
   Punct(char),
 }
 
@@ -48,12 +50,13 @@ fn tokens(text: &str) -> Vec<Token> {
         i += if chars[i] == '\\' { 2 } else { 1 };
       }
       i += 1;
-    } else if c.is_ascii_alphabetic() || c == '_' {
+      out.push(Token::Literal);
+    } else if c.is_ascii_alphanumeric() || c == '_' {
       let start = i;
       while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
         i += 1;
       }
-      out.push(Token::Name(chars[start..i].iter().collect()));
+      out.push(if c.is_ascii_digit() { Token::Literal } else { Token::Name(chars[start..i].iter().collect()) });
     } else {
       if !c.is_whitespace() {
         out.push(Token::Punct(c));
@@ -67,30 +70,64 @@ fn tokens(text: &str) -> Vec<Token> {
 const DEFINING: [&str; 5] = ["val", "def", "action", "run", "temporal"];
 const STARTS: [&str; 11] =
   ["var", "const", "val", "def", "action", "run", "temporal", "type", "import", "export", "pure"];
+/// Words after which an expression continues, so a definition there is nested in the one before.
+const CONTINUING: [&str; 24] = [
+  "if", "else", "and", "or", "implies", "iff", "not", "all", "any", "match", "nondet", "assume", "module", "val",
+  "def", "pure", "var", "const", "action", "run", "temporal", "type", "import", "export",
+];
 
-/// The first `module` of `text`.
-pub fn module(path: &str, text: &str) -> Result<Module, String> {
+/// Whether the token before a declaration word ends the definition before it: a name that is no
+/// keyword, a literal, `]`, `}`, a `)` that does not close the condition of an `if`, or the `{`
+/// that opens the module. Anything else continues an expression, and the word starts a definition
+/// nested in it, which ends nowhere Quint marks.
+fn ends_a_definition(before: Option<&Token>, closes_a_condition: bool) -> bool {
+  match before {
+    | None | Some(Token::Literal | Token::Punct('{' | ']' | '}')) => true,
+    | Some(Token::Punct(')')) => !closes_a_condition,
+    | Some(Token::Name(word)) => !CONTINUING.contains(&word.as_str()),
+    | Some(Token::Punct(_)) => false,
+  }
+}
+
+/// The module `main` of `text`, the one `quint-verify/` registers.
+pub fn module(path: &str, text: &str, main: &str) -> Result<Module, String> {
   let list = tokens(text);
-  let open = list
-    .iter()
-    .position(|token| matches!(token, Token::Name(name) if name == "module"))
-    .and_then(|at| list[at..].iter().position(|token| matches!(token, Token::Punct('{'))).map(|brace| at + brace + 1))
-    .ok_or_else(|| format!("{path}: no `module` body"))?;
+  let open = (0..list.len())
+    .find(|&at| {
+      matches!(&list[at], Token::Name(word) if word == "module")
+        && matches!(list.get(at + 1), Some(Token::Name(name)) if name == main)
+        && matches!(list.get(at + 2), Some(Token::Punct('{')))
+    })
+    .map(|at| at + 3)
+    .ok_or_else(|| format!("{path}: no `module {main}`, the module its `quint-verify/` registration names"))?;
   let mut found = Module { vars: BTreeSet::new(), defs: BTreeMap::new() };
   let mut depth = 1;
   let mut current: Option<String> = None;
+  // For each open bracket, whether it is the `(` of an `if` condition; and whether the last
+  // closing bracket was one.
+  let mut brackets: Vec<bool> = vec![];
+  let mut closed_a_condition = false;
   let mut i = open;
   while i < list.len() && depth > 0 {
     match &list[i] {
-      | Token::Punct('{' | '(' | '[') => depth += 1,
-      | Token::Punct('}' | ')' | ']') => depth -= 1,
+      | Token::Punct(c @ ('{' | '(' | '[')) => {
+        depth += 1;
+        brackets.push(*c == '(' && matches!(list.get(i.wrapping_sub(1)), Some(Token::Name(word)) if word == "if"));
+      },
+      | Token::Punct('}' | ')' | ']') => {
+        depth -= 1;
+        closed_a_condition = brackets.pop().unwrap_or(false);
+        i += 1;
+        continue;
+      },
       | Token::Name(word) if depth == 1 && STARTS.contains(&word.as_str()) => {
         if word == "import" || word == "export" {
           return Err(format!(
             "{path}: uses `{word}`, which spec-kind does not follow; state the pair in one module each"
           ));
         }
-        if i > 0 && matches!(list[i - 1], Token::Punct('=')) {
+        let before = if i == open { None } else { list.get(i - 1) };
+        if !ends_a_definition(before, closed_a_condition) {
           return Err(format!(
             "{path}: a `{word}` inside a definition without braces, which spec-kind does not read; wrap the body in `{{ }}`"
           ));
@@ -120,11 +157,35 @@ pub fn module(path: &str, text: &str) -> Result<Module, String> {
           names.push((word.clone(), after_dot));
         }
       },
-      | Token::Punct(_) => {},
+      | Token::Literal | Token::Punct(_) => {},
     }
     i += 1;
   }
   Ok(found)
+}
+
+/// The state variables a fixture replay compares: the keys of the trace states in its fixture
+/// that name a state variable of the spec. A trace state is an object that is an element of an
+/// array; the reader does not look inside one.
+pub fn fixture_fields(path: &str, text: &str, vars: &BTreeSet<String>) -> Result<BTreeSet<String>, String> {
+  fn walk(value: &serde_json::Value, keys: &mut BTreeSet<String>) {
+    match value {
+      | serde_json::Value::Object(map) => map.values().for_each(|inner| walk(inner, keys)),
+      | serde_json::Value::Array(items) => items.iter().for_each(|item| match item {
+        | serde_json::Value::Object(state) => keys.extend(state.keys().cloned()),
+        | other => walk(other, keys),
+      }),
+      | _ => {},
+    }
+  }
+  let value: serde_json::Value = serde_json::from_str(text).map_err(|err| format!("{path}: {err}"))?;
+  let mut keys = BTreeSet::new();
+  walk(&value, &mut keys);
+  let fields: BTreeSet<String> = keys.intersection(vars).cloned().collect();
+  if fields.is_empty() {
+    return Err(format!("{path}: no key of its trace states names a state variable of the spec"));
+  }
+  Ok(fields)
 }
 
 impl Module {

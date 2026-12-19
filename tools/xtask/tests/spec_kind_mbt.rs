@@ -115,7 +115,9 @@ fn write_state(root: &Path, state: &Value) {
     };
     let path = text(&pair[0]);
     write(root, path, &format!("// SPDX-License-Identifier: Apache-2.0\n{header}{}", module_body(path, &merged)));
-    let registration = serde_json::json!({"spec": path, "main": "m", "invariant": "invariant"});
+    let main =
+      path.rsplit('/').next().and_then(|name| name.strip_suffix(".qnt")).filter(|_| [IMPL, CONTRACT].contains(&path));
+    let registration = serde_json::json!({"spec": path, "main": main.unwrap_or("m"), "invariant": "invariant"});
     write(root, &format!("quint-verify/{}.json", path.replace('/', "-")), &registration.to_string());
   }
   for (n, replay) in members(&state["replays"]).iter().enumerate() {
@@ -133,7 +135,7 @@ fn write_state(root: &Path, state: &Value) {
     };
     write(root, &source, &uses);
     let entry = serde_json::json!({
-      "spec": text(&replay["spec"]), "source": source, "target_crate": "lib-a", "role": "positive",
+      "spec": text(&replay["spec"]), "source": source, "target_crate": "lib-a", "role": "positive", "mode": "quint-connect",
     });
     write(root, &format!("mbt-replays/replay-{n}.json"), &entry.to_string());
   }
@@ -615,7 +617,7 @@ fn spec_kind_fails_closed_on_an_unreadable_specs_directory() {
 /// A repository with the pair `c.qnt` (`impl`, in-crate replay) and `c_contract.qnt` (`interface`,
 /// external replay), the impl side as `module_body` and `compared_state` write it, and the contract
 /// side as given. Returns the exit code, stdout of `--list` and stderr.
-fn run_pair(contract: &str, contract_state: &str) -> (Option<i32>, String, String) {
+fn pair_root(contract: &str, contract_state: &str) -> PathBuf {
   let root = fresh_root();
   let none = BTreeSet::new();
   write(&root, IMPL, &format!("// spec-kind: impl\n{}", module_body(IMPL, &none)));
@@ -627,11 +629,21 @@ fn run_pair(contract: &str, contract_state: &str) -> (Option<i32>, String, Strin
     let driver = "struct R;\nimpl quint_connect::Driver for R {\n  type State = S;\n}\n";
     write(&root, source, &format!("{state}{driver}"));
     let name = spec.rsplit('/').next().unwrap();
-    let entry = serde_json::json!({"spec": spec, "source": source, "target_crate": "lib-b", "role": "positive"});
+    let entry = serde_json::json!({"spec": spec, "source": source, "target_crate": "lib-b", "role": "positive", "mode": "quint-connect"});
     write(&root, &format!("mbt-replays/{name}.json"), &entry.to_string());
-    let registration = serde_json::json!({"spec": spec, "main": "m", "invariant": "invariant"});
+    let main = name.strip_suffix(".qnt").unwrap();
+    let registration = serde_json::json!({"spec": spec, "main": main, "invariant": "invariant"});
     write(&root, &format!("quint-verify/{name}.json"), &registration.to_string());
   }
+  root
+}
+
+fn run_pair(contract: &str, contract_state: &str) -> (Option<i32>, String, String) {
+  run_in(pair_root(contract, contract_state))
+}
+
+/// Runs `--list` on `root`, removes it, and returns the exit code, stdout and stderr.
+fn run_in(root: PathBuf) -> (Option<i32>, String, String) {
   let output = xtask_cli().arg("spec-kind").arg(&root).arg("--list").output().unwrap();
   fs::remove_dir_all(&root).unwrap();
   (output.status.code(), String::from_utf8(output.stdout).unwrap(), String::from_utf8(output.stderr).unwrap())
@@ -769,5 +781,104 @@ fn spec_kind_follows_a_definition_called_after_a_dot() {
        every one: depth\n"
     )),
     "{stderr}"
+  );
+}
+
+fn input_error(path: &str, reason: &str) -> String {
+  format!("[SPEC_KIND_INPUT] pair spec: {path}: {reason}\n")
+}
+
+/// The reader reads the module the registration names, not the first one of the file: a decoy
+/// module before it does not stand in for the contract, and a registered name with no module is an
+/// input error.
+#[test]
+fn spec_kind_reads_the_registered_module() {
+  let decoy = "module decoy {\n  var outcome: int\n  val invariant = outcome <= 2\n}\nmodule c_contract {\n  import c.* from \"./c\"\n  val invariant = held\n}\n";
+  let (code, _, stderr) = run_pair(decoy, CONTRACT_STATE);
+  let reason = "uses `import`, which spec-kind does not follow; state the pair in one module each";
+  assert_eq!((code, stderr), (Some(1), input_error(CONTRACT, reason)));
+  let (code, _, stderr) = run_pair("module other {\n  var on: bool\n  val invariant = on\n}\n", CONTRACT_STATE);
+  let reason = "no `module c_contract`, the module its `quint-verify/` registration names";
+  assert_eq!((code, stderr), (Some(1), input_error(CONTRACT, reason)));
+}
+
+/// A definition nested where an expression continues is an input error wherever it starts: after
+/// `if (..)`, after `else`, after `and`, and after an operator.
+#[test]
+fn spec_kind_fails_closed_on_every_nested_definition() {
+  let nested = |body: &str| {
+    format!(
+      "module c_contract {{\n  var on: bool\n  var outcome: int\n  var held: bool\n  val invariant = {body}\n}}\n"
+    )
+  };
+  for body in [
+    "if (outcome <= 2)\n    val leaked = held\n    leaked\n  else false",
+    "if (outcome <= 2) true else\n    val leaked = held\n    leaked",
+    "outcome <= 2 and\n    val leaked = held\n    leaked",
+    "outcome + \n    val leaked = 1\n    leaked > 0",
+  ] {
+    let (code, _, stderr) = run_pair(&nested(body), CONTRACT_STATE);
+    let reason = "a `val` inside a definition without braces, which spec-kind does not read; wrap the body in `{ }`";
+    assert_eq!((code, stderr), (Some(1), input_error(CONTRACT, reason)), "{body}");
+  }
+}
+
+/// A definition whose body is a string or a number ends there, so the next declaration is read as
+/// one of the module.
+#[test]
+fn spec_kind_reads_a_declaration_after_a_literal() {
+  let contract = "module c_contract {\n  pure val NAME = \"switch\"\n  pure val LIMIT = 2\n  var on: bool\n  var outcome: int\n  val invariant = outcome <= LIMIT\n}\n";
+  let (code, stdout, stderr) = run_pair(contract, CONTRACT_STATE);
+  assert_eq!((code, stderr.as_str()), (Some(0), ""), "{stdout}");
+}
+
+/// A fixture replay compares the keys of the trace states in its fixture that are state variables
+/// of its spec; one without a fixture, or whose keys name no state variable, is an input error.
+#[test]
+fn spec_kind_reads_the_fields_of_a_fixture_replay() {
+  let fixture = |root: &Path, keys: &str| {
+    write(
+      root,
+      "crates/lib-b/tests/c_contract_traces.json",
+      &format!("{{\"run\": [{{\"action\": \"init\", {keys}}}]}}"),
+    );
+    let entry = serde_json::json!({"spec": CONTRACT, "source": "crates/lib-b/tests/c_contract_mbt.rs", "target_crate": "lib-b", "role": "positive", "mode": "fixture", "fixture": "crates/lib-b/tests/c_contract_traces.json"});
+    write(root, "mbt-replays/c_contract.qnt.json", &entry.to_string());
+  };
+  let contract = contract_module("  var outcome: int\n", "outcome <= 2");
+  let root = pair_root(&contract, "");
+  fixture(&root, "\"on\": true, \"outcome\": 1");
+  let (code, stdout, stderr) = run_in(root);
+  assert_eq!((code, stderr.as_str()), (Some(0), ""));
+  assert!(stdout.contains("  pair crates/lib-b/specs/c.qnt compared own:mark shared:on\n"), "{stdout}");
+  let root = pair_root(&contract_module("  var outcome: int\n  var mark: int\n", "outcome <= 2"), "");
+  fixture(&root, "\"on\": true, \"mark\": 1");
+  let (code, _, stderr) = run_in(root);
+  assert_eq!(code, Some(1));
+  assert!(
+    stderr.starts_with(&format!(
+      "[PAIR_UNDISTINGUISHED] {CONTRACT}: {IMPL} has no field its positive replays compare of its own"
+    )),
+    "{stderr}"
+  );
+  let root = pair_root(&contract, "");
+  fixture(&root, "\"phase\": 1");
+  let (code, _, stderr) = run_in(root);
+  assert_eq!(
+    (code, stderr),
+    (Some(1), "[SPEC_KIND_INPUT] pair replay: crates/lib-b/tests/c_contract_traces.json: no key of its trace states names a state variable of the spec\n".to_owned())
+  );
+}
+
+/// Two `quint-verify/` registrations of one pair spec are an input error, not the last one read.
+#[test]
+fn spec_kind_rejects_a_pair_spec_registered_twice() {
+  let root = pair_root(&contract_module("  var outcome: int\n", "outcome <= 2"), CONTRACT_STATE);
+  let registration = serde_json::json!({"spec": CONTRACT, "main": "c_contract", "invariant": "bounded"});
+  write(&root, "quint-verify/c_contract_again.json", &registration.to_string());
+  let (code, _, stderr) = run_in(root);
+  assert_eq!(
+    (code, stderr),
+    (Some(1), format!("[SPEC_KIND_INPUT] {CONTRACT}: more than one `quint-verify/*.json` registers it\n"))
   );
 }
