@@ -188,13 +188,13 @@ uv run python3 scripts/check_examples_output.py --all-features
 
 - `typed_sync_testing`: `BehaviorTestKit` / `TestInbox` による同期テスト例（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/SyncTestingExampleSpec.scala`）
 - `typed_async_testing`: `ActorTestKit` / `TestProbe` による非同期テスト例（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/AsyncTestingExampleSpec.scala`）
-- `typed_timer_patterns`: 上のタイマー 3 例と同じアクターを `ActorTestKit` で起動し、実際のタイマー発火と応答を確認する（`cargo test -p fraktor-examples --test typed_timer_patterns`）
-- `typed_logging`: 実行例と同じアクターに異なるメッセージを送り、それぞれの受信内容が INFO ログに含まれることを実際の `ActorSystem` で確認する（`cargo test -p fraktor-examples --test typed_logging`）
-- `typed_mailbox_selection` は実行例と同じ親子を起動する。各子が処理を始める前に 3 件ずつ送り、容量 2 の子が `[1, 2]`、名前付き設定で容量 1 を指定した子が `[1]` を受け取ることを確認する（`cargo test -p fraktor-examples --test typed_mailbox_selection`）。
-- `typed_dispatcher_selection` は実行例と同じ親子にメッセージを送り、各子の応答を既定ディスパッチャーのタスクと親の応答に照らして、どのワーカーが処理したかを確かめる（`cargo test -p fraktor-examples --test typed_dispatcher_selection`）。
-- `classic_consistent_hashing_router` は実行例と同じ pool を起動し、40 個の鍵を `ConsistentHashableEnvelope` で入れてから `Get` で全部読め、半分を `Evict` したあとに消した鍵だけが `None` になることを確かめる（`cargo test -p fraktor-examples --test classic_consistent_hashing_router`）。
-- `classic_graceful_stop` は実行例と同じコーディネーターを起動し、停止前の仕事には断りが返らないこと、`Shutdown` の後に届いた仕事が 2 件とも断られること、ワーカーと自分が止まって `graceful_stop_with` の結果が `true` になることを確かめる（`cargo test -p fraktor-examples --test classic_graceful_stop`）。
-- `classic_backoff_supervisor` は実行例と同じ 4 つの `BackoffSupervisor` 設定を起動し、`on_stop`・`on_failure` での子への転送と 3 秒未満の待機・3.6 秒までの再生成、手動リセットと 10 秒自動リセット、`#backoff-custom-fail` で `Kill` が親へエスカレートし既定の `#backoff-fail` ではしないことを確かめる（`cargo test -p fraktor-examples --test classic_backoff_supervisor`）。
+- `typed_timer_patterns`: 上のタイマー 3 例と同じアクターを `ActorTestKit` で起動し、実際のタイマー発火と応答を確認する（`cargo test -p fraktor-examples --test integration typed_timer_patterns`）
+- `typed_logging`: 実行例と同じアクターに異なるメッセージを送り、それぞれの受信内容が INFO ログに含まれることを実際の `ActorSystem` で確認する（`cargo test -p fraktor-examples --test integration typed_logging`）
+- `typed_mailbox_selection` は実行例と同じ親子を起動する。各子が処理を始める前に 3 件ずつ送り、容量 2 の子が `[1, 2]`、名前付き設定で容量 1 を指定した子が `[1]` を受け取ることを確認する（`cargo test -p fraktor-examples --test integration typed_mailbox_selection`）。
+- `typed_dispatcher_selection` は実行例と同じ親子にメッセージを送り、各子の応答を既定ディスパッチャーのタスクと親の応答に照らして、どのワーカーが処理したかを確かめる（`cargo test -p fraktor-examples --test integration typed_dispatcher_selection`）。
+- `classic_consistent_hashing_router` は実行例と同じ pool を起動し、40 個の鍵を `ConsistentHashableEnvelope` で入れてから `Get` で全部読め、半分を `Evict` したあとに消した鍵だけが `None` になることを確かめる（`cargo test -p fraktor-examples --test integration classic_consistent_hashing_router`）。
+- `classic_graceful_stop` は実行例と同じコーディネーターを起動し、停止前の仕事には断りが返らないこと、`Shutdown` の後に届いた仕事が 2 件とも断られること、ワーカーと自分が止まって `graceful_stop_with` の結果が `true` になることを確かめる（`cargo test -p fraktor-examples --test integration classic_graceful_stop`）。
+- `classic_backoff_supervisor` は実行例と同じ 4 つの `BackoffSupervisor` 設定を起動し、`on_stop`・`on_failure` での子への転送と 3 秒未満の待機・3.6 秒までの再生成、手動リセットと 10 秒自動リセット、`#backoff-custom-fail` で `Kill` が親へエスカレートし既定の `#backoff-fail` ではしないことを確かめる（`cargo test -p fraktor-examples --test integration classic_backoff_supervisor`）。
 - `typed_per_session_child_test` は `ActorTestKit` 上で `home` と `prepare_to_leave_home` を起動し、`Keys` 先着・`Wallet` 先着の両順序での応答組み立て、複数セッションの匿名起動、および完了後の子アクター停止を確かめる（`cargo test -p fraktor-examples --test typed_per_session_child_test`）。
 - `typed_pipe_to_self_test` は `ActorTestKit` 上で `customer_repository` を起動し、`UpdateSuccess`・`UpdateFailure`、`MAX_OPERATIONS_IN_PROGRESS`（10 件）到達時の拒否、および進行中 Future 完了後の回復を確かめる（`cargo test -p fraktor-examples --test typed_pipe_to_self_test`）。
 - `typed_receptionist_test` は実行例と同じ `guardian`・`ping_responder`・`pinger`・`ping_coordinator` を `ActorTestKit` 上で起動し、`Subscribe`・`message_adapter` を使った `Find`・`Deregister` による一覧更新を確かめる（`cargo test -p fraktor-examples --test typed_receptionist_test`）。
@@ -212,6 +212,6 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_pubsub_topic_test` は実行例と同じ `topic_behavior` と `subscriber` を `ActorTestKit` 上で起動し、ローカルの複数購読者への配信、複数トピックインスタンス間の配信、別トピック隔離、および `Topic::unsubscribe` を確かめる（`cargo test -p fraktor-examples --test typed_pubsub_topic_test`）。
 - `typed_manual_time_test` は `ManualTime::config()` を設定した `ActorTestKit` 上で `single_tick_actor`・`repeated_tick_actor`・`replaceable_timer_actor` を起動し、単発ティック、固定遅延の繰り返しティック、およびタイマー置換時の古いティック破棄を確かめる（原典: `actor-testkit-typed/src/test/scala/docs/org/apache/pekko/actor/testkit/typed/scaladsl/ManualTimerExampleSpec.scala`、`cargo test -p fraktor-examples --test typed_manual_time_test`）。
 
-結合試験形式のサンプルは `cargo test -p fraktor-examples --test classic_testkit_guide` で個別に実行できます。
+結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
 原典が存在しないサンプルには「Pekko 原典なし（fraktor の拡張）」と記載します。

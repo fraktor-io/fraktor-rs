@@ -14,7 +14,7 @@
 //!   `#test-stop-actors`, `#test-observe-mocked-behavior`, `#test-shutdown`)
 //!
 //! Run:
-//! `cargo test -p fraktor-examples --test typed_async_testing`
+//! `cargo test -p fraktor-examples --test integration typed_async_testing`
 
 use std::time::Duration;
 

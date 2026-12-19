@@ -3,7 +3,7 @@
 //! `BehaviorTestKit` and `ActorTestKit` / `TestProbe` tests for the typed bank account mini-app.
 //!
 //! Run:
-//! `cargo test -p fraktor-examples --test typed_mini_bank_account_test`
+//! `cargo test -p fraktor-examples --test integration typed_mini_bank_account_test`
 
 use fraktor_actor_typed::actor_ref::ActorRef;
 use fraktor_examples::typed_mini_bank_account::{Account, AccountCommand, AccountReply, Bank, BankCommand, BankReply};
