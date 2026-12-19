@@ -514,9 +514,11 @@ dependencies = [
  "fraktor-actor-port",
  "fraktor-actor-typed",
  "fraktor-testkit",
+ "quint-connect",
  "regex-lite",
  "serde",
  "serde_json",
+ "tempfile",
 ]
 
 [[package]]

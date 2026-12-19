@@ -847,6 +847,9 @@ jobs:
       - name: quint mutants of actor_termination.qnt
         if: ${{ matrix.part == 'mutants' }}
         run: python3 scripts/quint_actor_termination_mutants.py
+      - name: Typed delivery MBT
+        if: ${{ matrix.part == 'mbt' && matrix.shard == 1 }}
+        run: PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job quint run --step "Typed delivery MBT" -- cargo test -j2 --locked -p fraktor-testkit-typed --test reliable_delivery_spec -- --ignored
       - name: quint-connect MBT
         if: ${{ matrix.part == 'mbt' }}
         env:

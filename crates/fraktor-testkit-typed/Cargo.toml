@@ -235,6 +235,10 @@ path = "tests/typed_context_delegate_resolver_mbt_test.rs"
 name = "classic_typed_watch_mbt_test"
 path = "tests/classic_typed_watch_mbt_test.rs"
 
+[[test]]
+name = "reliable_delivery_spec"
+path = "tests/reliable_delivery_spec.rs"
+
 [lints]
 workspace = true
 
@@ -247,6 +251,8 @@ fraktor-testkit = { workspace = true }
 regex-lite = "=0.1.9"
 
 [dev-dependencies]
+quint-connect = "0.1.2"
+tempfile = "3"
 fraktor-actor-port = { path = "../fraktor-actor-port" }
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
