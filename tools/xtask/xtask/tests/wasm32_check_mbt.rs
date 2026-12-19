@@ -32,8 +32,11 @@ fn cli() -> &'static Path {
 #[derive(Clone, Copy, PartialEq)]
 enum Mutant {
   None,
-  /// The default features turn on `std` through another feature, `full`, not directly.
-  NestedStd,
+  /// A host adaptor is reached through another workspace package, not directly.
+  IndirectHost,
+  /// A feature named `std` stands where the dependency on a host adaptor was, so the graph reaches
+  /// none, as in `fraktor-examples`.
+  StdFeatureOnly,
   /// The package name carries one more word, `-bench`, than its role's shape.
   ExtraWord,
 }
@@ -53,17 +56,16 @@ fn write(root: &Path, path: &str, text: &str) {
   fs::write(file, text).unwrap();
 }
 
-/// A workspace of the given members, each a library at `<name>/` with `features` and `lib`, and the
-/// repository's toolchain.
+/// A workspace of the given members, each a library at `<name>/` with `manifest` after its
+/// `[package]` table and `lib`, and the repository's toolchain.
 fn workspace(root: &Path, members: &[(&str, &str, &str)]) {
   let names: Vec<_> = members.iter().map(|(name, ..)| format!("\"{name}\"")).collect();
   write(root, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", names.join(", ")));
   let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
   let toolchain = manifest.ancestors().map(|dir| dir.join("rust-toolchain.toml")).find(|file| file.is_file()).unwrap();
   fs::copy(toolchain, root.join("rust-toolchain.toml")).unwrap();
-  for (name, features, lib) in members {
-    let manifest =
-      format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[features]\n{features}");
+  for (name, manifest, lib) in members {
+    let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n{manifest}");
     write(root, &format!("{name}/Cargo.toml"), &manifest);
     write(root, &format!("{name}/src/lib.rs"), lib);
   }
@@ -89,7 +91,8 @@ fn role(name: &str) -> Option<Role> {
 fn facts(state: &Value) -> Package {
   let current = &state["current"];
   let mode = if current["mode"] == "default" { Mode::Default } else { Mode::NoDefault };
-  Package { role: role(current["role"].as_str().unwrap()), mode, std_default: current["stdDefault"].as_bool().unwrap() }
+  let reaches_host = current["reachesHost"].as_bool().unwrap();
+  Package { role: role(current["role"].as_str().unwrap()), mode, reaches_host }
 }
 
 /// A package name of the role's shape.
@@ -104,20 +107,29 @@ fn package_name(role: &str) -> &'static str {
   }
 }
 
-/// Builds a workspace holding the package of one trace state and returns the code `--plan` prints
-/// for its mode.
+const HOST: &str = "fraktor-host-adaptor-tokio";
+const RELAY: &str = "fraktor-relay-kernel";
+
+fn dependency(name: &str) -> String {
+  format!("[dependencies]\n{name} = {{ path = \"../{name}\" }}\n")
+}
+
+/// Builds a workspace holding the package of one trace state, a host adaptor and a layer that
+/// depends on it, and returns the code `--plan` prints for the package's mode.
 fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
   let current = &state["current"];
   let mut name = package_name(current["role"].as_str().unwrap()).to_string();
   if mutant == Mutant::ExtraWord && !name.ends_with("-bench") {
     name.push_str("-bench");
   }
-  let features = match (current["stdDefault"].as_bool().unwrap(), mutant) {
-    | (true, _) => "default = [\"std\"]\nstd = []\n",
-    | (false, Mutant::NestedStd) => "default = [\"full\"]\nfull = [\"std\"]\nstd = []\n",
-    | (false, _) => "default = []\nstd = []\n",
+  let manifest = match (current["reachesHost"].as_bool().unwrap(), mutant) {
+    | (true, Mutant::StdFeatureOnly) => "[features]\ndefault = [\"std\"]\nstd = []\n".to_string(),
+    | (true, _) => dependency(HOST),
+    | (false, Mutant::IndirectHost) => dependency(RELAY),
+    | (false, _) => String::new(),
   };
-  workspace(root, &[(&name, features, "#![no_std]\n")]);
+  let (host, relay) = (String::new(), dependency(HOST));
+  workspace(root, &[(&name, &manifest, "#![no_std]\n"), (HOST, &host, "\n"), (RELAY, &relay, "#![no_std]\n")]);
   let output = run_cli(root, &["--plan"]);
   let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
   let mode = if current["mode"] == "default" { "default" } else { "--no-default-features" };
@@ -130,7 +142,7 @@ fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/wasm32_check.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 12);
+  assert_eq!(states.len(), 24);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap();
@@ -154,15 +166,27 @@ fn replays_wasm32_check_trace() {
 }
 
 #[test]
-fn nested_std_diverges() {
+fn indirect_host_diverges() {
   let divergence = Divergence {
-    step:     7,
+    step:     5,
     action:   "step",
     field:    "verdict",
     expected: "check".to_string(),
-    actual:   "std-bundle".to_string(),
+    actual:   "host-bundle".to_string(),
   };
-  assert_eq!(replay(Mutant::NestedStd), Err(divergence));
+  assert_eq!(replay(Mutant::IndirectHost), Err(divergence));
+}
+
+#[test]
+fn std_feature_only_diverges() {
+  let divergence = Divergence {
+    step:     1,
+    action:   "step",
+    field:    "verdict",
+    expected: "host-bundle".to_string(),
+    actual:   "check".to_string(),
+  };
+  assert_eq!(replay(Mutant::StdFeatureOnly), Err(divergence));
 }
 
 #[test]
@@ -222,4 +246,36 @@ fn host_only_import_fails_the_gate_and_names_the_package() {
     ],
     "{stderr}"
   );
+}
+
+/// A bundle's default mode follows its dependencies, not its feature names: a `std` feature that
+/// brings in only layers, as in `fraktor-examples`, checks, and an unconditional host adaptor, as
+/// in `fraktor-stream`, excludes the default mode while the bundle still checks without it.
+#[test]
+fn bundle_default_follows_its_dependencies() {
+  let root = tempdir().unwrap();
+  let std_layer = format!("{}[features]\ndefault = [\"std\"]\nstd = [\"dep:{RELAY}\"]\n", optional(RELAY));
+  workspace(root.path(), &[
+    ("fraktor-examples", &std_layer, "#![no_std]\n"),
+    ("fraktor-stream", &dependency(HOST), "#![no_std]\n"),
+    (HOST, "", "\n"),
+    (RELAY, "", "#![no_std]\n"),
+  ]);
+  let output = run_cli(root.path(), &["--plan"]);
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+  let bundles: Vec<_> = stdout
+    .lines()
+    .filter(|line| line.starts_with("fraktor-examples ") || line.starts_with("fraktor-stream "))
+    .collect();
+  assert_eq!(bundles, [
+    "fraktor-examples --no-default-features: check",
+    "fraktor-examples default: check",
+    "fraktor-stream --no-default-features: check",
+    "fraktor-stream default: excluded host-bundle",
+  ]);
+}
+
+fn optional(name: &str) -> String {
+  format!("[dependencies]\n{name} = {{ path = \"../{name}\", optional = true }}\n")
 }

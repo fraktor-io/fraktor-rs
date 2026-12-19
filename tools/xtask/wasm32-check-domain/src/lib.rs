@@ -3,7 +3,7 @@
 //! Whether `xtask wasm32-check` compiles a workspace package for `wasm32-unknown-unknown` in one
 //! feature mode, or excludes it with a reason (#1711).
 
-/// The role of a package, read from the layers of its name after `fraktor-`.
+/// The role of a package, read from the words of its name after `fraktor-`.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Role {
   /// A kernel, port, domain or typed layer: `<family>-kernel`, `<family>-port`, `<family>-domain`,
@@ -13,7 +13,7 @@ pub enum Role {
   Adaptor,
   /// An adaptor to a host runtime: `<family>-adaptor-std`, `<family>-adaptor-tokio`.
   HostAdaptor,
-  /// A testkit: `fraktor-testkit`, `fraktor-testkit-typed`, `<family>-testkit`.
+  /// A testkit: any name with the word `testkit`.
   Testkit,
   /// A package without a layer, such as the bundle `fraktor-actor`.
   Bundle,
@@ -34,18 +34,19 @@ pub enum Reason {
   HostAdaptor,
   /// It drives actors on a host runtime for tests.
   Testkit,
-  /// Its default features turn on `std`, which brings in a host adaptor.
-  StdBundle,
+  /// The bundle's default features bring in a host adaptor; without them it still checks.
+  HostBundle,
 }
 
-/// The facts the CLI reads from `cargo metadata` for one package and mode.
+/// The facts the CLI reads from `cargo metadata` and `cargo tree` for one package and mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Package {
   /// `None` when the name has none of the shapes of [`Role`].
-  pub role: Option<Role>,
-  pub mode: Mode,
-  /// The default features turn on a feature named `std`, directly or through other features.
-  pub std_default: bool,
+  pub role:         Option<Role>,
+  pub mode:         Mode,
+  /// The normal dependency graph of this mode on wasm32 holds a package other than this one whose
+  /// role is [`Role::HostAdaptor`].
+  pub reaches_host: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -57,8 +58,9 @@ pub enum Verdict {
   Unclassified,
 }
 
-/// Each package and mode gets one verdict, from its role alone: layers and adaptors without a host
-/// runtime always compile, and a bundle compiles unless its default features turn on `std`.
+/// Each package and mode gets one verdict. Layers and adaptors without a host runtime always
+/// compile, as does a bundle without its default features; a bundle's default mode compiles unless
+/// its dependency graph brings in a host adaptor.
 pub fn verdict(package: Package) -> Verdict {
   match package.role {
     | None => Verdict::Unclassified,
@@ -66,28 +68,28 @@ pub fn verdict(package: Package) -> Verdict {
     | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
     | Some(Role::Testkit) => Verdict::Exclude(Reason::Testkit),
     | Some(Role::Bundle) => match package.mode {
-      | Mode::Default if package.std_default => Verdict::Exclude(Reason::StdBundle),
+      | Mode::Default if package.reaches_host => Verdict::Exclude(Reason::HostBundle),
       | _ => Verdict::Check,
     },
   }
 }
 
-/// What fails an excluded package on wasm32, read from its dependency graph in that mode.
+/// What fails an excluded package on wasm32: a package of its dependency graph in that mode.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cause {
-  /// `getrandom` 0.3 without the `wasm_js` cfg, through `fraktor-actor-adaptor-std`.
+  /// `getrandom`, which needs the `wasm_js` cfg on wasm32.
   Getrandom,
-  /// `mio` without network support on wasm32, through tokio's `net` feature.
-  MioNet,
+  /// `mio`, which has no network support on wasm32.
+  Mio,
 }
 
 /// The cause named first is `getrandom`, the one more packages reach.
-pub fn cause(reaches_actor_adaptor_std: bool, reaches_tokio_net: bool) -> Option<Cause> {
-  if reaches_actor_adaptor_std {
+pub fn cause(reaches_getrandom: bool, reaches_mio: bool) -> Option<Cause> {
+  if reaches_getrandom {
     return Some(Cause::Getrandom);
   }
-  if reaches_tokio_net {
-    return Some(Cause::MioNet);
+  if reaches_mio {
+    return Some(Cause::Mio);
   }
   None
 }
@@ -95,6 +97,9 @@ pub fn cause(reaches_actor_adaptor_std: bool, reaches_tokio_net: bool) -> Option
 /// The role of a package name, or `None` when it has none of the shapes of [`Role`].
 pub fn role(name: &str) -> Option<Role> {
   let rest = name.strip_prefix("fraktor-")?;
+  if rest.split('-').any(|word| word == "testkit") {
+    return Some(Role::Testkit);
+  }
   let mut words = [""; 3];
   let mut count = 0;
   for word in rest.split('-') {
@@ -102,7 +107,6 @@ pub fn role(name: &str) -> Option<Role> {
     count += 1;
   }
   match &words[..count] {
-    | ["testkit"] | ["testkit", "typed"] | [_, "testkit"] => Some(Role::Testkit),
     | [_, "adaptor", "std" | "tokio"] => Some(Role::HostAdaptor),
     | [_, "adaptor", _] => Some(Role::Adaptor),
     | [_, "kernel" | "port" | "domain" | "typed"] | [_, "kernel" | "typed", "domain"] => Some(Role::Layer),
@@ -127,7 +131,7 @@ impl Reason {
     match self {
       | Reason::HostAdaptor => "host-adaptor",
       | Reason::Testkit => "testkit",
-      | Reason::StdBundle => "std-bundle",
+      | Reason::HostBundle => "host-bundle",
     }
   }
 }
@@ -135,8 +139,8 @@ impl Reason {
 impl Cause {
   pub fn text(self) -> &'static str {
     match self {
-      | Cause::Getrandom => "getrandom 0.3 without the wasm_js cfg, through fraktor-actor-adaptor-std",
-      | Cause::MioNet => "mio without network support on wasm32, through tokio net",
+      | Cause::Getrandom => "getrandom, which needs the wasm_js cfg on wasm32",
+      | Cause::Mio => "mio, which has no network support on wasm32",
     }
   }
 }

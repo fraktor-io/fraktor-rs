@@ -46,18 +46,18 @@ inductive Mode where
 inductive Reason where
 | HostAdaptor : Reason
 | Testkit : Reason
-| StdBundle : Reason
+| HostBundle : Reason
 
 /-- [wasm32_check_domain::Package]
-    Source: 'wasm32-check-domain/src/lib.rs', lines 43:0-49:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 43:0-50:1
     Visibility: public -/
 structure Package where
   role : Option Role
   mode : Mode
-  std_default : Bool
+  reaches_host : Bool
 
 /-- [wasm32_check_domain::Verdict]
-    Source: 'wasm32-check-domain/src/lib.rs', lines 52:0-58:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 53:0-59:1
     Visibility: public -/
 @[discriminant isize]
 inductive Verdict where
@@ -66,11 +66,11 @@ inductive Verdict where
 | Unclassified : Verdict
 
 /-- [wasm32_check_domain::Cause]
-    Source: 'wasm32-check-domain/src/lib.rs', lines 77:0-82:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 79:0-84:1
     Visibility: public -/
 @[discriminant isize]
 inductive Cause where
 | Getrandom : Cause
-| MioNet : Cause
+| Mio : Cause
 
 end wasm32_check_domain

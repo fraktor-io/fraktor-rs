@@ -10,7 +10,8 @@
   "role": "positive",
   "mode": "fixture",
   "negative_controls": [
-    "wasm32-check-nested-std",
+    "wasm32-check-std-feature-only",
+    "wasm32-check-indirect-host",
     "wasm32-check-extra-word"
   ],
   "manifest": "tools/xtask/Cargo.toml",

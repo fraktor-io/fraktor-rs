@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace wasm32_check_domain
 
 /-- [wasm32_check_domain::verdict]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 62:0-73:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 64:0-75:1
     Visibility: public -/
 def verdict (package : Package) : Result Verdict := do
   match package.role with
@@ -37,21 +37,19 @@ def verdict (package : Package) : Result Verdict := do
       match package.mode with
       | Mode.NoDefault => ok Verdict.Check
       | Mode.Default =>
-        if package.std_default
-        then ok (Verdict.Exclude Reason.StdBundle)
+        if package.reaches_host
+        then ok (Verdict.Exclude Reason.HostBundle)
         else ok Verdict.Check
 
 /-- [wasm32_check_domain::cause]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 85:0-93:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 87:0-95:1
     Visibility: public -/
 def cause
-  (reaches_actor_adaptor_std : Bool) (reaches_tokio_net : Bool) :
-  Result (Option Cause)
-  := do
-  if reaches_actor_adaptor_std
+  (reaches_getrandom : Bool) (reaches_mio : Bool) : Result (Option Cause) := do
+  if reaches_getrandom
   then ok (some Cause.Getrandom)
-  else if reaches_tokio_net
-       then ok (some Cause.MioNet)
+  else if reaches_mio
+       then ok (some Cause.Mio)
        else ok none
 
 end wasm32_check_domain

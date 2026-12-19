@@ -8,26 +8,26 @@ const ROLES: [Option<Role>; 6] =
 fn layers_and_adaptors_always_check() {
   for role in [Role::Layer, Role::Adaptor] {
     for mode in [Mode::NoDefault, Mode::Default] {
-      for std_default in [false, true] {
-        assert_eq!(verdict(Package { role: Some(role), mode, std_default }), Verdict::Check);
+      for reaches_host in [false, true] {
+        assert_eq!(verdict(Package { role: Some(role), mode, reaches_host }), Verdict::Check);
       }
     }
   }
 }
 
 #[test]
-fn excludes_only_host_roles_and_the_std_bundle_mode() {
+fn excludes_only_host_roles_and_the_host_bundle_mode() {
   for role in ROLES {
     for mode in [Mode::NoDefault, Mode::Default] {
-      for std_default in [false, true] {
+      for reaches_host in [false, true] {
         let expected = match role {
           | None => Verdict::Unclassified,
           | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
           | Some(Role::Testkit) => Verdict::Exclude(Reason::Testkit),
-          | Some(Role::Bundle) if mode == Mode::Default && std_default => Verdict::Exclude(Reason::StdBundle),
+          | Some(Role::Bundle) if mode == Mode::Default && reaches_host => Verdict::Exclude(Reason::HostBundle),
           | Some(_) => Verdict::Check,
         };
-        assert_eq!(verdict(Package { role, mode, std_default }), expected, "{role:?} {mode:?} {std_default}");
+        assert_eq!(verdict(Package { role, mode, reaches_host }), expected, "{role:?} {mode:?} {reaches_host}");
       }
     }
   }
@@ -51,6 +51,8 @@ fn reads_the_role_of_every_workspace_name_shape() {
     ("fraktor-testkit", Some(Role::Testkit)),
     ("fraktor-testkit-typed", Some(Role::Testkit)),
     ("fraktor-remote-testkit", Some(Role::Testkit)),
+    ("fraktor-testkit-stream", Some(Role::Testkit)),
+    ("fraktor-actor-testkit-typed", Some(Role::Testkit)),
     ("fraktor-actor-bench", None),
     ("fraktor-actor-kernel-bench", None),
     ("fraktor-actor-port-domain", None),
@@ -67,13 +69,13 @@ fn reads_the_role_of_every_workspace_name_shape() {
 fn names_getrandom_before_mio() {
   assert_eq!(cause(true, true), Some(Cause::Getrandom));
   assert_eq!(cause(true, false), Some(Cause::Getrandom));
-  assert_eq!(cause(false, true), Some(Cause::MioNet));
+  assert_eq!(cause(false, true), Some(Cause::Mio));
   assert_eq!(cause(false, false), None);
 }
 
 #[test]
 fn every_exclusion_names_a_reason() {
-  for reason in [Reason::HostAdaptor, Reason::Testkit, Reason::StdBundle] {
+  for reason in [Reason::HostAdaptor, Reason::Testkit, Reason::HostBundle] {
     assert!(!Verdict::Exclude(reason).code().is_empty());
   }
 }

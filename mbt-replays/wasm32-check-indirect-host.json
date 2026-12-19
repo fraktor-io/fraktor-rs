@@ -12,7 +12,7 @@
   "negative_controls": [],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "wasm32_check_mbt",
-  "test": "nested_std_diverges",
+  "test": "indirect_host_diverges",
   "job": "check",
   "step": "Workflow replays",
   "fixture": "tools/xtask/xtask/tests/data/wasm32_check.json",
