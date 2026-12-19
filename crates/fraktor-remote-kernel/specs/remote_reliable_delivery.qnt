@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 module remote_reliable_delivery {
+  // st.phase tracks reliable_delivery::reliable_delivery_supervisor::DeliveryPhase. Gated carries writerTerminated and earlyUngate.
   // Pekko v2.0.0 `Endpoint.scala:236-585` and `ReliableDeliverySupervisorSpec.scala`.
   pure val CAPACITY: int = 4
   pure val RESEND_LIMIT: int = 4
@@ -150,6 +151,9 @@ module remote_reliable_delivery {
   run gateBackoffAndBailoutQuarantineTest =
     initWith(1).then(sendSys).then(writerFailed).expect(st.phase == "Gated" and st.bailoutAt == BAILOUT_MS)
       .then(writerTerminatedEvent).expect(st.lastUngateDelay == RETRY_GATE_MS).then(advance(10)).then(ungate).expect(st.quarantined and invariant)
+  run activeFlushWaitTest =
+    initWith(1).then(sendSys).then(flushAndStop).expect(st.phase == "FlushWait" and st.lastForwarded == [0])
+      .then(writerTerminatedEvent).expect(st.phase == "Stopped" and st.nonAcked == [] and invariant)
   run idleSilenceAndFlushTest =
     initWith(1).then(sendSys).then(writerFailed).then(flushAndStop).expect(st.phase == "Stopped" and st.nonAcked == [0])
       .then(postStop).expect(st.postStopped and st.nonAcked == [] and invariant)

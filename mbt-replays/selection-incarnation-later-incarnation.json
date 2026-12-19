@@ -1,6 +1,6 @@
 {
   "spec": "crates/fraktor-actor/specs/selection_incarnation.qnt",
-  "source": "crates/fraktor-actor-kernel/src/kernel/actor/selection_incarnation_mbt_test.rs",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/incarnation_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-actor-kernel",
   "role": "negative",
@@ -9,5 +9,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::actor_selection::tests::selection_incarnation_mbt_test::rust_rejects_traces_that_deliver_to_a_later_incarnation"
+  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_value::tests::incarnation_mbt_test::rust_rejects_traces_that_deliver_to_a_later_incarnation"
 }

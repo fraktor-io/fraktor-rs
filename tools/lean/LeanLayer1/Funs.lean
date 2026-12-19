@@ -21,8 +21,22 @@ set_option maxRecDepth 2048
 
 namespace lean_layer1_domain
 
+/-- [lean_layer1_domain::decide]:
+    Source: 'lean-layer1-domain/src/lib.rs', lines 27:0-38:1
+    Visibility: public -/
+def decide (probe : Probe) : Result Decision := do
+  if probe.present
+  then
+    if probe.key_matches
+    then
+      if probe.digest_matches
+      then ok Decision.Use
+      else ok Decision.DigestMismatch
+    else ok Decision.KeyMismatch
+  else ok Decision.Missing
+
 /-- [lean_layer1_domain::lean_threads]:
-    Source: 'lean-layer1-domain/src/lib.rs', lines 17:0-32:1
+    Source: 'lean-layer1-domain/src/lib.rs', lines 63:0-78:1
     Visibility: public -/
 def lean_threads (quota : Quota) : Result (Option Std.U64) := do
   match quota with

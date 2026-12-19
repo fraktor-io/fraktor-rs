@@ -13,6 +13,8 @@
 // module covers the inputs that are queued, not yet run, when the handler fails or the stage stops,
 // and a payload whose Drop invokes the callback again (the Rust-specific in-flight, unrun Drop and
 // re-entry cases).
+//
+// This replay starts after initialization. AsyncCallbackPhase is Running (0) or Stopped (1).
 module async_callback_lifecycle {
   pure val MAX_QUEUED = 2
   pure val MAX_INVOKED = 4

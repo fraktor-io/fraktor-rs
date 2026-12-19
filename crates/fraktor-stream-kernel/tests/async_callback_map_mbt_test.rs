@@ -703,3 +703,11 @@ fn a_stopped_stage_releases_its_callback_and_the_waker_does_not_keep_it_alive() 
   drop(waker);
   assert!(weak_slots.upgrade().is_none(), "no reference cycle keeps the stage's function alive");
 }
+
+#[test]
+fn async_callback_map_rejects_callback_revival() {
+  let diff =
+    first_divergence(include_str!("async_callback_map_revive_callback_traces.json"), "asyncCallbackOrderAndStopTest");
+  assert_eq!((diff.step, diff.action, diff.actual.cb_phase), (5, Action::CbInvokeAfterStopFeedback, 2));
+  assert_eq!(diff.expected, State { cb_phase: 1, ..diff.actual });
+}

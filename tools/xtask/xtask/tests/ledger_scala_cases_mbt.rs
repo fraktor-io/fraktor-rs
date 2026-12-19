@@ -6,6 +6,7 @@ use std::{
   sync::OnceLock,
 };
 
+use ledger_scala_cases_domain::{declaration_lines, LineDeclarations, StepsPerCharacter};
 use serde_json::Value;
 
 // The CI workflow replay package and xtask both run this test.
@@ -118,17 +119,38 @@ fn expected(state: &Value) -> String {
   }
 }
 
+/// The domain's reading of the unmutated line of one trace state, in the CLI's form: the
+/// unreadable reason (or `null`) and the declarations of the first line.
+fn decide(state: &Value) -> (String, String) {
+  let bound: usize = state["current"]["bound"]["#bigint"].as_str().unwrap().parse().unwrap();
+  match declaration_lines(&render(state, Mutant::None), StepsPerCharacter::new(bound).unwrap()) {
+    | Err(reason) => (Value::from(reason).to_string(), "null".to_string()),
+    | Ok(lines) => ("null".to_string(), match lines[0] {
+      | LineDeclarations::Counted(count) => count.to_string(),
+      | LineDeclarations::Exceeded => "\"exceeded\"".to_string(),
+    }),
+  }
+}
+
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/ledger_scala_cases_declarations.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
   assert_eq!(states.len(), 22);
   for (step, state) in states.iter().enumerate() {
+    let action = if step == 0 { "init" } else { "step" };
+    let (domain_reason, domain_declarations) = decide(state);
+    let expected_reason = expected_unreadable(state);
+    if domain_reason != expected_reason {
+      return Err(Divergence { step, action, field: "domain", expected: expected_reason, actual: domain_reason });
+    }
+    if domain_reason == "null" && domain_declarations != expected(state) {
+      return Err(Divergence { step, action, field: "domain", expected: expected(state), actual: domain_declarations });
+    }
     let file = env::temp_dir().join(format!("ledger-scala-cases-{}-{}-{step}.scala", id(), mutant as u8));
     fs::write(&file, render(state, mutant)).unwrap();
     let output = run_cli(&file, state["current"]["bound"]["#bigint"].as_str().unwrap());
     fs::remove_file(&file).unwrap();
-    let action = if step == 0 { "init" } else { "step" };
-    let (expected_reason, actual_reason) = (expected_unreadable(state), output["unreadable"].to_string());
+    let actual_reason = output["unreadable"].to_string();
     if actual_reason != expected_reason {
       return Err(Divergence { step, action, field: "unreadable", expected: expected_reason, actual: actual_reason });
     }
