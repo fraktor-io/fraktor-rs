@@ -10148,7 +10148,7 @@ nodes:
   status: red
   triage:
     kind: pending
-    reason: "The point-to-point case is ported. Ask, relative producer and consumer speeds, and replacement remain open under #433."
+    reason: "The point-to-point case and replacement of destination are ported. Ask, relative producer and consumer speeds, and replacement of producer remain open under #433."
   needs:
     testkit: ['actor-test-kit', 'expect-terminated', 'receive-message', 'log-capturing']
     premise_flags: []
@@ -10157,8 +10157,8 @@ nodes:
     coverage: approx
   cases:
     total: 7
-    ported: 1
-    passing: 0
+    ported: 2
+    passing: 2
     excluded: []
   rust:
     crate: fraktor-testkit-typed

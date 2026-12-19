@@ -10,7 +10,8 @@
   "step": "Typed delivery MBT",
   "role": "positive",
   "negative_controls": [
-    "typed-delivery-skip"
+    "typed-delivery-skip",
+    "typed-delivery-restart"
   ],
   "test": "delivery_matches_quint",
   "target_files": [

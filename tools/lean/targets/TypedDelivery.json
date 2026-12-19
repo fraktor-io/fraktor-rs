@@ -11,7 +11,7 @@
   "axioms_file": "TypedDelivery/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-typed-domain",
-    "start_from": "crate::delivery::DeliveryWindow::open,crate::delivery::DeliveryWindow::next,crate::delivery::DeliveryWindow::confirm",
+    "start_from": "crate::delivery::DeliveryWindow::open,crate::delivery::DeliveryWindow::open_at,crate::delivery::DeliveryWindow::next,crate::delivery::DeliveryWindow::confirm,crate::delivery::DeliveryWindow::apply_request",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "TypedDelivery.llbc",

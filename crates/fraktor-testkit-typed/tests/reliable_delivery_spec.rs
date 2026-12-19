@@ -14,11 +14,20 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Pekko v2.0.0 ReliableDeliverySpec, illustrate point-to-point usage.
+//! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage and destination replacement.
 
-use std::{cell::RefCell, fs, io, rc::Rc};
+use std::{
+  cell::RefCell,
+  fs, io,
+  rc::Rc,
+  sync::{Arc, Mutex},
+};
 
-use fraktor_actor_typed::delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext};
+use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  behavior::{Behavior, Behaviors},
+  delivery::{Confirmed, ConsumerController, Delivery, ProducerController, RequestNext},
+};
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
 use quint_connect::{
   runner::{run_test, Config, RunConfig},
@@ -64,6 +73,61 @@ fn illustrate_point_to_point_usage() {
   kit.stop(&producer);
   kit.stop(&consumer);
   kit.shutdown_test_kit();
+}
+
+// ReliableDeliverySpec.scala L137-165: "allow replacement of destination"
+#[test]
+fn allows_replacement_of_destination() {
+  let mut kit = ActorTestKit::new("ReliableDeliveryReplacement");
+  let requests = kit.create_test_probe::<RequestNext<u64>>();
+  let producer = kit.spawn(ProducerController::create("p-1"));
+  producer.tell(ProducerController::start(requests.actor_ref().clone()));
+
+  let first_end = kit.create_test_probe::<Vec<u64>>();
+  let first_controller = kit.spawn(ConsumerController::with_window(20));
+  let first_destination = kit.spawn(collecting_destination(first_end.actor_ref().clone(), 42));
+  first_controller.tell(ConsumerController::start(first_destination));
+  first_controller.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+
+  for n in 1..=42 {
+    let request = requests.receive_message();
+    assert_eq!((request.producer_id.as_str(), request.current_seq_nr), ("p-1", n));
+    request.send_next_to.tell(n);
+  }
+  assert_eq!(first_end.receive_message(), (1..=42).collect::<Vec<_>>());
+  first_end.expect_terminated(&first_controller);
+
+  let second_end = kit.create_test_probe::<Vec<u64>>();
+  let second_controller = kit.spawn(ConsumerController::with_window(20));
+  let second_destination = kit.spawn(collecting_destination(second_end.actor_ref().clone(), 42));
+  second_controller.tell(ConsumerController::start(second_destination));
+  second_controller.tell(ConsumerController::register_to_producer_controller(producer.clone()));
+
+  assert_eq!(second_end.receive_message(), vec![41, 42]);
+  second_end.expect_terminated(&second_controller);
+
+  kit.stop(&producer);
+  kit.shutdown_test_kit();
+}
+
+fn collecting_destination(end: ActorRef<Vec<u64>>, end_seq: u64) -> Behavior<Delivery<u64>> {
+  let seen = Arc::new(Mutex::new(Vec::new()));
+  Behaviors::receive_message(move |delivery: Delivery<u64>| {
+    assert_eq!(delivery.message, delivery.seq_nr);
+    delivery.confirm_to.tell(Confirmed);
+    let mut seq_nrs = seen.lock().expect("destination sequence log");
+    seq_nrs.push(delivery.seq_nr);
+    let done = delivery.seq_nr == end_seq;
+    if done {
+      end.tell(seq_nrs.clone());
+    }
+    drop(seq_nrs);
+    if done {
+      Behaviors::stopped()
+    } else {
+      Behaviors::same()
+    }
+  })
 }
 
 const SPEC: &str = "../fraktor-actor-typed/specs/typed_delivery.qnt";
@@ -119,6 +183,8 @@ impl PartialEq for Snapshot {
 
 struct Session {
   kit: ActorTestKit,
+  producer: ActorRef<ProducerController<u64>>,
+  consumer: ActorRef<ConsumerController<u64>>,
   requests: TestProbe<RequestNext<u64>>,
   deliveries: TestProbe<Delivery<u64>>,
   request: Option<RequestNext<u64>>,
@@ -126,6 +192,9 @@ struct Session {
   sent: u64,
   confirmed: u64,
   acknowledged: u64,
+  advertised: u64,
+  first: u64,
+  limit: u64,
 }
 
 impl Session {
@@ -139,7 +208,21 @@ impl Session {
     consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
     producer.tell(ProducerController::start(requests.actor_ref().clone()));
     let request = Some(requests.receive_message());
-    Self { kit, requests, deliveries, request, delivery: None, sent: 0, confirmed: 0, acknowledged: 0 }
+    Self {
+      kit,
+      producer,
+      consumer,
+      requests,
+      deliveries,
+      request,
+      delivery: None,
+      sent: 0,
+      confirmed: 0,
+      acknowledged: 0,
+      advertised: 0,
+      first: 1,
+      limit: 1,
+    }
   }
 
   fn observe_request(&mut self) {
@@ -151,28 +234,59 @@ impl Session {
   fn send(&mut self) {
     let request = self.request.take().expect("send requires demand");
     self.sent += 1;
+    if self.sent == 1 {
+      self.limit = 4;
+    }
     request.send_next_to.tell(self.sent);
     if self.delivery.is_none() {
       self.delivery = Some(self.deliveries.receive_message());
     } else {
       self.deliveries.expect_no_message();
     }
-    if self.sent == self.acknowledged + 4 {
-      self.requests.expect_no_message();
-    } else {
+    if self.sent < self.limit {
       self.observe_request();
+    } else {
+      self.requests.expect_no_message();
     }
   }
 
   fn confirm(&mut self) {
     self.delivery.take().expect("confirm requires delivery").confirm_to.tell(Confirmed);
     self.confirmed += 1;
+    let n = self.confirmed;
+    let first_confirm = n == self.first;
+    let extend = self.limit - n == 2;
+    if first_confirm || extend {
+      self.advertised = n;
+    }
+    if extend {
+      self.limit += 2;
+    }
     self.delivery = Some(self.deliveries.receive_message());
-    if self.confirmed.is_multiple_of(2) {
+    if extend {
       self.observe_request();
     } else {
       self.requests.expect_no_message();
     }
+  }
+
+  fn restart(&mut self) {
+    let old_consumer = self.consumer.clone();
+    self.kit.stop(&old_consumer);
+    self.requests.expect_terminated(&old_consumer);
+    self.confirmed = self.advertised;
+    self.first = self.advertised + 1;
+    self.limit = self.advertised + 4;
+    self.request = None;
+    self.delivery = None;
+    let deliveries = self.kit.create_test_probe::<Delivery<u64>>();
+    let consumer = self.kit.spawn(ConsumerController::with_window(4));
+    consumer.tell(ConsumerController::register_to_producer_controller(self.producer.clone()));
+    consumer.tell(ConsumerController::start(deliveries.actor_ref().clone()));
+    self.consumer = consumer;
+    self.deliveries = deliveries;
+    self.requests.expect_no_message();
+    self.delivery = Some(self.deliveries.receive_message());
   }
 }
 
@@ -198,6 +312,7 @@ impl Driver for Replay {
       | "init" => self.session = Some(Session::register()),
       | "send" => self.session.as_mut().expect("init before send").send(),
       | "confirm" => self.session.as_mut().expect("init before confirm").confirm(),
+      | "restart" => self.session.as_mut().expect("init before restart").restart(),
       | action => return Err(io::Error::other(format!("unknown delivery action {action}")).into()),
     }
     Ok(())
@@ -233,19 +348,19 @@ fn run_mbt(test_name: &str, spec: &str, seed: &str, steps: usize, driver: Replay
   run_test(driver, Config { test_name: test_name.to_owned(), gen_config })
 }
 
-fn assert_rejects_mutants(spec: &str, from: &str, to: &str, steps: usize, driver: Replay) -> Result {
+fn assert_rejects_mutants(spec: &str, from: &str, to: &str, seed: &str, steps: usize, driver: Replay) -> Result {
   let source = fs::read_to_string(spec).expect("read delivery model");
   assert_eq!(source.matches(from).count(), 1, "the mutation names one place in {spec}");
   let dir = tempfile::tempdir().expect("isolate the delivery mutant");
   let path = dir.path().join("typed_delivery.qnt");
   fs::write(&path, source.replace(from, to)).expect("write delivery mutant");
-  run_mbt("typed_delivery_mutant", path.to_str().expect("UTF-8 model path"), "0x433", steps, driver)
+  run_mbt("typed_delivery_mutant", path.to_str().expect("UTF-8 mutant path"), seed, steps, driver)
 }
 
 #[test]
 #[ignore = "requires quint CLI on PATH, run by the quint job"]
 fn delivery_matches_quint() {
-  run_mbt("typed_delivery", SPEC, "0x433", 10, Replay::default()).expect("delivery follows the window trace");
+  run_mbt("typed_delivery", SPEC, "0x434", 14, Replay::default()).expect("delivery follows the window trace");
 }
 
 #[test]
@@ -253,12 +368,29 @@ fn delivery_matches_quint() {
 fn rejects_skipped_delivery() {
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
-  let error = assert_rejects_mutants(SPEC, "delivered' = delivered + 1", "delivered' = delivered + 2", 6, driver)
-    .expect_err("confirm must skip delivery 2");
+  let error =
+    assert_rejects_mutants(SPEC, "delivered' = delivered + 1", "delivered' = delivered + 2", "0x433", 6, driver)
+      .expect_err("confirm must skip delivery 2");
   assert_eq!(error.to_string(), "State invariant failed", "confirm state divergence");
   assert_eq!(
     mismatch.take(),
     Some(Divergence { action: "confirm".into(), model: 3, actual: 2, same_demand: true }),
     "only the delivered sequence must differ at the first confirmation"
+  );
+}
+
+#[test]
+#[ignore = "requires quint CLI on PATH, run by the quint job"]
+fn rejects_missing_restart_delivery() {
+  let driver = Replay::default();
+  let mismatch = Rc::clone(&driver.mismatch);
+  let error =
+    assert_rejects_mutants(SPEC, "delivered' = advertised + 1", "delivered' = delivered", "0x434", 14, driver)
+      .expect_err("restart must redeliver the first unconfirmed message");
+  assert_eq!(error.to_string(), "State invariant failed", "restart state divergence");
+  assert_eq!(
+    mismatch.take(),
+    Some(Divergence { action: "restart".into(), model: 4, actual: 3, same_demand: true }),
+    "only the redelivered sequence must differ after restart"
   );
 }
