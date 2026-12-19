@@ -6,8 +6,8 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/condvar/signal_factory.rs",
-    "crates/fraktor-actor-adaptor-std/src/condvar/queue_condition_factory.rs"
+    "crates/fraktor-actor-adaptor-std/src/condvar/condvar_signal_factory.rs",
+    "crates/fraktor-actor-adaptor-std/src/condvar/condvar_queue_condition_factory.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_condvar_factories_mbt_test",

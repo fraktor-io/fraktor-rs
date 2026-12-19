@@ -447,8 +447,12 @@ fn handoff_stub_is_self_contained() {
 }
 
 #[cfg(unix)]
-fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
-  let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap();
+fn heavy_dispatch_workflow() -> Value {
+  pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap()
+}
+
+#[cfg(unix)]
+fn retry_delivery(states: &[Value], workflow: &Value, mutant: &str) -> Result<(), &'static str> {
   let jobs = &workflow["jobs"];
   let phases = states.iter().map(|s| &s["delivery"]).take(7).collect::<Vec<_>>();
   let dir = tempfile::tempdir().unwrap();
@@ -456,7 +460,7 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
   for kind in ["quint", "ci"] {
     let notify = &jobs[format!("notify-{kind}")];
     let steps = notify["steps"].as_array().ok_or("missing notification")?;
-    if notify["needs"] != "dispatch" || steps.len() != 1 || mutant == "drop" {
+    if notify["needs"] != "dispatch" || steps.len() != 1 {
       return Err("missing notification");
     }
     let step = &steps[0];
@@ -484,11 +488,12 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
           if out.status.success() != retry {
             return Err("retry status");
           }
-          if retry && out.stdout != format!("workflow run quint-net.yml --ref main -f run_url={URL}\n").as_bytes() {
+          let expected = format!("workflow run quint-net.yml --ref main -f run_url={URL}\n");
+          if retry && out.stdout != expected.as_bytes() {
+            if String::from_utf8_lossy(&out.stdout).lines().count() > 1 {
+              return Err("launch count");
+            }
             return Err("original URL");
-          }
-          if retry && mutant == "relaunch" {
-            launches += 1;
           }
         },
         | "watchFailed" | "humanRetry" | "poll" | "reported" => {},
@@ -592,7 +597,11 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
 fn merge_group_gate_replays() {
   #[cfg(unix)]
   assert_eq!(
-    retry_delivery(&serde_json::from_str::<Vec<Value>>(include_str!("merge_group_gate.json")).unwrap(), ""),
+    retry_delivery(
+      &serde_json::from_str::<Vec<Value>>(include_str!("merge_group_gate.json")).unwrap(),
+      &heavy_dispatch_workflow(),
+      "",
+    ),
     Ok(())
   );
   assert_eq!(replay(None), Ok(()));
@@ -602,16 +611,35 @@ fn merge_group_gate_replays() {
 #[test]
 fn rejects_merge_group_gate_mutants() {
   #[cfg(unix)]
-  for (mutant, reason) in [
-    ("drop", "missing notification"),
-    ("replace", "original URL"),
-    ("relaunch", "launch count"),
-    ("latest", "attempt one report"),
-    ("retry_actor", "skipped watch retry"),
-    ("open_dispatch", "human dispatch"),
-  ] {
+  {
     let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
-    assert_eq!(retry_delivery(&states, mutant), Err(reason), "wrong divergence for {mutant}");
+    let workflow = heavy_dispatch_workflow();
+    let mut dropped = workflow.clone();
+    dropped["jobs"].as_object_mut().unwrap().remove("notify-quint");
+    assert_eq!(
+      retry_delivery(&states, &dropped, ""),
+      Err("missing notification"),
+      "dropping notify-quint must fail on the missing notification job"
+    );
+    let mut relaunched = workflow.clone();
+    let run = format!(
+      "{}\ngh workflow run ci.yml --ref main -f hourly=true",
+      relaunched["jobs"]["notify-quint"]["steps"][0]["run"].as_str().unwrap()
+    );
+    relaunched["jobs"]["notify-quint"]["steps"][0]["run"] = json!(run);
+    assert_eq!(
+      retry_delivery(&states, &relaunched, ""),
+      Err("launch count"),
+      "relaunching from the notify step must fail on the extra launch"
+    );
+    for (mutant, reason) in [
+      ("replace", "original URL"),
+      ("latest", "attempt one report"),
+      ("retry_actor", "skipped watch retry"),
+      ("open_dispatch", "human dispatch"),
+    ] {
+      assert_eq!(retry_delivery(&states, &workflow, mutant), Err(reason), "wrong divergence for {mutant}");
+    }
   }
   for (index, mutant) in [
     (0, "force_pr_event"),
@@ -750,4 +778,55 @@ fn real_workflow_gate_scripts_match_domain() {
     ("VERIFY_RESULT", "failure"),
     ("FULL_RESULT", "skipped"),
   ],));
+}
+
+/// A merge group has no Draft, so a stray `DRAFT=true` must not let the real
+/// gate skip the core checks that `fraktor_ci_gate` requires (#1803).
+#[test]
+fn merge_group_gate_script_ignores_draft() {
+  let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
+  let empty = tempfile::tempdir().unwrap();
+  assert_eq!(
+    run_cli(&[
+      "merge-group-gate",
+      "fraktor-gate",
+      "merge_group",
+      "false",
+      "true",
+      "success",
+      "skipped",
+      "success",
+      "skipped",
+      "false",
+      "false",
+      "false",
+    ]),
+    "fail",
+    "fraktor_ci_gate must fail a merge group whose check was skipped, Draft or not"
+  );
+  for attempt in ["1", "2"] {
+    let out = Command::new("/bin/bash")
+      .args(["-e", "-c", &fraktor])
+      .env("PATH", empty.path())
+      .env("GITHUB_STEP_SUMMARY", "")
+      .env("EVENT", "merge_group")
+      .env("DRAFT", "true")
+      .env("ATTEMPT", attempt)
+      .env("DOCS_ONLY", "false")
+      .env("CI_RESULT", "success")
+      .env("CHECK_RESULT", "skipped")
+      .env("FAST_GATES_RESULT", "success")
+      .env("DOCS_CHECK_RESULT", "skipped")
+      .env("FULL_CHECK", "false")
+      .env("QUINT_SPECS", "")
+      .env("QUINT_RAN", "")
+      .output()
+      .unwrap();
+    assert_eq!(
+      (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next()),
+      (Some(1), Some("Required CI returned workflow=success, check=skipped, fast-gates=success")),
+      "attempt {attempt}: the real gate took the Draft branch in a merge group; stdout={}",
+      String::from_utf8_lossy(&out.stdout)
+    );
+  }
 }
