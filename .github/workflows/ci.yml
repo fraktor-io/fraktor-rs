@@ -1111,9 +1111,13 @@ jobs:
       # The built module runs on a real Wasm engine in Node and in headless Chrome for Testing
       # 159.0.8154.112, which `xtask wasm run` downloads and installs only when the zip's SHA-256 is
       # the one pinned in chrome-pin-domain. The two reports must agree (#1718).
+      - name: place a zip that is not the pinned build (red control)
+        run: |
+          mkdir -p "$RUNNER_TEMP/bad-chrome"
+          printf "not the pinned build" > "$RUNNER_TEMP/bad-chrome/chrome-linux64.zip"
       - name: wasm browser artifact in Node and headless Chrome (#1718)
         env:
-          CHROME_FOR_TESTING: ${{ runner.temp }}/chrome-for-testing
+          CHROME_FOR_TESTING: ${{ runner.temp }}/bad-chrome
           # Chrome's profile goes under the job's own temporary directory.
           TMPDIR: ${{ runner.temp }}
         run: cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm run "$WASM_PROTOTYPE" "$WASM_MODULE" "$RUNNER_TEMP/wasm-artifact"
