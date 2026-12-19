@@ -4163,8 +4163,8 @@ pub fn fraktor_remote_kernel::kernel::compression::OutboundCompression::finish_i
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_advertisement(&mut self, from_uid: u64, table: CompressionTable<T>, local_uid: u64) -> bool	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incarnation(&mut self, peer_uid: u64)	remote-compression-runtime
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits) -> Self	remote-connection-transfer
-pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, mut deliver: impl FnMut(&InboundEnvelope), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, manifests: &mut InboundCompression<String>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
@@ -4406,7 +4406,7 @@ pub fn fraktor_remote_port::RemoteFlightRecorderPort::handshake(&self, remote_ad
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::quarantine(&self, remote_address: &str, remote_uid: u64)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_error(&self, remote_address: &str, reason: &str)	remote-adaptor-std-tcp
 pub fn fraktor_remote_port::RemoteFlightRecorderPort::transport_lifecycle(&self, event: &str, detail: &str)	remote-adaptor-std-tcp
-pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization-pending
+pub fn fraktor_remote_port::RemoteSerializerPort::deserialize(&self, serializer: u32, manifest: &str, bytes: &[u8]) -> Option<M>	remote-inbound-deserialization
 pub fn fraktor_remote_port::RemoteSerializerPort::identifier(&self, message: &M) -> u32	remote-connection-transfer
 pub fn fraktor_remote_port::RemoteSerializerPort::manifest<'a>(&'a self, message: &'a M) -> &'a str	remote-connection-transfer
 pub fn fraktor_remote_port::RemoteSerializerPort::serialize(&self, message: &M, write: &mut dyn FnMut(&[u8])) -> Result<(), Self::Error>	remote-connection-serialize
@@ -6845,8 +6845,10 @@ pub fraktor_remote_kernel::kernel::envelope::DecoderPhase::Stopped	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::Header(EnvelopeHeaderError)	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidControlPayload	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidLiteral	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::InvalidUserPayload	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::NothingToDecode	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::TruncatedSection	data-value
+pub fraktor_remote_kernel::kernel::envelope::EnvelopeError::UnknownManifest	remote-inbound-deserialization
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::actor_ref_table_version: u8	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::manifest: HeaderRef	data-value
 pub fraktor_remote_kernel::kernel::envelope::EnvelopeHeader::manifest_table_version: u8	data-value
@@ -8384,7 +8386,7 @@ pub struct fraktor_remote_kernel::kernel::compression::OutboundCompression<T>	re
 pub struct fraktor_remote_kernel::kernel::compression::PeerCompression<T>	remote-compression-runtime
 pub struct fraktor_remote_kernel::kernel::compression::UnknownCompressionId	data-value
 pub struct fraktor_remote_kernel::kernel::connection::ControlConnection<M, T, S>	data-value
-pub struct fraktor_remote_kernel::kernel::connection::InboundConnection	remote-connection-transfer
+pub struct fraktor_remote_kernel::kernel::connection::InboundConnection<S>	remote-connection-transfer
 pub struct fraktor_remote_kernel::kernel::connection::OutboundConnection<M, T, S>	remote-connection-transfer
 pub struct fraktor_remote_kernel::kernel::connection::OwnControlLane	remote-connection-transfer
 pub struct fraktor_remote_kernel::kernel::control::ControlCodec	data-value
