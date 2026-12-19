@@ -371,17 +371,17 @@ def routing.route
     | routing.Event.Dispatch => ok routing.Runner.LeanPool
 
 /-- [workflows_domain::syn_scan::syn_scan_fault]:
-    Source: 'workflows-domain/src/syn_scan.rs', lines 19:0-28:1
+    Source: 'workflows-domain/src/syn_scan.rs', lines 22:0-39:1
     Visibility: public -/
 def syn_scan.syn_scan_fault
   (one : Bool) (all_rules : Bool) (options : Bool) (paths : Bool)
-  (status : Bool) :
+  (status : Bool) (reviewed : Bool) :
   Result (Option syn_scan.SynScanFault)
   := do
   massert ((¬ one) || ((¬ all_rules) || ((¬ options) || ((¬ paths) || ((¬
-    status) || one)))))
+    status) || ((¬ reviewed) || one))))))
   massert ((¬ one) || ((¬ all_rules) || ((¬ options) || ((¬ paths) || ((¬
-    status) || all_rules)))))
+    status) || ((¬ reviewed) || all_rules))))))
   if one
   then
     if all_rules
@@ -391,9 +391,13 @@ def syn_scan.syn_scan_fault
         if paths
         then
           if status
-          then massert options
-               massert paths
-               ok none
+          then
+            if reviewed
+            then massert options
+                 massert paths
+                 massert status
+                 ok none
+            else ok (some syn_scan.SynScanFault.Digest)
           else ok (some syn_scan.SynScanFault.Status)
         else ok (some syn_scan.SynScanFault.Paths)
       else ok (some syn_scan.SynScanFault.Options)

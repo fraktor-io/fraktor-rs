@@ -225,7 +225,7 @@ inductive routing.Runner where
 | LeanPool : routing.Runner
 
 /-- [workflows_domain::syn_scan::SynScanFault]
-    Source: 'workflows-domain/src/syn_scan.rs', lines 5:0-16:1
+    Source: 'workflows-domain/src/syn_scan.rs', lines 5:0-18:1
     Visibility: public -/
 @[discriminant isize]
 inductive syn_scan.SynScanFault where
@@ -234,5 +234,6 @@ inductive syn_scan.SynScanFault where
 | Options : syn_scan.SynScanFault
 | Paths : syn_scan.SynScanFault
 | Status : syn_scan.SynScanFault
+| Digest : syn_scan.SynScanFault
 
 end workflows_domain

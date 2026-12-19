@@ -10,7 +10,8 @@ module workflows_policy {
     makePlain: true, makeCore: true, makeRoot: true, makeCargo: true,
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
     makeFailure: true, makeCwd: true,
-    synOne: true, synRules: true, synOptions: true, synPaths: true, synStatus: true }
+    synOne: true, synRules: true, synOptions: true, synPaths: true, synStatus: true,
+    synReviewed: true }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -52,7 +53,13 @@ module workflows_policy {
     clean.with("scenario","syn-rules").with("synRules",false),
     clean.with("scenario","syn-layout").with("synOptions",false),
     clean.with("scenario","syn-examples").with("synPaths",false),
-    clean.with("scenario","syn-swallowed").with("synStatus",false)
+    clean.with("scenario","syn-swallowed").with("synStatus",false),
+    // Shapes that narrow only the real scan, and one the runs cannot see (#1873).
+    clean.with("scenario","syn-exit-one").with("synStatus",false),
+    clean.with("scenario","syn-ci").with("synRules",false),
+    clean.with("scenario","syn-listed").with("synPaths",false),
+    clean.with("scenario","syn-trailing").with("synStatus",false),
+    clean.with("scenario","syn-env").with("synReviewed",false)
   ]
   var index: int
   var scenario: str
@@ -66,7 +73,7 @@ module workflows_policy {
     not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha,
     v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
     v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd,
-    v.synOne, v.synRules, v.synOptions, v.synPaths, v.synStatus
+    v.synOne, v.synRules, v.synOptions, v.synPaths, v.synStatus, v.synReviewed
   }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])
