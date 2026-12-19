@@ -227,8 +227,11 @@ jobs:
           cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
           cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
           python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
+      - uses: ./.github/actions/cargo-make
       - name: Download nextest archive
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --download
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+        run: makers ci-check-workflows-download
       - name: install-nextest
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
       - name: check-inventory

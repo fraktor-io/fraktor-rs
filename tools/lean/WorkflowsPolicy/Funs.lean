@@ -46,7 +46,7 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
     else ok false
 
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 37:0-46:1
+    Source: 'workflows-domain/src/lib.rs', lines 38:0-47:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -107,7 +107,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 73:0-78:1
+    Source: 'workflows-domain/src/lib.rs', lines 74:0-79:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -119,7 +119,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 81:0-83:1
+    Source: 'workflows-domain/src/lib.rs', lines 82:0-84:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -136,7 +136,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 108:0-120:1
+    Source: 'workflows-domain/src/lib.rs', lines 109:0-121:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -154,7 +154,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 142:0-152:1
+    Source: 'workflows-domain/src/lib.rs', lines 143:0-153:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -167,6 +167,36 @@ def main_cadence_fault
       then ok none
       else ok (some MainCadenceFault.SmokeGrown)
     else ok (some MainCadenceFault.NoHourlySchedule)
+
+/-- [workflows_domain::makers::makefile_fault]:
+    Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
+    Visibility: public -/
+def makers.makefile_fault
+  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
+  (args : Bool) :
+  Result (Option makers.MakefileFault)
+  := do
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || fields)))))
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || skip_core)))))
+  if fields
+  then
+    if skip_core
+    then
+      if root_only
+      then
+        if cargo
+        then
+          if args
+          then massert root_only
+               massert cargo
+               ok none
+          else ok (some makers.MakefileFault.Arguments)
+        else ok (some makers.MakefileFault.Command)
+      else ok (some makers.MakefileFault.Workspace)
+    else ok (some makers.MakefileFault.CoreTasks)
+  else ok (some makers.MakefileFault.Fields)
 
 /-- [workflows_domain::mbt_gate::is_call]:
     Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/

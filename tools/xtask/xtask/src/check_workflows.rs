@@ -31,9 +31,11 @@ use workflows_domain::{
 type Check = Result<(), Box<dyn Error>>;
 
 mod claude_review;
+mod makers;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
-fn xtask_changed() -> Option<bool> {
+fn workflow_inputs_changed() -> Option<bool> {
+  let inputs = ["tools/xtask", "Makefile.toml"];
   let base = ["refs/remotes/origin/main", "refs/heads/main"].iter().find_map(|reference| {
     let result = Command::new("git").args(["merge-base", "HEAD", reference]).output().ok()?;
     if !result.status.success() {
@@ -45,7 +47,8 @@ fn xtask_changed() -> Option<bool> {
     let result = Command::new("git")
       .args(["diff", "--quiet", "--no-renames"])
       .args(options)
-      .args([base.trim(), "--", "tools/xtask"])
+      .args([base.trim(), "--"])
+      .args(inputs)
       .output()
       .ok()?;
     match result.status.code() {
@@ -54,10 +57,8 @@ fn xtask_changed() -> Option<bool> {
       | _ => return None,
     }
   }
-  let result = Command::new("git")
-    .args(["ls-files", "-z", "--others", "--exclude-standard", "--", "tools/xtask"])
-    .output()
-    .ok()?;
+  let result =
+    Command::new("git").args(["ls-files", "-z", "--others", "--exclude-standard", "--"]).args(inputs).output().ok()?;
   result.status.success().then_some(!result.stdout.is_empty())
 }
 
@@ -65,7 +66,7 @@ fn validate_if_needed(gates: &str) -> Check {
   let selected = |name| gates.split_whitespace().any(|gate| gate == name);
   let python = selected("python");
   let docs = selected("docs");
-  let changed = if python || docs { Some(false) } else { xtask_changed() };
+  let changed = if python || docs { Some(false) } else { workflow_inputs_changed() };
   if should_run_workflows(python, docs, changed.unwrap_or(false), changed.is_some()) {
     validate(None)?;
   }
@@ -289,6 +290,9 @@ fn validate(needs: Option<Value>) -> Check {
   let kind =
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
+  if matches!(kind, Layout::B2) {
+    makers::validate(&ci)?;
+  }
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
   let selector = &ci["jobs"]["pr-ci-jobs"];

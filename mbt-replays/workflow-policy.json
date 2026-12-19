@@ -6,7 +6,9 @@
   "target_files": [
     "tools/xtask/workflows-domain/src/lib.rs",
     "tools/xtask/workflows-domain/src/contract.rs",
-    "tools/xtask/xtask/src/check_workflows.rs"
+    "tools/xtask/workflows-domain/src/makers.rs",
+    "tools/xtask/xtask/src/check_workflows.rs",
+    "tools/xtask/xtask/src/check_workflows/makers.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -14,7 +16,8 @@
     "workflow-policy-negative",
     "workflow-policy-draft-negative",
     "workflow-policy-cargo-negative",
-    "workflow-policy-ignored-negative"
+    "workflow-policy-ignored-negative",
+    "workflow-policy-makers-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",
