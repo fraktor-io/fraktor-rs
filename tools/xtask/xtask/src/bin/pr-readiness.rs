@@ -746,7 +746,25 @@ fn merge_group_target(event: &Value) -> Result<(String, u64)> {
   Ok((head.to_owned(), number))
 }
 
+const MERGE_GROUP_READS: u32 = 4;
+const MERGE_GROUP_READ_INTERVAL: Duration = Duration::from_secs(5);
+
+// No later run writes the group head, so a pending verdict would hold the queue until it times
+// out. Read again while GitHub recalculates mergeability, then fail instead of waiting.
 fn merge_group_status(repo: &Session, number: u64) -> Result<Status> {
+  for read in 1..=MERGE_GROUP_READS {
+    let status = merge_group_read(repo, number)?;
+    if status.0 != "pending" {
+      return Ok(status);
+    }
+    if read < MERGE_GROUP_READS {
+      thread::sleep(MERGE_GROUP_READ_INTERVAL);
+    }
+  }
+  Err("merge group PR readiness still pending".into())
+}
+
+fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
   let data = graph(repo, &[number], None)?;
   let key = format!("p{number}");
   let head = data[&key]["headRefOid"].as_str().filter(|s| valid_oid(s)).ok_or("invalid merge group PR head")?;
@@ -769,7 +787,7 @@ fn merge_group(repo: &Session) -> Result<()> {
         | Some(Err(err)) => err,
         | _ => "merge group PR evidence unavailable".into(),
       };
-      let failed = Status("error", "Readiness unavailable: PR evidence could not be read".into());
+      let failed = Status("error", "Readiness unavailable: PR evidence unreadable or still pending".into());
       if publish(repo, &head, &failed, false).is_err() {
         eprintln!("could not publish unavailable PR readiness for {head}");
       }

@@ -186,6 +186,31 @@ fn merge_group_rejects_other_events_and_refs_and_reports_unavailable_evidence() 
 }
 
 #[test]
+fn merge_group_never_leaves_pending_on_the_group_head() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+  let mut recalculating = graph(1);
+  pr(&mut recalculating, 1)["mergeable"] = json!("UNKNOWN");
+
+  let r = Run::new(1);
+  r.set("graph0", recalculating.clone());
+  assert!(r.merge_group(event.clone()));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=success", sha(777))) && !log.contains("state=pending"),
+    "a recalculating PR is read again until its verdict settles: {log}"
+  );
+
+  let r = Run::new(1);
+  r.set("graph-default", recalculating);
+  assert!(!r.merge_group(event));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))) && !log.contains("state=pending"),
+    "no later run refreshes the group head, so a verdict still pending fails the merge group: {log}"
+  );
+}
+
+#[test]
 fn merge_group_contract_covers_required_check() {
   let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
   let workflow: Value = pr_signal_yaml::parse(writer.as_bytes()).unwrap();
