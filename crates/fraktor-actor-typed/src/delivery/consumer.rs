@@ -18,7 +18,7 @@
 
 use alloc::{collections::VecDeque, sync::Arc};
 
-use fraktor_actor_typed_domain::delivery::DeliveryWindow;
+use fraktor_actor_typed_domain::DeliveryWindow;
 
 use super::{Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController};
 use crate::{

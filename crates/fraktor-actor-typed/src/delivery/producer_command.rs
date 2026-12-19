@@ -16,7 +16,7 @@
 
 //! Producer controller protocol.
 
-use fraktor_actor_typed_domain::delivery::DeliveryWindow;
+use fraktor_actor_typed_domain::DeliveryWindow;
 
 use super::{ConsumerController, RequestNext};
 use crate::actor_ref::ActorRef;

@@ -18,7 +18,7 @@
 
 use alloc::string::String;
 
-use fraktor_actor_typed_domain::delivery::DeliveryWindow;
+use fraktor_actor_typed_domain::DeliveryWindow;
 
 use super::{ConsumerCommand, ConsumerController, ProducerCommand, ProducerController, RequestNext};
 use crate::{
