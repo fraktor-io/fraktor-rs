@@ -22,25 +22,31 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::cargo_mutants::MINIMUM_TEST_TIMEOUT_SECS]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 32:0-32:46
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 34:0-34:46
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS : Std.U64 := 20#u64
 
 /-- [workflows_domain::cargo_mutants::TEST_TIMEOUT_MULTIPLIER]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 34:0-34:43
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 36:0-36:43
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.TEST_TIMEOUT_MULTIPLIER : Std.U64 := 5#u64
 
 /-- [workflows_domain::cargo_mutants::BASELINE_SECS_LIMIT]
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 36:0-36:43
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 38:0-38:43
     Visibility: public -/
 @[global_simps, irreducible]
 def cargo_mutants.BASELINE_SECS_LIMIT : Std.U64 := 1800#u64
 
+/-- [workflows_domain::cargo_mutants::MAXIMUM_TEST_TIMEOUT_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 40:0-40:49
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS : Std.U64 := 9000#u64
+
 /-- [workflows_domain::cargo_mutants::filter_fault]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 41:0-53:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 45:0-57:1
     Visibility: public -/
 def cargo_mutants.filter_fault
   (mbt : Bool) (filter : cargo_mutants.Filter) :
@@ -55,8 +61,16 @@ def cargo_mutants.filter_fault
     ok (some cargo_mutants.BaselineFault.FilterIsOption)
   | cargo_mutants.Filter.Name => ok none
 
+/-- [workflows_domain::cargo_mutants::capped_secs]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 61:0-67:1
+    Visibility: public -/
+def cargo_mutants.capped_secs (elapsed_secs : Std.U64) : Result Std.U64 := do
+  if elapsed_secs > cargo_mutants.BASELINE_SECS_LIMIT
+  then ok cargo_mutants.BASELINE_SECS_LIMIT
+  else ok elapsed_secs
+
 /-- [workflows_domain::cargo_mutants::mutant_timeout]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 57:0-64:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 71:0-78:1
     Visibility: public -/
 def cargo_mutants.mutant_timeout
   (passed : Std.U64) (elapsed_secs : Std.U64) :
@@ -65,17 +79,60 @@ def cargo_mutants.mutant_timeout
   if passed = 0#u64
   then ok (core.result.Result.Err cargo_mutants.BaselineFault.NoTests)
   else
-    let secs ←
-      if elapsed_secs > cargo_mutants.BASELINE_SECS_LIMIT
-      then ok cargo_mutants.BASELINE_SECS_LIMIT
-      else ok elapsed_secs
-    let timeout ← secs * cargo_mutants.TEST_TIMEOUT_MULTIPLIER
+    let secs ← cargo_mutants.capped_secs elapsed_secs
+    let o ← lift (U64.checked_mul secs cargo_mutants.TEST_TIMEOUT_MULTIPLIER)
+    let timeout ←
+      lift (core.option.Option.unwrap_or o
+        cargo_mutants.MAXIMUM_TEST_TIMEOUT_SECS)
     if timeout < cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS
     then ok (core.result.Result.Ok cargo_mutants.MINIMUM_TEST_TIMEOUT_SECS)
     else ok (core.result.Result.Ok timeout)
 
+/-- [workflows_domain::cargo_mutants::SHARD_TEST_SECS]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 82:0-82:40
+    Visibility: public -/
+@[global_simps, irreducible]
+def cargo_mutants.SHARD_TEST_SECS : Std.U64 := 19800#u64
+
+/-- [workflows_domain::cargo_mutants::largest_shard]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 86:0-100:1
+    Visibility: public -/
+def cargo_mutants.largest_shard
+  (mutants : Std.U64) (shards : Std.U64) : Result Std.U64 := do
+  let o ← lift (U64.checked_div mutants shards)
+  match o with
+  | none => ok mutants
+  | some whole =>
+    let o1 ← lift (U64.checked_mul whole shards)
+    match o1 with
+    | none => ok whole
+    | some covered =>
+      if covered < mutants
+      then ok (core.num.U64.saturating_add whole 1#u64)
+      else ok whole
+
+/-- [workflows_domain::cargo_mutants::budget_fault]:
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 106:0-121:1
+    Visibility: public -/
+def cargo_mutants.budget_fault
+  (elapsed_secs : Std.U64) (mutants : Std.U64) (shards : Std.U64) :
+  Result (Option cargo_mutants.BaselineFault)
+  := do
+  if mutants = 0#u64
+  then ok (some cargo_mutants.BaselineFault.NoMutants)
+  else
+    let secs ← cargo_mutants.capped_secs elapsed_secs
+    let i ← cargo_mutants.largest_shard mutants shards
+    let o ← lift (U64.checked_mul i secs)
+    match o with
+    | none => ok (some cargo_mutants.BaselineFault.OverBudget)
+    | some needed =>
+      if needed <= cargo_mutants.SHARD_TEST_SECS
+      then ok none
+      else ok (some cargo_mutants.BaselineFault.OverBudget)
+
 /-- [workflows_domain::cargo_mutants::expected_exit]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 101:0-109:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 159:0-167:1
     Visibility: public -/
 def cargo_mutants.expected_exit
   (t : cargo_mutants.Tally) : Result Std.U32 := do
@@ -86,7 +143,7 @@ def cargo_mutants.expected_exit
        else ok 0#u32
 
 /-- [workflows_domain::cargo_mutants::adds_up]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 112:0-123:1 -/
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 170:0-181:1 -/
 def cargo_mutants.adds_up (t : cargo_mutants.Tally) : Result Bool := do
   let o ← lift (U64.checked_add t.caught t.missed)
   match o with
@@ -102,7 +159,7 @@ def cargo_mutants.adds_up (t : cargo_mutants.Tally) : Result Bool := do
       | some c => ok (c = t.total)
 
 /-- [workflows_domain::cargo_mutants::finished]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 127:0-129:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 185:0-187:1
     Visibility: public -/
 def cargo_mutants.finished (exit : Std.U32) : Result Bool := do
   if exit = 0#u32
@@ -112,7 +169,7 @@ def cargo_mutants.finished (exit : Std.U32) : Result Bool := do
        else ok (exit = 3#u32)
 
 /-- [workflows_domain::cargo_mutants::tally_verdict]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 131:0-141:1 -/
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 189:0-199:1 -/
 def cargo_mutants.tally_verdict
   (exit : Std.U32) (listed : Std.U64) (t : cargo_mutants.Tally) :
   Result cargo_mutants.ShardVerdict
@@ -130,7 +187,7 @@ def cargo_mutants.tally_verdict
         if i != exit
         then ok cargo_mutants.ShardVerdict.ExitMismatch
         else
-          if t.total = 0#u64
+          if t.unviable = t.total
           then ok cargo_mutants.ShardVerdict.Empty
           else
             ok (cargo_mutants.ShardVerdict.Tested (t.timeout > 0#u64) (
@@ -138,7 +195,7 @@ def cargo_mutants.tally_verdict
       else ok cargo_mutants.ShardVerdict.Unaccounted
 
 /-- [workflows_domain::cargo_mutants::shard_verdict]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 145:0-159:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 203:0-217:1
     Visibility: public -/
 def cargo_mutants.shard_verdict
   (r : cargo_mutants.ShardRecord) : Result cargo_mutants.ShardVerdict := do
@@ -157,7 +214,7 @@ def cargo_mutants.shard_verdict
   else ok cargo_mutants.ShardVerdict.Failed
 
 /-- [workflows_domain::cargo_mutants::belongs]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 163:0-165:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 221:0-223:1
     Visibility: public -/
 def cargo_mutants.belongs
   (expected : Std.U64) (index : Std.U64) (count : Std.U64) : Result Bool := do
@@ -166,7 +223,7 @@ def cargo_mutants.belongs
   else ok false
 
 /-- [workflows_domain::cargo_mutants::start]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 184:0-197:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 242:0-255:1
     Visibility: public -/
 def cargo_mutants.start
   (baseline : cargo_mutants.JobResult) (shards : cargo_mutants.JobResult) :
@@ -237,7 +294,7 @@ def cargo_mutants.start
       }
 
 /-- [workflows_domain::cargo_mutants::absorb]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 201:0-211:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 259:0-269:1
     Visibility: public -/
 def cargo_mutants.absorb
   (f : cargo_mutants.Findings) (v : cargo_mutants.ShardVerdict) :
@@ -258,7 +315,7 @@ def cargo_mutants.absorb
     else ok { f with no_mutants := false, timeout := b, missed }
 
 /-- [workflows_domain::cargo_mutants::coverage]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 216:0-218:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 274:0-276:1
     Visibility: public -/
 def cargo_mutants.coverage
   (f : cargo_mutants.Findings) (expected : Std.U64) (placed : Std.U64)
@@ -279,7 +336,7 @@ def cargo_mutants.coverage
       }
 
 /-- [workflows_domain::cargo_mutants::fault]:
-    Source: 'workflows-domain/src/cargo_mutants.rs', lines 238:0-262:1
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 296:0-320:1
     Visibility: public -/
 def cargo_mutants.fault
   (f : cargo_mutants.Findings) : Result (Option cargo_mutants.Fault) := do

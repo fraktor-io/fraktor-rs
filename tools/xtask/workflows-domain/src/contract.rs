@@ -157,7 +157,7 @@ pub const CI_ONLY: &[&str] =
   &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.
 pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
-pub const CARGO_MUTANTS_WORKFLOW: &str = "4b91a63a82f8d34f309d5a8fc59d9c5d2973d335e3ae1c7e4e9d4050b46074f5";
+pub const CARGO_MUTANTS_WORKFLOW: &str = "7b94852ffb8577dd69741ebe57c75357f7aa531de51d1bae47c62193b8427a00";
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),

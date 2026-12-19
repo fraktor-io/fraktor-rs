@@ -12,6 +12,7 @@ const XTASK: &[&str] =
 const TASKS: &[(&str, &[&str])] = &[
   ("ci-check-workflows-download", &["check-workflows", "--download"]),
   ("ci-cargo-mutants-baseline", &["cargo-mutants", "baseline"]),
+  ("ci-cargo-mutants-plan", &["cargo-mutants", "plan"]),
   ("ci-cargo-mutants-shard", &["cargo-mutants", "shard"]),
   ("ci-cargo-mutants-aggregate", &["cargo-mutants", "aggregate"]),
 ];

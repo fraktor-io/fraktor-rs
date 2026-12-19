@@ -15,7 +15,7 @@ use std::{
 
 use serde_json::Value;
 use workflows_domain::cargo_mutants::{
-  absorb, belongs, coverage, fault, filter_fault, finished, mutant_timeout, shard_verdict, start, BaselineFault, Fault,
+  absorb, belongs, budget_fault, coverage, fault, filter_fault, finished, mutant_timeout, shard_verdict, start, BaselineFault, Fault,
   Filter, JobResult, ShardRecord, ShardVerdict, Tally,
 };
 
@@ -169,6 +169,38 @@ fn run_streamed(command: &mut Command, console: Option<&Path>) -> Result<(ExitSt
   Ok((child.wait()?, String::from_utf8_lossy(&captured).into_owned()))
 }
 
+/// `cargo mutants` over the production sources of fraktor-actor-kernel, narrowed to `files`.
+fn mutants_command(files: &[String]) -> Command {
+  let mut command = Command::new("cargo");
+  command.args([
+    "mutants",
+    "--dir",
+    "tools/kernel-source-tests",
+    "--no-default-features",
+    "--features",
+    "test-support,blocking-api",
+  ]);
+  for file in files {
+    command.arg("--file").arg(file);
+  }
+  command
+}
+
+fn listed_mutants(files: &[String]) -> Result<u64, Box<dyn Error>> {
+  let listing = capture(mutants_command(files).args(["--list", "--json"]))?;
+  let listed: Value = serde_json::from_str(&listing)?;
+  Ok(listed.as_array().ok_or("cargo mutants --list --json is not an array")?.len() as u64)
+}
+
+fn write_outputs(pairs: &[(&str, u64)]) -> Check {
+  let text: String = pairs.iter().map(|(key, value)| format!("{key}={value}\n")).collect();
+  print!("{text}");
+  if let Some(path) = env::var_os("GITHUB_OUTPUT").filter(|path| !path.is_empty()) {
+    OpenOptions::new().create(true).append(true).open(path)?.write_all(text.as_bytes())?;
+  }
+  Ok(())
+}
+
 fn shard() -> Check {
   let (index, count) = shard_spec(&env_value("CARGO_MUTANTS_SHARD")?)?;
   let output = PathBuf::from(env_value("CARGO_MUTANTS_OUTPUT")?);
@@ -178,9 +210,8 @@ fn shard() -> Check {
   let test_filter = optional_env("CARGO_MUTANTS_TEST_FILTER")?;
   let timeout = mutant_timeout_env()?;
   write_environment(&output, index, count, mbt, &files, test_filter.as_deref())?;
-  let mut command = Command::new("cargo");
+  let mut command = mutants_command(&files);
   command.args([
-    "mutants",
     "--in-place",
     "--caught",
     "--unviable",
@@ -190,16 +221,8 @@ fn shard() -> Check {
     "480",
     "--cargo-arg=--locked",
     "--cargo-arg=--lib",
-    "--dir",
-    "tools/kernel-source-tests",
-    "--no-default-features",
-    "--features",
-    "test-support,blocking-api",
   ]);
   command.arg("--timeout").arg(timeout.to_string());
-  for file in &files {
-    command.arg("--file").arg(file);
-  }
   command.arg("--shard").arg(format!("{index}/{count}")).arg("--baseline=skip").arg("--output").arg(&output);
   let mut test_args = Vec::new();
   if let Some(filter) = &test_filter {
@@ -247,6 +270,10 @@ fn baseline_fault_name(fault: BaselineFault) -> &'static str {
     | BaselineFault::FilterIsOption => "test_filter starts with '-', so Cargo would read it as an option",
     | BaselineFault::UnfilteredMbt => "mbt=true needs a test_filter: every ignored replay takes about ten minutes",
     | BaselineFault::NoTests => "the baseline ran no test, so every mutant would be missed",
+    | BaselineFault::NoMutants => "the files select no mutant",
+    | BaselineFault::OverBudget => {
+      "the largest shard needs more than 330 minutes even if each mutant only reran the baseline tests"
+    },
   }
 }
 
@@ -290,13 +317,24 @@ fn baseline() -> Check {
   }
   let passed = passed_tests(&stdout);
   let elapsed_secs = elapsed.as_secs() + u64::from(elapsed.subsec_nanos() > 0);
-  let timeout = mutant_timeout(passed, elapsed_secs)
-    .map_err(|fault| format!("cargo-mutants baseline: {}", baseline_fault_name(fault)))?;
-  println!("cargo-mutants baseline: {passed} tests passed in {elapsed_secs}s; each mutant gets {timeout}s");
-  if let Some(path) = env::var_os("GITHUB_OUTPUT").filter(|path| !path.is_empty()) {
-    OpenOptions::new().create(true).append(true).open(path)?.write_all(format!("timeout={timeout}\n").as_bytes())?;
-  }
-  Ok(())
+  let mutants = listed_mutants(&files()?)?;
+  write_outputs(&[("passed", passed), ("secs", elapsed_secs), ("mutants", mutants)])
+}
+
+fn number_env(name: &str) -> Result<u64, Box<dyn Error>> {
+  let raw = env_value(name)?;
+  raw.trim().parse::<u64>().map_err(|_| format!("{name} must be a whole number, got {raw:?}").into())
+}
+
+fn plan_step() -> Check {
+  let passed = number_env("CARGO_MUTANTS_BASELINE_PASSED")?;
+  let secs = number_env("CARGO_MUTANTS_BASELINE_SECS")?;
+  let mutants = number_env("CARGO_MUTANTS_MUTANTS")?;
+  let shards = number_env("CARGO_MUTANTS_SHARDS")?;
+  let planned = mutant_timeout(passed, secs)
+    .and_then(|timeout| budget_fault(secs, mutants, shards).map_or(Ok(timeout), Err));
+  let timeout = planned.map_err(|fault| format!("cargo-mutants plan: {}", baseline_fault_name(fault)))?;
+  write_outputs(&[("timeout", timeout)])
 }
 
 fn count(value: &Value, key: &str) -> Result<u64, String> {
@@ -451,7 +489,8 @@ pub(crate) fn execute(args: &[String]) -> Check {
   match args {
     | [mode] if mode == "baseline" => baseline(),
     | [mode] if mode == "shard" => shard(),
+    | [mode] if mode == "plan" => plan_step(),
     | [mode] if mode == "aggregate" => aggregate(),
-    | _ => Err("expected cargo-mutants <baseline|shard|aggregate>".into()),
+    | _ => Err("expected cargo-mutants <baseline|plan|shard|aggregate>".into()),
   }
 }

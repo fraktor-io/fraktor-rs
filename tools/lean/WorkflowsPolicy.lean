@@ -377,15 +377,15 @@ theorem cargo_mutants_expected_exit (t : cargo_mutants.Tally) :
   split_ifs <;> rfl
 
 /-- A tested shard passed every per-shard check: its outcomes exist, its counts match the listed
-mutants and sum to the total, its exit code is the one cargo-mutants returns for them, and the
-verdict reports exactly its timeouts and missed mutants. So a short shard cannot offset a long one,
+mutants and sum to the total, at least one mutant was viable, its exit code is the one cargo-mutants
+returns for them, and the verdict reports exactly its timeouts and missed mutants. So a short shard cannot offset a long one,
 and an exit code that disagrees with the counts is never read as tested. -/
 theorem cargo_mutants_tested_shard (r : cargo_mutants.ShardRecord) (tmo mi : Bool)
     (h : cargo_mutants.shard_verdict r = ok (.Tested tmo mi)) :
     ∃ t, r.tally = some t ∧ t.entries.val = r.listed.val ∧ t.total.val = r.listed.val ∧
       t.caught.val + t.missed.val + t.timeout.val + t.unviable.val = t.total.val ∧
       r.exit.val = (if 0 < t.timeout.val then 3 else if 0 < t.missed.val then 2 else 0) ∧
-      t.total.val ≠ 0 ∧ tmo = decide (0 < t.timeout.val) ∧ mi = decide (0 < t.missed.val) := by
+      t.unviable ≠ t.total ∧ tmo = decide (0 < t.timeout.val) ∧ mi = decide (0 < t.missed.val) := by
   unfold cargo_mutants.shard_verdict cargo_mutants.finished at h
   cases ht : r.tally with
   | none =>
@@ -409,6 +409,49 @@ theorem cargo_mutants_filter_fault (mbt : Bool) (filter : cargo_mutants.Filter) 
        | .Absent => if mbt then some .UnfilteredMbt else none
        | .Name => none) := by
   cases filter <;> cases mbt <;> rfl
+
+/-- The measured baseline time is capped at the baseline job's 30-minute limit. -/
+theorem cargo_mutants_capped_secs (e : Std.U64) :
+    cargo_mutants.capped_secs e =
+      ok (if e > cargo_mutants.BASELINE_SECS_LIMIT then cargo_mutants.BASELINE_SECS_LIMIT else e) := by
+  unfold cargo_mutants.capped_secs
+  split <;> rfl
+
+/-- `largest_shard` always returns a value. -/
+theorem cargo_mutants_largest_shard_total (m s : Std.U64) : ∃ l, cargo_mutants.largest_shard m s = ok l := by
+  unfold cargo_mutants.largest_shard
+  simp only [lift, bind_tc_ok]
+  repeat' split
+  all_goals simp
+
+/-- A run that selects no mutant never starts the shards. -/
+theorem cargo_mutants_budget_no_mutants (e s : Std.U64) :
+    cargo_mutants.budget_fault e 0#u64 s = ok (some cargo_mutants.BaselineFault.NoMutants) := by
+  simp [cargo_mutants.budget_fault]
+
+/-- The shards start only when some mutant is selected and the largest shard, at the capped
+baseline time per mutant, fits in `SHARD_TEST_SECS`. A wide MBT filter whose baseline takes ten
+minutes therefore never takes the runners. -/
+theorem cargo_mutants_budget_accepted (e m s c l : Std.U64)
+    (hc : cargo_mutants.capped_secs e = ok c) (hl : cargo_mutants.largest_shard m s = ok l)
+    (h : cargo_mutants.budget_fault e m s = ok none) :
+    m ≠ 0#u64 ∧ l.val * c.val ≤ cargo_mutants.SHARD_TEST_SECS.val := by
+  by_cases hm : m = 0#u64
+  · simp [cargo_mutants.budget_fault, hm] at h
+  · refine ⟨hm, ?_⟩
+    unfold cargo_mutants.budget_fault at h
+    simp only [hm, ↓reduceIte, hc, hl, lift, bind_tc_ok] at h
+    have spec := U64.checked_mul_bv_spec l c
+    split at h
+    · simp at h
+    · rename_i needed heq
+      rw [heq] at spec
+      obtain ⟨_, hv, _⟩ := spec
+      split at h
+      · rename_i hle
+        rw [← hv]
+        first | exact hle | scalar_tac
+      · simp at h
 
 /-- A baseline that ran no test never yields a timeout. -/
 theorem cargo_mutants_no_tests (elapsed : Std.U64) :

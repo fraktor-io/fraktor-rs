@@ -46,3 +46,7 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cargo_mutants_expected_exit
 #print axioms workflows_domain.cargo_mutants_filter_fault
 #print axioms workflows_domain.cargo_mutants_no_tests
+#print axioms workflows_domain.cargo_mutants_capped_secs
+#print axioms workflows_domain.cargo_mutants_largest_shard_total
+#print axioms workflows_domain.cargo_mutants_budget_no_mutants
+#print axioms workflows_domain.cargo_mutants_budget_accepted

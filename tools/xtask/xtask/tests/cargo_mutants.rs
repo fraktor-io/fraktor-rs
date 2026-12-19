@@ -268,3 +268,62 @@ fn shard_rejects_a_missing_timeout() {
     (Some(1), "CARGO_MUTANTS_TIMEOUT must be a positive number of seconds, got \"\"".to_owned())
   );
 }
+
+fn plan(env: &[(&str, &str)]) -> (Option<i32>, String, String) {
+  let root = tempdir().unwrap();
+  let mut command = Command::new(env!("CARGO_BIN_EXE_xtask"));
+  command.args(["cargo-mutants", "plan"]).current_dir(root.path()).env_remove("GITHUB_OUTPUT");
+  for (key, value) in env {
+    command.env(key, value);
+  }
+  let output = command.output().unwrap();
+  let (code, error) = last_error(&output);
+  (code, error, String::from_utf8_lossy(&output.stdout).into_owned())
+}
+
+fn planned(passed: &str, secs: &str, mutants: &str) -> (Option<i32>, String, String) {
+  plan(&[
+    ("CARGO_MUTANTS_BASELINE_PASSED", passed),
+    ("CARGO_MUTANTS_BASELINE_SECS", secs),
+    ("CARGO_MUTANTS_MUTANTS", mutants),
+    ("CARGO_MUTANTS_SHARDS", "64"),
+  ])
+}
+
+#[test]
+fn plan_derives_the_timeout_of_a_run_that_fits() {
+  assert_eq!(planned("1657", "11", "10713"), (Some(0), String::new(), "timeout=55\n".to_owned()));
+}
+
+#[test]
+fn plan_refuses_a_run_whose_largest_shard_cannot_finish() {
+  let over = "cargo-mutants plan: the largest shard needs more than 330 minutes even if each mutant only reran the \
+              baseline tests";
+  assert_eq!(planned("1840", "600", "10713"), (Some(1), over.to_owned(), String::new()), "mbt=true with test_filter=kernel");
+  assert_eq!(planned("1657", "118", "10713"), (Some(1), over.to_owned(), String::new()), "168 mutants x 118s");
+  assert_eq!(planned("1657", "117", "10713"), (Some(0), String::new(), "timeout=585\n".to_owned()), "168 mutants x 117s");
+}
+
+#[test]
+fn plan_refuses_no_tests_no_mutants_and_missing_measurements() {
+  assert_eq!(
+    planned("0", "3", "10713"),
+    (Some(1), "cargo-mutants plan: the baseline ran no test, so every mutant would be missed".to_owned(), String::new())
+  );
+  assert_eq!(
+    planned("1657", "11", "0"),
+    (Some(1), "cargo-mutants plan: the files select no mutant".to_owned(), String::new())
+  );
+  assert_eq!(
+    planned("1657", "", "10713"),
+    (Some(1), "CARGO_MUTANTS_BASELINE_SECS must be a whole number, got \"\"".to_owned(), String::new())
+  );
+}
+
+#[test]
+fn aggregate_rejects_shards_whose_every_mutant_was_unviable() {
+  assert_eq!(
+    judged(&[shard(0, 2, 0, Some(tested(0, 0, 0, 3))), shard(1, 2, 0, Some(tested(0, 0, 0, 2)))], 2),
+    rejected("no mutants were tested")
+  );
+}

@@ -4,7 +4,8 @@ name: Cargo Mutants
 # Start it by hand while few product PRs run: the shards share the GitHub-hosted
 # Linux concurrency limit (20 jobs on the Free plan) with ci.yml, so max-parallel
 # keeps 12 of those slots free for PR checks, and one run at a time is allowed.
-# baseline runs the tests once and derives each mutant's timeout from that time;
+# baseline runs the tests once and counts the mutants; plan refuses a run whose
+# largest shard cannot finish in time and derives each mutant's timeout;
 # the matrix runs 64 checkouts with --in-place and --baseline=skip, and aggregate
 # judges every shard artifact and the shards job result with workflows-domain.
 # RUNNER_TEMP stays on the runner's disk: ubuntu-latest has no user-writable tmpfs
@@ -49,13 +50,22 @@ jobs:
     permissions:
       contents: read
     outputs:
-      timeout: ${{ steps.baseline.outputs.timeout }}
+      timeout: ${{ steps.plan.outputs.timeout }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - uses: ./.github/actions/workspace-rust
       - uses: ./.github/actions/cargo-make
+      - name: Install pinned cargo-mutants
+        shell: bash
+        run: |
+          archive="$RUNNER_TEMP/cargo-mutants.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
+            https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
+          echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" cargo-mutants
+          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
       - name: Install Node for Quint MBT replays
         if: ${{ inputs.mbt == true }}
         uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
@@ -75,7 +85,17 @@ jobs:
         env:
           CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
           CARGO_MUTANTS_MBT: ${{ inputs.mbt }}
+          CARGO_MUTANTS_FILES: ${{ inputs.files }}
           CARGO_MUTANTS_TEST_FILTER: ${{ inputs.test_filter }}
+      - name: Plan the shards from the baseline
+        id: plan
+        run: makers ci-cargo-mutants-plan
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+          CARGO_MUTANTS_BASELINE_PASSED: ${{ steps.baseline.outputs.passed }}
+          CARGO_MUTANTS_BASELINE_SECS: ${{ steps.baseline.outputs.secs }}
+          CARGO_MUTANTS_MUTANTS: ${{ steps.baseline.outputs.mutants }}
+          CARGO_MUTANTS_SHARDS: '64'
 
   shards:
     name: cargo-mutants shard ${{ matrix.shard }}/64

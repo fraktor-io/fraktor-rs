@@ -14,6 +14,10 @@ args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "x
 command = "cargo"
 args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "cargo-mutants", "baseline"]
 
+[tasks.ci-cargo-mutants-plan]
+command = "cargo"
+args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "cargo-mutants", "plan"]
+
 [tasks.ci-cargo-mutants-shard]
 command = "cargo"
 args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "cargo-mutants", "shard"]

@@ -314,31 +314,60 @@ fn cargo_replay(root: &Path, cargo: &Value) -> (bool, String) {
   (output.status.success(), fault)
 }
 
+/// Runs the real plan step with the trace's baseline measurements, and returns whether it let the
+/// shards start and what it printed: the per-mutant timeout, or its one error line.
+fn plan_replay(root: &Path, plan: &Value) -> (bool, String) {
+  let output = Command::new(xtask_binary())
+    .args(["cargo-mutants", "plan"])
+    .current_dir(root)
+    .env_remove("GITHUB_OUTPUT")
+    .env("CARGO_MUTANTS_BASELINE_PASSED", int(&plan["passed"]).to_string())
+    .env("CARGO_MUTANTS_BASELINE_SECS", int(&plan["secs"]).to_string())
+    .env("CARGO_MUTANTS_MUTANTS", int(&plan["mutants"]).to_string())
+    .env("CARGO_MUTANTS_SHARDS", int(&plan["shards"]).to_string())
+    .output()
+    .unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
+  if output.status.success() {
+    (true, String::from_utf8_lossy(&output.stdout).trim_end().to_owned())
+  } else {
+    (false, stderr.lines().last().unwrap_or("").to_owned())
+  }
+}
+
 /// Replaces one state's `cargo` input with another state's, to show the replay diverges.
-fn masked_cargo<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>) -> &'a Value {
+fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: &str) -> &'a Value {
   let source = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
-  &states.iter().find(|state| state["scenario"] == source).unwrap()["cargo"]
+  &states.iter().find(|state| state["scenario"] == source).unwrap()[var]
 }
 
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 57);
+  assert_eq!(states.len(), 63);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-    let (actual, fault) = if case.starts_with("cm-") && case != "cm-workflow" {
-      let (accepted, fault) = cargo_replay(root.path(), masked_cargo(states, case, mask));
-      (accepted, Some(fault))
+    let (actual, observed, expected) = if case.starts_with("cm-") && case != "cm-workflow" {
+      let (accepted, fault) = cargo_replay(root.path(), masked(states, case, mask, "cargo"));
+      (accepted, Some(fault), state["fault"].as_str().unwrap().to_owned())
+    } else if case.starts_with("cp-") {
+      let (accepted, printed) = plan_replay(root.path(), masked(states, case, mask, "plan"));
+      let expected = match state["planned"].as_str().unwrap() {
+        | "none" => format!("timeout={}", int(&state["timeout"])),
+        | fault => fault.to_owned(),
+      };
+      (accepted, Some(printed), expected)
     } else {
       let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
-      (replay(root.path(), effective), None)
+      (replay(root.path(), effective), None, String::new())
     };
     if actual != state["accepted"].as_bool().unwrap() {
       return Err(index);
     }
-    if fault.is_some_and(|fault| fault != state["fault"].as_str().unwrap()) {
+    if observed.is_some_and(|observed| observed != expected) {
       return Err(index);
     }
   }
@@ -466,6 +495,24 @@ fn rejects_cargo_mutant_timeout_as_missed() {
     compare(Some(("cm-timeout", "cm-missed"))),
     Err(53),
     "state 53 must diverge if the aggregate reports a timeout as missed"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_plan_over_budget_started() {
+  assert_eq!(
+    compare(Some(("cp-over-budget", "cp-edge-fits"))),
+    Err(57),
+    "state 57 must diverge if the plan starts shards that need 600s x 168 mutants"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_all_unviable_accepted() {
+  assert_eq!(
+    compare(Some(("cm-all-unviable", "cm-valid"))),
+    Err(56),
+    "state 56 must diverge if the aggregate accepts a run whose every mutant was unviable"
   );
 }
 

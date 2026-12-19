@@ -26,6 +26,8 @@ pub enum BaselineFault {
   FilterIsOption,
   UnfilteredMbt,
   NoTests,
+  NoMutants,
+  OverBudget,
 }
 
 /// cargo-mutants' own minimum test timeout, in seconds.
@@ -34,6 +36,8 @@ pub const MINIMUM_TEST_TIMEOUT_SECS: u64 = 20;
 pub const TEST_TIMEOUT_MULTIPLIER: u64 = 5;
 /// The baseline job's `timeout-minutes`, in seconds: no measured baseline is longer.
 pub const BASELINE_SECS_LIMIT: u64 = 1_800;
+/// The timeout of the longest baseline: `BASELINE_SECS_LIMIT * TEST_TIMEOUT_MULTIPLIER`.
+pub const MAXIMUM_TEST_TIMEOUT_SECS: u64 = 9_000;
 
 /// Rejects a filter Cargo reads as an option, and an MBT run over every ignored replay, which
 /// takes about ten minutes per mutant.
@@ -52,15 +56,68 @@ pub fn filter_fault(mbt: bool, filter: Filter) -> Option<BaselineFault> {
   }
 }
 
+/// The measured baseline time, at most the baseline job's limit.
+#[must_use]
+pub fn capped_secs(elapsed_secs: u64) -> u64 {
+  if elapsed_secs > BASELINE_SECS_LIMIT {
+    BASELINE_SECS_LIMIT
+  } else {
+    elapsed_secs
+  }
+}
+
 /// The per-mutant test timeout in seconds, derived from the measured baseline as cargo-mutants
 /// derives it when it runs the baseline itself, or `NoTests` when the baseline ran no test.
 pub fn mutant_timeout(passed: u64, elapsed_secs: u64) -> Result<u64, BaselineFault> {
   if passed == 0 {
     return Err(BaselineFault::NoTests);
   }
-  let secs = if elapsed_secs > BASELINE_SECS_LIMIT { BASELINE_SECS_LIMIT } else { elapsed_secs };
-  let timeout = secs * TEST_TIMEOUT_MULTIPLIER;
+  let secs = capped_secs(elapsed_secs);
+  let timeout = secs.checked_mul(TEST_TIMEOUT_MULTIPLIER).unwrap_or(MAXIMUM_TEST_TIMEOUT_SECS);
   Ok(if timeout < MINIMUM_TEST_TIMEOUT_SECS { MINIMUM_TEST_TIMEOUT_SECS } else { timeout })
+}
+
+/// Seconds of a shard job's 360-minute limit left for testing mutants: 30 minutes go to checkout,
+/// the toolchain, the first build and the artifact upload.
+pub const SHARD_TEST_SECS: u64 = 19_800;
+
+/// The mutants of the largest shard when `mutants` are sliced into `shards` shards.
+#[must_use]
+pub fn largest_shard(mutants: u64, shards: u64) -> u64 {
+  match mutants.checked_div(shards) {
+    | None => mutants,
+    | Some(whole) => match whole.checked_mul(shards) {
+      | Some(covered) => {
+        if covered < mutants {
+          whole.saturating_add(1)
+        } else {
+          whole
+        }
+      },
+      | None => whole,
+    },
+  }
+}
+
+/// Refuses a run that selects no mutant, and a run whose largest shard cannot finish in
+/// [`SHARD_TEST_SECS`] even if every mutant took only the baseline's test time, so a run bound to
+/// hit the job limit never takes the runners.
+#[must_use]
+pub fn budget_fault(elapsed_secs: u64, mutants: u64, shards: u64) -> Option<BaselineFault> {
+  if mutants == 0 {
+    return Some(BaselineFault::NoMutants);
+  }
+  let secs = capped_secs(elapsed_secs);
+  match largest_shard(mutants, shards).checked_mul(secs) {
+    | Some(needed) => {
+      if needed <= SHARD_TEST_SECS {
+        None
+      } else {
+        Some(BaselineFault::OverBudget)
+      }
+    },
+    | None => Some(BaselineFault::OverBudget),
+  }
 }
 
 /// The counts one shard's `mutants.out/outcomes.json` reports.
@@ -92,6 +149,7 @@ pub enum ShardVerdict {
   Failed,
   Unaccounted,
   ExitMismatch,
+  /// No viable mutant: none was listed, or every listed mutant failed to build.
   Empty,
   Tested { timeout: bool, missed: bool },
 }
@@ -133,7 +191,7 @@ fn tally_verdict(exit: u32, listed: u64, t: &Tally) -> ShardVerdict {
     ShardVerdict::Unaccounted
   } else if expected_exit(t) != exit {
     ShardVerdict::ExitMismatch
-  } else if t.total == 0 {
+  } else if t.unviable == t.total {
     ShardVerdict::Empty
   } else {
     ShardVerdict::Tested { timeout: t.timeout > 0, missed: t.missed > 0 }

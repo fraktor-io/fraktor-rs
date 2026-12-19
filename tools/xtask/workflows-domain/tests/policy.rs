@@ -233,3 +233,30 @@ fn cargo_mutants_baseline_rules() {
   assert_eq!(mutant_timeout(1657, 15), Ok(75));
   assert_eq!(mutant_timeout(1, u64::MAX), Ok(BASELINE_SECS_LIMIT * 5), "a long baseline does not overflow");
 }
+
+#[test]
+fn cargo_mutants_plan_refuses_a_run_that_cannot_finish() {
+  use workflows_domain::cargo_mutants::{budget_fault, largest_shard, mutant_timeout, BaselineFault, SHARD_TEST_SECS};
+  let plan = |passed, secs, mutants, shards| {
+    let timeout = mutant_timeout(passed, secs)?;
+    budget_fault(secs, mutants, shards).map_or(Ok(timeout), Err)
+  };
+  assert_eq!(largest_shard(10713, 64), 168);
+  assert_eq!(largest_shard(128, 64), 2);
+  assert_eq!(largest_shard(129, 64), 3);
+  assert_eq!(largest_shard(5, 0), 5);
+  assert_eq!(plan(1657, 11, 10713, 64), Ok(55));
+  assert_eq!(plan(1840, 600, 10713, 64), Err(BaselineFault::OverBudget), "mbt=true with test_filter=kernel");
+  assert_eq!(plan(1, SHARD_TEST_SECS / 168, 10713, 64), Ok(SHARD_TEST_SECS / 168 * 5));
+  assert_eq!(plan(1, SHARD_TEST_SECS / 168 + 1, 10713, 64), Err(BaselineFault::OverBudget));
+  assert_eq!(plan(1, 1, u64::MAX, 1), Err(BaselineFault::OverBudget), "a huge product does not wrap");
+  assert_eq!(plan(0, 11, 10713, 64), Err(BaselineFault::NoTests));
+  assert_eq!(plan(1657, 11, 0, 64), Err(BaselineFault::NoMutants));
+}
+
+#[test]
+fn cargo_mutants_all_unviable_shard_tests_nothing() {
+  use workflows_domain::cargo_mutants::{shard_verdict, ShardRecord, ShardVerdict, Tally};
+  let t = Tally { entries: 3, total: 3, caught: 0, missed: 0, timeout: 0, unviable: 3 };
+  assert_eq!(shard_verdict(&ShardRecord { exit: 0, listed: 3, tally: Some(t) }), ShardVerdict::Empty);
+}
