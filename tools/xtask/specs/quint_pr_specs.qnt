@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Which specs ci.yml's quint job checks on a pull request (Refs #1352): quint-pr-specs runs
 // scripts/quint-check-specs.sh on the crates/*/specs/*.qnt files the pull request adds or
 // modifies, and runs nothing when it changes none. The hourly run on main checks every spec.
