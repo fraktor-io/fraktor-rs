@@ -1,0 +1,20 @@
+{
+  "spec": "crates/fraktor-remote-kernel/specs/remote_death_watch_replies.qnt",
+  "source": "crates/fraktor-remote-kernel/tests/remote_death_watch_replies_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-remote-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_replies_duplicate_identity_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_replies_lost_observer_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_replies_repeat_rewatch_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_death_watch_replies_stale_uid_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-remote-kernel",
+  "target": "remote_death_watch_replies_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "remote_death_watch_replies_rejects_mutants"
+}

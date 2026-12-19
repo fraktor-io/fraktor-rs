@@ -33,3 +33,10 @@ requirements:
   status: reverse-draft
   sources:
   - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:37-153
+- id: SRS-SFR-004
+  parent: SRS-SFR-000
+  title: ByteReader の読み取り位置
+  description: 読み取り位置を境に、入力を読み取り済みの部分と未読の部分に分けること。
+  status: reverse-draft
+  sources:
+  - stream/src/main/scala/org/apache/pekko/stream/impl/io/ByteStringParser.scala:185-264

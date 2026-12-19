@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 //
 // Models the observable debug.lifecycle logging of one live watcher/watchee
 // pair and of one parent that starts children.

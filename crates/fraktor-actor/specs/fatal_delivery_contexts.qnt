@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // #737. The boundary doubles as an exit probe and returns to the driver.
 // For the waiting-hook case, the hook's completion is queued behind the
 // failing delivery, so a drive that resumes shutdown can complete it.

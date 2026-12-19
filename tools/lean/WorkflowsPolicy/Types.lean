@@ -20,8 +20,25 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::heavy::LastOutcome]
+    Source: 'workflows-domain/src/heavy.rs', lines 10:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive heavy.LastOutcome where
+| Running : heavy.LastOutcome
+| Succeeded : heavy.LastOutcome
+| Failed : heavy.LastOutcome
+
+/-- [workflows_domain::heavy::LastHeavyRun]
+    Source: 'workflows-domain/src/heavy.rs', lines 19:0-25:1
+    Visibility: public -/
+structure heavy.LastHeavyRun where
+  same_head : Bool
+  outcome : heavy.LastOutcome
+  interval_elapsed : Bool
+
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 15:0-28:1
+    Source: 'workflows-domain/src/lib.rs', lines 22:0-35:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -38,7 +55,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 80:0-85:1
+    Source: 'workflows-domain/src/lib.rs', lines 87:0-92:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -47,7 +64,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 89:0-98:1
+    Source: 'workflows-domain/src/lib.rs', lines 96:0-105:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -57,7 +74,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 117:0-121:1
+    Source: 'workflows-domain/src/lib.rs', lines 124:0-128:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -65,13 +82,49 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 125:0-132:1
+    Source: 'workflows-domain/src/lib.rs', lines 132:0-139:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
 | HeavyOnPush : MainCadenceFault
 | NoHourlySchedule : MainCadenceFault
 | SmokeGrown : MainCadenceFault
+
+/-- [workflows_domain::makers::MakefileFault]
+    Source: 'workflows-domain/src/makers.rs', lines 5:0-16:1
+    Visibility: public -/
+@[discriminant isize]
+inductive makers.MakefileFault where
+| Fields : makers.MakefileFault
+| CoreTasks : makers.MakefileFault
+| Workspace : makers.MakefileFault
+| Command : makers.MakefileFault
+| Arguments : makers.MakefileFault
+
+/-- [workflows_domain::mbt_gate::Interpreter]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 8:0-11:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mbt_gate.Interpreter where
+| Uv : mbt_gate.Interpreter
+| Python3 : mbt_gate.Interpreter
+
+/-- [workflows_domain::mbt_gate::Layers]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 15:0-24:1
+    Visibility: public -/
+@[discriminant isize]
+inductive mbt_gate.Layers where
+| Every : mbt_gate.Layers
+| IoAdaptor : mbt_gate.Layers
+| TraceRules : mbt_gate.Layers
+| Other : mbt_gate.Layers
+
+/-- [workflows_domain::mbt_gate::GateCall]
+    Source: 'workflows-domain/src/mbt_gate.rs', lines 28:0-31:1
+    Visibility: public -/
+structure mbt_gate.GateCall where
+  interpreter : mbt_gate.Interpreter
+  layers : mbt_gate.Layers
 
 /-- [workflows_domain::routing::Event]
     Source: 'workflows-domain/src/routing.rs', lines 8:0-14:1
@@ -116,8 +169,16 @@ inductive routing.DispatchRunner where
 | Hosted : routing.DispatchRunner
 | Pool : routing.DispatchRunner
 
+/-- [workflows_domain::routing::Hourly]
+    Source: 'workflows-domain/src/routing.rs', lines 50:0-53:1
+    Visibility: public -/
+@[discriminant isize]
+inductive routing.Hourly where
+| Absent : routing.Hourly
+| Trusted : routing.Hourly
+
 /-- [workflows_domain::routing::Os]
-    Source: 'workflows-domain/src/routing.rs', lines 48:0-51:1
+    Source: 'workflows-domain/src/routing.rs', lines 57:0-60:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Os where
@@ -125,7 +186,7 @@ inductive routing.Os where
 | Macos : routing.Os
 
 /-- [workflows_domain::routing::Run]
-    Source: 'workflows-domain/src/routing.rs', lines 54:0-61:1
+    Source: 'workflows-domain/src/routing.rs', lines 63:0-71:1
     Visibility: public -/
 structure routing.Run where
   event : routing.Event
@@ -134,9 +195,10 @@ structure routing.Run where
   phase : routing.Phase
   dispatch : routing.DispatchRunner
   os : routing.Os
+  hourly : routing.Hourly
 
 /-- [workflows_domain::routing::Job]
-    Source: 'workflows-domain/src/routing.rs', lines 65:0-81:1
+    Source: 'workflows-domain/src/routing.rs', lines 75:0-91:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Job where
@@ -150,7 +212,7 @@ inductive routing.Job where
 | LeanProofs : routing.Job
 
 /-- [workflows_domain::routing::Runner]
-    Source: 'workflows-domain/src/routing.rs', lines 85:0-93:1
+    Source: 'workflows-domain/src/routing.rs', lines 95:0-103:1
     Visibility: public -/
 @[discriminant isize]
 inductive routing.Runner where

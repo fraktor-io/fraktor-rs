@@ -4,20 +4,20 @@ domain_code: CGS
 requirements:
 - id: SRS-CGS-000
   parent: null
-  title: classic の gracefulStop の実行例
-  description: 子を watch するコーディネーターを gracefulStop で止め、子が止まってから自分が止まることを確認する。
+  title: Classic gracefulStop usage example
+  description: Use gracefulStop to stop a coordinator that watches a child and verify that the coordinator stops itself after the child stops.
   status: reverse-draft
 - id: SRS-CGS-001
   parent: SRS-CGS-000
-  title: 稼働中の仕事の転送
-  description: 稼働中のコーディネーターは受け取った仕事を子のワーカーに渡す。
+  title: Forward a job while running
+  description: A running coordinator passes a received job to its child worker.
   status: reverse-draft
   sources:
   - docs/src/test/scala/docs/actor/ActorDocSpec.scala:241-244
 - id: SRS-CGS-002
   parent: SRS-CGS-000
-  title: Shutdown の後の拒否と子を待つ停止
-  description: Shutdown の後に届いた仕事は断り、子の Terminated を受け取ってから自分を止め、gracefulStop は true で終わる。
+  title: Reject jobs after Shutdown and stop after waiting for the child
+  description: The coordinator rejects jobs that arrive after Shutdown and stops itself after receiving Terminated for its child. Then gracefulStop completes with true.
   status: reverse-draft
   sources:
   - docs/src/test/scala/docs/actor/ActorDocSpec.scala:245-253

@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // PR readiness writes on one head SHA across runs. GitHub keeps the status it accepted last, and a
 // write whose response was lost may land after a later acknowledged write. Each action is one
 // `pr-readiness reconcile` run. A pending late write lands at the first read of the next run.

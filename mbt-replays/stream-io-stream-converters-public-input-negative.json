@@ -1,0 +1,19 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/io_stream_converters.qnt",
+  "source": "crates/fraktor-stream/tests/input_stream_public_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream",
+  "role": "negative",
+  "mode": "fixture",
+  "package": "fraktor-stream",
+  "target": "integration",
+  "test": "input_stream_public_mbt_test::public_input_stream_rejects_ack_mutants",
+  "job": "check",
+  "step": "cargo test",
+  "fixtures": [
+    "crates/fraktor-stream-kernel/tests/io_stream_converters_input_close_acks_detached_chunk_traces.json",
+    "crates/fraktor-stream-kernel/tests/io_stream_converters_input_finish_chunk_without_ack_traces.json",
+    "crates/fraktor-stream-kernel/tests/io_stream_converters_input_ack_partial_chunk_traces.json"
+  ],
+  "generator": "scripts/quint_run_fixtures.py"
+}

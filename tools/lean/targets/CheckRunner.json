@@ -2,7 +2,10 @@
   "rust_paths": [
     "tools/xtask/check-domain/*",
     "tools/xtask/xtask/src/check*",
-    "tools/xtask/specs/check_runner.qnt"
+    "tools/xtask/specs/check_runner.qnt",
+    "tools/xtask/xtask/src/mbt_negative.rs",
+    "tools/xtask/xtask/src/mbt_negative/*",
+    "tools/xtask/specs/mbt_control_links.qnt"
   ],
   "lean_paths": [
     "tools/lean/CheckRunner.lean",
@@ -11,7 +14,7 @@
   "axioms_file": "CheckRunner/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/check-domain",
-    "start_from": "crate::inventory_parity,crate::evidence::bind,crate::evidence::evidence_verdict,crate::evidence::cache_write_allowed,crate::evidence::advance,crate::plan::CheckPlan::lane,crate::release::release",
+    "start_from": "crate::inventory_parity,crate::evidence::bind,crate::evidence::evidence_verdict,crate::evidence::cache_write_allowed,crate::evidence::advance,crate::plan::CheckPlan::lane,crate::release::release,crate::replay_control::classify",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

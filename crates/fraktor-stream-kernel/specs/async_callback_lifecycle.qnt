@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room Quint specification of what a running AsyncCallback does with its queued inputs
 // when its handler fails and when its stage stops (Pekko v2.0.0, commit
 // 9fbd2283b1cf701c90a1223bf621942c191db61f).
@@ -13,6 +14,8 @@
 // module covers the inputs that are queued, not yet run, when the handler fails or the stage stops,
 // and a payload whose Drop invokes the callback again (the Rust-specific in-flight, unrun Drop and
 // re-entry cases).
+//
+// This replay starts after initialization. AsyncCallbackPhase is Running (0) or Stopped (1).
 module async_callback_lifecycle {
   pure val MAX_QUEUED = 2
   pure val MAX_INVOKED = 4

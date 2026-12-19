@@ -1,3 +1,4 @@
+// spec-kind: interface
 // Pekko v2.0.0: event/EventStream.scala (null subscriber/unsubscriber guards),
 // event/EventBus.scala (SubchannelClassification), util/SubclassifiedIndex.scala
 // (multiple-inheritance subchannel index), and

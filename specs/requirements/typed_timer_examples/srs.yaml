@@ -4,26 +4,26 @@ domain_code: TTE
 requirements:
 - id: SRS-TTE-000
   parent: null
-  title: typed タイマー実行例
-  description: 単発タイマーと固定遅延タイマーを使ったアクターの振る舞いを確認する。
+  title: Typed timer examples
+  description: Verify actor behavior using one-shot timers and fixed-delay timers.
   status: reverse-draft
 - id: SRS-TTE-001
   parent: SRS-TTE-000
-  title: Buncher の期限と件数での送信
-  description: 最初の入力で期限が決まり、上限に達するか期限が来た時点で項目が入力順に届く。
+  title: Buncher sends by deadline and item count
+  description: The first input determines the deadline, and items arrive in input order when the upper limit is reached or the deadline arrives.
   status: reverse-draft
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala:209-239
 - id: SRS-TTE-002
   parent: SRS-TTE-000
-  title: TailChopping の予備送信と最初の応答
-  description: 最初の応答を返して停止する。双方が応答しなければ予備送信後の期限にタイムアウトを一度返す。
+  title: TailChopping backup send and first response
+  description: Return the first response and stop. If neither side responds, return a timeout once at the deadline after the backup send.
   status: reverse-draft
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:32-66
 - id: SRS-TTE-003
   parent: SRS-TTE-000
-  title: 固定遅延での許可と待機枠
-  description: 次の要求は拒否され、待機中の二件は到着順に一回の補充につき一件ずつ許可される。
+  title: Fixed-delay permits and waiting slots
+  description: The next request is rejected, and the two waiting requests are permitted in arrival order, one per refill.
   status: reverse-draft
   sources: []

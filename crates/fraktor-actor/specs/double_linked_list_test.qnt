@@ -1,3 +1,4 @@
+// spec-kind: impl
 // Instances and tests of the model in double_linked_list.qnt.
 //
 // `fixed` is the code at PR #178 HEAD 6c267a1: a handle keeps the number of the

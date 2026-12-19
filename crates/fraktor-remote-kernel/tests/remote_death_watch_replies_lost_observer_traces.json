@@ -1,0 +1,3 @@
+{
+"terminationTest":[{"action":"init","a":0,"b":0,"uid":0,"pendingA":false,"pendingB":false,"output":[]},{"action":"watchA","a":1,"b":0,"uid":0,"pendingA":false,"pendingB":false,"output":["watchA"]},{"action":"secondObserver","a":2,"b":0,"uid":0,"pendingA":false,"pendingB":false,"output":[]},{"action":"watchB","a":2,"b":1,"uid":0,"pendingA":false,"pendingB":false,"output":["watchB"]},{"action":"terminateA","a":0,"b":1,"uid":0,"pendingA":false,"pendingB":false,"output":["confirmed1"]},{"action":"terminateA","a":0,"b":1,"uid":0,"pendingA":false,"pendingB":false,"output":[]},{"action":"terminateB","a":0,"b":0,"uid":0,"pendingA":false,"pendingB":false,"output":["unconfirmedB"]},{"action":"terminateB","a":0,"b":0,"uid":0,"pendingA":false,"pendingB":false,"output":[]}]
+}

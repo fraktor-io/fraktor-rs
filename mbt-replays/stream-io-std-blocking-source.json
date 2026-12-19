@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_blocking_byte_source.qnt",
+  "source": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_source_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-stream-adaptor-std",
+  "role": "positive",
+  "mode": "fixture",
+  "package": "fraktor-stream-adaptor-std",
+  "target": "std_blocking_byte_source_mbt_test",
+  "test": "blocking_source_replays_runs",
+  "job": "check",
+  "step": "cargo test",
+  "negative_controls": [
+    "stream-io-std-blocking-source-negative"
+  ],
+  "fixture": "crates/fraktor-stream-adaptor-std/tests/std_blocking_byte_source_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "target_files": [
+    "crates/fraktor-stream-adaptor-std/src/std_blocking_byte_source.rs"
+  ]
+}

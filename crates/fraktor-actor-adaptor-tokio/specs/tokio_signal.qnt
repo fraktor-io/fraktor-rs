@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Clean-room boundary specification for `fraktor-actor-adaptor-tokio` signal
 // (`crates/fraktor-actor-adaptor-tokio/src/dispatch.rs`: `TokioSignal`).
 //

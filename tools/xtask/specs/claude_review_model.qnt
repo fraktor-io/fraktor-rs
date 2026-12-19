@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Which value of `vars.CLAUDE_REVIEW_MODEL` the gate hands to the review's `claude_args`. The
 // action splits that text like a shell, so a value that could add a flag must stop the run.
 module claude_review_model {

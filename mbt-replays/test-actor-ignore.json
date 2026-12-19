@@ -12,5 +12,5 @@
   "negative_controls": [
     "test-actor-ignore-mutants"
   ],
-  "test": "test_kit::test_actor::tests::test_actor_ignore_mbt_test::test_actor_ignore_matches_quint_spec"
+  "test": "test_kit::actor::tests::test_actor_ignore_mbt_test::test_actor_ignore_matches_quint_spec"
 }

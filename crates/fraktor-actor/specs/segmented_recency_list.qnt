@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0, actor/src/main/scala/org/apache/pekko/util/SegmentedRecencyList.scala:107-186.
 // Segments order placements. With a clock, the overall list orders updates, including ties.
 // The two- and four-level cases keep the same number of nonnegative limits on resize.

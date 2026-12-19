@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 module remote_watcher {
   // Pure RemoteWatcher node-tracking, unreachability, recovery, quarantine, and
   // callback-reentrancy model (`RemoteWatcher.scala:60-61,152-288`).

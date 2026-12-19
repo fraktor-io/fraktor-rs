@@ -585,6 +585,7 @@ name = "lean-layer1"
 version = "0.0.0"
 dependencies = [
  "lean-layer1-domain",
+ "sha2",
 ]
 
 [[package]]
@@ -777,6 +778,14 @@ dependencies = [
  "quote",
  "syn 2.0.119",
 ]
+
+[[package]]
+name = "quint-fixtures-domain"
+version = "0.1.0"
+
+[[package]]
+name = "quint-pr-specs-domain"
+version = "0.1.0"
 
 [[package]]
 name = "quint-shards-domain"
@@ -1241,6 +1250,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ca718471876992059f251e33aafc334346ada08042b7661dd1fe313a9bced557"
 
 [[package]]
+name = "veil-domain"
+version = "0.1.0"
+
+[[package]]
 name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1406,10 +1419,13 @@ dependencies = [
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
+ "quint-fixtures-domain",
+ "quint-pr-specs-domain",
  "quint-shards-domain",
  "serde_json",
  "tempfile",
  "trace-read-domain",
+ "veil-domain",
  "workflows-domain",
 ]
 
@@ -1436,6 +1452,7 @@ dependencies = [
  "proc-macro2",
  "pulldown-cmark",
  "quint-connect",
+ "quint-fixtures-domain",
  "quint-shards-domain",
  "quote",
  "rustc-demangle",
@@ -1449,6 +1466,7 @@ dependencies = [
  "toml",
  "toml_edit 0.25.15+spec-1.1.0",
  "trace-read-domain",
+ "veil-domain",
  "workflows-domain",
  "xtask-domain",
  "xtask-release-domain",

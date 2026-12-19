@@ -1,0 +1,19 @@
+{
+  "spec": "tools/xtask/specs/mbt_control_links.qnt",
+  "out": "tools/xtask/tests/mbt_control_links_traces.json",
+  "fields": ["controls", "result"],
+  "projection": {"bigint": "integer"},
+  "runs": ["linksTest"],
+  "mutants": [
+    {
+      "name": "foreign",
+      "runs": ["linksTest"],
+      "edits": [{"before": " and id != \"foreign\"", "after": ""}]
+    },
+    {
+      "name": "empty",
+      "runs": ["linksTest"],
+      "edits": [{"before": "if (ids.length() == 0)", "after": "if (false)"}]
+    }
+  ]
+}

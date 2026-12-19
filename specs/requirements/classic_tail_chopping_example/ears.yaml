@@ -5,7 +5,7 @@ requirements:
 - id: EARS-CTC-001
   parent: SRS-CTC-001
   pattern: event_driven
-  text: 検索を開始したとき、アクターは主系に問い合わせ、応答が遅ければ予備にも問い合わせ、最初の応答か最終期限切れを一度だけ依頼者に返して停止しなければならない。
+  text: When a lookup starts, the actor shall query the primary and, if the reply is slow, also query the backup, then return the first reply or a final timeout to the caller exactly once and stop.
   status: reverse-draft
   sources:
   - actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/TailChopping.scala:28-66

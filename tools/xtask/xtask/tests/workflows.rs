@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+use sha2::{Digest, Sha256};
 use std::{
   env, fs,
   process::{id, Command},
 };
 use std::{os::unix::fs::symlink, path::Path};
-use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
 
@@ -126,13 +126,22 @@ fn only_xtask_checkers_run_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
   let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
+  let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
+  let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
+  let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
+  assert!(script.contains(&format!("{install}\n      {destination}\n")));
   let calls: Vec<_> =
     script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
   assert_eq!(calls, [
     invocation,
     links,
+    veil,
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
+    &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
+    "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+    "cargo --version",
+    install,
   ]);
 }
 
@@ -190,6 +199,10 @@ fn workflow_and_local_drift_are_rejected() {
       fs::copy(entry.path(), dir.join(entry.file_name())).unwrap();
     }
   }
+  fs::create_dir_all(root.path().join(".github/actions/cargo-make")).unwrap();
+  for file in ["Makefile.toml", ".github/actions/cargo-make/action.yml"] {
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
   fs::create_dir(root.path().join("scripts")).unwrap();
   symlink(repo.join("scripts/select_check_pr_jobs.py"), root.path().join("scripts/select_check_pr_jobs.py")).unwrap();
   let script = "scripts/check_pr.sh";
@@ -198,6 +211,8 @@ fn workflow_and_local_drift_are_rejected() {
   let quint = ".github/workflows/quint-verify.yml";
   let lean = ".github/workflows/lean-verify.yml";
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
+  let gates = "scripts/check_fast_gates.sh";
+  fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
     || Command::new(env!("CARGO_BIN_EXE_xtask")).current_dir(root.path()).arg("check-workflows").output().unwrap();
   let baseline = run();
@@ -281,6 +296,49 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' }}\n",
       "      - name: quint-connect MBT\n        if: ${{ matrix.part == 'mbt' && github.event_name != 'pull_request' }}\n",
+      QUINT_CADENCE,
+    ),
+    // The changed specs of a pull request (Refs #1352) left unchecked, made optional, or checked off
+    // a pull request too.
+    (
+      ci,
+      "      - name: quint typecheck, test, and a short run of the changed specs\n        if: ${{ github.event_name == \
+       'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        run: cargo run --locked --manifest-path \
+       tools/xtask/Cargo.toml --bin quint-pr-specs -- --base HEAD^1\n",
+      "",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "    if: ${{ github.event_name == 'schedule' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "    if: ${{ matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n",
+      "    if: ${{ github.event_name == 'pull_request' && matrix.part == 'mbt' && matrix.shard == 2 }}\n        \
+       continue-on-error: true\n",
+      QUINT_CADENCE,
+    ),
+    (ci, "--bin quint-pr-specs -- --base HEAD^1\n", "--bin quint-pr-specs -- --base HEAD\n", QUINT_CADENCE),
+    // The hourly specs part given a spec list instead of checking every spec with no argument.
+    (
+      ci,
+      "        run: bash scripts/quint-check-specs.sh\n",
+      "        run: bash scripts/quint-check-specs.sh crates/fraktor-actor/specs/child_order.qnt\n",
+      QUINT_CADENCE,
+    ),
+    (
+      ci,
+      "        with:\n          fetch-depth: 2\n      - uses: ./.github/actions/workspace-rust\n",
+      "      - uses: ./.github/actions/workspace-rust\n",
       QUINT_CADENCE,
     ),
     // The hourly Apalache shards made optional.
@@ -406,21 +464,22 @@ fn workflow_and_local_drift_are_rejected() {
     // PLATFORM_SCHEDULE run on main (#1217); EVENTS pins each gate.
     (
       ci,
-      " && (github.event_name != 'schedule' || github.event.schedule == '17 3 * * *') }}\n    runs-on: windows-latest",
+      " && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}\n    runs-on: \
+       windows-latest",
       " }}\n    runs-on: windows-latest",
       "routing=false",
     ),
     (
       ci,
       "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != \
-       'schedule' || github.event.schedule == '17 3 * * *') }}",
+       'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}",
       "inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' }}",
       "routing=false",
     ),
     (
       ci,
-      "github.event.schedule != '17 3 * * *' && 'macos-15-intel' || '' }}",
-      "github.event.schedule != '17 3 * * *' && 'macos-14' || '' }}",
+      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-15-intel' || '' }}",
+      "github.event.schedule != '17 3 * * *' || inputs.hourly) && 'macos-14' || '' }}",
       "routing=false",
     ),
     (ci, "    - cron: '17 3 * * *'\n", "", "ci.yml: the heavy checks lack the hourly HEAVY_SCHEDULE and the daily PLATFORM_SCHEDULE (#1217)"),
@@ -473,13 +532,15 @@ fn workflow_and_local_drift_are_rejected() {
     // leg (#1319).
     (
       ci,
-      "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
+      "        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && \
+       github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n",
       "",
       "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)",
     ),
     (
       ci,
-      "        || github.event_name == 'schedule'\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n        \
+      "        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && \
+       github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')\n        && fromJSON('[\"self-hosted\", \"linux\", \"fraktor\", \"fraktor-pr\"]')\n        \
        || github.event_name == 'workflow_dispatch'",
       "        || github.event_name == 'workflow_dispatch'",
       "ci.yml: job quint runs-on is not the quint route of the workflow routing table (#1319)",
@@ -564,9 +625,27 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (
       lean,
+      "probe --store /opt/lean-layer1",
+      "probe --store /tmp/lean-layer1",
+      "expected reviewed step: Use the runner host's Lean Layer 1",
+    ),
+    (
+      lean,
       "threads --github-env",
       "threads --cpu-max /dev/null --github-env",
       "expected reviewed step: Cap Lean threads to the CPU quota",
+    ),
+    (
+      lean,
+      "Cache Lean Layer 1 (dependencies)\n        if: steps.layer1.outputs.hit != 'true'",
+      "Cache Lean Layer 1 (dependencies)\n        if: always()",
+      "expected reviewed step: Cache Lean Layer 1 (dependencies)",
+    ),
+    (
+      lean,
+      "Fetch the Mathlib cache\n        if: steps.layer1.outputs.hit != 'true'\n",
+      "Fetch the Mathlib cache\n",
+      "expected reviewed step: Fetch the Mathlib cache",
     ),
     (
       lean,
@@ -574,6 +653,26 @@ fn workflow_and_local_drift_are_rejected() {
       "      - run: \"true\"\n      - uses: actions/upload-artifact@",
       "lean-verify.yml: Lean proofs steps changed",
     ),
+    (ci, " && github.triggering_actor == 'github-actions[bot]'", "", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
+    (ci, " && github.ref == 'refs/heads/main' && github.triggering_actor", " && github.triggering_actor", "ci.yml: job check-tests runs-on is not the heavy route of the workflow routing table (#1319)"),
+    (ci, "github.event_name != 'schedule' && !inputs.hourly ||", "github.event_name != 'schedule' ||", "routing=false"),
+    (".github/workflows/heavy-dispatch.yml", "  group: heavy-dispatch\n", "  group: ${{ format('heavy-dispatch-{0}', github.run_id) }}\n", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "  queue: max\n", "", "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds started seconds apart both start an hourly run (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "          gh workflow run lean-verify.yml --ref main\n          gh workflow run quint-verify.yml --ref main\n          gh workflow run ci.yml --ref main -f hourly=true\n", "          gh workflow run ci.yml --ref main -f hourly=true\n          gh workflow run lean-verify.yml --ref main\n          gh workflow run quint-verify.yml --ref main\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    needs: dispatch\n", "    needs: decide\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "-p xtask -- heavy-due settle\n", "-p xtask -- heavy-due\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "gh workflow run ci.yml --ref main -f hourly=true", "gh workflow run ci.yml --ref main", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    branches: [main]\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "      actions: write\n", "      actions: write\n      contents: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    permissions:\n      actions: read\n", "    permissions:\n      actions: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '41 * * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    if: ${{ needs.decide.outputs.due == 'true' }}\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (ci, "format('CI hourly {0}', github.sha)", "format('CI Hourly {0}', github.sha)", "ci.yml: run-name differs from CI_RUN_NAME, which xtask heavy-due reads (#1349)"),
+    (ci, "        type: boolean\n        default: false\n", "        type: boolean\n        default: true\n", "ci.yml: the hourly dispatch input is missing or not a boolean that defaults to false (#1349)"),
+    (".github/workflows/lean-verify.yml", "  workflow_dispatch:\n", "", "lean-verify.yml: heavy-dispatch.yml cannot dispatch it without inputs (#1349)"),
+    (".github/workflows/main-smoke.yml", "name: Main Smoke\n", "name: Main smoke\n", "main-smoke.yml: heavy-dispatch.yml starts on a workflow named Main Smoke (#1349)"),
+    (quint, "        required: false\n        default: \"\"\n", "        required: false\n        default: \"all\"\n", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
+    (quint, "      || github.event_name == 'workflow_dispatch' && inputs.spec == ''\n", "", "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml relies on (#1349)"),
     (
       quint,
       r#""linux", "fraktor-mq""#,
@@ -586,7 +685,7 @@ fn workflow_and_local_drift_are_rejected() {
     (draft, "actions/create-github-app-token@", "actions/other-token@", "draft-ready.yml: missing app token step"),
     (
       script,
-      r#"cargo clippy -j "$jobs" -p fraktor-actor-kernel --all-targets -- -D warnings"#,
+      "clippy_public_docs -p fraktor-actor-kernel --all-targets -- -D warnings",
       ":",
       "missing local command",
     ),
@@ -641,16 +740,29 @@ fn workflow_selection_uses_real_git_and_cli() {
       git init -q -b main
       mkdir -p scripts docs/design tools/xtask/{xtask/src,workflows-domain/src} .git/bin .github/workflows
       cp "$REPO"/scripts/{check_fast_gates.sh,select_fast_gates*.py,local_rust_pause_guard.py} scripts/
+      # Cargo.lock also selects Python. Its real selector checks these paths against the Git index.
+      PYTHONPATH=scripts python3 -B - <<'PY'
+from pathlib import Path
+from select_fast_gates_inputs import EXTRA_TESTS, RUN_ELSEWHERE, SLOW_TEST_INPUTS
+for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
+    path = Path(name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.touch()
+PY
       touch docs/design/issue-206-file-origin.tsv
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})
-      touch "${files[@]}"
+      touch "${files[@]}" Makefile.toml
       git add .
       git -c user.name=Test -c user.email=test@example.invalid commit -qm base
       git switch -qc topic
       export PATH="$PWD/.git/bin:$PATH"
-      printf '%s\n' '#!/bin/sh' 'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
+      # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
+      mkdir -p pekko/.git
+      printf '%s\n' '#!/bin/sh' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
+        '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
+        'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
       chmod +x .git/bin/{cargo,uv}
       # Only a real validation of the malformed fixture can produce this diagnostic.
@@ -668,7 +780,7 @@ fn workflow_selection_uses_real_git_and_cli() {
         if "$XTASK" check-workflows --if-needed --gates "$gates" >.git/log 2>&1; then exit 1; fi
         grep -q "invalid worker set" .git/log
       done
-      for file in "${files[@]}"; do
+      for file in "${files[@]}" Makefile.toml; do
         echo changed >> "$file"
         must_validate
         git restore "$file"

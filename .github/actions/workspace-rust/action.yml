@@ -1,0 +1,35 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Workspace Rust
+description: Install the repository toolchain in a private runner directory before any Rust consumer.
+inputs:
+  components:
+    description: Comma-separated Rust components
+    default: rustfmt,clippy
+  targets:
+    description: Space-separated cross-compilation targets
+    default: ''
+runs:
+  using: composite
+  steps:
+    - name: Isolate rustup from other jobs
+      shell: bash
+      run: printf 'RUSTUP_HOME=%s\n' "$RUNNER_TEMP/workspace-rust" >> "$GITHUB_ENV"
+    - name: Install the pinned release
+      shell: bash
+      working-directory: ${{ github.workspace }}
+      env:
+        COMPONENTS: ${{ inputs.components }}
+      run: |
+        channel=$(sed -n 's/^channel = "\([^"]*\)".*/\1/p' rust-toolchain.toml)
+        rustup toolchain install "$channel" --no-self-update --profile minimal --component "$COMPONENTS"
+    - name: Install cross targets
+      if: inputs.targets != ''
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.targets }}
+      run: |
+        read -r -a triples <<< "$TARGETS"
+        rustup target add "${triples[@]}"
+    - name: Record the selected compiler
+      shell: bash
+      run: rustc -vV

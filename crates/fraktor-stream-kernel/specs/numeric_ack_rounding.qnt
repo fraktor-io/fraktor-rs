@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Classic `Sink.actorRefWithBackpressure` acknowledged by a numeric value (#1898). The stage
 // compares the configured Long with a Float reply by Scala's `==`, which rounds the Long to Float
 // once (`BoxesRunTime.equalsNumNum`); rounding it through Double first picks the other neighbour.

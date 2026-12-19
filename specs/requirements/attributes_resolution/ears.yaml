@@ -5,7 +5,7 @@ requirements:
   - id: EARS-SAR-001
     parent: SRS-SAR-001
     pattern: ubiquitous
-    text: Attributes は、常に attributeList の先頭を最も具体的かつ末尾を最も一般的として保持し get は先頭一致かつ getFirst は末尾一致を返さなければならない。
+    text: The Attributes object shall always keep the most specific attribute at the head of attributeList and the most general at the end, with get returning the first match from the head and getFirst the first match from the end.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:55
@@ -15,14 +15,14 @@ requirements:
   - id: EARS-SAR-002
     parent: SRS-SAR-001
     pattern: event_driven
-    text: a.and(b) で属性を合成するとき、Attributes は b の属性を a より具体的な先頭側へ配置し同一型の MandatoryAttribute も b で上書きしなければならない。
+    text: When attributes are composed with a.and(b), the Attributes object shall treat the attributes of b as more specific by placing them before those of a and give b precedence for any MandatoryAttribute of the same type.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:179-205
   - id: EARS-SAR-003
     parent: SRS-SAR-001
     pattern: ubiquitous
-    text: Attributes の mandatoryAttribute は、常に mandatoryAttributes マップから厳密な属性型で値を返し未存在なら失敗しなければならない。
+    text: The mandatoryAttribute method of Attributes shall always look up the exact attribute type in the mandatoryAttributes map and return its value or fail if it is absent.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:153-163
@@ -30,21 +30,21 @@ requirements:
   - id: EARS-SAR-004
     parent: SRS-SAR-001
     pattern: event_driven
-    text: Attributes の nameLifted が呼ばれるとき、Attributes は最も外側の Name から内側へ向かってハイフンで連結した文字列を返さなければならない。
+    text: When nameLifted is called on Attributes, the Attributes object shall return a string that joins names with hyphens from the outermost Name inward.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:210-226
   - id: EARS-SAR-005
     parent: SRS-SAR-001
     pattern: ubiquitous
-    text: Attributes の isAsync は、常に AsyncBoundary または ActorAttributes.Dispatcher のいずれかを含む場合のみ真を返さなければならない。
+    text: The isAsync method of Attributes shall always return true only when the attributes include AsyncBoundary or ActorAttributes.Dispatcher.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/Attributes.scala:81-92
   - id: EARS-SAR-006
     parent: SRS-SAR-002
     pattern: event_driven
-    text: マテリアライズ開始時に defaultAttributes とグラフ属性を結合するとき、PhasedFusingActorMaterializer はグラフ側を優先し入れ子の PushAttributes と PopAttributes で親スコープを復元しなければならない。
+    text: When combining defaultAttributes with graph attributes at the start of materialization, the PhasedFusingActorMaterializer shall give priority to graph attributes and restore the parent scope through nested PushAttributes and PopAttributes.
     status: reverse-draft
     sources:
       - stream/src/main/scala/org/apache/pekko/stream/impl/PhasedFusingActorMaterializer.scala:495
@@ -54,7 +54,7 @@ requirements:
   - id: EARS-SAR-007
     parent: SRS-SAR-002
     pattern: state_driven
-    text: ステージに固有の属性が付与されている状態の間、外側の複合グラフに付与された Dispatcher や属性はステージ自身のより具体的な属性を上書きしないようにしなければならない。
+    text: While a stage has attributes specific to it, the Dispatcher and attributes attached to an outer composite graph shall not overwrite the stage's own more specific attributes.
     status: reverse-draft
     sources:
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/AttributesSpec.scala:273-288
@@ -62,7 +62,7 @@ requirements:
   - id: EARS-SAR-008
     parent: SRS-SAR-003
     pattern: event_driven
-    text: fromMaterializer が内側のグラフを生成するとき、マテリアライザは外側継承属性を内側へ伝播しつつ内側自身の明示属性を最優先させなければならない。
+    text: When fromMaterializer creates an inner graph, the materializer shall propagate outer inherited attributes inward while giving the inner explicit attributes highest priority.
     status: reverse-draft
     sources:
       - stream-tests/src/test/scala/org/apache/pekko/stream/scaladsl/FromMaterializationSpec.scala:30-125

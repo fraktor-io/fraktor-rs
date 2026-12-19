@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: interface
 // Pekko v2.0.0: Serialization.scala:434-476,534-547, ActorSystem.scala:1203-1241,
 // SerializeSpec.scala:298-318,598-614, and SerializationSetupSpec.scala:123-134.
 // One arbitrary custom wire ID suffices for the identity comparison: the rule

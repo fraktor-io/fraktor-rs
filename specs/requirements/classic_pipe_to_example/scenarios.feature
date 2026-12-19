@@ -1,18 +1,18 @@
 # SPDX-License-Identifier: Apache-2.0
-# language: ja
-機能: Classic アクターで顧客情報の更新結果を依頼者に返す
+# language: en
+Feature: Return customer information update results to callers with a Classic actor
 
   @SCN-CPT-001 @EARS-CPT-001 @status:reverse-draft
-  シナリオ: 依頼と逆の順に完了した更新と同時実行数の制限
-    前提 顧客ごとに異なる依頼者から更新が届く
-    もし 後の更新が先に失敗し、先の更新が成功する
-    ならば 各依頼者に該当する顧客の結果が一度ずつ届く
-    かつ 10 件の処理中は次の更新を断り、1 件の成功・失敗・想定外の応答のいずれでも次の 1 件だけを保存先に送る
+  Scenario: Updates complete in the reverse order of the requests, with a concurrency limit
+    Given updates arrive from different callers for each customer
+    When the later update fails first and the earlier update succeeds
+    Then each caller receives the result for its customer once
+    And while 10 updates are in progress the repository rejects the next update, then sends only the next 1 update to storage when 1 update completes with success, failure, or an unexpected response
 
   @SCN-CPT-002 @EARS-CPT-002 @status:reverse-draft
-  シナリオ: 再起動後に同じ顧客の更新が同じ枠を使う
-    前提 保存結果を待つ間に親がリポジトリを再起動した
-    もし 新しい依頼で処理枠を使い切った後に古い完了通知が届く
-    ならば 古い依頼者への返信はなく、新しい更新の処理枠と返信先は変わらない
-    かつ 次の依頼は満杯で断られる
-    かつ 新しい更新が完了するとその依頼者だけに一度返信し、次の依頼を受け付ける
+  Scenario: Updates for the same customer use the same slot after restart
+    Given the parent restarted the repository while waiting for a storage result
+    When a stale completion notification arrives after new requests have filled all processing slots
+    Then there is no reply to the old caller, and the new update's processing slot and reply destination remain unchanged
+    And the next request is rejected because the slots are full
+    And when the new update completes, reply only to its caller once and accept the next request

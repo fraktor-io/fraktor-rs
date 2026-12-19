@@ -11,14 +11,17 @@ mod claude_review;
 mod crate_boundary;
 mod envelope;
 mod fsm_timer_scan;
+mod heavy_dispatch;
 mod ledger_scala_cases;
 mod mbt_manifest;
 mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
 mod protection_pin;
+mod quint_fixtures;
 mod quint_shards;
 mod trace_read;
+mod veil;
 mod workflow_route;
 use xtask_domain::selection::{select, Change};
 
@@ -132,6 +135,10 @@ fn run() -> Option<()> {
   if matches!(args.first().map(String::as_str), Some("ledger-scala-cases")) {
     return ledger_scala_cases::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
+  if matches!(args.first().map(String::as_str), Some("veil")) {
+    veil::execute(&args[1..]);
+    return Some(());
+  }
   if matches!(args.first().map(String::as_str), Some("crate-boundary")) {
     return crate_boundary::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
@@ -149,6 +156,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("claude-review")) {
     return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("heavy-due")) {
+    return heavy_dispatch::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(args.first().map(String::as_str), Some("workflow-route")) {
     return workflow_route::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
@@ -189,6 +199,9 @@ fn run() -> Option<()> {
 
 fn main() -> ExitCode {
   let args: Vec<_> = env::args().skip(1).collect();
+  if args.first().is_some_and(|s| s == "quint-fixtures") {
+    return quint_fixtures::execute(&args[1..]);
+  }
   if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
     return fsm_timer_scan::main(&args[1..]);
   }
