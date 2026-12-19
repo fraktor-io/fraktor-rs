@@ -309,7 +309,7 @@ fn run_with_stub(node_exit: i32, browser_exit: i32, chrome: Option<&str>) -> (Op
   let path = format!("{}:{}", bin.display(), std::env::var("PATH").unwrap());
   let mut command = Command::new(cli());
   command.args(["wasm", "run", "prototype", "prototype/module.wasm", "out"]).env("PATH", path);
-  command.env_remove("GITHUB_STEP_SUMMARY").env_remove("CHROME").current_dir(&root);
+  command.env_remove("GITHUB_STEP_SUMMARY").env_remove("CHROME").env_remove("CHROME_FOR_TESTING").current_dir(&root);
   if let Some(chrome) = chrome {
     command.env("CHROME", chrome);
   }
@@ -342,7 +342,10 @@ fn run_without_chrome_fails_after_node() {
   for chrome in [None, Some("")] {
     let (code, stderr, root) = run_with_stub(0, 0, chrome);
     assert_eq!(code, Some(1), "{chrome:?}: {stderr}");
-    assert!(stderr.contains("NOT RUN: headless Chrome. CHROME is not set or empty"), "{chrome:?}: {stderr}");
+    assert!(
+      stderr.contains("NOT RUN: headless Chrome. Neither CHROME_FOR_TESTING nor CHROME is"),
+      "{chrome:?}: {stderr}"
+    );
     assert!(stderr.ends_with("wasm reports: browser-not-run"), "{chrome:?}: {stderr}");
     let out = root.path().join("out");
     assert!(out.join("node.json").is_file() && !out.join("browser.json").exists(), "{chrome:?}");

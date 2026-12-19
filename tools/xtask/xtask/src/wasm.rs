@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask wasm run|reports|deps`: the CI runs of the browser Wasm prototype and of the #751
-//! registration replay (#1718). `run` approves a built module and runs it in Node and in the
-//! headless Chrome that `CHROME` names, then checks the reports as `reports` does. `reports` reads
-//! the Node report and the headless Chrome report and decides with `wasm_reports_domain::verdict`
-//! whether they agree. `deps` lists the directories of the rlibs a cargo build wrote for one
-//! target, read from its `--message-format=json` output, for the `-L dependency=` flags of
-//! `tools/wasm-registration/replay.sh`.
+//! `xtask wasm run|reports|deps|chrome`: the CI runs of the browser Wasm prototype and of the #751
+//! registration replay (#1718). `run` approves a built module and runs it in Node and in headless
+//! Chrome, then checks the reports as `reports` does. The Chrome is the pinned Chrome for Testing
+//! build installed into `CHROME_FOR_TESTING` as `chrome` installs it, or else the binary `CHROME`
+//! names. `reports` reads the Node report and the headless Chrome report and decides with
+//! `wasm_reports_domain::verdict` whether they agree. `deps` lists the directories of the rlibs a
+//! cargo build wrote for one target, read from its `--message-format=json` output, for the
+//! `-L dependency=` flags of `tools/wasm-registration/replay.sh`. `chrome` installs the pinned
+//! Chrome for Testing build for the runner into a directory and prints its binary, after checking
+//! the zip's SHA-256 against the digest pinned in `chrome-pin-domain`.
 use std::{
-  collections::BTreeSet,
   env,
   fs::{self, OpenOptions},
   io::{ErrorKind, Write},
@@ -162,15 +164,22 @@ fn node(script: &Path, args: &[&str], report: Option<&Path>) -> Result<Option<i3
 
 const NOT_RUN: &str = "\
 =====================================================================
-NOT RUN: headless Chrome. CHROME is not set or empty, so only Node
-ran and this check fails. Set CHROME to a Chrome binary and run it again.
+NOT RUN: headless Chrome. Neither CHROME_FOR_TESTING nor CHROME is
+set, so only Node ran and this check fails. Set CHROME_FOR_TESTING to
+a directory for the pinned Chrome for Testing, or CHROME to a Chrome
+binary, and run it again.
 =====================================================================";
 
 /// The README sequence of the prototype: approve the module, run it in Node and in headless Chrome,
 /// and check the two reports. Both runners run, so a failing one still leaves its report, and both
-/// must exit 0 besides. Without `CHROME` only Node runs, the banner says so, and the run fails.
+/// must exit 0 besides. Without `CHROME_FOR_TESTING` or `CHROME` only Node runs, the banner says
+/// so, and the run fails.
 fn run(prototype: &str, module: &str, out: &str) -> Result<(), String> {
-  let chrome = env::var("CHROME").ok().filter(|chrome| !chrome.is_empty());
+  let set = |name: &str| env::var(name).ok().filter(|value| !value.is_empty());
+  let chrome = match set("CHROME_FOR_TESTING") {
+    | Some(dir) => Some(install_chrome(&dir)?),
+    | None => set("CHROME"),
+  };
   fs::create_dir_all(out).map_err(|e| format!("{out}: {e}"))?;
   let (dir, out) = (Path::new(prototype), Path::new(out));
   let inventory = dir.join("extensions.json");
@@ -300,7 +309,7 @@ pub(super) fn execute(args: &[String]) {
     | [mode, dir] if mode == "chrome" => install_chrome(dir).map(|binary| println!("{binary}")),
     | _ => Err(
       "expected wasm run <prototype> <module.wasm> <out> | wasm reports <node.json> <browser.json> | wasm deps \
-       <artifacts.jsonl> <target>"
+       <artifacts.jsonl> <target> | wasm chrome <dir>"
         .into(),
     ),
   };

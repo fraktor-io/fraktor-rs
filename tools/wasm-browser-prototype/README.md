@@ -50,7 +50,7 @@ export CHROME="/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
 export CHROME="$(command -v google-chrome || command -v chrome)"
 ```
 
-CI pins Chrome 159.0.8154.112. Without `CHROME`, the Node run still happens, a `NOT RUN: headless Chrome` banner says that Chrome did not, and the check exits 1.
+Instead of `CHROME`, set `CHROME_FOR_TESTING` to a directory to run Chrome for Testing 159.0.8154.112, the build CI runs: `xtask wasm run` downloads it there once and installs it only when the zip's SHA-256 is the pinned one. Without either, the Node run still happens, a `NOT RUN: headless Chrome` banner says that Chrome did not, and the check exits 1.
 
 To check that the MBT fixtures match the specs, run the pinned Quint:
 
