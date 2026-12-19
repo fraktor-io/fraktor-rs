@@ -37,20 +37,24 @@ theorem journalPort :
 open Aeneas Aeneas.Std Result type_file_name_domain
 
 theorem loopMatches (leaf full : Slice U8) (hlen : leaf.length = full.length) :
-    ∀ (n : Nat) (i : Usize), leaf.length - i.val = n →
-      wrong_name_loop leaf full i ⦃ r =>
-        (r = false ↔ ∀ j, i.val ≤ j → (h : j < leaf.length) →
+    ∀ (n : Nat) (i : Usize) (mismatch : Bool), leaf.length - i.val = n →
+      wrong_name_loop leaf full i mismatch ⦃ r =>
+        (r = false ↔ mismatch = false ∧ ∀ j, i.val ≤ j → (h : j < leaf.length) →
           leaf.val[j] = full.val[j]'(by scalar_tac)) ⦄ := by
   intro n
   induction n with
   | zero =>
-    intro i hn
+    intro i mismatch hn
     rw [wrong_name_loop]
     have hnot : ¬ (i < Slice.len leaf) := by scalar_tac
     simp only [hnot, ↓reduceIte, WP.spec_ok]
-    exact ⟨fun _ j hj hlt => by scalar_tac, fun _ => rfl⟩
+    constructor
+    · intro h
+      exact ⟨h, fun j hj hlt => by scalar_tac⟩
+    · intro h
+      exact h.1
   | succ k ih =>
-    intro i hn
+    intro i mismatch hn
     rw [wrong_name_loop]
     have hlt : i < Slice.len leaf := by scalar_tac
     simp only [hlt, ↓reduceIte]
@@ -60,21 +64,27 @@ theorem loopMatches (leaf full : Slice U8) (hlen : leaf.length = full.length) :
     · have hb : (x != y) = false := by simp [heq]
       simp only [hb, Bool.false_eq_true, ↓reduceIte]
       step as ⟨ i1, hi1 ⟩
-      refine WP.spec_mono (ih i1 (by scalar_tac)) ?_
+      refine WP.spec_mono (ih i1 mismatch (by scalar_tac)) ?_
       intro r hr
       rw [hr]
       constructor
-      · intro rest j hji hjl
+      · rintro ⟨hprev, rest⟩
+        refine ⟨hprev, fun j hji hjl => ?_⟩
         rcases Nat.lt_or_ge i.val j with hgt | hle
         · exact rest j (by scalar_tac) hjl
         · have hji' : j = i.val := Nat.le_antisymm hle hji
           subst hji'
           rw [← hx, ← hy, heq]
-      · intro hall j hji hjl
-        exact hall j (by scalar_tac) hjl
+      · rintro ⟨hprev, hall⟩
+        exact ⟨hprev, fun j hji hjl => hall j (by scalar_tac) hjl⟩
     · have hb : (x != y) = true := by simp [heq]
-      simp only [hb, ↓reduceIte, WP.spec_ok, Bool.true_eq_false, false_iff]
-      intro hall
+      simp only [hb, ↓reduceIte]
+      step as ⟨ i1, hi1 ⟩
+      refine WP.spec_mono (ih i1 true (by scalar_tac)) ?_
+      intro r hr
+      rw [hr]
+      simp only [Bool.true_eq_false, false_and, false_iff]
+      rintro ⟨_, hall⟩
       apply heq
       rw [hx, hy]
       exact hall i.val (le_refl _) (by scalar_tac)
@@ -85,15 +95,16 @@ theorem wrongNameRefines (leaf full : Slice U8) :
   split
   · rename_i hlen
     have hl : leaf.length = full.length := by scalar_tac
-    refine WP.spec_mono (loopMatches leaf full hl _ 0#usize rfl) ?_
+    refine WP.spec_mono (loopMatches leaf full hl _ 0#usize false rfl) ?_
     intro r hr
     rw [hr]
     constructor
-    · intro hall
+    · rintro ⟨_, hall⟩
       apply List.ext_getElem (by simpa using hl)
       intro j h1 h2
       exact hall j (by simp) h1
-    · intro heq j _ hj
+    · intro heq
+      refine ⟨rfl, fun j _ hj => ?_⟩
       exact List.getElem_of_eq heq hj
   · rename_i hlen
     simp only [WP.spec_ok, Bool.true_eq_false, false_iff]

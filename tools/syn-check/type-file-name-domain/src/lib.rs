@@ -5,13 +5,14 @@
 pub fn wrong_name(leaf: &[u8], full: &[u8]) -> bool {
   if leaf.len() == full.len() {
     let mut i = 0;
+    let mut mismatch = false;
     while i < leaf.len() {
       if leaf[i] != full[i] {
-        return true;
+        mismatch = true;
       }
       i += 1;
     }
-    false
+    mismatch
   } else {
     true
   }
