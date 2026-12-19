@@ -20,7 +20,7 @@ use alloc::format;
 #[test]
 fn the_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
-  let source = include_str!("host.rs");
+  let source = include_str!("execution_host.rs");
   let name = format!("\"__fraktor_actor_port_execution_host_v{version}\"");
   assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
 }
@@ -28,7 +28,7 @@ fn the_link_name_carries_the_crate_version() {
 #[test]
 fn the_context_id_link_name_carries_the_crate_version() {
   let version = env!("CARGO_PKG_VERSION").replace('.', "_");
-  let source = include_str!("host.rs");
+  let source = include_str!("execution_host.rs");
   let name = format!("\"__fraktor_actor_port_context_id_v{version}\"");
   assert_eq!(source.matches(name.as_str()).count(), 2, "the declaration and the definition both name {name}");
 }

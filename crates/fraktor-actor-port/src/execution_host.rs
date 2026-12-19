@@ -30,7 +30,7 @@ use core::time::Duration;
 use crate::{CompletionSignal, DeadlineTimer, WakeSignal};
 
 #[cfg(test)]
-#[path = "host_test.rs"]
+#[path = "execution_host_test.rs"]
 mod tests;
 
 /// The value a panic carries.

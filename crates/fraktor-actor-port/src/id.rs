@@ -17,10 +17,10 @@
 //! The port for the ids of DNS requests: the generator, its policy, and the
 //! error it reports.
 
-mod generation_error;
-mod generator;
-mod generator_policy;
+mod id_generation_error;
+mod id_generator;
+mod id_generator_policy;
 
-pub use generation_error::IdGenerationError;
-pub use generator::IdGenerator;
-pub use generator_policy::IdGeneratorPolicy;
+pub use id_generation_error::IdGenerationError;
+pub use id_generator::IdGenerator;
+pub use id_generator_policy::IdGeneratorPolicy;

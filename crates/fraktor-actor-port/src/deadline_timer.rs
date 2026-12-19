@@ -29,7 +29,7 @@ use alloc::boxed::Box;
 use core::time::Duration;
 
 #[cfg(test)]
-#[path = "deadline_test.rs"]
+#[path = "deadline_timer_test.rs"]
 mod tests;
 
 /// A job a deadline timer runs once: a delivery that a decision hands back,
@@ -96,7 +96,7 @@ pub fn deadline_timer() -> &'static dyn DeadlineTimer {
   // gives it this signature under the same name.
   let (provider, timer) = unsafe { linked_deadline_timer() };
   assert!(
-    core::ptr::eq(provider, crate::host::execution_host_provider()),
+    core::ptr::eq(provider, crate::execution_host::execution_host_provider()),
     "the execution host and the deadline timer come from different invocations of `define_execution_host!`: more \
      than one crate of the binary defines the execution host"
   );
