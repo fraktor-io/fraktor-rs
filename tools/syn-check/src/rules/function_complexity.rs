@@ -1,9 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{
-  env, fs, io,
-  num::NonZeroUsize,
-  path::{Path, PathBuf},
-};
+use std::{num::NonZeroUsize, path::Path};
 
 use complexity_domain::{Finding, Severity, classify};
 use serde::Deserialize;
@@ -13,7 +9,6 @@ use crate::{
   position::Position,
   remediation::Remediation,
   report::Report,
-  run_error::RunError,
   source_file::SourceFile,
   violation::Violation,
 };
@@ -42,28 +37,7 @@ pub(crate) struct Policy {
   cognitive: MetricPolicy,
 }
 
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct Ledger {
-  #[serde(rename = "function-complexity")]
-  complexity: Policy,
-}
-
 impl Policy {
-  pub(crate) fn load() -> Result<Self, RunError> {
-    let cwd = env::current_dir().map_err(|error| RunError::Io(PathBuf::from("."), error))?;
-    let ledger = cwd
-      .ancestors()
-      .map(|ancestor| ancestor.join("tools/syn-check"))
-      .find(|tool_dir| tool_dir.is_dir())
-      .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-      .join("rules.json");
-    let bytes = fs::read(&ledger).map_err(|error| RunError::Io(ledger.clone(), error))?;
-    let data: Ledger = serde_json::from_slice(&bytes)
-      .map_err(|error| RunError::Io(ledger, io::Error::new(io::ErrorKind::InvalidData, error)))?;
-    Ok(data.complexity)
-  }
-
   pub(crate) fn check(&self, file: &SourceFile, report: &mut Report) {
     let path = checkout_relative(file.path());
     for function in analyze_parsed(file, path).into_iter().filter(|function| function.scope == Scope::Prod) {

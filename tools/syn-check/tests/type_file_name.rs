@@ -10,11 +10,20 @@ use syn_check::rule_ids;
 
 const RULE: &str = "type-file-name";
 
-fn check(path: &str, source: &str, format: &str, rules: &str) -> Output {
+fn rules_config(severity: &str) -> String {
+  let mut config: Value = serde_json::from_str(include_str!("../rules.json")).unwrap();
+  config["type-file-name"]["severity"] = json!(severity);
+  config.to_string()
+}
+
+fn check_with_severity(path: &str, source: &str, format: &str, rules: &str, severity: &str) -> Output {
   static NEXT: AtomicUsize = AtomicUsize::new(0);
   let root =
     env::temp_dir().join(format!("type-file-name-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
   fs::create_dir(&root).unwrap();
+  fs::create_dir_all(root.join("tools/syn-check")).unwrap();
+  fs::write(root.join("tools/syn-check/rules.json"), rules_config(severity)).unwrap();
+  fs::write(root.join("tools/syn-check/cohesion.lock"), "").unwrap();
   assert!(std::path::Path::new(path).components().all(|part| matches!(part, std::path::Component::Normal(_))));
   let file = root.join("crates/pkg/src").join(path);
   fs::create_dir_all(file.parent().unwrap()).unwrap();
@@ -27,6 +36,10 @@ fn check(path: &str, source: &str, format: &str, rules: &str) -> Output {
   let output = command.arg("crates/pkg").output().unwrap();
   fs::remove_dir_all(root).unwrap();
   output
+}
+
+fn check(path: &str, source: &str, format: &str, rules: &str) -> Output {
+  check_with_severity(path, source, format, rules, "warn")
 }
 
 #[test]
@@ -43,12 +56,33 @@ fn name_rule_is_enabled_by_default_as_warning() {
   assert_eq!(report["clean"], true);
   assert_eq!(report["summary"]["violations"], 0);
   assert_eq!(report["summary"]["warnings"], 1);
+  assert_eq!(report["summary"]["warnings_by_rule"], serde_json::json!({RULE: 1}));
   assert_eq!(report["warnings"][0]["rule"], RULE);
   let text = check("journal/port.rs", source, "text", "");
   assert_eq!(text.status.code(), Some(0), "{text:?}");
   let stdout = String::from_utf8(text.stdout).unwrap();
   assert!(stdout.contains("warning[type-file-name]:"), "{stdout}");
+  assert!(stdout.contains("warnings by rule: type-file-name=1"), "{stdout}");
   assert!(stdout.contains("1 files, 0 violations, 1 warnings, 0 parse failures"), "{stdout}");
+}
+
+#[test]
+fn rules_json_error_policy_emits_violations_and_fails() {
+  let source = "/// Journal interface.\npub trait JournalPort {}";
+  let output = check_with_severity("journal/port.rs", source, "json", "", "error");
+  assert_eq!(output.status.code(), Some(1), "{output:?}");
+  let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+  assert_eq!(report["clean"], false);
+  assert_eq!(report["summary"]["violations"], 1);
+  assert_eq!(report["summary"]["violations_by_rule"], serde_json::json!({RULE: 1}));
+  assert_eq!(report["summary"]["warnings"], 0);
+  assert_eq!(report["summary"]["warnings_by_rule"], serde_json::json!({}));
+  assert_eq!(report["violations"][0]["rule"], RULE);
+  let text = check_with_severity("journal/port.rs", source, "text", "", "error");
+  assert_eq!(text.status.code(), Some(1), "{text:?}");
+  let stdout = String::from_utf8(text.stdout).unwrap();
+  assert!(stdout.contains("error[type-file-name]:"), "{stdout}");
+  assert!(stdout.contains("warnings by rule: none"), "{stdout}");
 }
 
 #[test]
@@ -63,6 +97,7 @@ fn uses_the_same_declarations_and_paths_as_type_per_file() {
   let report: Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(report["summary"]["violations"], 0);
   assert_eq!(report["summary"]["warnings"], 1);
+  assert_eq!(report["summary"]["warnings_by_rule"], serde_json::json!({RULE: 1}));
   assert_eq!(report["warnings"][0]["rule"], RULE);
   let output =
     check("journal_port.rs", "pub trait r#JournalPort {} pub type Alias = (); pub(crate) struct Hidden;", "json", RULE);
@@ -90,6 +125,7 @@ fn full_names_in_text_and_json() {
         let report: Value = serde_json::from_slice(&output.stdout).unwrap();
         assert_eq!(report["summary"]["violations"], 0);
         assert_eq!(report["summary"]["warnings"], 1);
+        assert_eq!(report["summary"]["warnings_by_rule"], serde_json::json!({RULE: 1}));
         assert_eq!(report["warnings"][0]["rule"], RULE);
       }
       let text = String::from_utf8(output.stdout).unwrap().replace("\\\\", "/").replace('\\', "/");
@@ -138,6 +174,8 @@ fn multi_type_and_name_findings_are_independent() {
   assert_eq!(output.status.code(), Some(1), "{output:?}");
   let report: Value = serde_json::from_slice(&output.stdout).unwrap();
   assert_eq!(report["summary"]["violations_by_rule"], serde_json::json!({"type-per-file":1}));
+  assert_eq!(report["summary"]["warnings_by_rule"], serde_json::json!({RULE:1}));
+  assert_eq!(report["summary"]["violations"], 1);
   assert_eq!(report["summary"]["warnings"], 1);
   assert_eq!(report["violations"][0]["rule"], "type-per-file");
   assert_eq!(report["warnings"][0]["rule"], RULE);
@@ -153,6 +191,7 @@ enum View {
   ParentSuppliesPrefix,
   OmitTypeCount,
   PromoteWarningToError,
+  DemoteErrorToWarning,
 }
 
 fn observe(state: &Value, view: View) -> Value {
@@ -173,7 +212,12 @@ fn observe(state: &Value, view: View) -> Value {
     source.push_str("\npub enum Extra {}");
   }
   let rules = if view == View::OmitTypeCount { RULE } else { "type-per-file,type-file-name" };
-  let output = check(&path, &source, "json", rules);
+  let severity = match view {
+    | View::PromoteWarningToError => "error",
+    | View::DemoteErrorToWarning => "warn",
+    | _ => state["severity"].as_str().unwrap(),
+  };
+  let output = check_with_severity(&path, &source, "json", rules, severity);
   let report: Value = serde_json::from_slice(&output.stdout).unwrap_or_else(|_| panic!("{output:?}"));
   let violations = report["violations"].as_array().unwrap();
   let warnings = report["warnings"].as_array().unwrap();
@@ -182,35 +226,40 @@ fn observe(state: &Value, view: View) -> Value {
   assert_eq!(report["summary"]["violations"], violations.len());
   assert_eq!(report["summary"]["warnings"], warnings.len());
   assert_eq!(output.status.code(), Some(i32::from(!violations.is_empty())), "{output:?}");
-  let mut seen = serde_json::json!({"wrongName":false, "wrongExtra":false, "multiple":false, "status":output.status.code().unwrap()});
-  for finding in warnings {
-    assert_eq!(finding["path"].as_str().unwrap().replace('\\', "/"), format!("crates/pkg/src/{path}"));
-    let message = finding["message"].as_str().unwrap();
-    let field = match (finding["rule"].as_str().unwrap(), finding["line"].as_u64().unwrap()) {
-      | (RULE, 1) => {
-        assert!(message.contains(&format!("`{name}`")) && message.contains(&format!("`{full}`")), "{finding}");
-        "wrongName"
-      },
-      | (RULE, 2) => {
-        assert!(message.contains("`Extra`") && message.contains("`extra.rs`"), "{finding}");
-        "wrongExtra"
-      },
-      | _ => panic!("unexpected warning {finding}"),
-    };
-    assert_eq!(seen[field], false, "duplicate {field} in {report}");
-    seen[field] = true.into();
-  }
-  for finding in violations {
-    assert_eq!(finding["path"].as_str().unwrap().replace('\\', "/"), format!("crates/pkg/src/{path}"));
-    let field = match (finding["rule"].as_str().unwrap(), finding["line"].as_u64().unwrap()) {
-      | ("type-per-file", 2) => "multiple",
-      | _ => panic!("unexpected violation {finding}"),
-    };
-    assert_eq!(seen[field], false, "duplicate {field} in {report}");
-    seen[field] = true.into();
-  }
-  if view == View::PromoteWarningToError && (seen["wrongName"] == true || seen["wrongExtra"] == true) {
-    seen["status"] = json!(1);
+  let mut seen = json!({
+    "wrongName": false,
+    "wrongExtra": false,
+    "multiple": false,
+    "nameFinding": "clean",
+    "extraFinding": "clean",
+    "status": output.status.code().unwrap(),
+  });
+  for (collection, findings, grade) in [("warnings", warnings, "warn"), ("violations", violations, "error")] {
+    for finding in findings {
+      assert_eq!(finding["path"].as_str().unwrap().replace('\\', "/"), format!("crates/pkg/src/{path}"));
+      let message = finding["message"].as_str().unwrap();
+      match (finding["rule"].as_str().unwrap(), finding["line"].as_u64().unwrap(), collection) {
+        | (RULE, 1, _) => {
+          assert!(message.contains(&format!("`{name}`")) && message.contains(&format!("`{full}`")), "{finding}");
+          assert_eq!(seen["nameFinding"], "clean", "duplicate name finding in {report}");
+          assert_eq!(seen["wrongName"], false, "duplicate wrongName in {report}");
+          seen["nameFinding"] = json!(grade);
+          seen["wrongName"] = true.into();
+        },
+        | (RULE, 2, _) => {
+          assert!(message.contains("`Extra`") && message.contains("`extra.rs`"), "{finding}");
+          assert_eq!(seen["extraFinding"], "clean", "duplicate extra finding in {report}");
+          assert_eq!(seen["wrongExtra"], false, "duplicate wrongExtra in {report}");
+          seen["extraFinding"] = json!(grade);
+          seen["wrongExtra"] = true.into();
+        },
+        | ("type-per-file", 2, "violations") => {
+          assert_eq!(seen["multiple"], false, "duplicate multiple in {report}");
+          seen["multiple"] = true.into();
+        },
+        | _ => panic!("unexpected {collection} finding {finding}"),
+      }
+    }
   }
   seen
 }
@@ -218,11 +267,11 @@ fn observe(state: &Value, view: View) -> Value {
 fn replay(view: View) -> Vec<(usize, &'static str)> {
   let traces: Vec<Vec<Value>> = serde_json::from_str(include_str!("type_file_name_traces.json")).unwrap();
   assert_eq!(traces.len(), 1);
-  assert_eq!(traces[0].len(), 17);
+  assert_eq!(traces[0].len(), 21);
   let mut differences = Vec::new();
   for (step, state) in traces[0].iter().enumerate() {
     let observed = observe(state, view);
-    for field in ["wrongName", "wrongExtra", "multiple", "status"] {
+    for field in ["wrongName", "wrongExtra", "multiple", "nameFinding", "extraFinding", "status"] {
       if observed[field] != state[field] {
         differences.push((step, field));
       }
@@ -240,7 +289,21 @@ fn replay_type_file_name() {
 fn catches_parent_prefix_omission() {
   assert_eq!(
     replay(View::ParentSuppliesPrefix),
-    vec![(1, "wrongName"), (2, "wrongName"), (4, "wrongName"), (6, "wrongName"), (8, "wrongName"),]
+    vec![
+      (1, "wrongName"),
+      (1, "nameFinding"),
+      (2, "wrongName"),
+      (2, "nameFinding"),
+      (4, "wrongName"),
+      (4, "nameFinding"),
+      (6, "wrongName"),
+      (6, "nameFinding"),
+      (8, "wrongName"),
+      (8, "nameFinding"),
+      (17, "wrongName"),
+      (17, "nameFinding"),
+      (17, "status"),
+    ]
   );
 }
 
@@ -256,6 +319,35 @@ fn catches_missing_type_count() {
 fn catches_promoted_warning() {
   assert_eq!(
     replay(View::PromoteWarningToError),
-    vec![(1, "status"), (2, "status"), (4, "status"), (6, "status"), (8, "status"), (10, "status"), (13, "status"),]
+    vec![
+      (1, "nameFinding"),
+      (1, "status"),
+      (2, "nameFinding"),
+      (2, "status"),
+      (4, "nameFinding"),
+      (4, "status"),
+      (6, "nameFinding"),
+      (6, "status"),
+      (8, "nameFinding"),
+      (8, "status"),
+      (10, "nameFinding"),
+      (10, "status"),
+      (13, "extraFinding"),
+      (13, "status"),
+      (14, "extraFinding"),
+      (15, "nameFinding"),
+      (16, "nameFinding"),
+      (16, "extraFinding"),
+      (20, "extraFinding"),
+      (20, "status"),
+    ]
+  );
+}
+
+#[test]
+fn catches_demoted_error() {
+  assert_eq!(
+    replay(View::DemoteErrorToWarning),
+    vec![(17, "nameFinding"), (17, "status"), (19, "extraFinding"), (19, "status"),]
   );
 }

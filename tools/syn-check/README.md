@@ -39,6 +39,7 @@ JSON の出力は次の形である。
   "rules": ["mod-file", "module-examples", "..."],
   "summary": {
     "files_checked": 1, "violations": 1, "violations_by_rule": {"type-per-file": 1},
+    "warnings": 0, "warnings_by_rule": {},
     "parse_failures": 0, "elapsed_ms": 1
   },
   "violations": [
@@ -56,7 +57,7 @@ JSON の出力は次の形である。
 | `mod-file` | mod-file-lint | `mod.rs` という名前のファイル | 変わらない | [notes/mod-file.md](notes/mod-file.md) |
 | `module-examples` | module-examples-lint | ライブラリのクレートの `examples/` に置いた example | 変わる | [notes/module-examples.md](notes/module-examples.md) |
 | `type-per-file` | type-per-file-lint | 1 ファイルに 2 つ以上ある `pub` の struct、enum、trait | 変わらない | [notes/type-per-file.md](notes/type-per-file.md) |
-| `type-file-name` | #1605 | The filename must match the full snake_case name of each public struct, enum, or trait. Reported as a warning by default. | No | [notes/type-file-name.md](notes/type-file-name.md) |
+| `type-file-name` | #1605 | The filename must match the full snake_case name of each public struct, enum, or trait. Severity is configured in `rules.json`. | No | [notes/type-file-name.md](notes/type-file-name.md) |
 | `tests-location` | tests-location-lint | 本番ファイルの中のテスト（`mod tests { }`、試験のビルドかどうかで有無が変わる cfg のアイテム、`#[test]`）。抑制できない | 変わらない | [notes/tests-location.md](notes/tests-location.md) |
 | `use-placement` | use-placement-lint | ファイルやモジュールの冒頭に無い `use` と `mod`、関数内の `use`。テスト、ベンチ、example のファイルは対象外 | 変わらない | [notes/use-placement.md](notes/use-placement.md) |
 | `ambiguous-suffix` | ambiguous-suffix-lint | Manager、Util、Facade、Service、Runtime、Engine で終わる名前 | 変わらない | [notes/ambiguous-suffix.md](notes/ambiguous-suffix.md) |

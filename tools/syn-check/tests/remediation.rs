@@ -82,6 +82,15 @@ fn write_file(path: &Path, content: &str) {
   fs::write(path, content).expect("write fixture");
 }
 
+fn has_warn_severity(value: &Value) -> bool {
+  match value {
+    | Value::String(text) => text == "warn",
+    | Value::Object(fields) => fields.values().any(has_warn_severity),
+    | Value::Array(items) => items.iter().any(has_warn_severity),
+    | _ => false,
+  }
+}
+
 #[test]
 fn remediation_rejects_empty_and_whitespace() {
   assert!(Remediation::new("").is_none());
@@ -103,6 +112,16 @@ fn every_registered_rule_has_non_empty_actionable_help() {
     assert_eq!(id, help_id);
     validate_no_bypass_guidance(help).unwrap_or_else(|err| panic!("rule `{id}`: {err}"));
   }
+}
+
+#[test]
+fn severity_configured_rule_set_is_fixed() {
+  let config: Value = serde_json::from_str(include_str!("../rules.json")).expect("rules.json");
+  let configured: BTreeSet<&str> = config.as_object().expect("object").keys().map(String::as_str).collect();
+  let expected: BTreeSet<&str> = BTreeSet::from(["function-complexity", "type-file-name"]);
+  assert_eq!(configured, expected);
+  let registered: BTreeSet<&str> = syn_check::rule_ids().into_iter().map(|(id, _)| id).collect();
+  assert!(configured.is_subset(&registered));
 }
 
 #[test]
@@ -218,8 +237,17 @@ fn every_rule_emits_violation_with_non_empty_help_in_json_and_text() {
   let mut expected_rules: BTreeSet<&str> = syn_check::rule_ids().into_iter().map(|(id, _)| id).collect();
   expected_rules.insert("suppression");
   assert_eq!(observed_rules, expected_rules, "every rule plus suppression must be covered");
+  let config: Value = serde_json::from_str(include_str!("../rules.json")).expect("rules.json");
+  let configured_warning_rules: BTreeSet<&str> = config
+    .as_object()
+    .expect("object")
+    .iter()
+    .filter(|(_, policy)| has_warn_severity(policy))
+    .map(|(rule, _)| rule.as_str())
+    .collect();
+  let observed_warning_rules: BTreeSet<&str> = report.warnings.iter().map(|v| v.rule.as_str()).collect();
+  assert_eq!(observed_warning_rules, configured_warning_rules);
   assert_eq!(report.warnings.iter().filter(|v| v.rule == "function-complexity").count(), 1);
-  assert!(report.warnings.iter().any(|v| v.rule == "type-file-name"));
 
   // Also verify package-cohesion emitted all 4 action variants with valid help.
   let cohesion_msgs: Vec<&str> =

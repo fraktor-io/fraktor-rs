@@ -28,6 +28,7 @@ pub mod remediation;
 pub mod report;
 pub mod rule;
 mod rules;
+mod rules_config;
 pub mod run_error;
 pub mod sink;
 pub mod source_file;
@@ -46,6 +47,8 @@ use remediation::Remediation;
 use report::Report;
 use rule::Rule;
 use rules::function_complexity;
+use rules::type_per_file;
+use rules_config::RulesConfig;
 use run_error::RunError;
 use sink::Sink;
 use suppression::SUPPRESSION_RULE;
@@ -57,7 +60,7 @@ pub fn rule_ids() -> Vec<(&'static str, bool)> {
   rules::all()
     .iter()
     .map(|rule| (rule.id(), rule.default_enabled()))
-    .chain([(cohesion::ID, true), (function_complexity::ID, true)])
+    .chain([(cohesion::ID, true), (function_complexity::ID, true), (type_per_file::TYPE_FILE_NAME_ID, true)])
     .collect()
 }
 
@@ -66,7 +69,11 @@ pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
   rules::all()
     .iter()
     .map(|rule| (rule.id(), rule.help()))
-    .chain([(cohesion::ID, cohesion::HELP), (function_complexity::ID, function_complexity::HELP)])
+    .chain([
+      (cohesion::ID, cohesion::HELP),
+      (function_complexity::ID, function_complexity::HELP),
+      (type_per_file::TYPE_FILE_NAME_ID, type_per_file::TYPE_FILE_NAME_HELP),
+    ])
     .collect()
 }
 
@@ -85,7 +92,11 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
 pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLock) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
-  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID, function_complexity::ID]).collect();
+  let known: Vec<_> = all
+    .iter()
+    .map(|rule| rule.id())
+    .chain([cohesion::ID, function_complexity::ID, type_per_file::TYPE_FILE_NAME_ID])
+    .collect();
   if let Some(unknown) = options.rules.iter().flatten().find(|id| !known.contains(&id.as_str())) {
     return Err(RunError::UnknownRule(unknown.clone()));
   }
@@ -108,7 +119,11 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
   }
   let files = Workspace::discover(roots)?;
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
-  let complexity = enabled(function_complexity::ID).then(function_complexity::Policy::load).transpose()?;
+  let complexity_enabled = enabled(function_complexity::ID);
+  let type_file_name_enabled = enabled(type_per_file::TYPE_FILE_NAME_ID);
+  let config = (complexity_enabled || type_file_name_enabled).then(RulesConfig::load).transpose()?;
+  let complexity = config.as_ref().filter(|_| complexity_enabled).map(|config| &config.function_complexity);
+  let type_file_name = config.as_ref().filter(|_| type_file_name_enabled).map(|config| &config.type_file_name);
   if complexity.is_some() && files.is_empty() {
     return Err(RunError::Io(
       PathBuf::from("."),
@@ -134,6 +149,9 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
   if complexity.is_some() {
     report.rules.push(function_complexity::ID);
   }
+  if type_file_name.is_some() {
+    report.rules.push(type_per_file::TYPE_FILE_NAME_ID);
+  }
 
   for path in files {
     let Some(file) = workspace.source(&path) else {
@@ -146,14 +164,16 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
     if let Some(policy) = &complexity {
       policy.check(&file, &mut report);
     }
+    if let Some(policy) = &type_file_name {
+      policy.check(&file, &mut report);
+    }
 
     for rule in &selected {
       let mut sink = Sink::new();
       rule.check(&file, &cx, &mut sink);
       let default_help = Remediation::from_non_empty(rule.help());
-      let findings = if rule.warnings_only() { &mut report.warnings } else { &mut report.violations };
       for (position, message, help) in sink.into_findings() {
-        findings.push(Violation {
+        report.violations.push(Violation {
           rule: rule.id().to_string(),
           path: path.clone(),
           position,
