@@ -177,13 +177,17 @@ module merge_group_gate {
       leanShouldRun: false, leanVerify: "skipped" }
   ]
 
-  // Only a pull_request has a Draft: draft must not change the Quint Verify Gate verdict on any
-  // other event (#1889).
+  // Only a pull_request has a Draft (#1889): with change detection passed and both Quint Verify
+  // jobs skipped, a merge group passes and every event other than a pull_request or a merge group
+  // fails, whether or not draft is set and whether or not a PR shard should run.
   run quintGateIgnoresDraftOutsidePullRequestTest =
     init.then(apply(scenarios[7].with("draft", true), true, "quint", "success"))
       .expect(lastEvent == "push_main" and lastQuintGate == "fail"
-        and scenarios.indices().forall(i => scenarios[i].event == "pull_request"
-          or quintVerifyGate(scenarios[i].with("draft", true)) == quintVerifyGate(scenarios[i])))
+        and scenarios.indices().forall(i => Set(true, false).forall(draft => Set(true, false).forall(shard => {
+          val s = scenarios[i].with("draft", draft).with("changes", "success").with("shouldRun", shard)
+            .with("verifyPr", "skipped").with("verifyFull", "skipped")
+          s.event == "pull_request" or quintVerifyGate(s) == (if (s.event == "merge_group") "pass" else "fail")
+        }))))
 
   action init = all {
     index' = 0,

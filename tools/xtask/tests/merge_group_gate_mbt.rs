@@ -708,24 +708,32 @@ fn quint_gate_run(event: &str, draft: &str, attempt: &str) -> (Option<i32>, Opti
 /// Draft replay check nor let another event pass with Quint Verify skipped (#1889).
 #[test]
 fn quint_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
-  let gate = |event: &str| {
-    run_cli(&["merge-group-gate", "quint-gate", event, "true", "success", "true", "false", "skipped", "skipped"])
+  let workflow = fs::read_to_string(repo_root().join(".github/workflows/quint-verify.yml")).unwrap();
+  let step = workflow.split_once("- name: Require Quint Verify success").unwrap().1.split_once("run: |").unwrap().0;
+  assert!(
+    step.contains("EVENT: ${{ github.event_name }}"),
+    "the Quint Verify Gate step must pass the event to its script"
+  );
+  let gate = |event: &str, draft: &str| {
+    run_cli(&["merge-group-gate", "quint-gate", event, draft, "success", "true", "false", "skipped", "skipped"])
   };
-  assert_eq!(gate("merge_group"), "pass");
+  assert_eq!(gate("merge_group", "true"), "pass");
   assert_eq!(
     quint_gate_run("merge_group", "true", "2"),
     (Some(0), None),
     "the real Quint gate ran the Draft replay check in a merge group"
   );
   for (event, domain) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")] {
-    assert_eq!(gate(domain), "fail");
-    assert_eq!(
-      quint_gate_run(event, "true", "1"),
-      (Some(1), Some("Quint Verify (PR) required but returned skipped".to_owned())),
-      "{event}: the real Quint gate took the Draft branch outside a pull_request"
-    );
+    for draft in ["true", "false"] {
+      assert_eq!(gate(domain, draft), "fail");
+      assert_eq!(
+        quint_gate_run(event, draft, "1"),
+        (Some(1), Some(format!("Unexpected event for Quint Verify Gate: {event}"))),
+        "{event}, DRAFT={draft}: the real Quint gate passed an event quint_verify_gate fails"
+      );
+    }
   }
-  assert_eq!(gate("pull_request"), "pass");
+  assert_eq!(gate("pull_request", "true"), "pass");
   assert_eq!(
     quint_gate_run("pull_request", "true", "1"),
     (Some(0), None),
