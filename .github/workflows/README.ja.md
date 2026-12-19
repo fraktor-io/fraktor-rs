@@ -4,7 +4,7 @@
 
 `fraktor-io/fraktor-rs` では、負荷の高いビルドや検証を `pull_request` で実行し、マージキュー（`merge_group`）でも変更に応じて選んだ検査をキューのツリーに対して実行します。
 Rust のビルド、モデルベーステスト（MBT）、Quint モデル検査、Lean 4 証明は `pull_request` で実行します。
-マージキューの各エントリ（`main + PR1 + ... + PRn`）でも、その変更が選ぶ検査を同じ選択器で再実行します。キューは複数のエントリを並列に検証し、失敗したエントリだけを外します（#576）。
+`main merge queue` ruleset は workflow を変えずに有効・無効を切り替えられます。無効のときは必須チェックが PR で通ってから auto-merge で直接入ります。有効のときはマージキューの各エントリ（`main + PR1 + ... + PRn`）でも同じ必須チェックをキューのツリーで再実行し、失敗したエントリだけを外します（#576）。
 
 ## 3 層の実行モデル
 
@@ -14,14 +14,12 @@ flowchart TD
         PR_Event["main 向け pull_request"]
         Main_PR["main-pr-ci.yml が ci.yml を呼び出し (Rust, fast-gates, Quint MBT, no_std)"]
         Docs_PR["docs-ci.yml (docs-hygiene, website-check, doc-semantic-verify)"]
-        Quint_PR["quint-verify.yml (PR 7 シャードと変更スペックのフル検証)"]
         Lean_PR["lean-verify.yml (Charon, Aeneas, Lean 4 証明)"]
         Aux_PR["bug-pr-mbt.yml, requirements-trace.yml, security.yml, codeql.yml, codspeed.yml, ledger-domain-differential.yml"]
         Label_PR["labeler.yml (既定ブランチの設定でパスラベルを追加)"]
 
         PR_Event --> Main_PR
         PR_Event --> Docs_PR
-        PR_Event --> Quint_PR
         PR_Event --> Lean_PR
         PR_Event --> Aux_PR
         Aux_PR -->|Security requested| Label_PR
@@ -33,8 +31,8 @@ flowchart TD
         MG_Main["main-pr-ci.yml が ci.yml を呼ぶ (base_sha..head_sha から選んだジョブ)"]
         MG_Docs["docs-ci.yml (base_sha..head_sha から選んだドキュメント検査)"]
         MG_Lean["lean-verify.yml (変更ターゲットの Lean 証明)"]
-        MG_Other["bug-pr-mbt.yml, requirements-trace.yml, merge-group-sweep.yml"]
-        MG_Gates["必須ゲート: Fraktor CI Gate, Lean Verify Gate"]
+        MG_Other["bug-pr-mbt.yml, requirements-trace.yml, pr-readiness.yml, pr-readiness-tests.yml, merge-group-sweep.yml"]
+        MG_Gates["必須チェック: Fraktor CI Gate, Lean Verify Gate, PR readiness"]
 
         MG_Event --> MG_Main
         MG_Event --> MG_Docs
@@ -85,10 +83,10 @@ flowchart TD
 | [`merge-group-sweep.yml`](merge-group-sweep.yml) (`Merge Group Sweep`) | `merge_group`（`checks_requested`） | `ubuntu-latest` | 再編成やマージ済みでブランチが消えた古い `merge_group` 実行をキャンセルし（`scripts/merge_group_sweep.py`）、ランナーを解放する | なし（運用スイープ） |
 | [`pr-review-signal.yml`](pr-review-signal.yml)（`PR Review Signal`） | main 宛ての PR（opened、reopened、synchronize、ready_for_review、closed）、全ブランチ宛てのレビューの提出・却下とレビューコメントの作成・削除 | `ubuntu-latest` | トークン権限、チェックアウト、シークレット、成果物を使わず、固定の echo コマンドだけを実行する。同じ PR の新しい通知は前の実行をキャンセルする。 | なし |
 | [draft-ready.yml](draft-ready.yml) | ワークフローとチェック一式の完了、定期実行、手動実行 | ubuntu-latest | main のコードで Draft 解除の条件を確認する。 | なし |
-| [pr-readiness.yml](pr-readiness.yml) | `PR Review Signal` の完了（`workflow_run`）、main への push、5分ごと | ubuntu-latest | ベース変更時に即時起動せず、5分ごとの全件照合でmainへの変更とmainからの変更を反映する。読取専用ジョブでmainからビルドし、main宛てPRをSHAごとに集計。複数ページの全解決は入替を識別できないためerrorとする。発行後の再取得に失敗したら今回の成功を可能な範囲で訂正する。 | なし |
+| [pr-readiness.yml](pr-readiness.yml) | `PR Review Signal` の完了（`workflow_run`）、main への push、5分ごと、`merge_group`（`checks_requested`） | ubuntu-latest | ベース変更時に即時起動せず、5分ごとの全件照合でmainへの変更とmainからの変更を反映する。読取専用ジョブでmainからビルドし、`reconcile` ジョブは main宛ての開いている PR を SHA ごとに集計して `PR readiness` を発行する。`merge_group` では `merge-group` ジョブが `merge_group.head_ref` が指すキューの PR を読み、`merge_group.head_sha` に `PR readiness` を発行する。複数ページの全解決は入替を識別できないためerrorとする。発行後の再取得に失敗したら今回の成功を可能な範囲で訂正する。 | `PR readiness`（status context） |
 | [pr-readiness-tests.yml](pr-readiness-tests.yml) | Ready の PR（`ready_for_review` を含む）、マージグループ、main更新 | ubuntu-latest | パスによる除外なしでRust CLIの回帰試験とQuintトレースを実行する。 | なし |
 | [claude-review.yml](claude-review.yml) | 同一リポジトリから main 宛ての PR の作成とレビュー準備完了（`crates/**/*.rs`・`specs/quint/**/*.qnt`・`tools/lean/**/*.lean`・`tools/xtask/**/*.rs`・`tools/syn-check/**/*.rs`・`.github/workflows/*.yml`・`Cargo.toml` の変更に限る）。コメント・`pull_request_target`・`workflow_run` のイベントでは起動しないので、キーを持つジョブが他の作者のコードに対するイベントで動くことはない。push（`synchronize`）ではレビューしない。 | ubuntu-latest | `anthropics/claude-code-action` による助言レビュー。必須チェックにも `merge_group` にも入れない。ジョブは 3 つある。`gate`（読み取り専用）は main の tarball から `xtask` をビルドし、PR のコードをチェックアウトする前に `xtask claude-review gate` を実行する。判定は `claude_review_domain::decide` が行い、`tools/lean/ClaudeReview.lean` で証明し、`tools/xtask/specs/claude_review_gate.qnt` に対してリプレイする。`gate` は `CLAUDE_API_KEY_1` から `CLAUDE_API_KEY_3` のそれぞれについて、登録の有無、接頭辞 `sk-ant-api` との一致、空白（スペース・タブ・復帰・改行）の有無を示す 3 つの真偽値を受け取る。`fromJSON` で制御文字のリテラルを復元する。試す順番を `gate` の出力 `order` と `key_1` から `key_3` に書き（登録済みのキーを 60 秒ごとに 1 つずつ回す。Lean で証明し、`tools/xtask/specs/claude_review_keys.qnt` に対してリプレイする）、どれも登録がなければスキップする。ほかに、フォーク、対象外の変更、コメントの 1 行目に `<!-- claude-review sha=... -->` が付いた head をスキップする。`review` は読み取り専用トークンで `gate` の SHA を認証情報なしでチェックアウトし、ダイジェストを確かめた `xtask claude-review prepare` を実行する。これはチェックアウトの `.git` 以外にあるシンボリックリンクをすべて消してから、比較 diff を新しい通常ファイル `claude-review.diff` に書く。そのため、この書き込みもモデルのファイル操作も、PR が追跡するリンクをたどらない。試行は最大 3 回で 1 回ずつ別のステップになり、キー `gate` が順番の N 番目に置いたキーを、リテラル名 `secrets.CLAUDE_API_KEY_1` から `secrets.CLAUDE_API_KEY_3` へ静的に対応させたもの（動的な `secrets[...]` はすべてのシークレットをランナーに渡すので、`check-workflows` が拒む） を受け取るのはそのステップだけである。試行の合間に、ダイジェストを確かめた `xtask claude-review next` が判断し、セッションが認証・レート制限・課金のエラーで終わったときだけ次のキーに進み（SDK が再試行したレート制限は数えない）、それ以外の失敗では止まり、実行が終わる理由をジョブのサマリーに書く。失敗時の通知とジョブ要約には、エラー、取得元、形式、診断の固定コードを記す（`claude_review_diagnosis.qnt`）。`prefix_match` と `prefix_mismatch` から個人用、サービスアカウント用、従来型、未知の形式は判別できない。`authentication_rejected` と `billing_rejected` は拒否を示す。失効や残高ゼロは断定できない。各試行は Claude を実行する。条件は `--max-turns 8`・`--max-budget-usd 5`・`--permission-mode default` で、`Bash`、編集、Web アクセス、`.git/**`・`/proc/**`・ランナーの一時ディレクトリの読み取りを禁止する。`post`（`pull-requests: write`）は `xtask` のダイジェストを確かめてから `xtask claude-review post` を実行し、トークンに見える文字列を伏せ、HTML コメントを無害化したうえで 成功時の要約にだけ head SHA のマーカーを付ける。失敗で終了した場合はマーカーのない定型コメントを 1 件投稿する。再試行中は投稿しない。全ステップにタイムアウトと `continue-on-error` があるので、レビューが失敗してもチェックは緑のままで、`draft-ready` はスキップされた 3 つのチェック名を任意とみなす。ただし、ジョブの準備段階の失敗やランナーの喪失では、再実行するまで失敗したチェックが残りうる。`draft-ready` の GitHub App による昇格ではレビューされない（アクションがボットの実行者を拒否するため）。モデルはリポジトリ変数 `CLAUDE_REVIEW_MODEL` で変える（既定は `claude-opus-5-5`）。`gate`（`claude_review_domain::model_choice`。`tools/lean/ClaudeReview.lean` で証明）は、英数字・`.`・`-`・`_`・`:` だけからなる 100 文字以内で `-` で始まらない名前だけを受け付け、それ以外ではレビューをスキップする。`xtask check-workflows` は、トップレベルのキーの集合（ワークフロー全体の `env`・`defaults`・`run-name`・`concurrency` は置かない）を含め、プロンプトの文言を除くワークフローのすべてのキーと値を固定する。YAML のコメントと `claude_args` の行内の空白は比較しない。ほかのワークフローは、大文字小文字を問わず `CLAUDE_API_KEY_*` を参照できない。すべてのワークフローで、`xtask check-workflows` は `secrets.NAME` や `secrets['NAME']` のように名前を直接指定する参照だけを認める。計算した名前、ワイルドカード、シークレット全体の参照、`toJSON` の引数内での参照（入れ子を含む）は拒否する。判定は `ClaudeReview.literal_read_iff` で証明し、`claude_review_secret_reads.qnt` のトレースを実際の CLI で再生する。 | なし |
-| [`merge-line.yml`](merge-line.yml) (`Merge Line`) | `check_suite`（`completed`）、`workflow_run`（`Main PR CI`、`Docs CI`、`Quint Verify`、`Lean Verify`、`Bug PR MBT` の `completed`）、`schedule`（`*/5 * * * *`） | `ubuntu-latest` | マージ待ち行列を進める（`scripts/merge_line.py`、`scripts/merge_line_github.py`）。`bug` ラベルの PR を先に、次に変更行数の多い順、その次に作成の古い順に並べる。必須チェックが失敗中または実行中の PR（PR が最後に Ready になる前に始まった必須チェックは、Draft 実行のゲートを含めて未報告として扱う）、未解決のレビュースレッドがある PR、コンフリクトのある PR、`merge-hold` ラベルの PR は飛ばす。マージ状態が準備済みで、まだ auto-merge のない PR すべてに head コミットを固定した auto-merge を設定する。`main` より遅れた PR も対象にし（マージグループが `main` の上で試験する）、ブランチは更新しない。コンフリクトのある PR には head ごとに 1 回だけ作成者へのコメントを付ける。マージキューが失敗で外した head は新しい push まで飛ばし、その間 `queue:ejected` ラベルを付ける。同じ head で PR のチェックだけを再実行しても外したままで、新しい push だけが再び対象に戻す。ジョブサマリーには、同じファイルに触れる auto-merge 設定済みの PR の組と共有パスを載せる。リポジトリ変数 `MERGE_LINE_STAGE` が `1` のときはバージョン 1 の動作に戻り、`main` を含む準備済みの最初の PR だけに auto-merge を設定し、`main` より遅れた緑の PR を先頭から 2 件 update-branch し、マージキューに PR がある間は何もしない。リポジトリ変数 `MERGE_LINE_MODE` が `act` のときだけ GitHub App のトークンで実行し、それ以外はジョブサマリーに判断を書くだけのシャドーモード | なし（マージ待ち行列の管理） |
+| [`merge-line.yml`](merge-line.yml) (`Merge Line`) | `check_suite`（`completed`）、`workflow_run`（`Main PR CI`、`Docs CI`、`Quint Verify`、`Lean Verify`、`Bug PR MBT` の `completed`）、`schedule`（`*/5 * * * *`） | `ubuntu-latest` | マージ待ち行列を進める（`scripts/merge_line.py`、`scripts/merge_line_github.py`）。`bug` ラベルの PR を先に、次に変更行数の多い順、その次に作成の古い順に並べる。必須チェックが失敗中または実行中の PR（PR が最後に Ready になる前に始まった必須チェックは、Draft 実行のゲートを含めて未報告として扱う）、未解決のレビュースレッドがある PR、コンフリクトのある PR、`merge-hold` ラベルの PR は飛ばす。マージ状態が準備済みで、まだ auto-merge のない PR すべてに head コミットを固定した auto-merge を設定する。マージキューが有効なときは `main` より遅れた PR も対象にし（マージグループが `main` の上で試験する）、無効なときは `main` を含む PR だけを対象にして `main` より遅れた PR は待たせる。ブランチは更新しない。コンフリクトのある PR には head ごとに 1 回だけ作成者へのコメントを付ける。マージキューが失敗で外した head は新しい push まで飛ばし、その間 `queue:ejected` ラベルを付ける。同じ head で PR のチェックだけを再実行しても外したままで、新しい push だけが再び対象に戻す。ジョブサマリーには、同じファイルに触れる auto-merge 設定済みの PR の組と共有パスを載せる。リポジトリ変数 `MERGE_LINE_STAGE` が `1` のときはバージョン 1 の動作に戻り、`main` を含む準備済みの最初の PR だけに auto-merge を設定し、`main` より遅れた緑の PR を先頭から 2 件 update-branch し、マージキューに PR がある間は何もしない。リポジトリ変数 `MERGE_LINE_MODE` が `act` のときだけ GitHub App のトークンで実行し、それ以外はジョブサマリーに判断を書くだけのシャドーモード | なし（マージ待ち行列の管理） |
 | [`ignored-tests.yml`](ignored-tests.yml) (`Ignored tests`) | `schedule`（`40 17 * * *`、日次）、`workflow_dispatch`、`workflow_call` | `ubuntu-latest` | `#[ignore]` の理由に閉じた Issue 番号が残っていないか検査し、ワークスペースと `tools/kernel-source-tests` の ignored テストを実行する | なし（夜間監査） |
 | [`fuzz.yml`](fuzz.yml) (`Fuzz`) | `schedule`（`13 19 * * *`、日次）、`workflow_dispatch` | `ubuntu-latest`（マトリクス、ターゲットごとに 1 ジョブ） | `fuzz/Cargo.toml` の `[[bin]]` を `cargo metadata` で列挙するので、ターゲットを足してもワークフローは変えなくてよい。独立ワークスペース `fuzz/` の `cargo-fuzz` ターゲットを、固定した nightly と `cargo-fuzz` `0.13.2` でそれぞれ 15 分実行し、失敗したターゲットのクラッシュ入力を保持期間 14 日のアーティファクトとしてアップロードする（[`fuzz/README.ja.md`](../../fuzz/README.ja.md)） | なし（夜間ファジング。`pull_request`・`merge_group`・`push` では走らない） |
 | [`security.yml`](security.yml) (`Security`) | `pull_request`（`opened`, `synchronize`, `reopened`）、`schedule`（`17 3 * * *`、日次。`main` への push では走査しない、#1217）、`workflow_dispatch` | `ubuntu-latest` | Trivy でファイルシステムの脆弱性・設定不備（`HIGH,CRITICAL`）とシークレット（`UNKNOWN`〜`CRITICAL`）を単一ジョブで走査し、秘密値を含まないルール ID と件数だけを要約に出す。別の `cargo-audit` ジョブ（`contents: read`、15 分）は、SHA-256 検証済みの `cargo-audit` `v0.23.0` バイナリで `scripts/check_cargo_audit.py` を実行し、追跡中のすべての `Cargo.lock` を監査する。RustSec の脆弱性や読めないレポートがあれば失敗し、メンテナンス終了・yank 済みのクレートは失敗させずにジョブ要約へ一覧表示する | なし（セキュリティ検査） |
@@ -111,19 +109,20 @@ flowchart TD
 
 ### 1. `merge_group` での変更に応じた検査
 
-マージキューのエントリは、`main` に先行エントリの PR と自分の PR を重ねたツリーで、どの PR の実行もこのツリーを検証していません。そこで Main PR CI、Quint Verify、Lean Verify、Docs CI は、`merge_group.base_sha` と `merge_group.head_sha` の差分から PR と同じ選択器で検査を選び、そのツリーで実行します（#576、#637）。
+`main merge queue` ruleset が有効なとき、マージキューのエントリは `main` に先行エントリの PR と自分の PR を重ねたツリーで、どの PR の実行もこのツリーを検証していません。そこで Main PR CI、Lean Verify、Docs CI は、`merge_group.base_sha` と `merge_group.head_sha` の差分から PR と同じ選択器で検査を選び、そのツリーで実行します（#576、#637）。`pr-readiness.yml` は必須チェック `PR readiness` をグループの head に発行します。ruleset が無効なときは同じ必須チェックを `pull_request`（`ready_for_review` とその後の push）で実行し、`pr-readiness.yml` は PR の head に `PR readiness` を発行します。
 
-- **Main PR CI** は `ci.yml` を呼びます。`pr-ci-jobs` が `scripts/select_pr_ci_jobs.py --event merge_group` を実行し、`main` 向け PR と同じパス規則を当てます。docs-only の変更は `docs-check` だけを実行し、それ以外の変更は `check`、`fast-gates`（GitHub Actions 上の `scripts/select_fast_gates.py` が選ぶすべての高速ゲート）、`quint-parts` と `quint`、`id-allocator`、`windows`、およびパスが選ぶ重いジョブを実行します。Quint の入力を変えないグループでは `scripts/ci_quint_parts.py` が `specs=unchanged` を返し、`Fraktor CI Gate` は理由を示して通します。
-- **Quint Verify** は `merge_group.base_sha` に対して `scripts/quint_changes.py` と `scripts/quint_pr_shards.py` を実行し、PR 7 シャードと、`scripts/quint_full_frame.py` が選ぶ変更スペックとそれを import するスペックのフル予算検査を実行します。
-  入力（マニフェストのエントリ、モード、Quint と Apalache の版、アクションのコミット、spec と import する全 `.qnt`）が同じ spec を PR 実行で通していれば、その spec を飛ばし、一致したキーをログに出します（`scripts/quint_result_cache.py`、#597）。記録を書くのはデフォルトブランチの `quint-result-record.yml` だけです。同一リポジトリの `pull_request` 実行で、PR の head（`main` とのマージベースから）と検査したマージのどちらも `.github/`、`scripts/`、ドットファイル、npm のパッケージファイルを変えていないものだけを受け付け、Actions API が成功と報告したジョブに限り、検査したコミットから全キーを計算し直します。登録、プランナー、記録用スクリプト、どちらかのワークフローを変える実行は記録を使わず、全 spec を実行します。記録がない、または読めないときは spec を実行します。フォーク PR は記録を読み書きせず、週次のフル実行は記録を使いません。
+- **Main PR CI** は `ci.yml` を呼びます。`pr-ci-jobs` が `scripts/select_pr_ci_jobs.py --event merge_group` を実行し、`main` 向け PR と同じパス規則を当てます。docs-only の変更は `docs-check` だけを実行し、それ以外の変更は `check`、`fast-gates`（GitHub Actions 上の `scripts/select_fast_gates.py` が選ぶすべての高速ゲート）、`id-allocator`、`windows`、およびパスが選ぶ重いジョブを実行します。`quint-parts` と `quint` は merge group ではスキップします（#959）。PR は enqueue 前に MBT の部を実行し、`main` の毎時の実行が Quint の全 part を実行します。
 - **Lean Verify** は `scripts/lean_verify_ci.py changes --event merge_group` で選んだターゲットを `fraktor-lean` で証明します。
+- **PR readiness** は `pr-readiness.yml` の `merge-group` ジョブを `merge_group` で実行します。`main` からビルドしたバイナリを検証し、`merge_group.head_ref` が指すキューの PR を読んで、`PR readiness`（success・failure・pending・error）を `merge_group.head_sha` に発行します。`reconcile` ジョブは `merge_group` ではスキップし、PR の head には従来どおり `workflow_run`・`push`・`schedule` の実行から発行します。
 - **Docs CI** の `detect-doc-changes` は、PR では `HEAD^1..HEAD`、マージグループでは `merge_group.base_sha` から `HEAD` までの差分を調べます。グループの最後のコミットより前の変更も検査対象になります（#637）。
+- **Quint Verify** は `main` だけで、毎時・週次の schedule または手動実行で流れます。`pull_request` や `merge_group` では流しません。
 
-各ワークフローの `Verify merge group parents` は、チェックアウトした `HEAD` が `merge_group.head_sha` と一致し、第 1 親をたどって `merge_group.base_sha` に到達できることを確認します。検証に失敗すると、そのジョブも失敗します。CI と Quint Verify はマージグループのセルフホストジョブに `fraktor-mq` を使います（[セルフホストランナーのアーキテクチャ](#6-セルフホストランナーのアーキテクチャ)を参照）。
+merge group のツリーを検査する各ワークフローは `Verify merge group parents` を実行します。チェックアウトした `HEAD` が `merge_group.head_sha` と一致し、第 1 親をたどって `merge_group.base_sha` に到達できなければ失敗します。CI はマージグループのセルフホストジョブに `fraktor-mq` を使います（[セルフホストランナーのアーキテクチャ](#6-セルフホストランナーのアーキテクチャ)を参照）。
 
 - **Main PR CI** の `pr-ci-jobs` は親の検証より先に検査対象を選びます。ベースがない場合や取得または差分の読み取りに失敗した場合は、`docs-only=false` として重いジョブを 6 つとも有効にします。その後、`check` または `docs-check` が親を検証します。
-- **Lean Verify** は `changes` で先に親を検証します。ベースの取得や差分の読み取りに失敗すると、`changes` と `Lean Verify Gate` が失敗します。Quint Verify は `main` でだけ流し、merge group では流しません。Lean の `base_commit` は、ベースが空の場合や取得に失敗した場合に処理を打ち切ります。
+- **Lean Verify** は `changes` で先に親を検証します。ベースの取得や差分の読み取りに失敗すると、`changes` と `Lean Verify Gate` が失敗します。Lean の `base_commit` は、ベースが空の場合や取得に失敗した場合に処理を打ち切ります。
 - **Docs CI** は `detect-doc-changes` で先に親を検証します。検証後に差分を読めない場合は、公開衛生検査を有効にし、Web サイト検査と意味検証はそれぞれのスクリプトがある場合に有効にします。
+- **PR readiness** はチェックアウトを必要としません。`trusted-build` ジョブが `main` からビルドし、`merge-group` ジョブがイベント payload と GitHub API から PR を読んでから status を発行します。
 
 ### 2. Docs CI と Rust/Quint CI の相互分離
 
@@ -172,7 +171,7 @@ GitHub Actions のキャッシュ上限はリポジトリあたり 10 GiB です
 
 ### 6. セルフホストランナーのアーキテクチャ
 
-マージキュー専用の高速ランナーだけに `fraktor-mq` を付け、切り替え前に全台がオンラインであることを確認します。CI と Quint Verify がこのラベルを要求するのは `merge_group` のときだけです。既存の `fraktor` と `fraktor-pr` は維持するため、リベース前の PR も引き続き実行できます。
+マージキュー専用の高速ランナーだけに `fraktor-mq` を付け、切り替え前に全台がオンラインであることを確認します。CI がこのラベルを要求するのは `merge_group` のときだけです。既存の `fraktor` と `fraktor-pr` は維持するため、リベース前の PR も引き続き実行できます。
 
 `fraktor` と `fraktor-lean` のプールには ARM64 と X64 の枠を混在させられます（#598、#845）。セルフホストのジョブはすべて `scripts/workflow_triggers_test.py` の `SELF_HOSTED_RUNNERS` でどちらかの側に分類します。分類のないセルフホストジョブがあるとこの試験が落ちます。
 
@@ -198,9 +197,9 @@ Draft では `pr-ci-jobs` が検査を選び、同じジョブ内で `pr-readine
 - [Markdown 専用 CI スキップ設計](../../docs/design/ci-md-only-skip-design.md)
 - [形式検証必須ゲート設計](../../docs/design/formal-verification-mandatory-gate.md)
 
-### PR readiness の表示上の制約
+### PR readiness の制約
 
-PR readiness は一覧表示専用です。必須検査への追加、Merge Line の起動判定、Draft の自動解除、マージグループの承認に使わないでください。Merge Line はレビューの状態を独立に読み取ります。同じ head SHA を共有する main 宛ての PR は一括集計するため、1 件の阻害要因や情報不足が他の PR の表示にも影響します。
+`PR readiness` は `main` の必須チェックです。`pull_request` の実行では、同じ head SHA を共有する main 宛ての開いている PR を一括集計するため、1 件の阻害要因や情報不足が他の PR の表示にも影響します。merge group では、`pr-readiness.yml` が `merge_group.head_ref` のキューの PR の readiness を `merge_group.head_sha` に発行します。それより前のキューのエントリは、それぞれの PR head の context を持ちます。Merge Line はレビューの状態を独立に読み取り、Draft Ready も独自のゲート一覧を確認するので、この context の説明文には依存しません。
 
 101 スレッド以上では、複数ページの読取中に未解決のスレッドが入れ替わると、繰り返し取得しても見落とすことがあります。全件解決に見えても複数ページなら error を維持します。解決してもスレッドの総数は減らず、push だけでは復帰しません。対象 PR の全件を 1 ページで確認できる場合、SHA を共有する PR の構成が変わる場合、または将来一貫した取得が保証される場合に復帰できます。それまではスレッドと必須検査を直接確認してください。訂正が拒否された場合は次の正常な走査まで古い成功が残り得ます。
 
