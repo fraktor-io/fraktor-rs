@@ -23,6 +23,7 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(mod_file::ModFile),
     Box::new(module_examples::ModuleExamples),
     Box::new(type_per_file::TypePerFile),
+    Box::new(type_per_file::TypeFileName),
     Box::new(tests_location::TestsLocation),
     Box::new(use_placement::UsePlacement),
     Box::new(ambiguous_suffix::AmbiguousSuffix),

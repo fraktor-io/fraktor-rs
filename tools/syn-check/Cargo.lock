@@ -11,6 +11,12 @@ name = "complexity-domain"
 version = "0.1.0"
 
 [[package]]
+name = "heck"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
 name = "itoa"
 version = "1.0.19"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -111,16 +117,22 @@ version = "0.1.0"
 dependencies = [
  "cohesion-domain",
  "complexity-domain",
+ "heck",
  "proc-macro2",
  "quote",
  "serde",
  "serde_json",
  "syn 2.0.119",
  "syn-check-judge",
+ "type-file-name-domain",
 ]
 
 [[package]]
 name = "syn-check-judge"
+version = "0.1.0"
+
+[[package]]
+name = "type-file-name-domain"
 version = "0.1.0"
 
 [[package]]
