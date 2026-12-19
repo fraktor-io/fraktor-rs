@@ -19,7 +19,7 @@
 //!
 //! Pekko v2.0.0 source is
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`
-//! (`#standalone-ask`).
+//! (`#standalone-ask` and `#standalone-ask-fail-future`).
 //!
 //! Run with `cargo run -p fraktor-examples --example typed_standalone_ask`.
 
