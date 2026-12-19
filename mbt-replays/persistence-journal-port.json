@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-persistence-port/specs/persistence_journal_port.qnt",
+  "source": "crates/fraktor-persistence-kernel/tests/persistence_journal_port_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-port",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-persistence-kernel/tests/persistence_journal_port_traces.json",
+  "negative_controls": [
+    "persistence-journal-port-mutants"
+  ],
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-persistence-kernel",
+  "target": "persistence_journal_port_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "journal_replays_all_runs"
+}
