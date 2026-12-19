@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "e6f07f4dc506009874880d24b3470fe3552eaa920806ccc2b7358bd966a3c0e4"),
+  ("Workflow replays", "2fab621566944b76d71ef40ddbf22ebb28e70ec7777d96d2359fb290ae589d8f"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -189,7 +189,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "e6acc6edb9bd7b977d4b3c2843246cd833f0636954188290f36c105ffe03c8c3"),
+  ("Workflow replays", "78bb25938923b66a142cdd302ae9b9c7825197a33c37c0fa920f02b9204aa3a7"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -497,3 +497,11 @@ pub const QUINT_VERIFY_HOURLY_IF: &str = "github.event_name == 'schedule' && git
 pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && inputs.hourly && format('CI hourly \
                                {0}', github.sha) || github.event_name == 'workflow_dispatch' && format('CI branch \
                                run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs) || '' }}";
+/// The integration test targets of the `xtask` package that a required step other than `Workflow replays` runs:
+/// the target, the file holding the command, and the command (#1805). `ledger_scala_cases_corpus` reads the Pekko
+/// checkout that only the ledger fast gate prepares, so it runs there with `--ignored`.
+pub const XTASK_TESTS_ELSEWHERE: &[(&str, &str, &str)] = &[(
+  "ledger_scala_cases_corpus",
+  "scripts/check_fast_gates.sh",
+  "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+)];

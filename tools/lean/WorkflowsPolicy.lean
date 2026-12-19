@@ -256,4 +256,24 @@ theorem runs_both_modes_keeps_every_layer (s : Slice mbt_gate.GateCall) (a b c d
   simp only [Result.ok.injEq, Bool.and_eq_true] at ok4
   exact ⟨ok4.1.1.1, ok4.1.2⟩
 
+/-- `xtask_test_run` names the first fact that holds, in the order named, root, elsewhere, and reports the
+target unrun only when none holds (#1805). -/
+theorem xtask_test_run_order (t : xtask_tests.XtaskTestTarget) :
+    xtask_tests.xtask_test_run t = ok
+      (if t.named then .Named
+       else if t.root then .Root
+       else if t.elsewhere then .Elsewhere
+       else .Unrun) := by
+  obtain ⟨r, n, e⟩ := t
+  cases r <;> cases n <;> cases e <;> rfl
+
+/-- A target reported unrun is one no required step runs: not by name, not as a root `[[test]]`, and not by
+the reviewed command elsewhere (#1805). -/
+theorem xtask_test_unrun (t : xtask_tests.XtaskTestTarget)
+    (h : xtask_tests.xtask_test_run t = ok .Unrun) :
+    t.named = false ∧ t.root = false ∧ t.elsewhere = false := by
+  unfold xtask_tests.xtask_test_run at h
+  repeat' first | contradiction | split at h
+  all_goals simp_all
+
 end workflows_domain

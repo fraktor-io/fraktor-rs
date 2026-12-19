@@ -264,12 +264,16 @@ jobs:
           token: ${{ github.token }}
       # quint-connect replays spawn the bare `quint`: put the one npm ci pins first on PATH, which
       # ubuntu-latest otherwise lacks and the self-hosted image provides in its own version (#1819).
+      # Every integration test target of the xtask package runs here, by name or as a root [[test]], or in
+      # XTASK_TESTS_ELSEWHERE; `xtask xtask-tests` fails naming any other (#1805).
       - name: Workflow replays
         id: Workflow
         run: |
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim

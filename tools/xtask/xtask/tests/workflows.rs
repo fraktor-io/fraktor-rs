@@ -6,7 +6,7 @@ use std::{
 };
 use std::{os::unix::fs::symlink, path::Path};
 use tempfile::tempdir;
-use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
+use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, CHECK_TESTS, LINTS, SINGLE, TESTS};
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
@@ -193,6 +193,65 @@ fn both_layouts_install_the_pinned_quint_before_the_replays() {
     for install in ["actions/setup-node", "npm ci", "./.github/actions/quint-evaluator"] {
       assert!(position(install).is_some_and(|at| at < replays), "{layout}: {install} must precede Workflow replays");
     }
+  }
+}
+
+/// The fast gates command that runs `ledger_scala_cases_corpus`, the one target outside `Workflow
+/// replays` (#1805).
+const CORPUS: &str = XTASK_TESTS_ELSEWHERE[0].2;
+
+/// Lets `cargo metadata` read the xtask workspace from `root`, with the path dependency it reaches
+/// outside it.
+fn link_xtask_workspace(repo: &Path, root: &Path) {
+  fs::create_dir_all(root.join("tools")).unwrap();
+  for dir in ["tools/xtask", "tools/quint-shards-domain"] {
+    symlink(repo.join(dir), root.join(dir)).unwrap();
+  }
+}
+
+/// Every integration test target of the xtask package runs in a required step, and a target left
+/// out of the `Workflow replays` step or the fast gates fails the check by name (#1805).
+#[test]
+fn every_xtask_test_target_runs_in_a_required_step() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = tempdir().unwrap();
+  let ci = ".github/workflows/ci.yml";
+  let gates = "scripts/check_fast_gates.sh";
+  for file in [ci, gates] {
+    fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  link_xtask_workspace(&repo, root.path());
+  let run = || Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output();
+  let baseline = run().unwrap();
+  let rows = String::from_utf8(baseline.stdout).unwrap();
+  assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  for target in ["routes", "trees", "md_links", "release", "scope_select_parity", "coverage_mbt", "pr_readiness"] {
+    assert!(rows.lines().any(|row| row == format!("{target}\tnamed")), "{target}: {rows}");
+  }
+  assert!(rows.lines().any(|row| row == "ledger_scala_cases_corpus\telsewhere"), "{rows}");
+  for (file, from, to, target) in [
+    (ci, " --test routes", "", "routes"),
+    (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", "pr_readiness"),
+    (gates, CORPUS, ":", "ledger_scala_cases_corpus"),
+  ] {
+    let path = root.path().join(file);
+    let original = fs::read_to_string(&path).unwrap();
+    assert!(original.contains(from), "{from}");
+    fs::write(&path, original.replacen(from, to, 1)).unwrap();
+    let output = run().unwrap();
+    assert_eq!(
+      (output.status.code(), String::from_utf8_lossy(&output.stderr).into_owned()),
+      (
+        Some(1),
+        format!(
+          "xtask test target {target} runs in no required step: name it with -p xtask in the Workflow replays step \
+           of ci.yml and scripts/check_pr.sh (#1805)\n"
+        )
+      ),
+      "{from}"
+    );
+    fs::write(path, original).unwrap();
   }
 }
 

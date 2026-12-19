@@ -1,0 +1,24 @@
+{
+  "spec": "tools/xtask/specs/xtask_tests.qnt",
+  "source": "tools/xtask/xtask/tests/xtask_tests_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/xtask_tests.rs",
+    "tools/xtask/xtask/src/xtask_tests.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "xtask_tests_mbt",
+  "test": "replays_xtask_tests_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [
+    "xtask-tests-root-ignored",
+    "xtask-tests-elsewhere-ignored",
+    "xtask-tests-unrun-accepted"
+  ],
+  "fixture": "tools/xtask/xtask/tests/data/xtask_tests_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}
