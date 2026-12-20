@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "473609c02cbd41d6d887e7285b36cc4907f6a8523f968e1fbd819df9f5c7a46e"),
+  ("Workflow replays", "ba0aa48aacfbdd04cd9390e0ca0a031ae0fed5b2ad8152d4447adfee1a11367e"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -192,7 +192,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "0427d7229980fa0640937edd8529761b2d231b3b64571a714f2f3865c66b1607"),
+  ("Workflow replays", "c16f902c4968c495041f723d5666efe8f25c58f94d9c255c95003040973f649e"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -519,3 +519,11 @@ pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && i
 /// The sha256 of scripts/syn_check.sh. Every change to the script that CI and scripts/check_pr.sh
 /// run for the structural scan is reviewed and updates this digest (#1873).
 pub const SYN_CHECK_SCRIPT: &str = "236331c09e4b8807bd8db703c352af47bdaf755657237118693d57cc823d8c48";
+/// The integration test targets of the `xtask` package that a required step other than `Workflow replays` runs:
+/// the target, the file holding the command, and the command (#1805). `ledger_scala_cases_corpus` reads the Pekko
+/// checkout that only the ledger fast gate prepares, so it runs there with `--ignored`.
+pub const XTASK_TESTS_ELSEWHERE: &[(&str, &str, &str)] = &[(
+  "ledger_scala_cases_corpus",
+  "scripts/check_fast_gates.sh",
+  "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+)];
