@@ -167,8 +167,12 @@ class CrateDependenciesTest(unittest.TestCase):
     def test_a_domain_crate_on_any_crate_fails_in_every_kind(self) -> None:
         # Not even an external crate or a dev-dependency: Aeneas translates the whole crate (#1760).
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
-        for name in ("fraktor-actor-kernel-domain", "fraktor-actor-typed-domain"):
-            for target in ("fraktor-actor-port", "fraktor-actor-kernel", "spin", "proptest"):
+        for name in (
+            "fraktor-actor-kernel-domain",
+            "fraktor-actor-typed-domain",
+            "fraktor-stream-kernel-domain",
+        ):
+            for target in ("fraktor-actor-port", "fraktor-actor-kernel", "fraktor-testkit-pbt", "spin", "proptest"):
                 for kind in (None, "dev", "build"):
                     with self.subTest(name=name, target=target, kind=kind):
                         metadata = workspace(adaptor)
@@ -484,10 +488,19 @@ class CrateDependenciesTest(unittest.TestCase):
 
     def test_the_stream_bundle_takes_the_testkit_only_for_tests(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        for target in ("fraktor-stream-testkit", "fraktor-testkit-pbt"):
+            for kind in (None, "build"):
+                with self.subTest(target=target, kind=kind):
+                    metadata = workspace(adaptor)
+                    bundle = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream")
+                    bundle["dependencies"].append({"name": target, "kind": kind})
+                    self.assertEqual(
+                        violations(metadata), [f"fraktor-stream depends on {target} ({kind or 'normal'})"]
+                    )
         metadata = workspace(adaptor)
         bundle = next(p for p in metadata["packages"] if p["name"] == "fraktor-stream")
-        bundle["dependencies"].append({"name": "fraktor-stream-testkit", "kind": None})
-        self.assertEqual(violations(metadata), ["fraktor-stream depends on fraktor-stream-testkit (normal)"])
+        bundle["dependencies"].append({"name": "fraktor-testkit-pbt", "kind": "dev"})
+        self.assertEqual(violations(metadata), [])
 
     def test_the_bundle_and_the_adaptors_may_use_a_logging_facade(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None), ("log", None))

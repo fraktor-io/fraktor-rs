@@ -36,6 +36,7 @@ serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 fraktor-actor = { path = "../fraktor-actor" }
 fraktor-stream-testkit = { path = "../fraktor-stream-testkit" }
+fraktor-testkit-pbt = { workspace = true }
 # Reference codecs of the compression specs (`streamDecode`, zstd-jni's streams and constants).
 miniz_oxide = { version = "0.8.9", default-features = false, features = ["with-alloc"] }
 zstd = { version = "0.13.3", default-features = false, features = ["experimental"] }

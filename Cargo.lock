@@ -413,6 +413,7 @@ dependencies = [
  "fraktor-stream-kernel-domain",
  "fraktor-stream-port",
  "fraktor-stream-testkit",
+ "fraktor-testkit-pbt",
  "miniz_oxide",
  "serde",
  "serde_json",
