@@ -79,6 +79,7 @@ impl Repo {
       symlink(recorder(), bin.join(tool)).unwrap();
     }
     let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    fs::copy(repo.join("Makefile.toml"), root.join("Makefile.toml")).unwrap();
     for file in [
       "check_fast_gates.sh",
       "run_fast_gates_parallel.py",
@@ -110,7 +111,6 @@ impl Repo {
     let mut command = Command::new("/bin/bash");
     command
       .current_dir(&root)
-      .arg("scripts/check_fast_gates.sh")
       .env_clear()
       .env("HOME", dir.path())
       .env("GITHUB_ACTIONS", "")
@@ -118,6 +118,7 @@ impl Repo {
       .env("FRAKTOR_LOCAL_RUST_PAUSE_FILE", dir.path().join("pause"))
       .env("FAST_GATES_JOBS", "2")
       .env("TEST_PATH", &path)
+      .env("CARGO_MAKE_DISABLE_UPDATE_CHECK", "true")
       .env("PYTHONDONTWRITEBYTECODE", "1")
       .env("TEST_PYTHON", super::executable("python3"))
       .env("PATH", env::join_paths(std::iter::once(bin).chain(env::split_paths(&path))).unwrap());
@@ -175,9 +176,13 @@ impl Repo {
   }
 
   pub fn run(&self, args: &[&str]) -> (Output, String) {
+    self.run_script("scripts/check_fast_gates.sh", args, 30.0)
+  }
+
+  pub fn run_script(&self, script: &str, args: &[&str], seconds: f64) -> (Output, String) {
     fs::write(self.file("calls"), "").unwrap();
     let mut cmd = Command::new(self.command.get_program());
-    cmd.args(self.command.get_args()).current_dir(self.root()).env_clear();
+    cmd.arg(script).current_dir(self.root()).env_clear();
     for (key, val) in self.command.get_envs() {
       if let Some(value) = val {
         cmd.env(key, value);
@@ -193,7 +198,7 @@ impl Repo {
       .spawn()
       .unwrap();
     let factor = env::var("FRAKTOR_TEST_TIME_FACTOR").map_or(1.0, |s| s.parse::<f64>().unwrap());
-    let limit = Duration::from_secs_f64(30.0 * factor);
+    let limit = Duration::from_secs_f64(seconds * factor);
     let start = Instant::now();
     let status = loop {
       if let Some(status) = child.try_wait().unwrap() {
@@ -207,7 +212,7 @@ impl Repo {
           child.kill().unwrap();
         }
         child.wait().unwrap();
-        panic!("fast gates {args:?} timed out after {limit:?} (group {group}, kill {killed})");
+        panic!("{script} {args:?} timed out after {limit:?} (group {group}, kill {killed})");
       }
       thread::sleep(Duration::from_millis(10));
     };

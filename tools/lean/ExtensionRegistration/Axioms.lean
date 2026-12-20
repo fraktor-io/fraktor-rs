@@ -9,3 +9,14 @@ import ExtensionRegistration
 #print axioms ExtensionRegistration.Preparation.prepares_refines
 #print axioms ExtensionRegistration.Preparation.new_prepares_once
 #print axioms ExtensionRegistration.Preparation.steps_refines
+#print axioms ExtensionRegistration.Preparation.prepares_append
+#print axioms ExtensionRegistration.Preparation.prepares_eq_find_isSome
+#print axioms ExtensionRegistration.Preparation.join_cons
+#print axioms ExtensionRegistration.Preparation.join_append
+#print axioms ExtensionRegistration.Preparation.join_keeps_left_in_front
+#print axioms ExtensionRegistration.Preparation.join_keeps_selection_order
+#print axioms ExtensionRegistration.Preparation.join_keeps_first_preparation
+#print axioms ExtensionRegistration.Preparation.join_prepares_each_extension_once
+#print axioms ExtensionRegistration.Preparation.join_length_le
+#print axioms ExtensionRegistration.Preparation.new_refines
+#print axioms ExtensionRegistration.Preparation.then_refines

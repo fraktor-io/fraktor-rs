@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/makers_contract.qnt",
+  "source": "tools/xtask/tests/makers_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "Makefile.toml",
+    "tools/xtask/workflows-domain/src/cargo_make.rs",
+    "tools/xtask/xtask/src/check_workflows/cargo_make.rs",
+    "tools/xtask/xtask/src/check_workflows.rs",
+    "tools/xtask/xtask/src/main.rs",
+    "scripts/check_fast_gates.sh",
+    "tools/xtask/workflows-domain/src/contract.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "makers_mbt",
+  "test": "rejects_changed_task",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/makers_contract.json",
+  "generator": "tools/xtask/examples/makers_contract_trace.rs"
+}

@@ -629,15 +629,15 @@ if in_scope fraktor-actor; then
   mbt_run check "cargo test (port contracts with tokio)" cargo test -j "$jobs" --locked -p fraktor-actor --features tokio --test port_contract
   mbt_run check "cargo test (tracing logger)" cargo test -j "$jobs" --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
 fi
-cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+cargo clippy -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
 cargo run -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
 mbt_run check "Workflow replays" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml
 PATH="$repo_root/node_modules/.bin:$PATH" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
 PATH="$repo_root/node_modules/.bin:$PATH" cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
-cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
-cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
@@ -665,6 +665,7 @@ fi
 cargo test -j "$jobs" --locked --manifest-path tools/actor-architecture/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
 cargo check -j "$jobs" --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+RUSTFLAGS="--cfg loom" cargo test -j "$jobs" --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
 for seed in 1 2 3; do
   python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
     --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"

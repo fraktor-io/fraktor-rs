@@ -23,11 +23,18 @@ pub struct Step {
   pub digest:   &'static str,
 }
 
+/// Task name for downloading the nextest archive.
+pub const DOWNLOAD: &str = "ci-check-workflows-download";
+/// Task name for validating workflow dependencies.
+pub const NEEDS: &str = "ci-check-workflows-needs";
+/// Task name for running conditional workflow checks.
+pub const GATES: &str = "ci-check-workflows-if-needed";
+
 /// Every reviewed root task. Paths under `${RUNNER_TEMP}` are expanded by cargo-make from the
 /// runner.
 pub const TASKS: &[Task] = &[
   Task {
-    name: "ci-check-workflows-download",
+    name: DOWNLOAD,
     args: &[
       "run",
       "--locked",
@@ -38,6 +45,38 @@ pub const TASKS: &[Task] = &[
       "--",
       "check-workflows",
       "--download",
+    ],
+  },
+  Task {
+    name: NEEDS,
+    args: &[
+      "run",
+      "--locked",
+      "-j2",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "check-workflows",
+      "--needs",
+    ],
+  },
+  Task {
+    name: GATES,
+    args: &[
+      "run",
+      "--locked",
+      "-j2",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "check-workflows",
+      "--if-needed",
+      "--gates",
+      "${CHECK_GATES}",
     ],
   },
   Task {
@@ -180,4 +219,14 @@ pub fn makefile_fault(
     | (_, _, _, _, false) => Some(MakefileFault::Arguments),
     | (true, true, true, true, true) => None,
   }
+}
+
+/// Every reviewed root task must exist, and the root must define no other task.
+pub fn exact_tasks(download: bool, needs: bool, gates: bool, extra: bool) -> bool {
+  download && needs && gates && !extra
+}
+
+/// Cargo-make stores trailing arguments separately from the arguments passed to Cargo.
+pub fn fixed_call(extra: bool, bound: bool) -> bool {
+  !extra && bound
 }

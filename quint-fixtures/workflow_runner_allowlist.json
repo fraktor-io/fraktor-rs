@@ -1,0 +1,49 @@
+{
+  "spec": "tools/xtask/specs/workflow_runner_allowlist.qnt",
+  "out": "tools/xtask/tests/data/workflow_runner_allowlist_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["allowlistTest"],
+  "mutants": [
+    {
+      "name": "accept_fraktor_pr",
+      "runs": ["allowlistTest"],
+      "edits": [
+        {
+          "before": "or label == \"macos-latest\"",
+          "after": "or label == \"macos-latest\"\n      or label == \"fraktor-pr\""
+        }
+      ]
+    },
+    {
+      "name": "accept_label_array",
+      "runs": ["allowlistTest"],
+      "edits": [
+        {
+          "before": "else if (c.kind == \"matrix\") (if (c.matrixNonEmpty and c.matrixAllHosted) \"allowed\" else \"rejected\")\n    else \"rejected\"",
+          "after": "else if (c.kind == \"matrix\") (if (c.matrixNonEmpty and c.matrixAllHosted) \"allowed\" else \"rejected\")\n    else if (c.name == \"label-array-no-self-hosted\") \"allowed\"\n    else \"rejected\""
+        }
+      ]
+    },
+    {
+      "name": "accept_matrix_self_hosted",
+      "runs": ["allowlistTest"],
+      "edits": [
+        {
+          "before": "else if (c.kind == \"matrix\") (if (c.matrixNonEmpty and c.matrixAllHosted) \"allowed\" else \"rejected\")",
+          "after": "else if (c.kind == \"matrix\") (if (c.matrixNonEmpty) \"allowed\" else \"rejected\")"
+        }
+      ]
+    },
+    {
+      "name": "accept_fraktor_mq",
+      "runs": ["allowlistTest"],
+      "edits": [
+        {
+          "before": "or label == \"macos-latest\"",
+          "after": "or label == \"macos-latest\"\n      or label == \"fraktor-mq\""
+        }
+      ]
+    }
+  ]
+}

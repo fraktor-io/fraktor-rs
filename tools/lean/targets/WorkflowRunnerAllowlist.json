@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/xtask/workflows-domain/src/runner_allowlist.rs",
+    "tools/xtask/specs/workflow_runner_allowlist.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/WorkflowRunnerAllowlist.lean",
+    "tools/lean/WorkflowRunnerAllowlist/*"
+  ],
+  "axioms_file": "WorkflowRunnerAllowlist/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/workflows-domain",
+    "start_from": "crate::runner_allowlist::is_hosted_runner_label,crate::runner_allowlist::fold_matrix_label,crate::runner_allowlist::runner_allowlist_verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "WorkflowRunnerAllowlist.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/WorkflowRunnerAllowlist/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/WorkflowRunnerAllowlist/Funs.lean"}
+    ]
+  }
+}

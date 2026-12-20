@@ -92,7 +92,7 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
         "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"",
         "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nscript = [\"echo fallback\"]",
       );
-      "Makefile.toml: expected only the reviewed config and tasks"
+      "Makefile.toml: expected only the reviewed config and task fields"
     },
     | "make-core" => {
       mutate(makefile, "skip_core_tasks = true", "skip_core_tasks = false");

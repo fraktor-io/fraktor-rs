@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace workflows_domain
 
 /-- [workflows_domain::cargo_make::MakefileFault]
-    Source: 'workflows-domain/src/cargo_make.rs', lines 154:0-165:1
+    Source: 'workflows-domain/src/cargo_make.rs', lines 193:0-204:1
     Visibility: public -/
 @[discriminant isize]
 inductive cargo_make.MakefileFault where

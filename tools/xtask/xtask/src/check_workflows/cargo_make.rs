@@ -1,15 +1,37 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{collections::BTreeMap, fs};
+use std::{collections::BTreeMap, env, fs};
 
 use serde_json::{json, Value as Json};
 use toml::{Table, Value};
-use workflows_domain::cargo_make::{makefile_fault, MakefileFault, STEPS, TASKS};
+use workflows_domain::cargo_make::{
+  exact_tasks, fixed_call, makefile_fault, MakefileFault, DOWNLOAD, GATES, NEEDS, STEPS, TASKS,
+};
 
 use super::{digest, Check};
 
 const INSTALLER: &str = ".github/actions/cargo-make/action.yml";
 const INSTALLER_DIGEST: &str = "631a2298f06a2006166f43ef615f19fedb3e80a738b230e05ed2afb0e2b3a91a";
 const ACTION: &str = "./.github/actions/cargo-make";
+
+pub(super) fn invocation(args: &[String]) -> Check {
+  let Ok(task) = env::var("CARGO_MAKE_TASK") else { return Ok(()) };
+  if !task.starts_with("ci-check-workflows-") {
+    return Ok(());
+  }
+  let bound = match (task.as_str(), args) {
+    | (DOWNLOAD, [mode]) => mode == "--download",
+    | (NEEDS, [mode]) => mode == "--needs",
+    | (GATES, [mode, option, list]) => {
+      mode == "--if-needed" && option == "--gates" && env::var("CHECK_GATES").as_ref() == Ok(list)
+    },
+    | _ => false,
+  };
+  let extra = env::var_os("CARGO_MAKE_TASK_ARGS").is_some_and(|value| !value.is_empty());
+  if !fixed_call(extra, bound) {
+    return Err(format!("{task}: expected fixed arguments and the declared input").into());
+  }
+  Ok(())
+}
 
 fn config_ok(config: Option<&Table>) -> bool {
   config.is_some_and(|config| {
@@ -26,19 +48,19 @@ fn config_ok(config: Option<&Table>) -> bool {
 
 fn makefile() -> Check {
   let file: Table = toml::from_str(&fs::read_to_string("Makefile.toml")?)?;
+  let tasks = file.get("tasks").and_then(Value::as_table).ok_or("Makefile.toml: missing tasks")?;
+  let extra = tasks.keys().any(|key| !TASKS.iter().any(|task| task.name == key));
+  if !exact_tasks(tasks.contains_key(DOWNLOAD), tasks.contains_key(NEEDS), tasks.contains_key(GATES), extra)
+    || !TASKS.iter().all(|task| tasks.contains_key(task.name))
+  {
+    return Err("Makefile.toml: expected exactly the reviewed tasks".into());
+  }
   let config = file.get("config").and_then(Value::as_table);
-  let tasks = file.get("tasks").and_then(Value::as_table);
-  let reviewed_tasks = tasks.is_some_and(|tasks| {
-    tasks.len() == TASKS.len()
-      && TASKS.iter().all(|task| tasks.contains_key(task.name))
-      && tasks.keys().all(|name| TASKS.iter().any(|task| task.name == name))
-  });
   let flag = |key| config.and_then(|config| config.get(key)).and_then(Value::as_bool);
   for expected in TASKS {
-    let task = tasks.and_then(|tasks| tasks.get(expected.name)).and_then(Value::as_table);
+    let task = tasks.get(expected.name).and_then(Value::as_table);
     let fields = file.len() == 2
       && config_ok(config)
-      && reviewed_tasks
       && task.is_some_and(|task| task.keys().all(|key| matches!(key.as_str(), "command" | "args")));
     let cargo = task.and_then(|task| task.get("command")).and_then(Value::as_str) == Some("cargo");
     let args = task
@@ -53,7 +75,7 @@ fn makefile() -> Check {
       args,
     ) {
       | None => continue,
-      | Some(MakefileFault::Fields) => "expected only the reviewed config and tasks".to_owned(),
+      | Some(MakefileFault::Fields) => "expected only the reviewed config and task fields".to_owned(),
       | Some(MakefileFault::CoreTasks) => "set skip_core_tasks = true".to_owned(),
       | Some(MakefileFault::Workspace) => "set default_to_workspace = false".to_owned(),
       | Some(MakefileFault::Command) => format!("{} must run cargo", expected.name),
@@ -126,8 +148,32 @@ pub(super) fn validate(ci: &Json) -> Check {
   if digest(&installer) != INSTALLER_DIGEST {
     return Err(format!("{INSTALLER}: expected the reviewed makers installer").into());
   }
+  for name in ["check-tests", "check", "fast-gates", "docs-check"] {
+    let job = &ci["jobs"][name];
+    if !ci["defaults"]["run"].is_null() || !job["defaults"]["run"].is_null() {
+      return Err(format!("ci.yml: {name} must run makers from the repository root with the default shell").into());
+    }
+    if job.get("continue-on-error").is_some() {
+      return Err(format!("ci.yml: {name} must propagate failures").into());
+    }
+  }
   if !ci["jobs"]["check-tests"].is_null() {
     installs_makers("ci.yml", ci, "check-tests", "Download nextest archive")?;
   }
   converted_steps()
+}
+
+pub(super) fn gate_calls(script: &str) -> Check {
+  let lines = script
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.starts_with('#') && (line.contains("CHECK_GATES") || line.contains("check-workflows")));
+  if !lines.eq([
+    r#"export CHECK_GATES="$gates""#,
+    "makers ci-check-workflows-if-needed",
+    r#"queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed"#,
+  ]) {
+    return Err("check_fast_gates.sh: expected the selected gates and both fixed makers invocations".into());
+  }
+  Ok(())
 }

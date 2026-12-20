@@ -8,7 +8,7 @@
     "tools/lean/TokenBucket/*",
     "tools/lean/CoreTime.lean"
   ],
-  "axioms_file": null,
+  "axioms_file": "TokenBucket/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-kernel",
     "start_from": "crate::kernel::timing::token_bucket::token_bucket_value::TokenBucket::offer",

@@ -264,15 +264,15 @@ jobs:
       - name: Workflow replays
         id: Workflow
         run: |
-          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
           cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
           PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
           cargo test -j2 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
@@ -290,6 +290,9 @@ jobs:
       - name: syn-check tests
         id: SynTests
         run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml
+      # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
+      - name: kernel loom tests (#1915)
+        run: RUSTFLAGS="--cfg loom" cargo test -j2 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
       # Keep the registry's logical job "check" for both the verified
       # workspace.json and the six feature and tool selections (#922).
       - name: MBT replays are selected
@@ -574,10 +577,11 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-make
       - name: Validate workflow and dependencies
         env:
           CHECK_NEEDS: ${{ toJSON(needs) }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --needs
+        run: makers ci-check-workflows-needs
       - name: Verify check evidence
         id: verify
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-verify "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/lints.json" >> "$GITHUB_OUTPUT"
@@ -666,6 +670,7 @@ jobs:
       # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
       # via the same script contributors run locally (`check:aislop` stays its own step
       # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
+      - uses: ./.github/actions/cargo-make
       - name: Fast gates (python, ledger, license, hygiene)
         run: bash scripts/check_fast_gates.sh --skip-aislop
       - name: Install pinned cargo-deny (#2675)
@@ -1055,6 +1060,7 @@ jobs:
       - name: syn checker (docs-only)
         if: ${{ !cancelled() }}
         run: bash scripts/syn_check.sh
+      - uses: ./.github/actions/cargo-make
       - name: Fast gates (docs-only)
         id: fast_gates
         run: bash scripts/check_fast_gates.sh --docs-only

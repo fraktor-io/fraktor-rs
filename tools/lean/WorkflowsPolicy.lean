@@ -571,4 +571,13 @@ theorem cargo_mutants_no_tests (elapsed : Std.U64) (mbt : Bool) (f : Std.U64) :
     cargo_mutants.mutant_timeout 0#u64 elapsed mbt f = ok (core.result.Result.Err .NoTests) := by
   simp [cargo_mutants.mutant_timeout]
 
+theorem exact_makers_tasks (download needs gates extra : Bool) :
+    cargo_make.exact_tasks download needs gates extra = ok true ↔
+      download = true ∧ needs = true ∧ gates = true ∧ extra = false := by
+  cases download <;> cases needs <;> cases gates <;> cases extra <;> simp [cargo_make.exact_tasks]
+
+theorem fixed_makers_call (extra bound : Bool) :
+    cargo_make.fixed_call extra bound = ok true ↔ extra = false ∧ bound = true := by
+  cases extra <;> cases bound <;> simp [cargo_make.fixed_call]
+
 end workflows_domain

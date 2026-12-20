@@ -18,6 +18,8 @@ use crate::{block, graph, pr, sha, Run, Value};
 
 #[path = "ci_success_recovery.rs"]
 mod recovery;
+#[path = "ci_success_suite_isolation.rs"]
+mod suite_isolation;
 
 const SPEC: &str = "../specs/ci_success.qnt";
 const TAG_SPEC: &str = "../specs/ci_success_tag.qnt";
@@ -61,6 +63,8 @@ enum Mutant {
   LateDraftTagged,
   /// A finished tag job is mistaken for a finished suite.
   SuiteDone,
+  /// A non-passing core job shape is reported as passed or docs-only.
+  ShapeReportedPassed,
 }
 
 /// Which model a replay follows.
@@ -206,6 +210,9 @@ fn jobs(kind: &str) -> [&'static str; 5] {
     | "skipped" => ["SKIPPED", "SKIPPED", "SUCCESS", "SKIPPED", "SKIPPED"],
     | "nocheck" => ["SUCCESS", "SUCCESS", "SUCCESS", "none", "SKIPPED"],
     | "checkrunning" => ["SUCCESS", "SUCCESS", "SUCCESS", "IN_PROGRESS", "SKIPPED"],
+    | "fastskipped" => ["SUCCESS", "SUCCESS", "SKIPPED", "SUCCESS", "SKIPPED"],
+    | "mixedtrio" => ["SUCCESS", "SKIPPED", "SUCCESS", "SUCCESS", "SKIPPED"],
+    | "docswithfast" => ["SKIPPED", "SKIPPED", "SUCCESS", "SKIPPED", "SUCCESS"],
     | _ => ["FAILURE", "CANCELLED", "SUCCESS", "SKIPPED", "SKIPPED"],
   }
 }
@@ -291,7 +298,7 @@ fn publish(cli: &Cli, world: &[Suite], open: bool, skipped_passes: bool) -> (Str
   commit["status"] = cli.published.as_ref().map_or(Value::Null, |(state, description)| {
     json!({"contexts":[{"context":"CI Success","state":state.to_ascii_uppercase(),"description":description}]})
   });
-  commit["checkSuites"] = json!({"totalCount":nodes.len(),"nodes":nodes});
+  commit["checkSuites"] = json!({"totalCount":nodes.len(),"pageInfo":{"hasNextPage":false},"nodes":nodes});
   if open {
     block(&mut g, 1);
   }
@@ -362,6 +369,9 @@ impl Cli {
         | "pushDraftRuns"
         | "pushOtherPrLean"
         | "pushGreen"
+        | "fastSkipped"
+        | "mixedTrio"
+        | "docsWithFast"
     ) {
       self.published = None;
     }
@@ -400,6 +410,10 @@ impl Cli {
         world = world.into_iter().map(|s| if s.late { Suite { tag: "mine", ..s } } else { s }).collect()
       },
       | Some(Mutant::SuiteDone) => finish_suite(world.last_mut().unwrap()),
+      | Some(Mutant::ShapeReportedPassed) => {
+        let replacement = if action == "docsWithFast" { "docs" } else { "passed" };
+        world = update(world, "Main PR CI", "success", replacement);
+      },
       | Some(Mutant::ThreadStillOpen) | None => {},
     }
     let open = self.threads || mutant == Some(Mutant::ThreadStillOpen);
@@ -488,6 +502,9 @@ impl Driver for Cli {
     gateCancelled=>self.advance("gateCancelled", update_all(k, s, "success", "gatecancelled")),
     gateSkipped=>self.advance("gateSkipped", update_all(k, s, "success", "gateskipped")),
     gatePassed=>self.advance("gatePassed", update_all(k, s, "success", "passed")),
+    fastSkipped=>self.advance("fastSkipped", created(k, "success", "fastskipped")),
+    mixedTrio=>self.advance("mixedTrio", created(k, "success", "mixedtrio")),
+    docsWithFast=>self.advance("docsWithFast", created(k, "success", "docswithfast")),
     leanLags=>self.advance("leanLags", update(s, "PR readiness tests", "success", "none")),
     leanPasses=>self.advance("leanPasses", update(s, "Lean Verify", "success", "none")),
     readyLeanFails=>self.advance("readyLeanFails", update(update(s, "PR readiness tests", "success", "none"), "Lean Verify", "failure", "none")),
@@ -542,7 +559,7 @@ impl Driver for Cli {
   }
 }
 
-#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 51)]
+#[quint_run(spec = "../specs/ci_success.qnt", max_samples = 1, max_steps = 54)]
 fn draft_ready_rerun_push_docs_and_recovery() -> impl Driver {
   Cli::default()
 }
@@ -672,6 +689,13 @@ fn rejects_a_core_job_reported_in_a_state_it_is_not_in() {
   diverges(48, "gateInProgress", Mutant::GateReportedDone, "success");
   diverges(49, "gateCancelled", Mutant::GateReportedDone, "success");
   diverges(50, "gateSkipped", Mutant::GateReportedDone, "success");
+}
+
+#[test]
+fn rejects_a_core_job_shape_reported_as_passed() {
+  diverges(52, "fastSkipped", Mutant::ShapeReportedPassed, "success");
+  diverges(53, "mixedTrio", Mutant::ShapeReportedPassed, "success");
+  diverges(54, "docsWithFast", Mutant::ShapeReportedPassed, "success");
 }
 
 #[test]

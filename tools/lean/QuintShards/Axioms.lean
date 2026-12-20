@@ -23,3 +23,17 @@ import QuintShards
 #print axioms QuintShards.Balance.empty_weights
 #print axioms QuintShards.Balance.zero_max_k_eff
 #print axioms QuintShards.Balance.single_item
+#print axioms QuintShards.Balance.max_val
+#print axioms QuintShards.Balance.add_capped_spec
+#print axioms QuintShards.Balance.mul_capped_spec
+#print axioms QuintShards.Balance.at_least_one_spec
+#print axioms QuintShards.Balance.total_weight_loop_spec
+#print axioms QuintShards.Balance.max_weight_loop_spec
+#print axioms QuintShards.Balance.outlier_count_loop_spec
+#print axioms QuintShards.Balance.ceilDiv_le_iff
+#print axioms QuintShards.Proofs.same_from_loop_spec
+#print axioms QuintShards.Proofs.nats_inj
+#print axioms QuintShards.Proofs.mark_spec
+#print axioms QuintShards.Proofs.holds_step
+#print axioms QuintShards.Proofs.all_step
+#print axioms QuintShards.Proofs.empty_shards_loop_spec

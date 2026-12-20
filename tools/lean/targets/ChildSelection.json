@@ -9,7 +9,7 @@
     "tools/lean/ChildSelection.lean",
     "tools/lean/ChildSelection/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "ChildSelection/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-kernel",
     "start_from": "crate::kernel::actor::actor_ref::single_child::SingleChild::pick_from,crate::kernel::actor::actor_ref::uid_selector::UidSelector::from_raw,crate::kernel::actor::actor_ref::uid_selector::UidSelector::ANY,crate::kernel::actor::actor_ref::actor_uid::ActorUid::new,crate::kernel::actor::actor_ref::actor_uid::ActorUid::UNDEFINED,crate::kernel::actor::actor_ref::parent_cell::ParentCell::from_current",

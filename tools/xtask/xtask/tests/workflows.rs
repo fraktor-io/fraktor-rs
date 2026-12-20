@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
-use sha2::{Digest, Sha256};
 use std::{
   env, fs,
+  os::unix::fs::symlink,
+  path::Path,
   process::{id, Command},
 };
-use std::{os::unix::fs::symlink, path::Path};
+
+use sha2::{Digest, Sha256};
 use tempfile::tempdir;
 use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, CHECK_TESTS, LINTS, SINGLE, TESTS};
 
@@ -57,7 +59,8 @@ fn tests_receipt_requires_the_selected_syn_check_tests() {
   fs::remove_file(output).unwrap();
 }
 
-/// Builds both lane receipts as `event` and runs `check-verify` on them; returns exit code, stdout and stderr.
+/// Builds both lane receipts as `event` and runs `check-verify` on them; returns exit code, stdout
+/// and stderr.
 fn verify_as(event: &str, reference: &str) -> (Option<i32>, String, String) {
   let dir = tempdir().unwrap();
   let xtask = |args: &[&str]| {
@@ -102,7 +105,8 @@ fn workflow_receipts_pass_the_check_verifier() {
   );
 }
 
-/// ci.yml runs the heavy checks on main every hour, so its check job verifies evidence as `schedule` (#1217).
+/// ci.yml runs the heavy checks on main every hour, so its check job verifies evidence as
+/// `schedule` (#1217).
 #[test]
 fn the_hourly_run_passes_the_check_verifier_and_may_write_the_cache() {
   assert_eq!(
@@ -124,20 +128,27 @@ fn an_unknown_event_still_fails_the_check_verifier() {
 #[test]
 fn only_xtask_checkers_run_as_cargo() {
   let script = include_str!("../../../../scripts/check_fast_gates.sh");
-  let invocation = r#"cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates""#;
+  let invocation = "makers ci-check-workflows-if-needed";
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
+  let domain_primitives =
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
   let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
   assert!(script.contains(&format!("{install}\n      {destination}\n")));
-  let calls: Vec<_> =
-    script.lines().map(str::trim).filter(|line| !line.starts_with('#') && line.contains("cargo ")).collect();
+  let calls: Vec<_> = script
+    .lines()
+    .map(str::trim)
+    .filter(|line| !line.starts_with('#') && (line.contains("cargo ") || line.contains("makers ")))
+    .collect();
   assert_eq!(calls, [
     invocation,
     links,
     veil,
+    domain_primitives,
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
+    &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     "cargo --version",
@@ -185,8 +196,8 @@ fn single_layout_digests_match_the_split_steps() {
   assert!(checked.contains(&"syn-check tests"));
 }
 
-/// Both layouts install the pinned quint before `Workflow replays`, whose quint-connect replays spawn
-/// the bare `quint`, so no layout depends on a quint of the runner image (#1819).
+/// Both layouts install the pinned quint before `Workflow replays`, whose quint-connect replays
+/// spawn the bare `quint`, so no layout depends on a quint of the runner image (#1819).
 #[test]
 fn both_layouts_install_the_pinned_quint_before_the_replays() {
   for (layout, steps) in [("CHECK_TESTS", CHECK_TESTS), ("SINGLE", SINGLE)] {
@@ -226,8 +237,8 @@ fn unrun(package: &str, kind: &str, name: &str) -> String {
 
 const XTASK_TESTS_NAMED: [&str; 8] =
   ["workflows", "cargo_mutants", "coverage_mbt", "md_links", "release", "routes", "scope_select_parity", "trees"];
-const XTASK_BINS: [&str; 7] =
-  ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim"];
+const XTASK_BINS: [&str; 8] =
+  ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim", "mbt-evidence"];
 
 /// Every test target of every member of the xtask workspace runs in a required step. A target left out of the
 /// `Workflow replays` step or the fast gates fails the check by name, and so does every target of a line written
@@ -287,7 +298,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
   let root_step =
     || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")]].concat();
-  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets";
+  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
@@ -478,6 +489,8 @@ fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+const CI_SUCCESS_CONTRACT: &str =
+  "ci-success.yml: the reviewed CI Success trigger, trusted-build, App token or publish contract changed (#1269)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
@@ -506,7 +519,8 @@ fn workflow_and_local_drift_are_rejected() {
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let syn = "scripts/syn_check.sh";
   fs::copy(repo.join(syn), root.path().join(syn)).unwrap();
-  // The syn-check probe runs the script in this tree, so it gets the crates and Cargo.lock of the repository.
+  // The syn-check probe runs the script in this tree, so it gets the crates and Cargo.lock of the
+  // repository.
   for entry in fs::read_dir(repo.join("crates")).unwrap() {
     let entry = entry.unwrap();
     if entry.path().is_dir() {
@@ -824,7 +838,7 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
-    (ci, "  check:\n", "  surprise: {}\n  check:\n", "layout=false"),
+    (ci, "  check:\n", "  surprise: { runs-on: ubuntu-latest }\n  check:\n", "layout=false"),
     (
       ci,
       "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",
@@ -1094,12 +1108,49 @@ fn workflow_and_local_drift_are_rejected() {
       "      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
       PR_READINESS_CONTRACT,
     ),
-    // PR readiness follows PR Review Signal by its workflow name, so renaming the signal fails.
+    // CI Success and PR readiness follow PR Review Signal by its workflow name, so renaming the signal fails.
     (
       ".github/workflows/pr-review-signal.yml",
       "name: PR Review Signal\n",
       "name: PR Review Signals\n",
-      PR_READINESS_CONTRACT,
+      CI_SUCCESS_CONTRACT,
+    ),
+    // CI Success watches all four workflows, mints the App token with statuses: write, and verifies the trusted binary.
+    (
+      ".github/workflows/ci-success.yml",
+      "workflows: [Main PR CI, Lean Verify, PR readiness tests, PR Review Signal]",
+      "workflows: [Main PR CI, PR readiness tests, PR Review Signal]",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "          permission-statuses: write\n",
+      "          permission-statuses: read\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "          GH_TOKEN: ${{ steps.app.outputs.token }}\n",
+      "          GH_TOKEN: ${{ github.token }}\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "      - run: echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -\n        env:\n          DIGEST: ${{ needs.trusted-build.outputs.digest }}\n      - run: chmod +x \"./$BINARY\"\n",
+      "      - run: chmod +x \"./$BINARY\"\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/lean-verify.yml",
+      "    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false\n",
+      "    if: github.event_name == 'pull_request'\n",
+      "lean-verify.yml: the reviewed ci-success-tag job contract changed (#1269)",
+    ),
+    (
+      ".github/workflows/pr-readiness-tests.yml",
+      "    name: \"CI Success tag #${{ github.event.pull_request.number }}\"\n",
+      "    name: \"CI Success tag\"\n",
+      "pr-readiness-tests.yml: the reviewed ci-success-tag job contract changed (#1269)",
     ),
     (
       ".github/workflows/pr-readiness.yml",
@@ -1252,17 +1303,23 @@ for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
     path.touch()
 PY
       touch docs/design/issue-206-file-origin.tsv
+      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed
+      printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
+      printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/Seed/Spec.lean
+      printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/Seed/Proofs.lean
+      printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})
-      touch "${files[@]}" Makefile.toml
+      touch "${files[@]}"
+      cp "$REPO/Makefile.toml" .
       git add .
       git -c user.name=Test -c user.email=test@example.invalid commit -qm base
       git switch -qc topic
       export PATH="$PWD/.git/bin:$PATH"
       # Cargo.lock selects the ledger gate too. Skip its warm-up and run the built CLI for validation.
       mkdir -p pekko/.git
-      printf '%s\n' '#!/bin/sh' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
+      printf '%s\n' '#!/bin/sh' '[ "$1" = --list ] && { echo "    run"; exit 0; }' '[ "$#" -eq 1 ] && [ "$1" = --version ] && exit 0' \
         '[ "$1" = install ] && exit 0' '[ "$1" = run ] || exit 1' \
         'while [ "$1" != -- ]; do shift; done' 'shift' 'exec "$XTASK" "$@"' > .git/bin/cargo
       printf '%s\n' '#!/bin/sh' 'exit 0' > .git/bin/uv
@@ -1283,12 +1340,12 @@ PY
         grep -q "invalid worker set" .git/log
       done
       for file in "${files[@]}" Makefile.toml; do
-        echo changed >> "$file"
+        echo '# changed' >> "$file"
         must_validate
         git restore "$file"
       done
       file="${files[0]}"
-      echo changed >> "$file"
+      echo '# changed' >> "$file"
       bash scripts/check_fast_gates.sh --docs-only
       git add "$file"
       : > "$file"

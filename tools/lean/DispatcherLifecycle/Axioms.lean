@@ -21,3 +21,8 @@ import DispatcherLifecycle
 #print axioms DispatcherLifecycle.Proofs.creation_join_refuses_reentry
 #print axioms DispatcherLifecycle.Proofs.creation_join_races_an_unnamed_caller
 #print axioms DispatcherLifecycle.Proofs.refutes_mutant_refuse_without_waiting
+#print axioms DispatcherLifecycle.Proofs.absStep_eq_iff
+#print axioms DispatcherLifecycle.Proofs.absSchedule_eq_iff
+#print axioms DispatcherLifecycle.Proofs.one_timer
+#print axioms DispatcherLifecycle.Proofs.spec_shutdown_only_when_idle
+#print axioms DispatcherLifecycle.Proofs.shutdown_carries

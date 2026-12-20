@@ -394,6 +394,27 @@ fn status_context_and_mergeability_are_independent_vetoes() {
   assert!(!s.eligible());
 }
 
+#[test]
+fn draft_allows_pending_ci_success_and_skipped_ci_success_tags() {
+  for state in ["SUCCESS", "PENDING", "FAILURE", "ERROR"] {
+    let mut s = clean();
+    s.checks.insert("ci".into(), json!({"__typename":"StatusContext","context":"CI Success","state":state}));
+    assert_eq!(s.eligible(), matches!(state, "SUCCESS" | "PENDING"), "CI Success {state}");
+  }
+  for workflow in ["Lean Verify", "PR readiness tests"] {
+    let mut s = clean();
+    let mut tag = job("CI Success tag #42", workflow);
+    tag["conclusion"] = json!("SKIPPED");
+    s.checks.insert("tag".into(), tag);
+    assert!(s.eligible(), "{workflow}");
+  }
+  let mut wrong_wf = clean();
+  let mut tag = job("CI Success tag #42", "Main PR CI");
+  tag["conclusion"] = json!("SKIPPED");
+  wrong_wf.checks.insert("tag".into(), tag);
+  assert!(!wrong_wf.eligible());
+}
+
 fn matches_scan(scan: &Value) -> bool {
   let expected: Vec<_> = [("bug", "2"), ("security", "3"), ("first", "1"), ("second", "4")]
     .into_iter()

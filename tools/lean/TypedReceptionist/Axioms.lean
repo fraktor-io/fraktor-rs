@@ -18,3 +18,5 @@ open TypedReceptionist.Proofs
 #print axioms the_last_service_ends_the_service_watch
 #print axioms erase_refs_represents_set
 #print axioms same_instances_iff_equal_sets
+#print axioms TypedReceptionist.Proofs.fold_registered
+#print axioms TypedReceptionist.Proofs.fold_subscribed

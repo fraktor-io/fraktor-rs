@@ -4,6 +4,6 @@
     "tools/lean/StartWait.lean",
     "tools/lean/StartWait/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "StartWait/Axioms.lean",
   "extract": null
 }

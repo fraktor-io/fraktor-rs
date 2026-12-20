@@ -10,6 +10,7 @@ mod check;
 mod check_workflows;
 mod claude_review;
 mod crate_boundary;
+mod domain_primitives;
 mod envelope;
 mod fsm_timer_scan;
 mod heavy_dispatch;
@@ -120,12 +121,8 @@ fn parse(raw: &str) -> Option<Vec<Change<'_>>> {
 
 fn run() -> Option<()> {
   let args: Vec<_> = env::args().skip(1).collect();
-  if matches!(args.as_slice(), [command, mode] if command == "check-workflows" && matches!(mode.as_str(), "--download" | "--doctests"))
-  {
-    return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
   if args.first().is_some_and(|s| s == "check-workflows") {
-    return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+    return check_workflows::run(&args).map_err(|e| eprintln!("{e}")).ok();
   }
   // One error line on failure, without the generic message below (#1269).
   if args.first().is_some_and(|s| s == "cargo-mutants") {
@@ -154,6 +151,10 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("veil")) {
     veil::execute(&args[1..]);
+    return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("domain-primitives")) {
+    domain_primitives::execute(&args[1..]);
     return Some(());
   }
   if matches!(args.first().map(String::as_str), Some("wasm")) {

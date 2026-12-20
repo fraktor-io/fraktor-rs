@@ -23,6 +23,7 @@ cd "$repo_root"
 
 python3 scripts/local_rust_pause_guard.py
 gates="$(python3 scripts/select_fast_gates.py "$@")"
+export CHECK_GATES="$gates"
 
 selected() {
   [[ " $gates " == *" $1 "* ]]
@@ -33,9 +34,10 @@ if ! selected python; then
 fi
 
 if [ -z "$gates" ]; then
-  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
+  makers ci-check-workflows-if-needed
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -115,6 +117,8 @@ if selected docs; then
     uv run --with pyyaml python3 scripts/check_pekko_differences.py
   queue_task "docs" "scripts/quint_lean_inventory.py" \
     uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
+  queue_task "docs" "scripts/check_lean_axioms_isolation.py" \
+    uv run python3 scripts/check_lean_axioms_isolation.py
   queue_task "docs" "ledger/tools/spec_port_gaps_guard.py" \
     uv run python3 ledger/tools/spec_port_gaps_guard.py
   queue_task "docs" "ledger/tools/relocate_nodes.py" \
@@ -138,7 +142,9 @@ queue_task "md-links" "xtask md-links" cargo run --locked --manifest-path tools/
 # A proof file under tools/lean-veil can lose its quint-verify entry in any diff, so the Veil
 # registration check runs on every diff; the Veil checks themselves run hourly on main (#1353).
 queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
-queue_task "workflows" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
+# A renamed or deleted Rust type or Lean declaration can break a catalogue entry in any diff (#1375).
+queue_task "domain-primitives" "xtask domain-primitives check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
+queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then
   echo "==> [1/5] python tests"
@@ -190,6 +196,7 @@ if selected hygiene; then
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
   queue_task "hygiene" "scripts/check_lean_omega.py" uv run python3 scripts/check_lean_omega.py
+  queue_task "hygiene" "scripts/check_lean_axioms_isolation.py" uv run python3 scripts/check_lean_axioms_isolation.py
 fi
 
 if [ -s "$task_manifest" ]; then

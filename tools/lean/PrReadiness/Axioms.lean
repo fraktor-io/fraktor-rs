@@ -60,3 +60,7 @@ import PrReadiness
 #print axioms PrReadiness.merge_group_error_verdict_fails
 #print axioms PrReadiness.merge_group_settled_verdict_publishes
 #print axioms PrReadiness.merge_group_never_reads_again_at_limit
+#print axioms PrReadiness.shape_passed_iff
+#print axioms PrReadiness.shape_docs_only_iff
+#print axioms PrReadiness.shape_draft_iff
+#print axioms PrReadiness.shape_skipped_iff

@@ -337,6 +337,8 @@ class DiffSyncAxiomsAndGateTests(unittest.TestCase):
     def test_check_axioms_output(self) -> None:
         ok = "'Foo.bar' depends on axioms: [propext, Classical.choice, Quot.sound]\n"
         self.assertEqual(lean_verify_ci.check_axioms_output(ok), [])
+        zero_axioms = "'Foo.pure' does not depend on any axioms\n"
+        self.assertEqual(lean_verify_ci.check_axioms_output(zero_axioms), [])
         self.assertNotEqual(lean_verify_ci.check_axioms_output(""), [])
         self.assertNotEqual(lean_verify_ci.check_axioms_output("'Foo.bar' depends on axioms: [propext, sorryAx]\n"), [])
         self.assertNotEqual(

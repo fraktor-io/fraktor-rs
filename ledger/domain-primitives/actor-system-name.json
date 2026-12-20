@@ -1,0 +1,16 @@
+{
+  "name": "ActorSystemName",
+  "rust": {
+    "file": "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/invalid_actor_system_name_exception.rs",
+    "type": "fraktor_actor_kernel::kernel::actor::actor_system::InvalidActorSystemNameException"
+  },
+  "constraint": "Non-empty ASCII string starting with [a-zA-Z0-9] followed by zero or more characters in [a-zA-Z0-9-_] (matching Pekko ActorSystemImpl name validation).",
+  "lean_predicate": {
+    "file": "tools/lean/ActorSystemName/Spec.lean",
+    "symbol": "ActorSystemName.Spec.isValidSystemName"
+  },
+  "correspondence_theorem": {
+    "file": "tools/lean/ActorSystemName/Proofs.lean",
+    "symbol": "ActorSystemName.Proofs.rust_check_matches_spec"
+  }
+}
