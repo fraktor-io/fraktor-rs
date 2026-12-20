@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use gha_expr_domain::{
-  Atom, Value, eval_and, eval_bool, eval_eq, eval_ne, eval_not, eval_or, evaluate, truthy, truthy_value,
+  eval_and, eval_bool, eval_eq, eval_ne, eval_not, eval_or, evaluate, truthy, truthy_value, Atom, Value,
 };
 use serde_json::Value as Json;
 
@@ -72,11 +72,21 @@ enum Mutant {
   ConflateCompositeRef,
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct Divergence {
+  step:       usize,
+  action:     &'static str,
+  expected:   (&'static str, bool),
+  actual:     (&'static str, bool),
+  eval_calls: usize,
+}
+
 fn boundary_ctx() -> BTreeMap<String, Value> {
   let child = BTreeMap::from([("k".into(), Value::Str("v".into()))]);
   let obj = BTreeMap::from([
     ("0".into(), Value::Str("zero".into())),
     ("true".into(), Value::Str("yes".into())),
+    ("Ä".into(), Value::Str("umlaut".into())),
     ("ref".into(), Value::Str("refs/heads/main".into())),
     ("child".into(), Value::Object(child.clone())),
   ]);
@@ -91,7 +101,7 @@ fn boundary_ctx() -> BTreeMap<String, Value> {
   ])
 }
 
-fn replay(mutant: Mutant) -> Result<usize, (usize, &'static str, Vec<&'static str>, usize)> {
+fn replay(mutant: Mutant) -> Result<usize, Divergence> {
   let states: Vec<Json> = serde_json::from_str(include_str!("gha_expr.json")).unwrap();
   assert_eq!(states.len(), 30);
   let ctx = boundary_ctx();
@@ -137,16 +147,18 @@ fn replay(mutant: Mutant) -> Result<usize, (usize, &'static str, Vec<&'static st
       }
     }
 
-    let mut diverged = Vec::new();
-    if concrete_name != expected["result"].as_str().unwrap() {
-      diverged.push("result");
-    }
-    if concrete_truthy != expected["truthy"].as_bool().unwrap() {
-      diverged.push("truthy");
-    }
-    if !diverged.is_empty() {
+    let expected_result = expected["result"].as_str().unwrap();
+    let expected_truthy = expected["truthy"].as_bool().unwrap();
+    if concrete_name != expected_result || concrete_truthy != expected_truthy {
       let action = ["not", "and", "or", "eq", "ne"].into_iter().find(|a| *a == op).unwrap_or("ne");
-      return Err((step, action, diverged, eval_calls));
+      let exp_name = ATOMS.iter().find(|(n, _, _)| *n == expected_result).map(|(n, _, _)| *n).unwrap_or("unknown");
+      return Err(Divergence {
+        step,
+        action,
+        expected: (exp_name, expected_truthy),
+        actual: (concrete_name, concrete_truthy),
+        eval_calls,
+      });
     }
   }
   Ok(eval_calls)
@@ -159,11 +171,21 @@ fn check_positive_boundaries() {
       assert_eq!(evaluate(e, &ctx).unwrap(), Value::Bool(want), "{e}");
     }
   };
-  chk_b(true, &["!0 == 1", "!(2 == 1)", "'a' < 'b'", "'10' < '2'", "!obj.missing", "true || arr[1.5]"]);
-  chk_b(true, &["'-1.5e2' == -150", "(github) == github", "github.child == github['CHILD']"]);
-  chk_b(true, &["(true && arr[0]) == arr[0]", "(false || github) == (true && GITHUB)"]);
-  chk_b(true, &["empty1 == empty1", "empty1 != empty2"]);
-  chk_b(false, &["!2 == 1", "10 < 2", "false && arr[1.5]", "'+1' == 1", "'.5' == 0.5", "'1.' == 1"]);
+  chk_b(true, &["!0 == 1", "!(2 == 1)", "'a' < 'b'", "'10' < '2'", "!obj.missing", "1 < 2 == true", "true == 1 < 2"]);
+  chk_b(true, &["1 == 1 == true", "1 < 2 < 3", "'Ä' == 'ä'", "'-1.5e2' == -150", "(github) == github"]);
+  chk_b(true, &[
+    "github.child == github['CHILD']",
+    "(true && arr[0]) == arr[0]",
+    "(false || github) == (true && GITHUB)",
+  ]);
+  chk_b(true, &[
+    "empty1 == empty1",
+    "empty1 != empty2",
+    "arr['0'] == arr[0]",
+    "arr[1.5] == arr[1]",
+    "arr[0.5] == arr[0]",
+  ]);
+  chk_b(false, &["!2 == 1", "10 < 2", "'Ä' < 'ä'", "'+1' == 1", "'.5' == 0.5", "'1.' == 1"]);
   chk_b(false, &["'Infinity' > 0", "'01' == 1", "!nan_val", "arr[0] == arr[1]", "empty1 == empty2"]);
   chk_b(false, &["github == empty1", "empty1 == ''"]);
   let chk_n = |pairs: &[(&str, f64)]| {
@@ -178,9 +200,22 @@ fn check_positive_boundaries() {
       assert_eq!(evaluate(e, &ctx).unwrap(), Value::Str((*s).into()), "{e}");
     }
   };
-  chk_s(&[("obj['0']", "zero"), ("obj['true']", "yes"), ("nan_val && 'yes'", "yes")]);
-  chk_s(&[("OBJ.ref", "refs/heads/main"), ("obj.REF", "refs/heads/main"), ("OBJ['REF']", "refs/heads/main")]);
-  assert_eq!(evaluate("obj.missing", &ctx).unwrap(), Value::Null);
+  chk_s(&[
+    ("obj['0']", "zero"),
+    ("obj[0]", "zero"),
+    ("obj['true']", "yes"),
+    ("obj[true]", "yes"),
+    ("obj['ä']", "umlaut"),
+  ]);
+  chk_s(&[
+    ("nan_val && 'yes'", "yes"),
+    ("OBJ.ref", "refs/heads/main"),
+    ("obj.REF", "refs/heads/main"),
+    ("OBJ['REF']", "refs/heads/main"),
+  ]);
+  for e in ["obj.missing", "(1).foo", "arr[-1]", "arr['bad']", "obj[empty1]"] {
+    assert_eq!(evaluate(e, &ctx).unwrap(), Value::Null, "{e}");
+  }
   assert!(eval_bool("nan_val", &ctx).unwrap());
   assert!(matches!(evaluate("nan_val || 'fallback'", &ctx).unwrap(), Value::Number(n) if n.is_nan()));
 }
@@ -192,8 +227,15 @@ fn check_negative_boundaries() {
       assert_eq!(evaluate(e, &ctx).unwrap_err().message, err, "{e}");
     }
   };
-  chk_e("property access on numeric literal is not allowed", &["1.foo", "!1.foo", "false && 1.foo", "true || 1.foo"]);
-  chk_e("unsupported array index 1.5", &["arr[1.5]", "true && arr[1.5]", "false || arr[1.5]"]);
+  chk_e("property access on literal is not allowed", &[
+    "1.foo",
+    "!1.foo",
+    "false && 1.foo",
+    "true || 1.foo",
+    "'x'.foo",
+    "true.foo",
+    "null.foo",
+  ]);
   chk_e("invalid exponent in number literal", &["1e", "1e+"]);
   chk_e("unsupported function \"format\"", &["format('a')", "false && format('a')"]);
   for bad in ["0Xff", "0O17", "0xg", "0o8", "-0xff"] {
@@ -205,9 +247,6 @@ fn check_negative_boundaries() {
     ("true || unknown_fn()", "unsupported function \"unknown_fn\""),
     ("true || contains('a', 'b')", "unsupported function \"contains\""),
     ("false && startsWith('a', 'b')", "unsupported function \"startsWith\""),
-    ("obj[0]", "unsupported object index Number(0.0)"),
-    ("obj[true]", "unsupported object index Bool(true)"),
-    ("arr[0.5]", "unsupported array index 0.5"),
   ] {
     assert_eq!(evaluate(e, &ctx).unwrap_err().message, err, "{e}");
   }
@@ -221,12 +260,66 @@ fn gha_expr_replays() {
 
 #[test]
 fn rejects_gha_expr_mutants() {
-  assert_eq!(replay(Mutant::DropNotOperator), Err((0, "not", vec!["result", "truthy"], 1)));
-  assert_eq!(replay(Mutant::FlipEqToNe), Err((6, "eq", vec!["result", "truthy"], 7)));
-  assert_eq!(replay(Mutant::SwapAndOperands), Err((16, "and", vec!["result", "truthy"], 17)));
-  assert_eq!(replay(Mutant::SwapOrOperands), Err((19, "or", vec!["result"], 20)));
-  assert_eq!(replay(Mutant::SplitCompositeRef), Err((23, "eq", vec!["result", "truthy"], 24)));
-  assert_eq!(replay(Mutant::ConflateCompositeRef), Err((25, "eq", vec!["result", "truthy"], 26)));
+  assert_eq!(
+    replay(Mutant::DropNotOperator),
+    Err(Divergence {
+      step:       0,
+      action:     "not",
+      expected:   ("true", true),
+      actual:     ("null", false),
+      eval_calls: 1,
+    })
+  );
+  assert_eq!(
+    replay(Mutant::FlipEqToNe),
+    Err(Divergence {
+      step:       6,
+      action:     "eq",
+      expected:   ("true", true),
+      actual:     ("false", false),
+      eval_calls: 7,
+    })
+  );
+  assert_eq!(
+    replay(Mutant::SwapAndOperands),
+    Err(Divergence {
+      step:       16,
+      action:     "and",
+      expected:   ("false", false),
+      actual:     ("word_a", true),
+      eval_calls: 17,
+    })
+  );
+  assert_eq!(
+    replay(Mutant::SwapOrOperands),
+    Err(Divergence {
+      step:       19,
+      action:     "or",
+      expected:   ("word_a", true),
+      actual:     ("word_b", true),
+      eval_calls: 20,
+    })
+  );
+  assert_eq!(
+    replay(Mutant::SplitCompositeRef),
+    Err(Divergence {
+      step:       23,
+      action:     "eq",
+      expected:   ("true", true),
+      actual:     ("false", false),
+      eval_calls: 24,
+    })
+  );
+  assert_eq!(
+    replay(Mutant::ConflateCompositeRef),
+    Err(Divergence {
+      step:       25,
+      action:     "eq",
+      expected:   ("false", false),
+      actual:     ("true", true),
+      eval_calls: 26,
+    })
+  );
   check_negative_boundaries();
 }
 

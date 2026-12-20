@@ -88,6 +88,15 @@ module gha_expr {
     }
   }
 
+  // Independent reference-identity specification (does not call refId / looseEq / evalOp).
+  pure def sameCompositeAlias(l: str, r: str): bool =
+    ((l == "obj_a" or l == "obj_a_alias") and (r == "obj_a" or r == "obj_a_alias"))
+    or (l == "obj_b" and r == "obj_b")
+    or (l == "arr_a" and r == "arr_a")
+    or (l == "arr_b" and r == "arr_b")
+  pure def isCompositeName(a: str): bool =
+    a == "obj_a" or a == "obj_a_alias" or a == "obj_b" or a == "arr_a" or a == "arr_b"
+
   val safe: bool = and {
     lastResult == evalOp(lastOp, lastLeft, lastRight),
     lastTruthy == truthy(lastResult),
@@ -97,7 +106,28 @@ module gha_expr {
     (lastOp == "or" and truthy(lastLeft)) implies (lastResult == lastLeft),
     (lastOp == "or" and not(truthy(lastLeft))) implies (lastResult == lastRight),
     (lastOp == "ne") implies (lastResult == evalNot(evalEq(lastLeft, lastRight))),
+    (lastOp == "eq" and sameCompositeAlias(lastLeft, lastRight)) implies (lastResult == "true"),
+    (lastOp == "eq" and (isCompositeName(lastLeft) or isCompositeName(lastRight)) and not(sameCompositeAlias(lastLeft, lastRight))) implies (lastResult == "false"),
   }
 
   run replayTest = init.then(CASES.length().reps(_ => replay))
+
+  // Model-level negative controls: mutated composite identity outcomes violate `safe`.
+  run conflateRefViolatesSafeTest = init.then(all {
+    cursor' = 1, lastOp' = "eq", lastLeft' = "obj_a", lastRight' = "obj_b",
+    lastResult' = "true", lastTruthy' = true,
+  }).then(all {
+    assert(not(safe)),
+    cursor' = cursor, lastOp' = lastOp, lastLeft' = lastLeft, lastRight' = lastRight,
+    lastResult' = lastResult, lastTruthy' = lastTruthy,
+  })
+
+  run splitAliasViolatesSafeTest = init.then(all {
+    cursor' = 1, lastOp' = "eq", lastLeft' = "obj_a", lastRight' = "obj_a_alias",
+    lastResult' = "false", lastTruthy' = false,
+  }).then(all {
+    assert(not(safe)),
+    cursor' = cursor, lastOp' = lastOp, lastLeft' = lastLeft, lastRight' = lastRight,
+    lastResult' = lastResult, lastTruthy' = lastTruthy,
+  })
 }

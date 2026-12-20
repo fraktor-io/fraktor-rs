@@ -91,12 +91,20 @@ pub fn eval_not(value: Atom) -> Atom {
 
 /// Value-preserving short-circuit `left && right`.
 pub fn eval_and(left: Atom, right: Atom) -> Atom {
-  if truthy(left) { right } else { left }
+  if truthy(left) {
+    right
+  } else {
+    left
+  }
 }
 
 /// Value-preserving short-circuit `left || right`.
 pub fn eval_or(left: Atom, right: Atom) -> Atom {
-  if truthy(left) { left } else { right }
+  if truthy(left) {
+    left
+  } else {
+    right
+  }
 }
 
 /// Equality `left == right`.
@@ -187,6 +195,10 @@ pub fn to_number_value(value: &Value) -> f64 {
   }
 }
 
+fn cmp_ignore_case(a: &str, b: &str) -> core::cmp::Ordering {
+  a.chars().flat_map(char::to_uppercase).cmp(b.chars().flat_map(char::to_uppercase))
+}
+
 /// GitHub Actions loose equality on concrete [`Value`]s.
 ///
 /// Composite values (`Array`, `Object`) are equal only when both references point to the same
@@ -196,7 +208,7 @@ pub fn loose_equal_value(left: &Value, right: &Value) -> bool {
     return composite_ref_eq(lk, rk, core::ptr::eq(left, right));
   }
   match (left, right) {
-    | (Value::Str(a), Value::Str(b)) => a.eq_ignore_ascii_case(b),
+    | (Value::Str(a), Value::Str(b)) => cmp_ignore_case(a, b).is_eq(),
     | (Value::Array(_), _) | (_, Value::Array(_)) | (Value::Object(_), _) | (_, Value::Object(_)) => false,
     | _ => {
       let a = to_number_value(left);
@@ -270,7 +282,7 @@ fn composite_kind(value: &Value) -> Option<CompositeKind> {
 }
 
 fn lookup_ref<'a>(map: &'a BTreeMap<String, Value>, key: &str) -> Option<&'a Value> {
-  map.get(key).or_else(|| map.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v))
+  map.get(key).or_else(|| map.iter().find(|(k, _)| cmp_ignore_case(k, key).is_eq()).map(|(_, v)| v))
 }
 
 fn loose_equal_eval(left: &EvalVal<'_>, right: &EvalVal<'_>, negate: bool) -> bool {
@@ -283,7 +295,11 @@ fn loose_equal_eval(left: &EvalVal<'_>, right: &EvalVal<'_>, negate: bool) -> bo
     return if negate { composite_ref_ne(lk, rk, same_ref) } else { composite_ref_eq(lk, rk, same_ref) };
   }
   let eq = if composite_kind(lv).is_some() || composite_kind(rv).is_some() { false } else { loose_equal_value(lv, rv) };
-  if negate { !eq } else { eq }
+  if negate {
+    !eq
+  } else {
+    eq
+  }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -452,33 +468,43 @@ impl Parser {
   }
 
   fn parse_and(&mut self) -> Result<Expr, EvalError> {
-    let mut expr = self.parse_comparison()?;
+    let mut expr = self.parse_equality()?;
     while self.peek_op("&&") {
       self.take_op("&&")?;
-      expr = Expr::And(Box::new(expr), Box::new(self.parse_comparison()?));
+      expr = Expr::And(Box::new(expr), Box::new(self.parse_equality()?));
     }
     Ok(expr)
   }
 
-  fn parse_comparison(&mut self) -> Result<Expr, EvalError> {
-    let left = self.parse_unary()?;
-    let cmp = match self.peek() {
-      | Some(Token::Op(op)) => match op.as_str() {
-        | "==" => Some(CmpOp::Eq),
-        | "!=" => Some(CmpOp::Ne),
-        | "<" => Some(CmpOp::Lt),
-        | ">" => Some(CmpOp::Gt),
-        | "<=" => Some(CmpOp::Le),
-        | ">=" => Some(CmpOp::Ge),
-        | _ => None,
-      },
-      | _ => None,
-    };
-    if let Some(cmp_op) = cmp {
+  fn parse_equality(&mut self) -> Result<Expr, EvalError> {
+    let mut expr = self.parse_relational()?;
+    loop {
+      let cmp_op = match self.peek() {
+        | Some(Token::Op(op)) if op == "==" => CmpOp::Eq,
+        | Some(Token::Op(op)) if op == "!=" => CmpOp::Ne,
+        | _ => return Ok(expr),
+      };
       self.take()?;
-      return Ok(Expr::Compare(cmp_op, Box::new(left), Box::new(self.parse_unary()?)));
+      expr = Expr::Compare(cmp_op, Box::new(expr), Box::new(self.parse_relational()?));
     }
-    Ok(left)
+  }
+
+  fn parse_relational(&mut self) -> Result<Expr, EvalError> {
+    let mut expr = self.parse_unary()?;
+    loop {
+      let cmp_op = match self.peek() {
+        | Some(Token::Op(op)) => match op.as_str() {
+          | "<" => CmpOp::Lt,
+          | ">" => CmpOp::Gt,
+          | "<=" => CmpOp::Le,
+          | ">=" => CmpOp::Ge,
+          | _ => return Ok(expr),
+        },
+        | _ => return Ok(expr),
+      };
+      self.take()?;
+      expr = Expr::Compare(cmp_op, Box::new(expr), Box::new(self.parse_unary()?));
+    }
   }
 
   fn parse_unary(&mut self) -> Result<Expr, EvalError> {
@@ -490,43 +516,45 @@ impl Parser {
   }
 
   fn parse_postfix(&mut self) -> Result<Expr, EvalError> {
-    let mut expr = self.parse_primary()?;
+    let (mut expr, mut can_deref) = self.parse_primary()?;
     loop {
       if self.peek_op(".") {
-        if matches!(expr, Expr::Literal(Value::Number(_))) {
-          return Err(EvalError::new("property access on numeric literal is not allowed"));
+        if !can_deref {
+          return Err(EvalError::new("property access on literal is not allowed"));
         }
         self.take_op(".")?;
         let Token::Ident(key) = self.take()? else {
           return Err(EvalError::new("expected property name"));
         };
         expr = Expr::Prop(Box::new(expr), key);
+        can_deref = true;
       } else if self.peek_op("[") {
         self.take_op("[")?;
         let index = self.parse_or()?;
         self.take_op("]")?;
         expr = Expr::Index(Box::new(expr), Box::new(index));
+        can_deref = true;
       } else {
         return Ok(expr);
       }
     }
   }
 
-  fn parse_primary(&mut self) -> Result<Expr, EvalError> {
+  fn parse_primary(&mut self) -> Result<(Expr, bool), EvalError> {
     match self.take()? {
       | Token::Op(s) if s == "(" => {
         let expr = self.parse_or()?;
         self.take_op(")")?;
-        Ok(expr)
+        Ok((expr, true))
       },
-      | Token::Num(raw) => Ok(Expr::Literal(Value::Number(parse_number(&raw)?))),
-      | Token::Str(s) => Ok(Expr::Literal(Value::Str(s))),
+      | Token::Num(raw) => Ok((Expr::Literal(Value::Number(parse_number(&raw)?)), false)),
+      | Token::Str(s) => Ok((Expr::Literal(Value::Str(s)), false)),
       | Token::Ident(name) => match name.as_str() {
-        | "true" => Ok(Expr::Literal(Value::Bool(true))),
-        | "false" => Ok(Expr::Literal(Value::Bool(false))),
-        | "null" => Ok(Expr::Literal(Value::Null)),
+        | "true" => Ok((Expr::Literal(Value::Bool(true)), false)),
+        | "false" => Ok((Expr::Literal(Value::Bool(false)), false)),
+        | "null" => Ok((Expr::Literal(Value::Null), false)),
         | _ if self.peek_op("(") => Err(EvalError::new(format!("unsupported function {name:?}"))),
-        | _ => Ok(Expr::Ident(name)),
+        | _ => Ok((Expr::Ident(name), true)),
       },
       | other => Err(EvalError::new(format!("unexpected token {other:?}"))),
     }
@@ -560,11 +588,19 @@ fn eval_expr<'a>(expr: &Expr, context: &'a BTreeMap<String, Value>) -> Result<Ev
     },
     | Expr::And(left, right) => {
       let lv = eval_expr(left, context)?;
-      if select_and_right(truthy_value(eval_val_ref(&lv))) { eval_expr(right, context) } else { Ok(lv) }
+      if select_and_right(truthy_value(eval_val_ref(&lv))) {
+        eval_expr(right, context)
+      } else {
+        Ok(lv)
+      }
     },
     | Expr::Or(left, right) => {
       let lv = eval_expr(left, context)?;
-      if select_or_right(truthy_value(eval_val_ref(&lv))) { eval_expr(right, context) } else { Ok(lv) }
+      if select_or_right(truthy_value(eval_val_ref(&lv))) {
+        eval_expr(right, context)
+      } else {
+        Ok(lv)
+      }
     },
     | Expr::Prop(base, key) => match eval_expr(base, context)? {
       | EvalVal::Borrowed(Value::Object(m)) => {
@@ -575,14 +611,14 @@ fn eval_expr<'a>(expr: &Expr, context: &'a BTreeMap<String, Value>) -> Result<Ev
     },
     | Expr::Index(base, index) => {
       let (bv, iv) = (eval_expr(base, context)?, eval_expr(index, context)?);
-      member(bv, eval_val_ref(&iv))
+      Ok(member(bv, eval_val_ref(&iv)))
     },
   }
 }
 
 fn compare_order(op: &CmpOp, left: &Value, right: &Value) -> bool {
   let ord = match (left, right) {
-    | (Value::Str(a), Value::Str(b)) => Some(a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase())),
+    | (Value::Str(a), Value::Str(b)) => Some(cmp_ignore_case(a, b)),
     | _ => to_number_value(left).partial_cmp(&to_number_value(right)),
   };
   matches!(
@@ -594,35 +630,43 @@ fn compare_order(op: &CmpOp, left: &Value, right: &Value) -> bool {
   )
 }
 
-fn member<'a>(value: EvalVal<'a>, key: &Value) -> Result<EvalVal<'a>, EvalError> {
-  match (value, key) {
-    | (EvalVal::Borrowed(Value::Object(m)), Value::Str(k)) => {
-      Ok(lookup_ref(m, k).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed))
-    },
-    | (EvalVal::Owned(Value::Object(m)), Value::Str(k)) => {
-      Ok(EvalVal::Owned(lookup_ref(&m, k).cloned().unwrap_or(Value::Null)))
-    },
-    | (EvalVal::Borrowed(Value::Object(_)) | EvalVal::Owned(Value::Object(_)), other) => {
-      Err(EvalError::new(format!("unsupported object index {other:?}")))
-    },
-    | (EvalVal::Borrowed(Value::Array(items)), Value::Number(n)) => {
-      Ok(items.get(check_array_index(*n)?).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed))
-    },
-    | (EvalVal::Owned(Value::Array(items)), Value::Number(n)) => {
-      Ok(EvalVal::Owned(items.get(check_array_index(*n)?).cloned().unwrap_or(Value::Null)))
-    },
-    | (EvalVal::Borrowed(Value::Array(_)) | EvalVal::Owned(Value::Array(_)), other) => {
-      Err(EvalError::new(format!("unsupported array index {other:?}")))
-    },
-    | _ => Ok(EvalVal::Owned(Value::Null)),
+fn object_index_key(key: &Value) -> Option<String> {
+  match key {
+    | Value::Null => Some(String::new()),
+    | Value::Bool(b) => Some(if *b { "true" } else { "false" }.into()),
+    | Value::Number(n) if n.is_nan() => Some("NaN".into()),
+    | Value::Number(n) if *n == 0.0 => Some("0".into()),
+    | Value::Number(n) if n.is_infinite() => Some(if n.is_sign_positive() { "Infinity" } else { "-Infinity" }.into()),
+    | Value::Number(n) => Some(format!("{n}")),
+    | Value::Str(s) => Some(s.clone()),
+    | Value::Array(_) | Value::Object(_) => None,
   }
 }
 
-fn check_array_index(n: f64) -> Result<usize, EvalError> {
-  if !n.is_finite() || n < 0.0 || n >= MAX_SAFE_ARRAY_INDEX || (n as u64) as f64 != n {
-    return Err(EvalError::new(format!("unsupported array index {n}")));
+fn array_index(key: &Value) -> Option<usize> {
+  let n = to_number_value(key);
+  if !n.is_finite() || n < 0.0 || n >= MAX_SAFE_ARRAY_INDEX {
+    return None;
   }
-  usize::try_from(n as u64).map_err(|_| EvalError::new(format!("array index out of range {n}")))
+  usize::try_from(n as u64).ok()
+}
+
+fn member<'a>(value: EvalVal<'a>, key: &Value) -> EvalVal<'a> {
+  match value {
+    | EvalVal::Borrowed(Value::Object(m)) => {
+      object_index_key(key).and_then(|k| lookup_ref(m, &k)).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed)
+    },
+    | EvalVal::Owned(Value::Object(m)) => {
+      EvalVal::Owned(object_index_key(key).and_then(|k| lookup_ref(&m, &k).cloned()).unwrap_or(Value::Null))
+    },
+    | EvalVal::Borrowed(Value::Array(items)) => {
+      array_index(key).and_then(|i| items.get(i)).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed)
+    },
+    | EvalVal::Owned(Value::Array(items)) => {
+      EvalVal::Owned(array_index(key).and_then(|i| items.get(i).cloned()).unwrap_or(Value::Null))
+    },
+    | _ => EvalVal::Owned(Value::Null),
+  }
 }
 
 /// Evaluates `expression` (with or without its `${{ }}` wrapper) in `context`.
