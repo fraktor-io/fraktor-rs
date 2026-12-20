@@ -217,7 +217,7 @@ theorem is_valid_name_bytes_refines (bytes : Slice U8) :
       rw [hB0Eq, is_ascii_alnum_byte_refines, bind_ok]
       cases hLead : isAsciiAlnumByte first
       · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-        simp [hList, isValidSystemName, classify_byte_leading, hLead]
+        simp [isValidSystemName, classify_byte_leading, hLead]
       · simp only [↓reduceIte]
         have hDrop1 : bytes.val.drop (1#usize : Usize).val = rest := by simp [hList]
         apply WP.spec_mono (is_valid_name_bytes_loop_refines bytes 1#usize (by scalar_tac))
@@ -231,14 +231,16 @@ theorem constructor_accepts_iff_predicate (text : Str)
     kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check text
       ⦃ res => res = .Ok () ↔ isValidSystemName (text.val.map classifyByte) = true ⦄ := by
   unfold kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check
-  simp only [core.str.Str.as_bytes, bind_ok]
+  rw [core.str.Str.as_bytes, bind_ok]
   apply WP.spec_bind (is_valid_name_bytes_refines text)
   intro valid hValid
   cases hSpec : isValidSystemName (text.val.map classifyByte)
   · rw [hSpec] at hValid
     subst hValid
     obtain ⟨s, hs⟩ := hUtf8
-    simp [hs, bind_ok, WP.spec_ok]
+    simp only [Bool.false_eq_true, ↓reduceIte]
+    rw [hs, bind_ok]
+    simp [WP.spec_ok]
   · rw [hSpec] at hValid
     subst hValid
     simp [WP.spec_ok]
