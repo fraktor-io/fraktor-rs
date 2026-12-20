@@ -8,7 +8,9 @@
 
 `check-tests` の `Download nextest archive` は `makers ci-check-workflows-download` を実行する。`xtask check-workflows` は、ルートの固定タスク、導入用のアクション、ワークフローの既定値、ジョブ内の手順と順序を照合する。Lean 4 の定理は `tools/lean/WorkflowsPolicy.lean` の `fixed_makers_task` にあり、状態と再生は `tools/xtask/specs/workflows_policy.qnt` と `tools/xtask/tests/workflows_policy_mbt.rs` の `make-*` にある。
 
-手元では `makers` 0.37.24 が検索パスにある状態で、リポジトリのルートから実行する。取得先には毎回新しいディレクトリを使う。GitHub Actions ではランナーがディレクトリとパスの記録先を用意する。
+`check` ジョブは依存先の JSON を `CHECK_NEEDS` で `makers ci-check-workflows-needs` に渡す。手元で `scripts/check_fast_gates.sh` を実行する前に `makers` 0.37.24 を検索パスに入れる。スクリプトの両経路は選択結果を `CHECK_GATES` で `makers ci-check-workflows-if-needed` に渡す。選択が空でも空文字を1引数として渡す。変数が未設定の場合やタスクに余計な引数がある場合は失敗する。`tools/xtask/tests/makers_mbt.rs` が実際の呼び出しを再生する。
+
+取得タスクはリポジトリのルートから実行する。取得先には毎回新しいディレクトリを使う。GitHub Actions ではランナーがディレクトリとパスの記録先を用意する。
 
 ```sh
 nextest_dir=$(mktemp -d)

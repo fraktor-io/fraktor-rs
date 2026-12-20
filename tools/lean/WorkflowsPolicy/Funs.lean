@@ -621,6 +621,29 @@ def makers.makefile_fault
     else ok (some makers.MakefileFault.CoreTasks)
   else ok (some makers.MakefileFault.Fields)
 
+/-- [workflows_domain::makers::exact_tasks]:
+    Source: 'workflows-domain/src/makers.rs', lines 37:0-39:1
+    Visibility: public -/
+def makers.exact_tasks
+  (download : Bool) (needs : Bool) (gates : Bool) (extra : Bool) :
+  Result Bool
+  := do
+  if download
+  then if needs
+       then if gates
+            then ok (¬ extra)
+            else ok false
+       else ok false
+  else ok false
+
+/-- [workflows_domain::makers::fixed_call]:
+    Source: 'workflows-domain/src/makers.rs', lines 42:0-44:1
+    Visibility: public -/
+def makers.fixed_call (extra : Bool) (bound : Bool) : Result Bool := do
+  if extra
+  then ok false
+  else ok bound
+
 /-- [workflows_domain::mbt_gate::is_call]:
     Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/
 def mbt_gate.is_call

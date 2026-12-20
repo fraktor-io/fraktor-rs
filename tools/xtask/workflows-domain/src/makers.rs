@@ -32,3 +32,13 @@ pub fn makefile_fault(
     | (true, true, true, true, true) => None,
   }
 }
+
+/// Every reviewed root task must exist, and the root must define no other task.
+pub fn exact_tasks(download: bool, needs: bool, gates: bool, extra: bool) -> bool {
+  download && needs && gates && !extra
+}
+
+/// Cargo-make stores trailing arguments separately from the arguments passed to Cargo.
+pub fn fixed_call(extra: bool, bound: bool) -> bool {
+  !extra && bound
+}
