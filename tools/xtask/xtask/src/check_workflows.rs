@@ -722,9 +722,7 @@ fn base_syn(ci: &Value) -> Check {
   let schedule_pinned = expr.is_some_and(|e| e.ends_with(SCHEDULE_TAIL));
   let other_events_preserved = expr.is_some_and(|e| e.strip_suffix(SCHEDULE_TAIL).unwrap_or(e) == PREFIX);
   match base_syn_fault(schedule_pinned, other_events_preserved) {
-    | Some(BaseSynFault::ScheduleUnpinned) => {
-      Err("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule".into())
-    },
+    | Some(BaseSynFault::ScheduleUnpinned) => Err("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule".into()),
     | Some(BaseSynFault::OtherEventsChanged) => {
       Err("ci.yml: BaseSyn must keep non-schedule event base selection unchanged".into())
     },

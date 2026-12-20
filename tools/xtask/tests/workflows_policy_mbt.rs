@@ -514,12 +514,8 @@ fn rejects_base_syn_drift() {
 #[test]
 fn base_syn_schedule_pins_github_sha_and_keeps_other_events_unchanged() {
   let ci: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
-  let step = ci["jobs"]["check-lints"]["steps"]
-    .as_array()
-    .unwrap()
-    .iter()
-    .find(|s| s["id"] == "BaseSyn")
-    .expect("BaseSyn step");
+  let step =
+    ci["jobs"]["check-lints"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "BaseSyn").expect("BaseSyn step");
   let expr = step["env"]["BASE_SHA"].as_str().expect("BASE_SHA env");
   assert_eq!(
     expr,
@@ -527,24 +523,19 @@ fn base_syn_schedule_pins_github_sha_and_keeps_other_events_unchanged() {
   );
 
   // Simulate GitHub Actions expression evaluation for every event type:
-  let eval_base_sha = |event_name: &str,
-                       input_base: &str,
-                       pr_base: &str,
-                       mq_base: &str,
-                       push_before: &str,
-                       github_sha: &str|
-   -> String {
-    for candidate in [input_base, pr_base, mq_base, push_before] {
-      if !candidate.is_empty() {
-        return candidate.to_owned();
+  let eval_base_sha =
+    |event_name: &str, input_base: &str, pr_base: &str, mq_base: &str, push_before: &str, github_sha: &str| -> String {
+      for candidate in [input_base, pr_base, mq_base, push_before] {
+        if !candidate.is_empty() {
+          return candidate.to_owned();
+        }
       }
-    }
-    if event_name == "schedule" {
-      github_sha.to_owned()
-    } else {
-      String::new()
-    }
-  };
+      if event_name == "schedule" {
+        github_sha.to_owned()
+      } else {
+        String::new()
+      }
+    };
 
   // schedule pins to github.sha even when origin/main advances later:
   assert_eq!(eval_base_sha("schedule", "", "", "", "", "e132f4c1"), "e132f4c1");
@@ -610,7 +601,11 @@ printf '%s' "$base"
     .output()
     .unwrap();
   assert!(dispatch.status.success());
-  assert_eq!(String::from_utf8(dispatch.stdout).unwrap(), newer_sha, "workflow_dispatch without input keeps origin/main");
+  assert_eq!(
+    String::from_utf8(dispatch.stdout).unwrap(),
+    newer_sha,
+    "workflow_dispatch without input keeps origin/main"
+  );
 }
 
 #[test]
