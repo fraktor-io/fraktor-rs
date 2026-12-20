@@ -201,6 +201,26 @@ impl SnapshotStorePort for Offline {
   }
 }
 
+struct MinimalRegistry;
+
+impl PersistencePluginRegistry for MinimalRegistry {
+  fn journal(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+    None
+  }
+
+  fn snapshot_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+    None
+  }
+
+  fn durable_state_store(&mut self, _: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+    None
+  }
+
+  fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
+    None
+  }
+}
+
 struct StubRegistry(PersistencePluginId, StubPlugins, Offline);
 
 impl PersistencePluginRegistry for StubRegistry {
@@ -271,8 +291,10 @@ fn registry_selects_journals_and_preserves_partial_failures() {
     immediate(offline.read_highest_sequence_nr_erased(&key, 99)),
     Err(JournalError::Unavailable("offline".into()))
   );
+  assert_eq!(immediate(offline.delete_messages_to_erased(&key, 1)), Err(JournalError::Unavailable("offline".into())));
   let journal = reg.journal(&id).unwrap();
   assert_eq!(immediate(journal.read_highest_sequence_nr_erased(&key, 99)), Ok(1));
+  assert_eq!(immediate(journal.delete_messages_to_erased(&key, 1)), Ok(()));
   let batch = JournalWriteBatch::new(String::from("p-1"), Vec::new()).expect("valid empty batch");
   assert!(batch.is_empty() && batch.persistence_id() == "p-1" && batch.lowest_sequence_nr().is_none());
   let result = immediate(journal.write_messages_erased(vec![batch])).unwrap();
@@ -389,4 +411,105 @@ fn selection_and_errors_match_specifications() {
   assert!(JournalWriteBatch::new(String::from("p-1"), vec![sample_record("p-2", 1)])
     .expect_err("mismatch")
     .is_rejected());
+}
+
+#[test]
+fn minimal_registry_defaults_return_none_without_overrides() {
+  let id = PersistencePluginId::new("fraktor.persistence.inmem").expect("valid");
+  let mut reg: Box<dyn PersistencePluginRegistry> = Box::new(MinimalRegistry);
+  assert_eq!(reg.default_journal_id(), None);
+  assert_eq!(reg.default_snapshot_store_id(), None);
+  assert_eq!(reg.default_durable_state_store_id(), None);
+  assert_eq!(reg.default_read_journal_id(), None);
+  assert!(reg.journal(&id).is_none());
+  assert!(reg.snapshot_store(&id).is_none());
+  assert!(reg.durable_state_store(&id).is_none());
+  assert!(reg.read_journal(&id).is_none());
+}
+
+#[test]
+fn write_batch_preserves_length_order_and_content_across_ownership_transfer() {
+  let empty = JournalWriteBatch::new(String::from("p-empty"), Vec::new()).expect("empty batch");
+  assert_eq!(empty.persistence_id(), "p-empty");
+  assert_eq!(empty.len(), 0);
+  assert!(empty.is_empty());
+  assert!(empty.records().is_empty());
+  assert_eq!((empty.lowest_sequence_nr(), empty.highest_sequence_nr()), (None, None));
+  assert!(empty.into_records().is_empty());
+
+  let expected = vec![
+    JournalRecord {
+      persistence_id: String::from("p-multi"),
+      sequence_nr: 5,
+      payload: vec![1, 2],
+      serializer_id: 10,
+      manifest: String::from("evt.a"),
+      writer_uuid: String::from("w-1"),
+      timestamp_millis: 100,
+      tags: vec![String::from("t1")],
+      deleted: false,
+    },
+    JournalRecord {
+      persistence_id: String::from("p-multi"),
+      sequence_nr: 2,
+      payload: vec![3, 4, 5],
+      serializer_id: 20,
+      manifest: String::from("evt.b"),
+      writer_uuid: String::from("w-2"),
+      timestamp_millis: 200,
+      tags: vec![String::from("t2"), String::from("t3")],
+      deleted: true,
+    },
+    JournalRecord {
+      persistence_id: String::from("p-multi"),
+      sequence_nr: 9,
+      payload: Vec::new(),
+      serializer_id: 30,
+      manifest: String::new(),
+      writer_uuid: String::from("w-1"),
+      timestamp_millis: 300,
+      tags: Vec::new(),
+      deleted: false,
+    },
+  ];
+  let batch = JournalWriteBatch::new(String::from("p-multi"), expected.clone()).expect("multi-record batch");
+  assert_eq!(batch.persistence_id(), "p-multi");
+  assert_eq!(batch.len(), expected.len());
+  assert!(!batch.is_empty());
+  assert_eq!((batch.lowest_sequence_nr(), batch.highest_sequence_nr()), (Some(2), Some(9)));
+  let borrowed = batch.records().to_vec();
+  assert_eq!(borrowed, expected);
+  let consumed = batch.into_records();
+  assert_eq!(consumed.len(), borrowed.len());
+  assert_eq!(consumed, borrowed);
+  assert_eq!(consumed, expected);
+}
+
+#[test]
+fn error_displays_and_offset_debug_cover_all_variants() {
+  assert!(JournalError::Rejected("dup".into()).to_string().contains("dup"));
+  assert!(JournalError::IoFailure("disk".into()).to_string().contains("disk"));
+  assert!(JournalError::Serialization("bad".into()).to_string().contains("bad"));
+  assert!(JournalError::Unavailable("down".into()).to_string().contains("down"));
+  assert!(!JournalError::Unavailable("down".into()).is_rejected());
+
+  assert!(SnapshotError::Rejected("quota".into()).to_string().contains("quota"));
+  assert!(SnapshotError::IoFailure("disk".into()).to_string().contains("disk"));
+  assert!(SnapshotError::Serialization("bad".into()).to_string().contains("bad"));
+  assert!(SnapshotError::Unavailable("down".into()).to_string().contains("down"));
+  assert!(!SnapshotError::Unavailable("down".into()).is_rejected());
+
+  assert!(DurableStateError::RevisionConflict { expected: 3, actual: 2 }.to_string().contains("expected 3, actual 2"));
+  assert!(DurableStateError::Rejected("denied".into()).to_string().contains("denied"));
+  assert!(DurableStateError::IoFailure("disk".into()).to_string().contains("disk"));
+  assert!(DurableStateError::Serialization("bad".into()).to_string().contains("bad"));
+  assert!(DurableStateError::Unavailable("down".into()).to_string().contains("down"));
+  assert!(!DurableStateError::Unavailable("down".into()).is_revision_conflict());
+
+  assert!(ReadJournalError::InvalidOffset("neg".into()).to_string().contains("neg"));
+  assert!(ReadJournalError::IoFailure("disk".into()).to_string().contains("disk"));
+  assert!(ReadJournalError::Unavailable("down".into()).to_string().contains("down"));
+
+  assert_eq!(format!("{:?}", ReadJournalOffset::NoOffset), "NoOffset");
+  assert_eq!(format!("{:?}", ReadJournalOffset::Sequence(42)), "Sequence(42)");
 }
