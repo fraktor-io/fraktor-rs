@@ -48,29 +48,29 @@ theorem non_product_path_forces_run (e : EventKind) (s : DiffState) (k : PathKin
     (do let s' ← combine_path s k; should_run_check_tools ⟨e, false, s'⟩) = ok true := by
   cases k with
   | ProductCrateCode => exact False.elim (h rfl)
-  | _ => cases s <;> cases e <;> rfl
+  | _ => cases s <;> cases e <;> simp [combine_path, path_requires_check_tools, should_run_check_tools]
 
 /-- Gate soundness: when `check-tools` is required, a skipped `check-tools` never passes (#2477). -/
 theorem gate_rejects_skipped_when_required (tests lints : JobOutcome) :
     check_gate_verdict tests lints true .Skipped = ok .Fail := by
-  cases tests <;> cases lints <;> rfl
+  cases tests <;> cases lints <;> simp [check_gate_verdict]
 
 /-- Gate soundness: when `check-tools` is required, a failed or cancelled `check-tools` never passes. -/
 theorem gate_rejects_failed_or_cancelled_when_required (tests lints : JobOutcome) :
     check_gate_verdict tests lints true .Failure = ok .Fail ∧
     check_gate_verdict tests lints true .Cancelled = ok .Fail := by
-  constructor <;> cases tests <;> cases lints <;> rfl
+  constructor <;> cases tests <;> cases lints <;> simp [check_gate_verdict]
 
 /-- Gate soundness: when `check-tools` is legitimately skipped, `check` passes without requiring it. -/
 theorem gate_passes_skipped_when_not_required :
-    check_gate_verdict .Success .Success false .Skipped = ok .Pass :=
-  rfl
+    check_gate_verdict .Success .Success false .Skipped = ok .Pass := by
+  simp [check_gate_verdict]
 
 /-- Gate soundness: even when `check-tools` is not required, a failed or cancelled run fails the gate. -/
 theorem gate_rejects_failed_or_cancelled_when_not_required (tests lints : JobOutcome) :
     check_gate_verdict tests lints false .Failure = ok .Fail ∧
     check_gate_verdict tests lints false .Cancelled = ok .Fail := by
-  constructor <;> cases tests <;> cases lints <;> rfl
+  constructor <;> cases tests <;> cases lints <;> simp [check_gate_verdict]
 
 /-- Exact characterization of when `check_gate_verdict` returns `Pass`. -/
 theorem gate_pass_iff (tests lints tools : JobOutcome) (tools_required : Bool) :

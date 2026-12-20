@@ -54,16 +54,37 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
   let prereqs_before_workflow = has_uses("actions/setup-node").is_some_and(|i| i < workflow_idx)
     && find_pos(&|s| s["name"] == "npm ci" && s["run"] == "npm ci").is_some_and(|i| i < workflow_idx)
     && has_uses("./.github/actions/quint-evaluator").is_some_and(|i| i < workflow_idx);
+  let draft_ok = steps.iter().any(|s| {
+    s["id"] == "Draft"
+      && s["name"] == "Replay draft decisions"
+      && s["run"].as_str().is_some_and(|run| {
+        !run.contains("|| true")
+          && run.contains(r#"scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test"#)
+          && run.contains("--manifest-path tools/xtask/draft-ready/Cargo.toml")
+      })
+  });
   let workflow_ok = steps[workflow_idx]["run"].as_str().is_some_and(|run| {
     !run.contains("|| true")
+      && run.contains("xtask-tests")
+      && run.contains(r#"scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test"#)
       && run.contains(" -p xtask --test workflows")
       && run.contains(" -p ledger-scala-cases-domain")
+  });
+  let shards_ok = steps.iter().any(|s| {
+    s["id"] == "Shards"
+      && s["name"] == "quint shards domain (#2620)"
+      && s["run"].as_str().is_some_and(|run| {
+        !run.contains("|| true")
+          && run.starts_with(r#"python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test"#)
+          && run.contains("--manifest-path tools/quint-shards-domain/Cargo.toml")
+      })
   });
   let syn_tests_ok = steps.iter().any(|s| {
     s["id"] == "SynTests"
       && s["name"] == "syn-check tests"
       && s["run"].as_str().is_some_and(|run| {
-        run.starts_with(r#"python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test"#)
+        !run.contains("|| true")
+          && run.starts_with(r#"python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test"#)
           && run.contains("--manifest-path tools/syn-check/Cargo.toml")
       })
   });
@@ -88,7 +109,9 @@ pub(super) fn check_tools_job(job: &Value) -> bool {
     && job["strategy"].is_null()
     && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
     && prereqs_before_workflow
+    && draft_ok
     && workflow_ok
+    && shards_ok
     && syn_tests_ok
     && has_all_tool_ids
     && replays_ok

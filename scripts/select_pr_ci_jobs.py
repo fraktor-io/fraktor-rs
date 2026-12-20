@@ -305,7 +305,7 @@ def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str]
     return [entry for entry in proc.stdout.split("\0") if entry]
 
 
-def is_product_code_path(raw_path: str) -> bool:
+def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT) -> bool:
     """True only for existing product crate code paths `crates/<crate>/(src|tests|specs|benches|examples)/...` (#2075)."""
     path = raw_path.strip()
     while path.startswith("./"):
@@ -315,10 +315,15 @@ def is_product_code_path(raw_path: str) -> bool:
     parts = path.split("/")
     if any(part in ("", ".", "..") for part in parts):
         return False
-    return len(parts) >= 4 and parts[0] == "crates" and parts[2] in PRODUCT_CODE_SUBDIRS
+    if len(parts) < 4 or parts[0] != "crates" or parts[2] not in PRODUCT_CODE_SUBDIRS:
+        return False
+    crate_name = parts[1]
+    if not all(ch.isascii() and (ch.isalnum() or ch in "-_") for ch in crate_name):
+        return False
+    return (repo_root / "crates" / crate_name / "Cargo.toml").is_file()
 
 
-def run_check_tools(event: str, paths: Iterable[str] | None, *, base_ref: str = "main") -> bool:
+def run_check_tools(event: str, paths: Iterable[str] | None, *, base_ref: str = "main", repo_root: Path = ROOT) -> bool:
     """Fail-closed decision on whether `check-tools` must run (#2075)."""
     if docs_only(event, paths, base_ref=base_ref):
         return False
@@ -329,7 +334,7 @@ def run_check_tools(event: str, paths: Iterable[str] | None, *, base_ref: str = 
     path_list = list(paths)
     if not path_list:
         return True
-    return not all(is_product_code_path(path) for path in path_list)
+    return not all(is_product_code_path(path, repo_root=repo_root) for path in path_list)
 
 
 def format_github_output(selection: dict[str, bool]) -> str:
@@ -379,7 +384,7 @@ def main(argv: list[str] | None = None) -> int:
     reader = read_repo_file(args.repo_root) if args.files is not None else read_git_file(args.repo_root, args.head)
     selection = select_pr_ci_jobs(args.event, paths, base_ref=args.base_ref, read_file=reader)
     selection[DOCS_ONLY] = docs_only(args.event, paths, base_ref=args.base_ref)
-    selection[RUN_CHECK_TOOLS] = run_check_tools(args.event, paths, base_ref=args.base_ref)
+    selection[RUN_CHECK_TOOLS] = run_check_tools(args.event, paths, base_ref=args.base_ref, repo_root=args.repo_root)
     print(json.dumps(selection, separators=(",", ":")))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:

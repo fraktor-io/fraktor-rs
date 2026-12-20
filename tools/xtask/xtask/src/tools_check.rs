@@ -5,9 +5,38 @@
 //! Fails closed (`true`) on any git diff error, missing base SHA, or non-main target.
 use std::{path::PathBuf, process::Command};
 
-use tools_check_domain::{diff_state_from_paths, should_run_check_tools, CheckToolsInput, DiffState, EventKind};
+use tools_check_domain::{
+  classify_path, combine_path, should_run_check_tools, CheckToolsInput, DiffState, EventKind, PathKind,
+};
 
 const ZERO_SHA: &str = "0000000000000000000000000000000000000000";
+
+fn existing_crate_path_kind(root: &std::path::Path, raw: &str) -> PathKind {
+  let kind = classify_path(raw);
+  if kind != PathKind::ProductCrateCode {
+    return kind;
+  }
+  let mut path = raw.trim();
+  while let Some(rest) = path.strip_prefix("./") {
+    path = rest;
+  }
+  let Some(crate_name) = path.strip_prefix("crates/").and_then(|s| s.split_once('/')).map(|(c, _)| c) else {
+    return PathKind::Other;
+  };
+  if root.join("crates").join(crate_name).join("Cargo.toml").is_file() {
+    PathKind::ProductCrateCode
+  } else {
+    PathKind::Other
+  }
+}
+
+fn diff_state_for_root(root: &std::path::Path, files: &[String]) -> DiffState {
+  let mut state = DiffState::Empty;
+  for path in files {
+    state = combine_path(state, existing_crate_path_kind(root, path));
+  }
+  state
+}
 
 fn parse_event(raw: &str) -> EventKind {
   match raw {
@@ -102,10 +131,10 @@ pub fn execute(args: &[String]) -> Result<(), Box<dyn std::error::Error>> {
   let diff = if !main_target {
     DiffState::Unavailable
   } else if let Some(files) = explicit_files {
-    diff_state_from_paths(Some(files.iter().map(String::as_str)))
+    diff_state_for_root(&root, &files)
   } else {
     match git_changed_files(&root, &base, &head) {
-      | Some(files) => diff_state_from_paths(Some(files.iter().map(String::as_str))),
+      | Some(files) => diff_state_for_root(&root, &files),
       | None => DiffState::Unavailable,
     }
   };

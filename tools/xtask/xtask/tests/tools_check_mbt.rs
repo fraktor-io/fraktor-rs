@@ -66,8 +66,20 @@ fn parse_outcome(raw: &str) -> JobOutcome {
 }
 
 fn observe_cli(event: &str, docs_only: bool, diff: &str) -> bool {
+  let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("crates/fraktor-actor/Cargo.toml").is_file())
+    .expect("repository root");
   let mut cmd = Command::new(xtask());
-  cmd.args(["check-tools-needed", "--event", event, "--docs-only", if docs_only { "true" } else { "false" }]);
+  cmd.args([
+    "check-tools-needed",
+    "--root",
+    repo_root.to_str().unwrap(),
+    "--event",
+    event,
+    "--docs-only",
+    if docs_only { "true" } else { "false" },
+  ]);
   match diff {
     | "unavailable" => {
       cmd.args(["--base", ""]);

@@ -194,7 +194,12 @@ pub fn classify_path(raw: &str) -> PathKind {
     return PathKind::QuintFixtures;
   }
   if let Some(after_crates) = path.strip_prefix("crates/") {
-    if let Some((_, rest)) = after_crates.split_once('/') {
+    if let Some((crate_name, rest)) = after_crates.split_once('/') {
+      if crate_name.is_empty()
+        || !crate_name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || b == b'_')
+      {
+        return PathKind::Other;
+      }
       if rest == "Cargo.toml" {
         return PathKind::CrateManifest;
       }
@@ -263,6 +268,10 @@ mod tests {
       ("quint-verify.json", PathKind::QuintVerify),
       ("quint-fixtures/foo.json", PathKind::QuintFixtures),
       ("docs/guides/testing-and-verification.md", PathKind::Other),
+      ("crates//src/file.rs", PathKind::Other),
+      ("crates/./src/file.rs", PathKind::Other),
+      ("crates/../src/file.rs", PathKind::Other),
+      ("crates/bad name/src/file.rs", PathKind::Other),
       ("../escape.rs", PathKind::Other),
       ("/abs/crates/fraktor-actor/src/lib.rs", PathKind::Other),
       ("", PathKind::Other),
