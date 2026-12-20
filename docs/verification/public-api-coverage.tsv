@@ -2168,13 +2168,13 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_reply_to_and_sender<M: Any + Send + Sync>(&self, message_factory: impl FnOnce(ActorRef) -> M, timeout: Timeout, sender: &ActorRef) -> AskFuture	explicit-ask-sender-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_sender<M: Any + Send + Sync>(&self, message: M, timeout: Timeout, sender: &ActorRef) -> AskFuture	ask-with-sender-selection
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::ask_with_timeout<M: Any + Send + Sync>(&self, message: M, timeout: Timeout) -> AskFuture	classic-actor-selection-ask
-pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::forward(&self, message: Message, context: &mut ActorContext<'_>)	classic-actor-selection-pending
-pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_elements<I, S>(anchor: ActorRef, elements: I) -> Self where I: IntoIterator<Item = S>, S: AsRef<str>	classic-actor-selection-pending
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::forward(&self, message: Message, context: &mut ActorContext<'_>)	classic-actor-selection-forward-and-elements
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_elements<I, S>(anchor: ActorRef, elements: I) -> Self where I: IntoIterator<Item = S>, S: AsRef<str>	classic-actor-selection-forward-and-elements
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::from_path(anchor: ActorRef, path: &str) -> Self	classic-actor-selection-delivery
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::path(&self) -> ActorPath	classic-actor-selection-delivery
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::resolve_one(&self, timeout: Timeout) -> ResolveOneFuture	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::tell<M: Any + Send + Sync>(&self, message: M, sender: ActorRef)	classic-actor-selection-delivery
-pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::to_serialization_format(&self) -> String	classic-actor-selection-pending
+pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ActorSelection::to_serialization_format(&self) -> String	classic-actor-selection-forward-and-elements
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture::is_completed(&self) -> bool	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneFuture::try_await_result(&self, max: Duration) -> Result<ActorRef, ResolveOneError>	classic-actor-selection-ask
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::ActorNameArg::into_option(self) -> Option<&'name str>	gap-actor-executor

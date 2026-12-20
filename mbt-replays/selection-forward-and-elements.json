@@ -1,0 +1,16 @@
+{
+  "spec": "crates/fraktor-actor/specs/selection_forward_and_elements.qnt",
+  "source": "crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/forward_and_elements_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-kernel",
+  "role": "positive",
+  "mode": "quint-connect",
+  "negative_controls": [
+    "selection-forward-and-elements-broken"
+  ],
+  "manifest": "tools/kernel-source-tests/Cargo.toml",
+  "target": "kernel_source_tests",
+  "job": "quint",
+  "step": "quint-connect MBT",
+  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_impl::tests::forward_and_elements_mbt_test::selection_forward_and_elements_matches_quint_spec"
+}
