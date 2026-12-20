@@ -33,4 +33,12 @@ inductive Atom where
 | StrOne : Atom
 | StrWord : Std.U8 → Atom
 
+/-- [gha_expr_domain::CompositeKind]
+    Source: 'gha-expr-domain/src/lib.rs', lines 114:0-117:1
+    Visibility: public -/
+@[discriminant isize]
+inductive CompositeKind where
+| Array : CompositeKind
+| Object : CompositeKind
+
 end gha_expr_domain

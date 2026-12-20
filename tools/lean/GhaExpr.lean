@@ -63,4 +63,26 @@ theorem eval_ne_negates_eq (left right : Atom) (b : Bool) (h : loose_eq left rig
     eval_eq left right = ok (Atom.Bool b) ∧ eval_ne left right = ok (Atom.Bool (!b)) := by
   simp [eval_eq, eval_ne, h]
 
+/-- Composite `==` holds for matching kinds iff both refer to the same immutable instance. -/
+theorem composite_ref_eq_same_kind (k : CompositeKind) (s : Bool) :
+    composite_ref_eq k k s = ok s := by
+  cases k <;> simp [composite_ref_eq]
+
+/-- Composite `==` is always false across `Array` and `Object`. -/
+theorem composite_ref_eq_diff_kind (s : Bool) :
+    composite_ref_eq CompositeKind.Array CompositeKind.Object s = ok false ∧
+    composite_ref_eq CompositeKind.Object CompositeKind.Array s = ok false := by
+  exact ⟨by simp [composite_ref_eq], by simp [composite_ref_eq]⟩
+
+/-- Composite `!=` is the exact boolean negation of `composite_ref_eq`. -/
+theorem composite_ref_ne_negates_eq (l r : CompositeKind) (s b : Bool)
+    (h : composite_ref_eq l r s = ok b) :
+    composite_ref_ne l r s = ok (!b) := by
+  simp [composite_ref_ne, h]
+
+/-- Short-circuit branch selection: `&&` evaluates right iff left is truthy; `||` iff falsy. -/
+theorem select_and_or_spec (b : Bool) :
+    select_and_right b = ok b ∧ select_or_right b = ok (!b) := by
+  exact ⟨rfl, rfl⟩
+
 end gha_expr_domain

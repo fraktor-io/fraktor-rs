@@ -91,20 +91,12 @@ pub fn eval_not(value: Atom) -> Atom {
 
 /// Value-preserving short-circuit `left && right`.
 pub fn eval_and(left: Atom, right: Atom) -> Atom {
-  if truthy(left) {
-    right
-  } else {
-    left
-  }
+  if truthy(left) { right } else { left }
 }
 
 /// Value-preserving short-circuit `left || right`.
 pub fn eval_or(left: Atom, right: Atom) -> Atom {
-  if truthy(left) {
-    left
-  } else {
-    right
-  }
+  if truthy(left) { left } else { right }
 }
 
 /// Equality `left == right`.
@@ -115,6 +107,34 @@ pub fn eval_eq(left: Atom, right: Atom) -> Atom {
 /// Inequality `left != right`.
 pub fn eval_ne(left: Atom, right: Atom) -> Atom {
   Atom::Bool(!loose_eq(left, right))
+}
+
+/// Composite value kind for reference-identity equality decisions.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CompositeKind {
+  Array,
+  Object,
+}
+
+/// Pure production decision for composite `==`: equal iff same kind and same immutable instance.
+pub fn composite_ref_eq(left: CompositeKind, right: CompositeKind, same_ref: bool) -> bool {
+  matches!((left, right), (CompositeKind::Array, CompositeKind::Array) | (CompositeKind::Object, CompositeKind::Object))
+    && same_ref
+}
+
+/// Pure production decision for composite `!=`: exact negation of [`composite_ref_eq`].
+pub fn composite_ref_ne(left: CompositeKind, right: CompositeKind, same_ref: bool) -> bool {
+  !composite_ref_eq(left, right, same_ref)
+}
+
+/// Pure production selection for `&&`: evaluates and returns right operand iff left is truthy.
+pub fn select_and_right(left_truthy: bool) -> bool {
+  left_truthy
+}
+
+/// Pure production selection for `||`: evaluates and returns right operand iff left is falsy.
+pub fn select_or_right(left_truthy: bool) -> bool {
+  !left_truthy
 }
 
 /// Concrete runtime value in a GitHub Actions expression.
@@ -145,7 +165,7 @@ pub fn truthy_value(value: &Value) -> bool {
   match value {
     | Value::Null => false,
     | Value::Bool(b) => *b,
-    | Value::Number(n) => !n.is_nan() && *n != 0.0,
+    | Value::Number(n) => *n != 0.0,
     | Value::Str(s) => !s.is_empty(),
     | Value::Array(_) | Value::Object(_) => true,
   }
@@ -158,20 +178,23 @@ pub fn to_number_value(value: &Value) -> f64 {
     | Value::Bool(false) => 0.0,
     | Value::Bool(true) => 1.0,
     | Value::Number(n) => *n,
-    | Value::Str(s) => {
-      let trimmed = s.trim();
-      if trimmed.is_empty() {
-        0.0
-      } else {
-        trimmed.parse::<f64>().unwrap_or(f64::NAN)
-      }
+    | Value::Str(s) => match s.trim() {
+      | "" => 0.0,
+      | t if is_json_number(t) => t.parse::<f64>().unwrap_or(f64::NAN),
+      | _ => f64::NAN,
     },
     | Value::Array(_) | Value::Object(_) => f64::NAN,
   }
 }
 
 /// GitHub Actions loose equality on concrete [`Value`]s.
+///
+/// Composite values (`Array`, `Object`) are equal only when both references point to the same
+/// immutable `Value` instance.
 pub fn loose_equal_value(left: &Value, right: &Value) -> bool {
+  if let (Some(lk), Some(rk)) = (composite_kind(left), composite_kind(right)) {
+    return composite_ref_eq(lk, rk, core::ptr::eq(left, right));
+  }
   match (left, right) {
     | (Value::Str(a), Value::Str(b)) => a.eq_ignore_ascii_case(b),
     | (Value::Array(_), _) | (_, Value::Array(_)) | (Value::Object(_), _) | (_, Value::Object(_)) => false,
@@ -183,26 +206,84 @@ pub fn loose_equal_value(left: &Value, right: &Value) -> bool {
   }
 }
 
-const TWO_POW_64: f64 = 18_446_744_073_709_551_616.0;
 const MAX_SAFE_ARRAY_INDEX: f64 = 9_007_199_254_740_992.0;
 
-fn value_to_string(value: &Value) -> String {
-  match value {
-    | Value::Null => String::new(),
-    | Value::Bool(b) => if *b { "true" } else { "false" }.to_string(),
-    | Value::Number(n) => {
-      if n.is_finite() && *n >= 0.0 && *n < TWO_POW_64 && (*n as u64) as f64 == *n {
-        format!("{}", *n as u64)
-      } else if n.is_finite() && *n >= (i64::MIN as f64) && *n < 0.0 && (*n as i64) as f64 == *n {
-        format!("{}", *n as i64)
-      } else {
-        format!("{n}")
-      }
-    },
-    | Value::Str(s) => s.clone(),
-    | Value::Array(_) => "Array".to_string(),
-    | Value::Object(_) => "Object".to_string(),
+fn skip_digits(b: &[u8], mut i: usize) -> usize {
+  while i < b.len() && b[i].is_ascii_digit() {
+    i += 1;
   }
+  i
+}
+
+fn is_json_number(s: &str) -> bool {
+  let b = s.as_bytes();
+  let mut i = usize::from(b.first() == Some(&b'-'));
+  match b.get(i) {
+    | Some(b'0') => i += 1,
+    | Some(b'1'..=b'9') => i = skip_digits(b, i),
+    | _ => return false,
+  }
+  if b.get(i) == Some(&b'.') {
+    let next = skip_digits(b, i + 1);
+    if next == i + 1 {
+      return false;
+    }
+    i = next;
+  }
+  if matches!(b.get(i), Some(b'e' | b'E')) {
+    let exp = i + 1 + usize::from(matches!(b.get(i + 1), Some(b'+' | b'-')));
+    let next = skip_digits(b, exp);
+    if next == exp {
+      return false;
+    }
+    i = next;
+  }
+  i == b.len()
+}
+
+#[derive(Clone, Debug)]
+enum EvalVal<'a> {
+  Borrowed(&'a Value),
+  Owned(Value),
+}
+
+fn eval_val_ref<'a>(v: &'a EvalVal<'a>) -> &'a Value {
+  match v {
+    | EvalVal::Borrowed(x) => x,
+    | EvalVal::Owned(x) => x,
+  }
+}
+
+fn eval_val_owned(v: EvalVal<'_>) -> Value {
+  match v {
+    | EvalVal::Borrowed(x) => x.clone(),
+    | EvalVal::Owned(x) => x,
+  }
+}
+
+fn composite_kind(value: &Value) -> Option<CompositeKind> {
+  match value {
+    | Value::Array(_) => Some(CompositeKind::Array),
+    | Value::Object(_) => Some(CompositeKind::Object),
+    | _ => None,
+  }
+}
+
+fn lookup_ref<'a>(map: &'a BTreeMap<String, Value>, key: &str) -> Option<&'a Value> {
+  map.get(key).or_else(|| map.iter().find(|(k, _)| k.eq_ignore_ascii_case(key)).map(|(_, v)| v))
+}
+
+fn loose_equal_eval(left: &EvalVal<'_>, right: &EvalVal<'_>, negate: bool) -> bool {
+  let (lv, rv) = (eval_val_ref(left), eval_val_ref(right));
+  if let (Some(lk), Some(rk)) = (composite_kind(lv), composite_kind(rv)) {
+    let same_ref = match (left, right) {
+      | (EvalVal::Borrowed(a), EvalVal::Borrowed(b)) => core::ptr::eq(*a, *b),
+      | _ => false,
+    };
+    return if negate { composite_ref_ne(lk, rk, same_ref) } else { composite_ref_eq(lk, rk, same_ref) };
+  }
+  let eq = if composite_kind(lv).is_some() || composite_kind(rv).is_some() { false } else { loose_equal_value(lv, rv) };
+  if negate { !eq } else { eq }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,10 +294,60 @@ enum Token {
   Op(String),
 }
 
+fn scan_number(input: &str, bytes: &[u8], start: usize) -> Result<usize, EvalError> {
+  let mut pos = start;
+  if bytes[pos] == b'0' && pos + 1 < bytes.len() && matches!(bytes[pos + 1], b'x' | b'o') {
+    let is_hex = bytes[pos + 1] == b'x';
+    pos += 2;
+    let digits = pos;
+    while pos < bytes.len() && if is_hex { bytes[pos].is_ascii_hexdigit() } else { matches!(bytes[pos], b'0'..=b'7') } {
+      pos += 1;
+    }
+    if pos == digits || (pos < bytes.len() && (bytes[pos].is_ascii_alphanumeric() || bytes[pos] == b'_')) {
+      return Err(EvalError::new(format!("invalid number literal at {:?}", &input[start..])));
+    }
+    return Ok(pos);
+  }
+  pos = skip_digits(bytes, pos + usize::from(bytes[pos] == b'-'));
+  if pos + 1 < bytes.len() && bytes[pos] == b'.' && bytes[pos + 1].is_ascii_digit() {
+    pos = skip_digits(bytes, pos + 1);
+  }
+  if pos < bytes.len() && matches!(bytes[pos], b'e' | b'E') {
+    let exp = pos + 1 + usize::from(pos + 1 < bytes.len() && matches!(bytes[pos + 1], b'+' | b'-'));
+    pos = skip_digits(bytes, exp);
+    if pos == exp {
+      return Err(EvalError::new("invalid exponent in number literal"));
+    }
+  }
+  if pos < bytes.len() && (bytes[pos].is_ascii_alphabetic() || bytes[pos] == b'_') {
+    return Err(EvalError::new(format!("invalid number literal at {:?}", &input[start..])));
+  }
+  Ok(pos)
+}
+
+fn scan_string(input: &str, bytes: &[u8], mut pos: usize) -> Result<(String, usize), EvalError> {
+  pos += 1;
+  let mut out = String::new();
+  while pos < bytes.len() {
+    if bytes[pos] == b'\'' {
+      if pos + 1 < bytes.len() && bytes[pos + 1] == b'\'' {
+        out.push('\'');
+        pos += 2;
+      } else {
+        return Ok((out, pos + 1));
+      }
+    } else {
+      let c = input[pos..].chars().next().ok_or_else(|| EvalError::new("unterminated string"))?;
+      out.push(c);
+      pos += c.len_utf8();
+    }
+  }
+  Err(EvalError::new("unterminated string literal"))
+}
+
 fn tokenize(input: &str) -> Result<Vec<Token>, EvalError> {
   let bytes = input.as_bytes();
-  let mut pos = 0;
-  let mut tokens = Vec::new();
+  let (mut pos, mut tokens) = (0, Vec::new());
   while pos < bytes.len() {
     while pos < bytes.len() && bytes[pos].is_ascii_whitespace() {
       pos += 1;
@@ -226,42 +357,13 @@ fn tokenize(input: &str) -> Result<Vec<Token>, EvalError> {
     }
     let ch = bytes[pos];
     if ch == b'\'' {
-      pos += 1;
-      let mut out = String::new();
-      let mut closed = false;
-      while pos < bytes.len() {
-        if bytes[pos] == b'\'' {
-          if pos + 1 < bytes.len() && bytes[pos + 1] == b'\'' {
-            out.push('\'');
-            pos += 2;
-          } else {
-            pos += 1;
-            closed = true;
-            break;
-          }
-        } else {
-          let rest = &input[pos..];
-          let c = rest.chars().next().ok_or_else(|| EvalError::new("unterminated string"))?;
-          out.push(c);
-          pos += c.len_utf8();
-        }
-      }
-      if !closed {
-        return Err(EvalError::new("unterminated string literal"));
-      }
-      tokens.push(Token::Str(out));
-    } else if ch.is_ascii_digit() {
-      let start = pos;
-      while pos < bytes.len() && bytes[pos].is_ascii_digit() {
-        pos += 1;
-      }
-      if pos + 1 < bytes.len() && bytes[pos] == b'.' && bytes[pos + 1].is_ascii_digit() {
-        pos += 1;
-        while pos < bytes.len() && bytes[pos].is_ascii_digit() {
-          pos += 1;
-        }
-      }
-      tokens.push(Token::Num(input[start..pos].to_string()));
+      let (s, next) = scan_string(input, bytes, pos)?;
+      tokens.push(Token::Str(s));
+      pos = next;
+    } else if ch.is_ascii_digit() || (ch == b'-' && pos + 1 < bytes.len() && bytes[pos + 1].is_ascii_digit()) {
+      let end = scan_number(input, bytes, pos)?;
+      tokens.push(Token::Num(input[pos..end].to_string()));
+      pos = end;
     } else if ch.is_ascii_alphabetic() || ch == b'_' {
       let start = pos;
       pos += 1;
@@ -270,8 +372,7 @@ fn tokenize(input: &str) -> Result<Vec<Token>, EvalError> {
       }
       tokens.push(Token::Ident(input[start..pos].to_string()));
     } else if pos + 1 < bytes.len() && matches!(&bytes[pos..pos + 2], b"&&" | b"||" | b"==" | b"!=" | b"<=" | b">=") {
-      let op = core::str::from_utf8(&bytes[pos..pos + 2]).map_err(|_| EvalError::new("invalid operator"))?;
-      tokens.push(Token::Op(op.to_string()));
+      tokens.push(Token::Op(input[pos..pos + 2].to_string()));
       pos += 2;
     } else if matches!(ch, b'!' | b'(' | b')' | b'<' | b'>' | b'.' | b',' | b'[' | b']') {
       tokens.push(Token::Op((ch as char).to_string()));
@@ -304,7 +405,6 @@ enum Expr {
   Or(Box<Expr>, Box<Expr>),
   Prop(Box<Expr>, String),
   Index(Box<Expr>, Box<Expr>),
-  Call(String, Vec<Expr>),
 }
 
 struct Parser {
@@ -346,8 +446,7 @@ impl Parser {
     let mut expr = self.parse_and()?;
     while self.peek_op("||") {
       self.take_op("||")?;
-      let right = self.parse_and()?;
-      expr = Expr::Or(Box::new(expr), Box::new(right));
+      expr = Expr::Or(Box::new(expr), Box::new(self.parse_and()?));
     }
     Ok(expr)
   }
@@ -356,16 +455,15 @@ impl Parser {
     let mut expr = self.parse_comparison()?;
     while self.peek_op("&&") {
       self.take_op("&&")?;
-      let right = self.parse_comparison()?;
-      expr = Expr::And(Box::new(expr), Box::new(right));
+      expr = Expr::And(Box::new(expr), Box::new(self.parse_comparison()?));
     }
     Ok(expr)
   }
 
   fn parse_comparison(&mut self) -> Result<Expr, EvalError> {
     let left = self.parse_unary()?;
-    if let Some(Token::Op(op)) = self.peek().cloned() {
-      let cmp = match op.as_str() {
+    let cmp = match self.peek() {
+      | Some(Token::Op(op)) => match op.as_str() {
         | "==" => Some(CmpOp::Eq),
         | "!=" => Some(CmpOp::Ne),
         | "<" => Some(CmpOp::Lt),
@@ -373,12 +471,12 @@ impl Parser {
         | "<=" => Some(CmpOp::Le),
         | ">=" => Some(CmpOp::Ge),
         | _ => None,
-      };
-      if let Some(cmp_op) = cmp {
-        self.take()?;
-        let right = self.parse_unary()?;
-        return Ok(Expr::Compare(cmp_op, Box::new(left), Box::new(right)));
-      }
+      },
+      | _ => None,
+    };
+    if let Some(cmp_op) = cmp {
+      self.take()?;
+      return Ok(Expr::Compare(cmp_op, Box::new(left), Box::new(self.parse_unary()?)));
     }
     Ok(left)
   }
@@ -386,8 +484,7 @@ impl Parser {
   fn parse_unary(&mut self) -> Result<Expr, EvalError> {
     if self.peek_op("!") {
       self.take_op("!")?;
-      let inner = self.parse_unary()?;
-      return Ok(Expr::Not(Box::new(inner)));
+      return Ok(Expr::Not(Box::new(self.parse_unary()?)));
     }
     self.parse_postfix()
   }
@@ -400,9 +497,8 @@ impl Parser {
           return Err(EvalError::new("property access on numeric literal is not allowed"));
         }
         self.take_op(".")?;
-        let key = match self.take()? {
-          | Token::Ident(name) => name,
-          | other => return Err(EvalError::new(format!("expected property name, found {other:?}"))),
+        let Token::Ident(key) = self.take()? else {
+          return Err(EvalError::new("expected property name"));
         };
         expr = Expr::Prop(Box::new(expr), key);
       } else if self.peek_op("[") {
@@ -411,10 +507,9 @@ impl Parser {
         self.take_op("]")?;
         expr = Expr::Index(Box::new(expr), Box::new(index));
       } else {
-        break;
+        return Ok(expr);
       }
     }
-    Ok(expr)
   }
 
   fn parse_primary(&mut self) -> Result<Expr, EvalError> {
@@ -424,221 +519,110 @@ impl Parser {
         self.take_op(")")?;
         Ok(expr)
       },
-      | Token::Num(raw) => {
-        let num = raw.parse::<f64>().map_err(|_| EvalError::new(format!("invalid number {raw:?}")))?;
-        Ok(Expr::Literal(Value::Number(num)))
-      },
+      | Token::Num(raw) => Ok(Expr::Literal(Value::Number(parse_number(&raw)?))),
       | Token::Str(s) => Ok(Expr::Literal(Value::Str(s))),
       | Token::Ident(name) => match name.as_str() {
         | "true" => Ok(Expr::Literal(Value::Bool(true))),
         | "false" => Ok(Expr::Literal(Value::Bool(false))),
         | "null" => Ok(Expr::Literal(Value::Null)),
-        | _ if self.peek_op("(") => self.parse_call(name),
+        | _ if self.peek_op("(") => Err(EvalError::new(format!("unsupported function {name:?}"))),
         | _ => Ok(Expr::Ident(name)),
       },
       | other => Err(EvalError::new(format!("unexpected token {other:?}"))),
     }
   }
-
-  fn parse_call(&mut self, name: String) -> Result<Expr, EvalError> {
-    self.take_op("(")?;
-    let mut args = Vec::new();
-    if !self.peek_op(")") {
-      args.push(self.parse_or()?);
-      while self.peek_op(",") {
-        self.take_op(",")?;
-        args.push(self.parse_or()?);
-      }
-    }
-    self.take_op(")")?;
-    validate_call_signature(&name, args.len())?;
-    Ok(Expr::Call(name, args))
-  }
 }
 
-fn validate_call_signature(name: &str, arity: usize) -> Result<(), EvalError> {
-  if name.eq_ignore_ascii_case("format") {
-    if arity < 1 {
-      return Err(EvalError::new("format() requires a template argument"));
-    }
-    return Ok(());
+fn parse_number(raw: &str) -> Result<f64, EvalError> {
+  if let Some((digits, radix)) =
+    raw.strip_prefix("0x").map(|s| (s, 16)).or_else(|| raw.strip_prefix("0o").map(|s| (s, 8)))
+  {
+    return u64::from_str_radix(digits, radix)
+      .map(|v| v as f64)
+      .map_err(|_| EvalError::new(format!("invalid number {raw:?}")));
   }
-  if name.eq_ignore_ascii_case("contains") {
-    if arity != 2 {
-      return Err(EvalError::new(format!("contains() requires 2 arguments, found {arity}")));
-    }
-    return Ok(());
-  }
-  if name.eq_ignore_ascii_case("startsWith") {
-    if arity != 2 {
-      return Err(EvalError::new(format!("startsWith() requires 2 arguments, found {arity}")));
-    }
-    return Ok(());
-  }
-  Err(EvalError::new(format!("unsupported function {name:?}")))
+  raw.parse::<f64>().map_err(|_| EvalError::new(format!("invalid number {raw:?}")))
 }
 
-fn eval_expr(expr: &Expr, context: &BTreeMap<String, Value>) -> Result<Value, EvalError> {
+fn eval_expr<'a>(expr: &Expr, context: &'a BTreeMap<String, Value>) -> Result<EvalVal<'a>, EvalError> {
   match expr {
-    | Expr::Literal(v) => Ok(v.clone()),
-    | Expr::Ident(name) => Ok(context.get(name).cloned().unwrap_or(Value::Null)),
-    | Expr::Not(inner) => Ok(Value::Bool(!truthy_value(&eval_expr(inner, context)?))),
+    | Expr::Literal(v) => Ok(EvalVal::Owned(v.clone())),
+    | Expr::Ident(name) => Ok(lookup_ref(context, name).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed)),
+    | Expr::Not(inner) => Ok(EvalVal::Owned(Value::Bool(!truthy_value(eval_val_ref(&eval_expr(inner, context)?))))),
     | Expr::Compare(op, left, right) => {
-      let lv = eval_expr(left, context)?;
-      let rv = eval_expr(right, context)?;
+      let (lv, rv) = (eval_expr(left, context)?, eval_expr(right, context)?);
       let result = match op {
-        | CmpOp::Eq => loose_equal_value(&lv, &rv),
-        | CmpOp::Ne => !loose_equal_value(&lv, &rv),
-        | CmpOp::Lt | CmpOp::Gt | CmpOp::Le | CmpOp::Ge => compare_order(op, &lv, &rv),
+        | CmpOp::Eq => loose_equal_eval(&lv, &rv, false),
+        | CmpOp::Ne => loose_equal_eval(&lv, &rv, true),
+        | _ => compare_order(op, eval_val_ref(&lv), eval_val_ref(&rv)),
       };
-      Ok(Value::Bool(result))
+      Ok(EvalVal::Owned(Value::Bool(result)))
     },
     | Expr::And(left, right) => {
       let lv = eval_expr(left, context)?;
-      if truthy_value(&lv) {
-        eval_expr(right, context)
-      } else {
-        Ok(lv)
-      }
+      if select_and_right(truthy_value(eval_val_ref(&lv))) { eval_expr(right, context) } else { Ok(lv) }
     },
     | Expr::Or(left, right) => {
       let lv = eval_expr(left, context)?;
-      if truthy_value(&lv) {
-        Ok(lv)
-      } else {
-        eval_expr(right, context)
-      }
+      if select_or_right(truthy_value(eval_val_ref(&lv))) { eval_expr(right, context) } else { Ok(lv) }
     },
-    | Expr::Prop(base, key) => {
-      let bv = eval_expr(base, context)?;
-      match bv {
-        | Value::Object(map) => Ok(map.get(key).cloned().unwrap_or(Value::Null)),
-        | _ => Ok(Value::Null),
-      }
+    | Expr::Prop(base, key) => match eval_expr(base, context)? {
+      | EvalVal::Borrowed(Value::Object(m)) => {
+        Ok(lookup_ref(m, key).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed))
+      },
+      | EvalVal::Owned(Value::Object(m)) => Ok(EvalVal::Owned(lookup_ref(&m, key).cloned().unwrap_or(Value::Null))),
+      | _ => Ok(EvalVal::Owned(Value::Null)),
     },
     | Expr::Index(base, index) => {
-      let bv = eval_expr(base, context)?;
-      let iv = eval_expr(index, context)?;
-      member(&bv, &iv)
-    },
-    | Expr::Call(name, arg_exprs) => {
-      let mut args = Vec::with_capacity(arg_exprs.len());
-      for arg in arg_exprs {
-        args.push(eval_expr(arg, context)?);
-      }
-      eval_call(name, &args)
+      let (bv, iv) = (eval_expr(base, context)?, eval_expr(index, context)?);
+      member(bv, eval_val_ref(&iv))
     },
   }
 }
 
 fn compare_order(op: &CmpOp, left: &Value, right: &Value) -> bool {
-  if let (Value::Str(a), Value::Str(b)) = (left, right) {
-    let ord = a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase());
-    return match op {
-      | CmpOp::Lt => ord.is_lt(),
-      | CmpOp::Gt => ord.is_gt(),
-      | CmpOp::Le => ord.is_le(),
-      | CmpOp::Ge => ord.is_ge(),
-      | _ => false,
-    };
-  }
-  let (a, b) = (to_number_value(left), to_number_value(right));
-  match op {
-    | CmpOp::Lt => a < b,
-    | CmpOp::Gt => a > b,
-    | CmpOp::Le => a <= b,
-    | CmpOp::Ge => a >= b,
-    | _ => false,
-  }
+  let ord = match (left, right) {
+    | (Value::Str(a), Value::Str(b)) => Some(a.to_ascii_lowercase().cmp(&b.to_ascii_lowercase())),
+    | _ => to_number_value(left).partial_cmp(&to_number_value(right)),
+  };
+  matches!(
+    (op, ord),
+    (CmpOp::Lt, Some(core::cmp::Ordering::Less))
+      | (CmpOp::Gt, Some(core::cmp::Ordering::Greater))
+      | (CmpOp::Le, Some(core::cmp::Ordering::Less | core::cmp::Ordering::Equal))
+      | (CmpOp::Ge, Some(core::cmp::Ordering::Greater | core::cmp::Ordering::Equal))
+  )
 }
 
-fn eval_call(name: &str, args: &[Value]) -> Result<Value, EvalError> {
-  if name.eq_ignore_ascii_case("format") {
-    let Some((first, rest)) = args.split_first() else {
-      return Err(EvalError::new("format() requires a template argument"));
-    };
-    let template = value_to_string(first);
-    return Ok(Value::Str(eval_format(&template, rest)?));
-  }
-  if name.eq_ignore_ascii_case("contains") {
-    if args.len() != 2 {
-      return Err(EvalError::new(format!("contains() requires 2 arguments, found {}", args.len())));
-    }
-    let found = match &args[0] {
-      | Value::Array(items) => items.iter().any(|el| loose_equal_value(el, &args[1])),
-      | other => value_to_string(other).to_ascii_lowercase().contains(&value_to_string(&args[1]).to_ascii_lowercase()),
-    };
-    return Ok(Value::Bool(found));
-  }
-  if name.eq_ignore_ascii_case("startsWith") {
-    if args.len() != 2 {
-      return Err(EvalError::new(format!("startsWith() requires 2 arguments, found {}", args.len())));
-    }
-    let search = value_to_string(&args[0]).to_ascii_lowercase();
-    let prefix = value_to_string(&args[1]).to_ascii_lowercase();
-    return Ok(Value::Bool(search.starts_with(&prefix)));
-  }
-  Err(EvalError::new(format!("unsupported function {name:?}")))
-}
-
-fn member(value: &Value, key: &Value) -> Result<Value, EvalError> {
+fn member<'a>(value: EvalVal<'a>, key: &Value) -> Result<EvalVal<'a>, EvalError> {
   match (value, key) {
-    | (Value::Object(map), Value::Str(k)) => Ok(map.get(k).cloned().unwrap_or(Value::Null)),
-    | (Value::Object(_), other) => Err(EvalError::new(format!("unsupported object index {other:?}"))),
-    | (Value::Array(items), Value::Number(n)) => {
-      if !n.is_finite() || *n < 0.0 || *n >= MAX_SAFE_ARRAY_INDEX || (*n as u64) as f64 != *n {
-        return Err(EvalError::new(format!("unsupported array index {n}")));
-      }
-      let idx = usize::try_from(*n as u64).map_err(|_| EvalError::new(format!("array index out of range {n}")))?;
-      Ok(items.get(idx).cloned().unwrap_or(Value::Null))
+    | (EvalVal::Borrowed(Value::Object(m)), Value::Str(k)) => {
+      Ok(lookup_ref(m, k).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed))
     },
-    | (Value::Array(_), other) => Err(EvalError::new(format!("unsupported array index {other:?}"))),
-    | _ => Ok(Value::Null),
+    | (EvalVal::Owned(Value::Object(m)), Value::Str(k)) => {
+      Ok(EvalVal::Owned(lookup_ref(&m, k).cloned().unwrap_or(Value::Null)))
+    },
+    | (EvalVal::Borrowed(Value::Object(_)) | EvalVal::Owned(Value::Object(_)), other) => {
+      Err(EvalError::new(format!("unsupported object index {other:?}")))
+    },
+    | (EvalVal::Borrowed(Value::Array(items)), Value::Number(n)) => {
+      Ok(items.get(check_array_index(*n)?).map_or(EvalVal::Owned(Value::Null), EvalVal::Borrowed))
+    },
+    | (EvalVal::Owned(Value::Array(items)), Value::Number(n)) => {
+      Ok(EvalVal::Owned(items.get(check_array_index(*n)?).cloned().unwrap_or(Value::Null)))
+    },
+    | (EvalVal::Borrowed(Value::Array(_)) | EvalVal::Owned(Value::Array(_)), other) => {
+      Err(EvalError::new(format!("unsupported array index {other:?}")))
+    },
+    | _ => Ok(EvalVal::Owned(Value::Null)),
   }
 }
 
-fn eval_format(template: &str, args: &[Value]) -> Result<String, EvalError> {
-  let bytes = template.as_bytes();
-  let mut out = String::new();
-  let mut i = 0;
-  while i < bytes.len() {
-    if bytes[i] == b'{' {
-      if i + 1 < bytes.len() && bytes[i + 1] == b'{' {
-        out.push('{');
-        i += 2;
-        continue;
-      }
-      let mut j = i + 1;
-      while j < bytes.len() && bytes[j] != b'}' {
-        j += 1;
-      }
-      if j >= bytes.len() {
-        return Err(EvalError::new("unclosed format placeholder"));
-      }
-      let inner = &template[i + 1..j];
-      if inner.is_empty() || !inner.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(EvalError::new(format!("invalid format placeholder {{{inner}}}")));
-      }
-      let idx =
-        inner.parse::<usize>().map_err(|_| EvalError::new(format!("invalid format placeholder index {{{inner}}}")))?;
-      let arg = args.get(idx).ok_or_else(|| EvalError::new(format!("undefined format placeholder {{{idx}}}")))?;
-      out.push_str(&value_to_string(arg));
-      i = j + 1;
-      continue;
-    }
-    if bytes[i] == b'}' {
-      if i + 1 < bytes.len() && bytes[i + 1] == b'}' {
-        out.push('}');
-        i += 2;
-        continue;
-      }
-      return Err(EvalError::new("unmatched closing brace in format template"));
-    }
-    let ch = template[i..].chars().next().ok_or_else(|| EvalError::new("unexpected end of format template"))?;
-    out.push(ch);
-    i += ch.len_utf8();
+fn check_array_index(n: f64) -> Result<usize, EvalError> {
+  if !n.is_finite() || n < 0.0 || n >= MAX_SAFE_ARRAY_INDEX || (n as u64) as f64 != n {
+    return Err(EvalError::new(format!("unsupported array index {n}")));
   }
-  Ok(out)
+  usize::try_from(n as u64).map_err(|_| EvalError::new(format!("array index out of range {n}")))
 }
 
 /// Evaluates `expression` (with or without its `${{ }}` wrapper) in `context`.
@@ -649,7 +633,7 @@ pub fn evaluate(expression: &str, context: &BTreeMap<String, Value>) -> Result<V
   let tokens = tokenize(body)?;
   let mut parser = Parser { tokens, pos: 0 };
   let ast = parser.parse()?;
-  eval_expr(&ast, context)
+  eval_expr(&ast, context).map(eval_val_owned)
 }
 
 /// Evaluates `expression` and converts the result using GitHub Actions truthiness.

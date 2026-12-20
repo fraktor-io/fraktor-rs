@@ -137,7 +137,7 @@ def eval_not (value : Atom) : Result Atom := do
   ok (Atom.Bool (¬ b))
 
 /-- [gha_expr_domain::eval_and]:
-    Source: 'gha-expr-domain/src/lib.rs', lines 93:0-99:1
+    Source: 'gha-expr-domain/src/lib.rs', lines 93:0-95:1
     Visibility: public -/
 def eval_and (left : Atom) (right : Atom) : Result Atom := do
   let b ← truthy left
@@ -146,7 +146,7 @@ def eval_and (left : Atom) (right : Atom) : Result Atom := do
   else ok left
 
 /-- [gha_expr_domain::eval_or]:
-    Source: 'gha-expr-domain/src/lib.rs', lines 102:0-108:1
+    Source: 'gha-expr-domain/src/lib.rs', lines 98:0-100:1
     Visibility: public -/
 def eval_or (left : Atom) (right : Atom) : Result Atom := do
   let b ← truthy left
@@ -155,17 +155,60 @@ def eval_or (left : Atom) (right : Atom) : Result Atom := do
   else ok right
 
 /-- [gha_expr_domain::eval_eq]:
-    Source: 'gha-expr-domain/src/lib.rs', lines 111:0-113:1
+    Source: 'gha-expr-domain/src/lib.rs', lines 103:0-105:1
     Visibility: public -/
 def eval_eq (left : Atom) (right : Atom) : Result Atom := do
   let b ← loose_eq left right
   ok (Atom.Bool b)
 
 /-- [gha_expr_domain::eval_ne]:
-    Source: 'gha-expr-domain/src/lib.rs', lines 116:0-118:1
+    Source: 'gha-expr-domain/src/lib.rs', lines 108:0-110:1
     Visibility: public -/
 def eval_ne (left : Atom) (right : Atom) : Result Atom := do
   let b ← loose_eq left right
   ok (Atom.Bool (¬ b))
+
+/-- [gha_expr_domain::composite_ref_eq]:
+    Source: 'gha-expr-domain/src/lib.rs', lines 120:0-123:1
+    Visibility: public -/
+def composite_ref_eq
+  (left : CompositeKind) (right : CompositeKind) (same_ref : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match left with
+    | CompositeKind.Array =>
+      match right with
+      | CompositeKind.Array => ok true
+      | CompositeKind.Object => ok false
+    | CompositeKind.Object =>
+      match right with
+      | CompositeKind.Array => ok false
+      | CompositeKind.Object => ok true
+  if b
+  then ok same_ref
+  else ok false
+
+/-- [gha_expr_domain::composite_ref_ne]:
+    Source: 'gha-expr-domain/src/lib.rs', lines 126:0-128:1
+    Visibility: public -/
+def composite_ref_ne
+  (left : CompositeKind) (right : CompositeKind) (same_ref : Bool) :
+  Result Bool
+  := do
+  let b ← composite_ref_eq left right same_ref
+  ok (¬ b)
+
+/-- [gha_expr_domain::select_and_right]:
+    Source: 'gha-expr-domain/src/lib.rs', lines 131:0-133:1
+    Visibility: public -/
+def select_and_right (left_truthy : Bool) : Result Bool := do
+  ok left_truthy
+
+/-- [gha_expr_domain::select_or_right]:
+    Source: 'gha-expr-domain/src/lib.rs', lines 136:0-138:1
+    Visibility: public -/
+def select_or_right (left_truthy : Bool) : Result Bool := do
+  ok (¬ left_truthy)
 
 end gha_expr_domain
