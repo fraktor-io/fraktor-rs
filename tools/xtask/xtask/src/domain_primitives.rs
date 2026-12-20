@@ -20,7 +20,7 @@ use serde_json::{Map, Value};
 use syn::Item;
 
 const CATALOGUE_DIR: &str = "ledger/domain-primitives/";
-pub(self) const LEAN_DIR: &str = "tools/lean/";
+const LEAN_DIR: &str = "tools/lean/";
 
 struct RawEntry {
   name: String,
