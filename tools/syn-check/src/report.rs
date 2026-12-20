@@ -2,7 +2,12 @@ use std::{collections::BTreeMap, fmt::Write as _, time::Duration};
 
 use serde_json::{Value, json};
 
-use crate::{layout::Layout, parse_failure::ParseFailure, rules::function_complexity, violation::Violation};
+use crate::{
+  layout::Layout,
+  parse_failure::ParseFailure,
+  rules::{function_complexity, type_per_file::TYPE_FILE_NAME_ID},
+  violation::Violation,
+};
 
 /// The result of one run.
 #[derive(Debug)]
@@ -24,10 +29,8 @@ impl Report {
   }
 
   pub fn to_json(&self) -> Value {
-    let mut by_rule = BTreeMap::new();
-    for violation in &self.violations {
-      *by_rule.entry(violation.rule.as_str()).or_insert(0usize) += 1;
-    }
+    let violations_by_rule = counts_by_rule(&self.violations);
+    let warnings_by_rule = counts_by_rule(&self.warnings);
     json!({
         "tool": "syn-check",
         "version": env!("CARGO_PKG_VERSION"),
@@ -37,8 +40,9 @@ impl Report {
         "summary": {
             "files_checked": self.files_checked,
             "violations": self.violations.len(),
-            "violations_by_rule": by_rule,
+            "violations_by_rule": violations_by_rule,
             "warnings": self.warnings.len(),
+            "warnings_by_rule": warnings_by_rule,
             "parse_failures": self.parse_failures.len(),
             "elapsed_ms": u64::try_from(self.elapsed.as_millis()).unwrap_or(u64::MAX),
         },
@@ -55,7 +59,7 @@ impl Report {
   pub fn to_text(&self) -> String {
     let mut text = String::new();
     for violation in &self.violations {
-      let label = if violation.rule == function_complexity::ID {
+      let label = if violation.rule == function_complexity::ID || violation.rule == TYPE_FILE_NAME_ID {
         format!("error[{}]", violation.rule)
       } else {
         violation.rule.clone()
@@ -68,6 +72,13 @@ impl Report {
     for failure in &self.parse_failures {
       let _ = writeln!(text, "{}: parse failure: {}", failure.path.display(), failure.message);
     }
+    let warnings = counts_by_rule(&self.warnings);
+    let warning_counts = if warnings.is_empty() {
+      "none".to_string()
+    } else {
+      warnings.iter().map(|(rule, count)| format!("{rule}={count}")).collect::<Vec<_>>().join(", ")
+    };
+    let _ = writeln!(text, "warnings by rule: {warning_counts}");
     let _ = writeln!(
       text,
       "{} files, {} violations, {} warnings, {} parse failures, {} ms",
@@ -79,6 +90,14 @@ impl Report {
     );
     text
   }
+}
+
+fn counts_by_rule(findings: &[Violation]) -> BTreeMap<&str, usize> {
+  let mut by_rule = BTreeMap::new();
+  for finding in findings {
+    *by_rule.entry(finding.rule.as_str()).or_insert(0usize) += 1;
+  }
+  by_rule
 }
 
 fn finding_json(finding: &Violation) -> Value {

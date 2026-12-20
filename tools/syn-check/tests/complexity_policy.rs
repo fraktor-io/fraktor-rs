@@ -68,16 +68,14 @@ fn report(output: &Output) -> Value {
 fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(16, 16));
-  sandbox.write(
-    "crates/demo/src/route.rs",
-    &format!("fn route(flag: bool) {{ {} }}", "if flag {} ".repeat(15)),
-  );
+  sandbox.write("crates/demo/src/route.rs", &format!("fn route(flag: bool) {{ {} }}", "if flag {} ".repeat(15)));
   let first = sandbox.scan(&["crates"]);
   let second = sandbox.scan(&["crates"]);
   assert_eq!(first.status.code(), Some(0));
   assert_eq!(second.status.code(), Some(0));
   let warnings = report(&first)["warnings"].clone();
   assert_eq!(report(&second)["warnings"], warnings);
+  assert_eq!(report(&first)["summary"]["warnings_by_rule"], json!({"function-complexity": 3}));
   assert_eq!(warnings.as_array().unwrap().len(), 3);
   assert_eq!(warnings[0]["path"], SOURCE);
   assert_eq!(warnings[0]["line"], 3);
@@ -87,7 +85,9 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
   assert_eq!(warnings[2]["message"], "route cyclomatic 16, limit 15");
   assert!(!warnings[0]["help"].as_str().unwrap().is_empty());
   let text = sandbox.scan(&["--format", "text", "crates"]);
-  assert!(String::from_utf8_lossy(&text.stdout).contains("warning[function-complexity]: Worker::sample"));
+  let stdout = String::from_utf8_lossy(&text.stdout);
+  assert!(stdout.contains("warning[function-complexity]: Worker::sample"));
+  assert!(stdout.contains("warnings by rule: function-complexity=3"));
 
   sandbox.write(LEDGER, &PRODUCTION_LEDGER.replace("\"warn\"", "\"error\""));
   let changed = sandbox.scan(&["crates"]);
@@ -98,30 +98,36 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
 }
 
 #[test]
-fn optional_type_file_name_key_is_accepted_and_unknown_keys_fail() {
+fn type_file_name_key_is_required_and_unknown_keys_fail() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(16, 16));
-  let without = sandbox.scan(&["crates"]);
-  assert_eq!(without.status.code(), Some(0));
-  let expected = report(&without)["warnings"].clone();
+  let baseline = sandbox.scan(&["crates"]);
+  assert_eq!(baseline.status.code(), Some(0));
+  let expected = report(&baseline)["warnings"].clone();
 
-  let mut ledger: Value = serde_json::from_str(PRODUCTION_LEDGER).unwrap();
-  ledger["type-file-name"] = json!({"severity": "warn"});
+  let ledger: Value = serde_json::from_str(PRODUCTION_LEDGER).unwrap();
+  assert_eq!(ledger["type-file-name"]["severity"], "warn");
   sandbox.write(LEDGER, &ledger.to_string());
   let accepted = sandbox.scan(&["crates"]);
   assert_eq!(accepted.status.code(), Some(0), "{}", String::from_utf8_lossy(&accepted.stderr));
   assert_eq!(report(&accepted)["warnings"], expected);
 
+  let mut missing_key = ledger.clone();
+  missing_key.as_object_mut().unwrap().remove("type-file-name");
   let mut unknown_top_level = ledger.clone();
   unknown_top_level["unknown-rule"] = json!({"severity": "warn"});
   let mut unknown_nested = ledger.clone();
   unknown_nested["type-file-name"]["extra"] = json!(true);
   let mut invalid_severity = ledger.clone();
   invalid_severity["type-file-name"]["severity"] = json!("ignore");
+  let mut null_section = ledger.clone();
+  null_section["type-file-name"] = Value::Null;
   for (label, invalid) in [
+    ("missing key", missing_key),
     ("unknown top-level key", unknown_top_level),
     ("unknown nested key", unknown_nested),
     ("invalid severity", invalid_severity),
+    ("null section", null_section),
   ] {
     sandbox.write(LEDGER, &invalid.to_string());
     let output = sandbox.scan(&["crates"]);
@@ -203,10 +209,13 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
   let severity = if matches!(fault, Fault::ErrorOnWarning) { "error" } else { &scan.cyclomatic_policy };
   sandbox.write(
     LEDGER,
-    &json!({"function-complexity": {
-      "cyclomatic": {"limit": limit, "severity": severity},
-      "cognitive": {"limit": 15, "severity": scan.cognitive_policy}
-    }})
+    &json!({
+      "function-complexity": {
+        "cyclomatic": {"limit": limit, "severity": severity},
+        "cognitive": {"limit": 15, "severity": scan.cognitive_policy}
+      },
+      "type-file-name": {"severity": "warn"}
+    })
     .to_string(),
   );
   let output = sandbox.scan(&["crates"]);

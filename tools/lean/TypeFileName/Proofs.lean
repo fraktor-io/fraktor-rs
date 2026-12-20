@@ -1,5 +1,5 @@
 -- SPDX-License-Identifier: Apache-2.0
-import TypeFileName.Comparison
+import TypeFileName.Funs
 import TypeFileName.Spec
 
 /-! Source: tools/syn-check/specs/type_file_name.qnt, inspect and invariant.
@@ -7,31 +7,45 @@ import TypeFileName.Spec
 
 namespace TypeFileName
 
-variable (full leaf visibility : String) (extra : Bool)
+variable (full leaf visibility severity : String) (extra : Bool)
 
 theorem publicAcceptedIffFull :
-    (inspect full leaf "pub" extra).wrongName = false ↔ leaf = full := by
+    (inspect full leaf "pub" extra severity).wrongName = false ↔ leaf = full := by
   simp [inspect, wrongName]
 
 theorem shortenedRejected (short : String) (different : short ≠ full) :
-    (inspect full short "pub" extra).wrongName = true := by
+    (inspect full short "pub" extra severity).wrongName = true := by
   simp [inspect, wrongName, different]
 
 theorem restrictedSkipped (restricted : visibility ≠ "pub") :
-    (inspect full leaf visibility extra).wrongName = false ∧
-    (inspect full leaf visibility extra).multiple = false := by
+    (inspect full leaf visibility extra severity).wrongName = false ∧
+    (inspect full leaf visibility extra severity).multiple = false := by
   simp [inspect, wrongName, restricted]
 
 theorem secondNameIndependent :
-    (inspect full leaf visibility extra).wrongExtra = true ↔ extra = true ∧ leaf ≠ "extra.rs" := by
+    (inspect full leaf visibility extra severity).wrongExtra = true ↔ extra = true ∧ leaf ≠ "extra.rs" := by
   simp [inspect, wrongName]
 
 theorem multipleIndependent :
-    (inspect full leaf visibility extra).multiple = true ↔ visibility = "pub" ∧ extra = true := by
+    (inspect full leaf visibility extra severity).multiple = true ↔ visibility = "pub" ∧ extra = true := by
   simp [inspect]
 
+theorem warningStatus :
+    (inspect full leaf visibility extra "warn").status = 0 ↔
+      (inspect full leaf visibility extra "warn").multiple = false := by
+  simp [inspect]
+
+theorem errorStatus :
+    (inspect full leaf visibility extra "error").status = 1 ↔
+      (inspect full leaf visibility extra "error").multiple = true ∨
+        (inspect full leaf visibility extra "error").wrongName = true ∨
+        (inspect full leaf visibility extra "error").wrongExtra = true := by
+  by_cases hvis : visibility = "pub" <;> by_cases hextra : extra = true <;>
+    by_cases hfull : leaf = full <;> by_cases hfile : leaf = "extra.rs" <;>
+    simp [inspect, wrongName, hvis, hextra, hfull, hfile]
+
 theorem journalPort :
-    (inspect "journal_port.rs" "port.rs" "pub" false).wrongName = true := by
+    (inspect "journal_port.rs" "port.rs" "pub" false "warn").wrongName = true := by
   decide
 
 open Aeneas Aeneas.Std Result type_file_name_domain
@@ -119,5 +133,16 @@ theorem publicComparison (leaf full : Slice U8) :
   refine WP.spec_mono (wrongNameRefines leaf full) ?_
   intro r hr
   cases r <;> simp_all [wrongName]
+
+theorem classifyClean (severity : type_file_name_domain.Severity) :
+    type_file_name_domain.classify false severity = ok type_file_name_domain.Finding.Clean := by
+  simp [type_file_name_domain.classify]
+
+theorem classifyExact (wrong : Bool) (severity : type_file_name_domain.Severity) :
+    type_file_name_domain.classify wrong severity = ok type_file_name_domain.Finding.Error ↔
+      wrong = true ∧ severity = type_file_name_domain.Severity.Error := by
+  cases wrong with
+  | false => simp [type_file_name_domain.classify]
+  | true => cases severity <;> simp [type_file_name_domain.classify]
 
 end TypeFileName
