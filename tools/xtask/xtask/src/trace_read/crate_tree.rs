@@ -3,7 +3,7 @@
 //! (#1825).
 use std::{
   cell::RefCell,
-  collections::BTreeMap,
+  collections::{BTreeMap, BTreeSet},
   fs,
   path::{Path, PathBuf},
   rc::Rc,
@@ -13,7 +13,7 @@ use syn::{Expr, Item, ItemMod, Lit, Meta};
 
 use super::{
   key,
-  manifest::{dependencies, Dependency},
+  manifest::{crate_roots, dependencies, Dependency},
   reach,
 };
 
@@ -30,10 +30,16 @@ pub(super) struct Module {
 }
 
 impl Module {
-  pub(super) fn child(&self, name: String) -> Module {
+  fn inline_child(&self, item: &ItemMod) -> Module {
+    let name = key(&item.ident);
+    let dir = match (self.dir.as_ref(), path_attr(item)) {
+      | (Some(base), Ok(Some(path))) => Some(base.join(path)),
+      | (Some(base), Ok(None)) => Some(base.join(&name)),
+      | _ => None,
+    };
     let mut inline = self.inline.clone();
     inline.push(name);
-    Module { inline, ..self.clone() }
+    Module { inline, dir, ..self.clone() }
   }
 
   pub(super) fn manifest(&self) -> Option<&Path> {
@@ -87,25 +93,25 @@ fn path_attr(item: &ItemMod) -> Result<Option<String>, ()> {
   Ok(found)
 }
 
-/// The file an out-of-line `mod` declared in `at` loads: `#[path]` relative to the declaring file,
-/// or `name.rs` or `name/mod.rs` under the module's directory, but never both.
+/// The file an out-of-line `mod` declared in `at` loads: `#[path]` relative to the declaring file
+/// (or inline module's directory), or `name.rs` or `name/mod.rs` under the module's directory, but
+/// never both.
 fn mod_file(at: &Module, item: &ItemMod) -> Option<Module> {
   let dir = at.dir.as_ref()?;
   let (file, dir) = match path_attr(item).ok()? {
-    | Some(path) if at.inline.is_empty() => {
-      let file = at.file.parent()?.join(path);
+    | Some(path) => {
+      let base = if at.inline.is_empty() { at.file.parent()? } else { dir.as_path() };
+      let file = base.join(path);
       let dir = file.parent()?.to_owned();
       (file, dir)
     },
-    | Some(_) => return None,
     | None => {
-      let base = at.inline.iter().fold(dir.clone(), |dir, name| dir.join(name));
       let name = key(&item.ident);
-      let flat = base.join(format!("{name}.rs"));
-      let nested = base.join(&name).join("mod.rs");
+      let flat = dir.join(format!("{name}.rs"));
+      let nested = dir.join(&name).join("mod.rs");
       match (flat.is_file(), nested.is_file()) {
-        | (true, false) => (flat, base.join(name)),
-        | (false, true) => (nested, base.join(name)),
+        | (true, false) => (flat, dir.join(name)),
+        | (false, true) => (nested, dir.join(name)),
         | _ => return None,
       }
     },
@@ -115,28 +121,6 @@ fn mod_file(at: &Module, item: &ItemMod) -> Option<Module> {
 
 fn compiled(items: &[Item]) -> impl Iterator<Item = &Item> {
   items.iter().filter(|item| reach::compiled(reach::item_attrs(item)))
-}
-
-/// The crate roots a file under `package` can belong to, by the directory it is in.
-fn roots(package: &Path, source: &Path) -> Vec<PathBuf> {
-  let Ok(relative) = source.strip_prefix(package) else { return Vec::new() };
-  let parts: Vec<_> = relative.iter().filter_map(|part| part.to_str()).collect();
-  let entries = |dir: PathBuf| -> Vec<PathBuf> {
-    let Ok(read) = fs::read_dir(&dir) else { return Vec::new() };
-    let mut found: Vec<PathBuf> = read
-      .filter_map(|entry| entry.ok().map(|entry| entry.path()))
-      .map(|path| if path.is_dir() { path.join("main.rs") } else { path })
-      .filter(|path| path.extension().is_some_and(|ext| ext == "rs"))
-      .collect();
-    found.sort();
-    found
-  };
-  match parts.as_slice() {
-    | ["src", "bin", ..] => entries(package.join("src/bin")),
-    | ["src", ..] => vec![package.join("src/lib.rs"), package.join("src/main.rs")],
-    | [dir @ ("tests" | "examples" | "benches"), ..] => entries(package.join(dir)),
-    | _ => Vec::new(),
-  }
 }
 
 impl Crates {
@@ -190,7 +174,7 @@ impl Crates {
         for item in compiled(items) {
           let Item::Mod(declared) = item else { continue };
           if let Some((_, inner)) = &declared.content {
-            stack.push((at.child(key(&declared.ident)), inner));
+            stack.push((at.inline_child(declared), inner));
           } else if let Some(child) = mod_file(&at, declared) {
             if child.file == root || files.contains_key(&child.file) {
               files.insert(child.file.clone(), None);
@@ -227,12 +211,16 @@ impl Crates {
     }
     let outside = Module::top(source.to_owned(), None, None, manifest.clone());
     let Some(package) = package else { return outside };
+    let mut seen_roots = BTreeSet::new();
     let mut found = Vec::new();
-    for root in roots(package, source).into_iter().filter(|root| root.is_file()) {
-      let Ok(root) = root.canonicalize() else { continue };
+    for root in crate_roots(package, source).into_iter().filter(|root| root.is_file()) {
+      let Ok(root) = root.canonicalize() else { return outside };
+      if !seen_roots.insert(root.clone()) {
+        continue;
+      }
       let tree = self.tree(&root, manifest.as_deref());
       if tree.incomplete && root != source && !tree.files.contains_key(source) {
-        continue;
+        return outside;
       }
       if root == source {
         found.push(tree.root.clone());
