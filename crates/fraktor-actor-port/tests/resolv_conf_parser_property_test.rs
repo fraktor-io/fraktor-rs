@@ -29,8 +29,11 @@ use fraktor_actor_port::dns::resolv_conf::{ResolvConf, ResolvConfParseError, Res
 const DOCUMENT_CASES: usize = 2048;
 const NDOTS_CASES: usize = 4096;
 
-// The 37 BMP Unicode General Category Nd decimal digit runs (Java 11+ /
-// Unicode 10.0+).
+// The 37 BMP Unicode General Category Nd decimal digit runs (Unicode Standard
+// 10.0+ / Java SE public API `java.lang.Character#digit(char, int)` and
+// `java.lang.Integer#parseInt(String)`, invoked by Apache Pekko v2.0.0
+// `actor/src/main/scala/org/apache/pekko/io/dns/internal/ResolvConfParser.scala`
+// for `options ndots:<n>`).
 const BMP_ND_ZEROS: [u32; 37] = [
   0x0030, 0x0660, 0x06F0, 0x07C0, 0x0966, 0x09E6, 0x0A66, 0x0AE6, 0x0B66, 0x0BE6, 0x0C66, 0x0CE6, 0x0D66, 0x0DE6,
   0x0E50, 0x0ED0, 0x0F20, 0x1040, 0x1090, 0x17E0, 0x1810, 0x1946, 0x19D0, 0x1A80, 0x1A90, 0x1B50, 0x1BB0, 0x1C40,
@@ -91,8 +94,12 @@ enum NdotsMutant {
   AcceptsNonBmpDecimalDigits,
 }
 
-// Reference model of Java's `Integer.parseInt` (radix 10) using clamped `i128`
-// arithmetic, independent of the production parser's negative-`i32` algorithm.
+// Clean-room reference model of Java SE public API
+// `java.lang.Integer#parseInt(String)` (radix 10) per its public Javadoc
+// specification (optional leading `+`/`-`, BMP `Character.digit(ch, 10)` digits,
+// signed 32-bit range `i32::MIN..=i32::MAX`) as called by Apache Pekko v2.0.0
+// `actor/src/main/scala/org/apache/pekko/io/dns/internal/ResolvConfParser.scala`.
+// Uses clamped `i128` arithmetic independently of the production parser.
 fn model_digit(ch: char, mutant: NdotsMutant) -> Option<u32> {
   if mutant == NdotsMutant::AsciiDigitsOnly {
     return ch.is_ascii_digit().then(|| u32::from(ch) - u32::from('0'));
