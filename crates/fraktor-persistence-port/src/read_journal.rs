@@ -16,14 +16,14 @@
 
 //! Read-journal query SPI and the envelopes, changes, offsets, and errors it returns.
 
-mod change;
-mod envelope;
-mod error;
-mod offset;
+mod read_journal_change;
+mod read_journal_envelope;
+mod read_journal_error;
+mod read_journal_offset;
 mod read_journal_port;
 
-pub use change::ReadJournalChange;
-pub use envelope::ReadJournalEnvelope;
-pub use error::ReadJournalError;
-pub use offset::ReadJournalOffset;
+pub use read_journal_change::ReadJournalChange;
+pub use read_journal_envelope::ReadJournalEnvelope;
+pub use read_journal_error::ReadJournalError;
+pub use read_journal_offset::ReadJournalOffset;
 pub use read_journal_port::ReadJournalPort;
