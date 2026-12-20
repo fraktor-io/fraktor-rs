@@ -96,6 +96,15 @@ theorem main_cadence_accepted (c : MainCadence) (h : main_cadence_fault c = ok n
   repeat' first | contradiction | split at h
   all_goals simp_all
 
+/-- Full runs reach a single proof queue that keeps pending jobs (#1558). -/
+theorem lean_queue_accepted (isolated serial queued : Bool) :
+    lean_queue_fault isolated serial queued = ok none ↔
+      isolated = true ∧ serial = true ∧ queued = true := by
+  cases isolated <;> cases serial <;> cases queued <;> simp [lean_queue_fault]
+
+/-- A single pending slot loses the waiting proof even with separate workflow groups. -/
+theorem lean_single_slot_rejected :
+    lean_queue_fault true true false = ok (some .Pending) := by rfl
 
 /-! The runner routing table of tools/xtask/workflows-domain/src/routing.rs (#1319). `routing.route` is
 extracted as nested `match`es with no monadic bind, so every case below reduces by `rfl`; a bind through

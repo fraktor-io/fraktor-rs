@@ -12,6 +12,8 @@ import WorkflowsPolicy
 #print axioms workflows_domain.main_push_accepted
 #print axioms workflows_domain.main_cadence_fault_order
 #print axioms workflows_domain.main_cadence_accepted
+#print axioms workflows_domain.lean_queue_accepted
+#print axioms workflows_domain.lean_single_slot_rejected
 #print axioms workflows_domain.route_total
 #print axioms workflows_domain.fork_pull_request_stays_on_github
 #print axioms workflows_domain.draft_pull_request_stays_on_github

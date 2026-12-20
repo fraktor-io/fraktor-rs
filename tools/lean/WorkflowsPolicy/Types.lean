@@ -90,6 +90,15 @@ inductive MainCadenceFault where
 | NoHourlySchedule : MainCadenceFault
 | SmokeGrown : MainCadenceFault
 
+/-- [workflows_domain::LeanQueueFault]
+    Source: 'workflows-domain/src/lib.rs', lines 157:0-164:1
+    Visibility: public -/
+@[discriminant isize]
+inductive LeanQueueFault where
+| Workflow : LeanQueueFault
+| ProofGroup : LeanQueueFault
+| Pending : LeanQueueFault
+
 /-- [workflows_domain::makers::MakefileFault]
     Source: 'workflows-domain/src/makers.rs', lines 5:0-16:1
     Visibility: public -/

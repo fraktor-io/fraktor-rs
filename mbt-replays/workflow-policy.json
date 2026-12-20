@@ -16,6 +16,7 @@
   "mode": "fixture",
   "negative_controls": [
     "workflow-policy-negative",
+    "workflow-policy-lean-queue-negative",
     "workflow-policy-draft-negative",
     "workflow-policy-cargo-negative",
     "workflow-policy-ignored-negative",
