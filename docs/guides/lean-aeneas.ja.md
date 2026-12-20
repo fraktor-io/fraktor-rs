@@ -97,7 +97,7 @@
 - 手元で流すのは抽出の再生成だけにする。Lean の対象の Rust を変えたときに、Charon と Aeneas で `Funs.lean`・`Types.lean` を作り直す。再生成は PR を開く前に済ませる。証明の検査（対象の `lake build` と公理の監査）は手元では流さず、Draft の PR の CI（`lean-verify.yml`）で流す（#632）。
 - Charon と Aeneas は `tools/lean/scripts/build.sh` から呼ぶ（`charon`・`aeneas`、対象の `extract.sh` は `run`）。スクリプトには `lake` もあり、`tools/lean/` に移動してから Lake を呼ぶ。
 - `tools/lean/syn-check/` と `tools/lean/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは Draft の PR の CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
-- `build.sh` は何かを流す前に機械全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取る。Lean は機械全体で同時1本になり、2本目は1本目が終わるまで待つ。ロックの中で始めたスクリプトがもう一度 `build.sh` を呼んでも、自分を待つことはない。GitHub Actions はロックを取らない。[build.sh の試験](../../tools/lean/scripts/build_test.py) がこれを確かめる。Charon・Aeneas を呼ぶときは必ず `build.sh` を通す。`HeavyQueueGuard.lean` は #633 で import ごと消すまで残す中身の無いモジュールで、新しい Lean ファイルは import しない。[実行時の強制手段](../../AGENTS.ja.md#ルールと強制手段の対応表)
+- `build.sh` は何かを流す前に `xtask lean-lock` を通じて機械全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取る。Lean は機械全体で同時1本になり、2本目は1本目が終わるまで待つ。ロックの中で始めたスクリプトがもう一度 `build.sh` を呼んでも、自分を待つことはない。GitHub Actions はロックを取らない。[build.sh の試験](../../tools/xtask/tests/lean_lock.rs) がこれを確かめる。Charon・Aeneas を呼ぶときは必ず `build.sh` を通す。`HeavyQueueGuard.lean` は #633 で import ごと消すまで残す中身の無いモジュールで、新しい Lean ファイルは import しない。[実行時の強制手段](../../AGENTS.ja.md#ルールと強制手段の対応表)
 
 ## 7. ドメインクレート向け Trait Laws チェックリストとテンプレート
 

@@ -130,3 +130,6 @@ xtask-domain = { path = "xtask-domain" }
 selection-scope-domain = { path = "selection-scope-domain" }
 tools-check-domain = { path = "tools-check-domain" }
 wasm32-check-domain = { path = "wasm32-check-domain" }
+
+[target.'cfg(unix)'.dev-dependencies]
+libc = "0.2"

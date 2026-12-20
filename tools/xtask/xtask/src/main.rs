@@ -14,6 +14,7 @@ mod domain_primitives;
 mod envelope;
 mod fsm_timer_scan;
 mod heavy_dispatch;
+mod lean_lock;
 mod ledger_scala_cases;
 mod mbt_fidelity;
 mod mbt_manifest;
@@ -228,6 +229,9 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
     return fsm_timer_scan::main(&args[1..]);
+  }
+  if args.first().is_some_and(|s| s == "lean-lock") {
+    return lean_lock::execute(&args[1..]);
   }
   if run().is_some() {
     ExitCode::SUCCESS
