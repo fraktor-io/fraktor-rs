@@ -1,0 +1,11 @@
+-- SPDX-License-Identifier: Apache-2.0
+import WorkflowRunnerAllowlist
+
+#print axioms workflows_domain.hosted_label_iff
+#print axioms workflows_domain.fold_matrix_label_preserves_false
+#print axioms workflows_domain.fold_matrix_label_rejects_other
+#print axioms workflows_domain.verdict_literal_value
+#print axioms workflows_domain.verdict_literal_other_rejected
+#print axioms workflows_domain.verdict_unresolved_rejected
+#print axioms workflows_domain.verdict_matrix_requires_non_empty_all_hosted
+#print axioms workflows_domain.verdict_allowed_iff

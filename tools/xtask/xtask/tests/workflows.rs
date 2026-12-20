@@ -824,7 +824,7 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
-    (ci, "  check:\n", "  surprise: {}\n  check:\n", "layout=false"),
+    (ci, "  check:\n", "  surprise: { runs-on: ubuntu-latest }\n  check:\n", "layout=false"),
     (
       ci,
       "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",

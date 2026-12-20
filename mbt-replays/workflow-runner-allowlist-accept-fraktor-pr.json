@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/workflow_runner_allowlist.qnt",
+  "source": "tools/xtask/tests/workflow_runner_allowlist_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/runner_allowlist.rs",
+    "tools/xtask/xtask/src/workflow_route.rs",
+    "tools/xtask/xtask/src/check_workflows.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflow_runner_allowlist_mbt",
+  "test": "accept_fraktor_pr_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "negative_controls": [],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "fixture": "tools/xtask/tests/data/workflow_runner_allowlist_accept_fraktor_pr_traces.json"
+}
