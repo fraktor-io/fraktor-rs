@@ -30,7 +30,7 @@ use tokio::sync::{
 };
 
 use crate::{
-  wait::{block_until, deadline_after},
+  wait::{deadline_after, poll_within},
   TokioSignal,
 };
 
@@ -125,18 +125,7 @@ impl<E: Send> Transport<E> for TokioChannel<E> {
 
   // A value that arrives as the wait times out is still taken.
   fn poll_within(&self, max: Duration) -> Option<E> {
-    let deadline = deadline_after(max);
-    loop {
-      // Created before the queue is read, so a post between the read and the
-      // block still completes it.
-      let arrived = self.arrived.notified();
-      if let Some(item) = self.take() {
-        return Some(item);
-      }
-      if block_until(arrived, deadline).is_none() {
-        return self.take();
-      }
-    }
+    poll_within(&self.arrived, deadline_after(max), || self.take())
   }
 
   fn has_pending(&self) -> bool {
