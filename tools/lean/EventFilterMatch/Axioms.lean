@@ -7,3 +7,6 @@ import EventFilterMatch.Proofs
 #print axioms EventFilterMatch.Proofs.ordinary_cause_without_messages_reads_null
 #print axioms EventFilterMatch.Proofs.missing_message_reads_as_null
 #print axioms EventFilterMatch.Proofs.empty_is_not_missing
+#print axioms EventFilterMatch.Proofs.rendered_missing
+#print axioms EventFilterMatch.Proofs.textMatches_missing
+#print axioms EventFilterMatch.Proofs.error_beq_warning

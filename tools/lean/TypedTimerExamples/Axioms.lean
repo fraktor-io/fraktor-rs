@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+import TypedTimerExamples
+
+#print axioms TypedTimerExamples.firstItemStartsBatch
+#print axioms TypedTimerExamples.sizeOneHoldsLaterItems
+#print axioms TypedTimerExamples.activeBatchFlushesAtSize
+#print axioms TypedTimerExamples.primaryDeadlineStartsBackup
+#print axioms TypedTimerExamples.backupDeadlineStops
+#print axioms TypedTimerExamples.stoppedActorIgnoresFurtherDeadlinesAndReplies
+#print axioms TypedTimerExamples.queueRejectsAtCapacity
+#print axioms TypedTimerExamples.acceptedWaiterStaysWithinCapacity
+#print axioms TypedTimerExamples.refillGrantsOnlyOldest
+#print axioms TypedTimerExamples.refillOfEmptyQueue

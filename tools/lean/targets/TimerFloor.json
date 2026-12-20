@@ -6,7 +6,7 @@
     "tools/lean/TimerFloor.lean",
     "tools/lean/TimerFloor/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "TimerFloor/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-kernel",
     "start_from": "crate::kernel::executor::timer_floor::TimerFloor::bound,crate::kernel::executor::timer_floor::TimerFloor::reaches",

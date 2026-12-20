@@ -19,3 +19,12 @@ import SmallestMailbox
 #print axioms SmallestMailbox.Proofs.counts_messages_spec
 #print axioms SmallestMailbox.Proofs.settle_spec
 #print axioms SmallestMailbox.Proofs.settle_keeps_live_proposal
+#print axioms SmallestMailbox.Proofs.depth_score_bounds
+#print axioms SmallestMailbox.Proofs.load_score_nonneg
+#print axioms SmallestMailbox.Proofs.uncounted_score_spec
+#print axioms SmallestMailbox.Proofs.suspended_score_spec
+#print axioms SmallestMailbox.Proofs.load_of_score
+#print axioms SmallestMailbox.Selection.deep_zero_iff
+#print axioms SmallestMailbox.Selection.score_lt_big
+#print axioms SmallestMailbox.Selection.fold_succ
+#print axioms SmallestMailbox.Selection.zeroFold_succ

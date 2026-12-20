@@ -6,7 +6,7 @@
     "tools/lean/TypedLogLevel.lean",
     "tools/lean/TypedLogLevel/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "TypedLogLevel/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-typed",
     "start_from": "crate::logging::log_level::LogLevel::rank,crate::logging::log_level::LogLevel::from_classic_code,crate::logging::log_level::LogLevel::to_classic_code,crate::logging::log_level::LogLevel::is_enabled_for_classic_level_code,crate::logging::log_level::LogLevel::matches_filter,crate::logging::log_level::LogLevel::keeps_cause",

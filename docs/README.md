@@ -12,7 +12,7 @@ Use `docs/` for the rules and records that contributors and CI use to check chan
 | Upstream version or porting target | [Pekko baseline](baseline/README.md) and [porting ledger](../ledger/nodes.yaml). [Goal records](goals/) document individual porting tasks. |
 | Behavior that differs from Pekko | [Pekko differences](pekko-differences/README.md), one YAML file per difference |
 | Minor or medium gap unrelated to Pekko compatibility | [Known gaps](known-gaps.md) |
-| Public API coverage or verification evidence | [Coverage ledger](verification/public-api-coverage.md) and [verification files](verification/) |
+| Public API coverage or verification evidence | [Coverage ledger](verification/public-api-coverage.md), [verification threat model](verification/threat-model.md), and [verification files](verification/) |
 | Design constraint or rationale | The relevant [design specification](design/) or guide. The [ledger schema draft](decisions/ledger-schema-draft.md) remains here while tooling depends on it. |
 
 ## What the site publishes

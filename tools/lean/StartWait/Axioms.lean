@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+import StartWait
+
+#print axioms StartWait.timed_out_when_unstarted_and_open_at_deadline
+#print axioms StartWait.never_continues_when_started_or_closed
+#print axioms StartWait.closed_before_start_always_fails
+#print axioms StartWait.started_and_open_always_succeeds
+#print axioms StartWait.drive_only_when_pending_before_deadline
+#print axioms StartWait.missing_poll_result_sleeps
+#print axioms StartWait.idle_step_sleeps
+#print axioms StartWait.delivered_step_rechecks_without_sleep
+#print axioms StartWait.bounded_sleep_within_remaining_and_cap

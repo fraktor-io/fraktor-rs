@@ -12,7 +12,7 @@
 | 移植元のバージョンや移植対象 | [Pekko の基準](baseline/README.ja.md)と[移植台帳](../ledger/nodes.yaml)。個々の移植作業は[ゴールの記録](goals/)にまとめます。 |
 | Pekko との振る舞いの違い | [Pekko との差の一覧](pekko-differences/README.ja.md)に差異ごとに YAML ファイルを 1 つ置きます。 |
 | Pekko との互換性に関係しない中程度・軽微な課題 | [見つけた穴の台帳](known-gaps.ja.md) |
-| 公開 API の検証範囲や根拠 | [カバレッジ台帳](verification/public-api-coverage.ja.md)と[検証用ファイル](verification/) |
+| 公開 API の検証範囲や根拠 | [カバレッジ台帳](verification/public-api-coverage.ja.md)、[検証の脅威モデル](verification/threat-model.ja.md)、および[検証用ファイル](verification/) |
 | 設計上の制約や採用理由 | 該当する[設計仕様書](design/)やガイド。[台帳スキーマの草案](decisions/ledger-schema-draft.ja.md)はツールが参照している間だけ残します。 |
 
 ## サイトの公開範囲

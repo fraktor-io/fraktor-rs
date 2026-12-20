@@ -1,0 +1,13 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ClassicGracefulStopExample
+
+#print axioms ClassicGracefulStopExample.stopsOnWorkerWhileShuttingDown
+#print axioms ClassicGracefulStopExample.staysOnOtherTargetWhileShuttingDown
+#print axioms ClassicGracefulStopExample.staysWhileRunning
+#print axioms ClassicGracefulStopExample.stopsOnlyOnWorkerWhileShuttingDown
+#print axioms ClassicGracefulStopExample.forwardsOnlyWhileRunning
+#print axioms ClassicGracefulStopExample.refusesOnlyWhileShuttingDown
+#print axioms ClassicGracefulStopExample.neverForwardsAndRefuses
+#print axioms ClassicGracefulStopExample.shutdownStartsShuttingDown
+#print axioms ClassicGracefulStopExample.shutdownDoesNotStop
+#print axioms ClassicGracefulStopExample.shutdownKeepsLaterPhases

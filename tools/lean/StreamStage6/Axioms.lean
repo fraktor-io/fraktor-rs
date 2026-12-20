@@ -20,3 +20,5 @@ import StreamStage6
 #print axioms StreamStage6.Proofs.retry_no_never_exceeds_max_retries
 #print axioms StreamStage6.Proofs.exponential_backoff_bounded_by_max
 #print axioms StreamStage6.Proofs.jitter_never_shortens_backoff
+#print axioms StreamStage6.Proofs.effective_burst_total
+#print axioms StreamStage6.Proofs.exponential_loop_bounded

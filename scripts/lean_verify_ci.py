@@ -39,6 +39,7 @@ TARGET_KEYS = frozenset(
 ALLOWED_AXIOMS = frozenset({"propext", "Classical.choice", "Quot.sound"})
 CORRESPONDENCE_TARGETS = frozenset({"RoundUp", "RoundUpModel"})
 AXIOM_LINE_RE = re.compile(r"'([^']+)' depends on axioms: \[([^\]]*)\]")
+NO_AXIOM_LINE_RE = re.compile(r"'([^']+)' does not depend on any axioms")
 
 
 def target_file(name: str) -> str:
@@ -211,7 +212,8 @@ def check_axioms_output(text: str) -> list[str]:
     if "sorryAx" in text:
         errors.append("proof depends on sorryAx")
     found = AXIOM_LINE_RE.findall(text)
-    if not found:
+    no_axioms = NO_AXIOM_LINE_RE.findall(text)
+    if not found and not no_axioms:
         errors.append("no theorem axiom declarations found")
         return errors
     for name, raw_axioms in found:
@@ -340,6 +342,12 @@ def cmd_verify_proofs(args: argparse.Namespace) -> int:
     targets = resolve_targets(all_targets, parse_target_names(args.targets_json))
     if not targets:
         return 0
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    import check_lean_axioms_isolation  # noqa: PLC0415
+
+    if violations := check_lean_axioms_isolation.check_all(args.root, selected_names={t["name"] for t in targets}):
+        sys.stderr.writelines(f"::error::{v.format()}\n" for v in violations)
+        return 1
     out_dir = args.out_dir.resolve()
     out_dir.mkdir(parents=True, exist_ok=True)
     lean_dir = args.root / LEAN_DIR

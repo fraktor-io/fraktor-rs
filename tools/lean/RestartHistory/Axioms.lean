@@ -7,3 +7,6 @@ import RestartHistory
 #print axioms RestartHistory.Proofs.plain_counts_every_request
 #print axioms RestartHistory.Proofs.inside_window_counts
 #print axioms RestartHistory.Proofs.expired_window_reopens
+#print axioms RestartHistory.Proofs.partial_cmp_le
+#print axioms RestartHistory.Proofs.saturating_sub_toNanos
+#print axioms RestartHistory.Proofs.saturating_add_one

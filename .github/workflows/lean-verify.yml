@@ -93,6 +93,10 @@ jobs:
           --push-before "$PUSH_BEFORE"
           --github-output "$GITHUB_OUTPUT"
 
+      - name: Check Lean Spec/Proof isolation and Axioms.lean coverage
+        shell: bash
+        run: python3 scripts/check_lean_axioms_isolation.py
+
   verify:
     name: Lean proofs
     needs: changes

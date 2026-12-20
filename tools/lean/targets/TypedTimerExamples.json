@@ -8,6 +8,6 @@
     "tools/lean/TypedTimerExamples.lean",
     "tools/lean/TypedTimerExamples/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "TypedTimerExamples/Axioms.lean",
   "extract": null
 }

@@ -11,7 +11,7 @@
     "tools/lean/RestartHistory/Types.lean",
     "tools/lean/RestartHistory/Funs.lean"
   ],
-  "axioms_file": null,
+  "axioms_file": "HookOutcomeResolution/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-kernel-domain",
     "start_from": "crate::supervision::hook_outcome_resolution::HookOutcomeResolution::resolve,crate::supervision::hook_outcome_resolution::HookOutcomeResolution::is_failed",

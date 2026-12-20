@@ -1,0 +1,12 @@
+-- SPDX-License-Identifier: Apache-2.0
+import HookOutcomeResolution
+
+#print axioms HookOutcomeResolution.Proofs.resolve_matches_quint_spec
+#print axioms HookOutcomeResolution.Proofs.resolve_total
+#print axioms HookOutcomeResolution.Proofs.resolve_deterministic
+#print axioms HookOutcomeResolution.Proofs.resolve_panic_precedes_actor_error
+#print axioms HookOutcomeResolution.Proofs.resolve_death_pact_overrides_failure
+#print axioms HookOutcomeResolution.Proofs.resolve_completed_ignores_spurious_death_pact
+#print axioms HookOutcomeResolution.Proofs.resolve_is_failed_iff
+#print axioms HookOutcomeResolution.Proofs.negative_control_drops_actor_error_rejected
+#print axioms HookOutcomeResolution.Proofs.negative_control_ignores_death_pact_on_error_rejected

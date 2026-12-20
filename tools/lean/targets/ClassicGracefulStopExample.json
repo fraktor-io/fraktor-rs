@@ -6,6 +6,6 @@
     "tools/lean/ClassicGracefulStopExample.lean",
     "tools/lean/ClassicGracefulStopExample/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "ClassicGracefulStopExample/Axioms.lean",
   "extract": null
 }

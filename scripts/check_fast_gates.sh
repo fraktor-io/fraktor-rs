@@ -117,6 +117,8 @@ if selected docs; then
     uv run --with pyyaml python3 scripts/check_pekko_differences.py
   queue_task "docs" "scripts/quint_lean_inventory.py" \
     uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7
+  queue_task "docs" "scripts/check_lean_axioms_isolation.py" \
+    uv run python3 scripts/check_lean_axioms_isolation.py
   queue_task "docs" "ledger/tools/spec_port_gaps_guard.py" \
     uv run python3 ledger/tools/spec_port_gaps_guard.py
   queue_task "docs" "ledger/tools/relocate_nodes.py" \
@@ -194,6 +196,7 @@ if selected hygiene; then
   queue_task "hygiene" "scripts/check_direct_spin_mutex.py" uv run python3 scripts/check_direct_spin_mutex.py
   queue_task "hygiene" "scripts/check_domain_lean_coverage.py" uv run python3 scripts/check_domain_lean_coverage.py
   queue_task "hygiene" "scripts/check_lean_omega.py" uv run python3 scripts/check_lean_omega.py
+  queue_task "hygiene" "scripts/check_lean_axioms_isolation.py" uv run python3 scripts/check_lean_axioms_isolation.py
 fi
 
 if [ -s "$task_manifest" ]; then

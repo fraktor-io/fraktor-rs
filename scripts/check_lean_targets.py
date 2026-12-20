@@ -140,6 +140,8 @@ def check_workflow_ssot(root: Path) -> list[str]:
         changes_runs = "\n".join(str(s.get("run", "")) for s in (jobs["changes"] or {}).get("steps") or [])
         if "scripts/lean_verify_ci.py changes" not in changes_runs:
             errors.append("lean-verify.yml: jobs.changes must invoke scripts/lean_verify_ci.py changes")
+        if "scripts/check_lean_axioms_isolation.py" not in changes_runs:
+            errors.append("lean-verify.yml: jobs.changes must invoke scripts/check_lean_axioms_isolation.py")
     if "verify" in jobs:
         verify_runs = "\n".join(str(s.get("run", "")) for s in (jobs["verify"] or {}).get("steps") or [])
         for subcmd in ("extract", "diff", "sync-generated", "verify-proofs"):

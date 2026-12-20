@@ -95,3 +95,14 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.watched_node_register_and_unregister_spec
 #print axioms RemoteDomain.Proofs.watched_node_quarantine_blocks_heartbeat_and_recovery
 #print axioms RemoteDomain.Proofs.reentrancy_decision_spec
+#print axioms RemoteDomain.Proofs.tcp_magic_setting_rejects_short
+#print axioms RemoteDomain.Proofs.tcp_magic_setting_takes_first_four
+#print axioms RemoteDomain.Proofs.first_occurrence_loop_spec
+#print axioms RemoteDomain.Proofs.tcp_magic_first_occurrence
+#print axioms RemoteDomain.Proofs.removed_parks_no_inbound
+#print axioms RemoteDomain.Proofs.live_parks_inbound_only_into_empty_slot
+#print axioms RemoteDomain.Proofs.restart_window_new_spec
+#print axioms RemoteDomain.Proofs.restart_window_within_deadline_increments
+#print axioms RemoteDomain.Proofs.restart_window_expired_resets_to_one
+#print axioms RemoteDomain.Proofs.restart_window_allowed_matches_limit
+#print axioms RemoteDomain.Proofs.restart_window_saturating_overflow_stays_denied
