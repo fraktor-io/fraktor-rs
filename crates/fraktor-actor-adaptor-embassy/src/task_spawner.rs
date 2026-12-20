@@ -9,8 +9,13 @@ use fraktor_actor_port::TaskSpawner;
 
 use crate::EmbassyTaskJoin;
 
-/// Runs blocking driver turns inline and yields once so the Embassy executor
-/// regains control between actor turns.
+/// Runs each cooperative actor turn in place and yields once so the Embassy
+/// executor regains control between actor turns.
+///
+/// Bare-metal `no_std` single-executor targets have no OS thread pool for
+/// offloading blocking work or drops, matching `fraktor-actor-adaptor-wasm`'s
+/// `HostTaskSpawner`: `spawn_blocking` executes one bounded `drive_turn` and
+/// yields via [`EmbassyTaskJoin::Done`], and `detached_dropper` drops inline.
 pub struct EmbassyTaskSpawner;
 
 impl TaskSpawner for EmbassyTaskSpawner {

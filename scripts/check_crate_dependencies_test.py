@@ -27,8 +27,8 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 "fraktor-actor-adaptor-embassy",
                 ("fraktor-actor-port", None),
                 ("fraktor-actor-kernel", None),
+                ("critical-section", None),
                 ("portable-atomic", None),
-                ("spin", None),
                 ("critical-section", "dev"),
             ),
             package(

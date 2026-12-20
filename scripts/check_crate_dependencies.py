@@ -124,7 +124,7 @@ DEV_ONLY = {
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
-    ADAPTOR_EMBASSY: {"portable-atomic", "spin"},
+    ADAPTOR_EMBASSY: {"critical-section", "portable-atomic"},
     ADAPTOR_WASM: set(),
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),

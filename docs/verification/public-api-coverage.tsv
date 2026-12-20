@@ -1852,17 +1852,24 @@ pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::attach_wait_driver(system: &ActorSystem)	gap-host-sync
 pub fn fraktor_actor::adaptor::spawn_system<T>(handle: &Handle, name: &str, setup: ActorSystemSetup, initialize: impl FnOnce(&mut ActorSystem) -> T) -> (SpawnedActorSystem, T)	gap-host-sync
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::capacity(&self) -> usize	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::dropped_envelopes(&self) -> u64	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::from_profile(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, profile: EmbassyProfile) -> Self	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>) -> Self	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::try_post(&self, envelope: Envelope) -> Result<(), Envelope>	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::with_capacity(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>, capacity: usize) -> Self	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Outcome>	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::monotonic_now() -> Option<Duration>	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_context_id_provider(provider: Option<fn () -> Option<usize>>)	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_monotonic_clock(provider: Option<fn () -> Duration>)	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_random_provider(provider: Option<fn () -> u64>)	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::clear_timer(&self, token: u32)	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::now(&self) -> Duration	embassy-actor-walking-skeleton-pending
-pub fn fraktor_actor_adaptor_embassy::EmbassyHost::random_u64(&self) -> u64	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::request_pump(&self)	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyHost::set_timer(&self, token: u32, after: Duration)	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::actor_system_setup(&self) -> ActorSystemSetup	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::dispatch_settings(&self) -> DispatchSettings	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::scheduler_settings(&self) -> SchedulerSettings	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::on_timer(&self, token: u32) -> bool	embassy-actor-walking-skeleton-pending

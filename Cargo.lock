@@ -246,7 +246,6 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "portable-atomic",
- "spin",
 ]
 
 [[package]]

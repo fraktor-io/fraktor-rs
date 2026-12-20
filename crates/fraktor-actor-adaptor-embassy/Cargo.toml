@@ -22,10 +22,10 @@ path = "tests/ping_pong.rs"
 workspace = true
 
 [dependencies]
+critical-section = { version = "1.2", default-features = false }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
-spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
 
 [dev-dependencies]
 critical-section = { version = "1.2", features = ["std"] }

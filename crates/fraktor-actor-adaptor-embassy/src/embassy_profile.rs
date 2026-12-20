@@ -4,7 +4,13 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel::kernel::actor::SchedulerSettings;
+use fraktor_actor_kernel::kernel::actor::{
+  dispatch_settings::{DispatchSettings, MailboxDefinition, PushTimeout},
+  setup::ActorSystemSetup,
+  SchedulerSettings,
+};
+
+const DEFAULT_MAILBOX_ID: &str = "pekko.actor.default-mailbox";
 
 /// Bounded runtime defaults for Cortex-M Embassy targets (#2063).
 ///
@@ -72,6 +78,28 @@ impl EmbassyProfile {
     SchedulerSettings::new(self.tick_duration)
       .with_ticks_per_wheel(self.ticks_per_wheel)
       .with_shutdown_timeout(self.shutdown_timeout)
+  }
+
+  /// Builds [`DispatchSettings`] that bounds the default actor mailbox and
+  /// stash to [`mailbox_capacity`](Self::mailbox_capacity) with immediate
+  /// push-timeout semantics (avoiding blocking pushes on a single executor).
+  #[must_use]
+  pub fn dispatch_settings(&self) -> DispatchSettings {
+    let mut settings = DispatchSettings::new();
+    settings.define_mailbox(
+      DEFAULT_MAILBOX_ID,
+      MailboxDefinition::bounded(self.mailbox_capacity, self.mailbox_capacity)
+        .with_push_timeout(PushTimeout::Immediate),
+    );
+    settings
+  }
+
+  /// Builds an [`ActorSystemSetup`] applying both
+  /// [`scheduler_settings`](Self::scheduler_settings) and
+  /// [`dispatch_settings`](Self::dispatch_settings).
+  #[must_use]
+  pub fn actor_system_setup(&self) -> ActorSystemSetup {
+    ActorSystemSetup::empty().with_setup(self.scheduler_settings()).with_setup(self.dispatch_settings())
   }
 }
 

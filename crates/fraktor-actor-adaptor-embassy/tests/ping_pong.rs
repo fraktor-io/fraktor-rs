@@ -1,15 +1,18 @@
 // SPDX-License-Identifier: Apache-2.0
 
-//! Walking-skeleton integration test booting a real `ActorSystem` through
-//! `EmbassyBoundary` and `EmbassyDriver` to complete a Ping-Pong round-trip.
+//! Walking-skeleton integration tests for `fraktor-actor-adaptor-embassy`:
+//! Ping-Pong round-trip, execution host hooks, bounded boundary backpressure,
+//! concurrent wake signals, disjoint timer tokens, and profile mailbox bounds.
 
 use std::{
   collections::BTreeMap,
+  future::Future,
+  pin::Pin,
   sync::{
-    atomic::{AtomicBool, AtomicU64, Ordering},
-    Arc, Mutex,
+    atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering},
+    Arc, Mutex, MutexGuard,
   },
-  task::Poll,
+  task::{Context, Poll, Wake, Waker},
   time::Duration,
 };
 
@@ -20,13 +23,44 @@ use fraktor_actor_kernel::kernel::{
   actor::{
     actor_ref::ActorRef,
     actor_system::{ActorSystem, DriveControl},
-    setup::ActorSystemSetup,
     supervision::ActorError,
     Actor, ActorContext, Props,
   },
+  executor::ShardBoundary,
   message::Message,
 };
-use fraktor_actor_port::{define_execution_host, ExecutionHost, PanicPayload};
+use fraktor_actor_port::{
+  define_execution_host, AsyncWakeSignal, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
+};
+
+static TEST_RNG_SEQ: AtomicU64 = AtomicU64::new(0x1000);
+static HOOK_LOCK: Mutex<()> = Mutex::new(());
+
+fn next_test_rng() -> u64 {
+  TEST_RNG_SEQ.fetch_add(1, Ordering::AcqRel)
+}
+
+struct HookGuard {
+  _lock: MutexGuard<'static, ()>,
+}
+
+impl HookGuard {
+  fn acquire() -> Self {
+    let lock = HOOK_LOCK.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    EmbassyExecutionHost::set_random_provider(Some(next_test_rng));
+    EmbassyExecutionHost::set_monotonic_clock(None);
+    EmbassyExecutionHost::set_context_id_provider(None);
+    Self { _lock: lock }
+  }
+}
+
+impl Drop for HookGuard {
+  fn drop(&mut self) {
+    EmbassyExecutionHost::set_random_provider(Some(next_test_rng));
+    EmbassyExecutionHost::set_monotonic_clock(None);
+    EmbassyExecutionHost::set_context_id_provider(None);
+  }
+}
 
 struct TestEmbassyExecutionHost;
 
@@ -43,19 +77,28 @@ impl ExecutionHost for TestEmbassyExecutionHost {
     EmbassyExecutionHost.context_id()
   }
 
+  fn wait_time(&self) -> Option<Duration> {
+    EmbassyExecutionHost.wait_time()
+  }
+
   fn random_u64(&self) -> u64 {
     EmbassyExecutionHost.random_u64()
   }
 }
 
-define_execution_host!(TestEmbassyExecutionHost);
+impl DeadlineTimer for TestEmbassyExecutionHost {
+  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
+    Box::new(|| {})
+  }
+}
+
+define_execution_host!(TestEmbassyExecutionHost, deadlines);
 
 #[derive(Default)]
 struct FakeEmbassyHost {
   now_ms: AtomicU64,
   pump_requested: AtomicBool,
   timers: Mutex<BTreeMap<u32, Duration>>,
-  rng: AtomicU64,
 }
 
 impl FakeEmbassyHost {
@@ -78,6 +121,10 @@ impl FakeEmbassyHost {
     due
   }
 
+  fn armed_tokens(&self) -> Vec<u32> {
+    self.timers.lock().expect("lock fake timers").keys().copied().collect()
+  }
+
   fn armed_count(&self) -> usize {
     self.timers.lock().expect("lock fake timers").len()
   }
@@ -90,7 +137,8 @@ impl EmbassyHost for FakeEmbassyHost {
 
   fn set_timer(&self, token: u32, after: Duration) {
     let deadline = self.now() + after;
-    self.timers.lock().expect("lock fake timers").insert(token, deadline);
+    let previous = self.timers.lock().expect("lock fake timers").insert(token, deadline);
+    assert!(previous.is_none(), "timer token {token} collided on shared host");
   }
 
   fn clear_timer(&self, token: u32) {
@@ -100,9 +148,29 @@ impl EmbassyHost for FakeEmbassyHost {
   fn request_pump(&self) {
     self.pump_requested.store(true, Ordering::Release);
   }
+}
 
-  fn random_u64(&self) -> u64 {
-    self.rng.fetch_add(1, Ordering::AcqRel).wrapping_add(0x1234_5678_9ABC_DEF0)
+struct CountingWaker {
+  wakes: AtomicUsize,
+}
+
+impl CountingWaker {
+  fn new() -> Arc<Self> {
+    Arc::new(Self { wakes: AtomicUsize::new(0) })
+  }
+
+  fn count(&self) -> usize {
+    self.wakes.load(Ordering::Acquire)
+  }
+}
+
+impl Wake for CountingWaker {
+  fn wake(self: Arc<Self>) {
+    self.wake_by_ref();
+  }
+
+  fn wake_by_ref(self: &Arc<Self>) {
+    self.wakes.fetch_add(1, Ordering::AcqRel);
   }
 }
 
@@ -144,6 +212,25 @@ impl Actor for PingActor {
   }
 }
 
+struct CollectorActor {
+  received: Arc<Mutex<Vec<u32>>>,
+  stop_after: usize,
+  control: Arc<DriveControl<EmbassyWakeSignal>>,
+}
+
+impl Actor for CollectorActor {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(value) = message.downcast_ref::<u32>() {
+      let mut received = self.received.lock().expect("lock received");
+      received.push(*value);
+      if received.len() >= self.stop_after {
+        self.control.request_shutdown();
+      }
+    }
+    Ok(())
+  }
+}
+
 fn drive_until_terminated(
   host: &Arc<FakeEmbassyHost>,
   signal: &Arc<EmbassyWakeSignal>,
@@ -171,15 +258,18 @@ fn drive_until_terminated(
 
 #[test]
 fn embassy_walking_skeleton_completes_ping_pong_round_trip() {
+  let _guard = HookGuard::acquire();
   let profile = EmbassyProfile::rp2040();
   assert_eq!(profile.mailbox_capacity(), 16);
   assert_eq!(profile.ticks_per_wheel(), 64);
 
   let host = Arc::new(FakeEmbassyHost::default());
   let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
-  let boundary = Arc::new(EmbassyBoundary::new(host.clone(), Arc::clone(&signal)));
-  let setup = ActorSystemSetup::empty().with_setup(profile.scheduler_settings());
-  let mut system = ActorSystem::with_setup("embassy-ping-pong", boundary, setup);
+  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
+  assert_eq!(boundary.capacity(), 16);
+  assert_eq!(boundary.reentry_context_id(), None);
+
+  let mut system = ActorSystem::with_setup("embassy-ping-pong", boundary, profile.actor_system_setup());
   let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
 
   let received_pongs = Arc::new(Mutex::new(Vec::new()));
@@ -203,26 +293,156 @@ fn embassy_walking_skeleton_completes_ping_pong_round_trip() {
 }
 
 #[test]
-fn embassy_execution_host_supports_pluggable_clock_and_rng_hooks() {
+fn embassy_profile_bounds_actor_mailboxes_to_profile_capacity() {
+  let _guard = HookGuard::acquire();
+  let profile = EmbassyProfile::rp2040();
+  let host = Arc::new(FakeEmbassyHost::default());
+  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
+  let boundary = Arc::new(EmbassyBoundary::from_profile(host.clone(), Arc::clone(&signal), profile));
+  let mut system = ActorSystem::with_setup("embassy-bounded", boundary, profile.actor_system_setup());
+  let control = Arc::new(DriveControl::new(Arc::clone(&signal)));
+
+  let received = Arc::new(Mutex::new(Vec::new()));
+  let actor_received = Arc::clone(&received);
+  let actor_control = Arc::clone(&control);
+  let collector = system.actor_of(Props::new(move || CollectorActor {
+    received: Arc::clone(&actor_received),
+    stop_after: profile.mailbox_capacity(),
+    control: Arc::clone(&actor_control),
+  }));
+
+  let overflow = 5;
+  for seq in 0..(profile.mailbox_capacity() + overflow) {
+    collector.tell(u32::try_from(seq).expect("seq fits u32"), system.dead_letters());
+  }
+
+  let mut driver = EmbassyDriver::start(system, control, host.clone());
+  drive_until_terminated(&host, &signal, &mut driver);
+
+  let delivered = received.lock().expect("lock received");
+  assert_eq!(delivered.len(), profile.mailbox_capacity());
+  assert_eq!(*delivered, (0..u32::try_from(profile.mailbox_capacity()).expect("cap fits")).collect::<Vec<_>>());
+}
+
+#[test]
+fn embassy_execution_host_wires_clock_context_id_and_rng_hooks() {
+  let _guard = HookGuard::acquire();
   fn fixed_rng() -> u64 {
     0xDEAD_BEEF_CAFE_BABE
   }
   fn fixed_clock() -> Duration {
     Duration::from_millis(42)
   }
-
   EmbassyExecutionHost::set_random_provider(Some(fixed_rng));
   EmbassyExecutionHost::set_monotonic_clock(Some(fixed_clock));
+  EmbassyExecutionHost::set_context_id_provider(Some(|| Some(7)));
 
-  assert_eq!(EmbassyExecutionHost.context_id(), Some(1));
+  assert_eq!(EmbassyExecutionHost.context_id(), Some(7));
   assert_eq!(EmbassyExecutionHost.random_u64(), 0xDEAD_BEEF_CAFE_BABE);
   assert_eq!(EmbassyExecutionHost::monotonic_now(), Some(Duration::from_millis(42)));
+  assert_eq!(EmbassyExecutionHost.wait_time(), Some(Duration::from_millis(42)));
 
-  EmbassyExecutionHost::set_random_provider(None);
+  EmbassyExecutionHost::set_context_id_provider(Some(|| None));
+  assert_eq!(EmbassyExecutionHost.context_id(), None);
+
+  EmbassyExecutionHost::set_context_id_provider(None);
   EmbassyExecutionHost::set_monotonic_clock(None);
 
+  assert_eq!(EmbassyExecutionHost.context_id(), Some(1));
   assert_eq!(EmbassyExecutionHost::monotonic_now(), None);
-  let first = EmbassyExecutionHost.random_u64();
-  let second = EmbassyExecutionHost.random_u64();
-  assert_ne!(first, second, "fallback RNG should advance across calls");
+  assert_eq!(EmbassyExecutionHost.wait_time(), None);
+}
+
+#[test]
+#[should_panic(expected = "EmbassyExecutionHost has no randomness provider installed")]
+fn embassy_execution_host_panics_without_random_provider() {
+  let _guard = HookGuard::acquire();
+  EmbassyExecutionHost::set_random_provider(None);
+  let _ = EmbassyExecutionHost.random_u64();
+}
+
+#[test]
+fn embassy_boundary_enforces_capacity_and_reports_overflow() {
+  let _guard = HookGuard::acquire();
+  let host = Arc::new(FakeEmbassyHost::default());
+  let signal = Arc::new(EmbassyWakeSignal::new(host.clone()));
+  let boundary = Arc::new(EmbassyBoundary::with_capacity(host, Arc::clone(&signal), 2));
+  let system = ActorSystem::new("embassy-boundary-cap", boundary.clone());
+  let dead = system.dead_letters();
+
+  assert_eq!(boundary.capacity(), 2);
+  assert_eq!(boundary.dropped_envelopes(), 0);
+
+  // Drain any startup envelopes before testing the boundary's capacity bound.
+  while boundary.poll().is_some() {}
+
+  // Harvest three real envelopes via actor_selection().tell -> boundary.post.
+  let selection = system.actor_selection(&system.guardian().path());
+  selection.tell(1_u32, dead.clone());
+  let env1 = boundary.poll().expect("first envelope posted to boundary");
+  selection.tell(2_u32, dead.clone());
+  let env2 = boundary.poll().expect("second envelope posted to boundary");
+  selection.tell(3_u32, dead);
+  let env3 = boundary.poll().expect("third envelope posted to boundary");
+
+  assert!(boundary.try_post(env1).is_ok());
+  assert!(boundary.try_post(env2).is_ok());
+  let overflow_env = boundary.try_post(env3).expect_err("third envelope must trigger backpressure");
+  assert_eq!(boundary.dropped_envelopes(), 0, "try_post returns Err without counting a silent drop");
+
+  boundary.post(overflow_env);
+  assert_eq!(boundary.dropped_envelopes(), 1, "post must drop excess envelopes and count overflow");
+
+  let popped = boundary.poll().expect("queued envelope should be polled");
+  assert!(boundary.try_post(popped).is_ok(), "polling frees capacity for subsequent posts");
+}
+
+#[test]
+fn embassy_wake_signal_isolates_concurrent_waiters_and_shared_host_tokens() {
+  let host = Arc::new(FakeEmbassyHost::default());
+  let signal_a = Arc::new(EmbassyWakeSignal::new(host.clone()));
+  let signal_b = Arc::new(EmbassyWakeSignal::new(host.clone()));
+
+  let waker_a1 = CountingWaker::new();
+  let waker_a2 = CountingWaker::new();
+  let waker_b = CountingWaker::new();
+
+  let mut fut_a1 = Box::pin(signal_a.wait_async(Some(Duration::from_millis(10))));
+  let mut fut_a2 = Box::pin(signal_a.wait_async(Some(Duration::from_millis(20))));
+  let mut fut_b = Box::pin(signal_b.wait_async(Some(Duration::from_millis(30))));
+
+  let raw_a1 = Waker::from(Arc::clone(&waker_a1));
+  let raw_a2 = Waker::from(Arc::clone(&waker_a2));
+  let raw_b = Waker::from(Arc::clone(&waker_b));
+
+  assert!(matches!(Pin::as_mut(&mut fut_a1).poll(&mut Context::from_waker(&raw_a1)), Poll::Pending));
+  assert!(matches!(Pin::as_mut(&mut fut_a2).poll(&mut Context::from_waker(&raw_a2)), Poll::Pending));
+  assert!(matches!(Pin::as_mut(&mut fut_b).poll(&mut Context::from_waker(&raw_b)), Poll::Pending));
+
+  // All three waits armed distinct tokens on the shared host without collision.
+  assert_eq!(host.armed_count(), 3);
+  let tokens_before_drop = host.armed_tokens();
+
+  // Dropping fut_a2 cancels only its own timer and leaves fut_a1's waker/timer intact.
+  drop(fut_a2);
+  assert_eq!(host.armed_count(), 2);
+
+  // Advance to fut_a1's timer (10 ms) and fire it: only waker_a1 wakes.
+  let due_a1 = host.advance_to_next_timer();
+  assert_eq!(due_a1.len(), 1);
+  assert!(tokens_before_drop.contains(&due_a1[0]));
+  assert!(signal_a.on_timer(due_a1[0]));
+  assert_eq!(waker_a1.count(), 1);
+  assert_eq!(waker_a2.count(), 0);
+  assert_eq!(waker_b.count(), 0);
+  assert!(matches!(Pin::as_mut(&mut fut_a1).poll(&mut Context::from_waker(&raw_a1)), Poll::Ready(())));
+
+  // Advance to fut_b's timer (30 ms) on the second signal sharing the same host.
+  let due_b = host.advance_to_next_timer();
+  assert_eq!(due_b.len(), 1);
+  assert!(!signal_a.on_timer(due_b[0]), "signal_a must not match signal_b's token");
+  assert!(signal_b.on_timer(due_b[0]));
+  assert_eq!(waker_b.count(), 1);
+  assert!(matches!(Pin::as_mut(&mut fut_b).poll(&mut Context::from_waker(&raw_b)), Poll::Ready(())));
+  assert_eq!(host.armed_count(), 0);
 }

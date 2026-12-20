@@ -107,18 +107,17 @@ extern crate fraktor_actor_adaptor_wasm as _;
 define_execution_host!(fraktor_actor_adaptor_wasm::WasmExecutionHost);
 
 // An Embassy `no_std` build links the Embassy adaptor's execution host (#2063).
+// When `std` is also active (for example under `--all-features` or dev-dependency
+// unification), `std` keeps `StdExecutionHost` with its deadline timer so
+// `blocking-api` stays satisfied; otherwise `embassy` omits `blocking-api`, so
+// timed asks (`AskTimer::LINKED` / `deadline_timer()`) are not compiled in.
 #[cfg(all(feature = "embassy", not(feature = "std"), not(feature = "wasm")))]
 extern crate fraktor_actor_adaptor_embassy as _;
 
 #[cfg(all(feature = "embassy", not(feature = "std"), not(feature = "wasm")))]
 define_execution_host!(fraktor_actor_adaptor_embassy::EmbassyExecutionHost);
 
-#[cfg(all(feature = "embassy", feature = "std"))]
+#[cfg(all(feature = "embassy", feature = "wasm", not(feature = "std")))]
 compile_error!(
-  "fraktor-actor features `embassy` and `std` are mutually exclusive: build with `--no-default-features --features embassy`"
-);
-
-#[cfg(all(feature = "embassy", feature = "wasm"))]
-compile_error!(
-  "fraktor-actor features `embassy` and `wasm` are mutually exclusive: enable only one execution host feature"
+  "fraktor-actor features `embassy` and `wasm` are mutually exclusive without `std`: enable only one execution host feature"
 );

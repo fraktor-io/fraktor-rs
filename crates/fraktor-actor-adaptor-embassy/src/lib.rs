@@ -8,10 +8,10 @@
 //! board HAL crates into the core workspace:
 //!
 //! - [`EmbassyExecutionHost`] implements `fraktor_actor_port::ExecutionHost`
-//!   under the `panic = "abort"` contract with pluggable monotonic clock and
-//!   hardware RNG hooks.
+//!   under the `panic = "abort"` contract with pluggable monotonic clock,
+//!   context identity, and hardware RNG hooks.
 //! - [`EmbassyHost`] defines the hardware seam for monotonic time, timer
-//!   arm/cancel, randomness, and executor pump notifications.
+//!   arm/cancel, and executor pump notifications.
 //! - [`EmbassyWakeSignal`], [`EmbassyTaskSpawner`], [`EmbassyTaskJoin`],
 //!   [`EmbassyBoundary`], and [`EmbassyDriver`] drive `ActorSystem::drive_async`
 //!   cooperatively.
