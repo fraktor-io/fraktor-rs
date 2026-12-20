@@ -16,11 +16,15 @@
 
 //! Event stream and actor event bus decisions.
 
+mod event_filter_decision;
+mod event_filter_source;
 mod logger_init_reply;
 mod logger_init_verdict;
 mod notification_sequence;
 mod utc_time_of_day;
 
+pub use event_filter_decision::EventFilterDecision;
+pub use event_filter_source::EventFilterSource;
 pub use logger_init_reply::LoggerInitReply;
 pub use logger_init_verdict::LoggerInitVerdict;
 pub use notification_sequence::NotificationSequence;

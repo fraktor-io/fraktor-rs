@@ -292,7 +292,7 @@ fn docs_without_node_modules() {
     GATES[3].1,
     ORIGINS,
     GATES[2].1,
-    "uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7",
+    "uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 4",
     "uv run python3 ledger/tools/spec_port_gaps_guard.py",
     "uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check",
     "uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check",

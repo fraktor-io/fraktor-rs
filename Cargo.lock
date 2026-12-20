@@ -551,6 +551,7 @@ dependencies = [
  "fraktor-actor",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-kernel",
+ "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
  "hdrhistogram",
  "libc",

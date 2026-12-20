@@ -22,6 +22,7 @@ use std::string::String;
 use std::string::ToString;
 
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel};
+use fraktor_actor_kernel_domain::event::EventFilterDecision;
 use regex_lite::Regex;
 
 use super::EventFilter;
@@ -238,40 +239,51 @@ impl EventFilter {
   /// message and, for an error, also against its cause's message, each
   /// written as `"null"` when `None`.
   pub fn apply_with_hierarchy(&self, event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
-    if event.level() != self.level {
-      return false;
+    let level_matches = event.level() == self.level;
+    if !level_matches {
+      return EventFilterDecision::matches_event(false, false, false, false, false);
     }
-    if self.level == LogLevel::Error {
-      if !self.error_cause_matches(event, hierarchy) {
-        return false;
-      }
-      if Self::is_fast_throw(event, hierarchy) {
-        return true;
-      }
+    let is_error_filter = self.level == LogLevel::Error;
+    let cause_matches = if is_error_filter { self.error_cause_matches(event, hierarchy) } else { true };
+    let fast_throw = if is_error_filter && cause_matches { Self::is_fast_throw(event, hierarchy) } else { false };
+    if is_error_filter && (!cause_matches || fast_throw) {
+      return EventFilterDecision::matches_event(level_matches, is_error_filter, cause_matches, fast_throw, false);
     }
-    if self.source.as_ref().is_some_and(|source| event.log_source() != source.as_str()) {
-      return false;
-    }
-    self.matches_text(event)
+    let source_matches = self.source.as_ref().is_none_or(|source| event.log_source() == source.as_str());
+    let source_and_text_match = source_matches && self.matches_text(event);
+    EventFilterDecision::matches_event(level_matches, is_error_filter, cause_matches, fast_throw, source_and_text_match)
   }
 
   fn error_cause_matches(&self, event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
     let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
-    let cause_name_matches = self.cause_name.as_ref().is_none_or(|cause_name| {
-      cause_name == Error::NO_CAUSE_NAME || hierarchy.is_instance(actual, cause_name.as_str())
-    });
+    let cause_name_matches = match self.cause_name.as_deref() {
+      | None => EventFilterDecision::cause_name_matches(false, false, false),
+      | Some(cause_name) => {
+        let filter_is_no_cause = cause_name == Error::NO_CAUSE_NAME;
+        let is_instance = !filter_is_no_cause && hierarchy.is_instance(actual, cause_name);
+        EventFilterDecision::cause_name_matches(true, filter_is_no_cause, is_instance)
+      },
+    };
     let cause_type_matches =
       self.cause_type.as_ref().is_none_or(|cause_type| event.cause_type_id() == Some(cause_type.id));
     cause_name_matches && cause_type_matches
   }
 
   fn is_fast_throw(event: &dyn LogEvent, hierarchy: &CauseHierarchy) -> bool {
-    let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
-    event.message().is_none() && event.cause_message().is_none() && hierarchy.is_instance(actual, NO_STACK_TRACE)
+    let message_missing = event.message().is_none();
+    let cause_message_missing = event.cause_message().is_none();
+    let is_no_stack_trace = message_missing && cause_message_missing && {
+      let actual = event.cause_name().unwrap_or(Error::NO_CAUSE_NAME);
+      hierarchy.is_instance(actual, NO_STACK_TRACE)
+    };
+    EventFilterDecision::is_fast_throw(message_missing, cause_message_missing, is_no_stack_trace)
   }
 
   fn matches_text(&self, event: &dyn LogEvent) -> bool {
-    self.text.matches(event.message()) || (self.level == LogLevel::Error && self.text.matches(event.cause_message()))
+    let is_error_filter = self.level == LogLevel::Error;
+    let message_matches = self.text.matches(event.message());
+    let cause_message_matches = !message_matches && is_error_filter && self.text.matches(event.cause_message());
+    EventFilterDecision::text_matches(is_error_filter, message_matches, cause_message_matches)
   }
 }
 

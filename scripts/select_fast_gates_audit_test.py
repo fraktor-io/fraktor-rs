@@ -51,7 +51,7 @@ GATE_AUDIT_COMMANDS = (
     (
         "python",
         False,
-        ("scripts/quint_lean_inventory.py", "--check", "docs/design/quint-lean-coverage.md", "--max-p", "7"),
+        ("scripts/quint_lean_inventory.py", "--check", "docs/design/quint-lean-coverage.md", "--max-p", "4"),
     ),
     ("ledger", True, ("ledger/tools/pekko_baseline.py", "check-ledger", "--ledger", "ledger/nodes.yaml")),
     ("ledger", False, ("ledger/tools/pekko_baseline.py", "check-refs")),

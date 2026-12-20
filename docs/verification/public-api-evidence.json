@@ -511,6 +511,20 @@
     ],
     "scope": "Undeliverable messages are classified into DeadLetter or SuppressedDeadLetter by the DeadLetterSuppression marker, and AnyDeadLetter::from_message reads each published event back against the routing model."
   },
+  "dead-letter-warning-subscription": {
+    "lean": [
+      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#rust_filter_matches_refines",
+      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#spec_stream_delegates_routed_dead_letters",
+      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#spec_stream_accepts_and_counts_own_filters",
+      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#init_preserves_invariant",
+      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#rust_publishLogEvent_preserves_invariant",
+      "tools/lean/DeadLetterWarningSubscription/Proofs.lean#stop_preserves_invariant"
+    ],
+    "quint": [
+      "crates/fraktor-testkit/specs/dead_letter_warning_subscription.qnt#invariant"
+    ],
+    "scope": "EventFilterDecision and EventFilterSource encode the pure filter-matching and event-stream/sink routing decisions behind dead_letter_warning_subscription.qnt."
+  },
   "death-pact-supervision": {
     "quint": [
       "crates/fraktor-actor/specs/death_pact_supervision.qnt#invariant"

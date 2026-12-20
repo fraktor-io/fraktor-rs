@@ -63,6 +63,7 @@ STREAM_ADAPTOR_STD = "fraktor-stream-adaptor-std"
 STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
 STREAM_ADAPTOR_ZSTD = "fraktor-stream-adaptor-zstd"
 STREAM_BUNDLE = "fraktor-stream"
+TESTKIT = "fraktor-testkit"
 TESTKIT_PBT = "fraktor-testkit-pbt"
 TESTKIT_TYPED = "fraktor-testkit-typed"
 KERNEL_TESTS = "kernel-source-tests"
@@ -113,9 +114,10 @@ ALLOWED = {
     },
     STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
     STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL},
+    TESTKIT: {PORT, KERNEL, KERNEL_DOMAIN, ADAPTOR_STD, BUNDLE},
     # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
     TESTKIT_PBT: set(),
-    TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, "fraktor-testkit"},
+    TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, TESTKIT},
     **REMOTE_ALLOWED,
 }
 KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}

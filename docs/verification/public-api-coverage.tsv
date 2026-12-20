@@ -264,6 +264,15 @@ pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_system_flag(self) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::cause_name_matches(has_filter_cause: bool, filter_is_no_cause: bool, is_instance: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::is_fast_throw(message_missing: bool, cause_message_missing: bool, is_no_stack_trace: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::matches_event(level_matches: bool, is_error_filter: bool, cause_matches: bool, fast_throw: bool, source_and_text_match: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterDecision::text_matches(is_error_filter: bool, message_matches: bool, cause_message_matches: bool) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::accepts_filter(self, armed: Self) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::counts_for(self, armed: Self) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::for_registry(spec_stream: Option<i64>) -> Self	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::handles_routed_dead_letters(spec_stream: Option<i64>) -> bool	dead-letter-warning-subscription
+pub const fn fraktor_actor_kernel_domain::event::EventFilterSource::owns_stream_dead_letter_output(spec_stream: Option<i64>, system_uid: i64) -> bool	dead-letter-warning-subscription
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::decide(reply: LoggerInitReply) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_start(self) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_warn(self) -> bool	gap-actor-domain
@@ -1679,6 +1688,7 @@ pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
 pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::event::EventFilterSource	dead-letter-warning-subscription
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::NotificationSequence	actor-event-bus-notifications
@@ -6703,6 +6713,8 @@ pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::Publi
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
 pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::event::EventFilterSource::EventStream(i64)	dead-letter-warning-subscription
+pub fraktor_actor_kernel_domain::event::EventFilterSource::Sink	dead-letter-warning-subscription
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::LoggerInitialized	gap-actor-domain
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::TimedOut	gap-actor-domain
@@ -8553,6 +8565,7 @@ pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-sh
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
 pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
+pub struct fraktor_actor_kernel_domain::event::EventFilterDecision	dead-letter-warning-subscription
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::extension::PreparationOrder<K, S>	extension-preparation-order
