@@ -21,7 +21,7 @@ use std::collections::BTreeMap;
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    Actor, ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps, supervision::ActorError,
+    supervision::ActorError, Actor, ActorContext as ClassicActorContext, ActorCreationError, Props as ClassicProps,
   },
   message::Message,
 };
