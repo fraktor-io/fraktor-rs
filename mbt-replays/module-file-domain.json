@@ -1,0 +1,22 @@
+{
+  "spec": "tools/module-file-domain/specs/module_file.qnt",
+  "source": "tools/syn-check/tests/module_file_domain.rs",
+  "layer": "domain",
+  "target_crate": "module-file-domain",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "module_file_domain",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "fixture": "tools/syn-check/tests/module_file_domain_traces.json",
+  "role": "positive",
+  "negative_controls": [
+    "module-file-domain-path-loaded-as-named",
+    "module-file-domain-path-from-named-directory",
+    "module-file-domain-verdict-ignores-false-gate",
+    "module-file-domain-verdict-ignores-crate-root",
+    "module-file-domain-verdict-exempts-undeclared"
+  ],
+  "test": "replay_module_file_domain"
+}
