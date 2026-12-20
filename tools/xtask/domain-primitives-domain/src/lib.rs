@@ -21,6 +21,14 @@ pub struct Entry {
   /// The correspondence theorem file declares the non-private theorem named by
   /// `correspondence_theorem.symbol`.
   pub theorem_decl: bool,
+  /// The correspondence theorem belongs to a tracked Lean target under `tools/lean/targets/`
+  /// built by `Lean Verify` (`default_target` is not `false`, its root modules are tracked,
+  /// its `lean_paths` owns the theorem file, and its `rust_paths` or dependencies cover the
+  /// Rust file).
+  pub theorem_target: bool,
+  /// That Lean target declares a tracked `axioms_file` whose `#print axioms` audit covers
+  /// `correspondence_theorem.symbol`.
+  pub theorem_axiom_audit: bool,
 }
 
 /// Decision for one catalogue entry.
@@ -34,10 +42,12 @@ pub enum Verdict {
   MissingPredicate,
   MissingTheoremFile,
   MissingTheorem,
+  MissingTheoremTarget,
+  MissingTheoremAxiomAudit,
 }
 
 /// Decides whether one domain-primitive catalogue entry references an existing Rust type,
-/// Lean predicate, and correspondence theorem.
+/// Lean predicate, and correspondence theorem built and axiom-audited by `Lean Verify`.
 pub fn verdict(entry: Entry) -> Verdict {
   if !entry.metadata {
     return Verdict::InvalidMetadata;
@@ -60,6 +70,12 @@ pub fn verdict(entry: Entry) -> Verdict {
   if !entry.theorem_decl {
     return Verdict::MissingTheorem;
   }
+  if !entry.theorem_target {
+    return Verdict::MissingTheoremTarget;
+  }
+  if !entry.theorem_axiom_audit {
+    return Verdict::MissingTheoremAxiomAudit;
+  }
   Verdict::Valid
 }
 
@@ -75,6 +91,8 @@ impl Verdict {
       | Verdict::MissingPredicate => "missing-predicate",
       | Verdict::MissingTheoremFile => "missing-theorem-file",
       | Verdict::MissingTheorem => "missing-theorem",
+      | Verdict::MissingTheoremTarget => "missing-theorem-target",
+      | Verdict::MissingTheoremAxiomAudit => "missing-theorem-axiom-audit",
     }
   }
 

@@ -1,4 +1,5 @@
 import HeavyQueueGuard
+import Aeneas
 /-
 ActorSystem name validation predicate translated from the Quint model
 `crates/fraktor-actor/specs/actor_system_name.qnt` (GAP-LC-003, #132),
@@ -23,6 +24,8 @@ Upstream reference: Pekko v2.0.0
 -/
 
 namespace ActorSystemName.Spec
+
+open Aeneas.Std
 
 inductive CharClass where
   | asciiAlnum
@@ -62,5 +65,14 @@ def rustCheckChars : List Char → Bool
   | [] => false
   | first :: rest =>
       isAsciiAlnum first && rest.all (fun c => isAsciiAlnum c || c == '-' || c == '_')
+
+def isAsciiAlnumByte (b : U8) : Bool :=
+  decide ((97 ≤ b.val ∧ b.val ≤ 122) ∨ (65 ≤ b.val ∧ b.val ≤ 90) ∨ (48 ≤ b.val ∧ b.val ≤ 57))
+
+def classifyByte (b : U8) : CharClass :=
+  if isAsciiAlnumByte b then .asciiAlnum
+  else if b.val = 45 then .hyphen
+  else if b.val = 95 then .underscore
+  else .other
 
 end ActorSystemName.Spec

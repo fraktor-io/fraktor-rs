@@ -17,6 +17,8 @@ import Address.TraitLaws
 #print axioms Address.Proofs.equality_is_fieldwise
 #print axioms Address.Proofs.compare_text_refines
 #print axioms Address.Proofs.absent_host_sorts_before_present
+#print axioms Address.Proofs.from_authority_accepts_iff_valid_authority
+#print axioms Address.Proofs.constructor_accepts_iff_predicate
 #print axioms Address.TraitLaws.cmp_refines
 #print axioms Address.TraitLaws.partial_cmp_refines
 #print axioms Address.TraitLaws.eq_refl

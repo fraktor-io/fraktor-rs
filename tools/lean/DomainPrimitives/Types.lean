@@ -21,7 +21,7 @@ set_option maxRecDepth 2048
 namespace domain_primitives_domain
 
 /-- [domain_primitives_domain::Entry]
-    Source: 'domain-primitives-domain/src/lib.rs', lines 7:0-24:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 7:0-32:1
     Visibility: public -/
 structure Entry where
   metadata : Bool
@@ -31,9 +31,11 @@ structure Entry where
   predicate_decl : Bool
   theorem_file : Bool
   theorem_decl : Bool
+  theorem_target : Bool
+  theorem_axiom_audit : Bool
 
 /-- [domain_primitives_domain::Verdict]
-    Source: 'domain-primitives-domain/src/lib.rs', lines 28:0-37:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 36:0-47:1
     Visibility: public -/
 @[discriminant isize]
 inductive Verdict where
@@ -45,9 +47,11 @@ inductive Verdict where
 | MissingPredicate : Verdict
 | MissingTheoremFile : Verdict
 | MissingTheorem : Verdict
+| MissingTheoremTarget : Verdict
+| MissingTheoremAxiomAudit : Verdict
 
 /-- [domain_primitives_domain::Catalogue]
-    Source: 'domain-primitives-domain/src/lib.rs', lines 89:0-96:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 107:0-114:1
     Visibility: public -/
 structure Catalogue where
   non_empty : Bool
@@ -55,7 +59,7 @@ structure Catalogue where
   all_valid : Bool
 
 /-- [domain_primitives_domain::CatalogueVerdict]
-    Source: 'domain-primitives-domain/src/lib.rs', lines 100:0-105:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 118:0-123:1
     Visibility: public -/
 @[discriminant isize]
 inductive CatalogueVerdict where

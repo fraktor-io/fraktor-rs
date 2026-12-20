@@ -16,8 +16,40 @@
 
 //! The error a system raises when it refuses its name.
 
-use alloc::string::{String, ToString};
-use core::fmt;
+use alloc::string::String;
+use core::{error, fmt};
+
+#[expect(clippy::manual_range_contains, reason = "Aeneas extracts comparisons, not RangeInclusive::contains")]
+fn is_ascii_alnum_byte(byte: u8) -> bool {
+  if byte >= b'a' && byte <= b'z' {
+    return true;
+  }
+  if byte >= b'A' && byte <= b'Z' {
+    return true;
+  }
+  byte >= b'0' && byte <= b'9'
+}
+
+fn is_inner_name_byte(byte: u8) -> bool {
+  is_ascii_alnum_byte(byte) || byte == b'-' || byte == b'_'
+}
+
+fn is_valid_name_bytes(bytes: &[u8]) -> bool {
+  if bytes.is_empty() {
+    return false;
+  }
+  if !is_ascii_alnum_byte(bytes[0]) {
+    return false;
+  }
+  let mut index = 1;
+  while index < bytes.len() {
+    if !is_inner_name_byte(bytes[index]) {
+      return false;
+    }
+    index += 1;
+  }
+  true
+}
 
 /// The error raised when an actor system is created with a name that is not
 /// made of word characters.
@@ -28,7 +60,6 @@ use core::fmt;
 /// then ASCII letters, digits, `-` and `_`. The message is the original's.
 /// `ActorSystem::try_new` returns it; the other constructors panic with its
 /// message, as the original throws.
-use core::error;
 #[derive(Clone, PartialEq, Eq, Debug)]
 pub struct InvalidActorSystemNameException {
   name: String,
@@ -38,13 +69,10 @@ impl InvalidActorSystemNameException {
   /// Accepts `name` when it matches the original's rule for system names,
   /// and returns the error that names it otherwise.
   pub(crate) fn check(name: &str) -> Result<(), Self> {
-    let mut characters = name.chars();
-    let valid = characters.next().is_some_and(|first| first.is_ascii_alphanumeric())
-      && characters.all(|character| character.is_ascii_alphanumeric() || character == '-' || character == '_');
-    if valid {
+    if is_valid_name_bytes(name.as_bytes()) {
       Ok(())
     } else {
-      Err(Self { name: name.to_string() })
+      Err(Self { name: String::from(name) })
     }
   }
 

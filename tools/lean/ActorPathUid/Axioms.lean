@@ -6,6 +6,8 @@ import ActorPathUid.Proofs
 #print axioms ActorPathUid.Proofs.parse_bytes_loop_refines
 #print axioms ActorPathUid.Proofs.parse_bytes_refines
 #print axioms ActorPathUid.Proofs.parse_refines
+#print axioms ActorPathUid.Proofs.parse_bytes_accepts_iff_predicate
+#print axioms ActorPathUid.Proofs.constructor_accepts_iff_predicate
 #print axioms ActorPathUid.Proofs.parse_bytes_rejects_empty
 #print axioms ActorPathUid.Proofs.parse_bytes_rejects_non_digit_single
 #print axioms ActorPathUid.Spec.bmpDecimalDigitFrom_le_nine
