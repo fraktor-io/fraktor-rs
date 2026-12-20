@@ -271,7 +271,7 @@ B2 の前例は fraktor の中にすでにある。`EventStream` は、Pekko の
 
 fraktor での置き場：
 
-- 原典の `ActorCell` に当たるのは、メールボックスに送る経路である。`ActorRef::send_message` の `Endpoint::Mailbox` の枝（`crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:501-516`）が対象で、`Boundary`・`DeadLetters` の枝は対象外である（原典でも `ActorCell` の外の参照は検査しない）。
+- 原典の `ActorCell` に当たるのは、メールボックスに送る経路である。`ActorRef::send_message` の `Endpoint::Mailbox` の枝（`crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs:510-517`）が対象で、`Boundary`・`DeadLetters` の枝は対象外である（原典でも `ActorCell` の外の参照は検査しない）。
 - router の頭（`Endpoint::Routed`）は、原典の `RoutedActorCell.sendMessage`（`actor/src/main/scala/org/apache/pekko/routing/RoutedActorCell.scala:145-150`）に合わせる。管理のメッセージだけを頭で検査し、それ以外は検査せずに routee へ回す。回したメッセージは、routee のメールボックスへ送るときにそこで検査される。だから 1 通のメッセージを 2 回検査しない。
 - 検査の口は、メールボックスを作るときに入れる。メールボックスはすでに、作るときに入れた「断られたときの経路」を持っている（`crates/fraktor-actor-kernel/src/kernel/dispatch/mailbox.rs:152`、`:184`、`:286-288`）。同じ形で `Option<Arc<SendVerifier>>` を持たせ、`serialize_messages` が偽なら `None` にする。偽のときに足す仕事は、枝 1 つの `None` の判定だけである。
 - 検査はメールボックスのロックの外で、`Mailbox::send`（`mailbox.rs:305`）の前に行う。直列化器は利用者のコードなので、ロックを持ったまま呼ばない（`lock-callback`）。
