@@ -1,10 +1,10 @@
 {
-  "spec": "tools/wasm-browser-prototype/specs/wasm_host_signal.qnt",
-  "source": "tools/wasm-browser-prototype/tests/host_signal_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "wasm-browser-prototype",
+  "spec": "crates/fraktor-actor-adaptor-wasm/specs/wasm_host_signal.qnt",
+  "source": "crates/fraktor-actor-adaptor-wasm/tests/host_signal_mbt.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-wasm",
   "target_files": [
-    "tools/wasm-browser-prototype/src/signal.rs"
+    "crates/fraktor-actor-adaptor-wasm/src/host_wake_signal.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -14,11 +14,11 @@
     "wasm-browser-host-signal-wakes-dropped-wait",
     "wasm-browser-host-signal-arms-twice"
   ],
-  "manifest": "tools/wasm-browser-prototype/Cargo.toml",
+  "package": "fraktor-actor-adaptor-wasm",
   "target": "host_signal_mbt",
-  "job": "no-std-reentry",
-  "step": "wasm browser host verify (#765)",
+  "job": "check",
+  "step": "cargo test",
   "generator": "tools/wasm-browser-prototype/examples/quint_trace.rs",
   "test": "replays_every_host_signal_run",
-  "fixture": "tools/wasm-browser-prototype/tests/host_signal_traces.json"
+  "fixture": "crates/fraktor-actor-adaptor-wasm/tests/host_signal_traces.json"
 }

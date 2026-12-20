@@ -28,6 +28,7 @@ workspace = true
 default = ["std"]
 std = ["dep:fraktor-actor-adaptor-std", "fraktor-actor-kernel/blocking-api", "critical-section/std"]
 tokio = ["std", "dep:fraktor-actor-adaptor-tokio", "dep:tokio"]
+wasm = ["dep:fraktor-actor-adaptor-wasm"]
 # The logger that hands the event stream's log events to `tracing`, the
 # counterpart of Pekko's pekko-slf4j module (#1219).
 tracing = ["std", "dep:tracing-core"]
@@ -36,6 +37,7 @@ test-support = ["fraktor-actor-kernel/test-support"]
 [dependencies]
 fraktor-actor-adaptor-std = { workspace = true, optional = true }
 fraktor-actor-adaptor-tokio = { workspace = true, optional = true }
+fraktor-actor-adaptor-wasm = { workspace = true, optional = true }
 fraktor-actor-kernel = { workspace = true }
 fraktor-actor-port = { workspace = true }
 tokio = { version = "1", default-features = false, features = ["rt"], optional = true }

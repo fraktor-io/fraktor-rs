@@ -23,6 +23,12 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             port or package("fraktor-actor-port"),
             adaptor,
             package("fraktor-actor-adaptor-tokio", ("fraktor-actor-port", None), ("tokio", None)),
+            package(
+                "fraktor-actor-adaptor-wasm",
+                ("fraktor-actor-port", None),
+                ("fraktor-actor-kernel", None),
+                ("serde_json", "dev"),
+            ),
             package("fraktor-actor-kernel", ("fraktor-actor-port", None), ("fraktor-actor-kernel-domain", None)),
             package("fraktor-actor-kernel-domain"),
             bundle
@@ -31,6 +37,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-actor-port", None),
                 ("fraktor-actor-adaptor-std", None),
                 ("fraktor-actor-adaptor-tokio", None),
+                ("fraktor-actor-adaptor-wasm", None),
                 ("fraktor-actor-kernel", None),
                 ("fraktor-testkit", "dev"),
             ),
@@ -133,6 +140,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor is missing from Cargo metadata",
                 "fraktor-actor-adaptor-std is missing from Cargo metadata",
                 "fraktor-actor-adaptor-tokio is missing from Cargo metadata",
+                "fraktor-actor-adaptor-wasm is missing from Cargo metadata",
                 "fraktor-actor-kernel is missing from Cargo metadata",
                 "fraktor-actor-kernel-domain is missing from Cargo metadata",
                 "fraktor-actor-typed is missing from Cargo metadata",

@@ -1,6 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
 //! The boundary's work signal, also awaited by `ActorSystem::drive_async`.
 
+use core::mem;
 use std::{
   collections::HashMap,
   future::Future,
@@ -16,11 +32,11 @@ use crate::{lock::lock, Host};
 
 #[derive(Default)]
 struct State {
-  raised:     bool,
-  waker:      Option<Waker>,
+  raised: bool,
+  waker: Option<Waker>,
   next_token: u32,
   /// The host timers of pending waits, with whether each has fired.
-  timers:     HashMap<u32, bool>,
+  timers: HashMap<u32, bool>,
 }
 
 /// A work signal whose asynchronous wait sleeps on a host timer.
@@ -28,11 +44,12 @@ struct State {
 /// A wait holds only the token of its timer; the host keeps the JavaScript
 /// handle. The future is therefore `Send` without any JavaScript value in it.
 pub struct HostWakeSignal {
-  host:  Arc<dyn Host>,
+  host: Arc<dyn Host>,
   state: Mutex<State>,
 }
 
 impl HostWakeSignal {
+  /// Creates a work signal whose asynchronous waits schedule timers on `host`.
   pub fn new(host: Arc<dyn Host>) -> Self {
     Self { host, state: Mutex::default() }
   }
@@ -69,7 +86,7 @@ impl WakeSignal for HostWakeSignal {
 
   /// Lowers the signal and returns at once: the host thread must not block.
   fn wait(&self, _max: Duration) -> bool {
-    core::mem::take(&mut lock(&self.state).raised)
+    mem::take(&mut lock(&self.state).raised)
   }
 }
 
@@ -81,8 +98,8 @@ impl AsyncWakeSignal for HostWakeSignal {
 
 struct Wait<'a> {
   signal: &'a HostWakeSignal,
-  limit:  Option<Duration>,
-  token:  Option<u32>,
+  limit: Option<Duration>,
+  token: Option<u32>,
 }
 
 impl Future for Wait<'_> {
@@ -91,7 +108,7 @@ impl Future for Wait<'_> {
   fn poll(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<()> {
     let arm = {
       let mut state = lock(&self.signal.state);
-      if core::mem::take(&mut state.raised) {
+      if mem::take(&mut state.raised) {
         return Poll::Ready(());
       }
       if self.token.is_some_and(|token| state.timers.get(&token) == Some(&true)) {

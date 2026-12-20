@@ -16,13 +16,14 @@ const KERNEL: &str = "fraktor-actor-kernel";
 const KERNEL_DOMAIN: &str = "fraktor-actor-kernel-domain";
 const STD: &str = "fraktor-actor-adaptor-std";
 const TOKIO: &str = "fraktor-actor-adaptor-tokio";
+const WASM: &str = "fraktor-actor-adaptor-wasm";
 const BUNDLE: &str = "fraktor-actor";
 const TYPED: &str = "fraktor-actor-typed";
 const TYPED_DOMAIN: &str = "fraktor-actor-typed-domain";
 const TESTKIT_TYPED: &str = "fraktor-testkit-typed";
 const REMOTE_KERNEL: &str = "fraktor-remote-kernel";
 const ACTOR_CRATES: &[&str] =
-  &[PORT, KERNEL, KERNEL_DOMAIN, STD, TOKIO, BUNDLE, TYPED, TYPED_DOMAIN, TESTKIT_TYPED, REMOTE_KERNEL];
+  &[PORT, KERNEL, KERNEL_DOMAIN, STD, TOKIO, WASM, BUNDLE, TYPED, TYPED_DOMAIN, TESTKIT_TYPED, REMOTE_KERNEL];
 
 const FOUNDATIONS: &[&str] = &[
   "bytes",
@@ -120,7 +121,8 @@ fn allowed_crates(from: &str) -> &'static [&'static str] {
   match from {
     | KERNEL => &[PORT, KERNEL_DOMAIN],
     | KERNEL_DOMAIN | TYPED_DOMAIN => &[],
-    | BUNDLE => &[PORT, KERNEL, STD, TOKIO],
+    | BUNDLE => &[PORT, KERNEL, STD, TOKIO, WASM],
+    | WASM => &[PORT, KERNEL],
     | TYPED => &[PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN],
     | TESTKIT_TYPED => &[PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE],
     | REMOTE_KERNEL => &[PORT, KERNEL, KERNEL_DOMAIN],

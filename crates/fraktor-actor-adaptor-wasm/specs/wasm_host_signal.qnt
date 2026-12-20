@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// The wait and timer protocol of `HostWakeSignal` (tools/wasm-browser-prototype/src/signal.rs, #765).
+// The wait and timer protocol of `HostWakeSignal` (crates/fraktor-actor-adaptor-wasm/src/host_wake_signal.rs, #765, #1712).
 //
 // `ActorSystem::drive_async` waits on the signal with the deadline of the
 // next timer. A wait arms at most one host timer, named by a token the host

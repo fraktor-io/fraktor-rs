@@ -33,7 +33,6 @@ extern "C" {
   fn host_set_timer(generation: u32, token: u32, millis: f64);
   fn host_clear_timer(generation: u32, token: u32);
   fn host_request_pump(generation: u32);
-  fn host_random_u64() -> u64;
 }
 
 fraktor_actor_kernel::wasm_library_extensions!(0;);
@@ -42,11 +41,6 @@ fraktor_actor_kernel::wasm_library_extensions!(0;);
 const STALE: u32 = 2;
 /// The answer of a result getter for a generation never created.
 const UNKNOWN: u32 = u32::MAX;
-
-pub(crate) fn random_u64() -> u64 {
-  // SAFETY: the host import takes no arguments and touches no module memory.
-  unsafe { host_random_u64() }
-}
 
 static LAST_NANOS: AtomicU64 = AtomicU64::new(0);
 
@@ -89,7 +83,7 @@ struct Tick {
 
 /// Starts one single timer of `delay` per `ArmTick` and records each tick.
 struct Ticker {
-  delay:   Duration,
+  delay: Duration,
   elapsed: Arc<Mutex<Vec<Duration>>>,
 }
 
@@ -106,11 +100,11 @@ impl Actor for Ticker {
 
 /// What a generation keeps outside its system.
 struct Demo {
-  pinger:  ActorRef,
-  ponger:  ActorRef,
-  ticker:  ActorRef,
-  delay:   Duration,
-  pongs:   Arc<AtomicU32>,
+  pinger: ActorRef,
+  ponger: ActorRef,
+  ticker: ActorRef,
+  delay: Duration,
+  pongs: Arc<AtomicU32>,
   elapsed: Arc<Mutex<Vec<Duration>>>,
 }
 

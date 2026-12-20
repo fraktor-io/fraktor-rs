@@ -1,8 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
 //! Drives a real classic `ActorSystem` through `Driver`, `HostBoundary`,
 //! `HostWakeSignal` and `HostTaskSpawner` on a fake host whose clock moves
 //! only when every pump is done and a timer is the next event.
-#[path = "support/clock.rs"]
+
 mod clock;
 mod support;
 
@@ -12,6 +27,7 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_adaptor_wasm::{Driver, Host, HostBoundary, HostWakeSignal, WasmExecutionHost};
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_system::{ActorSystem, DriveControl},
@@ -20,16 +36,46 @@ use fraktor_actor_kernel::kernel::{
   },
   message::Message,
 };
+use fraktor_actor_port::{
+  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
+};
 use support::FakeHost;
-use wasm_browser_prototype::{Driver, Host, HostBoundary, HostWakeSignal};
+
+struct TestExecutionHost;
+
+impl ExecutionHost for TestExecutionHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    WasmExecutionHost.catch(body)
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    WasmExecutionHost.resume(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    WasmExecutionHost.context_id()
+  }
+
+  fn random_u64(&self) -> u64 {
+    WasmExecutionHost.random_u64()
+  }
+}
+
+impl DeadlineTimer for TestExecutionHost {
+  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
+    Box::new(|| {})
+  }
+}
+
+define_execution_host!(TestExecutionHost, deadlines);
 
 const DELAY: Duration = Duration::from_millis(30);
 
 struct Fixture {
-  host:    Arc<FakeHost>,
-  signal:  Arc<HostWakeSignal>,
+  host: Arc<FakeHost>,
+  signal: Arc<HostWakeSignal>,
   control: Arc<DriveControl<HostWakeSignal>>,
-  system:  ActorSystem,
+  system: ActorSystem,
 }
 
 fn fixture() -> Fixture {
@@ -72,12 +118,12 @@ fn run_host(fixture: Fixture, mut after_pump: impl FnMut()) -> usize {
 struct Start;
 
 struct Tick {
-  number:   u32,
+  number: u32,
   armed_at: Duration,
 }
 
 struct Ticker {
-  host:    Arc<FakeHost>,
+  host: Arc<FakeHost>,
   elapsed: Arc<Mutex<Vec<(u32, Duration)>>>,
   control: Arc<DriveControl<HostWakeSignal>>,
 }
@@ -111,7 +157,7 @@ fn each_timer_is_delivered_once_and_never_before_its_delay() {
   let elapsed = Arc::new(Mutex::new(Vec::new()));
   let (host, actor_elapsed, control) = (fixture.host.clone(), Arc::clone(&elapsed), Arc::clone(&fixture.control));
   let ticker = fixture.system.actor_of(Props::new(move || Ticker {
-    host:    host.clone(),
+    host: host.clone(),
     elapsed: Arc::clone(&actor_elapsed),
     control: Arc::clone(&control),
   }));

@@ -224,6 +224,7 @@ dependencies = [
  "critical-section",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-adaptor-tokio",
+ "fraktor-actor-adaptor-wasm",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-testkit",
@@ -257,6 +258,15 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "fraktor-actor-adaptor-wasm"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "serde_json",
 ]
 
 [[package]]
