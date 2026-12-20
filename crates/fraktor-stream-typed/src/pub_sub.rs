@@ -27,10 +27,12 @@
 //! }
 //! ```
 
-mod pub_sub_factory;
+mod pub_sub_impl;
 mod topic_sink;
 mod topic_source;
 
-pub use pub_sub_factory::PubSub;
 pub use topic_sink::TopicSink;
 pub use topic_source::TopicSource;
+
+/// Connects streams to a typed topic (Pekko `PubSub.scala`).
+pub struct PubSub;

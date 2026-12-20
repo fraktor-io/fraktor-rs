@@ -1,0 +1,3 @@
+{
+"readFailuresTest":[{"action":"init","contents":"missing","outcome":"ready"},{"action":"readDirectory","contents":"missing","outcome":"NotFound"},{"action":"readFile","contents":"missing","outcome":"NotFound"}]
+}

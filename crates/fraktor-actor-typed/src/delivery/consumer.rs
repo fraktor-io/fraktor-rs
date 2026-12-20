@@ -23,7 +23,7 @@ use fraktor_actor_typed_domain::DeliveryWindow;
 use super::{Confirmed, ConsumerCommand, ConsumerController, Delivery, ProducerCommand, ProducerController};
 use crate::{
   actor_ref::ActorRef,
-  behavior::{Behavior, Behaviors},
+  behavior::{Behavior, Behaviors, Signal},
 };
 
 #[derive(Clone)]
@@ -53,37 +53,50 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
   }
 
   pub(super) fn behavior(self) -> Behavior<ConsumerController<T>> {
-    Behaviors::receive(move |ctx, command: ConsumerController<T>| {
-      let mut state = self.clone();
-      match command.0 {
-        | ConsumerCommand::Start(destination) if state.destination.is_none() => {
-          state.destination = Some(destination);
-          state.register(ctx.self_ref());
-        },
-        | ConsumerCommand::Register(producer) if state.producer.is_none() => {
-          state.producer = Some(producer);
-          state.register(ctx.self_ref());
-        },
-        | ConsumerCommand::Sequenced { producer_id, seq_nr, message }
-          if state.window.next(state.received) == Some(seq_nr) =>
-        {
-          state.received = seq_nr;
-          if seq_nr == 1 {
-            state.advertise();
+    let watched_destination = self.destination.clone();
+    Behaviors::receive_with_signal(
+      move |ctx, command: ConsumerController<T>| {
+        let mut state = self.clone();
+        match command.0 {
+          | ConsumerCommand::Start(destination) if state.destination.is_none() => {
+            ctx.watch(&destination);
+            state.destination = Some(destination);
+            state.register(ctx.self_ref());
+          },
+          | ConsumerCommand::Register(producer) if state.producer.is_none() => {
+            state.producer = Some(producer);
+            state.register(ctx.self_ref());
+          },
+          | ConsumerCommand::Sequenced { producer_id, seq_nr, message, first } => {
+            if first {
+              state.restart_at(seq_nr);
+            }
+            if seq_nr == state.received + 1 {
+              state.received = seq_nr;
+              state.pending.push_back(Arc::new(Delivery {
+                producer_id,
+                seq_nr,
+                message,
+                confirm_to: state.confirm_to.clone(),
+              }));
+              state.deliver();
+            }
+          },
+          | ConsumerCommand::Confirm => state.confirm(),
+          | _ => return Behaviors::same(),
+        }
+        state.behavior()
+      },
+      move |_, signal| {
+        if let Signal::Terminated(terminated) = signal {
+          if watched_destination.as_ref().is_some_and(|destination| terminated.actor_ref() == &destination.to_nothing())
+          {
+            return Behaviors::stopped();
           }
-          state.pending.push_back(Arc::new(Delivery {
-            producer_id,
-            seq_nr,
-            message,
-            confirm_to: state.confirm_to.clone(),
-          }));
-          state.deliver();
-        },
-        | ConsumerCommand::Confirm => state.confirm(),
-        | _ => return Behaviors::same(),
-      }
-      state.behavior()
-    })
+        }
+        Behaviors::unhandled()
+      },
+    )
   }
 
   fn register(&self, controller: ActorRef<ConsumerController<T>>) {
@@ -96,6 +109,14 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     if let Some(producer) = &self.producer {
       producer.tell(ProducerController(ProducerCommand::Request(self.window)));
     }
+  }
+
+  fn restart_at(&mut self, first_seq_nr: u64) {
+    self.window = DeliveryWindow::open_at(first_seq_nr, self.size);
+    self.received = first_seq_nr.saturating_sub(1);
+    self.in_flight = None;
+    self.pending.clear();
+    self.advertise();
   }
 
   fn deliver(&mut self) {

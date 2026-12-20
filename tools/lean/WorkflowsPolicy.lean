@@ -41,6 +41,25 @@ theorem fixed_cargo_make_task (fields skipCore rootOnly cargo args : Bool) :
       fields = true ∧ skipCore = true ∧ rootOnly = true ∧ cargo = true ∧ args = true := by
   cases fields <;> cases skipCore <;> cases rootOnly <;> cases cargo <;> cases args <;> simp [cargo_make.makefile_fault]
 
+/-- `scripts/syn_check.sh` passes only when every run takes one scan with every default rule, only
+`--format text`, every crate directory and `examples`, returns the scan status, and the script is the
+reviewed one (#1873). -/
+theorem fixed_syn_scan (one allRules options paths status reviewed : Bool) :
+    syn_scan.syn_scan_fault one allRules options paths status reviewed = ok none ↔
+      one = true ∧ allRules = true ∧ options = true ∧ paths = true ∧ status = true ∧ reviewed = true := by
+  cases one <;> cases allRules <;> cases options <;> cases paths <;> cases status <;> cases reviewed <;>
+    simp [syn_scan.syn_scan_fault]
+
+/-- A script that swallows a failed scan is diagnosed as such once the scan itself is reviewed (#1873). -/
+theorem swallowed_syn_scan (reviewed : Bool) :
+    syn_scan.syn_scan_fault true true true true false reviewed = ok (some .Status) := by
+  cases reviewed <;> simp [syn_scan.syn_scan_fault]
+
+/-- A script whose runs all pass still fails when it is not the reviewed one (#1873). -/
+theorem unreviewed_syn_scan :
+    syn_scan.syn_scan_fault true true true true true false = ok (some .Digest) := by
+  simp [syn_scan.syn_scan_fault]
+
 /-- `main_push_fault` names the first missing property, in this order, and accepts only when all hold (#1217). -/
 theorem main_push_fault_order (c : MainPushConcurrency) :
     main_push_fault c = ok
@@ -77,6 +96,28 @@ theorem main_cadence_accepted (c : MainCadence) (h : main_cadence_fault c = ok n
   repeat' first | contradiction | split at h
   all_goals simp_all
 
+/-- Full runs reach a single proof queue that keeps pending jobs (#1558). -/
+theorem lean_queue_accepted (isolated serial queued : Bool) :
+    lean_queue_fault isolated serial queued = ok none ↔
+      isolated = true ∧ serial = true ∧ queued = true := by
+  cases isolated <;> cases serial <;> cases queued <;> simp [lean_queue_fault]
+
+/-- A single pending slot loses the waiting proof even with separate workflow groups. -/
+theorem lean_single_slot_rejected :
+    lean_queue_fault true true false = ok (some .Pending) := by rfl
+
+/-- `BaseSyn` is accepted iff `schedule` pins `BASE_SHA` to `github.sha` and all other events stay unchanged. -/
+theorem base_syn_accepted (schedulePinned otherEventsPreserved : Bool) :
+    base_syn_fault schedulePinned otherEventsPreserved = ok none ↔
+      schedulePinned = true ∧ otherEventsPreserved = true := by
+  cases schedulePinned <;> cases otherEventsPreserved <;> simp [base_syn_fault]
+
+theorem base_syn_schedule_unpinned_rejected (otherEventsPreserved : Bool) :
+    base_syn_fault false otherEventsPreserved = ok (some .ScheduleUnpinned) := by
+  cases otherEventsPreserved <;> rfl
+
+theorem base_syn_other_events_changed_rejected :
+    base_syn_fault true false = ok (some .OtherEventsChanged) := by rfl
 
 /-! The runner routing table of tools/xtask/workflows-domain/src/routing.rs (#1319). `routing.route` is
 extracted as nested `match`es with no monadic bind, so every case below reduces by `rfl`; a bind through

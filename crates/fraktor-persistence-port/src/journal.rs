@@ -17,14 +17,14 @@
 //! Journal plugin SPI and the records, write batches, and errors it exchanges.
 
 mod error;
-mod port;
+mod journal_port;
 mod record;
 mod replay_failure;
 mod replay_read;
 mod write_batch;
 
 pub use error::JournalError;
-pub use port::{JournalPort, ReplayResult, WriteResult};
+pub use journal_port::{JournalPort, ReplayResult, WriteResult};
 pub use record::JournalRecord;
 pub use replay_failure::ReplayFailure;
 pub use replay_read::ReplayRead;

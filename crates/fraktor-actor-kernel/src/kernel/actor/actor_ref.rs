@@ -16,7 +16,7 @@
 
 //! Actor reference handle types.
 
-mod actor_ref_value;
+mod actor_ref_impl;
 mod actor_uid;
 mod creator_key;
 mod endpoint;
@@ -25,12 +25,14 @@ mod single_child;
 mod uid_selector;
 mod weak_actor_ref;
 
-pub(crate) use actor_ref_value::next_actor_id;
-pub(crate) use actor_ref_value::next_actor_ref;
-pub(crate) use actor_ref_value::next_actor_uid;
-pub use actor_ref_value::ActorRef;
-pub(crate) use actor_ref_value::ActorRefKind;
-pub(crate) use actor_ref_value::UNDEFINED_UID;
+use crate::kernel::actor::actor_path::ActorPath;
+use crate::kernel::executor::ExecutorId;
+use crate::kernel::sync::Arc;
+pub(crate) use actor_ref_impl::next_actor_id;
+pub(crate) use actor_ref_impl::next_actor_ref;
+pub(crate) use actor_ref_impl::next_actor_uid;
+pub(crate) use actor_ref_impl::ActorRefKind;
+pub(crate) use actor_ref_impl::UNDEFINED_UID;
 pub(crate) use actor_uid::ActorUid;
 pub(crate) use creator_key::CreatorKey;
 pub(crate) use endpoint::DeadLettersEndpoint;
@@ -42,3 +44,23 @@ pub(crate) use parent_cell::ParentCell;
 pub(crate) use single_child::SingleChild;
 pub(crate) use uid_selector::UidSelector;
 pub use weak_actor_ref::WeakActorRef;
+
+/// A handle that lets a caller address one actor.
+///
+/// Mirrors `org.apache.pekko.actor.ActorRef`. It carries an identifier, a
+/// generation number, the path of the actor, and where its messages go: the
+/// actor's mailbox, or a shard boundary for a handle without a cell behind
+/// it. A handle to a re-created actor carries a new identifier, so it does
+/// not compare equal to the handle of the actor it replaced. Equality and
+/// hashing use only the identifier and the generation; the path and the
+/// endpoint are carried along and never take part in comparing two handles.
+pub struct ActorRef {
+  id: u64,
+  generation: u32,
+  uid: ActorUid,
+  path: Arc<ActorPath>,
+  endpoint: Endpoint,
+  owner_executor: Option<ExecutorId>,
+  detached: bool,
+  kind: ActorRefKind,
+}

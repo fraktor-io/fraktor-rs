@@ -18,6 +18,7 @@
 
 use alloc::collections::VecDeque;
 use alloc::vec::Vec;
+use core::mem;
 
 use crate::kernel::dispatch::message_queue::MessageQueue;
 use crate::kernel::dispatch::ClassifiedEnvelope;
@@ -31,7 +32,6 @@ use fraktor_actor_port::sync::LockFactory;
 /// zero: a full queue hands the envelope back at once, and the mailbox sends
 /// it to dead letters. Waiting for room needs a condition variable, so the
 /// queue that waits lives in the std adaptor.
-use core::mem;
 pub struct BoundedQueue {
   capacity: usize,
   envelopes: LockCell<VecDeque<Envelope>>,

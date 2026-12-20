@@ -16,8 +16,8 @@
 
 //! A handle that names one actor without keeping where its messages go alive.
 
-use super::actor_ref_value::ActorRef;
 use super::endpoint::WeakEndpoint;
+use super::ActorRef;
 
 /// A handle that names one actor without keeping where its messages go alive.
 ///

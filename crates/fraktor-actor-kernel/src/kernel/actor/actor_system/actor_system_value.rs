@@ -523,7 +523,7 @@ impl ActorSystem {
   /// the step counts, the envelope it takes first, the scheduler work it
   /// runs, and the calling-thread actors it reaches.
   pub fn run_one(&mut self) -> bool {
-    self.scheduler.fire_due_tasks();
+    self.scheduler.fire_due_tasks_in_turn();
     self.executor.drain_internal_tasks();
     super::WeakActorSystem::drive_one(&self.executor)
   }
@@ -543,6 +543,12 @@ impl ActorSystem {
   /// deliver it.
   pub fn await_envelope(&mut self, max: Duration) -> bool {
     Executor::lend(&self.executor, |executor| executor.await_envelope(max))
+  }
+
+  /// Whether a turn left scheduler work due under the catch-up tick budget
+  /// (`SchedulerSettings::with_catch_up_tick_budget`, #1710).
+  pub(super) fn scheduler_is_catching_up(&self) -> bool {
+    self.scheduler.is_catching_up()
   }
 
   pub(super) fn next_async_wait(&self) -> Option<Duration> {

@@ -272,6 +272,7 @@ fn rust_rejects_traces_that_publish_the_removal_before_the_unregister() {
     None,
     |model, rust| model.watched != rust.watched,
     |step| step.nondet_picks.get("failing0").is_some(),
+    Some(SAMPLES),
     |observed| run_test(observed, config),
   )]);
 }

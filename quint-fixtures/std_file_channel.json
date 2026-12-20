@@ -1,0 +1,33 @@
+{
+  "spec": "crates/fraktor-stream-adaptor-std/specs/std_file_channel.qnt",
+  "out": "crates/fraktor-stream-adaptor-std/tests/std_file_channel_traces.json",
+  "fields": ["contents", "position", "closed", "outcome"],
+  "projection": {"bigint": "integer"},
+  "runs": ["overwriteTest", "closeBeforeWriteTest", "failedForceTest"],
+  "mutants": [
+    {
+      "name": "false_success",
+      "runs": ["failedForceTest"],
+      "edits": [
+        {"before": ") \"syncError\" else \"ok\"", "after": ") \"ok\" else \"ok\""}
+      ]
+    },
+    {
+      "name": "moved_cursor",
+      "runs": ["overwriteTest"],
+      "edits": [
+        {
+          "before": "position' = position, closed' = closed, outcome' = \"d\"",
+          "after": "position' = 4, closed' = closed, outcome' = \"d\""
+        }
+      ]
+    },
+    {
+      "name": "lost_write",
+      "runs": ["overwriteTest"],
+      "edits": [
+        {"before": "else \"XYZd\"", "after": "else \"XYcd\""}
+      ]
+    }
+  ]
+}

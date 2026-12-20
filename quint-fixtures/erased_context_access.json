@@ -1,0 +1,37 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_context_access.qnt",
+  "out": "crates/fraktor-testkit-typed/tests/erased_context_access_traces.json",
+  "fields": ["child", "missing", "boundary", "lent", "callback"],
+  "projection": {"bigint": "integer"},
+  "runs": ["contextAccessTest"],
+  "mutants": [
+    {
+      "name": "lost_child",
+      "runs": ["contextAccessTest"],
+      "edits": [
+        {"before": "child' = \"worker\"", "after": "child' = \"\""}
+      ]
+    },
+    {
+      "name": "lost_boundary",
+      "runs": ["contextAccessTest"],
+      "edits": [
+        {"before": "boundary' = true", "after": "boundary' = false"}
+      ]
+    },
+    {
+      "name": "stub_lends",
+      "runs": ["contextAccessTest"],
+      "edits": [
+        {"before": "lent' = false", "after": "lent' = true"}
+      ]
+    },
+    {
+      "name": "skipped_callback",
+      "runs": ["contextAccessTest"],
+      "edits": [
+        {"before": "callback' = \"empty\"", "after": "callback' = \"\""}
+      ]
+    }
+  ]
+}

@@ -19,6 +19,10 @@
 
 use alloc::string::String;
 
+#[cfg(test)]
+#[path = "router_selection_test.rs"]
+mod tests;
+
 /// The fully qualified class name of Pekko's `NoRouter`.
 pub const NO_ROUTER_FQCN: &str = "org.apache.pekko.routing.NoRouter";
 /// The fully qualified class name of Pekko's `RoundRobinPool`.
@@ -49,6 +53,23 @@ pub const TAIL_CHOPPING_GROUP_FQCN: &str = "org.apache.pekko.routing.TailChoppin
 pub const CONSISTENT_HASHING_POOL_FQCN: &str = "org.apache.pekko.routing.ConsistentHashingPool";
 /// The fully qualified class name of Pekko's `ConsistentHashingGroup`.
 pub const CONSISTENT_HASHING_GROUP_FQCN: &str = "org.apache.pekko.routing.ConsistentHashingGroup";
+
+const BUILTIN_ROUTER_MAPPINGS: &[(RouterSelection, &str, &str)] = &[
+  (RouterSelection::RoundRobinPool, "round-robin-pool", ROUND_ROBIN_POOL_FQCN),
+  (RouterSelection::RoundRobinGroup, "round-robin-group", ROUND_ROBIN_GROUP_FQCN),
+  (RouterSelection::RandomPool, "random-pool", RANDOM_POOL_FQCN),
+  (RouterSelection::RandomGroup, "random-group", RANDOM_GROUP_FQCN),
+  (RouterSelection::BalancingPool, "balancing-pool", BALANCING_POOL_FQCN),
+  (RouterSelection::SmallestMailboxPool, "smallest-mailbox-pool", SMALLEST_MAILBOX_POOL_FQCN),
+  (RouterSelection::BroadcastPool, "broadcast-pool", BROADCAST_POOL_FQCN),
+  (RouterSelection::BroadcastGroup, "broadcast-group", BROADCAST_GROUP_FQCN),
+  (RouterSelection::ScatterGatherPool, "scatter-gather-pool", SCATTER_GATHER_POOL_FQCN),
+  (RouterSelection::ScatterGatherGroup, "scatter-gather-group", SCATTER_GATHER_GROUP_FQCN),
+  (RouterSelection::TailChoppingPool, "tail-chopping-pool", TAIL_CHOPPING_POOL_FQCN),
+  (RouterSelection::TailChoppingGroup, "tail-chopping-group", TAIL_CHOPPING_GROUP_FQCN),
+  (RouterSelection::ConsistentHashingPool, "consistent-hashing-pool", CONSISTENT_HASHING_POOL_FQCN),
+  (RouterSelection::ConsistentHashingGroup, "consistent-hashing-group", CONSISTENT_HASHING_GROUP_FQCN),
+];
 
 /// The `router` value of a section.
 ///
@@ -110,23 +131,12 @@ impl RouterSelection {
   /// the interpretation step refuses it unless a user's router is
   /// registered under it.
   pub fn from_setting(value: &str) -> Self {
-    match value {
-      | "from-code" => Self::FromCode,
-      | "round-robin-pool" | ROUND_ROBIN_POOL_FQCN => Self::RoundRobinPool,
-      | "round-robin-group" | ROUND_ROBIN_GROUP_FQCN => Self::RoundRobinGroup,
-      | "random-pool" | RANDOM_POOL_FQCN => Self::RandomPool,
-      | "random-group" | RANDOM_GROUP_FQCN => Self::RandomGroup,
-      | "balancing-pool" | BALANCING_POOL_FQCN => Self::BalancingPool,
-      | "smallest-mailbox-pool" | SMALLEST_MAILBOX_POOL_FQCN => Self::SmallestMailboxPool,
-      | "broadcast-pool" | BROADCAST_POOL_FQCN => Self::BroadcastPool,
-      | "broadcast-group" | BROADCAST_GROUP_FQCN => Self::BroadcastGroup,
-      | "scatter-gather-pool" | SCATTER_GATHER_POOL_FQCN => Self::ScatterGatherPool,
-      | "scatter-gather-group" | SCATTER_GATHER_GROUP_FQCN => Self::ScatterGatherGroup,
-      | "tail-chopping-pool" | TAIL_CHOPPING_POOL_FQCN => Self::TailChoppingPool,
-      | "tail-chopping-group" | TAIL_CHOPPING_GROUP_FQCN => Self::TailChoppingGroup,
-      | "consistent-hashing-pool" | CONSISTENT_HASHING_POOL_FQCN => Self::ConsistentHashingPool,
-      | "consistent-hashing-group" | CONSISTENT_HASHING_GROUP_FQCN => Self::ConsistentHashingGroup,
-      | other => Self::Custom(String::from(other)),
+    if value == "from-code" {
+      return Self::FromCode;
+    }
+    match BUILTIN_ROUTER_MAPPINGS.iter().find(|(_, short, fqcn)| *short == value || *fqcn == value) {
+      | Some((selection, _, _)) => selection.clone(),
+      | None => Self::Custom(String::from(value)),
     }
   }
 
@@ -140,21 +150,12 @@ impl RouterSelection {
   pub fn fqcn(&self) -> &str {
     match self {
       | Self::FromCode => NO_ROUTER_FQCN,
-      | Self::RoundRobinPool => ROUND_ROBIN_POOL_FQCN,
-      | Self::RoundRobinGroup => ROUND_ROBIN_GROUP_FQCN,
-      | Self::RandomPool => RANDOM_POOL_FQCN,
-      | Self::RandomGroup => RANDOM_GROUP_FQCN,
-      | Self::BalancingPool => BALANCING_POOL_FQCN,
-      | Self::SmallestMailboxPool => SMALLEST_MAILBOX_POOL_FQCN,
-      | Self::BroadcastPool => BROADCAST_POOL_FQCN,
-      | Self::BroadcastGroup => BROADCAST_GROUP_FQCN,
-      | Self::ScatterGatherPool => SCATTER_GATHER_POOL_FQCN,
-      | Self::ScatterGatherGroup => SCATTER_GATHER_GROUP_FQCN,
-      | Self::TailChoppingPool => TAIL_CHOPPING_POOL_FQCN,
-      | Self::TailChoppingGroup => TAIL_CHOPPING_GROUP_FQCN,
-      | Self::ConsistentHashingPool => CONSISTENT_HASHING_POOL_FQCN,
-      | Self::ConsistentHashingGroup => CONSISTENT_HASHING_GROUP_FQCN,
       | Self::Custom(name) => name,
+      | builtin => BUILTIN_ROUTER_MAPPINGS
+        .iter()
+        .find(|(selection, _, _)| selection == builtin)
+        .map(|(_, _, fqcn)| *fqcn)
+        .unwrap_or(NO_ROUTER_FQCN),
     }
   }
 }

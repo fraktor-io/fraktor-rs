@@ -33,9 +33,10 @@ use std::{
 use fraktor_actor_kernel::kernel::bytes::byte_string::ByteString;
 use fraktor_stream::dsl::Compression;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
+use fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor;
 use fraktor_stream_kernel::kernel::{
   compression::{
-    zstd::{ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
+    zstd::{ZstdCompressionSettings, ZstdDecompressionSettings, ZstdDictionary, ZstdError},
     Compressor,
   },
   error::StreamError,
@@ -43,9 +44,9 @@ use fraktor_stream_kernel::kernel::{
   operators::FlowStage,
   traversal::NotUsed,
 };
+use fraktor_stream_port::zstd::progress::ZstdCompressProgress;
 use fraktor_stream_port::zstd::{
-  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress, ZstdDecompressContextPort, ZstdDictCompressPort,
-  ZstdEndDirective,
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort, ZstdEndDirective,
 };
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 use fraktor_stream_testkit::testkit::{CoderSpecTexts, LinearStreamProbe};

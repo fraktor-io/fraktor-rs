@@ -1,0 +1,3 @@
+{
+"failedForceTest":[{"action":"openPipe","contents":"","position":-1,"closed":false,"outcome":"opened"},{"action":"force","contents":"","position":-1,"closed":false,"outcome":"ok"},{"action":"close","contents":"","position":-1,"closed":true,"outcome":"ok"},{"action":"force","contents":"","position":-1,"closed":true,"outcome":"closed"}]
+}

@@ -1,0 +1,11 @@
+// SPDX-License-Identifier: Apache-2.0
+/// The remediation printed under a rejection.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Remedy {
+  /// Move the replay to an external test crate that uses public API only.
+  MoveReplayOutOfCrate,
+  /// Replay through library crates only.
+  ReplayThroughLibraries,
+  /// Add a `// spec-kind:` header to the file.
+  DeclareKind,
+}

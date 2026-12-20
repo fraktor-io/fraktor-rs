@@ -18,10 +18,10 @@
 //! Run on host via tests:
 //! `cargo test -p fraktor-examples --test no_std_minimal_test`
 
-mod boundary;
-mod clock;
-mod transport;
-mod wake_signal;
+mod no_std_boundary;
+mod no_std_clock;
+mod no_std_transport;
+mod no_std_wake_signal;
 
 use alloc::{boxed::Box, format, string::String, vec::Vec};
 use core::time::Duration;
@@ -35,10 +35,10 @@ use fraktor_actor_kernel::kernel::{
 use fraktor_actor_port::Clock;
 use spin::Mutex;
 
-pub use boundary::NoStdBoundary;
-pub use clock::NoStdClock;
-pub use transport::NoStdTransport;
-pub use wake_signal::NoStdWakeSignal;
+pub use no_std_boundary::NoStdBoundary;
+pub use no_std_clock::NoStdClock;
+pub use no_std_transport::NoStdTransport;
+pub use no_std_wake_signal::NoStdWakeSignal;
 
 struct SensorActor {
   clock: NoStdClock,

@@ -15,6 +15,7 @@
 | [lean-aeneas.ja.md](lean-aeneas.ja.md) | Lean 4 / Aeneas の対象範囲、Quint をマスターとする定理作成手順、抽出・証明の書き方、計算時間の上限とローカル実行時の資源保護 |
 | [github-workflow.ja.md](github-workflow.ja.md) | Issue テンプレート・ラベル・マイルストーン、PR の言語と作成作法、レビュー対応とスレッド解決、CI・ブランチ CI・API 制限、マージキューと auto-merge、ローカル検査と作業環境の衛生 |
 | [enforcement.ja.md](enforcement.ja.md) | PR 前の検査の対象範囲、実行経路、必要な道具 |
+| [releasing.ja.md](releasing.ja.md) | セマンティックバージョニング、`main` 上の `vX.Y.Z` リリースタグ、GitHub Release のノート要件（利用者に見える変更・アップグレードへの影響・GHSA/CVE ID）、ツールミラーのプレリリース |
 
 ## 開発ガイドの更新
 

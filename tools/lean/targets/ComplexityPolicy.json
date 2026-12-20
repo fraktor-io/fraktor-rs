@@ -10,7 +10,7 @@
   "axioms_file": "ComplexityPolicy/Axioms.lean",
   "extract": {
     "crate_dir": "tools/syn-check/complexity-domain",
-    "start_from": "crate::classify",
+    "start_from": "crate::classify,crate::ledger_source",
     "rustc_cap_lints": true,
     "cargo_args": ["--lib"],
     "llbc_name": "ComplexityPolicy.llbc",

@@ -4,7 +4,7 @@
 
 検査コマンドと各ゲートが強制する規約は、[ルールと強制手段の対応表](../../AGENTS.ja.md#ルールと強制手段の対応表)を参照する。
 
-- 手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。`check_pr.sh` の全体や Lean の証明の検査などの重い検査は PR の CI で流す。PR を Draft で開き、CI が緑になったら push し直さずに `gh pr ready` を実行する（#632）。
+- 手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。`check_pr.sh` の全体や Lean の証明の検査などの重い検査は PR の CI で流す。PR を Draft で開く。Ready への昇格は landing automation か maintainer が行う。自分では `gh pr ready` を打たない（#632）。
 
 - ワークスペース全体の検査は `--all` を付けて実行する。
 - `check_pr.sh` の既定では、変更した crate とそれに依存する crate、変更に関わる軽量ゲート、Quint と Lean の対象を検査する。

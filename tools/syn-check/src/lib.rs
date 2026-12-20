@@ -28,6 +28,7 @@ pub mod remediation;
 pub mod report;
 pub mod rule;
 mod rules;
+mod rules_config;
 pub mod run_error;
 pub mod sink;
 pub mod source_file;
@@ -46,6 +47,8 @@ use remediation::Remediation;
 use report::Report;
 use rule::Rule;
 use rules::function_complexity;
+use rules::type_per_file;
+use rules_config::RulesConfig;
 use run_error::RunError;
 use sink::Sink;
 use suppression::SUPPRESSION_RULE;
@@ -57,7 +60,7 @@ pub fn rule_ids() -> Vec<(&'static str, bool)> {
   rules::all()
     .iter()
     .map(|rule| (rule.id(), rule.default_enabled()))
-    .chain([(cohesion::ID, true), (function_complexity::ID, true)])
+    .chain([(cohesion::ID, true), (function_complexity::ID, true), (type_per_file::TYPE_FILE_NAME_ID, true)])
     .collect()
 }
 
@@ -66,7 +69,11 @@ pub fn rule_helps() -> Vec<(&'static str, &'static str)> {
   rules::all()
     .iter()
     .map(|rule| (rule.id(), rule.help()))
-    .chain([(cohesion::ID, cohesion::HELP), (function_complexity::ID, function_complexity::HELP)])
+    .chain([
+      (cohesion::ID, cohesion::HELP),
+      (function_complexity::ID, function_complexity::HELP),
+      (type_per_file::TYPE_FILE_NAME_ID, type_per_file::TYPE_FILE_NAME_HELP),
+    ])
     .collect()
 }
 
@@ -83,9 +90,23 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
 
 /// Run the checker with an explicit source for the package-cohesion lock.
 pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLock) -> Result<Report, RunError> {
+  run_with_ledger(roots, options, lock, None)
+}
+
+/// Run the checker with the built-in rules.json, or with `ledger` outside a checkout that has its own.
+pub fn run_with_ledger(
+  roots: &[PathBuf],
+  options: &Options,
+  lock: &CohesionLock,
+  ledger: Option<&Path>,
+) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
-  let known: Vec<_> = all.iter().map(|rule| rule.id()).chain([cohesion::ID, function_complexity::ID]).collect();
+  let known: Vec<_> = all
+    .iter()
+    .map(|rule| rule.id())
+    .chain([cohesion::ID, function_complexity::ID, type_per_file::TYPE_FILE_NAME_ID])
+    .collect();
   if let Some(unknown) = options.rules.iter().flatten().find(|id| !known.contains(&id.as_str())) {
     return Err(RunError::UnknownRule(unknown.clone()));
   }
@@ -108,7 +129,28 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
   }
   let files = Workspace::discover(roots)?;
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
-  let complexity = enabled(function_complexity::ID).then(function_complexity::Policy::load).transpose()?;
+  let complexity_enabled = enabled(function_complexity::ID);
+  let type_file_name_enabled = enabled(type_per_file::TYPE_FILE_NAME_ID);
+  let config = match (complexity_enabled || type_file_name_enabled)
+    .then(|| RulesConfig::load(roots, &files, ledger))
+    .transpose()
+  {
+    | Ok(config) => config,
+    | Err(error) => {
+      let is_invalid_input =
+        |err: &RunError| matches!(err, RunError::Io(_, io_err) if io_err.kind() == io::ErrorKind::InvalidInput);
+      if !is_invalid_input(&error)
+        && enabled(cohesion::ID)
+        && let Err(lock_error) = cohesion::refuse_external_lock(roots, &files, lock)
+        && is_invalid_input(&lock_error)
+      {
+        return Err(lock_error);
+      }
+      return Err(error);
+    },
+  };
+  let complexity = config.as_ref().filter(|_| complexity_enabled).map(|config| &config.function_complexity);
+  let type_file_name = config.as_ref().filter(|_| type_file_name_enabled).map(|config| &config.type_file_name);
   if complexity.is_some() && files.is_empty() {
     return Err(RunError::Io(
       PathBuf::from("."),
@@ -134,6 +176,9 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
   if complexity.is_some() {
     report.rules.push(function_complexity::ID);
   }
+  if type_file_name.is_some() {
+    report.rules.push(type_per_file::TYPE_FILE_NAME_ID);
+  }
 
   for path in files {
     let Some(file) = workspace.source(&path) else {
@@ -144,6 +189,9 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
       report.parse_failures.push(ParseFailure { path: path.clone(), message: message.to_string() });
     }
     if let Some(policy) = &complexity {
+      policy.check(&file, &mut report);
+    }
+    if let Some(policy) = &type_file_name {
       policy.check(&file, &mut report);
     }
 

@@ -25,6 +25,8 @@ mod give_me_cookies_with_status;
 pub use cookie_jar_reply::CookieJarReply;
 pub use cookies::Cookies;
 use fraktor_actor_typed::{
+  actor_ref::ActorRef,
+  actor_system::ActorSystem,
   behavior::{Behavior, Behaviors},
   pattern::StatusReply,
 };
@@ -65,4 +67,15 @@ pub fn cookie_fabric_with_status() -> Behavior<GiveMeCookiesWithStatus> {
     }
     Behaviors::same()
   })
+}
+
+/// Asks `cookie_fabric` for `count` cookies without wanting the reply (`#ignore-reply`).
+///
+/// The reply goes to [`ActorSystem::ignore_ref`], which drops it without publishing a dead letter.
+pub fn request_cookies_ignoring_reply<M: Send + 'static>(
+  cookie_fabric: &ActorRef<GiveMeCookies>,
+  system: &ActorSystem<M>,
+  count: i32,
+) {
+  cookie_fabric.tell(GiveMeCookies { count, reply_to: system.ignore_ref() });
 }

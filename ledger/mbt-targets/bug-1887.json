@@ -1,0 +1,24 @@
+{
+  "issue": 1887,
+  "behavior": "If a post arrives after the first empty read and before the waiter parks, TokioChannel::poll_within must return the item before the deadline.",
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel_wait.qnt",
+  "module": "tokio_channel_wait",
+  "run": "pollWithinReceivesPostBetweenArmAndParkTest",
+  "replay": "tokio-channel-wait",
+  "evidence": {
+    "operation": "Run the production wait loop on an empty TokioChannel. After the first take returns None, post 1 to the same channel before the loop can block.",
+    "observation": "At step 3 (parkPollWithin), the loop returns Some(1) before its deadline with waiter ChIdle, pending false and lastPolled 1. A final read at expiry is too late.",
+    "rust": {
+      "target": "bug-1887",
+      "replay": "tokio-channel-wait-controls",
+      "fixture_key": "pollWithinReceivesPostBetweenArmAndParkTest",
+      "detail": "The LosePostDuringPollWithin trace expects ChParked at step 3 (parkPollWithin). The real loop returns Some(1) before the deadline, so the replay observes ChIdle."
+    },
+    "pending": {
+      "reach": "tokio_channel_wait_replays_positive_runs passed locally. The CI job URL is pending.",
+      "quint": "The local fixture check confirmed that LosePostDuringPollWithin violates noLostPost at parkPollWithin. The CI job URL is pending.",
+      "rust": "tokio_channel_wait_rejects_lost_post rejected the mutant locally at the waiter field. The CI job URL is pending.",
+      "before_fix": "The old replay passed locally when the queue read preceded notification registration. With the same mutation, the new positive replay expected ChIdle and got ChParked at step 3 despite a late Some(1). No CI job has run this mutation."
+    }
+  }
+}

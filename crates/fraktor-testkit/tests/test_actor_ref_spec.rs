@@ -68,11 +68,11 @@ use fraktor_actor_kernel::kernel::actor::{
 };
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_testkit::default_timeout::DefaultTimeout;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_actor_ref::TestActorRef;
 use fraktor_testkit::test_kit::TestProbe;
+use fraktor_testkit::DefaultTimeout;
 
 use core::any;
 use fraktor_actor_kernel::kernel::actor::supervision;

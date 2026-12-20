@@ -9,7 +9,7 @@
     "tokio-tick-driver-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/scheduler.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_tick_driver.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",

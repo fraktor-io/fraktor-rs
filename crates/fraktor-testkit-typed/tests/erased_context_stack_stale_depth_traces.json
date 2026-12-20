@@ -1,0 +1,3 @@
+{
+"nestedDeliveryTest":[{"action":"init","depth":0,"current":"Byte"},{"action":"receiveRoot","depth":0,"current":"Byte"},{"action":"enterMiddle","depth":1,"current":"Word"},{"action":"enterLeaf","depth":2,"current":"DoubleWord"},{"action":"returnMiddle","depth":1,"current":"Word"},{"action":"returnRoot","depth":1,"current":"Byte"}]
+}

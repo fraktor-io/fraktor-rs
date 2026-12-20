@@ -4,7 +4,7 @@ use crate::routing::Job;
 /// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
 /// protection pins the check to it.
 pub const CI_SUCCESS_APP_ID: i64 = 6226862;
-pub const GATE: &str = "a243b3965b036ecef8dd677c8788ac177f5c2d16da787c9dc7056888af251175";
+pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d3f6e62b6";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
 /// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "0ae2fb4c8ba119082e7bc7894c028712b2c3a2809d5850b53313a668d43940da"),
+  ("Workflow replays", "e6f07f4dc506009874880d24b3470fe3552eaa920806ccc2b7358bd966a3c0e4"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -91,7 +91,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
-  ("syn checker at the base", "2c85f3742ece21449b87cd46ba588d354748d63f486da99e3b651b1bcb4e9d66"),
+  ("syn checker at the base", "9249542e99d07d2df74ee0f1d61064989e35ab6ba72ced9eced2482aa500fb48"),
   ("syn checker", "fd909db721a008756946fefb8a9d64debab3602744ce74a7ee354164ff97beae"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
@@ -186,11 +186,14 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "fa4a57063ed3caa1a975b753b242bb3ccec6b2910b427ddd33a9dbb03270df7b"),
+  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
+  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
+  ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
+  ("Workflow replays", "e6acc6edb9bd7b977d4b3c2843246cd833f0636954188290f36c105ffe03c8c3"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
-  ("syn checker at the base", "10dcb29d94fde2dfe0b359f907ffdcf8c517dbff62d9227a3372ea205ca2ee68"),
+  ("syn checker at the base", "cce836b17f5cc8fbabf83b29afaa73f3f13ab9ecba631c4d3bad5de025318542"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("MBT replays are selected", "d09071b3befe18867ac6cd93828c31b3ad8154d91620f67e6ff85170302bb299"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
@@ -336,6 +339,15 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
 /// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
 pub const LEAN_SCHEDULE: &str = "17 * * * *";
+/// Only the first attempt of a PR shares a workflow group across runs (#1558).
+pub const LEAN_RUN_GROUP: &str = "${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+  && format('lean-verify-pr-{0}', github.event.pull_request.number)
+  || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
+  || format('lean-verify-run-{0}', github.run_id) }}";
+/// Full proofs share a queue distinct from the old single-slot workflow group.
+pub const LEAN_PROOF_GROUP: &str =
+  "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-proofs-full'
+  || format('lean-proofs-run-{0}', github.run_id) }}";
 /// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217). The 03:17 UTC hour belongs to
 /// PLATFORM_SCHEDULE, so each hour starts one run.
 pub const HEAVY_SCHEDULE: &str = "17 0-2,4-23 * * *";
@@ -411,7 +423,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
   EVENTS
     .iter()
     .map(|(file, _)| *file)
-    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml"])
+    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml", "pr-readiness.yml", "pr-review-signal.yml"])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
@@ -444,6 +456,7 @@ pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("quint typecheck, test, and a short run", "f53b09783e919be8b4815766f27c447f13b9a7986c4bf4e2cc7a528b97aaf3dc"),
   ("quint mutants of condition_one_clones.qnt", "c85d1f78f0c299678474850e135cd301d89934ed4e283d155e31c5f48c21165c"),
   ("quint mutants of actor_termination.qnt", "8d32345a0ad87dc6e4d9999912028fbfb7603fcf559b161cfcbd8b23ccec6b67"),
+  ("Install the quint shim for the MBT part", "70c331d21da6e6d818ae2aec7deff089b2cc995837531d50de4627ff32dffc66"),
   ("Typed delivery MBT", "a0b164ccfe8c6d993d478308de5c1e8dddab339b19210459b18833984a144c38"),
   ("quint-connect MBT", "41a426c9cf0b75bb2ecd417af216fbb38db8fb330a8dc0caf4f523ea500cda3a"),
   ("MBT replays are selected", "e629b183626b924ad373b4056019bb3ea89d94007d7a1c880cf4c38779f96662"),
@@ -493,3 +506,6 @@ pub const QUINT_VERIFY_HOURLY_IF: &str = "github.event_name == 'schedule' && git
 pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && inputs.hourly && format('CI hourly \
                                {0}', github.sha) || github.event_name == 'workflow_dispatch' && format('CI branch \
                                run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs) || '' }}";
+/// The sha256 of scripts/syn_check.sh. Every change to the script that CI and scripts/check_pr.sh
+/// run for the structural scan is reviewed and updates this digest (#1873).
+pub const SYN_CHECK_SCRIPT: &str = "236331c09e4b8807bd8db703c352af47bdaf755657237118693d57cc823d8c48";

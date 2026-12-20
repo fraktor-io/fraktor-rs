@@ -19,7 +19,7 @@ theorem sat_add_val (x y : I64) :
 
 /-- A negative cost panics, as the original throws, before the clock is read: the extracted
 `assert!(cost >= 0)` is a `massert`, so `offer` fails with `assertionFailure`. -/
-theorem offer_negative {C : Type} (inst : fraktor_actor_port.time.Clock C) (s : TokenBucket C)
+theorem offer_negative {C : Type} (inst : fraktor_actor_port.clock.Clock C) (s : TokenBucket C)
     (cost : I64) (h : cost.val < 0) :
     TokenBucket.offer inst s cost = fail .assertionFailure := by
   unfold TokenBucket.offer
@@ -153,7 +153,7 @@ theorem tail_exact {C : Type} (s : TokenBucket C) (cost now x ta : I64)
 
 /-- `offer` does not panic and keeps `0 ≤ available ≤ capacity` (`availableWithinCapacity`), for
 every clock reading, including readings that make the time differences wrap. -/
-theorem offer_keeps_state {C : Type} (inst : fraktor_actor_port.time.Clock C) (s : TokenBucket C)
+theorem offer_keeps_state {C : Type} (inst : fraktor_actor_port.clock.Clock C) (s : TokenBucket C)
     (cost : I64) (d : core.time.Duration) (hclk : inst.monotonic s.clock = ok d)
     (hn : 0 < s.nanos_between_tokens.val) (ha0 : 0 ≤ s.available_tokens.val)
     (hac : s.available_tokens.val ≤ s.capacity.val) (hcost : 0 ≤ cost.val) :
@@ -206,7 +206,7 @@ theorem ediv_eq_of_bounds (e n q : Int) (hn : 0 < n) (hlo : q * n ≤ e) (hhi : 
 `A = afterArrival s e`, it either takes `cost` from `A` and moves `last_update` to the last arrival,
 or returns the delay `(cost - A) * period - e % period` and moves `last_update` to the arrival of the
 last needed token. -/
-theorem offer_step {C : Type} (inst : fraktor_actor_port.time.Clock C) (s : TokenBucket C)
+theorem offer_step {C : Type} (inst : fraktor_actor_port.clock.Clock C) (s : TokenBucket C)
     (cost now : I64) (hcur : TokenBucket.current_time inst s = ok now)
     (hn : 0 < s.nanos_between_tokens.val) (ha0 : 0 ≤ s.available_tokens.val)
     (hac : s.available_tokens.val ≤ s.capacity.val) (hcost : 0 ≤ cost.val)
@@ -313,7 +313,7 @@ theorem offer_step {C : Type} (inst : fraktor_actor_port.time.Clock C) (s : Toke
 /-- The invariants `availableWithinCapacity`, `lastUpdateOnGrid`, `delayNonNegative` and
 `delayIsEarliest` of `token_bucket.qnt` after one offer without wrap-around, with
 `lastRemaining = cost - afterArrival` the cost the arrived tokens do not cover. -/
-theorem offer_qnt_invariants {C : Type} (inst : fraktor_actor_port.time.Clock C) (s : TokenBucket C)
+theorem offer_qnt_invariants {C : Type} (inst : fraktor_actor_port.clock.Clock C) (s : TokenBucket C)
     (cost now : I64) (hcur : TokenBucket.current_time inst s = ok now)
     (hn : 0 < s.nanos_between_tokens.val) (ha0 : 0 ≤ s.available_tokens.val)
     (hac : s.available_tokens.val ≤ s.capacity.val) (hcost : 0 ≤ cost.val)

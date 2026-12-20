@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/wasm_deps.qnt",
+  "main": "wasm_deps",
+  "invariant": "safe",
+  "max_steps": 8,
+  "timeout_sec": 30,
+  "full_max_steps": 9,
+  "full_timeout_sec": 60
+}

@@ -149,17 +149,27 @@ impl WheelState {
     if self.has_tasks() {
       return;
     }
+    let behind = self.ticks_behind(now_nanos);
+    if behind > 0 {
+      self.total_tick = self.total_tick.wrapping_add(behind as i64);
+      self.tick = self.tick.wrapping_add(behind as i32);
+    }
+  }
+
+  /// Returns how many ticks `next_tick` would advance before it sleeps at
+  /// `now_nanos`: it advances while `start + total_tick * tick_nanos <= now`.
+  pub(crate) fn ticks_behind(&mut self, now_nanos: i64) -> u64 {
     let start = self.ensure_started(now_nanos);
     let elapsed = now_nanos.wrapping_sub(start);
     if elapsed < 0 {
-      return;
+      return 0;
     }
-    // `next_tick` advances while `start + total_tick * tick_nanos <= now`.
     let caught_up = elapsed / self.tick_nanos + 1;
     let behind = caught_up.wrapping_sub(self.total_tick);
     if behind > 0 {
-      self.total_tick = caught_up;
-      self.tick = self.tick.wrapping_add(behind as i32);
+      behind as u64
+    } else {
+      0
     }
   }
 

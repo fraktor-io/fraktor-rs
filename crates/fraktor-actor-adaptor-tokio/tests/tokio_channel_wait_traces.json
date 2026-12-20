@@ -1,0 +1,3 @@
+{
+"pollWithinReceivesPostBetweenArmAndParkTest":[{"action":"init","s":{"lastPolled":0,"pending":false,"waiter":{"tag":"ChIdle","value":{"#tup":[]}}}},{"action":"beginPollWithin","s":{"lastPolled":0,"pending":false,"waiter":{"tag":"ChReadEmpty","value":{"#tup":[]}}}},{"action":"post","s":{"lastPolled":0,"pending":true,"waiter":{"tag":"ChReadEmpty","value":{"#tup":[]}}}},{"action":"parkPollWithin","s":{"lastPolled":1,"pending":false,"waiter":{"tag":"ChIdle","value":{"#tup":[]}}}}]
+}

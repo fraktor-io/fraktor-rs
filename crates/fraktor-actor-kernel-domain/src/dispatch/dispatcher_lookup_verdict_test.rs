@@ -95,3 +95,40 @@ fn inherited_ref_maps_parent_and_defaults_cleanly() {
     DispatcherRef::Default
   );
 }
+
+#[test]
+fn inherited_ref_covers_every_selection_source() {
+  use DispatcherRef::{BlockingIo, Custom, Default, Internal, NotGiven, SameAsParent};
+
+  let all_refs = [NotGiven, SameAsParent, Default, Internal, BlockingIo, Custom];
+  assert_eq!(
+    DispatcherLookupVerdict::resolve_inherited_ref(DispatcherSelection::FromDeploy, Internal, Custom, BlockingIo),
+    Internal
+  );
+  assert_eq!(
+    DispatcherLookupVerdict::resolve_inherited_ref(DispatcherSelection::UseDefault, Custom, Internal, BlockingIo),
+    Default
+  );
+  for parent in all_refs {
+    let expected = match parent {
+      | NotGiven | SameAsParent => Default,
+      | other => other,
+    };
+    assert_eq!(
+      DispatcherLookupVerdict::resolve_inherited_ref(DispatcherSelection::FromParent, Custom, Internal, parent),
+      expected,
+      "parent {parent:?}"
+    );
+  }
+  for props in all_refs {
+    let expected = match props {
+      | NotGiven => Default,
+      | other => other,
+    };
+    assert_eq!(
+      DispatcherLookupVerdict::resolve_inherited_ref(DispatcherSelection::FromProps, Custom, props, Internal),
+      expected,
+      "props {props:?}"
+    );
+  }
+}

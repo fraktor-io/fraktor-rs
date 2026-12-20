@@ -17,10 +17,10 @@
 //! `recover` and `recoverWith` / `recoverWithRetries` (`Recover`, `RecoverWith`,
 //! `Ops.scala:279-326`, `Ops.scala:2355-2435`): the stages and the source a recovery switches to.
 
-mod source;
-mod stage;
-mod with_stage;
+mod recover_source;
+mod recover_stage;
+mod recover_with_stage;
 
-pub use source::RecoverSource;
-pub use stage::RecoverStage;
-pub use with_stage::RecoverWithStage;
+pub use recover_source::RecoverSource;
+pub use recover_stage::RecoverStage;
+pub use recover_with_stage::RecoverWithStage;

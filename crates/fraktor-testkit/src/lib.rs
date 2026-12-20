@@ -24,10 +24,10 @@
 #![cfg_attr(not(test), deny(clippy::redundant_clone, clippy::unwrap_used))]
 
 pub mod coroner;
-pub mod default_timeout;
+mod default_timeout;
 pub mod event_filter;
 pub mod fraktorspec;
-pub mod implicit_sender;
+mod implicit_sender;
 pub mod manual_scheduler;
 pub mod metrics_kit;
 pub mod test_actor_ref;
@@ -35,5 +35,7 @@ pub mod test_actors;
 pub mod test_fsm_ref;
 pub mod test_kit;
 pub mod test_kit_extension;
+pub use default_timeout::DefaultTimeout;
+pub use implicit_sender::ImplicitSender;
 #[cfg(test)]
 mod tests;

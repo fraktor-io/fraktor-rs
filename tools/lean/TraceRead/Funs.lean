@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace trace_read_domain
 
 /-- [trace_read_domain::resolve]:
-    Source: 'trace-read-domain/src/lib.rs', lines 23:0-28:1
+    Source: 'trace-read-domain/src/lib.rs', lines 25:0-30:1
     Visibility: public -/
 def resolve (outer : Bool) (binding : Option Bool) : Result Bool := do
   match binding with
@@ -30,7 +30,7 @@ def resolve (outer : Bool) (binding : Option Bool) : Result Bool := do
   | some inner => ok inner
 
 /-- [trace_read_domain::reads]:
-    Source: 'trace-read-domain/src/lib.rs', lines 31:0-38:1
+    Source: 'trace-read-domain/src/lib.rs', lines 33:0-40:1
     Visibility: public -/
 def reads
   (ctx : context.Context) (observed : observation.Observation)
@@ -52,7 +52,7 @@ def reads
     | observation.Observation.RunTest => ok matching
 
 /-- [trace_read_domain::configured_read]:
-    Source: 'trace-read-domain/src/lib.rs', lines 41:0-55:1
+    Source: 'trace-read-domain/src/lib.rs', lines 43:0-57:1
     Visibility: public -/
 def configured_read
   (ctx : context.Context) (runner : config_kind.ConfigKind)
@@ -88,7 +88,7 @@ def configured_read
   | config_kind.ConfigKind.Other => ok false
 
 /-- [trace_read_domain::driver_read]:
-    Source: 'trace-read-domain/src/lib.rs', lines 58:0-63:1
+    Source: 'trace-read-domain/src/lib.rs', lines 60:0-65:1
     Visibility: public -/
 def driver_read
   (ctx : context.Context) (driver : Bool) (same_path : Bool) :
@@ -101,7 +101,7 @@ def driver_read
                              else ok false
 
 /-- [trace_read_domain::mutant_read]:
-    Source: 'trace-read-domain/src/lib.rs', lines 66:0-71:1
+    Source: 'trace-read-domain/src/lib.rs', lines 68:0-73:1
     Visibility: public -/
 def mutant_read
   (ctx : context.Context) (negative : Bool) (derived : Bool) :
@@ -114,7 +114,7 @@ def mutant_read
                              else ok false
 
 /-- [trace_read_domain::cfg_all]:
-    Source: 'trace-read-domain/src/lib.rs', lines 74:0-80:1
+    Source: 'trace-read-domain/src/lib.rs', lines 76:0-82:1
     Visibility: public -/
 def cfg_all
   (acc : condition.Condition) (next : condition.Condition) :
@@ -134,7 +134,7 @@ def cfg_all
     | condition.Condition.Unknown => ok condition.Condition.Unknown
 
 /-- [trace_read_domain::cfg_any]:
-    Source: 'trace-read-domain/src/lib.rs', lines 83:0-89:1
+    Source: 'trace-read-domain/src/lib.rs', lines 85:0-91:1
     Visibility: public -/
 def cfg_any
   (acc : condition.Condition) (next : condition.Condition) :
@@ -154,7 +154,7 @@ def cfg_any
     | condition.Condition.Unknown => ok condition.Condition.Unknown
 
 /-- [trace_read_domain::cfg_not]:
-    Source: 'trace-read-domain/src/lib.rs', lines 92:0-98:1
+    Source: 'trace-read-domain/src/lib.rs', lines 94:0-100:1
     Visibility: public -/
 def cfg_not (value : condition.Condition) : Result condition.Condition := do
   match value with
@@ -163,7 +163,7 @@ def cfg_not (value : condition.Condition) : Result condition.Condition := do
   | condition.Condition.Unknown => ok condition.Condition.Unknown
 
 /-- [trace_read_domain::statement_runs]:
-    Source: 'trace-read-domain/src/lib.rs', lines 102:0-107:1
+    Source: 'trace-read-domain/src/lib.rs', lines 104:0-109:1
     Visibility: public -/
 def statement_runs
   (cfg : condition.Condition) (diverged : Bool) : Result Bool := do
@@ -173,7 +173,7 @@ def statement_runs
   | condition.Condition.Unknown => ok (¬ diverged)
 
 /-- [trace_read_domain::block_halts]:
-    Source: 'trace-read-domain/src/lib.rs', lines 110:0-115:1
+    Source: 'trace-read-domain/src/lib.rs', lines 112:0-117:1
     Visibility: public -/
 def block_halts
   (cfg : condition.Condition) (diverging : Bool) : Result Bool := do
@@ -183,7 +183,7 @@ def block_halts
   | condition.Condition.Unknown => ok false
 
 /-- [trace_read_domain::branch_runs]:
-    Source: 'trace-read-domain/src/lib.rs', lines 118:0-124:1
+    Source: 'trace-read-domain/src/lib.rs', lines 120:0-126:1
     Visibility: public -/
 def branch_runs
   (known : condition.Condition) (then_branch : Bool) : Result Bool := do
@@ -193,7 +193,7 @@ def branch_runs
   | condition.Condition.Unknown => ok true
 
 /-- [trace_read_domain::closure_runs]:
-    Source: 'trace-read-domain/src/lib.rs', lines 128:0-134:1
+    Source: 'trace-read-domain/src/lib.rs', lines 130:0-136:1
     Visibility: public -/
 def closure_runs
   (site : closure_site.ClosureSite) (mentioned : Bool) : Result Bool := do
@@ -203,7 +203,7 @@ def closure_runs
   | closure_site.ClosureSite.Statement => ok false
 
 /-- [trace_read_domain::runner_call]:
-    Source: 'trace-read-domain/src/lib.rs', lines 138:0-143:1
+    Source: 'trace-read-domain/src/lib.rs', lines 140:0-145:1
     Visibility: public -/
 def runner_call (resolved : callee.Callee) : Result Bool := do
   match resolved with
@@ -212,12 +212,33 @@ def runner_call (resolved : callee.Callee) : Result Bool := do
   | callee.Callee.FileLocal => ok false
 
 /-- [trace_read_domain::builtin_macro]:
-    Source: 'trace-read-domain/src/lib.rs', lines 146:0-151:1
+    Source: 'trace-read-domain/src/lib.rs', lines 148:0-153:1
     Visibility: public -/
 def builtin_macro (binding : macro_binding.MacroBinding) : Result Bool := do
   match binding with
   | macro_binding.MacroBinding.Builtin => ok true
   | macro_binding.MacroBinding.Local => ok false
   | macro_binding.MacroBinding.Unresolved => ok false
+
+/-- [trace_read_domain::classify_path_head]:
+    Source: 'trace-read-domain/src/lib.rs', lines 158:0-173:1
+    Visibility: public -/
+def classify_path_head
+  (local_defined : Bool) (explicit_foreign : Bool) (glob_defined : Bool)
+  (anchored_opaque_glob : Bool) :
+  Result path_origin.PathOrigin
+  := do
+  if local_defined
+  then ok path_origin.PathOrigin.Unseen
+  else
+    if explicit_foreign
+    then ok path_origin.PathOrigin.Foreign
+    else
+      if glob_defined
+      then ok path_origin.PathOrigin.Unseen
+      else
+        if anchored_opaque_glob
+        then ok path_origin.PathOrigin.Unseen
+        else ok path_origin.PathOrigin.Foreign
 
 end trace_read_domain

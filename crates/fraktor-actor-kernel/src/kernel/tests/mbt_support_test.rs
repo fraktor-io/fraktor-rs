@@ -418,7 +418,7 @@ impl<S> Observation<S> {
   ) -> result::Result<(), String> {
     let expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
     if let Err(error) = replay_result {
-      return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error}`"));
+      return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error:#}`"));
     }
     if let Some(expected) = expected_traces {
       if self.traces_started < expected {
@@ -543,16 +543,19 @@ pub(crate) fn rejected_as_named<D: Driver>(
 }
 
 /// [`rejected_as_named`] with an explicit trace-start predicate for specs
-/// whose initial step is not named `"init"` or `"Init"`.
+/// whose initial step is not named `"init"` or `"Init"`. When
+/// `expected_traces` is `Some(count)`, the replay must observe at least
+/// `count` trace starts.
 pub(crate) fn rejected_as_named_with_start<D: Driver>(
   name: &str,
   driver: D,
   at: Option<&str>,
   differs: fn(&D::State, &D::State) -> bool,
   is_trace_start: fn(&Step) -> bool,
+  expected_traces: Option<usize>,
   replay: impl FnOnce(ObservedDriver<D>) -> Result,
 ) -> result::Result<(), String> {
-  let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces: None };
+  let expectation = RejectionExpectation { at, differs, is_trace_start, expected_traces };
   rejected_with_expectation(name, driver, expectation, replay)
 }
 

@@ -1,0 +1,30 @@
+{
+  "spec": "crates/fraktor-stream-testkit/specs/graph_seq_sink.qnt",
+  "out": "crates/fraktor-stream-testkit/tests/graph_seq_sink_traces.json",
+  "fields": ["original", "cloned"],
+  "projection": {"bigint": "integer"},
+  "runs": ["interleavedTest", "emptyTest"],
+  "mutants": [
+    {
+      "name": "reordered",
+      "runs": ["interleavedTest"],
+      "edits": [
+        {"before": "s.elements.append(v)", "after": "[v].concat(s.elements)"}
+      ]
+    },
+    {
+      "name": "shared",
+      "runs": ["interleavedTest"],
+      "edits": [
+        {"before": "receive(cloned, v)", "after": "receive(original, v)"}
+      ]
+    },
+    {
+      "name": "lost_failure",
+      "runs": ["emptyTest"],
+      "edits": [
+        {"before": "close(cloned, \"failure:boom\")", "after": "close(cloned, \"success\")"}
+      ]
+    }
+  ]
+}

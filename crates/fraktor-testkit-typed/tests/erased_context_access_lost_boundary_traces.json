@@ -1,0 +1,3 @@
+{
+"contextAccessTest":[{"action":"init","child":"","missing":false,"boundary":false,"lent":false,"callback":""},{"action":"startActor","child":"","missing":false,"boundary":false,"lent":true,"callback":"empty"},{"action":"spawnChild","child":"worker","missing":false,"boundary":false,"lent":true,"callback":"with child"},{"action":"crossBoundary","child":"worker","missing":false,"boundary":false,"lent":true,"callback":"with child"},{"action":"lookupAgain","child":"worker","missing":false,"boundary":false,"lent":true,"callback":"with child"}]
+}

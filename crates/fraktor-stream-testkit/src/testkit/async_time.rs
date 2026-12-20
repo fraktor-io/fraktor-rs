@@ -18,10 +18,10 @@
 //! `TestSource.probe ~> ops ~> TestSink.probe`, the chain of operators between its ends, and the
 //! signals its downstream end observes.
 
-mod chain;
-mod probe;
-mod signal;
+mod async_time_chain;
+mod async_time_probe;
+mod async_time_signal;
 
-pub use chain::AsyncTimeChain;
-pub use probe::AsyncTimeProbe;
-pub use signal::AsyncTimeSignal;
+pub use async_time_chain::AsyncTimeChain;
+pub use async_time_probe::AsyncTimeProbe;
+pub use async_time_signal::AsyncTimeSignal;

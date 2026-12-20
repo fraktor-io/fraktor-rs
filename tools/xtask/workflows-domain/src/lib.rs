@@ -5,6 +5,8 @@ pub mod contract;
 mod heavy;
 mod mbt_gate;
 mod routing;
+pub mod syn_scan;
+mod xtask_tests;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
   HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
@@ -17,6 +19,7 @@ pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
   When,
 };
+pub use xtask_tests::{counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget};
 
 /// One action and one event valuation, checked universally by the workflow reader.
 pub struct Policy {
@@ -147,6 +150,49 @@ pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
     Some(MainCadenceFault::NoHourlySchedule)
   } else if !c.smoke_shape {
     Some(MainCadenceFault::SmokeGrown)
+  } else {
+    None
+  }
+}
+
+/// Where a full Lean run can be displaced or run in parallel with another full proof (#1558).
+pub enum LeanQueueFault {
+  /// A run can be cancelled before it reaches the proof queue.
+  Workflow,
+  /// Full proofs no longer share one group.
+  ProofGroup,
+  /// The proof group can cancel a running or waiting proof.
+  Pending,
+}
+
+/// Check admission to the workflow before the serial queue for full proofs.
+pub fn lean_queue_fault(isolated: bool, serial: bool, queued: bool) -> Option<LeanQueueFault> {
+  if !isolated {
+    Some(LeanQueueFault::Workflow)
+  } else if !serial {
+    Some(LeanQueueFault::ProofGroup)
+  } else if !queued {
+    Some(LeanQueueFault::Pending)
+  } else {
+    None
+  }
+}
+
+/// Where `BaseSyn`'s base-commit selection can drift on `schedule` or weaken other events.
+pub enum BaseSynFault {
+  /// Scheduled runs do not pin `BASE_SHA` to `github.sha`, so a later push to `main` skews the base.
+  ScheduleUnpinned,
+  /// Non-schedule events no longer keep their reviewed `BASE_SHA` precedence.
+  OtherEventsChanged,
+}
+
+/// Check that `BaseSyn` pins `BASE_SHA` to `github.sha` only on `schedule` while preserving
+/// every other event's base-selection precedence.
+pub fn base_syn_fault(schedule_pinned: bool, other_events_preserved: bool) -> Option<BaseSynFault> {
+  if !schedule_pinned {
+    Some(BaseSynFault::ScheduleUnpinned)
+  } else if !other_events_preserved {
+    Some(BaseSynFault::OtherEventsChanged)
   } else {
     None
   }

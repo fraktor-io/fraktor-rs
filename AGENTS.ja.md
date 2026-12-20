@@ -17,7 +17,7 @@
 - 原典 Spec を先に移す（テスト先行・RED 確認）。実時間を待つ試験には `FRAKTOR_TEST_TIME_FACTOR`（`dilated`）を適用する。[Spec 移植と試験](docs/guides/testing-and-verification.ja.md)
 - 変えた振る舞いを Quint で検証し、対象に応じて実経路の MBT と負の対照、純粋な判定の Lean 4 証明を同じ PR に入れる。[Quint と MBT](docs/guides/testing-and-verification.ja.md#3-quint-と-mbt)・[Lean 4 と Aeneas](docs/guides/lean-aeneas.ja.md)
 - Issue は `.github/ISSUE_TEMPLATE/` のテンプレートに沿って書き、親子は GitHub の Sub-issues で結ぶ。不具合を閉じる PR にはシフトレフトの節（未然に防げなかった理由）を書く。[GitHub の作業手順](docs/guides/github-workflow.ja.md)・[バグのシフトレフト](docs/guides/testing-and-verification.ja.md#4-バグのシフトレフト)
-- PR の前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書だけの変更には `bash scripts/check_fast_gates.sh` を使う。重い検査（`scripts/check_pr.sh` の全体・Lean の証明の検査）は PR の CI で流す。PR を Draft で開き、CI が緑になったら `gh pr ready` を実行する。[PR 前の検査の詳細](docs/guides/enforcement.ja.md)
+- PR の前に手元で流すのは軽い検査（fmt・clippy・変えたところの試験・変えた `.qnt` の `quint test` と Apalache・Lean の対象の Rust を変えたときの抽出の再生成）だけにする。文書だけの変更には `bash scripts/check_fast_gates.sh` を使う。重い検査（`scripts/check_pr.sh` の全体・Lean の証明の検査）は PR の CI で流す。PR を Draft で開く。Ready への昇格は landing automation か maintainer が行う。自分では `gh pr ready` を打たない。[PR 前の検査の詳細](docs/guides/enforcement.ja.md)
 - パスの移動一覧や変更履歴は Git で確認する。規約やレビュー指針には、避けるコードと守る構造を具体的に書く。[開発ガイドの更新](docs/guides/README.ja.md#開発ガイドの更新)
 
 ## ルールと強制手段の対応表

@@ -1,0 +1,15 @@
+{
+  "spec": "tools/syn-check/specs/cohesion.qnt",
+  "source": "tools/syn-check/tests/cohesion.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "cohesion",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "role": "negative",
+  "test": "refusing_baseline_above_a_checkout_changes_the_status",
+  "fixture": "tools/syn-check/tests/cohesion_traces.json"
+}

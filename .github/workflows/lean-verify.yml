@@ -29,7 +29,6 @@ concurrency:
   group: >-
     ${{ github.event_name == 'pull_request' && github.run_attempt == '1'
       && format('lean-verify-pr-{0}', github.event.pull_request.number)
-      || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'
       || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
       || format('lean-verify-run-{0}', github.run_id) }}
   cancel-in-progress: ${{ github.event.action == 'synchronize' }}
@@ -97,6 +96,14 @@ jobs:
   verify:
     name: Lean proofs
     needs: changes
+    # Keep full proofs serial without evicting a pending main run (#1558).
+    # Older branches still use the single-slot workflow group lean-verify-full.
+    concurrency:
+      group: >-
+        ${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-proofs-full'
+          || format('lean-proofs-run-{0}', github.run_id) }}
+      queue: max
+      cancel-in-progress: false
     if: needs.changes.outputs.should_run == 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft)
     # A merge group proves the targets its own change touches, as a PR does (#576).
     # Fork PRs always fall back to GitHub-hosted ubuntu-24.04 so untrusted PR
@@ -310,6 +317,8 @@ jobs:
     steps:
       # A pull_request and a merge group pass on the same terms (#576). A
       # Draft PR passes with the self-hosted proofs skipped and says so (#640).
+      # As lean_verify_gate does, any other event fails, and only a pull_request
+      # takes the Draft branches (#1880).
       - name: Require Lean Verify success
         env:
           CHANGES_RESULT: ${{ needs.changes.result }}
@@ -318,9 +327,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ format('repos/{0}/pulls/{1}', github.repository, github.event.pull_request.number) }}
           ATTEMPT: ${{ github.run_attempt }}
+          EVENT: ${{ github.event_name }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
-          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+          if [[ "$EVENT" != pull_request && "$EVENT" != merge_group ]]; then
+            printf 'Unexpected event for Lean Verify Gate: %s\n' "${EVENT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
             if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
               echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
               exit 1
@@ -334,7 +348,7 @@ jobs:
             printf 'Lean change detection returned unexpected should_run=%s\n' "${SHOULD_RUN:-<missing>}" >&2
             exit 1
           fi
-          if [[ "$DRAFT" == true && "$SHOULD_RUN" == true ]]; then
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$SHOULD_RUN" == true ]]; then
             if [[ "$VERIFY_RESULT" != skipped ]]; then
               printf 'A Draft run must skip the self-hosted Lean proofs: verify=%s\n' "${VERIFY_RESULT:-<missing>}" >&2
               exit 1

@@ -37,12 +37,17 @@ Install a nightly toolchain and `cargo-fuzz`, then run from the repository root:
 rustup toolchain install nightly-2026-11-25 --profile minimal
 cargo install cargo-fuzz --locked --version 0.13.2
 cargo +nightly-2026-11-25 fuzz list
-cargo +nightly-2026-11-25 fuzz run remote_tcp_framing -- -max_total_time=60 -max_len=4096
+cargo +nightly-2026-11-25 fuzz run --sanitizer address --debug-assertions remote_tcp_framing -- -max_total_time=60 -max_len=4096
 ```
 
-The scheduled workflow `.github/workflows/fuzz.yml` runs every target daily on
-`ubuntu-latest`. You can also start it with `workflow_dispatch`. It never runs
-on `pull_request`, `merge_group`, or `push`.
+`--sanitizer address` enables AddressSanitizer, and `--debug-assertions` builds
+the target with debug assertions and overflow checks. Both are the cargo-fuzz
+0.13.2 defaults, so the commands in this file build the same way without the
+flags; the flags are spelled out on the workflow and local run command so the
+command line records which checks run. The scheduled workflow
+`.github/workflows/fuzz.yml` runs every target daily on `ubuntu-latest` with
+both flags. You can also start it with `workflow_dispatch`. It never runs on
+`pull_request`, `merge_group`, or `push`.
 
 ## When a target finds a crash
 

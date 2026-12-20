@@ -38,7 +38,7 @@ pub fn value(&self) -> std::io::Result<FileDescriptorValue>;
 pub fn report_metrics(&self) -> std::io::Result<()>;
 ```
 
-`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs)
+`FileDescriptorMetricSet::gauges() -> [(&'static str, FileDescriptorGauge); 3]` は、従来の名前と順番（file-descriptors.open、.max、.ratio）でハンドルを返す。`measure_file_descriptors` は従来の3キーをまとめて登録し、登録の成否を `Result<(), MetricsError>` で返す。非 Unix でも登録は可能で、読みは後から行う。`registered_metrics()` の `BTreeMap<String, Metric>` と `Metric::FileDescriptorGauge(FileDescriptorGauge)` からも同じ value を呼べる。既存公開 enum の Metric と MetricsError の列挙子はそのままなので、これらに対する網羅 match に影響はない。新しい公開エラー型も要らない。[ゲージ配列](../../crates/fraktor-testkit/src/metrics_kit/file_descriptor/file_descriptor_metric_set.rs)・[登録と手動報告](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_impl.rs)
 
 | OS と読み | open または max | ratio |
 |---|---|---|
@@ -50,7 +50,7 @@ pub fn report_metrics(&self) -> std::io::Result<()>;
 
 ## 報告でどこまで出力し、誰にエラーを返すか
 
-指定版では `report_snapshot` が直接報告の結果を `is_ok()` で `bool` にし、手動の `report_metrics` はその値を捨てていた。PR #528 以降、`report_once` と `report_snapshot` は失敗時に `ReportFailure` を返す。取得・write・flush・整形のどこで報告が止まったかは、その失敗が起きた箇所で記録する。各呼び出しの結果は次の表のとおり。同じ Unsupported という種類やエラー文字列から発生源を推測すると、書き込み失敗がゲージ取得失敗に見えてしまう。[現行のキット](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_value.rs)・[コンソールの出力処理](../../crates/fraktor-testkit/src/metrics_kit/console_reporter.rs)
+指定版では `report_snapshot` が直接報告の結果を `is_ok()` で `bool` にし、手動の `report_metrics` はその値を捨てていた。PR #528 以降、`report_once` と `report_snapshot` は失敗時に `ReportFailure` を返す。取得・write・flush・整形のどこで報告が止まったかは、その失敗が起きた箇所で記録する。各呼び出しの結果は次の表のとおり。同じ Unsupported という種類やエラー文字列から発生源を推測すると、書き込み失敗がゲージ取得失敗に見えてしまう。[現行のキット](../../crates/fraktor-testkit/src/metrics_kit/metrics_kit_impl.rs)・[コンソールの出力処理](../../crates/fraktor-testkit/src/metrics_kit/console_reporter.rs)
 
 `ReportFailure` は、失敗箇所を示す `ReportErrorSource` と元の `io::Error` を持つ。`render` はスナップショットを借用する。表示順はインデックスで決め、失敗した項目のエラーは `Mutex<Option<io::Error>>` から一度だけ取り出す。直接報告では取得・write・flush のいずれも元のエラーを移して返し、手動報告では取得エラーだけを移して返す。これにより、生の OS エラー番号や `io::Error::get_ref()` で調べられる具体型も呼び手に届く。種類と表示文からの作り直しではこの情報を失う。
 

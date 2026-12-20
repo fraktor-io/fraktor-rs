@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/wasm-deps-domain/src/*",
+    "tools/xtask/xtask/src/wasm.rs",
+    "tools/xtask/specs/wasm_deps.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/WasmDeps.lean",
+    "tools/lean/WasmDeps/*"
+  ],
+  "axioms_file": "WasmDeps/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/wasm-deps-domain",
+    "start_from": "crate::listed,crate::first,crate::outcome",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "WasmDeps.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/WasmDeps/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/WasmDeps/Funs.lean"}
+    ]
+  }
+}

@@ -28,6 +28,9 @@ module cohesion {
   // What the candidate binary reports on its own checkout.
   var candVerdictA: str
   var candVerdictB: str
+  // A scan from a directory above a checkout with or without its own lock.
+  var aboveLock: bool
+  var aboveVerdict: str
 
   pure def judge(count: int, baseRow: int, row: int, added: bool): str =
     if (row == 0) (if (count > LIMIT) "overflow" else "clean")
@@ -40,6 +43,8 @@ module cohesion {
     else "clean"
 
   pure def leafCount(d: Dir): int = d.base + d.fresh
+  pure def baselineVerdict(explicit: bool, checkoutLock: bool): str =
+    if (explicit) (if (checkoutLock) "refused" else "accepted") else "embedded"
   pure def debt(row: int): int = if (row > LIMIT) row - LIMIT else 0
   pure def take(d: Dir, fromBase: bool, n: int): Dir =
     if (fromBase) d.with("base", d.base + n) else d.with("fresh", d.fresh + n)
@@ -58,6 +63,14 @@ module cohesion {
     verdictB' = judge(leafCount(nb), 0, rb, leafCount(nb) > 0),
     candVerdictA' = judge(leafCount(na), ra, ra, false),
     candVerdictB' = judge(leafCount(nb), rb, rb, false),
+    aboveLock' = false,
+    aboveVerdict' = baselineVerdict(true, false),
+  }
+  action probeAbove(name: str, lock: bool): bool = all {
+    a' = a, b' = b, rowA' = rowA, rowB' = rowB, shim' = shim, event' = name,
+    verdictA' = verdictA, verdictB' = verdictB,
+    candVerdictA' = candVerdictA, candVerdictB' = candVerdictB,
+    aboveLock' = lock, aboveVerdict' = baselineVerdict(true, lock),
   }
   action init = observe("init", { base: BASE_LEAVES, fresh: 0 }, { base: 0, fresh: 0 }, BASE_ROW_A, 0, false)
   action leaves(name: str, inA: bool, d: Dir): bool =
@@ -93,9 +106,11 @@ module cohesion {
   action step = {
     nondet inA = Set(true, false).oneOf()
     nondet fromBase = Set(true, false).oneOf()
+    nondet lock = Set(true, false).oneOf()
     any {
       addLeaf(inA, fromBase), removeLeaf(inA, fromBase), swapLeaf(inA, fromBase), moveCluster(inA),
       addRow(inA), raiseRow(inA), lowerRow(inA), deleteRow(inA), addShim, removeShim,
+      probeAbove("above", lock),
     }
   }
 
@@ -114,7 +129,14 @@ module cohesion {
   val bounded = all {
     a.base >= 0, a.fresh >= 0, b.base >= 0, b.fresh >= 0, unused(true) >= 0, unused(false) >= 0,
   }
-  val invariant = all { debtNonIncreasing, lockedDirsClosed, rowsAgainstBaseDominate, candidateRoleWeaker, shimRejected, bounded }
+  val aboveBaseline = all {
+    aboveLock implies aboveVerdict == "refused",
+    not(aboveLock) implies aboveVerdict == "accepted",
+  }
+  val invariant = all {
+    debtNonIncreasing, lockedDirsClosed, rowsAgainstBaseDominate, candidateRoleWeaker, shimRejected, bounded,
+    aboveBaseline,
+  }
 
   run swapTest = init.then(swapLeaf(true, true)).expect(verdictA == "closedDirAddition" and candVerdictA == "clean")
   run addTest = init.then(addLeaf(true, false)).expect(verdictA == "closedDirAddition" and candVerdictA == "growth")
@@ -131,4 +153,6 @@ module cohesion {
   run readdRowTest = init.then(deleteRow(true)).then(all { verdictA == "overflow", addRow(true) }).expect(verdictA == "clean")
   run shimTest = init.then(addShim).then(all { not(accepted), removeShim }).expect(accepted)
   run tightenTest = init.then(raiseRow(true)).then(all { candVerdictA == "tighten", lowerRow(true) }).expect(accepted)
+  run verifyAboveTest = init.then(probeAbove("aboveLocked", true)).then(probeAbove("aboveExternal", false))
+    .expect(aboveLock == false and aboveVerdict == "accepted" and invariant)
 }

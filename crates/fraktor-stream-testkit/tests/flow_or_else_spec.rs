@@ -26,13 +26,12 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{GraphDsl, GraphStage, OrElse, Outlet},
   stage::{CancellationStrategy, MaterializationEnv},
 };
+use fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource;
 use fraktor_stream_testkit::testkit::graph::{
   GraphInterpreterSpecKit,
   InterpreterTestEvent::{self, Cancel, OnComplete, OnError, OnNext, RequestOne},
 };
-use fraktor_stream_testkit::testkit::graph::{
-  GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphTerminalSource, GraphVecSource,
-};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
 const LIMIT: usize = 1000;
 

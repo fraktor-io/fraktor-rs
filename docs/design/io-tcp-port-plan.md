@@ -418,7 +418,7 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [watch]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L721
 [receive-timeout]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_context.rs#L875
 [scheduler]: ../../crates/fraktor-actor-kernel/src/kernel/actor/scheduler/scheduler_trait.rs#L73
-[tell]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_value.rs#L483
+[tell]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/actor_ref_impl.rs#L489
 [weak-actor]: ../../crates/fraktor-actor-kernel/src/kernel/actor/actor_ref/weak_actor_ref.rs#L48
 [lock-cell]: ../../crates/fraktor-actor-kernel/src/kernel/sync/lock_cell.rs#L60
 [message]: ../../crates/fraktor-actor-kernel/src/kernel/message/message_value.rs#L152-L164
@@ -432,9 +432,9 @@ Prepare each wave's replay according to its `mode` in `mbt-replays/`. For fixtur
 [domain-manifest]: ../../crates/fraktor-actor-kernel-domain/Cargo.toml#L9-L13
 [std-manifest]: ../../crates/fraktor-actor-adaptor-std/Cargo.toml#L12-L28
 [tokio-manifest]: ../../crates/fraktor-actor-adaptor-tokio/Cargo.toml#L12-L21
-[std-boundary]: ../../crates/fraktor-actor-adaptor-std/src/boundary.rs#L109
-[tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/boundary.rs#L111
-[tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/task_spawner.rs#L30-L47
+[std-boundary]: ../../crates/fraktor-actor-adaptor-std/src/channel_boundary.rs#L109
+[tokio-boundary]: ../../crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs#L111
+[tokio-spawner]: ../../crates/fraktor-actor-adaptor-tokio/src/tokio_spawner.rs#L30-L47
 [lean-guide]: ../guides/lean-aeneas.md
 [testing-guide]: ../guides/testing-and-verification.md
 [mbt-guide]: mbt-definition-and-gate.md
