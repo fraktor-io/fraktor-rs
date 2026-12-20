@@ -6658,10 +6658,10 @@ nodes:
     module: actor-tests
     class: SupervisorHierarchySpec
     test_cases_approx: 0
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: ケース1・2・3・5を #712 で、ケース4（監督判断中の子孫の停止）を #713 で移植。ケース6（原典 L916-941、500 体の StressTest と独自の DispatcherConfigurator）は #717 で移す
+    reason: null
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'event-filter', 'test-latch', 'await-cond']
     premise_flags: ['thread-sleep', 'random', 'nano-time']
@@ -6670,13 +6670,14 @@ nodes:
     coverage: approx
   cases:
     total: 6
-    ported: 5
-    passing: 5
+    ported: 6
+    passing: 6
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/supervisor_hierarchy_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala
   name: actor-tests:SupervisorMiscSpec
   kind: test
