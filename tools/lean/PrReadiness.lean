@@ -251,6 +251,31 @@ theorem draft_shaped_core_never_passes (fast : pr_readiness_domain.ci.Job) (draf
   refine ⟨by cases fast <;> simp [pr_readiness_domain.ci.core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.shape], ?_⟩
   cases draft <;> cases runs <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
 
+/-- Every mix of `trio`, `fast` and `docs` outcomes in `shape` is classified exactly (#1818):
+only all-four build jobs succeeded is `Passed`, only all-four skipped with `docs-check` succeeded
+is `DocsOnly`, only `trio` and `docs` skipped is `Draft`, and every other mix is `Skipped`. -/
+theorem shape_passed_iff (trio fast docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.shape trio fast docs = ok pr_readiness_domain.ci.Core.Passed ↔
+      trio = .Succeeded ∧ fast = .Succeeded := by
+  cases trio <;> cases fast <;> cases docs <;> simp [pr_readiness_domain.ci.shape]
+
+theorem shape_docs_only_iff (trio fast docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.shape trio fast docs = ok pr_readiness_domain.ci.Core.DocsOnly ↔
+      trio = .Skipped ∧ fast = .Skipped ∧ docs = .Succeeded := by
+  cases trio <;> cases fast <;> cases docs <;> simp [pr_readiness_domain.ci.shape]
+
+theorem shape_draft_iff (trio fast docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.shape trio fast docs = ok pr_readiness_domain.ci.Core.Draft ↔
+      trio = .Skipped ∧ docs = .Skipped := by
+  cases trio <;> cases fast <;> cases docs <;> simp [pr_readiness_domain.ci.shape]
+
+theorem shape_skipped_iff (trio fast docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.shape trio fast docs = ok pr_readiness_domain.ci.Core.Skipped ↔
+      ¬ (trio = .Succeeded ∧ fast = .Succeeded) ∧
+      ¬ (trio = .Skipped ∧ fast = .Skipped ∧ docs = .Succeeded) ∧
+      ¬ (trio = .Skipped ∧ docs = .Skipped) := by
+  cases trio <;> cases fast <;> cases docs <;> simp [pr_readiness_domain.ci.shape]
+
 /-- Negative control (b): a queued Ready-time run whose jobs do not exist yet gives pending. -/
 theorem queued_ready_run_waits (draft : Bool) :
     pr_readiness_domain.ci.core .Missing .Missing .Missing .Missing .Missing = ok pr_readiness_domain.ci.Core.Pending ∧
