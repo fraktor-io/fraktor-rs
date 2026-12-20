@@ -113,7 +113,11 @@ fn replay(mutant: Mutant) -> Result<(), Divergence> {
     if domain != expected {
       return Err(Divergence { step, action, field: "domain", expected, actual: domain });
     }
-    let script: String = calls.iter().map(|call| line(*call, mutant)).collect();
+    let mut script: String = calls.iter().map(|call| line(*call, mutant)).collect();
+    for line in SCRIPT.lines().filter(|line| !line.contains("scripts/check_mbt_gate.py")) {
+      script.push_str(line);
+      script.push('\n');
+    }
     let actual = observe(&script);
     if actual != expected {
       return Err(Divergence { step, action, field: "cli", expected, actual });
