@@ -106,7 +106,7 @@ fn requires_current_complete_uncancelled_receipts() {
   let dir = scratch("verify");
   let tests = json!({"event":"merge_group","attempt":1,"run":2,"sha":"a".repeat(40),"status":"pass","lane":"tests",
  "notifications":["inventory","start","tests"],
- "steps":["Inventory","Nextest","Port","Tracing","Draft","Workflow","Shards","SynTests","Replays"]});
+ "steps":["Inventory","Nextest","Port","Tracing","Replays"]});
   let publish = |steps: &Value| {
     cli()
       .env("GITHUB_EVENT_NAME", "merge_group")
