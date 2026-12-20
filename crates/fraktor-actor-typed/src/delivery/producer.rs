@@ -20,7 +20,9 @@ use alloc::{collections::VecDeque, string::String};
 
 use fraktor_actor_typed_domain::DeliveryWindow;
 
-use super::{ConsumerCommand, ConsumerController, ProducerCommand, ProducerController, RequestNext};
+use super::{
+  ConsumerCommand, ConsumerController, MessageWithConfirmation, ProducerCommand, ProducerController, RequestNext,
+};
 use crate::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
@@ -32,23 +34,27 @@ pub(super) struct Producer<T> {
   producer: Option<ActorRef<RequestNext<T>>>,
   consumer: Option<ActorRef<ConsumerController<T>>>,
   send_to: ActorRef<T>,
+  ask_to: ActorRef<MessageWithConfirmation<T>>,
   sent: u64,
   first_seq_nr: u64,
   window: DeliveryWindow,
-  unconfirmed: VecDeque<(u64, T)>,
+  unconfirmed: VecDeque<(u64, T, bool)>,
+  replies: VecDeque<(u64, ActorRef<u64>)>,
 }
 
 impl<T: Clone + Send + Sync + 'static> Producer<T> {
-  pub(super) const fn new(id: String, send_to: ActorRef<T>) -> Self {
+  pub(super) const fn new(id: String, send_to: ActorRef<T>, ask_to: ActorRef<MessageWithConfirmation<T>>) -> Self {
     Self {
       id,
       producer: None,
       consumer: None,
       send_to,
+      ask_to,
       sent: 0,
       first_seq_nr: 1,
       window: DeliveryWindow::INITIAL,
       unconfirmed: VecDeque::new(),
+      replies: VecDeque::new(),
     }
   }
 
@@ -67,20 +73,27 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
           let replacing = state.consumer.is_some();
           state.consumer = Some(consumer);
           if replacing {
-            state.first_seq_nr = state.unconfirmed.front().map_or(state.sent + 1, |(seq_nr, _)| *seq_nr);
+            state.first_seq_nr = state.unconfirmed.front().map_or(state.sent + 1, |(seq_nr, ..)| *seq_nr);
             state.resend_unconfirmed();
           } else {
             state.request_next();
           }
         },
-        | ProducerCommand::Send(message) => state.send(message),
+        | ProducerCommand::Send(message) => state.send(message, None),
+        | ProducerCommand::SendWithConfirmation(MessageWithConfirmation { message, reply_to }) => {
+          state.send(message, Some(reply_to));
+        },
         | ProducerCommand::Request(window) => {
           let exhausted = state.window.next(state.sent).is_none();
           state.window = state.window.apply_request(window);
-          state.trim_confirmed();
+          state.on_confirmed();
           if exhausted {
             state.request_next();
           }
+        },
+        | ProducerCommand::Ack(seq_nr) => {
+          state.window = state.window.acknowledge(seq_nr);
+          state.on_confirmed();
         },
       }
       state.behavior()
@@ -94,19 +107,25 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
         current_seq_nr: seq,
         confirmed_seq_nr: self.window.confirmed,
         send_next_to: self.send_to.clone(),
+        ask_next_to: self.ask_to.clone(),
       });
     }
   }
 
-  fn send(&mut self, message: T) {
+  fn send(&mut self, message: T, reply_to: Option<ActorRef<u64>>) {
     if let (Some(consumer), Some(seq_nr)) = (&self.consumer, self.window.next(self.sent)) {
       self.sent = seq_nr;
-      self.unconfirmed.push_back((seq_nr, message.clone()));
+      let ack = reply_to.is_some();
+      if let Some(reply_to) = reply_to {
+        self.replies.push_back((seq_nr, reply_to));
+      }
+      self.unconfirmed.push_back((seq_nr, message.clone(), ack));
       consumer.tell(ConsumerController(ConsumerCommand::Sequenced {
         producer_id: self.id.clone(),
         seq_nr,
         message,
         first: seq_nr == self.first_seq_nr,
+        ack,
       }));
       self.request_next();
     }
@@ -116,18 +135,23 @@ impl<T: Clone + Send + Sync + 'static> Producer<T> {
     let Some(consumer) = &self.consumer else {
       return;
     };
-    for (seq_nr, message) in &self.unconfirmed {
+    for (seq_nr, message, ack) in &self.unconfirmed {
       consumer.tell(ConsumerController(ConsumerCommand::Sequenced {
         producer_id: self.id.clone(),
         seq_nr: *seq_nr,
         message: message.clone(),
         first: *seq_nr == self.first_seq_nr,
+        ack: *ack,
       }));
     }
   }
 
-  fn trim_confirmed(&mut self) {
-    while self.unconfirmed.front().is_some_and(|(seq_nr, _)| *seq_nr <= self.window.confirmed) {
+  fn on_confirmed(&mut self) {
+    let confirmed = self.window.confirmed;
+    while let Some((seq_nr, reply_to)) = self.replies.pop_front_if(|(seq_nr, _)| *seq_nr <= confirmed) {
+      reply_to.tell(seq_nr);
+    }
+    while self.unconfirmed.front().is_some_and(|(seq_nr, ..)| *seq_nr <= confirmed) {
       self.unconfirmed.pop_front();
     }
   }

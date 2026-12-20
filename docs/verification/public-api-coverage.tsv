@@ -390,6 +390,7 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::acknowledge(self, seq: u64) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::next(self, sent: u64) -> Option<u64>	typed-delivery
@@ -6692,6 +6693,9 @@ pub fraktor_actor_typed::delivery::Delivery::confirm_to: ActorRef<Confirmed>	typ
 pub fraktor_actor_typed::delivery::Delivery::message: T	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::producer_id: String	typed-delivery
 pub fraktor_actor_typed::delivery::Delivery::seq_nr: u64	typed-delivery
+pub fraktor_actor_typed::delivery::MessageWithConfirmation::message: T	typed-delivery
+pub fraktor_actor_typed::delivery::MessageWithConfirmation::reply_to: ActorRef<u64>	typed-delivery
+pub fraktor_actor_typed::delivery::RequestNext::ask_next_to: ActorRef<MessageWithConfirmation<T>>	typed-delivery
 pub fraktor_actor_typed::delivery::RequestNext::confirmed_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed::delivery::RequestNext::current_seq_nr: u64	typed-delivery
 pub fraktor_actor_typed::delivery::RequestNext::producer_id: String	typed-delivery
@@ -8379,6 +8383,7 @@ pub struct fraktor_actor_typed::context::SentAsk<T: 'static>	gap-typed-runtime
 pub struct fraktor_actor_typed::delivery::Confirmed	typed-delivery
 pub struct fraktor_actor_typed::delivery::ConsumerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::Delivery<T>	typed-delivery
+pub struct fraktor_actor_typed::delivery::MessageWithConfirmation<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::ProducerController<T>	typed-delivery
 pub struct fraktor_actor_typed::delivery::RequestNext<T>	typed-delivery
 pub struct fraktor_actor_typed::eventstream::DeadLetter	gap-actor-event

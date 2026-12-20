@@ -25,6 +25,6 @@ use crate::actor_ref::ActorRef;
 pub(super) enum ConsumerCommand<T> {
   Start(ActorRef<Delivery<T>>),
   Register(ActorRef<ProducerController<T>>),
-  Sequenced { producer_id: String, seq_nr: u64, message: T, first: bool },
+  Sequenced { producer_id: String, seq_nr: u64, message: T, first: bool, ack: bool },
   Confirm,
 }

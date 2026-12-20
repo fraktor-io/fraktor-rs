@@ -18,7 +18,7 @@
 
 use fraktor_actor_typed_domain::DeliveryWindow;
 
-use super::{ConsumerController, RequestNext};
+use super::{ConsumerController, MessageWithConfirmation, RequestNext};
 use crate::actor_ref::ActorRef;
 
 #[derive(Clone, Debug)]
@@ -26,5 +26,7 @@ pub(super) enum ProducerCommand<T> {
   Start(ActorRef<RequestNext<T>>),
   Register(ActorRef<ConsumerController<T>>),
   Send(T),
+  SendWithConfirmation(MessageWithConfirmation<T>),
   Request(DeliveryWindow),
+  Ack(u64),
 }
