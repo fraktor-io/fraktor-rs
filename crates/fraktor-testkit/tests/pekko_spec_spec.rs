@@ -147,8 +147,15 @@ fn enqueue_unread_messages_from_test_actor_to_dead_letters() {
   probe_ref.tell(42_i32, davy_jones.clone());
   // Ensure the message is received into the test actor's private queue before
   // shutting the system down, as in the upstream spec.
-  let matched = probe.receive_while(ReceiveWhile::new().max(Duration::from_secs(1)), |_| Option::<()>::None);
+  let mut observed_queued = false;
+  let matched = probe.receive_while(ReceiveWhile::new().max(Duration::from_secs(1)), |msg| {
+    if msg.downcast_ref::<i32>() == Some(&42_i32) {
+      observed_queued = true;
+    }
+    Option::<()>::None
+  });
   assert!(matched.is_empty());
+  assert!(observed_queued, "expected 42 to reach the probe's private queue before shutdown");
 
   let latch = TestLatch::new(1, owned.spec.test_kit_settings());
   let latch_callback = latch.clone();
