@@ -86,25 +86,33 @@ module remote_idle_shutdown {
     peerUid' = peerUid, quarantined' = quarantined.union(Set(peerUid)), compression' = compression.exclude(Set(peerUid)),
     idleNext' = idleNext, stopNext' = now + STOP_QUARANTINED,
   }
-  // Fires every timer due at the earliest deadline; the idle timer runs first on ties.
-  action fireTimers: bool = {
-    val t = if (idleNext < 0) stopNext else if (stopNext < 0) idleNext else if (idleNext <= stopNext) idleNext else stopNext
-    val idleDue = idleNext >= 0 and idleNext == t
+  // Fires every timer due at or before `earliest + delay` in deadline order; the idle timer wins ties.
+  // `delay == 0` fires at the earliest armed deadline; `delay > 0` models late fixed-delay delivery.
+  action fireTimers(delay: int): bool = {
+    val earliest = if (idleNext < 0) stopNext else if (stopNext < 0) idleNext else if (idleNext <= stopNext) idleNext else stopNext
+    val t = earliest + delay
+    val idleDue0 = idleNext >= 0 and idleNext <= t
+    val stopDue0 = stopNext >= 0 and stopNext <= t
+    val stopFirst = stopDue0 and (not(idleDue0) or stopNext < idleNext)
+    val stopFirstAbort = stopFirst and currentQuarantined
+    val idleRuns = idleDue0 and not(stopFirstAbort)
     val idleFor = t - lastUsed
-    val idleQuarantine = idleDue and idleFor >= QUARANTINE_IDLE and not(currentQuarantined)
+    val idleQuarantine = idleRuns and idleFor >= QUARANTINE_IDLE and not(currentQuarantined)
     val idleMark = idleQuarantine and peerUid != 0
     val idleAbort = idleQuarantine and peerUid == 0
-    val idleStop = idleDue and not(idleQuarantine) and idleFor >= STOP_IDLE
+    val idleStop = idleRuns and not(idleQuarantine) and idleFor >= STOP_IDLE
     val q1 = if (idleMark) quarantined.union(Set(peerUid)) else quarantined
-    val stop1 = if (idleMark) t + STOP_QUARANTINED else stopNext
-    val abort = idleAbort or (stop1 == t and peerUid != 0 and q1.contains(peerUid))
+    val stop1 = if (idleMark) t + STOP_QUARANTINED else if (stopFirst) -1 else stopNext
+    val stopAfterDue = stop1 >= 0 and stop1 <= t
+    val abort = stopFirstAbort or idleAbort or (stopAfterDue and peerUid != 0 and q1.contains(peerUid))
     val ord1 = if (idleStop and ordinary == "active") "stopped_idle" else ordinary
     all {
-      t >= 0, keepTransport, lastTraffic' = lastTraffic, lastUsed' = if (idleMark) t else lastUsed, now' = t,
+      earliest >= 0, delay >= 0, delay == 0 or t <= 40,
+      keepTransport, lastTraffic' = lastTraffic, lastUsed' = if (idleMark) t else lastUsed, now' = t,
       peerUid' = peerUid,
       quarantined' = q1, compression' = if (idleMark) compression.exclude(Set(peerUid)) else compression,
-      idleNext' = if (abort) -1 else if (idleDue) t + INTERVAL else idleNext,
-      stopNext' = if (stop1 == t) -1 else stop1,
+      idleNext' = if (abort) -1 else if (idleRuns) t + INTERVAL else idleNext,
+      stopNext' = if (stopAfterDue) -1 else stop1,
       ordinary' = if (abort and ord1 == "active") "stopped_quarantined" else ord1,
       control' = if (abort and control == "active") "stopped_quarantined" else control,
       killSwitch' = if (abort or (idleStop and control == "active")) false else killSwitch,
@@ -156,15 +164,17 @@ module remote_idle_shutdown {
   action step: bool = {
     nondet uid = Set(1, 2).oneOf()
     nondet d = Set(1, 2, 3).oneOf()
+    nondet delay = Set(0, 1, 2).oneOf()
     nondet scheduled = Set(true, false).oneOf()
     any {
-      handshake(uid), elapse(d), send, sendControl, quarantine, fireTimers, staleTick, removeUnused,
+      handshake(uid), elapse(d), send, sendControl, quarantine, fireTimers(delay), staleTick, removeUnused,
       registerStream, transportShutdown, flushFinished(scheduled), streamCompleted, streamsTimeout,
       transportShutdownFinished,
     }
   }
 
   val idleStopRespectsTraffic: bool = ordinary == "stopped_idle" implies now - lastTraffic >= STOP_IDLE
+  val timersInFuture: bool = (idleNext < 0 or idleNext > now) and (stopNext < 0 or stopNext > now)
   val removedHasNoTimers: bool = removed implies (idleNext < 0 and stopNext < 0 and not(killSwitch))
   val removalRequiresQuarantineOrUnknown: bool = removed implies (peerUid == 0 or currentQuarantined)
   val quarantinedHasNoCompression: bool = currentQuarantined implies not(compression.contains(peerUid))
@@ -172,25 +182,25 @@ module remote_idle_shutdown {
   val terminalIsClean: bool =
     (tPhase == "shutting_down" or tPhase == "terminated") implies (not(timeoutArmed) and tsCount == 1)
   val invariant: bool = and {
-    idleStopRespectsTraffic, removedHasNoTimers, removalRequiresQuarantineOrUnknown, quarantinedHasNoCompression,
-    transportShutdownAtMostOnce, terminalIsClean, pending >= 0,
+    idleStopRespectsTraffic, timersInFuture, removedHasNoTimers, removalRequiresQuarantineOrUnknown,
+    quarantinedHasNoCompression, transportShutdownAtMostOnce, terminalIsClean, pending >= 0,
   }
 
   run idleStopAndResumeTest =
-    init.then(handshake(1)).then(send).then(elapse(3)).then(send).then(fireTimers).then(fireTimers)
-      .then(sendControl).then(fireTimers).then(fireTimers).then(send)
+    init.then(handshake(1)).then(send).then(elapse(3)).then(send).then(fireTimers(0)).then(fireTimers(0))
+      .then(sendControl).then(fireTimers(0)).then(fireTimers(0)).then(send)
 
   run idleQuarantineTest =
-    init.then(handshake(1)).then(fireTimers).then(fireTimers).then(fireTimers).then(staleTick)
+    init.then(handshake(1)).then(fireTimers(0)).then(fireTimers(0)).then(fireTimers(0)).then(staleTick)
       .then(handshake(2)).then(send)
 
   run quarantineRemovalTest =
     init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(elapse(2)).then(sendControl)
-      .then(fireTimers).then(fireTimers).then(fireTimers).then(fireTimers).then(removeUnused).then(staleTick)
+      .then(fireTimers(0)).then(fireTimers(0)).then(fireTimers(0)).then(fireTimers(0)).then(removeUnused).then(staleTick)
 
   run abortRearmTest =
-    init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(fireTimers).then(fireTimers)
-      .then(fireTimers).then(handshake(2)).then(sendControl).then(send)
+    init.then(handshake(1)).then(send).then(elapse(3)).then(quarantine).then(fireTimers(0)).then(fireTimers(0))
+      .then(fireTimers(0)).then(handshake(2)).then(sendControl).then(send)
 
   run unknownPeerRemovalTest =
     init.then(elapse(3)).then(elapse(2)).then(removeUnused).then(staleTick)
@@ -202,4 +212,8 @@ module remote_idle_shutdown {
 
   run transportSchedulerUnavailableTest =
     init.then(registerStream).then(transportShutdown).then(flushFinished(false)).then(transportShutdownFinished)
+
+  run delayedTimerDeliveryTest =
+    init.then(handshake(1)).then(send).then(fireTimers(2))
+      .then(fireTimers(2)).then(fireTimers(2)).then(sendControl).then(fireTimers(2))
 }

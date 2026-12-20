@@ -17,7 +17,10 @@
 //! Result of `InboundQuarantineCheck` for one inbound envelope
 //! (`InboundQuarantineCheck.scala:43-83`).
 
+use fraktor_actor_kernel_domain::actor::Address;
+
 use super::InboundQuarantineEnvelope;
+use crate::kernel::{control::UniqueAddress, quarantine::Quarantined};
 
 /// Outcome of checking one inbound envelope against its association's quarantine state.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,5 +53,14 @@ impl InboundQuarantineDecision {
   #[must_use]
   pub const fn replied(&self) -> bool {
     self.replied
+  }
+
+  /// Builds the `Quarantined` control reply when [`Self::replied`] is `true`, targeting
+  /// `remote_address` with the dropped packet's `origin_uid`.
+  #[must_use]
+  pub fn quarantined_reply(&self, local_address: UniqueAddress, remote_address: Address) -> Option<Quarantined> {
+    self
+      .replied
+      .then(|| Quarantined::new(local_address, UniqueAddress::new(remote_address, self.envelope.packet().origin_uid())))
   }
 }

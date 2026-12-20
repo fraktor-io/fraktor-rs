@@ -2,12 +2,35 @@
 domain: remote_quarantine
 domain_code: RQU
 quint:
-  spec: crates/fraktor-remote-kernel/specs/remote_quarantine.qnt
-  invariant_root: safetyProperties
-  step_action: step
-  model_internal:
-  - init
-  - step
+  specs:
+  - spec: crates/fraktor-remote-kernel/specs/remote_quarantine.qnt
+    invariant_root: safetyProperties
+    step_action: step
+    model_internal:
+    - init
+    - step
+  - spec: crates/fraktor-remote-kernel/specs/remote_idle_shutdown.qnt
+    invariant_root: invariant
+    step_action: step
+    model_internal:
+    - init
+    - step
+    - keepTransport
+    - keepTimers
+    - keepQuarantine
+    - keepStreams
+    - keepAssociation
+    - registerStream
+    - transportShutdown
+    - beginTransportShutdown
+    - flushFinished
+    - streamCompleted
+    - streamsTimeout
+    - transportShutdownFinished
+    - transportStreamsTimeoutTest
+    - transportSchedulerUnavailableTest
+    - transportShutdownAtMostOnce
+    - terminalIsClean
 pekko:
   case_wrappers: [withAssociation]
   ref: v2.0.0
@@ -23,33 +46,35 @@ ledger:
 scenarios:
   SCN-RQU-001:
     quint_runs:
-    - onlyMatchingKnownUidTest
+    - remote_quarantine::onlyMatchingKnownUidTest
     quint_invariants:
-    - markerInstalledBeforeNotice
+    - remote_quarantine::markerInstalledBeforeNotice
     quint_actions:
-    - handshake
-    - requestQuarantine
-    - beginNotice
-    - finishNotice
+    - remote_quarantine::handshake
+    - remote_quarantine::requestQuarantine
+    - remote_quarantine::beginNotice
+    - remote_quarantine::finishNotice
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
     - crates/fraktor-remote-kernel/tests/harmless_quarantine_spec.rs::eliminate_quarantined_association_when_not_used_echo_test
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::eliminate_quarantined_association_when_not_used_echo_test
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:211-220
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:591-599
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-619
   SCN-RQU-002:
     quint_runs:
-    - probeCannotReleaseSameUidTest
+    - remote_quarantine::probeCannotReleaseSameUidTest
     quint_invariants:
-    - ordinarySendRespectsGate
-    - markerLifetime
+    - remote_quarantine::ordinarySendRespectsGate
+    - remote_quarantine::markerLifetime
     quint_actions:
-    - sendProbe
-    - sendControl
-    - handshake
-    - offerOrdinary
+    - remote_quarantine::sendProbe
+    - remote_quarantine::sendControl
+    - remote_quarantine::handshake
+    - remote_quarantine::offerOrdinary
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
@@ -61,15 +86,15 @@ scenarios:
     - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/PiercingShouldKeepQuarantineSpec.scala:63-84
   SCN-RQU-003:
     quint_runs:
-    - newUidReleasesGateButKeepsOldMarkerTest
+    - remote_quarantine::newUidReleasesGateButKeepsOldMarkerTest
     quint_invariants:
-    - markerLifetime
-    - deliveryRespectsOrigin
+    - remote_quarantine::markerLifetime
+    - remote_quarantine::deliveryRespectsOrigin
     quint_actions:
-    - handshake
-    - offerOrdinary
-    - deferInbound
-    - checkInbound
+    - remote_quarantine::handshake
+    - remote_quarantine::offerOrdinary
+    - remote_quarantine::deferInbound
+    - remote_quarantine::checkInbound
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
@@ -85,13 +110,13 @@ scenarios:
     - remote-tests/src/multi-jvm/scala/org/apache/pekko/remote/artery/RemoteRestartedQuarantinedSpec.scala:74-99
   SCN-RQU-009:
     quint_runs:
-    - unknownOriginIsDeliveredTest
+    - remote_quarantine::unknownOriginIsDeliveredTest
     quint_invariants:
-    - deliveryRespectsOrigin
-    - replyRespectsKind
+    - remote_quarantine::deliveryRespectsOrigin
+    - remote_quarantine::replyRespectsKind
     quint_actions:
-    - deferInbound
-    - checkInbound
+    - remote_quarantine::deferInbound
+    - remote_quarantine::checkInbound
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
@@ -101,18 +126,18 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:72-77
   SCN-RQU-004:
     quint_runs:
-    - inFlightAndReentrantSendAreGatedTest
+    - remote_quarantine::inFlightAndReentrantSendAreGatedTest
     quint_invariants:
-    - markerInstalledBeforeNotice
-    - ordinarySendRespectsGate
-    - deliveryRespectsOrigin
+    - remote_quarantine::markerInstalledBeforeNotice
+    - remote_quarantine::ordinarySendRespectsGate
+    - remote_quarantine::deliveryRespectsOrigin
     quint_actions:
-    - deferInbound
-    - requestQuarantine
-    - checkInbound
-    - beginNotice
-    - reentrantSend
-    - finishNotice
+    - remote_quarantine::deferInbound
+    - remote_quarantine::requestQuarantine
+    - remote_quarantine::checkInbound
+    - remote_quarantine::beginNotice
+    - remote_quarantine::reentrantSend
+    - remote_quarantine::finishNotice
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
@@ -123,24 +148,37 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
   SCN-RQU-005:
     quint_runs:
-    - idleStopPreservesMarkerUntilRemovalTest
+    - remote_quarantine::idleStopPreservesMarkerUntilRemovalTest
+    - remote_idle_shutdown::quarantineRemovalTest
+    - remote_idle_shutdown::unknownPeerRemovalTest
     quint_invariants:
-    - markerLifetime
-    - removalRequiresExpiry
-    - removedInstanceCannotSend
+    - remote_quarantine::markerLifetime
+    - remote_quarantine::removalRequiresExpiry
+    - remote_quarantine::removedInstanceCannotSend
+    - remote_idle_shutdown::removedHasNoTimers
+    - remote_idle_shutdown::removalRequiresQuarantineOrUnknown
     quint_actions:
-    - stopIdleLanes
-    - tickUnused
-    - removeUnused
-    - sendProbe
-    - sendControl
-    - offerOrdinary
-    - recreate
+    - remote_quarantine::stopIdleLanes
+    - remote_quarantine::tickUnused
+    - remote_quarantine::removeUnused
+    - remote_quarantine::sendProbe
+    - remote_quarantine::sendControl
+    - remote_quarantine::offerOrdinary
+    - remote_quarantine::recreate
+    - remote_idle_shutdown::quarantine
+    - remote_idle_shutdown::sendControl
+    - remote_idle_shutdown::fireTimers
+    - remote_idle_shutdown::removeUnused
+    - remote_idle_shutdown::staleTick
     mbt_replays:
     - mbt-replays/remote-quarantine.json
+    - mbt-replays/remote-idle-shutdown.json
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
     - crates/fraktor-remote-kernel/tests/actor_ref_resolve_cache_quarantine_spec.rs::not_use_cached_quarantined_association
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::eliminate_quarantined_association_when_not_used
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::eliminate_quarantined_association_when_not_used_harmless_true
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::remote_idle_shutdown_replay
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:356-369
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:624-678
@@ -149,41 +187,43 @@ scenarios:
     - remote/src/test/scala/org/apache/pekko/remote/artery/ActorRefResolveCacheQuarantineSpec.scala:42-65
   SCN-RQU-006:
     quint_runs:
-    - harmlessAndControlReplyRulesTest
+    - remote_quarantine::harmlessAndControlReplyRulesTest
     quint_invariants:
-    - replyRespectsKind
-    - markerInstalledBeforeNotice
-    - deliveryRespectsOrigin
+    - remote_quarantine::replyRespectsKind
+    - remote_quarantine::markerInstalledBeforeNotice
+    - remote_quarantine::deliveryRespectsOrigin
     quint_actions:
-    - requestQuarantine
-    - beginNotice
-    - finishNotice
-    - deferInbound
-    - checkInbound
+    - remote_quarantine::requestQuarantine
+    - remote_quarantine::beginNotice
+    - remote_quarantine::finishNotice
+    - remote_quarantine::deferInbound
+    - remote_quarantine::checkInbound
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
     - crates/fraktor-remote-kernel/tests/remote_quarantine_mbt_test.rs::remote_quarantine_runs_replay
     - crates/fraktor-remote-kernel/tests/harmless_quarantine_spec.rs::eliminate_quarantined_association_when_not_used_echo_test_harmless
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::eliminate_quarantined_association_when_not_used_echo_test_harmless_true
     pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:591-599
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:563-594
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-83
     - remote/src/test/scala/org/apache/pekko/remote/artery/HarmlessQuarantineSpec.scala:69-127
     - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:157-208
   SCN-RQU-007:
     quint_runs:
-    - parkedFrameUsesRemovedAssociationTest
+    - remote_quarantine::parkedFrameUsesRemovedAssociationTest
     quint_invariants:
-    - deliveryRespectsOrigin
-    - replyRespectsKind
+    - remote_quarantine::deliveryRespectsOrigin
+    - remote_quarantine::replyRespectsKind
     quint_actions:
-    - handshake
-    - deferInbound
-    - requestQuarantine
-    - tickUnused
-    - removeUnused
-    - recreate
-    - checkInbound
+    - remote_quarantine::handshake
+    - remote_quarantine::deferInbound
+    - remote_quarantine::requestQuarantine
+    - remote_quarantine::tickUnused
+    - remote_quarantine::removeUnused
+    - remote_quarantine::recreate
+    - remote_quarantine::checkInbound
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
@@ -196,15 +236,15 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
   SCN-RQU-008:
     quint_runs:
-    - removedAssociationRejectsInboundTest
+    - remote_quarantine::removedAssociationRejectsInboundTest
     quint_invariants:
-    - removedInstanceParksNoInbound
+    - remote_quarantine::removedInstanceParksNoInbound
     quint_actions:
-    - tickUnused
-    - removeUnused
-    - deferInbound
-    - recreate
-    - handshake
+    - remote_quarantine::tickUnused
+    - remote_quarantine::removeUnused
+    - remote_quarantine::deferInbound
+    - remote_quarantine::recreate
+    - remote_quarantine::handshake
     mbt_replays:
     - mbt-replays/remote-quarantine.json
     rust_tests:
@@ -214,103 +254,147 @@ scenarios:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:427-428
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1178-1179
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1240-1263
+  SCN-RQU-010:
+    quint_runs:
+    - remote_idle_shutdown::idleStopAndResumeTest
+    - remote_idle_shutdown::delayedTimerDeliveryTest
+    quint_invariants:
+    - remote_idle_shutdown::idleStopRespectsTraffic
+    - remote_idle_shutdown::timersInFuture
+    quint_actions:
+    - remote_idle_shutdown::handshake
+    - remote_idle_shutdown::elapse
+    - remote_idle_shutdown::send
+    - remote_idle_shutdown::sendControl
+    - remote_idle_shutdown::fireTimers
+    mbt_replays:
+    - mbt-replays/remote-idle-shutdown.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::be_stopped_when_they_are_idle
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::still_be_resumable_after_they_have_been_stopped
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::remote_idle_shutdown_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:640-760
+    - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:78-111
+  SCN-RQU-011:
+    quint_runs:
+    - remote_idle_shutdown::idleQuarantineTest
+    - remote_idle_shutdown::abortRearmTest
+    quint_invariants:
+    - remote_idle_shutdown::quarantinedHasNoCompression
+    quint_actions:
+    - remote_idle_shutdown::handshake
+    - remote_idle_shutdown::send
+    - remote_idle_shutdown::sendControl
+    - remote_idle_shutdown::quarantine
+    - remote_idle_shutdown::fireTimers
+    - remote_idle_shutdown::staleTick
+    mbt_replays:
+    - mbt-replays/remote-idle-shutdown.json
+    rust_tests:
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::remove_inbound_compression_after_quarantine
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::remove_inbound_compression_after_restart_with_same_host_port
+    - crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs::remote_idle_shutdown_replay
+    pekko_sources:
+    - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:549-622
+    - remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala:211-265
 negative_control_runs:
-  bugPublishBeforeInstallingMarkerTest:
+  remote_quarantine::bugPublishBeforeInstallingMarkerTest:
     ears_ids:
     - EARS-RQU-001
     breaks:
-    - markerInstalledBeforeNotice
+    - remote_quarantine::markerInstalledBeforeNotice
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:559-594
-  bugForwardParkedFrameAfterQuarantineTest:
+  remote_quarantine::bugForwardParkedFrameAfterQuarantineTest:
     ears_ids:
     - EARS-RQU-006
     breaks:
-    - deliveryRespectsOrigin
+    - remote_quarantine::deliveryRespectsOrigin
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:961-991
-  bugReentrantSendBypassesGateTest:
+  remote_quarantine::bugReentrantSendBypassesGateTest:
     ears_ids:
     - EARS-RQU-003
     breaks:
-    - ordinarySendRespectsGate
+    - remote_quarantine::ordinarySendRespectsGate
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:399-411
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:559-594
-  bugIdleStopErasesMarkerTest:
+  remote_quarantine::bugIdleStopErasesMarkerTest:
     ears_ids:
     - EARS-RQU-008
     breaks:
-    - markerLifetime
+    - remote_quarantine::markerLifetime
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:653-678
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1215-1263
-  bugHandshakeErasesOldMarkerTest:
+  remote_quarantine::bugHandshakeErasesOldMarkerTest:
     ears_ids:
     - EARS-RQU-004
     - EARS-RQU-005
     breaks:
-    - markerLifetime
+    - remote_quarantine::markerLifetime
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:203-219
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:289-328
-  bugReplyToQuarantineNoticeTest:
+  remote_quarantine::bugReplyToQuarantineNoticeTest:
     ears_ids:
     - EARS-RQU-007
     breaks:
-    - replyRespectsKind
+    - remote_quarantine::replyRespectsKind
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:47-83
-  bugRemoveBeforeUnusedDeadlineTest:
+  remote_quarantine::bugRemoveBeforeUnusedDeadlineTest:
     ears_ids:
     - EARS-RQU-009
     breaks:
-    - removalRequiresExpiry
+    - remote_quarantine::removalRequiresExpiry
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/ArteryTransport.scala:471-477
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1215-1263
-  bugAcceptInboundOnRemovedAssociationTest:
+  remote_quarantine::bugAcceptInboundOnRemovedAssociationTest:
     ears_ids:
     - EARS-RQU-010
     breaks:
-    - removedInstanceParksNoInbound
+    - remote_quarantine::removedInstanceParksNoInbound
     note: The run applies the step of mutantAcceptRemovedInboundStep, deferInboundWith(parkedPacket, true), after removeFirst.
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:624-651
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
-  bugCheckParkedFrameAgainstReplacementTest:
+  remote_quarantine::bugCheckParkedFrameAgainstReplacementTest:
     ears_ids:
     - EARS-RQU-006
     breaks:
-    - deliveryRespectsOrigin
+    - remote_quarantine::deliveryRespectsOrigin
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
     - remote/src/main/scala/org/apache/pekko/remote/artery/Codecs.scala:511-522
     - remote/src/main/scala/org/apache/pekko/remote/artery/InboundQuarantineCheck.scala:43-76
     - remote/src/main/scala/org/apache/pekko/remote/artery/Association.scala:1210-1263
-  bugDropPreHandshakeInboundTest:
+  remote_quarantine::bugDropPreHandshakeInboundTest:
     ears_ids:
     - EARS-RQU-011
     breaks:
-    - deliveryRespectsOrigin
+    - remote_quarantine::deliveryRespectsOrigin
     mbt_replays:
     - mbt-replays/remote-quarantine-mutants.json
     pekko_sources:
@@ -350,44 +434,36 @@ source_cases:
   - SCN-RQU-006
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: be stopped when they are idle
-  gaps:
-  - GAP-RQU-002
+  scenarios:
+  - SCN-RQU-010
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: still be resumable after they have been stopped
-  gaps:
-  - GAP-RQU-002
+  scenarios:
+  - SCN-RQU-010
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: eliminate quarantined association when not used
   scenarios:
   - SCN-RQU-005
-  gaps:
-  - GAP-RQU-002
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: eliminate quarantined association when not used (harmless=true)
   scenarios:
   - SCN-RQU-005
-  gaps:
-  - GAP-RQU-002
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: eliminate quarantined association when not used - echo test
   scenarios:
   - SCN-RQU-001
-  gaps:
-  - GAP-RQU-002
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: eliminate quarantined association when not used - echo test (harmless=true)
   scenarios:
   - SCN-RQU-006
-  gaps:
-  - GAP-RQU-002
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: remove inbound compression after quarantine
-  gaps:
-  - GAP-RQU-002
+  scenarios:
+  - SCN-RQU-011
 - node: remote/src/test/scala/org/apache/pekko/remote/artery/OutboundIdleShutdownSpec.scala
   case: remove inbound compression after restart with same host:port
-  gaps:
-  - GAP-RQU-002
+  scenarios:
+  - SCN-RQU-011
 gaps:
 - id: GAP-RQU-001
   issue: '#1'
@@ -399,9 +475,3 @@ gaps:
   - EARS-RQU-005
   - EARS-RQU-006
   - EARS-RQU-009
-- id: GAP-RQU-002
-  issue: '#1053'
-  reason: >-
-    The eight OutboundIdleShutdownSpec cases are ported in kernel::shutdown and verified by
-    the separate model remote_idle_shutdown.qnt (mbt-replays/remote-idle-shutdown.json).
-    This domain links only remote_quarantine.qnt, so the cases stay mapped to this gap.

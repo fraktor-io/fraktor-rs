@@ -672,6 +672,14 @@ pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::m
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::new(stream_id: u8, queue_index: usize, max_frame_size: usize) -> Self	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::queue_index(self) -> usize	remote-flush-and-large-stream
 pub const fn fraktor_remote_kernel::kernel::large_message::StreamLaneDecision::stream_id(self) -> u8	remote-flush-and-large-stream
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::local_address(&self) -> &UniqueAddress	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::new(local_address: UniqueAddress) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::Quarantined::from(&self) -> &UniqueAddress	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::Quarantined::new(from: UniqueAddress, to: UniqueAddress) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::Quarantined::to(&self) -> &UniqueAddress	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::ThisActorSystemQuarantinedEvent::local_address(&self) -> &UniqueAddress	stored-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::ThisActorSystemQuarantinedEvent::new(local_address: UniqueAddress, remote_address: UniqueAddress) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::ThisActorSystemQuarantinedEvent::remote_address(&self) -> &UniqueAddress	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::harmless(&self) -> &BTreeSet<u64>	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::incarnation(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::known(&self) -> &BTreeSet<u64>	stored-value
@@ -4451,6 +4459,8 @@ pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::pending
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_large(&mut self) -> Option<(String, usize)>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::poll_ordinary(&mut self, lane: usize) -> Option<(String, usize)>	remote-flush-and-large-stream
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::select_route(&mut self, path: &str, path_uid: u64) -> StreamLaneDecision	remote-flush-and-large-stream
+pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle(&self, message: &Quarantined) -> Option<ThisActorSystemQuarantinedEvent>	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler::handle_with(&self, message: &Quarantined, publish: impl FnOnce(ThisActorSystemQuarantinedEvent)) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::begin_notice(&mut self) -> Option<(u64, bool)>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::check_inbound(&mut self) -> Option<InboundQuarantineDecision>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::current_policy(&self, uid: u64) -> QuarantineOriginPolicy	remote-quarantine-runtime
@@ -4468,6 +4478,7 @@ pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssocia
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::send_probe(&mut self) -> QuarantineSendOutcome	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::stop_idle_lanes(&mut self) -> bool	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation::tick_unused(&mut self) -> bool	remote-quarantine-runtime
+pub fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineDecision::quarantined_reply(&self, local_address: UniqueAddress, remote_address: Address) -> Option<Quarantined>	remote-quarantine-runtime
 pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::inbound_lane(destination_hash: i32, origin_uid: i64, inbound_lanes: usize) -> usize	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::outbound_queue_index(elements: &[SelectionPathElement], outbound_lanes: usize) -> usize	remote-control-junction
 pub fn fraktor_remote_kernel::kernel::queue_distribution::ActorSelectionQueueDistributor::path_hash_from_bytes(bytes: &[u8]) -> Option<i32>	remote-control-junction
@@ -8729,6 +8740,9 @@ pub struct fraktor_remote_kernel::kernel::handshake::HandshakeSettings	data-valu
 pub struct fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings	remote-handshake-transport-settings
 pub struct fraktor_remote_kernel::kernel::large_message::LargeMessageRouter	remote-flush-and-large-stream
 pub struct fraktor_remote_kernel::kernel::large_message::StreamLaneDecision	remote-flush-and-large-stream
+pub struct fraktor_remote_kernel::kernel::quarantine::InboundQuarantinedHandler	remote-quarantine-runtime
+pub struct fraktor_remote_kernel::kernel::quarantine::Quarantined	data-value
+pub struct fraktor_remote_kernel::kernel::quarantine::ThisActorSystemQuarantinedEvent	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::association::QuarantineAssociation	remote-quarantine-runtime
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket	data-value
 pub struct fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck	remote-quarantine-runtime

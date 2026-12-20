@@ -14,9 +14,17 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Artery quarantine state machine, UID quarantine registry, and inbound quarantine check
-//! (`ArteryTransport.scala:108-229,961-991`, `Association.scala:289-341,399-411,549-678,1210-1263`,
-//! `InboundQuarantineCheck.scala:43-83`).
+//! Artery quarantine state machine, UID quarantine registry, inbound quarantine check, and
+//! inbound `Quarantined` control message handler
+//! (`ArteryTransport.scala:108-229,591-599,961-991`,
+//! `Association.scala:289-341,399-411,549-678,1210-1263`, `InboundQuarantineCheck.scala:43-83`).
 
 pub mod association;
 pub mod inbound_quarantine_check;
+mod inbound_quarantined_handler;
+mod quarantined;
+mod this_actor_system_quarantined_event;
+
+pub use inbound_quarantined_handler::InboundQuarantinedHandler;
+pub use quarantined::Quarantined;
+pub use this_actor_system_quarantined_event::ThisActorSystemQuarantinedEvent;

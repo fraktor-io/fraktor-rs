@@ -27,18 +27,23 @@ mod support {
 
 use core::time::Duration;
 
+use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel::kernel::{
-  quarantine::inbound_quarantine_check::{
-    InboundPacket, InboundPacketKind, InboundQuarantineCheck, InboundQuarantineEnvelope,
+  control::UniqueAddress,
+  control_junction::{InboundControlAction, InboundControlJunction, JunctionMessage},
+  quarantine::{
+    InboundQuarantinedHandler, Quarantined, ThisActorSystemQuarantinedEvent,
+    inbound_quarantine_check::{InboundPacket, InboundPacketKind, InboundQuarantineCheck, InboundQuarantineEnvelope},
   },
   shutdown::{
     ArteryTransportShutdown, IdleShutdownSettings, OutboundIdleAssociation, OutboundStreamState, TransportShutdownPhase,
   },
 };
 use fraktor_remote_kernel_domain::framing::StreamId;
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use support::{call, load, mismatch};
 
+const LOCAL_UID: u64 = 7000;
 const REMOTE_UID: u64 = 7001;
 const PATIENCE: Duration = Duration::from_secs(10);
 
@@ -117,6 +122,10 @@ fn eliminate_quarantined(harmless: bool) {
 }
 
 fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
+  let local_system = UniqueAddress::new(Address::with_host_port("pekko", "local-sys", "127.0.0.1", 25520), LOCAL_UID);
+  let remote_addr = Address::with_host_port("pekko", "remote-sys", "127.0.0.1", 25521);
+  let remote_system = UniqueAddress::new(remote_addr.clone(), REMOTE_UID);
+
   let mut association = with_association();
   assert!(association.quarantine(REMOTE_UID, harmless, at(100)));
   assert!(!association.send(at(150)));
@@ -125,11 +134,38 @@ fn echo_after_quarantine(harmless: bool, propagate_harmless: bool) {
   assert!(policy.is_quarantined() && policy.is_harmless() == harmless);
   let decision = InboundQuarantineCheck::check(policy, InboundQuarantineEnvelope::current(ping));
   assert!(!decision.delivered() && decision.replied(), "the ping is dropped and Quarantined is sent back");
-  // The reply is `Quarantined(local, remote#originUid)`; the remote system publishes
-  // `ThisActorSystemQuarantinedEvent` because `to` is its own UID (`ArteryTransport.scala:591-599`).
-  assert_eq!(decision.envelope().packet().origin_uid(), REMOTE_UID);
+  let reply = decision
+    .quarantined_reply(local_system.clone(), remote_addr.clone())
+    .expect("Quarantined reply must be constructed when replied() is true");
+  assert_eq!(reply.from(), &local_system);
+  assert_eq!(reply.to(), &remote_system);
   assert!(association.send_control(at(2_000)));
   assert_eq!(association.stop_quarantined_due(), Some(at(5_000)), "control sends restart the stop timer");
+
+  // Deliver the Quarantined control reply through the remote system's inbound control junction
+  // and verify it publishes ThisActorSystemQuarantinedEvent (`ArteryTransport.scala:591-599`).
+  let mut remote_junction = InboundControlJunction::new();
+  let observer_id = remote_junction.attach().expect("control observer attached");
+  let handler = InboundQuarantinedHandler::new(remote_system.clone());
+  let mut published = Vec::new();
+  match remote_junction.on_push(JunctionMessage::Control(reply)) {
+    | InboundControlAction::NotifyControl { observers, message, .. } => {
+      assert_eq!(observers, [observer_id]);
+      assert!(handler.handle_with(&message, |event| published.push(event)));
+    },
+    | other => panic!("expected NotifyControl for Quarantined reply, got {other:?}"),
+  }
+  assert_eq!(published, [ThisActorSystemQuarantinedEvent::new(remote_system, local_system.clone())]);
+
+  // A Quarantined notice targeting a different UID or address is ignored without publishing.
+  let stale_uid_notice = Quarantined::new(local_system.clone(), UniqueAddress::new(remote_addr, REMOTE_UID + 1));
+  assert!(!handler.handle_with(&stale_uid_notice, |event| published.push(event)));
+  let other_addr_notice = Quarantined::new(
+    local_system,
+    UniqueAddress::new(Address::with_host_port("pekko", "other-sys", "127.0.0.1", 25522), REMOTE_UID),
+  );
+  assert!(!handler.handle_with(&other_addr_notice, |event| published.push(event)));
+  assert_eq!(published.len(), 1);
 }
 
 #[test]
@@ -282,7 +318,9 @@ impl Harness {
       | "sendControl" => assert!(a.send_control(self.now)),
       | "quarantine" => assert!(a.quarantine(a.peer_uid().expect("peer uid"), false, self.now)),
       | "fireTimers" => {
-        self.now = [a.idle_timer_due(), a.stop_quarantined_due()].into_iter().flatten().min().expect("armed timer");
+        let earliest = [a.idle_timer_due(), a.stop_quarantined_due()].into_iter().flatten().min().expect("armed timer");
+        let delay = UNIT * args[0].parse::<u32>().expect("delay units");
+        self.now = earliest + delay;
         a.advance(self.now);
       },
       | "staleTick" => a.advance(self.now),
@@ -341,8 +379,8 @@ fn remote_idle_shutdown_replay() {
 #[test]
 fn remote_idle_shutdown_rejects_mutants() {
   for (run, step, action, field, actual, mutant) in [
-    ("idleStopAndResumeTest", 5, "fireTimers", "ordinary", "stopped_idle", "active"),
-    ("quarantineRemovalTest", 10, "fireTimers", "control", "stopped_quarantined", "active"),
+    ("idleStopAndResumeTest", 5, "fireTimers(0)", "ordinary", "stopped_idle", "active"),
+    ("quarantineRemovalTest", 10, "fireTimers(0)", "control", "stopped_quarantined", "active"),
     ("transportStreamsTimeoutTest", 4, "flushFinished(true)", "tPhase", "draining", "terminated"),
   ] {
     let mut traces = load::<Value>(include_str!("remote_idle_shutdown_traces.json"));
@@ -381,6 +419,15 @@ fn remote_idle_shutdown_rejects_mutants() {
       "tsCount",
       1,
       2,
+    ),
+    (
+      include_str!("remote_idle_shutdown_delayed_timer_fixed_rate_traces.json"),
+      "delayedTimerDeliveryTest",
+      3,
+      "fireTimers(2)",
+      "idleNext",
+      16,
+      14,
     ),
   ];
   for (json_text, run, expected_step, expected_action, field, actual, mutant) in cases {

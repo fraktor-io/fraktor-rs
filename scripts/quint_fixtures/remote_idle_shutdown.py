@@ -16,6 +16,7 @@ FIXTURE = Fixture(
         "unknownPeerRemovalTest",
         "transportStreamsTimeoutTest",
         "transportSchedulerUnavailableTest",
+        "delayedTimerDeliveryTest",
     ),
     fields=(
         "lastUsed",
@@ -67,6 +68,17 @@ FIXTURE = Fixture(
             ),
             runs=("transportStreamsTimeoutTest",),
             violates=("transportShutdownAtMostOnce", "streamsTimeout"),
+        ),
+        Mutant(
+            name="delayed_timer_fixed_rate",
+            edits=(
+                (
+                    "idleNext' = if (abort) -1 else if (idleRuns) t + INTERVAL else idleNext,",
+                    "idleNext' = if (abort) -1 else if (idleRuns) idleNext + INTERVAL else idleNext,",
+                ),
+            ),
+            runs=("delayedTimerDeliveryTest",),
+            violates=("timersInFuture", "fireTimers"),
         ),
     ),
 )
