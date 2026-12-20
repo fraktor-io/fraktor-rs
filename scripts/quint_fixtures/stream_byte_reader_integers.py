@@ -21,7 +21,7 @@ FIXTURE = stream_fixture(
     ),
     fields=("st",),
     mutants=(
-        Mutant(name="wrong_order", edits=(("if (little) width - 1 - i else i", "i"),), runs=("mixedTest",)),
+        Mutant(name="wrong_order", edits=(("else if (little)", "else if (false)"),), runs=("mixedTest",)),
         Mutant(
             name="short_advance",
             edits=(("...st, ok: false", "...st, offset: st.offset + 1, ok: false"),),
