@@ -5,16 +5,16 @@
   "target_crate": "fraktor-actor-typed",
   "mode": "quint-connect",
   "package": "fraktor-testkit-typed",
-  "target": "reliable_delivery_ask_mbt_test",
+  "target": "reliable_delivery_spec",
   "job": "quint",
-  "step": "Typed delivery ask MBT",
+  "step": "Typed delivery MBT",
   "role": "positive",
   "negative_controls": [
     "typed-delivery-ask-unacknowledged",
     "typed-delivery-ask-early-reply",
     "typed-delivery-ask-resend-flag"
   ],
-  "test": "ask_matches_quint",
+  "test": "reliable_delivery_ask_mbt_test::ask_matches_quint",
   "target_files": [
     "crates/fraktor-actor-typed-domain/src/delivery_window.rs",
     "crates/fraktor-actor-typed/src/delivery/confirmed.rs",

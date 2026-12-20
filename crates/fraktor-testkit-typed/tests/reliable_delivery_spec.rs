@@ -17,6 +17,8 @@
 //! Pekko v2.0.0 ReliableDeliverySpec, point-to-point usage with and without ask,
 //! relative producer and consumer speeds, and destination replacement.
 
+mod reliable_delivery_ask_mbt_test;
+
 use std::{
   cell::RefCell,
   collections::BTreeSet,
