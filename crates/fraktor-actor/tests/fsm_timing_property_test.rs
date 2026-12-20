@@ -630,3 +630,110 @@ fn issue368_r10_fsm_state_stop_ending_follows_recorded_stop_reason() {
     assert_eq!(*w.trace.lock().unwrap(), model.expected, "seed {seed}");
   }
 }
+
+// Substitute for upstream FSMTimingSpec case 7 ("correctly cancel a named timer"):
+// arms a named timer, queues its mark in the mailbox before cancelling and
+// re-arming with a longer delay, and verifies the stale queued mark is dropped
+// while only the re-armed timer fires.
+#[test]
+fn named_timer_cancel_discards_queued_mark_and_resubmits() {
+  let mut w = World::new(move |clock, trace| {
+    let mut fsm = Fsm::new();
+    fsm.start_with(0, ());
+    fsm.when(0, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+      if msg.downcast_ref::<u32>() == Some(&10) {
+        view.start_single_timer("hallo", Message::new(200u32), Duration::from_millis(10));
+        return Some(FsmState::goto(1));
+      }
+      Some(FsmState::stay())
+    });
+    fsm.when(1, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+      match *msg.downcast_ref::<u32>()? {
+        | 11 => {
+          view.cancel_timer("hallo");
+          trace.lock().unwrap().push((clock.now(), 100));
+          view.start_single_timer("hallo", Message::new(200u32), Duration::from_millis(500));
+          Some(FsmState::stay())
+        },
+        | 200 => {
+          trace.lock().unwrap().push((clock.now(), 200));
+          Some(FsmState::stay())
+        },
+        | 12 => {
+          view.cancel_timer("hallo");
+          trace.lock().unwrap().push((clock.now(), 300));
+          Some(FsmState::goto(0))
+        },
+        | _ => Some(FsmState::stay()),
+      }
+    });
+    fsm
+  });
+  w.queue(10u32);
+  w.advance(0);
+  w.queue(11u32);
+  w.advance(10);
+  assert_eq!(*w.trace.lock().unwrap(), [(10, 100)]);
+  w.advance(490);
+  assert_eq!(*w.trace.lock().unwrap(), [(10, 100)]);
+  w.advance(10);
+  assert_eq!(*w.trace.lock().unwrap(), [(10, 100), (510, 200)]);
+  w.queue(12u32);
+  w.advance(0);
+  assert_eq!(*w.trace.lock().unwrap(), [(10, 100), (510, 200), (510, 300)]);
+}
+
+// Substitute for upstream FSMTimingSpec case 8 ("not get confused between named
+// and state timers"): queues both a named timer mark and a state timeout mark
+// before the actor processes them, verifies the named timer transitions to the
+// next state and invalidates the queued stale StateTimeout, and confirms the
+// next state still receives Cancel.
+#[test]
+fn named_timer_cancels_queued_state_timeout_without_confusion() {
+  let mut w = World::new(move |clock, trace| {
+    let mut fsm = Fsm::new();
+    fsm.start_with(0, ());
+    fsm.when(0, move |_: &mut ActorContext<'_>, _: &FsmView<u8>, msg: &Message, _: &()| {
+      if msg.downcast_ref::<u32>() == Some(&10) {
+        return Some(FsmState::goto(1));
+      }
+      Some(FsmState::stay())
+    });
+    let c1 = clock.clone();
+    let t1 = trace.clone();
+    fsm.when(1, move |_: &mut ActorContext<'_>, view: &FsmView<u8>, msg: &Message, _: &()| {
+      match *msg.downcast_ref::<u32>()? {
+        | 11 => {
+          view.start_single_timer("named", Message::new(200u32), Duration::from_millis(10));
+          t1.lock().unwrap().push((c1.now(), 100));
+          Some(FsmState::stay().for_max(FsmTimeout::After(Duration::from_millis(20))))
+        },
+        | 200 => {
+          t1.lock().unwrap().push((c1.now(), 200));
+          Some(FsmState::goto(2))
+        },
+        | _ => Some(FsmState::stay()),
+      }
+    });
+    fsm.when(2, move |_: &mut ActorContext<'_>, _: &FsmView<u8>, msg: &Message, _: &()| {
+      if msg.is::<StateTimeout>() {
+        trace.lock().unwrap().push((clock.now(), 999));
+        return Some(FsmState::goto(0));
+      }
+      if msg.downcast_ref::<u32>() == Some(&12) {
+        trace.lock().unwrap().push((clock.now(), 300));
+        return Some(FsmState::goto(0));
+      }
+      Some(FsmState::stay())
+    });
+    fsm
+  });
+  w.queue(10u32);
+  w.queue(11u32);
+  w.advance(0);
+  w.advance(20);
+  assert_eq!(*w.trace.lock().unwrap(), [(0, 100), (20, 200)]);
+  w.queue(12u32);
+  w.advance(0);
+  assert_eq!(*w.trace.lock().unwrap(), [(0, 100), (20, 200), (20, 300)]);
+}

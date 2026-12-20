@@ -1271,10 +1271,10 @@ nodes:
     module: actor-tests
     class: ActorRefSpec
     test_cases_approx: 12
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典12件のうち #288 で10件を移植し、10件すべて成功した。残るケース3（be serializable using Java Serialization on local node）とケース4（throw an exception on deserialize if no system in scope）は、Java の直列化と JavaSerializer.currentSystem を確かめるもので、オーナーの決定（docs/design/issue-198-fsm-timing-actor-ref.md §1.5 決定1・2）により直列化の移植まで延ばす（直列化の前提は #1185 で追う）。2件は総数に含めたまま未移植とし、直列化が入るまで red を維持する。'
+    reason: '原典12件のうち #288 で10件を移植・通過済み。残るケース3（be serializable using Java Serialization on local node）とケース4（throw an exception on deserialize if no system in scope）は JVM 固有の JavaSerializer / ObjectOutputStream / JavaSerializer.currentSystem を検証するケースであり、#4（オーナー承認・Option A1）で除外記録したため green。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'default-timeout', 'expect-msg', 'expect-terminated', 'event-filter', 'test-latch']
     premise_flags: ['java-serialization', 'thread-sleep']
@@ -1285,11 +1285,22 @@ nodes:
     total: 12
     ported: 10
     passing: 10
-    excluded: []
+    excluded:
+    - name: "be serializable using Java Serialization on local node"
+      reason: "v2.0.0 ActorRefSpec.scala:288-317。JVM 固有の java.io.ObjectOutputStream / ObjectInputStream と JavaSerializer（JavaSerializer.currentSystem）を検証するケースであり、fraktor-rs では JavaSerializer は移植対象外（docs/design/serialization-port-plan.md、前例 JavaAPITestBase）。クラシック ActorRef の直列化器は remote 範囲（serialization-port-plan.md E11）。非 JVM の本質であるパス文字列経由の解決は local_actor_ref_provider_spec.rs と actor_ref_spec.rs ケース 5 で検証済み（#4）。"
+      alternative: "crates/fraktor-actor/tests/local_actor_ref_provider_spec.rs（ActorPath 文字列からの resolve_actor_ref）および crates/fraktor-actor/tests/actor_ref_spec.rs（ケース 5 の EmptyLocalActorRef 4 性質）"
+      approved_by: "j5ik2o（オーナー承認・Option A1）"
+      approved_at: '2026-12-20'
+    - name: "throw an exception on deserialize if no system in scope"
+      reason: "v2.0.0 ActorRefSpec.scala:319-339。スレッドローカル JavaSerializer.currentSystem 未設定で ObjectInputStream.readObject した際の IllegalStateException を検証する JVM 固有ケース。Rust の ActorSystem::resolve_actor_ref(&self, path) は型で &ActorSystem を要求するため、システム不在での復元自体が構造上起きない（#4）。"
+      alternative: "Rust の型シグネチャ（ActorSystem::resolve_actor_ref(&self, &ActorPath)）によりコンパイル時に排除（JVM 固有の JavaSerializer.currentSystem に相当面なし）"
+      approved_by: "j5ik2o（オーナー承認・Option A1）"
+      approved_at: '2026-12-20'
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/actor_ref_spec.rs
   goal: G0issue198
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/ActorSelectionSpec.scala
   name: actor-tests:ActorSelectionSpec
   kind: test
@@ -3710,10 +3721,10 @@ nodes:
     module: actor-tests
     class: FSMTimingSpec
     test_cases_approx: 0
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: '原典10件のうち #288 で8件を移植し、8件すべて成功した。残るケース7（correctly cancel a named timer）とケース8（not get confused between named and state timers）は、状態関数の中で自分のメールボックスに印が積まれたこと（mailbox.hasMessages）を待ち、ケース8は外からの suspend／resume も使う。その口は #234 の段6（#257）で入るので、それを待つ。設計（docs/design/issue-198-fsm-timing-actor-ref.md §1.4・§1.5 決定5・6）に従い、2件は総数に含めたまま未移植とし、待ちを落とさずに移植できるまで red を維持する。'
+    reason: '原典10件のうち #288 で8件を移植・通過済み。残るケース7（correctly cancel a named timer）とケース8（not get confused between named and state timers）は状態関数内の ActorCell.mailbox.hasMessages ポーリングと外部 suspend/resume を使う JVM テストハーネス依存ケースであり、製品 ActorRef にテスト専用 API を追加せず公開 API と ManualClock の代替試験で同等のランタイム挙動を検証したうえで #4（オーナー承認・Option B2-a）で除外記録したため green。'
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-kit', 'test-actor', 'implicit-sender', 'expect-msg', 'expect-no-message', 'event-filter', 'within', 'await-cond', 'receive-while', 'ignore-msg']
     premise_flags: ['thread-sleep']
@@ -3724,11 +3735,22 @@ nodes:
     total: 10
     ported: 8
     passing: 8
-    excluded: []
+    excluded:
+    - name: "correctly cancel a named timer"
+      reason: "v2.0.0 FSMTimingSpec.scala:102-113, 237-251。状態関数内で ActorCell.mailbox.hasMessages をポーリングして 1ms タイマ印のメールボックス到着を待つ JVM テストハーネス依存ケース。製品 ActorRef へテスト専用 API（test-support）を増やさない方針（AGENTS.md）に従い除外し、公開 API と ManualClock を用いた代替試験で同一のランタイム挙動（キュー済み名前付きタイマ印のキャンセルによる破棄と再登録）を検証する（#4）。"
+      alternative: "crates/fraktor-actor/tests/fsm_timing_property_test.rs（named_timer_cancel_discards_queued_mark_and_resubmits、queued_marks_do_not_survive_cancel_replace_or_restart）および crates/fraktor-actor/tests/fsm_timing_mbt_test.rs（fsm_timing.qnt cancelledTimerQueuedMarkDroppedTest）"
+      approved_by: "j5ik2o（オーナー承認・Option B2-a）"
+      approved_at: '2026-12-20'
+    - name: "not get confused between named and state timers"
+      reason: "v2.0.0 FSMTimingSpec.scala:115-129, 262-277。状態関数内からの ActorRefWithCell.suspend / 外部からの resume および ActorCell.mailbox.hasMessages ポーリングを使う JVM テストハーネス依存ケース。製品 ActorRef へテスト専用 API を増やさない方針（AGENTS.md）に従い除外し、公開 API と ManualClock を用いた代替試験で同一のランタイム挙動（名前付きタイマ印と状態タイマ印の同時キュー時に名前付きタイマ遷移が古い StateTimeout 印を無効化すること）を検証する（#4）。"
+      alternative: "crates/fraktor-actor/tests/fsm_timing_property_test.rs（named_timer_cancels_queued_state_timeout_without_confusion）および crates/fraktor-actor/tests/fsm_timing_mbt_test.rs（fsm_timing.qnt namedTimerMarkCancelsStateTimerTest / namedMarkRearmDropsOldStateMarkTest）"
+      approved_by: "j5ik2o（オーナー承認・Option B2-a）"
+      approved_at: '2026-12-20'
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/fsm_timing_spec.rs
   goal: G0issue198
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/FSMTransitionSpec.scala
   name: actor-tests:FSMTransitionSpec
   kind: test
