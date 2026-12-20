@@ -353,8 +353,10 @@ fn validate(needs: Option<Value>) -> Check {
   {
     return Err("invalid main PR gate triggers".into());
   }
-  for entry in fs::read_dir(".github/workflows")? {
-    let path = entry?.path();
+  let mut workflow_paths: Vec<PathBuf> =
+    fs::read_dir(".github/workflows")?.collect::<Result<Vec<_>, _>>()?.into_iter().map(|entry| entry.path()).collect();
+  workflow_paths.sort();
+  for path in workflow_paths {
     if !matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml")) {
       continue;
     }
