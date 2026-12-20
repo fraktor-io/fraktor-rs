@@ -39,11 +39,16 @@ module trace_read {
   // `let`, a parameter) is not the module's runner, `super::` never names the test's module, and a raw
   // identifier names the same item as the plain one. A path through a module or type this file defines, or
   // straight through `crate::` to a name, is never a runner either (#1825).
-  pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport", "selfWrapperLive", "wrapperSelfForwardLive")
+  pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport", "selfWrapperLive", "wrapperSelfForwardLive",
+                             "rawConfigPathLive", "wrapperLaterLetLive", "wrapperLaterModuleLetLive",
+                             "wrapperClosureParamLive", "wrapperInBodyUseLive", "wrapperSelfQualifiedLive",
+                             "explicitGlobLive", "leadingColonImportLive", "leadingColonGlobLive")
   pure val forwardBroken = Set("wrapperToStub", "wrapperSelf", "wrapperCrateSelf", "wrapperCycle",
                                "selfQualifiedStub", "selfQualifiedConst", "crateQualifiedStub", "wrapperNestedFn",
                                "wrapperLetClosure", "wrapperParamShadow", "superStub", "rawStub", "wrapperModStub",
-                               "modStubCall", "modStubImport", "assocStub", "crateStub")
+                               "modStubCall", "modStubImport", "assocStub", "crateStub", "rawConstShadow",
+                               "rawRenamedStub", "globSelfStub", "globCrateStub", "superGlobStub",
+                               "useOrderStub", "useOrderStubReversed", "rawStaticShadow", "tupleStructStub")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -193,5 +198,15 @@ module trace_read {
     .then(inspect("wrapperParamShadow", true)).then(inspect("superStub", true)).then(inspect("rawStub", true))
     .then(inspect("wrapperModStub", true)).then(inspect("modStubCall", true)).then(inspect("modStubImport", true))
     .then(inspect("assocStub", true)).then(inspect("crateStub", true))
+    .then(inspect("rawConfigPathLive", true)).then(inspect("wrapperLaterLetLive", true))
+    .then(inspect("wrapperLaterModuleLetLive", true)).then(inspect("wrapperClosureParamLive", true))
+    .then(inspect("wrapperInBodyUseLive", true)).then(inspect("wrapperSelfQualifiedLive", true))
+    .then(inspect("explicitGlobLive", true)).then(inspect("leadingColonImportLive", true))
+    .then(inspect("leadingColonGlobLive", true))
+    .then(inspect("rawConstShadow", true)).then(inspect("rawRenamedStub", true))
+    .then(inspect("globSelfStub", true)).then(inspect("globCrateStub", true))
+    .then(inspect("superGlobStub", true)).then(inspect("useOrderStub", true))
+    .then(inspect("useOrderStubReversed", true)).then(inspect("rawStaticShadow", true))
+    .then(inspect("tupleStructStub", true))
     .expect(invariant and not(accepted))
 }

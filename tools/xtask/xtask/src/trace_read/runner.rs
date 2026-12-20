@@ -22,16 +22,24 @@ fn literal(expr: &Expr) -> Option<&LitStr> {
 }
 
 fn field<'a>(expr: &'a ExprStruct, name: &str) -> Option<&'a Expr> {
-  expr.fields.iter().find(|field| matches!(&field.member, Member::Named(id) if id == name)).map(|field| &field.expr)
+  expr
+    .fields
+    .iter()
+    .find(|field| matches!(&field.member, Member::Named(id) if super::key(id) == name))
+    .map(|field| &field.expr)
 }
 
 fn spec_value(expr: &Expr) -> &Expr {
   match expr {
-    | Expr::MethodCall(m) if (m.method == "to_string" || m.method == "into") && m.args.is_empty() => &m.receiver,
+    | Expr::MethodCall(m)
+      if (super::key(&m.method) == "to_string" || super::key(&m.method) == "into") && m.args.is_empty() =>
+    {
+      &m.receiver
+    },
     | Expr::Call(c) if c.args.len() == 1 => {
       let Expr::Path(path) = c.func.as_ref() else { return expr };
       let segments = &path.path.segments;
-      if segments.len() == 2 && segments[0].ident == "String" && segments[1].ident == "from" {
+      if segments.len() == 2 && super::key(&segments[0].ident) == "String" && super::key(&segments[1].ident) == "from" {
         &c.args[0]
       } else {
         expr
@@ -59,9 +67,9 @@ impl Scan<'_> {
     let Expr::Call(read) = result.receiver.as_ref() else { return false };
     let Expr::Path(path) = read.func.as_ref() else { return false };
     let mut parts = path.path.segments.iter().rev();
-    result.method == "expect"
-      && parts.next().is_some_and(|s| s.ident == "read_to_string")
-      && parts.next().is_some_and(|s| s.ident == "fs")
+    super::key(&result.method) == "expect"
+      && parts.next().is_some_and(|s| super::key(&s.ident) == "read_to_string")
+      && parts.next().is_some_and(|s| super::key(&s.ident) == "fs")
       && read.args.len() == 1
       && self.spec_matches(&read.args[0])
   }
@@ -85,8 +93,8 @@ impl Scan<'_> {
   fn copied_path(expr: &Expr, scopes: &[Scope]) -> bool {
     let Expr::MethodCall(expect) = expr else { return false };
     let Expr::MethodCall(path) = expect.receiver.as_ref() else { return false };
-    expect.method == "expect"
-      && path.method == "to_str"
+    super::key(&expect.method) == "expect"
+      && super::key(&path.method) == "to_str"
       && ident(&path.receiver).is_some_and(|name| {
         scopes.iter().rev().find(|s| s.defines(&name)).is_some_and(|scope| scope.copies.contains(&name))
       })
@@ -95,7 +103,7 @@ impl Scan<'_> {
   pub(super) fn config_matches_target(&self, expr: &Expr) -> bool {
     match expr {
       | Expr::Path(p) => p.path.get_ident().is_some_and(|id| {
-        let name = id.to_string();
+        let name = super::key(id);
         self.locals.iter().fold(false, |outer, scope| {
           let binding = scope.configs.get(&name).copied().or_else(|| scope.items.contains_key(&name).then_some(false));
           resolve(outer, binding)
@@ -119,7 +127,7 @@ impl Scan<'_> {
       return call.args.len() == 3 && self.spec_matches(&call.args[0]);
     } else {
       let Some(id) = path.path.get_ident() else { return false };
-      let Some(Some(f)) = self.index.functions.get(&id.to_string()) else { return false };
+      let Some(Some(f)) = self.index.functions.get(&super::key(id)) else { return false };
       (*f, Vec::new())
     };
     let Some((Stmt::Expr(Expr::Struct(config), None), prefix)) = f.block.stmts.split_last() else { return false };
@@ -137,12 +145,12 @@ impl Scan<'_> {
     let Some(spec) = field(generator, "spec") else { return false };
     let Some(runner) = config.path.segments.last() else { return false };
     let Some(kind) = generator.path.segments.last() else { return false };
-    let runner = match runner.ident.to_string().as_str() {
+    let runner = match super::key(&runner.ident).as_str() {
       | "TestRunner" => ConfigKind::Test,
       | "Config" => ConfigKind::Run,
       | _ => ConfigKind::Other,
     };
-    let kind = match kind.ident.to_string().as_str() {
+    let kind = match super::key(&kind.ident).as_str() {
       | "TestConfig" => ConfigKind::Test,
       | "RunConfig" => ConfigKind::Run,
       | _ => ConfigKind::Other,

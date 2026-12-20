@@ -236,10 +236,27 @@ fn defined_item(item: &Item) -> Option<String> {
   }
 }
 
+/// Whether a glob imports from a module or path the scan does not resolve (#1825).
+fn glob_unseen(leading: bool, prefix: &[String], defined: impl Fn(&str) -> bool) -> bool {
+  if leading {
+    return false;
+  }
+  let rest: Vec<&String> = prefix.iter().skip_while(|n| *n == "self").collect();
+  if rest.first().is_some_and(|first| matches!(first.as_str(), "self" | "super" | "crate")) {
+    return true;
+  }
+  match path_target(false, prefix, |n| defined(n)) {
+    | PathTarget::Module(name) => defined(&name),
+    | PathTarget::Unseen => true,
+    | PathTarget::Foreign => false,
+  }
+}
+
 /// Adds the names a `use` imports from a path the scan does not resolve, and says whether it globs
 /// a module this file defines.
 fn unseen_imports(
   tree: &UseTree,
+  leading: bool,
   prefix: &mut Vec<String>,
   defined: &BTreeSet<String>,
   names: &mut BTreeSet<String>,
@@ -247,12 +264,16 @@ fn unseen_imports(
   let unseen = |prefix: &[String], last: &str| {
     let mut full = prefix.to_vec();
     full.push(last.to_owned());
-    matches!(path_target(false, &full, |n| defined.contains(n)), PathTarget::Unseen)
+    match path_target(leading, &full, |n| defined.contains(n)) {
+      | PathTarget::Unseen => true,
+      | PathTarget::Module(name) => defined.contains(&name),
+      | PathTarget::Foreign => false,
+    }
   };
   match tree {
     | UseTree::Path(path) => {
       prefix.push(key(&path.ident));
-      let glob = unseen_imports(&path.tree, prefix, defined, names);
+      let glob = unseen_imports(&path.tree, leading, prefix, defined, names);
       prefix.pop();
       glob
     },
@@ -268,57 +289,90 @@ fn unseen_imports(
       }
       false
     },
-    | UseTree::Glob(_) => prefix.first().is_some_and(|first| defined.contains(first)),
+    | UseTree::Glob(_) => glob_unseen(leading, prefix, |n| defined.contains(n)),
     | UseTree::Group(group) => {
       let mut glob = false;
       for item in &group.items {
-        glob |= unseen_imports(item, prefix, defined, names);
+        glob |= unseen_imports(item, leading, prefix, defined, names);
       }
       glob
     },
   }
 }
 
-fn imported_names(tree: &UseTree, names: &mut BTreeSet<String>) {
+fn foreign_imports(
+  tree: &UseTree,
+  leading: bool,
+  prefix: &mut Vec<String>,
+  defined: &BTreeSet<String>,
+  names: &mut BTreeSet<String>,
+) {
   match tree {
-    | UseTree::Path(path) => imported_names(&path.tree, names),
+    | UseTree::Path(path) => {
+      prefix.push(key(&path.ident));
+      foreign_imports(&path.tree, leading, prefix, defined, names);
+      prefix.pop();
+    },
     | UseTree::Name(name) => {
-      names.insert(key(&name.ident));
+      let mut full = prefix.to_vec();
+      let ident = key(&name.ident);
+      full.push(ident.clone());
+      if matches!(path_target(leading, &full, |n| defined.contains(n)), PathTarget::Foreign) {
+        names.insert(ident);
+      }
     },
-    | UseTree::Rename(rename) => {
-      names.insert(key(&rename.rename));
+    | UseTree::Group(group) => {
+      for item in &group.items {
+        foreign_imports(item, leading, prefix, defined, names);
+      }
     },
-    | UseTree::Group(group) => group.items.iter().for_each(|item| imported_names(item, names)),
-    | UseTree::Glob(_) => {},
+    | UseTree::Rename(_) | UseTree::Glob(_) => {},
   }
 }
 
-/// Every name a function binds inside itself: parameters, `let` and closure patterns, nested items
-/// and imports. None of them is the module's runner (#1825).
+/// A wrapper's lexical bindings at the statement being checked, the module and type names its
+/// body defines, foreign runners its body imports and a local glob that can hide bare names
+/// (#1825).
 #[derive(Default)]
-struct Bound(BTreeSet<String>);
+struct Bound {
+  values:   BTreeSet<String>,
+  types:    BTreeSet<String>,
+  imported: BTreeSet<String>,
+  glob:     bool,
+}
 
-impl Visit<'_> for Bound {
-  fn visit_pat_ident(&mut self, id: &syn::PatIdent) {
-    self.0.insert(key(&id.ident));
-    visit::visit_pat_ident(self, id);
-  }
-
-  fn visit_item(&mut self, item: &Item) {
+impl Bound {
+  fn add_item(&mut self, item: &Item) {
     match item {
       | Item::Fn(f) => {
-        self.0.insert(key(&f.sig.ident));
+        self.values.insert(key(&f.sig.ident));
       },
       | Item::Const(c) => {
-        self.0.insert(key(&c.ident));
+        self.values.insert(key(&c.ident));
       },
       | Item::Static(s) => {
-        self.0.insert(key(&s.ident));
+        self.values.insert(key(&s.ident));
       },
-      | Item::Use(u) => imported_names(&u.tree, &mut self.0),
-      | other => self.0.extend(defined_item(other)),
+      | Item::Use(_) => {},
+      | other => {
+        if let Some(name) = defined_item(other) {
+          self.types.insert(name.clone());
+          self.values.insert(name);
+        }
+      },
     }
   }
+}
+
+fn pattern_names(pat: &Pat, names: &mut BTreeSet<String>) {
+  struct Names<'a>(&'a mut BTreeSet<String>);
+  impl Visit<'_> for Names<'_> {
+    fn visit_pat_ident(&mut self, id: &syn::PatIdent) {
+      self.0.insert(key(&id.ident));
+      visit::visit_pat_ident(self, id);
+    }
+  }
+  Names(names).visit_pat(pat);
 }
 
 fn unparen(expr: &Expr) -> &Expr {
@@ -336,12 +390,10 @@ struct Macros {
 impl Macros {
   fn binding(&self, path: &syn::Path) -> MacroBinding {
     if let Some(ident) = path.get_ident() {
-      return if self.shadowed.contains(&ident.to_string()) { MacroBinding::Local } else { MacroBinding::Builtin };
+      return if self.shadowed.contains(&key(ident)) { MacroBinding::Local } else { MacroBinding::Builtin };
     }
-    let standard = path
-      .segments
-      .first()
-      .is_some_and(|segment| matches!(segment.ident.to_string().as_str(), "std" | "core" | "alloc"));
+    let standard =
+      path.segments.first().is_some_and(|segment| matches!(key(&segment.ident).as_str(), "std" | "core" | "alloc"));
     if standard {
       MacroBinding::Builtin
     } else {
@@ -373,7 +425,7 @@ impl Macros {
     if let Item::Macro(m) = item {
       if reach::compiled(&m.attrs) && m.mac.path.is_ident("macro_rules") {
         if let Some(name) = &m.ident {
-          self.shadowed.insert(name.to_string());
+          self.shadowed.insert(key(name));
         }
       }
     }
@@ -389,14 +441,14 @@ impl Macros {
 fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
   match tree {
     | UseTree::Path(path) => {
-      let from_std = from_std || matches!(path.ident.to_string().as_str(), "std" | "core" | "alloc");
+      let from_std = from_std || matches!(key(&path.ident).as_str(), "std" | "core" | "alloc");
       imported_macros(&path.tree, from_std, names);
     },
     | UseTree::Name(name) if !from_std => {
-      names.insert(name.ident.to_string());
+      names.insert(key(&name.ident));
     },
     | UseTree::Rename(rename) if !from_std => {
-      names.insert(rename.rename.to_string());
+      names.insert(key(&rename.rename));
     },
     | UseTree::Group(group) => {
       for item in &group.items {
@@ -414,6 +466,8 @@ struct Index<'a> {
   bindings:    BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
   /// Names a `use` renames, or imports from a path the scan does not resolve (#1825).
   renamed:     BTreeSet<String>,
+  /// Names explicitly imported from a foreign module or crate (#1825).
+  imported:    BTreeSet<String>,
   item_macros: BTreeMap<String, Option<Macros>>,
   /// Modules and types the test's module defines, or imports from a path the scan does not resolve.
   defined:     BTreeSet<String>,
@@ -425,7 +479,7 @@ fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
   match tree {
     | UseTree::Path(path) => renames(&path.tree, names),
     | UseTree::Rename(rename) => {
-      names.insert(rename.rename.to_string());
+      names.insert(key(&rename.rename));
     },
     | UseTree::Group(group) => group.items.iter().for_each(|item| renames(item, names)),
     | UseTree::Name(_) | UseTree::Glob(_) => {},
@@ -438,12 +492,24 @@ impl<'a> Index<'a> {
     macros.extend_imports(items);
     let compiled = || items.iter().filter(|item| reach::compiled(reach::item_attrs(item)));
     self.defined.extend(compiled().filter_map(defined_item));
+    loop {
+      let before = self.defined.len();
+      for item in compiled() {
+        if let Item::Use(u) = item {
+          let mut names = BTreeSet::new();
+          self.unseen_glob |=
+            unseen_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &self.defined, &mut names);
+          self.defined.extend(names.iter().cloned());
+          self.renamed.extend(names);
+        }
+      }
+      if self.defined.len() == before {
+        break;
+      }
+    }
     for item in compiled() {
       if let Item::Use(u) = item {
-        let mut names = BTreeSet::new();
-        self.unseen_glob |= unseen_imports(&u.tree, &mut Vec::new(), &self.defined, &mut names);
-        self.defined.extend(names.iter().cloned());
-        self.renamed.extend(names);
+        foreign_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &self.defined, &mut self.imported);
       }
     }
     for item in compiled() {
@@ -477,13 +543,68 @@ impl<'a> Index<'a> {
     }
   }
 
+  fn record_use(&self, tree: &UseTree, leading: bool, prefix: &mut Vec<String>, bound: &mut Bound) {
+    match tree {
+      | UseTree::Path(path) => {
+        prefix.push(key(&path.ident));
+        self.record_use(&path.tree, leading, prefix, bound);
+        prefix.pop();
+      },
+      | UseTree::Name(name) => {
+        let ident = key(&name.ident);
+        let mut full = prefix.to_vec();
+        full.push(ident.clone());
+        let target = path_target(leading, &full, |n| self.defined.contains(n) || bound.types.contains(n));
+        if matches!(target, PathTarget::Foreign) {
+          bound.imported.insert(ident);
+        } else {
+          bound.types.insert(ident.clone());
+          bound.values.insert(ident);
+        }
+      },
+      | UseTree::Rename(rename) => {
+        let alias = key(&rename.rename);
+        bound.types.insert(alias.clone());
+        bound.values.insert(alias);
+      },
+      | UseTree::Glob(_) => {
+        if glob_unseen(leading, prefix, |n| self.defined.contains(n) || bound.types.contains(n)) {
+          bound.glob = true;
+        }
+      },
+      | UseTree::Group(group) => {
+        for item in &group.items {
+          self.record_use(item, leading, prefix, bound);
+        }
+      },
+    }
+  }
+
   /// A reachable top-level statement of `f`, named `name`, calls a runner other than itself: a
   /// runner of another module, or a name of this module that is itself a runner and not one
   /// already on the path from the test (#1825).
   fn forwards(&self, f: &ItemFn, name: &str, seen: &mut BTreeSet<String>) -> bool {
     let macros = self.macros_at(name);
     let mut bound = Bound::default();
-    bound.visit_item_fn(f);
+    for input in &f.sig.inputs {
+      if let syn::FnArg::Typed(pat_type) = input {
+        pattern_names(&pat_type.pat, &mut bound.values);
+      }
+    }
+    for stmt in &f.block.stmts {
+      if let Stmt::Item(item) = stmt {
+        if reach::compiled(reach::item_attrs(item)) && !matches!(item, Item::Use(_)) {
+          bound.add_item(item);
+        }
+      }
+    }
+    for stmt in &f.block.stmts {
+      if let Stmt::Item(Item::Use(u)) = stmt {
+        if reach::compiled(&u.attrs) {
+          self.record_use(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &mut bound);
+        }
+      }
+    }
     let mut diverged = false;
     for stmt in &f.block.stmts {
       let cfg = reach::statement_cfg(stmt);
@@ -495,15 +616,18 @@ impl<'a> Index<'a> {
         | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
         | _ => None,
       };
-      if expr.is_some_and(|expr| self.calls_runner(expr, name, &bound.0, seen)) {
+      if expr.is_some_and(|expr| self.calls_runner(expr, name, &bound, seen)) {
         return true;
+      }
+      if let Stmt::Local(local) = stmt {
+        pattern_names(&local.pat, &mut bound.values);
       }
       diverged |= block_halts(cfg, reach::diverges(stmt, &macros));
     }
     false
   }
 
-  fn calls_runner(&self, expr: &Expr, name: &str, bound: &BTreeSet<String>, seen: &mut BTreeSet<String>) -> bool {
+  fn calls_runner(&self, expr: &Expr, name: &str, bound: &Bound, seen: &mut BTreeSet<String>) -> bool {
     let expr = match unparen(expr) {
       | Expr::Try(inner) => unparen(&inner.expr),
       | other => other,
@@ -514,10 +638,26 @@ impl<'a> Index<'a> {
     if !RUNNERS.iter().any(|r| key(&last.ident) == *r) {
       return false;
     }
-    let defined = |n: &str| self.defined.contains(n) || bound.contains(n);
-    match path_target(path.path.leading_colon.is_some(), &path_names(&path.path), defined) {
+    let names = path_names(&path.path);
+    let defined = |n: &str| self.defined.contains(n) || bound.types.contains(n);
+    match path_target(path.path.leading_colon.is_some(), &names, defined) {
       | PathTarget::Module(target) => {
-        target != name && !bound.contains(&target) && runner_call(self.callee_from(&target, seen))
+        let qualified = names.len() > 1;
+        if !qualified {
+          if bound.values.contains(&target) || bound.types.contains(&target) {
+            return false;
+          }
+          if bound.imported.contains(&target) {
+            return true;
+          }
+          if bound.glob {
+            return false;
+          }
+        }
+        if target == name {
+          return false;
+        }
+        runner_call(self.callee_from(&target, seen))
       },
       | PathTarget::Unseen => false,
       | PathTarget::Foreign => true,
@@ -539,8 +679,11 @@ impl<'a> Index<'a> {
     if self.bindings.contains_key(name) || self.renamed.contains(name) {
       return Callee::FileLocal;
     }
+    if self.imported.contains(name) {
+      return Callee::Support;
+    }
     match self.functions.get(name) {
-      | None if self.unseen_glob => Callee::FileLocal,
+      | None if self.unseen_glob || self.defined.contains(name) => Callee::FileLocal,
       | None => Callee::Support,
       | Some(Some(f)) if seen.insert(name.to_owned()) && self.forwards(f, name, seen) => Callee::Wrapper,
       | Some(_) => Callee::FileLocal,
@@ -702,7 +845,7 @@ impl Scan<'_> {
   fn wake_tokens(&mut self, tokens: proc_macro2::TokenStream) {
     for token in tokens {
       match token {
-        | proc_macro2::TokenTree::Ident(id) => self.wake(&id.to_string()),
+        | proc_macro2::TokenTree::Ident(id) => self.wake(&key(&id)),
         | proc_macro2::TokenTree::Group(group) => self.wake_tokens(group.stream()),
         | _ => {},
       }
@@ -735,7 +878,7 @@ impl Visit<'_> for Scope {
   }
 
   fn visit_use_rename(&mut self, n: &syn::UseRename) {
-    self.configs.insert(n.rename.to_string(), false);
+    self.configs.insert(key(&n.rename), false);
   }
 }
 
@@ -788,14 +931,15 @@ impl Scope {
           continue;
         },
       };
-      if let Some(slot) = locals.items.get_mut(&name.to_string()) {
+      let name = key(name);
+      if let Some(slot) = locals.items.get_mut(&name) {
         *slot = None;
-        locals.strings.remove(&name.to_string());
+        locals.strings.remove(&name);
         continue;
       }
-      locals.items.insert(name.to_string(), Some(*expr.clone()));
+      locals.items.insert(name.clone(), Some(*expr.clone()));
       if let Some(path) = string {
-        locals.strings.insert(name.to_string(), path.clone());
+        locals.strings.insert(name, path.clone());
       }
     }
     locals
@@ -978,7 +1122,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
 
   fn visit_expr_path(&mut self, path: &'ast ExprPath) {
     let Some(id) = path.path.get_ident() else { return };
-    let name = id.to_string();
+    let name = key(id);
     self.wake(&name);
     if self.context == Context::Fixture {
       self.follow(name, true);
