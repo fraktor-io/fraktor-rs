@@ -60,6 +60,25 @@ Reference: [AeneasVerif/aeneas `documentation/tips-and-tricks.md`](https://githu
 
 - Source: Owner (2026-12-07), Aeneas `tips-and-tricks.md`.
 
+### Controlled Unfolding ("Opaque by Default")
+
+As the repository scales across 100+ Lean targets, letting `simp` or `agrind` implicitly unfold complex `Spec.lean` abstractions or generated Aeneas terms causes brittle proofs that break on re-extraction and inflates heartbeat usage. Treat helper definitions and specification abstractions as **opaque by default**:
+
+- **Mark non-trivial helpers `@[irreducible]` or keep them off `@[simp]`**: When defining multi-step specification predicates, key projections, or intermediate abstraction helpers in `Spec.lean` or `Proofs.lean`, mark them `@[irreducible]` (or omit `@[simp]`) so tactics do not silently expand their bodies.
+- **Reason through explicit fold/unfold lemmas**: Pair opaque definitions with small, focused rewrite lemmas (for example, `theorem foo_eq ...` or `*_fold` / `*_unfold`) that state the exact algebraic or case-split property callers need. Reveal the definition body only inside those boundary lemmas (`unfold foo` or `simp only [foo]`).
+- **Keep `Aeneas.Std` and generated internals opaque**: Never `unfold` `Aeneas.Std` definitions (`Slice`, `Array`, `UScalar`, `core.*`), and avoid long `simp only [...]` lists naming generated Aeneas helper identifiers that can shift on re-extraction. Rewrite through named specification lemmas, `simp [*]`, `scalar_tac`, and `agrind`.
+
+### Anti-Spec-Weakening Policy
+
+When a proof fails, **never modify the specification or axiom audit to make the proof pass**:
+
+- Do **not** weaken postconditions in `Spec.lean`.
+- Do **not** strengthen preconditions in `Spec.lean` (or add artificial assumptions that are not justified by the source `.qnt` specification or Rust type invariants).
+- Do **not** add custom `axiom` declarations, `sorry`, or `admit`.
+- Do **not** omit, comment out, or remove public theorems from `Axioms.lean` (`#print axioms ...`) to bypass the axiom audit.
+
+If a proof cannot be closed under the current specification, keep `Spec.lean` and `Axioms.lean` intact and report the remaining open goal (theorem name, file and line, local hypotheses, target goal, and the blocking lemma or extraction discrepancy). Resolve the failure by proving the missing lemma, fixing the Rust implementation, or updating and re-verifying the upstream `.qnt` specification first if the specification itself is incorrect.
+
 ## 5. Time Budgets and Limits
 
 | Function Size | Target Check Time | If Exceeded |
@@ -162,3 +181,23 @@ theorem partial_cmp_eq_iff_eq (a b : RustType) (ha : Valid a) (hb : Valid b)
 
 end <Target>.TraitLaws
 ```
+
+## 8. Rust-to-Aeneas-Lean Representation Quick Reference
+
+The table below summarizes how the repository's pinned Charon/Aeneas toolchain translates common Rust constructs into Lean 4 (`tools/lean/*/Types.lean` and `Funs.lean`).
+
+| Rust Construct | Aeneas Lean 4 Representation | Notes / Proof Tips |
+|---|---|---|
+| `u8`, `u16`, `u32`, `u64`, `u128` | `Std.U8`, `Std.U16`, `Std.U32`, `Std.U64`, `Std.U128` | Literals use `#` suffixes (`0#u8`, `1#u64`). Underlying value is `.val : Nat`. Use `scalar_tac` / `agrind` (never `omega`). |
+| `i8`, `i16`, `i32`, `i64`, `i128` | `Std.I8`, `Std.I16`, `Std.I32`, `Std.I64`, `Std.I128` | Literals use `#` suffixes (`0#i32`). Underlying value is `.val : Int`. |
+| `usize`, `isize` | `Std.Usize`, `Std.Isize` | Literals use `#usize` / `#isize` (`0#usize`, `3#usize`). Bounds use `Usize.max` / `Isize.min`..`Isize.max`; `.val` is `Nat` / `Int`. |
+| `&mut T` (returning `()`) | `T → Result T` | Returns the updated value directly (for example, `DispatcherLifecycle.on_register`). |
+| `&mut T` (returning `R`) | `T → Result (R × T)` | Returns a pair of the return value and the updated borrow (for example, `DispatcherLifecycle.on_idle`). |
+| `&mut T` returning `&mut U` | `T → Result (U × (U → T))` | Returns the borrowed `U` paired with a backward function `U → T` that writes back the updated value when the borrow ends. |
+| `Option<T>` | `Option T` | Uses Lean's built-in `Option` (`some x` / `none`). |
+| `core::result::Result<T, E>` | `core.result.Result T E` | Constructors are `core.result.Result.Ok` / `core.result.Result.Err`, distinct from Aeneas's effect monad `Aeneas.Std.Result` (`ok` / `fail` / `div`). Extracted fallible functions have type `Result (core.result.Result T E)`. |
+| `&[T]` / `Vec<T>` | `Slice T` / `alloc.vec.Vec T` | Access elements as a Lean `List` via `.val` and length via `.val.length` / `.length`. Never `unfold` `Slice` or `Vec`. |
+| `[T; N]` | `Array T N#usize` | Fixed-length array (for example, `Array Std.U8 4#usize`, `Array Bool 7#usize`). Underlying list via `.val`. |
+| `struct` (named fields) | `structure S where ...` | Functional record updates appear as `{ self with field := v }`. |
+| `struct` (tuple / newtype) | `@[reducible] def N := T` (1 field) or `def P := A × B` (multi-field) | Single-field newtypes unfold transparently as type aliases (for example, `CheckRunner/Types.lean`). |
+| `enum` | `inductive E where \| Variant : ... → E` | Unit and discriminant-bearing enums carry `@[discriminant isize]` (for example, `FsmTimerScan/Types.lean`). |

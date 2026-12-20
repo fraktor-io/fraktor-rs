@@ -60,6 +60,25 @@
 
 - 出どころ：オーナー（2026-12-07「ここは気を付けてね」、Aeneas `tips-and-tricks.md`）
 
+### 制御された展開（Opaque by Default）
+
+リポジトリの Lean ターゲットが 100 件を超える規模になると、複雑な `Spec.lean` の抽象化関数や生成された Aeneas の項を `simp` や `agrind` に暗黙展開させる証明は、再抽出で壊れやすく heartbeat の消費も膨らみやすい。補助定義や仕様の抽象化は原則 **opaque by default（既定で不透明）** として扱う。
+
+- **非自明な補助定義は `@[irreducible]` を付けるか `@[simp]` から外す**：`Spec.lean` や `Proofs.lean` で複数段の仕様述語、キー射影、中間の抽象化関数を定義するときは、`@[irreducible]` を付ける（または `@[simp]` を付けない）ことで、タクティクが本体を暗黙に展開しないようにする。
+- **明示的な fold / unfold 補題を通して推論する**：不透明な定義には、呼び出し側が必要とする代数的性質や場合分けだけを表す小さな書き換え補題（例：`theorem foo_eq ...` や `*_fold` / `*_unfold`）を対にして用意する。定義本体の展開（`unfold foo` や `simp only [foo]`）はその境界補題の内部に閉じ込める。
+- **`Aeneas.Std` と生成内部は不透明のまま保つ**：`Aeneas.Std` の定義（`Slice`・`Array`・`UScalar`・`core.*` 等）は `unfold` せず、再抽出で名前が変わり得る生成ヘルパを並べた長い `simp only [...]` を避ける。名前付きの仕様補題・`simp [*]`・`scalar_tac`・`agrind` で書き換える。
+
+### 仕様弱体化の禁止（Anti-Spec-Weakening）
+
+証明が通らないときに、**通す目的で仕様や公理監査を改変してはならない**。
+
+- `Spec.lean` の事後条件を弱めない。
+- `Spec.lean` の事前条件を強めない（翻訳元の `.qnt` 仕様や Rust の型不変条件に根拠のない仮定を足さない）。
+- 独自の `axiom` 宣言、`sorry`、`admit` を追加しない。
+- 公理監査をすり抜けるために、`Axioms.lean` の `#print axioms ...` から公開定理を省いたり、コメントアウト・削除したりしない。
+
+現行の仕様のまま証明を閉じられない場合は、`Spec.lean` と `Axioms.lean` を変えずに残ったオープンゴール（定理名、ファイルと行番号、局所仮説、目標ゴール、詰まっている補題や抽出との食い違い）をそのまま報告する。解消は、不足している補題の証明、Rust 実装の修正、または仕様自体に誤りがある場合は上流の `.qnt` 仕様の更新と再検証を先に行ってから進める。
+
 ## 5. 時間の目安と上限
 
 | 関数の大きさ | 検査時間の目安 | 超えたら |
@@ -162,3 +181,23 @@ theorem partial_cmp_eq_iff_eq (a b : RustType) (ha : Valid a) (hb : Valid b)
 
 end <Target>.TraitLaws
 ```
+
+## 8. Rust から Aeneas Lean への型・表現クイックリファレンス
+
+このリポジトリで固定している Charon / Aeneas ツールチェーンが、主な Rust 構文を Lean 4（`tools/lean/*/Types.lean`・`Funs.lean`）へどのように翻訳するかをまとめる。
+
+| Rust 構文 | Aeneas Lean 4 での表現 | 補足・証明時の注意点 |
+|---|---|---|
+| `u8`, `u16`, `u32`, `u64`, `u128` | `Std.U8`, `Std.U16`, `Std.U32`, `Std.U64`, `Std.U128` | リテラルは `#` 接尾辞（`0#u8`・`1#u64` 等）。下位の値は `.val : Nat`。`scalar_tac`・`agrind` を使い、`omega` は使わない。 |
+| `i8`, `i16`, `i32`, `i64`, `i128` | `Std.I8`, `Std.I16`, `Std.I32`, `Std.I64`, `Std.I128` | リテラルは `#` 接尾辞（`0#i32` 等）。下位の値は `.val : Int`。 |
+| `usize`, `isize` | `Std.Usize`, `Std.Isize` | リテラルは `#usize` / `#isize`（`0#usize`・`3#usize`）。上限・下限は `Usize.max`・`Isize.min`..`Isize.max`、`.val` は `Nat` / `Int`。 |
+| `&mut T`（戻り値 `()`） | `T → Result T` | 更新後の値をそのまま返す（例：`DispatcherLifecycle.on_register`）。 |
+| `&mut T`（戻り値 `R`） | `T → Result (R × T)` | 戻り値と更新後の借用の組を返す（例：`DispatcherLifecycle.on_idle`）。 |
+| `&mut T` から `&mut U` を返す | `T → Result (U × (U → T))` | 借用先の `U` と、借用終了時に更新値を書き戻す backward function `U → T` の組を返す。 |
+| `Option<T>` | `Option T` | Lean 組み込みの `Option`（`some x` / `none`）が使われる。 |
+| `core::result::Result<T, E>` | `core.result.Result T E` | 構成子は `core.result.Result.Ok` / `core.result.Result.Err`。Aeneas の計算モナド `Aeneas.Std.Result`（`ok` / `fail` / `div`）とは別物であり、失敗し得る Rust 関数の戻り値型は `Result (core.result.Result T E)` になる。 |
+| `&[T]` / `Vec<T>` | `Slice T` / `alloc.vec.Vec T` | 要素列は `.val`（Lean の `List`）、長さは `.val.length` / `.length` で扱う。`Slice` や `Vec` を `unfold` しない。 |
+| `[T; N]` | `Array T N#usize` | 固定長配列（例：`Array Std.U8 4#usize`・`Array Bool 7#usize`）。要素列は `.val`。 |
+| `struct`（名前付きフィールド） | `structure S where ...` | 関数型レコード更新は `{ self with field := v }` として出力される。 |
+| `struct`（タプル / newtype） | `@[reducible] def N := T`（1 要素）または `def P := A × B`（複数要素） | 単一要素 newtype は透過的な型別名として展開される（例：`CheckRunner/Types.lean`）。 |
+| `enum` | `inductive E where \| Variant : ... → E` | 単位バリアントや判別子を持つ enum には `@[discriminant isize]` が付く（例：`FsmTimerScan/Types.lean`）。 |
