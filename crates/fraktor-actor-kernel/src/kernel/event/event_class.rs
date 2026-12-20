@@ -16,9 +16,14 @@
 
 //! The run-time class of an event, used as an event stream channel.
 
+use core::any;
 use core::any::TypeId;
 use core::fmt;
 use core::hash::{Hash, Hasher};
+
+#[cfg(test)]
+#[path = "event_class_test.rs"]
+mod tests;
 
 /// The run-time class of an event.
 ///
@@ -32,7 +37,6 @@ use core::hash::{Hash, Hasher};
 /// explicitly declared under that channel. [`EventClass::any`] is the class
 /// every other class is a subclass of, which is Pekko's `classOf[Any]`. The name
 /// is kept for diagnostics only; it takes no part in equality.
-use core::any;
 #[derive(Clone, Copy)]
 pub struct EventClass {
   type_id: Option<TypeId>,

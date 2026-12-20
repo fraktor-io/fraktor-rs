@@ -29,4 +29,24 @@ def firstDifferent (protocol system host port : Ordering) : Ordering :=
   else if host ≠ .eq then host
   else port
 
+def compareOptionUnits : Option (List U16) → Option (List U16) → Ordering
+  | none, none => .eq
+  | none, some _ => .lt
+  | some _, none => .gt
+  | some left, some right => orderUnits left right
+
+def compareOptionU16 : Option U16 → Option U16 → Ordering
+  | none, none => .eq
+  | none, some _ => .lt
+  | some _, none => .gt
+  | some left, some right => compare left.val right.val
+
+def compareAddressKey
+    (left right : List U16 × List U16 × Option (List U16) × Option U16) : Ordering :=
+  firstDifferent
+    (orderUnits left.1 right.1)
+    (orderUnits left.2.1 right.2.1)
+    (compareOptionUnits left.2.2.1 right.2.2.1)
+    (compareOptionU16 left.2.2.2 right.2.2.2)
+
 end Address.Spec

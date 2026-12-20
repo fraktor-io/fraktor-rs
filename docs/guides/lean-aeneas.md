@@ -79,3 +79,86 @@ Reference: [AeneasVerif/aeneas `documentation/tips-and-tricks.md`](https://githu
 - Invoke Charon and Aeneas through `tools/lean/scripts/build.sh` (its `charon` and `aeneas` subcommands, or `run` for a target's `extract.sh`). The script also has a `lake` subcommand, which changes directory to `tools/lean/` before invoking Lake.
 - `extract.sh` under `tools/lean/syn-check/` and `tools/lean/ledger-domain/` already invokes `build.sh` internally; run it directly to regenerate. `tools/lean/ledger-domain/check.sh` runs `lake build` and the axiom audit, which `lean-verify.yml` runs for the `LedgerDomain` target in Draft PR CI, so do not run it locally. The `mutants.py` scripts and `ledger-domain/negative_control.sh` are on-demand negative controls; they also go through `build.sh`.
 - `build.sh` takes one machine-wide lock (`$HOME/.cache/lean/lean.lock`) before it runs anything, so one Lean run happens at a time on the machine and a second run waits for the first. A script started under the lock does not wait for itself when it calls `build.sh` again. GitHub Actions takes no lock. [build.sh tests](../../tools/lean/scripts/build_test.py) check this. Always go through `build.sh` when running Charon or Aeneas. `HeavyQueueGuard.lean` is an empty module kept only until #633 deletes it with its imports. New Lean files must not import it. See [Runtime Enforcement](../../AGENTS.md#rule-to-enforcement-mapping).
+
+## 7. Trait Laws Checklist and Template for Domain Crates
+
+When adding or modifying a hand-written `PartialEq`, `Eq`, `PartialOrd`, or `Ord` implementation in any `crates/*-domain` crate, prove its algebraic Trait Laws in Lean 4 in the same PR (compiler-generated `#[derive(...)]` macro outputs are out of scope). For non-domain key types outside `crates/*-domain`, add deterministic Trait Law tests and a negative control in `*_test.rs` or `tests/` without adding test-only production APIs or external dependencies.
+
+### Checklist
+
+- **Refinement to a pure key or spec comparator**: connect the extracted `Ord::cmp` / `PartialOrd::partial_cmp` / `PartialEq::eq` functions to a pure Lean specification comparator (such as `Spec.compareAddressKey`) and prove key injectivity if `cmp == .eq` implies equality.
+- **`PartialEq` / `Eq` laws** (when hand-written or paired with hand-written `Ord`):
+  - Reflexivity: `eq a a = ok true`
+  - Symmetry: `eq a b = eq b a`
+  - Transitivity: `eq a b = ok true → eq b c = ok true → eq a c = ok true`
+- **`PartialOrd` / `Ord` laws**:
+  - Reflexivity: `cmp a a ⦃ o => o = .eq ⦄` and `partial_cmp a a ⦃ opt => opt = some .eq ⦄`
+  - Antisymmetry (duality and `≤`-antisymmetry): `cmp a b = ok o → cmp b a ⦃ o' => o' = o.swap ⦄`, and `cmp a b = ok o₁ → cmp b a = ok o₂ → o₁ ≠ .gt → o₂ ≠ .gt → a = b`
+  - Transitivity: strict (`cmp a b = ok .lt → cmp b c = ok .lt → cmp a c ⦃ o => o = .lt ⦄`) and non-strict (`o₁ ≠ .gt → o₂ ≠ .gt → o₃ ≠ .gt`)
+  - Totality: `cmp a b ⦃ o => o ≠ .gt ⦄ ∨ cmp b a ⦃ o => o ≠ .gt ⦄`
+  - Coherence: `cmp a b = ok o → partial_cmp a b = ok (some o)`, `cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`, and `partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
+- **Hygiene and axiom registration**:
+  - Register every public theorem with `#print axioms <Namespace>.<theorem>` in `tools/lean/<Target>/Axioms.lean`.
+  - Leave zero `sorry`/`admit`, use no `omega` tactics (`scripts/check_lean_omega.py`), do not import `HeavyQueueGuard` in new files, and never import `Proofs.lean` or `TraitLaws.lean` from `Spec.lean`.
+
+### Reusable Lean 4 Template
+
+Reference example: [tools/lean/Address/TraitLaws.lean](../../tools/lean/Address/TraitLaws.lean) and [tools/lean/Address/Axioms.lean](../../tools/lean/Address/Axioms.lean).
+
+```lean
+import <ExtractedTarget>.Funs
+import <Target>.Spec
+import <Target>.Proofs
+
+namespace <Target>.TraitLaws
+
+open Aeneas Aeneas.Std Result
+
+abbrev RustType := <extracted.Type>
+
+/-- Precondition capturing representability (e.g., string lengths ≤ `Usize.max`), or `True`. -/
+def Valid (a : RustType) : Prop := True
+
+theorem cmp_refines (a b : RustType) (ha : Valid a) (hb : Valid b) :
+    <extracted.Ord.cmp> a b ⦃ o => o = Spec.compareKey (key a) (key b) ⦄ := by
+  ...
+
+theorem cmp_refl (a : RustType) (ha : Valid a) :
+    <extracted.Ord.cmp> a a ⦃ o => o = .eq ⦄ := by ...
+
+theorem cmp_swap (a b : RustType) (ha : Valid a) (hb : Valid b) (o : Ordering)
+    (hab : <extracted.Ord.cmp> a b = ok o) :
+    <extracted.Ord.cmp> b a ⦃ o' => o' = o.swap ⦄ := by ...
+
+theorem cmp_antisymm (a b : RustType) (ha : Valid a) (hb : Valid b) (o₁ o₂ : Ordering)
+    (h₁ : <extracted.Ord.cmp> a b = ok o₁) (h₂ : <extracted.Ord.cmp> b a = ok o₂)
+    (hle₁ : o₁ ≠ .gt) (hle₂ : o₂ ≠ .gt) : a = b := by ...
+
+theorem cmp_lt_trans (a b c : RustType) (ha : Valid a) (hb : Valid b) (hc : Valid c)
+    (hab : <extracted.Ord.cmp> a b = ok .lt) (hbc : <extracted.Ord.cmp> b c = ok .lt) :
+    <extracted.Ord.cmp> a c ⦃ o => o = .lt ⦄ := by ...
+
+theorem cmp_le_trans (a b c : RustType) (ha : Valid a) (hb : Valid b) (hc : Valid c)
+    (o₁ o₂ : Ordering)
+    (hab : <extracted.Ord.cmp> a b = ok o₁) (hbc : <extracted.Ord.cmp> b c = ok o₂)
+    (hle₁ : o₁ ≠ .gt) (hle₂ : o₂ ≠ .gt) :
+    <extracted.Ord.cmp> a c ⦃ o₃ => o₃ ≠ .gt ⦄ := by ...
+
+theorem cmp_total (a b : RustType) (ha : Valid a) (hb : Valid b) :
+    <extracted.Ord.cmp> a b ⦃ o => o ≠ .gt ⦄ ∨ <extracted.Ord.cmp> b a ⦃ o => o ≠ .gt ⦄ := by ...
+
+theorem partial_cmp_coherent_with_cmp (a b : RustType) (o : Ordering)
+    (h : <extracted.Ord.cmp> a b = ok o) :
+    <extracted.PartialOrd.partial_cmp> a b = ok (some o) := by ...
+
+theorem cmp_eq_iff_eq (a b : RustType) (ha : Valid a) (hb : Valid b) (o : Ordering)
+    (h : <extracted.Ord.cmp> a b = ok o) :
+    o = .eq ↔ <extracted.PartialEq.eq> a b = ok true := by ...
+
+theorem partial_cmp_eq_iff_eq (a b : RustType) (ha : Valid a) (hb : Valid b)
+    (opt : Option Ordering)
+    (h : <extracted.PartialOrd.partial_cmp> a b = ok opt) :
+    opt = some .eq ↔ <extracted.PartialEq.eq> a b = ok true := by ...
+
+end <Target>.TraitLaws
+```

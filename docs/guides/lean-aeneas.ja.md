@@ -79,3 +79,86 @@
 - Charon と Aeneas は `tools/lean/scripts/build.sh` から呼ぶ（`charon`・`aeneas`、対象の `extract.sh` は `run`）。スクリプトには `lake` もあり、`tools/lean/` に移動してから Lake を呼ぶ。
 - `tools/lean/syn-check/` と `tools/lean/ledger-domain/` の `extract.sh` は、スクリプト自身が `build.sh` を経由する。再生成にはそのまま直接実行する。`tools/lean/ledger-domain/check.sh` は `lake build` と公理の監査を流す。これは Draft の PR の CI で `lean-verify.yml` が `LedgerDomain` の対象として流すので、手元では流さない。`mutants.py` と `ledger-domain/negative_control.sh` は必要なときだけ流す負の対照で、これも `build.sh` を経由する。
 - `build.sh` は何かを流す前に機械全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取る。Lean は機械全体で同時1本になり、2本目は1本目が終わるまで待つ。ロックの中で始めたスクリプトがもう一度 `build.sh` を呼んでも、自分を待つことはない。GitHub Actions はロックを取らない。[build.sh の試験](../../tools/lean/scripts/build_test.py) がこれを確かめる。Charon・Aeneas を呼ぶときは必ず `build.sh` を通す。`HeavyQueueGuard.lean` は #633 で import ごと消すまで残す中身の無いモジュールで、新しい Lean ファイルは import しない。[実行時の強制手段](../../AGENTS.ja.md#ルールと強制手段の対応表)
+
+## 7. ドメインクレート向け Trait Laws チェックリストとテンプレート
+
+`crates/*-domain` に手書きの `PartialEq`・`Eq`・`PartialOrd`・`Ord` 実装を追加・変更するときは、同じ PR 内で代数的 Trait Laws を Lean 4 で証明する（コンパイラが生成する `#[derive(...)]` の出力は対象外）。`crates/*-domain` 以外の非ドメインのキー型については、本番クレートにテスト専用 API や外部依存を足さず、`*_test.rs` または `tests/` に決定的な法則テストと負の対照（negative control）を追加する。
+
+### チェックリスト
+
+- **純粋な比較仕様への精製（refinement）**: 抽出された `Ord::cmp`・`PartialOrd::partial_cmp`・`PartialEq::eq` を純粋な Lean 仕様の比較関数（`Spec.compareAddressKey` など）に対応づけ、`cmp == .eq` から等価性を導くためにキー射影の単射性を証明する。
+- **`PartialEq` / `Eq` の法則**（手書き実装、または手書き `Ord` と組になる場合）:
+  - 反射律: `eq a a = ok true`
+  - 対称律: `eq a b = eq b a`
+  - 推移律: `eq a b = ok true → eq b c = ok true → eq a c = ok true`
+- **`PartialOrd` / `Ord` の法則**:
+  - 反射律: `cmp a a ⦃ o => o = .eq ⦄` と `partial_cmp a a ⦃ opt => opt = some .eq ⦄`
+  - 反対称律（反転対称性と `≤` の反対称性）: `cmp a b = ok o → cmp b a ⦃ o' => o' = o.swap ⦄` および `cmp a b = ok o₁ → cmp b a = ok o₂ → o₁ ≠ .gt → o₂ ≠ .gt → a = b`
+  - 推移律: 狭義（`cmp a b = ok .lt → cmp b c = ok .lt → cmp a c ⦃ o => o = .lt ⦄`）と広義（`o₁ ≠ .gt → o₂ ≠ .gt → o₃ ≠ .gt`）
+  - 全順序性（完全性）: `cmp a b ⦃ o => o ≠ .gt ⦄ ∨ cmp b a ⦃ o => o ≠ .gt ⦄`
+  - 整合性（coherence）: `cmp a b = ok o → partial_cmp a b = ok (some o)`、`cmp a b = ok o → (o = .eq ↔ eq a b = ok true)`、`partial_cmp a b = ok opt → (opt = some .eq ↔ eq a b = ok true)`
+- **衛生規約と公理監査の登録**:
+  - 追加した公開定理はすべて `tools/lean/<Target>/Axioms.lean` に `#print axioms <Namespace>.<theorem>` として登録する。
+  - `sorry`・`admit` を残さず、`omega` タクティクを使わず（`scripts/check_lean_omega.py`）、新規ファイルに `HeavyQueueGuard` を import せず、`Spec.lean` から `Proofs.lean` や `TraitLaws.lean` を import しない。
+
+### 再利用可能な Lean 4 テンプレート
+
+参照実装: [tools/lean/Address/TraitLaws.lean](../../tools/lean/Address/TraitLaws.lean) と [tools/lean/Address/Axioms.lean](../../tools/lean/Address/Axioms.lean)。
+
+```lean
+import <ExtractedTarget>.Funs
+import <Target>.Spec
+import <Target>.Proofs
+
+namespace <Target>.TraitLaws
+
+open Aeneas Aeneas.Std Result
+
+abbrev RustType := <extracted.Type>
+
+/-- 表現可能性の前提条件（文字列長 ≤ `Usize.max` など。不要なら `True`）。 -/
+def Valid (a : RustType) : Prop := True
+
+theorem cmp_refines (a b : RustType) (ha : Valid a) (hb : Valid b) :
+    <extracted.Ord.cmp> a b ⦃ o => o = Spec.compareKey (key a) (key b) ⦄ := by
+  ...
+
+theorem cmp_refl (a : RustType) (ha : Valid a) :
+    <extracted.Ord.cmp> a a ⦃ o => o = .eq ⦄ := by ...
+
+theorem cmp_swap (a b : RustType) (ha : Valid a) (hb : Valid b) (o : Ordering)
+    (hab : <extracted.Ord.cmp> a b = ok o) :
+    <extracted.Ord.cmp> b a ⦃ o' => o' = o.swap ⦄ := by ...
+
+theorem cmp_antisymm (a b : RustType) (ha : Valid a) (hb : Valid b) (o₁ o₂ : Ordering)
+    (h₁ : <extracted.Ord.cmp> a b = ok o₁) (h₂ : <extracted.Ord.cmp> b a = ok o₂)
+    (hle₁ : o₁ ≠ .gt) (hle₂ : o₂ ≠ .gt) : a = b := by ...
+
+theorem cmp_lt_trans (a b c : RustType) (ha : Valid a) (hb : Valid b) (hc : Valid c)
+    (hab : <extracted.Ord.cmp> a b = ok .lt) (hbc : <extracted.Ord.cmp> b c = ok .lt) :
+    <extracted.Ord.cmp> a c ⦃ o => o = .lt ⦄ := by ...
+
+theorem cmp_le_trans (a b c : RustType) (ha : Valid a) (hb : Valid b) (hc : Valid c)
+    (o₁ o₂ : Ordering)
+    (hab : <extracted.Ord.cmp> a b = ok o₁) (hbc : <extracted.Ord.cmp> b c = ok o₂)
+    (hle₁ : o₁ ≠ .gt) (hle₂ : o₂ ≠ .gt) :
+    <extracted.Ord.cmp> a c ⦃ o₃ => o₃ ≠ .gt ⦄ := by ...
+
+theorem cmp_total (a b : RustType) (ha : Valid a) (hb : Valid b) :
+    <extracted.Ord.cmp> a b ⦃ o => o ≠ .gt ⦄ ∨ <extracted.Ord.cmp> b a ⦃ o => o ≠ .gt ⦄ := by ...
+
+theorem partial_cmp_coherent_with_cmp (a b : RustType) (o : Ordering)
+    (h : <extracted.Ord.cmp> a b = ok o) :
+    <extracted.PartialOrd.partial_cmp> a b = ok (some o) := by ...
+
+theorem cmp_eq_iff_eq (a b : RustType) (ha : Valid a) (hb : Valid b) (o : Ordering)
+    (h : <extracted.Ord.cmp> a b = ok o) :
+    o = .eq ↔ <extracted.PartialEq.eq> a b = ok true := by ...
+
+theorem partial_cmp_eq_iff_eq (a b : RustType) (ha : Valid a) (hb : Valid b)
+    (opt : Option Ordering)
+    (h : <extracted.PartialOrd.partial_cmp> a b = ok opt) :
+    opt = some .eq ↔ <extracted.PartialEq.eq> a b = ok true := by ...
+
+end <Target>.TraitLaws
+```

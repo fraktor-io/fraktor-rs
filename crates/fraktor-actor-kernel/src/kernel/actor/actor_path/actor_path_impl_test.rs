@@ -24,7 +24,12 @@ use alloc::{
   vec,
   vec::Vec,
 };
-use core::cmp::Ordering;
+use core::{
+  cmp::Ordering,
+  fmt,
+  hash::{Hash, Hasher},
+};
+use std::collections::hash_map::DefaultHasher;
 use std::hash::{BuildHasher, RandomState};
 use std::thread;
 
@@ -344,4 +349,99 @@ fn a_well_formed_path_renders_to_an_equal_path() {
 fn built_from(protocol: &str, system: &str, names: &[&str]) -> ActorPath {
   let root = ActorPath::from_root(RootActorPath::new(Address::new(protocol, system)));
   names.iter().fold(root, |path, name| path.with_child(name))
+}
+
+struct Fnv1aHasher(u64);
+
+impl Fnv1aHasher {
+  fn new() -> Self {
+    Self(0xcbf2_9ce4_8422_2325)
+  }
+}
+
+impl Hasher for Fnv1aHasher {
+  fn finish(&self) -> u64 {
+    self.0
+  }
+
+  fn write(&mut self, bytes: &[u8]) {
+    for &byte in bytes {
+      self.0 ^= u64::from(byte);
+      self.0 = self.0.wrapping_mul(0x0100_0000_01b3);
+    }
+  }
+}
+
+fn deterministic_hashes<T: Hash>(value: &T) -> (u64, u64) {
+  let mut std_hasher = DefaultHasher::new();
+  value.hash(&mut std_hasher);
+  let mut fnv_hasher = Fnv1aHasher::new();
+  value.hash(&mut fnv_hasher);
+  (std_hasher.finish(), fnv_hasher.finish())
+}
+
+fn assert_eq_hash_laws<T: Eq + Hash + fmt::Debug>(samples: &[T]) {
+  for (i, a) in samples.iter().enumerate() {
+    assert!(PartialEq::eq(a, a), "PartialEq reflexivity violated at index {i}: {a:?}");
+    assert_eq!(deterministic_hashes(a), deterministic_hashes(a), "Hash determinism violated at index {i}: {a:?}");
+    for (j, b) in samples.iter().enumerate() {
+      let ab = a == b;
+      let ba = b == a;
+      assert_eq!(ab, ba, "PartialEq symmetry violated at ({i}, {j}): {a:?} vs {b:?}");
+      if ab {
+        assert_eq!(
+          deterministic_hashes(a),
+          deterministic_hashes(b),
+          "Eq/Hash consistency violated at ({i}, {j}): {a:?} vs {b:?}"
+        );
+      }
+      for (k, c) in samples.iter().enumerate() {
+        if ab && b == c {
+          assert!(a == c, "PartialEq transitivity violated at ({i}, {j}, {k}): {a:?}, {b:?}, {c:?}");
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn actor_path_satisfies_eq_and_hash_trait_laws() {
+  let local_root = root();
+  let remote_root = ActorPath::from_root(RootActorPath::new(Address::with_host_port("pekko", "mysys", "host", 2552)));
+  let empty_host_root = ActorPath::from_root(RootActorPath::new(Address::with_host_port("pekko", "mysys", "", 0)));
+  let built_ab = built(&["user", "a", "b"]);
+  let cloned_ab = built_ab.clone();
+  let parsed_ab = ActorPath::from_string("pekko://mysys/user/a/b").expect("valid path");
+  let listed_ab = ActorPath::new(
+    RootActorPath::new(Address::new("pekko", "mysys")),
+    vec![String::from("user"), String::from("a"), String::from("b")],
+  );
+  let with_uid_1 = ActorPath::from_string("pekko://mysys/user/a/b#1").expect("valid path with uid");
+  let with_uid_neg = ActorPath::from_string("pekko://mysys/user/a/b#-42").expect("valid path with negative uid");
+  let with_uid_0 = ActorPath::from_string("pekko://mysys/user/a/b#0").expect("valid path with zero uid");
+
+  let samples = vec![
+    local_root,
+    ActorPath::from_string("pekko://mysys/").expect("valid root"),
+    remote_root.clone(),
+    ActorPath::from_string("pekko://mysys@host:2552/").expect("valid remote root"),
+    empty_host_root,
+    built(&["user"]),
+    built(&["user", "a"]),
+    built(&["system", "a"]),
+    built(&["user", "b"]),
+    built_ab,
+    cloned_ab,
+    parsed_ab,
+    listed_ab,
+    with_uid_1,
+    with_uid_neg,
+    with_uid_0,
+    remote_root.with_child("user").with_child("a").with_child("b"),
+    ActorPath::from_string("pekko://mysys/#1").expect("empty child with uid"),
+    built_from("pekko", "other", &["user", "a", "b"]),
+    ActorPath::from_string("pekko://mysys/user/a%20b").expect("escaped element"),
+  ];
+
+  assert_eq_hash_laws(&samples);
 }
