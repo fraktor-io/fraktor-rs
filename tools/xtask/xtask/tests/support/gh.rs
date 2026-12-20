@@ -3,6 +3,33 @@ use std::{env, fs, io::Write, path::Path, process, thread, time::Duration};
 fn main() {
   let args: Vec<_> = env::args().skip(1).collect();
   assert_eq!(args[0], "api");
+  if args[1] == "graphql" && args.iter().any(|s| s.contains("checkSuites(first:100,after:$cursor")) {
+    let cursor = args.iter().find_map(|a| a.strip_prefix("cursor=")).unwrap();
+    let response = fs::read_to_string(format!("suite-page-{cursor}")).expect("unexpected suite page");
+    if let Some(message) = response.strip_prefix("stderr:") {
+      eprintln!("{message}");
+      process::exit(1);
+    }
+    if response == "fail" {
+      process::exit(1);
+    }
+    println!("{response}");
+    return;
+  }
+  if args[1] == "graphql" && args.iter().any(|s| s.contains("runs:checkRuns(first:100,after:$cursor")) {
+    let id = args.iter().find_map(|a| a.strip_prefix("id=")).unwrap();
+    let cursor = args.iter().find_map(|a| a.strip_prefix("cursor=")).unwrap();
+    let response = fs::read_to_string(format!("checks-page-{id}-{cursor}")).expect("unexpected check runs page");
+    if let Some(message) = response.strip_prefix("stderr:") {
+      eprintln!("{message}");
+      process::exit(1);
+    }
+    if response == "fail" {
+      process::exit(1);
+    }
+    println!("{response}");
+    return;
+  }
   if args[1] == "graphql" && args.iter().any(|s| s.contains("runs:checkRuns(first:100")) {
     checks(&args);
     return;
@@ -141,9 +168,12 @@ fn checks(args: &[String]) {
     .iter()
     .filter_map(|a| a.strip_prefix("ids[]="))
     .map(|id| {
+      if let Ok(raw) = fs::read_to_string(format!("checks-node-{id}")) {
+        return raw;
+      }
       let runs = checks.lines().find_map(|l| l.strip_prefix(&format!("{id} "))).unwrap_or("[]");
       format!(
-        "{{\"databaseId\":{},\"runs\":{{\"totalCount\":{},\"nodes\":{runs}}}}}",
+        "{{\"databaseId\":{},\"runs\":{{\"totalCount\":{},\"pageInfo\":{{\"hasNextPage\":false}},\"nodes\":{runs}}}}}",
         &id[1..],
         runs.matches("\"name\"").count()
       )
