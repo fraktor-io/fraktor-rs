@@ -1,0 +1,67 @@
+{
+  "spec": "tools/xtask/specs/retry_backoff.qnt",
+  "out": "tools/xtask/xtask/tests/data/retry_backoff_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["scheduleTest"],
+  "mutants": [
+    {
+      "name": "no_max_cap",
+      "runs": ["scheduleTest"],
+      "edits": [
+        {
+          "before": "else clampDelay(c * mult, cap)",
+          "after": "else c * mult"
+        },
+        {
+          "before": "val clamped = clampDelay(stepDelay, c.maxDelayMs)",
+          "after": "val clamped = stepDelay"
+        }
+      ]
+    },
+    {
+      "name": "ignore_attempt_cap",
+      "runs": ["scheduleTest"],
+      "edits": [
+        {
+          "before": "val attemptsExhausted = c.maxAttempts > 0 and (c.maxAttempts <= 1 or c.attemptIdx >= c.maxAttempts - 1)",
+          "after": "val attemptsExhausted = false"
+        }
+      ]
+    },
+    {
+      "name": "ignore_total_wait_cap",
+      "runs": ["scheduleTest"],
+      "edits": [
+        {
+          "before": "if (c.maxTotalWaitMs >= 0 and c.totalWaitedMs >= c.maxTotalWaitMs) -1",
+          "after": "if (false) -1"
+        },
+        {
+          "before": "if (c.maxTotalWaitMs >= 0) clampDelay(clamped, c.maxTotalWaitMs - c.totalWaitedMs)",
+          "after": "if (false) clampDelay(clamped, c.maxTotalWaitMs - c.totalWaitedMs)"
+        }
+      ]
+    },
+    {
+      "name": "ignore_remaining_cap",
+      "runs": ["scheduleTest"],
+      "edits": [
+        {
+          "before": "if (rem < 0) d else clampDelay(d, rem)",
+          "after": "d"
+        }
+      ]
+    },
+    {
+      "name": "constant_no_doubling",
+      "runs": ["scheduleTest"],
+      "edits": [
+        {
+          "before": "else clampDelay(c * mult, cap)",
+          "after": "else c"
+        }
+      ]
+    }
+  ]
+}

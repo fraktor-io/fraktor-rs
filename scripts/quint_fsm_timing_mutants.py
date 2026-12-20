@@ -41,11 +41,14 @@ import subprocess
 import sys
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 from quint_fsm_timing_cases import INVARIANTS, MUTANTS, Mutant
 from quint_fsm_timing_witnesses import WITNESSES
+from retry_backoff import BackoffPolicy, BackoffSchedule
 
 SPEC = Path("crates/fraktor-actor/specs/fsm_timing.qnt")
 QUINT = Path("node_modules/.bin/quint")
@@ -92,9 +95,15 @@ def apply_edits(text: str, edits: list[tuple[str, str, str]]) -> str:
     return text
 
 
-def wait_for_load() -> None:
+LOAD_BACKOFF_POLICY = BackoffPolicy(initial_delay=2.0, max_delay=16.0, multiplier=2.0)
+
+
+def wait_for_load(*, sleep: Callable[[float], None] = time.sleep) -> None:
+    schedule = BackoffSchedule(LOAD_BACKOFF_POLICY)
     while os.getloadavg()[0] > LOAD_LIMIT:
-        time.sleep(10)
+        delay = schedule.next_delay()
+        if delay is not None:
+            sleep(delay)
 
 
 def quint(*args: str) -> subprocess.CompletedProcess[str]:

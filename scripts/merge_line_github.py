@@ -54,6 +54,7 @@ from merge_line_checks import (
     review_start,
 )
 from merge_line_graphql import Runner, list_open, read_details
+from retry_backoff import BackoffPolicy, BackoffSchedule
 
 BUG_LABEL = "bug"
 NOT_EJECTED = {"merged", "manual"}
@@ -72,18 +73,29 @@ def gh(args: list[str]) -> str:
     return done.stdout
 
 
-def retrying(run: Runner, tries: int = 3, wait: float = 5.0, sleep: Callable[[float], None] = time.sleep) -> Runner:
-    """Retry network blips a few seconds apart; any other gh error raises at once."""
+def retrying(
+    run: Runner,
+    tries: int = 3,
+    wait: float = 5.0,
+    max_wait: float | None = None,
+    sleep: Callable[[float], None] = time.sleep,
+) -> Runner:
+    """Retry network blips with bounded exponential backoff; any other gh error raises at once."""
+
+    cap = max_wait if max_wait is not None else max(wait * 4.0, wait)
 
     def call(args: list[str]) -> str:
-        for attempt in range(tries):
+        schedule = BackoffSchedule(BackoffPolicy(initial_delay=wait, max_delay=cap, multiplier=2.0, max_attempts=tries))
+        while True:
             try:
                 return run(args)
             except (RuntimeError, subprocess.TimeoutExpired) as error:
-                if attempt == tries - 1 or not TRANSIENT.search(str(error)):
+                if not TRANSIENT.search(str(error)):
                     raise
-                sleep(wait)
-        raise AssertionError("unreachable")
+                delay = schedule.next_delay()
+                if delay is None:
+                    raise
+                sleep(delay)
 
     return call
 

@@ -24,6 +24,10 @@ import sys
 import time
 from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from retry_backoff import BackoffPolicy, BackoffSchedule  # noqa: E402
 
 QUEUE_PREFIX = "gh-readonly-queue/"
 UNFINISHED = ("queued", "in_progress", "waiting", "pending", "requested")
@@ -34,6 +38,7 @@ READ_ERRORS = (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, Ty
 class PollConfig:
     attempts: int = 3
     interval: float = 1.0
+    max_interval: float | None = None
     sleep: Callable[[float], None] = time.sleep
 
 
@@ -122,12 +127,17 @@ class GitHub:
 
 def wait_for_completion(github: GitHub, run_id: int, poll: PollConfig) -> Run:
     total = max(1, poll.attempts)
+    cap = poll.max_interval if poll.max_interval is not None else max(poll.interval * 8.0, poll.interval)
+    schedule = BackoffSchedule(
+        BackoffPolicy(initial_delay=poll.interval, max_delay=cap, multiplier=2.0, max_attempts=total)
+    )
     current = github.run(str(run_id))
-    for _ in range(total - 1):
-        if current.status == "completed":
+    while current.status != "completed":
+        delay = schedule.next_delay()
+        if delay is None:
             return current
-        if poll.interval > 0:
-            poll.sleep(poll.interval)
+        if delay > 0:
+            poll.sleep(delay)
         current = github.run(str(run_id))
     return current
 

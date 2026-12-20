@@ -7,38 +7,48 @@ use std::{
   time::Duration,
 };
 
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
+
 pub(crate) const DEFAULT_CANCEL_SECONDS: u64 = 30;
 pub(crate) const POST_KILL_SECONDS: u64 = 10;
 pub(crate) const POLL_MIN: Duration = Duration::from_millis(10);
 pub(crate) const POLL_MAX: Duration = Duration::from_millis(250);
 
+const fn duration_to_ms(duration: Duration) -> u64 {
+  let ms = duration.as_millis();
+  if ms > u64::MAX as u128 {
+    u64::MAX
+  } else {
+    ms as u64
+  }
+}
+
 /// Bounded exponential backoff timer that caps each delay to an optional remaining deadline.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct Backoff {
-  current: Duration,
-  min:     Duration,
-  max:     Duration,
+  schedule: BackoffSchedule,
+  max_ms: u64,
 }
 
 impl Backoff {
   pub(crate) const fn new(min: Duration, max: Duration) -> Self {
-    Self { current: min, min, max }
+    let min_ms = duration_to_ms(min);
+    let max_ms = duration_to_ms(max);
+    Self { schedule: BackoffSchedule::new(BackoffPolicy::unbounded(min_ms, max_ms, 2)), max_ms }
   }
 
   pub(crate) fn reset(&mut self) {
-    self.current = self.min;
+    self.schedule.reset();
   }
 
   /// Returns the next sleep duration (capped to `remaining` when given) and doubles the step up to
   /// `max`.
   pub(crate) fn next_delay(&mut self, remaining: Option<Duration>) -> Duration {
-    let raw = self.current.min(self.max);
-    let delay = match remaining {
+    let raw = Duration::from_millis(self.schedule.next_delay_ms(None).unwrap_or(self.max_ms));
+    match remaining {
       | Some(rem) => raw.min(rem),
       | None => raw,
-    };
-    self.current = raw.saturating_mul(2).min(self.max);
-    delay
+    }
   }
 }
 

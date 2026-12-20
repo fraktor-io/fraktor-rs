@@ -133,11 +133,36 @@ theorem read_timeout_raised :
     pr_readiness_domain.retry.timeout_ms .Read = ok 12000#u64 ∧
       pr_readiness_domain.retry.timeout_ms .Write = ok 3000#u64 := ⟨rfl, rfl⟩
 
+private theorem pr_retry_first_delay :
+    retry_backoff_domain.clamp_delay 1000#u64 2000#u64 = ok 1000#u64 := by
+  unfold retry_backoff_domain.clamp_delay
+  have hlt : 1000#u64 < 2000#u64 := by decide
+  simp [hlt]
+
+private theorem pr_retry_second_delay :
+    retry_backoff_domain.next_step_delay 1000#u64 2000#u64 2#u32 = ok 2000#u64 := by
+  unfold retry_backoff_domain.next_step_delay
+  rw [pr_retry_first_delay, bind_ok]
+  have hnot : ¬ (2#u32 ≤ 1#u32) := by decide
+  have hcast : UScalar.cast .U64 2#u32 = 2#u64 := by
+    apply UScalar.eq_of_val_eq
+    simp [UScalar.cast_val_eq]
+  have hdiv : (2000#u64 / 2#u64 : Result U64) = ok 1000#u64 := by
+    obtain ⟨q, hq, hval⟩ := UScalar.div_spec (x := 2000#u64) (y := 2#u64) (by decide)
+    have hq1000 : q = 1000#u64 := UScalar.eq_of_val_eq (by rw [hval]; decide)
+    rw [hq, hq1000]
+  have hnotgt : ¬ (1000#u64 > 1000#u64) := by decide
+  have hmul : (1000#u64 * 2#u64 : Result U64) = ok 2000#u64 := by
+    have hlt : 1000 * 2 < 18446744073709551616 := by decide
+    simp [HMul.hMul, UScalar.mul, UScalar.tryMk, UScalar.tryMkOpt, hlt]
+  simp [hnot, lift, hcast, hdiv, hnotgt, hmul, bind_ok]
+
 theorem write_retry_iff (failure : pr_readiness_domain.retry.Failure)
     (attempt : pr_readiness_domain.retry.Attempt) :
     pr_readiness_domain.retry.retry .Write failure attempt ≠ ok none ↔
       failure = .RetryableRefusal ∧ attempt ≠ .Third := by
-  cases failure <;> cases attempt <;> simp [pr_readiness_domain.retry.retry]
+  cases failure <;> cases attempt <;>
+    simp [pr_readiness_domain.retry.retry, pr_retry_first_delay, pr_retry_second_delay, bind_ok]
 
 theorem fatal_never_retried (call : pr_readiness_domain.retry.Call)
     (attempt : pr_readiness_domain.retry.Attempt) :
@@ -163,10 +188,7 @@ theorem retry_schedule (call : pr_readiness_domain.retry.Call)
       (attempt = .Second ∧
         pr_readiness_domain.retry.retry call failure attempt = ok (some (.Third, 2000#u64))) := by
   cases call <;> cases failure <;> cases attempt <;>
-    first
-    | exact Or.inl rfl
-    | exact Or.inr (Or.inl ⟨rfl, rfl⟩)
-    | exact Or.inr (Or.inr ⟨rfl, rfl⟩)
+    simp [pr_readiness_domain.retry.retry, pr_retry_first_delay, pr_retry_second_delay, bind_ok]
 
 theorem timed_out_write_needs_observation (attempt : pr_readiness_domain.retry.Attempt)
     (state : Delivery) (clean : state = .Idle ∨ state = .Settled) :

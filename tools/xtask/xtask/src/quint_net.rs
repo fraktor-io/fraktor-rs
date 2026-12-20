@@ -8,6 +8,7 @@ use std::{
 };
 
 use check_domain::merge_group_gate::{hourly_source, report_hourly_quint, wait_for_first};
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 
 use crate::merge_group_gate::{parse_event, parse_outcome};
@@ -60,9 +61,12 @@ fn api(path: &str) -> Result<Value, String> {
   serde_json::from_slice(&out.stdout).map_err(|err| err.to_string())
 }
 
+const WATCH_BACKOFF_POLICY: BackoffPolicy = BackoffPolicy::unbounded(15_000, 60_000, 2);
+
 fn watch(repo: &str, id: u64) -> Result<String, String> {
   let path = format!("repos/{repo}/actions/runs/{id}/attempts/1");
   let deadline = Instant::now() + Duration::from_secs(170 * 60);
+  let mut backoff = BackoffSchedule::new(WATCH_BACKOFF_POLICY);
   loop {
     let mut run = api(&path)?;
     if !wait_for_first(run["run_attempt"] == 1, run["status"] == "completed") {
@@ -76,10 +80,13 @@ fn watch(repo: &str, id: u64) -> Result<String, String> {
       }
       return report(repo, id, &run);
     }
-    if Instant::now() >= deadline {
+    let now = Instant::now();
+    if now >= deadline {
       return Err(format!("timed out waiting for {path}"));
     }
-    sleep(Duration::from_secs(60));
+    let remaining_ms = deadline.saturating_duration_since(now).as_millis().min(u64::MAX as u128) as u64;
+    let delay_ms = backoff.next_delay_ms(Some(remaining_ms)).unwrap_or(remaining_ms);
+    sleep(Duration::from_millis(delay_ms));
   }
 }
 

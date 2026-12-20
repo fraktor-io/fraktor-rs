@@ -1,0 +1,17 @@
+-- SPDX-License-Identifier: Apache-2.0
+import RetryBackoff
+
+#print axioms retry_backoff_domain.clamp_delay_spec
+#print axioms retry_backoff_domain.cap_to_remaining_spec
+#print axioms retry_backoff_domain.next_step_delay_spec
+#print axioms retry_backoff_domain.next_step_delay_bounded
+#print axioms retry_backoff_domain.next_step_delay_monotone
+#print axioms retry_backoff_domain.next_step_delay_strict_doubling
+#print axioms retry_backoff_domain.delay_for_attempt_spec
+#print axioms retry_backoff_domain.delay_for_attempt_bounded
+#print axioms retry_backoff_domain.delay_for_attempt_lower_bound
+#print axioms retry_backoff_domain.delay_for_attempt_monotone
+#print axioms retry_backoff_domain.plan_step_wait_bounded
+#print axioms retry_backoff_domain.plan_wait_bounded
+#print axioms retry_backoff_domain.plan_step_wait_stops_at_attempt_cap
+#print axioms retry_backoff_domain.plan_step_wait_stops_at_total_cap

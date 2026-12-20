@@ -94,3 +94,57 @@ fn only_known_fields_reach_denial_diagnostics() {
   assert_eq!(super::denied_field(&json!(["node", "statusCheckRollup", "checkSuite", "app", "slug"])), "slug");
   assert_eq!(super::denied_field(&json!(["node", "sensitive detail"])), "unknown field");
 }
+
+#[test]
+fn read_timeouts_and_transient_errors_retry_with_bounded_exponential_backoff() {
+  use super::{graphql_with_retry, Skip, Stop, TIMEOUT_EXIT_CODE};
+  use std::time::Duration;
+
+  let mut calls = 0usize;
+  let mut sleeps = Vec::new();
+  let ok = graphql_with_retry(
+    "read",
+    || {
+      calls += 1;
+      if calls < 3 {
+        Ok((false, Some(TIMEOUT_EXIT_CODE), Vec::new(), Vec::new()))
+      } else {
+        Ok((true, Some(0), br#"{"data":{"ok":true}}"#.to_vec(), Vec::new()))
+      }
+    },
+    |d| sleeps.push(d),
+  );
+  assert_eq!(ok, Ok(json!({"ok": true})));
+  assert_eq!(calls, 3);
+  assert_eq!(sleeps, vec![Duration::from_millis(1_000), Duration::from_millis(2_000)]);
+
+  // Exhausting all 3 attempts returns Skip after exactly two backoff waits (1s, 2s).
+  let mut exhausted_sleeps = Vec::new();
+  let err = graphql_with_retry(
+    "list",
+    || Ok((false, Some(1), Vec::new(), b"gh: HTTP 503 Service Unavailable".to_vec())),
+    |d| exhausted_sleeps.push(d),
+  );
+  assert_eq!(err, Err(Skip));
+  assert_eq!(exhausted_sleeps, vec![Duration::from_millis(1_000), Duration::from_millis(2_000)]);
+
+  // Promote mutations never retry on timeout, and Stop errors fail immediately.
+  let mut promote_calls = 0usize;
+  let promote_err = graphql_with_retry(
+    "promote",
+    || {
+      promote_calls += 1;
+      Ok((false, Some(TIMEOUT_EXIT_CODE), Vec::new(), Vec::new()))
+    },
+    |_| panic!("promote must not sleep or retry"),
+  );
+  assert_eq!(promote_err, Err(Skip));
+  assert_eq!(promote_calls, 1);
+
+  let stop_err = graphql_with_retry(
+    "read",
+    || Ok((false, Some(1), Vec::new(), b"gh: HTTP 429 rate limit exceeded".to_vec())),
+    |_| panic!("Stop error must not retry"),
+  );
+  assert_eq!(stop_err, Err(Stop("read", "HTTP 429")));
+}

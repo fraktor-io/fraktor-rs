@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "spec-kind-domain", "wasm32-check-domain"]
+members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "spec-kind-domain", "wasm32-check-domain"]
 resolver = "2"
 
 [package]
@@ -85,6 +85,10 @@ name = "tools_check_mbt"
 path = "xtask/tests/tools_check_mbt.rs"
 
 [[test]]
+name = "retry_backoff_mbt"
+path = "xtask/tests/retry_backoff_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -108,6 +112,7 @@ serde_json = "1"
 
 [dev-dependencies]
 quint-fixtures-domain = { path = "quint-fixtures-domain" }
+retry-backoff-domain = { path = "retry-backoff-domain" }
 trace-read-domain = { path = "trace-read-domain" }
 claude-review-domain = { path = "claude-review-domain" }
 crate-boundary-domain = { path = "crate-boundary-domain" }

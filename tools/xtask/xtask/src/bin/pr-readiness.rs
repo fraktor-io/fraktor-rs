@@ -16,6 +16,7 @@ use std::{
 };
 
 use pr_readiness_domain::*;
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -161,17 +162,17 @@ impl Mode {
   }
 }
 struct Session {
-  name:          String,
-  mode:          Mode,
-  started:       Instant,
-  calls:         Cell<usize>,
-  held:          Cell<usize>,
-  read_cost:     Cell<usize>,
-  limited:       Cell<bool>,
+  name: String,
+  mode: Mode,
+  started: Instant,
+  calls: Cell<usize>,
+  held: Cell<usize>,
+  read_cost: Cell<usize>,
+  limited: Cell<bool>,
   fatal_request: Cell<Option<Call>>,
   write_retries: Cell<usize>,
-  retries:       Cell<usize>,
-  waited:        Cell<u64>,
+  retries: Cell<usize>,
+  waited: Cell<u64>,
 }
 impl Session {
   fn new(name: String, mode: Mode) -> Self {
@@ -281,16 +282,21 @@ impl Session {
       stream.read_to_end(&mut bytes).map(|_| bytes)
     });
     let start = Instant::now();
+    let deadline_ms = timeout_ms(call);
+    let mut poll_backoff = BackoffSchedule::new(BackoffPolicy::unbounded(5, 50, 2));
     let status = loop {
       if let Some(status) = child.try_wait()? {
         break status;
       }
-      if start.elapsed() >= Duration::from_millis(timeout_ms(call)) {
+      let elapsed_ms = start.elapsed().as_millis().min(u64::MAX as u128) as u64;
+      if elapsed_ms >= deadline_ms {
         child.kill().ok();
         child.wait().ok();
         return Err(TimedOut.into());
       }
-      thread::sleep(Duration::from_millis(5));
+      let remaining_ms = deadline_ms.saturating_sub(elapsed_ms);
+      let sleep_ms = poll_backoff.next_delay_ms(Some(remaining_ms)).unwrap_or(remaining_ms);
+      thread::sleep(Duration::from_millis(sleep_ms));
     };
     let bytes = reader.join().map_err(|_| "GitHub output unavailable")??;
     let stderr = errors.join().map_err(|_| "GitHub diagnostic unavailable")??;
@@ -384,10 +390,10 @@ fn commit_status(commit: &Value, context: &str) -> Option<Option<(String, String
   Some(Some((c["state"].as_str()?.to_ascii_lowercase(), c["description"].as_str()?.into())))
 }
 struct QueuedEntry {
-  head:     String,
-  number:   u64,
+  head: String,
+  number: u64,
   previous: Option<(String, String)>,
-  commit:   Value,
+  commit: Value,
 }
 fn merge_queue_entries(data: &Value, context: &str) -> Result<Vec<QueuedEntry>> {
   let queue = &data["mergeQueue"];
@@ -461,13 +467,13 @@ fn read_row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<(Row, St
       let commit = &node["commit"];
       let evidence = Evidence {
         number: p["number"].as_u64()?,
-        state:  p["state"].as_str()?,
+        state: p["state"].as_str()?,
         target: p["baseRefName"].as_str()?,
-        head:   p["headRefOid"].as_str()?,
+        head: p["headRefOid"].as_str()?,
         commit: commit["oid"].as_str()?,
-        merge:  p["mergeable"].as_str()?,
-        base:   p["baseRef"]["target"]["oid"].as_str()?,
-        main:   page["main"]["target"]["oid"].as_str()?,
+        merge: p["mergeable"].as_str()?,
+        base: p["baseRef"]["target"]["oid"].as_str()?,
+        main: page["main"]["target"]["oid"].as_str()?,
       };
       if !evidence.matches(n, head, merge, base) {
         interrupted = Some(Input::Transient);
@@ -570,11 +576,11 @@ fn collect(repo: &Session) -> Result<Groups> {
         | Ok(body) => read_row(repo, body, n, head).map(|(r, g)| (r, Some(g))),
         | Err(err) => Some((
           Row {
-            number:   n,
-            base:     String::new(),
-            status:   unavailable(failure(err.as_ref()), false),
+            number: n,
+            base: String::new(),
+            status: unavailable(failure(err.as_ref()), false),
             previous: None,
-            cleared:  false,
+            cleared: false,
           },
           None,
         )),
@@ -582,11 +588,11 @@ fn collect(repo: &Session) -> Result<Groups> {
       .unwrap_or_else(|| {
         (
           Row {
-            number:   n,
-            base:     String::new(),
-            status:   unavailable(Input::Fatal, false),
+            number: n,
+            base: String::new(),
+            status: unavailable(Input::Fatal, false),
             previous: None,
-            cleared:  false,
+            cleared: false,
           },
           None,
         )
@@ -756,7 +762,7 @@ fn merge_group_target(event: &Value) -> Result<(String, u64)> {
   Ok((head.to_owned(), number))
 }
 
-const MERGE_GROUP_READ_INTERVAL: Duration = Duration::from_secs(5);
+const MERGE_GROUP_READ_POLICY: BackoffPolicy = BackoffPolicy::new(2_000, 8_000, 2, MERGE_GROUP_READS, Some(14_000));
 
 fn verdict_of(state: &str) -> Verdict {
   match state {
@@ -771,11 +777,14 @@ fn verdict_of(state: &str) -> Verdict {
 // mergeability and stops at the step `merge_group_after_read` settles on.
 fn merge_group_status(repo: &Session, number: u64) -> Result<(Status, MergeGroupRead)> {
   let mut read = 1;
+  let mut backoff = BackoffSchedule::new(MERGE_GROUP_READ_POLICY);
   loop {
     let status = merge_group_read(repo, number)?;
     match merge_group_after_read(verdict_of(status.0), read) {
       | MergeGroupRead::ReadAgain => {
-        thread::sleep(MERGE_GROUP_READ_INTERVAL);
+        if let Some(delay_ms) = backoff.next_delay_ms(None) {
+          thread::sleep(Duration::from_millis(delay_ms));
+        }
         read += 1;
       },
       | next => return Ok((status, next)),
@@ -883,10 +892,14 @@ fn merge_group(repo: &Session) -> Result<()> {
 
 fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
-  writeln!(output, "{}", match repo.mode {
-    | Mode::Readiness => "## PR readiness (required review and mergeability status)",
-    | Mode::CiSuccess => "## CI Success (the required check)",
-  })?;
+  writeln!(
+    output,
+    "{}",
+    match repo.mode {
+      | Mode::Readiness => "## PR readiness (required review and mergeability status)",
+      | Mode::CiSuccess => "## CI Success (the required check)",
+    }
+  )?;
   let mut j = Journal::default();
   let (groups, result) = match collect(repo) {
     | Ok(mut groups) => {

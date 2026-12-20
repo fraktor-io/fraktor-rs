@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "tools/xtask/pr-readiness-domain/src/*",
+    "tools/xtask/retry-backoff-domain/src/*",
     "tools/xtask/xtask/src/bin/pr-readiness.rs",
     "tools/xtask/xtask/src/bin/pr-readiness/ci_success.rs"
   ],
@@ -9,6 +10,9 @@
     "tools/lean/PrReadiness/*"
   ],
   "axioms_file": "PrReadiness/Axioms.lean",
+  "depends_on": [
+    "RetryBackoff"
+  ],
   "extract": {
     "crate_dir": "tools/xtask/pr-readiness-domain",
     "start_from": "crate::ci::counts,crate::ci::merge_group_counts,crate::ci::merge_job,crate::ci::gate_job,crate::ci::merge_run,crate::ci::merge_core,crate::ci::require,crate::ci::required,crate::ci::core,crate::ci::merge_group_core,crate::ci::gate,crate::ci::verdict,crate::decision::retains,crate::decision::decide,crate::decision::classify,crate::decision::mergeability_input,crate::decision::review_verdict,crate::delivery::posted,crate::delivery::observed,crate::delivery::may_send,crate::delivery::must_repair,crate::retry::retry,crate::retry::timeout_ms,crate::decision::refused_status,crate::decision::retryable_status,crate::reconcile::reconcile_outcome,crate::reconcile::check_refusal,crate::reconcile::refusal_fatal,crate::merge_group::decide,crate::merge_group::after_read",
@@ -18,7 +22,8 @@
     "aeneas_flags": ["-split-files"],
     "generated_files": [
       {"generated": "Types.lean", "committed": "tools/lean/PrReadiness/Types.lean"},
-      {"generated": "Funs.lean", "committed": "tools/lean/PrReadiness/Funs.lean"}
+      {"generated": "Funs.lean", "committed": "tools/lean/PrReadiness/Funs.lean"},
+      {"generated": "FunsExternal_Template.lean", "committed": "tools/lean/PrReadiness/FunsExternal_Template.lean"}
     ]
   }
 }

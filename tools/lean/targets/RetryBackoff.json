@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/retry-backoff-domain/src/*",
+    "tools/xtask/xtask/src/retry_backoff.rs",
+    "tools/xtask/specs/retry_backoff.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/RetryBackoff.lean",
+    "tools/lean/RetryBackoff/*"
+  ],
+  "axioms_file": "RetryBackoff/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/retry-backoff-domain",
+    "start_from": "crate::clamp_delay,crate::cap_to_remaining,crate::next_step_delay,crate::delay_for_attempt,crate::plan_step_wait,crate::plan_wait,crate::BackoffPolicy::new,crate::BackoffPolicy::unbounded,crate::BackoffSchedule::new,crate::BackoffSchedule::reset,crate::BackoffSchedule::next_delay_ms",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "RetryBackoff.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/RetryBackoff/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/RetryBackoff/Funs.lean"}
+    ]
+  }
+}

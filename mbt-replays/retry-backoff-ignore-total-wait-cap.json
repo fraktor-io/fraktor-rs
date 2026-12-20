@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/retry_backoff.qnt",
+  "source": "tools/xtask/xtask/tests/retry_backoff_mbt.rs",
+  "layer": "domain",
+  "target_crate": "retry-backoff-domain",
+  "target_files": [
+    "tools/xtask/retry-backoff-domain/src/lib.rs",
+    "tools/xtask/xtask/src/retry_backoff.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "retry_backoff_mbt",
+  "test": "ignore_total_wait_cap_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/retry_backoff_ignore_total_wait_cap_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

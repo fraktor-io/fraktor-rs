@@ -2,12 +2,18 @@
 use draft_ready::Failure::{Skip, Stop};
 use draft_ready::{reconcile, Failure, Nodes, Snapshot};
 use draft_ready_domain::admission::isolate_forbidden;
+use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use std::{
   collections::HashSet,
   env,
   process::{Command, ExitCode},
+  thread,
+  time::Duration,
 };
+
+const READ_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 4_000, 2, 3, Some(3_000));
+const TIMEOUT_EXIT_CODE: i32 = 124;
 
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
@@ -71,20 +77,70 @@ impl Credentials {
   }
 }
 
-fn graphql(auth: &Credentials, query: &str, vars: &[(&str, Option<&str>)]) -> Result<Value, Failure> {
-  let mut cmd = auth.command(query)?;
-  for (key, value) in vars {
-    if let Some(v) = value {
-      cmd.args(["-f", &format!("{key}={v}")]);
+fn is_retryable_read_failure(operation: &str, exit_code: Option<i32>, stderr: &[u8]) -> bool {
+  if operation != "list" && operation != "read" {
+    return false;
+  }
+  if exit_code == Some(TIMEOUT_EXIT_CODE) {
+    return true;
+  }
+  let text = String::from_utf8_lossy(stderr).to_ascii_lowercase();
+  [
+    "http 502",
+    "http 503",
+    "http 504",
+    "error connecting",
+    "tls handshake",
+    "timed out",
+    "timeout",
+    "connection reset",
+    "eof",
+  ]
+  .iter()
+  .any(|needle| text.contains(needle))
+}
+
+fn graphql_with_retry<F, S>(operation: &'static str, mut exec: F, mut sleep_fn: S) -> Result<Value, Failure>
+where
+  F: FnMut() -> Result<(bool, Option<i32>, Vec<u8>, Vec<u8>), Failure>,
+  S: FnMut(Duration),
+{
+  let mut backoff = BackoffSchedule::new(READ_RETRY_POLICY);
+  loop {
+    let (success, code, stdout, stderr) = exec()?;
+    match decode(operation, success, &stdout, &stderr) {
+      | Ok(data) => return Ok(data),
+      | Err(Skip) if is_retryable_read_failure(operation, code, &stderr) => {
+        let Some(delay_ms) = backoff.next_delay_ms(None) else {
+          return Err(Skip);
+        };
+        sleep_fn(Duration::from_millis(delay_ms));
+      },
+      | Err(err) => return Err(err),
     }
   }
+}
+
+fn graphql(auth: &Credentials, query: &str, vars: &[(&str, Option<&str>)]) -> Result<Value, Failure> {
   let operation = match query {
     | LIST => "list",
     | READ => "read",
     | _ => "promote",
   };
-  let out = cmd.output().map_err(|_| Stop(operation, "cannot start gh via timeout"))?;
-  decode(operation, out.status.success(), &out.stdout, &out.stderr)
+  graphql_with_retry(
+    operation,
+    || {
+      let mut cmd = auth.command(query)?;
+      for (key, value) in vars {
+        if let Some(v) = value {
+          cmd.args(["-f", &format!("{key}={v}")]);
+        }
+      }
+      let out = cmd.output().map_err(|_| Stop(operation, "cannot start gh via timeout"))?;
+      Ok((out.status.success(), out.status.code(), out.stdout, out.stderr))
+    },
+    thread::sleep,
+  )
 }
 
 fn denied_field(path: &Value) -> &'static str {
