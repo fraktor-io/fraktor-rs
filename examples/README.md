@@ -30,6 +30,14 @@ Custom `fraktor-actor-port` implementation:
 cargo run -p fraktor-examples --example custom_port_minimal
 ```
 
+Artery TCP remoting examples (ephemeral `127.0.0.1:0` loopback sockets):
+
+```sh
+cargo run -p fraktor-examples --example remote_ping_pong
+cargo run -p fraktor-examples --example remote_actor_selection
+cargo run -p fraktor-examples --example remote_association_lifecycle
+```
+
 ## `no_std` and Embedded Build Verification
 
 `examples/src/no_std_minimal.rs` drives `fraktor-actor-kernel` using `alloc` alone, without `std` or `fraktor-actor-adaptor-std`.
@@ -186,6 +194,9 @@ Some patterns belong to only one actor model or map to a different mechanism in 
 | 77 | `remote_testkit_multi_node` | Deterministic multi-node remoting with `fraktor-remote-testkit` (`FakeClock`, `FakeTimer`, `FakeTransport`), simulated partitions, message drops, and timer-driven handshake recovery | Intermediate | remote | None (fraktor extension) |
 | 78 | `remote_serializer_and_envelope` | Custom `RemoteSerializerPort` registry (JSON and compact binary), `InboundEnvelope` header inspection, outbound serialization-error drop counting, and loopback TCP (`127.0.0.1:0`) Artery round-trip via `StdRemoteBundle` | Intermediate | remote | None (fraktor extension) |
 | 79 | `remote_diagnostics_and_quarantine` | Deterministic `PhiAccrualFailureDetector` and `RemoteDeathWatch` node-loss detection, hard vs. harmless `QuarantineAssociation` gating, `RecordingFlightRecorder`, and `RollingEventLog` diagnostics | Intermediate | remote | None (fraktor extension) |
+| 80 | `remote_ping_pong` | Two-node Artery TCP ping-pong between two classic `ActorSystem`s bound to ephemeral `127.0.0.1:0` ports (`StdRemoteBundle`, `ArteryAssociation`, `ControlConnection`, `InboundConnection`) | Intermediate | remote | None (fraktor extension) |
+| 81 | `remote_actor_selection` | Remote `ActorSelection` lane routing (`SelectionEnvelope`, `ActorSelectionQueueDistributor`) and `Identify` / `ActorIdentity` resolution over Artery TCP | Intermediate | remote | None (fraktor extension) |
+| 82 | `remote_association_lifecycle` | Artery TCP association establishment, `RemoteDeathWatch` with `PhiAccrualFailureDetector`, peer quarantine and reincarnation, and `ArteryTransportShutdown` | Intermediate | remote | None (fraktor extension) |
 
 ### Test Examples (`examples/tests/`)
 
@@ -222,6 +233,9 @@ Some patterns belong to only one actor model or map to a different mechanism in 
 - `typed_supervision_bubbling_test`: Runs `boss` under `ActorTestKit` and verifies that a worker failure reaches the boss as `DeathPactException` through two watches, that the boss restarts, and that the rebuilt chain answers again (`cargo test -p fraktor-examples --test integration typed_supervision_bubbling_test`).
 - `typed_supervision_backoff_test`: Runs `backoff_health_responder` under `ActorTestKit` and verifies that the first restart waits at least the minimum backoff, the second at least twice that, and that the service answers `ready` afterwards (`cargo test -p fraktor-examples --test integration typed_supervision_backoff_test`).
 - `remote_testkit_examples`: Verifies deterministic partition/retry/recovery with `fraktor-remote-testkit`, custom `RemoteSerializerPort` error drops and mismatched-manifest rejection, and `PhiAccrualFailureDetector` / `RemoteDeathWatch` / `QuarantineAssociation` / `RecordingFlightRecorder` / `RollingEventLog` diagnostics (`cargo test -p fraktor-examples --test integration remote_testkit_examples`).
+- `remote_ping_pong_test`: Binds two Artery TCP listeners on ephemeral `127.0.0.1:0` ports, completes bidirectional handshakes, and verifies ping-pong message exchange and clean socket shutdown (`cargo test -p fraktor-examples --test integration remote_ping_pong_test`).
+- `remote_actor_selection_test`: Verifies `SelectionEnvelope` protobuf round-trip, deterministic `ActorSelectionQueueDistributor` lane routing, and `Identify` / `ActorIdentity` resolution for existing and missing paths (`cargo test -p fraktor-examples --test integration remote_actor_selection_test`).
+- `remote_association_lifecycle_test`: Verifies `RemoteDeathWatch` with `PhiAccrualFailureDetector`, `QuarantineAssociation` quarantine transitions, and idempotent `ArteryTransportShutdown` convergence (`cargo test -p fraktor-examples --test integration remote_association_lifecycle_test`).
 
 Integration-test-style examples can be run individually (for example `cargo test -p fraktor-examples --test integration classic_testkit_guide`).
 Append new examples in sequential order at the end of the index.

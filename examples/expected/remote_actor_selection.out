@@ -1,0 +1,7 @@
+[handshake] client-node -> server-node: Completed (peer_uid=202)
+[selection] path=/user/greeter outbound_lane_valid=true hash_roundtrip=true
+[identify] correlation_id=1 path=/user/greeter found=true
+[identify] correlation_id=2 path=/user/missing found=false
+[deliver] target=/user/greeter message="remote caller"
+[reply] from=/user/greeter response="welcome, remote caller!"
+[shutdown] client-node=terminated server-node=terminated
