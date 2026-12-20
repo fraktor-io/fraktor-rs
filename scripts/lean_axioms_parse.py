@@ -83,32 +83,35 @@ def target_own_files(target: dict, all_lean_files: list[tuple[str, Path]]) -> li
     return [(rel, path) for rel, path in all_lean_files if any(fnmatchcase(rel, pat) for pat in own_patterns)]
 
 
-def build_module_map(root: Path, targets: list[dict]) -> dict[str, str]:
-    """Map Lean module name -> repo-relative path for all local modules under tools/lean."""
+def build_module_map(root: Path, targets: list[dict]) -> dict[str, tuple[str, ...]]:
+    """Map Lean module name -> repo-relative path(s) for all local modules under tools/lean."""
     lean_root = root / LEAN_DIR_REL
-    mod_to_rel: dict[str, str] = {}
+    if not lean_root.is_dir():
+        return {}
+    src_bases: list[Path] = []
+    seen_bases: set[Path] = set()
     for target in targets:
         src_dir = posixpath.normpath(target.get("src_dir", "."))
         base = lean_root if src_dir == "." else lean_root / src_dir
-        for root_mod in target.get("roots", [target["name"]]):
-            root_file = base / f"{root_mod.replace('.', '/')}.lean"
-            if root_file.is_file():
-                mod_to_rel[root_mod] = root_file.relative_to(root).as_posix()
-            sub_dir = base / root_mod.replace(".", "/")
-            if sub_dir.is_dir():
-                for path in sorted(sub_dir.rglob("*.lean")):
-                    if (
-                        path.is_file()
-                        and not (SKIP_DIR_NAMES & set(path.parts))
-                        and not path.name.endswith("_Template.lean")
-                    ):
-                        mod = ".".join(path.relative_to(base).with_suffix("").parts)
-                        mod_to_rel[mod] = path.relative_to(root).as_posix()
-    for shared in ("CoreTime", "HeavyQueueGuard"):
-        shared_path = lean_root / f"{shared}.lean"
-        if shared_path.is_file():
-            mod_to_rel[shared] = shared_path.relative_to(root).as_posix()
-    return mod_to_rel
+        if base not in seen_bases and base.is_dir():
+            seen_bases.add(base)
+            src_bases.append(base)
+    if lean_root not in seen_bases:
+        src_bases.append(lean_root)
+    # Prefer the most specific src_dir when computing a file's Lean module name.
+    src_bases.sort(key=lambda p: len(p.parts), reverse=True)
+
+    grouped: dict[str, list[str]] = {}
+    for rel, path in discover_lean_files(root):
+        for base in src_bases:
+            try:
+                rel_from_base = path.relative_to(base)
+            except ValueError:
+                continue
+            mod = ".".join(rel_from_base.with_suffix("").parts)
+            grouped.setdefault(mod, []).append(rel)
+            break
+    return {mod: tuple(rels) for mod, rels in grouped.items()}
 
 
 def parse_imports(code: str) -> list[tuple[int, str]]:

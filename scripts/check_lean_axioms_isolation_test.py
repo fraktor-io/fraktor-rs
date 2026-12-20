@@ -93,6 +93,59 @@ class LeanAxiomsIsolationTests(unittest.TestCase):
             self.assertEqual(iso[0].path, "tools/lean/Demo/Spec.lean")
             self.assertIn("Demo.Bridge -> Demo.Proofs", iso[0].message)
 
+    def test_negative_control_spec_transitively_importing_proofs_via_unmapped_helper_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            make_clean_target(root)
+            write(root, "tools/lean/UnmappedHelper.lean", "import Demo.Proofs\n")
+            write(
+                root,
+                "tools/lean/Demo/Spec.lean",
+                "import UnmappedHelper\nnamespace Demo.Spec\ndef ok : Bool := true\nend Demo.Spec\n",
+            )
+            violations = checker.check_all(root)
+            iso = [v for v in violations if v.rule == "spec-proof-isolation"]
+            self.assertEqual(len(iso), 1)
+            self.assertEqual(iso[0].path, "tools/lean/Demo/Spec.lean")
+            self.assertIn("UnmappedHelper -> Demo.Proofs", iso[0].message)
+
+    def test_negative_control_spec_transitively_importing_proofs_via_src_dir_helper_is_rejected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(
+                root,
+                "tools/lean/targets/Custom.json",
+                json.dumps(
+                    {
+                        "rust_paths": [],
+                        "lean_paths": ["tools/lean/custom/*"],
+                        "axioms_file": "custom/Custom/Axioms.lean",
+                        "extract": None,
+                        "src_dir": "custom",
+                    }
+                ),
+            )
+            write(root, "tools/lean/custom/Custom.lean", "import Custom.Spec\nimport Custom.Proofs\n")
+            write(root, "tools/lean/custom/LocalHelper.lean", "import Custom.Proofs\n")
+            write(
+                root,
+                "tools/lean/custom/Custom/Spec.lean",
+                "import LocalHelper\nnamespace Custom.Spec\ndef ok : Bool := true\nend Custom.Spec\n",
+            )
+            write(
+                root,
+                "tools/lean/custom/Custom/Proofs.lean",
+                "import Custom.Spec\nnamespace Custom.Proofs\n"
+                "theorem main_ok : Custom.Spec.ok = true := rfl\n"
+                "end Custom.Proofs\n",
+            )
+            write(root, "tools/lean/custom/Custom/Axioms.lean", "import Custom\n#print axioms Custom.Proofs.main_ok\n")
+            violations = checker.check_all(root)
+            iso = [v for v in violations if v.rule == "spec-proof-isolation"]
+            self.assertEqual(len(iso), 1)
+            self.assertEqual(iso[0].path, "tools/lean/custom/Custom/Spec.lean")
+            self.assertIn("LocalHelper -> Custom.Proofs", iso[0].message)
+
     def test_negative_control_spec_importing_axioms_is_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

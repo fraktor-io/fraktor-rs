@@ -42,7 +42,7 @@ class LeanRepoIndex:
     all_targets: list[dict]
     all_roots: set[str]
     own_by_target: dict[str, list[tuple[str, Path]]]
-    mod_to_rel: dict[str, str]
+    mod_to_rels: dict[str, tuple[str, ...]]
     imports_by_rel: dict[str, list[tuple[int, str]]]
     decls_by_rel: dict[str, list[parse.TheoremDecl]]
     proof_rels: set[str]
@@ -76,36 +76,37 @@ def _transitive_imported_rels(index: LeanRepoIndex, start_rel: str) -> set[str]:
     while stack:
         cur = stack.pop()
         for _, mod in index.imports_by_rel.get(cur, ()):
-            dep_rel = index.mod_to_rel.get(mod)
-            if dep_rel is not None and dep_rel not in visited:
-                visited.add(dep_rel)
-                stack.append(dep_rel)
+            for dep_rel in index.mod_to_rels.get(mod, ()):
+                if dep_rel not in visited:
+                    visited.add(dep_rel)
+                    stack.append(dep_rel)
     return visited
 
 
 def _find_proof_import_chains(index: LeanRepoIndex, spec_rel: str) -> list[tuple[int, list[str]]]:
     hits: list[tuple[int, list[str]]] = []
     for line, direct_mod in index.imports_by_rel.get(spec_rel, ()):
-        direct_rel = index.mod_to_rel.get(direct_mod)
-        if is_proof_module_name(direct_mod) or (direct_rel is not None and direct_rel in index.proof_rels):
+        direct_rels = index.mod_to_rels.get(direct_mod, ())
+        if is_proof_module_name(direct_mod) or any(rel in index.proof_rels for rel in direct_rels):
             hits.append((line, [direct_mod]))
             continue
-        if direct_rel is None:
+        if not direct_rels:
             continue
-        queue: list[tuple[str, list[str]]] = [(direct_rel, [direct_mod])]
-        seen = {spec_rel, direct_rel}
+        queue: list[tuple[str, list[str]]] = [(rel, [direct_mod]) for rel in direct_rels]
+        seen = {spec_rel, *direct_rels}
         while queue:
             cur_rel, chain = queue.pop(0)
             for _, next_mod in index.imports_by_rel.get(cur_rel, ()):
-                next_rel = index.mod_to_rel.get(next_mod)
+                next_rels = index.mod_to_rels.get(next_mod, ())
                 next_chain = [*chain, next_mod]
-                if is_proof_module_name(next_mod) or (next_rel is not None and next_rel in index.proof_rels):
+                if is_proof_module_name(next_mod) or any(rel in index.proof_rels for rel in next_rels):
                     hits.append((line, next_chain))
                     queue.clear()
                     break
-                if next_rel is not None and next_rel not in seen:
-                    seen.add(next_rel)
-                    queue.append((next_rel, next_chain))
+                for next_rel in next_rels:
+                    if next_rel not in seen:
+                        seen.add(next_rel)
+                        queue.append((next_rel, next_chain))
     return hits
 
 
@@ -113,7 +114,7 @@ def _build_index(root: Path) -> LeanRepoIndex:
     all_targets = lean_verify_ci.load_targets(root)
     all_lean_files = parse.discover_lean_files(root)
     all_roots = {rel for target in all_targets for rel in parse.target_root_paths(target)}
-    mod_to_rel = parse.build_module_map(root, all_targets)
+    mod_to_rels = parse.build_module_map(root, all_targets)
     imports_by_rel: dict[str, list[tuple[int, str]]] = {}
     decls_by_rel: dict[str, list[parse.TheoremDecl]] = {}
     for rel, path in all_lean_files:
@@ -123,7 +124,7 @@ def _build_index(root: Path) -> LeanRepoIndex:
     proof_rels = {rel for rel, decls in decls_by_rel.items() if is_proof_file(rel, decls, all_roots)}
     own_by_target = {target["name"]: parse.target_own_files(target, all_lean_files) for target in all_targets}
     return LeanRepoIndex(
-        root, all_targets, all_roots, own_by_target, mod_to_rel, imports_by_rel, decls_by_rel, proof_rels
+        root, all_targets, all_roots, own_by_target, mod_to_rels, imports_by_rel, decls_by_rel, proof_rels
     )
 
 
