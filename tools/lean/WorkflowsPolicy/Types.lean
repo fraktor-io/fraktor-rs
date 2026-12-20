@@ -20,6 +20,97 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_mutants::JobResult]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 7:0-12:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.JobResult where
+| Success : cargo_mutants.JobResult
+| Failure : cargo_mutants.JobResult
+| Cancelled : cargo_mutants.JobResult
+| Skipped : cargo_mutants.JobResult
+
+/-- [workflows_domain::cargo_mutants::Filter]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 16:0-21:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.Filter where
+| Absent : cargo_mutants.Filter
+| Option : cargo_mutants.Filter
+| Name : cargo_mutants.Filter
+
+/-- [workflows_domain::cargo_mutants::BaselineFault]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 25:0-31:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.BaselineFault where
+| FilterIsOption : cargo_mutants.BaselineFault
+| UnfilteredMbt : cargo_mutants.BaselineFault
+| NoTests : cargo_mutants.BaselineFault
+| NoMutants : cargo_mutants.BaselineFault
+| OverBudget : cargo_mutants.BaselineFault
+
+/-- [workflows_domain::cargo_mutants::Tally]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 158:0-166:1
+    Visibility: public -/
+structure cargo_mutants.Tally where
+  entries : Std.U64
+  total : Std.U64
+  caught : Std.U64
+  missed : Std.U64
+  timeout : Std.U64
+  unviable : Std.U64
+
+/-- [workflows_domain::cargo_mutants::ShardRecord]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 170:0-177:1
+    Visibility: public -/
+structure cargo_mutants.ShardRecord where
+  exit : Std.U32
+  listed : Std.U64
+  tally : Option cargo_mutants.Tally
+
+/-- [workflows_domain::cargo_mutants::ShardVerdict]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 181:0-188:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.ShardVerdict where
+| Failed : cargo_mutants.ShardVerdict
+| Unaccounted : cargo_mutants.ShardVerdict
+| ExitMismatch : cargo_mutants.ShardVerdict
+| Empty : cargo_mutants.ShardVerdict
+| Tested : Bool → Bool → cargo_mutants.ShardVerdict
+
+/-- [workflows_domain::cargo_mutants::Findings]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 260:0-271:1
+    Visibility: public -/
+structure cargo_mutants.Findings where
+  baseline_ok : Bool
+  shards_ok : Bool
+  shard_failed : Bool
+  shard_missing : Bool
+  shard_unexpected : Bool
+  unaccounted : Bool
+  exit_mismatch : Bool
+  no_mutants : Bool
+  timeout : Bool
+  missed : Bool
+
+/-- [workflows_domain::cargo_mutants::Fault]
+    Source: 'workflows-domain/src/cargo_mutants.rs', lines 313:0-324:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_mutants.Fault where
+| BaselineFailed : cargo_mutants.Fault
+| ShardJobFailed : cargo_mutants.Fault
+| ShardFailed : cargo_mutants.Fault
+| MissingShard : cargo_mutants.Fault
+| UnexpectedShard : cargo_mutants.Fault
+| Unaccounted : cargo_mutants.Fault
+| ExitMismatch : cargo_mutants.Fault
+| NoMutants : cargo_mutants.Fault
+| Timeout : cargo_mutants.Fault
+| Missed : cargo_mutants.Fault
+
 /-- [workflows_domain::heavy::LastOutcome]
     Source: 'workflows-domain/src/heavy.rs', lines 10:0-16:1
     Visibility: public -/
@@ -38,7 +129,7 @@ structure heavy.LastHeavyRun where
   interval_elapsed : Bool
 
 /-- [workflows_domain::Policy]
-    Source: 'workflows-domain/src/lib.rs', lines 23:0-36:1
+    Source: 'workflows-domain/src/lib.rs', lines 26:0-39:1
     Visibility: public -/
 structure Policy where
   layout : Bool
@@ -55,7 +146,7 @@ structure Policy where
   lints : Bool
 
 /-- [workflows_domain::MainPushConcurrency]
-    Source: 'workflows-domain/src/lib.rs', lines 88:0-93:1
+    Source: 'workflows-domain/src/lib.rs', lines 91:0-96:1
     Visibility: public -/
 structure MainPushConcurrency where
   block : Bool
@@ -64,7 +155,7 @@ structure MainPushConcurrency where
   group_reviewed : Bool
 
 /-- [workflows_domain::MainPushFault]
-    Source: 'workflows-domain/src/lib.rs', lines 97:0-106:1
+    Source: 'workflows-domain/src/lib.rs', lines 100:0-109:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainPushFault where
@@ -74,7 +165,7 @@ inductive MainPushFault where
 | GroupChanged : MainPushFault
 
 /-- [workflows_domain::MainCadence]
-    Source: 'workflows-domain/src/lib.rs', lines 125:0-129:1
+    Source: 'workflows-domain/src/lib.rs', lines 128:0-132:1
     Visibility: public -/
 structure MainCadence where
   heavy_on_push : Bool
@@ -82,7 +173,7 @@ structure MainCadence where
   smoke_shape : Bool
 
 /-- [workflows_domain::MainCadenceFault]
-    Source: 'workflows-domain/src/lib.rs', lines 133:0-140:1
+    Source: 'workflows-domain/src/lib.rs', lines 136:0-143:1
     Visibility: public -/
 @[discriminant isize]
 inductive MainCadenceFault where
@@ -91,7 +182,7 @@ inductive MainCadenceFault where
 | SmokeGrown : MainCadenceFault
 
 /-- [workflows_domain::LeanQueueFault]
-    Source: 'workflows-domain/src/lib.rs', lines 157:0-164:1
+    Source: 'workflows-domain/src/lib.rs', lines 160:0-167:1
     Visibility: public -/
 @[discriminant isize]
 inductive LeanQueueFault where
@@ -100,7 +191,7 @@ inductive LeanQueueFault where
 | Pending : LeanQueueFault
 
 /-- [workflows_domain::BaseSynFault]
-    Source: 'workflows-domain/src/lib.rs', lines 180:0-185:1
+    Source: 'workflows-domain/src/lib.rs', lines 183:0-188:1
     Visibility: public -/
 @[discriminant isize]
 inductive BaseSynFault where

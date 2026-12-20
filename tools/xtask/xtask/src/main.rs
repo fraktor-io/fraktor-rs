@@ -5,6 +5,7 @@ use std::{
   process::{self, Command, ExitCode},
   str::from_utf8,
 };
+mod cargo_mutants;
 mod check;
 mod check_workflows;
 mod claude_review;
@@ -126,6 +127,13 @@ fn run() -> Option<()> {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   // One error line on failure, without the generic message below (#1269).
+  if args.first().is_some_and(|s| s == "cargo-mutants") {
+    if let Err(e) = cargo_mutants::execute(&args[1..]) {
+      eprintln!("{e}");
+      process::exit(1);
+    }
+    return Some(());
+  }
   if matches!(args.first().map(String::as_str), Some("protection-pin")) {
     if let Err(e) = protection_pin::execute(&args[1..]) {
       eprintln!("{e}");

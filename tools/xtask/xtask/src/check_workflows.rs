@@ -17,9 +17,9 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
-    pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET,
-    QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS,
-    SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
@@ -370,6 +370,12 @@ fn validate(needs: Option<Value>) -> Check {
     main_push_concurrency(name, &doc)?;
     if name == "quint-net.yml" && digest(&doc) != QUINT_NET {
       return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
+    }
+    if name == CARGO_MUTANTS_FILE && digest(&doc) != CARGO_MUTANTS_WORKFLOW {
+      return Err(format!(
+        "{name}: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed"
+      )
+      .into());
     }
     if name == "pr-readiness.yml" {
       pr_readiness_contract(&doc)?;
