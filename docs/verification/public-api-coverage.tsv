@@ -3568,7 +3568,7 @@ pub fn fraktor_actor_port::dns::parse_nameserver_address(text: &str) -> Result<S
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::ndots(&self) -> i32	stored-value
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::new(search: Vec<String>, ndots: i32) -> Self	data-value
 pub fn fraktor_actor_port::dns::resolv_conf::ResolvConf::search(&self) -> &[String]	stored-value
-pub fn fraktor_actor_port::dns::resolv_conf::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	resolv-conf-parse-lines-pending
+pub fn fraktor_actor_port::dns::resolv_conf::ResolvConfParser::parse_lines<'a, I: IntoIterator<Item = &'a str>>(lines: I) -> Result<ResolvConf, ResolvConfParseError>	resolv-conf-parse-lines
 pub fn fraktor_actor_port::execution_context_id() -> Option<usize>	gap-ports
 pub fn fraktor_actor_port::execution_host() -> &'static dyn ExecutionHost	gap-ports
 pub fn fraktor_actor_port::executor::ExecutorSettings::resolve_threads(&self, scaled: impl FnOnce(usize, f64, usize) -> usize) -> Option<NonZeroUsize>	data-value
