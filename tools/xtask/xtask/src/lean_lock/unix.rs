@@ -229,6 +229,23 @@ fn record_cancellation(cancelled_at: &mut Option<Instant>, backoff: &mut Backoff
   }
 }
 
+fn has_pending_forwarded_signal() -> io::Result<bool> {
+  let mut pending: libc::sigset_t = unsafe { mem::zeroed() };
+  if unsafe { libc::sigpending(&mut pending) } != 0 {
+    return Err(io::Error::last_os_error());
+  }
+  for &sig in &FORWARDED_SIGNALS {
+    let present = unsafe { libc::sigismember(&pending, sig) };
+    if present < 0 {
+      return Err(io::Error::last_os_error());
+    }
+    if present != 0 {
+      return Ok(true);
+    }
+  }
+  Ok(false)
+}
+
 fn wait_for_child_and_group(
   mut child: Child,
   lock_path: &Path,
@@ -239,7 +256,7 @@ fn wait_for_child_and_group(
   let mut backoff = Backoff::new(POLL_MIN, POLL_MAX);
   let mut exit_code: Option<u8> = None;
   let mut cancelled_at: Option<Instant> = None;
-  let mut sigkill_sent = false;
+  let mut sigkill_sent_at: Option<Instant> = None;
 
   loop {
     record_cancellation(&mut cancelled_at, &mut backoff);
@@ -257,11 +274,12 @@ fn wait_for_child_and_group(
     if let Some(code) = exit_code {
       if cancelled_at.is_none() {
         let old_mask = set_sigmask(libc::SIG_BLOCK, block_set)?;
-        if FIRST_SIGNAL.load(Ordering::Acquire) == 0 {
+        if FIRST_SIGNAL.load(Ordering::Acquire) == 0 && !has_pending_forwarded_signal()? {
           CHILD_PGID.store(0, Ordering::Release);
           let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
           return Ok(code);
         }
+        // Keep CHILD_PGID published while unmasking so any pending signal is forwarded to `-pgid`.
         let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
         record_cancellation(&mut cancelled_at, &mut backoff);
       } else if !group_running(pgid) {
@@ -271,12 +289,12 @@ fn wait_for_child_and_group(
     }
 
     let remaining = if let Some(started) = cancelled_at {
-      match cancel_action(started.elapsed(), grace) {
+      match cancel_action(started.elapsed(), grace, sigkill_sent_at.map(|sent| sent.elapsed())) {
         | CancelAction::Wait(rem) => Some(rem),
         | CancelAction::SendSigkill(rem) => {
           signal_group(pgid, libc::SIGKILL);
-          if !sigkill_sent {
-            sigkill_sent = true;
+          if sigkill_sent_at.is_none() {
+            sigkill_sent_at = Some(Instant::now());
             backoff.reset();
           }
           Some(rem)

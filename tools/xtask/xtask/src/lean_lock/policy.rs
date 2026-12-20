@@ -54,13 +54,16 @@ pub(crate) enum CancelAction {
   ForceRelease,
 }
 
-pub(crate) fn cancel_action(elapsed: Duration, grace: Duration) -> CancelAction {
-  let post_kill = grace.saturating_add(Duration::from_secs(POST_KILL_SECONDS));
-  if elapsed >= post_kill {
-    return CancelAction::ForceRelease;
+pub(crate) fn cancel_action(elapsed: Duration, grace: Duration, since_sigkill: Option<Duration>) -> CancelAction {
+  let post_kill = Duration::from_secs(POST_KILL_SECONDS);
+  if let Some(after_kill) = since_sigkill {
+    if after_kill >= post_kill {
+      return CancelAction::ForceRelease;
+    }
+    return CancelAction::SendSigkill(post_kill.saturating_sub(after_kill));
   }
   if elapsed >= grace {
-    return CancelAction::SendSigkill(post_kill.saturating_sub(elapsed));
+    return CancelAction::SendSigkill(post_kill);
   }
   CancelAction::Wait(grace.saturating_sub(elapsed))
 }

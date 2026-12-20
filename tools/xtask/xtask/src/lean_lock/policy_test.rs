@@ -34,11 +34,16 @@ fn backoff_caps_delay_to_remaining_deadline() {
 #[test]
 fn cancel_action_transitions_from_wait_to_sigkill_to_force_release() {
   let grace = Duration::from_secs(2);
-  assert_eq!(cancel_action(Duration::from_millis(500), grace), CancelAction::Wait(Duration::from_millis(1500)));
-  assert_eq!(cancel_action(Duration::from_secs(2), grace), CancelAction::SendSigkill(Duration::from_secs(10)));
-  assert_eq!(cancel_action(Duration::from_secs(5), grace), CancelAction::SendSigkill(Duration::from_secs(7)));
-  assert_eq!(cancel_action(Duration::from_secs(12), grace), CancelAction::ForceRelease);
-  assert_eq!(cancel_action(Duration::from_secs(20), grace), CancelAction::ForceRelease);
+  assert_eq!(cancel_action(Duration::from_millis(500), grace, None), CancelAction::Wait(Duration::from_millis(1500)));
+  assert_eq!(cancel_action(Duration::from_secs(2), grace, None), CancelAction::SendSigkill(Duration::from_secs(10)));
+  // Even if elapsed far exceeds grace + 10s, SIGKILL must be sent before ForceRelease can trigger.
+  assert_eq!(cancel_action(Duration::from_secs(60), grace, None), CancelAction::SendSigkill(Duration::from_secs(10)));
+  assert_eq!(
+    cancel_action(Duration::from_secs(5), grace, Some(Duration::from_secs(3))),
+    CancelAction::SendSigkill(Duration::from_secs(7))
+  );
+  assert_eq!(cancel_action(Duration::from_secs(12), grace, Some(Duration::from_secs(10))), CancelAction::ForceRelease);
+  assert_eq!(cancel_action(Duration::from_secs(20), grace, Some(Duration::from_secs(15))), CancelAction::ForceRelease);
 }
 
 #[test]

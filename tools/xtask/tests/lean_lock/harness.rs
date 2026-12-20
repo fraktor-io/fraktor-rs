@@ -5,7 +5,7 @@ use std::{
   env,
   ffi::CString,
   fs::{self, File, OpenOptions},
-  io,
+  io::{self, Read},
   os::unix::{ffi::OsStrExt, fs::PermissionsExt, io::AsRawFd, process::CommandExt},
   path::{Path, PathBuf},
   process::{Child, Command, ExitStatus, Output, Stdio},
@@ -70,6 +70,38 @@ pub fn wait_exit(child: &mut Child, timeout: Duration, message: &str) -> ExitSta
   }
 }
 
+/// Runs `cmd` and collects stdout/stderr under a dilated timeout with `ChildGuard` cleanup.
+pub fn run_output_with_timeout(cmd: &mut Command, timeout: Duration, message: &str) -> Output {
+  let child = cmd.stdout(Stdio::piped()).stderr(Stdio::piped()).spawn().expect("spawn command for output");
+  let mut guard = ChildGuard::new(child);
+  let mut stdout_pipe = guard.child_mut().stdout.take().expect("piped stdout");
+  let mut stderr_pipe = guard.child_mut().stderr.take().expect("piped stderr");
+  let stdout_reader = thread::spawn(move || {
+    let mut buf = Vec::new();
+    let _read = stdout_pipe.read_to_end(&mut buf);
+    buf
+  });
+  let stderr_reader = thread::spawn(move || {
+    let mut buf = Vec::new();
+    let _read = stderr_pipe.read_to_end(&mut buf);
+    buf
+  });
+  let status = guard.wait_status(timeout, message);
+  let stdout = stdout_reader.join().unwrap_or_default();
+  let stderr = stderr_reader.join().unwrap_or_default();
+  Output { status, stdout, stderr }
+}
+
+/// Ensures a marker file exists on drop so waiting test workers always release cleanly on panic.
+pub struct TouchOnDrop(pub PathBuf);
+
+impl Drop for TouchOnDrop {
+  fn drop(&mut self) {
+    if !self.0.exists() {
+      let _created = fs::write(&self.0, "");
+    }
+  }
+}
 pub fn create_fifo(path: &Path) -> File {
   let cpath = CString::new(path.as_os_str().as_bytes()).expect("fifo path has no interior NUL");
   let rc = unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) };
@@ -152,7 +184,7 @@ impl Drop for ChildGuard {
       if child.try_wait().ok().flatten().is_none() {
         let pid = child.id() as i32;
         send_signal(pid, libc::SIGTERM);
-        let deadline = Instant::now() + dilated(Duration::from_secs(5));
+        let deadline = Instant::now() + dilated(Duration::from_secs(60));
         let mut delay = Duration::from_millis(10);
         let max_delay = Duration::from_millis(250);
         while child.try_wait().ok().flatten().is_none() {
@@ -277,7 +309,8 @@ impl ScratchLean {
   }
 
   pub fn build(&self, args: &[&str], extra_env: &[(&str, &str)]) -> Output {
-    self.build_command(args, extra_env).output().expect("run build.sh")
+    let mut cmd = self.build_command(args, extra_env);
+    run_output_with_timeout(&mut cmd, Duration::from_secs(60), "build.sh timed out")
   }
 
   pub fn spawn_build(&self, args: &[&str], extra_env: &[(&str, &str)], stderr: Stdio) -> ChildGuard {

@@ -19,9 +19,9 @@ use std::{
 mod harness;
 
 use harness::{
-  create_fifo, dilate_with, dilated, hold_flock_exclusive, is_alive_non_zombie, read_pid, real_ps, send_signal,
-  spawn_zombie_in_group, strip_lean_block_comments, try_flock_exclusive, wait_until, ChildGuard, PgidGuard, PidGuard,
-  ScratchLean,
+  create_fifo, dilate_with, dilated, hold_flock_exclusive, is_alive_non_zombie, read_pid, real_ps,
+  run_output_with_timeout, send_signal, spawn_zombie_in_group, strip_lean_block_comments, try_flock_exclusive,
+  wait_until, ChildGuard, PgidGuard, PidGuard, ScratchLean, TouchOnDrop,
 };
 
 const BUILD_SH: &str = include_str!("../../lean/scripts/build.sh");
@@ -92,6 +92,7 @@ fn a_second_run_waits_for_the_first() {
     ),
   );
   let mut first = h.spawn_build(&["run", "blocking", "1"], &[], Stdio::null());
+  let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the first run never started its command", || {
     h.calls() == vec!["start 1".to_owned()]
   });
@@ -176,6 +177,7 @@ fn a_cancelled_run_keeps_the_lock_until_its_workers_stop() {
     ),
   );
   let mut run = h.spawn_build(&["run", "sh", "-c", "slow-worker & wait"], &[], Stdio::null());
+  let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());
   send_signal(run.id(), libc::SIGTERM);
   wait_until(Duration::from_secs(30), "the worker never entered its TERM handler", || handling.exists());
@@ -251,6 +253,7 @@ fn a_failed_process_listing_keeps_the_lock() {
     ),
   );
   let mut run = h.spawn_build(&["run", "sh", "-c", "slow-worker & wait"], &[], Stdio::null());
+  let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());
   send_signal(run.id(), libc::SIGTERM);
   wait_until(Duration::from_secs(30), "the worker never entered its TERM handler", || handling.exists());
@@ -296,7 +299,7 @@ fn nested_entry_works_when_home_has_trailing_slash() {
   let script = format!("bash \"{}\" holds-lock && bash \"{}\" lake build", build.display(), build.display());
   let mut cmd = h.build_command(&["run", "sh", "-c", &script], &[]);
   cmd.env_remove("FRAKTOR_LEAN_LOCK_FILE").env("HOME", format!("{}/", home.display()));
-  let out = cmd.output().unwrap();
+  let out = run_output_with_timeout(&mut cmd, Duration::from_secs(60), "nested build.sh with trailing slash timed out");
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   assert_eq!(h.calls(), vec!["lake build"]);
 }
@@ -309,7 +312,7 @@ fn non_utf8_arguments_are_preserved_by_lean_lock() {
   let raw_arg = OsStr::from_bytes(raw_bytes);
   let mut cmd = h.xtask_lock_command(&["run", "--", "sh", "-c", "printf '%s' \"$1\" > \"$2\"", "_"], &[]);
   cmd.arg(raw_arg).arg(&out_file);
-  let out = cmd.output().expect("run xtask lean-lock with non-UTF-8 arg");
+  let out = run_output_with_timeout(&mut cmd, Duration::from_secs(60), "xtask lean-lock with non-UTF-8 arg timed out");
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   assert_eq!(fs::read(&out_file).unwrap(), raw_bytes);
 }
@@ -339,7 +342,7 @@ fn the_default_lock_is_shared_across_repositories() {
   let home = h.root.join("home");
   let mut cmd = h.build_command(&["lake", "build"], &[]);
   cmd.env_remove("FRAKTOR_LEAN_LOCK_FILE").env("HOME", &home);
-  let out = cmd.output().unwrap();
+  let out = run_output_with_timeout(&mut cmd, Duration::from_secs(60), "default lock build.sh timed out");
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   assert!(home.join(".cache/lean/lean.lock").is_file());
 }
@@ -352,9 +355,14 @@ fn holds_lock_subcommand() {
   let build = h.lean.join("scripts/build.sh");
   let build_str = build.to_str().unwrap();
   assert_eq!(h.build(&["run", "bash", build_str, "holds-lock"], &[]).status.code(), Some(0));
-  assert_eq!(h.xtask_lock_command(&["holds-lock"], &[]).output().unwrap().status.code(), Some(1));
+  let mut no_lock = h.xtask_lock_command(&["holds-lock"], &[]);
   assert_eq!(
-    h.xtask_lock_command(&["holds-lock"], &[("GITHUB_ACTIONS", "true")]).output().unwrap().status.code(),
+    run_output_with_timeout(&mut no_lock, Duration::from_secs(60), "holds-lock timed out").status.code(),
+    Some(1)
+  );
+  let mut gha = h.xtask_lock_command(&["holds-lock"], &[("GITHUB_ACTIONS", "true")]);
+  assert_eq!(
+    run_output_with_timeout(&mut gha, Duration::from_secs(60), "holds-lock GHA timed out").status.code(),
     Some(0)
   );
 }
@@ -475,21 +483,37 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
   let h = ScratchLean::new();
   let started = h.root.join("worker.started");
   let release = h.root.join("worker.release");
-  let fifo_path = h.root.join("ps.fifo");
-  let mut fifo_keepalive = create_fifo(&fifo_path);
-  let fifo_reader = fifo_keepalive.try_clone().unwrap();
+  let req_fifo_path = h.root.join("ps-req.fifo");
+  let ack_fifo_path = h.root.join("ps-ack.fifo");
+  let mut req_keepalive = create_fifo(&req_fifo_path);
+  let req_reader = req_keepalive.try_clone().unwrap();
+  let ack_keepalive = create_fifo(&ack_fifo_path);
+  let mut ack_writer = ack_keepalive.try_clone().unwrap();
 
   let (tx, rx) = mpsc::channel::<Instant>();
   let reader_handle = thread::spawn(move || {
-    let mut lines = BufReader::new(fifo_reader).lines();
-    while let Some(Ok(_line)) = lines.next() {
-      if tx.send(Instant::now()).is_err() {
+    let mut lines = BufReader::new(req_reader).lines();
+    while let Some(Ok(line)) = lines.next() {
+      if line == "done" {
         break;
       }
+      // Record timestamp before releasing the producer via ack_fifo so polls cannot buffer
+      // together.
+      let now = Instant::now();
+      let _ack = writeln!(ack_writer, "ok");
+      let _sent = tx.send(now);
     }
   });
 
-  h.fake("ps", &format!("#!/bin/sh\necho tick > \"{}\"\nexec {} \"$@\"\n", fifo_path.display(), real_ps()));
+  h.fake(
+    "ps",
+    &format!(
+      "#!/bin/sh\necho tick > \"{}\"\nIFS= read -r _ack < \"{}\"\nexec {} \"$@\"\n",
+      req_fifo_path.display(),
+      ack_fifo_path.display(),
+      real_ps()
+    ),
+  );
   h.fake(
     "slow-worker",
     &format!(
@@ -501,6 +525,7 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
     ),
   );
   let mut run = h.spawn_build(&["run", "sh", "-c", "slow-worker & wait"], &[], Stdio::null());
+  let _release_guard = TouchOnDrop(release.clone());
   wait_until(Duration::from_secs(30), "the worker never started", || started.exists());
   send_signal(run.id(), libc::SIGTERM);
 
@@ -516,8 +541,9 @@ fn cancellation_polling_uses_bounded_exponential_backoff() {
   assert_eq!(h.calls(), vec!["stopped"]);
 
   drop(rx);
-  let _wake = writeln!(fifo_keepalive, "done");
-  drop(fifo_keepalive);
+  let _wake = writeln!(req_keepalive, "done");
+  drop(req_keepalive);
+  drop(ack_keepalive);
   let _done = reader_handle.join();
 
   let gaps: Vec<Duration> = timestamps.windows(2).map(|w| w[1].saturating_duration_since(w[0])).collect();
@@ -545,16 +571,16 @@ fn build_sh_has_no_inline_python_and_builds_host_xtask_despite_cross_target() {
   assert!(!BUILD_SH.contains("python3"), "tools/lean/scripts/build.sh must contain zero inline Python");
   let dir = tempfile::TempDir::new().unwrap();
   let lock = dir.path().join("repo-build.lock");
-  let out = Command::new("bash")
+  let mut cmd = Command::new("bash");
+  cmd
     .arg(repo_root().join("tools/lean/scripts/build.sh"))
     .args(["run", "true"])
     .env_remove("GITHUB_ACTIONS")
     .env_remove("FRAKTOR_LEAN_LOCK_HELD")
     .env_remove("FRAKTOR_LEAN_XTASK_BIN")
     .env("CARGO_BUILD_TARGET", "thumbv7em-none-eabihf")
-    .env("FRAKTOR_LEAN_LOCK_FILE", &lock)
-    .output()
-    .expect("run repo build.sh");
+    .env("FRAKTOR_LEAN_LOCK_FILE", &lock);
+  let out = run_output_with_timeout(&mut cmd, Duration::from_secs(120), "repo build.sh timed out");
   assert_eq!(out.status.code(), Some(0), "{}", String::from_utf8_lossy(&out.stderr));
   assert!(lock.is_file(), "repo build.sh must create and acquire lock file");
 }
