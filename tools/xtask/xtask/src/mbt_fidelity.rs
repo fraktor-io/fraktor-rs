@@ -531,10 +531,10 @@ impl Visit<'_> for Divergences<'_> {
       if (left_subject && concrete(right)) || (right_subject && concrete(left)) {
         self.found = true;
       }
-    } else if matches!(name.as_str(), "assert" | "debug_assert") {
-      if arguments.first().is_some_and(|argument| concrete_comparison(argument, self.names, self.derived)) {
-        self.found = true;
-      }
+    } else if matches!(name.as_str(), "assert" | "debug_assert")
+      && arguments.first().is_some_and(|argument| concrete_comparison(argument, self.names, self.derived))
+    {
+      self.found = true;
     }
   }
 }
@@ -581,12 +581,11 @@ impl Visit<'_> for Literal {
 
 fn concrete_comparison(expression: &Expr, names: &BTreeSet<&str>, derived: &BTreeSet<String>) -> bool {
   if let Expr::Binary(binary) = expression {
-    if matches!(binary.op, BinOp::Eq(_) | BinOp::Ne(_)) {
-      if (is_subject(&binary.left, names, derived) && concrete(&binary.right))
-        || (is_subject(&binary.right, names, derived) && concrete(&binary.left))
-      {
-        return true;
-      }
+    if matches!(binary.op, BinOp::Eq(_) | BinOp::Ne(_))
+      && ((is_subject(&binary.left, names, derived) && concrete(&binary.right))
+        || (is_subject(&binary.right, names, derived) && concrete(&binary.left)))
+    {
+      return true;
     }
   }
   let mut finder = ConcreteBinary { names, derived, found: false };
