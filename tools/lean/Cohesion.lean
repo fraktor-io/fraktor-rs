@@ -199,6 +199,22 @@ theorem gate_complete (rows : List (Option U32 × Bool))
   subst still_open'
   exact track_open id _ _ lo hi
 
+/-- Without `--cohesion-baseline` the checker reads only the embedded lock, whatever the checkout holds (#1938). -/
+theorem embedded_lock (checkoutLock : Bool) :
+    lock_source false checkoutLock = ok LockSource.Embedded := by
+  cases checkoutLock <;> rfl
+
+/-- `--cohesion-baseline` is read only outside a checkout with its own lock, and refused inside one (#1938). -/
+theorem external_lock_exact (explicit checkoutLock : Bool) :
+    lock_source explicit checkoutLock = ok LockSource.External ↔
+      explicit = true ∧ checkoutLock = false := by
+  cases explicit <;> cases checkoutLock <;> simp [lock_source]
+
+theorem refused_lock_exact (explicit checkoutLock : Bool) :
+    lock_source explicit checkoutLock = ok LockSource.Refused ↔
+      explicit = true ∧ checkoutLock = true := by
+  cases explicit <;> cases checkoutLock <;> simp [lock_source]
+
 theorem leaf_plain : is_leaf false false false false false = ok true := rfl
 
 theorem test_not_leaf (r c m d : Bool) : is_leaf true r c m d = ok false := rfl

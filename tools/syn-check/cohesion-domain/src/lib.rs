@@ -124,3 +124,23 @@ pub fn contributions(stem: &str, leaf: bool) -> impl Iterator<Item = Metric<'_>>
   let prefixes = stem.match_indices('_').filter(|(end, _)| *end > 0).map(|(end, _)| Metric::Prefix(&stem[..end]));
   iter::once(Metric::Flat).chain(prefixes).filter(move |_| leaf)
 }
+
+/// Where a scan reads its package-cohesion lock from (#1077, #1938).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum LockSource {
+  /// The lock embedded in the checker binary.
+  Embedded,
+  /// `--cohesion-baseline` for a tree outside a checkout that has its own lock.
+  External,
+  /// `--cohesion-baseline` on a scanned path inside a checkout with its own lock; refused.
+  Refused,
+}
+
+/// A checker built at the base commit judges a candidate checkout by the embedded lock, never the candidate's.
+pub fn lock_source(explicit: bool, checkout_lock: bool) -> LockSource {
+  match (explicit, checkout_lock) {
+    | (false, _) => LockSource::Embedded,
+    | (true, false) => LockSource::External,
+    | (true, true) => LockSource::Refused,
+  }
+}

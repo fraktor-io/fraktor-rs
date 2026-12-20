@@ -27,16 +27,13 @@ pub(crate) struct RulesConfig {
 
 impl RulesConfig {
   /// Read the built-in rules.json, or `explicit` for scanned paths with no rules.json of a checkout
-  /// above them. Every ancestor of each canonical root counts, however deep it is.
-  pub(crate) fn load(roots: &[PathBuf], explicit: Option<&Path>) -> Result<Self, RunError> {
-    let mut checkout = None;
-    for root in roots {
-      let absolute = cohesion::canonical(root)?;
-      checkout = absolute.ancestors().map(|dir| dir.join(LEDGER)).find(|ledger| ledger.is_file());
-      if checkout.is_some() {
-        break;
-      }
-    }
+  /// above them. When `explicit` is `None`, the built-in rules.json is always used without probing
+  /// scanned paths for a checkout ledger.
+  pub(crate) fn load(roots: &[PathBuf], files: &[PathBuf], explicit: Option<&Path>) -> Result<Self, RunError> {
+    let checkout = match explicit {
+      | Some(_) => cohesion::checkout_file(roots, files, LEDGER)?,
+      | None => None,
+    };
     let (ledger, bytes) = match (ledger_source(explicit.is_some(), checkout.is_some()), explicit, checkout) {
       | (LedgerSource::Explicit, Some(path), _) => {
         (path.to_path_buf(), fs::read(path).map_err(|error| RunError::Io(path.to_path_buf(), error))?)

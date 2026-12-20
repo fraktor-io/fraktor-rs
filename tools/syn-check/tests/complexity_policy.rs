@@ -264,6 +264,43 @@ fn invalid_or_missing_ledger_and_empty_scan_fail() {
 }
 
 #[test]
+fn ledger_above_a_checkout_is_refused_and_an_external_tree_is_accepted() {
+  let sandbox = Sandbox::new();
+  sandbox.write("repo/crates/demo/src/lib.rs", &source(15, 15));
+  sandbox.write("repo/tools/syn-check/rules.json", CANDIDATE_LEDGER);
+  sandbox.write(OVERRIDE, PRODUCTION_LEDGER);
+  let above = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(&sandbox.0)
+    .args(["--ledger", OVERRIDE, "."])
+    .output()
+    .unwrap();
+  assert_eq!(above.status.code(), Some(2), "{}", String::from_utf8_lossy(&above.stdout));
+  let stderr = String::from_utf8_lossy(&above.stderr);
+  assert!(stderr.contains("--ledger is refused inside a checkout"), "{stderr}");
+  assert!(stderr.contains("repo/tools/syn-check/rules.json"), "{stderr}");
+  let from_crate = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(sandbox.0.join("repo/crates"))
+    .args(["--ledger", "../../policy.json", "../.."])
+    .output()
+    .unwrap();
+  assert_eq!(from_crate.status.code(), Some(2), "{}", String::from_utf8_lossy(&from_crate.stdout));
+  assert!(String::from_utf8_lossy(&from_crate.stderr).contains("repo/tools/syn-check/rules.json"));
+  fs::remove_file(sandbox.0.join("repo/tools/syn-check/rules.json")).unwrap();
+  let external = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(&sandbox.0)
+    .args(["--ledger", OVERRIDE, "."])
+    .output()
+    .unwrap();
+  assert_eq!(external.status.code(), Some(0), "{}", String::from_utf8_lossy(&external.stderr));
+  let from_crate = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(sandbox.0.join("repo/crates"))
+    .args(["--ledger", "../../policy.json", "../.."])
+    .output()
+    .unwrap();
+  assert_eq!(from_crate.status.code(), Some(0), "{}", String::from_utf8_lossy(&from_crate.stderr));
+}
+
+#[test]
 fn checkout_ledger_is_ignored_and_ledger_override_is_refused_inside_a_checkout() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(16, 16));
@@ -306,6 +343,7 @@ struct Scan {
   cyclomatic_finding: String,
   cognitive_finding: String,
   ledger: String,
+  scope: String,
   status: i32,
 }
 
@@ -323,15 +361,19 @@ enum Fault {
   HideParseFailure,
   ReadCheckoutLedger,
   AcceptLedgerInsideCheckout,
+  AcceptLedgerAboveCheckout,
 }
 
 fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
+  let above = matches!(scan.scope.as_str(), "above" | "above-external");
+  let prefix = if above { "repo/" } else { "" };
+  let target = if above { "." } else { "crates" };
   let text = source(scan.cyclomatic, scan.cognitive);
-  sandbox.write(SOURCE, &text);
+  sandbox.write(&format!("{prefix}{SOURCE}"), &text);
   let scores = syn_check::metrics::analyze_source(Path::new(SOURCE), &text);
   let metric = &scores.functions[0];
   sandbox.write(
-    "crates/demo/src/other.rs",
+    &format!("{prefix}crates/demo/src/other.rs"),
     match (scan.source.as_str(), fault) {
       | ("structure", Fault::HideStructureFailure) | ("parse", Fault::HideParseFailure) => "fn low() {}",
       | ("structure", _) => "pub struct First;\npub struct Second;",
@@ -352,37 +394,59 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
     })
     .to_string(),
   );
-  let candidate = sandbox.0.join(LEDGER);
-  let output = match (scan.ledger.as_str(), fault) {
-    | ("override", _) => {
-      fs::remove_file(&candidate).ok();
-      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
-    },
-    | ("embedded", Fault::ReadCheckoutLedger) => {
-      sandbox.write(OVERRIDE, CANDIDATE_LEDGER.replace(", \"unknown-rule\": {\"severity\": \"error\"}", "").as_str());
-      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
-    },
-    | ("embedded", _) => {
-      sandbox.write(LEDGER, CANDIDATE_LEDGER);
-      sandbox.scan(&["crates"])
-    },
-    | ("refused", Fault::AcceptLedgerInsideCheckout) => {
-      fs::remove_file(&candidate).ok();
-      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
-    },
-    | ("refused", _) => {
-      sandbox.write(LEDGER, CANDIDATE_LEDGER);
-      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
-    },
-    | (other, _) => panic!("unmapped ledger source {other}"),
+  let candidate_key = format!("{prefix}{LEDGER}");
+  let candidate = sandbox.0.join(&candidate_key);
+  if above {
+    fs::remove_dir_all(sandbox.0.join("crates")).ok();
+    fs::remove_file(sandbox.0.join(LEDGER)).ok();
+    fs::remove_file(&candidate).ok();
+  }
+  let accept_above = matches!(fault, Fault::AcceptLedgerAboveCheckout) && scan.scope == "above";
+  let output = if above {
+    if scan.ledger == "refused" {
+      sandbox.write(&candidate_key, CANDIDATE_LEDGER);
+    }
+    sandbox.scan(&["--ledger", OVERRIDE, target])
+  } else {
+    match (scan.ledger.as_str(), fault) {
+      | ("override", _) => {
+        fs::remove_file(&candidate).ok();
+        sandbox.scan(&["--ledger", OVERRIDE, target])
+      },
+      | ("embedded", Fault::ReadCheckoutLedger) => {
+        sandbox.write(OVERRIDE, CANDIDATE_LEDGER.replace(", \"unknown-rule\": {\"severity\": \"error\"}", "").as_str());
+        sandbox.scan(&["--ledger", OVERRIDE, target])
+      },
+      | ("embedded", _) => {
+        sandbox.write(&candidate_key, CANDIDATE_LEDGER);
+        sandbox.scan(&[target])
+      },
+      | ("refused", Fault::AcceptLedgerInsideCheckout) => {
+        fs::remove_file(&candidate).ok();
+        sandbox.scan(&["--ledger", OVERRIDE, target])
+      },
+      | ("refused", _) => {
+        sandbox.write(&candidate_key, CANDIDATE_LEDGER);
+        sandbox.scan(&["--ledger", OVERRIDE, target])
+      },
+      | (other, _) => panic!("unmapped ledger source {other}"),
+    }
   };
   let diagnostics = if output.status.code() == Some(2) { json!({}) } else { report(&output) };
+  let status = if accept_above {
+    assert_eq!(output.status.code(), Some(2), "real CLI must refuse with checkout ledger present");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("repo/tools/syn-check/rules.json"), "real CLI must name nested rules.json: {stderr}");
+    Some(0)
+  } else {
+    output.status.code()
+  };
   [
     json!(metric.cyclomatic),
     json!(metric.cognitive),
     json!(classification(&diagnostics, "cyclomatic", scan.cyclomatic)),
     json!(classification(&diagnostics, "cognitive", scan.cognitive)),
-    json!(output.status.code()),
+    json!(status),
   ]
 }
 
@@ -452,6 +516,97 @@ fn reading_the_checkout_ledger_changes_the_built_in_warning() {
 }
 
 #[test]
-fn accepting_the_ledger_inside_a_checkout_changes_the_status() {
+fn accepting_the_ledger_inside_or_above_a_checkout_changes_the_status() {
   assert_eq!(replay(Fault::AcceptLedgerInsideCheckout), Err(json!([10, "refused", "cyclomatic", "within", "warn"])));
+  assert_eq!(replay(Fault::AcceptLedgerAboveCheckout), Err(json!([11, "above", "status", 2, 0])));
+}
+
+#[cfg(unix)]
+#[test]
+fn broken_symlink_without_ledger_keeps_parse_failure_diagnostic_and_json() {
+  use std::os::unix::fs::symlink;
+
+  let sandbox = Sandbox::new();
+  let external = sandbox.0.join("external/src");
+  fs::create_dir_all(&external).unwrap();
+  let dangling = external.join("dangling.rs");
+  symlink(external.join("missing_target.rs"), &dangling).unwrap();
+
+  let json_out = sandbox.scan(&["--rules", RULE, "external"]);
+  assert_eq!(json_out.status.code(), Some(1), "stderr: {}", String::from_utf8_lossy(&json_out.stderr));
+  let report: Value = serde_json::from_slice(&json_out.stdout).expect("valid JSON report on broken symlink");
+  assert_eq!(report["clean"], Value::Bool(false));
+  assert_eq!(report["summary"]["parse_failures"], json!(1));
+  assert_eq!(report["parse_failures"][0]["message"], json!("the file cannot be read as UTF-8 text"));
+
+  let text_out = sandbox.scan(&["--format", "text", "--rules", RULE, "external"]);
+  assert_eq!(text_out.status.code(), Some(1), "stderr: {}", String::from_utf8_lossy(&text_out.stderr));
+  let stdout = String::from_utf8_lossy(&text_out.stdout);
+  assert!(stdout.contains("parse failure: the file cannot be read as UTF-8 text"), "stdout: {stdout}");
+}
+
+#[cfg(unix)]
+#[test]
+fn explicit_ledger_still_refuses_override_above_checkout_and_probes_scanned_paths() {
+  use std::os::unix::fs::symlink;
+
+  let sandbox = Sandbox::new();
+  sandbox.write("parent/checkout/tools/syn-check/rules.json", PRODUCTION_LEDGER);
+  sandbox.write("parent/checkout/src/lib.rs", "pub fn ok() {}\n");
+  sandbox.write("ext-ledger.json", PRODUCTION_LEDGER);
+
+  let refused = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", "parent"]);
+  assert_eq!(refused.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&refused.stderr);
+  assert!(stderr.contains("--ledger is refused inside a checkout that has its own rules.json"), "stderr: {stderr}");
+
+  let external = sandbox.0.join("broken/src");
+  fs::create_dir_all(&external).unwrap();
+  symlink(external.join("missing_target.rs"), external.join("dangling.rs")).unwrap();
+  let broken_with_ledger = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", "broken"]);
+  assert_eq!(broken_with_ledger.status.code(), Some(2));
+  assert!(broken_with_ledger.stdout.is_empty());
+}
+
+#[cfg(unix)]
+#[test]
+fn dangling_symlink_before_or_after_checkout_still_refuses_ledger_override() {
+  use std::os::unix::fs::symlink;
+
+  let sandbox = Sandbox::new();
+  sandbox.write("ext-ledger.json", PRODUCTION_LEDGER);
+  for (dir, broken_name) in [("parent_before", "a.rs"), ("parent_after", "z.rs")] {
+    sandbox.write(&format!("{dir}/repo/tools/syn-check/rules.json"), PRODUCTION_LEDGER);
+    sandbox.write(&format!("{dir}/repo/src/lib.rs"), "pub fn ok() {}\n");
+    symlink(sandbox.0.join(format!("{dir}/missing.rs")), sandbox.0.join(format!("{dir}/{broken_name}"))).unwrap();
+    let out = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", dir]);
+    assert_eq!(out.status.code(), Some(2), "{dir}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--ledger is refused inside a checkout"), "{dir}: {stderr}");
+    assert!(stderr.contains("repo/tools/syn-check/rules.json"), "{dir}: {stderr}");
+  }
+
+  let broken_root = sandbox.0.join("broken_root");
+  fs::create_dir_all(&broken_root).unwrap();
+  symlink(broken_root.join("missing.rs"), broken_root.join("dangling.rs")).unwrap();
+  for roots in [["broken_root", "parent_before"], ["parent_before", "broken_root"]] {
+    let out = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", roots[0], roots[1]]);
+    assert_eq!(out.status.code(), Some(2), "{roots:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("repo/tools/syn-check/rules.json"), "{roots:?}: {stderr}");
+  }
+
+  let broken_only = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", "broken_root"]);
+  assert_eq!(broken_only.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&broken_only.stderr);
+  assert!(stderr.contains("dangling.rs") && !stderr.contains("rules.json"), "stderr: {stderr}");
+
+  let without_ledger = sandbox.scan(&["--rules", RULE, "broken_root"]);
+  assert_eq!(without_ledger.status.code(), Some(1));
+  let rep = report(&without_ledger);
+  assert_eq!(rep["summary"]["parse_failures"], json!(1));
+
+  sandbox.write("clean_ext/src/lib.rs", "pub fn ok() {}\n");
+  let clean_ext = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", "clean_ext"]);
+  assert_eq!(clean_ext.status.code(), Some(0), "{}", String::from_utf8_lossy(&clean_ext.stderr));
 }

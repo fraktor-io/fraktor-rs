@@ -54,4 +54,13 @@ inductive Tracking where
 | Outside : Tracking
 | Closed : Tracking
 
+/-- [cohesion_domain::LockSource]
+    Source: 'cohesion-domain/src/lib.rs', lines 130:0-137:1
+    Visibility: public -/
+@[discriminant isize]
+inductive LockSource where
+| Embedded : LockSource
+| External : LockSource
+| Refused : LockSource
+
 end cohesion_domain
