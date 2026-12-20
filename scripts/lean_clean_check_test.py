@@ -52,6 +52,33 @@ class TargetRootCollectionTests(unittest.TestCase):
         self.assertIn("CatchUpTickBudget.Proofs", roots)
         self.assertGreaterEqual(len(roots), len(targets))
 
+    def test_collects_project_modules_from_repo_and_src_dirs_excluding_external_packages(self) -> None:
+        targets = lean_verify_ci.load_targets(ROOT)
+        modules = lean_clean_check.collect_project_modules(targets, ROOT / "tools/lean")
+        self.assertEqual(modules, sorted(set(modules)))
+        self.assertIn("CoreTime", modules)
+        self.assertIn("SynCheck.Judge", modules)
+        self.assertIn("LedgerDomain.Spec", modules)
+        self.assertNotIn("lakefile", modules)
+        self.assertFalse(any(m.startswith("Mathlib") or m.startswith("Aeneas") for m in modules))
+        self.assertFalse(any(m.startswith("syn-check.") or m.startswith("ledger-domain.") for m in modules))
+
+    def test_collect_project_modules_includes_shared_helpers_and_skips_hidden_packages(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            lean_dir = Path(tmp) / "tools" / "lean"
+            _write(lean_dir, "lakefile.lean", "-- lakefile\n")
+            _write(lean_dir, "Alpha.lean", "import Shared.Lemmas\n")
+            _write(lean_dir, "Shared/Lemmas.lean", "theorem ok : True := trivial\n")
+            _write(lean_dir, "custom-src/CustomLib/Extra.lean", "theorem ok : True := trivial\n")
+            _write(lean_dir, ".lake/packages/mathlib/Mathlib/Basic.lean", "-- external\n")
+            _write(lean_dir, ".aeneas/backends/lean/Aeneas/Std.lean", "-- external\n")
+            targets = [
+                {"name": "Alpha", "roots": ["Alpha"]},
+                {"name": "CustomLib", "src_dir": "custom-src"},
+            ]
+            modules = lean_clean_check.collect_project_modules(targets, lean_dir)
+            self.assertEqual(modules, ["Alpha", "CustomLib", "CustomLib.Extra", "Shared.Lemmas"])
+
 
 class CleanBuildDirTests(unittest.TestCase):
     def test_removes_existing_lake_build_dir_and_tolerates_missing(self) -> None:
@@ -91,18 +118,24 @@ class CleanVerifyFlowTests(unittest.TestCase):
                 }
             ),
         )
+        _write(root, "tools/lean/Shared/Lemmas.lean", "theorem helper : True := trivial\n")
+        _write(root, "tools/lean/.lake/packages/mathlib/Mathlib/Basic.lean", "-- external\n")
         _write(root, "tools/lean/.lake/build/lib/Alpha.olean", "stale-cache")
 
     def _run_with_fake_subproc(
         self, root: Path, responses: list[tuple[int, str | bytes]]
-    ) -> tuple[int, list[list[str]], Path]:
+    ) -> tuple[int, list[list[str]], Path, dict | None]:
         calls: list[list[str]] = []
         queue = list(responses)
         out_dir = root / "out"
         summary = root / "summary.md"
+        audit_config: dict | None = None
 
         def fake_run(cmd: list[str], **kwargs):
+            nonlocal audit_config
             calls.append(cmd)
+            if len(cmd) >= 6 and cmd[:4] == ["lake", "env", "lean", "--run"]:
+                audit_config = json.loads(Path(cmd[5]).read_text(encoding="utf-8"))
             rc, payload = queue.pop(0)
             stdout_arg = kwargs.get("stdout")
             if hasattr(stdout_arg, "write") and isinstance(payload, bytes):
@@ -126,13 +159,13 @@ class CleanVerifyFlowTests(unittest.TestCase):
                     str(summary),
                 ]
             )
-        return rc, calls, summary
+        return rc, calls, summary, audit_config
 
     def test_happy_path_runs_clean_build_both_kernels_and_axiom_audits(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary = self._run_with_fake_subproc(
+            rc, calls, summary, audit_config = self._run_with_fake_subproc(
                 root,
                 [
                     (0, "Build completed successfully.\n"),
@@ -152,6 +185,10 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(calls[3][:4], ["lake", "env", "lean4lean", "--import"])
             self.assertEqual(calls[4], ["lake", "env", "lean", "Alpha/Axioms.lean"])
             self.assertEqual(calls[5][:4], ["lake", "env", "lean", "--run"])
+            self.assertIsNotNone(audit_config)
+            self.assertEqual(audit_config["roots"], ["Alpha", "Beta.Proofs", "Beta.Types"])
+            self.assertIn("Shared.Lemmas", audit_config["project_modules"])
+            self.assertFalse(any("Mathlib" in mod for mod in audit_config["project_modules"]))
             text = summary.read_text(encoding="utf-8")
             self.assertIn("PASSED", text)
             self.assertIn("Timeout budget**: 120 min", text)
@@ -160,7 +197,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary = self._run_with_fake_subproc(root, [(0, "warning: declaration uses 'sorry'\n")])
+            rc, calls, summary, _ = self._run_with_fake_subproc(root, [(0, "warning: declaration uses 'sorry'\n")])
             self.assertEqual(rc, 1)
             self.assertEqual(len(calls), 1)
             self.assertIn("FAILED (build)", summary.read_text(encoding="utf-8"))
@@ -169,7 +206,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary = self._run_with_fake_subproc(
+            rc, calls, summary, _ = self._run_with_fake_subproc(
                 root, [(0, "Build completed successfully.\n"), (1, "leanchecker found a problem in Alpha\n")]
             )
             self.assertEqual(rc, 1)
@@ -180,7 +217,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, calls, summary = self._run_with_fake_subproc(
+            rc, calls, summary, _ = self._run_with_fake_subproc(
                 root,
                 [(0, "Build completed successfully.\n"), (0, ""), (0, b'{"meta":{}}\n'), (1, "kernel type error\n")],
             )
@@ -193,7 +230,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, _, summary = self._run_with_fake_subproc(
+            rc, _, summary, _ = self._run_with_fake_subproc(
                 root,
                 [
                     (0, "Build completed successfully.\n"),
@@ -210,7 +247,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
             self._make_repo(root)
-            rc, _, summary = self._run_with_fake_subproc(
+            rc, _, summary, _ = self._run_with_fake_subproc(
                 root,
                 [
                     (0, "Build completed successfully.\n"),

@@ -12,6 +12,7 @@ Subcommands:
 from __future__ import annotations
 
 import argparse
+import json
 import os
 import re
 import shutil
@@ -45,16 +46,26 @@ def allowedAxioms : Array Name := #[`propext, `Classical.choice, `Quot.sound]
 
 def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
-  let roots := args.map String.toName
+  let [configPath] := args
+    | do
+        IO.eprintln "error: expected path to axiom-audit config JSON"
+        return 2
+  let json ← IO.ofExcept <| Json.parse (← IO.FS.readFile configPath)
+  let rootStrs ← IO.ofExcept <| json.getObjValAs? (Array String) "roots"
+  let projectStrs ← IO.ofExcept <| json.getObjValAs? (Array String) "project_modules"
+  let roots := rootStrs.map String.toName
   if roots.isEmpty then
     IO.eprintln "error: no target root modules provided"
     return 2
-  let imports : Array Import := roots.toArray.map fun m => { module := m }
+  let mut projectMods : Std.HashSet Name := {}
+  for modStr in projectStrs do
+    projectMods := projectMods.insert modStr.toName
+  let imports : Array Import := roots.map fun m => { module := m }
   let env ← importModules imports {}
   let mut targetIdxs : Std.HashSet Nat := {}
   for h : idx in [:env.header.moduleNames.size] do
     let modName := env.header.moduleNames[idx]
-    if roots.any fun r => r.isPrefixOf modName || r == modName then
+    if projectMods.contains modName || roots.any (fun r => r.isPrefixOf modName || r == modName) then
       targetIdxs := targetIdxs.insert idx
   if targetIdxs.isEmpty then
     IO.eprintln "error: no matching target modules loaded"
@@ -66,7 +77,7 @@ def main (args : List String) : IO UInt32 := do
       if targetIdxs.contains modIdx.toNat then
         match info with
         | .axiomInfo _ =>
-          errors := errors.push s!"custom axiom declared in target module: {name}"
+          errors := errors.push s!"custom axiom declared in project module: {name}"
         | .thmInfo _ =>
           thmCount := thmCount + 1
           let (axs, _) ← Core.CoreM.toIO (Lean.collectAxioms name) { fileName := "<audit>", fileMap := default } { env := env }
@@ -104,6 +115,44 @@ def collect_root_modules(targets: list[dict]) -> list[str]:
     """Return sorted unique root module names across all registered Lean targets."""
     roots = {root for target in targets for root in target.get("roots", [target["name"]])}
     return sorted(roots)
+
+
+def _iter_lean_source_modules(src_dir: Path, skip_dirs: set[Path], skip_lakefile: bool) -> list[str]:
+    if not src_dir.is_dir():
+        return []
+    found: list[str] = []
+    for dirpath, dirnames, filenames in os.walk(src_dir):
+        current = Path(dirpath)
+        dirnames[:] = [
+            name for name in dirnames if not name.startswith(".") and (current / name).resolve() not in skip_dirs
+        ]
+        for filename in filenames:
+            if not filename.endswith(".lean"):
+                continue
+            rel = (current / filename).relative_to(src_dir)
+            if skip_lakefile and rel == Path("lakefile.lean"):
+                continue
+            found.append(".".join(rel.with_suffix("").parts))
+    return found
+
+
+def collect_project_modules(targets: list[dict], lean_dir: Path) -> list[str]:
+    """Return sorted unique project module names from lean_dir and each target src_dir."""
+    base_dir = lean_dir.resolve()
+    extra_dirs = sorted(
+        {
+            (base_dir / raw).resolve()
+            for target in targets
+            for raw in [target.get("src_dir")]
+            if isinstance(raw, str) and raw.strip() and (base_dir / raw).resolve() != base_dir
+        }
+    )
+    src_dirs = [base_dir, *extra_dirs]
+    modules = set(collect_root_modules(targets))
+    for src_dir in src_dirs:
+        nested = {other for other in src_dirs if other != src_dir and other.is_relative_to(src_dir)}
+        modules.update(_iter_lean_source_modules(src_dir, nested, skip_lakefile=(src_dir == base_dir)))
+    return sorted(modules)
 
 
 def ensure_clean_build_dir(lean_dir: Path) -> None:
@@ -173,16 +222,24 @@ def _run_axiom_checks(
             sys.stderr.write(f"::error::{target['name']} axioms check failed: {'; '.join(errors)}\n")
             return 1, time.monotonic() - start
 
+    project_modules = collect_project_modules(targets, lean_dir)
     with tempfile.NamedTemporaryFile("w", suffix=".lean", encoding="utf-8", delete=False) as handle:
         handle.write(AXIOM_AUDIT_LEAN)
         audit_script = Path(handle.name)
+    with tempfile.NamedTemporaryFile("w", suffix=".json", encoding="utf-8", delete=False) as cfg_handle:
+        json.dump({"roots": roots, "project_modules": project_modules}, cfg_handle)
+        config_path = Path(cfg_handle.name)
     try:
         rc, _, _ = _run_logged(
-            ["lake", "env", "lean", "--run", str(audit_script), *roots], lean_dir, env, out_dir / "axiom_audit.log"
+            ["lake", "env", "lean", "--run", str(audit_script), str(config_path)],
+            lean_dir,
+            env,
+            out_dir / "axiom_audit.log",
         )
         return rc, time.monotonic() - start
     finally:
         audit_script.unlink(missing_ok=True)
+        config_path.unlink(missing_ok=True)
 
 
 def format_summary(
