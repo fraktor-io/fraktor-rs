@@ -6,6 +6,7 @@ actor	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor/te
 std	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-adaptor-std/src/lib.rs
 tokio	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-adaptor-tokio/src/lib.rs
 typed	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor-typed/src/lib.rs
+config	product	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-config-domain/src/lib.rs	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-config/src/lib.rs
 docs	docs	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:docs/guide.md
 generated	both	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:tools/lean/Generated/Actor.lean
 mixed	both	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:tools/xtask/xtask/src/merge_line.rs	A:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:crates/fraktor-actor/src/lib.rs

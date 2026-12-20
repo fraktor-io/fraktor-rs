@@ -266,3 +266,21 @@ fn evidence_run_binding_and_stage_filtering() {
   assert!(plan.required.contains(&"fast-gates"));
   assert!(!plan.required.contains(&"tools-locked"));
 }
+
+#[test]
+fn config_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
+  for path in [
+    "crates/fraktor-config-domain/src/lib.rs",
+    "crates/fraktor-config-port/src/lib.rs",
+    "crates/fraktor-config-kernel/src/lib.rs",
+    "crates/fraktor-config-adaptor-std/src/lib.rs",
+    "crates/fraktor-config/src/lib.rs",
+  ] {
+    let plan = select(&[added(path)]).unwrap();
+    assert_eq!(plan.route, "product", "{path}");
+    assert!(!plan.required.iter().any(|job| job.starts_with("heavy/")), "{path}: {:?}", plan.required);
+  }
+  let unknown = select(&[added("crates/fraktor-configfoo/src/lib.rs")]).unwrap();
+  assert_eq!(unknown.route, "both");
+  assert_eq!(unknown.required.iter().filter(|job| job.starts_with("heavy/")).count(), 6);
+}

@@ -1153,6 +1153,25 @@
         "hygiene",
         "aislop"
       ]
+    },
+    {
+      "kind": "pr",
+      "base": "config-ci-route-base",
+      "head": "config-ci-route-head",
+      "paths": [
+        "crates/fraktor-config-domain/src/lib.rs",
+        "crates/fraktor-config-port/src/lib.rs",
+        "crates/fraktor-config-kernel/src/lib.rs",
+        "crates/fraktor-config-adaptor-std/src/lib.rs",
+        "crates/fraktor-config/src/lib.rs"
+      ],
+      "spdx_changed": false,
+      "gates": [
+        "public-api",
+        "license",
+        "hygiene",
+        "aislop"
+      ]
     }
   ]
 }
