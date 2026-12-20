@@ -63,6 +63,7 @@ fraktor-edge = { version = "0.0.0", path = "crates/fraktor-edge" }
 fraktor-edge-domain = { version = "0.0.0", path = "crates/fraktor-edge-domain" }
 fraktor-edge-kernel = { version = "0.0.0", path = "crates/fraktor-edge-kernel" }
 fraktor-edge-port = { version = "0.0.0", path = "crates/fraktor-edge-port" }
+fraktor-persistence-domain = { version = "0.0.0", path = "crates/fraktor-persistence-domain" }
 fraktor-persistence-port = { version = "0.0.0", path = "crates/fraktor-persistence-port" }
 fraktor-remote = { version = "0.0.0", path = "crates/fraktor-remote" }
 fraktor-remote-adaptor-std = { version = "0.0.0", path = "crates/fraktor-remote-adaptor-std" }

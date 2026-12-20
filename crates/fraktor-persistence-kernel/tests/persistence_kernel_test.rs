@@ -1,0 +1,326 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Integration tests for `fraktor-persistence-kernel` covering writer filter,
+//! paged replay, snapshot recovery, event adapter, retention, write coordination,
+//! and plugin registry resolution.
+
+use std::{
+  future::{ready, Ready},
+  sync::Arc,
+  task::{Wake, Waker},
+};
+
+use fraktor_persistence_domain::event_sourcing::{Recovery, RetentionCriteria};
+use fraktor_persistence_kernel::{
+  adapter::EventAdapter,
+  dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
+  lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, WriteCoordinator},
+  replay::{ReplayFilter, ReplayFilterMode, ReplayPager},
+  resolve_journal, resolve_snapshot_store,
+};
+use fraktor_persistence_port::{
+  journal::{
+    JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayFailure, ReplayRead, ReplayResult, WriteResult,
+  },
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
+  snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
+  PersistencePluginId, PersistencePluginRegistry,
+};
+
+struct NoopWake;
+impl Wake for NoopWake {
+  fn wake(self: Arc<Self>) {}
+}
+
+fn waker() -> Waker {
+  Waker::from(Arc::new(NoopWake))
+}
+
+fn rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
+  JournalRecord {
+    persistence_id: pid.into(),
+    sequence_nr: seq,
+    payload: vec![seq as u8],
+    serializer_id: 1,
+    manifest: String::new(),
+    writer_uuid: writer.into(),
+    timestamp_millis: 100,
+    tags: Vec::new(),
+    deleted,
+  }
+}
+
+#[test]
+fn replay_filter_repairs_overlapping_writers_together_or_split() {
+  let records =
+    vec![rec("p1", 13, "A", false), rec("p1", 14, "A", false), rec("p1", 15, "A", false), rec("p1", 15, "B", false)];
+
+  let mut single = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 100, 10);
+  let mut out = Vec::new();
+  for r in records.clone() {
+    out.extend(single.push(r).unwrap());
+  }
+  out.extend(single.flush());
+  let pairs: Vec<(u64, &str)> = out.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
+  assert_eq!(pairs, vec![(13, "A"), (14, "A"), (15, "B")]);
+
+  let mut split = ReplayFilter::new(ReplayFilterMode::RepairByDiscardOld, 2, 10);
+  let mut out2 = Vec::new();
+  for r in records {
+    out2.extend(split.push(r).unwrap());
+  }
+  out2.extend(split.flush());
+  let pairs2: Vec<(u64, &str)> = out2.iter().map(|r| (r.sequence_nr, r.writer_uuid.as_str())).collect();
+  assert_eq!(pairs2, vec![(13, "A"), (14, "A"), (15, "B")]);
+}
+
+#[test]
+fn replay_filter_fail_clears_buffer_and_cancels_at_marker() {
+  let mut filter = ReplayFilter::new(ReplayFilterMode::Fail, 100, 10);
+  assert!(filter.push(rec("p1", 13, "A", false)).unwrap().is_empty());
+  assert!(filter.push(rec("p1", 15, "A", false)).unwrap().is_empty());
+  let err = filter.push(rec("p1", 15, "B", false)).unwrap_err();
+  assert!(matches!(err, JournalError::InvalidSequence { actual: 15, .. }));
+  assert!(filter.is_failed());
+  assert!(filter.flush().is_empty());
+}
+
+#[test]
+fn replay_pager_charges_raw_rows_continues_at_upper_and_rejects_stale() {
+  let mut pager = ReplayPager::new("p1".into(), 1, 7, 1, 15, 3, 2);
+  let r1 = pager.next_read().unwrap();
+  assert_eq!((r1.raw_offset, r1.max), (0, 2));
+  assert!(pager.accept_page(99, 7, Ok(Vec::new())).is_none());
+  assert!(pager.accept_page(1, 99, Ok(Vec::new())).is_none());
+  let p1 = pager.accept_page(1, 7, Ok(vec![rec("p1", 15, "A", true), rec("p1", 15, "A", false)])).unwrap().unwrap();
+  assert_eq!(p1.len(), 2);
+  assert!(pager.is_awaiting_ack());
+  assert!(pager.next_read().is_none());
+  assert!(!pager.ack_batch(1, 99));
+  assert!(pager.ack_batch(1, 7));
+
+  let r2 = pager.next_read().unwrap();
+  assert_eq!((r2.raw_offset, r2.max), (2, 1));
+  let _p2 = pager.accept_page(1, 7, Ok(vec![rec("p1", 15, "B", false)])).unwrap().unwrap();
+  assert!(pager.is_closed());
+  assert_eq!(pager.remaining_budget(), 0);
+}
+
+#[test]
+fn snapshot_4711_with_empty_journal_reads_no_page_and_writes_4712() {
+  let mut actor: PersistentActor<String> = PersistentActor::new(PersistenceConfig::new("p1".into(), "w1".into()));
+  let (_o, cmds) = actor.start();
+  assert!(matches!(cmds.as_slice(), [PersistenceCommand::LoadSnapshot { .. }]));
+  let snap = SnapshotRecord {
+    persistence_id: "p1".into(),
+    sequence_nr: 4711,
+    timestamp_millis: 1,
+    payload: Vec::new(),
+    serializer_id: 1,
+    manifest: String::new(),
+  };
+  let (o, _c) = actor.on_snapshot_loaded(1, Ok(Some(snap)));
+  assert!(matches!(o.as_slice(), [PersistenceOutcome::SnapshotOffer(_)]));
+  let _c = actor.accept_snapshot(true);
+  let (o, c) = actor.on_highest_sequence_nr(1, Ok(0));
+  assert!(c.is_empty());
+  assert_eq!(o, vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 0, last_sequence_nr: 4711 }]);
+  let cmd = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap();
+  match cmd {
+    | PersistenceCommand::WriteBatch { batches, .. } => {
+      assert_eq!(batches[0].records()[0].sequence_nr, 4712);
+    },
+    | other => panic!("expected WriteBatch, got {other:?}"),
+  }
+}
+
+#[test]
+fn write_coordinator_serializes_per_id_and_preserves_order_across_ids() {
+  let mut coord = WriteCoordinator::new();
+  let b1 = JournalWriteBatch::new("a".into(), vec![rec("a", 1, "w", false)]).unwrap();
+  let b2 = JournalWriteBatch::new("a".into(), vec![rec("a", 2, "w", false)]).unwrap();
+  let b3 = JournalWriteBatch::new("b".into(), vec![rec("b", 1, "w", false)]).unwrap();
+  coord.enqueue(1, b1);
+  coord.enqueue(2, b2);
+  coord.enqueue(3, b3);
+
+  let wave1 = coord.take_ready_batches(10);
+  assert_eq!(wave1.len(), 2);
+  assert_eq!(wave1[0].persistence_id(), "a");
+  assert_eq!(wave1[1].persistence_id(), "b");
+  assert!(coord.is_in_flight("a"));
+  assert!(coord.is_in_flight("b"));
+  assert!(coord.take_ready_batches(10).is_empty());
+
+  let res = coord.complete(Ok(vec![Err(JournalError::Rejected("bad".into())), Ok(())]));
+  assert_eq!(res[0].0, "a");
+  assert_eq!(res[0].1, 1);
+  assert!(res[0].2.as_ref().unwrap_err().is_rejected());
+  assert_eq!(res[1].0, "b");
+  assert_eq!(res[1].1, 3);
+  assert!(res[1].2.is_ok());
+
+  let wave2 = coord.take_ready_batches(10);
+  assert_eq!(wave2.len(), 1);
+  assert_eq!(wave2[0].persistence_id(), "a");
+}
+
+#[test]
+fn stash_unstash_retention_and_event_adapter_work_end_to_end() {
+  struct TagAdapter;
+  impl EventAdapter<String> for TagAdapter {
+    fn manifest(&self, _event: &String) -> String {
+      "v1".into()
+    }
+    fn adapt_to_journal(&self, event: String) -> (String, Vec<String>) {
+      (event, vec!["tag-a".into()])
+    }
+    fn adapt_from_journal(&self, event: String, _manifest: &str) -> Vec<String> {
+      vec![event.clone(), event]
+    }
+  }
+  let adapter = TagAdapter;
+  assert_eq!(adapter.manifest(&"e".into()), "v1");
+  assert_eq!(adapter.adapt_to_journal("e".into()), ("e".into(), vec!["tag-a".into()]));
+  assert_eq!(adapter.adapt_from_journal("e".into(), "v1"), vec!["e".to_string(), "e".to_string()]);
+
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
+  config.stash_capacity = 1;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
+  assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::StashOverflow("c2".into()));
+  assert_eq!(actor.stashed_len(), 1);
+  let _ = actor.start();
+  assert_eq!(actor.pop_stashed(), Some("c1".into()));
+
+  let cmd = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap();
+  let PersistenceCommand::WriteBatch { session_id, batch_id, .. } = cmd else { panic!("expected WriteBatch") };
+  let _ = actor.on_write_result(session_id, batch_id, Ok(vec![Ok(())]));
+  assert!(actor.snapshot_recommended());
+
+  let (outcomes, cmds) = actor.on_snapshot_saved(session_id, 2, Ok(()), true);
+  assert_eq!(outcomes, vec![PersistenceOutcome::SnapshotSaved { sequence_nr: 2 }]);
+  assert!(cmds.iter().any(|c| matches!(c, PersistenceCommand::DeleteMessages { to_sequence_nr: 2, .. })));
+}
+
+struct StubJournal;
+impl JournalPort for StubJournal {
+  type WriteFuture<'a> = Ready<WriteResult>;
+  type ReplayFuture<'a> = Ready<ReplayResult>;
+  type DeleteFuture<'a> = Ready<Result<(), JournalError>>;
+  type HighestSeqNrFuture<'a> = Ready<Result<u64, JournalError>>;
+
+  fn write_messages(&mut self, batches: Vec<JournalWriteBatch>) -> Self::WriteFuture<'_> {
+    ready(Ok(batches.into_iter().map(|_| Ok(())).collect()))
+  }
+  fn replay_messages<'a>(&'a self, _read: ReplayRead<'a>) -> Self::ReplayFuture<'a> {
+    ready(Err(ReplayFailure { prefix: Vec::new(), cause: JournalError::Unavailable("stub".into()) }))
+  }
+  fn delete_messages_to<'a>(&'a mut self, _pid: &'a str, _to: u64) -> Self::DeleteFuture<'a> {
+    ready(Ok(()))
+  }
+  fn read_highest_sequence_nr<'a>(&'a self, _pid: &'a str, _from: u64) -> Self::HighestSeqNrFuture<'a> {
+    ready(Ok(5))
+  }
+}
+
+struct StubSnapshotStore;
+impl SnapshotStorePort for StubSnapshotStore {
+  type LoadFuture<'a> = Ready<Result<Option<SnapshotRecord>, SnapshotError>>;
+  type SaveFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteFuture<'a> = Ready<Result<(), SnapshotError>>;
+  type DeleteManyFuture<'a> = Ready<Result<(), SnapshotError>>;
+
+  fn load_snapshot<'a>(&'a self, _pid: &'a str, _criteria: SnapshotSelection) -> Self::LoadFuture<'a> {
+    ready(Ok(None))
+  }
+  fn save_snapshot(&mut self, _snapshot: SnapshotRecord) -> Self::SaveFuture<'_> {
+    ready(Ok(()))
+  }
+  fn delete_snapshot<'a>(&'a mut self, _pid: &'a str, _seq: u64, _ts: Option<u64>) -> Self::DeleteFuture<'a> {
+    ready(Ok(()))
+  }
+  fn delete_snapshots<'a>(&'a mut self, _pid: &'a str, _criteria: SnapshotSelection) -> Self::DeleteManyFuture<'a> {
+    ready(Ok(()))
+  }
+}
+
+struct StubRegistry {
+  journal_id: PersistencePluginId,
+  snapshot_id: PersistencePluginId,
+  journal: StubJournal,
+  snapshot: StubSnapshotStore,
+}
+
+impl PersistencePluginRegistry for StubRegistry {
+  fn journal(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal> {
+    (id == &self.journal_id).then_some(&mut self.journal as &mut dyn ErasedJournal)
+  }
+  fn snapshot_store(&mut self, id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore> {
+    (id == &self.snapshot_id).then_some(&mut self.snapshot as &mut dyn ErasedSnapshotStore)
+  }
+  fn durable_state_store(&mut self, _id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore> {
+    None
+  }
+  fn read_journal(&self, _id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
+    None
+  }
+  fn default_journal_id(&self) -> Option<&PersistencePluginId> {
+    Some(&self.journal_id)
+  }
+  fn default_snapshot_store_id(&self) -> Option<&PersistencePluginId> {
+    Some(&self.snapshot_id)
+  }
+}
+
+#[test]
+fn gat_dispatch_and_plugin_registry_resolution_work() {
+  let w = waker();
+  let mut journal = StubJournal;
+  let store = StubSnapshotStore;
+  assert_eq!(dispatch_read_highest(&journal, "p1", 0, &w, || Ok::<(), ()>(())).unwrap(), Ok(5));
+  let batch = JournalWriteBatch::new("p1".into(), vec![rec("p1", 1, "w", false)]).unwrap();
+  assert_eq!(dispatch_write_messages(&mut journal, vec![batch], &w, || Ok::<(), ()>(())).unwrap(), Ok(vec![Ok(())]));
+  let read = ReplayRead {
+    persistence_id: "p1",
+    session_id: 1,
+    batch_id: 1,
+    from_sequence_nr: 1,
+    to_sequence_nr: 5,
+    raw_offset: 0,
+    max: 10,
+  };
+  assert!(dispatch_replay_messages(&journal, read, &w, || Ok::<(), ()>(())).unwrap().is_err());
+  assert_eq!(
+    dispatch_load_snapshot(&store, "p1", SnapshotSelection::latest(), &w, || Ok::<(), ()>(())).unwrap(),
+    Ok(None)
+  );
+
+  let mut reg = StubRegistry {
+    journal_id: PersistencePluginId::new("journal.default").unwrap(),
+    snapshot_id: PersistencePluginId::new("snapshot.default").unwrap(),
+    journal: StubJournal,
+    snapshot: StubSnapshotStore,
+  };
+  assert!(resolve_journal(&mut reg, None).is_ok());
+  assert!(resolve_snapshot_store(&mut reg, None).is_ok());
+  let missing = PersistencePluginId::new("missing").unwrap();
+  assert!(resolve_journal(&mut reg, Some(&missing)).is_err());
+  assert!(resolve_snapshot_store(&mut reg, Some(&missing)).is_err());
+}

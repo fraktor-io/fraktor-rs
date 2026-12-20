@@ -1,0 +1,47 @@
+{
+  "spec": "crates/fraktor-persistence-kernel/specs/persistence_recovery_and_journal.qnt",
+  "out": "crates/fraktor-persistence-kernel/tests/persistence_recovery_and_journal_traces.json",
+  "fields": [
+    "phase",
+    "sessionId",
+    "batchId",
+    "snapshotAccepted",
+    "journalHighest",
+    "lastSeq",
+    "replayFrom",
+    "pagesRead",
+    "awaitingAck",
+    "stopPending",
+    "staleAccepted",
+    "lastOutcome"
+  ],
+  "projection": {"bigint": "integer"},
+  "runs": [
+    "snapshotFourReplayTest",
+    "snapshotEmptyJournalTest",
+    "ignoredSnapshotRejectionTest",
+    "samePageFailureTest",
+    "timeoutLateCommitTest",
+    "pendingStopDeferredTest"
+  ],
+  "mutants": [
+    {
+      "name": "BugStaleAccepted",
+      "runs": ["timeoutLateCommitTest"],
+      "edits": [{"before": "    staleAccepted' = false,\n    lastOutcome' = \"staleIgnored\",", "after": "    staleAccepted' = true,\n    lastOutcome' = \"staleIgnored\","}],
+      "violates": ["staleNeverMutates", "staleOrLateReply"]
+    },
+    {
+      "name": "BugPendingStopResumes",
+      "runs": ["pendingStopDeferredTest"],
+      "edits": [{"before": "phase' = if (skipReplay) (if (stopPending) \"stopping\" else \"ready\") else \"recovering\",", "after": "phase' = if (skipReplay) \"ready\" else \"recovering\","}],
+      "violates": ["pendingStopStopsOnDone", "receiveHighest"]
+    },
+    {
+      "name": "BugRejectionStopsActor",
+      "runs": ["ignoredSnapshotRejectionTest"],
+      "edits": [{"before": "  action rejectWrite = all {\n    phase == \"persisting\",\n    phase' = if (stopPending) \"stopping\" else \"ready\",", "after": "  action rejectWrite = all {\n    phase == \"persisting\",\n    phase' = \"stopped\","}],
+      "violates": ["rejectionKeepsAlive", "rejectWrite"]
+    }
+  ]
+}

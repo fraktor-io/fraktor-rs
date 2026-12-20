@@ -14,6 +14,8 @@ publish = false
 exclude = ["**/*.qnt"]
 
 [dependencies]
+fraktor-actor-kernel.workspace = true
+fraktor-persistence-domain.workspace = true
 fraktor-persistence-port.workspace = true
 
 [dev-dependencies]
