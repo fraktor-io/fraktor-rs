@@ -665,6 +665,7 @@ fi
 cargo test -j "$jobs" --locked --manifest-path tools/actor-architecture/Cargo.toml
 cargo test -j "$jobs" --locked --manifest-path tools/lock-discipline-trial/Cargo.toml
 cargo check -j "$jobs" --locked --manifest-path tools/lock-discipline-trial/Cargo.toml --lib --target thumbv7em-none-eabihf
+RUSTFLAGS="--cfg loom" cargo test -j "$jobs" --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
 for seed in 1 2 3; do
   python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
     --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
