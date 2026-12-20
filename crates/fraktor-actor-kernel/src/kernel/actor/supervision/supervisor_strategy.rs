@@ -20,7 +20,7 @@
 
 use core::time::Duration;
 
-use fraktor_actor_kernel_domain::supervision::RetryLimit;
+use fraktor_actor_kernel_domain::supervision::{RetryLimit, SupervisionDirective, SupervisionPolicy};
 
 use crate::kernel::{
   actor::actor_ref::ActorRef,
@@ -71,15 +71,19 @@ fn restart_on_exception(_child: &ActorRef, cause: &FailureCause) -> Directive {
   }
 }
 
+/// Converts a pure domain [`SupervisionDirective`] into [`Directive`].
+const fn from_domain_directive(directive: SupervisionDirective) -> Directive {
+  match directive {
+    | SupervisionDirective::Resume => Directive::Resume,
+    | SupervisionDirective::Restart => Directive::Restart,
+    | SupervisionDirective::Stop => Directive::Stop,
+    | SupervisionDirective::Escalate => Directive::Escalate,
+  }
+}
+
 /// Maps a failure kind to the directive of Pekko's `defaultDecider`.
 fn default_directive(failure: FailureKind) -> Directive {
-  match failure {
-    | FailureKind::MessageHandling => Directive::Restart,
-    | FailureKind::Initialization | FailureKind::Killed | FailureKind::DeathPact | FailureKind::PostRestart => {
-      Directive::Stop
-    },
-    | FailureKind::NonException => Directive::Escalate,
-  }
+  from_domain_directive(SupervisionPolicy::default_directive(failure.to_domain()))
 }
 
 /// How a parent handles a child that fails.
@@ -538,27 +542,15 @@ impl SupervisorStrategy {
   /// [`RestartHistory::request_permission`](fraktor_actor_kernel_domain::supervision::RestartHistory::request_permission),
   /// matching Pekko's split between `decider` and `processFailure`.
   pub(crate) fn decide(&self, failure: FailureKind) -> Directive {
-    match self.policy {
-      | Policy::RestartAlways => default_directive(failure),
-      | Policy::StopAlways => match failure {
-        | FailureKind::NonException => Directive::Escalate,
-        | _ => Directive::Stop,
-      },
-      | Policy::AllForOne { .. } => match failure {
-        | FailureKind::PostRestart => Directive::Stop,
-        | FailureKind::NonException => Directive::Escalate,
-        | _ => Directive::Restart,
-      },
+    let policy = match self.policy {
+      | Policy::RestartAlways => SupervisionPolicy::Default,
+      | Policy::StopAlways => SupervisionPolicy::StopAlways,
+      | Policy::AllForOne { .. } => SupervisionPolicy::AllForOne,
       | Policy::OneForOne { restart_initialization_failures, .. } => {
-        if failure == FailureKind::PostRestart {
-          return Directive::Stop;
-        }
-        if failure == FailureKind::Initialization && !restart_initialization_failures {
-          return Directive::Stop;
-        }
-        Directive::Restart
+        SupervisionPolicy::OneForOne { restart_initialization_failures }
       },
-    }
+    };
+    from_domain_directive(policy.decide(failure.to_domain()))
   }
 
   /// Returns the action to take for the failed `child`.

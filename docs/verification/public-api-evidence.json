@@ -3887,6 +3887,24 @@
     ],
     "scope": "Zip pairing and completion, ZipAll padding and completion once both inputs completed, ZipLatest latest-value emission and deferred (non-eager) completion, and Unzip upstream demand and cancellation across its two outputs."
   },
+  "supervision-decision": {
+    "lean": [
+      "tools/lean/SupervisionDecision/Proofs.lean#default_policy_stops_death_pact",
+      "tools/lean/SupervisionDecision/Proofs.lean#policy_decide_refines",
+      "tools/lean/SupervisionDecision/Proofs.lean#resolve_with_permission_refines",
+      "tools/lean/SupervisionDecision/Proofs.lean#only_local_decisions_publish",
+      "tools/lean/SupervisionDecision/Proofs.lean#strategy_select_refines",
+      "tools/lean/SupervisionDecision/Proofs.lean#post_restart_never_uses_spawn_strategy"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/death_pact_supervision.qnt#invI3DefaultStopsDeathPact",
+      "crates/fraktor-actor/specs/death_pact_supervision.qnt#supervisorDecide",
+      "crates/fraktor-actor/specs/escalate_supervision.qnt#onlyLocalDecisionsPublish",
+      "crates/fraktor-actor/specs/pool_routee_supervision.qnt#suppliedStrategyReceivesKill",
+      "crates/fraktor-actor/specs/post_restart_supervision.qnt#decide"
+    ],
+    "scope": "Pure supervision policy decisions, directive budget/logging classification, and Executor::choose_decision strategy selection precedence extracted via Aeneas and proved in Lean 4 (#56)."
+  },
   "tail-chopping-routing": {
     "mbt": [
       "tail-chopping-router"

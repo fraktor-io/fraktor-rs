@@ -10851,4 +10851,963 @@ def supervision.retry_limit.RetryLimit.maximum
   (self : supervision.retry_limit.RetryLimit) : Result (Option Std.U32) := do
   ok self
 
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:9-27:14
+    Visibility: public -/
+def supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone.clone
+  (self : supervision.strategy_selection.StrategySelection) :
+  Result supervision.strategy_selection.StrategySelection
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:9-27:14 -/
+@[reducible]
+def supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone :
+  core.clone.Clone supervision.strategy_selection.StrategySelection := {
+  clone :=
+    supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:16-27:20 -/
+@[reducible]
+def supervision.strategy_selection.StrategySelection.Insts.CoreMarkerCopy :
+  core.marker.Copy supervision.strategy_selection.StrategySelection := {
+  cloneInst :=
+    supervision.strategy_selection.StrategySelection.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:22-27:27
+    Visibility: public -/
+def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
+  (self : supervision.strategy_selection.StrategySelection)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.strategy_selection.StrategySelection.SpawnDeciderAllForOne =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      0#usize
+  | supervision.strategy_selection.StrategySelection.SpawnDeciderOneForOne =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      22#usize
+  | supervision.strategy_selection.StrategySelection.GoverningDeciderAllForOne
+    =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      44#usize
+  | supervision.strategy_selection.StrategySelection.GoverningDeciderOneForOne
+    =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      70#usize
+  | supervision.strategy_selection.StrategySelection.SpawnPolicy =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      96#usize
+  | supervision.strategy_selection.StrategySelection.GoverningPolicy =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      108#usize
+  | supervision.strategy_selection.StrategySelection.DefaultPolicy =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "SpawnDeciderAllForOne SpawnDeciderOneForOne GoverningDeciderAllForOne GoverningDeciderOneForOne SpawnPolicy GoverningPolicy DefaultPolicy")
+      124#usize
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:22-27:27 -/
+@[reducible]
+def supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug :
+  core.fmt.Debug supervision.strategy_selection.StrategySelection := {
+  fmt :=
+    supervision.strategy_selection.StrategySelection.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection> for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:29-27:38
+    Visibility: public -/
+def
+  supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection.eq
+  (self : supervision.strategy_selection.StrategySelection)
+  (other : supervision.strategy_selection.StrategySelection) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection> for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def
+  supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection
+  : core.cmp.PartialEq supervision.strategy_selection.StrategySelection
+  supervision.strategy_selection.StrategySelection := {
+  eq :=
+    supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:29-27:38 -/
+@[reducible]
+def
+  supervision.strategy_selection.StrategySelection.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  supervision.strategy_selection.StrategySelection := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 27:40-27:42 -/
+@[reducible]
+impl_def supervision.strategy_selection.StrategySelection.Insts.CoreCmpEq :
+  core.cmp.Eq supervision.strategy_selection.StrategySelection := {
+  partialEqInst :=
+    supervision.strategy_selection.StrategySelection.Insts.CoreCmpPartialEqStrategySelection
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    supervision.strategy_selection.StrategySelection.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_initialization]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 54:2-59:3
+    Visibility: public -/
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization
+  (self : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    ok true
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::is_post_restart]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 45:2-50:3
+    Visibility: public -/
+def supervision.supervision_failure_kind.SupervisionFailureKind.is_post_restart
+  (self : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    ok false
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    ok true
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::select]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 56:2-86:3
+    Visibility: public -/
+def supervision.strategy_selection.StrategySelection.select
+  (input : supervision.strategy_selection_input.StrategySelectionInput) :
+  Result supervision.strategy_selection.StrategySelection
+  := do
+  let b ←
+    supervision.supervision_failure_kind.SupervisionFailureKind.is_post_restart
+      input.failure_kind
+  let use_parent_spawn ← if b
+                           then ok false
+                           else ok input.has_spawn
+  let use_parent_spawn1 ←
+    if input.parent_not_top
+    then ok use_parent_spawn
+    else ok false
+  let use_governing_afo ←
+    if input.has_governing
+    then ok input.governing_is_all_for_one
+    else ok false
+  let use_spawn_afo ←
+    if use_parent_spawn
+    then ok input.spawn_is_all_for_one
+    else ok false
+  let use_governing_custom ←
+    if input.has_governing
+    then ok input.governing_has_custom_decider
+    else ok false
+  let spawn_custom_active ←
+    if input.escalation
+    then ok true
+    else
+      supervision.supervision_failure_kind.SupervisionFailureKind.is_initialization
+        input.failure_kind
+  let use_spawn_custom ←
+    if input.spawn_has_custom_decider
+    then ok spawn_custom_active
+    else ok false
+  let use_spawn_custom1 ←
+    if use_parent_spawn
+    then ok use_spawn_custom
+    else ok false
+  if use_parent_spawn1
+  then
+    if input.spawn_is_all_for_one
+    then
+      ok supervision.strategy_selection.StrategySelection.SpawnDeciderAllForOne
+    else
+      ok supervision.strategy_selection.StrategySelection.SpawnDeciderOneForOne
+  else
+    if use_governing_afo
+    then
+      ok
+        supervision.strategy_selection.StrategySelection.GoverningDeciderAllForOne
+    else
+      if use_spawn_afo
+      then
+        ok
+          supervision.strategy_selection.StrategySelection.SpawnDeciderAllForOne
+      else
+        if use_governing_custom
+        then
+          ok
+            supervision.strategy_selection.StrategySelection.GoverningDeciderOneForOne
+        else
+          if use_spawn_custom1
+          then
+            ok
+              supervision.strategy_selection.StrategySelection.SpawnDeciderOneForOne
+          else
+            if use_parent_spawn
+            then
+              ok supervision.strategy_selection.StrategySelection.SpawnPolicy
+            else
+              if input.has_governing
+              then
+                ok
+                  supervision.strategy_selection.StrategySelection.GoverningPolicy
+              else
+                ok
+                  supervision.strategy_selection.StrategySelection.DefaultPolicy
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection::{fraktor_actor_kernel_domain::supervision::strategy_selection::StrategySelection}::uses_spawn_strategy]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection.rs', lines 90:2-98:3
+    Visibility: public -/
+def supervision.strategy_selection.StrategySelection.uses_spawn_strategy
+  (self : supervision.strategy_selection.StrategySelection) : Result Bool := do
+  match self with
+  | supervision.strategy_selection.StrategySelection.SpawnDeciderAllForOne =>
+    ok true
+  | supervision.strategy_selection.StrategySelection.SpawnDeciderOneForOne =>
+    ok true
+  | supervision.strategy_selection.StrategySelection.GoverningDeciderAllForOne
+    =>
+    ok false
+  | supervision.strategy_selection.StrategySelection.GoverningDeciderOneForOne
+    =>
+    ok false
+  | supervision.strategy_selection.StrategySelection.SpawnPolicy => ok true
+  | supervision.strategy_selection.StrategySelection.GoverningPolicy =>
+    ok false
+  | supervision.strategy_selection.StrategySelection.DefaultPolicy => ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCloneClone.clone
+  (self : supervision.strategy_selection_input.StrategySelectionInput) :
+  Result supervision.strategy_selection_input.StrategySelectionInput
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:9-23:14 -/
+@[reducible]
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCloneClone
+  : core.clone.Clone
+  supervision.strategy_selection_input.StrategySelectionInput := {
+  clone :=
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:16-23:20 -/
+@[reducible]
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  supervision.strategy_selection_input.StrategySelectionInput := {
+  cloneInst :=
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:22-26:27
+    Visibility: public -/
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreFmtDebug.fmt
+  (self : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
+      0#usize
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
+      15#usize
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
+      22#usize
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
+      32#usize
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
+      48#usize
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    core.fmt.Formatter.debug_c_like_enum_write_str f (toStr
+      "Initialization Killed DeathPact MessageHandling PostRestart NonException")
+      60#usize
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:22-26:27 -/
+@[reducible]
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreFmtDebug
+  : core.fmt.Debug supervision.supervision_failure_kind.SupervisionFailureKind
+  := {
+  fmt :=
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:22-23:27
+    Visibility: public -/
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreFmtDebug.fmt
+  (self : supervision.strategy_selection_input.StrategySelectionInput)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn :=
+    Dyn.mk _
+      supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreFmtDebug
+      self.failure_kind
+  let dyn1 := Dyn.mk _ core.fmt.DebugBool self.parent_not_top
+  let dyn2 := Dyn.mk _ core.fmt.DebugBool self.escalation
+  let dyn3 := Dyn.mk _ core.fmt.DebugBool self.has_governing
+  let dyn4 := Dyn.mk _ core.fmt.DebugBool self.governing_is_all_for_one
+  let dyn5 := Dyn.mk _ core.fmt.DebugBool self.governing_has_custom_decider
+  let dyn6 := Dyn.mk _ core.fmt.DebugBool self.has_spawn
+  let dyn7 := Dyn.mk _ core.fmt.DebugBool self.spawn_is_all_for_one
+  let dyn8 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool)
+      self.spawn_has_custom_decider
+  let s :=
+    Array.to_slice
+      (Array.make 9#usize [
+        dyn, dyn1, dyn2, dyn3, dyn4, dyn5, dyn6, dyn7, dyn8
+        ])
+  core.fmt.Formatter.debug_struct_fields_finish f (toStr
+    "StrategySelectionInput failure_kind parent_not_top escalation has_governing governing_is_all_for_one governing_has_custom_decider has_spawn spawn_is_all_for_one spawn_has_custom_decider")
+    s
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:22-23:27 -/
+@[reducible]
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreFmtDebug
+  : core.fmt.Debug supervision.strategy_selection_input.StrategySelectionInput
+  := {
+  fmt :=
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind> for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:29-26:38
+    Visibility: public -/
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind.eq
+  (self : supervision.supervision_failure_kind.SupervisionFailureKind)
+  (other : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput> for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:29-23:38
+    Visibility: public -/
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpPartialEqStrategySelectionInput.eq
+  (self : supervision.strategy_selection_input.StrategySelectionInput)
+  (other : supervision.strategy_selection_input.StrategySelectionInput) :
+  Result Bool
+  := do
+  if self.parent_not_top = other.parent_not_top
+  then
+    if self.escalation = other.escalation
+    then
+      if self.has_governing = other.has_governing
+      then
+        if self.governing_is_all_for_one = other.governing_is_all_for_one
+        then
+          if self.governing_has_custom_decider =
+            other.governing_has_custom_decider
+          then
+            if self.has_spawn = other.has_spawn
+            then
+              if self.spawn_is_all_for_one = other.spawn_is_all_for_one
+              then
+                if self.spawn_has_custom_decider =
+                  other.spawn_has_custom_decider
+                then
+                  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind.eq
+                    self.failure_kind other.failure_kind
+                else ok false
+              else ok false
+            else ok false
+          else ok false
+        else ok false
+      else ok false
+    else ok false
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput> for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:29-23:38 -/
+@[reducible]
+impl_def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpPartialEqStrategySelectionInput
+  : core.cmp.PartialEq
+  supervision.strategy_selection_input.StrategySelectionInput
+  supervision.strategy_selection_input.StrategySelectionInput := {
+  eq :=
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpPartialEqStrategySelectionInput.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpPartialEqStrategySelectionInput
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:29-23:38 -/
+@[reducible]
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  supervision.strategy_selection_input.StrategySelectionInput := {
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:40-23:42
+    Visibility: public -/
+def
+  supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : supervision.strategy_selection_input.StrategySelectionInput) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::strategy_selection_input::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::strategy_selection_input::StrategySelectionInput}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/strategy_selection_input.rs', lines 23:40-23:42 -/
+@[reducible]
+def supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpEq
+  : core.cmp.Eq supervision.strategy_selection_input.StrategySelectionInput
+  := {
+  partialEqInst :=
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpPartialEqStrategySelectionInput
+  assert_fields_are_eq :=
+    supervision.strategy_selection_input.StrategySelectionInput.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:9-27:14
+    Visibility: public -/
+def
+  supervision.supervision_directive.SupervisionDirective.Insts.CoreCloneClone.clone
+  (self : supervision.supervision_directive.SupervisionDirective) :
+  Result supervision.supervision_directive.SupervisionDirective
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:9-27:14 -/
+@[reducible]
+def supervision.supervision_directive.SupervisionDirective.Insts.CoreCloneClone
+  : core.clone.Clone supervision.supervision_directive.SupervisionDirective
+  := {
+  clone :=
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:16-27:20 -/
+@[reducible]
+def supervision.supervision_directive.SupervisionDirective.Insts.CoreMarkerCopy
+  : core.marker.Copy supervision.supervision_directive.SupervisionDirective
+  := {
+  cloneInst :=
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:22-27:27
+    Visibility: public -/
+def
+  supervision.supervision_directive.SupervisionDirective.Insts.CoreFmtDebug.fmt
+  (self : supervision.supervision_directive.SupervisionDirective)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.supervision_directive.SupervisionDirective.Resume =>
+    core.fmt.Formatter.write_str f (toStr "Resume")
+  | supervision.supervision_directive.SupervisionDirective.Restart =>
+    core.fmt.Formatter.write_str f (toStr "Restart")
+  | supervision.supervision_directive.SupervisionDirective.Stop =>
+    core.fmt.Formatter.write_str f (toStr "Stop")
+  | supervision.supervision_directive.SupervisionDirective.Escalate =>
+    core.fmt.Formatter.write_str f (toStr "Escalate")
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:22-27:27 -/
+@[reducible]
+def supervision.supervision_directive.SupervisionDirective.Insts.CoreFmtDebug :
+  core.fmt.Debug supervision.supervision_directive.SupervisionDirective := {
+  fmt :=
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective> for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:29-27:38
+    Visibility: public -/
+def
+  supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpPartialEqSupervisionDirective.eq
+  (self : supervision.supervision_directive.SupervisionDirective)
+  (other : supervision.supervision_directive.SupervisionDirective) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective> for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:29-27:38 -/
+@[reducible]
+impl_def
+  supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpPartialEqSupervisionDirective
+  : core.cmp.PartialEq supervision.supervision_directive.SupervisionDirective
+  supervision.supervision_directive.SupervisionDirective := {
+  eq :=
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpPartialEqSupervisionDirective.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpPartialEqSupervisionDirective
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:29-27:38 -/
+@[reducible]
+def
+  supervision.supervision_directive.SupervisionDirective.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  supervision.supervision_directive.SupervisionDirective := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_directive::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 27:40-27:42 -/
+@[reducible]
+impl_def supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpEq
+  : core.cmp.Eq supervision.supervision_directive.SupervisionDirective := {
+  partialEqInst :=
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpPartialEqSupervisionDirective
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    supervision.supervision_directive.SupervisionDirective.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::consumes_restart_budget]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 44:2-49:3
+    Visibility: public -/
+def
+  supervision.supervision_directive.SupervisionDirective.consumes_restart_budget
+  (self : supervision.supervision_directive.SupervisionDirective) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_directive.SupervisionDirective.Resume => ok false
+  | supervision.supervision_directive.SupervisionDirective.Restart => ok true
+  | supervision.supervision_directive.SupervisionDirective.Stop => ok false
+  | supervision.supervision_directive.SupervisionDirective.Escalate => ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::resolve_with_permission]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 57:2-70:3
+    Visibility: public -/
+def
+  supervision.supervision_directive.SupervisionDirective.resolve_with_permission
+  (self : supervision.supervision_directive.SupervisionDirective)
+  (restart_permitted : Bool) :
+  Result supervision.supervision_directive.SupervisionDirective
+  := do
+  match self with
+  | supervision.supervision_directive.SupervisionDirective.Resume =>
+    ok supervision.supervision_directive.SupervisionDirective.Resume
+  | supervision.supervision_directive.SupervisionDirective.Restart =>
+    if restart_permitted
+    then ok supervision.supervision_directive.SupervisionDirective.Restart
+    else ok supervision.supervision_directive.SupervisionDirective.Stop
+  | supervision.supervision_directive.SupervisionDirective.Stop =>
+    ok supervision.supervision_directive.SupervisionDirective.Stop
+  | supervision.supervision_directive.SupervisionDirective.Escalate =>
+    ok supervision.supervision_directive.SupervisionDirective.Escalate
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::publishes_local_log]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 78:2-83:3
+    Visibility: public -/
+def supervision.supervision_directive.SupervisionDirective.publishes_local_log
+  (self : supervision.supervision_directive.SupervisionDirective) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_directive.SupervisionDirective.Resume => ok true
+  | supervision.supervision_directive.SupervisionDirective.Restart => ok true
+  | supervision.supervision_directive.SupervisionDirective.Stop => ok true
+  | supervision.supervision_directive.SupervisionDirective.Escalate => ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::is_warning_log]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 87:2-92:3
+    Visibility: public -/
+def supervision.supervision_directive.SupervisionDirective.is_warning_log
+  (self : supervision.supervision_directive.SupervisionDirective) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_directive.SupervisionDirective.Resume => ok true
+  | supervision.supervision_directive.SupervisionDirective.Restart => ok false
+  | supervision.supervision_directive.SupervisionDirective.Stop => ok false
+  | supervision.supervision_directive.SupervisionDirective.Escalate => ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_directive::{fraktor_actor_kernel_domain::supervision::supervision_directive::SupervisionDirective}::is_error_log]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_directive.rs', lines 96:2-101:3
+    Visibility: public -/
+def supervision.supervision_directive.SupervisionDirective.is_error_log
+  (self : supervision.supervision_directive.SupervisionDirective) :
+  Result Bool
+  := do
+  match self with
+  | supervision.supervision_directive.SupervisionDirective.Resume => ok false
+  | supervision.supervision_directive.SupervisionDirective.Restart => ok true
+  | supervision.supervision_directive.SupervisionDirective.Stop => ok true
+  | supervision.supervision_directive.SupervisionDirective.Escalate => ok false
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:9-26:14
+    Visibility: public -/
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCloneClone.clone
+  (self : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result supervision.supervision_failure_kind.SupervisionFailureKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:9-26:14 -/
+@[reducible]
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCloneClone
+  : core.clone.Clone
+  supervision.supervision_failure_kind.SupervisionFailureKind := {
+  clone :=
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:16-26:20 -/
+@[reducible]
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  supervision.supervision_failure_kind.SupervisionFailureKind := {
+  cloneInst :=
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCloneClone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind> for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:29-26:38 -/
+@[reducible]
+impl_def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind
+  : core.cmp.PartialEq
+  supervision.supervision_failure_kind.SupervisionFailureKind
+  supervision.supervision_failure_kind.SupervisionFailureKind := {
+  eq :=
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:29-26:38 -/
+@[reducible]
+def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  supervision.supervision_failure_kind.SupervisionFailureKind := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_failure_kind::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::supervision_failure_kind::SupervisionFailureKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_failure_kind.rs', lines 26:40-26:42 -/
+@[reducible]
+impl_def
+  supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpEq :
+  core.cmp.Eq supervision.supervision_failure_kind.SupervisionFailureKind := {
+  partialEqInst :=
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpPartialEqSupervisionFailureKind
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    supervision.supervision_failure_kind.SupervisionFailureKind.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:9-29:14
+    Visibility: public -/
+def supervision.supervision_policy.SupervisionPolicy.Insts.CoreCloneClone.clone
+  (self : supervision.supervision_policy.SupervisionPolicy) :
+  Result supervision.supervision_policy.SupervisionPolicy
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::clone::Clone for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:9-29:14 -/
+@[reducible]
+def supervision.supervision_policy.SupervisionPolicy.Insts.CoreCloneClone :
+  core.clone.Clone supervision.supervision_policy.SupervisionPolicy := {
+  clone :=
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::marker::Copy for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:16-29:20 -/
+@[reducible]
+def supervision.supervision_policy.SupervisionPolicy.Insts.CoreMarkerCopy :
+  core.marker.Copy supervision.supervision_policy.SupervisionPolicy := {
+  cloneInst :=
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:22-29:27
+    Visibility: public -/
+def supervision.supervision_policy.SupervisionPolicy.Insts.CoreFmtDebug.fmt
+  (self : supervision.supervision_policy.SupervisionPolicy)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  match self with
+  | supervision.supervision_policy.SupervisionPolicy.Default =>
+    core.fmt.Formatter.write_str f (toStr "Default")
+  | supervision.supervision_policy.SupervisionPolicy.StopAlways =>
+    core.fmt.Formatter.write_str f (toStr "StopAlways")
+  | supervision.supervision_policy.SupervisionPolicy.AllForOne =>
+    core.fmt.Formatter.write_str f (toStr "AllForOne")
+  | supervision.supervision_policy.SupervisionPolicy.OneForOne __self_0 =>
+    let __self_01 :=
+      Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) __self_0
+    core.fmt.Formatter.debug_struct_field1_finish f (toStr
+      "OneForOne restart_initialization_failures") __self_01
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::fmt::Debug for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:22-29:27 -/
+@[reducible]
+def supervision.supervision_policy.SupervisionPolicy.Insts.CoreFmtDebug :
+  core.fmt.Debug supervision.supervision_policy.SupervisionPolicy := {
+  fmt :=
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy> for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:29-29:38
+    Visibility: public -/
+def
+  supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpPartialEqSupervisionPolicy.eq
+  (self : supervision.supervision_policy.SupervisionPolicy)
+  (other : supervision.supervision_policy.SupervisionPolicy) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    | supervision.supervision_policy.SupervisionPolicy.Default => ok true
+    | supervision.supervision_policy.SupervisionPolicy.StopAlways => ok true
+    | supervision.supervision_policy.SupervisionPolicy.AllForOne => ok true
+    | supervision.supervision_policy.SupervisionPolicy.OneForOne __self_0 =>
+      match other with
+      | supervision.supervision_policy.SupervisionPolicy.Default => ok true
+      | supervision.supervision_policy.SupervisionPolicy.StopAlways => ok true
+      | supervision.supervision_policy.SupervisionPolicy.AllForOne => ok true
+      | supervision.supervision_policy.SupervisionPolicy.OneForOne __arg1_0 =>
+        core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy> for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def
+  supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpPartialEqSupervisionPolicy
+  : core.cmp.PartialEq supervision.supervision_policy.SupervisionPolicy
+  supervision.supervision_policy.SupervisionPolicy := {
+  eq :=
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpPartialEqSupervisionPolicy.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpPartialEqSupervisionPolicy
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:29-29:38 -/
+@[reducible]
+def
+  supervision.supervision_policy.SupervisionPolicy.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  supervision.supervision_policy.SupervisionPolicy := {
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:40-29:42
+    Visibility: public -/
+def
+  supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : supervision.supervision_policy.SupervisionPolicy) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::supervision::supervision_policy::{impl core::cmp::Eq for fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 29:40-29:42 -/
+@[reducible]
+def supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpEq :
+  core.cmp.Eq supervision.supervision_policy.SupervisionPolicy := {
+  partialEqInst :=
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpPartialEqSupervisionPolicy
+  assert_fields_are_eq :=
+    supervision.supervision_policy.SupervisionPolicy.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_policy::{fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}::default_directive]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 49:2-58:3
+    Visibility: public -/
+def supervision.supervision_policy.SupervisionPolicy.default_directive
+  (failure : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result supervision.supervision_directive.SupervisionDirective
+  := do
+  match failure with
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+    =>
+    ok supervision.supervision_directive.SupervisionDirective.Stop
+  | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+    ok supervision.supervision_directive.SupervisionDirective.Stop
+  | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+    ok supervision.supervision_directive.SupervisionDirective.Stop
+  | supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+    =>
+    ok supervision.supervision_directive.SupervisionDirective.Restart
+  | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart =>
+    ok supervision.supervision_directive.SupervisionDirective.Stop
+  | supervision.supervision_failure_kind.SupervisionFailureKind.NonException =>
+    ok supervision.supervision_directive.SupervisionDirective.Escalate
+
+/-- [fraktor_actor_kernel_domain::supervision::supervision_policy::{fraktor_actor_kernel_domain::supervision::supervision_policy::SupervisionPolicy}::decide]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/supervision/supervision_policy.rs', lines 62:2-96:3
+    Visibility: public -/
+def supervision.supervision_policy.SupervisionPolicy.decide
+  (self : supervision.supervision_policy.SupervisionPolicy)
+  (failure : supervision.supervision_failure_kind.SupervisionFailureKind) :
+  Result supervision.supervision_directive.SupervisionDirective
+  := do
+  match self with
+  | supervision.supervision_policy.SupervisionPolicy.Default =>
+    supervision.supervision_policy.SupervisionPolicy.default_directive failure
+  | supervision.supervision_policy.SupervisionPolicy.StopAlways =>
+    match failure with
+    |
+      supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    |
+      supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.NonException
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Escalate
+  | supervision.supervision_policy.SupervisionPolicy.AllForOne =>
+    match failure with
+    |
+      supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    |
+      supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.NonException
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Escalate
+  | supervision.supervision_policy.SupervisionPolicy.OneForOne
+    restart_initialization_failures =>
+    match failure with
+    |
+      supervision.supervision_failure_kind.SupervisionFailureKind.Initialization
+      =>
+      if restart_initialization_failures
+      then ok supervision.supervision_directive.SupervisionDirective.Restart
+      else ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.Killed =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    | supervision.supervision_failure_kind.SupervisionFailureKind.DeathPact =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    |
+      supervision.supervision_failure_kind.SupervisionFailureKind.MessageHandling
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+    | supervision.supervision_failure_kind.SupervisionFailureKind.PostRestart
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Stop
+    | supervision.supervision_failure_kind.SupervisionFailureKind.NonException
+      =>
+      ok supervision.supervision_directive.SupervisionDirective.Restart
+
 end fraktor_actor_kernel_domain

@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+import SupervisionDecision
+
+#print axioms SupervisionDecision.Proofs.default_directive_refines
+#print axioms SupervisionDecision.Proofs.default_directive_death_pact_is_stop
+#print axioms SupervisionDecision.Proofs.default_policy_stops_death_pact
+#print axioms SupervisionDecision.Proofs.policy_decide_refines
+#print axioms SupervisionDecision.Proofs.resolve_with_permission_refines
+#print axioms SupervisionDecision.Proofs.restart_consumes_budget_and_stops_when_denied
+#print axioms SupervisionDecision.Proofs.resume_preserves_budget_and_stays_resume
+#print axioms SupervisionDecision.Proofs.escalate_preserves_budget_and_skips_local_log
+#print axioms SupervisionDecision.Proofs.only_local_decisions_publish
+#print axioms SupervisionDecision.Proofs.local_log_level_matches_directive
+#print axioms SupervisionDecision.Proofs.strategy_select_refines
+#print axioms SupervisionDecision.Proofs.non_top_parent_selects_spawn_strategy_on_kill
+#print axioms SupervisionDecision.Proofs.post_restart_never_uses_spawn_strategy
+#print axioms SupervisionDecision.Proofs.post_restart_default_stops_and_ignores_spawn_strategy
+#print axioms SupervisionDecision.Proofs.post_restart_retry_refusal_stops_and_counts
+#print axioms SupervisionDecision.Proofs.refutes_default_restarts_death_pact_mutant

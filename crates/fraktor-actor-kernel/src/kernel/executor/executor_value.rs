@@ -36,7 +36,7 @@ use fraktor_actor_kernel_domain::{
   executor::{
     CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, TerminationSettleDecision, TerminationSettleInput,
   },
-  supervision::{RestartHistory, RetryLimit},
+  supervision::{RestartHistory, RetryLimit, StrategySelection, StrategySelectionInput},
 };
 use fraktor_actor_port::{
   supervision::{FailureCatcher, RunOutcome},
@@ -8815,51 +8815,62 @@ impl SharedTables {
   fn choose_decision(&self, failure: &Failure, inputs: &DecisionInputs) -> Decision {
     let (child, kind) = (&failure.child, failure.kind);
     let cause = Self::failure_cause(failure);
-    let post_restart = kind == FailureKind::PostRestart;
-    let spawn_strategy = if post_restart { None } else { inputs.spawn_strategy.clone() };
-    if inputs.parent_not_top {
-      if let Some(spawn) = spawn_strategy.clone() {
-        return match self.decide_catching(spawn.clone(), child, &cause) {
-          | Ok(directive) => {
-            let all_for_one = if spawn.is_all_for_one() { AllForOne::Spawned } else { AllForOne::None };
-            Decision::Apply(directive, spawn, all_for_one)
-          },
-          | Err((message, cause_type, payload)) => Decision::DeciderPanicked { message, cause_type, payload },
-        };
-      }
+    let selection = StrategySelection::select(StrategySelectionInput {
+      failure_kind: kind.to_domain(),
+      parent_not_top: inputs.parent_not_top,
+      escalation: inputs.escalation,
+      has_governing: inputs.governing.is_some(),
+      governing_is_all_for_one: inputs.governing.as_ref().is_some_and(SupervisorStrategy::is_all_for_one),
+      governing_has_custom_decider: inputs.governing.as_ref().is_some_and(SupervisorStrategy::has_custom_decider),
+      has_spawn: inputs.spawn_strategy.is_some(),
+      spawn_is_all_for_one: inputs.spawn_strategy.as_ref().is_some_and(SupervisorStrategy::is_all_for_one),
+      spawn_has_custom_decider: inputs.spawn_strategy.as_ref().is_some_and(SupervisorStrategy::has_custom_decider),
+    });
+    match selection {
+      | StrategySelection::SpawnDeciderAllForOne => {
+        let strategy = inputs.spawn_strategy.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+        self.decide_with_catcher(strategy, child, &cause, AllForOne::Spawned)
+      },
+      | StrategySelection::SpawnDeciderOneForOne => {
+        let strategy = inputs.spawn_strategy.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+        self.decide_with_catcher(strategy, child, &cause, AllForOne::None)
+      },
+      | StrategySelection::GoverningDeciderAllForOne => {
+        let strategy = inputs.governing.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+        self.decide_with_catcher(strategy, child, &cause, AllForOne::Governing)
+      },
+      | StrategySelection::GoverningDeciderOneForOne => {
+        let strategy = inputs.governing.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+        self.decide_with_catcher(strategy, child, &cause, AllForOne::None)
+      },
+      | StrategySelection::SpawnPolicy => {
+        let strategy = inputs.spawn_strategy.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+        Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
+      },
+      | StrategySelection::GoverningPolicy => {
+        let strategy = inputs.governing.clone().unwrap_or_else(SupervisorStrategy::default_strategy);
+        Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
+      },
+      | StrategySelection::DefaultPolicy => {
+        let strategy = SupervisorStrategy::default_strategy();
+        Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
+      },
     }
-    let governing_afo = inputs.governing.clone().filter(|strategy| strategy.is_all_for_one());
-    let all_for_one_origin = if governing_afo.is_some() { AllForOne::Governing } else { AllForOne::Spawned };
-    let all_for_one = governing_afo.or_else(|| spawn_strategy.clone().filter(|strategy| strategy.is_all_for_one()));
-    if let Some(strategy) = all_for_one {
-      return match self.decide_catching(strategy.clone(), child, &cause) {
-        | Ok(directive) => Decision::Apply(directive, strategy, all_for_one_origin),
-        | Err((message, cause_type, payload)) => Decision::DeciderPanicked { message, cause_type, payload },
-      };
+  }
+
+  /// Evaluates `strategy`'s decider under the failure catcher and wraps the
+  /// result into a [`Decision`].
+  fn decide_with_catcher(
+    &self,
+    strategy: SupervisorStrategy,
+    child: &ActorRef,
+    cause: &FailureCause,
+    all_for_one: AllForOne,
+  ) -> Decision {
+    match self.decide_catching(strategy.clone(), child, cause) {
+      | Ok(directive) => Decision::Apply(directive, strategy, all_for_one),
+      | Err((message, cause_type, payload)) => Decision::DeciderPanicked { message, cause_type, payload },
     }
-    let mut decider: Option<SupervisorStrategy> = None;
-    if let Some(governing) = &inputs.governing {
-      if governing.has_custom_decider() {
-        decider = Some(governing.clone());
-      }
-    }
-    if decider.is_none() {
-      if let Some(spawn) = &spawn_strategy {
-        let speaks = inputs.escalation || kind == FailureKind::Initialization;
-        if spawn.has_custom_decider() && speaks {
-          decider = Some(spawn.clone());
-        }
-      }
-    }
-    if let Some(strategy) = decider {
-      return match self.decide_catching(strategy.clone(), child, &cause) {
-        | Ok(directive) => Decision::Apply(directive, strategy, AllForOne::None),
-        | Err((message, cause_type, payload)) => Decision::DeciderPanicked { message, cause_type, payload },
-      };
-    }
-    let strategy =
-      spawn_strategy.or_else(|| inputs.governing.clone()).unwrap_or_else(SupervisorStrategy::default_strategy);
-    Decision::Apply(strategy.decide(kind), strategy, AllForOne::None)
   }
 
   /// Applies a chosen directive for `failure`.
