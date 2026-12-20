@@ -25,9 +25,9 @@ use fraktor_actor_kernel::kernel::actor::scheduler::{
 
 use crate::adapter::scheduler::TypedSchedulerOps;
 
-mod scheduler_adapter;
+mod sealed;
 
-use scheduler_adapter::{SchedulerAdapter, Sealed};
+use sealed::{SchedulerAdapter, Sealed};
 
 /// The actor system's scheduler for one-shot and periodic tasks.
 ///
