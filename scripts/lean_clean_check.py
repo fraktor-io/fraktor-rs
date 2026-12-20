@@ -16,11 +16,17 @@ import json
 import os
 import re
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
 import time
 from pathlib import Path
+
+try:
+    import resource
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    resource = None
 
 import yaml
 
@@ -29,6 +35,7 @@ import lean_verify_ci  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 LEAN_VERIFY_WORKFLOW = Path(".github/workflows/lean-verify.yml")
+DEFAULT_STACK_LIMIT_BYTES = 64 * 1024 * 1024
 REQUIRED_AENEAS_PINS = (
     "AENEAS_RELEASE_TAG",
     "AENEAS_SHA256",
@@ -162,20 +169,92 @@ def ensure_clean_build_dir(lean_dir: Path) -> None:
         shutil.rmtree(build_dir)
 
 
-def _run_logged(cmd: list[str], cwd: Path, env: dict[str, str], log_path: Path) -> tuple[int, str, float]:
-    start = time.monotonic()
-    res = subprocess.run(
+def _signal_name(sig_num: int) -> str | None:
+    try:
+        return signal.Signals(sig_num).name
+    except ValueError:
+        return None
+
+
+def normalize_exit_code(returncode: int) -> int:
+    """Map negative POSIX signal return codes (`-sig`) to standard `128 + sig` exit status."""
+    return 128 + (-returncode) if returncode < 0 else returncode
+
+
+def describe_exit_code(returncode: int) -> str:
+    """Format a subprocess return code with signal diagnostics when terminated by a signal."""
+    if returncode < 0:
+        sig_num = -returncode
+        sig_name = _signal_name(sig_num)
+        suffix = f"{sig_name}, exit code {128 + sig_num}" if sig_name else f"exit code {128 + sig_num}"
+        return f"signal {sig_num} ({suffix})"
+    if returncode > 128 and (sig_name := _signal_name(returncode - 128)):
+        return f"exit code {returncode} ({sig_name})"
+    return f"exit code {returncode}"
+
+
+def _report_failure(label: str, returncode: int) -> tuple[int, str]:
+    line = f"::error::{label}: {describe_exit_code(returncode)}\n"
+    sys.stderr.write(line)
+    return normalize_exit_code(returncode), line
+
+
+def raise_stack_limit(target_bytes: int = DEFAULT_STACK_LIMIT_BYTES) -> None:
+    """Raise soft RLIMIT_STACK to a finite cap (avoiding RLIM_INFINITY so glibc pthreads keep larger stacks)."""
+    if resource is None:
+        return
+    try:
+        soft, hard = resource.getrlimit(resource.RLIMIT_STACK)
+        if soft == resource.RLIM_INFINITY or soft >= target_bytes:
+            return
+        new_soft = target_bytes if hard == resource.RLIM_INFINITY else min(target_bytes, hard)
+        if new_soft > soft:
+            resource.setrlimit(resource.RLIMIT_STACK, (new_soft, hard))
+    except (OSError, ValueError):
+        return
+
+
+def _run_capture(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
         cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
     )
-    elapsed = time.monotonic() - start
+
+
+def _run_logged(cmd: list[str], cwd: Path, env: dict[str, str], log_path: Path) -> tuple[int, str, float]:
+    start = time.monotonic()
+    res = _run_capture(cmd, cwd, env)
     log_path.write_text(res.stdout, encoding="utf-8")
     sys.stdout.write(res.stdout)
-    return res.returncode, res.stdout, elapsed
+    return res.returncode, res.stdout, time.monotonic() - start
+
+
+def _run_leanchecker(roots: list[str], lean_dir: Path, env: dict[str, str], log_path: Path) -> tuple[int, float]:
+    """Run leanchecker in an isolated process per root module to avoid cross-module SIGSEGV (#2089)."""
+    if not roots:
+        raise ValueError("no target root modules to check with leanchecker")
+    start, total = time.monotonic(), len(roots)
+    with log_path.open("w", encoding="utf-8") as log_handle:
+        for index, root in enumerate(roots, start=1):
+            header = f"=== [{index}/{total}] leanchecker {root} ===\n"
+            log_handle.write(header)
+            log_handle.flush()
+            sys.stdout.write(header)
+            res = _run_capture(["lake", "env", "leanchecker", "--verbose", root], lean_dir, env)
+            if res.stdout:
+                log_handle.write(res.stdout if res.stdout.endswith("\n") else res.stdout + "\n")
+                sys.stdout.write(res.stdout)
+            if res.returncode != 0:
+                rc, err_line = _report_failure(f"leanchecker failed for root {root} ({index}/{total})", res.returncode)
+                log_handle.write(err_line)
+                log_handle.flush()
+                return rc, time.monotonic() - start
+            log_handle.flush()
+    return 0, time.monotonic() - start
 
 
 def _run_export_and_lean4lean(
     roots: list[str], lean_dir: Path, env: dict[str, str], out_dir: Path
-) -> tuple[int, float, float]:
+) -> tuple[int, str | None, float, float]:
     export_path = out_dir / "exported.ndjson"
     try:
         t0 = time.monotonic()
@@ -194,14 +273,16 @@ def _run_export_and_lean4lean(
         if exp_err:
             sys.stderr.write(exp_err)
         if exp_res.returncode != 0:
-            return exp_res.returncode, export_sec, 0.0
+            rc, _ = _report_failure(f"leanexport failed ({len(roots)} roots)", exp_res.returncode)
+            return rc, "leanexport", export_sec, 0.0
         rc, _, check_sec = _run_logged(
             ["lake", "env", "lean4lean", "--import", str(export_path)], lean_dir, env, out_dir / "lean4lean.log"
         )
-        return rc, export_sec, check_sec
+        if rc != 0:
+            return _report_failure("lean4lean failed", rc)[0], "lean4lean", export_sec, check_sec
+        return 0, None, export_sec, check_sec
     finally:
-        if export_path.exists():
-            export_path.unlink()
+        export_path.unlink(missing_ok=True)
 
 
 def _run_axiom_checks(
@@ -216,7 +297,8 @@ def _run_axiom_checks(
             ["lake", "env", "lean", axioms_file], lean_dir, env, out_dir / f"{target['name']}_axioms.txt"
         )
         if rc != 0:
-            return rc, time.monotonic() - start
+            norm_rc, _ = _report_failure(f"{target['name']} axioms check failed", rc)
+            return norm_rc, time.monotonic() - start
         errors = lean_verify_ci.check_axioms_output(output)
         if errors:
             sys.stderr.write(f"::error::{target['name']} axioms check failed: {'; '.join(errors)}\n")
@@ -236,7 +318,10 @@ def _run_axiom_checks(
             env,
             out_dir / "axiom_audit.log",
         )
-        return rc, time.monotonic() - start
+        if rc != 0:
+            norm_rc, _ = _report_failure("global axiom audit failed", rc)
+            return norm_rc, time.monotonic() - start
+        return 0, time.monotonic() - start
     finally:
         audit_script.unlink(missing_ok=True)
         config_path.unlink(missing_ok=True)
@@ -288,6 +373,13 @@ def cmd_clean_verify(args: argparse.Namespace) -> int:
     env = {k: v for k, v in os.environ.items() if k != "CI"}
     timings: dict[str, float] = {}
 
+    def finish(status: str, code: int) -> int:
+        _write_summary(
+            args.github_step_summary, format_summary(len(targets), len(roots), timings, args.timeout_minutes, status)
+        )
+        return code
+
+    raise_stack_limit()
     ensure_clean_build_dir(lean_dir)
     rc, build_out, build_sec = _run_logged(
         ["lake", "-R", "build", *[t["name"] for t in targets]], lean_dir, env, out_dir / "lake_build.log"
@@ -296,39 +388,24 @@ def cmd_clean_verify(args: argparse.Namespace) -> int:
     if rc != 0 or SORRY_RE.search(build_out):
         if rc == 0:
             sys.stderr.write("::error::Lean proof uses sorry\n")
-            rc = 1
-        _write_summary(
-            args.github_step_summary,
-            format_summary(len(targets), len(roots), timings, args.timeout_minutes, "FAILED (build)"),
-        )
-        return rc
+            return finish("FAILED (build)", 1)
+        norm_rc, _ = _report_failure("lake -R build failed", rc)
+        return finish("FAILED (build)", norm_rc)
 
-    rc, _, checker_sec = _run_logged(["lake", "env", "leanchecker", *roots], lean_dir, env, out_dir / "leanchecker.log")
-    timings["`leanchecker` (C++ kernel replay)"] = checker_sec
+    rc, checker_sec = _run_leanchecker(roots, lean_dir, env, out_dir / "leanchecker.log")
+    timings["`leanchecker` (C++ kernel replay, per-root)"] = checker_sec
     if rc != 0:
-        _write_summary(
-            args.github_step_summary,
-            format_summary(len(targets), len(roots), timings, args.timeout_minutes, "FAILED (leanchecker)"),
-        )
-        return rc
+        return finish("FAILED (leanchecker)", rc)
 
-    rc, export_sec, l4l_sec = _run_export_and_lean4lean(roots, lean_dir, env, out_dir)
+    rc, failed_stage, export_sec, l4l_sec = _run_export_and_lean4lean(roots, lean_dir, env, out_dir)
     timings["`leanexport` (NDJSON export)"] = export_sec
     timings["`lean4lean` (independent Lean 4 kernel)"] = l4l_sec
     if rc != 0:
-        _write_summary(
-            args.github_step_summary,
-            format_summary(len(targets), len(roots), timings, args.timeout_minutes, "FAILED (lean4lean)"),
-        )
-        return rc
+        return finish(f"FAILED ({failed_stage})", rc)
 
     rc, axiom_sec = _run_axiom_checks(targets, roots, lean_dir, env, out_dir)
     timings["Axiom audit (all targets + theorems)"] = axiom_sec
-    status = "PASSED" if rc == 0 else "FAILED (axioms)"
-    _write_summary(
-        args.github_step_summary, format_summary(len(targets), len(roots), timings, args.timeout_minutes, status)
-    )
-    return rc
+    return finish("PASSED" if rc == 0 else "FAILED (axioms)", rc)
 
 
 def build_parser() -> argparse.ArgumentParser:
