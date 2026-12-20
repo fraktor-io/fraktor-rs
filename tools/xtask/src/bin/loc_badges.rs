@@ -129,24 +129,23 @@ fn main() -> ExitCode {
     return ExitCode::from(2);
   };
   match render(Path::new(source), Path::new(out)) {
-    | Ok(summary) => match env::var("GITHUB_STEP_SUMMARY") {
-      | Ok(path) if !path.is_empty() => match fs::OpenOptions::new().append(true).create(true).open(&path) {
-        | Ok(mut file) => match file.write_all(summary.as_bytes()) {
-          | Ok(()) => ExitCode::SUCCESS,
-          | Err(err) => {
+    | Ok(summary) => {
+      match env::var("GITHUB_STEP_SUMMARY") {
+        | Ok(path) if !path.is_empty() => {
+          let result = fs::OpenOptions::new()
+            .append(true)
+            .create(true)
+            .open(&path)
+            .and_then(|mut file| file.write_all(summary.as_bytes()));
+          if let Err(err) = result {
             eprintln!("loc-badges: cannot write {path}: {err}");
-            ExitCode::FAILURE
-          },
+            return ExitCode::FAILURE;
+          }
         },
-        | Err(err) => {
-          eprintln!("loc-badges: cannot open {path}: {err}");
-          ExitCode::FAILURE
-        },
-      },
-      | _ => {
-        print!("{summary}");
-        ExitCode::SUCCESS
-      },
+        | _ => (),
+      }
+      print!("{summary}");
+      ExitCode::SUCCESS
     },
     | Err(err) => {
       eprintln!("loc-badges: {err}");

@@ -22,7 +22,12 @@ fn run(dir: &Path, input: &[u8]) -> Output {
   fs::write(&source, input).unwrap();
   let out = dir.join("out");
   fs::create_dir_all(&out).unwrap();
-  Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(&out).output().unwrap()
+  Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .arg(&source)
+    .arg(&out)
+    .output()
+    .unwrap()
 }
 
 fn rejected(input: &[u8], needle: &str) {
@@ -120,13 +125,48 @@ fn rejects_bad_arguments_and_missing_paths() {
   let source = dir.path().join("tokei.json");
   fs::write(&source, tokei(json!(1), json!(0), json!([])).to_string()).unwrap();
   let nested = dir.path().join("x/y");
-  let created = Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(&nested).output().unwrap();
+  let created = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .arg(&source)
+    .arg(&nested)
+    .output()
+    .unwrap();
   assert!(created.status.success(), "{}", String::from_utf8_lossy(&created.stderr));
   assert!(nested.join("loc.json").is_file());
   let file = dir.path().join("not-a-directory");
   fs::write(&file, "x").unwrap();
-  let rejected =
-    Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(&file).output().unwrap();
+  let rejected = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .arg(&source)
+    .arg(&file)
+    .output()
+    .unwrap();
   assert_eq!(rejected.status.code(), Some(1));
   assert!(String::from_utf8_lossy(&rejected.stderr).contains("not a directory"));
+}
+
+#[test]
+fn writes_summary_to_stdout_and_github_step_summary() {
+  let reports = json!([
+    report("./crates/fraktor-actor/src/lib.rs", 1_000),
+    report("./crates/fraktor-actor/src/kernel/tests/deadline.rs", 7),
+  ]);
+  let dir = tempfile::tempdir().unwrap();
+  let source = dir.path().join("tokei.json");
+  fs::write(&source, tokei(json!(1_234_567), json!(1_007), reports).to_string()).unwrap();
+  let out = dir.path().join("out");
+  let summary_path = dir.path().join("step-summary.md");
+  fs::write(&summary_path, "").unwrap();
+  let output = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .env("GITHUB_STEP_SUMMARY", &summary_path)
+    .arg(&source)
+    .arg(&out)
+    .output()
+    .unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let stdout = String::from_utf8(output.stdout).unwrap();
+  let step_summary = fs::read_to_string(&summary_path).unwrap();
+  assert_eq!(stdout, step_summary);
+  assert!(stdout.contains("| Rust product code (badge) | 1 | 1000 |"), "{stdout}");
+  assert!(stdout.contains("| Excluded: tests | 1 | 7 |"), "{stdout}");
 }
