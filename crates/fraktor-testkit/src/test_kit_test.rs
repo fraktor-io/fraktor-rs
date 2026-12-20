@@ -219,7 +219,7 @@ fn await_assert_times_out_while_an_actor_keeps_sending() {
   let elapsed = started.elapsed();
   assert!(outcome.is_err(), "await_assert returned although the assertion never held");
   assert!(
-    elapsed < Duration::from_secs(4),
+    elapsed < kit.test_kit_settings().dilated(Duration::from_secs(4)),
     "await_assert checked its deadline after {elapsed:?}, only once the burst had drained"
   );
 }
@@ -235,7 +235,7 @@ fn expect_no_message_times_out_while_an_actor_keeps_sending() {
 
   let elapsed = started.elapsed();
   assert!(
-    elapsed < Duration::from_secs(4),
+    elapsed < kit.test_kit_settings().dilated(Duration::from_secs(4)),
     "expect_no_message checked its deadline after {elapsed:?}, only once the burst had drained"
   );
 }

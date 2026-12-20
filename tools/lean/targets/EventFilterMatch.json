@@ -1,6 +1,7 @@
 {
   "rust_paths": [
-    "crates/fraktor-testkit/src/event_filter.rs"
+    "crates/fraktor-testkit/src/event_filter.rs",
+    "crates/fraktor-testkit/src/event_filter/event_filter_impl.rs"
   ],
   "lean_paths": [
     "tools/lean/EventFilterMatch.lean",
