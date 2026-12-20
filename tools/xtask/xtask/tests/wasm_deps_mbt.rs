@@ -80,24 +80,31 @@ fn files(state: &Value, mutant: Mutant) -> Vec<(bool, String)> {
       let mut ext = f["ext"].as_str().unwrap().to_string();
       match mutant {
         | Mutant::None => {},
-        | Mutant::HostRlib if i == 0 => {
-          dir = dir.replace(&format!("/{TARGET}/"), "/");
+        | Mutant::HostRlib => {
+          if i == 0 {
+            dir = dir.replace(&format!("/{TARGET}/"), "/");
+          }
         },
-        | Mutant::Rmeta if i == 0 && ext == "rlib" => {
-          ext = "rmeta".to_string();
+        | Mutant::Rmeta => {
+          if i == 0 && ext == "rlib" {
+            ext = "rmeta".to_string();
+          }
         },
-        | Mutant::KeepDuplicates if i == 1 && ext == "rlib" => {
-          if dir == dir_path(&rows[0]["dir"]) {
+        | Mutant::KeepDuplicates => {
+          if i == 1 && ext == "rlib" && dir == dir_path(&rows[0]["dir"]) {
             dir = dir.replace("/out", "//out");
           }
         },
-        | Mutant::RlibAnywhere if i == 0 && ext == "rlib" => {
-          ext = "rlib.d".to_string();
+        | Mutant::RlibAnywhere => {
+          if i == 0 && ext == "rlib" {
+            ext = "rlib.d".to_string();
+          }
         },
-        | Mutant::TargetSubstring if i == 0 => {
-          dir = dir.replace(&format!("/{TARGET}/"), &format!("/{TARGET}-extra/"));
+        | Mutant::TargetSubstring => {
+          if i == 0 {
+            dir = dir.replace(&format!("/{TARGET}/"), &format!("/{TARGET}-extra/"));
+          }
         },
-        | _ => {},
       }
       (f["artifact"].as_bool().unwrap(), format!("{dir}/lib{i}.{ext}"))
     })
