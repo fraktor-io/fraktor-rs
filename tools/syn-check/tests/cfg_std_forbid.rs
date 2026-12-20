@@ -201,8 +201,7 @@ fn ng_a_cfg_attr_path_overlapping_a_test_declaration_keeps_the_check() {
   assert_case(&root, "crates/pkg", &["crates/pkg/src/kernel/type.rs"], "cfg-attr-overlap");
 }
 
-// `Cargo.toml` の多様なルート指定（引用キー、`#`、dotted `lib.path`、インライン `bin`、独自 `build`、
-// 読取失敗/不正 TOML）を Cargo と一致させ、読取不能時は免除しない（#1808）。
+// `Cargo.toml` のルート指定と不正 TOML を Cargo と一致させ、読取不能時は免除しない（#1808）。
 #[test]
 fn ng_cargo_manifest_roots_and_invalid_manifest_keep_the_check() {
   let pkg = "[package]\nname = \"pkg\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n[workspace]\n";
@@ -227,23 +226,20 @@ fn ng_cargo_manifest_roots_and_invalid_manifest_keep_the_check() {
     if !lib_src.is_empty() {
       files.push(("crates/pkg/src/lib.rs", lib_src));
     }
-    if let Some(extra_file) = extra {
-      files.push(extra_file);
-    }
-    let root = temp_case(label, &files);
-    assert_case(&root, "crates/pkg", &["crates/pkg/src/kernel/shared.rs"], label);
+    files.extend(extra);
+    assert_case(&temp_case(label, &files), "crates/pkg", &["crates/pkg/src/kernel/shared.rs"], label);
   }
 }
 
-// マクロ再定義（直接・間接・修飾・別ファイル `#[macro_use]`・glob・`core` 別名）、
-// 末尾式・`impl`・`trait` 内マクロ、入れ子 `cfg_attr` で本番到達を否定できない場合は免除しない（#1808）。
+// マクロ再定義・修飾・`#[macro_use]`・glob・`core` 別名・式/impl/trait マクロ・入れ子 `cfg_attr` は免除しない（#1808）。
 #[test]
 fn ng_macros_imports_and_nested_cfg_attr_keep_the_check() {
   let k = "pub mod kernel;\n";
   let dk = "mod defs;\npub mod kernel;\n";
   let ev = "#[macro_export]\nmacro_rules! vec { () => { #[path = \"secret.rs\"] mod s; }; }\n";
   let dv = "macro_rules! vec { () => { #[path = \"secret.rs\"] mod s; }; }\n";
-  for (label, lib_src, defs_src, body) in [
+  let av = format!("{dv}{k}");
+  let cases: [(&str, &str, &str, &str); 14] = [
     ("redef-vec", k, "", "macro_rules! vec { () => { #[path = \"secret.rs\"] mod s; }; }\nvec!();\n"),
     ("redef-println", k, "", "macro_rules! println { () => { #[path = \"secret.rs\"] mod s; }; }\nprintln!();\n"),
     (
@@ -259,6 +255,8 @@ fn ng_macros_imports_and_nested_cfg_attr_keep_the_check() {
       "macro_rules! vec { () => { #[path = \"secret.rs\"] mod s; }; }\nuse vec as mv;\nself::mv!();\n",
     ),
     ("qual-crate", dk, ev, "crate::vec!();\n"),
+    ("ancestor-vec", &av, "", "vec!();\n"),
+    ("nested-qual", dk, ev, "macro_rules! w { () => { crate::vec!(); }; }\nw!();\n"),
     ("macro-use", "#[macro_use]\nmod defs;\npub mod kernel;\n", dv, "vec!();\n"),
     ("glob-use", dk, ev, "use crate::*;\nvec!();\n"),
     ("core-alias", dk, ev, "use crate as core;\ncore::vec!();\n"),
@@ -276,7 +274,8 @@ fn ng_macros_imports_and_nested_cfg_attr_keep_the_check() {
       "macro_rules! d { () => { fn f() { #[path = \"secret.rs\"] mod s; } }; }\ntrait T { d!(); }\n",
     ),
     ("nested-cfg-attr", k, "", "#[cfg_attr(not(any()), cfg_attr(not(any()), custom_attr))]\npub fn f() {}\n"),
-  ] {
+  ];
+  for (label, lib_src, defs_src, body) in cases {
     let mut files = vec![
       ("crates/pkg/src/lib.rs", lib_src),
       ("crates/pkg/src/kernel.rs", "mod a;\nmod t;\n"),
@@ -288,8 +287,7 @@ fn ng_macros_imports_and_nested_cfg_attr_keep_the_check() {
     if !defs_src.is_empty() {
       files.push(("crates/pkg/src/defs.rs", defs_src));
     }
-    let root = temp_case(label, &files);
-    assert_case(&root, "crates/pkg", &["crates/pkg/src/kernel/secret.rs"], label);
+    assert_case(&temp_case(label, &files), "crates/pkg", &["crates/pkg/src/kernel/secret.rs"], label);
   }
 }
 
@@ -343,14 +341,12 @@ fn ng_sibling_file_path_declarations_and_inline_variants_follow_production_reach
     if let Some(b_content) = b_src {
       files.push(("crates/pkg/src/kernel/b.rs", b_content));
     }
-    let root = temp_case(label, &files);
     let exp: &[&str] = if expect_flagged { &["crates/pkg/src/kernel/b/leaf.rs"] } else { &[] };
-    assert_case(&root, "crates/pkg", exp, label);
+    assert_case(&temp_case(label, &files), "crates/pkg", exp, label);
   }
 }
 
-// 読取不能な本番親ファイルは不存在とみなさず検査を残し、取り込み対象外の `broken.rs` は
-// 試験専用ファイルへ波及しない。またシンボリックリンク経由の `..` は実体解決後に畳む（#1808）。
+// 読取不能親・無関係 `broken.rs` 対照・symlink `..` 解決の回帰（#1808）。
 #[cfg(unix)]
 #[test]
 fn ng_unreadable_parent_and_symlink_dotdot_keep_the_check() {

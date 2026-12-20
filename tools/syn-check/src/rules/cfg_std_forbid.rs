@@ -287,10 +287,10 @@ impl ModuleGraph {
       return;
     };
     let file_gated = ast.attrs.iter().any(attr_is_cfg_test);
-    if ast.attrs.iter().any(|attr| !attr_is_inert(attr)) {
+    let env = macro_env(ast);
+    if ast.attrs.iter().any(|attr| !attr_is_inert(attr)) || env.redefines_quiet_builtin {
       self.unseen.push(Unseen { key: key.clone(), under_cfg_test: file_gated });
     }
-    let env = macro_env(ast);
     self.walk_items(&key, &module_dir, &ast.items, file_gated, &env, ctx);
   }
 
@@ -466,13 +466,11 @@ const INERT_ATTRIBUTES: &str = "cfg cfg_attr derive doc allow warn deny forbid e
   coverage instruction_set unsafe default no_std no_main feature recursion_limit type_length_limit windows_subsystem \
   crate_name crate_type distributed_slice";
 
-/// Per-file macro classification: safe local `macro_rules!` names, shadowed
-/// names, and whether glob imports or `core`/`std`/`alloc` aliases prevent
-/// ruling out macro shadowing.
 struct MacroEnv {
   quiet_local: HashSet<String>,
   shadowed: HashSet<String>,
   has_uncertain_import: bool,
+  redefines_quiet_builtin: bool,
 }
 
 impl MacroEnv {
@@ -526,20 +524,29 @@ fn macro_env(file: &syn::File) -> MacroEnv {
   let mut collector = Collector { defs: Vec::new(), shadowed: HashSet::new(), has_uncertain_import: false };
   collector.visit_file(file);
   let mut all_shadowed = collector.shadowed.clone();
-  for (name, _) in &collector.defs {
-    all_shadowed.insert(name.clone());
-  }
-  let check_env = MacroEnv { quiet_local: HashSet::new(), shadowed: all_shadowed, has_uncertain_import: false };
-  let mut safe = HashSet::new();
+  all_shadowed.extend(collector.defs.iter().map(|(name, _)| name.clone()));
+  let check_env = MacroEnv {
+    quiet_local: HashSet::new(),
+    shadowed: all_shadowed,
+    has_uncertain_import: collector.has_uncertain_import,
+    redefines_quiet_builtin: false,
+  };
+  let (mut safe, mut redefines_quiet_builtin) = (HashSet::new(), false);
   for (name, tokens) in collector.defs {
     if tokens_may_expand_to_module(tokens, &check_env) {
+      redefines_quiet_builtin |= is_builtin_quiet(&name);
       collector.shadowed.insert(name);
     } else {
       safe.insert(name);
     }
   }
   let quiet_local = safe.into_iter().filter(|name| !collector.shadowed.contains(name)).collect();
-  MacroEnv { quiet_local, shadowed: collector.shadowed, has_uncertain_import: collector.has_uncertain_import }
+  MacroEnv {
+    quiet_local,
+    shadowed: collector.shadowed,
+    has_uncertain_import: collector.has_uncertain_import,
+    redefines_quiet_builtin,
+  }
 }
 
 fn collect_use_bindings(
@@ -584,35 +591,41 @@ fn tokens_may_expand_to_module(tokens: TokenStream, env: &MacroEnv) -> bool {
   for (index, tree) in trees.iter().enumerate() {
     match tree {
       | TokenTree::Ident(ident) if ident == "mod" || ident == "include" => return true,
-      | TokenTree::Punct(punct) if punct.as_char() == '#' => {
-        if matches!(trees.get(index + 1), Some(TokenTree::Group(group)) if group.delimiter() == proc_macro2::Delimiter::Bracket)
+      | TokenTree::Punct(p) if p.as_char() == '#' => {
+        if matches!(trees.get(index + 1), Some(TokenTree::Group(g)) if g.delimiter() == proc_macro2::Delimiter::Bracket)
         {
           return true;
         }
       },
-      | TokenTree::Punct(punct) if punct.as_char() == '!' => {
-        if matches!(trees.get(index + 1), Some(TokenTree::Group(_))) {
-          let prev_ident = index.checked_sub(1).and_then(|prev| match &trees[prev] {
-            | TokenTree::Ident(ident) => Some(ident.to_string()),
-            | _ => None,
-          });
-          if let Some(name) = prev_ident {
-            let is_keyword = matches!(name.as_str(), "if" | "while" | "match" | "return" | "else" | "in" | "as");
-            if !is_keyword && !env.is_quiet_unqualified(&name) {
-              return true;
-            }
-          }
-        }
-      },
-      | TokenTree::Group(group) => {
-        if tokens_may_expand_to_module(group.stream(), env) {
+      | TokenTree::Punct(p) if p.as_char() == '!' => {
+        if matches!(trees.get(index + 1), Some(TokenTree::Group(_)))
+          && let Some(TokenTree::Ident(ident)) = index.checked_sub(1).map(|i| &trees[i])
+          && !token_macro_is_quiet(&trees, index, &ident.to_string(), env)
+        {
           return true;
         }
       },
+      | TokenTree::Group(group) if tokens_may_expand_to_module(group.stream(), env) => return true,
       | _ => {},
     }
   }
   false
+}
+
+fn token_macro_is_quiet(trees: &[TokenTree], bang: usize, name: &str, env: &MacroEnv) -> bool {
+  if matches!(name, "if" | "while" | "match" | "return" | "else" | "in" | "as") {
+    return true;
+  }
+  let is_qual = bang >= 3
+    && matches!((&trees[bang - 3], &trees[bang - 2]), (TokenTree::Punct(a), TokenTree::Punct(b)) if a.as_char() == ':' && b.as_char() == ':');
+  if !is_qual {
+    return env.is_quiet_unqualified(name);
+  }
+  !env.has_uncertain_import
+    && is_builtin_quiet(name)
+    && bang >= 4
+    && matches!(&trees[bang - 4], TokenTree::Ident(r) if is_std_root_name(&r.to_string()))
+    && (bang < 5 || !matches!(&trees[bang - 5], TokenTree::Punct(p) if p.as_char() == ':'))
 }
 
 /// Whether an item may add a `mod` item this rule does not read: a macro call
