@@ -15,6 +15,7 @@ check-domain = { path = "../check-domain" }
 claude-review-domain = { path = "../claude-review-domain" }
 trace-read-domain = { path = "../trace-read-domain" }
 crate-boundary-domain = { path = "../crate-boundary-domain" }
+domain-primitives-domain = { path = "../domain-primitives-domain" }
 shlex = "2"
 tempfile = "3"
 workflows-domain = { path = "../workflows-domain" }
