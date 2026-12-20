@@ -15,7 +15,8 @@
     "cohesion-accepts-raised-row",
     "cohesion-accepts-swap",
     "cohesion-absolute-path",
-    "cohesion-accepts-type-alias-shim"
+    "cohesion-accepts-type-alias-shim",
+    "cohesion-refuses-baseline-above-checkout"
   ],
   "test": "replay_cohesion",
   "fixture": "tools/syn-check/tests/cohesion_traces.json"

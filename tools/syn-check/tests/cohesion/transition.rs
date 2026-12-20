@@ -2,31 +2,56 @@
 //! Infer the Quint action from consecutive filesystem and CLI observations.
 use serde_json::Value;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub(super) struct State {
   leaves: [[i64; 2]; 2],
   caps: [i64; 2],
   shim: bool,
+  above_lock: bool,
+  above_verdict: String,
 }
 
 impl State {
   pub(super) fn read(observed: &Value) -> Self {
     let leaves = ["a", "b"].map(|dir| ["base", "fresh"].map(|key| observed[dir][key].as_i64().unwrap()));
     let caps = ["rowA", "rowB"].map(|key| observed[key].as_i64().unwrap());
-    Self { leaves, caps, shim: observed["shim"].as_bool().unwrap() }
+    Self {
+      leaves,
+      caps,
+      shim: observed["shim"].as_bool().unwrap(),
+      above_lock: observed["aboveLock"].as_bool().unwrap(),
+      above_verdict: observed["aboveVerdict"].as_str().unwrap().to_string(),
+    }
   }
 
   pub(super) fn event(self, previous: Option<Self>) -> &'static str {
     let Some(old) = previous else {
-      assert_eq!(self, Self { leaves: [[6, 0], [0, 0]], caps: [6, 0], shim: false }, "invalid init state");
+      assert_eq!(
+        self,
+        Self {
+          leaves: [[6, 0], [0, 0]],
+          caps: [6, 0],
+          shim: false,
+          above_lock: false,
+          above_verdict: "accepted".into(),
+        },
+        "invalid init state"
+      );
       return "init";
     };
     assert!(self.leaves[0][0] + self.leaves[1][0] <= 6 && self.leaves[0][1] + self.leaves[1][1] <= 2);
-    match (self.leaves != old.leaves, self.caps != old.caps, self.shim != old.shim) {
-      | (true, false, false) => self.leaf_event(old),
-      | (false, true, false) => self.row_event(old),
-      | (false, false, true) if self.shim => "addShim",
-      | (false, false, true) => "removeShim",
+    match (
+      self.leaves != old.leaves,
+      self.caps != old.caps,
+      self.shim != old.shim,
+      self.above_lock != old.above_lock || self.above_verdict != old.above_verdict,
+    ) {
+      | (true, false, false, false) => self.leaf_event(old),
+      | (false, true, false, false) => self.row_event(old),
+      | (false, false, true, false) if self.shim => "addShim",
+      | (false, false, true, false) => "removeShim",
+      | (false, false, false, true) if self.above_lock => "aboveLocked",
+      | (false, false, false, true) => "aboveExternal",
       | _ => panic!("no single cohesion action takes {old:?} to {self:?}"),
     }
   }
