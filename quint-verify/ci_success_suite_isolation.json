@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/ci_success_suite_isolation.qnt",
+  "main": "ci_success_suite_isolation",
+  "invariant": "safe",
+  "max_steps": 5,
+  "timeout_sec": 30,
+  "full_max_steps": 5,
+  "full_timeout_sec": 60
+}

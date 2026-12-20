@@ -84,8 +84,11 @@ fn validate_if_needed(gates: &str) -> Check {
   Ok(())
 }
 
-pub(super) fn run(args: &[String]) -> Check {
+pub(super) fn run(command: &[String]) -> Check {
+  let args = &command[1..];
+  makers::invocation(args)?;
   match args {
+    | [mode] if matches!(mode.as_str(), "--download" | "--doctests") => crate::check::execute(command),
     | [] => validate(None),
     | [mode, option, gates] if mode == "--if-needed" && option == "--gates" => validate_if_needed(gates),
     | [mode] if mode == "--needs" => validate(Some(serde_json::from_str(&env::var("CHECK_NEEDS")?)?)),
@@ -286,7 +289,7 @@ fn mbt_gate_modes() -> Check {
       .into(),
     );
   }
-  Ok(())
+  makers::gate_calls(&script)
 }
 
 fn validate(needs: Option<Value>) -> Check {

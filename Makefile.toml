@@ -9,6 +9,13 @@ skip_crate_env_info = true
 [tasks.ci-check-workflows-download]
 command = "cargo"
 args = ["run", "--locked", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "check-workflows", "--download"]
+[tasks.ci-check-workflows-needs]
+command = "cargo"
+args = ["run", "--locked", "-j2", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "check-workflows", "--needs"]
+
+[tasks.ci-check-workflows-if-needed]
+command = "cargo"
+args = ["run", "--locked", "-j2", "--manifest-path", "tools/xtask/Cargo.toml", "-p", "xtask", "--", "check-workflows", "--if-needed", "--gates", "${CHECK_GATES}"]
 
 [tasks.ci-cargo-mutants-baseline]
 command = "cargo"
