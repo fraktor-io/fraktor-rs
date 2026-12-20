@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::{
   message::Message,
 };
 use fraktor_actor_port::sync::LockFactory;
-use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, implicit_sender::ImplicitSender};
+use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, ImplicitSender};
 use serde::Deserialize;
 
 use fraktor_actor::adaptor;
