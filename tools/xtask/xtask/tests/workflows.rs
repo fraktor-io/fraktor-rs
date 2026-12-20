@@ -1542,10 +1542,13 @@ for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
     path.touch()
 PY
       touch docs/design/issue-206-file-origin.tsv
-      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed
+      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed tools/lean/targets
       printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
+      printf 'import Seed.Spec\nimport Seed.Proofs\n' > tools/lean/Seed.lean
       printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/Seed/Spec.lean
       printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/Seed/Proofs.lean
+      printf 'import Seed.Proofs\n#print axioms Seed.Proofs.ok_refines\n' > tools/lean/Seed/Axioms.lean
+      printf '{"rust_paths":["crates/demo-domain/src/seed.rs"],"lean_paths":["tools/lean/Seed.lean","tools/lean/Seed/*"],"axioms_file":"Seed/Axioms.lean","extract":null}\n' > tools/lean/targets/Seed.json
       printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
