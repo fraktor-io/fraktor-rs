@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_context_effects.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/erased_context_effects_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "integration",
+  "test": "erased_context_effects_mbt_test::rejects_deliver",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/erased_context_effects_deliver_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

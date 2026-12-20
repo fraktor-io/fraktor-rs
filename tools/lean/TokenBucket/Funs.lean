@@ -28,11 +28,11 @@ namespace fraktor_actor_kernel
 /-- [fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::{fraktor_actor_kernel::kernel::timing::token_bucket::token_bucket_value::TokenBucket<C>}::current_time]:
     Source: 'crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 138:2-140:3 -/
 def kernel.timing.token_bucket.token_bucket_value.TokenBucket.current_time
-  {C : Type _} (fraktor_actor_porttimeClockInst : fraktor_actor_port.time.Clock
+  {C : Type _} (fraktor_actor_portclockClockInst : fraktor_actor_port.clock.Clock
   C) (self : kernel.timing.token_bucket.token_bucket_value.TokenBucket C) :
   Result Std.I64
   := do
-  let d ← fraktor_actor_porttimeClockInst.monotonic self.clock
+  let d ← fraktor_actor_portclockClockInst.monotonic self.clock
   let i ← core.time.Duration.as_nanos d
   ok (UScalar.hcast .I64 i)
 
@@ -40,7 +40,7 @@ def kernel.timing.token_bucket.token_bucket_value.TokenBucket.current_time
     Source: 'crates/fraktor-actor-kernel/src/kernel/timing/token_bucket/token_bucket_value.rs', lines 94:2-136:3
     Visibility: public -/
 def kernel.timing.token_bucket.token_bucket_value.TokenBucket.offer
-  {C : Type _} (fraktor_actor_porttimeClockInst : fraktor_actor_port.time.Clock
+  {C : Type _} (fraktor_actor_portclockClockInst : fraktor_actor_port.clock.Clock
   C) (self : kernel.timing.token_bucket.token_bucket_value.TokenBucket C)
   (cost : Std.I64) :
   Result (Std.I64 × (kernel.timing.token_bucket.token_bucket_value.TokenBucket
@@ -49,7 +49,7 @@ def kernel.timing.token_bucket.token_bucket_value.TokenBucket.offer
   massert (cost >= 0#i64)
   let now ←
     kernel.timing.token_bucket.token_bucket_value.TokenBucket.current_time
-      fraktor_actor_porttimeClockInst self
+      fraktor_actor_portclockClockInst self
   let time_elapsed ← lift (core.num.I64.wrapping_sub now self.last_update)
   let (i, tokens_arrived) ←
     if time_elapsed >= self.nanos_between_tokens

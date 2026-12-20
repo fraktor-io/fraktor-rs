@@ -48,15 +48,43 @@ fn file(root: &Path, name: &str, suffix: &str) -> Result<PathBuf, String> {
   Ok(path)
 }
 
+/// What `xtask trace-read` decides for one registration.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TraceRead {
+  /// The registered test reads its Quint trace or fixture.
+  Reads,
+  /// The registration is invalid or its test does not read the trace. The text is the reason the
+  /// CLI prints after `<registration>: `.
+  NotRead(String),
+}
+
+/// Decide each registration path, relative to `root`, in the given order. Fails when there is no
+/// registration, so a caller cannot pass without checking one, or when `root` cannot be resolved.
+pub(crate) fn decide(root: &Path, registrations: &[String]) -> Result<Vec<(String, TraceRead)>, String> {
+  if registrations.is_empty() {
+    return Err("no registration to check".into());
+  }
+  let root = root.canonicalize().map_err(|e| e.to_string())?;
+  Ok(
+    registrations
+      .iter()
+      .map(|registration| {
+        let read = check_registration(&root, registration).map_or_else(TraceRead::NotRead, |()| TraceRead::Reads);
+        (registration.clone(), read)
+      })
+      .collect(),
+  )
+}
+
 pub(super) fn execute(args: &[String]) -> Result<(), String> {
   let [root, _, ..] = args else { return Err("usage: xtask trace-read ROOT REGISTRATION".into()) };
-  let root = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
-  let mut failures = Vec::new();
-  for registration in &args[1..] {
-    if let Err(error) = check_registration(&root, registration) {
-      failures.push(format!("{registration}: {error}"));
-    }
-  }
+  let failures: Vec<String> = decide(Path::new(root), &args[1..])?
+    .into_iter()
+    .filter_map(|(registration, read)| match read {
+      | TraceRead::Reads => None,
+      | TraceRead::NotRead(reason) => Some(format!("{registration}: {reason}")),
+    })
+    .collect();
   if failures.is_empty() {
     Ok(())
   } else {
@@ -782,3 +810,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
   }
 }
+
+#[cfg(test)]
+#[path = "trace_read_test.rs"]
+mod tests;

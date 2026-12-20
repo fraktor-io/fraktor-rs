@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Gate observations and the final comment after a failed, successful or retryable attempt.
 // A prefix comparison cannot establish the identity or validity of a credential.
 module claude_review_diagnosis {

@@ -16,9 +16,12 @@ const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
 // A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
 const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
+const LEAN: &str = include_str!("../../../.github/workflows/lean-verify.yml");
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
+const SYN_CHECK: &str = include_str!("../../../scripts/syn_check.sh");
+const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
@@ -127,14 +130,108 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
   }
 }
 
+// Each mutation of scripts/syn_check.sh and the first line check-workflows reports for it (#1873).
+fn syn_case(case: &str, script: &mut String) -> String {
+  let first = "(CI unset, cargo exit 1)";
+  let (from, to, reason) = match case {
+    | "syn-twice" => (
+      "exec cargo run",
+      "cargo run --manifest-path tools/syn-check/Cargo.toml -- --format text examples || true\nexec cargo run",
+      format!("expected one syn-check scan, found 2 {first}"),
+    ),
+    | "syn-rules" => (
+      "-- --format text",
+      "-- --rules mod-file --format text",
+      format!("the syn-check scan narrows its rules with --rules {first}; run every default rule"),
+    ),
+    | "syn-layout" => (
+      "-- --format text",
+      "-- --layout legacy --format text",
+      format!(
+        "the syn-check scan must pass only --format text before its paths, found [\"--layout\", \"legacy\", \
+         \"--format\", \"text\"] {first}"
+      ),
+    ),
+    | "syn-examples" => (
+      "\" examples",
+      "\"",
+      format!("the syn-check scan must cover every crates/* directory and examples, missing examples, unexpected none {first}"),
+    ),
+    | "syn-swallowed" | "syn-exit-one" | "syn-trailing" => {
+      mutate(script, "exec cargo run", "cargo run");
+      let tail = match case {
+        | "syn-swallowed" => " || true",
+        | "syn-exit-one" => " || { status=$?; [ \"$status\" -eq 1 ] || exit \"$status\"; }",
+        | _ => " || true\ncargo --version",
+      };
+      mutate(script, SYN_SCAN, &format!("{SYN_SCAN}{tail}"));
+      return format!("scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 {first}");
+    },
+    | "syn-ci" => (
+      "-- --format text",
+      "-- ${CI:+--rules mod-file} --format text",
+      "the syn-check scan narrows its rules with --rules (CI=true, cargo exit 1); run every default rule".to_owned(),
+    ),
+    | "syn-listed" => (
+      "\"${crates[@]%/}\"",
+      "crates/fraktor-actor crates/fraktor-stream",
+      format!(
+        "the syn-check scan must cover every crates/* directory and examples, missing \
+         crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio, crates/fraktor-actor-kernel and {} \
+         more, unexpected none {first}",
+        crate_dirs().len() - 5
+      ),
+    ),
+    | "syn-env" => (
+      "-- --format text",
+      "-- ${GITHUB_ACTIONS:+--rules mod-file} --format text",
+      "differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT in contract.rs".to_owned(),
+    ),
+    | _ => panic!("unmapped syn-check state {case}"),
+  };
+  mutate(script, from, to);
+  format!("scripts/syn_check.sh: {reason}")
+}
+
+/// The crate directories of the repository, which the replay recreates for the syn-check probe.
+fn crate_dirs() -> Vec<std::ffi::OsString> {
+  let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+  fs::read_dir(crates).unwrap().map(Result::unwrap).filter(|e| e.path().is_dir()).map(|e| e.file_name()).collect()
+}
+
+fn lean_case(case: &str, lean: &mut String) -> &'static str {
+  match case {
+    | "lean-shared-run" => {
+      let push = "      || github.event_name == 'push'";
+      let shared =
+        "      || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'";
+      mutate(lean, push, &format!("{shared}\n{push}"));
+      "lean-verify.yml: keep full runs in separate workflow groups (#1558)"
+    },
+    | "lean-parallel" => {
+      mutate(lean, "'lean-proofs-full'", "format('lean-proofs-full-{0}', github.run_id)");
+      "lean-verify.yml: serialize scheduled and dispatched proofs together (#1558)"
+    },
+    | "lean-single" => {
+      mutate(lean, "      queue: max\n", "");
+      "lean-verify.yml: keep every waiting full proof with queue: max and cancel-in-progress: false (#1558)"
+    },
+    | _ => panic!("unmapped Lean queue state {case}"),
+  }
+}
+
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
   let mut readiness = READINESS.to_owned();
   let mut smoke = SMOKE.to_owned();
+  let mut lean = LEAN.to_owned();
+  let lean_fault = case.starts_with("lean-").then(|| lean_case(case, &mut lean));
   let mut makefile = MAKEFILE.to_owned();
   let mut installer = MAKERS_INSTALLER.to_owned();
   let mut makers_fault = None;
+  let mut syn = SYN_CHECK.to_owned();
+  let syn_fault = case.starts_with("syn-").then(|| syn_case(case, &mut syn));
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -193,6 +290,7 @@ fn replay(root: &Path, case: &str) -> bool {
       }
       cmd.arg("--needs").env("CHECK_NEEDS", data.to_string());
     },
+    | case if case.starts_with("syn-") || case.starts_with("lean-") => (),
     | case if case.starts_with("make-") => {
       makers_fault = Some(makers_case(case, &mut ci, &mut makefile, &mut installer));
     },
@@ -216,8 +314,21 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
-  #[cfg(unix)]
-  symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
+  fs::write(root.join(".github/workflows/lean-verify.yml"), lean).unwrap();
+  // Link every script but syn_check.sh, which the replay may mutate.
+  fs::create_dir(root.join("scripts")).unwrap();
+  for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.file_name() != "syn_check.sh" {
+      #[cfg(unix)]
+      symlink(entry.path(), root.join("scripts").join(entry.file_name())).unwrap();
+    }
+  }
+  fs::write(root.join("scripts/syn_check.sh"), syn).unwrap();
+  for name in crate_dirs() {
+    fs::create_dir_all(root.join("crates").join(name)).unwrap();
+  }
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"), root.join("Cargo.lock")).unwrap();
   let result = cmd.output().unwrap();
   if !result.status.success() {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
@@ -242,7 +353,7 @@ fn replay(root: &Path, case: &str) -> bool {
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
-    | _ => makers_fault,
+    | _ => makers_fault.or(syn_fault.as_deref()).or(lean_fault),
   };
   if let Some(diagnostic) = diagnostic {
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -254,7 +365,7 @@ fn replay(root: &Path, case: &str) -> bool {
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 41);
+  assert_eq!(states.len(), 54);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -366,11 +477,38 @@ fn rejects_lost_cancellation() {
 }
 
 #[test]
+fn rejects_lost_lean_queue() {
+  assert_eq!(
+    compare(Some(("lean-single", "valid"))),
+    Err(53),
+    "state 53 must diverge if the replay accepts a single pending slot for full proofs"
+  );
+}
+
+#[test]
 fn rejects_rebound_makers_task() {
   assert_eq!(
     compare(Some(("make-rebound", "valid"))),
     Err(31),
     "state 31 must diverge if the replay accepts a rebound download task"
+  );
+}
+
+#[test]
+fn rejects_swallowed_syn_scan_status() {
+  assert_eq!(
+    compare(Some(("syn-swallowed", "valid"))),
+    Err(45),
+    "state 45 must diverge if the replay accepts a syn-check script that swallows the scan status"
+  );
+}
+
+#[test]
+fn rejects_syn_scan_that_swallows_only_violations() {
+  assert_eq!(
+    compare(Some(("syn-exit-one", "valid"))),
+    Err(46),
+    "state 46 must diverge if the replay accepts a syn-check script that swallows only exit 1"
   );
 }
 

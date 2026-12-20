@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/wasm32_check.qnt",
+  "main": "wasm32_check",
+  "invariant": "safe",
+  "max_steps": 23,
+  "timeout_sec": 30,
+  "full_max_steps": 24,
+  "full_timeout_sec": 60
+}

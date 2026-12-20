@@ -27,8 +27,8 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_testkit::{
   fraktorspec::FraktorSpec,
-  implicit_sender::ImplicitSender,
   test_actors::{echo_actor_props, forward_actor_props},
+  ImplicitSender,
 };
 
 const CUSTOM_SPEC_SYSTEM_NAME: &str = "PekkoCustomSpec";

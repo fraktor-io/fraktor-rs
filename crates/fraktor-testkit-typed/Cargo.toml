@@ -232,6 +232,10 @@ name = "typed_context_delegate_resolver_mbt_test"
 path = "tests/typed_context_delegate_resolver_mbt_test.rs"
 
 [[test]]
+name = "erased_failure_mbt_test"
+path = "tests/erased_failure_mbt_test.rs"
+
+[[test]]
 name = "classic_typed_watch_mbt_test"
 path = "tests/classic_typed_watch_mbt_test.rs"
 

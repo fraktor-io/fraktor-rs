@@ -3,7 +3,7 @@
 //! `BehaviorTestKit` and `ActorTestKit` / `TestProbe` tests for the typed chat room mini-app.
 //!
 //! Run:
-//! `cargo test -p fraktor-examples --test typed_mini_chatroom_test`
+//! `cargo test -p fraktor-examples --test integration typed_mini_chatroom_test`
 
 use std::sync::{Arc, Mutex};
 

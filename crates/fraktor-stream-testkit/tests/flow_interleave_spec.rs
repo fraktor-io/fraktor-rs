@@ -30,11 +30,11 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{GraphDsl, Inlet, Interleave, JunctionConfigError, Outlet},
   stage::MaterializationEnv,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
-use fraktor_stream_testkit::testkit::graph::{
-  GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
-  GraphVecSource,
+use fraktor_stream_testkit::testkit::graph::harness::{
+  GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
 };
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
 const LIMIT: usize = 10_000;
 

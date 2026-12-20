@@ -1,0 +1,30 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_context_effects.qnt",
+  "out": "crates/fraktor-testkit-typed/tests/erased_context_effects_traces.json",
+  "fields": ["events"],
+  "projection": {"bigint": "integer"},
+  "runs": ["deferredRestartTest"],
+  "mutants": [
+    {
+      "name": "overwrite",
+      "runs": ["deferredRestartTest"],
+      "edits": [
+        {"before": "append(\"first\")", "after": "append(\"second\")"}
+      ]
+    },
+    {
+      "name": "discard",
+      "runs": ["deferredRestartTest"],
+      "edits": [
+        {"before": "append(\"lost\")", "after": "append(\"discarded\")"}
+      ]
+    },
+    {
+      "name": "deliver",
+      "runs": ["deferredRestartTest"],
+      "edits": [
+        {"before": "append(\"deadRestart\")", "after": "append(\"restarted\")"}
+      ]
+    }
+  ]
+}

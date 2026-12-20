@@ -2,7 +2,8 @@
 
 //! Typed IoT tutorial example for `fraktor-examples`.
 //!
-//! Ported from Pekko v2.0.0 typed tutorials 1 through 5:
+//! Ported from Pekko v2.0.0 typed tutorials 1 through 5
+//! (`docs/src/test/scala/typed/tutorial_1/` through `docs/src/test/scala/typed/tutorial_5/`):
 //! - Tutorial 1: Actor hierarchy (`Behaviors::setup`, child paths, start/stop `PostStop` order)
 //! - Tutorial 2: Top-level `IotSupervisor` (`Behavior<Infallible>`)
 //! - Tutorial 3 & 4: `Device` actor (`RecordTemperature`, `ReadTemperature`, `Passivate`)

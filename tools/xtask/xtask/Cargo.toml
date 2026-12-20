@@ -36,16 +36,25 @@ quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
 toml = "0.8"
 veil-domain = { path = "../veil-domain" }
+wasm32-check-domain = { path = "../wasm32-check-domain" }
 xtask-domain = { path = "../xtask-domain" }
 selection-scope-domain = { path = "../selection-scope-domain" }
 xtask-release-domain = { path = "../xtask-release-domain" }
 semver = "1"
+spec-kind-domain = { path = "../spec-kind-domain" }
 sha2 = "0.10"
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [[bin]]
 name = "signal-policy"
 path = "src/bin/signal_policy.rs"
+
+[[bin]]
+name = "quint-shim"
+path = "src/bin/quint_shim.rs"
 
 [dev-dependencies]
 anyhow = "1"

@@ -32,9 +32,10 @@ The rule runs in the default `syn checker` scan. Its severity comes from
 { "type-file-name": { "severity": "warn" } }
 ```
 
-Changing that one word to `"error"` switches the findings from warnings to
-violations without editing the model, fixture, registration, or tests. The
-warning inventory is being reduced under #1605. Text output prints
+The section is required; unknown keys and invalid severities fail with exit
+status 2. Changing that one word to `"error"` switches the findings from
+warnings to violations without editing the model, fixture, registration, or
+tests. The warning inventory is being reduced under #1605. Text output prints
 `warning[type-file-name]`, JSON puts the findings under `warnings`, and a run
 with warnings alone exits with status 0. Errors and unparsable files still
 exit with status 1. There is no allowlist, exemption, or lock file.

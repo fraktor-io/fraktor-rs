@@ -33,8 +33,7 @@ use std::{
 use fraktor_persistence_kernel::drive;
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
-  read_journal::ReadJournalPort,
-  registry::{ErasedDurableStateStore, ErasedJournal, ErasedSnapshotStore},
+  registry::{ErasedDurableStateStore, ErasedJournal, ErasedReadJournal, ErasedSnapshotStore},
   PersistencePluginId, PersistencePluginRegistry,
 };
 use serde::{Deserialize, Serialize};
@@ -152,7 +151,7 @@ impl PersistencePluginRegistry for Store {
     None
   }
 
-  fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ReadJournalPort> {
+  fn read_journal(&self, _: &PersistencePluginId) -> Option<&dyn ErasedReadJournal> {
     None
   }
 }

@@ -729,10 +729,107 @@ fn sync(repo: &Session, groups: &mut Groups, j: &mut Journal) -> Result<()> {
   }
   Ok(())
 }
+fn merge_group_target(event: &Value) -> Result<(String, u64)> {
+  let group = event.get("merge_group").ok_or("missing merge_group")?;
+  let head = group["head_sha"].as_str().filter(|s| valid_oid(s)).ok_or("invalid merge_group.head_sha")?;
+  let head_ref = group["head_ref"].as_str().ok_or("missing merge_group.head_ref")?;
+  let rest = head_ref.strip_prefix("refs/heads/gh-readonly-queue/main/pr-").ok_or("unexpected merge_group.head_ref")?;
+  let (number, suffix) = rest.split_once('-').ok_or("unexpected merge_group.head_ref")?;
+  if number.is_empty()
+    || !number.bytes().all(|b| b.is_ascii_digit())
+    || suffix.is_empty()
+    || !suffix.bytes().all(|b| b.is_ascii_hexdigit())
+  {
+    return Err("unexpected merge_group.head_ref".into());
+  }
+  let number = number.parse::<u64>().ok().filter(|n| *n > 0).ok_or("invalid PR number in merge_group.head_ref")?;
+  Ok((head.to_owned(), number))
+}
+
+const MERGE_GROUP_READ_INTERVAL: Duration = Duration::from_secs(5);
+
+fn verdict_of(state: &str) -> Verdict {
+  match state {
+    | "success" => Verdict::Success,
+    | "failure" => Verdict::Failure,
+    | "pending" => Verdict::Pending,
+    | _ => Verdict::Error,
+  }
+}
+
+// No later run writes the group head, so the run reads the PR again while GitHub recalculates
+// mergeability and stops at the step `merge_group_after_read` settles on.
+fn merge_group_status(repo: &Session, number: u64) -> Result<(Status, MergeGroupRead)> {
+  let mut read = 1;
+  loop {
+    let status = merge_group_read(repo, number)?;
+    match merge_group_after_read(verdict_of(status.0), read) {
+      | MergeGroupRead::ReadAgain => {
+        thread::sleep(MERGE_GROUP_READ_INTERVAL);
+        read += 1;
+      },
+      | next => return Ok((status, next)),
+    }
+  }
+}
+
+fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
+  let data = graph(repo, &[number], None)?;
+  let key = format!("p{number}");
+  let head = data[&key]["headRefOid"].as_str().filter(|s| valid_oid(s)).ok_or("invalid merge group PR head")?;
+  let row = row(repo, &data, number, head).ok_or("merge group PR evidence unavailable")?;
+  Ok(aggregate(&[row], digest))
+}
+
+fn merge_group(repo: &Session) -> Result<()> {
+  let event: Value = serde_json::from_slice(&fs::read(env::var("GITHUB_EVENT_PATH")?)?)?;
+  let target = merge_group_target(&event);
+  let read = match &target {
+    | Ok((_, number)) => Some(merge_group_status(repo, *number)),
+    | Err(_) => None,
+  };
+  match merge_group_decide(target.is_ok(), matches!(read, Some(Ok(_)))) {
+    | MergeGroupOutcome::Refuse => Err(target.err().unwrap_or_else(|| "invalid merge group event".into())),
+    | MergeGroupOutcome::PublishError => {
+      let (head, _) = target?;
+      let failure = match read {
+        | Some(Err(err)) => err,
+        | _ => "merge group PR evidence unavailable".into(),
+      };
+      let failed = Status("error", "Readiness unavailable: PR evidence could not be read".into());
+      if publish(repo, &head, &failed, false).is_err() {
+        eprintln!("could not publish unavailable PR readiness for {head}");
+      }
+      Err(failure)
+    },
+    | MergeGroupOutcome::Publish => {
+      let (head, number) = target?;
+      let (status, next) = match read {
+        | Some(Ok(settled)) => settled,
+        | _ => return Err("merge group PR evidence unavailable".into()),
+      };
+      let status = match (next, status.0) {
+        | (MergeGroupRead::Fail, "pending") => {
+          Status("error", format!("Readiness unavailable: still pending after {MERGE_GROUP_READS} reads"))
+        },
+        | _ => status,
+      };
+      publish(repo, &head, &status, false)?;
+      let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
+      writeln!(output, "## PR readiness merge group {head} (#{number})")?;
+      writeln!(output, "- #{number} observed {} / {}", status.0, status.1)?;
+      match next {
+        | MergeGroupRead::Publish => Ok(()),
+        | _ => Err(format!("merge group PR readiness {}: {}", status.0, status.1).into()),
+      }
+    },
+  }
+}
+
 fn reconcile(repo: &Session) -> Result<()> {
   let mut output = fs::OpenOptions::new().append(true).create(true).open(env::var("GITHUB_STEP_SUMMARY")?)?;
   writeln!(output, "{}", match repo.mode {
-    | Mode::Readiness => "## PR readiness (display only, never a required gate)",
+    | Mode::Readiness => "## PR readiness (required review and mergeability status)",
     | Mode::CiSuccess => "## CI Success (the required check)",
   })?;
   let mut j = Journal::default();
@@ -796,12 +893,20 @@ fn reconcile(repo: &Session) -> Result<()> {
   }
 }
 fn main() -> Result<()> {
-  let mode = match env::args().skip(1).collect::<Vec<_>>().as_slice() {
+  let args = env::args().skip(1).collect::<Vec<_>>();
+  let event = env::var("GITHUB_EVENT_NAME")?;
+  if matches!(args.as_slice(), [command] if command == "merge-group") {
+    if event != "merge_group" {
+      return Err("merge-group runs on merge_group only".into());
+    }
+    return merge_group(&Session::new(env::var("GITHUB_REPOSITORY")?, Mode::Readiness));
+  }
+  let mode = match args.as_slice() {
     | [command] if command == "reconcile" => Mode::Readiness,
     | [command] if command == "ci-success" => Mode::CiSuccess,
-    | _ => return Err("expected reconcile or ci-success".into()),
+    | _ => return Err("expected reconcile, ci-success or merge-group".into()),
   };
-  match env::var("GITHUB_EVENT_NAME")?.as_str() {
+  match event.as_str() {
     // CI Success runs only from workflow_run and reads nothing from its payload: a relayed
     // pull_request run executes the workflow file of the PR's own head.
     | "workflow_run" if mode == Mode::CiSuccess => {},

@@ -10,7 +10,6 @@
 
 - `xtask-domain`: 外部依存ゼロの `#![no_std]` ライブラリ。Shared セレクタコア（`selection` / `graph` / `derive` / `evidence` の識別子束縛）を保持します。
 - `xtask`: 読み取り専用 CLI（`inventory` / `shadow` / `trees` / `compare`）とソース・マニフェスト走査（`syntax` / `augment`）。`xtask-domain` にのみ依存し、逆方向の依存は持ちません。
-- `bypass-merge-domain`: 依存ゼロ・I/O なしの `#![no_std]` ライブラリ。safe bypass merge（#1074）の純粋な判定を保持します。対象は受け入れ判定（`judge`）、マージキューのガード（`guard`）、バッチ集約（`tally` / `plan`）、対象 PR のライフサイクル（`next`）、空でなく重複がなく上限付きの `Batch` です。シェル側が GitHub を読んで事実を組み立て、返された値に従って動きます。ドメインはシェルに依存しません。判定は `tools/xtask/tests/bypass_merge_domain.rs` がテストします。
 - `fsm-timer-scan-domain`: 依存ゼロ・I/O なしの `#![no_std]` ライブラリ。FSM タイマー走査カバレッジ検査（#1163）の判定を保持します。対象は取り消し実行とセットアップのみの実行のカウンタ差（`extra`）、メソッドが読む行数（`scan`）、1 サンプルの入口と行数の判定（`entered` / `scanned`）とその期待行数（`expected_rows`）、1,000 件と 2,000 件の実行で最も変わったカウンタ（`compare` / `grown`）です。`xtask fsm-timer-scan-coverage` が `crates/fraktor-actor-kernel/src` の構文木から測定対象のメソッドを探し、llvm-cov のカウンタを読み、これらの判定の結果を報告します。判定は `tools/lean/FsmTimerScan.lean` が Aeneas 抽出結果の上で証明し、`tools/xtask/tests/fsm_timer_scan.rs` がコマンドをこれらの判定に照らして再生します。
 
 ### 必須アーキテクチャ不変条件
@@ -40,3 +39,13 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask veil check`: `git ls-files --cached --others --exclude-standard` が列挙する `quint-verify/<spec>.json` の `veil` 項目と、`tools/lean-veil/` 直下の証明ファイルを読みます（#1353）。`"veil": {}` は登録の `main` と `invariant` の Veil モデル検査を登録し、`"veil": {"proof": "tools/lean-veil/<Name>.lean", "invariants": [...]}` は証明ファイルのカーネル証明も登録します。`invalid-name` は、登録が Quint に渡す値が名前でない（`main`・`invariant`・`invariants` の各要素は `[A-Za-z_][A-Za-z0-9_]*`、`spec` は `-` で始まらない `.qnt` のパス）ことを表し、`--trust-smt` のようなオプションとして読まれうる値を拒否します。このコマンドは登録を確かめるだけで、Veil の検査は走らせません。検査する登録ごとに `<file>: <model-check|prove>` を出力し、そうでなければ `<file>: <invalid-name|invariants-without-proof|proof-without-invariants|proof-outside-dir|missing-proof|reserved-invariant>` または `<証明ファイル>: unregistered` を標準エラーに出して終了コード 1 で終わります。`scripts/check_fast_gates.sh` が毎回の差分で実行します。
 - `xtask veil hourly`: この workflow の run が `main` の毎時の Veil の run（`refs/heads/main` そのものの `schedule` か `workflow_dispatch`）かを、`$GITHUB_OUTPUT` に `veil=true` か `veil=false` で書きます。GitHub の式の `==` は大文字と小文字を区別せず `refs/heads/Main` も通すので、`GITHUB_REF` と `GITHUB_EVENT_NAME` をバイト単位で比べます。判定は `veil-domain::hourly` です。
 - `veil-domain`: 判定（`verdict`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/VeilRegistration.lean` で証明し、`xtask/tests/veil_registration_mbt.rs` が `specs/veil_registration.qnt` を CLI 経由で再生します。
+
+## wasm32 の判定
+
+- `xtask wasm32-check --plan`: `cargo metadata` の workspace の各メンバーに、feature のモード（`--no-default-features` と default）ごとに、名前の語が示す役割から wasm32 の判定を一つ出します（#1711）。層（`-kernel`、`-port`、`-domain`、`-typed`、`-kernel-domain`、`-typed-domain`）と、ホストのランタイムを持たない adaptor（`std` と `tokio` 以外の `-adaptor-<name>`）は両モードで検査対象です。ホストの adaptor（`-adaptor-std`、`-adaptor-tokio`）は両モードで除外します。testkit（語 `testkit` を含む名前）はそのモードの、`fraktor-actor` のような層のない package は default のモードの、`wasm32-unknown-unknown` での通常の依存グラフ（`cargo tree` から読む）が、役割がホストの adaptor であるほかの package に届くときだけ除外します。層のない package は default feature なしでは常に検査対象です。名前も feature の名前も、testkit や bundle を除外する理由にしません。出力は `<package> <mode>: check`、`<package> <mode>: excluded <host-adaptor|host-testkit|host-bundle> [(<詳細>)]`（詳細はグラフが届くホストの adaptor と、そこにある `getrandom` か `mio`）、または知られた形にない名前について標準エラーへの `<package> <mode>: unclassified` で、その場合は失敗します。metadata の欠落、どの package にも合わない member、member のない workspace も失敗します。コンパイルはしません。
+- `wasm32-check-domain`: 判定（`verdict`）、名前の役割（`role`）、原因（`cause`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/Wasm32Check.lean` で判定を証明し、`xtask/tests/wasm32_check_mbt.rs` が `specs/wasm32_check.qnt` を CLI 経由で再生します。単体試験は CI の workflow replay のパッケージが流す `tests/wasm32_check_domain.rs` にあります。`role` は Lean の抽出の外にあり、単体試験と再生で覆います（#1824）。
+
+## 仕様の種別
+
+- `xtask spec-kind <root> [--list]`: `crates/*/specs/*.qnt` と `tools/*/specs/*.qnt` の `// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`interface` の仕様は、`mbt-replays/` の正の再生が `src/` の下で動くとき、または `crates/` 配下のライブラリクレート以外のパッケージを名指すときに拒否されます。この行のない仕様は拒否されます。`--list` は仕様ごとの種別と再生ごとのホストを表示します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。
+- `spec-kind-domain`: 判定を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/SpecKind.lean` で証明し、`tests/spec_kind_mbt.rs` が `specs/spec_kind.qnt` を CLI 経由で再生します。

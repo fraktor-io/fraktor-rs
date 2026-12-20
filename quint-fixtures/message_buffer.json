@@ -1,0 +1,53 @@
+{
+  "spec": "crates/fraktor-actor/specs/message_buffer.qnt",
+  "out": "crates/fraktor-actor-kernel/tests/message_buffer_traces.json",
+  "fields": ["buffer", "buffers"],
+  "projection": {"bigint": "integer"},
+  "runs": [
+    "appendAndDropTest",
+    "orderTest",
+    "filterNotFirstAndLastTest",
+    "filterNotSingleEntryTest",
+    "filterNotSeveralTest",
+    "mapContainsAddAppendRemoveTest",
+    "mapMultipleBuffersTest",
+    "senderAndMapEdgesTest"
+  ],
+  "mutants": [
+    {
+      "name": "drops_tail",
+      "runs": ["appendAndDropTest"],
+      "edits": [
+        {"before": "buffer.slice(1, buffer.length())", "after": "buffer.slice(0, buffer.length() - 1)"}
+      ]
+    },
+    {
+      "name": "filter_reads_sender",
+      "runs": ["senderAndMapEdgesTest"],
+      "edits": [
+        {"before": "buffer.select(e => e.message != a and e.message != b)", "after": "buffer.select(e => e.sender != a and e.sender != b)"}
+      ]
+    },
+    {
+      "name": "add_clears_buffer",
+      "runs": ["senderAndMapEdgesTest"],
+      "edits": [
+        {"before": "onMap(if (byId.keys().contains(id)) byId else byId.put(id, []))", "after": "onMap(byId.put(id, []))"}
+      ]
+    },
+    {
+      "name": "append_needs_buffer",
+      "runs": ["mapMultipleBuffersTest"],
+      "edits": [
+        {"before": "onMap(byId.put(id, held.append({ message: message, sender: sender })))", "after": "onMap(if (byId.keys().contains(id)) byId.put(id, held.append({ message: message, sender: sender })) else byId)"}
+      ]
+    },
+    {
+      "name": "remove_keeps_id",
+      "runs": ["mapContainsAddAppendRemoveTest"],
+      "edits": [
+        {"before": "onMap(byId.keys().exclude(Set(id)).mapBy(i => byId.get(i)))", "after": "onMap(if (byId.keys().contains(id)) byId.put(id, []) else byId)"}
+      ]
+    }
+  ]
+}

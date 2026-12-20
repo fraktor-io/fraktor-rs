@@ -17,12 +17,17 @@
 //! Typed `Routers` (`Routers::pool`, `Routers::group`, broadcast predicate, and routing strategies).
 //!
 //! Teaches:
+//! - Defining the routee that every router below runs (`#routee`)
 //! - Spawning a round-robin pool router with supervised workers via `Routers::pool` (`#pool`)
 //! - Broadcasting matching messages to every pool routee via `PoolRouter::with_broadcast_predicate`
 //!   (`#broadcast`)
 //! - Discovering routees through `Receptionist` with `Routers::group` (`#group`)
 //! - Switching routing strategies (`with_round_robin_routing`, `with_consistent_hashing_routing`,
 //!   `with_random_routing`) (`#strategy`)
+//! - Running pool routees on the blocking dispatcher with `PoolRouter::with_routee_props`
+//!   (`#pool-dispatcher`)
+//! - Sending commands with the same key to the same group routee with
+//!   `GroupRouter::with_consistent_hashing_routing` (`#consistent-hashing`)
 //!
 //! The actors and router builders live in `fraktor_examples::typed_routers`, so this example and
 //! its tests run the same code.
@@ -30,7 +35,7 @@
 //! Origin:
 //! Apache Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala`
-//! (`#pool`, `#broadcast`, `#group`, `#strategy`)
+//! (`#routee`, `#pool`, `#broadcast`, `#group`, `#strategy`, `#pool-dispatcher`, `#consistent-hashing`)
 //!
 //! Run:
 //! `cargo run -p fraktor-examples --example typed_routers`
@@ -40,13 +45,21 @@ use std::{
   io::{self, Write},
 };
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
-use fraktor_actor_typed::receptionist::{Listing, Receptionist, ServiceKey};
+use fraktor_actor::adaptor::{std_dispatcher_prerequisites, ChannelBoundary};
+use fraktor_actor_kernel::kernel::{
+  actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings},
+  dispatch::{Dispatchers, Throughput, DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID},
+  executor::ShardBoundary,
+};
+use fraktor_actor_typed::{
+  props::DispatcherSelector,
+  receptionist::{Listing, Receptionist, ServiceKey},
+};
 use fraktor_examples::{
   run_example,
   typed_routers::{
-    broadcast_pool, consistent_hashing_pool, group_router, log_pool, random_pool, registered_worker,
-    round_robin_group_router, worker_service_key, WorkerCommand, WorkerHandled,
+    blocking_pool, broadcast_pool, consistent_hashing_group, consistent_hashing_pool, group_router, log_pool,
+    random_pool, registered_worker, round_robin_group_router, worker_service_key, WorkerCommand, WorkerHandled,
   },
 };
 use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, test_probe::TestProbe};
@@ -123,7 +136,22 @@ fn run_group_sections(kit: &mut ActorTestKit, out: &mut dyn Write) -> io::Result
   }
   let worker_1 = counts.get("worker-1").copied().unwrap_or(0);
   let worker_2 = counts.get("worker-2").copied().unwrap_or(0);
-  writeln!(out, "[strategy:group-round-robin] worker-1={worker_1} worker-2={worker_2}")
+  writeln!(out, "[strategy:group-round-robin] worker-1={worker_1} worker-2={worker_2}")?;
+
+  let hash_group = kit.spawn_named(consistent_hashing_group(worker_service_key(), 10), "hash-group");
+  for (hash_key, text) in [("123", "Text1"), ("123", "Text2"), ("zh3", "Text3"), ("zh3", "Text4")] {
+    hash_group.tell(WorkerCommand::DoKeyedLog { key: hash_key.to_owned(), text: text.to_owned() });
+  }
+  let hash_handled = collect_handled(&probe, 4);
+  let routees_for = |texts: [&str; 2]| -> BTreeSet<&str> {
+    hash_handled.iter().filter(|entry| texts.contains(&entry.text())).map(WorkerHandled::worker).collect()
+  };
+  writeln!(
+    out,
+    "[consistent-hashing:group] key-123=2(routees={}) key-zh3=2(routees={})",
+    routees_for(["Text1", "Text2"]).len(),
+    routees_for(["Text3", "Text4"]).len(),
+  )
 }
 
 fn run_pool_strategy_sections(kit: &mut ActorTestKit, out: &mut dyn Write) -> io::Result<()> {
@@ -154,6 +182,38 @@ fn run_pool_strategy_sections(kit: &mut ActorTestKit, out: &mut dyn Write) -> io
   writeln!(out, "[strategy:pool-random] handled={}", rand_handled.len())
 }
 
+fn dispatching_kit(name: &str) -> ActorTestKit {
+  let boundary = ChannelBoundary::new();
+  let default_executors = boundary.default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
+  let blocking_executors = boundary.default_dispatcher_executor_factory().expect("the boundary runs dispatchers");
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_log_level(LogLevel::Off))
+    .with_setup(std_dispatcher_prerequisites())
+    .with_setup(
+      Dispatchers::with_defaults()
+        .with_executor(DEFAULT_DISPATCHER_ID, default_executors, Throughput::new(5))
+        .with_executor(DEFAULT_BLOCKING_IO_DISPATCHER_ID, blocking_executors, Throughput::new(1)),
+    );
+  ActorTestKit::with_setup(name, setup)
+}
+
+fn run_pool_dispatcher_section(out: &mut dyn Write) -> io::Result<()> {
+  let mut kit = dispatching_kit("typed-routers-pool-dispatcher");
+  let probe = kit.create_test_probe::<WorkerHandled>();
+  let pool = kit.spawn_named_with_props(
+    blocking_pool(2, probe.actor_ref().clone()),
+    "blocking-pool",
+    DispatcherSelector::same_as_parent(),
+  );
+  for idx in 0..4 {
+    pool.tell(WorkerCommand::DoLog { text: format!("blocking-{idx}") });
+  }
+  let handled = collect_handled(&probe, 4);
+  let on_blocking = handled.iter().all(|entry| entry.thread().contains(DEFAULT_BLOCKING_IO_DISPATCHER_ID));
+  kit.shutdown_test_kit();
+  writeln!(out, "[pool-dispatcher] handled={} on_blocking_dispatcher={on_blocking}", handled.len())
+}
+
 fn run(out: &mut dyn Write) -> io::Result<()> {
   let setup = ActorSystemSetup::empty().and(LoggingSettings::defaults().with_log_level(LogLevel::Off));
   let mut kit = ActorTestKit::with_setup("typed-routers", setup);
@@ -164,7 +224,7 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   run_pool_strategy_sections(&mut kit, out)?;
 
   kit.shutdown_test_kit();
-  Ok(())
+  run_pool_dispatcher_section(out)
 }
 
 fn main() -> io::Result<()> {

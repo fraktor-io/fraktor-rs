@@ -16,5 +16,7 @@
 
 //! Typed request/reply flows for actor-backed processing.
 
-mod actor_flow_factory;
-pub use actor_flow_factory::ActorFlow;
+mod actor_flow_impl;
+
+/// Builds ordered request/reply flows (Pekko `ActorFlow.scala:31-214`).
+pub struct ActorFlow;

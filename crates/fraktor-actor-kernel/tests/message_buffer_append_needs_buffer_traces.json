@@ -1,0 +1,3 @@
+{
+"mapMultipleBuffersTest":[{"action":"init","buffer":[],"buffers":[]},{"action":"appendTo(1, 1, 1)","buffer":[],"buffers":[]},{"action":"appendTo(1, 2, 2)","buffer":[],"buffers":[]},{"action":"appendTo(2, 3, 3)","buffer":[],"buffers":[]},{"action":"appendTo(2, 4, 4)","buffer":[],"buffers":[]}]
+}

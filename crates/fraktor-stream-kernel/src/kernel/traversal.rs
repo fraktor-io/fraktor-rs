@@ -15,13 +15,16 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Traversal builder, materialized-value stack VM, and island slot tracking (#1888).
+//!
+//! Immutable completed `Traversal` plan (`TraversalBuilder.scala:51-146`).
+
+use alloc::{vec, vec::Vec};
 
 mod island_tracking;
 mod keep;
 mod mat_value;
 mod not_used;
 mod traversal_builder;
-mod traversal_plan;
 mod traversal_step;
 
 pub use island_tracking::IslandTracking;
@@ -29,5 +32,61 @@ pub use keep::Keep;
 pub use mat_value::MatValue;
 pub use not_used::NotUsed;
 pub use traversal_builder::TraversalBuilder;
-pub use traversal_plan::Traversal;
 pub use traversal_step::TraversalStep;
+
+/// Immutable sequence of traversal instructions produced by a completed [`TraversalBuilder`](super::TraversalBuilder).
+#[derive(Debug, Clone)]
+pub struct Traversal {
+  steps: Vec<TraversalStep>,
+  wires: Vec<(usize, usize)>,
+  linear_default_offset: isize,
+  rewired_first_to: bool,
+}
+
+impl Traversal {
+  /// Constructs a `Traversal` from its validated steps and wire list.
+  #[must_use]
+  pub(crate) fn new(
+    steps: Vec<TraversalStep>,
+    wires: Vec<(usize, usize)>,
+    linear_default_offset: isize,
+    rewired_first_to: bool,
+  ) -> Self {
+    Self { steps, wires, linear_default_offset, rewired_first_to }
+  }
+
+  /// Returns an empty traversal pushing `NotUsed`.
+  #[must_use]
+  pub fn empty() -> Self {
+    Self {
+      steps: vec![TraversalStep::PushNotUsed],
+      wires: Vec::new(),
+      linear_default_offset: -1,
+      rewired_first_to: false,
+    }
+  }
+
+  /// Returns the traversal instructions in execution order.
+  #[must_use]
+  pub fn steps(&self) -> &[TraversalStep] {
+    &self.steps
+  }
+
+  /// Returns the recorded `(out_slot, in_slot)` connections.
+  #[must_use]
+  pub fn wires(&self) -> &[(usize, usize)] {
+    &self.wires
+  }
+
+  /// Returns the linear relative wiring offset (`-1` unless rewired for an embedded composite).
+  #[must_use]
+  pub const fn linear_default_offset(&self) -> isize {
+    self.linear_default_offset
+  }
+
+  /// Returns whether the first `MaterializeAtomic` was rewired for a composite input offset.
+  #[must_use]
+  pub const fn is_rewired_first_to(&self) -> bool {
+    self.rewired_first_to
+  }
+}

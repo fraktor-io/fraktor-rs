@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // One prefix group of a package's `src`, at the prefix limit (5) and the flat limit (20). The
 // directory holds `members` leaves of the group, `fillers` unrelated leaves, and at most one
 // head named after the group. A head is a candidate when it would be a leaf without a sibling

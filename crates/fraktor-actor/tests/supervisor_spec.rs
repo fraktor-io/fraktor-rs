@@ -61,8 +61,8 @@ use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit::implicit_sender::ImplicitSender;
 use fraktor_testkit::test_kit::TestProbe;
+use fraktor_testkit::ImplicitSender;
 
 use core::any;
 use core::error;

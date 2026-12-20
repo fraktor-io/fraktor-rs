@@ -1,0 +1,33 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal_wait.qnt",
+  "out": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_wait_traces.json",
+  "fields": ["s"],
+  "projection": {"bigint": "integer", "keys": ["raised", "hasPendingNotified", "waiter", "secondHasPendingNotified", "secondWaiter", "notifyCount", "consumeCount"]},
+  "runs": ["notifyBetweenArmAndParkIsNotLostTest", "notifyWhileParkedWakesWaiterTest", "timeoutRecheckCapturesConcurrentNotifyTest", "twoParkedWaitersBothWakeAndOneConsumesTest", "twoParkedWaitersThenNotifyTest"],
+  "mutants": [
+    {
+      "name": "lose_pre_wait_notify",
+      "runs": ["notifyBetweenArmAndParkIsNotLostTest"],
+      "edits": [
+        {"before": "action init = initWith(Fixed)", "after": "action init = initWith(LosePreWaitNotify)"}
+      ],
+      "violates": ["parkedWithRaisedMustHaveNotified", "notify"]
+    },
+    {
+      "name": "skip_timeout_recheck",
+      "runs": ["timeoutRecheckCapturesConcurrentNotifyTest"],
+      "edits": [
+        {"before": "action init = initWith(Fixed)", "after": "action init = initWith(SkipTimeoutRecheck)"}
+      ],
+      "violates": ["noLostWakeOnTimeout", "timeoutSecondWaiter"]
+    },
+    {
+      "name": "wake_only_one_waiter",
+      "runs": ["twoParkedWaitersThenNotifyTest"],
+      "edits": [
+        {"before": "action init = initWith(Fixed)", "after": "action init = initWith(WakeOnlyOneWaiter)"}
+      ],
+      "violates": ["parkedWithRaisedMustHaveNotified", "notify"]
+    }
+  ]
+}

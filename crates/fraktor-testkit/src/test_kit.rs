@@ -26,7 +26,7 @@ mod received_message;
 mod set_auto_pilot;
 mod set_ignore;
 mod test_kit_base;
-mod test_kit_value;
+mod test_kit_impl;
 mod test_latch;
 mod test_probe;
 
@@ -37,6 +37,26 @@ pub use auto_pilot_control::AutoPilotControl;
 pub use receive_while::ReceiveWhile;
 pub use received_message::ReceivedMessage;
 pub(crate) use test_kit_base::TestKitBase;
-pub use test_kit_value::TestKit;
 pub use test_latch::TestLatch;
 pub use test_probe::TestProbe;
+
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+
+#[cfg(test)]
+#[path = "test_kit_test.rs"]
+mod tests;
+
+/// Owns an actor system and the test actor whose messages a test inspects.
+///
+/// Mirrors `org.apache.pekko.testkit.TestKit`: it owns the system and the test
+/// actor, and offers the `expectMsg...` family, which waits for the next
+/// message of the test actor and compares it with the expected value. Pekko
+/// runs the test actor on a dispatcher and blocks on a concurrent queue; the
+/// port drives the system on the test thread and reads a queue guarded by a
+/// mutex. That difference is invisible to a test: `expect_msg` still waits for
+/// the dilated single-expect-default timeout and still fails on a timeout or on
+/// a mismatch.
+pub struct TestKit {
+  system: ActorSystem,
+  base: TestKitBase,
+}

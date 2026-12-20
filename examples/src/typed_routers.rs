@@ -19,16 +19,17 @@
 //! Origin:
 //! Apache Pekko v2.0.0
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/RouterSpec.scala`
-//! (`#pool`, `#broadcast`, `#group`, `#strategy`).
+//! (`#routee`, `#pool`, `#broadcast`, `#group`, `#strategy`, `#pool-dispatcher`, `#consistent-hashing`).
 
 mod worker_command;
 mod worker_handled;
 
-use std::io;
+use std::{io, thread};
 
 use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, SupervisorStrategy},
+  props::DispatcherSelector,
   receptionist::{Receptionist, ServiceKey},
   routing::Routers,
 };
@@ -41,7 +42,8 @@ pub fn worker_service_key() -> ServiceKey<WorkerCommand> {
   ServiceKey::new("log-worker")
 }
 
-/// Logs each incoming [`WorkerCommand`] and reports the handling routee to `observer`.
+/// Logs each incoming [`WorkerCommand`] and reports the handling routee and its thread to `observer`
+/// (`#routee`).
 #[must_use]
 pub fn worker(observer: ActorRef<WorkerHandled>) -> Behavior<WorkerCommand> {
   Behaviors::setup(move |ctx| {
@@ -50,18 +52,19 @@ pub fn worker(observer: ActorRef<WorkerHandled>) -> Behavior<WorkerCommand> {
     let observer = observer.clone();
     Behaviors::receive(move |ctx, command| {
       let worker_name = ctx.self_ref().path().name().to_owned();
+      let thread = thread::current().name().unwrap_or_default().to_owned();
       match command {
         | WorkerCommand::DoLog { text } => {
           ctx.log().info(&format!("Got message {text}"));
-          observer.tell(WorkerHandled::new(worker_name, text, false));
+          observer.tell(WorkerHandled::new(worker_name, text, false, thread));
         },
         | WorkerCommand::DoBroadcastLog { text } => {
           ctx.log().info(&format!("Got broadcast message {text}"));
-          observer.tell(WorkerHandled::new(worker_name, text, true));
+          observer.tell(WorkerHandled::new(worker_name, text, true, thread));
         },
         | WorkerCommand::DoKeyedLog { key, text } => {
           ctx.log().info(&format!("Got keyed message [{key}] {text}"));
-          observer.tell(WorkerHandled::new(worker_name, text, false));
+          observer.tell(WorkerHandled::new(worker_name, text, false, thread));
         },
       }
       Behaviors::same()
@@ -127,4 +130,20 @@ pub fn consistent_hashing_pool(
 #[must_use]
 pub fn random_pool(pool_size: usize, observer: ActorRef<WorkerHandled>) -> Behavior<WorkerCommand> {
   Routers::pool(pool_size, supervised_worker(observer)).with_random_routing().into()
+}
+
+/// Builds a pool router whose routees run on the default blocking dispatcher (`#pool-dispatcher`).
+///
+/// Spawn it with [`DispatcherSelector::same_as_parent`] so the router itself stays on its parent's
+/// dispatcher.
+#[must_use]
+pub fn blocking_pool(pool_size: usize, observer: ActorRef<WorkerHandled>) -> Behavior<WorkerCommand> {
+  Routers::pool(pool_size, supervised_worker(observer)).with_routee_props(DispatcherSelector::blocking()).into()
+}
+
+/// Builds a group router that sends commands with the same [`WorkerCommand::hash_key`] to the same
+/// [`Receptionist`] routee (`#consistent-hashing`).
+#[must_use]
+pub fn consistent_hashing_group(key: ServiceKey<WorkerCommand>, virtual_nodes_factor: u32) -> Behavior<WorkerCommand> {
+  Routers::group(key).with_consistent_hashing_routing(virtual_nodes_factor, WorkerCommand::hash_key).into()
 }

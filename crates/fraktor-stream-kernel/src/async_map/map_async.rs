@@ -18,9 +18,9 @@
 //! view, and the holder of one in-flight element.
 
 mod holder;
-mod stage;
-mod status;
+mod map_async_stage;
+mod map_async_status;
 
 use holder::MapAsyncHolder;
-pub use stage::MapAsyncStage;
-pub use status::MapAsyncStatus;
+pub use map_async_stage::MapAsyncStage;
+pub use map_async_status::MapAsyncStatus;

@@ -91,6 +91,10 @@ fn uses_the_same_declarations_and_paths_as_type_per_file() {
   for path in ["tests/port.rs", "port_test.rs", "port_tests.rs", "tests.rs"] {
     let output = check(path, source, "json", RULE);
     assert_eq!(output.status.code(), Some(0), "{output:?}");
+    let report: Value = serde_json::from_slice(&output.stdout).unwrap();
+    assert_eq!(report["clean"], true);
+    assert_eq!(report["summary"]["violations"], 0);
+    assert_eq!(report["summary"]["warnings"], 0);
   }
   let output = check("tests/ui/port.rs", source, "json", RULE);
   assert_eq!(output.status.code(), Some(0), "{output:?}");
@@ -161,6 +165,10 @@ fn every_byte_of_the_full_leaf_matters() {
   }
   let exact = check("journal/journal_port.rs", source, "json", RULE);
   assert_eq!(exact.status.code(), Some(0), "{exact:?}");
+  let report: Value = serde_json::from_slice(&exact.stdout).unwrap();
+  assert_eq!(report["clean"], true);
+  assert_eq!(report["summary"]["violations"], 0);
+  assert_eq!(report["summary"]["warnings"], 0);
 }
 
 #[test]

@@ -18,9 +18,12 @@
 
 use std::sync::mpsc::Sender;
 
-use fraktor_actor_kernel::kernel::actor::{
-  dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout},
-  setup::ActorSystemSetup,
+use fraktor_actor_kernel::kernel::{
+  actor::{
+    dispatch_settings::{CapacityLimit, DispatchSettings, MailboxDefinition, MailboxKind, PushTimeout},
+    setup::ActorSystemSetup,
+  },
+  dispatch::DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_typed::{
   behavior::{Behavior, Behaviors},
@@ -38,15 +41,17 @@ pub fn mailbox_selection_setup() -> ActorSystemSetup {
   ActorSystemSetup::empty().and(dispatch)
 }
 
-/// Spawns two children with distinct mailbox capacities. On `()`, sends each
-/// child three messages. Each child reports the messages it receives.
+/// Spawns two children with distinct mailbox capacities, each also selecting the default
+/// dispatcher (`#select-mailbox`, `#interoperability-with-dispatcher`). On `()`, sends each child
+/// three messages. Each child reports the messages it receives.
 pub fn mailbox_selection_parent(bounded_delivery: Sender<u32>, configured_delivery: Sender<u32>) -> Behavior<()> {
   Behaviors::setup(move |ctx| {
-    let bounded_props = Props::from(MailboxSelector::bounded(2));
+    let bounded_props = Props::from(MailboxSelector::bounded(2)).with_dispatcher_default();
     let bounded =
       ctx.spawn_with_props(report_delivery(bounded_delivery.clone()), "bounded-mailbox-child", bounded_props);
 
-    let configured_props = Props::from(MailboxSelector::from_config(NAMED_MAILBOX));
+    let configured_props =
+      Props::from(MailboxSelector::from_config(NAMED_MAILBOX)).with_dispatcher_from_config(DEFAULT_DISPATCHER_ID);
     let configured =
       ctx.spawn_with_props(report_delivery(configured_delivery.clone()), "from-config-mailbox-child", configured_props);
 

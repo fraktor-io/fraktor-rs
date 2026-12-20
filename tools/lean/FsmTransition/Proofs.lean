@@ -44,8 +44,8 @@ import FsmTransition.Spec
 namespace FsmTransition.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_kernel_domain
-open fsm.stop_kind fsm.termination_decision fsm.transition_decision
-open fsm.machine_state
+open fsm.fsm_stop_kind fsm.fsm_termination_decision fsm.fsm_transition_decision
+open fsm.fsm_machine_state
 open FsmTransition.Spec
 
 /-! ## Abstraction maps from Rust values to Spec values -/

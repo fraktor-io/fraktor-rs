@@ -16,7 +16,8 @@
 
 //! Awaiting an ask from async code, with no blocking wait, on a system whose
 //! actors run on the standard library's threads and on one driven by Tokio
-//! (#2449).
+//! (#2449), and awaiting the `graceful_stop` and `resolve_one` built on it
+//! (#1742).
 
 use std::future::Future;
 use std::num::NonZeroUsize;
@@ -29,16 +30,19 @@ use std::time::{Duration, Instant};
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_selection::ResolveOneError;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::scheduler::ScheduleError;
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Status};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_actor_kernel::kernel::pattern::AskError;
+use fraktor_actor_kernel::kernel::pattern::{graceful_stop, graceful_stop_with, AskError};
 use fraktor_actor_kernel::kernel::routing::AskTimeoutException;
 use fraktor_actor_kernel::kernel::timing::timeout::Timeout;
 use fraktor_testkit::test_actors::echo_actor_props;
+use fraktor_testkit::test_kit::TestKit;
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -125,6 +129,77 @@ fn an_ask_awaited_on_a_std_thread_expires_at_its_deadline() {
   assert!(matches!(outcome, Err(AskError::AskTimedOut(_))), "expected the ask's timeout, got {outcome:?}");
   assert!(started.elapsed() >= dilated(DEADLINE), "the ask expired before its deadline");
   drop(system.terminate_and_run());
+}
+
+#[test]
+fn a_graceful_stop_awaited_on_a_std_thread_resolves_to_true_once_the_target_stops() {
+  let mut kit = TestKit::new(pooled_system("graceful-stop-await"));
+  let target = kit.system_mut().actor_of(echo_actor_props());
+  kit.watch(&target);
+
+  let stopped =
+    block_on(graceful_stop(&target, dilated(WAIT)), dilated(WAIT)).expect("the target stops before the limit");
+
+  assert!(matches!(stopped, Ok(true)), "expected the target's own Terminated, got {stopped:?}");
+  assert_eq!(kit.expect_msg_terminated(WAIT).target().path(), target.path());
+  kit.shutdown();
+}
+
+#[test]
+fn a_graceful_stop_awaited_on_a_std_thread_fails_with_the_ask_timeout_when_the_target_lingers() {
+  let mut kit = TestKit::new(pooled_system("graceful-stop-await-expiry"));
+  let silent = kit.system_mut().actor_of(Props::new(|| Silent));
+
+  let started = Instant::now();
+  let outcome = block_on(graceful_stop_with(&silent, dilated(DEADLINE), Message::new("linger")), dilated(WAIT))
+    .expect("the deadline settles the stop before the limit");
+
+  assert!(matches!(outcome, Err(AskError::AskTimedOut(_))), "expected the stop's timeout, got {outcome:?}");
+  assert!(started.elapsed() >= dilated(DEADLINE), "the stop expired before its deadline");
+  kit.shutdown();
+}
+
+#[test]
+fn a_resolve_one_awaited_on_a_std_thread_resolves_to_the_test_actor_or_actor_not_found() {
+  let mut kit = TestKit::new(pooled_system("resolve-one-await"));
+  let test_actor = kit.test_actor();
+
+  let resolved =
+    block_on(kit.system().actor_selection(&test_actor.path()).resolve_one(Timeout::new(dilated(WAIT))), dilated(WAIT))
+      .expect("the identification settles before the limit");
+  assert_eq!(resolved, Ok(test_actor.clone()));
+
+  // A missing path is answered on the sender's thread, so even with the long
+  // resolve timeout it settles well before that timeout (#1748).
+  let user_missing = kit.system().dead_letters().path().parent().with_child("user").with_child("missing");
+  for missing in [user_missing, test_actor.path().with_child("missing")] {
+    let started = Instant::now();
+    let outcome =
+      block_on(kit.system().actor_selection(&missing).resolve_one(Timeout::new(dilated(WAIT))), dilated(WAIT))
+        .expect("the identification settles before the limit");
+    let elapsed = started.elapsed();
+    match outcome {
+      | Err(ResolveOneError::NotFound(not_found)) => assert_eq!(not_found.path(), &missing),
+      | other => panic!("expected ActorNotFound for {missing}, got {other:?}"),
+    }
+    assert!(elapsed < dilated(DEADLINE), "resolving {missing} should fail at once, took {elapsed:?}");
+  }
+  kit.shutdown();
+}
+
+#[test]
+fn a_resolve_one_awaited_after_system_termination_is_refused_as_the_scheduler_has_shut_down() {
+  let mut kit = TestKit::new(pooled_system("resolve-one-await-terminated"));
+  let selection = kit.system().actor_selection(&kit.test_actor().path());
+  kit.shutdown();
+
+  let outcome = block_on(selection.resolve_one(Timeout::new(dilated(WAIT))), dilated(WAIT))
+    .expect("the refused identification is settled at once");
+
+  assert_eq!(
+    outcome,
+    Err(ResolveOneError::Refused(ScheduleError::SchedulerShutDown("cannot enqueue after timer shutdown".into())))
+  );
 }
 
 #[test]

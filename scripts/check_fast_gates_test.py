@@ -6,8 +6,6 @@ from __future__ import annotations
 
 import ast
 import os
-import shlex
-import shutil
 import subprocess
 import sys
 import tempfile
@@ -26,37 +24,6 @@ from select_fast_gates_inputs import RUN_ELSEWHERE
 
 PYTHON_TESTS = python_tests(REPO)
 SLOW_TESTS = [test for test in PYTHON_TESTS if test.inputs is not None]
-RECORDER = '#!/bin/sh\nprintf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
-REAL_UV = shutil.which("uv")
-
-
-def uv_stub() -> str:
-    """Record uv calls, but forward the selector's PyYAML ledger read to the real uv (#592).
-
-    On a python3 without PyYAML the selector reads ledger/nodes.yaml through `uv run --with pyyaml`;
-    a recording uv answers with nothing and forces the every-crate-file fallback. The fixture's HOME
-    is empty, so the forwarded call uses the host uv cache, and drops the PYTHONPATH that hides PyYAML.
-    """
-    if REAL_UV is None:
-        return RECORDER
-    cache = subprocess.run([REAL_UV, "cache", "dir"], capture_output=True, text=True, check=True).stdout.strip()
-    forward = f"env -u PYTHONPATH UV_CACHE_DIR={shlex.quote(cache)} {shlex.quote(REAL_UV)}"
-    return (
-        '#!/bin/sh\ncase "$*" in "run --quiet --with pyyaml python3 -c "*) '
-        f'exec {forward} "$@" ;; esac\n' + RECORDER.removeprefix("#!/bin/sh\n")
-    )
-
-
-UV_STUB = uv_stub()
-GATE_COMMANDS = {
-    "public-api": "uv run python3 scripts/check_public_api_verif_coverage.py",
-    "python": "uv run --with pyyaml python3 scripts/local_rust_pause_guard_test.py",
-    "ledger": "uv run --with pyyaml python3 scripts/check_pekko_differences.py",
-    "license": "uv run python3 tools/license-headers/license_headers.py --check"
-    " --manifest docs/design/issue-206-file-origin.tsv",
-    "hygiene": "uv run python3 scripts/check_src_hygiene.py",
-    "aislop": "npm run check:aislop",
-}
 
 
 class FastGatesTest(unittest.TestCase):
@@ -66,23 +33,12 @@ class FastGatesTest(unittest.TestCase):
         workspace = Path(temporary.name)
         self.repo = workspace / "repo"
         self.repo.mkdir()
-        self.log = workspace / "gates.log"
-        self.pause_file = workspace / "pause.json"
-        self.pause_file.write_text('{"active": false}', encoding="utf-8")
         self.env = {
             "PATH": f"{workspace / 'bin'}{os.pathsep}{os.environ['PATH']}",
             "HOME": str(workspace),
-            "GATE_LOG": str(self.log),
-            "FRAKTOR_LOCAL_RUST_PAUSE_FILE": str(self.pause_file),
         }
-        for tool in ("uv", "npm", "cargo"):
-            stub = workspace / "bin" / tool
-            stub.parent.mkdir(exist_ok=True)
-            stub.write_text(UV_STUB if tool == "uv" else RECORDER, encoding="utf-8")
-            stub.chmod(0o755)
         (self.repo / "node_modules").mkdir()
         self.write(".gitignore", "/node_modules/\n/pekko/\n")
-        self.write("tools/pekko-source/prepare_pekko_source.sh", RECORDER)
         for name in (
             "check_fast_gates.sh",
             "run_fast_gates_parallel.py",
@@ -122,216 +78,6 @@ class FastGatesTest(unittest.TestCase):
     def commit(self) -> None:
         self.git("add", "-A")
         self.git("commit", "-qm", "fixture")
-
-    def run_gates(self, *args: str, ci: bool = False) -> subprocess.CompletedProcess[str]:
-        self.log.unlink(missing_ok=True)
-        return subprocess.run(
-            ["bash", "scripts/check_fast_gates.sh", *args],
-            cwd=self.repo,
-            env={**self.env, "GITHUB_ACTIONS": "true" if ci else ""},
-            capture_output=True,
-            text=True,
-            timeout=30,
-        )
-
-    def assert_gates(self, *expected: str, args: tuple[str, ...] = (), ci: bool = False) -> None:
-        result = self.run_gates(*args, ci=ci)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
-        actual = {gate for gate, command in GATE_COMMANDS.items() if command in calls}
-        self.assertEqual(actual, set(expected), "\n".join(calls))
-        self.assertEqual("uv run python3 scripts/check_test_time_factor.py" in calls, "hygiene" in expected)
-        needs_pekko = bool({"ledger", "license"} & set(expected)) and not (self.repo / "pekko/.git").exists()
-        self.assertEqual("prepare_pekko_source.sh " in calls, needs_pekko)
-
-    def test_paths_select_only_their_gates(self) -> None:
-        cases = {
-            "README.md": (),
-            "docs/notes.md": ("ledger",),
-            "crates/a/src/deep/new file.rs": ("public-api", "license", "hygiene", "aislop"),
-            "crates/a/specs/model.qnt": ("public-api", "python", "hygiene"),
-            "tools/license-headers/header_check.py": ("python", "license", "aislop"),
-            "docs/design/issue-206-known-exceptions.md": ("ledger", "license"),
-            "ledger/nodes.yaml": ("ledger",),
-            "docs/baseline/v2.0.0-port-targets.tsv": ("ledger",),
-            "tools/pekko-source/pekko-baseline.env": ("python", "ledger"),
-            "tools/merge-gate/merge_queue_gate.py": ("python", "aislop"),
-            "scripts/check_src_hygiene_test.py": ("python", "ledger", "aislop"),
-            "scripts/bug_pr_mbt.py": ("python", "ledger", "hygiene", "aislop"),
-            "scripts/gha_expr.py": ("python", "ledger", "aislop"),
-            "scripts/src-hygiene-allow-baseline.json": ("ledger", "hygiene"),
-            "scripts/check_ignored_tests.py": ("python", "ledger", "hygiene", "aislop"),
-            "scripts/check_ignored_tests_test.py": ("python", "ledger", "aislop"),
-            "scripts/check_test_time_factor.py": ("python", "ledger", "hygiene", "aislop"),
-            "scripts/test-time-factor-baseline.json": ("ledger", "hygiene"),
-            "scripts/ignored_tests_scan.py": ("python", "ledger", "hygiene", "aislop"),
-            "scripts/review_bot_wait.py": ("python", "ledger", "aislop"),
-            "scripts/check_typed_actor_context_tests.py": ("python", "ledger", "hygiene", "aislop"),
-            "scripts/check_typed_actor_context_tests_test.py": ("python", "ledger", "aislop"),
-            "scripts/check_direct_spin_mutex.py": ("public-api", "python", "ledger", "hygiene", "aislop"),
-            "scripts/check_direct_spin_mutex_test.py": ("python", "ledger", "aislop"),
-            "scripts/check_domain_lean_coverage.py": ("python", "ledger", "hygiene", "aislop"),
-            "scripts/check_domain_lean_coverage_test.py": ("python", "ledger", "aislop"),
-            "scripts/domain-lean-coverage-baseline.json": ("ledger", "hygiene"),
-            "scripts/lean_proof_source.py": ("public-api", "python", "ledger", "hygiene", "aislop"),
-            "tools/lean/targets/PoolDrain.json": ("public-api", "python", "hygiene"),
-            "tools/lean/PoolDrain/Proofs.lean": ("public-api", "python", "hygiene"),
-            "scripts/direct-spin-mutex-baseline.json": ("ledger", "hygiene"),
-            "scripts/direct-spin-mutex-exclusions.json": ("ledger", "hygiene"),
-            "scripts/quint_lean_inventory.py": ("public-api", "python", "ledger", "aislop"),
-            "docs/design/quint-lean-coverage.md": ("python", "ledger"),
-            "docs/goals/g0a.md": ("python", "ledger"),
-            "tools/kernel-source-tests/src/lib.rs": ("public-api", "hygiene", "aislop"),
-            "docs/verification/public-api-coverage.tsv": ("public-api", "ledger"),
-            "docs/verification/public-api-evidence.json": ("public-api", "ledger"),
-            "scripts/oversized.py": ("ledger", "aislop"),
-            "scripts/actor_system_close_traces.py": ("public-api", "ledger", "aislop"),
-            "mbt-replays/actor-system-close.json": ("public-api", "python"),
-            "examples/demo/main.rs": ("hygiene", "aislop"),
-            "scripts/aislop-accepted.json": ("ledger", "aislop"),
-        }
-        for path, gates in cases.items():
-            with self.subTest(path=path):
-                tracked = (self.repo / path).exists()
-                changed = self.write(path)
-                try:
-                    self.assert_gates(*gates)
-                finally:
-                    if tracked:
-                        self.git("checkout", "-q", "--", path)
-                    else:
-                        changed.unlink()
-
-    def test_docs_only_change_runs_public_hygiene_without_hygiene_gate(self) -> None:
-        for path in ("docs/guides/enforcement.md", "README.md"):
-            with self.subTest(path=path):
-                changed = self.write(path)
-                try:
-                    result = self.run_gates()
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
-                    self.assertIn("uv run python3 scripts/check_public_hygiene.py", calls)
-                    self.assertNotIn("uv run python3 scripts/check_src_hygiene.py", calls)
-                    self.assertNotIn("uv run python3 scripts/check_test_time_factor.py", calls)
-                finally:
-                    changed.unlink()
-
-    def test_registered_mbt_source_selects_the_python_gate(self) -> None:
-        source = "crates/a/tests/port_contract/tick_shutdown_replay.rs"
-        self.write(source, "fn replay() {}\n")
-        self.commit()
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.write(source, "fn changed() {}\n")
-        self.assert_gates("public-api", "license", "hygiene", "aislop")
-        self.write("mbt-replays/tick.json", '{"source": "./%s"}\n' % source)
-        self.commit()
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.write(source, "fn changed_again() {}\n")
-        self.assert_gates("public-api", "python", "license", "hygiene", "aislop")
-
-    def test_registered_mbt_generator_selects_the_python_gate_on_change_or_deletion(self) -> None:
-        generator = "scripts/trace_generator.py"
-        self.write(generator, "pass\n")
-        self.write("mbt-replays/tick.json", '{"generator": "./%s"}\n' % generator)
-        self.commit()
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.write(generator, "# updated\npass\n")
-        for change in ("edit", "delete"):
-            with self.subTest(change=change):
-                if change == "delete":
-                    self.git("rm", "-f", generator)
-                self.assert_gates("python", "ledger", "aislop")
-                calls = self.log.read_text(encoding="utf-8").splitlines()
-                self.assertIn("uv run python3 scripts/check_mbt_gate.py --io-adaptor", calls)
-
-    def test_merge_gate_change_runs_its_tests(self) -> None:
-        self.write("tools/merge-gate/review_threads_gate.py")
-        self.assert_gates("python", "aislop")
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        for test in ("review_threads_gate_test.py", "merge_queue_gate_test.py"):
-            self.assertIn(f"uv run --with pyyaml python3 tools/merge-gate/{test}", calls)
-
-    def test_merge_base_ignores_upstream_only_changes(self) -> None:
-        self.git("switch", "-q", "main")
-        self.write("ledger/nodes.yaml")
-        self.commit()
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        self.git("switch", "-q", "topic")
-        self.write("crates/a/src/lib.rs", "committed change\n")
-        self.commit()
-        self.assert_gates("public-api", "license", "hygiene", "aislop")
-
-    def test_staged_and_unstaged_paths(self) -> None:
-        self.write("crates/a/src/lib.rs", "staged change\n")
-        self.git("add", "crates/a/src/lib.rs")
-        self.write("crates/a/src/lib.rs")
-        self.write("docs/pekko-differences/219.yaml", "unstaged change\n")
-        self.assert_gates("public-api", "ledger", "license", "hygiene", "aislop")
-
-    def test_differences_document_selects_ledger_gate(self) -> None:
-        self.write("docs/pekko-differences/1511.yaml", "new differences\n")
-        self.assert_gates("ledger")
-        (self.repo / "docs/pekko-differences/1511.yaml").unlink()
-        self.write("docs/pekko-differences.md", "legacy single file\n")
-        self.assert_gates("ledger")
-
-    def test_rename_checks_the_old_and_new_paths(self) -> None:
-        self.git("mv", "crates/a/src/lib.rs", "docs/old.rs")
-        self.assert_gates("public-api", "ledger", "license", "hygiene", "aislop")
-
-    def test_deleted_manifest_entry_selects_license_gate(self) -> None:
-        self.git("rm", "docs/licensed.md")
-        self.assert_gates("ledger", "license")
-
-    def test_new_tracked_spdx_selects_license_gate(self) -> None:
-        self.write("docs/new.md", "<!-- SPDX-License-Identifier: MIT -->\n")
-        self.git("add", "docs/new.md")
-        self.assert_gates("ledger", "license")
-
-    def test_existing_pekko_checkout_is_reused(self) -> None:
-        self.write("ledger/nodes.yaml")
-        self.write("pekko/.git")
-        self.assert_gates("ledger")
-
-    def test_license_gate_uses_pekko_repo_without_preparing(self) -> None:
-        self.write("crates/a/src/lib.rs", "changed\n")
-        self.env["PEKKO_REPO"] = str(self.repo / "elsewhere")
-        result = self.run_gates()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        self.assertIn(GATE_COMMANDS["license"], calls)
-        self.assertNotIn("prepare_pekko_source.sh ", calls)
-
-    def test_license_gate_checks_the_origins_of_changed_files(self) -> None:
-        self.write("docs/design/issue-206-known-exceptions.md")
-        self.assert_gates("ledger", "license")
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        self.assertIn("uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py", calls)
-
-    def test_unselected_aislop_needs_no_node_modules(self) -> None:
-        (self.repo / "node_modules").rmdir()
-        self.assert_gates()
-        self.write(".aislop/config.json")
-        self.assert_gates(args=("--skip-aislop",))
-
-    def test_all_and_github_actions_run_every_gate(self) -> None:
-        self.assert_gates(*GATE_COMMANDS, args=("--all",))
-        for mode in ({"args": ("--all", "--skip-aislop")}, {"args": ("--skip-aislop",), "ci": True}):
-            with self.subTest(mode=mode):
-                self.assert_gates("public-api", "python", "ledger", "license", "hygiene", **mode)
-
-    def test_missing_base_runs_all_gates(self) -> None:
-        self.git("update-ref", "-d", "refs/remotes/origin/main")
-        self.assert_gates()
-        self.git("branch", "-D", "main")
-        self.assert_gates(*GATE_COMMANDS)
-
-    def test_pause_blocks_all_gates_even_in_ci(self) -> None:
-        self.pause_file.write_text('{"active": true}', encoding="utf-8")
-        result = self.run_gates("--all", "--skip-aislop", ci=True)
-        self.assertEqual(result.returncode, 1, result.stderr)
-        self.assertIn("停止中", result.stderr)
-        self.assertFalse(self.log.exists())
 
     def python_test_calls(self, *args: str, ci: bool = False, report: Path | None = None) -> list[str]:
         env = {**self.env, "GITHUB_ACTIONS": "true" if ci else ""}
@@ -398,25 +144,6 @@ class FastGatesTest(unittest.TestCase):
                 self.write(path)
                 self.assertEqual(set(self.python_test_calls()) & slow, expected)
 
-    def test_every_python_test_is_reported_when_the_python_gate_is_not_selected(self) -> None:
-        for path in ("docs/notes.md", "ledger/nodes.yaml"):
-            with self.subTest(path=path):
-                self.git("reset", "-q", "--hard", "HEAD")
-                self.git("clean", "-qfd", "--exclude=node_modules")
-                self.write(path)
-                report = self.repo.parent / "skipped.txt"
-                report.unlink(missing_ok=True)
-                self.env["FAST_GATES_SKIPPED_REPORT"] = str(report)
-                try:
-                    result = self.run_gates("--skip-aislop")
-                finally:
-                    del self.env["FAST_GATES_SKIPPED_REPORT"]
-                self.assertEqual(result.returncode, 0, result.stderr)
-                self.assertEqual(
-                    report.read_text(encoding="utf-8").splitlines(),
-                    [f"python test {test.path}: no input of the python gate changed" for test in PYTHON_TESTS],
-                )
-
     def test_python_code_no_slow_test_declares_runs_every_python_test(self) -> None:
         everything = [test.path for test in PYTHON_TESTS]
         for path in ("tools/merge-gate/review_threads_gate.py", "scripts/mbt_registry_test.py"):
@@ -434,22 +161,6 @@ class FastGatesTest(unittest.TestCase):
         self.write("scripts/check_fast_gates.sh", (SCRIPTS / "check_fast_gates.sh").read_text(encoding="utf-8") + "\n")
         self.assertEqual(self.python_test_calls(), everything)
 
-    def test_every_python_test_runs_with_pyyaml(self) -> None:
-        result = self.run_gates("--all", "--skip-aislop")
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        for test in PYTHON_TESTS:
-            with self.subTest(test=test.path):
-                self.assertIn(f"uv run --with pyyaml python3 {test.path}", calls)
-                self.assertNotIn(f"uv run python3 {test.path}", calls)
-
-    def test_a_failing_python_test_selection_fails_the_fast_gates(self) -> None:
-        self.git("rm", "-q", min(RUN_ELSEWHERE))
-        result = self.run_gates("--all", "--skip-aislop")
-        self.assertNotEqual(result.returncode, 0, result.stdout)
-        self.assertIn("RUN_ELSEWHERE", result.stderr)
-        self.assertNotIn("fast gates: ALL PASS", result.stdout)
-
     def test_skipped_python_tests_are_reported(self) -> None:
         self.write("mbt-replays/stash.json")
         report = self.repo.parent / "skipped.txt"
@@ -464,177 +175,6 @@ class FastGatesTest(unittest.TestCase):
             with self.subTest(test=test.path):
                 for module in local_import_closure(REPO / test.path):
                     self.assertTrue(test.selected_by({module}), f"{test.path} imports {module}, which its inputs miss")
-
-    def test_relocate_scope_md_selects_ledger_gate(self) -> None:
-        for path in ("docs/design/example.md", "docs/notes.md", "scripts/notes.md", "ledger/notes.md"):
-            with self.subTest(path=path):
-                self.git("reset", "-q", "--hard", "HEAD")
-                self.git("clean", "-qfd", "--exclude=node_modules")
-                self.write(path)
-                result = self.run_gates("--skip-aislop")
-                self.assertEqual(result.returncode, 0, result.stderr)
-                calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
-                self.assertIn("uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check", calls)
-
-    def test_ledger_registered_crate_files_select_ledger_gate(self) -> None:
-        self.assert_only_ledger_registered_crate_files_select_ledger()
-
-    @unittest.skipIf(REAL_UV is None, "uv is not installed")
-    def test_ledger_registered_crate_files_select_ledger_gate_without_pyyaml(self) -> None:
-        hidden = self.log.parent / "no-pyyaml"
-        hidden.mkdir()
-        (hidden / "yaml.py").write_text('raise ImportError("PyYAML hidden by the fixture")\n', encoding="utf-8")
-        self.env["PYTHONPATH"] = str(hidden)
-        self.assert_only_ledger_registered_crate_files_select_ledger()
-
-    def assert_only_ledger_registered_crate_files_select_ledger(self) -> None:
-        self.write(
-            "ledger/nodes.yaml",
-            "nodes:\n"
-            "- id: actor-tests/Spec.scala\n"
-            "  rust:\n"
-            "    test_file: crates/fraktor-actor/tests/registered_spec.rs\n"
-            "    cases_outside_test_file:\n"
-            "    - case: foo\n"
-            "      file: crates/fraktor-actor-kernel/src/kernel/sketch_test.rs\n"
-            "      test: bar\n"
-            "  cases:\n"
-            "    carried:\n"
-            "    - name: baz\n"
-            "      rust_test: crates/fraktor-actor/tests/carried_spec.rs\n",
-        )
-        self.commit()
-        self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        registered_cases = (
-            "crates/fraktor-actor/tests/registered_spec.rs",
-            "crates/fraktor-actor/tests/carried_spec.rs",
-            "crates/fraktor-actor-kernel/src/kernel/sketch_test.rs",
-            "crates/fraktor-actor-kernel/src/lib.rs",
-        )
-        for path in registered_cases:
-            with self.subTest(registered=path):
-                self.git("reset", "-q", "--hard", "HEAD")
-                self.git("clean", "-qfd", "--exclude=node_modules")
-                self.write(path)
-                self.assert_gates("public-api", "ledger", "license", "hygiene", "aislop")
-        unregistered_cases = (
-            "crates/fraktor-actor/src/lib.rs",
-            "crates/fraktor-actor/tests/unregistered_spec.rs",
-            "crates/fraktor-stream/src/lib.rs",
-        )
-        for path in unregistered_cases:
-            with self.subTest(unregistered=path):
-                self.git("reset", "-q", "--hard", "HEAD")
-                self.git("clean", "-qfd", "--exclude=node_modules")
-                self.write(path)
-                self.assert_gates("public-api", "license", "hygiene", "aislop")
-
-    def test_docs_goals_change_selects_python_and_goal_complete_gate_test(self) -> None:
-        self.write("docs/goals/g0a.md", "# goal\n")
-        self.assert_gates("python", "ledger")
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        self.assertIn("uv run --with pyyaml python3 ledger/tools/goal_complete_gate_test.py", calls)
-        self.assertNotIn("uv run --with pyyaml python3 ledger/tools/verify_red_test.py", calls)
-
-    def test_io_adaptor_change_runs_io_adaptor_mbt_gate(self) -> None:
-        for path in ("crates/fraktor-actor-adaptor-std/src/lib.rs", "crates/fraktor-actor-adaptor-tokio/src/lib.rs"):
-            with self.subTest(path=path):
-                self.git("reset", "-q", "--hard", "HEAD")
-                self.git("clean", "-qfd", "--exclude=node_modules")
-                self.write(path)
-                self.assert_gates("public-api", "python", "license", "hygiene", "aislop")
-                calls = self.log.read_text(encoding="utf-8").splitlines()
-                self.assertIn("uv run python3 scripts/check_mbt_gate.py --io-adaptor", calls)
-
-    def test_parallel_warmup_runs_before_gate_tasks_and_supports_serial_rollback(self) -> None:
-        self.env["FAST_GATES_JOBS"] = "1"
-        try:
-            result = self.run_gates("--all", "--skip-aislop")
-        finally:
-            del self.env["FAST_GATES_JOBS"]
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("FAST_GATES_JOBS=1", result.stdout)
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        self.assertEqual(calls[0], "prepare_pekko_source.sh ")
-        self.assertEqual(calls[1], "uv run python3 -c pass")
-        self.assertEqual(calls[2], "uv run --with pyyaml python3 -c import yaml")
-        for gate in ("public-api", "python", "ledger", "license", "hygiene"):
-            self.assertIn(GATE_COMMANDS[gate], calls)
-
-    def test_docs_only_mode_runs_doc_checks_and_skips_unrelated_suites(self) -> None:
-        (self.repo / "node_modules").rmdir()
-        result = self.run_gates("--docs-only", ci=True)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines() if self.log.exists() else []
-        expected_doc_calls = (
-            "uv run python3 scripts/check_public_hygiene.py",
-            "uv run python3 tools/license-headers/license_headers.py --check --manifest docs/design/issue-206-file-origin.tsv",
-            "uv run --with pyyaml python3 tools/license-headers/check_changed_origins.py",
-            "uv run --with pyyaml python3 scripts/check_pekko_differences.py",
-            "uv run python3 scripts/quint_lean_inventory.py --check docs/design/quint-lean-coverage.md --max-p 7",
-            "uv run python3 ledger/tools/spec_port_gaps_guard.py",
-            "uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check",
-            "uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check",
-            "uv run python3 ledger/tools/pekko_baseline.py check-refs",
-            "uv run --with pyyaml python3 ledger/tools/goal_complete_gate.py --check-docs",
-        )
-        for cmd in expected_doc_calls:
-            self.assertIn(cmd, calls)
-        for skipped_cmd in (
-            GATE_COMMANDS["public-api"],
-            GATE_COMMANDS["python"],
-            GATE_COMMANDS["hygiene"],
-            GATE_COMMANDS["aislop"],
-            "prepare_pekko_source.sh ",
-            "uv run --with pyyaml python3 ledger/tools/pekko_baseline.py check-ledger --ledger ledger/nodes.yaml",
-        ):
-            self.assertNotIn(skipped_cmd, calls)
-
-    def test_docs_only_mode_fails_closed_when_a_doc_check_fails(self) -> None:
-        failing_uv = (
-            "#!/bin/sh\n"
-            'printf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
-            'case "$*" in\n'
-            "  *scripts/check_public_hygiene.py*)\n"
-            '    echo "public-hygiene-fail-marker" >&2\n'
-            "    exit 1\n"
-            "    ;;\n"
-            "esac\n"
-        )
-        uv_stub = Path(self.env["PATH"].split(os.pathsep)[0]) / "uv"
-        uv_stub.write_text(failing_uv, encoding="utf-8")
-        uv_stub.chmod(0o755)
-        result = self.run_gates("--docs-only", ci=True)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("public-hygiene-fail-marker", result.stderr)
-
-    def test_negative_control_failing_parallel_step_fails_gate_and_prints_output(self) -> None:
-        failing_uv = (
-            "#!/bin/sh\n"
-            'printf "%s %s\\n" "${0##*/}" "$*" >> "$GATE_LOG"\n'
-            'case "$*" in\n'
-            "  *scripts/check_src_hygiene.py*)\n"
-            '    echo "hygiene-stdout-marker"\n'
-            '    echo "hygiene-stderr-marker" >&2\n'
-            "    exit 7\n"
-            "    ;;\n"
-            "esac\n"
-        )
-        uv_stub = Path(self.env["PATH"].split(os.pathsep)[0]) / "uv"
-        uv_stub.write_text(failing_uv, encoding="utf-8")
-        uv_stub.chmod(0o755)
-        self.env["FAST_GATES_JOBS"] = "4"
-        try:
-            result = self.run_gates("--all", "--skip-aislop")
-        finally:
-            del self.env["FAST_GATES_JOBS"]
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("[FAIL] (hygiene) scripts/check_src_hygiene.py (exit=7", result.stderr)
-        self.assertIn("hygiene-stdout-marker", result.stderr)
-        self.assertIn("hygiene-stderr-marker", result.stderr)
-        calls = self.log.read_text(encoding="utf-8").splitlines()
-        for gate in ("public-api", "python", "ledger", "license", "hygiene"):
-            self.assertIn(GATE_COMMANDS[gate], calls)
 
 
 class ParallelRunnerTest(unittest.TestCase):

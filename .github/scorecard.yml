@@ -1,0 +1,8 @@
+# SPDX-License-Identifier: Apache-2.0
+# Maintainer Annotations for OpenSSF Scorecard v5.7.0.
+# https://github.com/ossf/scorecard/blob/v5.7.0/config/README.md#maintainer-annotations
+annotations:
+  - checks:
+      - code-review
+    reasons:
+      - reason: not-applicable # There is one maintainer, so independent human review starts as soon as a second reviewer is assigned. Until then, the required CI checks and review-bot advice stand in for it.

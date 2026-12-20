@@ -16,8 +16,8 @@
 
 //! Shutdown flush coordinator and its lifecycle phase (`FlushOnShutdown.scala`).
 
-mod coordinator;
-mod state;
+mod flush_on_shutdown_coordinator;
+mod flush_shutdown_state;
 
-pub use coordinator::FlushOnShutdownCoordinator;
-pub use state::FlushShutdownState;
+pub use flush_on_shutdown_coordinator::FlushOnShutdownCoordinator;
+pub use flush_shutdown_state::FlushShutdownState;

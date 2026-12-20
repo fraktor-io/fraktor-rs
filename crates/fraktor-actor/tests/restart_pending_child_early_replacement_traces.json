@@ -1,0 +1,3 @@
+{
+"replacementStartsOnceAfterTheHeldChildTest":[{"action":"init","w":{"childAlive":true,"deadProbes":0,"instances":1,"phase":"running","postRestarts":0,"toFailed":0,"toReplacement":0}},{"action":"failParent","w":{"childAlive":true,"deadProbes":0,"instances":2,"phase":"pendingRestart","postRestarts":1,"toFailed":0,"toReplacement":0}},{"action":"sendProbe","w":{"childAlive":true,"deadProbes":0,"instances":2,"phase":"pendingRestart","postRestarts":1,"toFailed":0,"toReplacement":0}},{"action":"releaseChild","w":{"childAlive":false,"deadProbes":0,"instances":3,"phase":"running","postRestarts":2,"toFailed":0,"toReplacement":1}},{"action":"sendProbe","w":{"childAlive":false,"deadProbes":0,"instances":3,"phase":"running","postRestarts":2,"toFailed":0,"toReplacement":2}}]
+}

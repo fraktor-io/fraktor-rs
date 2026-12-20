@@ -1,0 +1,30 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/erased_failure.qnt",
+  "out": "crates/fraktor-testkit-typed/tests/erased_failure_traces.json",
+  "fields": ["outer", "nested", "result", "startup"],
+  "projection": {"bigint": "integer"},
+  "runs": ["firstWinsTest", "nestedWinsTest"],
+  "mutants": [
+    {
+      "name": "overwrite",
+      "runs": ["nestedWinsTest"],
+      "edits": [
+        {"before": "\"same\" else outer", "after": "\"same\" else \"same\""}
+      ]
+    },
+    {
+      "name": "lost_layer",
+      "runs": ["nestedWinsTest"],
+      "edits": [
+        {"before": "nested or outer == \"empty\"", "after": "nested"}
+      ]
+    },
+    {
+      "name": "repeat_take",
+      "runs": ["firstWinsTest"],
+      "edits": [
+        {"before": "action take = all { outer' = \"empty\"", "after": "action take = all { outer' = outer"}
+      ]
+    }
+  ]
+}

@@ -16,11 +16,20 @@
 
 //! Generic Aggregator interaction pattern using `ActorContext::set_receive_timeout`
 //! and `ActorContext::message_adapter` to collect replies from multiple actors and
-//! finish early with partial results on timeout.
+//! finish early with partial results on timeout, and a hotel customer that uses it with two
+//! hotel protocols.
+//!
+//! Origin:
+//! Apache Pekko v2.0.0
+//! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala` (`#behavior`) and
+//! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala` (`#usage`).
 
 mod aggregated_quotes;
 mod command;
+mod hotel_reply;
+mod price;
 mod quote;
+mod request_price;
 mod request_quote;
 
 use std::{sync::Arc, time::Duration};
@@ -31,7 +40,10 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors},
 };
+pub use hotel_reply::HotelReply;
+pub use price::Price;
 pub use quote::Quote;
+pub use request_price::RequestPrice;
 pub use request_quote::RequestQuote;
 
 /// Builds a generic aggregator behavior that invokes `send_requests` with a
@@ -111,4 +123,57 @@ pub fn silent_hotel() -> Behavior<RequestQuote> {
 pub fn aggregate_quotes(mut quotes: Vec<Quote>) -> AggregatedQuotes {
   quotes.sort_by(|left, right| left.price.cmp(&right.price).then_with(|| left.hotel.cmp(&right.hotel)));
   AggregatedQuotes { quotes }
+}
+
+/// Hotel actor that replies to every [`RequestPrice`] with a fixed [`Price`].
+pub fn price_hotel(name: impl Into<String>, price: u32) -> Behavior<RequestPrice> {
+  let hotel_name = name.into();
+  Behaviors::receive_message(move |RequestPrice { reply_to }| {
+    reply_to.tell(Price { hotel: hotel_name.clone(), price });
+    Behaviors::same()
+  })
+}
+
+/// Converts the replies of both hotel protocols into [`Quote`] values and sorts them like
+/// [`aggregate_quotes`].
+pub fn quotes_from_replies(replies: Vec<HotelReply>) -> AggregatedQuotes {
+  let quotes = replies
+    .into_iter()
+    .map(|reply| match reply {
+      | HotelReply::Quote(quote) => quote,
+      | HotelReply::Price(Price { hotel, price }) => Quote { hotel, price },
+    })
+    .collect();
+  aggregate_quotes(quotes)
+}
+
+/// Asks a quote hotel and a price hotel through one anonymous [`aggregator`] and logs the cheapest
+/// offer as `Best quote: <hotel> at <price>`, or `Best quote: N/A` when no hotel answers within
+/// `timeout` (`#usage`).
+pub fn hotel_customer(
+  quote_hotel: ActorRef<RequestQuote>,
+  price_hotel: ActorRef<RequestPrice>,
+  timeout: Duration,
+) -> Behavior<AggregatedQuotes> {
+  Behaviors::setup(move |ctx| {
+    let quote_hotel = quote_hotel.clone();
+    let price_hotel = price_hotel.clone();
+    drop(ctx.spawn_anonymous(aggregator(
+      move |reply_to: ActorRef<HotelReply>| {
+        quote_hotel.tell(RequestQuote { reply_to: reply_to.narrow() });
+        price_hotel.tell(RequestPrice { reply_to: reply_to.narrow() });
+      },
+      2,
+      ctx.self_ref(),
+      quotes_from_replies,
+      timeout,
+    )));
+    Behaviors::receive(|ctx, AggregatedQuotes { quotes }| {
+      match quotes.first() {
+        | Some(Quote { hotel, price }) => ctx.log().info(&format!("Best quote: {hotel} at {price}")),
+        | None => ctx.log().info("Best quote: N/A"),
+      }
+      Behaviors::same()
+    })
+  })
 }

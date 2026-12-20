@@ -17,8 +17,6 @@
 //! The class links the typed event stream routes events along.
 
 mod subclass_links;
-#[cfg(test)]
-mod subclass_links_mbt_test;
 mod subclass_route;
 
 pub use subclass_links::SubclassLinks;

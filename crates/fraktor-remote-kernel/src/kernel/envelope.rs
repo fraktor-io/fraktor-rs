@@ -17,17 +17,17 @@
 //! Envelope headers and the inbound decoder stage (`EnvelopeBufferPool.scala:94-579`, `Codecs.scala`).
 
 mod decode_result;
-mod decoder;
 mod decoder_phase;
-mod error;
-mod header;
+mod envelope_decoder;
+mod envelope_error;
+mod envelope_header;
 mod header_ref;
 mod inbound_envelope;
 
 pub use decode_result::DecodeResult;
-pub use decoder::EnvelopeDecoder;
 pub use decoder_phase::DecoderPhase;
-pub use error::EnvelopeError;
-pub use header::EnvelopeHeader;
+pub use envelope_decoder::EnvelopeDecoder;
+pub use envelope_error::EnvelopeError;
+pub use envelope_header::EnvelopeHeader;
 pub use header_ref::HeaderRef;
 pub use inbound_envelope::InboundEnvelope;

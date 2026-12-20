@@ -25,6 +25,7 @@
 | [`release-gate.py`](release-gate.py) | スクリプト | タグ付けや公開の前に、公開対象の全クレートのバージョンが一致することを確認する CLI。 |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | モジュール | `release-gate.py` 向けの `Cargo.toml`・`Cargo.lock` 解析、ロックファイル差分の検証、ワークスペースメタデータ検査を担う。 |
 | [`release_workspace.py`](release_workspace.py) | モジュール | Cargo のメタデータからリリースとパッケージ検査の対象を選ぶ。 |
+| [`scorecard.yml`](scorecard.yml) | 設定 | OpenSSF Scorecard v5.7.0 の Maintainer Annotations。メンテナが 1 人の間は `Code-Review` 検査を `not-applicable` として注記する。 |
 
 ## Issue テンプレート
 

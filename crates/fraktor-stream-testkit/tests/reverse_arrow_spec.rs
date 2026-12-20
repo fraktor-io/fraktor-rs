@@ -22,7 +22,8 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{Broadcast, GraphDsl, GraphFlow, Mat, Merge},
   stage::MaterializationEnv,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphSeqResult, GraphSeqSink, GraphVecSource};
+use fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult;
+use fraktor_stream_testkit::testkit::graph::{GraphSeqSink, GraphVecSource};
 
 fn execute(builder: GraphDsl, observed: Mat<GraphSeqResult<i32>>) {
   let (mut graph, observed) = builder.build(observed).unwrap().materialize(&MaterializationEnv::empty()).unwrap();
