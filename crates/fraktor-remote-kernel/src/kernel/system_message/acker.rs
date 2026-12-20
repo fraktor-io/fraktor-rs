@@ -16,8 +16,8 @@
 
 //! Sans-IO inbound system-message sequencing and ACK/NACK stage and its receipt record (`SystemMessageDelivery.scala:351-412`).
 
-mod acker_value;
-mod receipt;
+mod system_message_acker;
+mod system_message_receipt;
 
-pub use acker_value::SystemMessageAcker;
-pub use receipt::SystemMessageReceipt;
+pub use system_message_acker::SystemMessageAcker;
+pub use system_message_receipt::SystemMessageReceipt;

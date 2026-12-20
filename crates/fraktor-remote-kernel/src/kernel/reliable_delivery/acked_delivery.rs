@@ -16,8 +16,8 @@
 
 //! Cumulative acknowledgement and the resend buffer of acknowledged delivery (`AckedDelivery.scala`).
 
-mod ack;
 mod acked_send_buffer;
+mod delivery_ack;
 
-pub use ack::DeliveryAck;
 pub use acked_send_buffer::AckedSendBuffer;
+pub use delivery_ack::DeliveryAck;

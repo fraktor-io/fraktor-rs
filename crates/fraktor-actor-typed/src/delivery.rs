@@ -23,11 +23,14 @@
 //! messages the consumer has not confirmed yet. Recovery after transport loss
 //! and durable queues are outside this protocol.
 
+use alloc::string::String;
+
+use crate::actor_ref::ActorRef;
+
 mod confirmed;
 mod consumer;
 mod consumer_command;
 mod consumer_controller;
-mod delivery_value;
 mod message_with_confirmation;
 mod producer;
 mod producer_command;
@@ -38,9 +41,22 @@ pub use confirmed::Confirmed;
 use consumer::Consumer;
 use consumer_command::ConsumerCommand;
 pub use consumer_controller::ConsumerController;
-pub use delivery_value::Delivery;
 pub use message_with_confirmation::MessageWithConfirmation;
 use producer::Producer;
 use producer_command::ProducerCommand;
 pub use producer_controller::ProducerController;
 pub use request_next::RequestNext;
+
+/// A single message awaiting confirmation. Send exactly one [`Confirmed`]
+/// to [`Self::confirm_to`] before processing the next delivery.
+#[derive(Clone, Debug)]
+pub struct Delivery<T> {
+  /// Stable identifier of the producer.
+  pub producer_id: String,
+  /// Sequence number assigned by the producer controller, starting at one.
+  pub seq_nr: u64,
+  /// Payload supplied by the producer.
+  pub message: T,
+  /// Address for the consumer's acknowledgement.
+  pub confirm_to: ActorRef<Confirmed>,
+}

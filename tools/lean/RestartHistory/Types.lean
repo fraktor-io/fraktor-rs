@@ -485,7 +485,9 @@ structure pattern.reset_timeout_backoff.ResetTimeoutBackoff where
 inductive receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting where
 | Undefined : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
 | Infinite : receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
-| Finite : core.time.Duration → receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
+| Finite :
+  core.time.Duration →
+  receive_timeout.receive_timeout_setting.ReceiveTimeoutSetting
 
 /-- [fraktor_actor_kernel_domain::receive_timeout::receive_timeout_task::ReceiveTimeoutTask]
     Source: 'crates/fraktor-actor-kernel-domain/src/receive_timeout/receive_timeout_task.rs', lines 31:0-43:1

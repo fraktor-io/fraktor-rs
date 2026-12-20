@@ -16,7 +16,7 @@
     "crates/fraktor-actor-typed/src/delivery/consumer_command.rs",
     "crates/fraktor-actor-typed/src/delivery/consumer_controller.rs",
     "crates/fraktor-actor-typed/src/delivery/consumer.rs",
-    "crates/fraktor-actor-typed/src/delivery/delivery_value.rs",
+    "crates/fraktor-actor-typed/src/delivery.rs",
     "crates/fraktor-actor-typed/src/delivery/message_with_confirmation.rs",
     "crates/fraktor-actor-typed/src/delivery/producer_command.rs",
     "crates/fraktor-actor-typed/src/delivery/producer_controller.rs",

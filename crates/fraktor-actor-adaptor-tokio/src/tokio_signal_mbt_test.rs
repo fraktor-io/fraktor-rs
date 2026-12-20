@@ -15,7 +15,9 @@
 // This file has been modified from the Apache Pekko original.
 
 //! Model-based replay tests for [`TokioSignal`](crate::TokioSignal) against
-//! `crates/fraktor-actor-adaptor-tokio/specs/tokio_signal.qnt`.
+//! `crates/fraktor-actor-adaptor-tokio/specs/tokio_signal_wait.qnt`, the
+//! mechanism of `wait`. The replay drives each phase of one `wait` through the
+//! signal's private fields, so it stays in the crate.
 
 use crate::tests::dilated;
 use core::{
@@ -35,8 +37,8 @@ use std::{
   time::{Duration, Instant},
 };
 
-use fraktor_actor_port::{AsyncWakeSignal, WakeSignal};
-use serde::Deserialize;
+use fraktor_actor_port::WakeSignal;
+use serde::{Deserialize, Deserializer};
 use tokio::sync::futures::Notified;
 
 use crate::{
@@ -53,11 +55,21 @@ const SYNC_TIMEOUT: Duration = Duration::from_secs(2);
 struct ExpectedState {
   raised: bool,
   has_pending_notified: bool,
+  #[serde(deserialize_with = "variant")]
   waiter: String,
   second_has_pending_notified: bool,
+  #[serde(deserialize_with = "variant")]
   second_waiter: String,
   notify_count: usize,
   consume_count: usize,
+}
+
+fn variant<'de, D: Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
+  #[derive(Deserialize)]
+  struct Variant {
+    tag: String,
+  }
+  Ok(Variant::deserialize(deserializer)?.tag)
 }
 
 #[derive(Debug, Deserialize)]
@@ -119,26 +131,6 @@ impl<'a> ParkedNotified<'a> {
   }
 }
 
-struct ParkedAsyncWait<'a> {
-  _future: Pin<Box<dyn Future<Output = ()> + 'a>>,
-  woken_flag: Arc<FlagWaker>,
-}
-
-impl<'a> ParkedAsyncWait<'a> {
-  fn new(signal: &'a TokioSignal) -> Self {
-    let woken_flag = Arc::new(FlagWaker(AtomicBool::new(false)));
-    let waker = Waker::from(Arc::clone(&woken_flag));
-    let mut cx = Context::from_waker(&waker);
-    let mut boxed: Pin<Box<dyn Future<Output = ()> + 'a>> = Box::pin(signal.wait_async(None));
-    assert!(matches!(boxed.as_mut().poll(&mut cx), Poll::Pending));
-    Self { _future: boxed, woken_flag }
-  }
-
-  fn was_woken(&self) -> bool {
-    self.woken_flag.0.load(Ordering::SeqCst)
-  }
-}
-
 struct Driver<'a> {
   signal: &'a Arc<TokioSignal>,
   waiter_phase: &'static str,
@@ -149,7 +141,6 @@ struct Driver<'a> {
   second_armed_notified: Option<Notified<'a>>,
   parked_first_notified: Option<ParkedNotified<'a>>,
   parked_second_notified: Option<ParkedNotified<'a>>,
-  parked_async_wait: Option<ParkedAsyncWait<'a>>,
   first_woken_by_notify: bool,
   second_woken_by_notify: bool,
   parked_sync: Option<ParkedThread>,
@@ -168,7 +159,6 @@ impl<'a> Driver<'a> {
       second_armed_notified: None,
       parked_first_notified: None,
       parked_second_notified: None,
-      parked_async_wait: None,
       first_woken_by_notify: false,
       second_woken_by_notify: false,
       parked_sync: None,
@@ -200,12 +190,7 @@ impl<'a> Driver<'a> {
 
   fn step(&mut self, action: &str, next_action: Option<&str>, next_next_action: Option<&str>) {
     match action {
-      | "init"
-      | "initLosePreWaitNotify"
-      | "initDoubleConsume"
-      | "initSkipTimeoutRecheck"
-      | "initWakeOnlyOneWaiter"
-      | "initConsumeOnCancel" => {},
+      | "init" => {},
       | "notify" => {
         if self.waiter_phase == "Parked" && matches!(next_action, Some("timeoutWaiter")) {
           // Exercise `dispatch.rs` line 78: raise `raised` while `block_until` times out.
@@ -214,8 +199,6 @@ impl<'a> Driver<'a> {
         } else {
           self.signal.notify();
           if let Some(parked) = self.parked_first_notified.as_ref() {
-            self.first_woken_by_notify = parked.was_woken();
-          } else if let Some(parked) = self.parked_async_wait.as_ref() {
             self.first_woken_by_notify = parked.was_woken();
           } else if self.waiter_phase == "Armed" || self.waiter_phase == "Parked" {
             self.first_woken_by_notify = true;
@@ -252,15 +235,6 @@ impl<'a> Driver<'a> {
             // Two-waiter trace: register the real `Notified` waiter so `notify_waiters`
             // waking both waiters and deterministic single-consumption are both observed.
             self.parked_first_notified = Some(ParkedNotified::new(notified));
-            self.waiter_phase = "Parked";
-            return;
-          } else if matches!(next_action, Some("cancelWaiter"))
-            || (matches!(next_action, Some("notify")) && matches!(next_next_action, Some("cancelWaiter")))
-          {
-            // Cancellation trace: drive real `AsyncWakeSignal::wait_async(None)` to `Poll::Pending`
-            // so `cancelWaiter` drops the uncompleted future without consuming `raised`.
-            drop(notified);
-            self.parked_async_wait = Some(ParkedAsyncWait::new(self.signal));
             self.waiter_phase = "Parked";
             return;
           }
@@ -306,12 +280,6 @@ impl<'a> Driver<'a> {
         } else {
           self.waiter_phase = "GotFalse";
         }
-      },
-      | "cancelWaiter" => {
-        let parked = self.parked_async_wait.take().expect("async waiter parked");
-        drop(parked);
-        self.first_woken_by_notify = false;
-        self.waiter_phase = "Idle";
       },
       | "beginSecondWait" => {
         let notified = self.signal.notify.notified();
@@ -433,12 +401,8 @@ impl Drop for Driver<'_> {
   }
 }
 
-fn load_traces() -> BTreeMap<String, Vec<TraceRow>> {
-  serde_json::from_str(include_str!("../tests/tokio_signal_traces.json")).expect("tokio_signal fixture decodes")
-}
-
-fn replay(name: &str) -> Result<(), Diverged> {
-  let traces = load_traces();
+fn replay(json: &str, name: &str) -> Result<(), Diverged> {
+  let traces: BTreeMap<String, Vec<TraceRow>> = serde_json::from_str(json).expect("tokio_signal_wait fixture decodes");
   let rows = traces.get(name).unwrap_or_else(|| panic!("missing trace {name}"));
   let signal = Arc::new(TokioSignal::new());
   let mut driver = Driver::new(&signal);
@@ -452,29 +416,43 @@ fn replay(name: &str) -> Result<(), Diverged> {
 }
 
 #[test]
-fn tokio_signal_replays_positive_runs() {
+fn tokio_signal_wait_replays_positive_runs() {
+  let json = include_str!("../tests/tokio_signal_wait_traces.json");
   for run in [
-    "notifyBeforeWaitConsumesOnceTest",
     "notifyBetweenArmAndParkIsNotLostTest",
     "notifyWhileParkedWakesWaiterTest",
     "timeoutRecheckCapturesConcurrentNotifyTest",
     "twoParkedWaitersBothWakeAndOneConsumesTest",
-    "cancelParkedWaiterPreservesSignalForNextWaiterTest",
+    "twoParkedWaitersThenNotifyTest",
   ] {
-    replay(run).unwrap_or_else(|err| panic!("{run} diverged at step {} ({}): {}", err.step, err.action, err.detail));
+    replay(json, run)
+      .unwrap_or_else(|err| panic!("{run} diverged at step {} ({}): {}", err.step, err.action, err.detail));
   }
 }
 
 #[test]
-fn tokio_signal_rejects_negative_control_runs() {
-  for (run, expected_action, expected_detail) in [
-    ("losePreWaitNotifyViolatesInvariantTest", "notify", "hasPendingNotified: expected false, got true"),
-    ("doubleConsumeViolatesInvariantTest", "beginWait", "raised: expected true, got false"),
-    ("skipTimeoutRecheckViolatesInvariantTest", "timeoutWaiter", "waiter: expected GotFalse, got GotTrue"),
-    ("wakeOnlyOneWaiterViolatesInvariantTest", "notify", "secondHasPendingNotified: expected false, got true"),
-    ("consumeOnCancelViolatesInvariantTest", "cancelWaiter", "raised: expected false, got true"),
+fn tokio_signal_wait_rejects_mutated_models() {
+  for (json, run, expected_action, expected_detail) in [
+    (
+      include_str!("../tests/tokio_signal_wait_lose_pre_wait_notify_traces.json"),
+      "notifyBetweenArmAndParkIsNotLostTest",
+      "notify",
+      "hasPendingNotified: expected false, got true",
+    ),
+    (
+      include_str!("../tests/tokio_signal_wait_skip_timeout_recheck_traces.json"),
+      "timeoutRecheckCapturesConcurrentNotifyTest",
+      "timeoutWaiter",
+      "waiter: expected GotFalse, got GotTrue",
+    ),
+    (
+      include_str!("../tests/tokio_signal_wait_wake_only_one_waiter_traces.json"),
+      "twoParkedWaitersThenNotifyTest",
+      "notify",
+      "secondHasPendingNotified: expected false, got true",
+    ),
   ] {
-    let err = replay(run).expect_err(&format!("broken run {run} must diverge from production TokioSignal"));
+    let err = replay(json, run).expect_err(&format!("mutated run {run} must diverge from production TokioSignal"));
     assert_eq!(err.action, expected_action, "unexpected divergence action for {run}: {}", err.detail);
     assert!(
       err.detail.contains(expected_detail),

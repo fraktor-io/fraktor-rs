@@ -54,9 +54,9 @@ use fraktor_stream_kernel_domain::compression::{
   CompressedOutput, Crc32, DictionaryShape, GzipFlags, GzipHeaderDecision, GzipTrailerDecision, ZstdFinishDecision,
   ZstdParameterBounds,
 };
+use fraktor_stream_port::zstd::progress::{ZstdCompressProgress, ZstdDecompressProgress};
 use fraktor_stream_port::zstd::{
-  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdCompressProgress, ZstdDecompressContextPort,
-  ZstdDecompressProgress, ZstdDictCompressPort, ZstdEndDirective,
+  ZstdCodecFactoryPort, ZstdCompressContextPort, ZstdDecompressContextPort, ZstdDictCompressPort, ZstdEndDirective,
 };
 use fraktor_stream_port::{InflateProgress, InflaterPort, IoErrorKind, PortIoError};
 use serde::Deserialize;

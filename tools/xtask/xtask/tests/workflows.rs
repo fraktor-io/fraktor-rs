@@ -147,6 +147,8 @@ fn only_xtask_checkers_run_as_cargo() {
 
 const RECEIPT: &str =
   "        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests\n";
+const SYN_SCAN: &str = "exec cargo run -j \"${CARGO_BUILD_JOBS:-2}\" --quiet --release --locked \\\n  --manifest-path \
+                        tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
                                cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
@@ -183,6 +185,19 @@ fn single_layout_digests_match_the_split_steps() {
   assert!(checked.contains(&"syn-check tests"));
 }
 
+/// Both layouts install the pinned quint before `Workflow replays`, whose quint-connect replays spawn
+/// the bare `quint`, so no layout depends on a quint of the runner image (#1819).
+#[test]
+fn both_layouts_install_the_pinned_quint_before_the_replays() {
+  for (layout, steps) in [("CHECK_TESTS", CHECK_TESTS), ("SINGLE", SINGLE)] {
+    let position = |name: &str| steps.iter().position(|(step, _)| *step == name);
+    let replays = position("Workflow replays").unwrap_or_else(|| panic!("{layout}: no Workflow replays"));
+    for install in ["actions/setup-node", "npm ci", "./.github/actions/quint-evaluator"] {
+      assert!(position(install).is_some_and(|at| at < replays), "{layout}: {install} must precede Workflow replays");
+    }
+  }
+}
+
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
@@ -214,6 +229,14 @@ fn workflow_and_local_drift_are_rejected() {
   fs::copy(repo.join(script), root.path().join(script)).unwrap();
   let syn = "scripts/syn_check.sh";
   fs::copy(repo.join(syn), root.path().join(syn)).unwrap();
+  // The syn-check probe runs the script in this tree, so it gets the crates and Cargo.lock of the repository.
+  for entry in fs::read_dir(repo.join("crates")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.path().is_dir() {
+      fs::create_dir_all(root.path().join("crates").join(entry.file_name())).unwrap();
+    }
+  }
+  fs::copy(repo.join("Cargo.lock"), root.path().join("Cargo.lock")).unwrap();
   let gates = "scripts/check_fast_gates.sh";
   fs::copy(repo.join(gates), root.path().join(gates)).unwrap();
   let run =
@@ -405,6 +428,68 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "          bash scripts/syn_check.sh\n", "", "expected reviewed step: syn checker\n"),
     (ci, "run: bash scripts/syn_check.sh", "run: echo skipped", "expected reviewed step: syn checker (docs-only)"),
     (syn, "exec cargo run", "exit 1\nexec cargo run", "check_pr dry run failed"),
+    (syn, "-- --format text", "-- --rules mod-file --format text", "scripts/syn_check.sh: the syn-check scan narrows its rules"),
+    (syn, "\" examples", "\"", "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples"),
+    (syn, SYN_SCAN, &*format!("{} || true", &SYN_SCAN[5..]), "scripts/syn_check.sh: a failed syn-check scan exited 0"),
+    // Shapes that narrow only the real scan: one failure status, a fixed list, CI, Cargo.lock, many crates.
+    (
+      syn,
+      SYN_SCAN,
+      &*format!("{} || {{ status=$?; [ \"$status\" -eq 1 ] || exit \"$status\"; }}", &SYN_SCAN[5..]),
+      "scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "\"${crates[@]%/}\"",
+      "crates/fraktor-actor crates/fraktor-stream",
+      "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- ${CI:+--rules mod-file} --format text",
+      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI=true, cargo exit 1)",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- $([ -f Cargo.lock ] && echo --rules mod-file) --format text",
+      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- $( (( ${#crates[@]} > 2 )) && echo --rules mod-file) --format text",
+      "scripts/syn_check.sh: the syn-check scan narrows its rules with --rules (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "-- --format text",
+      "-- ${GITHUB_ACTIONS:+--rules mod-file} --format text",
+      "scripts/syn_check.sh: differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT",
+    ),
+    (
+      syn,
+      "exec cargo run",
+      "keep=(); for c in \"${crates[@]}\"; do [[ $c == crates/fraktor-testkit-typed/ ]] || keep+=(\"$c\"); done\n\
+       crates=(\"${keep[@]}\")\nexec cargo run",
+      "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
+       crates/fraktor-testkit-typed, unexpected none",
+    ),
+    (
+      syn,
+      SYN_SCAN,
+      &*format!("{} || true\ncargo --version", &SYN_SCAN[5..]),
+      "scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 (CI unset, cargo exit 1)",
+    ),
+    (
+      syn,
+      "crates=(crates/*/)",
+      "crates=(crates/fraktor-actor*/ crates/fraktor-stream*/)",
+      "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
+       crates/fraktor-persistence-domain",
+    ),
+    (syn, "examples\n", "examples\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
     (
       ci,
       RECEIPT,

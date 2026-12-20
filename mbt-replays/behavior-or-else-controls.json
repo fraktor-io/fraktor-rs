@@ -7,7 +7,7 @@
   "mode": "fixture",
   "target_files": [
     "crates/fraktor-actor-typed/src/behavior/behavior_interceptor.rs",
-    "crates/fraktor-actor-typed/src/behavior/behavior_value.rs",
+    "crates/fraktor-actor-typed/src/behavior.rs",
     "crates/fraktor-actor-typed/src/internal/behavior/interceptor_behavior.rs"
   ],
   "package": "fraktor-testkit-typed",

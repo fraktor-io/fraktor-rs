@@ -1,6 +1,6 @@
 {
   "spec": "crates/fraktor-persistence-domain/specs/persistence_effector.qnt",
-  "source": "crates/fraktor-persistence-domain/src/effector/effector_phase_mbt_test.rs",
+  "source": "crates/fraktor-persistence-domain/tests/persistence_effector_mbt_test.rs",
   "layer": "domain",
   "target_crate": "fraktor-persistence-domain",
   "role": "positive",
@@ -9,8 +9,8 @@
     "persistence-effector-mutants"
   ],
   "package": "fraktor-persistence-domain",
-  "target": "fraktor_persistence_domain",
-  "test": "effector::effector_phase_mbt_test::persistence_effector_replays_the_runs",
+  "target": "persistence_effector_mbt_test",
+  "test": "persistence_effector_replays_the_runs",
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-persistence-domain/tests/persistence_effector_traces.json",

@@ -19,14 +19,50 @@
 //! Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.LoggingTestKit` and
 //! `org.apache.pekko.actor.testkit.typed.LoggingEvent`.
 
+use crate::logging_test_kit::cause_filter::CauseFilter;
+use fraktor_actor_typed::logging::LogLevel;
+use fraktor_testkit::event_filter::CauseHierarchy;
+use regex_lite::Regex;
+use std::{any::TypeId, collections::BTreeMap, sync::Arc};
+
 mod armed_expectation;
 mod armed_filter;
 mod cause_filter;
 mod listener_state;
 mod log_listener;
 mod logging_event;
-#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
-mod logging_test_kit;
+mod logging_test_kit_impl;
 
 pub use logging_event::LoggingEvent;
-pub use logging_test_kit::LoggingTestKit;
+
+/// The predicate of [`LoggingTestKit::with_custom`].
+type CustomPredicate = Arc<dyn Fn(&LoggingEvent) -> bool + Send + Sync>;
+
+/// Expects log events while a block of test code runs.
+///
+/// Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.LoggingTestKit` and
+/// its `LoggingTestKitImpl`. A test kit is a value: each `with_*` method
+/// returns a new one with one more condition, and [`expect`](Self::expect)
+/// runs a block and asserts that the events the conditions accept were
+/// logged as often as [`with_occurrences`](Self::with_occurrences) asks, once
+/// by default.
+///
+/// Pekko listens to Logback, where the system's event stream ends; the port
+/// listens to the system's event stream itself, which carries the classic
+/// kernel events and typed `TraceLogEvent` entries published by actors'
+/// loggers.
+#[derive(Clone)]
+pub struct LoggingTestKit {
+  occurrences: usize,
+  log_level: Option<LogLevel>,
+  logger_name: Option<String>,
+  source: Option<String>,
+  message_contains: Option<String>,
+  message_regex: Option<Regex>,
+  cause: Option<CauseFilter>,
+  hierarchy: CauseHierarchy,
+  typed_causes: Vec<(TypeId, &'static str)>,
+  mdc: BTreeMap<String, String>,
+  check_excess: bool,
+  custom: Option<CustomPredicate>,
+}

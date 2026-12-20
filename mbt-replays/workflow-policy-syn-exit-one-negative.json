@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/workflows_policy.qnt",
+  "source": "tools/xtask/tests/workflows_policy_mbt.rs",
+  "layer": "domain",
+  "target_crate": "workflows-domain",
+  "target_files": [
+    "tools/xtask/workflows-domain/src/syn_scan.rs",
+    "tools/xtask/xtask/src/check_workflows/syn_scan.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "workflows_policy_mbt",
+  "test": "rejects_syn_scan_that_swallows_only_violations",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/workflows_policy.json",
+  "generator": "tools/xtask/examples/workflows_policy_trace.rs"
+}
