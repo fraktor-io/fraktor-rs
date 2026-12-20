@@ -1,5 +1,6 @@
 import HeavyQueueGuard
 import Address.Proofs
+import Address.TraitLaws
 
 #print axioms Address.Proofs.with_optional_host_port_preserves_fields
 #print axioms Address.Proofs.new_is_local
@@ -16,3 +17,18 @@ import Address.Proofs
 #print axioms Address.Proofs.equality_is_fieldwise
 #print axioms Address.Proofs.compare_text_refines
 #print axioms Address.Proofs.absent_host_sorts_before_present
+#print axioms Address.TraitLaws.cmp_refines
+#print axioms Address.TraitLaws.partial_cmp_refines
+#print axioms Address.TraitLaws.eq_refl
+#print axioms Address.TraitLaws.eq_symm
+#print axioms Address.TraitLaws.eq_trans
+#print axioms Address.TraitLaws.cmp_refl
+#print axioms Address.TraitLaws.partial_cmp_refl
+#print axioms Address.TraitLaws.cmp_swap
+#print axioms Address.TraitLaws.cmp_antisymm
+#print axioms Address.TraitLaws.cmp_lt_trans
+#print axioms Address.TraitLaws.cmp_le_trans
+#print axioms Address.TraitLaws.cmp_total
+#print axioms Address.TraitLaws.partial_cmp_coherent_with_cmp
+#print axioms Address.TraitLaws.cmp_eq_iff_eq
+#print axioms Address.TraitLaws.partial_cmp_eq_iff_eq
