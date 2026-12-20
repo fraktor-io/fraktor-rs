@@ -44,3 +44,8 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 
 - `xtask wasm deps <artifacts.jsonl> <target>`: `cargo build --message-format=json` が `<target>` 向けに書いた rlib の置き場を、重複なしで出力します。cargo 1.100 は依存の rlib を `deps/` ではなく `build/<package>/<hash>/out/` に置くので、`tools/wasm-registration/replay.sh` はこれを `rustc` の `-L dependency=` に渡します。
 - `wasm-deps-domain`: `deps` が並べるファイル（`listed`: `compiler-artifact` の行で、名前が `.rlib` で終わり、パスに target が丸ごとの区切りとして入っているもの）、出力するディレクトリ（`first`: 1つずつ）、並べた結果を通すか（`outcome`）の判定を持つ、`alloc` 以外の外部依存がない `#![no_std]` ライブラリです。`tools/lean/WasmDeps.lean` で、出力するディレクトリに重複がなく、取りこぼしもないことを含めて証明し、`xtask/tests/wasm_deps_mbt.rs` が `specs/wasm_deps.qnt` を CLI 経由で再生します。
+
+## 仕様の種別
+
+- `xtask spec-kind <root> [--list]`: `crates/*/specs/*.qnt` と `tools/*/specs/*.qnt` の `// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`interface` の仕様は、`mbt-replays/` の正の再生が `src/` の下で動くとき、または `crates/` 配下のライブラリクレート以外のパッケージを名指すときに拒否されます。この行のない仕様は拒否されます。`--list` は仕様ごとの種別と再生ごとのホストを表示します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。
+- `spec-kind-domain`: 判定を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/SpecKind.lean` で証明し、`tests/spec_kind_mbt.rs` が `specs/spec_kind.qnt` を CLI 経由で再生します。

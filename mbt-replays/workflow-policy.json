@@ -8,7 +8,9 @@
     "tools/xtask/workflows-domain/src/contract.rs",
     "tools/xtask/workflows-domain/src/makers.rs",
     "tools/xtask/xtask/src/check_workflows.rs",
-    "tools/xtask/xtask/src/check_workflows/makers.rs"
+    "tools/xtask/xtask/src/check_workflows/makers.rs",
+    "tools/xtask/workflows-domain/src/syn_scan.rs",
+    "tools/xtask/xtask/src/check_workflows/syn_scan.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -18,7 +20,9 @@
     "workflow-policy-cargo-negative",
     "workflow-policy-ignored-negative",
     "workflow-policy-makers-negative",
-    "workflow-policy-quint-fixtures-negative"
+    "workflow-policy-quint-fixtures-negative",
+    "workflow-policy-syn-negative",
+    "workflow-policy-syn-exit-one-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
   "target": "workflows_policy_mbt",

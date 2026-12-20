@@ -44,3 +44,8 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 - `xtask wasm deps <artifacts.jsonl> <target>`: prints each directory of the rlibs that a `cargo build --message-format=json` wrote for `<target>`, once, and exits 1 when there is none. `tools/wasm-registration/replay.sh` passes them to `rustc` as `-L dependency=`, because cargo 1.100 writes dependency rlibs under `build/<package>/<hash>/out/` instead of `deps/`.
 - `wasm-deps-domain`: `#![no_std]` library with zero dependencies beyond `alloc` that holds which files `deps` lists (`listed`: a `compiler-artifact` line, a name ending in `.rlib`, and the target as a whole path component), which of their directories it prints (`first`: each once), and whether the listing passes (`outcome`). `tools/lean/WasmDeps.lean` proves them, including that no two printed directories are equal and that none is lost, and `xtask/tests/wasm_deps_mbt.rs` replays `specs/wasm_deps.qnt` through the CLI.
+
+## Spec Kinds
+
+- `xtask spec-kind <root> [--list]`: checks the `// spec-kind: interface | boundary | impl` line of every `crates/*/specs/*.qnt` and `tools/*/specs/*.qnt` (#1191). An `interface` spec is rejected when a positive replay in `mbt-replays/` runs under `src/` or names a package that is not a library crate under `crates/`. A spec without the line is rejected. `--list` prints each spec's kind and each replay's host. See [docs/design/spec-kind.md](../../docs/design/spec-kind.md).
+- `spec-kind-domain`: `#![no_std]` library with zero dependencies that holds the decisions. `tools/lean/SpecKind.lean` proves them, and `tests/spec_kind_mbt.rs` replays `specs/spec_kind.qnt` through the CLI.

@@ -162,6 +162,10 @@ fn reject(from: &str, to: &str) -> (Option<i32>, String) {
     fs::copy(repo.join(file), root.path().join(file)).unwrap();
   }
   symlink(repo.join("scripts"), root.path().join("scripts")).unwrap();
+  // check-workflows runs scripts/syn_check.sh on this tree, which scans every crate of the repository (#1873).
+  for path in ["crates", "Cargo.lock"] {
+    symlink(repo.join(path), root.path().join(path)).unwrap();
+  }
   let baseline = xtask(root.path(), &["check-workflows".to_owned()]);
   assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
   let path = workflows.join("heavy-dispatch.yml");
