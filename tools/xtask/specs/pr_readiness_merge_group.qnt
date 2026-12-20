@@ -1,11 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// One `pr-readiness merge-group` run. It reads a merge group event and, when the event names the
-// queued PR on main, reads that PR's review evidence. An invalid event publishes nothing. Valid
-// event with unreadable evidence publishes `error` and fails. Readable evidence is read again
-// while its verdict is pending, at most READS times, because no later run writes the group head.
-// A success or failure verdict is published and the run succeeds; an error verdict, or a verdict
-// still pending on the last read, publishes `error` and fails.
+// One `pr-readiness merge-group` run and subsequent `pr-readiness reconcile` refreshes on the
+// group head (#1811). The initial `merge-group` run reads a merge group event and, when the event
+// names the queued PR on main, reads that PR's review evidence. An invalid event publishes nothing.
+// Valid event with unreadable evidence publishes `error` and fails. Readable evidence is read again
+// while its verdict is pending, at most READS times, so the initial run never leaves `pending` on
+// the group head. A success or failure verdict is published and the run succeeds; an error verdict,
+// or a verdict still pending on the last read, publishes `error` and fails. Later `reconcile` runs
+// read active `main` merge queue entries and refresh the group head whenever the queued PR's review
+// or mergeability state changes, so a newly opened review thread or conflict turns the group head
+// away from `success`.
 module pr_readiness_merge_group {
   // Mirrors tools/xtask/pr-readiness-domain/src/merge_group.rs.
   pure val READS = 4
@@ -77,6 +81,18 @@ module pr_readiness_merge_group {
     }
   }
 
+  action refresh(nextVerdict: str): bool = all {
+    outcome' = "refresh",
+    status' = nextVerdict,
+    exitOk' = true,
+    posted' = true,
+    eventValid' = true,
+    evidenceRead' = true,
+    verdict' = nextVerdict,
+    reads' = 0,
+    readStep' = "none",
+  }
+
   action invalidEvent = observe(false, false, 0, "success")
   action unreadableEvidence = observe(true, false, 0, "success")
   action clearQueued = observe(true, true, 0, "success")
@@ -85,8 +101,41 @@ module pr_readiness_merge_group {
   action blockedQueued = observe(true, true, 0, "failure")
   action pendingQueued = observe(true, true, READS, "success")
   action errorQueued = observe(true, true, 0, "error")
+  // Later reconcile refreshes after the group head was published as `success` (#1811).
+  action reviewOpenedAfterPublish = all {
+    status == "success",
+    refresh("failure"),
+  }
+  action conflictAfterPublish = all {
+    status == "success",
+    refresh("failure"),
+  }
+  action recalculatingAfterPublish = all {
+    status == "success",
+    refresh("pending"),
+  }
+  action clearedAfterRefresh = all {
+    outcome == "refresh" and (status == "failure" or status == "pending"),
+    refresh("success"),
+  }
+  action refreshCycle = any {
+    reviewOpenedAfterPublish,
+    conflictAfterPublish,
+    recalculatingAfterPublish,
+    clearedAfterRefresh,
+  }
   action step = any {
-    invalidEvent, unreadableEvidence, clearQueued, settledQueued, blockedQueued, pendingQueued, errorQueued,
+    invalidEvent,
+    unreadableEvidence,
+    clearQueued,
+    settledQueued,
+    blockedQueued,
+    pendingQueued,
+    errorQueued,
+    reviewOpenedAfterPublish,
+    conflictAfterPublish,
+    recalculatingAfterPublish,
+    clearedAfterRefresh,
   }
 
   // Decision laws, over every event validity and evidence readability combination.
@@ -100,15 +149,19 @@ module pr_readiness_merge_group {
     1.to(READS + 1).forall(r => afterRead(v, r) == (if (v == "error") "fail" else "publish")))
 
   // Run outcomes.
-  val decisionMatches = outcome == "none" or outcome == decide(eventValid, evidenceRead)
+  val decisionMatches = outcome == "none" or outcome == "refresh" or outcome == decide(eventValid, evidenceRead)
   val nextMatches = outcome == "publish" implies (readStep == afterRead(verdict, reads) and readStep != "readAgain")
   val readsBounded = reads <= READS and (outcome != "publish" implies reads == 0)
   val refuseNeverPublishes = outcome == "refuse" implies (not(posted) and status == "none" and not(exitOk))
   val errorPublishesFailure = outcome == "publishError" implies (posted and status == "error" and not(exitOk))
   val publishReportsVerdict = (outcome == "publish" and readStep == "publish") implies
     (posted and exitOk and status == verdict and Set("success", "failure").contains(verdict))
-  // No later run writes the group head, so a run never leaves `pending` there.
-  val neverPublishesPending = status != "pending"
+  // The initial merge-group run never leaves `pending` on the group head.
+  val neverPublishesPending = outcome != "refresh" implies status != "pending"
+  // Once a queued PR is no longer clear, a reconcile refresh updates the group head so it stops
+  // being `success` (#1811).
+  val refreshTracksVerdict = outcome == "refresh" implies
+    (posted and exitOk and status == verdict and (verdict != "success" implies status != "success"))
   val pendingFails = (outcome == "publish" and verdict == "pending") implies
     (reads == READS and posted and status == "error" and not(exitOk))
   val errorNeverExitsOk = status == "error" implies not(exitOk)
@@ -127,6 +180,7 @@ module pr_readiness_merge_group {
     errorPublishesFailure,
     publishReportsVerdict,
     neverPublishesPending,
+    refreshTracksVerdict,
     pendingFails,
     errorNeverExitsOk,
     initIdle,
@@ -136,7 +190,13 @@ module pr_readiness_merge_group {
     .then(all { assert(safe and outcome == "none"), invalidEvent })
     .then(all { assert(safe and outcome == "refuse" and not(posted) and not(exitOk)), unreadableEvidence })
     .then(all { assert(safe and outcome == "publishError" and status == "error" and posted and not(exitOk)), clearQueued })
-    .then(all { assert(safe and outcome == "publish" and status == "success" and reads == 1 and exitOk), blockedQueued })
+    .then(all { assert(safe and outcome == "publish" and status == "success" and reads == 1 and exitOk), reviewOpenedAfterPublish })
+    .then(all { assert(safe and outcome == "refresh" and status == "failure" and posted and exitOk), clearedAfterRefresh })
+    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), conflictAfterPublish })
+    .then(all { assert(safe and outcome == "refresh" and status == "failure" and posted and exitOk), clearedAfterRefresh })
+    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), recalculatingAfterPublish })
+    .then(all { assert(safe and outcome == "refresh" and status == "pending" and posted and exitOk), clearedAfterRefresh })
+    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), blockedQueued })
     .then(all { assert(safe and outcome == "publish" and status == "failure" and posted and exitOk), pendingQueued })
     .then(all { assert(safe and status == "error" and verdict == "pending" and reads == READS and not(exitOk)), settledQueued })
     .then(all { assert(safe and status == "success" and reads == 2 and exitOk), errorQueued })
