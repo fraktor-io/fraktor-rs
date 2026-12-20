@@ -185,6 +185,8 @@ enum DiagnosisMutant {
   BillingAsRateLimit,
   MarkFailure,
   DropFailureEvidence,
+  /// A failed run emits no report, so `post` publishes nothing.
+  SilentFailure,
 }
 
 /// What the real `gate` and `next` reported for one trace row.
@@ -255,7 +257,11 @@ fn diagnose_row(row: &Value, mutant: Option<DiagnosisMutant>) -> Observed {
   };
   let lines = next(&dir, (&order, 1), Some(&checks), conclusion, Some(log));
   let journal = fs::read_to_string(dir.join("summary.md")).unwrap_or_default();
-  let report = if mutant == Some(DiagnosisMutant::MarkFailure) { "reviewed".to_owned() } else { get(&lines, "report") };
+  let report = match mutant {
+    | Some(DiagnosisMutant::MarkFailure) => "reviewed".to_owned(),
+    | Some(DiagnosisMutant::SilentFailure) => String::new(),
+    | _ => get(&lines, "report"),
+  };
   let failure = match mutant {
     | Some(DiagnosisMutant::DropFailureEvidence) => String::new(),
     | _ => get(&lines, "failure"),
@@ -375,6 +381,10 @@ fn rejects_claude_review_diagnosis_mutants() {
     expected_failure("unknown", "unknown", "unknown"),
     "row 8 has no usable comment evidence",
   );
+  assert_eq!(replay_diagnosis(Some((0, DiagnosisMutant::SilentFailure))), Err(0), "row 0 ended silent");
+  let silent = diagnose_row(&row(0), Some(DiagnosisMutant::SilentFailure));
+  assert_eq!(silent.publication, (0, false), "row 0 posted no comment when silent");
+  assert_eq!(silent.failure_comment, "", "row 0 produced no failure comment body");
 }
 
 #[test]
