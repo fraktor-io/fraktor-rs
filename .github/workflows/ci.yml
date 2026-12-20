@@ -754,6 +754,14 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
       - *verify_group
+      - name: Ignored tests name no issue this PR closes (#1557)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: python3 scripts/check_ignored_tests.py --annotate merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF"
       - name: Compute merge group test scope
         id: scope
         shell: bash

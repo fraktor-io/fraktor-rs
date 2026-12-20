@@ -106,6 +106,7 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
     && pre["outputs"]["scope-mode"] == "${{ steps.scope.outputs.scope-mode }}"
     && pre["outputs"]["scope-packages"] == "${{ steps.scope.outputs.scope-packages }}"
     && pre["outputs"]["last-step-result"] == "${{ steps.workflow_replays.outcome }}"
+    && has_step_run(pre, "scripts/check_ignored_tests.py")
     && has_step_run(pre, "merge-group-scope")
     && has_step_run(pre, "cargo test --locked --workspace --no-run")
     && has_step_run(pre, "scripts/syn_check.sh")
