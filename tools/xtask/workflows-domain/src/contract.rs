@@ -193,7 +193,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
-  ("syn checker at the base", "10dcb29d94fde2dfe0b359f907ffdcf8c517dbff62d9227a3372ea205ca2ee68"),
+  ("syn checker at the base", "cce836b17f5cc8fbabf83b29afaa73f3f13ab9ecba631c4d3bad5de025318542"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("MBT replays are selected", "d09071b3befe18867ac6cd93828c31b3ad8154d91620f67e6ff85170302bb299"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
