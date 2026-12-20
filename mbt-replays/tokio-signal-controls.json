@@ -6,7 +6,8 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/tokio_signal.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_signal.rs",
+    "crates/fraktor-actor-adaptor-tokio/src/wait.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",

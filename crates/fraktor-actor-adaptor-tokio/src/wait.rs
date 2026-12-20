@@ -24,6 +24,8 @@ use std::task::Wake;
 use std::thread::{self, Thread};
 use std::time::{Duration, Instant};
 
+use tokio::sync::Notify;
+
 #[cfg(test)]
 #[path = "wait_test.rs"]
 mod tests;
@@ -73,4 +75,22 @@ pub(crate) fn block_until<F: Future>(future: F, deadline: Option<Instant>) -> Op
 /// [`Instant`] can hold.
 pub(crate) fn deadline_after(max: Duration) -> Option<Instant> {
   Instant::now().checked_add(max)
+}
+
+/// Arms the waiter before reading the channel or the signal so a notification
+/// after an empty read still completes the wait. Read once more at the bound.
+pub(crate) fn poll_within<T>(
+  notify: &Notify,
+  deadline: Option<Instant>,
+  mut take: impl FnMut() -> Option<T>,
+) -> Option<T> {
+  loop {
+    let arrived = notify.notified();
+    if let Some(item) = take() {
+      return Some(item);
+    }
+    if block_until(arrived, deadline).is_none() {
+      return take();
+    }
+  }
 }
