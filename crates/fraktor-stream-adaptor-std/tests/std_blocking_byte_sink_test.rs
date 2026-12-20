@@ -66,7 +66,7 @@ impl Write for RecordingWriter {
 
 impl Drop for RecordingWriter {
   fn drop(&mut self) {
-    self.state.lock().expect("recording state lock").dropped = true;
+    self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner()).dropped = true;
   }
 }
 
@@ -139,7 +139,7 @@ fn write_failure_preserves_mapped_io_error_kind() {
     state.lock().expect("recording state lock").write_error = Some((io_kind, message));
     let err = sink.write_all(b"payload").expect_err("write must fail");
     assert_eq!(err.kind(), expected_kind);
-    assert!(err.message().contains(message), "unexpected message: {}", err.message());
+    assert_eq!(err.message(), message);
     assert!(!state.lock().expect("recording state lock").dropped);
   }
 
@@ -158,7 +158,7 @@ fn flush_failure_preserves_mapped_io_error_kind_and_keeps_writer_open() {
     state.lock().expect("recording state lock").flush_error = Some((io_kind, message));
     let err = sink.flush().expect_err("flush must fail");
     assert_eq!(err.kind(), expected_kind);
-    assert!(err.message().contains(message), "unexpected message: {}", err.message());
+    assert_eq!(err.message(), message);
     assert!(!state.lock().expect("recording state lock").dropped);
   }
 
@@ -178,7 +178,7 @@ fn close_failure_preserves_mapped_io_error_kind_and_releases_writer() {
 
     let err = sink.close().expect_err("close must propagate flush failure");
     assert_eq!(err.kind(), expected_kind);
-    assert!(err.message().contains(message), "unexpected message: {}", err.message());
+    assert_eq!(err.message(), message);
     assert!(state.lock().expect("recording state lock").dropped);
 
     let write_err = sink.write_all(b"after").expect_err("write after failed close reports Closed");
@@ -207,6 +207,7 @@ fn operations_after_successful_close_report_closed() {
 
   let empty_write_err = sink.write_all(b"").expect_err("empty write after close reports Closed");
   assert_eq!(empty_write_err.kind(), IoErrorKind::Closed);
+  assert_eq!(empty_write_err.message(), "Stream closed");
 
   let flush_err = sink.flush().expect_err("flush after close reports Closed");
   assert_eq!(flush_err.kind(), IoErrorKind::Closed);
