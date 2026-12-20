@@ -92,6 +92,7 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
   for c in checks.values() {
     match c["__typename"].as_str() {
       | Some("StatusContext") if c["state"] == "SUCCESS" => continue,
+      | Some("StatusContext") if !ready && c["context"] == "CI Success" && c["state"] == "PENDING" => continue,
       | Some("CheckRun") => (),
       | _ => return false,
     }
@@ -123,7 +124,14 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
           && workflows_domain::contract::READY_JOBS
             .iter()
             .any(|job| job.check == *name && runs.iter().all(|c| from_workflow(c, job.workflow)));
+        let ci_tag = !ready
+          && name
+            .strip_prefix("CI Success tag #")
+            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+          && (runs.iter().all(|c| from_workflow(c, "Lean Verify"))
+            || runs.iter().all(|c| from_workflow(c, "PR readiness tests")));
         deferred
+          || ci_tag
           || optional_skip(name)
           || (docs && code_jobs.contains(name))
           || (code && *name == "Run CI / docs-check")

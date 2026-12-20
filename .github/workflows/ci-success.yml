@@ -1,0 +1,88 @@
+name: CI Success
+
+# Publishes the `CI Success` commit status (#1269) from main's trusted `pr-readiness` binary
+# using the GitHub App configured in `MERGE_LINE_APP_ID` (App 6226862, pinned by
+# `workflows_domain::contract::CI_SUCCESS_APP_ID`).
+on:
+  workflow_run:
+    workflows: [Main PR CI, Lean Verify, PR readiness tests, PR Review Signal]
+    types: [completed]
+
+permissions: {}
+
+# Every run takes a group of its own and is never cancelled, matching pr-readiness.yml (#1342).
+concurrency:
+  group: >-
+    ${{ format('ci-success-run-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  trusted-build:
+    outputs:
+      artifact: ${{ steps.package.outputs.artifact-id }}
+      attempt: ${{ steps.identity.outputs.attempt }}
+      main: ${{ steps.source.outputs.main }}
+      digest: ${{ steps.hash.outputs.digest }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - id: identity
+        run: echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+      - id: source
+        run: gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq '"main=" + .sha' >> "$GITHUB_OUTPUT"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - run: gh api "repos/$GITHUB_REPOSITORY/tarball/$SOURCE" > main.tar.gz
+        env:
+          SOURCE: ${{ steps.source.outputs.main }}
+          GH_TOKEN: ${{ github.token }}
+      - run: tar -xzf main.tar.gz --strip-components=1 --wildcards '*/tools/xtask/*' '*/tools/quint-shards-domain/*'
+      - run: cargo build --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin pr-readiness
+      - id: hash
+        run: echo "digest=$(sha256sum tools/xtask/target/debug/pr-readiness | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - run: mv tools/xtask/target/debug/pr-readiness "pr-readiness-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT-$SOURCE"
+        env:
+          SOURCE: ${{ steps.source.outputs.main }}
+      - id: package
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: trusted-ci-success-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.source.outputs.main }}
+          path: pr-readiness-${{ github.run_id }}-${{ github.run_attempt }}-${{ steps.source.outputs.main }}
+          if-no-files-found: error
+          retention-days: 1
+
+  publish:
+    env:
+      BINARY: pr-readiness-${{ github.run_id }}-${{ needs.trusted-build.outputs.attempt }}-${{ needs.trusted-build.outputs.main }}
+    needs: trusted-build
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions: {}
+    steps:
+      - run: test -n "$ARTIFACT_ID"
+        env:
+          ARTIFACT_ID: ${{ needs.trusted-build.outputs.artifact }}
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          artifact-ids: ${{ needs.trusted-build.outputs.artifact }}
+          merge-multiple: true
+      - run: echo "$DIGEST  $BINARY" | sha256sum --check --strict -
+        env:
+          DIGEST: ${{ needs.trusted-build.outputs.digest }}
+      - run: chmod +x "./$BINARY"
+      - name: Create the CI Success App token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-contents: read
+          permission-pull-requests: read
+          permission-checks: read
+          permission-actions: read
+          permission-statuses: write
+      - run: '"./$BINARY" ci-success'
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}

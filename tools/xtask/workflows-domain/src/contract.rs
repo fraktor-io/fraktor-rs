@@ -4,6 +4,11 @@ use crate::routing::Job;
 /// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
 /// protection pins the check to it.
 pub const CI_SUCCESS_APP_ID: i64 = 6226862;
+/// The per-PR Ready-time tag job that Lean Verify and PR readiness tests emit so `pr-readiness
+/// ci-success` can attribute runs to a PR without counting Draft-time runs (#1269).
+pub const CI_SUCCESS_TAG_JOB: &str = "ci-success-tag";
+pub const CI_SUCCESS_TAG_NAME: &str = "CI Success tag #${{ github.event.pull_request.number }}";
+pub const CI_SUCCESS_TAG_IF: &str = "github.event_name == 'pull_request' && github.event.pull_request.draft == false";
 pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d3f6e62b6";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
@@ -234,7 +239,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
-  ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
+  ("lean-verify.yml", "aa7d62208438792cfdadaa572ef75b44b7e609c8c98614d8e81e6da819a1bb42"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "6afcc0a49bb962a1c1e181a01458a33e3be2d0c935eb598de925f53bcd4f964c"),
 ];
@@ -430,6 +435,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
       "ignored-tests.yml",
       "heavy-dispatch.yml",
       "quint-net.yml",
+      "ci-success.yml",
       "pr-readiness.yml",
       "pr-review-signal.yml",
       CARGO_MUTANTS_FILE,
