@@ -16,12 +16,12 @@
 
 //! Snapshot store plugin SPI and the records, selection bounds, and errors it exchanges.
 
-mod error;
-mod record;
-mod selection;
+mod snapshot_error;
+mod snapshot_record;
+mod snapshot_selection;
 mod snapshot_store_port;
 
-pub use error::SnapshotError;
-pub use record::SnapshotRecord;
-pub use selection::SnapshotSelection;
+pub use snapshot_error::SnapshotError;
+pub use snapshot_record::SnapshotRecord;
+pub use snapshot_selection::SnapshotSelection;
 pub use snapshot_store_port::SnapshotStorePort;
