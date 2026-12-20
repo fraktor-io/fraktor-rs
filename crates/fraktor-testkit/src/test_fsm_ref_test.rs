@@ -39,7 +39,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
 use fraktor_actor_kernel::kernel::message::Message;
 
 use crate::test_actor_ref::CALLING_THREAD_DISPATCHER_ID;
-use crate::test_kit_extension::TestKitSettings;
+use crate::test_kit_extension::{TestKitSettings, TestTimeFactor};
 
 use super::TestFsmRef;
 
@@ -77,11 +77,11 @@ fn the_timer_driver_ends_when_the_machine_stops_for_good() {
   let fsm = TestFsmRef::new(&mut system, timer_fsm);
   let target = fsm.actor_ref();
   system.stop(&target);
-  let deadline = Instant::now() + Duration::from_secs(3);
+  let deadline = Instant::now() + TestTimeFactor::from_env().dilated(Duration::from_secs(3));
   while !fsm.stop_driver.load(Ordering::Relaxed) {
     assert!(std::time::Instant::now() < deadline, "the timer driver kept running after the machine stopped for good");
     system.downgrade().run_until_idle();
-    thread::sleep(Duration::from_millis(5));
+    thread::sleep(TestTimeFactor::from_env().dilated(Duration::from_millis(5)));
   }
   system.terminate();
 }

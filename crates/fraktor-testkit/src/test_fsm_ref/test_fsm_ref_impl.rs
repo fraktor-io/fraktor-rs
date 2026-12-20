@@ -20,13 +20,15 @@ use core::any::Any;
 use core::marker::PhantomData;
 use core::time::Duration;
 
+use std::panic;
 use std::sync::atomic::AtomicBool;
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
+use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_actor_kernel::kernel::actor::actor_system::{ActorSystem, WeakActorSystem};
+use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::test_support::fsm::{FsmControl, FsmHandle, FsmTimerKind};
 use fraktor_actor_kernel::kernel::actor::test_support::ActorHandle;
 use fraktor_actor_kernel::kernel::actor::{
@@ -36,32 +38,9 @@ use fraktor_actor_kernel::kernel::actor::{
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 
+use super::TestFsmRef;
 use crate::test_actor_ref::{StartWaitStep, CALLING_THREAD_DISPATCHER_ID};
 use crate::DefaultTimeout;
-
-#[cfg(test)]
-#[path = "test_fsm_ref_value_test.rs"]
-mod tests;
-
-/// A handle on a running state machine that reads its state name and data,
-/// sets its state, and starts and cancels its timers from outside the
-/// machine. The executor fires the timers; the handle's records of them
-/// are for reading.
-///
-/// Mirrors `org.apache.pekko.testkit.TestFSMRef`.
-use std::panic;
-use std::thread;
-pub struct TestFsmRef<S, D> {
-  actor_ref: ActorRef,
-  handle: FsmHandle<S, D>,
-  name: String,
-  supervisor: ActorRef,
-  stop_driver: Arc<AtomicBool>,
-  system: WeakActorSystem,
-  dead_letters: ActorRef,
-  tick_duration: Duration,
-  _machine: PhantomData<(S, D)>,
-}
 
 /// How long a call that first drives what was sent before it waits
 /// for the machine to process that, the test kit's default timeout.
@@ -240,7 +219,7 @@ where
     Self::start_with_timeout(system, factory, supervisor, name, dispatcher, timeout)
   }
 
-  fn start_with_timeout<F>(
+  pub(super) fn start_with_timeout<F>(
     system: &mut ActorSystem,
     factory: F,
     supervisor: Option<&ActorRef>,
