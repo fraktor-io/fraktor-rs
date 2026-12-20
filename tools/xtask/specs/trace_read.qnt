@@ -33,11 +33,39 @@ module trace_read {
   // A built-in macro shadowed by a local definition or import must not credit a fixture read.
   pure val shadowedMacros = Set("includeShadowed", "includeImport")
 
+  // A runner name defined in the test file reads a trace only when it forwards to a runner the file does not
+  // stub: not to a same-file stub, not to itself through `self::` or `crate::`, and not around a cycle. The
+  // same holds for a stub called through `self::` or `crate::`. A name the wrapper itself binds (a nested `fn`, a
+  // `let`, a parameter) is not the module's runner, `super::` never names the test's module, and a raw
+  // identifier names the same item as the plain one. A path through a module or type this file defines, or
+  // straight through `crate::` to a name, is never a runner either (#1825).
+  pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport", "selfWrapperLive", "wrapperSelfForwardLive",
+                             "rawConfigPathLive", "wrapperLaterLetLive", "wrapperLaterModuleLetLive",
+                             "wrapperClosureParamLive", "wrapperInBodyUseLive", "wrapperSelfQualifiedLive",
+                             "leadingColonImportLive", "leadingColonGlobLive", "letRunnerModuleCallLive",
+                             "wrapperSelfRealLocalModLive", "wrapperLocalModSelfReimportLive",
+                             "wrapperForeignRenameNoGlobLive")
+  pure val forwardBroken = Set("wrapperToStub", "wrapperSelf", "wrapperCrateSelf", "wrapperCycle",
+                               "selfQualifiedStub", "selfQualifiedConst", "crateQualifiedStub", "wrapperNestedFn",
+                               "wrapperLetClosure", "wrapperParamShadow", "superStub", "rawStub", "wrapperModStub",
+                               "modStubCall", "modStubImport", "assocStub", "crateStub", "rawConstShadow",
+                               "rawRenamedStub", "globSelfStub", "globCrateStub", "superGlobStub",
+                               "useOrderStub", "useOrderStubReversed", "rawStaticShadow", "rawStaticShadow2",
+                               "tupleStructStub", "wrapperUseOrderStub", "wrapperUseOrderStubReversed",
+                               "wrapperSelfGroupStub", "wrapperSelfGroupStubReversed",
+                               "superSelfAliasDirectStub", "superSelfAliasReimportStub",
+                               "nestedModCrateStub", "wrapperAliasVsCrateStub",
+                               "wrapperUseStubGlobStub", "wrapperUseSuperGlobStub",
+                               "wrapperBareLocalModStub", "wrapperFnRenameStub",
+                               "wrapperSelfUnderModGlobStub", "wrapperCrateUnderModGlobStub",
+                               "wrapperSelfUseUnderModGlobStub")
+
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
     r == "config" or r == "quoted" or r == "returned" or r == "restored" or r == "innerSpec" or
     r == "attribute" or r == "mutant" or r == "callback" or r == "into" or r == "fixtureHelper" or
-    r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r)
+    r == "named" or r == "local" or r == "runner" or r == "argument" or liveTwins.contains(r) or
+    forwardLive.contains(r)
 
   action inspect(r: str, matches: bool): bool = all {
     route' = r,
@@ -52,7 +80,8 @@ module trace_read {
                    "config", "quoted", "returned", "unusedConfig", "wrongField", "nonConst", "wrongType",
                    "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
                    "restored", "innerSpec", "named", "local", "text", "sibling", "stringify", "runner", "argument", "outside").union(rebindings).union(outerReads).union(shadowed)
-                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros).oneOf()
+                   .union(deadCode).union(localRunners).union(liveTwins).union(shadowedMacros)
+                   .union(forwardLive).union(forwardBroken).oneOf()
     nondet matches = Bool.oneOf()
     inspect(r, matches)
   }
@@ -61,7 +90,8 @@ module trace_read {
     "unusedNamed", "shadowSpec", "loopShadow", "tupleShadow", "closureShadow",
     "unused", "ambiguous", "text", "sibling", "stringify", "outside",
     "unusedConfig", "wrongField", "nonConst", "wrongType", "unrelated", "positiveCopy", "notDriver")
-    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros).contains(route)))
+    .union(rebindings).union(shadowed).union(deadCode).union(localRunners).union(shadowedMacros)
+    .union(forwardBroken).contains(route)))
 
   run fixtureTest = init
     .then(inspect("constant", true)).then(inspect("static", true))
@@ -163,5 +193,45 @@ module trace_read {
     .then(inspect("cfgDisabledIncludeModule", true))
     .then(inspect("cfgDisabledPanicFn", true)).then(inspect("cfgDisabledPanicBlock", true))
     .then(inspect("cfgEnabledPanicMacro", true)).then(inspect("cfgDisabledUseModule", true))
+    .expect(invariant and not(accepted))
+
+  run forwardTest = init
+    .then(inspect("wrapperChain", true)).then(inspect("wrapperChain", false))
+    .then(inspect("selfQualifiedSupport", true)).then(inspect("selfQualifiedSupport", false))
+    .then(inspect("selfWrapperLive", true)).then(inspect("selfWrapperLive", false))
+    .then(inspect("wrapperSelfForwardLive", true)).then(inspect("wrapperSelfForwardLive", false))
+    .then(inspect("wrapperToStub", true)).then(inspect("wrapperSelf", true))
+    .then(inspect("wrapperCrateSelf", true)).then(inspect("wrapperCycle", true))
+    .then(inspect("selfQualifiedStub", true)).then(inspect("selfQualifiedConst", true))
+    .then(inspect("crateQualifiedStub", true))
+    .then(inspect("wrapperNestedFn", true)).then(inspect("wrapperLetClosure", true))
+    .then(inspect("wrapperParamShadow", true)).then(inspect("superStub", true)).then(inspect("rawStub", true))
+    .then(inspect("wrapperModStub", true)).then(inspect("modStubCall", true)).then(inspect("modStubImport", true))
+    .then(inspect("assocStub", true)).then(inspect("crateStub", true))
+    .then(inspect("rawConfigPathLive", true)).then(inspect("wrapperLaterLetLive", true))
+    .then(inspect("wrapperLaterModuleLetLive", true)).then(inspect("wrapperClosureParamLive", true))
+    .then(inspect("wrapperInBodyUseLive", true)).then(inspect("wrapperSelfQualifiedLive", true))
+    .then(inspect("leadingColonImportLive", true))
+    .then(inspect("leadingColonGlobLive", true))
+    .then(inspect("rawConstShadow", true)).then(inspect("rawRenamedStub", true))
+    .then(inspect("globSelfStub", true)).then(inspect("globCrateStub", true))
+    .then(inspect("superGlobStub", true)).then(inspect("useOrderStub", true))
+    .then(inspect("useOrderStubReversed", true))
+    .then(inspect("rawStaticShadow", true)).then(inspect("rawStaticShadow2", true))
+    .then(inspect("tupleStructStub", true))
+    .then(inspect("wrapperUseOrderStub", true)).then(inspect("wrapperUseOrderStubReversed", true))
+    .expect(invariant and not(accepted))
+
+  // Kept apart from forwardTest: one longer chain nests past the evaluator's JSON depth limit.
+  run forwardGlobTest = init
+    .then(inspect("letRunnerModuleCallLive", true)).then(inspect("wrapperSelfRealLocalModLive", true))
+    .then(inspect("wrapperLocalModSelfReimportLive", true)).then(inspect("wrapperForeignRenameNoGlobLive", true))
+    .then(inspect("wrapperSelfGroupStub", true)).then(inspect("wrapperSelfGroupStubReversed", true))
+    .then(inspect("superSelfAliasDirectStub", true)).then(inspect("superSelfAliasReimportStub", true))
+    .then(inspect("nestedModCrateStub", true)).then(inspect("wrapperAliasVsCrateStub", true))
+    .then(inspect("wrapperUseStubGlobStub", true)).then(inspect("wrapperUseSuperGlobStub", true))
+    .then(inspect("wrapperBareLocalModStub", true)).then(inspect("wrapperFnRenameStub", true))
+    .then(inspect("wrapperSelfUnderModGlobStub", true)).then(inspect("wrapperCrateUnderModGlobStub", true))
+    .then(inspect("wrapperSelfUseUnderModGlobStub", true))
     .expect(invariant and not(accepted))
 }
