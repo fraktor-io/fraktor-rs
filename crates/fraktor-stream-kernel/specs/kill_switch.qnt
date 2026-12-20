@@ -23,12 +23,14 @@
 //       signal already set and is ignored; callbacks never run under the lock.
 //
 // TerminationState maps Open to signal 0 and Signaled(Shutdown) or Signaled(Abort) to 1 or 2.
+// TerminationState::signal is observed per step via queriedSignal.
 module kill_switch {
   // signal: 0 = none, 1 = shutdown (Success), 2 = abort (Failure)
   // flow:   0 = not materialized, 1 = running, 2 = completed by switch,
   //         3 = failed by switch, 4 = finished normally, 5 = unstarted logic
   type State = {
     signal: int,
+    queriedSignal: int,
     signalSets: int,
     ignoredSignals: int,
     lockHeld: bool,
@@ -42,8 +44,10 @@ module kill_switch {
 
   var st: State
 
+  pure def signalQuery(signal: int): int = signal
+
   pure val initial: State = {
-    signal: 0, signalSets: 0, ignoredSignals: 0,
+    signal: 0, queriedSignal: signalQuery(0), signalSets: 0, ignoredSignals: 0,
     lockHeld: false, inCallback: false,
     f0: 0, f1: 0, reg0: false, reg1: false,
     pend0: false, pend1: false, term0: 0, term1: 0, passed: 0,
@@ -96,7 +100,7 @@ module kill_switch {
   // None); the registered listeners are taken out under the lock.
   action applySignal(kind: int): bool =
     st' = { ...st,
-      signal: kind, signalSets: st.signalSets + 1, lockHeld: true,
+      signal: kind, queriedSignal: signalQuery(kind), signalSets: st.signalSets + 1, lockHeld: true,
       pend0: st.reg0 and st.f0 == 1, pend1: st.reg1, reg0: false, reg1: false,
     }
 
@@ -136,7 +140,7 @@ module kill_switch {
   action ignoredSignal: bool = all {
     st.signal != 0, not(st.lockHeld),
     st.ignoredSignals < 2,
-    st' = { ...st, ignoredSignals: st.ignoredSignals + 1 },
+    st' = { ...st, ignoredSignals: st.ignoredSignals + 1, queriedSignal: signalQuery(st.signal) },
   }
 
   // KillSwitch.scala:311-314 — postStop unregisters; a notification still
@@ -184,6 +188,7 @@ module kill_switch {
   }
   val terminalTransitionAtMostOnce = st.term0 <= 1 and st.term1 <= 1
   val noCallbackUnderLock = not(st.lockHeld and st.inCallback)
+  val queriedSignalMatchesSignal = st.queriedSignal == st.signal
   val registeredListenerHasStage = and {
     st.reg0 implies st.f0 == 1,
     st.reg1 implies st.f1 == 1,
@@ -191,6 +196,7 @@ module kill_switch {
 
   val invariant = and {
     signalFirstWins,
+    queriedSignalMatchesSignal,
     terminationMatchesSignal,
     signaledRunningFlowIsNotified,
     terminalTransitionAtMostOnce,
@@ -245,6 +251,12 @@ module kill_switch {
   action bugDropUnstartedKeepsListener: bool = all {
     st.f0 == 5, not(st.lockHeld),
     st' = { ...st, f0: 0, reg0: true },
+  }
+
+  // TerminationState::signal returns a wrong signal kind.
+  action bugWrongSignalQuery: bool = all {
+    not(st.lockHeld),
+    st' = { ...st, queriedSignal: if (st.signal == 0) 1 else 0 },
   }
 
   action mutantStep: bool = any { step, bugLateMaterializeRuns, bugDropUnstartedKeepsListener }
@@ -399,6 +411,14 @@ module kill_switch {
       .then(createUnstarted0)
       .then(bugDropUnstartedKeepsListener)
       .expect(not(registeredListenerHasStage) and not(invariant))
+
+  run bugWrongSignalQueryTest =
+    init
+      .then(materialize0)
+      .then(triggerShutdown)
+      .then(releaseLock)
+      .then(bugWrongSignalQuery)
+      .expect(not(queriedSignalMatchesSignal) and not(invariant))
 
   run unstartedFlowStartedAfterShutdownTerminatesTest =
     init

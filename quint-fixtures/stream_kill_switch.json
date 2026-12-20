@@ -1,0 +1,152 @@
+{
+  "spec": "crates/fraktor-stream-kernel/specs/kill_switch.qnt",
+  "out": "crates/fraktor-stream-kernel/tests/kill_switch_traces.json",
+  "fields": [
+    "st"
+  ],
+  "projection": {
+    "bigint": "integer"
+  },
+  "runs": [
+    "uniqueShutdownCompletesFlowTest",
+    "uniqueAbortFailsFlowTest",
+    "sharedShutdownStopsAllFlowsTest",
+    "sharedAbortFailsAllFlowsTest",
+    "lateMaterializationTerminatesImmediatelyTest",
+    "finishedFlowIgnoresSignalTest",
+    "queuedNotificationDroppedOnStopTest",
+    "unstartedFlowUnregistersOnDropTest",
+    "unstartedFlowStartedAfterShutdownTerminatesTest",
+    "reentrantSignalInCallbackIgnoredTest"
+  ],
+  "mutants": [
+    {
+      "name": "overwrite_signal",
+      "runs": [
+        "uniqueShutdownCompletesFlowTest"
+      ],
+      "edits": [
+        {
+          "before": "    st' = { ...st, ignoredSignals: st.ignoredSignals + 1, queriedSignal: signalQuery(st.signal) },",
+          "after": "    st' = { ...st, signal: 3 - st.signal, ignoredSignals: st.ignoredSignals + 1, queriedSignal: signalQuery(3 - st.signal) },"
+        }
+      ]
+    },
+    {
+      "name": "wrong_signal_query",
+      "runs": [
+        "uniqueShutdownCompletesFlowTest"
+      ],
+      "edits": [
+        {
+          "before": "  pure def signalQuery(signal: int): int = signal",
+          "after": "  pure def signalQuery(signal: int): int = if (signal == 1) 0 else signal"
+        }
+      ],
+      "violates": [
+        "queriedSignalMatchesSignal",
+        "triggerShutdown"
+      ]
+    },
+    {
+      "name": "late_materialize_runs",
+      "runs": [
+        "lateMaterializationTerminatesImmediatelyTest"
+      ],
+      "edits": [
+        {
+          "before": "  action materialize0: bool = all {\n    st.f0 == 0, not(st.lockHeld),\n    st' = if (st.signal == 0) { ...st, f0: 1, reg0: true }\n          else { ...st, f0: terminalFor(st.signal), term0: st.term0 + 1 },\n  }",
+          "after": "  action materialize0: bool = all {\n    st.f0 == 0, not(st.lockHeld),\n    st' = { ...st, f0: 1, reg0: true },\n  }"
+        }
+      ],
+      "violates": [
+        "signaledRunningFlowIsNotified",
+        "materialize0"
+      ]
+    },
+    {
+      "name": "abort_completes",
+      "runs": [
+        "uniqueAbortFailsFlowTest"
+      ],
+      "edits": [
+        {
+          "before": "    st' = { ...st, pend0: false, inCallback: true, f0: terminalFor(st.signal), term0: st.term0 + 1 },\n  }\n\n  action deliver1",
+          "after": "    st' = { ...st, pend0: false, inCallback: true, f0: 2, term0: st.term0 + 1 },\n  }\n\n  action deliver1"
+        }
+      ],
+      "violates": [
+        "terminationMatchesSignal",
+        "deliver0"
+      ]
+    },
+    {
+      "name": "snapshot_misses_listener",
+      "runs": [
+        "finishedFlowIgnoresSignalTest"
+      ],
+      "edits": [
+        {
+          "before": "      pend0: st.reg0 and st.f0 == 1, pend1: st.reg1, reg0: false, reg1: false,",
+          "after": "      pend0: st.reg0 and st.f0 == 1, pend1: false, reg0: false, reg1: false,"
+        },
+        {
+          "before": "  run finishedFlowIgnoresSignalTest =\n    init\n      .then(materialize0)\n      .then(materialize1)\n      .then(finishNormally0)\n      .then(triggerShutdown)\n      .then(releaseLock)\n      .then(deliver1)\n      .then(exitCallback)",
+          "after": "  run finishedFlowIgnoresSignalTest =\n    init\n      .then(materialize0)\n      .then(materialize1)\n      .then(finishNormally0)\n      .then(triggerShutdown)\n      .then(releaseLock)"
+        }
+      ],
+      "violates": [
+        "signaledRunningFlowIsNotified",
+        "triggerShutdown"
+      ]
+    },
+    {
+      "name": "keep_dropped_notification",
+      "runs": [
+        "queuedNotificationDroppedOnStopTest"
+      ],
+      "edits": [
+        {
+          "before": "    st' = { ...st, f0: 4, reg0: false, pend0: false, term0: st.term0 + 1 },",
+          "after": "    st' = { ...st, f0: 4, reg0: false, term0: st.term0 + 1 },"
+        }
+      ]
+    },
+    {
+      "name": "keep_unstarted_listener",
+      "runs": [
+        "unstartedFlowUnregistersOnDropTest"
+      ],
+      "edits": [
+        {
+          "before": "    st' = { ...st, f0: 5, reg0: false },",
+          "after": "    st' = { ...st, f0: 5, reg0: true },"
+        },
+        {
+          "before": "    st' = { ...st, f0: 0, reg0: false },",
+          "after": "    st' = { ...st, f0: 0 },"
+        }
+      ],
+      "violates": [
+        "registeredListenerHasStage",
+        "createUnstarted0"
+      ]
+    },
+    {
+      "name": "start_unstarted_ignores_signal",
+      "runs": [
+        "unstartedFlowStartedAfterShutdownTerminatesTest"
+      ],
+      "edits": [
+        {
+          "before": "  action startUnstarted0: bool = all {\n    st.f0 == 5, not(st.lockHeld),\n    st' = if (st.signal == 0) { ...st, f0: 1, reg0: true }\n          else { ...st, f0: terminalFor(st.signal), term0: st.term0 + 1 },\n  }",
+          "after": "  action startUnstarted0: bool = all {\n    st.f0 == 5, not(st.lockHeld),\n    st' = { ...st, f0: 1, reg0: true },\n  }"
+        }
+      ],
+      "violates": [
+        "signaledRunningFlowIsNotified",
+        "startUnstarted0"
+      ]
+    }
+  ]
+}
