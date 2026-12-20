@@ -20,24 +20,16 @@
 //! Mirrors `org.apache.pekko.actor.typed.Extension`, `ExtensionId`,
 //! `ExtensionSetup`, and the typed extensions registry (`ExtensionsImpl`).
 
-mod extension_id;
-mod extension_key;
-mod extension_setup;
+mod extension_trait;
+mod id;
+mod key;
+mod setup;
 mod typed_extension_registry;
 mod typed_extensions_setup;
 
-pub use extension_id::ExtensionId;
-pub use extension_key::ExtensionKey;
-pub use extension_setup::ExtensionSetup;
+pub use extension_trait::Extension;
+pub use id::ExtensionId;
+pub use key::ExtensionKey;
+pub use setup::ExtensionSetup;
 pub(crate) use typed_extension_registry::TypedExtensionRegistry;
 pub use typed_extensions_setup::TypedExtensionsSetup;
-
-use core::any::Any;
-
-/// Marker trait for typed extensions registered in an
-/// [`ActorSystem`](crate::actor_system::ActorSystem).
-///
-/// Mirrors `org.apache.pekko.actor.typed.Extension` (`Extensions.scala:26`).
-/// Each registered extension has at most one instance per actor system per
-/// [`ExtensionId`](crate::extension::ExtensionId) key and must be thread-safe.
-pub trait Extension: Any + Send + Sync {}

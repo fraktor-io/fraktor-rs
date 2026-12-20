@@ -17,7 +17,7 @@
     "erased-context-access-skipped-callback"
   ],
   "target_files": [
-    "crates/fraktor-actor-typed/src/internal/context/erased/erased_actor_context.rs",
+    "crates/fraktor-actor-typed/src/internal/context/erased/actor_context.rs",
     "crates/fraktor-actor-typed/src/internal/context/erased/context_view.rs",
     "crates/fraktor-actor-typed/src/internal/adapter/actor/context_adapter.rs"
   ],

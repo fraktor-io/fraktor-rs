@@ -16,12 +16,12 @@
 
 //! Views of a typed actor's context whose message type is erased.
 
+mod actor_context;
 mod context_view;
-mod erased_actor_context;
 mod timer_scheduler_view;
 
+pub use actor_context::ErasedActorContext;
 pub(crate) use context_view::ErasedContextView;
 #[doc(hidden)]
 pub use context_view::RewrapBehaviorFn;
-pub use erased_actor_context::ErasedActorContext;
 pub(crate) use timer_scheduler_view::ErasedTimerSchedulerView;
