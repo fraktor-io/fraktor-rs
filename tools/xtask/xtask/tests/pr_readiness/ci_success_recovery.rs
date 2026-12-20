@@ -128,7 +128,7 @@ fn config(name: &str) -> Config<RunConfig> {
 fn replays_lost_pending() {
   let driver = Replay::default();
   let observed = Rc::clone(&driver.observed);
-  run_test(driver, config("lost pending")).unwrap_or_else(|err| panic!("{err}: {:?}", observed.borrow()));
+  run_test(driver, config("lost pending")).unwrap_or_else(|err| panic!("{err:#}: {:?}", observed.borrow()));
   assert_eq!(observed.borrow().1.phase, 2, "both rereads must run");
 }
 
@@ -138,7 +138,7 @@ fn rejects_inverted_corrections() {
     let driver = Replay { mutant: Some((action, replacement)), ..Replay::default() };
     let observed = Rc::clone(&driver.observed);
     let err = run_test(driver, config(action)).expect_err("incorrect correction survived");
-    assert!(err.to_string().contains("State invariant failed"), "{action}: {err}");
+    assert!(err.to_string().contains("State invariant failed"), "{action}: {err:#}");
     let (at, sweep) = &*observed.borrow();
     assert_eq!((*at, sweep.phase), (action, phase), "first divergent reread");
     assert_eq!(sweep.accepted, ["failure", "pending", replacement], "{action} changed the wrong write");

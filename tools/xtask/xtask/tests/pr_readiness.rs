@@ -670,7 +670,7 @@ mod replay {
       },
     };
     let err = run_test(driver, config).expect_err("mutant survived");
-    assert!(err.to_string().contains("State invariant failed"), "{name}: {err}");
+    assert!(err.to_string().contains("State invariant failed"), "{name}: {err:#}");
     assert_eq!(observed.get(), phase, "unexpected divergence for {name}");
   }
 }
@@ -1654,7 +1654,7 @@ mod budget_trace {
       },
     };
     let err = run_test(driver, config).expect_err("mutant survived");
-    assert!(err.to_string().contains("State invariant failed"), "{err}");
+    assert!(err.to_string().contains("State invariant failed"), "{err:#}");
     assert_eq!(observed.get(), 1, "the dropped correction must diverge at failedRead");
   }
 }

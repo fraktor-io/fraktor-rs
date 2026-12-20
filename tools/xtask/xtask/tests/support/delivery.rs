@@ -277,7 +277,7 @@ fn reject(mutant: Mutant) {
   let (injected, observed, trail) =
     (Rc::clone(&driver.injected), Rc::clone(&driver.observed), Rc::clone(&driver.trail));
   let err = run_test(driver, config(&name, SEEDS[0])).expect_err("mutant survived");
-  assert!(err.to_string().contains("State invariant failed"), "{name}: {err}");
+  assert!(err.to_string().contains("State invariant failed"), "{name}: {err:#}");
   assert_ne!(injected.get(), 0, "{name} was never injected");
   assert_eq!(observed.get(), injected.get(), "{name} diverged at an unexpected step");
   let (clean, trail) = (clean.borrow(), trail.borrow());
