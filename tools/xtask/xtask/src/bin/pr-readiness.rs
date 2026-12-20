@@ -306,11 +306,13 @@ fn heads(repo: &Session) -> Result<Heads> {
 }
 const FIELDS:&str="number state headRefOid baseRefName baseRef{target{oid}} mergeable reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}}}}}";
 const CI_FIELDS:&str="number state isDraft createdAt headRefOid baseRefName baseRef{target{oid}} mergeable ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{...on ReadyForReviewEvent{createdAt}}} pushed:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{...on HeadRefForcePushedEvent{createdAt}}} reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}} checkSuites(first:100,filterBy:{appId:15368}){totalCount nodes{id databaseId status conclusion workflowRun{databaseId event createdAt file{path}}}}}}}";
-fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>) -> Result<Value> {
+const MERGE_QUEUE: &str = "mergeQueue(branch:\"main\"){entries(first:100){totalCount nodes{headCommit{oid status{contexts{context state description}}} pullRequest{number}}}}";
+fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>, include_queue: bool) -> Result<Value> {
   let (owner, name) = repo.name.split_once('/').ok_or("invalid repo")?;
   let fields =
     numbers.iter().map(|n| format!("p{n}:pullRequest(number:{n}){{{}}}", repo.mode.fields())).collect::<Vec<_>>().join(" ");
-  let query=format!("query=query($owner:String!,$name:String!,$cursor:String){{repository(owner:$owner,name:$name){{main:ref(qualifiedName:\"refs/heads/main\"){{target{{oid}}}} {fields}}}}}");
+  let queue = if include_queue { MERGE_QUEUE } else { "" };
+  let query=format!("query=query($owner:String!,$name:String!,$cursor:String){{repository(owner:$owner,name:$name){{main:ref(qualifiedName:\"refs/heads/main\"){{target{{oid}}}} {queue} {fields}}}}}");
   let owner = format!("owner={owner}");
   let name = format!("name={name}");
   let after = format!("cursor={}", cursor.unwrap_or_default());
@@ -323,6 +325,65 @@ fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>) -> Result<Value>
     return Err("partial GraphQL".into());
   }
   Ok(data["data"]["repository"].take())
+}
+fn commit_status(commit: &Value, context: &str) -> Option<Option<(String, String)>> {
+  let status = commit.get("status")?;
+  if status.is_null() {
+    return Some(None);
+  }
+  let contexts = status["contexts"].as_array()?;
+  let Some(c) = contexts.iter().find(|v| v["context"] == context) else {
+    return Some(None);
+  };
+  Some(Some((c["state"].as_str()?.to_ascii_lowercase(), c["description"].as_str()?.into())))
+}
+type QueuedEntry = (String, u64, Option<(String, String)>);
+fn merge_queue_entries(data: &Value, context: &str) -> Result<Vec<QueuedEntry>> {
+  let queue = &data["mergeQueue"];
+  if queue.is_null() {
+    return Ok(Vec::new());
+  }
+  let entries = &queue["entries"];
+  let nodes = entries["nodes"].as_array().ok_or("bad mergeQueue entries")?;
+  if entries["totalCount"].as_u64().is_some_and(|total| total != nodes.len() as u64) {
+    return Err("merge queue entries truncated".into());
+  }
+  let mut found = Vec::new();
+  for entry in nodes {
+    let commit = &entry["headCommit"];
+    if commit.is_null() {
+      continue;
+    }
+    let head = commit["oid"].as_str().filter(|s| valid_oid(s)).ok_or("invalid merge queue headCommit oid")?;
+    let Some(number) = entry["pullRequest"]["number"].as_u64().filter(|n| *n > 0) else {
+      continue;
+    };
+    let previous = commit_status(commit, context).ok_or("bad merge queue commit status")?;
+    found.push((head.to_owned(), number, previous));
+  }
+  Ok(found)
+}
+fn attach_merge_queue(groups: &mut Groups, all: &Heads, queued: Vec<QueuedEntry>) {
+  for (group_head, number, previous) in queued {
+    let Some(pr_head) = all.get(&number) else { continue };
+    if group_head == *pr_head {
+      continue;
+    }
+    let Some(pr_row) = groups.get(pr_head).and_then(|rows| rows.iter().find(|r| r.number == number)) else {
+      continue;
+    };
+    let entry = Row {
+      number: pr_row.number,
+      base: pr_row.base.clone(),
+      status: pr_row.status.clone(),
+      previous,
+      cleared: pr_row.cleared,
+    };
+    let rows = groups.entry(group_head).or_default();
+    if !rows.iter().any(|r| r.number == number) {
+      rows.push(entry);
+    }
+  }
 }
 fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
   let base = data["main"]["target"]["oid"].as_str().filter(|b| valid_oid(b))?;
@@ -355,11 +416,9 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
         interrupted = Some(Input::Transient);
         return None;
       }
-      let status = commit.get("status")?;
-      if next.is_none() && !status.is_null() {
-        if let Some(c) = status["contexts"].as_array()?.iter().find(|v| v["context"] == repo.mode.context()) {
-          previous = Some((c["state"].as_str()?.to_ascii_lowercase(), c["description"].as_str()?.into()))
-        }
+      let prior = commit_status(commit, repo.mode.context())?;
+      if next.is_none() {
+        previous = prior;
       }
       validated = true;
       let threads = &p["reviewThreads"];
@@ -378,7 +437,7 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       if !more {
         break;
       }
-      next = Some(graph(repo, &[n], cursor).map_err(|err| interrupted = Some(failure(err.as_ref()))).ok()?);
+      next = Some(graph(repo, &[n], cursor, false).map_err(|err| interrupted = Some(failure(err.as_ref()))).ok()?);
     }
     Some(())
   })();
@@ -591,8 +650,15 @@ fn collect(repo: &Session) -> Result<Groups> {
   let all = heads(repo)?;
   let mut groups = Groups::new();
   let mut evidence = Vec::new();
-  for batch in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH) {
-    let data = graph(repo, batch, None);
+  let mut queued = Vec::new();
+  for (batch_idx, batch) in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH).enumerate() {
+    let include_queue = repo.mode == Mode::Readiness && batch_idx == 0;
+    let data = graph(repo, batch, None, include_queue);
+    if include_queue {
+      if let Ok(body) = &data {
+        queued = merge_queue_entries(body, repo.mode.context())?;
+      }
+    }
     for &n in batch {
       let head = &all[&n];
       let mut view = match &data {
@@ -623,6 +689,8 @@ fn collect(repo: &Session) -> Result<Groups> {
   }
   if repo.mode == Mode::CiSuccess {
     gate_rows(repo, &mut groups, &evidence);
+  } else {
+    attach_merge_queue(&mut groups, &all, queued);
   }
   if repo.limited.get() {
     return Err(NotSent::Budget.into());
@@ -774,7 +842,7 @@ fn merge_group_status(repo: &Session, number: u64) -> Result<(Status, MergeGroup
 }
 
 fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
-  let data = graph(repo, &[number], None)?;
+  let data = graph(repo, &[number], None, false)?;
   let key = format!("p{number}");
   let head = data[&key]["headRefOid"].as_str().filter(|s| valid_oid(s)).ok_or("invalid merge group PR head")?;
   let row = row(repo, &data, number, head).ok_or("merge group PR evidence unavailable")?;

@@ -227,6 +227,91 @@ fn merge_group_error_verdict_fails_the_run() {
   assert_eq!(r.log("graph").lines().count(), 1, "an error verdict is not read again");
 }
 
+fn with_merge_queue(body: &mut Value, entries: Value) {
+  let count = entries.as_array().map_or(0, Vec::len);
+  body["data"]["repository"]["mergeQueue"] = json!({"entries": {"totalCount": count, "nodes": entries}});
+}
+
+#[test]
+fn reconcile_refreshes_merge_group_head_on_review_or_conflict() {
+  let group_head = sha(777);
+  let queued = |state: &str, desc: &str| {
+    json!([{
+      "headCommit": {
+        "oid": group_head,
+        "status": {
+          "contexts": [{"context": "PR readiness", "state": state, "description": desc}]
+        }
+      },
+      "pullRequest": {"number": 1}
+    }])
+  };
+
+  // New unresolved review thread turns a green group head to failure.
+  let r = Run::new(1);
+  let mut body = graph(1);
+  block(&mut body, 1);
+  with_merge_queue(&mut body, queued("SUCCESS", "#1 No conflict, 0 unresolved review threads"));
+  r.set("graph-default", body);
+  assert!(r.sweep());
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{group_head} -f context=PR readiness -f state=failure")),
+    "review thread opened while queued must turn group head to failure: {log}"
+  );
+
+  // Merge conflict turns a green group head to failure.
+  let r = Run::new(1);
+  let mut body = graph(1);
+  pr(&mut body, 1)["mergeable"] = json!("CONFLICTING");
+  with_merge_queue(&mut body, queued("SUCCESS", "#1 No conflict, 0 unresolved review threads"));
+  r.set("graph-default", body);
+  assert!(r.trigger("push", json!({})));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{group_head} -f context=PR readiness -f state=failure")),
+    "conflict while queued must turn group head to failure: {log}"
+  );
+
+  // Resolving the review thread restores success on the group head.
+  let r = Run::new(1);
+  let mut body = graph(1);
+  with_merge_queue(&mut body, queued("FAILURE", "#1 No conflict, 1 unresolved review thread"));
+  r.set("graph-default", body);
+  assert!(r.sweep());
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{group_head} -f context=PR readiness -f state=success")),
+    "resolved review thread must restore group head to success: {log}"
+  );
+
+  // Matching group head status emits no redundant write.
+  let r = Run::new(1);
+  let mut body = graph(1);
+  with_merge_queue(&mut body, queued("SUCCESS", "#1 No conflict, 0 unresolved review threads"));
+  r.set("graph-default", body);
+  assert!(r.sweep());
+  assert!(r.log("post").is_empty(), "matching group head status must not write again: {}", r.log("post"));
+}
+
+#[test]
+fn reconcile_handles_pending_head_commit_and_truncated_merge_queue() {
+  // Entry without a created headCommit yet is skipped cleanly.
+  let r = Run::new(1);
+  let mut body = graph(1);
+  with_merge_queue(&mut body, json!([{"headCommit": null, "pullRequest": {"number": 1}}]));
+  r.set("graph-default", body);
+  assert!(r.sweep());
+  assert!(r.log("post").is_empty());
+
+  // Truncated mergeQueue entries fail closed.
+  let r = Run::new(1);
+  let mut body = graph(1);
+  body["data"]["repository"]["mergeQueue"] = json!({"entries": {"totalCount": 101, "nodes": []}});
+  r.set("graph-default", body);
+  assert!(!r.sweep(), "truncated merge queue entries must fail closed");
+}
+
 #[test]
 fn merge_group_contract_covers_required_check() {
   let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
