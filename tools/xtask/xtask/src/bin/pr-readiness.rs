@@ -120,6 +120,14 @@ impl Debug for TimedOut {
   }
 }
 impl Error for TimedOut {}
+#[derive(Debug)]
+struct PartialGraphQl(Value);
+impl Display for PartialGraphQl {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str("partial GraphQL")
+  }
+}
+impl Error for PartialGraphQl {}
 /// What the run publishes: the review status (`PR readiness`) or the required aggregate
 /// (`CI Success`, #1269), which adds the head's Ready-time runs to the review status.
 #[derive(Clone, Copy, PartialEq)]
@@ -264,6 +272,11 @@ impl Session {
       let partial = parsed.as_ref().is_ok_and(|body| body["data"].is_object() && !body["errors"].is_null());
       if matches!(request_failure(&diagnostic, partial), Input::Fatal) {
         return Err(Fatal.into());
+      }
+      if let Some(body) =
+        parsed.ok().filter(|b| b["data"].is_object() && b["errors"].as_array().is_some_and(|a| !a.is_empty()))
+      {
+        return Err(PartialGraphQl(body).into());
       }
       return Err("GitHub request interrupted or rate limited".into());
     }
@@ -654,12 +667,15 @@ fn checks(repo: &Session, suites: &[(u64, String)]) -> BTreeMap<u64, StdResult<B
     }
     let body = match repo.gh(&args, Call::Read, false, 0) {
       | Ok(body) => body,
-      | Err(err) => {
-        let fatal = is_fatal(err.as_ref());
-        chunk.iter().for_each(|&(suite, _)| {
-          found.insert(suite, Err(fatal));
-        });
-        continue;
+      | Err(err) => match err.downcast::<PartialGraphQl>() {
+        | Ok(partial) => partial.0,
+        | Err(err) => {
+          let fatal = is_fatal(err.as_ref());
+          chunk.iter().for_each(|&(suite, _)| {
+            found.insert(suite, Err(fatal));
+          });
+          continue;
+        },
       },
     };
     let Some((failed, nodes)) = failed_node_indices(&body, chunk.len())

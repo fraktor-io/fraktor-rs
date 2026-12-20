@@ -267,3 +267,44 @@ fn rejects_cross_pr_suite_poisoning() {
     assert_eq!((sweep.pr1.as_str(), sweep.pr2.as_str()), (expected_pr1, expected_pr2), "wrong verdicts for {action}");
   }
 }
+
+#[test]
+fn partial_graphql_error_on_one_suite_leaves_other_prs_green() {
+  for (errors, expected_pr1, expected_pr2) in [
+    (json!([{"path": ["nodes", 0], "message": "Could not resolve to a node"}]), "pending", "success"),
+    (json!([{"message": "upstream batch failure"}]), "pending", "pending"),
+  ] {
+    let r = Run::new(2);
+    let mut g = graph(2);
+    let pr1_suites = vec![
+      suite_node(11, ".github/workflows/main-pr-ci.yml"),
+      suite_node(12, ".github/workflows/lean-verify.yml"),
+      suite_node(13, ".github/workflows/pr-readiness-tests.yml"),
+    ];
+    let pr2_suites = vec![
+      suite_node(21, ".github/workflows/main-pr-ci.yml"),
+      suite_node(22, ".github/workflows/lean-verify.yml"),
+      suite_node(23, ".github/workflows/pr-readiness-tests.yml"),
+    ];
+    configure_pr(&mut g, 1, pr1_suites, 3, None);
+    configure_pr(&mut g, 2, pr2_suites, 3, None);
+    let main_runs = green_main_runs();
+    let checks_file = format!(
+      "S11 {}\nS12 {}\nS13 {}\nS21 {}\nS22 {}\nS23 {}\n",
+      json!(main_runs),
+      json!([tag_run(1)]),
+      json!([tag_run(1)]),
+      json!(main_runs),
+      json!([tag_run(2)]),
+      json!([tag_run(2)]),
+    );
+    fs::write(r.0.join("checks"), checks_file).unwrap();
+    fs::write(r.0.join("checks-node-S11"), "null").unwrap();
+    fs::write(r.0.join("checks-errors"), errors.to_string()).unwrap();
+    r.set("graph-default", g);
+    assert!(r.ci_sweep(), "{}", r.log("stderr"));
+    let accepted = r.log("accepted");
+    assert_eq!(extract_status(&accepted, 1), expected_pr1, "{errors}: {accepted}");
+    assert_eq!(extract_status(&accepted, 2), expected_pr2, "{errors}: {accepted}");
+  }
+}

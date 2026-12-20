@@ -179,5 +179,9 @@ fn checks(args: &[String]) {
       )
     })
     .collect::<Vec<_>>();
+  if let Ok(errors) = fs::read_to_string("checks-errors") {
+    println!("{{\"data\":{{\"nodes\":[{}]}},\"errors\":{errors}}}", nodes.join(","));
+    process::exit(1);
+  }
   println!("{{\"data\":{{\"nodes\":[{}]}}}}", nodes.join(","));
 }
