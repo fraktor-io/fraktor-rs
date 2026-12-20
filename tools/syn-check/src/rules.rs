@@ -1,14 +1,14 @@
 use crate::rule::Rule;
 
 mod ambiguous_suffix;
-mod cfg_std_forbid;
+pub(crate) mod cfg_std_forbid;
 pub(crate) mod function_complexity;
 mod inline_qualified_path;
 pub(crate) mod internal_pub_fn;
 mod lock_callback;
 mod mod_file;
 mod module_examples;
-mod module_wiring;
+pub(crate) mod module_wiring;
 mod no_compat_shim;
 mod port_adaptor_boundary;
 mod rustdoc;

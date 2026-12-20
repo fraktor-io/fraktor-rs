@@ -1,0 +1,15 @@
+{
+  "spec": "tools/module-file-domain/specs/module_file.qnt",
+  "source": "tools/syn-check/tests/module_file.rs",
+  "layer": "runtime",
+  "target_crate": "syn-check",
+  "mode": "fixture",
+  "manifest": "tools/syn-check/Cargo.toml",
+  "target": "module_file",
+  "job": "check",
+  "step": "syn-check tests",
+  "generator": "tools/syn-check/examples/cohesion_traces.rs",
+  "fixture": "tools/syn-check/tests/module_file_domain_traces.json",
+  "role": "negative",
+  "test": "catches_verdict_exempting_an_undeclared_file"
+}
