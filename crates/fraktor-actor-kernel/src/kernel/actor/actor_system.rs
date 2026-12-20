@@ -16,6 +16,9 @@
 
 //! Actor system value types.
 
+#[cfg(test)]
+mod actor_system_name_pbt_test;
+
 mod actor_name_arg;
 mod actor_name_arg_seal;
 mod actor_system_value;

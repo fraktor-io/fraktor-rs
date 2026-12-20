@@ -16,6 +16,9 @@
 
 //! Actor path value types.
 
+#[cfg(test)]
+mod actor_path_uid_pbt_test;
+
 mod actor_path_impl;
 mod root_actor_path;
 

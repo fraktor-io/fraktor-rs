@@ -29,3 +29,17 @@ fn byte_vec_codec_round_trips_and_rejects_malformed_hex() {
   assert!(Vec::<u8>::decode_line("hex:abc").is_err());
   assert!(Vec::<u8>::decode_line("hex:zz").is_err());
 }
+
+#[test]
+fn string_codec_round_trips_and_rejects_invalid_utf8() {
+  assert_eq!(String::new().encode_line(), "utf8:");
+  assert_eq!(String::decode_line("utf8:"), Ok(String::new()));
+
+  let sample = String::from("a-\n\r\0é\u{0660}");
+  let encoded = sample.encode_line();
+  assert!(!encoded.contains('\n') && !encoded.contains('\r'));
+  assert_eq!(String::decode_line(&encoded), Ok(sample));
+
+  assert!(String::decode_line("hex:61").is_err());
+  assert!(String::decode_line("utf8:ff").is_err());
+}

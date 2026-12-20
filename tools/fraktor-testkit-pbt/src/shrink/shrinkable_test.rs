@@ -45,4 +45,10 @@ fn bool_string_and_vec_shrink_candidates_are_simpler() {
   assert!(v_cands.contains(&vec![4]));
   assert!(v_cands.contains(&vec![0, 4]));
   assert!(v_cands.contains(&vec![3, 0]));
+
+  assert!(Option::<u8>::None.shrink_candidates().is_empty());
+  let opt_cands = Some(4_u8).shrink_candidates();
+  assert_eq!(opt_cands[0], None);
+  assert!(opt_cands.contains(&Some(0)));
+  assert!(opt_cands.contains(&Some(2)));
 }
