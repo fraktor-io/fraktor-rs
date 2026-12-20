@@ -345,7 +345,6 @@ fn validate(needs: Option<Value>) -> Check {
     policy.cancelled = tests == "cancelled" || lints == "cancelled" || tools == "cancelled";
     policy.tests = tests == "success";
     policy.lints = lints == "success";
-    check_tools::check_tools_needs(data)?;
   }
   if !accepts_workflow(&policy) {
     return Err(
@@ -355,6 +354,9 @@ fn validate(needs: Option<Value>) -> Check {
       )
       .into(),
     );
+  }
+  if let Some(data) = &needs {
+    check_tools::check_tools_needs(data)?;
   }
   actions(&ci, &policy)?;
   if caller["on"]
