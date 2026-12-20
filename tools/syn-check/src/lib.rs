@@ -131,8 +131,24 @@ pub fn run_with_ledger(
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
   let complexity_enabled = enabled(function_complexity::ID);
   let type_file_name_enabled = enabled(type_per_file::TYPE_FILE_NAME_ID);
-  let config =
-    (complexity_enabled || type_file_name_enabled).then(|| RulesConfig::load(roots, &files, ledger)).transpose()?;
+  let config = match (complexity_enabled || type_file_name_enabled)
+    .then(|| RulesConfig::load(roots, &files, ledger))
+    .transpose()
+  {
+    | Ok(config) => config,
+    | Err(error) => {
+      let is_invalid_input =
+        |err: &RunError| matches!(err, RunError::Io(_, io_err) if io_err.kind() == io::ErrorKind::InvalidInput);
+      if !is_invalid_input(&error)
+        && enabled(cohesion::ID)
+        && let Err(lock_error) = cohesion::refuse_external_lock(roots, &files, lock)
+        && is_invalid_input(&lock_error)
+      {
+        return Err(lock_error);
+      }
+      return Err(error);
+    },
+  };
   let complexity = config.as_ref().filter(|_| complexity_enabled).map(|config| &config.function_complexity);
   let type_file_name = config.as_ref().filter(|_| type_file_name_enabled).map(|config| &config.type_file_name);
   if complexity.is_some() && files.is_empty() {

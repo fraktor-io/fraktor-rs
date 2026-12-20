@@ -243,10 +243,16 @@ fn accept(observed: &mut Value, verdict: &str) {
 fn refusing_baseline_above_a_checkout_changes_the_status() {
   let broken = |v: &mut Value| {
     if v["aboveLock"] == true {
+      assert_eq!(v["aboveVerdict"], json!("refused"), "real CLI must refuse before mutation: {v}");
       v["aboveVerdict"] = json!("accepted");
     }
   };
-  assert_eq!(first_divergence(replay(false, broken)), (10, 1, "aboveLocked".into()));
+  let diff = replay(false, broken).expect("the defect must make the replay diverge");
+  assert_eq!((diff[0].as_u64().unwrap(), diff[1].as_u64().unwrap(), diff[2].as_str().unwrap()), (10, 1, "aboveLocked"));
+  assert_eq!(diff[3]["aboveLock"], json!(true));
+  assert_eq!(diff[3]["aboveVerdict"], json!("refused"));
+  assert_eq!(diff[4]["aboveLock"], json!(true));
+  assert_eq!(diff[4]["aboveVerdict"], json!("accepted"));
 }
 
 #[test]
@@ -682,5 +688,81 @@ fn dangling_symlink_before_or_after_checkout_still_refuses_cohesion_baseline() {
   fs::write(clean_ext.join("lib.rs"), "pub fn ok() {}\n").unwrap();
   let clean_out = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "ext.lock", "clean_ext"]);
   assert_eq!(clean_out.status.code(), Some(0), "{}", String::from_utf8_lossy(&clean_out.stderr));
+  fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(unix)]
+#[test]
+fn combined_ledger_and_cohesion_baseline_with_dangling_symlink_reports_cohesion_lock() {
+  use std::os::unix::fs::symlink;
+
+  let root = sandbox();
+  fs::write(root.join("ext.lock"), "").unwrap();
+  fs::write(root.join("ext-rules.json"), include_str!("../rules.json")).unwrap();
+
+  let repo = root.join("parent/repo");
+  fs::create_dir_all(repo.join("src")).unwrap();
+  fs::create_dir_all(repo.join("tools/syn-check")).unwrap();
+  fs::write(repo.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+  fs::write(repo.join("tools/syn-check/cohesion.lock"), "").unwrap();
+  symlink(root.join("parent/missing.rs"), root.join("parent/a.rs")).unwrap();
+
+  for args in [
+    &["--ledger", "ext-rules.json", "--cohesion-baseline", "ext.lock", "parent"][..],
+    &[
+      "--rules",
+      "package-cohesion,function-complexity",
+      "--ledger",
+      "ext-rules.json",
+      "--cohesion-baseline",
+      "ext.lock",
+      "parent",
+    ][..],
+  ] {
+    let out = syn_check(&root, args);
+    assert_eq!(out.status.code(), Some(2), "{args:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--cohesion-baseline is refused inside a checkout"), "{args:?}: {stderr}");
+    assert!(stderr.contains("repo/tools/syn-check/cohesion.lock"), "{args:?}: {stderr}");
+  }
+
+  fs::write(repo.join("tools/syn-check/rules.json"), include_str!("../rules.json")).unwrap();
+  let both_configs = syn_check(
+    &root,
+    &[
+      "--rules",
+      "package-cohesion,function-complexity",
+      "--ledger",
+      "ext-rules.json",
+      "--cohesion-baseline",
+      "ext.lock",
+      "parent",
+    ],
+  );
+  assert_eq!(both_configs.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&both_configs.stderr);
+  assert!(stderr.contains("repo/tools/syn-check/rules.json"), "stderr: {stderr}");
+
+  let broken_only = root.join("broken_only");
+  fs::create_dir_all(&broken_only).unwrap();
+  symlink(broken_only.join("missing.rs"), broken_only.join("dangling.rs")).unwrap();
+  let ext_broken = syn_check(
+    &root,
+    &[
+      "--rules",
+      "package-cohesion,function-complexity",
+      "--ledger",
+      "ext-rules.json",
+      "--cohesion-baseline",
+      "ext.lock",
+      "broken_only",
+    ],
+  );
+  assert_eq!(ext_broken.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&ext_broken.stderr);
+  assert!(
+    stderr.contains("dangling.rs") && !stderr.contains("cohesion.lock") && !stderr.contains("rules.json"),
+    "{stderr}"
+  );
   fs::remove_dir_all(root).unwrap();
 }

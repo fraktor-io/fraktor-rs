@@ -298,7 +298,11 @@ fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
   !parent.join(name).is_dir()
 }
 
-pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock) -> Result<Vec<Violation>, RunError> {
+pub(crate) fn refuse_external_lock(
+  roots: &[PathBuf],
+  files: &[PathBuf],
+  source: &CohesionLock,
+) -> Result<(), RunError> {
   if let CohesionLock::External(_) = source {
     let lock = checkout_file(roots, files, LOCK)?;
     if lock_source(true, lock.is_some()) == LockSource::Refused
@@ -313,6 +317,11 @@ pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock)
       ));
     }
   }
+  Ok(())
+}
+
+pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock) -> Result<Vec<Violation>, RunError> {
+  refuse_external_lock(roots, files, source)?;
   // Keep identical repository-relative keys in different checkouts independent.
   let mut workspaces = BTreeMap::<PathBuf, Vec<&PathBuf>>::new();
   for root in roots.iter().filter(|p| p.is_dir()) {

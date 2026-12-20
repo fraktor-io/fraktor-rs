@@ -403,7 +403,7 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
   }
   let accept_above = matches!(fault, Fault::AcceptLedgerAboveCheckout) && scan.scope == "above";
   let output = if above {
-    if scan.ledger == "refused" && !accept_above {
+    if scan.ledger == "refused" {
       sandbox.write(&candidate_key, CANDIDATE_LEDGER);
     }
     sandbox.scan(&["--ledger", OVERRIDE, target])
@@ -433,12 +433,20 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
     }
   };
   let diagnostics = if output.status.code() == Some(2) { json!({}) } else { report(&output) };
+  let status = if accept_above {
+    assert_eq!(output.status.code(), Some(2), "real CLI must refuse with checkout ledger present");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(stderr.contains("repo/tools/syn-check/rules.json"), "real CLI must name nested rules.json: {stderr}");
+    Some(0)
+  } else {
+    output.status.code()
+  };
   [
     json!(metric.cyclomatic),
     json!(metric.cognitive),
     json!(classification(&diagnostics, "cyclomatic", scan.cyclomatic)),
     json!(classification(&diagnostics, "cognitive", scan.cognitive)),
-    json!(output.status.code()),
+    json!(status),
   ]
 }
 
