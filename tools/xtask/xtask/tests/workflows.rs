@@ -298,7 +298,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
   let root_step =
     || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")]].concat();
-  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets";
+  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
