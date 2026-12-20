@@ -196,13 +196,25 @@ pub(crate) fn canonical(path: &Path) -> Result<PathBuf, RunError> {
 
 /// The first `relative` file above a canonical scanned path, in root then file order.
 pub(crate) fn checkout_file(roots: &[PathBuf], files: &[PathBuf], relative: &str) -> Result<Option<PathBuf>, RunError> {
+  let mut first_error = None;
   for path in roots.iter().chain(files) {
-    let absolute = canonical(path)?;
+    let absolute = match canonical(path) {
+      | Ok(path) => path,
+      | Err(error) => {
+        if first_error.is_none() {
+          first_error = Some(error);
+        }
+        continue;
+      },
+    };
     if let Some(found) = absolute.ancestors().map(|dir| dir.join(relative)).find(|file| file.is_file()) {
       return Ok(Some(found));
     }
   }
-  Ok(None)
+  match first_error {
+    | Some(error) => Err(error),
+    | None => Ok(None),
+  }
 }
 
 fn is_package(dir: &Path) -> bool {

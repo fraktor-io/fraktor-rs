@@ -639,3 +639,48 @@ fn a_multi_token_head_joins_only_its_own_group() {
   }
   assert_eq!(text.matches("package-cohesion:").count(), 4, "{text}");
 }
+
+#[cfg(unix)]
+#[test]
+fn dangling_symlink_before_or_after_checkout_still_refuses_cohesion_baseline() {
+  use std::os::unix::fs::symlink;
+
+  let root = sandbox();
+  fs::write(root.join("ext.lock"), "").unwrap();
+  for (dir, broken_name) in [("parent_before", "a.rs"), ("parent_after", "z.rs")] {
+    let repo = root.join(dir).join("repo");
+    fs::create_dir_all(repo.join("src")).unwrap();
+    fs::create_dir_all(repo.join("tools/syn-check")).unwrap();
+    fs::write(repo.join("src/lib.rs"), "pub fn ok() {}\n").unwrap();
+    fs::write(repo.join("tools/syn-check/cohesion.lock"), "").unwrap();
+    symlink(root.join(dir).join("missing.rs"), root.join(dir).join(broken_name)).unwrap();
+    let out = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "ext.lock", dir]);
+    assert_eq!(out.status.code(), Some(2), "{dir}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--cohesion-baseline is refused inside a checkout"), "{dir}: {stderr}");
+    assert!(stderr.contains("repo/tools/syn-check/cohesion.lock"), "{dir}: {stderr}");
+  }
+
+  let broken_root = root.join("broken_root");
+  fs::create_dir_all(&broken_root).unwrap();
+  symlink(broken_root.join("missing.rs"), broken_root.join("dangling.rs")).unwrap();
+  for roots in [["broken_root", "parent_before"], ["parent_before", "broken_root"]] {
+    let out = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "ext.lock", roots[0], roots[1]]);
+    assert_eq!(out.status.code(), Some(2), "{roots:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("repo/tools/syn-check/cohesion.lock"), "{roots:?}: {stderr}");
+  }
+
+  let broken_only =
+    syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "ext.lock", "broken_root"]);
+  assert_eq!(broken_only.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&broken_only.stderr);
+  assert!(stderr.contains("dangling.rs") && !stderr.contains("cohesion.lock"), "stderr: {stderr}");
+
+  let clean_ext = root.join("clean_ext/src");
+  fs::create_dir_all(&clean_ext).unwrap();
+  fs::write(clean_ext.join("lib.rs"), "pub fn ok() {}\n").unwrap();
+  let clean_out = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "ext.lock", "clean_ext"]);
+  assert_eq!(clean_out.status.code(), Some(0), "{}", String::from_utf8_lossy(&clean_out.stderr));
+  fs::remove_dir_all(root).unwrap();
+}

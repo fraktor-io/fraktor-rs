@@ -559,3 +559,46 @@ fn explicit_ledger_still_refuses_override_above_checkout_and_probes_scanned_path
   assert_eq!(broken_with_ledger.status.code(), Some(2));
   assert!(broken_with_ledger.stdout.is_empty());
 }
+
+#[cfg(unix)]
+#[test]
+fn dangling_symlink_before_or_after_checkout_still_refuses_ledger_override() {
+  use std::os::unix::fs::symlink;
+
+  let sandbox = Sandbox::new();
+  sandbox.write("ext-ledger.json", PRODUCTION_LEDGER);
+  for (dir, broken_name) in [("parent_before", "a.rs"), ("parent_after", "z.rs")] {
+    sandbox.write(&format!("{dir}/repo/tools/syn-check/rules.json"), PRODUCTION_LEDGER);
+    sandbox.write(&format!("{dir}/repo/src/lib.rs"), "pub fn ok() {}\n");
+    symlink(sandbox.0.join(format!("{dir}/missing.rs")), sandbox.0.join(format!("{dir}/{broken_name}"))).unwrap();
+    let out = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", dir]);
+    assert_eq!(out.status.code(), Some(2), "{dir}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("--ledger is refused inside a checkout"), "{dir}: {stderr}");
+    assert!(stderr.contains("repo/tools/syn-check/rules.json"), "{dir}: {stderr}");
+  }
+
+  let broken_root = sandbox.0.join("broken_root");
+  fs::create_dir_all(&broken_root).unwrap();
+  symlink(broken_root.join("missing.rs"), broken_root.join("dangling.rs")).unwrap();
+  for roots in [["broken_root", "parent_before"], ["parent_before", "broken_root"]] {
+    let out = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", roots[0], roots[1]]);
+    assert_eq!(out.status.code(), Some(2), "{roots:?}");
+    let stderr = String::from_utf8_lossy(&out.stderr);
+    assert!(stderr.contains("repo/tools/syn-check/rules.json"), "{roots:?}: {stderr}");
+  }
+
+  let broken_only = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", "broken_root"]);
+  assert_eq!(broken_only.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&broken_only.stderr);
+  assert!(stderr.contains("dangling.rs") && !stderr.contains("rules.json"), "stderr: {stderr}");
+
+  let without_ledger = sandbox.scan(&["--rules", RULE, "broken_root"]);
+  assert_eq!(without_ledger.status.code(), Some(1));
+  let rep = report(&without_ledger);
+  assert_eq!(rep["summary"]["parse_failures"], json!(1));
+
+  sandbox.write("clean_ext/src/lib.rs", "pub fn ok() {}\n");
+  let clean_ext = sandbox.scan(&["--rules", RULE, "--ledger", "ext-ledger.json", "clean_ext"]);
+  assert_eq!(clean_ext.status.code(), Some(0), "{}", String::from_utf8_lossy(&clean_ext.stderr));
+}
