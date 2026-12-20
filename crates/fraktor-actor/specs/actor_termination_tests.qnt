@@ -1393,6 +1393,41 @@ module actor_termination_tests {
       .then(stop("p")).then(runSysPostStopFail("p"))
       .expect(phaseOf("p") == Alive and hasFlag(w, F_POST_STOP_FAILURE_LEFT_OPEN)
         and not(postStopFailureStillTerminates) and not(invariant))
+
+  // #28 (SupervisorSpec.scala:462-506): when a parent's decider throws while
+  // processing a child's Failed system message, the parent restarts, its
+  // preRestart stops the child without unwatching, the child's queued message
+  // goes to dead letters, and neither ChildTerm nor Terminated is lost.
+  run noSystemMessageLostOnDeciderFailureTest =
+    initWith(Fixed, false).then(spawn("p")).then(sysStep("p", true))
+      .then(spawn("c1")).then(sysStep("c1", true))
+      .then(send("c1")).then(send("c1"))
+      .then(receive("c1", true, DRestart))
+      .then(runSys("p", true, DEscalate, DRestart, false))
+      .then(runSys("p", true, DRestart, DRestart, true))
+      .expect(act(w, "p").wait == WRecreation and act(w, "c1").sys == [Terminate] and invariant)
+      .then(sysStep("c1", true)).then(tellRest("c1"))
+      .then(sysStep("p", true))
+      .expect(and {
+        w.g.deadLettered == 1,
+        act(w, "p").restarts == 1,
+        act(w, "p").wait == WNone,
+        act(w, "p").suspend == 0,
+        phaseOf("c1") == Free,
+        act(w, "p").queue == [TermOf({ name: "c1", inc: 1 })],
+        noSystemMessageLostOnDeciderFailure,
+        invariant,
+      })
+      .then(spawn("c1")).then(sysStep("c1", true))
+      .then(receive("p", false, DRestart))
+      .expect(and {
+        settled,
+        act(w, "c1").inc == 2,
+        phaseOf("c1") == Alive,
+        act(w, "p").queue == [],
+        noSystemMessageLostOnDeciderFailure,
+        invariant,
+      })
 }
 
 module actor_termination_tests_check {
