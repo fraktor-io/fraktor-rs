@@ -37,6 +37,7 @@ if [ -z "$gates" ]; then
   makers ci-check-workflows-if-needed
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
+  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
   if command -v uv >/dev/null 2>&1; then
     uv run python3 scripts/check_public_hygiene.py
   else
@@ -139,6 +140,8 @@ queue_task "md-links" "xtask md-links" cargo run --locked --manifest-path tools/
 # A proof file under tools/lean-veil can lose its quint-verify entry in any diff, so the Veil
 # registration check runs on every diff; the Veil checks themselves run hourly on main (#1353).
 queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
+# A renamed or deleted Rust type or Lean declaration can break a catalogue entry in any diff (#1375).
+queue_task "domain-primitives" "xtask domain-primitives check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check
 queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then

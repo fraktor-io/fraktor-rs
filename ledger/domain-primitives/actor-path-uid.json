@@ -1,0 +1,16 @@
+{
+  "name": "ActorPathUid",
+  "rust": {
+    "file": "crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs",
+    "type": "fraktor_actor_kernel_domain::actor::ActorPathUid"
+  },
+  "constraint": "Signed 32-bit UID parsed from an optional leading ASCII '+' or '-' followed by one or more UTF-8-encoded Unicode BMP Nd decimal digits whose value lies in [-2147483648, 2147483647].",
+  "lean_predicate": {
+    "file": "tools/lean/ActorPathUid/Spec.lean",
+    "symbol": "ActorPathUid.Spec.parseUidBytes"
+  },
+  "correspondence_theorem": {
+    "file": "tools/lean/ActorPathUid/Proofs.lean",
+    "symbol": "ActorPathUid.Proofs.parse_refines"
+  }
+}

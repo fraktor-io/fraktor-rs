@@ -245,6 +245,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "domain-primitives-domain"
+version = "0.1.0"
+
+[[package]]
 name = "dyn-clone"
 version = "1.0.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1432,6 +1436,7 @@ dependencies = [
  "claude-review-domain",
  "coverage-badge-domain",
  "crate-boundary-domain",
+ "domain-primitives-domain",
  "forward-trace-domain",
  "fsm-timer-scan-domain",
  "gha-expr-domain",
@@ -1470,6 +1475,7 @@ dependencies = [
  "claude-review-domain",
  "coverage-domain",
  "crate-boundary-domain",
+ "domain-primitives-domain",
  "fsm-timer-scan-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",

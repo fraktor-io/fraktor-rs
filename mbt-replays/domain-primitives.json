@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/domain_primitives.qnt",
+  "source": "tools/xtask/xtask/tests/domain_primitives_mbt.rs",
+  "layer": "domain",
+  "target_crate": "domain-primitives-domain",
+  "target_files": [
+    "tools/xtask/domain-primitives-domain/src/lib.rs",
+    "tools/xtask/xtask/src/domain_primitives.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "domain-primitives-misspelled-rust-path",
+    "domain-primitives-missing-rust-file",
+    "domain-primitives-missing-predicate",
+    "domain-primitives-missing-theorem"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "domain_primitives_mbt",
+  "test": "replays_domain_primitives_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/domain_primitives.json",
+  "generator": "tools/xtask/examples/domain_primitives_trace.rs"
+}

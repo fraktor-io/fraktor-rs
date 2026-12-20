@@ -131,6 +131,8 @@ fn only_xtask_checkers_run_as_cargo() {
   let invocation = "makers ci-check-workflows-if-needed";
   let links = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links";
   let veil = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check";
+  let domain_primitives =
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- domain-primitives check";
   let install = "cargo install --locked --debug --path tools/xtask/xtask --bin xtask \\";
   let destination = "--root tools/xtask/target/ledger-scala-cases --target-dir tools/xtask/target";
   assert!(script.contains(&format!("{install}\n      {destination}\n")));
@@ -143,8 +145,10 @@ fn only_xtask_checkers_run_as_cargo() {
     invocation,
     links,
     veil,
+    domain_primitives,
     &format!(r#"queue_task "md-links" "xtask md-links" {links}"#),
     &format!(r#"queue_task "veil" "xtask veil check" {veil}"#),
+    &format!(r#"queue_task "domain-primitives" "xtask domain-primitives check" {domain_primitives}"#),
     &format!(r#"queue_task "workflows" "xtask check-workflows" {invocation}"#),
     "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
     "cargo --version",
@@ -1230,6 +1234,11 @@ for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
     path.touch()
 PY
       touch docs/design/issue-206-file-origin.tsv
+      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed
+      printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
+      printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/Seed/Spec.lean
+      printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/Seed/Proofs.lean
+      printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml
       files=(tools/xtask/{xtask/src/check_workflows.rs,workflows-domain/src/lib.rs,workflows-domain/src/contract.rs,Cargo.lock})

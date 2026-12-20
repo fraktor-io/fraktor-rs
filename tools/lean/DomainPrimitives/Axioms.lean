@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+import DomainPrimitives
+
+#print axioms domain_primitives_domain.invalid_metadata
+#print axioms domain_primitives_domain.missing_rust_file
+#print axioms domain_primitives_domain.missing_rust_type
+#print axioms domain_primitives_domain.missing_predicate_file
+#print axioms domain_primitives_domain.missing_predicate
+#print axioms domain_primitives_domain.missing_theorem_file
+#print axioms domain_primitives_domain.missing_theorem
+#print axioms domain_primitives_domain.valid_iff
+#print axioms domain_primitives_domain.total
+#print axioms domain_primitives_domain.empty_catalogue_rejected
+#print axioms domain_primitives_domain.duplicate_name_rejected
+#print axioms domain_primitives_domain.invalid_entries_rejected
+#print axioms domain_primitives_domain.catalogue_ok_iff
+#print axioms domain_primitives_domain.catalogue_total
+#print axioms domain_primitives_domain.dash_never_starts
+#print axioms domain_primitives_domain.dash_never_continues
+#print axioms domain_primitives_domain.ident_never_starts_with_dash
+#print axioms domain_primitives_domain.underscore_and_letters_start
+#print axioms domain_primitives_domain.digit_only_continues

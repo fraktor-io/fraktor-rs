@@ -10,6 +10,7 @@ mod check;
 mod check_workflows;
 mod claude_review;
 mod crate_boundary;
+mod domain_primitives;
 mod envelope;
 mod fsm_timer_scan;
 mod heavy_dispatch;
@@ -150,6 +151,10 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("veil")) {
     veil::execute(&args[1..]);
+    return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("domain-primitives")) {
+    domain_primitives::execute(&args[1..]);
     return Some(());
   }
   if matches!(args.first().map(String::as_str), Some("wasm")) {
