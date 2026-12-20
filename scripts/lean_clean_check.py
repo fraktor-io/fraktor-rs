@@ -1,0 +1,306 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Drive .github/workflows/lean-clean-check.yml for clean-cache Lean rebuilds and kernel re-checks (#1998).
+
+Subcommands:
+  aeneas-pins   Read the pinned Aeneas release tag and archive SHA-256 hashes from lean-verify.yml.
+  clean-verify  Wipe tools/lean/.lake/build, rebuild all registered targets, run leanchecker and
+                lean4lean (independent Apache-2.0 Lean 4 kernel) over the exported environment,
+                and verify all theorem axioms against Lean's three standard axioms.
+"""
+
+from __future__ import annotations
+
+import argparse
+import os
+import re
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import lean_verify_ci  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+LEAN_VERIFY_WORKFLOW = Path(".github/workflows/lean-verify.yml")
+REQUIRED_AENEAS_PINS = (
+    "AENEAS_RELEASE_TAG",
+    "AENEAS_SHA256",
+    "AENEAS_LEAN_BUILD_SHA256",
+    "AENEAS_SHA256_ARM64",
+    "AENEAS_LEAN_BUILD_SHA256_ARM64",
+)
+SORRY_RE = re.compile(r"declaration uses .sorry.")
+
+AXIOM_AUDIT_LEAN = """import Lean
+
+open Lean
+
+def allowedAxioms : Array Name := #[`propext, `Classical.choice, `Quot.sound]
+
+def main (args : List String) : IO UInt32 := do
+  initSearchPath (← findSysroot)
+  let roots := args.map String.toName
+  if roots.isEmpty then
+    IO.eprintln "error: no target root modules provided"
+    return 2
+  let imports : Array Import := roots.toArray.map fun m => { module := m }
+  let env ← importModules imports {}
+  let mut targetIdxs : Std.HashSet Nat := {}
+  for h : idx in [:env.header.moduleNames.size] do
+    let modName := env.header.moduleNames[idx]
+    if roots.any fun r => r.isPrefixOf modName || r == modName then
+      targetIdxs := targetIdxs.insert idx
+  if targetIdxs.isEmpty then
+    IO.eprintln "error: no matching target modules loaded"
+    return 1
+  let mut thmCount : Nat := 0
+  let mut errors : Array String := #[]
+  for (name, info) in env.constants.map₁.toList do
+    if let some modIdx := env.getModuleIdxFor? name then
+      if targetIdxs.contains modIdx.toNat then
+        match info with
+        | .axiomInfo _ =>
+          errors := errors.push s!"custom axiom declared in target module: {name}"
+        | .thmInfo _ =>
+          thmCount := thmCount + 1
+          let (axs, _) ← Core.CoreM.toIO (Lean.collectAxioms name) { fileName := "<audit>", fileMap := default } { env := env }
+          for ax in axs do
+            if !allowedAxioms.contains ax then
+              errors := errors.push s!"{name}: unexpected axiom {ax}"
+        | _ => pure ()
+  if !errors.isEmpty then
+    for err in errors do
+      IO.eprintln s!"::error::{err}"
+    return 1
+  IO.println s!"axiom-audit: verified {thmCount} theorems across {targetIdxs.size} modules (0 unexpected axioms)"
+  return 0
+"""
+
+
+def load_aeneas_pins(workflow_path: Path) -> dict[str, str]:
+    """Read Aeneas release tag and SHA-256 pins from lean-verify.yml."""
+    if not workflow_path.is_file():
+        raise ValueError(f"missing workflow file: {workflow_path}")
+    data = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+    env = data.get("env") if isinstance(data, dict) else None
+    if not isinstance(env, dict):
+        raise ValueError(f"{workflow_path}: missing top-level env mapping")
+    pins: dict[str, str] = {}
+    for key in REQUIRED_AENEAS_PINS:
+        value = env.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise ValueError(f"{workflow_path}: missing or empty env.{key}")
+        pins[key] = value.strip()
+    return pins
+
+
+def collect_root_modules(targets: list[dict]) -> list[str]:
+    """Return sorted unique root module names across all registered Lean targets."""
+    roots = {root for target in targets for root in target.get("roots", [target["name"]])}
+    return sorted(roots)
+
+
+def ensure_clean_build_dir(lean_dir: Path) -> None:
+    """Remove tools/lean/.lake/build so every target builds from a clean state."""
+    build_dir = lean_dir / ".lake" / "build"
+    if build_dir.exists():
+        shutil.rmtree(build_dir)
+
+
+def _run_logged(cmd: list[str], cwd: Path, env: dict[str, str], log_path: Path) -> tuple[int, str, float]:
+    start = time.monotonic()
+    res = subprocess.run(
+        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
+    )
+    elapsed = time.monotonic() - start
+    log_path.write_text(res.stdout, encoding="utf-8")
+    sys.stdout.write(res.stdout)
+    return res.returncode, res.stdout, elapsed
+
+
+def _run_export_and_lean4lean(
+    roots: list[str], lean_dir: Path, env: dict[str, str], out_dir: Path
+) -> tuple[int, float, float]:
+    export_path = out_dir / "exported.ndjson"
+    try:
+        t0 = time.monotonic()
+        with export_path.open("wb") as export_handle:
+            exp_res = subprocess.run(
+                ["lake", "env", "leanexport", *roots],
+                cwd=lean_dir,
+                env=env,
+                stdout=export_handle,
+                stderr=subprocess.PIPE,
+                check=False,
+            )
+        export_sec = time.monotonic() - t0
+        exp_err = exp_res.stderr.decode("utf-8", errors="replace")
+        (out_dir / "leanexport.stderr.log").write_text(exp_err, encoding="utf-8")
+        if exp_err:
+            sys.stderr.write(exp_err)
+        if exp_res.returncode != 0:
+            return exp_res.returncode, export_sec, 0.0
+        rc, _, check_sec = _run_logged(
+            ["lake", "env", "lean4lean", "--import", str(export_path)], lean_dir, env, out_dir / "lean4lean.log"
+        )
+        return rc, export_sec, check_sec
+    finally:
+        if export_path.exists():
+            export_path.unlink()
+
+
+def _run_axiom_checks(
+    targets: list[dict], roots: list[str], lean_dir: Path, env: dict[str, str], out_dir: Path
+) -> tuple[int, float]:
+    start = time.monotonic()
+    for target in targets:
+        axioms_file = target.get("axioms_file")
+        if not axioms_file:
+            continue
+        rc, output, _ = _run_logged(
+            ["lake", "env", "lean", axioms_file], lean_dir, env, out_dir / f"{target['name']}_axioms.txt"
+        )
+        if rc != 0:
+            return rc, time.monotonic() - start
+        errors = lean_verify_ci.check_axioms_output(output)
+        if errors:
+            sys.stderr.write(f"::error::{target['name']} axioms check failed: {'; '.join(errors)}\n")
+            return 1, time.monotonic() - start
+
+    with tempfile.NamedTemporaryFile("w", suffix=".lean", encoding="utf-8", delete=False) as handle:
+        handle.write(AXIOM_AUDIT_LEAN)
+        audit_script = Path(handle.name)
+    try:
+        rc, _, _ = _run_logged(
+            ["lake", "env", "lean", "--run", str(audit_script), *roots], lean_dir, env, out_dir / "axiom_audit.log"
+        )
+        return rc, time.monotonic() - start
+    finally:
+        audit_script.unlink(missing_ok=True)
+
+
+def format_summary(
+    target_count: int, root_count: int, timings: dict[str, float], timeout_minutes: int, status: str
+) -> str:
+    """Render a concise Markdown summary table for GITHUB_STEP_SUMMARY."""
+    total = sum(timings.values())
+    rows = [
+        "## Lean Clean-Cache Rebuild & Independent Kernel Check",
+        "",
+        f"- **Status**: {status}",
+        f"- **Registered targets**: {target_count} ({root_count} root modules)",
+        f"- **Timeout budget**: {timeout_minutes} min",
+        "",
+        "| Stage | Elapsed (s) |",
+        "|---|---:|",
+    ]
+    for label, seconds in timings.items():
+        rows.append(f"| {label} | {seconds:.1f} |")
+    rows.append(f"| **Total** | **{total:.1f}** |")
+    return "\n".join(rows) + "\n"
+
+
+def _write_summary(summary_path: Path | None, text: str) -> None:
+    if summary_path is not None:
+        with summary_path.open("a", encoding="utf-8") as handle:
+            handle.write(text)
+
+
+def cmd_aeneas_pins(args: argparse.Namespace) -> int:
+    pins = load_aeneas_pins(args.root / LEAN_VERIFY_WORKFLOW)
+    lines = [f"{key}={value}" for key, value in pins.items()]
+    print("\n".join(lines))
+    if args.github_env:
+        with args.github_env.open("a", encoding="utf-8") as handle:
+            handle.write("".join(line + "\n" for line in lines))
+    return 0
+
+
+def cmd_clean_verify(args: argparse.Namespace) -> int:
+    targets = lean_verify_ci.load_targets(args.root)
+    roots = collect_root_modules(targets)
+    out_dir = args.out_dir.resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
+    lean_dir = args.root / lean_verify_ci.LEAN_DIR
+    env = {k: v for k, v in os.environ.items() if k != "CI"}
+    timings: dict[str, float] = {}
+
+    ensure_clean_build_dir(lean_dir)
+    rc, build_out, build_sec = _run_logged(
+        ["lake", "-R", "build", *[t["name"] for t in targets]], lean_dir, env, out_dir / "lake_build.log"
+    )
+    timings["Clean `lake -R build`"] = build_sec
+    if rc != 0 or SORRY_RE.search(build_out):
+        if rc == 0:
+            sys.stderr.write("::error::Lean proof uses sorry\n")
+            rc = 1
+        _write_summary(
+            args.github_step_summary,
+            format_summary(len(targets), len(roots), timings, args.timeout_minutes, "FAILED (build)"),
+        )
+        return rc
+
+    rc, _, checker_sec = _run_logged(["lake", "env", "leanchecker", *roots], lean_dir, env, out_dir / "leanchecker.log")
+    timings["`leanchecker` (C++ kernel replay)"] = checker_sec
+    if rc != 0:
+        _write_summary(
+            args.github_step_summary,
+            format_summary(len(targets), len(roots), timings, args.timeout_minutes, "FAILED (leanchecker)"),
+        )
+        return rc
+
+    rc, export_sec, l4l_sec = _run_export_and_lean4lean(roots, lean_dir, env, out_dir)
+    timings["`leanexport` (NDJSON export)"] = export_sec
+    timings["`lean4lean` (independent Lean 4 kernel)"] = l4l_sec
+    if rc != 0:
+        _write_summary(
+            args.github_step_summary,
+            format_summary(len(targets), len(roots), timings, args.timeout_minutes, "FAILED (lean4lean)"),
+        )
+        return rc
+
+    rc, axiom_sec = _run_axiom_checks(targets, roots, lean_dir, env, out_dir)
+    timings["Axiom audit (all targets + theorems)"] = axiom_sec
+    status = "PASSED" if rc == 0 else "FAILED (axioms)"
+    _write_summary(
+        args.github_step_summary, format_summary(len(targets), len(roots), timings, args.timeout_minutes, status)
+    )
+    return rc
+
+
+def build_parser() -> argparse.ArgumentParser:
+    parser = argparse.ArgumentParser(prog="python3 scripts/lean_clean_check.py", allow_abbrev=False)
+    parser.add_argument("--root", type=Path, default=ROOT)
+    sub = parser.add_subparsers(dest="command", required=True)
+
+    p_pins = sub.add_parser("aeneas-pins")
+    p_pins.add_argument("--github-env", type=Path)
+    p_pins.set_defaults(func=cmd_aeneas_pins)
+
+    p_verify = sub.add_parser("clean-verify")
+    p_verify.add_argument("--out-dir", type=Path, required=True)
+    p_verify.add_argument("--timeout-minutes", type=int, default=120)
+    p_verify.add_argument("--github-step-summary", type=Path)
+    p_verify.set_defaults(func=cmd_clean_verify)
+
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = build_parser().parse_args(argv)
+    args.root = args.root.resolve()
+    try:
+        return args.func(args)
+    except ValueError as exc:
+        sys.stderr.write(f"error: {exc}\n")
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())

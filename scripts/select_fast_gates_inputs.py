@@ -88,6 +88,7 @@ GATE_INPUTS = {
         "scripts/quint_pr_changed.py",
         "scripts/quint_pr_shards.py",
         "scripts/lean_verify_ci*.py",
+        "scripts/lean_clean_check*.py",
         "scripts/check_lean_targets*.py",
         "scripts/check_lean_axioms_isolation*.py",
         "scripts/lean_axioms_parse.py",
