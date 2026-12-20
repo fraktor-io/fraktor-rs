@@ -17,8 +17,9 @@ mod status;
 mod verdict;
 
 pub use ci::{
-  combine, core, counted, counts, describe, gate, main_state, merge_core, merge_run, require, required, state, worse,
-  Core, Count, Gate, Job, Run, Suite, Workflow,
+  combine, core, counted, counts, describe, gate, gate_job, main_state, merge_core, merge_group_core,
+  merge_group_counts, merge_job, merge_run, require, required, state, worse, Core, Count, Gate, Job, Run, Suite,
+  Workflow,
 };
 pub use decision::{decide, refused_status, request_failure, retains, retryable_status, Input};
 pub use delivery::{may_send, must_repair, observed, posted, Delivery};

@@ -64,3 +64,14 @@ import PrReadiness
 #print axioms PrReadiness.shape_docs_only_iff
 #print axioms PrReadiness.shape_draft_iff
 #print axioms PrReadiness.shape_skipped_iff
+#print axioms PrReadiness.merge_group_counts_iff
+#print axioms PrReadiness.merge_job_succeeded_iff
+#print axioms PrReadiness.merge_job_failed_iff
+#print axioms PrReadiness.gate_job_succeeded_iff
+#print axioms PrReadiness.gate_job_skipped_never_succeeds
+#print axioms PrReadiness.merge_group_shape_passed_iff
+#print axioms PrReadiness.merge_group_shape_docs_only_iff
+#print axioms PrReadiness.merge_group_shape_never_draft
+#print axioms PrReadiness.merge_group_shape_skipped_iff
+#print axioms PrReadiness.merge_group_all_skipped_fails
+#print axioms PrReadiness.merge_group_core_passed_and_docs_only

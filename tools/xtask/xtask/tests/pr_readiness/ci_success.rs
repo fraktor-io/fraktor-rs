@@ -16,6 +16,8 @@ use serde_json::json;
 
 use crate::{block, graph, pr, sha, Run, Value};
 
+#[path = "ci_success_merge_group.rs"]
+mod merge_group;
 #[path = "ci_success_recovery.rs"]
 mod recovery;
 #[path = "ci_success_suite_isolation.rs"]
