@@ -14,10 +14,11 @@
 // recipe: a new route continues an existing route into `child` (`below`), the
 // declared link, and an existing route out of `parent` (`above`).
 //
-// `declare` models `SubclassLinks::declare`
+// `declare` and `doesReach` model `SubclassLinks::declare` and `SubclassLinks::reaches`
 // (crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs).
 // The fixture's mutants skip the routes above `parent`, skip the routes below
-// `child`, or keep routes from a class to itself; each breaks `invariant`.
+// `child`, keep routes from a class to itself, or drop the equal-class case of
+// `doesReach`; each breaks `invariant`.
 // Lean 4 correspondence: `tools/lean/EventSubclassLinks/`.
 module typed_event_subclass_links {
   type Added = { from: int, to: int, below: bool, above: bool }
@@ -26,9 +27,19 @@ module typed_event_subclass_links {
 
   var direct: Set[(int, int)]
   var routes: Set[(int, int)]
+  var reachable: Set[(int, int)]
   var lastChild: int
   var lastParent: int
   var lastAdded: Set[Added]
+
+  // Whether an event of class `x` reaches the subscribers of `y`:
+  // the classes are the same, or a route leads from one to the other.
+  pure def doesReach(rs: Set[(int, int)], x: int, y: int): bool =
+    x == y or (x, y).in(rs)
+
+  // Every pair `(from, to)` of classes where `from` reaches `to`.
+  pure def reachablePairs(rs: Set[(int, int)]): Set[(int, int)] =
+    tuples(Classes, Classes).filter(p => doesReach(rs, p._1, p._2))
 
   // Whether `x` is `child` or has a route into it.
   pure def intoChild(rs: Set[(int, int)], x: int, child: int): bool = x == child or (x, child).in(rs)
@@ -51,6 +62,7 @@ module typed_event_subclass_links {
   action init = all {
     direct' = Set(),
     routes' = Set(),
+    reachable' = reachablePairs(Set()),
     lastChild' = -1,
     lastParent' = -1,
     lastAdded' = Set(),
@@ -58,9 +70,11 @@ module typed_event_subclass_links {
 
   action declare(child: int, parent: int): bool = {
     val adds = added(routes, child, parent)
+    val nextRoutes = routes.union(adds.map(a => (a.from, a.to)))
     all {
       direct' = direct.union(Set((child, parent))),
-      routes' = routes.union(adds.map(a => (a.from, a.to))),
+      routes' = nextRoutes,
+      reachable' = reachablePairs(nextRoutes),
       lastChild' = child,
       lastParent' = parent,
       lastAdded' = adds,
@@ -96,7 +110,11 @@ module typed_event_subclass_links {
       (not(a.above) implies a.to == lastParent),
     })
 
-  val invariant: bool = all { noSelfRoute, directRouted, transitive, witnessed, recipesValid }
+  // Every class reaches itself, and otherwise reaches `to` iff `(from, to)` is a route.
+  val reachesMatchesRoutes: bool =
+    tuples(Classes, Classes).forall(p => p.in(reachable) == (p._1 == p._2 or p.in(routes)))
+
+  val invariant: bool = all { noSelfRoute, directRouted, transitive, witnessed, recipesValid, reachesMatchesRoutes }
 
   run declareChainTest =
     init
@@ -126,4 +144,12 @@ module typed_event_subclass_links {
       .then(declare(1, 0))
       .then(declare(1, 2))
       .expect(invariant and routes == Set((0, 1), (1, 0), (1, 2), (0, 2)))
+
+  run reachesSelfAndRoutedTest =
+    init
+      .expect(invariant and Classes.forall(c => (c, c).in(reachable)) and not((1, 0).in(reachable)))
+      .then(declare(1, 0))
+      .expect(invariant and (0, 0).in(reachable) and (1, 1).in(reachable) and (1, 0).in(reachable) and not((0, 1).in(reachable)))
+      .then(declare(2, 1))
+      .expect(invariant and (2, 2).in(reachable) and (2, 0).in(reachable) and not((0, 2).in(reachable)))
 }
