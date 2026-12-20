@@ -512,7 +512,6 @@ theorem scan_ref_form_spec (body : Slice Std.U8) :
   | true =>
     simp only [↓reduceIte]
     step with scan_anchor_spec body (Slice.len HOCON_PREFIX) (Slice.len body) as ⟨ b1, hb1 ⟩
-    simp only [WP.spec_ok]
     cases b1 with
     | false => trivial
     | true =>
@@ -528,10 +527,8 @@ theorem scan_ref_form_spec (body : Slice Std.U8) :
     | some at_ =>
       have hbound : at_.val + SUITE_SEPARATOR.length ≤ body.length := ho at_ rfl
       step with name_spec body 0#usize at_ true as ⟨ b1, hb1 ⟩
-      dsimp only
       step as ⟨ i1, hi1 ⟩
       step with name_spec body i1 (Slice.len body) false as ⟨ b2, hb2 ⟩
-      simp only [WP.spec_ok]
       cases b1 with
       | false => trivial
       | true =>
