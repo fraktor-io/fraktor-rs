@@ -14,5 +14,5 @@
   "job": "check",
   "step": "cargo test",
   "fixture": "crates/fraktor-persistence-domain/tests/persistence_effector_traces.json",
-  "generator": "scripts/quint_run_fixtures.py"
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

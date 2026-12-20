@@ -267,6 +267,15 @@ fn persistence_effector_rejects_each_broken_effector() {
       view("Recovering", false, 0, "None", true, false, true),
       view("Recovering", false, 0, "None", true, false, false),
     ),
+    // The broken mode writes the journal for `Ephemeral`.
+    (
+      include_str!("persistence_effector_BugEphemeralWritesJournal_traces.json"),
+      "fullStashOverflowsTest",
+      0,
+      "initEphemeral",
+      view("Recovering", false, 0, "None", true, true, true),
+      view("Recovering", false, 0, "None", true, false, true),
+    ),
   ];
   for (json, run, step, action, wanted, shown) in expected {
     assert_eq!(departure(json), (String::from(run), step, String::from(action), wanted, shown), "{run}");

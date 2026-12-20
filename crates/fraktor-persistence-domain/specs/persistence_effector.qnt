@@ -53,9 +53,9 @@ module persistence_effector {
   pure val STASH_CAPACITY: int = 2
 
   // "Fixed", or the name of a broken effector: "BugCompletionDropsStop",
-  // "BugStashWhileStopping", "BugStoppedTakesEvents", "BugOverflowStashes" or
-  // "BugDeferredRetains". A misspelt name breaks nothing, so its negative
-  // control fails.
+  // "BugStashWhileStopping", "BugStoppedTakesEvents", "BugOverflowStashes",
+  // "BugDeferredRetains" or "BugEphemeralWritesJournal". A misspelt name
+  // breaks nothing, so its negative control fails.
   pure val BUG: str = "Fixed"
 
   var phase: str
@@ -74,6 +74,8 @@ module persistence_effector {
   var stopAsked: bool
   var everStopped: bool
 
+  pure def writes(bug: str, m: str): bool = m == Persisted or (bug == "BugEphemeralWritesJournal" and m == Ephemeral)
+
   pure def retains(bug: str, m: str): bool = m == Persisted or m == Ephemeral or (bug == "BugDeferredRetains" and m == Deferred)
 
   action initIn(bug: str, m: str): bool = all {
@@ -83,7 +85,7 @@ module persistence_effector {
     decision' = "None",
     accepted' = true,
     mode' = m,
-    writesJournal' = m == Persisted,
+    writesJournal' = writes(bug, m),
     retainsWrites' = retains(bug, m),
     stopAsked' = false,
     everStopped' = false,
@@ -287,5 +289,9 @@ module persistence_effector {
 
   run bugDeferredRetainsViolatesInvariantTest =
     initIn("BugDeferredRetains", Deferred)
+      .expect(not(modeDecidesWhatIsKept))
+
+  run bugEphemeralWritesJournalViolatesInvariantTest =
+    initIn("BugEphemeralWritesJournal", Ephemeral)
       .expect(not(modeDecidesWhatIsKept))
 }
