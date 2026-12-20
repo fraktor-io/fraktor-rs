@@ -42,7 +42,7 @@ private theorem byteArray_toList_loop (bs : ByteArray) :
     have hdrop : bs.data.toList.drop bs.size = [] :=
       List.drop_eq_nil_of_le (by rw [Array.length_toList]; exact Nat.le_refl _)
     unfold ByteArray.toList.loop
-    rw [if_neg hnot, heq, hdrop, List.append_nil]
+    rw [ite_eq_right hnot, heq, hdrop, List.append_nil]
   | k + 1, i, r, hk, hle => by
     have hlt : i < bs.size := by scalar_tac
     have hltData : i < bs.data.toList.length := by rw [Array.length_toList]; exact hlt
@@ -219,8 +219,7 @@ private theorem compare_nat_eq_iff (a b : Nat) : compare a b = .eq ↔ a = b := 
     exact ⟨fun h => (by cases h), fun h => absurd (h ▸ hlt) (Nat.lt_irrefl a)⟩
   · by_cases heq : a = b
     · simp [heq]
-    · simp only [hlt, heq, ↓reduceIte]
-      exact ⟨fun h => (by cases h), fun h => absurd h heq⟩
+    · simp [hlt, heq]
 
 private theorem compare_nat_lt_trans {a b c : Nat}
     (hab : compare a b = .lt) (hbc : compare b c = .lt) : compare a c = .lt := by
@@ -251,9 +250,9 @@ private theorem orderUnits_swap : ∀ xs ys : List U16,
   | x :: xs, y :: ys => by
     unfold Spec.orderUnits
     by_cases h : x.val = y.val
-    · rw [if_pos h.symm, if_pos h]
+    · rw [ite_eq_left h.symm, ite_eq_left h]
       exact orderUnits_swap xs ys
-    · rw [if_neg (Ne.symm h), if_neg h]
+    · rw [ite_eq_right (Ne.symm h), ite_eq_right h]
       exact compare_nat_swap x.val y.val
 
 private theorem orderUnits_eq_iff : ∀ xs ys : List U16, Spec.orderUnits xs ys = .eq ↔ xs = ys
