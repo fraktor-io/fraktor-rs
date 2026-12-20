@@ -35,7 +35,7 @@ enum Json {
 
 struct Reader<'a> {
   text: &'a [u8],
-  at:   usize,
+  at: usize,
 }
 
 impl Reader<'_> {
@@ -147,28 +147,28 @@ impl Json {
 
 #[derive(Debug, PartialEq, Eq)]
 struct ReachesDivergence {
-  from:     i64,
-  to:       i64,
+  from: i64,
+  to: i64,
   expected: bool,
-  actual:   bool,
+  actual: bool,
 }
 
 struct ReachesObservation {
-  reachable:  Vec<(i64, i64)>,
+  reachable: Vec<(i64, i64)>,
   divergence: Option<ReachesDivergence>,
 }
 
 #[derive(Debug)]
 struct Mismatch {
-  run:                String,
-  step:               usize,
-  action:             String,
-  model_routes:       Vec<(i64, i64)>,
-  routes:             Vec<(i64, i64)>,
-  model_added:        Vec<(i64, i64, bool, bool)>,
-  added:              Vec<(i64, i64, bool, bool)>,
-  model_reachable:    Vec<(i64, i64)>,
-  reachable:          Vec<(i64, i64)>,
+  run: String,
+  step: usize,
+  action: String,
+  model_routes: Vec<(i64, i64)>,
+  routes: Vec<(i64, i64)>,
+  model_added: Vec<(i64, i64, bool, bool)>,
+  added: Vec<(i64, i64, bool, bool)>,
+  model_reachable: Vec<(i64, i64)>,
+  reachable: Vec<(i64, i64)>,
   reaches_divergence: Option<ReachesDivergence>,
 }
 
