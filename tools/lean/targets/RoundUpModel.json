@@ -2,9 +2,10 @@
   "rust_paths": [],
   "lean_paths": [
     "tools/lean/RoundUpModel.lean",
-    "tools/lean/correspondence/*"
+    "tools/lean/correspondence/*",
+    "tools/lean/RoundUpModel/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "RoundUpModel/Axioms.lean",
   "extract": null,
   "default_target": false
 }

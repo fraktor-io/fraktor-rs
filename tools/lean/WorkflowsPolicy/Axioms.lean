@@ -62,3 +62,6 @@ import WorkflowsPolicy
 #print axioms workflows_domain.cargo_mutants_mutant_timeout_spec
 #print axioms workflows_domain.cargo_mutants_minimum_timeout_spec
 #print axioms workflows_domain.cargo_mutants_empty_shard
+#print axioms workflows_domain.fixed_syn_scan
+#print axioms workflows_domain.swallowed_syn_scan
+#print axioms workflows_domain.unreviewed_syn_scan

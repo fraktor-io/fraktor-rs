@@ -32,3 +32,7 @@ import ReceiveTimeout
 #print axioms ReceiveTimeout.Proofs.reachable_set_timeout_matches_task
 #print axioms ReceiveTimeout.Proofs.reachable_stopped_has_no_deadline
 #print axioms ReceiveTimeout.Proofs.reachable_child_terminated_keeps_task
+#print axioms ReceiveTimeout.Proofs.task_eq_empty
+#print axioms ReceiveTimeout.Proofs.task_ne_empty
+#print axioms ReceiveTimeout.Proofs.reachable_unarmed_has_no_state
+#print axioms ReceiveTimeout.Proofs.gated_check_of_unarmed

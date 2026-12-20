@@ -6,7 +6,7 @@
     "tools/lean/TypedSupervise.lean",
     "tools/lean/TypedSupervise/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "TypedSupervise/Axioms.lean",
   "extract": {
     "crate_dir": "crates/fraktor-actor-typed",
     "start_from": "crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_start,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_failure,crate::internal::supervision::supervisor_decision::SupervisorDecision::decide_restart_on_chained_start,crate::internal::supervision::supervisor_decision::SupervisorDecision::update_restart_count,crate::internal::supervision::supervisor_decision::SupervisorDecision::capped_exponential_backoff_nanos,crate::internal::supervision::supervisor_decision::SupervisorDecision::select_backoff_log_level",

@@ -1,0 +1,18 @@
+-- SPDX-License-Identifier: Apache-2.0
+import TypedInterceptor
+
+#print axioms TypedInterceptor.Proofs.decide_message_routing_accepts_any_intercepts
+#print axioms TypedInterceptor.Proofs.decide_message_routing_matching_type_intercepts
+#print axioms TypedInterceptor.Proofs.decide_message_routing_mismatch_bypasses
+#print axioms TypedInterceptor.Proofs.decide_message_routing_complete
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_unhandled_unwrapped
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_same_unwrapped
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_dead_unwrapped
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_duplicate_unwrapped
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_alive_fresh_wraps
+#print axioms TypedInterceptor.Proofs.decide_deduplicate_complete
+#print axioms TypedInterceptor.Proofs.decide_transform_is_same_non_transform
+#print axioms TypedInterceptor.Proofs.decide_transform_is_same_equal_ids
+#print axioms TypedInterceptor.Proofs.decide_transform_is_same_distinct_ids
+#print axioms TypedInterceptor.Proofs.decide_transform_match_true
+#print axioms TypedInterceptor.Proofs.decide_transform_match_false

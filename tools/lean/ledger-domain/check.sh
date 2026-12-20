@@ -12,7 +12,15 @@ lake build LedgerDomain 2>&1 | tee "$log" | tail -1
 if grep -n "declaration uses .sorry." "$log"; then exit 1; fi
 axioms="$(lake env lean ledger-domain/LedgerDomain/Axioms.lean)"
 echo "$axioms"
-if echo "$axioms" | grep -v "depends on axioms: \[propext, Classical.choice, Quot.sound\]$" | grep -q .; then
-  echo "a theorem depends on another axiom" >&2
-  exit 1
-fi
+python3 - "$axioms" <<'PY'
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path("..").resolve() / "scripts"))
+import lean_verify_ci
+
+errors = lean_verify_ci.check_axioms_output(sys.argv[1])
+if errors:
+    sys.stderr.write("axiom check failed: " + "; ".join(errors) + "\n")
+    sys.exit(1)
+PY

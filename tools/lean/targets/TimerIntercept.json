@@ -4,6 +4,6 @@
     "tools/lean/TimerIntercept.lean",
     "tools/lean/TimerIntercept/*"
   ],
-  "axioms_file": null,
+  "axioms_file": "TimerIntercept/Axioms.lean",
   "extract": null
 }
