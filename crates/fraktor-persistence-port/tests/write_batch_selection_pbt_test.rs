@@ -67,6 +67,7 @@ fn write_batch_accepts_only_records_of_its_own_persistence_id() {
           assert_eq!(batch.records(), records.as_slice(), "records keep their order");
           assert_eq!(batch.len(), cells.len());
           assert_eq!(batch.is_empty(), cells.is_empty());
+          assert_eq!(batch.into_records(), records, "consumed records keep their order and content");
         },
         | Err(error) => {
           assert!(!expected_ok, "rejected an own batch for {owner}: {cells:?}");
