@@ -338,9 +338,14 @@
     ],
     "scope": "ActorSelection::from_path, tell, and path walk the selection from its anchor and deliver to the actors it names. The selection-anchor MBT replay runs selection_anchor.qnt against a real actor system."
   },
-  "classic-actor-selection-pending": {
-    "exclude": "pending-issue:#1303",
-    "reason": "No Quint, MBT, PBT, or Lean evidence calls ActorSelection::forward, from_elements, or to_serialization_format; only example tests do. #1303 adds the replaying evidence."
+  "classic-actor-selection-forward-and-elements": {
+    "mbt": [
+      "selection-forward-and-elements"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/selection_forward_and_elements.qnt#invariant"
+    ],
+    "scope": "ActorSelection::forward delivers to every matching actor while preserving the original sender, from_elements builds the same selection and delivers identically to from_path across empty, parent, child-name, wildcard, root, and missing paths, and to_serialization_format renders the anchor address plus path elements as Pekko does. The selection-forward-and-elements MBT replay runs selection_forward_and_elements.qnt against a real actor system with negative controls for sender replacement, from_elements divergence, and dropped serialization elements."
   },
   "classic-actor-timers": {
     "mbt": [
