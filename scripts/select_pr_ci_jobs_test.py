@@ -685,7 +685,16 @@ def _load(name: str) -> dict:
     return yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
 
 
-DOCS_SKIPPED_JOBS = ("check", "check-tests", "check-lints", "fast-gates", "quint-parts", "windows", "id-allocator")
+DOCS_SKIPPED_JOBS = (
+    "check",
+    "check-tests",
+    "check-lints",
+    "check-tools",
+    "fast-gates",
+    "quint-parts",
+    "windows",
+    "id-allocator",
+)
 NEEDS_SELECTOR = mod.ALL_JOBS | {*DOCS_SKIPPED_JOBS, "docs-check"}
 
 
@@ -738,7 +747,10 @@ class CiWorkflowWiringTests(unittest.TestCase):
         self.assertEqual(on["schedule"], [{"cron": "17 0-2,4-23 * * *"}, {"cron": "17 3 * * *"}])
         self.assertEqual(
             selector["outputs"],
-            {job: f"${{{{ steps.select.outputs.{job} }}}}" for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY)},
+            {
+                job: f"${{{{ steps.select.outputs.{job} }}}}"
+                for job in (*mod.HEAVY_JOBS, mod.DOCS_ONLY, mod.RUN_CHECK_TOOLS)
+            },
         )
         step = next(step for step in selector["steps"] if step.get("id") == "select")
         self.assertIs(step["continue-on-error"], True)
