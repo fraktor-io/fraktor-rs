@@ -563,6 +563,43 @@ module stream_timers_timeout {
       .then(bugEmitAfterTakeWithin)
       .expect(not(takeWithinStopsAfterDeadline) and not(invariant))
 
+  pure val ONE_SECOND_NS = 1000000000
+  pure val MIN_CHECK_INTERVAL_NS = 100000000
+
+  // Pekko v2.0.0 Timers.timeoutCheckInterval:
+  //   if (timeout > 1.second) 1.second else (timeout / 8).max(100.millis).min(timeout / 2)
+  pure def timeoutCheckInterval(timeoutNs: int): int =
+    if (timeoutNs > ONE_SECOND_NS) ONE_SECOND_NS
+    else {
+      val eighth = timeoutNs / 8
+      val lower = if (eighth > MIN_CHECK_INTERVAL_NS) eighth else MIN_CHECK_INTERVAL_NS
+      val half = timeoutNs / 2
+      if (lower < half) lower else half
+    }
+
+  // Promised boundary regimes across Pekko Timers.timeoutCheckInterval:
+  //   - < 200ms: timeout / 2
+  //   - [200ms, 800ms]: 100ms floor
+  //   - (800ms, 1s]: timeout / 8
+  //   - > 1s: 1s cap
+  pure val timeoutCheckIntervalInvariant: bool = and {
+    timeoutCheckInterval(1) == 0,
+    timeoutCheckInterval(2) == 1,
+    timeoutCheckInterval(199999999) == 99999999,
+    timeoutCheckInterval(200000000) == 100000000,
+    timeoutCheckInterval(200000001) == 100000000,
+    timeoutCheckInterval(799999999) == 100000000,
+    timeoutCheckInterval(800000000) == 100000000,
+    timeoutCheckInterval(800000008) == 100000001,
+    timeoutCheckInterval(999999999) == 124999999,
+    timeoutCheckInterval(1000000000) == 125000000,
+    timeoutCheckInterval(1000000001) == 1000000000,
+    timeoutCheckInterval(60000000000) == 1000000000,
+  }
+
+  run timeoutCheckIntervalBoundariesTest =
+    init.expect(timeoutCheckIntervalInvariant)
+
   run bugDelayExceedsCapWithoutFailTest =
     init
       .then(delayPushFailStrategy)

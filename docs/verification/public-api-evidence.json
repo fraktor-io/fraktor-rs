@@ -3653,7 +3653,10 @@
     "pbt": [
       "crates/fraktor-stream-kernel/tests/idle_timeout_check_interval_property_test.rs#check_interval_matches_pekko_across_random_positive_timeouts"
     ],
-    "scope": "IdleTimeoutStage::check_interval agrees with Pekko v2.0.0 Timers.timeoutCheckInterval across boundary values and random positive timeouts from nanoseconds to multi-day and saturating durations, with mutant negative controls rejecting boundary, floor, and half-timeout defects."
+    "quint": [
+      "crates/fraktor-stream-kernel/specs/stream_timers_timeout.qnt#timeoutCheckIntervalInvariant"
+    ],
+    "scope": "IdleTimeoutStage::check_interval agrees with Pekko v2.0.0 Timers.timeoutCheckInterval across boundary values and random positive timeouts from nanoseconds to multi-day and saturating durations, modeled in Quint and verified with mutant negative controls rejecting boundary, floor, and half-timeout defects."
   },
   "stream-timeout-error": {
     "mbt": [
@@ -3684,10 +3687,6 @@
       "crates/fraktor-stream-kernel/specs/stream_timers_timeout.qnt#invariant"
     ],
     "scope": "The keep-alive operator driven on the real GraphInterpreter and StageTimerRegistry: it injects an element only after its idle timeout with demand pending, and stale or cancelled timer generations never fire."
-  },
-  "stream-timers-timeout-pending": {
-    "exclude": "pending-issue:#1272",
-    "reason": "No replay, PBT or proof checks IdleTimeoutStage::check_interval against Pekko's Timers.timeoutCheckInterval. #1272 tracks the missing interval evidence."
   },
   "stream-tls-port": {
     "exclude": "pending-issue:#79",
