@@ -27,12 +27,13 @@ theorem verdict_literal_value (label : runner_allowlist.HostedRunnerLabel) :
       ok (match label with
           | .Other => .Rejected
           | _ => .Allowed) := by
-  cases label <;> rfl
+  cases label <;>
+    simp [runner_allowlist.runner_allowlist_verdict, runner_allowlist.is_hosted_runner_label, bind_ok]
 
 /-- Any non-hosted literal label (such as `fraktor-pr` or `fraktor-mq`) is rejected (#1814). -/
 theorem verdict_literal_other_rejected :
-    runner_allowlist.runner_allowlist_verdict (.Literal .Other) = ok .Rejected := by
-  rfl
+    runner_allowlist.runner_allowlist_verdict (.Literal .Other) = ok .Rejected :=
+  verdict_literal_value .Other
 
 /-- Any unresolved runner shape (label arrays, dynamic matrices, unknown expressions, missing `runs-on`) is rejected (#1814). -/
 theorem verdict_unresolved_rejected :
