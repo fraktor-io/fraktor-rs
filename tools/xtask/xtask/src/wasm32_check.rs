@@ -79,7 +79,8 @@ fn members() -> Result<Vec<String>, String> {
 /// Reads the dependency graph of one package and mode on wasm32 from `cargo tree`.
 fn graph(name: &str, mode: Mode) -> Result<Graph, String> {
   let mut tree = cargo();
-  tree.args(["tree", "--locked", "-p", name, "--target", TARGET, "-e", "normal", "--prefix", "none", "-f", "{p}"]);
+  tree.args(["tree", "--color", "never"]);
+  tree.args(["--locked", "-p", name, "--target", TARGET, "-e", "normal", "--prefix", "none", "-f", "{p}"]);
   let raw = output(tree.args(mode_args(mode)), &format!("cargo tree -p {name}"))?;
   let mut graph = Graph { hosts: vec![], getrandom: false, mio: false };
   for package in raw.lines().filter_map(|line| line.split_whitespace().next()) {

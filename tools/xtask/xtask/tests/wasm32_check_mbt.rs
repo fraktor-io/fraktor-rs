@@ -254,7 +254,18 @@ fn bundles_and_testkits_follow_their_dependencies() {
     (HOST, "", "\n"),
     (PORT, "", "#![no_std]\n"),
   ]);
-  let output = run_cli(root.path(), &["--plan"]);
+  let plan = |color| {
+    Command::new(cli())
+      .args(["wasm32-check", "--plan"])
+      .env("CARGO_TERM_COLOR", color)
+      .current_dir(root.path())
+      .output()
+      .unwrap()
+  };
+  let output = plan("never");
+  let colored = plan("always");
+  assert_eq!(colored.status.code(), Some(0), "{}", String::from_utf8_lossy(&colored.stderr));
+  assert_eq!(colored.stdout, output.stdout);
   let stdout = String::from_utf8_lossy(&output.stdout);
   assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
   let shaped = ["fraktor-examples ", "fraktor-stream ", "fraktor-remote-testkit ", "fraktor-testkit "];
