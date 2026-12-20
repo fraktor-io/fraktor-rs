@@ -46,6 +46,7 @@ use super::{
   },
 };
 use crate::kernel::dispatch::calling_thread::ManualExecutor;
+use crate::kernel::message::Message;
 use crate::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -161,11 +162,8 @@ impl SharedTables {
     if let Some(context) = context {
       let executor = Arc::new(ExecutionContextExecutor::new(Arc::clone(context)));
       bootstrap_executor = Some(Arc::clone(&executor));
-      dispatchers = dispatchers.with_executor(
-        &default,
-        Arc::from(Box::new((*executor).clone()) as Box<dyn DispatcherExecutorFactory>),
-        Throughput::new(DEFAULT_THROUGHPUT),
-      );
+      let factory: Box<dyn DispatcherExecutorFactory> = Box::new((*executor).clone());
+      dispatchers = dispatchers.with_executor(&default, Arc::from(factory), Throughput::new(DEFAULT_THROUGHPUT));
       if let Some(interceptor) = prior_default_interceptor {
         dispatchers = dispatchers.with_interceptor(&default, interceptor);
       }
@@ -341,12 +339,12 @@ impl SharedTables {
     );
     match target {
       | ExecutionContextTarget::CallingThread => {
-        Ok(Arc::from(Box::new(self.dispatcher_execution_context.on_calling_thread()) as Box<dyn TaskExecutor>))
+        Ok(boxed_executor(self.dispatcher_execution_context.on_calling_thread()))
       },
       | ExecutionContextTarget::DefaultContext => Ok(self.execution_context()),
-      | ExecutionContextTarget::ExistingSlot => Ok(Arc::from(Box::new(
+      | ExecutionContextTarget::ExistingSlot => Ok(boxed_executor(
         self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot")),
-      ) as Box<dyn TaskExecutor>)),
+      )),
       | ExecutionContextTarget::BuiltinFallbackSlot | ExecutionContextTarget::DefaultFallbackSlot => {
         let (factory, throughput) = if target == ExecutionContextTarget::BuiltinFallbackSlot {
           (builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory"), fallback_throughput)
@@ -355,7 +353,7 @@ impl SharedTables {
         };
         let slot =
           self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput, settings).0;
-        Ok(Arc::from(Box::new(self.dispatcher_execution_context.on_slot(slot)) as Box<dyn TaskExecutor>))
+        Ok(boxed_executor(self.dispatcher_execution_context.on_slot(slot)))
       },
       | ExecutionContextTarget::PinnedDedicated => {
         let Some(factory) = pinned_factory else {
@@ -363,7 +361,7 @@ impl SharedTables {
         };
         let name = format!("{}-{terminal}", self.root.root().address().system());
         let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.active_scheduler_weak());
-        Ok(Arc::from(Box::new(self.dispatcher_execution_context.on_pinned(dispatcher)) as Box<dyn TaskExecutor>))
+        Ok(boxed_executor(self.dispatcher_execution_context.on_pinned(dispatcher)))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
     }
@@ -947,43 +945,29 @@ impl SharedTables {
     control: &Arc<LockCell<BTreeSet<TypeId>>>,
     locks: &dyn LockFactory,
   ) -> Arc<dyn MessageQueue> {
+    let control_pred = || {
+      let table = Arc::clone(control);
+      move |m: &Message| table.with(|t| t.contains(&m.payload_type_id()))
+    };
     match kind {
       | MailboxKind::SingleConsumerOnlyUnboundedMailbox => {
-        Arc::from(Box::new(SingleConsumerQueue::new(CapacityLimit::Unlimited, locks)) as Box<dyn MessageQueue>)
+        boxed_queue(SingleConsumerQueue::new(CapacityLimit::Unlimited, locks))
       },
       | MailboxKind::NonBlockingBoundedMailbox => {
-        Arc::from(Box::new(SingleConsumerQueue::new(CapacityLimit::from_count(bounded_capacity), locks))
-          as Box<dyn MessageQueue>)
+        boxed_queue(SingleConsumerQueue::new(CapacityLimit::from_count(bounded_capacity), locks))
       },
-      | MailboxKind::Unbounded | MailboxKind::UnboundedDeque => {
-        Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>)
-      },
+      | MailboxKind::Unbounded | MailboxKind::UnboundedDeque => boxed_queue(UnboundedQueue::new(locks)),
       | MailboxKind::Bounded | MailboxKind::BoundedDeque => match push_timeout {
-        | PushTimeout::Immediate => {
-          Arc::from(Box::new(BoundedQueue::new(bounded_capacity, locks)) as Box<dyn MessageQueue>)
-        },
+        | PushTimeout::Immediate => boxed_queue(BoundedQueue::new(bounded_capacity, locks)),
         | PushTimeout::Finite(_) | PushTimeout::Infinite => {
-          Arc::from(Box::new(BlockingBoundedQueue::with_push_timeout(bounded_capacity, push_timeout, locks))
-            as Box<dyn MessageQueue>)
+          boxed_queue(BlockingBoundedQueue::with_push_timeout(bounded_capacity, push_timeout, locks))
         },
       },
-      | MailboxKind::UnboundedControlAware => {
-        let table = Arc::clone(control);
-        Arc::from(Box::new(ControlAwareQueue::new(
-          move |message| table.with(|table| table.contains(&message.payload_type_id())),
-          locks,
-        )) as Box<dyn MessageQueue>)
-      },
+      | MailboxKind::UnboundedControlAware => boxed_queue(ControlAwareQueue::new(control_pred(), locks)),
       | MailboxKind::BoundedControlAware => {
-        let table = Arc::clone(control);
-        Arc::from(Box::new(BoundedControlAwareQueue::with_push_timeout(
-          bounded_capacity,
-          push_timeout,
-          move |message| table.with(|table| table.contains(&message.payload_type_id())),
-          locks,
-        )) as Box<dyn MessageQueue>)
+        boxed_queue(BoundedControlAwareQueue::with_push_timeout(bounded_capacity, push_timeout, control_pred(), locks))
       },
-      | MailboxKind::Logger => Arc::from(Box::new(LoggerQueue::new(locks)) as Box<dyn MessageQueue>),
+      | MailboxKind::Logger => boxed_queue(LoggerQueue::new(locks)),
       | MailboxKind::Custom(factory, _) => factory.create_queue(locks),
     }
   }
@@ -1098,4 +1082,12 @@ fn fallback_settings(
         .reduce(ExecutorSettings::with_fallback)
     },
   )
+}
+
+fn boxed_queue<Q: MessageQueue + 'static>(queue: Q) -> Arc<dyn MessageQueue> {
+  Arc::from(Box::new(queue) as Box<dyn MessageQueue>)
+}
+
+fn boxed_executor<E: TaskExecutor + 'static>(executor: E) -> Arc<dyn TaskExecutor> {
+  Arc::from(Box::new(executor) as Box<dyn TaskExecutor>)
 }

@@ -51,7 +51,8 @@ impl SystemScheduler {
       }
       #[cfg(not(target_has_atomic = "ptr"))]
       if let Some(wheel) = (scheduler.as_ref() as &dyn Any).downcast_ref::<LightArrayRevolverScheduler>() {
-        wheel.set_failure_catcher(catcher.clone());
+        wheel.set_failure_catcher(catcher);
+        return Self { wheel: Arc::new(wheel.clone_handle()), custom: None, tick_duration_warning: None };
       }
     }
     let settings = setup.get::<SchedulerSettings>().copied().unwrap_or_else(SchedulerSettings::defaults);

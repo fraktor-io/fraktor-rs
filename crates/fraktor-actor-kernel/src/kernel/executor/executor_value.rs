@@ -2983,10 +2983,7 @@ impl SharedTables {
 
   /// Returns the system's scheduler trait object.
   pub(crate) fn scheduler(&self) -> Arc<dyn Scheduler> {
-    self
-      .custom_scheduler
-      .clone()
-      .unwrap_or_else(|| Arc::from(Box::new(Arc::clone(&self.scheduler)) as Box<dyn Scheduler>))
+    self.custom_scheduler.clone().unwrap_or_else(|| LightArrayRevolverScheduler::as_scheduler_arc(&self.scheduler))
   }
 
   /// Returns the custom scheduler when it differs from the driven wheel.

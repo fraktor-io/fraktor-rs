@@ -22,7 +22,6 @@
 
 //! An actor system and its lifecycle.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 use core::{
   any::{self, Any},
@@ -375,10 +374,7 @@ impl ActorSystem {
   ///
   /// Mirrors `ActorSystem.scheduler`.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
-    self
-      .custom_scheduler
-      .clone()
-      .unwrap_or_else(|| Arc::from(Box::new(Arc::clone(&self.scheduler)) as Box<dyn Scheduler>))
+    self.custom_scheduler.clone().unwrap_or_else(|| LightArrayRevolverScheduler::as_scheduler_arc(&self.scheduler))
   }
 
   pub(crate) fn scheduler_clock(&self) -> Option<Arc<dyn Clock>> {

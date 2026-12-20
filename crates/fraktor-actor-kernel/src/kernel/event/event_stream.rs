@@ -495,18 +495,15 @@ impl EventStream {
           let message = format!("Could not start logger due to [{detail}]");
           let wrapped = match error {
             | ActorCreationError::Configuration(inner) => ConfigurationException::with_source(message, inner),
-            | ActorCreationError::InvalidName(inner) => ConfigurationException::with_thrown(
-              message,
-              ErrorCause::Shared(Arc::from(Box::new(inner) as Box<dyn Any + Send + Sync>)),
-            ),
-            | ActorCreationError::IllegalState(inner) => ConfigurationException::with_thrown(
-              message,
-              ErrorCause::Shared(Arc::from(Box::new(inner) as Box<dyn Any + Send + Sync>)),
-            ),
-            | ActorCreationError::UnsupportedOperation(inner) => ConfigurationException::with_thrown(
-              message,
-              ErrorCause::Shared(Arc::from(Box::new(inner) as Box<dyn Any + Send + Sync>)),
-            ),
+            | ActorCreationError::InvalidName(inner) => {
+              ConfigurationException::with_thrown(message, shared_cause(inner))
+            },
+            | ActorCreationError::IllegalState(inner) => {
+              ConfigurationException::with_thrown(message, shared_cause(inner))
+            },
+            | ActorCreationError::UnsupportedOperation(inner) => {
+              ConfigurationException::with_thrown(message, shared_cause(inner))
+            },
           };
           return Err(wrapped);
         },
@@ -1090,11 +1087,9 @@ fn logger_init_failure(name: &str, sent: &str) -> (String, ConfigurationExceptio
   ));
   let detail = format!("{}: {failure}", LoggerInitializationException::PEKKO_CLASS_NAME);
   let message = format!("Could not start logger due to [{detail}]");
-  (
-    detail,
-    ConfigurationException::with_thrown(
-      message,
-      ErrorCause::Shared(Arc::from(Box::new(failure) as Box<dyn Any + Send + Sync>)),
-    ),
-  )
+  (detail, ConfigurationException::with_thrown(message, shared_cause(failure)))
+}
+
+fn shared_cause<T: Any + Send + Sync>(value: T) -> ErrorCause {
+  ErrorCause::Shared(Arc::from(Box::new(value) as Box<dyn Any + Send + Sync>))
 }

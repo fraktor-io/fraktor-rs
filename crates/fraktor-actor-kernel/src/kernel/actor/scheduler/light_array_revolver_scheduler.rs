@@ -708,6 +708,25 @@ impl LightArrayRevolverScheduler {
     Self { inner: Arc::new(SchedulerInner::new(settings, clock, failure_catcher, true)) }
   }
 
+  /// Returns a handle sharing the same underlying wheel state.
+  #[cfg(not(target_has_atomic = "ptr"))]
+  pub(crate) fn clone_handle(&self) -> Self {
+    Self { inner: Arc::clone(&self.inner) }
+  }
+
+  /// Returns `this` as a [`Scheduler`] trait object whose concrete `Any` type
+  /// remains `LightArrayRevolverScheduler` on all targets.
+  pub(crate) fn as_scheduler_arc(this: &Arc<Self>) -> Arc<dyn Scheduler> {
+    #[cfg(target_has_atomic = "ptr")]
+    {
+      Arc::clone(this) as Arc<dyn Scheduler>
+    }
+    #[cfg(not(target_has_atomic = "ptr"))]
+    {
+      Arc::from(Box::new(this.clone_handle()) as Box<dyn Scheduler>)
+    }
+  }
+
   /// Starts a threaded system's scheduler on its own signal, from the setup
   /// or the execution host. The worker releases the scheduler before sleeping.
   ///
@@ -1012,44 +1031,5 @@ impl Scheduler for LightArrayRevolverScheduler {
 
   fn max_frequency(&self) -> f64 {
     1.0 / self.inner.tick_duration.as_secs_f64()
-  }
-}
-
-impl Scheduler for Arc<LightArrayRevolverScheduler> {
-  fn schedule_once(
-    &self,
-    delay: Duration,
-    task: Arc<dyn SchedulerTask>,
-    executor: Arc<dyn TaskExecutor>,
-  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    (**self).schedule_once(delay, task, executor)
-  }
-
-  fn schedule_with_fixed_delay(
-    &self,
-    initial_delay: Duration,
-    delay: Duration,
-    task: Arc<dyn SchedulerTask>,
-    executor: Arc<dyn TaskExecutor>,
-  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    (**self).schedule_with_fixed_delay(initial_delay, delay, task, executor)
-  }
-
-  fn schedule_at_fixed_rate(
-    &self,
-    initial_delay: Duration,
-    interval: Duration,
-    task: Arc<dyn SchedulerTask>,
-    executor: Arc<dyn TaskExecutor>,
-  ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    (**self).schedule_at_fixed_rate(initial_delay, interval, task, executor)
-  }
-
-  fn close(&self) {
-    (**self).close();
-  }
-
-  fn max_frequency(&self) -> f64 {
-    (**self).max_frequency()
   }
 }

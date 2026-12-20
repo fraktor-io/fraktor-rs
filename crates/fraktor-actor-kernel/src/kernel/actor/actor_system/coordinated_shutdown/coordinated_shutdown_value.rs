@@ -25,7 +25,7 @@ use core::error::Error;
 use core::fmt;
 use core::future::{ready, Future};
 use core::mem;
-use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
+use core::task::{Context, Poll};
 use core::time::Duration;
 use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
@@ -55,7 +55,7 @@ use crate::kernel::execution_host::wait_time;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
-use crate::kernel::sync::{Arc, LockCell, Weak};
+use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, Weak};
 use fraktor_actor_kernel_domain::actor::{ShutdownHookPolicy, SystemTerminateDecision};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
@@ -937,7 +937,7 @@ impl Shared {
     let Some(mut future) = taken else {
       return;
     };
-    let waker = TaskWaker::into_waker(Arc::new(TaskWaker { shared: self.this.clone(), epoch, index }));
+    let waker = into_waker(Arc::new(TaskWaker { shared: self.this.clone(), epoch, index }));
     let polled = match catch_unwind(|| future.as_mut().poll(&mut Context::from_waker(&waker))) {
       | Ok(polled) => polled,
       | Err(payload) => Poll::Ready(Err(TaskPanicked::boxed(payload))),
@@ -1051,42 +1051,7 @@ struct TaskWaker {
   index: usize,
 }
 
-impl TaskWaker {
-  const VTABLE: RawWakerVTable =
-    RawWakerVTable::new(Self::clone_raw, Self::wake_raw, Self::wake_by_ref_raw, Self::drop_raw);
-
-  fn into_waker(waker: Arc<Self>) -> Waker {
-    let raw = RawWaker::new(Arc::into_raw(waker).cast::<()>(), &Self::VTABLE);
-    // SAFETY: `raw` owns one strong count of `Arc<TaskWaker>`, and each
-    // vtable entry preserves its reference count invariants.
-    unsafe { Waker::from_raw(raw) }
-  }
-
-  unsafe fn clone_raw(data: *const ()) -> RawWaker {
-    // SAFETY: `data` was produced by `Arc::into_raw` and remains live for the
-    // duration of this call.
-    let waker = mem::ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<Self>()) });
-    let cloned = Arc::clone(&waker);
-    RawWaker::new(Arc::into_raw(cloned).cast::<()>(), &Self::VTABLE)
-  }
-
-  unsafe fn wake_raw(data: *const ()) {
-    // SAFETY: `data` transfers one owned strong count from `RawWaker`.
-    let waker = unsafe { Arc::from_raw(data.cast::<Self>()) };
-    waker.wake_by_ref();
-  }
-
-  unsafe fn wake_by_ref_raw(data: *const ()) {
-    // SAFETY: `data` was produced by `Arc::into_raw` and remains borrowed here.
-    let waker = mem::ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<Self>()) });
-    waker.wake_by_ref();
-  }
-
-  unsafe fn drop_raw(data: *const ()) {
-    // SAFETY: `data` transfers the last owned strong count for this `RawWaker`.
-    drop(unsafe { Arc::from_raw(data.cast::<Self>()) });
-  }
-
+impl ArcWake for TaskWaker {
   fn wake_by_ref(&self) {
     if let Some(shared) = self.shared.upgrade() {
       shared.submit(Input::Poll { epoch: self.epoch, index: self.index });

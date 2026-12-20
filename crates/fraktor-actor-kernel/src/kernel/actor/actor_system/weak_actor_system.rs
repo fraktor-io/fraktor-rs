@@ -20,7 +20,6 @@
 
 //! A handle to an actor system that does not keep it alive.
 
-use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
@@ -491,7 +490,7 @@ impl WeakActorSystem {
       return custom.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
     }
     let wheel = self.scheduler.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
-    Arc::from(Box::new(wheel) as Box<dyn Scheduler>)
+    LightArrayRevolverScheduler::as_scheduler_arc(&wheel)
   }
 
   /// Returns the default task executor for scheduled tasks on this system.

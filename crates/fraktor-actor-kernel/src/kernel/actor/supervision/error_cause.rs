@@ -43,10 +43,32 @@ type Payload = Box<dyn Any + Send>;
 /// in a single slot that one reader takes it out of and puts it back into.
 /// That keeps the event `Send + Sync` and lets a type query answer even while
 /// the value is lent out.
+#[cfg(not(target_has_atomic = "ptr"))]
+pub(crate) trait SharedCause: Send + Sync {
+  fn as_any(&self) -> &(dyn Any + Send + Sync);
+  fn identity(&self) -> *const ();
+}
+
+#[cfg(not(target_has_atomic = "ptr"))]
+impl<C: Send + Sync + 'static> SharedCause for Arc<C> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self.as_ref()
+  }
+
+  fn identity(&self) -> *const () {
+    Arc::as_ptr(self).cast::<()>()
+  }
+}
+
 #[derive(Clone)]
 pub(crate) enum ErrorCause {
   /// A payload that is `Send + Sync`, shared the way the logger shares a cause.
   Shared(Arc<dyn Any + Send + Sync>),
+  /// A shared `Arc<C>` cause on targets without pointer-width atomics, kept
+  /// behind a thin adapter so `type_id`, downcasts, and identity checks
+  /// observe `C` directly rather than `Arc<C>`.
+  #[cfg(not(target_has_atomic = "ptr"))]
+  SharedRef(Arc<dyn SharedCause>),
   /// A payload that is only known to be `Send`, in a slot a reader lends it out
   /// of.
   Captured {
@@ -71,10 +93,10 @@ impl ErrorCause {
     Self::Shared(cause as Arc<dyn Any + Send + Sync>)
   }
 
-  /// Keeps `cause` in [`Self::Shared`] on targets without pointer-width atomics.
+  /// Keeps `cause` in [`Self::SharedRef`] on targets without pointer-width atomics.
   #[cfg(not(target_has_atomic = "ptr"))]
   pub(crate) fn from_shared_arc<C: Send + Sync + 'static>(cause: Arc<C>) -> Self {
-    Self::Shared(Arc::from(Box::new(cause) as Box<dyn Any + Send + Sync>))
+    Self::SharedRef(Arc::from(Box::new(cause) as Box<dyn SharedCause>))
   }
 
   /// Keeps `payload`, sharing it when its concrete type is one the logger can
@@ -105,6 +127,8 @@ impl ErrorCause {
         let value: &(dyn Any + Send + Sync) = cause.as_ref();
         value.type_id()
       },
+      #[cfg(not(target_has_atomic = "ptr"))]
+      | Self::SharedRef(cause) => cause.as_any().type_id(),
       | Self::Captured { type_id, .. } => *type_id,
     }
   }
@@ -124,6 +148,8 @@ impl ErrorCause {
   pub(crate) fn with_ref<T: 'static, R>(&self, f: impl FnOnce(&T) -> R) -> Result<Option<R>, CauseReadBusy> {
     match self {
       | Self::Shared(cause) => Ok(cause.as_ref().downcast_ref::<T>().map(f)),
+      #[cfg(not(target_has_atomic = "ptr"))]
+      | Self::SharedRef(cause) => Ok(cause.as_any().downcast_ref::<T>().map(f)),
       | Self::Captured { type_id, slot } => {
         if *type_id != TypeId::of::<T>() {
           return Ok(None);
@@ -147,6 +173,8 @@ impl ErrorCause {
   pub(crate) fn with_any<R>(&self, f: impl FnOnce(&(dyn Any + Send)) -> R) -> Result<R, CauseReadBusy> {
     match self {
       | Self::Shared(cause) => Ok(f(cause.as_ref())),
+      #[cfg(not(target_has_atomic = "ptr"))]
+      | Self::SharedRef(cause) => Ok(f(cause.as_any())),
       | Self::Captured { slot, .. } => {
         let Some(payload) = slot.with(Option::take) else {
           return Err(CauseReadBusy);
@@ -163,6 +191,8 @@ impl ErrorCause {
   pub(crate) fn same_value(&self, other: &Self) -> bool {
     match (self, other) {
       | (Self::Shared(left), Self::Shared(right)) => Arc::ptr_eq(left, right),
+      #[cfg(not(target_has_atomic = "ptr"))]
+      | (Self::SharedRef(left), Self::SharedRef(right)) => left.identity() == right.identity(),
       | (Self::Captured { slot: left, .. }, Self::Captured { slot: right, .. }) => Arc::ptr_eq(left, right),
       | _ => false,
     }
@@ -173,6 +203,8 @@ impl ErrorCause {
   pub(crate) fn shared(&self) -> Option<Arc<dyn Any + Send + Sync>> {
     match self {
       | Self::Shared(cause) => Some(Arc::clone(cause)),
+      #[cfg(not(target_has_atomic = "ptr"))]
+      | Self::SharedRef(_) => None,
       | Self::Captured { .. } => None,
     }
   }
@@ -190,6 +222,14 @@ impl ErrorCause {
           Some(Box::new(text.clone()))
         } else {
           Some(Box::new(cause))
+        }
+      },
+      #[cfg(not(target_has_atomic = "ptr"))]
+      | Self::SharedRef(cause) => {
+        if let Some(text) = cause.as_any().downcast_ref::<&'static str>() {
+          Some(Box::new(*text))
+        } else {
+          cause.as_any().downcast_ref::<String>().map(|text| Box::new(text.clone()) as Payload)
         }
       },
       | Self::Captured { slot, .. } => slot.with(Option::take),
