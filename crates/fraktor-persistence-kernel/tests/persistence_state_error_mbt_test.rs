@@ -20,9 +20,9 @@ struct Step {
 #[serde(rename_all = "camelCase")]
 struct Output {
   error_kind: String,
-  expected:   u64,
-  actual:     u64,
-  conflict:   bool,
+  expected: u64,
+  actual: u64,
+  conflict: bool,
 }
 
 fn observe(error: Option<&DurableStateError>) -> Output {
