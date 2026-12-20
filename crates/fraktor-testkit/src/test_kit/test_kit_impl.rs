@@ -17,6 +17,8 @@
 //! The test kit that owns an actor system, its test actor, and the expected
 //! messages.
 
+use super::TestKit;
+
 use core::any::Any;
 use core::fmt::Debug;
 use core::time::Duration;
@@ -37,26 +39,8 @@ use crate::test_kit::ReceivedMessage;
 use crate::test_kit::TestKitBase;
 use crate::test_kit_extension::TestKitSettings;
 
-#[cfg(test)]
-#[path = "test_kit_value_test.rs"]
-mod tests;
-
 use fraktor_actor_kernel::kernel::actor::supervision::SupervisorStrategy;
-/// Owns an actor system and the test actor whose messages a test inspects.
-///
-/// Mirrors `org.apache.pekko.testkit.TestKit`: it owns the system and the test
-/// actor, and offers the `expectMsg...` family, which waits for the next
-/// message of the test actor and compares it with the expected value. Pekko
-/// runs the test actor on a dispatcher and blocks on a concurrent queue; the
-/// port drives the system on the test thread and reads a queue guarded by a
-/// mutex. That difference is invisible to a test: `expect_msg` still waits for
-/// the dilated single-expect-default timeout and still fails on a timeout or on
-/// a mismatch.
 use fraktor_actor_kernel::kernel::actor::Terminated;
-pub struct TestKit {
-  system: ActorSystem,
-  base: TestKitBase,
-}
 
 impl TestKit {
   /// Returns the next unique test actor identifier shared across classic and

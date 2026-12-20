@@ -14,6 +14,8 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use super::MetricsKit;
+
 use core::mem;
 use core::time::Duration;
 use std::collections::BTreeMap;
@@ -27,11 +29,7 @@ use super::{
   KnownOpsInTimespanTimer, Metric, MetricKey, MetricsError, MetricsKitSettings, MetricsReporterKind,
 };
 
-#[cfg(test)]
-#[path = "metrics_kit_value_test.rs"]
-mod tests;
-
-enum ReporterThreadState {
+pub(super) enum ReporterThreadState {
   Running(JoinHandle<()>),
   Joining,
   Finished,
@@ -54,14 +52,14 @@ impl MetricsRegistryState {
   }
 }
 
-struct MetricsKitShared {
+pub(super) struct MetricsKitShared {
   console_enabled: bool,
   verbose: bool,
   registry: Mutex<MetricsRegistryState>,
   output: Mutex<Box<dyn Write + Send>>,
   stop_flag: Mutex<bool>,
   stop_condvar: Condvar,
-  reporter_thread: Mutex<ReporterThreadState>,
+  pub(super) reporter_thread: Mutex<ReporterThreadState>,
   join_condvar: Condvar,
 }
 
@@ -111,11 +109,6 @@ impl Drop for TimerStopGuard {
   fn drop(&mut self) {
     self.timer.stop();
   }
-}
-
-/// Metrics registry and optional scheduled console reporter for testkit benchmarks.
-pub struct MetricsKit {
-  shared: Arc<MetricsKitShared>,
 }
 
 impl MetricsKit {
