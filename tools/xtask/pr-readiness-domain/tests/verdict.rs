@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use pr_readiness_domain::{
-  combine, counts, gate, required, state, Core, Count, Job, Run, Status, Suite, Threads, Workflow,
+  combine, core, counts, gate, required, state, Core, Count, Job, Run, Status, Suite, Threads, Workflow,
 };
 
 #[test]
@@ -30,6 +30,47 @@ fn a_finished_tag_cannot_finish_its_suite() {
       let runs = required(Run::Succeeded, state(&suites, Workflow::Lean), state(&suites, Workflow::Tests));
       let observed = combine(Status("success", String::new()), gate(false, runs, Core::Passed));
       assert_eq!((count, observed.0), (expected, status), "{workflow:?} {tag:?} {run:?}");
+    }
+  }
+}
+
+#[test]
+fn core_classifies_every_job_combination() {
+  let jobs = [Job::Missing, Job::Running, Job::Succeeded, Job::Skipped, Job::Failed];
+  for tests in jobs {
+    for lints in jobs {
+      for fast in jobs {
+        for check in jobs {
+          for docs in jobs {
+            let all = [tests, lints, fast, check, docs];
+            let trio = [tests, lints, check];
+            let expected = if all.contains(&Job::Failed) {
+              Core::Failed
+            } else if all.iter().any(|j| matches!(j, Job::Missing | Job::Running)) {
+              Core::Pending
+            } else if trio.iter().all(|j| *j == Job::Succeeded) {
+              if fast == Job::Succeeded {
+                Core::Passed
+              } else {
+                Core::Skipped
+              }
+            } else if trio.iter().all(|j| *j == Job::Skipped) {
+              match (docs, fast) {
+                | (Job::Succeeded, Job::Skipped) => Core::DocsOnly,
+                | (Job::Skipped, _) => Core::Draft,
+                | _ => Core::Skipped,
+              }
+            } else {
+              Core::Skipped
+            };
+            assert_eq!(
+              core(tests, lints, fast, check, docs),
+              expected,
+              "tests={tests:?} lints={lints:?} fast={fast:?} check={check:?} docs={docs:?}"
+            );
+          }
+        }
+      }
     }
   }
 }
