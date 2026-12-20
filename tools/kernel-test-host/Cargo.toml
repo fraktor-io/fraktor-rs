@@ -4,6 +4,7 @@ version = "0.0.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
+workspace = "../kernel-source-tests"
 description = "The execution host the kernel's unit tests link, outside the product (#1021, #931 S10)."
 # The same `links` value as the bundle `fraktor-actor`: a graph that holds both
 # is refused when Cargo resolves it, so a test host never mixes with the

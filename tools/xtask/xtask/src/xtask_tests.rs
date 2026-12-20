@@ -1,26 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask xtask-tests [--root DIR]`: whether a required step runs every test target of every Cargo
-//! workspace under `tools/xtask` (#1805).
+//! workspace under `tools/` (#1805, #1920).
 //!
-//! The command scans `tools/xtask` for `Cargo.toml` files. A manifest under a directory named
-//! `tests` is an input of a test, such as a fixture, and one under `target` is a build output, so
+//! The command scans `tools/` for `Cargo.toml` files. A manifest under a directory named `tests` is
+//! an input of a test, such as a fixture, and one under `target` is a build output, so
 //! `workflows_domain::counts_manifest` leaves both out; every other manifest is read with `cargo
 //! metadata`, which names its workspace. Every `lib`, `bin` and `test` target of every member of
-//! those workspaces counts, whatever its `test` key says.
+//! those workspaces counts (except `[lib] test = false`, which Cargo cannot run as a unit test
+//! target).
 //!
-//! Only the steps of the `check-tests` job (or `check`) that read as a plain script count. Such a
-//! step has only `name`, `id` and `run`, and the workflow and job set only the environment names in
-//! `ENV`. Every line of its script, after joining `\` continuations, is a comment, `set -e`/`set
-//! -eo pipefail`/`set -euo pipefail`, or one `cargo` command, possibly behind the MBT selection
-//! wrapper of the step and the prefixes in `PREFIXES`, with no shell syntax outside quotes. Any
-//! other line (`set +e`, `exit`, `if`, a heredoc, a pipe, another prefix such as `RUSTFLAGS=...`)
-//! makes the whole step count as running nothing, so the check fails closed.
+//! Only the steps of required jobs (`check-tests`/`check`, `check-lints`, `no-std-reentry`,
+//! `kernel-no-std`) that read as a plain script count. Such a step has only `name`, `id` and `run`,
+//! and the workflow and job set only the environment names in `ENV`. Every line of its script,
+//! after joining `\` continuations, is a comment, `set -e`/`set -eo pipefail`/`set -euo pipefail`,
+//! or one `cargo` command, possibly behind the MBT selection wrapper of the step and the prefixes
+//! in `PREFIXES`, with no shell syntax outside quotes. Any other line (`set +e`, `exit`, `if`, a
+//! heredoc, a pipe, another prefix such as `RUSTFLAGS=--cfg=skip`) makes the whole step count as
+//! running nothing, so the check fails closed.
 //!
 //! Each `cargo test` line of a readable step is resolved to the set of targets it runs. A line
-//! resolves only when it uses `-j`, `--locked`, `--manifest-path` with the root manifest of a found
-//! workspace, `-p`, `--lib`, `--bin` and `--test`, each with a separate value, and nothing else;
-//! without `-p` it runs the workspace's default members as `cargo metadata` lists them. A target
-//! with `required-features` never counts, nor does a `test = false` target unless a line names it.
+//! resolves only when it uses `-j`, `--locked`, `--release`, `--no-default-features`, `--features`,
+//! `--workspace`, `--manifest-path` with the root manifest of a found workspace, `-p`, `--lib`,
+//! `--bin`, `--test`, and optionally trailing `-- --test-threads=1`, each with a separate value, and
+//! nothing else; without `-p` or `--workspace` it runs the workspace's default members as `cargo
+//! metadata` lists them. A target with `required-features` never counts under `cargo test`, nor
+//! does a `test = false` target unless a line names it. Link-check fixture workspaces under
+//! `tools/embedded-link-check` and `tools/execution-host-link-check` have their `lib` and `bin`
+//! targets credited as `elsewhere` only when the required `embedded-link-check` and
+//! `execution-host-link-check` jobs run their reviewed `check.py` scripts; any `test` target added
+//! to them still fails by name.
+//!
 //! For each target the command asks `workflows_domain::xtask_test_run` and prints
 //! `<package>\t<kind>\t<target>\t<code>`; it prints `read\t<step>\t<env>\t<wrapped|direct>\
 //! t<command>` for each command it read and `not-read\t<step>` for each step it does not read, and
@@ -43,7 +52,7 @@ use workflows_domain::{
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const SCAN: &str = "tools/xtask";
+const SCAN: &str = "tools";
 const ROOT_PACKAGE: &str = "workflow-verify";
 const PACKAGE: &str = "xtask";
 const WRAPPER: &str = "scripts/mbt_test_selection.py";
@@ -56,11 +65,52 @@ const ENV: &[&str] = &[
   "CARGO_PROFILE_TEST_DEBUG",
 ];
 /// The environment prefixes a command line may carry, as name, value and the text written before
-/// the command: the tests that run quint need the checkout's.
-const PREFIXES: &[(&str, &str, &str)] =
-  &[("PATH", "$PWD/node_modules/.bin:$PATH", "PATH=\"$PWD/node_modules/.bin:$PATH\" ")];
+/// the command: quint tests need the checkout's `quint`, and loom tests run under `--cfg loom`.
+const PREFIXES: &[(&str, &str, &str)] = &[
+  ("PATH", "$PWD/node_modules/.bin:$PATH", "PATH=\"$PWD/node_modules/.bin:$PATH\" "),
+  ("RUSTFLAGS", "--cfg loom", "RUSTFLAGS=\"--cfg loom\" "),
+];
 const SETS: &[&str] = &["set -e", "set -eo pipefail", "set -euo pipefail"];
-const JOBS: [&str; 2] = ["check-tests", "check"];
+const CHECK_JOBS: [&str; 2] = ["check-tests", "check"];
+const EXTRA_CARGO_JOBS: [&str; 3] = ["check-lints", "no-std-reentry", "kernel-no-std"];
+const EMBEDDED_LINK_TARGETS: &[(&str, &str, &str, &str)] =
+  &[("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "embedded-link-check")];
+const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor-kernel", "lib", "fraktor_actor_kernel"),
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor-adaptor-std", "lib", "fraktor_actor_adaptor_std"),
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor-port", "lib", "fraktor_actor_port"),
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor", "lib", "fraktor_actor"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "example1"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "example2"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "own_host"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "embedded"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "fraktor-actor", "lib", "fraktor_actor"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-middle", "lib", "link_check_middle"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "example1"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "example2"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "own_host"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "embedded"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-indirect-user", "bin", "example1"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-unified-user", "bin", "example1"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-kernel", "lib", "deadline_kernel"),
+  (
+    "tools/execution-host-link-check/deadline/Cargo.toml",
+    "deadline-host-with-deadlines",
+    "lib",
+    "deadline_host_with_deadlines",
+  ),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-host-only", "lib", "deadline_host_only"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-old-host", "lib", "deadline_old_host"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "marker-probe-a", "lib", "marker_probe_a"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "marker-probe-b", "lib", "marker_probe_b"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "ask"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "no_ask"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "marker_probe"),
+  ("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start"),
+];
+const ALSO_LINK_EXPR: &str = "${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}";
+const EXECUTION_HOST_CHECK_CMD: &str =
+  "python3 tools/execution-host-link-check/check.py ${ALSO_LINK:+--also-link-target \"$ALSO_LINK\"}";
 
 /// One `lib`, `bin` or `test` target of a member of a found workspace, as `cargo metadata` lists
 /// it.
@@ -160,6 +210,10 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
       let package_name = package["name"].as_str().ok_or("cargo metadata: package without a name")?;
       for target in package["targets"].as_array().into_iter().flatten() {
         let Some(kind) = kind(target) else { continue };
+        let default_run = target["test"].as_bool().unwrap_or(false);
+        if kind == "lib" && !default_run {
+          continue;
+        }
         targets.push(Target {
           package: package_name.to_owned(),
           kind,
@@ -167,7 +221,7 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
           manifest: workspace_name.clone(),
           default_member,
           file: PathBuf::from(target["src_path"].as_str().ok_or("cargo metadata: target without a file")?),
-          default_run: target["test"].as_bool().unwrap_or(false),
+          default_run,
           gated: target["required-features"].as_array().is_some_and(|features| !features.is_empty()),
         });
       }
@@ -179,16 +233,19 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
 /// The targets one resolved `cargo test` line runs.
 #[derive(Default)]
 struct Run {
-  manifest: String,
-  packages: Vec<String>,
-  lib:      bool,
-  bins:     Vec<String>,
-  tests:    Vec<String>,
+  manifest:  String,
+  workspace: bool,
+  packages:  Vec<String>,
+  lib:       bool,
+  bins:      Vec<String>,
+  tests:     Vec<String>,
 }
 
 impl Run {
   fn runs(&self, target: &Target) -> bool {
-    let package = if self.packages.is_empty() {
+    let package = if self.workspace {
+      true
+    } else if self.packages.is_empty() {
       target.default_member
     } else {
       self.packages.contains(&target.package)
@@ -248,10 +305,18 @@ fn command(line: &str, step: &str) -> Option<ScriptCommand> {
     env.push((name, value));
     line = rest;
   }
+  let (line, single_thread) = match line.strip_suffix(" -- --test-threads=1") {
+    | Some(prefix) => (prefix, true),
+    | None => (line, false),
+  };
   if has_shell_syntax(line) {
     return None;
   }
-  let words = shlex::split(line)?;
+  let mut words = shlex::split(line)?;
+  if single_thread {
+    words.push("--".into());
+    words.push("--test-threads=1".into());
+  }
   let start = match words.as_slice() {
     | [cargo, ..] if cargo == "cargo" => 0,
     | [python, script, job, _, run, flag, name, separator, cargo, ..]
@@ -317,7 +382,11 @@ fn resolve(words: &[String]) -> Option<Run> {
   let value = |next: Option<&String>| next.filter(|value| !value.starts_with('-')).cloned();
   while let Some(arg) = args.next() {
     match arg.as_str() {
-      | "--locked" => (),
+      | "--locked" | "--release" | "--no-default-features" => (),
+      | "--workspace" => run.workspace = true,
+      | "--features" => {
+        value(args.next())?;
+      },
       | "-j" => {
         value(args.next())?.parse::<usize>().ok()?;
       },
@@ -327,6 +396,13 @@ fn resolve(words: &[String]) -> Option<Run> {
       | "--lib" => run.lib = true,
       | "--bin" => run.bins.push(value(args.next())?),
       | "--test" => run.tests.push(value(args.next())?),
+      | "--" => {
+        let rest: Vec<&str> = args.map(String::as_str).collect();
+        if rest != ["--test-threads=1"] {
+          return None;
+        }
+        break;
+      },
       | _ => return None,
     }
   }
@@ -334,43 +410,129 @@ fn resolve(words: &[String]) -> Option<Run> {
   Some(run)
 }
 
-fn job(ci: &Value) -> Result<&Value> {
-  JOBS.iter().map(|name| &ci["jobs"][*name]).find(|job| job["steps"].is_array()).ok_or("ci.yml: no check job".into())
-}
-
-/// The runs of the readable steps of the job that gates the pull request; none unless `plain_job`
-/// holds.
-fn resolved(ci: &Value) -> Result<Vec<Run>> {
-  let job = job(ci)?;
-  if !plain_job(ci, job) {
-    return Ok(vec![]);
+fn cargo_jobs(ci: &Value) -> Result<Vec<(&str, &Value)>> {
+  let primary = CHECK_JOBS
+    .iter()
+    .find_map(|name| ci["jobs"][*name]["steps"].is_array().then_some((*name, &ci["jobs"][*name])))
+    .ok_or("ci.yml: no check job")?;
+  let mut jobs = vec![primary];
+  for name in EXTRA_CARGO_JOBS {
+    let job = &ci["jobs"][name];
+    if job["steps"].is_array() {
+      jobs.push((name, job));
+    }
   }
-  let steps = job["steps"].as_array().into_iter().flatten();
-  Ok(steps.filter_map(read_step).flatten().filter_map(|command| resolve(&command.words)).collect())
+  Ok(jobs)
 }
 
-/// One row per `run` step of the job: `read` with each command `read_step` accepted, as its
+/// The runs of the readable steps of the required jobs that run Cargo workspaces; a job where
+/// `plain_job` does not hold contributes nothing.
+fn resolved(ci: &Value) -> Result<Vec<Run>> {
+  let mut runs = vec![];
+  for (_, job) in cargo_jobs(ci)? {
+    if !plain_job(ci, job) {
+      continue;
+    }
+    let steps = job["steps"].as_array().into_iter().flatten();
+    runs.extend(steps.filter_map(read_step).flatten().filter_map(|command| resolve(&command.words)));
+  }
+  Ok(runs)
+}
+
+/// Whether `embedded-link-check` has a plain step running `python3 tools/embedded-link-check/check.py`.
+fn embedded_link_check_runs(ci: &Value) -> bool {
+  let job = &ci["jobs"]["embedded-link-check"];
+  if !job["steps"].is_array() || !plain_job(ci, job) {
+    return false;
+  }
+  job["steps"].as_array().into_iter().flatten().any(|step| {
+    let Some(obj) = step.as_object() else { return false };
+    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "run")) {
+      return false;
+    }
+    let Some(run) = step["run"].as_str() else { return false };
+    let mut ran_check = false;
+    for line in run.replace("\\\n", " ").lines().map(str::trim) {
+      if line.is_empty() || line.starts_with('#') || SETS.contains(&line) {
+        continue;
+      }
+      match line {
+        | "python3 tools/embedded-link-check/check_test.py" => (),
+        | "python3 tools/embedded-link-check/check.py" => ran_check = true,
+        | _ => return false,
+      }
+    }
+    ran_check
+  })
+}
+
+/// Whether `execution-host-link-check` has a reviewed step running `tools/execution-host-link-check/check.py`.
+fn execution_host_link_check_runs(ci: &Value) -> bool {
+  let job = &ci["jobs"]["execution-host-link-check"];
+  if !job["steps"].is_array() || !plain_job(ci, job) {
+    return false;
+  }
+  job["steps"].as_array().into_iter().flatten().any(|step| {
+    let Some(obj) = step.as_object() else { return false };
+    if obj.keys().any(|key| !matches!(key.as_str(), "name" | "id" | "shell" | "env" | "run")) {
+      return false;
+    }
+    if step.get("shell").is_some_and(|shell| shell.as_str() != Some("bash")) {
+      return false;
+    }
+    if let Some(env_map) = step.get("env") {
+      let Some(env_obj) = env_map.as_object() else { return false };
+      if env_obj.iter().any(|(k, v)| k != "ALSO_LINK" || v.as_str() != Some(ALSO_LINK_EXPR)) {
+        return false;
+      }
+    }
+    let Some(run) = step["run"].as_str() else { return false };
+    let mut ran_check = false;
+    for line in run.replace("\\\n", " ").lines().map(str::trim) {
+      if line.is_empty() || line.starts_with('#') || SETS.contains(&line) {
+        continue;
+      }
+      match line {
+        | "python3 tools/execution-host-link-check/check_test.py" => (),
+        | "python3 tools/execution-host-link-check/check.py" | EXECUTION_HOST_CHECK_CMD => ran_check = true,
+        | _ => return false,
+      }
+    }
+    ran_check
+  })
+}
+
+/// One row per `run` step of each Cargo job: `read` with each command `read_step` accepted, as its
 /// environment prefix, whether it is wrapped and its words, or `not-read` for a step whose script
 /// does not read as a plain sequence.
 fn step_rows(ci: &Value) -> Result<Vec<String>> {
   let mut rows = vec![];
-  for step in job(ci)?["steps"].as_array().into_iter().flatten().filter(|step| step.get("run").is_some()) {
-    let name = step["name"].as_str().unwrap_or("(unnamed)");
-    match read_step(step) {
-      | None => rows.push(format!("not-read\t{name}")),
-      | Some(commands) => {
-        for command in commands {
-          let env: Vec<_> = command.env.iter().map(|(key, value)| format!("{key}={value}")).collect();
-          let wrapped = if command.wrapped { "wrapped" } else { "direct" };
-          rows.push(format!("read\t{name}\t{}\t{wrapped}\t{}", env.join(" "), command.words.join(" ")));
-        }
-      },
+  for (_, job) in cargo_jobs(ci)? {
+    for step in job["steps"].as_array().into_iter().flatten().filter(|step| step.get("run").is_some()) {
+      let name = step["name"].as_str().unwrap_or("(unnamed)");
+      match read_step(step) {
+        | None => rows.push(format!("not-read\t{name}")),
+        | Some(commands) => {
+          for command in commands {
+            let env: Vec<_> = command.env.iter().map(|(key, value)| format!("{key}={value}")).collect();
+            let wrapped = if command.wrapped { "wrapped" } else { "direct" };
+            rows.push(format!("read\t{name}\t{}\t{wrapped}\t{}", env.join(" "), command.words.join(" ")));
+          }
+        },
+      }
     }
   }
   Ok(rows)
 }
 
-fn elsewhere(root: &Path, target: &Target) -> Result<bool> {
+fn elsewhere(root: &Path, target: &Target, embedded_link: bool, host_link: bool) -> Result<bool> {
+  let key = (target.manifest.as_str(), target.package.as_str(), target.kind, target.name.as_str());
+  if embedded_link && EMBEDDED_LINK_TARGETS.contains(&key) {
+    return Ok(true);
+  }
+  if host_link && EXECUTION_HOST_LINK_TARGETS.contains(&key) {
+    return Ok(true);
+  }
   if target.package != PACKAGE || target.kind != "test" {
     return Ok(false);
   }
@@ -390,13 +552,15 @@ fn elsewhere(root: &Path, target: &Target) -> Result<bool> {
 pub(crate) fn runs(root: &Path, ci: &Value) -> Result<Vec<(Target, XtaskTestRun)>> {
   let targets = targets(root)?;
   let runs = resolved(ci)?;
+  let embedded_link = embedded_link_check_runs(ci);
+  let host_link = execution_host_link_check_runs(ci);
   let ran = |target: &Target| runs.iter().any(|run| run.runs(target));
   let mut rows = vec![];
   for target in &targets {
     let named = ran(target);
     let root_run = target.package != ROOT_PACKAGE
       && targets.iter().any(|other| other.package == ROOT_PACKAGE && other.file == target.file && ran(other));
-    let facts = XtaskTestTarget { root: root_run, named, elsewhere: elsewhere(root, target)? };
+    let facts = XtaskTestTarget { root: root_run, named, elsewhere: elsewhere(root, target, embedded_link, host_link)? };
     rows.push(xtask_test_run(&facts));
   }
   Ok(targets.into_iter().zip(rows).collect())

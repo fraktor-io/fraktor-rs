@@ -21,4 +21,6 @@ syn = { version = "2", features = ["full", "visit"] }
 
 # 独立したワークスペースにする。ライブラリのワークスペースができても、そこには入らない。
 [workspace]
+members = [".", "cohesion-domain", "complexity-domain", "judge", "type-file-name-domain"]
+default-members = [".", "cohesion-domain", "complexity-domain", "judge", "type-file-name-domain"]
 
