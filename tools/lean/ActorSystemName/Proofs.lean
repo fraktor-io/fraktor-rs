@@ -214,31 +214,33 @@ theorem is_valid_name_bytes_refines (bytes : Slice U8) :
       have hLen : bytes.length = rest.length + 1 := by simp [Slice.length, hList]
       step as ⟨b0, hB0⟩
       have hB0Eq : b0 = first := by simpa [hList] using hB0
-      subst hB0Eq
-      rw [is_ascii_alnum_byte_refines, bind_ok]
+      rw [hB0Eq, is_ascii_alnum_byte_refines, bind_ok]
       cases hLead : isAsciiAlnumByte first
       · simp only [Bool.false_eq_true, ↓reduceIte, WP.spec_ok]
-        simp [isValidSystemName, classify_byte_leading, hLead]
+        simp [hList, isValidSystemName, classify_byte_leading, hLead]
       · simp only [↓reduceIte]
         have hDrop1 : bytes.val.drop (1#usize : Usize).val = rest := by simp [hList]
         apply WP.spec_mono (is_valid_name_bytes_loop_refines bytes 1#usize (by scalar_tac))
         intro ok_flag hLoop
-        simpa [hDrop1, isValidSystemName, classify_byte_leading, hLead] using hLoop
+        simpa [hList, hDrop1, isValidSystemName, classify_byte_leading, hLead] using hLoop
 
-/-- The Aeneas-extracted `InvalidActorSystemNameException::check` accepts `name` (`Ok ()`)
+/-- The Aeneas-extracted `InvalidActorSystemNameException::check` accepts `text` (`Ok ()`)
 if and only if `ActorSystemName.Spec.isValidSystemName` holds on its classified bytes. -/
-theorem constructor_accepts_iff_predicate (name : Str)
-    (hUtf8 : ∃ s, alloc.string.String.Insts.CoreConvertFromShared0Str.from name = ok s) :
-    kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check name
-      ⦃ res => res = .Ok () ↔ isValidSystemName (name.val.map classifyByte) = true ⦄ := by
+theorem constructor_accepts_iff_predicate (text : Str)
+    (hUtf8 : ∃ s, alloc.string.String.Insts.CoreConvertFromShared0Str.from text = ok s) :
+    kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check text
+      ⦃ res => res = .Ok () ↔ isValidSystemName (text.val.map classifyByte) = true ⦄ := by
   unfold kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check
   simp only [core.str.Str.as_bytes, bind_ok]
-  apply WP.spec_bind (is_valid_name_bytes_refines name)
+  apply WP.spec_bind (is_valid_name_bytes_refines text)
   intro valid hValid
-  subst hValid
-  cases hSpec : isValidSystemName (name.val.map classifyByte)
-  · obtain ⟨s, hs⟩ := hUtf8
-    simp [hs, WP.spec_ok]
-  · simp [WP.spec_ok]
+  cases hSpec : isValidSystemName (text.val.map classifyByte)
+  · rw [hSpec] at hValid
+    subst hValid
+    obtain ⟨s, hs⟩ := hUtf8
+    simp [hs, bind_ok, WP.spec_ok]
+  · rw [hSpec] at hValid
+    subst hValid
+    simp [WP.spec_ok]
 
 end ActorSystemName.Proofs
