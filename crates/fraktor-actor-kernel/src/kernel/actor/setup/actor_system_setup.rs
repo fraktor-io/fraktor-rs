@@ -16,6 +16,7 @@
 
 //! The set of setups an actor system is created with.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use core::any::{Any, TypeId};
 use core::fmt;
@@ -72,7 +73,7 @@ impl ActorSystemSetup {
   ///
   /// Mirrors `withSetup`.
   pub fn with_setup<T: Setup>(mut self, setup: T) -> Self {
-    self.setups.insert(TypeId::of::<T>(), Arc::new(setup));
+    self.setups.insert(TypeId::of::<T>(), Arc::from(Box::new(setup) as Box<dyn Setup>));
     self
   }
 

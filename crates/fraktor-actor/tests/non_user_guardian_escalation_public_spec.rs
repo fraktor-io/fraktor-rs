@@ -63,7 +63,7 @@ impl EventSink for UpperFailureTrace {
     }
   }
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }

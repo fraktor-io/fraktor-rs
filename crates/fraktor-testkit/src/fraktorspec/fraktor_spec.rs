@@ -396,7 +396,7 @@ impl FraktorSpec {
   /// Returns the event sink registry this spec's system publishes to.
   fn event_registry(&self) -> Arc<EventSinkRegistry> {
     let sink = self.system().event_sink().expect("the spec system has an event sink");
-    sink.into_any().downcast::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry")
+    Arc::new(sink.as_any().downcast_ref::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry").clone())
   }
 
   /// Returns the time left in the innermost `within` scope.

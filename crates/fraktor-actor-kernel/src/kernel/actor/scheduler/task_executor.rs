@@ -19,6 +19,8 @@
 use alloc::boxed::Box;
 use core::any::Any;
 
+use crate::kernel::sync::Arc;
+
 /// Executes work submitted by a [`Scheduler`](super::Scheduler).
 ///
 /// Mirrors the `ExecutionContext` argument of Pekko's `Scheduler` methods.
@@ -41,5 +43,24 @@ pub trait TaskExecutor: Send + Sync {
     _cause: Option<Box<dyn Any + Send>>,
   ) {
     self.report_failure(message);
+  }
+}
+
+impl<T: TaskExecutor + ?Sized> TaskExecutor for Arc<T> {
+  fn execute(&self, task: Box<dyn FnOnce() + Send>) {
+    (**self).execute(task);
+  }
+
+  fn report_failure(&self, message: Option<&str>) {
+    (**self).report_failure(message);
+  }
+
+  fn report_failure_with_cause(
+    &self,
+    message: Option<&str>,
+    cause_type: &'static str,
+    cause: Option<Box<dyn Any + Send>>,
+  ) {
+    (**self).report_failure_with_cause(message, cause_type, cause);
   }
 }

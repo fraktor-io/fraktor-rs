@@ -360,7 +360,7 @@ impl ActorSystem {
       boundary: self.boundary.clone(),
       dead_letters: self.dead_letters.clone(),
       scheduler: Arc::clone(&self.scheduler),
-      custom_scheduler: self.custom_scheduler.as_ref().map(Arc::clone),
+      custom_scheduler: self.custom_scheduler.clone(),
       default_task_executor: Arc::clone(&self.default_task_executor),
       execution_context: Arc::clone(&self.execution_context),
       event_stream: self.event_stream.clone(),
@@ -374,7 +374,7 @@ impl ActorSystem {
   ///
   /// Mirrors `ActorSystem.scheduler`.
   pub fn scheduler(&self) -> Arc<dyn Scheduler> {
-    self.custom_scheduler.as_ref().map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.scheduler) as Arc<dyn Scheduler>)
+    self.custom_scheduler.clone().unwrap_or_else(|| LightArrayRevolverScheduler::as_scheduler_arc(&self.scheduler))
   }
 
   pub(crate) fn scheduler_clock(&self) -> Option<Arc<dyn Clock>> {

@@ -376,7 +376,7 @@ impl EventSink for CountingSink {
     self.dead_letters.fetch_add(1, Ordering::SeqCst);
   }
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }
@@ -394,7 +394,7 @@ struct ReenteringSink {
 impl EventSink for ReenteringSink {
   fn publish(&self, _event: &dyn LogEvent) {}
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }

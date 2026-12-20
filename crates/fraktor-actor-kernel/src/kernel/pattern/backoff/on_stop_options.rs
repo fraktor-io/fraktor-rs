@@ -16,6 +16,7 @@
 
 //! Builder options for a backoff supervisor that restarts a child when it stops.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 use core::any::Any;
 use core::time::Duration;
@@ -123,7 +124,8 @@ impl BackoffOnStopOptions {
   where
     F: Fn(&Message) -> bool + Send + Sync + 'static,
   {
-    self.final_stop_message = Some(Arc::new(is_final_stop_message));
+    self.final_stop_message =
+      Some(Arc::from(Box::new(is_final_stop_message) as Box<dyn Fn(&Message) -> bool + Send + Sync>));
     self
   }
 

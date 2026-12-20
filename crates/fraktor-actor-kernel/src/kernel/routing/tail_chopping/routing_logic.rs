@@ -16,11 +16,12 @@
 
 //! Routing logic that sends backup requests at `interval` until a reply or `within`.
 
+use alloc::boxed::Box;
 use core::time::Duration;
 
 use super::TailChoppingRoutees;
 use crate::kernel::message::Message;
-use crate::kernel::routing::{Routee, RoutingLogic};
+use crate::kernel::routing::{CustomRoutee, Routee, RoutingLogic};
 use crate::kernel::sync::Arc;
 
 /// Routing logic that shuffles routees, sends to the first, and retries on
@@ -61,7 +62,9 @@ impl RoutingLogic for TailChoppingRoutingLogic {
     if routees.is_empty() {
       Routee::NoRoutee
     } else {
-      Routee::Custom(Arc::new(TailChoppingRoutees::new(routees.to_vec(), self.within, self.interval)))
+      Routee::Custom(Arc::from(
+        Box::new(TailChoppingRoutees::new(routees.to_vec(), self.within, self.interval)) as Box<dyn CustomRoutee>
+      ))
     }
   }
 }

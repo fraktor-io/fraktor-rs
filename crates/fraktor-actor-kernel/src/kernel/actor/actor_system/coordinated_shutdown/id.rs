@@ -16,6 +16,7 @@
 
 //! The extension id of the coordinated shutdown.
 
+use alloc::boxed::Box;
 use alloc::string::String;
 
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::ShutdownLog;
@@ -58,11 +59,11 @@ impl CoordinatedShutdownId {
   pub(crate) fn create(system: &ActorSystem) -> CoordinatedShutdown {
     let settings = system.setup().get::<CoordinatedShutdownSettings>().cloned().unwrap_or_default();
     let stream = system.event_stream().downgrade();
-    let log: ShutdownLog = Arc::new(move |level: LogLevel, message: String| match level {
+    let log: ShutdownLog = Arc::from(Box::new(move |level: LogLevel, message: String| match level {
       | LogLevel::Warning => stream.publish(Warning::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
       | LogLevel::Debug => stream.publish(Debug::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
       | _ => stream.publish(Info::new(String::from(LOG_SOURCE), LOG_CLASS, &message)),
-    });
+    }) as Box<dyn Fn(LogLevel, String) + Send + Sync>);
     let coordinated = CoordinatedShutdown::new(
       settings,
       system.scheduler(),

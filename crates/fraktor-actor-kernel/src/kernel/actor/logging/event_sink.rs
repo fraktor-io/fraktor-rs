@@ -16,12 +16,13 @@
 
 //! The port that an executor publishes log events to.
 
+use core::any::Any;
+
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::dead_letter::DeadLetter;
 use crate::kernel::actor::logging::LogEvent;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::DeadLetterKind;
-use crate::kernel::sync::Arc;
 
 /// Receives the log events an executor publishes.
 ///
@@ -31,7 +32,6 @@ use crate::kernel::sync::Arc;
 /// The kernel cannot reach the test kit, so it asks a port to accept the event
 /// and keeps no listener of its own. A system created without a sink drops the
 /// events.
-use core::any::Any;
 pub trait EventSink: Send + Sync {
   /// Publishes `event`.
   fn publish(&self, event: &dyn LogEvent);
@@ -58,7 +58,7 @@ pub trait EventSink: Send + Sync {
   #[cfg(feature = "test-support")]
   fn publish_dead_letter(&self, _dead_letter: &DeadLetter, _kind: DeadLetterKind) {}
 
-  /// Returns the sink as a shared `Any`, so its owner can recover the concrete
-  /// type with `Arc::downcast`.
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>;
+  /// Returns the sink as a shared `Any` reference, so its owner can recover
+  /// the concrete type with `downcast_ref`.
+  fn as_any(&self) -> &(dyn Any + Send + Sync);
 }

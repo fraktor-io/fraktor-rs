@@ -41,6 +41,9 @@ pub(crate) use reentrant_cell::{Entered, ReentrantCell, Suspended};
 pub(crate) use reentrant_monitor::ReentrantMonitor;
 pub use spin_lock_factory::SpinLockFactory;
 
+use core::mem::ManuallyDrop;
+use core::task::{RawWaker, RawWakerVTable, Waker};
+
 #[cfg(target_has_atomic = "ptr")]
 use alloc::sync;
 
@@ -57,3 +60,45 @@ pub type Arc<T> = portable_atomic_util::Arc<T>;
 pub(crate) type Weak<T> = sync::Weak<T>;
 #[cfg(not(target_has_atomic = "ptr"))]
 pub(crate) type Weak<T> = portable_atomic_util::Weak<T>;
+
+/// Target-portable equivalent of `alloc::task::Wake` backed by [`Arc`].
+pub(crate) trait ArcWake: Send + Sync + 'static {
+  /// Wakes the task associated with this waker without consuming the `Arc`.
+  fn wake_by_ref(&self);
+}
+
+/// Converts an [`Arc`] implementing [`ArcWake`] into a [`Waker`] without
+/// requiring `alloc::task::Wake` (unavailable on `not(target_has_atomic = "ptr")`).
+pub(crate) fn into_waker<T: ArcWake>(waker: Arc<T>) -> Waker {
+  let raw = RawWaker::new(Arc::into_raw(waker).cast::<()>(), waker_vtable::<T>());
+  // SAFETY: `raw` owns one strong count of `Arc<T>`, and every vtable entry
+  // preserves its reference count invariants.
+  unsafe { Waker::from_raw(raw) }
+}
+
+fn waker_vtable<T: ArcWake>() -> &'static RawWakerVTable {
+  &RawWakerVTable::new(clone_raw::<T>, wake_raw::<T>, wake_by_ref_raw::<T>, drop_raw::<T>)
+}
+
+unsafe fn clone_raw<T: ArcWake>(data: *const ()) -> RawWaker {
+  // SAFETY: `data` was produced by `Arc::into_raw` and remains live here.
+  let waker = ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<T>()) });
+  RawWaker::new(Arc::into_raw(Arc::clone(&waker)).cast::<()>(), waker_vtable::<T>())
+}
+
+unsafe fn wake_raw<T: ArcWake>(data: *const ()) {
+  // SAFETY: `data` transfers one owned strong count from `RawWaker`.
+  let waker = unsafe { Arc::from_raw(data.cast::<T>()) };
+  waker.wake_by_ref();
+}
+
+unsafe fn wake_by_ref_raw<T: ArcWake>(data: *const ()) {
+  // SAFETY: `data` was produced by `Arc::into_raw` and remains borrowed here.
+  let waker = ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<T>()) });
+  waker.wake_by_ref();
+}
+
+unsafe fn drop_raw<T: ArcWake>(data: *const ()) {
+  // SAFETY: `data` transfers the last owned strong count for this `RawWaker`.
+  drop(unsafe { Arc::from_raw(data.cast::<T>()) });
+}

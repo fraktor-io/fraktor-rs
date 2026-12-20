@@ -222,6 +222,7 @@ name = "fraktor-actor"
 version = "0.0.0"
 dependencies = [
  "critical-section",
+ "fraktor-actor-adaptor-embassy",
  "fraktor-actor-adaptor-std",
  "fraktor-actor-adaptor-tokio",
  "fraktor-actor-adaptor-wasm",
@@ -235,6 +236,16 @@ dependencies = [
  "serde",
  "tokio",
  "tracing-core",
+]
+
+[[package]]
+name = "fraktor-actor-adaptor-embassy"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+ "portable-atomic",
 ]
 
 [[package]]

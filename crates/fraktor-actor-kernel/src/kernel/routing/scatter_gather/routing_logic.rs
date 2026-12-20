@@ -14,10 +14,11 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use alloc::boxed::Box;
 use core::time::Duration;
 
 use crate::kernel::message::Message;
-use crate::kernel::routing::{scatter_gather::ScatterGatherRoutees, Routee, RoutingLogic};
+use crate::kernel::routing::{scatter_gather::ScatterGatherRoutees, CustomRoutee, Routee, RoutingLogic};
 use crate::kernel::sync::Arc;
 
 #[cfg(test)]
@@ -48,6 +49,8 @@ impl ScatterGatherFirstCompletedRoutingLogic {
 
 impl RoutingLogic for ScatterGatherFirstCompletedRoutingLogic {
   fn select(&self, _message: &Message, routees: &[Routee]) -> Routee {
-    Routee::Custom(Arc::new(ScatterGatherRoutees::new(routees.to_vec(), self.within)))
+    Routee::Custom(Arc::from(
+      Box::new(ScatterGatherRoutees::new(routees.to_vec(), self.within)) as Box<dyn CustomRoutee>
+    ))
   }
 }

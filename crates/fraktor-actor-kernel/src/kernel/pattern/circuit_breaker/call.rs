@@ -211,10 +211,10 @@ impl<T, E> Attempt<T, E> {
       self.breaker.settle_reported(|| {
         if result.is_ok() {
           self.breaker.notify_call_success(self.start);
-          self.breaker.call_succeeded(self.origin);
+          CircuitBreakerShared::call_succeeded(&self.breaker, self.origin);
         } else {
           self.breaker.notify_call_failure(self.start);
-          self.breaker.call_failed(self.origin);
+          CircuitBreakerShared::call_failed(&self.breaker, self.origin);
         }
       });
       return result;
@@ -254,10 +254,10 @@ fn settle_judged<T, E>(
 ) {
   breaker.settle_reported(|| {
     if define_failure(breaker, result) {
-      breaker.call_failed(origin);
+      CircuitBreakerShared::call_failed(breaker, origin);
     } else {
       breaker.notify_call_success(start);
-      breaker.call_succeeded(origin);
+      CircuitBreakerShared::call_succeeded(breaker, origin);
     }
   });
 }

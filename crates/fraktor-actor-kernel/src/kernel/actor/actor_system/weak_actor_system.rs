@@ -489,7 +489,8 @@ impl WeakActorSystem {
     if let Some(custom) = &self.custom_scheduler {
       return custom.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
     }
-    self.scheduler.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name))
+    let wheel = self.scheduler.upgrade().unwrap_or_else(|| panic!("the actor system {} is gone", self.name));
+    LightArrayRevolverScheduler::as_scheduler_arc(&wheel)
   }
 
   /// Returns the default task executor for scheduled tasks on this system.

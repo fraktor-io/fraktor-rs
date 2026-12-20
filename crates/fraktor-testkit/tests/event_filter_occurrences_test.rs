@@ -69,15 +69,16 @@ impl EventSink for RecordingSink {
     self.registry.handles_routed_dead_letters()
   }
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
-    self.registry.clone()
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
+    self.registry.as_ref()
   }
 }
 
 fn record_sink(spec: &FraktorSpec, filter: &EventFilter) -> Arc<AtomicUsize> {
   let system = spec.system();
   let sink = system.event_sink().expect("the spec has a sink");
-  let registry = sink.into_any().downcast::<EventSinkRegistry>().expect("the spec sink is a filter registry");
+  let registry =
+    Arc::new(sink.as_any().downcast_ref::<EventSinkRegistry>().expect("the spec sink is a filter registry").clone());
   let received = Arc::new(AtomicUsize::new(0));
   system.set_event_sink(Arc::new(RecordingSink { registry, filter: filter.clone(), received: received.clone() }));
   received

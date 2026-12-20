@@ -27,7 +27,7 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::WeakActorSystem;
-use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask};
+use crate::kernel::actor::scheduler::{Cancellable, FnSchedulerTask, SchedulerTask};
 use crate::kernel::actor::Terminated;
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
@@ -76,9 +76,9 @@ fn arm_timeout(system: &WeakActorSystem, actor: &ActorRef, timeout: Duration, wa
     "Actor [{actor}] termination timed out after [{} milliseconds] during coordinated shutdown",
     timeout.as_millis()
   );
-  let task = Arc::new(FnSchedulerTask::new(move || {
+  let task = Arc::from(Box::new(FnSchedulerTask::new(move || {
     settle(&expired, Err(TimeoutException::new(message.clone())));
-  }));
+  })) as Box<dyn SchedulerTask>);
   if let Ok(timer) = system.scheduler().schedule_once(timeout, task, system.default_task_executor()) {
     let refused =
       waiter.with(|waiting| if waiting.outcome.is_none() { Err(waiting.timer.replace(timer)) } else { Ok(timer) });

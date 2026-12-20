@@ -17,6 +17,7 @@
 //! A handle that addresses one actor.
 
 use super::ActorRef;
+use alloc::boxed::Box;
 use core::{
   any::Any,
   fmt,
@@ -130,7 +131,7 @@ impl ActorRef {
     IGNORE_REF
       .call_once(|| {
         let path = RootActorPath::new(Address::new("pekko", "local")).with_child("ignore");
-        next_actor_ref(path, Arc::new(NoOpBoundary)).minimal()
+        next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)).minimal()
       })
       .clone()
   }
@@ -140,7 +141,7 @@ impl ActorRef {
   ///
   /// See [`WeakActorRef`] for when to hold one instead of an `ActorRef`.
   pub fn downgrade(&self) -> WeakActorRef {
-    let identity = self.with_endpoint(Endpoint::Boundary(Arc::new(NoOpBoundary)));
+    let identity = self.with_endpoint(Endpoint::Boundary(Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)));
     WeakActorRef::new(identity, self.endpoint.downgrade())
   }
 
@@ -698,7 +699,7 @@ impl ActorRef {
       generation: self.generation,
       uid: self.uid,
       path: Arc::clone(&self.path),
-      endpoint: Endpoint::Boundary(Arc::new(executor::NoOpBoundary)),
+      endpoint: Endpoint::Boundary(Arc::from(Box::new(executor::NoOpBoundary) as Box<dyn ShardBoundary>)),
       owner_executor: None,
       detached: true,
       kind: ActorRefKind::Unclassified,
@@ -728,7 +729,8 @@ impl ActorRef {
     };
     dead_letters.unwrap_or_else(|| {
       let path = ActorPath::from_root(self.path().root().clone()).with_child("temp").with_child("no-sender");
-      next_actor_ref(path, Arc::new(NoOpBoundary)).with_kind(ActorRefKind::NoSender)
+      next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>))
+        .with_kind(ActorRefKind::NoSender)
     })
   }
 

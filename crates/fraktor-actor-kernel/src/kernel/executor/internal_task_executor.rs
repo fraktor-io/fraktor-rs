@@ -244,10 +244,10 @@ impl InternalTaskExecutor {
 
   /// Records an in-flight deferred termination completion (callbacks +
   /// `FinishOnDrop`) running outside the system permit on the current context.
-  pub(crate) fn enter_deferred_completion(self: &Arc<Self>) -> DeferredCompletionGuard {
-    let current = self.effective_context();
-    self.state.with(|state| state.deferred_completions.push(current));
-    DeferredCompletionGuard { executor: Arc::clone(self), context: current }
+  pub(crate) fn enter_deferred_completion(this: &Arc<Self>) -> DeferredCompletionGuard {
+    let current = this.effective_context();
+    this.state.with(|state| state.deferred_completions.push(current));
+    DeferredCompletionGuard { executor: Arc::clone(this), context: current }
   }
 
   /// Runs every queued task in FIFO order, outside any lock, tracking each

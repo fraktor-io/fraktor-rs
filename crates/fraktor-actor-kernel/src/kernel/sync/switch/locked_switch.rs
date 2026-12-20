@@ -16,7 +16,8 @@
 
 //! The window into a switch whose monitor the caller already holds.
 
-use core::{marker::PhantomData, sync::atomic::Ordering};
+use core::marker::PhantomData;
+use portable_atomic::Ordering;
 
 use super::switch_value::Switch;
 

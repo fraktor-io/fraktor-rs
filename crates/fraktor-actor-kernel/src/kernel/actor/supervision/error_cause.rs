@@ -65,14 +65,32 @@ impl ErrorCause {
     error.into_error_cause()
   }
 
+  /// Keeps `cause` in [`Self::Shared`].
+  #[cfg(target_has_atomic = "ptr")]
+  pub(crate) fn from_shared_arc<C: Send + Sync + 'static>(cause: Arc<C>) -> Self {
+    Self::Shared(cause as Arc<dyn Any + Send + Sync>)
+  }
+
+  /// Keeps `cause` in [`Self::Shared`] on targets without pointer-width atomics.
+  #[cfg(not(target_has_atomic = "ptr"))]
+  pub(crate) fn from_shared_arc<C: Send + Sync + 'static>(cause: Arc<C>) -> Self {
+    let raw: *const C = Arc::into_raw(cause);
+    let raw: *const (dyn Any + Send + Sync) = raw;
+    // SAFETY: `raw` comes from `Arc::into_raw` on `Arc<C>` and carries `C`'s
+    // vtable (preserving the exact size and alignment of `C`), while
+    // `portable_atomic_util::Arc` stores `ArcInner<T>` as `#[repr(C)]` and
+    // recovers the header via `align_of_val(&*raw)`. Ownership transfers once.
+    Self::Shared(unsafe { Arc::from_raw(raw) })
+  }
+
   /// Keeps `payload`, sharing it when its concrete type is one the logger can
   /// share and giving it a slot otherwise.
   pub(crate) fn from_payload(payload: Payload) -> Self {
     if let Some(text) = payload.downcast_ref::<&'static str>().copied() {
-      return Self::Shared(Arc::new(text));
+      return Self::Shared(Arc::from(Box::new(text) as Box<dyn Any + Send + Sync>));
     }
     match payload.downcast::<String>() {
-      | Ok(text) => Self::Shared(Arc::new(*text)),
+      | Ok(text) => Self::Shared(Arc::from(Box::new(*text) as Box<dyn Any + Send + Sync>)),
       | Err(payload) => {
         let type_id = payload.as_ref().type_id();
         Self::Captured {

@@ -41,10 +41,18 @@ impl SystemScheduler {
   ) -> Self {
     let custom = setup.get::<SchedulerSetup>().map(SchedulerSetup::create_scheduler);
     if let Some(scheduler) = &custom {
-      let erased: Arc<dyn Any + Send + Sync> = scheduler.clone();
-      if let Ok(wheel) = erased.downcast::<LightArrayRevolverScheduler>() {
+      #[cfg(target_has_atomic = "ptr")]
+      {
+        let erased: Arc<dyn Any + Send + Sync> = scheduler.clone();
+        if let Ok(wheel) = erased.downcast::<LightArrayRevolverScheduler>() {
+          wheel.set_failure_catcher(catcher);
+          return Self { wheel, custom: None, tick_duration_warning: None };
+        }
+      }
+      #[cfg(not(target_has_atomic = "ptr"))]
+      if let Some(wheel) = (scheduler.as_ref() as &dyn Any).downcast_ref::<LightArrayRevolverScheduler>() {
         wheel.set_failure_catcher(catcher);
-        return Self { wheel, custom: None, tick_duration_warning: None };
+        return Self { wheel: Arc::new(wheel.clone_handle()), custom: None, tick_duration_warning: None };
       }
     }
     let settings = setup.get::<SchedulerSettings>().copied().unwrap_or_else(SchedulerSettings::defaults);

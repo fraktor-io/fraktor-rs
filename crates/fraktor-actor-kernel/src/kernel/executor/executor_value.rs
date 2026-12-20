@@ -1303,7 +1303,8 @@ impl Executor {
     let user_guardian_provided = guardian.is_some();
     let SystemScheduler { wheel: scheduler, custom: custom_scheduler, tick_duration_warning } = system_scheduler;
     let dead_letters_shared = Arc::new(DeadLettersShared::new());
-    dead_letters_shared.set_dead_letter_trampoline(Arc::new(SharedTrampoline::new()));
+    dead_letters_shared
+      .set_dead_letter_trampoline(Arc::from(Box::new(SharedTrampoline::new()) as Box<dyn DeadLetterTrampoline>));
     let owner: Arc<spin::Once<Weak<SharedTables>>> = Arc::new(spin::Once::new());
     let dead_letters = Arc::new(SharedTables::create_dead_letters(&root, dead_letters_shared.clone(), owner.clone()));
     // The guardians are handles without cells: Pekko's guardians are
@@ -1314,13 +1315,13 @@ impl Executor {
     // whose entries belong to actors that can stop.
     let guardian_route: SystemRoute = {
       let slot = Arc::clone(&owner);
-      Arc::new(move |message, recipient| {
+      Arc::from(Box::new(move |message, recipient| {
         if let Some(shared) = slot.get().and_then(Weak::upgrade) {
           shared.route_non_cell_system_message(&recipient, message);
         } else {
           fallback_closed_system_message(message);
         }
-      })
+      }) as Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync>)
     };
     // The guardians post to the boundary the system was created with, so
     // their sends pass the system's gate: once the system has terminated,
@@ -1360,7 +1361,8 @@ impl Executor {
     let function_refs = vec![dead_letters.as_ref().clone()];
     let event_sink = Arc::new(LockCell::new(locks.new_lock(), "SharedTables::event_sink", None));
     let dispatcher_task_executor = Arc::new(DispatcherTaskExecutor::new(Arc::clone(&event_sink)));
-    let default_task_executor: Arc<dyn TaskExecutor> = dispatcher_task_executor.clone();
+    let default_task_executor: Arc<dyn TaskExecutor> =
+      Arc::from(Box::new(Arc::clone(&dispatcher_task_executor)) as Box<dyn TaskExecutor>);
     let default_pool_name = format!("{}-{DEFAULT_DISPATCHER_ID}", root.root().address().system());
     let dispatcher_scheduler = custom_scheduler
       .as_ref()
@@ -1484,11 +1486,11 @@ impl Executor {
     let shared = Arc::new_cyclic(|weak_shared| {
       owner.call_once(|| weak_shared.clone());
       let log_owner = weak_shared.clone();
-      scheduler.set_timer_task_log(Arc::new(move |event| {
+      scheduler.set_timer_task_log(Arc::from(Box::new(move |event| {
         if let Some(shared) = log_owner.upgrade() {
           shared.publish_scheduler_event(event);
         }
-      }));
+      }) as Box<dyn Fn(SchedulerLogEvent) + Send + Sync>));
       let mut state = state;
       state.self_shared = weak_shared.clone();
       let mut shared = SharedTables {
@@ -1674,13 +1676,13 @@ impl SharedTables {
   /// Returns a system-message route targeting this executor's non-cell table.
   fn non_cell_system_route(&self) -> SystemRoute {
     let weak_shared = self.self_shared();
-    Arc::new(move |message, recipient| {
+    Arc::from(Box::new(move |message, recipient| {
       if let Some(shared) = weak_shared.upgrade() {
         shared.route_non_cell_system_message(&recipient, message);
       } else {
         fallback_closed_system_message(message);
       }
-    })
+    }) as Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync>)
   }
 
   /// Routes a system message whose delivery met a closed mailbox.
@@ -2081,8 +2083,8 @@ impl SharedTables {
   /// caller when its handler has run.
   fn function_boundary(&self, boundary: FunctionBoundary) -> Arc<dyn ShardBoundary> {
     match &self.arrivals {
-      | Some(arrivals) => Arc::new(boundary.with_arrivals(Arc::clone(arrivals))),
-      | None => Arc::new(boundary),
+      | Some(arrivals) => Arc::from(Box::new(boundary.with_arrivals(Arc::clone(arrivals))) as Box<dyn ShardBoundary>),
+      | None => Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>),
     }
   }
 
@@ -2240,15 +2242,16 @@ impl SharedTables {
     type HandleParts = (u64, Arc<ActorPath>, Weak<DeadLettersEndpoint>);
     let slot: Arc<spin::Once<HandleParts>> = Arc::new(spin::Once::new());
     let slot_in_handler = slot.clone();
-    let handler = Arc::new(move |sender: &ActorRef, message: Message| {
+    let handler = Arc::from(Box::new(move |sender: &ActorRef, message: Message| {
       if let Some((id, path, endpoint)) = slot_in_handler.get() {
         if let Some(endpoint) = endpoint.upgrade() {
           let dead_letters = ActorRef::for_dead_letters(*id, path.clone(), endpoint);
           shared.route_at_dead_letters(message, sender.clone(), &dead_letters);
         }
       }
-    });
-    let boundary: Arc<dyn executor::ShardBoundary> = Arc::new(executor::FunctionBoundary::new(handler));
+    }) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>);
+    let boundary: Arc<dyn executor::ShardBoundary> =
+      Arc::from(Box::new(executor::FunctionBoundary::new(handler)) as Box<dyn executor::ShardBoundary>);
     let endpoint = Arc::new(DeadLettersEndpoint { boundary, owner });
     let id = next_actor_id();
     let path = Arc::new(path);
@@ -2271,7 +2274,7 @@ impl SharedTables {
   pub(super) fn dead_letter_route(&self) -> Arc<dyn Fn(Envelope) + Send + Sync> {
     let shared = self.dead_letters_shared.clone();
     let dead_letters = self.dead_letters.as_ref().clone();
-    Arc::new(move |envelope: Envelope| {
+    Arc::from(Box::new(move |envelope: Envelope| {
       let (recipient, message, sender) = envelope.into_parts();
       #[cfg(feature = "test-support")]
       if message.is::<ActorControl>() {
@@ -2280,7 +2283,7 @@ impl SharedTables {
       if let Some(recipient) = recipient {
         shared.route_undeliverable(message, sender, recipient, &dead_letters);
       }
-    })
+    }) as Box<dyn Fn(Envelope) + Send + Sync>)
   }
 
   /// Routes an envelope that the gate of this terminated system turned away
@@ -2980,12 +2983,12 @@ impl SharedTables {
 
   /// Returns the system's scheduler trait object.
   pub(crate) fn scheduler(&self) -> Arc<dyn Scheduler> {
-    self.custom_scheduler.as_ref().map(Arc::clone).unwrap_or_else(|| Arc::clone(&self.scheduler) as Arc<dyn Scheduler>)
+    self.custom_scheduler.clone().unwrap_or_else(|| LightArrayRevolverScheduler::as_scheduler_arc(&self.scheduler))
   }
 
   /// Returns the custom scheduler when it differs from the driven wheel.
   pub(crate) fn custom_scheduler(&self) -> Option<Arc<dyn Scheduler>> {
-    self.custom_scheduler.as_ref().map(Arc::clone)
+    self.custom_scheduler.clone()
   }
 
   /// Returns the system's concrete revolving-wheel scheduler.
@@ -3019,13 +3022,13 @@ impl SharedTables {
 
   /// Returns the execution context of the system's default dispatcher.
   pub(crate) fn execution_context(&self) -> Arc<dyn TaskExecutor> {
-    Arc::clone(&self.dispatcher_execution_context) as Arc<dyn TaskExecutor>
+    Arc::from(Box::new(Arc::clone(&self.dispatcher_execution_context)) as Box<dyn TaskExecutor>)
   }
 
   /// Returns the system's internal task executor for non-reentrant
   /// continuations such as `CoordinatedShutdown`.
   pub(crate) fn internal_task_executor(&self) -> Arc<dyn TaskExecutor> {
-    Arc::clone(&self.internal_task_executor) as Arc<dyn TaskExecutor>
+    Arc::from(Box::new(Arc::clone(&self.internal_task_executor)) as Box<dyn TaskExecutor>)
   }
 
   /// Drains queued internal tasks outside the system's permit.
@@ -3079,7 +3082,7 @@ impl SharedTables {
   }
 
   fn enter_deferred_completion(&self) -> DeferredCompletionGuard {
-    self.internal_task_executor.enter_deferred_completion()
+    InternalTaskExecutor::enter_deferred_completion(&self.internal_task_executor)
   }
 
   fn enter_teardown_context(&self) -> DeferredCompletionContextGuard<'_> {
@@ -3903,9 +3906,7 @@ impl SharedTables {
               .or_else(|| {
                 (kind == Some(DispatcherKind::Pinned))
                   .then(|| {
-                    s.default_executor_factory
-                      .as_ref()
-                      .and_then(|(_, _, pinned_factory)| pinned_factory.as_ref().map(Arc::clone))
+                    s.default_executor_factory.as_ref().and_then(|(_, _, pinned_factory)| pinned_factory.clone())
                   })
                   .flatten()
               })
@@ -6735,9 +6736,9 @@ impl SharedTables {
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = self.manual.pop().or_else(|| {
+      let next = ManualExecutor::pop(&self.manual).or_else(|| {
         self.advance_termination();
-        self.manual.pop()
+        ManualExecutor::pop(&self.manual)
       });
       let Some(task) = next else {
         if polled {
@@ -6761,9 +6762,9 @@ impl SharedTables {
       let polled = self.take_one_from_boundary();
       // With no work left, the end of the system moves on; a stage it
       // starts can give the drive more work.
-      let next = self.manual.pop_any().or_else(|| {
+      let next = ManualExecutor::pop_any(&self.manual).or_else(|| {
         self.advance_termination();
-        self.manual.pop_any()
+        ManualExecutor::pop_any(&self.manual)
       });
       let Some(task) = next else {
         if polled {
@@ -6775,7 +6776,7 @@ impl SharedTables {
             continue;
           }
           self.advance_termination();
-          if let Some(task) = self.manual.pop_any() {
+          if let Some(task) = ManualExecutor::pop_any(&self.manual) {
             self.run_task(task, None);
             if self.has_unsubscriber_debug() {
               return;
@@ -6982,7 +6983,7 @@ impl SharedTables {
   }
 
   fn run_one_ready(&self) -> bool {
-    while let Some(task) = self.manual.pop() {
+    while let Some(task) = ManualExecutor::pop(&self.manual) {
       if self.run_task(task, Some(Throughput::new(1))) {
         return true;
       }

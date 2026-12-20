@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/fraktor-actor",
+    "crates/fraktor-actor-adaptor-embassy",
     "crates/fraktor-actor-adaptor-std",
     "crates/fraktor-actor-adaptor-tokio",
     "crates/fraktor-actor-adaptor-wasm",
@@ -45,6 +46,7 @@ homepage = "https://github.com/fraktor-io/fraktor-rs"
 
 [workspace.dependencies]
 fraktor-actor = { version = "0.0.0", path = "crates/fraktor-actor" }
+fraktor-actor-adaptor-embassy = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-embassy" }
 fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-std" }
 fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-tokio" }
 fraktor-actor-adaptor-wasm = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-wasm" }

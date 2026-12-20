@@ -18,7 +18,7 @@
 //! original SwitchSpec): the revert guard reverts on drop and keeps the
 //! change once defused.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, Ordering};
 
 mod switch_mbt_test;
 

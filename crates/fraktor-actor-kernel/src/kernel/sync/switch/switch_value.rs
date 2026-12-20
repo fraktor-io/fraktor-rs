@@ -16,7 +16,7 @@
 
 //! The switch itself: one atomic state and one reentrant monitor.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, Ordering};
 
 use super::{locked_switch::LockedSwitch, revert_guard::RevertGuard};
 use crate::kernel::sync::ReentrantMonitor;

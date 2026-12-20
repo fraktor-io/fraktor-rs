@@ -69,7 +69,7 @@ struct Sink {
 impl EventSink for Sink {
   fn publish(&self, _event: &dyn LogEvent) {}
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }
@@ -80,7 +80,7 @@ impl Drop for Sink {
     if let Some(system) = self.reads_on_drop.as_ref().and_then(Weak::upgrade) {
       let read = match system.event_sink() {
         | Some(sink) => {
-          sink.into_any().downcast::<Sink>().expect("the replay installs only its own sinks").id.to_string()
+          sink.as_any().downcast_ref::<Sink>().expect("the replay installs only its own sinks").id.to_string()
         },
         | None => "none".to_string(),
       };

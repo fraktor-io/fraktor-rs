@@ -318,35 +318,39 @@ impl Actor for RouterHeadActor {
 /// Builds the [`RoutingLogic`] for a pool router.
 fn routing_logic_for_pool(pool: &PoolKind, hash_mapping: Option<&ConsistentHashMapping>) -> Arc<dyn RoutingLogic> {
   match pool {
-    | PoolKind::Broadcast => Arc::new(BroadcastRoutingLogic::new()),
-    | PoolKind::RoundRobin => Arc::new(RoundRobinRoutingLogic::new()),
-    | PoolKind::Random => Arc::new(RandomRoutingLogic::new()),
-    | PoolKind::SmallestMailbox => Arc::new(SmallestMailboxRoutingLogic::new()),
+    | PoolKind::Broadcast => Arc::from(Box::new(BroadcastRoutingLogic::new()) as Box<dyn RoutingLogic>),
+    | PoolKind::RoundRobin => Arc::from(Box::new(RoundRobinRoutingLogic::new()) as Box<dyn RoutingLogic>),
+    | PoolKind::Random => Arc::from(Box::new(RandomRoutingLogic::new()) as Box<dyn RoutingLogic>),
+    | PoolKind::SmallestMailbox => Arc::from(Box::new(SmallestMailboxRoutingLogic::new()) as Box<dyn RoutingLogic>),
     | PoolKind::ScatterGatherFirstCompleted { within } => {
-      Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(*within))
+      Arc::from(Box::new(ScatterGatherFirstCompletedRoutingLogic::new(*within)) as Box<dyn RoutingLogic>)
     },
-    | PoolKind::Balancing => Arc::new(BalancingRoutingLogic::new()),
+    | PoolKind::Balancing => Arc::from(Box::new(BalancingRoutingLogic::new()) as Box<dyn RoutingLogic>),
     | PoolKind::ConsistentHashing { virtual_nodes_factor } => {
       let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
-      Arc::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping))
+      Arc::from(Box::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping)) as Box<dyn RoutingLogic>)
     },
-    | PoolKind::TailChopping { within, interval } => Arc::new(TailChoppingRoutingLogic::new(*within, *interval)),
+    | PoolKind::TailChopping { within, interval } => {
+      Arc::from(Box::new(TailChoppingRoutingLogic::new(*within, *interval)) as Box<dyn RoutingLogic>)
+    },
   }
 }
 
 /// Builds the [`RoutingLogic`] for a group router.
 fn routing_logic_for_group(kind: &GroupKind, hash_mapping: Option<&ConsistentHashMapping>) -> Arc<dyn RoutingLogic> {
   match kind {
-    | GroupKind::Broadcast => Arc::new(BroadcastRoutingLogic::new()),
-    | GroupKind::RoundRobin => Arc::new(RoundRobinRoutingLogic::new()),
-    | GroupKind::Random => Arc::new(RandomRoutingLogic::new()),
+    | GroupKind::Broadcast => Arc::from(Box::new(BroadcastRoutingLogic::new()) as Box<dyn RoutingLogic>),
+    | GroupKind::RoundRobin => Arc::from(Box::new(RoundRobinRoutingLogic::new()) as Box<dyn RoutingLogic>),
+    | GroupKind::Random => Arc::from(Box::new(RandomRoutingLogic::new()) as Box<dyn RoutingLogic>),
     | GroupKind::ScatterGatherFirstCompleted { within } => {
-      Arc::new(ScatterGatherFirstCompletedRoutingLogic::new(*within))
+      Arc::from(Box::new(ScatterGatherFirstCompletedRoutingLogic::new(*within)) as Box<dyn RoutingLogic>)
     },
-    | GroupKind::TailChopping { within, interval } => Arc::new(TailChoppingRoutingLogic::new(*within, *interval)),
+    | GroupKind::TailChopping { within, interval } => {
+      Arc::from(Box::new(TailChoppingRoutingLogic::new(*within, *interval)) as Box<dyn RoutingLogic>)
+    },
     | GroupKind::ConsistentHashing { virtual_nodes_factor } => {
       let mapping = hash_mapping.cloned().unwrap_or_else(ConsistentHashMapping::empty);
-      Arc::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping))
+      Arc::from(Box::new(ConsistentHashingRoutingLogic::new(*virtual_nodes_factor, mapping)) as Box<dyn RoutingLogic>)
     },
   }
 }

@@ -16,7 +16,7 @@
 
 //! Cancellation handle and active-count guard for a process shutdown hook.
 
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::kernel::actor::scheduler::Cancellable;
 use crate::kernel::sync::Arc;

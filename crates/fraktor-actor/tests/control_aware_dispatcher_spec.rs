@@ -263,7 +263,7 @@ fn builtin_logger_queue_flushes_matching_log_events_on_stop_without_dead_letters
       self.0.lock().unwrap().push((event.level(), event.message().expect("the event carries a message").to_string()));
     }
 
-    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+    fn as_any(&self) -> &(dyn Any + Send + Sync) {
       self
     }
   }

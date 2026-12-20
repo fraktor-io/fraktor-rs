@@ -16,6 +16,7 @@
 
 //! The setup that carries the strategy the user guardian applies.
 
+use alloc::boxed::Box;
 use core::fmt;
 
 use crate::kernel::{actor::setup::Setup, actor::supervision::SupervisorStrategy, sync::Arc};
@@ -40,7 +41,7 @@ impl GuardianSupervisorStrategy {
   where
     F: Fn() -> SupervisorStrategy + Send + Sync + 'static,
   {
-    Self { create: Arc::new(create) }
+    Self { create: Arc::from(Box::new(create) as Box<dyn Fn() -> SupervisorStrategy + Send + Sync>) }
   }
 
   /// Creates the strategy for one system.

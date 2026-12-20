@@ -57,15 +57,15 @@ impl TaskRegistry {
 
   /// Adds a new task to `phase`, beside the tasks already there. After the
   /// run has ended, the task is returned without being kept.
-  pub(crate) fn register(self: &Arc<Self>, phase: &str, name: &str, factory: TaskFactory) -> Arc<ShutdownTask> {
+  pub(crate) fn register(this: &Arc<Self>, phase: &str, name: &str, factory: TaskFactory) -> Arc<ShutdownTask> {
     let task = Arc::new(ShutdownTask::new(
       String::from(phase),
       String::from(name),
       factory,
-      self.locks.new_lock(),
-      Arc::downgrade(self),
+      this.locks.new_lock(),
+      Arc::downgrade(this),
     ));
-    self.state.with(|state| {
+    this.state.with(|state| {
       let tasks = state.phases.entry(String::from(phase)).or_default();
       if !state.closed {
         tasks.push(Arc::clone(&task));

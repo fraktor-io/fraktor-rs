@@ -50,6 +50,7 @@
 //! (`issue323_open_unwind_runs_the_old_system_tail_before_a_new_arrival`)
 //! covers that order on the mailbox alone.
 
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use alloc::{
   string::{String, ToString},
   vec::Vec,
@@ -241,7 +242,7 @@ fn model_id(event: &AnyDeadLetter) -> String {
 }
 
 fn run_next(executor: &Executor) {
-  let task = executor.manual.pop().expect("a run is scheduled");
+  let task = ManualExecutor::pop(&executor.manual).expect("a run is scheduled");
   assert!(matches!(task.0, ManualTask::Run(_)), "a run is scheduled");
   executor.run_task(task, None);
 }

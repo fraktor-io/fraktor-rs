@@ -15,6 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 use super::*;
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 
 fn registered_watchers(executor: &Executor, target: &ActorRef) -> Vec<ActorRef> {
   executor
@@ -61,7 +62,7 @@ fn user_guardian_watch_does_not_deliver_a_duplicate_or_stale_ticket() {
   executor.run_until_idle();
   executor.stop(&old);
   // Finish the old cell and leave the ordinary notice on the boundary.
-  let task = executor.manual.pop().unwrap();
+  let task = ManualExecutor::pop(&executor.manual).unwrap();
   executor.run_task(task, None);
   let old_delivery = executor.boundary.poll().unwrap();
   let duplicate = old_delivery.message().downcast_ref::<UserGuardianWatchDelivery>().unwrap();

@@ -16,9 +16,9 @@
 
 //! A boundary that hands each envelope to a function right away.
 
-use core::sync::atomic::AtomicBool;
-use core::sync::atomic::Ordering;
+use alloc::boxed::Box;
 use core::time::Duration;
+use portable_atomic::{AtomicBool, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::dead_letter::DeadLetter;
@@ -63,7 +63,8 @@ impl FunctionBoundary {
   where
     H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static,
   {
-    Arc::new(move |sender: &ActorRef, message: Message| handler(sender.as_sender(), message))
+    Arc::from(Box::new(move |sender: &ActorRef, message: Message| handler(sender.as_sender(), message))
+      as Box<dyn Fn(&ActorRef, Message) + Send + Sync>)
   }
 
   pub(crate) fn new(handler: Handler) -> Self {

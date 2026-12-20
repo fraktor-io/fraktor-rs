@@ -16,6 +16,7 @@
 
 //! Platform-independent [`Scheduler`] trait.
 
+use alloc::boxed::Box;
 use core::any::Any;
 use core::time::Duration;
 
@@ -84,9 +85,9 @@ pub trait Scheduler: Any + Send + Sync {
     sender: ActorRef,
     executor: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    let task = Arc::new(FnSchedulerTask::new(move || {
+    let task = Arc::from(Box::new(FnSchedulerTask::new(move || {
       receiver.send_message(message.clone(), sender.clone());
-    }));
+    })) as Box<dyn SchedulerTask>);
     self.schedule_once(delay, task, executor)
   }
 
@@ -101,7 +102,7 @@ pub trait Scheduler: Any + Send + Sync {
     sender: ActorRef,
     executor: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    let task = Arc::new(RepeatingMessageTask::new(receiver, message, sender));
+    let task = Arc::from(Box::new(RepeatingMessageTask::new(receiver, message, sender)) as Box<dyn SchedulerTask>);
     self.schedule_with_fixed_delay(initial_delay, delay, task, executor)
   }
 
@@ -116,7 +117,7 @@ pub trait Scheduler: Any + Send + Sync {
     sender: ActorRef,
     executor: Arc<dyn TaskExecutor>,
   ) -> Result<Arc<dyn Cancellable>, ScheduleError> {
-    let task = Arc::new(RepeatingMessageTask::new(receiver, message, sender));
+    let task = Arc::from(Box::new(RepeatingMessageTask::new(receiver, message, sender)) as Box<dyn SchedulerTask>);
     self.schedule_at_fixed_rate(initial_delay, interval, task, executor)
   }
 
