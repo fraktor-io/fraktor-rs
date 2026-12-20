@@ -12,7 +12,17 @@ use serde_json::{Value, json};
 const SOURCE: &str = "crates/demo/src/lib.rs";
 const RULE: &str = "function-complexity";
 const LEDGER: &str = "tools/syn-check/rules.json";
-const PRODUCTION_LEDGER: &str = include_str!("../rules.json");
+
+fn test_ledger(complexity_severity: &str, type_file_name_severity: &str) -> String {
+  json!({
+    "function-complexity": {
+      "cyclomatic": {"limit": 15, "severity": complexity_severity},
+      "cognitive": {"limit": 15, "severity": complexity_severity}
+    },
+    "type-file-name": {"severity": type_file_name_severity}
+  })
+  .to_string()
+}
 
 struct Sandbox(PathBuf);
 
@@ -23,7 +33,7 @@ impl Sandbox {
     let path = std::env::temp_dir().join(format!("syn-check-policy-{}-{index}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let sandbox = Self(path);
-    sandbox.write(LEDGER, PRODUCTION_LEDGER);
+    sandbox.write(LEDGER, &test_ledger("warn", "warn"));
     sandbox.write("tools/syn-check/cohesion.lock", "");
     sandbox
   }
@@ -89,7 +99,7 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
   assert!(stdout.contains("warning[function-complexity]: Worker::sample"));
   assert!(stdout.contains("warnings by rule: function-complexity=3"));
 
-  sandbox.write(LEDGER, &PRODUCTION_LEDGER.replace("\"warn\"", "\"error\""));
+  sandbox.write(LEDGER, &test_ledger("error", "warn"));
   let changed = sandbox.scan(&["crates"]);
   assert_eq!(changed.status.code(), Some(1));
   assert_eq!(report(&changed)["violations"], warnings);
@@ -98,29 +108,69 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
 }
 
 #[test]
+fn type_file_name_policy_handles_warnings_and_errors_for_real_violation() {
+  let sandbox = Sandbox::new();
+  sandbox.write("crates/demo/src/journal/port.rs", "pub trait JournalPort {}\n");
+
+  sandbox.write(LEDGER, &test_ledger("warn", "warn"));
+  let warn_json = sandbox.scan(&["crates"]);
+  assert_eq!(warn_json.status.code(), Some(0), "{}", String::from_utf8_lossy(&warn_json.stderr));
+  let report_warn = report(&warn_json);
+  assert_eq!(report_warn["clean"], true);
+  assert_eq!(report_warn["summary"]["violations"], 0);
+  assert_eq!(report_warn["summary"]["warnings"], 1);
+  assert_eq!(report_warn["summary"]["warnings_by_rule"], json!({"type-file-name": 1}));
+  let warning = &report_warn["warnings"][0];
+  assert_eq!(warning["rule"], "type-file-name");
+  assert_eq!(warning["path"], "crates/demo/src/journal/port.rs");
+  let warning_message = warning["message"].as_str().unwrap();
+  assert!(warning_message.contains("`JournalPort`") && warning_message.contains("`journal_port.rs`"));
+  assert!(!warning["help"].as_str().unwrap().is_empty());
+  let warn_text = sandbox.scan(&["--format", "text", "crates"]);
+  assert_eq!(warn_text.status.code(), Some(0));
+  let warn_stdout = String::from_utf8_lossy(&warn_text.stdout);
+  assert!(warn_stdout.contains("warning[type-file-name]: Move public `JournalPort` (trait) to `journal_port.rs`."));
+  assert!(warn_stdout.contains("warnings by rule: type-file-name=1"));
+
+  sandbox.write(LEDGER, &test_ledger("warn", "error"));
+  let error_json = sandbox.scan(&["crates"]);
+  assert_eq!(error_json.status.code(), Some(1), "{}", String::from_utf8_lossy(&error_json.stderr));
+  let report_error = report(&error_json);
+  assert_eq!(report_error["clean"], false);
+  assert_eq!(report_error["summary"]["violations"], 1);
+  assert_eq!(report_error["summary"]["violations_by_rule"], json!({"type-file-name": 1}));
+  assert_eq!(report_error["summary"]["warnings"], 0);
+  let violation = &report_error["violations"][0];
+  assert_eq!(violation["rule"], "type-file-name");
+  assert_eq!(violation["path"], "crates/demo/src/journal/port.rs");
+  let violation_message = violation["message"].as_str().unwrap();
+  assert!(violation_message.contains("`JournalPort`") && violation_message.contains("`journal_port.rs`"));
+  assert!(!violation["help"].as_str().unwrap().is_empty());
+  let error_text = sandbox.scan(&["--format", "text", "crates"]);
+  assert_eq!(error_text.status.code(), Some(1));
+  let error_stdout = String::from_utf8_lossy(&error_text.stdout);
+  assert!(error_stdout.contains("error[type-file-name]: Move public `JournalPort` (trait) to `journal_port.rs`."));
+  assert!(error_stdout.contains("warnings by rule: none"));
+}
+
+#[test]
 fn type_file_name_key_is_required_and_unknown_keys_fail() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(16, 16));
-  let baseline = sandbox.scan(&["crates"]);
-  assert_eq!(baseline.status.code(), Some(0));
-  let expected = report(&baseline)["warnings"].clone();
-
-  let ledger: Value = serde_json::from_str(PRODUCTION_LEDGER).unwrap();
-  assert_eq!(ledger["type-file-name"]["severity"], "warn");
-  sandbox.write(LEDGER, &ledger.to_string());
+  let valid: Value = serde_json::from_str(&test_ledger("warn", "warn")).unwrap();
+  sandbox.write(LEDGER, &valid.to_string());
   let accepted = sandbox.scan(&["crates"]);
   assert_eq!(accepted.status.code(), Some(0), "{}", String::from_utf8_lossy(&accepted.stderr));
-  assert_eq!(report(&accepted)["warnings"], expected);
 
-  let mut missing_key = ledger.clone();
+  let mut missing_key = valid.clone();
   missing_key.as_object_mut().unwrap().remove("type-file-name");
-  let mut unknown_top_level = ledger.clone();
+  let mut unknown_top_level = valid.clone();
   unknown_top_level["unknown-rule"] = json!({"severity": "warn"});
-  let mut unknown_nested = ledger.clone();
+  let mut unknown_nested = valid.clone();
   unknown_nested["type-file-name"]["extra"] = json!(true);
-  let mut invalid_severity = ledger.clone();
+  let mut invalid_severity = valid.clone();
   invalid_severity["type-file-name"]["severity"] = json!("ignore");
-  let mut null_section = ledger.clone();
+  let mut null_section = valid.clone();
   null_section["type-file-name"] = Value::Null;
   for (label, invalid) in [
     ("missing key", missing_key),
@@ -141,11 +191,12 @@ fn type_file_name_key_is_required_and_unknown_keys_fail() {
 fn invalid_or_missing_ledger_and_empty_scan_fail() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(15, 15));
+  let valid = test_ledger("warn", "warn");
   for text in [
     "{}".to_string(),
-    PRODUCTION_LEDGER.replace("\"warn\"", "\"ignore\""),
-    PRODUCTION_LEDGER.replace(": 15", ": 0"),
-    PRODUCTION_LEDGER.replace("\"limit\": 15", "\"limit\": 15, \"limit\": 16"),
+    valid.replace("\"warn\"", "\"ignore\""),
+    valid.replace("\"limit\":15", "\"limit\":0"),
+    valid.replace("\"limit\":15", "\"limit\":15,\"limit\":16"),
   ] {
     sandbox.write(LEDGER, &text);
     let output = sandbox.scan(&["crates"]);
@@ -156,7 +207,7 @@ fn invalid_or_missing_ledger_and_empty_scan_fail() {
   let missing = sandbox.scan(&["crates"]);
   assert_eq!(missing.status.code(), Some(2));
   assert!(String::from_utf8_lossy(&missing.stderr).contains("rules.json"));
-  sandbox.write(LEDGER, PRODUCTION_LEDGER);
+  sandbox.write(LEDGER, &valid);
   fs::create_dir(sandbox.0.join("empty")).unwrap();
   let empty = sandbox.scan(&["empty"]);
   assert_eq!(empty.status.code(), Some(2));
