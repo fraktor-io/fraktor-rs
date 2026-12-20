@@ -9,9 +9,13 @@ use std::{
 use crate::{
   cargo_targets::CargoTargets,
   paths, pub_api,
-  rules::internal_pub_fn::{
-    caller_index::{CallerIndex, canonical_path},
-    is_testkit_crate_dir,
+  rules::{
+    cfg_std_forbid::ModuleGraph,
+    internal_pub_fn::{
+      caller_index::{CallerIndex, canonical_path},
+      is_testkit_crate_dir,
+    },
+    module_wiring::module_dir::lexical,
   },
   run_error::RunError,
   source_file::SourceFile,
@@ -33,6 +37,10 @@ pub struct Workspace {
   crate_callers: RefCell<HashMap<PathBuf, Rc<CallerIndex>>>,
   /// Cached production caller index across all non-testkit crates in a workspace.
   workspace_callers: RefCell<HashMap<PathBuf, Rc<CallerIndex>>>,
+  /// Cached canonical path keys for module resolution.
+  canonical_keys: RefCell<HashMap<PathBuf, PathBuf>>,
+  /// Cached module declaration graphs per crate `src` directory.
+  module_graphs: RefCell<HashMap<PathBuf, Rc<ModuleGraph>>>,
 }
 
 impl Workspace {
@@ -48,6 +56,34 @@ impl Workspace {
     let loaded = SourceFile::load(path).ok().map(Rc::new);
     self.cache.borrow_mut().insert(path.to_path_buf(), loaded.clone());
     loaded
+  }
+
+  /// `path` made absolute when it is relative and canonical when the file
+  /// exists (resolving symlinks before collapsing `..`), falling back to
+  /// lexical normalization when the file does not exist.
+  pub(crate) fn canonical_key(&self, path: &Path) -> PathBuf {
+    if let Some(cached) = self.canonical_keys.borrow().get(path) {
+      return cached.clone();
+    }
+    let absolute = if path.is_absolute() {
+      path.to_path_buf()
+    } else {
+      std::env::current_dir().map_or_else(|_| path.to_path_buf(), |dir| dir.join(path))
+    };
+    let key = fs::canonicalize(&absolute).unwrap_or_else(|_| lexical(&absolute));
+    self.canonical_keys.borrow_mut().insert(path.to_path_buf(), key.clone());
+    key
+  }
+
+  /// Cached `ModuleGraph` for the crate whose `src` directory is `src`.
+  pub(crate) fn module_graph(&self, src: &Path) -> Rc<ModuleGraph> {
+    let key = self.canonical_key(src);
+    if let Some(cached) = self.module_graphs.borrow().get(&key) {
+      return Rc::clone(cached);
+    }
+    let graph = Rc::new(ModuleGraph::of_src(&key, self));
+    self.module_graphs.borrow_mut().insert(key, Rc::clone(&graph));
+    graph
   }
 
   /// The lib and bin targets of the workspace that holds the package in

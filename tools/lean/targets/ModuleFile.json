@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/module-file-domain/Cargo.toml",
+    "tools/module-file-domain/src/lib.rs",
+    "tools/module-file-domain/specs/module_file.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ModuleFile.lean",
+    "tools/lean/ModuleFile/*"
+  ],
+  "axioms_file": "ModuleFile/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/module-file-domain",
+    "start_from": "crate",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "Decision.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec"],
+    "generated_files": [
+      {"generated": "Decision.lean", "committed": "tools/lean/ModuleFile/Decision.lean"}
+    ]
+  },
+  "depends_on": []
+}

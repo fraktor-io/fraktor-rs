@@ -117,4 +117,15 @@ def head_joins (candidate : Bool) (members : Std.U32) : Result Bool := do
   then ok (members > 0#u32)
   else ok false
 
+/-- [cohesion_domain::lock_source]:
+    Source: 'cohesion-domain/src/lib.rs', lines 140:0-146:1
+    Visibility: public -/
+def lock_source
+  (explicit : Bool) (checkout_lock : Bool) : Result LockSource := do
+  if explicit
+  then if checkout_lock
+       then ok LockSource.Refused
+       else ok LockSource.External
+  else ok LockSource.Embedded
+
 end cohesion_domain

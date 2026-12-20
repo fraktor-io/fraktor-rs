@@ -220,18 +220,29 @@ impl EventSinkRegistry {
 
   fn format_event(event: &dyn LogEvent, text: &mut String) -> fmt::Result {
     let severity = event.level();
-    let level = match severity {
+    write!(text, "[{}] ", Self::level_name(severity))?;
+    if let Some(marker) = event.marker_name() {
+      write!(text, "[{marker}] ")?;
+    }
+    write!(text, "[{}]", event.log_source())?;
+    Self::format_mdc(event, text)?;
+    // StdOutLogger formats the message with `%s`, which writes `null` for a
+    // missing one (Logging.scala:1020-1095).
+    write!(text, " {}", event.message().unwrap_or("null"))?;
+    Self::format_cause(severity, event, text)
+  }
+
+  fn level_name(level: LogLevel) -> &'static str {
+    match level {
       | LogLevel::Error => "ERROR",
       | LogLevel::Warning => "WARN",
       | LogLevel::Info => "INFO",
       | LogLevel::Debug => "DEBUG",
       | LogLevel::Off => "OFF",
-    };
-    write!(text, "[{level}] ")?;
-    if let Some(marker) = event.marker_name() {
-      write!(text, "[{marker}] ")?;
     }
-    write!(text, "[{}]", event.log_source())?;
+  }
+
+  fn format_mdc(event: &dyn LogEvent, text: &mut String) -> fmt::Result {
     for (key, value) in event.mdc() {
       let rendered = format!("{value:?}");
       // Strings use their text. Opaque values keep their type name.
@@ -242,9 +253,10 @@ impl EventSinkRegistry {
       };
       write!(text, "[{key}:{}]", unquoted.unwrap_or(&rendered))?;
     }
-    // StdOutLogger formats the message with `%s`, which writes `null` for a
-    // missing one (Logging.scala:1020-1095).
-    write!(text, " {}", event.message().unwrap_or("null"))?;
+    Ok(())
+  }
+
+  fn format_cause(severity: LogLevel, event: &dyn LogEvent, text: &mut String) -> fmt::Result {
     if severity != LogLevel::Error {
       return Ok(());
     }

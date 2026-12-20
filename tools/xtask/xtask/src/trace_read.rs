@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve replay reads from Rust syntax without expanding macros or running the test.
+mod paths;
 mod reach;
 mod runner;
 
@@ -10,8 +11,13 @@ use std::{
   rc::Rc,
 };
 
+use paths::{
+  collect_local_glob_names, defined_item, foreign_imports, path_names, path_target, pattern_names, renames, unparen,
+  unseen_imports, Bound, ForeignTargets, ModuleContext, PathScope, PathTarget,
+};
 use serde::Deserialize;
 use syn::{
+  ext::IdentExt,
   punctuated::Punctuated,
   visit::{self, Visit},
   Block, Expr, ExprCall, ExprClosure, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat,
@@ -48,15 +54,43 @@ fn file(root: &Path, name: &str, suffix: &str) -> Result<PathBuf, String> {
   Ok(path)
 }
 
+/// What `xtask trace-read` decides for one registration.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) enum TraceRead {
+  /// The registered test reads its Quint trace or fixture.
+  Reads,
+  /// The registration is invalid or its test does not read the trace. The text is the reason the
+  /// CLI prints after `<registration>: `.
+  NotRead(String),
+}
+
+/// Decide each registration path, relative to `root`, in the given order. Fails when there is no
+/// registration, so a caller cannot pass without checking one, or when `root` cannot be resolved.
+pub(crate) fn decide(root: &Path, registrations: &[String]) -> Result<Vec<(String, TraceRead)>, String> {
+  if registrations.is_empty() {
+    return Err("no registration to check".into());
+  }
+  let root = root.canonicalize().map_err(|e| e.to_string())?;
+  Ok(
+    registrations
+      .iter()
+      .map(|registration| {
+        let read = check_registration(&root, registration).map_or_else(TraceRead::NotRead, |()| TraceRead::Reads);
+        (registration.clone(), read)
+      })
+      .collect(),
+  )
+}
+
 pub(super) fn execute(args: &[String]) -> Result<(), String> {
   let [root, _, ..] = args else { return Err("usage: xtask trace-read ROOT REGISTRATION".into()) };
-  let root = Path::new(root).canonicalize().map_err(|e| e.to_string())?;
-  let mut failures = Vec::new();
-  for registration in &args[1..] {
-    if let Err(error) = check_registration(&root, registration) {
-      failures.push(format!("{registration}: {error}"));
-    }
-  }
+  let failures: Vec<String> = decide(Path::new(root), &args[1..])?
+    .into_iter()
+    .filter_map(|(registration, read)| match read {
+      | TraceRead::Reads => None,
+      | TraceRead::NotRead(reason) => Some(format!("{registration}: {reason}")),
+    })
+    .collect();
   if failures.is_empty() {
     Ok(())
   } else {
@@ -81,7 +115,8 @@ impl Entry {
       format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
     })?;
     let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
-    index.collect(test_scope(&syntax.items, name)?);
+    let (scope, parent) = test_scope(&syntax.items, name)?;
+    index.collect(scope, parent, &syntax.items);
     match self.mode.as_str() {
       | "fixture" => {
         let fixtures = if self.fixtures.is_empty() { self.fixture.as_slice() } else { &self.fixtures };
@@ -115,19 +150,19 @@ impl Entry {
 
 /// Reject duplicate test names across the file, then look up unqualified
 /// helpers and bindings only in the module containing that test.
-fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
-  let mut pending = vec![items];
+fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<(&'a [Item], Option<&'a [Item]>), String> {
+  let mut pending = vec![(items, None)];
   let mut found = None;
-  while let Some(scope) = pending.pop() {
+  while let Some((scope, parent)) = pending.pop() {
     for item in scope.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
       match item {
         | Item::Mod(m) => {
           if let Some((_, children)) = &m.content {
-            pending.push(children);
+            pending.push((children, Some(scope)));
           }
         },
-        | Item::Fn(f) if f.sig.ident == name => {
-          if found.replace((scope, f)).is_some() {
+        | Item::Fn(f) if key(&f.sig.ident) == name => {
+          if found.replace((scope, parent, f)).is_some() {
             return Err(format!("Rust function `{name}` is defined more than once"));
           }
         },
@@ -138,8 +173,8 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
   let test =
     |a: &syn::Attribute| a.path().segments.last().is_some_and(|s| s.ident == "test" || s.ident == "quint_test");
   found
-    .filter(|(_, f)| f.attrs.iter().any(test))
-    .map(|(scope, _)| scope)
+    .filter(|(_, _, f)| f.attrs.iter().any(test))
+    .map(|(scope, parent, _)| (scope, parent))
     .ok_or_else(|| format!("Rust test `{name}` not found"))
 }
 
@@ -155,43 +190,9 @@ const RUNNERS: [&str; 9] = [
   "assert_rejects_run_mutants",
 ];
 
-/// A reachable top-level statement of `f`, named `name`, calls a runner other than itself.
-fn forwards(f: &ItemFn, name: &str, macros: &Macros) -> bool {
-  let calls_runner = |expr: &Expr| {
-    let expr = match unparen(expr) {
-      | Expr::Try(inner) => unparen(&inner.expr),
-      | other => other,
-    };
-    let Expr::Call(call) = expr else { return false };
-    let Expr::Path(path) = call.func.as_ref() else { return false };
-    path.path.segments.last().is_some_and(|last| {
-      RUNNERS.iter().any(|r| last.ident == r) && (path.path.segments.len() > 1 || last.ident != name)
-    })
-  };
-  let mut diverged = false;
-  for stmt in &f.block.stmts {
-    let cfg = reach::statement_cfg(stmt);
-    if !statement_runs(cfg, diverged) {
-      continue;
-    }
-    let expr = match stmt {
-      | Stmt::Expr(expr, _) => Some(expr),
-      | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
-      | _ => None,
-    };
-    if expr.is_some_and(calls_runner) {
-      return true;
-    }
-    diverged |= block_halts(cfg, reach::diverges(stmt, macros));
-  }
-  false
-}
-
-fn unparen(expr: &Expr) -> &Expr {
-  match expr {
-    | Expr::Paren(inner) => unparen(&inner.expr),
-    | other => other,
-  }
+/// A name as Rust resolves it: `r#run_mbt` and `run_mbt` name the same item (#1825).
+pub(super) fn key(ident: &syn::Ident) -> String {
+  ident.unraw().to_string()
 }
 
 #[derive(Clone, Default)]
@@ -202,12 +203,10 @@ struct Macros {
 impl Macros {
   fn binding(&self, path: &syn::Path) -> MacroBinding {
     if let Some(ident) = path.get_ident() {
-      return if self.shadowed.contains(&ident.to_string()) { MacroBinding::Local } else { MacroBinding::Builtin };
+      return if self.shadowed.contains(&key(ident)) { MacroBinding::Local } else { MacroBinding::Builtin };
     }
-    let standard = path
-      .segments
-      .first()
-      .is_some_and(|segment| matches!(segment.ident.to_string().as_str(), "std" | "core" | "alloc"));
+    let standard =
+      path.segments.first().is_some_and(|segment| matches!(key(&segment.ident).as_str(), "std" | "core" | "alloc"));
     if standard {
       MacroBinding::Builtin
     } else {
@@ -239,7 +238,7 @@ impl Macros {
     if let Item::Macro(m) = item {
       if reach::compiled(&m.attrs) && m.mac.path.is_ident("macro_rules") {
         if let Some(name) = &m.ident {
-          self.shadowed.insert(name.to_string());
+          self.shadowed.insert(key(name));
         }
       }
     }
@@ -255,14 +254,14 @@ impl Macros {
 fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
   match tree {
     | UseTree::Path(path) => {
-      let from_std = from_std || matches!(path.ident.to_string().as_str(), "std" | "core" | "alloc");
+      let from_std = from_std || matches!(key(&path.ident).as_str(), "std" | "core" | "alloc");
       imported_macros(&path.tree, from_std, names);
     },
     | UseTree::Name(name) if !from_std => {
-      names.insert(name.ident.to_string());
+      names.insert(key(&name.ident));
     },
     | UseTree::Rename(rename) if !from_std => {
-      names.insert(rename.rename.to_string());
+      names.insert(key(&rename.rename));
     },
     | UseTree::Group(group) => {
       for item in &group.items {
@@ -275,32 +274,112 @@ fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>)
 
 #[derive(Default)]
 struct Index<'a> {
-  negative:    bool,
-  functions:   BTreeMap<String, Option<&'a ItemFn>>,
-  bindings:    BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
-  renamed:     BTreeSet<String>,
-  item_macros: BTreeMap<String, Option<Macros>>,
-}
-
-fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
-  match tree {
-    | UseTree::Path(path) => renames(&path.tree, names),
-    | UseTree::Rename(rename) => {
-      names.insert(rename.rename.to_string());
-    },
-    | UseTree::Group(group) => group.items.iter().for_each(|item| renames(item, names)),
-    | UseTree::Name(_) | UseTree::Glob(_) => {},
-  }
+  negative:         bool,
+  functions:        BTreeMap<String, Option<&'a ItemFn>>,
+  bindings:         BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
+  /// Names a `use` renames, or imports from a path the scan does not resolve (#1825).
+  renamed:          BTreeSet<String>,
+  /// Names explicitly imported from a foreign module or crate (#1825).
+  imported_values:  BTreeSet<String>,
+  imported_modules: BTreeSet<String>,
+  item_macros:      BTreeMap<String, Option<Macros>>,
+  /// Modules and types the test's module defines, or imports from a path the scan does not resolve.
+  defined:          BTreeSet<String>,
+  /// Modules and types defined at the file's crate root (#1825).
+  crate_defined:    BTreeSet<String>,
+  /// Modules and types brought into scope by a local inline or `super::*` glob (#1825).
+  glob_defined:     BTreeSet<String>,
+  /// Values brought into scope by a local inline or `super::*` glob (#1825).
+  glob_values:      BTreeSet<String>,
+  /// A glob imports from a module this file defines, so any bare name may be its stub.
+  unseen_glob:      bool,
 }
 
 impl<'a> Index<'a> {
-  fn collect(&mut self, items: &'a [Item]) {
+  fn module_scope(&self, unseen_glob: bool) -> PathScope<'_> {
+    PathScope {
+      defined: &self.defined,
+      crate_defined: &self.crate_defined,
+      glob_defined: &self.glob_defined,
+      imported_modules: &self.imported_modules,
+      unseen_glob,
+      module_scope: None,
+    }
+  }
+
+  fn collect(&mut self, items: &'a [Item], parent: Option<&'a [Item]>, crate_root: &'a [Item]) {
     let mut macros = Macros::default();
     macros.extend_imports(items);
-    for item in items.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
+    let compiled = || items.iter().filter(|item| reach::compiled(reach::item_attrs(item)));
+    self.defined.extend(compiled().filter_map(defined_item));
+    self
+      .crate_defined
+      .extend(crate_root.iter().filter(|item| reach::compiled(reach::item_attrs(item))).filter_map(defined_item));
+    let mod_ctx = ModuleContext { items, parent, crate_root };
+    for item in compiled() {
+      if let Item::Use(u) = item {
+        collect_local_glob_names(
+          &mod_ctx,
+          &u.tree,
+          u.leading_colon.is_some(),
+          &mut Vec::new(),
+          &mut self.glob_defined,
+          &mut self.glob_values,
+        );
+      }
+    }
+    // Seed leading-colon foreign imports before evaluating glob shadowing so `use` order never
+    // suppresses explicit `::crate::...` shadowing of a local glob (#1825).
+    for item in compiled() {
+      if let Item::Use(u) = item {
+        if u.leading_colon.is_some() {
+          let mut values = BTreeSet::new();
+          let mut modules = BTreeSet::new();
+          let scope = self.module_scope(false);
+          let mut out = ForeignTargets { values: &mut values, modules: &mut modules };
+          foreign_imports(&u.tree, true, &scope, &mut Vec::new(), &mut out);
+          self.imported_values.extend(values);
+          self.imported_modules.extend(modules);
+        }
+      }
+    }
+    loop {
+      let before = (self.defined.len(), self.unseen_glob);
+      for item in compiled() {
+        if let Item::Use(u) = item {
+          let mut names = BTreeSet::new();
+          let scope = self.module_scope(self.unseen_glob);
+          self.unseen_glob |=
+            unseen_imports(&u.tree, u.leading_colon.is_some(), &scope, Some(&mod_ctx), &mut Vec::new(), &mut names);
+          self.defined.extend(names.iter().cloned());
+          self.renamed.extend(names);
+        }
+      }
+      if (self.defined.len(), self.unseen_glob) == before {
+        break;
+      }
+    }
+    loop {
+      let before = (self.imported_values.len(), self.imported_modules.len());
+      for item in compiled() {
+        if let Item::Use(u) = item {
+          let mut values = BTreeSet::new();
+          let mut modules = BTreeSet::new();
+          let scope = self.module_scope(self.unseen_glob);
+          let mut out = ForeignTargets { values: &mut values, modules: &mut modules };
+          foreign_imports(&u.tree, u.leading_colon.is_some(), &scope, &mut Vec::new(), &mut out);
+          self.imported_values.extend(values);
+          self.imported_modules.extend(modules);
+        }
+      }
+      if (self.imported_values.len(), self.imported_modules.len()) == before {
+        break;
+      }
+    }
+    for item in compiled() {
       match item {
         | Item::Fn(f) => {
-          let name = f.sig.ident.to_string();
+          let name = key(&f.sig.ident);
           if self.functions.contains_key(&name) {
             self.functions.insert(name.clone(), None);
             self.item_macros.insert(name, None);
@@ -310,8 +389,8 @@ impl<'a> Index<'a> {
           }
         },
         | Item::Use(u) => renames(&u.tree, &mut self.renamed),
-        | Item::Const(c) => self.bind(c.ident.to_string(), (&c.expr, runner::string_const(c)), &macros),
-        | Item::Static(s) => self.bind(s.ident.to_string(), (&s.expr, None), &macros),
+        | Item::Const(c) => self.bind(key(&c.ident), (&c.expr, runner::string_const(c)), &macros),
+        | Item::Static(s) => self.bind(key(&s.ident), (&s.expr, None), &macros),
         | _ => {},
       }
       macros.define_macro(item);
@@ -328,6 +407,152 @@ impl<'a> Index<'a> {
     }
   }
 
+  /// A reachable top-level statement of `f`, named `name`, calls a runner other than itself: a
+  /// runner of another module, or a name of this module that is itself a runner and not one
+  /// already on the path from the test (#1825).
+  fn forwards(&self, f: &ItemFn, name: &str, seen: &mut BTreeSet<String>) -> bool {
+    let macros = self.macros_at(name);
+    let mut bound = Bound::default();
+    for input in &f.sig.inputs {
+      if let syn::FnArg::Typed(pat_type) = input {
+        pattern_names(&pat_type.pat, &mut bound.values);
+      }
+    }
+    for stmt in &f.block.stmts {
+      if let Stmt::Item(item) = stmt {
+        if reach::compiled(reach::item_attrs(item)) && !matches!(item, Item::Use(_)) {
+          bound.add_item(item);
+        }
+      }
+    }
+    let module_scope = self.module_scope(self.unseen_glob);
+    let mut defined = self.defined.clone();
+    defined.extend(bound.types.iter().cloned());
+    let mut combined_imported_modules = self.imported_modules.clone();
+    loop {
+      let before = (defined.len(), bound.glob);
+      for stmt in &f.block.stmts {
+        if let Stmt::Item(Item::Use(u)) = stmt {
+          if reach::compiled(&u.attrs) {
+            let mut names = BTreeSet::new();
+            let scope = PathScope {
+              defined:          &defined,
+              crate_defined:    &self.crate_defined,
+              glob_defined:     &self.glob_defined,
+              imported_modules: &combined_imported_modules,
+              unseen_glob:      self.unseen_glob || bound.glob,
+              module_scope:     Some(&module_scope),
+            };
+            bound.glob |= unseen_imports(&u.tree, u.leading_colon.is_some(), &scope, None, &mut Vec::new(), &mut names);
+            for local in names {
+              defined.insert(local.clone());
+              bound.types.insert(local.clone());
+              bound.values.insert(local);
+            }
+            renames(&u.tree, &mut bound.values);
+          }
+        }
+      }
+      if (defined.len(), bound.glob) == before {
+        break;
+      }
+    }
+    loop {
+      let before = (bound.imported.len(), combined_imported_modules.len());
+      for stmt in &f.block.stmts {
+        if let Stmt::Item(Item::Use(u)) = stmt {
+          if reach::compiled(&u.attrs) {
+            let mut values = BTreeSet::new();
+            let mut modules = BTreeSet::new();
+            let scope = PathScope {
+              defined:          &defined,
+              crate_defined:    &self.crate_defined,
+              glob_defined:     &self.glob_defined,
+              imported_modules: &combined_imported_modules,
+              unseen_glob:      self.unseen_glob || bound.glob,
+              module_scope:     Some(&module_scope),
+            };
+            let mut out = ForeignTargets { values: &mut values, modules: &mut modules };
+            foreign_imports(&u.tree, u.leading_colon.is_some(), &scope, &mut Vec::new(), &mut out);
+            bound.imported.extend(values);
+            bound.imported_modules.extend(modules.iter().cloned());
+            combined_imported_modules.extend(modules);
+          }
+        }
+      }
+      if (bound.imported.len(), combined_imported_modules.len()) == before {
+        break;
+      }
+    }
+    let mut diverged = false;
+    for stmt in &f.block.stmts {
+      let cfg = reach::statement_cfg(stmt);
+      if !statement_runs(cfg, diverged) {
+        continue;
+      }
+      let expr = match stmt {
+        | Stmt::Expr(expr, _) => Some(expr),
+        | Stmt::Local(local) => local.init.as_ref().map(|init| init.expr.as_ref()),
+        | _ => None,
+      };
+      if expr.is_some_and(|expr| self.calls_runner(expr, name, &bound, seen)) {
+        return true;
+      }
+      if let Stmt::Local(local) = stmt {
+        pattern_names(&local.pat, &mut bound.values);
+      }
+      diverged |= block_halts(cfg, reach::diverges(stmt, &macros));
+    }
+    false
+  }
+
+  fn calls_runner(&self, expr: &Expr, name: &str, bound: &Bound, seen: &mut BTreeSet<String>) -> bool {
+    let expr = match unparen(expr) {
+      | Expr::Try(inner) => unparen(&inner.expr),
+      | other => other,
+    };
+    let Expr::Call(call) = expr else { return false };
+    let Expr::Path(path) = call.func.as_ref() else { return false };
+    let Some(last) = path.path.segments.last() else { return false };
+    if !RUNNERS.iter().any(|r| key(&last.ident) == *r) {
+      return false;
+    }
+    let names = path_names(&path.path);
+    let module_scope = self.module_scope(self.unseen_glob);
+    let mut combined_imported = self.imported_modules.clone();
+    combined_imported.extend(bound.imported_modules.iter().cloned());
+    let fn_scope = PathScope {
+      defined:          &self.defined,
+      crate_defined:    &self.crate_defined,
+      glob_defined:     &self.glob_defined,
+      imported_modules: &combined_imported,
+      unseen_glob:      self.unseen_glob || bound.glob,
+      module_scope:     Some(&module_scope),
+    };
+    match path_target(path.path.leading_colon.is_some(), &names, &fn_scope, |n| bound.types.contains(n)) {
+      | PathTarget::Module(target) => {
+        let qualified = names.len() > 1;
+        if !qualified {
+          if bound.values.contains(&target) || bound.types.contains(&target) {
+            return false;
+          }
+          if bound.imported.contains(&target) {
+            return true;
+          }
+          if bound.glob {
+            return false;
+          }
+        }
+        if target == name {
+          return false;
+        }
+        runner_call(self.callee_from(&target, seen))
+      },
+      | PathTarget::Unseen => false,
+      | PathTarget::Foreign => true,
+    }
+  }
+
   fn macros_at(&self, name: &str) -> Macros {
     self.item_macros.get(name).and_then(Option::as_ref).cloned().unwrap_or_default()
   }
@@ -335,12 +560,20 @@ impl<'a> Index<'a> {
   /// What a runner name refers to: the support runner, a file-level function that forwards to
   /// one, or any other definition or renamed import in the test file's module.
   fn callee(&self, name: &str) -> Callee {
+    self.callee_from(name, &mut BTreeSet::new())
+  }
+
+  /// `seen` holds the names already on the forwarding path, so a cycle never reaches a runner.
+  fn callee_from(&self, name: &str, seen: &mut BTreeSet<String>) -> Callee {
     if self.bindings.contains_key(name) || self.renamed.contains(name) {
       return Callee::FileLocal;
     }
     match self.functions.get(name) {
+      | None if self.defined.contains(name) => Callee::FileLocal,
+      | None if self.imported_values.contains(name) => Callee::Support,
+      | None if self.unseen_glob || self.glob_values.contains(name) => Callee::FileLocal,
       | None => Callee::Support,
-      | Some(Some(f)) if forwards(f, name, &self.macros_at(name)) => Callee::Wrapper,
+      | Some(Some(f)) if seen.insert(name.to_owned()) && self.forwards(f, name, seen) => Callee::Wrapper,
       | Some(_) => Callee::FileLocal,
     }
   }
@@ -408,6 +641,8 @@ struct Scope {
   configs:         BTreeMap<String, bool>,
   /// A `let`-bound closure with the scopes at its definition, which its captures resolve in.
   closures:        BTreeMap<String, ClosureBinding>,
+  /// Modules and types the block defines, which a path through them never leaves (#1825).
+  types:           BTreeSet<String>,
 }
 
 struct Scan<'a> {
@@ -447,6 +682,24 @@ impl Scan<'_> {
     self.locals.iter().rposition(|s| s.defines(name))
   }
 
+  /// A qualified path names a runner when it leads to a runner of the test's module or out of this
+  /// file. A path through a module or type the file defines, or through `super::`, does not
+  /// (#1825).
+  pub(super) fn resolves_runner(&self, path: &syn::Path) -> bool {
+    if let Some(id) = path.get_ident() {
+      return runner_call(self.index.callee(&key(id)));
+    }
+    let names = path_names(path);
+    let module_anchored = matches!(names.first().map(String::as_str), Some("self" | "crate"));
+    let scope = self.index.module_scope(self.index.unseen_glob);
+    let local_defined = |n: &str| !module_anchored && self.locals.iter().any(|s| s.types.contains(n));
+    match path_target(path.leading_colon.is_some(), &names, &scope, local_defined) {
+      | PathTarget::Module(target) => runner_call(self.index.callee(&target)),
+      | PathTarget::Unseen => false,
+      | PathTarget::Foreign => true,
+    }
+  }
+
   // Local items see the declarations in their block, never the caller's inner scopes.
   fn follow(&mut self, name: String, binding: bool) {
     let Some(i) = self.binding(&name) else {
@@ -482,7 +735,7 @@ impl Scan<'_> {
   fn wake_tokens(&mut self, tokens: proc_macro2::TokenStream) {
     for token in tokens {
       match token {
-        | proc_macro2::TokenTree::Ident(id) => self.wake(&id.to_string()),
+        | proc_macro2::TokenTree::Ident(id) => self.wake(&key(&id)),
         | proc_macro2::TokenTree::Group(group) => self.wake_tokens(group.stream()),
         | _ => {},
       }
@@ -506,16 +759,16 @@ impl Scan<'_> {
 
 impl Visit<'_> for Scope {
   fn visit_pat_ident(&mut self, id: &syn::PatIdent) {
-    self.bind(id.ident.to_string(), false, false);
+    self.bind(key(&id.ident), false, false);
     visit::visit_pat_ident(self, id);
   }
 
   fn visit_use_name(&mut self, n: &syn::UseName) {
-    self.configs.insert(n.ident.to_string(), false);
+    self.configs.insert(key(&n.ident), false);
   }
 
   fn visit_use_rename(&mut self, n: &syn::UseRename) {
-    self.configs.insert(n.rename.to_string(), false);
+    self.configs.insert(key(&n.rename), false);
   }
 }
 
@@ -541,7 +794,7 @@ impl Scope {
     for stmt in block.stmts.iter().filter(|stmt| statement_runs(reach::statement_cfg(stmt), false)) {
       let (name, expr, string) = match stmt {
         | Stmt::Item(Item::Fn(f)) => {
-          let name = f.sig.ident.to_string();
+          let name = key(&f.sig.ident);
           if locals.functions.contains_key(&name) {
             locals.functions.insert(name.clone(), None);
             locals.function_macros.insert(name, None);
@@ -555,6 +808,10 @@ impl Scope {
           locals.visit_item_use(u);
           continue;
         },
+        | Stmt::Item(item) if defined_item(item).is_some() => {
+          locals.types.extend(defined_item(item));
+          continue;
+        },
         | Stmt::Item(Item::Const(c)) => (&c.ident, &c.expr, runner::string_const(c)),
         | Stmt::Item(Item::Static(s)) => (&s.ident, &s.expr, None),
         | _ => {
@@ -564,14 +821,15 @@ impl Scope {
           continue;
         },
       };
-      if let Some(slot) = locals.items.get_mut(&name.to_string()) {
+      let name = key(name);
+      if let Some(slot) = locals.items.get_mut(&name) {
         *slot = None;
-        locals.strings.remove(&name.to_string());
+        locals.strings.remove(&name);
         continue;
       }
-      locals.items.insert(name.to_string(), Some(*expr.clone()));
+      locals.items.insert(name.clone(), Some(*expr.clone()));
       if let Some(path) = string {
-        locals.strings.insert(name.to_string(), path.clone());
+        locals.strings.insert(name, path.clone());
       }
     }
     locals
@@ -674,8 +932,8 @@ impl<'ast> Visit<'ast> for Scan<'_> {
             let scopes = Rc::new(self.locals.clone());
             let macros = self.macros().clone();
             if let Some(scope) = self.locals.last_mut() {
-              scope.bind(id.ident.to_string(), false, false);
-              scope.closures.insert(id.ident.to_string(), ClosureBinding {
+              scope.bind(key(&id.ident), false, false);
+              scope.closures.insert(key(&id.ident), ClosureBinding {
                 closure: Rc::new(closure.clone()),
                 scopes,
                 macros,
@@ -694,7 +952,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     if let Pat::Ident(id @ syn::PatIdent { subpat: None, .. }) = pat {
       let matches =
         id.mutability.is_none() && local.init.as_ref().is_some_and(|init| self.config_matches_target(&init.expr));
-      let name = id.ident.to_string();
+      let name = key(&id.ident);
       let source = local.init.as_ref().is_some_and(|init| self.reads_original(&init.expr));
       if let Some(scope) = self.locals.last_mut() {
         scope.bind(name, matches, source);
@@ -709,15 +967,18 @@ impl<'ast> Visit<'ast> for Scan<'_> {
   fn visit_expr_call(&mut self, call: &'ast ExprCall) {
     if let Expr::Path(path) = call.func.as_ref() {
       let Some(segment) = path.path.segments.last() else { return };
-      let name = segment.ident.to_string();
+      let name = key(&segment.ident);
+      let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
       if path.path.segments.len() == 1 {
         let local = self.binding(&name).is_some();
         self.follow(name.clone(), false);
-        let runner_name = name == "named_mbt_config" || RUNNERS.contains(&name.as_str());
         if local || runner_name && !runner_call(self.index.callee(&name)) {
           visit::visit_expr_call(self, call);
           return;
         }
+      } else if runner_name && !self.resolves_runner(&path.path) {
+        visit::visit_expr_call(self, call);
+        return;
       }
       if name == "write" && path.path.segments.iter().rev().nth(1).is_some_and(|s| s.ident == "fs") {
         self.track_copy(call);
@@ -751,7 +1012,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
 
   fn visit_expr_path(&mut self, path: &'ast ExprPath) {
     let Some(id) = path.path.get_ident() else { return };
-    let name = id.to_string();
+    let name = key(id);
     self.wake(&name);
     if self.context == Context::Fixture {
       self.follow(name, true);
@@ -782,3 +1043,7 @@ impl<'ast> Visit<'ast> for Scan<'_> {
     }
   }
 }
+
+#[cfg(test)]
+#[path = "trace_read_test.rs"]
+mod tests;

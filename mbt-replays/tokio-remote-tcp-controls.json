@@ -5,7 +5,7 @@
   "target_crate": "fraktor-remote-adaptor-tokio",
   "role": "negative",
   "mode": "fixture",
-  "target_files": ["crates/fraktor-remote-adaptor-tokio/src/tcp_connection.rs", "crates/fraktor-remote-adaptor-tokio/src/tcp_listener.rs"],
+  "target_files": ["crates/fraktor-remote-adaptor-tokio/src/tcp/tokio_tcp_connection.rs", "crates/fraktor-remote-adaptor-tokio/src/tcp/tokio_tcp_listener.rs"],
   "package": "fraktor-remote-adaptor-tokio",
   "target": "tokio_remote_tcp_mbt_test",
   "test": "tokio_remote_tcp_rejects_negative_control_runs",

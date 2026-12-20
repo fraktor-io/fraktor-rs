@@ -98,6 +98,7 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
   let fixture = if same { "trace.json" } else { "other.json" };
   let call = format!(r#"run_mbt("{spec}")"#);
   let run = format!("{call};");
+  let wrong = if same { "other.qnt" } else { "trace.qnt" };
   let read = format!(r#"check(include_str!("{fixture}"));"#);
   let build =
     format!(r#"fn build() -> Config<RunConfig> {{ Config {{ gen_config: RunConfig {{ spec: "{spec}".into() }} }} }}"#);
@@ -199,6 +200,215 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
     },
     | "cfgDeadReturn" => (String::new(), format!("#[cfg(any())] return; {run}"), Context::Quint),
     | "wrapperRunner" => ("fn run_mbt(spec: &str) { support::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wrapperChain" => (
+      "fn replay_mbt(spec: &str) { support::run_mbt(spec); } fn run_mbt(spec: &str) { replay_mbt(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperToStub" => {
+      ("fn run_test(_: &str) {} fn run_mbt(spec: &str) { run_test(spec); }".to_owned(), run, Context::Quint)
+    },
+    | "wrapperSelf" => ("fn run_mbt(spec: &str) { self::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wrapperCrateSelf" => ("fn run_mbt(spec: &str) { crate::run_mbt(spec); }".to_owned(), run, Context::Quint),
+    | "wrapperCycle" => (
+      "fn run_mbt(spec: &str) { replay_mbt(spec); } fn replay_mbt(spec: &str) { run_mbt(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "selfQualifiedSupport" => (String::new(), format!("self::{run}"), Context::Quint),
+    | "selfQualifiedStub" => ("fn run_mbt(_: &str) {}".to_owned(), format!("self::{run}"), Context::Quint),
+    | "selfQualifiedConst" => ("const run_mbt: fn(&str) = noop;".to_owned(), format!("self::{run}"), Context::Quint),
+    | "crateQualifiedStub" => ("fn run_mbt(_: &str) {}".to_owned(), format!("crate::{run}"), Context::Quint),
+    | "wrapperNestedFn" => {
+      ("fn run_mbt(spec: &str) { fn replay_mbt(_: &str) {} replay_mbt(spec); }".to_owned(), run, Context::Quint)
+    },
+    | "wrapperLetClosure" => {
+      ("fn run_mbt(spec: &str) { let replay_mbt = |_: &str| {}; replay_mbt(spec); }".to_owned(), run, Context::Quint)
+    },
+    | "wrapperParamShadow" => (
+      "fn run_mbt(spec: &str, replay_mbt: fn(&str)) { replay_mbt(spec); }".to_owned(),
+      format!(r#"run_mbt("{spec}", noop);"#),
+      Context::Quint,
+    ),
+    | "rawStub" => {
+      ("fn r#replay_mbt(_: &str) {} fn run_mbt(spec: &str) { replay_mbt(spec); }".to_owned(), run, Context::Quint)
+    },
+    | "wrapperModStub" => (
+      "mod stub { pub fn run_test(_: &str) {} } fn run_mbt(spec: &str) { stub::run_test(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "modStubCall" => ("mod stub { pub fn run_mbt(_: &str) {} }".to_owned(), format!("stub::{run}"), Context::Quint),
+    | "modStubImport" => ("mod stub { pub fn run_mbt(_: &str) {} } use stub::run_mbt;".to_owned(), run, Context::Quint),
+    | "assocStub" => ("struct S; impl S { fn run_mbt(_: &str) {} }".to_owned(), format!("S::{run}"), Context::Quint),
+    | "crateStub" => ("fn run_mbt(_: &str) {}".to_owned(), format!("crate::{run}"), Context::Quint),
+    | "selfWrapperLive" => {
+      ("fn run_mbt(spec: &str) { support::run_mbt(spec); }".to_owned(), format!("self::{run}"), Context::Quint)
+    },
+    | "wrapperSelfForwardLive" => (
+      "fn replay_mbt(spec: &str) { support::run_mbt(spec); } fn run_mbt(spec: &str) { self::replay_mbt(spec); }"
+        .to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "rawConstShadow" => (
+      format!(r#"const SPEC: &str = "{spec}";"#),
+      format!(r#"const r#SPEC: &str = "{wrong}"; run_mbt(r#SPEC);"#),
+      Context::Quint,
+    ),
+    | "rawRenamedStub" => (
+      "fn noop(_: &str) {} use self::noop as r#run_mbt;".to_owned(),
+      format!(r#"r#run_mbt("{spec}");"#),
+      Context::Quint,
+    ),
+    | "globSelfStub" => (
+      "mod stub { pub fn run_mbt(_: &str) {} } use self::stub::*;".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "globCrateStub" => (
+      "mod stub { pub fn run_mbt(_: &str) {} } use crate::stub::*;".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "useOrderStub" => (
+      "mod stubs { pub fn run_mbt(_: &str) {} } use a::run_mbt; use crate::stubs as a;".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "useOrderStubReversed" => (
+      "mod stubs { pub fn run_mbt(_: &str) {} } use crate::stubs as a; use a::run_mbt;".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "tupleStructStub" => (
+      "struct run_mbt(&'static str);".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperUseOrderStub" => (
+      "mod stubs { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use a::replay_mbt; use crate::stubs as a; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperUseOrderStubReversed" => (
+      "mod stubs { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use crate::stubs as a; use a::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "letRunnerModuleCallLive" => (
+      "use ::external::runner;".to_owned(),
+      format!(r#"let runner = 0; runner::run_mbt("{spec}");"#),
+      Context::Quint,
+    ),
+    | "wrapperSelfRealLocalModLive" => (
+      "use ::external::support; fn run_mbt(s: &str) { mod support { pub fn replay_mbt(_: &str) {} } self::support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperLocalModSelfReimportLive" => (
+      "use ::external::support; fn run_mbt(s: &str) { mod support { pub fn replay_mbt(_: &str) {} } use self::support::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperForeignRenameNoGlobLive" => (
+      "fn run_mbt(s: &str) { use ::external::support as ext; ext::run_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfGroupStub" => (
+      "mod outer { pub mod stubs { pub fn replay_mbt(_: &str) {} } } fn run_mbt(s: &str) { use outer::stubs::{self}; use stubs::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfGroupStubReversed" => (
+      "mod outer { pub mod stubs { pub fn replay_mbt(_: &str) {} } } fn run_mbt(s: &str) { use stubs::replay_mbt; use outer::stubs::{self}; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperAliasVsCrateStub" => (
+      "mod stub { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use ::external::support as stub; use crate::stub::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperUseStubGlobStub" => (
+      "mod stub { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use stub::*; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperBareLocalModStub" => (
+      "use ::external::support; fn run_mbt(s: &str) { mod support { pub fn replay_mbt(_: &str) {} } support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperFnRenameStub" => (
+      "fn run_mbt(s: &str) { use ::external::noop as replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfUnderModGlobStub" => (
+      "mod stub { pub mod support { pub fn replay_mbt(_: &str) {} } } use stub::*; fn run_mbt(s: &str) { use ::external::support; self::support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperCrateUnderModGlobStub" => (
+      "mod stub { pub mod support { pub fn replay_mbt(_: &str) {} } } use stub::*; fn run_mbt(s: &str) { use ::external::support; crate::support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfUseUnderModGlobStub" => (
+      "mod stub { pub mod support { pub fn replay_mbt(_: &str) {} } } use stub::*; fn run_mbt(s: &str) { use ::external::support; use self::support::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "rawConfigPathLive" => (
+      format!(
+        r#"const SPEC: &str = "{spec}";
+    fn build() -> Config<RunConfig> {{ Config {{ gen_config: RunConfig {{ spec: SPEC.into() }} }} }}"#
+      ),
+      "let r#config = build(); run_test(driver, r#config);".to_owned(),
+      Context::Quint,
+    ),
+    | "wrapperLaterLetLive" => (
+      "fn replay_mbt(spec: &str) { support::run_mbt(spec); } fn run_mbt(spec: &str) { replay_mbt(spec); let replay_mbt = || (); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperLaterModuleLetLive" => (
+      "fn run_mbt(spec: &str) { support::run_mbt(spec); let support = 0; }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperClosureParamLive" => (
+      "fn run_mbt(spec: &str) { let _ = |support: u8| support; support::run_mbt(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperInBodyUseLive" => (
+      "fn run_mbt(spec: &str) { use support::run_test; run_test(spec); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfQualifiedLive" => (
+      "fn replay_mbt(spec: &str) { support::run_mbt(spec); } fn run_mbt(spec: &str, replay_mbt: fn(&str)) { self::replay_mbt(spec); }".to_owned(),
+      format!(r#"run_mbt("{spec}", noop);"#),
+      Context::Quint,
+    ),
+    | "explicitGlobLive" => (
+      "mod stub { pub fn run_mbt(_: &str) {} } use stub::*; use support::run_mbt;".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "leadingColonImportLive" => (
+      "mod other { pub fn run_mbt(_: &str) {} } use ::other::run_mbt;".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "leadingColonGlobLive" => (
+      "mod other { pub fn run_mbt(_: &str) {} } use ::other::*;".to_owned(),
+      run,
+      Context::Quint,
+    ),
     | "wildClosure" => (String::new(), format!("let _ = || {call};"), Context::Quint),
     | "parenClosure" => (String::new(), format!("let play = (|| {call});"), Context::Quint),
     | "localRejected" => (
@@ -287,6 +497,49 @@ fn macro_scope_source(route: &str, same: bool) -> Option<(String, Context)> {
 }
 
 fn source(route: &str, same: bool) -> (String, Context) {
+  if route == "superStub" {
+    // `super::` from the test's module names its parent, whose stub the test module does not see
+    // (#1825).
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code =
+      format!(r#"fn run_mbt(_: &str) {{}} mod tests {{ #[test] fn replay() {{ super::run_mbt("{spec}"); }} }}"#);
+    return (code, Context::Quint);
+  }
+  if route == "superGlobStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"mod stub {{ pub fn run_mbt(_: &str) {{}} }} mod tests {{ use super::stub::*; #[test] fn replay() {{ run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "superSelfAliasDirectStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"fn run_mbt(_: &str) {{}} mod tests {{ use super::{{self as m}}; #[test] fn replay() {{ m::run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "superSelfAliasReimportStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"fn run_mbt(_: &str) {{}} mod tests {{ use super::{{self as m}}; use m::run_mbt; #[test] fn replay() {{ run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "nestedModCrateStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"mod stub {{ pub fn run_mbt(_: &str) {{}} }} mod tests {{ #[test] fn replay() {{ crate::stub::run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "wrapperUseSuperGlobStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"pub fn replay_mbt(_: &str) {{}} mod tests {{ fn run_mbt(s: &str) {{ use super::*; replay_mbt(s); }} #[test] fn replay() {{ run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
   if let Some(found) = macro_scope_source(route, same) {
     return found;
   }
@@ -300,6 +553,16 @@ fn source(route: &str, same: bool) -> (String, Context) {
     | "static" => (
       r#"static DATA: [&str; 1] = [include_str!("trace.json")]; fn load() { check(DATA[0]); }"#,
       "load();",
+      Context::Fixture,
+    ),
+    | "rawStaticShadow" => (
+      r#"static DATA: &str = include_str!("trace.json");"#,
+      r#"static r#DATA: &str = ""; check(r#DATA);"#,
+      Context::Fixture,
+    ),
+    | "rawStaticShadow2" => (
+      r#"static DATA: &str = include_str!("trace.json");"#,
+      r#"static r#DATA: &str = ""; check(DATA);"#,
       Context::Fixture,
     ),
     | "local" => ("", r#"const DATA: &str = include_str!("trace.json"); check(DATA);"#, Context::Fixture),
@@ -420,6 +683,60 @@ fn rejects_ignored_const() {
   assert_eq!(
     replay(include_str!("trace_read_ignore_const_traces.json")).unwrap_err(),
     r#"fixtureTest[1] "inspect(\"constant\", true)" accepted=true"#
+  );
+}
+
+#[test]
+fn replays_forwarding_runners() {
+  replay(include_str!("trace_read_forwards_traces.json")).unwrap();
+}
+
+#[test]
+fn rejects_forwarding_to_stubs() {
+  assert_eq!(
+    replay(include_str!("trace_read_forwards_credit_broken_traces.json")).unwrap_err(),
+    r#"forwardGlobTest[5] "inspect(\"wrapperSelfGroupStub\", true)" accepted=false
+forwardGlobTest[6] "inspect(\"wrapperSelfGroupStubReversed\", true)" accepted=false
+forwardGlobTest[7] "inspect(\"superSelfAliasDirectStub\", true)" accepted=false
+forwardGlobTest[8] "inspect(\"superSelfAliasReimportStub\", true)" accepted=false
+forwardGlobTest[9] "inspect(\"nestedModCrateStub\", true)" accepted=false
+forwardGlobTest[10] "inspect(\"wrapperAliasVsCrateStub\", true)" accepted=false
+forwardGlobTest[11] "inspect(\"wrapperUseStubGlobStub\", true)" accepted=false
+forwardGlobTest[12] "inspect(\"wrapperUseSuperGlobStub\", true)" accepted=false
+forwardGlobTest[13] "inspect(\"wrapperBareLocalModStub\", true)" accepted=false
+forwardGlobTest[14] "inspect(\"wrapperFnRenameStub\", true)" accepted=false
+forwardGlobTest[15] "inspect(\"wrapperSelfUnderModGlobStub\", true)" accepted=false
+forwardGlobTest[16] "inspect(\"wrapperCrateUnderModGlobStub\", true)" accepted=false
+forwardGlobTest[17] "inspect(\"wrapperSelfUseUnderModGlobStub\", true)" accepted=false
+forwardTest[9] "inspect(\"wrapperToStub\", true)" accepted=false
+forwardTest[10] "inspect(\"wrapperSelf\", true)" accepted=false
+forwardTest[11] "inspect(\"wrapperCrateSelf\", true)" accepted=false
+forwardTest[12] "inspect(\"wrapperCycle\", true)" accepted=false
+forwardTest[13] "inspect(\"selfQualifiedStub\", true)" accepted=false
+forwardTest[14] "inspect(\"selfQualifiedConst\", true)" accepted=false
+forwardTest[15] "inspect(\"crateQualifiedStub\", true)" accepted=false
+forwardTest[16] "inspect(\"wrapperNestedFn\", true)" accepted=false
+forwardTest[17] "inspect(\"wrapperLetClosure\", true)" accepted=false
+forwardTest[18] "inspect(\"wrapperParamShadow\", true)" accepted=false
+forwardTest[19] "inspect(\"superStub\", true)" accepted=false
+forwardTest[20] "inspect(\"rawStub\", true)" accepted=false
+forwardTest[21] "inspect(\"wrapperModStub\", true)" accepted=false
+forwardTest[22] "inspect(\"modStubCall\", true)" accepted=false
+forwardTest[23] "inspect(\"modStubImport\", true)" accepted=false
+forwardTest[24] "inspect(\"assocStub\", true)" accepted=false
+forwardTest[25] "inspect(\"crateStub\", true)" accepted=false
+forwardTest[34] "inspect(\"rawConstShadow\", true)" accepted=false
+forwardTest[35] "inspect(\"rawRenamedStub\", true)" accepted=false
+forwardTest[36] "inspect(\"globSelfStub\", true)" accepted=false
+forwardTest[37] "inspect(\"globCrateStub\", true)" accepted=false
+forwardTest[38] "inspect(\"superGlobStub\", true)" accepted=false
+forwardTest[39] "inspect(\"useOrderStub\", true)" accepted=false
+forwardTest[40] "inspect(\"useOrderStubReversed\", true)" accepted=false
+forwardTest[41] "inspect(\"rawStaticShadow\", true)" accepted=false
+forwardTest[42] "inspect(\"rawStaticShadow2\", true)" accepted=false
+forwardTest[43] "inspect(\"tupleStructStub\", true)" accepted=false
+forwardTest[44] "inspect(\"wrapperUseOrderStub\", true)" accepted=false
+forwardTest[45] "inspect(\"wrapperUseOrderStubReversed\", true)" accepted=false"#
   );
 }
 

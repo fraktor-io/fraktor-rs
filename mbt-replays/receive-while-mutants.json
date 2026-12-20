@@ -1,6 +1,6 @@
 {
   "spec": "crates/fraktor-testkit/specs/receive_while.qnt",
-  "source": "crates/fraktor-testkit/src/test_kit/receive_while_mbt_test.rs",
+  "source": "crates/fraktor-testkit/src/receive_while_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",
@@ -9,5 +9,5 @@
   "job": "quint",
   "step": "quint-connect MBT",
   "role": "negative",
-  "test": "test_kit::test_kit_value::tests::receive_while_mbt_test::rust_rejects_traces_that_take_one_message_past_the_limit"
+  "test": "test_kit::tests::receive_while_mbt_test::rust_rejects_traces_that_take_one_message_past_the_limit"
 }

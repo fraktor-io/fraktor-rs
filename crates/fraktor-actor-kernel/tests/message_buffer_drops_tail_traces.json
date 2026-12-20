@@ -1,0 +1,3 @@
+{
+"appendAndDropTest":[{"action":"init","buffer":[],"buffers":[]},{"action":"appendEntry(1, 1)","buffer":[{"message":1,"sender":1}],"buffers":[]},{"action":"appendEntry(2, 2)","buffer":[{"message":1,"sender":1},{"message":2,"sender":2}],"buffers":[]},{"action":"dropHead","buffer":[{"message":1,"sender":1}],"buffers":[]},{"action":"dropHead","buffer":[],"buffers":[]},{"action":"dropHead","buffer":[],"buffers":[]}]
+}

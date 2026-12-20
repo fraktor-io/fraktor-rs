@@ -16,8 +16,8 @@
 
 //! Partitioned `mapAsync` (`mapAsyncPartitioned`): the stage and its output-order policy.
 
+mod map_async_partitioned_stage;
 mod partition_order;
-mod stage;
 
+pub use map_async_partitioned_stage::MapAsyncPartitionedStage;
 pub use partition_order::PartitionOrder;
-pub use stage::MapAsyncPartitionedStage;

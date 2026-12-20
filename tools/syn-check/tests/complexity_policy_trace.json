@@ -9,6 +9,8 @@
         "cyclomaticFinding": "within",
         "cyclomaticPolicy": "warn",
         "event": "limit",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 0
       }
@@ -22,6 +24,8 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "cyclomatic",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 0
       }
@@ -35,6 +39,8 @@
         "cyclomaticFinding": "within",
         "cyclomaticPolicy": "warn",
         "event": "cognitive",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 0
       }
@@ -48,6 +54,8 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "both",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 0
       }
@@ -61,6 +69,8 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "repeat",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 0
       }
@@ -74,6 +84,8 @@
         "cyclomaticFinding": "error",
         "cyclomaticPolicy": "error",
         "event": "error",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 1
       }
@@ -87,6 +99,8 @@
         "cyclomaticFinding": "error",
         "cyclomaticPolicy": "error",
         "event": "mixed",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "valid",
         "status": 1
       }
@@ -100,6 +114,8 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "structure",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "structure",
         "status": 1
       }
@@ -113,8 +129,70 @@
         "cyclomaticFinding": "warn",
         "cyclomaticPolicy": "warn",
         "event": "parse",
+        "ledger": "override",
+        "scope": "checkout",
         "source": "parse",
         "status": 1
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "candidate",
+        "ledger": "embedded",
+        "scope": "checkout",
+        "source": "valid",
+        "status": 0
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "within",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "within",
+        "cyclomaticPolicy": "warn",
+        "event": "refused",
+        "ledger": "refused",
+        "scope": "checkout",
+        "source": "valid",
+        "status": 2
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 15,
+        "cognitiveFinding": "within",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 15,
+        "cyclomaticFinding": "within",
+        "cyclomaticPolicy": "warn",
+        "event": "above",
+        "ledger": "refused",
+        "scope": "above",
+        "source": "valid",
+        "status": 2
+      }
+    },
+    {
+      "scan": {
+        "cognitive": 16,
+        "cognitiveFinding": "warn",
+        "cognitivePolicy": "warn",
+        "cyclomatic": 16,
+        "cyclomaticFinding": "warn",
+        "cyclomaticPolicy": "warn",
+        "event": "external",
+        "ledger": "override",
+        "scope": "above-external",
+        "source": "valid",
+        "status": 0
       }
     }
   ]

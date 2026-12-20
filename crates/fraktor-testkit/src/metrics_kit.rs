@@ -31,8 +31,8 @@ mod known_ops_in_timespan_timer;
 mod metric;
 mod metric_key;
 mod metrics_error;
+mod metrics_kit_impl;
 mod metrics_kit_settings;
-mod metrics_kit_value;
 mod metrics_reporter_kind;
 
 pub use averaging_gauge::AveragingGauge;
@@ -46,5 +46,17 @@ pub use metric::Metric;
 pub use metric_key::MetricKey;
 pub use metrics_error::MetricsError;
 pub use metrics_kit_settings::MetricsKitSettings;
-pub use metrics_kit_value::MetricsKit;
 pub use metrics_reporter_kind::MetricsReporterKind;
+
+use std::sync::Arc;
+
+use self::metrics_kit_impl::MetricsKitShared;
+
+#[cfg(test)]
+#[path = "metrics_kit_test.rs"]
+mod tests;
+
+/// Metrics registry and optional scheduled console reporter for testkit benchmarks.
+pub struct MetricsKit {
+  shared: Arc<MetricsKitShared>,
+}

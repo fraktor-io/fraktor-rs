@@ -7,7 +7,15 @@ the `syn checker` steps in continuous integration run `bash scripts/syn_check.sh
 The checker walks the workspace crates and examples and measures production
 functions using the same calculator as `syn-check metrics`.
 
-Set both limits and severities in [rules.json](../rules.json).
+Set both limits and severities in [rules.json](../rules.json). The checker
+builds this file into its binary, so a change to it takes effect when the
+checker is rebuilt. The checker built at the base commit of a change judges the
+candidate with the base `rules.json`: raising a limit or adding a key in the
+same change does not loosen or break that check (#1873). `--ledger <path>` reads
+another ledger for an external source tree or a test replay. It is refused with
+exit status 2 whenever a scanned path or scanned file lies inside a checkout
+that holds `tools/syn-check/rules.json`, including a scan from a directory above
+that checkout.
 
 ```json
 {

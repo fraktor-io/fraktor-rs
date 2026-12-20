@@ -17,14 +17,26 @@
 //! Remote failure detectors and their per-resource registry (`FailureDetector.scala`,
 //! `DeadlineFailureDetector.scala`, `PhiAccrualFailureDetector.scala`,
 //! `DefaultFailureDetectorRegistry.scala`).
+//!
+//! The `FailureDetector` interface (`FailureDetector.scala:22-41`).
 
 mod deadline_failure_detector;
-mod detector;
-mod error;
+mod failure_detector_error;
+mod failure_detector_registry;
 pub mod phi_accrual_failure_detector;
-mod registry;
 
 pub use deadline_failure_detector::DeadlineFailureDetector;
-pub use detector::FailureDetector;
-pub use error::FailureDetectorError;
-pub use registry::FailureDetectorRegistry;
+pub use failure_detector_error::FailureDetectorError;
+pub use failure_detector_registry::FailureDetectorRegistry;
+
+/// Registers heartbeat events of a monitored resource and decides its availability.
+pub trait FailureDetector {
+  /// Returns `true` if the resource is considered up and healthy, or `false` otherwise.
+  fn is_available(&self) -> bool;
+
+  /// Returns `true` once at least one heartbeat has been recorded.
+  fn is_monitoring(&self) -> bool;
+
+  /// Records a heartbeat arrival from the monitored resource.
+  fn heartbeat(&mut self);
+}

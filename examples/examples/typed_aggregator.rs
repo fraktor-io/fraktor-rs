@@ -18,10 +18,12 @@
 //! `ActorContext::set_receive_timeout` and `ActorContext::message_adapter`.
 //! Demonstrates both complete aggregation when all expected replies arrive and
 //! partial aggregation when a slow collaborator triggers the receive timeout.
+//! A hotel customer then uses the aggregator with two hotels that speak different protocols.
 //!
-//! Pekko v2.0.0 source is
+//! Pekko v2.0.0 sources are
 //! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/Aggregator.scala`
-//! (`#behavior`).
+//! (`#behavior`) and
+//! `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/AggregatorSpec.scala` (`#usage`).
 //!
 //! Run with `cargo run -p fraktor-examples --example typed_aggregator`.
 
@@ -30,12 +32,19 @@ use std::{
   time::Duration,
 };
 
-use fraktor_actor_kernel::kernel::actor::{logging::LogLevel, setup::ActorSystemSetup, LoggingSettings};
+use fraktor_actor_kernel::kernel::actor::{
+  logging::{LogLevel, LoggerSpec, LoggersSetup},
+  setup::ActorSystemSetup,
+  LoggingSettings,
+};
 use fraktor_examples::{
   run_example,
-  typed_aggregator::{aggregate_quotes, aggregator, hotel, silent_hotel, AggregatedQuotes, Quote, RequestQuote},
+  typed_aggregator::{
+    aggregate_quotes, aggregator, hotel, hotel_customer, price_hotel, silent_hotel, AggregatedQuotes, Quote,
+    RequestQuote,
+  },
 };
-use fraktor_testkit_typed::actor_test_kit::ActorTestKit;
+use fraktor_testkit_typed::{actor_test_kit::ActorTestKit, logging_test_kit::LoggingTestKit};
 
 fn format_quotes(aggregated: &AggregatedQuotes) -> String {
   aggregated.quotes.iter().map(|quote| format!("{}={}", quote.hotel, quote.price)).collect::<Vec<_>>().join(", ")
@@ -85,7 +94,24 @@ fn run(out: &mut dyn Write) -> io::Result<()> {
   writeln!(out, "after timeout: {}", format_quotes(&partial))?;
 
   kit.shutdown_test_kit();
-  Ok(())
+  run_hotel_customer(out)
+}
+
+fn run_hotel_customer(out: &mut dyn Write) -> io::Result<()> {
+  // Keep log events on the event stream and turn off timestamped console logs.
+  let setup = ActorSystemSetup::empty()
+    .and(LoggingSettings::defaults().with_stdout_log_level(LogLevel::Off))
+    .and(LoggersSetup::defaults().with_loggers(vec![LoggerSpec::standard_out_logger()]));
+  let mut kit = ActorTestKit::with_setup("typed-aggregator-hotel-customer", setup);
+  let quote_hotel = kit.spawn_named(hotel("Quote Hotel", 120), "quote-hotel");
+  let price_hotel = kit.spawn_named(price_hotel("Price Hotel", 95), "price-hotel");
+  let timeout = kit.test_kit_settings().dilated(Duration::from_secs(3));
+  let expected = "Best quote: Price Hotel at 95";
+
+  LoggingTestKit::info(expected)
+    .expect(kit.system(), || kit.spawn_named(hotel_customer(quote_hotel, price_hotel, timeout), "customer"));
+  kit.shutdown_test_kit();
+  writeln!(out, "hotel customer: {expected}")
 }
 
 fn main() -> io::Result<()> {

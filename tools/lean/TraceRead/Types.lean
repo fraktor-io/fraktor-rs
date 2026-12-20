@@ -92,4 +92,12 @@ inductive macro_binding.MacroBinding where
 | Local : macro_binding.MacroBinding
 | Unresolved : macro_binding.MacroBinding
 
+/-- [trace_read_domain::path_origin::PathOrigin]
+    Source: 'trace-read-domain/src/path_origin.rs', lines 4:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive path_origin.PathOrigin where
+| Unseen : path_origin.PathOrigin
+| Foreign : path_origin.PathOrigin
+
 end trace_read_domain

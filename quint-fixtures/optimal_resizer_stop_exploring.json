@@ -1,0 +1,31 @@
+{
+  "spec": "crates/fraktor-actor/specs/optimal_resizer_stop_exploring.qnt",
+  "out": "crates/fraktor-actor/tests/optimal_resizer_stop_exploring_traces.json",
+  "fields": ["settings", "poolSize", "stopExploring"],
+  "projection": {"bigint": "integer"},
+  "runs": ["defaultResizerTest", "stopAndResumeExploringTest"],
+  "mutants": [
+    {
+      "name": "explores_while_stopped",
+      "runs": ["stopAndResumeExploringTest"],
+      "edits": [
+        {"before": "not(stop) and s.explorationProbabilityPermille == 1000", "after": "s.explorationProbabilityPermille == 1000"}
+      ],
+      "violates": ["noExplorationWhileStopped", "resizeBusy"]
+    },
+    {
+      "name": "no_resume",
+      "runs": ["stopAndResumeExploringTest"],
+      "edits": [
+        {"before": "not(stop) and s.explorationProbabilityPermille == 1000", "after": "false and s.explorationProbabilityPermille == 1000"}
+      ]
+    },
+    {
+      "name": "default_upper_bound",
+      "runs": ["defaultResizerTest"],
+      "edits": [
+        {"before": "upperBound: 30,", "after": "upperBound: 40,"}
+      ]
+    }
+  ]
+}

@@ -16,20 +16,20 @@
 
 //! Outbound handshake phases and inbound handshake admission (`Handshake.scala:43-63,81-219,242-335`).
 
-mod acceptance;
 mod callback_action;
+mod handshake_acceptance;
+mod handshake_kind;
+mod handshake_phase;
 mod input_disposition;
-mod kind;
 mod liveness_probe_interval;
-mod phase;
 
 #[cfg(test)]
 #[path = "handshake_test.rs"]
 mod tests;
 
-pub use acceptance::HandshakeAcceptance;
 pub use callback_action::CallbackAction;
+pub use handshake_acceptance::HandshakeAcceptance;
+pub use handshake_kind::HandshakeKind;
+pub use handshake_phase::HandshakePhase;
 pub use input_disposition::InputDisposition;
-pub use kind::HandshakeKind;
 pub use liveness_probe_interval::LivenessProbeInterval;
-pub use phase::HandshakePhase;

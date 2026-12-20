@@ -17,11 +17,11 @@
 //! Reusable sinks of `Sink.scala` (`Sink.foreach`, `Sink.onComplete`): the sinks, the completion
 //! handle they materialize, and the one-shot callback their handler and `postStop` share.
 
-mod completion;
 mod completion_callback;
 mod foreach_sink;
 mod on_complete_sink;
+mod sink_completion;
 
-pub use completion::SinkCompletion;
 pub use foreach_sink::ForeachSink;
 pub use on_complete_sink::OnCompleteSink;
+pub use sink_completion::SinkCompletion;

@@ -15,23 +15,28 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed, runs_both_modes, GateCall, Interpreter, Layers,
+  accepts_workflow, action_allowed, base_syn_fault,
   contract::{
-    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS,
-    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
-  main_cadence_fault, main_push_fault, should_run_workflows, Layout, MainCadence, MainCadenceFault,
-  MainPushConcurrency, MainPushFault, Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK,
-  EVENTS, FAST_GATES, GATE, HEAVY_DECIDE, HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS,
-  LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS,
-  PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
-  TESTS,
+  lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
+  Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
+  Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
+  HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT,
+  SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
 
+const PR_READINESS_CONTRACT: &str =
+  "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+
 mod claude_review;
 mod makers;
+mod syn_scan;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
 fn workflow_inputs_changed() -> Option<bool> {
@@ -292,6 +297,7 @@ fn validate(needs: Option<Value>) -> Check {
       .ok_or("invalid worker set")?;
   if matches!(kind, Layout::B2) {
     makers::validate(&ci)?;
+    base_syn(&ci)?;
   }
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
@@ -371,6 +377,9 @@ fn validate(needs: Option<Value>) -> Check {
       )
       .into());
     }
+    if name == "pr-readiness.yml" {
+      pr_readiness_contract(&doc)?;
+    }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
@@ -390,6 +399,7 @@ fn validate(needs: Option<Value>) -> Check {
     }
   }
   parity(&ci)?;
+  syn_scan::check()?;
   if let Some(data) = needs {
     for lane in ["tests", "lints"] {
       let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
@@ -622,6 +632,52 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   Ok(())
 }
 
+// PR readiness must run on merge groups and keep reconciling PR heads on the other events.
+// The trigger and job conditions are pinned together so dropping merge_group, running reconcile
+// there, or publishing merge-group on other events cannot pass unnoticed. The workflow_run
+// trigger names PR Review Signal by its `name`, so a rename there must fail here too. The
+// merge-group job runs reconcile's verified binary steps and differs only in its command.
+fn pr_readiness_contract(doc: &Value) -> Check {
+  let error = || PR_READINESS_CONTRACT;
+  let signal: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/pr-review-signal.yml")?)?;
+  let signal_name = signal["name"].as_str().ok_or_else(error)?;
+  let jobs = doc["jobs"].as_object().ok_or_else(error)?;
+  let names: BTreeSet<&str> = jobs.keys().map(String::as_str).collect();
+  let expected_names: BTreeSet<&str> = ["trusted-build", "reconcile", "merge-group"].into_iter().collect();
+  let writers = json!({"contents":"read","pull-requests":"read","statuses":"write"});
+  let reconcile = &doc["jobs"]["reconcile"];
+  let merge_group = &doc["jobs"]["merge-group"];
+  let trusted = &doc["jobs"]["trusted-build"];
+  let mut merge_group_steps = reconcile["steps"].clone();
+  let last = merge_group_steps.as_array_mut().and_then(|steps| steps.last_mut()).ok_or_else(error)?;
+  if last["run"] != "\"./$BINARY\" reconcile" {
+    return Err(error().into());
+  }
+  last["run"] = json!("\"./$BINARY\" merge-group");
+  if doc["on"]
+    != json!({
+      "workflow_run":{"workflows":[signal_name],"types":["completed"]},
+      "push":{"branches":["main"]},
+      "schedule":[{"cron":"*/5 * * * *"}],
+      "merge_group":{"types":["checks_requested"]},
+    })
+    || doc["permissions"] != json!({})
+    || names != expected_names
+    || trusted["permissions"] != json!({"contents":"read"})
+    || reconcile["if"] != "${{ github.event_name != 'merge_group' }}"
+    || reconcile["needs"] != "trusted-build"
+    || reconcile["permissions"] != writers
+    || merge_group["if"] != "${{ github.event_name == 'merge_group' }}"
+    || merge_group["needs"] != "trusted-build"
+    || merge_group["permissions"] != writers
+    || merge_group["env"] != reconcile["env"]
+    || merge_group["steps"] != merge_group_steps
+  {
+    return Err(error().into());
+  }
+  Ok(())
+}
+
 fn ready_job(name: &str, doc: &Value) -> Check {
   let error = || format!("Draft routing changed in {name}");
   if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
@@ -658,13 +714,59 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
   Ok(())
 }
 
+fn base_syn(ci: &Value) -> Check {
+  const PREFIX: &str =
+    "inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before";
+  const SCHEDULE_TAIL: &str = " || (github.event_name == 'schedule' && github.sha) || ''";
+  let expr = ci["jobs"]["check-lints"]["steps"]
+    .as_array()
+    .and_then(|steps| steps.iter().find(|step| step["id"] == "BaseSyn"))
+    .and_then(|step| step["env"]["BASE_SHA"].as_str())
+    .and_then(|raw| raw.trim().strip_prefix("${{").and_then(|s| s.strip_suffix("}}")))
+    .map(str::trim);
+  let schedule_pinned = expr.is_some_and(|e| e.ends_with(SCHEDULE_TAIL));
+  let other_events_preserved = expr.is_some_and(|e| e.strip_suffix(SCHEDULE_TAIL).unwrap_or(e) == PREFIX);
+  match base_syn_fault(schedule_pinned, other_events_preserved) {
+    | Some(BaseSynFault::ScheduleUnpinned) => Err("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule".into()),
+    | Some(BaseSynFault::OtherEventsChanged) => {
+      Err("ci.yml: BaseSyn must keep non-schedule event base selection unchanged".into())
+    },
+    | None => Ok(()),
+  }
+}
+
+fn lean_queue(doc: &Value) -> Check {
+  let jobs = &doc["jobs"];
+  let isolated = doc["concurrency"]
+    == json!({
+      "group": LEAN_RUN_GROUP,
+      "cancel-in-progress": "${{ github.event.action == 'synchronize' }}"
+    })
+    && jobs["changes"].get("concurrency").is_none()
+    && jobs["gate"].get("concurrency").is_none();
+  let queue = &jobs["verify"]["concurrency"];
+  let serial = queue["group"] == LEAN_PROOF_GROUP;
+  let queued = queue["queue"] == "max"
+    && queue["cancel-in-progress"] == false
+    && queue.as_object().is_some_and(|fields| fields.len() == 3);
+  match lean_queue_fault(isolated, serial, queued) {
+    | Some(LeanQueueFault::Workflow) => Err("keep full runs in separate workflow groups (#1558)".into()),
+    | Some(LeanQueueFault::ProofGroup) => Err("serialize scheduled and dispatched proofs together (#1558)".into()),
+    | Some(LeanQueueFault::Pending) => {
+      Err("keep every waiting full proof with queue: max and cancel-in-progress: false (#1558)".into())
+    },
+    | None => Ok(()),
+  }
+}
+
 // The Lean proofs job keeps the timeout its runs were measured against and its reviewed steps, so
 // neither the host Layer 1 fallback nor the thread cap can drift unnoticed (#1335, #1336).
 fn lean_proofs(doc: &Value) -> Check {
+  lean_queue(doc)?;
   let job = &doc["jobs"]["verify"];
   // `continue-on-error` would report a failed proof as success to the gate, and a job-level `env`
   // could override the thread cap: only these keys are reviewed.
-  let reviewed = ["name", "needs", "if", "runs-on", "timeout-minutes", "steps"];
+  let reviewed = ["name", "needs", "if", "runs-on", "timeout-minutes", "steps", "concurrency"];
   let keys_reviewed = job.as_object().is_some_and(|keys| keys.keys().all(|k| reviewed.contains(&k.as_str())));
   if job["name"] != "Lean proofs" || !keys_reviewed {
     return Err("Lean proofs job keys changed".into());

@@ -841,9 +841,14 @@ impl WeakActorSystem {
   /// It first runs the work of the system's scheduler whose time has come,
   /// such as the timers of `ActorContext::timers()`, without holding the
   /// system's permit, so the messages that work sends are among those the call
-  /// delivers (#938).
+  /// delivers (#938). With a catch-up tick budget
+  /// ([`SchedulerSettings::with_catch_up_tick_budget`](crate::kernel::actor::SchedulerSettings::with_catch_up_tick_budget))
+  /// it steps at most that many wheel ticks; the next call goes on from
+  /// there (#1710).
   pub fn run_one(&self) -> bool {
-    self.fire_due_scheduler_tasks();
+    if let Some(scheduler) = self.scheduler.upgrade() {
+      scheduler.fire_due_tasks_in_turn();
+    }
     // The upgraded executor is held for the whole call, as in
     // `run_until_idle`: the publication of a held debug event can
     // outlive the strong system handle.

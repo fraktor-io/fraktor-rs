@@ -18,8 +18,17 @@
 //!
 //! Mirrors the types of `org/apache/pekko/actor/typed/internal/PoisonPill.scala`.
 
-mod interceptor;
-mod poison_pill_value;
+mod poison_pill_interceptor;
 
-pub use interceptor::PoisonPillInterceptor;
-pub use poison_pill_value::PoisonPill;
+pub use poison_pill_interceptor::PoisonPillInterceptor;
+
+/// A signal poison pill for typed actors.
+///
+/// Mirrors `org.apache.pekko.actor.typed.internal.PoisonPill`. Sending this
+/// value to a typed actor (for example via `actor_ref.unsafe_upcast()`)
+/// delivers [`Signal::PoisonPill`](crate::behavior::Signal::PoisonPill) to the
+/// actor's behavior stack. Pair it with
+/// [`PoisonPillInterceptor`](crate::behavior::poison_pill::PoisonPillInterceptor) to stop
+/// the actor automatically when the signal is left unhandled.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PoisonPill;

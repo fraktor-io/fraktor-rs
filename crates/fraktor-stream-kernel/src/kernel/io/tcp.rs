@@ -16,10 +16,10 @@
 
 //! Sans-IO TCP connection stage (`impl/io/TcpStages.scala`, `scaladsl/Tcp.scala`).
 
-mod connection_handle;
-mod connection_stage;
 mod stage_signal;
+mod tcp_connection_handle;
+mod tcp_connection_stage;
 
-pub use connection_handle::TcpConnectionHandle;
-pub use connection_stage::TcpConnectionStage;
 use stage_signal::TcpStageSignal;
+pub use tcp_connection_handle::TcpConnectionHandle;
+pub use tcp_connection_stage::TcpConnectionStage;

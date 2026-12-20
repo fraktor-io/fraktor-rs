@@ -9,7 +9,7 @@
     "std-condvar-queue-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/condvar/queue_condition.rs"
+    "crates/fraktor-actor-adaptor-std/src/condvar/condvar_queue_condition.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_condvar_queue_mbt_test",

@@ -16,9 +16,12 @@ const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
 // A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
 const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
+const LEAN: &str = include_str!("../../../.github/workflows/lean-verify.yml");
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
 const MAKERS_RUN: &str = "        run: makers ci-check-workflows-download\n";
+const SYN_CHECK: &str = include_str!("../../../scripts/syn_check.sh");
+const SYN_SCAN: &str = "--manifest-path tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
 const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
@@ -132,14 +135,108 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
   }
 }
 
+// Each mutation of scripts/syn_check.sh and the first line check-workflows reports for it (#1873).
+fn syn_case(case: &str, script: &mut String) -> String {
+  let first = "(CI unset, cargo exit 1)";
+  let (from, to, reason) = match case {
+    | "syn-twice" => (
+      "exec cargo run",
+      "cargo run --manifest-path tools/syn-check/Cargo.toml -- --format text examples || true\nexec cargo run",
+      format!("expected one syn-check scan, found 2 {first}"),
+    ),
+    | "syn-rules" => (
+      "-- --format text",
+      "-- --rules mod-file --format text",
+      format!("the syn-check scan narrows its rules with --rules {first}; run every default rule"),
+    ),
+    | "syn-layout" => (
+      "-- --format text",
+      "-- --layout legacy --format text",
+      format!(
+        "the syn-check scan must pass only --format text before its paths, found [\"--layout\", \"legacy\", \
+         \"--format\", \"text\"] {first}"
+      ),
+    ),
+    | "syn-examples" => (
+      "\" examples",
+      "\"",
+      format!("the syn-check scan must cover every crates/* directory and examples, missing examples, unexpected none {first}"),
+    ),
+    | "syn-swallowed" | "syn-exit-one" | "syn-trailing" => {
+      mutate(script, "exec cargo run", "cargo run");
+      let tail = match case {
+        | "syn-swallowed" => " || true",
+        | "syn-exit-one" => " || { status=$?; [ \"$status\" -eq 1 ] || exit \"$status\"; }",
+        | _ => " || true\ncargo --version",
+      };
+      mutate(script, SYN_SCAN, &format!("{SYN_SCAN}{tail}"));
+      return format!("scripts/syn_check.sh: a failed syn-check scan exited 0; return the scan status 1 {first}");
+    },
+    | "syn-ci" => (
+      "-- --format text",
+      "-- ${CI:+--rules mod-file} --format text",
+      "the syn-check scan narrows its rules with --rules (CI=true, cargo exit 1); run every default rule".to_owned(),
+    ),
+    | "syn-listed" => (
+      "\"${crates[@]%/}\"",
+      "crates/fraktor-actor crates/fraktor-stream",
+      format!(
+        "the syn-check scan must cover every crates/* directory and examples, missing \
+         crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio, crates/fraktor-actor-kernel and {} \
+         more, unexpected none {first}",
+        crate_dirs().len() - 5
+      ),
+    ),
+    | "syn-env" => (
+      "-- --format text",
+      "-- ${GITHUB_ACTIONS:+--rules mod-file} --format text",
+      "differs from the reviewed script; review the change and update SYN_CHECK_SCRIPT in contract.rs".to_owned(),
+    ),
+    | _ => panic!("unmapped syn-check state {case}"),
+  };
+  mutate(script, from, to);
+  format!("scripts/syn_check.sh: {reason}")
+}
+
+/// The crate directories of the repository, which the replay recreates for the syn-check probe.
+fn crate_dirs() -> Vec<std::ffi::OsString> {
+  let crates = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../crates");
+  fs::read_dir(crates).unwrap().map(Result::unwrap).filter(|e| e.path().is_dir()).map(|e| e.file_name()).collect()
+}
+
+fn lean_case(case: &str, lean: &mut String) -> &'static str {
+  match case {
+    | "lean-shared-run" => {
+      let push = "      || github.event_name == 'push'";
+      let shared =
+        "      || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-verify-full'";
+      mutate(lean, push, &format!("{shared}\n{push}"));
+      "lean-verify.yml: keep full runs in separate workflow groups (#1558)"
+    },
+    | "lean-parallel" => {
+      mutate(lean, "'lean-proofs-full'", "format('lean-proofs-full-{0}', github.run_id)");
+      "lean-verify.yml: serialize scheduled and dispatched proofs together (#1558)"
+    },
+    | "lean-single" => {
+      mutate(lean, "      queue: max\n", "");
+      "lean-verify.yml: keep every waiting full proof with queue: max and cancel-in-progress: false (#1558)"
+    },
+    | _ => panic!("unmapped Lean queue state {case}"),
+  }
+}
+
 fn replay(root: &Path, case: &str) -> bool {
   let mut ci = CI.to_owned();
   let mut caller = CALLER.to_owned();
   let mut readiness = READINESS.to_owned();
   let mut smoke = SMOKE.to_owned();
+  let mut lean = LEAN.to_owned();
+  let lean_fault = case.starts_with("lean-").then(|| lean_case(case, &mut lean));
   let mut makefile = MAKEFILE.to_owned();
   let mut installer = MAKERS_INSTALLER.to_owned();
   let mut makers_fault = None;
+  let mut syn = SYN_CHECK.to_owned();
+  let syn_fault = case.starts_with("syn-").then(|| syn_case(case, &mut syn));
   let mut cmd = cli(root);
   match case {
     | "valid" => (),
@@ -199,6 +296,17 @@ fn replay(root: &Path, case: &str) -> bool {
       }
       cmd.arg("--needs").env("CHECK_NEEDS", data.to_string());
     },
+    | "base-syn-unpinned" => mutate(
+      &mut ci,
+      " || (github.event_name == 'schedule' && github.sha) || ''",
+      "",
+    ),
+    | "base-syn-other-events" => mutate(
+      &mut ci,
+      "inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before",
+      "inputs.syn-check-base || github.sha",
+    ),
+    | case if case.starts_with("syn-") || case.starts_with("lean-") => (),
     | case if case.starts_with("make-") => {
       makers_fault = Some(makers_case(case, &mut ci, &mut makefile, &mut installer));
     },
@@ -229,8 +337,21 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
-  #[cfg(unix)]
-  symlink(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts"), root.join("scripts")).unwrap();
+  fs::write(root.join(".github/workflows/lean-verify.yml"), lean).unwrap();
+  // Link every script but syn_check.sh, which the replay may mutate.
+  fs::create_dir(root.join("scripts")).unwrap();
+  for entry in fs::read_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../scripts")).unwrap() {
+    let entry = entry.unwrap();
+    if entry.file_name() != "syn_check.sh" {
+      #[cfg(unix)]
+      symlink(entry.path(), root.join("scripts").join(entry.file_name())).unwrap();
+    }
+  }
+  fs::write(root.join("scripts/syn_check.sh"), syn).unwrap();
+  for name in crate_dirs() {
+    fs::create_dir_all(root.join("crates").join(name)).unwrap();
+  }
+  fs::copy(Path::new(env!("CARGO_MANIFEST_DIR")).join("../../Cargo.lock"), root.join("Cargo.lock")).unwrap();
   let result = cmd.output().unwrap();
   if !result.status.success() {
     eprintln!("{case}: {}", String::from_utf8_lossy(&result.stderr))
@@ -258,7 +379,9 @@ fn replay(root: &Path, case: &str) -> bool {
     | "cm-workflow" => Some(
       "cargo-mutants.yml: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed",
     ),
-    | _ => makers_fault,
+    | "base-syn-unpinned" => Some("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule"),
+    | "base-syn-other-events" => Some("ci.yml: BaseSyn must keep non-schedule event base selection unchanged"),
+    | _ => makers_fault.or(syn_fault.as_deref()).or(lean_fault),
   };
   if let Some(diagnostic) = diagnostic {
     let stderr = String::from_utf8_lossy(&result.stderr);
@@ -366,7 +489,7 @@ fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: 
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 68);
+  assert_eq!(states.len(), 83);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -493,6 +616,126 @@ fn rejects_lost_cancellation() {
 }
 
 #[test]
+fn rejects_lost_lean_queue() {
+  assert_eq!(
+    compare(Some(("lean-single", "valid"))),
+    Err(53),
+    "state 53 must diverge if the replay accepts a single pending slot for full proofs"
+  );
+}
+
+#[test]
+fn rejects_base_syn_drift() {
+  assert_eq!(
+    compare(Some(("base-syn-unpinned", "valid"))),
+    Err(54),
+    "state 54 must diverge if the replay accepts an unpinned schedule BaseSyn"
+  );
+  assert_eq!(
+    compare(Some(("base-syn-other-events", "valid"))),
+    Err(55),
+    "state 55 must diverge if the replay accepts altered non-schedule BaseSyn selection"
+  );
+}
+
+#[test]
+fn base_syn_schedule_pins_github_sha_and_keeps_other_events_unchanged() {
+  let ci: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
+  let step =
+    ci["jobs"]["check-lints"]["steps"].as_array().unwrap().iter().find(|s| s["id"] == "BaseSyn").expect("BaseSyn step");
+  let expr = step["env"]["BASE_SHA"].as_str().expect("BASE_SHA env");
+  assert_eq!(
+    expr,
+    "${{ inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || (github.event_name == 'schedule' && github.sha) || '' }}"
+  );
+
+  // Simulate GitHub Actions expression evaluation for every event type:
+  let eval_base_sha =
+    |event_name: &str, input_base: &str, pr_base: &str, mq_base: &str, push_before: &str, github_sha: &str| -> String {
+      for candidate in [input_base, pr_base, mq_base, push_before] {
+        if !candidate.is_empty() {
+          return candidate.to_owned();
+        }
+      }
+      if event_name == "schedule" {
+        github_sha.to_owned()
+      } else {
+        String::new()
+      }
+    };
+
+  // schedule pins to github.sha even when origin/main advances later:
+  assert_eq!(eval_base_sha("schedule", "", "", "", "", "e132f4c1"), "e132f4c1");
+  // pull_request, merge_group, push, workflow_dispatch, workflow_call remain unchanged:
+  assert_eq!(eval_base_sha("pull_request", "", "pr_base", "", "", "head_sha"), "pr_base");
+  assert_eq!(eval_base_sha("merge_group", "", "", "mq_base", "", "head_sha"), "mq_base");
+  assert_eq!(eval_base_sha("push", "", "", "", "before_sha", "head_sha"), "before_sha");
+  assert_eq!(eval_base_sha("workflow_dispatch", "explicit_base", "", "", "", "head_sha"), "explicit_base");
+  assert_eq!(eval_base_sha("workflow_dispatch", "", "", "", "", "head_sha"), "");
+  assert_eq!(eval_base_sha("workflow_call", "", "caller_pr_base", "", "", "head_sha"), "caller_pr_base");
+
+  // Verify the BaseSyn shell fallback script does NOT fetch moving origin/main when BASE_SHA is pinned on schedule:
+  let tmp = tempfile::tempdir().unwrap();
+  let origin = tmp.path().join("origin.git");
+  let work = tmp.path().join("work");
+  assert!(Command::new("git").args(["init", "--bare", "-b", "main"]).arg(&origin).status().unwrap().success());
+  assert!(Command::new("git").args(["init", "-b", "main"]).arg(&work).status().unwrap().success());
+  let git_work = |args: &[&str]| {
+    let out = Command::new("git")
+      .current_dir(&work)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+  };
+  git_work(&["remote", "add", "origin", origin.to_str().unwrap()]);
+  fs::write(work.join("f.txt"), "v1\n").unwrap();
+  git_work(&["add", "f.txt"]);
+  git_work(&["commit", "-m", "v1"]);
+  let older_sha = git_work(&["rev-parse", "HEAD"]);
+  git_work(&["push", "origin", "main"]);
+  fs::write(work.join("f.txt"), "v2\n").unwrap();
+  git_work(&["commit", "-am", "v2"]);
+  let newer_sha = git_work(&["rev-parse", "HEAD"]);
+  git_work(&["push", "origin", "main"]);
+  // Checkout older_sha (simulating scheduled run started at older_sha while origin/main moved to newer_sha):
+  git_work(&["checkout", "--detach", &older_sha]);
+
+  let resolve_script = r#"
+base="$BASE_SHA"
+if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
+  git fetch --no-tags --depth=1 origin main >/dev/null 2>&1
+  base=$(git rev-parse FETCH_HEAD)
+fi
+printf '%s' "$base"
+"#;
+  let scheduled = Command::new("bash")
+    .current_dir(&work)
+    .env("BASE_SHA", eval_base_sha("schedule", "", "", "", "", &older_sha))
+    .args(["-euo", "pipefail", "-c", resolve_script])
+    .output()
+    .unwrap();
+  assert!(scheduled.status.success());
+  assert_eq!(String::from_utf8(scheduled.stdout).unwrap(), older_sha, "schedule must stay pinned to older_sha");
+
+  // Unpinned workflow_dispatch (empty syn-check-base) still resolves to moving origin/main (newer_sha):
+  let dispatch = Command::new("bash")
+    .current_dir(&work)
+    .env("BASE_SHA", eval_base_sha("workflow_dispatch", "", "", "", "", &older_sha))
+    .args(["-euo", "pipefail", "-c", resolve_script])
+    .output()
+    .unwrap();
+  assert!(dispatch.status.success());
+  assert_eq!(
+    String::from_utf8(dispatch.stdout).unwrap(),
+    newer_sha,
+    "workflow_dispatch without input keeps origin/main"
+  );
+}
+
+#[test]
 fn rejects_rebound_makers_task() {
   assert_eq!(
     compare(Some(("make-rebound", "valid"))),
@@ -502,11 +745,29 @@ fn rejects_rebound_makers_task() {
 }
 
 #[test]
+fn rejects_swallowed_syn_scan_status() {
+  assert_eq!(
+    compare(Some(("syn-swallowed", "valid"))),
+    Err(45),
+    "state 45 must diverge if the replay accepts a syn-check script that swallows the scan status"
+  );
+}
+
+#[test]
+fn rejects_syn_scan_that_swallows_only_violations() {
+  assert_eq!(
+    compare(Some(("syn-exit-one", "valid"))),
+    Err(46),
+    "state 46 must diverge if the replay accepts a syn-check script that swallows only exit 1"
+  );
+}
+
+#[test]
 fn rejects_cargo_mutant_missed_as_accepted() {
   assert_eq!(
     compare(Some(("cm-missed", "cm-valid"))),
-    Err(54),
-    "state 54 must diverge if the aggregate accepts a missed mutant"
+    Err(69),
+    "state 69 must diverge if the aggregate accepts a missed mutant"
   );
 }
 
@@ -514,8 +775,8 @@ fn rejects_cargo_mutant_missed_as_accepted() {
 fn rejects_cargo_mutant_timeout_as_missed() {
   assert_eq!(
     compare(Some(("cm-timeout", "cm-missed"))),
-    Err(53),
-    "state 53 must diverge if the aggregate reports a timeout as missed"
+    Err(68),
+    "state 68 must diverge if the aggregate reports a timeout as missed"
   );
 }
 
@@ -523,8 +784,8 @@ fn rejects_cargo_mutant_timeout_as_missed() {
 fn rejects_cargo_mutant_plan_over_budget_started() {
   assert_eq!(
     compare(Some(("cp-over-budget", "cp-edge-fits"))),
-    Err(57),
-    "state 57 must diverge if the plan starts shards that need 600s x 168 mutants"
+    Err(72),
+    "state 72 must diverge if the plan starts shards that need 600s x 168 mutants"
   );
 }
 
@@ -532,8 +793,8 @@ fn rejects_cargo_mutant_plan_over_budget_started() {
 fn rejects_cargo_mutant_unfiltered_mbt_started() {
   assert_eq!(
     compare(Some(("cp-unfiltered-mbt", "cp-mbt-wait"))),
-    Err(64),
-    "state 64 must diverge if the baseline starts an MBT run over every ignored replay"
+    Err(79),
+    "state 79 must diverge if the baseline starts an MBT run over every ignored replay"
   );
 }
 
@@ -541,8 +802,8 @@ fn rejects_cargo_mutant_unfiltered_mbt_started() {
 fn rejects_cargo_mutant_short_mbt_timeout() {
   assert_eq!(
     compare(Some(("cp-mbt-wait", "cp-edge-fits"))),
-    Err(65),
-    "state 65 must diverge if an MBT run gets a timeout below its 600s wait at factor 3"
+    Err(80),
+    "state 80 must diverge if an MBT run gets a timeout below its 600s wait at factor 3"
   );
 }
 
@@ -550,8 +811,8 @@ fn rejects_cargo_mutant_short_mbt_timeout() {
 fn rejects_cargo_mutant_failed_shard_unnamed() {
   assert_eq!(
     compare(Some(("cm-shard-failed-rerun", "cm-valid"))),
-    Err(62),
-    "state 62 must diverge if the aggregate accepts a shard artifact that recorded exit 1"
+    Err(77),
+    "state 77 must diverge if the aggregate accepts a shard artifact that recorded exit 1"
   );
 }
 
@@ -559,8 +820,8 @@ fn rejects_cargo_mutant_failed_shard_unnamed() {
 fn rejects_cargo_mutant_all_unviable_accepted() {
   assert_eq!(
     compare(Some(("cm-all-unviable", "cm-valid"))),
-    Err(56),
-    "state 56 must diverge if the aggregate accepts a run whose every mutant was unviable"
+    Err(71),
+    "state 71 must diverge if the aggregate accepts a run whose every mutant was unviable"
   );
 }
 
@@ -568,8 +829,8 @@ fn rejects_cargo_mutant_all_unviable_accepted() {
 fn rejects_cargo_mutant_shards_job_result_ignored() {
   assert_eq!(
     compare(Some(("cm-shards-failure", "cm-valid"))),
-    Err(43),
-    "state 43 must diverge if the aggregate accepts complete artifacts from a failed shards job"
+    Err(58),
+    "state 58 must diverge if the aggregate accepts complete artifacts from a failed shards job"
   );
 }
 
@@ -577,8 +838,8 @@ fn rejects_cargo_mutant_shards_job_result_ignored() {
 fn rejects_cargo_mutant_offset_shards_summed() {
   assert_eq!(
     compare(Some(("cm-offset", "cm-valid"))),
-    Err(51),
-    "state 51 must diverge if the aggregate sums a short and a long shard into a balanced total"
+    Err(66),
+    "state 66 must diverge if the aggregate sums a short and a long shard into a balanced total"
   );
 }
 
@@ -586,8 +847,8 @@ fn rejects_cargo_mutant_offset_shards_summed() {
 fn rejects_cargo_mutant_exit_code_ignored() {
   assert_eq!(
     compare(Some(("cm-exit-mismatch", "cm-valid"))),
-    Err(52),
-    "state 52 must diverge if the aggregate accepts exit 2 with no missed mutant"
+    Err(67),
+    "state 67 must diverge if the aggregate accepts exit 2 with no missed mutant"
   );
 }
 

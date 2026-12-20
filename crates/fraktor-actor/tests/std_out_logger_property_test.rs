@@ -1,0 +1,385 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+// Property-based test of the line `StdOutLogger` prints for a log event
+// (#1160). The oracle is written from the format strings of Pekko v2.0.0
+// `StdOutLogger` (actor/src/main/scala/org/apache/pekko/event/Logging.scala
+// :1005-1117) and `Helpers.timestamp` (util/Helpers.scala:110-114,
+// `MM/dd/yyyy HH:mm:ss.SSS` in the system's zone), not from the production
+// formatter. The cause keeps the `NoStackTrace` form for every cause, the
+// environment difference docs/pekko-differences/304-stdout-logger-cause.yaml
+// records. The MDC prints in key order, one of the orders Pekko's `Map` may
+// take.
+//
+// These are not ports of Pekko cases and are not counted in the ledger. The
+// inputs come from a fixed-seed SplitMix64, so a failure repeats; every
+// failure message names the seed and the case.
+
+use std::{cell::RefCell, collections::BTreeMap};
+
+use fraktor_actor_kernel::kernel::actor::logging::{
+  std_out::StdOutLogger, Debug, Error, Info, LogEvent, LogLevel, LogMarker, Mdc, MdcValue, Warning,
+};
+use jiff::{tz::TimeZone, Timestamp};
+
+use crate::support::SplitMix64;
+
+const SEEDS: [u64; 4] = [0x1160, 0x5eed_0001, 0xdead_beef, 0x0123_4567_89ab_cdef];
+const CASES: usize = 256;
+
+/// Captures each line `println` receives.
+#[derive(Default)]
+struct Capture {
+  lines: RefCell<Vec<String>>,
+}
+
+impl StdOutLogger for Capture {
+  fn println(&self, line: &str) {
+    self.lines.borrow_mut().push(line.to_owned());
+  }
+}
+
+/// Prints no timestamp: a logger that breaks the timestamp of the line.
+#[derive(Default)]
+struct NoTimestamp(Capture);
+
+impl StdOutLogger for NoTimestamp {
+  fn println(&self, line: &str) {
+    self.0.println(line);
+  }
+
+  fn timestamp(&self, _event: &dyn LogEvent) -> String {
+    String::new()
+  }
+}
+
+/// Prints a warning as an info: a logger that breaks the level of the line.
+#[derive(Default)]
+struct WarningAsInfo(Capture);
+
+impl StdOutLogger for WarningAsInfo {
+  fn println(&self, line: &str) {
+    self.0.println(line);
+  }
+
+  fn warning(&self, event: &dyn LogEvent) {
+    self.info(event);
+  }
+}
+
+/// A log event whose every field the generator chooses.
+struct Sample {
+  level: LogLevel,
+  source: String,
+  message: Option<String>,
+  mdc: Mdc,
+  cause_name: Option<String>,
+  cause_message: Option<String>,
+  timestamp: Option<i64>,
+  thread: Option<String>,
+  marker: Option<LogMarker>,
+}
+
+impl LogEvent for Sample {
+  fn level(&self) -> LogLevel {
+    self.level
+  }
+
+  fn log_source(&self) -> &str {
+    &self.source
+  }
+
+  fn log_class(&self) -> i32 {
+    0
+  }
+
+  fn message(&self) -> Option<&str> {
+    self.message.as_deref()
+  }
+
+  fn mdc(&self) -> &Mdc {
+    &self.mdc
+  }
+
+  fn cause_name(&self) -> Option<&str> {
+    self.cause_name.as_deref()
+  }
+
+  fn cause_message(&self) -> Option<&str> {
+    self.cause_message.as_deref()
+  }
+
+  fn timestamp(&self) -> Option<i64> {
+    self.timestamp
+  }
+
+  fn thread_name(&self) -> Option<&str> {
+    self.thread.as_deref()
+  }
+
+  fn marker(&self) -> Option<&LogMarker> {
+    self.marker.as_ref()
+  }
+}
+
+/// What the generator chose, in the terms of Pekko's format: the oracle reads
+/// only this.
+#[derive(Debug, PartialEq)]
+struct Drawn {
+  level: LogLevel,
+  source: String,
+  message: Option<String>,
+  mdc: BTreeMap<String, String>,
+  cause: Option<(String, Option<String>)>,
+  timestamp: Option<i64>,
+  thread: Option<String>,
+  marker: Option<String>,
+}
+
+fn pick<'a>(rng: &mut SplitMix64, items: &[&'a str]) -> &'a str {
+  items[usize::try_from(rng.below(items.len() as u64)).expect("an index")]
+}
+
+fn maybe(rng: &mut SplitMix64, items: &[&str]) -> Option<String> {
+  (rng.below(3) != 0).then(|| pick(rng, items).to_owned())
+}
+
+/// Draws an MDC with string and integer values, and the text Pekko's
+/// `toString` gives each value.
+fn draw_mdc(rng: &mut SplitMix64) -> (Mdc, BTreeMap<String, String>) {
+  let mut mdc = Mdc::new();
+  let mut text = BTreeMap::new();
+  for _ in 0..rng.below(4) {
+    let key = pick(rng, &["requestId", "user", "zone", "a"]).to_owned();
+    if rng.below(2) == 0 {
+      let value = pick(rng, &["alice", "", "x y", "[b]"]);
+      mdc.insert(key.clone(), MdcValue::from(value));
+      text.insert(key, value.to_owned());
+    } else {
+      let value = i32::try_from(rng.below(2_001)).expect("a small number") - 1_000;
+      mdc.insert(key.clone(), MdcValue::from(value));
+      text.insert(key, value.to_string());
+    }
+  }
+  (mdc, text)
+}
+
+/// A real event of the kernel, with the fields its constructors take; its
+/// timestamp and thread are those of its creation.
+fn draw_real(rng: &mut SplitMix64) -> (Box<dyn LogEvent>, Drawn) {
+  let level = [LogLevel::Error, LogLevel::Warning, LogLevel::Info, LogLevel::Debug][rng.below(4) as usize];
+  let source = pick(rng, &["pekko://sys/user/a", "src", ""]).to_owned();
+  let message = pick(rng, &["hello", "", "a {} b"]).to_owned();
+  let marker = maybe(rng, &["SECURITY", "audit"]);
+  let (mdc, mdc_text) = draw_mdc(rng);
+  let cause = (level == LogLevel::Error && rng.below(2) == 0).then(|| pick(rng, &["IoError", "Boom"]).to_owned());
+  let without_message = rng.below(4) == 0;
+  let event: Box<dyn LogEvent> = match level {
+    | LogLevel::Error => {
+      let mut event = match &cause {
+        | Some(name) => Error::with_cause_name(name, source.clone(), 0, &message),
+        | None => Error::new(source.clone(), 0, &message),
+      }
+      .with_diagnostics(mdc, None);
+      if let Some(name) = &marker {
+        event = event.with_marker(LogMarker::new(name));
+      }
+      Box::new(if without_message { event.without_message() } else { event })
+    },
+    | LogLevel::Warning => {
+      let mut event = Warning::new(source.clone(), 0, &message).with_diagnostics(mdc, None);
+      if let Some(name) = &marker {
+        event = event.with_marker(LogMarker::new(name));
+      }
+      Box::new(if without_message { event.without_message() } else { event })
+    },
+    | LogLevel::Info => {
+      let mut event = Info::new(source.clone(), 0, &message).with_diagnostics(mdc, None);
+      if let Some(name) = &marker {
+        event = event.with_marker(LogMarker::new(name));
+      }
+      Box::new(if without_message { event.without_message() } else { event })
+    },
+    | _ => {
+      let mut event = Debug::new(source.clone(), 0, &message).with_diagnostics(mdc, None);
+      if let Some(name) = &marker {
+        event = event.with_marker(LogMarker::new(name));
+      }
+      Box::new(if without_message { event.without_message() } else { event })
+    },
+  };
+  let drawn = Drawn {
+    level,
+    source,
+    message: (!without_message).then_some(message),
+    mdc: mdc_text,
+    cause: cause.map(|name| (name, None)),
+    timestamp: event.timestamp(),
+    thread: event.thread_name().map(str::to_owned),
+    marker,
+  };
+  (event, drawn)
+}
+
+/// An event whose every field, the timestamp and the thread included, is drawn.
+fn draw_sample(rng: &mut SplitMix64) -> (Box<dyn LogEvent>, Drawn) {
+  let level =
+    [LogLevel::Off, LogLevel::Error, LogLevel::Warning, LogLevel::Info, LogLevel::Debug][rng.below(5) as usize];
+  let source = pick(rng, &["pekko://sys/user/b", "s", ""]).to_owned();
+  let message = maybe(rng, &["text", "", "multi word"]);
+  let marker = maybe(rng, &["SECURITY", "m"]);
+  let (mdc, mdc_text) = draw_mdc(rng);
+  let cause = match rng.below(4) {
+    | 0 => None,
+    | 1 => Some((Error::NO_CAUSE_NAME.to_owned(), None)),
+    | 2 => Some((pick(rng, &["Boom", "Fail"]).to_owned(), None)),
+    | _ => Some((pick(rng, &["Boom", "Fail"]).to_owned(), Some(pick(rng, &["broken", ""]).to_owned()))),
+  };
+  // Milliseconds between 1901 and 2099, on both sides of the epoch.
+  let span = 6_250_000_000_000_u64;
+  let timestamp =
+    (rng.below(5) != 0).then(|| i64::try_from(rng.below(span)).expect("a span within i64") - 2_150_000_000_000);
+  let thread = maybe(rng, &["main", "worker-1", ""]);
+  let sample = Sample {
+    level,
+    source: source.clone(),
+    message: message.clone(),
+    mdc,
+    cause_name: cause.as_ref().map(|(name, _)| name.clone()),
+    cause_message: cause.as_ref().and_then(|(_, message)| message.clone()),
+    timestamp,
+    thread: thread.clone(),
+    marker: marker.as_deref().map(LogMarker::new),
+  };
+  (Box::new(sample), Drawn { level, source, message, mdc: mdc_text, cause, timestamp, thread, marker })
+}
+
+/// `Helpers.timestamp`: `MM/dd/yyyy HH:mm:ss.SSS` in the system's zone; no
+/// time prints nothing.
+fn pekko_timestamp(millis: Option<i64>) -> String {
+  millis.map_or_else(String::new, |millis| {
+    let instant = Timestamp::from_millisecond(millis).expect("a time jiff represents");
+    instant.to_zoned_datetime(TimeZone::system()).strftime("%m/%d/%Y %H:%M:%S.%3f").to_string()
+  })
+}
+
+/// The line Pekko's `StdOutLogger` prints for `drawn`, or none for `Off`.
+fn pekko_line(drawn: &Drawn) -> Option<String> {
+  let tag = match drawn.level {
+    | LogLevel::Off => return None,
+    | LogLevel::Error => "ERROR",
+    | LogLevel::Warning => "WARN",
+    | LogLevel::Info => "INFO",
+    | LogLevel::Debug => "DEBUG",
+  };
+  let marker = drawn.marker.as_ref().map_or_else(String::new, |name| format!("[{name}]"));
+  let mdc: String = drawn.mdc.iter().map(|(key, value)| format!("[{key}:{value}]")).collect();
+  let cause = match (&drawn.level, &drawn.cause) {
+    | (LogLevel::Error, Some((name, message))) if name != Error::NO_CAUSE_NAME => match message {
+      | Some(message) => format!(" ({name}: {message})"),
+      | None => format!(" ({name})"),
+    },
+    | _ => String::new(),
+  };
+  Some(format!(
+    "[{tag}] {marker}[{}] [{}] [{}]{mdc} {}{cause}",
+    pekko_timestamp(drawn.timestamp),
+    drawn.thread.as_deref().unwrap_or_default(),
+    drawn.source,
+    drawn.message.as_deref().unwrap_or("null"),
+  ))
+}
+
+/// The first case of `seed` whose printed lines differ from Pekko's, as
+/// (case, what was drawn, expected lines, printed lines).
+type Departure = (usize, Drawn, Vec<String>, Vec<String>);
+
+fn first_departure<L: StdOutLogger>(seed: u64, logger: &L, lines: impl Fn(&L) -> Vec<String>) -> Option<Departure> {
+  let mut rng = SplitMix64::new(seed);
+  for case in 0..CASES {
+    let (event, drawn) = if rng.below(2) == 0 { draw_real(&mut rng) } else { draw_sample(&mut rng) };
+    let before = lines(logger).len();
+    logger.print(event.as_ref());
+    let expected: Vec<String> = pekko_line(&drawn).into_iter().collect();
+    let printed = lines(logger)[before..].to_vec();
+    if printed != expected {
+      return Some((case, drawn, expected, printed));
+    }
+  }
+  None
+}
+
+#[test]
+fn std_out_logger_prints_the_line_of_pekko_for_random_events() {
+  for seed in SEEDS {
+    let logger = Capture::default();
+    let departure = first_departure(seed, &logger, |logger| logger.lines.borrow().clone());
+    assert_eq!(departure, None, "seed {seed:#x}: (case, drawn, Pekko's line, printed line)");
+  }
+}
+
+#[test]
+fn std_out_logger_level_methods_print_their_own_tag_and_timestamp_follows_the_zone() {
+  for seed in SEEDS {
+    let mut rng = SplitMix64::new(seed);
+    for case in 0..CASES {
+      let (event, mut drawn) = draw_sample(&mut rng);
+      let logger = Capture::default();
+      let millis = drawn.timestamp;
+      assert_eq!(logger.timestamp(event.as_ref()), pekko_timestamp(millis), "seed {seed:#x} case {case}: timestamp");
+      for level in [LogLevel::Error, LogLevel::Warning, LogLevel::Info, LogLevel::Debug] {
+        match level {
+          | LogLevel::Error => logger.error(event.as_ref()),
+          | LogLevel::Warning => logger.warning(event.as_ref()),
+          | LogLevel::Info => logger.info(event.as_ref()),
+          | _ => logger.debug(event.as_ref()),
+        }
+        drawn.level = level;
+        let printed = logger.lines.borrow_mut().pop();
+        assert_eq!(printed, pekko_line(&drawn), "seed {seed:#x} case {case}: {level:?}");
+      }
+    }
+  }
+}
+
+// Negative control: a logger that drops the timestamp, and one that prints a
+// warning as an info, depart from Pekko's line at the first case they change,
+// by exactly the part they break.
+#[test]
+fn std_out_logger_property_rejects_each_broken_logger() {
+  let seed = SEEDS[0];
+  let no_timestamp = NoTimestamp::default();
+  let (case, drawn, expected, printed) = first_departure(seed, &no_timestamp, |logger| logger.0.lines.borrow().clone())
+    .expect("the property rejects a logger that drops the timestamp");
+  let stamp = pekko_timestamp(drawn.timestamp);
+  assert!(!stamp.is_empty(), "case {case}: the first departure is an event with a timestamp");
+  assert_eq!(
+    printed,
+    expected.iter().map(|line| line.replacen(&format!("[{stamp}]"), "[]", 1)).collect::<Vec<_>>(),
+    "case {case}: the broken logger differs only in the timestamp"
+  );
+
+  let warning_as_info = WarningAsInfo::default();
+  let (case, drawn, expected, printed) =
+    first_departure(seed, &warning_as_info, |logger| logger.0.lines.borrow().clone())
+      .expect("the property rejects a logger that prints a warning as an info");
+  assert_eq!(drawn.level, LogLevel::Warning, "case {case}: the first departure is a warning");
+  assert_eq!(
+    printed,
+    vec![expected[0].replacen("[WARN] ", "[INFO] ", 1)],
+    "case {case}: the broken logger differs only in the tag"
+  );
+}

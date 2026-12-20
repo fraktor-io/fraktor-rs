@@ -46,8 +46,8 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props, Terminated};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
-use fraktor_testkit::default_timeout::DefaultTimeout;
 use fraktor_testkit::fraktorspec::FraktorSpec;
+use fraktor_testkit::DefaultTimeout;
 
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
 use std::sync::Mutex;

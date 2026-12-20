@@ -1,0 +1,3 @@
+{
+"overwriteTest":[{"action":"openFile","contents":"abcd","position":0,"closed":false,"outcome":"opened"},{"action":"writePair","contents":"XYcd","position":2,"closed":false,"outcome":"ok"},{"action":"readTail","contents":"XYcd","position":2,"closed":false,"outcome":"d"},{"action":"readMiddle","contents":"XYcd","position":2,"closed":false,"outcome":"Yc"},{"action":"writeLast","contents":"XYcd","position":3,"closed":false,"outcome":"ok"},{"action":"force","contents":"XYcd","position":3,"closed":false,"outcome":"ok"},{"action":"close","contents":"XYcd","position":3,"closed":true,"outcome":"ok"},{"action":"close","contents":"XYcd","position":3,"closed":true,"outcome":"ok"},{"action":"force","contents":"XYcd","position":3,"closed":true,"outcome":"closed"}]
+}

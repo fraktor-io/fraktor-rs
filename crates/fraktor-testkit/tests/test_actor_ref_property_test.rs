@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 // Property-based tests of `TestActorRef` (docs/design/issue-182-test-actor-ref.md
-// section 6). P3 lives in test_actor_ref_value_test.rs, where it can
+// section 6). P3 lives in test_actor_ref_test.rs, where it can
 // inspect the private handle.
 //
 // These are not ported from a Pekko test file and are not counted in the
@@ -58,10 +58,10 @@ use fraktor_actor_kernel::kernel::dispatch::{DispatcherConfig, DispatcherKind, D
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::Clock;
-use fraktor_testkit::default_timeout::DefaultTimeout;
 use fraktor_testkit::event_filter::EventFilter;
 use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_actor_ref::{TestActorRef, CALLING_THREAD_DISPATCHER_ID};
+use fraktor_testkit::DefaultTimeout;
 
 use core::any;
 use fraktor_actor_kernel::kernel::actor::supervision;

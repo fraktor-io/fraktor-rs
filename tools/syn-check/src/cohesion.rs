@@ -6,7 +6,10 @@ use std::{
   path::{Component, Path, PathBuf},
 };
 
-use cohesion_domain::{DirFacts, FLAT_LIMIT, Metric, PREFIX_LIMIT, Verdict, contributions, head_joins, is_leaf, judge};
+use cohesion_domain::{
+  DirFacts, FLAT_LIMIT, LockSource, Metric, PREFIX_LIMIT, Verdict, contributions, head_joins, is_leaf, judge,
+  lock_source,
+};
 
 use crate::{
   base_files, cohesion_lock::CohesionLock, paths, position::Position, remediation::Remediation, run_error::RunError,
@@ -93,16 +96,6 @@ fn invalid_data(path: &Path, message: String) -> RunError {
 // that checkout's rows and locked directories while allowing a refactor to shrink them.
 fn ratchet(checkout: &Path, source: &CohesionLock, embedded: &EmbeddedBase<'_>) -> Result<Ratchet, RunError> {
   if let CohesionLock::External(path) = source {
-    let lock = checkout.join(LOCK);
-    if lock.is_file() {
-      return Err(RunError::Io(
-        lock,
-        io::Error::new(
-          io::ErrorKind::InvalidInput,
-          "--cohesion-baseline is refused inside a checkout that has its own lock; the embedded base lock judges it",
-        ),
-      ));
-    }
     let rows = exempt_removed(checkout, read_rows(path)?);
     return Ok(Ratchet { base: rows.clone(), cand: rows, base_files: None });
   }
@@ -197,8 +190,31 @@ fn checkout_root(path: &Path) -> &Path {
   path
 }
 
-fn canonical(path: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn canonical(path: &Path) -> Result<PathBuf, RunError> {
   fs::canonicalize(path).map_err(|err| RunError::Io(path.into(), err))
+}
+
+/// The first `relative` file above a canonical scanned path, in root then file order.
+pub(crate) fn checkout_file(roots: &[PathBuf], files: &[PathBuf], relative: &str) -> Result<Option<PathBuf>, RunError> {
+  let mut first_error = None;
+  for path in roots.iter().chain(files) {
+    let absolute = match canonical(path) {
+      | Ok(path) => path,
+      | Err(error) => {
+        if first_error.is_none() {
+          first_error = Some(error);
+        }
+        continue;
+      },
+    };
+    if let Some(found) = absolute.ancestors().map(|dir| dir.join(relative)).find(|file| file.is_file()) {
+      return Ok(Some(found));
+    }
+  }
+  match first_error {
+    | Some(error) => Err(error),
+    | None => Ok(None),
+  }
 }
 
 fn is_package(dir: &Path) -> bool {
@@ -282,7 +298,30 @@ fn covers(checkout: &Path, root: &Path, key: &Path) -> bool {
   !parent.join(name).is_dir()
 }
 
+pub(crate) fn refuse_external_lock(
+  roots: &[PathBuf],
+  files: &[PathBuf],
+  source: &CohesionLock,
+) -> Result<(), RunError> {
+  if let CohesionLock::External(_) = source {
+    let lock = checkout_file(roots, files, LOCK)?;
+    if lock_source(true, lock.is_some()) == LockSource::Refused
+      && let Some(lock) = lock
+    {
+      return Err(RunError::Io(
+        lock,
+        io::Error::new(
+          io::ErrorKind::InvalidInput,
+          "--cohesion-baseline is refused inside a checkout that has its own lock; the embedded base lock judges it",
+        ),
+      ));
+    }
+  }
+  Ok(())
+}
+
 pub(crate) fn check(roots: &[PathBuf], files: &[PathBuf], source: &CohesionLock) -> Result<Vec<Violation>, RunError> {
+  refuse_external_lock(roots, files, source)?;
   // Keep identical repository-relative keys in different checkouts independent.
   let mut workspaces = BTreeMap::<PathBuf, Vec<&PathBuf>>::new();
   for root in roots.iter().filter(|p| p.is_dir()) {

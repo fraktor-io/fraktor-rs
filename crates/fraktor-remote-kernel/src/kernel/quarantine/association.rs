@@ -17,10 +17,10 @@
 //! Artery quarantine state machine, quarantine event publication, and outbound send decisions
 //! (`ArteryTransport.scala:108-229,961-991`, `Association.scala:289-341,399-411,549-678,1210-1263`).
 
-mod association_value;
-mod notice;
-mod send_outcome;
+mod quarantine_association;
+mod quarantine_notice;
+mod quarantine_send_outcome;
 
-pub use association_value::QuarantineAssociation;
-pub use notice::QuarantineNotice;
-pub use send_outcome::QuarantineSendOutcome;
+pub use quarantine_association::QuarantineAssociation;
+pub use quarantine_notice::QuarantineNotice;
+pub use quarantine_send_outcome::QuarantineSendOutcome;

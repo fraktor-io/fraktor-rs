@@ -1,1 +1,7 @@
 Matched INFO: Received message: hello
+Matched INFO from logger com.myservice.BackendManager: Starting up
+Matched INFO: placeholder received message of size 16 starting with: abcdefghij
+Matched TRACE: received message: BackendCommand(id-1)
+Matched INFO with MDC startTime=t0 identifier=id-2: Handling id-2
+Matched INFO with pekkoTags=processing: Processing started
+Matched 2 ERRORs with cause NonAsciiInput and marker validation

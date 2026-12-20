@@ -4,7 +4,7 @@ import TraceRead.Funs
 open Aeneas Aeneas.Std Result
 open trace_read_domain trace_read_domain.context trace_read_domain.observation
 open trace_read_domain.condition trace_read_domain.closure_site trace_read_domain.callee
-open trace_read_domain.macro_binding
+open trace_read_domain.macro_binding trace_read_domain.path_origin
 
 namespace TraceRead
 
@@ -79,5 +79,12 @@ theorem runner_call_iff (c : Callee) :
 theorem builtin_macro_iff (b : MacroBinding) :
     builtin_macro b = ok true ↔ b = .Builtin := by
   cases b <;> simp [builtin_macro]
+
+-- Path-head precedence: explicit local > explicit foreign > glob/anchored opaque glob > default foreign.
+theorem classify_path_head_iff (local_def exp_foreign glob_def anchored_glob : Bool) :
+    classify_path_head local_def exp_foreign glob_def anchored_glob = ok .Foreign ↔
+      local_def = false ∧ (exp_foreign = true ∨ (glob_def = false ∧ anchored_glob = false)) := by
+  cases local_def <;> cases exp_foreign <;> cases glob_def <;> cases anchored_glob <;>
+    simp [classify_path_head]
 
 end TraceRead

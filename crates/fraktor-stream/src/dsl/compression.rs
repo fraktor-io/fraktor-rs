@@ -21,9 +21,10 @@ use std::sync::Arc;
 
 use fraktor_stream_adaptor_deflate::MinizDeflateCodecFactory;
 use fraktor_stream_adaptor_zstd::ZstdCodecFactory;
+use fraktor_stream_kernel::kernel::compression::zstd::stages::{ZstdCompressor, ZstdDecompressorStage};
 use fraktor_stream_kernel::kernel::{
   compression::{
-    zstd::{ZstdCompressionSettings, ZstdCompressor, ZstdDecompressionSettings, ZstdDecompressorStage, ZstdDictionary},
+    zstd::{ZstdCompressionSettings, ZstdDecompressionSettings, ZstdDictionary},
     Compressor, CompressorStage, DeflateCompressor, GzipCompressor, InflateDecoderStep, BEST_COMPRESSION,
   },
   error::StreamError,

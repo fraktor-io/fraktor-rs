@@ -18,6 +18,7 @@
 
 use alloc::string::String;
 use core::time::Duration;
+use fraktor_actor_kernel_domain::actor::CatchUpTickBudget;
 
 #[cfg(test)]
 #[path = "scheduler_settings_test.rs"]
@@ -44,6 +45,7 @@ pub struct SchedulerSettings {
   ticks_per_wheel: u32,
   shutdown_timeout: Duration,
   error_on_tick_duration_verification_failed: bool,
+  catch_up_tick_budget: Option<CatchUpTickBudget>,
 }
 
 const WINDOWS_TICK_REQUIREMENT: &str =
@@ -71,6 +73,7 @@ impl SchedulerSettings {
       ticks_per_wheel: Self::DEFAULT_TICKS_PER_WHEEL,
       shutdown_timeout: Self::DEFAULT_SHUTDOWN_TIMEOUT,
       error_on_tick_duration_verification_failed: true,
+      catch_up_tick_budget: None,
     }
   }
 
@@ -85,6 +88,7 @@ impl SchedulerSettings {
       ticks_per_wheel: Self::DEFAULT_TICKS_PER_WHEEL,
       shutdown_timeout: Self::DEFAULT_SHUTDOWN_TIMEOUT,
       error_on_tick_duration_verification_failed: true,
+      catch_up_tick_budget: None,
     }
   }
 
@@ -153,6 +157,37 @@ impl SchedulerSettings {
   pub fn with_shutdown_timeout(mut self, shutdown_timeout: Duration) -> Self {
     self.shutdown_timeout = shutdown_timeout;
     self
+  }
+
+  /// Returns a copy of these settings whose system steps at most `budget`
+  /// wheel ticks per drive turn while its scheduler catches up with its
+  /// clock (#1710).
+  ///
+  /// An extension of the original, off by default: Pekko's scheduler steps
+  /// every elapsed tick on a thread of its own
+  /// (`LightArrayRevolverScheduler.scala:331-369`), and without a budget the
+  /// system does the same. A host that cannot preempt a turn, such as a
+  /// browser main thread, sets it so that the first turn after a long clock
+  /// jump does not block the host. A turn of `ActorSystem::run_one`,
+  /// `WeakActorSystem::run_one` or `ActorSystem::drive_async` then steps at
+  /// most `budget` ticks, and `drive_async` runs the next turn without
+  /// waiting for a wake until the wheel has caught up. `run_until_idle` and
+  /// `terminate_and_run` still run every due task before they return
+  /// (`docs/pekko-differences/1710-scheduler-catch-up-tick-budget.yaml`).
+  ///
+  /// Tasks scheduled while the wheel is behind are taken in once it has
+  /// caught up. A budget whose ticks pass faster than a turn steps them
+  /// never catches up, so pick one that a turn steps in well under
+  /// `budget` times the tick duration.
+  pub fn with_catch_up_tick_budget(mut self, budget: CatchUpTickBudget) -> Self {
+    self.catch_up_tick_budget = Some(budget);
+    self
+  }
+
+  /// Returns the most wheel ticks a drive turn steps, or `None` when a turn
+  /// steps every elapsed tick.
+  pub fn catch_up_tick_budget(&self) -> Option<CatchUpTickBudget> {
+    self.catch_up_tick_budget
   }
 
   /// Returns the tick duration.

@@ -6,7 +6,7 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/task_spawner.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_spawner.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",

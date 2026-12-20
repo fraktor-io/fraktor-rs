@@ -7,7 +7,7 @@
   "mode": "fixture",
   "target_files": [
     "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_death_watch.rs",
-    "crates/fraktor-remote-kernel/src/kernel/remote_watcher/remote_watcher_state.rs",
+    "crates/fraktor-remote-kernel/src/kernel/remote_watcher.rs",
     "crates/fraktor-remote-kernel/src/kernel/remote_watcher/watch_command.rs",
     "crates/fraktor-remote-kernel/src/kernel/remote_watcher/watcher_effect.rs"
   ],

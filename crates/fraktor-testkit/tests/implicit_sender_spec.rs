@@ -25,7 +25,7 @@
 // Original test names are kept as comments next to each ported case.
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
-use fraktor_testkit::{fraktorspec::FraktorSpec, implicit_sender::ImplicitSender};
+use fraktor_testkit::{fraktorspec::FraktorSpec, ImplicitSender};
 
 const CUSTOM_SPEC_SYSTEM_NAME: &str = "PekkoCustomSpec";
 

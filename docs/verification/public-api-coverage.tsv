@@ -10,12 +10,12 @@ pub async fn fraktor_actor_kernel::kernel::pattern::retry_with<T, E, F, W>(mut a
 pub async fn fraktor_actor_kernel::kernel::pattern::timeout<F, W>(duration: Duration, wait_for: impl FnOnce(Duration) -> W, value: impl FnOnce() -> F) -> Result<F::Output, TimeoutException> where F: Future, W: Future<Output = ()>	gap-actor-time
 pub async fn fraktor_remote::TokioRemoteBundle::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<TokioTcpListener, TokioTransportError>	remote-bundle
 pub async fn fraktor_remote::TokioRemoteBundle::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<TokioTcpConnection, TokioTransportError>	remote-bundle
-pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
-pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::flush_outbound(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
-pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
-pub async fn fraktor_remote_adaptor_tokio::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
-pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
-pub async fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::connect(addr: SocketAddr, config: &TokioBindConfig) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::flush_outbound(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::read_frames_into(&mut self, sink: &mut impl FrameSinkPort) -> Result<usize, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
+pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -192,6 +192,12 @@ pub const fn fraktor_actor_kernel::kernel::serialization::SerializerId::value(se
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::get(self) -> i32	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::is_defined(self) -> bool	actor-address
 pub const fn fraktor_actor_kernel_domain::actor::ActorPathUid::new(value: i32) -> Self	actor-address
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::max_ticks(&self) -> u64	stored-value
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::new(max_ticks: u64) -> Option<Self>	scheduler-catch-up-budget
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTickBudget::turn(&self, behind: u64) -> CatchUpTurn	scheduler-catch-up-budget
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::more_remains(&self) -> bool	stored-value
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::plan(budget: Option<CatchUpTickBudget>, behind: u64) -> Self	scheduler-catch-up-budget
+pub const fn fraktor_actor_kernel_domain::actor::CatchUpTurn::ticks(&self) -> u64	stored-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given(&self) -> Option<&T>	data-value
 pub const fn fraktor_actor_kernel_domain::actor::DeploySetting::given_or<'a>(&'a self, default: &'a T) -> &'a T	data-value
 pub const fn fraktor_actor_kernel_domain::actor::SelectionAnchor::for_address_match(is_local_address: bool) -> Self	selection-anchor
@@ -384,9 +390,11 @@ pub const fn fraktor_actor_typed::pubsub::topic::Topic::subscribe<T>(subscriber:
 pub const fn fraktor_actor_typed::pubsub::topic::Topic::unsubscribe<T>(subscriber: ActorRef<T>) -> TopicCommand<T>	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::local_subscriber_count(&self) -> usize	typed-pubsub-topic
 pub const fn fraktor_actor_typed::pubsub::topic::TopicStats::topic_instance_count(&self) -> usize	typed-pubsub-topic
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::apply_request(self, request: Self) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::confirm(self, seq: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::next(self, sent: u64) -> Option<u64>	typed-delivery
 pub const fn fraktor_actor_typed_domain::DeliveryWindow::open(size: u32) -> Self	typed-delivery
+pub const fn fraktor_actor_typed_domain::DeliveryWindow::open_at(first: u64, size: u32) -> Self	typed-delivery
 pub const fn fraktor_actor_typed_domain::behavior::CanonicalStep::of(tag: BehaviorTag) -> Self	typed-canonical-step
 pub const fn fraktor_actor_typed_domain::behavior::NextBehaviorStep::of(tag: BehaviorTag) -> Self	typed-next-behavior-step
 pub const fn fraktor_actor_typed_domain::context::PipePollState::on_pending_poll_end(self) -> (Self, PipePollEnd)	pipe-poll-state
@@ -461,11 +469,11 @@ pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::transport(&self) -> 
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_bind_port(mut self, port: u16) -> Self	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_frame_limits(mut self, max_frame_size: usize, max_large_frame_size: usize) -> Self	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioBindConfig::with_transport(mut self, transport: TokioTransportKind) -> Self	remote-adaptor-tokio-tcp
-pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_port(&self) -> u16	remote-adaptor-tokio-tcp
-pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_port(&self) -> u16	remote-adaptor-tokio-tcp
-pub const fn fraktor_remote_adaptor_tokio::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::as_str(self) -> &'static str	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_adaptor_tokio::TokioTransportKind::is_tls(self) -> bool	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind_port(&self) -> u16	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::canonical_port(&self) -> u16	remote-adaptor-tokio-tcp
+pub const fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::local_addr(&self) -> SocketAddr	remote-adaptor-tokio-tcp
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::empty() -> Self	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::is_empty(&self) -> bool	remote-artery-immutable-long-map
 pub const fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::size(&self) -> usize	remote-artery-immutable-long-map
@@ -835,7 +843,7 @@ pub const fn fraktor_remote_kernel_domain::system_message::SeqNo::raw(self) -> u
 pub const fn fraktor_remote_testkit::FakeTimer::new(clock: FakeClock) -> Self	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::is_closed(&self) -> bool	remote-testkit
 pub const fn fraktor_remote_testkit::FakeTransport::new() -> Self	remote-testkit
-pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-io-std-boundary
+pub const fn fraktor_stream_adaptor_std::StdFileChannel::new(file: File) -> Self	stream-std-file-channel
 pub const fn fraktor_stream_kernel::async_time::ManualClock::new(start: Duration) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::RetryFlowCoordinator::with_jitter_seed(mut self, seed: u64) -> Self	gap-stream-runtime
 pub const fn fraktor_stream_kernel::async_time::StageTimerRegistry::clock(&self) -> &SharedClock	gap-stream-runtime
@@ -1333,8 +1341,8 @@ pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::interp
 pub const fn fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe::registry(&self) -> &StageTimerRegistry	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::interpreter(&self) -> &GraphInterpreter	stream-testkit-state-pending
 pub const fn fraktor_stream_testkit::testkit::graph::GraphSeqSink::new() -> Self	stream-blueprint-test-harness
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::completed(lazy: bool) -> Self	stream-testkit-state-pending
-pub const fn fraktor_stream_testkit::testkit::graph::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-testkit-state-pending
+pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::completed(lazy: bool) -> Self	stream-graph-terminal-source
+pub const fn fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource::failed(error: StreamError, lazy: bool) -> Self	stream-graph-terminal-source
 pub const fn fraktor_stream_typed::materializer::SystemMaterializer::typed_materializer(&self) -> &TypedMaterializer	stream-typed-materializer
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::idle(mut self, idle: Duration) -> Self	gap-testkit-state
 pub const fn fraktor_testkit::test_kit::ReceiveWhile::max(mut self, max: Duration) -> Self	gap-testkit-state
@@ -1508,8 +1516,8 @@ pub const fraktor_stream_testkit::testkit::CoderSpecTexts::EMPTY: &'static str	d
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::JSON_DOCUMENT: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::LARGE: &'static str	data-value
 pub const fraktor_stream_testkit::testkit::CoderSpecTexts::SMALL: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
-pub const fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
+pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::TEST_EXCEPTION: &'static str	data-value
+pub const fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::SUBSCRIBER: &'static str	data-value
 pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	gap-testkit-state
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
@@ -1820,8 +1828,8 @@ pub enum fraktor_stream_testkit::testkit::PublisherEvent	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::SubscriberEvent<T>	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::UpstreamSignal	gap-testkit-state
 pub enum fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal<T>	data-value
-pub enum fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher	data-value
 pub enum fraktor_stream_testkit::testkit::graph::InterpreterTestEvent	data-value
+pub enum fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher	data-value
 pub enum fraktor_testkit::metrics_kit::FileDescriptorValue	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::Metric	gap-testkit-state
 pub enum fraktor_testkit::metrics_kit::MetricsError	gap-testkit-state
@@ -2005,6 +2013,7 @@ pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_pool_dispatcher(m
 pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_resizer(mut self, resizer: impl Resizer) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_router_dispatcher(mut self, dispatcher: &str) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::RouterConfig::with_supervisor_strategy(mut self, strategy: SupervisorStrategy) -> Self	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::catch_up_tick_budget(&self) -> Option<CatchUpTickBudget>	stored-value
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::defaults() -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::error_on_tick_duration_verification_failed(&self) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::max_delay(&self) -> Duration	gap-actor-executor
@@ -2012,6 +2021,7 @@ pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::new(tick_duration
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::shutdown_timeout(&self) -> Duration	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::tick_duration(&self) -> Duration	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::ticks_per_wheel(&self) -> u32	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_catch_up_tick_budget(mut self, budget: CatchUpTickBudget) -> Self	scheduler-catch-up-budget
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_error_on_tick_duration_verification_failed(mut self, error: bool) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_shutdown_timeout(mut self, shutdown_timeout: Duration) -> Self	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::SchedulerSettings::with_ticks_per_wheel(mut self, ticks_per_wheel: u32) -> Self	gap-actor-executor
@@ -2472,31 +2482,31 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::with_marker(mut se
 pub fn fraktor_actor_kernel::kernel::actor::logging::Warning::without_message(mut self) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::empty_mdc() -> Mdc	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::DefaultLoggingFilter::new(event_stream: &EventStream) -> Self	data-value
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::create(&self, event_stream: &EventStream) -> Arc<dyn LoggingFilter>	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_debug_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_error_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_info_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled(&self, log_class: Option<ActorLogClass>, log_source: &str) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter::is_warning_enabled_with_marker(&self, log_class: Option<ActorLogClass>, log_source: &str, _marker: &LogMarker) -> bool	logging-filter-marker
+pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::create(&self, event_stream: &EventStream) -> Arc<dyn LoggingFilter>	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilterSetup::new<F>(factory: F) -> Self where F: Fn(&EventStream) -> Arc<dyn LoggingFilter> + Send + Sync + 'static	data-value
-pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error<C>(&self, marker: LogMarker, cause: C, message: &str) where C: fmt::Debug + fmt::Display	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::error_with_cause<C, A>(&self, cause: Arc<C>, template: &str, args: &[A]) where C: fmt::Debug + fmt::Display + Send + Sync + 'static, A: fmt::Display	stream-log
-pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info(&self, marker: LogMarker, message: &str)	log-marker-adapter-info
+pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::info_with_args<A: fmt::Display>(&self, marker: LogMarker, template: &str, args: &[A])	logging-filter-marker
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::log<A: fmt::Display>(&self, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::log_with_marker<A: fmt::Display>(&self, marker: LogMarker, level: LogLevel, template: &str, args: &[A])	stream-log
 pub fn fraktor_actor_kernel::kernel::actor::logging::marker::LogMarkerAdapter::new(event_stream: EventStream, log_source: &str, log_class: LogClass) -> Self	data-value
 pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::DefaultLogger::props() -> Props	data-value
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::debug(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::error(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::info(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::print(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::println(&self, line: &str)	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::timestamp(&self, event: &dyn LogEvent) -> String	logging-filter-stdout-marker-pending
-pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::warning(&self, event: &dyn LogEvent)	logging-filter-stdout-marker-pending
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::debug(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::error(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::info(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::print(&self, event: &dyn LogEvent)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::println(&self, line: &str)	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::timestamp(&self, event: &dyn LogEvent) -> String	std-out-logger-format
+pub fn fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger::warning(&self, event: &dyn LogEvent)	std-out-logger-format
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::AtomicCancellable::new(initial: Arc<dyn Cancellable>) -> Self	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::AtomicCancellable::swap(&self, next: Arc<dyn Cancellable>)	gap-actor-time
 pub fn fraktor_actor_kernel::kernel::actor::scheduler::Cancellable::cancel(&self) -> bool	gap-actor-time
@@ -2878,38 +2888,38 @@ pub fn fraktor_actor_kernel::kernel::collections::index::Index::remove_key(&self
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::remove_value(&self, value: &V)	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::value_iterator(&self, key: &K) -> Vec<V>	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::index::Index::values(&self) -> Vec<V>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::append(&mut self, message: M, sender: S) -> &mut Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::drop_head(&mut self)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::empty() -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::filter_not<F>(&mut self, mut f: F) where F: FnMut(&M, &S) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::for_each<F>(&self, mut f: F) where F: FnMut(&M, &S)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::head(&self) -> Option<(&M, &S)>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::size(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::add(&mut self, id: I)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::append(&mut self, id: I, message: M, sender: S)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::contains<Q>(&self, id: &Q) -> bool where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::for_each<F>(&self, mut f: F) where F: FnMut(&I, &M, &S)	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::get<Q>(&self, id: &Q) -> Option<&MessageBuffer<M, S>> where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::new() -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::remove<Q>(&mut self, id: &Q) where I: Borrow<Q>, Q: Ord + ?Sized	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::size(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::total_size(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::contains(&self, value: &A) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::is_empty(&self) -> bool	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::least_to_most_recent(&self) -> impl Iterator<Item = & A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::len(&self) -> usize	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::most_to_least_recent(&self) -> impl Iterator<Item = & A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::new(clock: Arc<dyn Clock>) -> Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove(&mut self, value: &A) -> &mut Self	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent(&mut self, n: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent(&mut self, n: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_within(&mut self, duration: Duration) -> Vec<A>	gap-collections
-pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::update(&mut self, value: A) -> &mut Self	gap-collections
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::append(&mut self, message: M, sender: S) -> &mut Self	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::drop_head(&mut self)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::empty() -> Self	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::filter_not<F>(&mut self, mut f: F) where F: FnMut(&M, &S) -> bool	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::for_each<F>(&self, mut f: F) where F: FnMut(&M, &S)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::head(&self) -> Option<(&M, &S)>	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::is_empty(&self) -> bool	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer::size(&self) -> usize	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::add(&mut self, id: I)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::append(&mut self, id: I, message: M, sender: S)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::contains<Q>(&self, id: &Q) -> bool where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::for_each<F>(&self, mut f: F) where F: FnMut(&I, &M, &S)	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::get<Q>(&self, id: &Q) -> Option<&MessageBuffer<M, S>> where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::is_empty(&self) -> bool	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::new() -> Self	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::remove<Q>(&mut self, id: &Q) where I: Borrow<Q>, Q: Ord + ?Sized	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::size(&self) -> usize	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap::total_size(&self) -> usize	message-buffer
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::contains(&self, value: &A) -> bool	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::is_empty(&self) -> bool	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::least_to_most_recent(&self) -> impl Iterator<Item = & A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::len(&self) -> usize	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::most_to_least_recent(&self) -> impl Iterator<Item = & A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::new(clock: Arc<dyn Clock>) -> Self	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove(&mut self, value: &A) -> &mut Self	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent(&mut self, n: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_outside(&mut self, duration: Duration) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_least_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent(&mut self, n: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_skipping(&mut self, n: usize, skip: usize) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::remove_most_recent_within(&mut self, duration: Duration) -> Vec<A>	recency-list
+pub fn fraktor_actor_kernel::kernel::collections::recency_list::RecencyList::update(&mut self, value: A) -> &mut Self	recency-list
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::contains(&self, value: &A) -> bool	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::empty(limits: &[usize]) -> Self	gap-collections
 pub fn fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList::is_empty(&self) -> bool	gap-collections
@@ -3177,13 +3187,13 @@ pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::node_for_str(&self
 pub fn fraktor_actor_kernel::kernel::routing::ConsistentHash::remove(&self, node: &T) -> Self	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send(&self, message: Message, sender: ActorRef)	gap-actor-routing
 pub fn fraktor_actor_kernel::kernel::routing::CustomRoutee::send_with_dead_letters(&self, message: Message, sender: ActorRef, _dead_letters: &ActorRef)	gap-actor-routing
-pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::defaults() -> Self	optimal-resizer-test-inputs
+pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::defaults() -> Self	optimal-resizer-default-exploration
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::from_section(section: &OptimalSizeExploringResizerSection) -> Result<Self, DeployError>	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::performance_log(&self) -> BTreeMap<i32, Duration>	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::record(&self) -> ResizeRecord	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_performance_log(&self, log: BTreeMap<i32, Duration>)	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_record(&self, record: ResizeRecord)	optimal-resizer-replay
-pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_stop_exploring(&self, stop: bool)	optimal-resizer-test-inputs
+pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::set_stop_exploring(&self, stop: bool)	optimal-resizer-stop-exploring
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::stop_exploring(&self) -> bool	stored-value
 pub fn fraktor_actor_kernel::kernel::routing::DefaultOptimalSizeExploringResizer::with_clock(mut self, clock: Arc<dyn Clock>) -> Self	optimal-resizer-replay
 pub fn fraktor_actor_kernel::kernel::routing::MurmurHash::array_hash(bytes: &[u8]) -> i32	gap-actor-routing
@@ -3793,15 +3803,15 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::cance
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::child(&self, name: &str) -> Option<ActorRef<Infallible>>	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::children(&self) -> Vec<ActorRef<Infallible>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::classic_actor_of(&mut self, _props: ClassicProps, _name: Option<&str>) -> Option<Result<ClassicActorRef, ActorCreationError>>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::current_behavior_erased(&self) -> Option<Box<dyn Any>>	erased-context-stack
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::forget_behavior_on_failure(&mut self)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::has_heterogeneous_boundary(&self) -> bool	erased-context-access
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-actor-context-pending
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_behavior_on_failure_erased(&mut self, _behavior: Box<dyn Any>) -> bool	erased-failure
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::keep_nested_behavior_on_failure_erased(&mut self, _nested_layers: Vec<(usize, Box<dyn Any + Send>)>, outer: Box<dyn Any + Send>) -> bool	erased-failure
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::lend_classic(&mut self, _use_classic: &mut dyn FnMut(&mut ClassicActorContext<'_>)) -> bool	erased-context-access
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::log(&self) -> &dyn ActorLogger	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::message_adapter_erased(&mut self, message_type: TypeId, message_type_name: &'static str, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::nesting_depth(&self) -> usize	erased-context-stack
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::now_monotonic(&self) -> Duration	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::on_unhandled_empty(&mut self)	typed-context-delegate
@@ -3809,23 +3819,23 @@ pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::pipe_
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::publish_dropped(&mut self, _message: Message, _reason: &str)	typed-supervision
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::restart_stash_capacity(&self) -> usize	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_once_erased(&mut self, delay: Duration, target: &ActorRef<Infallible>, payload: Box<dyn ScheduleOncePayload>) -> Arc<dyn Cancellable>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::schedule_supervisor_signal(&mut self, delay: Duration, signal: SupervisorSignal) -> Arc<dyn Cancellable>	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::self_ref(&self) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::send_to_dead_letters(&mut self, message: Box<dyn Any + Send>)	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_logger_name(&mut self, name: &str)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::set_receive_timeout_erased(&mut self, timeout: Duration, message: Arc<dyn Any + Send + Sync>, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>)	typed-receive-timeout
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn_child(&mut self, behavior: ChildBehavior, name: Option<&str>, props: Props) -> ActorRef<Box<dyn Any + Send>>	typed-spawn-props
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::spawn_message_adapter_erased(&mut self, adapt: ErasedMessageAdapter<Box<dyn Any + Send>>, name: Option<&str>) -> ActorRef<Box<dyn Any + Send>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::stop_child(&mut self, child: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::system(&self) -> &dyn ActorSystemView	typed-system-view
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_behavior_on_failure_erased(&mut self, _expected_type: TypeId) -> Option<Box<dyn Any>>	erased-failure
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::take_nested_behavior_on_failure_erased(&mut self, _expected_type: TypeId, _expected_depth: usize) -> Option<Box<dyn Any + Send>>	nested-failure
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::timer_scheduler_erased(&mut self, clone_message: fn (&(dyn Any + Send + Sync)) -> Box<dyn Any + Send>) -> Arc<dyn TimerSchedulerImpl<Arc<dyn Any + Send + Sync>>>	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::unwatch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref(&mut self, other: &ActorRef<Infallible>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>)	erased-actor-context-replayed
 pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_described(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool, _describe: fn (Option<&(dyn Any + Send)>, &mut fmt::Formatter<'_>) -> fmt::Result)	typed-watch-failure-text
-pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	erased-actor-context-pending
+pub fn fraktor_actor_typed::internal::context::erased::ErasedActorContext::watch_ref_with_eq(&mut self, other: &ActorRef<Infallible>, message: Box<dyn Any + Send>, _eq: fn (&(dyn Any + Send), &(dyn Any + Send)) -> bool)	erased-actor-context-effects
 pub fn fraktor_actor_typed::internal::receptionist::LocalReceptionist::behavior() -> Behavior<ReceptionistCommand>	typed-receptionist
 pub fn fraktor_actor_typed::internal::routing::ConsistentHashingLogic::new(virtual_nodes_factor: u32, mapping: Arc<dyn Fn(&T) -> String + Send + Sync>, base_address: Address) -> Self	typed-consistent-hashing-routing
 pub fn fraktor_actor_typed::internal::routing::RandomLogic::new() -> Self	typed-random-routing
@@ -4037,15 +4047,13 @@ pub fn fraktor_persistence_port::PersistencePluginRegistry::default_durable_stat
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_journal_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_read_journal_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
 pub fn fraktor_persistence_port::PersistencePluginRegistry::default_snapshot_store_id(&self) -> Option<&PersistencePluginId>	persistence-plugin-registry
-pub fn fraktor_persistence_port::PersistencePluginRegistry::durable_state_store(&self, plugin_id: &PersistencePluginId) -> Option<&dyn DurableStateStorePort>	persistence-plugin-registry
+pub fn fraktor_persistence_port::PersistencePluginRegistry::durable_state_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedDurableStateStore>	persistence-durable-state-port
 pub fn fraktor_persistence_port::PersistencePluginRegistry::journal(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedJournal>	persistence-journal-port
-pub fn fraktor_persistence_port::PersistencePluginRegistry::read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ReadJournalPort>	persistence-plugin-registry
+pub fn fraktor_persistence_port::PersistencePluginRegistry::read_journal(&self, plugin_id: &PersistencePluginId) -> Option<&dyn ErasedReadJournal>	persistence-read-journal-port
 pub fn fraktor_persistence_port::PersistencePluginRegistry::snapshot_store(&mut self, plugin_id: &PersistencePluginId) -> Option<&mut dyn ErasedSnapshotStore>	persistence-snapshot-port
-pub fn fraktor_persistence_port::PortCompletion::complete(self, value: T)	persistence-plugin-registry
-pub fn fraktor_persistence_port::PortCompletion::new<F>(callback: F) -> Self where F: FnOnce(T) + Send + 'static	persistence-plugin-registry
-pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::delete_object(&self, persistence_id: &str, expected_revision: Option<u64>, completion: PortCompletion<Result<(), DurableStateError>>)	persistence-durable-state-port
-pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::get_object(&self, persistence_id: &str, completion: PortCompletion<Result<(Option<DurableStateRecord>, u64), DurableStateError>>)	persistence-durable-state-port
-pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::upsert_object(&self, record: DurableStateRecord, completion: PortCompletion<Result<(), DurableStateError>>)	persistence-durable-state-port
+pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::delete_object<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>) -> Self::DeleteFuture<'a>	persistence-durable-state-port
+pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::get_object<'a>(&'a self, persistence_id: &'a str) -> Self::GetFuture<'a>	persistence-durable-state-port
+pub fn fraktor_persistence_port::durable_state::DurableStateStorePort::upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_>	persistence-durable-state-port
 pub fn fraktor_persistence_port::journal::JournalPort::delete_messages_to<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> Self::DeleteFuture<'a>	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::read_highest_sequence_nr<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> Self::HighestSeqNrFuture<'a>	persistence-journal-port
 pub fn fraktor_persistence_port::journal::JournalPort::replay_messages<'a>(&'a self, read: ReplayRead<'a>) -> Self::ReplayFuture<'a>	persistence-journal-port
@@ -4058,14 +4066,21 @@ pub fn fraktor_persistence_port::journal::JournalWriteBatch::lowest_sequence_nr(
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::new(persistence_id: String, records: Vec<JournalRecord>) -> Result<Self, JournalError>	persistence-port-batch-selection
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::persistence_id(&self) -> &str	data-value
 pub fn fraktor_persistence_port::journal::JournalWriteBatch::records(&self) -> &[JournalRecord]	data-value
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalChange>, ReadJournalError>>)	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id(&self, persistence_id: &str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>)	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag(&self, tag: &str, offset: &ReadJournalOffset, limit: usize, completion: PortCompletion<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>)	persistence-read-journal-port
-pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids(&self, cursor: Option<&str>, limit: usize, completion: PortCompletion<Result<Vec<String>, ReadJournalError>>)	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::durable_state_changes<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::ChangesFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_persistence_id<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> Self::EventsByIdFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::events_by_tag<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> Self::EventsByTagFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::read_journal::ReadJournalPort::persistence_ids<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> Self::IdsFuture<'a>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::delete_object_erased<'a>(&'a mut self, persistence_id: &'a str, expected_revision: Option<u64>) -> RegistryFuture<'a, Result<(), DurableStateError>>	persistence-durable-state-port
+pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::get_object_erased<'a>(&'a self, persistence_id: &'a str) -> RegistryFuture<'a, Result<(Option<DurableStateRecord>, u64), DurableStateError>>	persistence-durable-state-port
+pub fn fraktor_persistence_port::registry::ErasedDurableStateStore::upsert_object_erased(&mut self, record: DurableStateRecord) -> RegistryFuture<'_, Result<(), DurableStateError>>	persistence-durable-state-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::delete_messages_to_erased<'a>(&'a mut self, persistence_id: &'a str, to_sequence_nr: u64) -> RegistryFuture<'a, Result<(), JournalError>>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::read_highest_sequence_nr_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64) -> RegistryFuture<'a, Result<u64, JournalError>>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::replay_messages_erased<'a>(&'a self, read: ReplayRead<'a>) -> RegistryFuture<'a, ReplayResult>	persistence-journal-port
 pub fn fraktor_persistence_port::registry::ErasedJournal::write_messages_erased(&mut self, batches: Vec<JournalWriteBatch>) -> RegistryFuture<'_, WriteResult>	persistence-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::durable_state_changes_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalChange>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_persistence_id_erased<'a>(&'a self, persistence_id: &'a str, from_sequence_nr: u64, to_sequence_nr: u64, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::events_by_tag_erased<'a>(&'a self, tag: &'a str, offset: &'a ReadJournalOffset, limit: usize) -> RegistryFuture<'a, Result<Vec<ReadJournalEnvelope>, ReadJournalError>>	persistence-read-journal-port
+pub fn fraktor_persistence_port::registry::ErasedReadJournal::persistence_ids_erased<'a>(&'a self, cursor: Option<&'a str>, limit: usize) -> RegistryFuture<'a, Result<Vec<String>, ReadJournalError>>	persistence-read-journal-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshot_erased<'a>(&'a mut self, persistence_id: &'a str, sequence_nr: u64, timestamp_millis: Option<u64>) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::delete_snapshots_erased<'a>(&'a mut self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<(), SnapshotError>>	persistence-snapshot-port
 pub fn fraktor_persistence_port::registry::ErasedSnapshotStore::load_snapshot_erased<'a>(&'a self, persistence_id: &'a str, criteria: SnapshotSelection) -> RegistryFuture<'a, Result<Option<SnapshotRecord>, SnapshotError>>	persistence-snapshot-port
@@ -4106,9 +4121,9 @@ pub fn fraktor_remote_adaptor_tokio::TokioRemoteClock::new() -> Self	remote-adap
 pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::new() -> Self	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::next_deadline(&self) -> Option<Instant>	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_adaptor_tokio::TokioRemoteTimer::poll_due(&mut self, now: Instant) -> Vec<TimerKey>	remote-adaptor-tokio-tcp
-pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::bind_host(&self) -> &str	remote-adaptor-tokio-tcp
-pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
-pub fn fraktor_remote_adaptor_tokio::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind_host(&self) -> &str	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::canonical_host(&self) -> &str	remote-adaptor-tokio-tcp
+pub fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::close(self, recorder: &dyn RemoteFlightRecorderPort)	remote-adaptor-tokio-tcp
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::contains(&self, key: i64) -> bool	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::get(&self, key: i64) -> Option<&V>	remote-artery-immutable-long-map
 pub fn fraktor_remote_kernel::kernel::artery::ImmutableLongMap::keys_iter(&self) -> Copied<Iter<'_, i64>>	remote-artery-immutable-long-map
@@ -4748,13 +4763,10 @@ pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::with_level(&self, level: i32) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::with_window_log(&self, window_log: i32) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings::without_dictionary(&self) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressor::new(factory: &dyn ZstdCodecFactoryPort, level: i32, dictionary: Option<&ZstdDictionary>, window_log: i32) -> Result<Self, StreamError>	stream-compression-stage
-pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressor::with_defaults(factory: &dyn ZstdCodecFactoryPort) -> Result<Self, StreamError>	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::with_dictionary(&self, dictionary: ZstdDictionary) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::with_max_bytes_per_chunk(&self, max_bytes_per_chunk: i32) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::with_window_log_max(&self, window_log_max: i32) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings::without_dictionary(&self) -> Self	stream-compression-settings
-pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressorStage::new(factory: Arc<dyn ZstdCodecFactoryPort>, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::from_bytes(bytes: &[u8]) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::from_text(text: &str) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::new(dictionary: ByteString) -> Self	stream-compression-settings
@@ -4762,6 +4774,9 @@ pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::slice(d
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary::with_level(dictionary: ByteString, level: i32) -> Self	stream-compression-settings
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdError::message(&self) -> &str	stream-compression-stage
 pub fn fraktor_stream_kernel::kernel::compression::zstd::ZstdError::new(message: impl Into<String>) -> Self	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor::new(factory: &dyn ZstdCodecFactoryPort, level: i32, dictionary: Option<&ZstdDictionary>, window_log: i32) -> Result<Self, StreamError>	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor::with_defaults(factory: &dyn ZstdCodecFactoryPort) -> Result<Self, StreamError>	stream-compression-stage
+pub fn fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdDecompressorStage::new(factory: Arc<dyn ZstdCodecFactoryPort>, settings: &ZstdDecompressionSettings) -> Result<Self, StreamError>	stream-blueprint-reuse
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::add_attributes(mut self, attributes: Attributes) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::async_boundary(self) -> Self	gap-stream-dsl
 pub fn fraktor_stream_kernel::kernel::dsl::Flow::from_function(f: impl Fn(In) -> Out + Send + Sync + 'static, mat: Mat) -> Self where Mat: Clone	stream-blueprint-reuse
@@ -5483,7 +5498,7 @@ pub fn fraktor_stream_port::PortIoError::new(kind: IoErrorKind, message: impl In
 pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_read(&self, path: &str) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelOpenerPort::open_write(&self, path: &str, options: FileWriteOptions, start_position: u64) -> Result<Box<dyn FileChannelPort>, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::close(&mut self) -> Result<(), PortIoError>	stream-file-channel
-pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-file-force
+pub fn fraktor_stream_port::file::FileChannelPort::force(&mut self) -> Result<(), PortIoError>	stream-std-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::read_at(&mut self, buffer: &mut [u8], position: u64) -> Result<usize, PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::file::FileChannelPort::write_all(&mut self, bytes: &[u8]) -> Result<(), PortIoError>	stream-file-channel
 pub fn fraktor_stream_port::tcp::TcpConnectionPort::close(&mut self, command: TcpCloseCommand)	stream-io-tcp
@@ -5651,16 +5666,16 @@ pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::uninitia
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::upstream_probe(label: impl Into<String>, out_conn: usize, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> StageLogic	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_chase_limit(mut self, limit: u32) -> Self	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit::with_fuzzing_seed(mut self, seed: u64) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
-pub fn fraktor_stream_testkit::testkit::graph::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
-pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::GraphSinkProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-graph-kit-boundary-probes
 pub fn fraktor_stream_testkit::testkit::graph::GraphSourceProbe::new(label: impl Into<String>, log: Arc<Mutex<Vec<InterpreterTestEvent>>>) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
-pub fn fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_testkit::testkit::graph::GraphVecSource::new(elements: impl IntoIterator<Item = T>) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::elements(&self) -> Vec<T>	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult::terminal(&self) -> Option<Result<(), String>>	stream-blueprint-test-harness
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::add_to(self, b: &mut GraphDsl) -> Outlet<i32>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::events(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::new(left: GraphTwoStreamsPublisher, right: GraphTwoStreamsPublisher, fixture: impl FnOnce(&mut GraphDsl) -> (Inlet<i32>, Inlet<i32>, Outlet<i32>)) -> Self	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request(&mut self) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
+pub fn fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup::request_n(&mut self, n: usize) -> Vec<InterpreterTestEvent>	stream-testkit-state-pending
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_context<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static, C: Send + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<A>) -> Q + Send + Sync + 'static) -> Result<ContextFlow<I, A, C>, StreamError>	stream-typed-actor-flow-ordering
 pub fn fraktor_stream_typed::actor_flow::ActorFlow::ask_with_status<I: Send + 'static, Q: Send + Sync + 'static, A: Send + Sync + Clone + 'static>(parallelism: i32, target: &ActorRef<Q>, timeout: Timeout, make_message: impl Fn(I, ActorRef<StatusReply<A>>) -> Q + Send + Sync + 'static) -> Result<GraphFlow<I, A, NotUsed>, StreamError>	stream-typed-actor-flow
@@ -5687,12 +5702,13 @@ pub fn fraktor_stream_typed::materializer::TypedMaterializer::stream_materialize
 pub fn fraktor_stream_typed::materializer::TypedMaterializer::with_attributes(&self, attributes: Attributes) -> Self	stream-typed-materializer
 pub fn fraktor_stream_typed::pub_sub::PubSub::sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> TopicSink<T>	stream-typed-pub-sub
 pub fn fraktor_stream_typed::pub_sub::PubSub::source<T: Clone + Send + Sync + 'static>(topic: ActorRef<TopicCommand<T>>, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TopicSource<T>	stream-typed-pub-sub
+pub fn fraktor_testkit::DefaultTimeout::timeout(system: &ActorSystem) -> Timeout	testkit-default-timeout-test-harness
+pub fn fraktor_testkit::ImplicitSender::self_actor_ref(spec: &FraktorSpec) -> ActorRef	testkit-implicit-sender-test-harness
 pub fn fraktor_testkit::coroner::WatchHandle::cancel(&self)	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::ready(&self, max: Duration) -> &Self	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::result(&self, max: Duration) -> bool	gap-testkit-state
 pub fn fraktor_testkit::coroner::print_report(report_title: &str, out: &mut dyn Write) -> io::Result<()>	gap-testkit-state
 pub fn fraktor_testkit::coroner::watch<W>(duration: Duration, report_title: &str, out: W) -> WatchHandle where W: Write + Send + 'static	gap-testkit-state
-pub fn fraktor_testkit::default_timeout::DefaultTimeout::timeout(system: &ActorSystem) -> Timeout	gap-testkit-state
 pub fn fraktor_testkit::event_filter::CauseHierarchy::declare_subclass(&mut self, child: impl Into<String>, parent: impl Into<String>)	gap-testkit-state
 pub fn fraktor_testkit::event_filter::CauseHierarchy::is_instance(&self, actual: &str, expected: &str) -> bool	gap-testkit-state
 pub fn fraktor_testkit::event_filter::CauseHierarchy::new() -> Self	gap-testkit-state
@@ -5751,7 +5767,6 @@ pub fn fraktor_testkit::fraktorspec::FraktorSpec::within_range<T>(&mut self, min
 pub fn fraktor_testkit::fraktorspec::FraktorSpecHooks::after_termination(&mut self, _test_kit: &mut TestKit)	gap-testkit-state
 pub fn fraktor_testkit::fraktorspec::FraktorSpecHooks::at_startup(&mut self, _test_kit: &mut TestKit)	gap-testkit-state
 pub fn fraktor_testkit::fraktorspec::FraktorSpecHooks::before_termination(&mut self, _test_kit: &mut TestKit)	gap-testkit-state
-pub fn fraktor_testkit::implicit_sender::ImplicitSender::self_actor_ref(spec: &FraktorSpec) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::manual_scheduler::ManualScheduler::new() -> Self	gap-testkit-state
 pub fn fraktor_testkit::manual_scheduler::ManualScheduler::schedule(&self, initial_delay: Duration, interval: Duration, callback: Callback) -> ManualSchedulerTask	gap-testkit-state
 pub fn fraktor_testkit::manual_scheduler::ManualScheduler::schedule_once(&self, delay: Duration, callback: Callback) -> ManualSchedulerTask	gap-testkit-state
@@ -6709,6 +6724,7 @@ pub fraktor_actor_typed::timer::TimerMode::FixedRateMode	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::FixedRateModeWithInitialDelay(Duration)	gap-typed-runtime
 pub fraktor_actor_typed::timer::TimerMode::SingleMode	gap-typed-runtime
 pub fraktor_actor_typed_domain::DeliveryWindow::confirmed: u64	typed-delivery
+pub fraktor_actor_typed_domain::DeliveryWindow::first: u64	typed-delivery
 pub fraktor_actor_typed_domain::DeliveryWindow::through: u64	typed-delivery
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Deferred	gap-actor-domain
 pub fraktor_actor_typed_domain::behavior::BehaviorTag::Empty	gap-actor-domain
@@ -7529,9 +7545,6 @@ pub fraktor_stream_kernel_domain::lifecycle::StageOutcome::Fail	gap-stream-domai
 pub fraktor_stream_kernel_domain::port::PortChaseState::chased_pull: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortChaseState::chased_push: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortChaseState::port: PortState	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::closed_port: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::enqueue: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortChaseTransition::state: PortChaseState	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Cancel	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Complete	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortEvent::Fail	gap-stream-domain
@@ -7551,9 +7564,12 @@ pub fraktor_stream_kernel_domain::port::PortState::in_closed: bool	gap-stream-do
 pub fraktor_stream_kernel_domain::port::PortState::in_failed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::out_closed: bool	gap-stream-domain
 pub fraktor_stream_kernel_domain::port::PortState::phase: PortPhase	stream-port-protocol
-pub fraktor_stream_kernel_domain::port::PortTransition::closed_port: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortTransition::enqueue: bool	gap-stream-domain
-pub fraktor_stream_kernel_domain::port::PortTransition::state: PortState	gap-stream-domain
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::closed_port: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::enqueue: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortChaseTransition::state: PortChaseState	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::closed_port: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::enqueue: bool	data-value
+pub fraktor_stream_kernel_domain::port::transitions::PortTransition::state: PortState	data-value
 pub fraktor_stream_kernel_domain::supervision::RecoverBudgetError::Exhausted	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::attempts: i32	gap-stream-domain
 pub fraktor_stream_kernel_domain::supervision::RecoverWithBudget::max_retries: i32	gap-stream-domain
@@ -7626,15 +7642,15 @@ pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedTask	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedUnwrap	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NeedWrap	stream-io-tls
 pub fraktor_stream_port::tls::TlsHandshakeStatus::NotHandshaking	stream-io-tls
-pub fraktor_stream_port::zstd::ZstdCompressProgress::consumed: usize	data-value
-pub fraktor_stream_port::zstd::ZstdCompressProgress::flushed: bool	data-value
-pub fraktor_stream_port::zstd::ZstdCompressProgress::produced: usize	data-value
-pub fraktor_stream_port::zstd::ZstdDecompressProgress::consumed: usize	data-value
-pub fraktor_stream_port::zstd::ZstdDecompressProgress::frame_complete: bool	data-value
-pub fraktor_stream_port::zstd::ZstdDecompressProgress::produced: usize	data-value
 pub fraktor_stream_port::zstd::ZstdEndDirective::Continue	data-value
 pub fraktor_stream_port::zstd::ZstdEndDirective::End	data-value
 pub fraktor_stream_port::zstd::ZstdEndDirective::Flush	data-value
+pub fraktor_stream_port::zstd::progress::ZstdCompressProgress::consumed: usize	data-value
+pub fraktor_stream_port::zstd::progress::ZstdCompressProgress::flushed: bool	data-value
+pub fraktor_stream_port::zstd::progress::ZstdCompressProgress::produced: usize	data-value
+pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::consumed: usize	data-value
+pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::frame_complete: bool	data-value
+pub fraktor_stream_port::zstd::progress::ZstdDecompressProgress::produced: usize	data-value
 pub fraktor_stream_testkit::testkit::ProbeSignal::Complete	gap-testkit-state
 pub fraktor_stream_testkit::testkit::ProbeSignal::Error(StreamError)	gap-testkit-state
 pub fraktor_stream_testkit::testkit::ProbeSignal::Next(T)	gap-testkit-state
@@ -7650,11 +7666,6 @@ pub fraktor_stream_testkit::testkit::UpstreamSignal::Request	gap-testkit-state
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Complete	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Error(StreamError)	data-value
 pub fraktor_stream_testkit::testkit::async_time::AsyncTimeSignal::Next(T)	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Completed	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Failed	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::Nonempty(Vec<i32>)	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::SoonToComplete	data-value
-pub fraktor_stream_testkit::testkit::graph::GraphTwoStreamsPublisher::SoonToFail	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::Cancel(String, Option<String>)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnComplete(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnError(String, String)	data-value
@@ -7662,6 +7673,11 @@ pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::OnNext(String,
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PostStop(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::PreStart(String)	data-value
 pub fraktor_stream_testkit::testkit::graph::InterpreterTestEvent::RequestOne(String)	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Completed	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Failed	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::Nonempty(Vec<i32>)	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::SoonToComplete	data-value
+pub fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsPublisher::SoonToFail	data-value
 pub fraktor_testkit::metrics_kit::ConsoleReporterSettings::scheduled_report_interval: Duration	gap-testkit-state
 pub fraktor_testkit::metrics_kit::ConsoleReporterSettings::verbose: bool	gap-testkit-state
 pub fraktor_testkit::metrics_kit::FileDescriptorValue::Max(u64)	gap-testkit-state
@@ -7842,6 +7858,7 @@ pub mod fraktor_persistence_port::read_journal	namespace
 pub mod fraktor_persistence_port::registry	namespace
 pub mod fraktor_persistence_port::snapshot	namespace
 pub mod fraktor_remote_adaptor_std::tcp	namespace
+pub mod fraktor_remote_adaptor_tokio::tcp	namespace
 pub mod fraktor_remote_kernel::kernel	namespace
 pub mod fraktor_remote_kernel::kernel::artery	namespace
 pub mod fraktor_remote_kernel::kernel::artery::artery_settings	namespace
@@ -7897,6 +7914,7 @@ pub mod fraktor_stream_kernel::kernel::boundary	namespace
 pub mod fraktor_stream_kernel::kernel::buffer	namespace
 pub mod fraktor_stream_kernel::kernel::compression	namespace
 pub mod fraktor_stream_kernel::kernel::compression::zstd	namespace
+pub mod fraktor_stream_kernel::kernel::compression::zstd::stages	namespace
 pub mod fraktor_stream_kernel::kernel::dsl	namespace
 pub mod fraktor_stream_kernel::kernel::error	namespace
 pub mod fraktor_stream_kernel::kernel::flow_control	namespace
@@ -7949,6 +7967,7 @@ pub mod fraktor_stream_kernel_domain::graph_ops	namespace
 pub mod fraktor_stream_kernel_domain::interpreter	namespace
 pub mod fraktor_stream_kernel_domain::lifecycle	namespace
 pub mod fraktor_stream_kernel_domain::port	namespace
+pub mod fraktor_stream_kernel_domain::port::transitions	namespace
 pub mod fraktor_stream_kernel_domain::supervision	namespace
 pub mod fraktor_stream_kernel_domain::termination_signal	namespace
 pub mod fraktor_stream_kernel_domain::traversal	namespace
@@ -7956,19 +7975,19 @@ pub mod fraktor_stream_port::file	namespace
 pub mod fraktor_stream_port::tcp	namespace
 pub mod fraktor_stream_port::tls	namespace
 pub mod fraktor_stream_port::zstd	namespace
+pub mod fraktor_stream_port::zstd::progress	namespace
 pub mod fraktor_stream_testkit::testkit	namespace
 pub mod fraktor_stream_testkit::testkit::async_time	namespace
 pub mod fraktor_stream_testkit::testkit::graph	namespace
+pub mod fraktor_stream_testkit::testkit::graph::harness	namespace
 pub mod fraktor_stream_typed::actor_flow	stream-typed-actor-flow-ordering
 pub mod fraktor_stream_typed::actor_sink	stream-typed-actor-source-sink
 pub mod fraktor_stream_typed::actor_source	stream-typed-actor-source-sink
 pub mod fraktor_stream_typed::materializer	stream-typed-materializer
 pub mod fraktor_stream_typed::pub_sub	stream-typed-pub-sub
 pub mod fraktor_testkit::coroner	namespace
-pub mod fraktor_testkit::default_timeout	namespace
 pub mod fraktor_testkit::event_filter	namespace
 pub mod fraktor_testkit::fraktorspec	namespace
-pub mod fraktor_testkit::implicit_sender	namespace
 pub mod fraktor_testkit::manual_scheduler	namespace
 pub mod fraktor_testkit::metrics_kit	namespace
 pub mod fraktor_testkit::metrics_kit::file_descriptor	namespace
@@ -8171,9 +8190,9 @@ pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHa
 pub struct fraktor_actor_kernel::kernel::collections::frequency_sketch::StringHasher	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::immutable_int_map::ImmutableIntMap	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::index::Index<K, V>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	gap-collections
-pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<A>	gap-collections
+pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBuffer<M, S>	message-buffer
+pub struct fraktor_actor_kernel::kernel::collections::message_buffer::MessageBufferMap<I, M, S>	message-buffer
+pub struct fraktor_actor_kernel::kernel::collections::recency_list::RecencyList<A>	recency-list
 pub struct fraktor_actor_kernel::kernel::collections::segmented_recency_list::SegmentedRecencyList<A>	gap-collections
 pub struct fraktor_actor_kernel::kernel::collections::wildcard_index::WildcardIndex<T>	gap-collections
 pub struct fraktor_actor_kernel::kernel::dispatch::BlockingBoundedQueue	gap-actor-mailbox
@@ -8299,6 +8318,8 @@ pub struct fraktor_actor_kernel::kernel::timing::timeout::Timeout	gap-actor-time
 pub struct fraktor_actor_kernel::kernel::timing::token_bucket::TokenBucket<C>	gap-actor-time
 pub struct fraktor_actor_kernel_domain::actor::ActorPathUid	actor-address
 pub struct fraktor_actor_kernel_domain::actor::Address	actor-address
+pub struct fraktor_actor_kernel_domain::actor::CatchUpTickBudget	scheduler-catch-up-budget
+pub struct fraktor_actor_kernel_domain::actor::CatchUpTurn	scheduler-catch-up-budget
 pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
@@ -8414,7 +8435,6 @@ pub struct fraktor_persistence_domain::at_least_once_delivery::RedeliveryPolicy	
 pub struct fraktor_persistence_domain::event_sourcing::SequenceNr	data-value
 pub struct fraktor_persistence_domain::event_sourcing::SnapshotSelectionCriteria	data-value
 pub struct fraktor_persistence_port::PersistencePluginId	data-value
-pub struct fraktor_persistence_port::PortCompletion<T>	persistence-plugin-registry
 pub struct fraktor_persistence_port::durable_state::DurableStateRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalRecord	data-value
 pub struct fraktor_persistence_port::journal::JournalWriteBatch	persistence-port-batch-selection
@@ -8437,8 +8457,8 @@ pub struct fraktor_remote_adaptor_std::tcp::TcpBindConfig	remote-adaptor-std-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioBindConfig	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioRemoteClock	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_adaptor_tokio::TokioRemoteTimer	remote-adaptor-tokio-tcp
-pub struct fraktor_remote_adaptor_tokio::TokioTcpConnection	remote-adaptor-tokio-tcp
-pub struct fraktor_remote_adaptor_tokio::TokioTcpListener	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection	remote-adaptor-tokio-tcp
+pub struct fraktor_remote_adaptor_tokio::tcp::TokioTcpListener	remote-adaptor-tokio-tcp
 pub struct fraktor_remote_kernel::kernel::artery::ImmutableLongMap<V>	remote-artery-immutable-long-map
 pub struct fraktor_remote_kernel::kernel::artery::RestartCounter<C: RemoteClockPort>	remote-restart-counter
 pub struct fraktor_remote_kernel::kernel::artery::SystemUid	remote-artery-system-uid
@@ -8561,8 +8581,8 @@ pub struct fraktor_stream_adaptor_deflate::MinizInflater	stream-compression-code
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSink	stream-std-blocking-byte-sink
 pub struct fraktor_stream_adaptor_std::StdBlockingByteSource	stream-io-std-blocking-source
 pub struct fraktor_stream_adaptor_std::StdBlockingWait	stream-converter-input-sink
-pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-io-std-boundary
-pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-io-std-boundary
+pub struct fraktor_stream_adaptor_std::StdFileChannel	stream-std-file-channel
+pub struct fraktor_stream_adaptor_std::StdFileChannelOpener	stream-std-file-channel-opener
 pub struct fraktor_stream_adaptor_zstd::ZstdCodecFactory	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdCompressContext	stream-compression-codec-adaptor
 pub struct fraktor_stream_adaptor_zstd::ZstdDecompressContext	stream-compression-codec-adaptor
@@ -8630,11 +8650,11 @@ pub struct fraktor_stream_kernel::kernel::compression::GzipCompressor	stream-com
 pub struct fraktor_stream_kernel::kernel::compression::InflateDecoderStep	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::ZipError	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressionSettings	stream-compression-settings
-pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdCompressor	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressionSettings	stream-compression-settings
-pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdDecompressorStage	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdDictionary	stream-compression-settings
 pub struct fraktor_stream_kernel::kernel::compression::zstd::ZstdError	stream-compression-stage
+pub struct fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdCompressor	stream-compression-stage
+pub struct fraktor_stream_kernel::kernel::compression::zstd::stages::ZstdDecompressorStage	stream-compression-stage
 pub struct fraktor_stream_kernel::kernel::dsl::Flow<In, Out, Mat>	gap-stream-dsl
 pub struct fraktor_stream_kernel::kernel::dsl::RunnableGraph<Mat>	gap-stream-dsl
 pub struct fraktor_stream_kernel::kernel::dsl::Sink<In, Mat>	gap-stream-dsl
@@ -8872,9 +8892,9 @@ pub struct fraktor_stream_kernel_domain::lifecycle::EmittingLifecycleState	gap-s
 pub struct fraktor_stream_kernel_domain::lifecycle::FirstElementGate	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::lifecycle::ShutdownCounter	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortChaseState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortChaseTransition	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::port::PortState	gap-stream-domain
-pub struct fraktor_stream_kernel_domain::port::PortTransition	gap-stream-domain
+pub struct fraktor_stream_kernel_domain::port::transitions::PortChaseTransition	data-value
+pub struct fraktor_stream_kernel_domain::port::transitions::PortTransition	data-value
 pub struct fraktor_stream_kernel_domain::supervision::RecoverWithBudget	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::IslandCursor	gap-stream-domain
 pub struct fraktor_stream_kernel_domain::traversal::KeepPlan	gap-stream-domain
@@ -8883,8 +8903,8 @@ pub struct fraktor_stream_port::InflateProgress	stream-compression-port
 pub struct fraktor_stream_port::PortIoError	data-value
 pub struct fraktor_stream_port::file::FileWriteOptions	data-value
 pub struct fraktor_stream_port::tls::TlsEngineResult	stream-io-tls
-pub struct fraktor_stream_port::zstd::ZstdCompressProgress	stream-compression-port
-pub struct fraktor_stream_port::zstd::ZstdDecompressProgress	stream-compression-port
+pub struct fraktor_stream_port::zstd::progress::ZstdCompressProgress	stream-compression-port
+pub struct fraktor_stream_port::zstd::progress::ZstdDecompressProgress	stream-compression-port
 pub struct fraktor_stream_testkit::testkit::CoderSpecTexts	data-value
 pub struct fraktor_stream_testkit::testkit::DispatchedFuture<T>	stream-future-test-harness
 pub struct fraktor_stream_testkit::testkit::LinearStreamProbe<S, T>	gap-testkit-state
@@ -8899,13 +8919,13 @@ pub struct fraktor_stream_testkit::testkit::TestSubscriber<T>	gap-testkit-state
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeChain	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::async_time::AsyncTimeProbe<S, T>	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphInterpreterSpecKit	stream-graph-kit-boundary-probes
-pub struct fraktor_stream_testkit::testkit::graph::GraphSeqResult<T>	stream-blueprint-test-harness
-pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::GraphSeqSink<T>	stream-graph-seq-sink
+pub struct fraktor_stream_testkit::testkit::graph::GraphSinkProbe<T>	stream-graph-kit-boundary-probes
 pub struct fraktor_stream_testkit::testkit::graph::GraphSourceProbe<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphTerminalSource<T>	stream-testkit-state-pending
-pub struct fraktor_stream_testkit::testkit::graph::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_testkit::testkit::graph::GraphVecSource<T>	stream-testkit-state-pending
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphSeqResult<T>	stream-blueprint-test-harness
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTerminalSource<T>	stream-graph-terminal-source
+pub struct fraktor_stream_testkit::testkit::graph::harness::GraphTwoStreamsSetup	stream-testkit-state-pending
 pub struct fraktor_stream_typed::actor_flow::ActorFlow	stream-typed-actor-flow-ordering
 pub struct fraktor_stream_typed::actor_sink::ActorSink	stream-typed-actor-source-sink
 pub struct fraktor_stream_typed::actor_sink::TypedActorRefBackpressureSink<T, M, A>	stream-typed-actor-source-sink
@@ -8918,13 +8938,13 @@ pub struct fraktor_stream_typed::materializer::TypedMaterializer	stream-typed-ma
 pub struct fraktor_stream_typed::pub_sub::PubSub	stream-typed-pub-sub
 pub struct fraktor_stream_typed::pub_sub::TopicSink<T>	stream-typed-pub-sub
 pub struct fraktor_stream_typed::pub_sub::TopicSource<T>	stream-typed-pub-sub
+pub struct fraktor_testkit::DefaultTimeout	testkit-default-timeout-test-harness
+pub struct fraktor_testkit::ImplicitSender	testkit-implicit-sender-test-harness
 pub struct fraktor_testkit::coroner::WatchHandle	gap-testkit-state
-pub struct fraktor_testkit::default_timeout::DefaultTimeout	gap-testkit-state
 pub struct fraktor_testkit::event_filter::CauseHierarchy	gap-testkit-state
 pub struct fraktor_testkit::event_filter::EventFilter	gap-testkit-state
 pub struct fraktor_testkit::event_filter::EventSinkRegistry	gap-testkit-state
 pub struct fraktor_testkit::fraktorspec::FraktorSpec	gap-testkit-state
-pub struct fraktor_testkit::implicit_sender::ImplicitSender	gap-testkit-state
 pub struct fraktor_testkit::manual_scheduler::ManualScheduler	gap-testkit-state
 pub struct fraktor_testkit::manual_scheduler::ManualSchedulerTask	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::AveragingGauge	gap-testkit-state
@@ -8986,8 +9006,8 @@ pub trait fraktor_actor_kernel::kernel::actor::extension::Extension: Any + Send 
 pub trait fraktor_actor_kernel::kernel::actor::extension::ExtensionId: Any + Send + Sync	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::logging::EventSink: Send + Sync	gap-actor-event
 pub trait fraktor_actor_kernel::kernel::actor::logging::LogEvent	gap-actor-event
-pub trait fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter: Send + Sync	logging-filter-stdout-marker-pending
-pub trait fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger	logging-filter-stdout-marker-pending
+pub trait fraktor_actor_kernel::kernel::actor::logging::filter::LoggingFilter: Send + Sync	logging-filter-marker
+pub trait fraktor_actor_kernel::kernel::actor::logging::std_out::StdOutLogger	std-out-logger-format
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::Cancellable: Send + Sync	gap-actor-time
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::Scheduler: Any + Send + Sync	scheduler-setup-injection
 pub trait fraktor_actor_kernel::kernel::actor::scheduler::SchedulerTask: Send + Sync	gap-actor-time
@@ -9063,7 +9083,9 @@ pub trait fraktor_persistence_port::PortFuture: Future + Send	persistence-port-f
 pub trait fraktor_persistence_port::durable_state::DurableStateStorePort: Send + Sync + 'static	persistence-durable-state-port
 pub trait fraktor_persistence_port::journal::JournalPort: Send + Sync + 'static	persistence-journal-port
 pub trait fraktor_persistence_port::read_journal::ReadJournalPort: Send + Sync + 'static	persistence-read-journal-port
+pub trait fraktor_persistence_port::registry::ErasedDurableStateStore: Send + Sync + 'static	persistence-durable-state-port
 pub trait fraktor_persistence_port::registry::ErasedJournal: Send + Sync + 'static	persistence-journal-port
+pub trait fraktor_persistence_port::registry::ErasedReadJournal: Send + Sync + 'static	persistence-read-journal-port
 pub trait fraktor_persistence_port::registry::ErasedSnapshotStore: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_persistence_port::snapshot::SnapshotStorePort: Send + Sync + 'static	persistence-snapshot-port
 pub trait fraktor_remote_kernel::kernel::artery::lru_bounded_cache::LruCachePolicy<K, V>	remote-artery-lru-bounded-cache
@@ -9130,12 +9152,19 @@ pub type fraktor_actor_typed::context::ErasedMessageAdapter<T> = Arc<dyn Fn(Box<
 pub type fraktor_actor_typed::context::PipedAdaptation<T> = Box<dyn FnOnce() -> T + Send>	typed-pipe-to-self
 pub type fraktor_actor_typed::extension::ExtensionId::Ext	typed-extensions
 pub type fraktor_actor_typed::internal::context::erased::RewrapBehaviorFn<'a, U> = &'a dyn Fn(&Behavior<U>) -> Box<dyn Any + Send>	data-value
+pub type fraktor_persistence_port::durable_state::DurableStateStorePort::DeleteFuture<'a>	persistence-durable-state-port
+pub type fraktor_persistence_port::durable_state::DurableStateStorePort::GetFuture<'a>	persistence-durable-state-port
+pub type fraktor_persistence_port::durable_state::DurableStateStorePort::UpsertFuture<'a>	persistence-durable-state-port
 pub type fraktor_persistence_port::journal::JournalPort::DeleteFuture<'a>	persistence-journal-port
 pub type fraktor_persistence_port::journal::JournalPort::HighestSeqNrFuture<'a>	persistence-journal-port
 pub type fraktor_persistence_port::journal::JournalPort::ReplayFuture<'a>	persistence-journal-port
 pub type fraktor_persistence_port::journal::JournalPort::WriteFuture<'a>	persistence-journal-port
 pub type fraktor_persistence_port::journal::ReplayResult = Result<Vec<JournalRecord>, ReplayFailure>	persistence-journal-port
 pub type fraktor_persistence_port::journal::WriteResult = Result<Vec<Result<(), JournalError>>, JournalError>	persistence-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::ChangesFuture<'a>	persistence-read-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::EventsByIdFuture<'a>	persistence-read-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::EventsByTagFuture<'a>	persistence-read-journal-port
+pub type fraktor_persistence_port::read_journal::ReadJournalPort::IdsFuture<'a>	persistence-read-journal-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::DeleteManyFuture<'a>	persistence-snapshot-port
 pub type fraktor_persistence_port::snapshot::SnapshotStorePort::LoadFuture<'a>	persistence-snapshot-port

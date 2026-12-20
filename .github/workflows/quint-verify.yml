@@ -378,7 +378,9 @@ jobs:
       # A pull_request requires the selected Quint Verify jobs to pass. A
       # merge_group skips the duplicate Quint Verify re-runs (#959) after
       # verifying merge group parents in changes. A Draft PR passes with the
-      # self-hosted jobs skipped and says so (#640).
+      # self-hosted jobs skipped and says so (#640). As quint_verify_gate does,
+      # any other event fails, and only a pull_request takes the Draft branches
+      # (#1889).
       - name: Require Quint Verify success
         env:
           EVENT: ${{ github.event_name }}
@@ -393,7 +395,11 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
           DRAFT: ${{ github.event_name == 'pull_request' && github.event.pull_request.draft }}
         run: |
-          if [[ "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
+          if [[ "$EVENT" != pull_request && "$EVENT" != merge_group ]]; then
+            printf 'Unexpected event for Quint Verify Gate: %s\n' "${EVENT:-<missing>}" >&2
+            exit 1
+          fi
+          if [[ "$EVENT" == pull_request && "$DRAFT" == true && "$ATTEMPT" != 1 ]]; then
             if ! live=$(gh api "$PR_URL" --jq '.draft') || [[ "$live" != true ]]; then
               echo 'Cannot replay Draft checks after Ready or without a live Draft.' >&2
               exit 1

@@ -17,12 +17,12 @@
 //! `expand` and `extrapolate` (`Expand`, `Ops.scala:1219-1319`): the stage and the iterators it
 //! replays while upstream is slower.
 
+mod expand_stage;
 mod expander;
 mod extrapolation_expander;
 mod iterator_expander;
-mod stage;
 
+pub use expand_stage::ExpandStage;
 use expander::Expander;
 use extrapolation_expander::ExtrapolationExpander;
 use iterator_expander::{ExpandIter, IteratorExpander};
-pub use stage::ExpandStage;
