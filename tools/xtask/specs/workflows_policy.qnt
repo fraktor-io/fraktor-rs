@@ -11,7 +11,7 @@ module workflows_policy {
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
     makeFailure: true, makeCwd: true,
     synOne: true, synRules: true, synOptions: true, synPaths: true, synStatus: true,
-    synReviewed: true }
+    synReviewed: true, leanIsolated: true, leanSerial: true, leanQueue: true }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -59,7 +59,10 @@ module workflows_policy {
     clean.with("scenario","syn-ci").with("synRules",false),
     clean.with("scenario","syn-listed").with("synPaths",false),
     clean.with("scenario","syn-trailing").with("synStatus",false),
-    clean.with("scenario","syn-env").with("synReviewed",false)
+    clean.with("scenario","syn-env").with("synReviewed",false),
+    clean.with("scenario","lean-shared-run").with("leanIsolated",false),
+    clean.with("scenario","lean-parallel").with("leanSerial",false),
+    clean.with("scenario","lean-single").with("leanQueue",false)
   ]
   var index: int
   var scenario: str
@@ -73,7 +76,8 @@ module workflows_policy {
     not(v.heavyOnPush), v.heavyHourly, v.smokeShape, v.smokeSha,
     v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
     v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd,
-    v.synOne, v.synRules, v.synOptions, v.synPaths, v.synStatus, v.synReviewed
+    v.synOne, v.synRules, v.synOptions, v.synPaths, v.synStatus, v.synReviewed,
+    v.leanIsolated, v.leanSerial, v.leanQueue
   }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])
@@ -87,6 +91,17 @@ module workflows_policy {
       shouldRun(python, docs, changed, readable) ==
         (if (python) true else if (docs) false else not(readable and not(changed)))))))
   run selectionTest = init.then(all { assert(selectionSafe), step })
+  // A branch is running, main is waiting and another branch arrives (#1558).
+  // A single pending slot at either level loses main before its proof starts.
+  pure def enqueue(waiting, request, keepAll) = if (keepAll) waiting.append(request) else [request]
+  pure def protectedProofs(v) = {
+    val runs = enqueue(["main"], "branch", v.leanIsolated)
+    val proofs = runs.foldl([], (waiting, request) => enqueue(waiting, request, v.leanQueue))
+    v.leanSerial and proofs == ["main", "branch"]
+  }
+  run leanQueueTest = init
+    .expect(protectedProofs(clean) and 51.to(53).forall(i => not(protectedProofs(cases[i]))))
   val safe = selectionSafe and (accepted == Set("valid", "complete").contains(scenario))
+    and (accepted implies protectedProofs(cases[index]))
   run validTest = init.then(all {assert(accepted), step}).then(all {assert(not(accepted)), step})
 }
