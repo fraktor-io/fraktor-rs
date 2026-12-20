@@ -6,6 +6,7 @@ pub mod makers;
 mod mbt_gate;
 mod routing;
 pub mod syn_scan;
+mod xtask_tests;
 pub use contract::{
   Layout, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
   HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
@@ -18,6 +19,7 @@ pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
   When,
 };
+pub use xtask_tests::{counts_manifest, xtask_test_run, ManifestPlace, XtaskTestRun, XtaskTestTarget};
 
 /// One action and one event valuation, checked universally by the workflow reader.
 pub struct Policy {
