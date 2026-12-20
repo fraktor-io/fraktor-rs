@@ -87,16 +87,22 @@ module typed_delivery_ask {
     },
   }
 
-  action step = any { send, ask, confirm, restart }
-
-  val invariant = and {
+  val windowBounds = and {
     delivered <= sent, delivered == 0 or delivered > advertised,
     sent <= limit, window <= limit, limit <= advertised + 4,
     requested == (if (sent < limit) sent + 1 else 0),
     acknowledged <= advertised,
     first <= advertised + 1,
     asked.forall(s => 1 <= s and s <= sent),
-    replied == repliesUpTo(asked, advertised),
+  }
+
+  val invariant = windowBounds and replied == repliesUpTo(asked, advertised)
+
+  // Check these bounds at init and after every action, then reuse them at the
+  // next step so the solver need not derive them from the full send history.
+  action step = all {
+    assert(windowBounds),
+    any { send, ask, confirm, restart },
   }
 
   // Sequence 1 is replied to through the Request after the first confirmation, 2 is not
