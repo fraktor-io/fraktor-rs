@@ -23,7 +23,7 @@ port は本物の `crates/fraktor-actor-port` を使う。記号の宣言（`exe
 - バンドルだけが記号を定める。`std` では `define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost)`、no_std では自分の noop。2つは `cfg` で排他である。adaptor-std の型を名指しするので、`extern crate … as _` は要らない。
 - バンドルに `links = "fraktor_actor_execution_host"` を付ける。Cargo は `links` に build script を求めるので、空の `build.rs` を置く。
 - `middle/` はバンドルの項目を何も名指しせず、`extern crate fraktor_actor as _;` でリンクの対象に入れるだけのライブラリである。`indirect-user/` は型を kernel から名指しし、バンドルにはそれだけを通して届く。バンドルの `adaptor` に届く道が無いので、例2 は組まない。`unified-user/` は自分では no_std のバンドルを求め、`middle` が std を求める（feature が統合される）。
-- `two-bundles/` は版の違う2つのバンドル（0.0.0 と 0.1.0、ソースは同じ）を1つの依存グラフに置く。解決できないので、独自の workspace にし、`Cargo.lock` を持たない。
+- `tests/two-bundles/` は版の違う2つのバンドル（0.0.0 と 0.1.0、ソースは同じ）を1つの依存グラフに置く。解決できないので、独自の workspace にし、`Cargo.lock` を持たない。テスト入力として `tests/` の下に置く。
 
 ### A2 の対照（`deadline/`、#931 S10）
 
