@@ -31,7 +31,8 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::dispatch::{DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID};
 use fraktor_actor_kernel::kernel::message::Message;
 
-use super::{StartSystem, TestActorRef};
+use super::test_actor_ref_impl::StartSystem;
+use super::TestActorRef;
 use crate::event_filter::EventFilter;
 use crate::fraktorspec::FraktorSpec;
 use crate::test_kit_extension::TestKitSettings;
