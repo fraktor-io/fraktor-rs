@@ -34,10 +34,16 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  verify-changed:
-    name: Quint Verify (Changed PR Specs)
+  select:
+    name: Select Changed Quint Specs
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.select.outputs.base }}
+      count: ${{ steps.select.outputs.count }}
+      total_shards: ${{ steps.select.outputs.total_shards }}
+      shards: ${{ steps.select.outputs.shards }}
+      minutes: ${{ steps.select.outputs.minutes }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
@@ -49,15 +55,44 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          base=$(git rev-parse --verify HEAD^1)
           python3 scripts/quint_pr_changed.py \
-            --base "$base" \
+            --pull-request-merge \
             --cutoff-sec 120 \
-            --output "$RUNNER_TEMP/quint-verify-pr.json" \
+            --max-shards 7 \
             --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
 
+  verify-changed:
+    name: Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})
+    needs: select
+    if: needs.select.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.select.outputs.minutes) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.select.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Assemble shard manifest for changed specs
+        shell: bash
+        env:
+          BASE: ${{ needs.select.outputs.base }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ needs.select.outputs.total_shards }}
+        run: |
+          set -euo pipefail
+          python3 scripts/quint_pr_changed.py \
+            --base "$BASE" \
+            --cutoff-sec 120 \
+            --shard "$((SHARD - 1))" \
+            --shards "$SHARDS" \
+            --output "$RUNNER_TEMP/quint-verify-pr.json"
+
       - name: Run Apalache quint verify on changed specs
-        if: steps.select.outputs.count != '0'
         uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
         with:
           manifest: ${{ runner.temp }}/quint-verify-pr.json
