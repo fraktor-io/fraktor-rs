@@ -12,7 +12,7 @@ fn main() {
   let path = env::temp_dir().join(format!("domain-primitives-{}.itf.json", id()));
   let status = Command::new("quint")
     .current_dir(root)
-    .args(["run", "specs/domain_primitives.qnt", "--max-samples=1", "--max-steps=11", "--invariant=safe", "--out-itf"])
+    .args(["run", "specs/domain_primitives.qnt", "--max-samples=1", "--max-steps=13", "--invariant=safe", "--out-itf"])
     .arg(&path)
     .status()
     .unwrap();

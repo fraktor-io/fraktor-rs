@@ -10,3 +10,5 @@ import ActorSystemName.Proofs
 #print axioms ActorSystemName.Proofs.valid_iff_head_alnum_and_tail_inner
 #print axioms ActorSystemName.Proofs.append_inner_preserves_valid
 #print axioms ActorSystemName.Proofs.rust_check_matches_spec
+#print axioms ActorSystemName.Proofs.is_valid_name_bytes_refines
+#print axioms ActorSystemName.Proofs.constructor_accepts_iff_predicate

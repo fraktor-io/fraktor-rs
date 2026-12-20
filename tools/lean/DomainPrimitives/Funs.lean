@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace domain_primitives_domain
 
 /-- [domain_primitives_domain::verdict]:
-    Source: 'domain-primitives-domain/src/lib.rs', lines 41:0-64:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 51:0-80:1
     Visibility: public -/
 def verdict (entry : Entry) : Result Verdict := do
   if entry.metadata
@@ -38,7 +38,13 @@ def verdict (entry : Entry) : Result Verdict := do
             if entry.theorem_file
             then
               if entry.theorem_decl
-              then ok Verdict.Valid
+              then
+                if entry.theorem_target
+                then
+                  if entry.theorem_axiom_audit
+                  then ok Verdict.Valid
+                  else ok Verdict.MissingTheoremAxiomAudit
+                else ok Verdict.MissingTheoremTarget
               else ok Verdict.MissingTheorem
             else ok Verdict.MissingTheoremFile
           else ok Verdict.MissingPredicate
@@ -48,7 +54,7 @@ def verdict (entry : Entry) : Result Verdict := do
   else ok Verdict.InvalidMetadata
 
 /-- [domain_primitives_domain::catalogue_verdict]:
-    Source: 'domain-primitives-domain/src/lib.rs', lines 109:0-120:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 127:0-138:1
     Visibility: public -/
 def catalogue_verdict (catalogue : Catalogue) : Result CatalogueVerdict := do
   if catalogue.non_empty
@@ -62,7 +68,7 @@ def catalogue_verdict (catalogue : Catalogue) : Result CatalogueVerdict := do
   else ok CatalogueVerdict.EmptyCatalogue
 
 /-- [domain_primitives_domain::ident_start]:
-    Source: 'domain-primitives-domain/src/lib.rs', lines 141:0-143:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 159:0-161:1
     Visibility: public -/
 def ident_start (byte : Std.U8) : Result Bool := do
   if byte = 95#u8
@@ -80,7 +86,7 @@ def ident_start (byte : Std.U8) : Result Bool := do
          else ok false
 
 /-- [domain_primitives_domain::ident_continue]:
-    Source: 'domain-primitives-domain/src/lib.rs', lines 147:0-149:1
+    Source: 'domain-primitives-domain/src/lib.rs', lines 165:0-167:1
     Visibility: public -/
 def ident_continue (byte : Std.U8) : Result Bool := do
   let b ← ident_start byte

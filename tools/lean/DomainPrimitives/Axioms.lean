@@ -8,6 +8,8 @@ import DomainPrimitives
 #print axioms domain_primitives_domain.missing_predicate
 #print axioms domain_primitives_domain.missing_theorem_file
 #print axioms domain_primitives_domain.missing_theorem
+#print axioms domain_primitives_domain.missing_theorem_target
+#print axioms domain_primitives_domain.missing_theorem_axiom_audit
 #print axioms domain_primitives_domain.valid_iff
 #print axioms domain_primitives_domain.total
 #print axioms domain_primitives_domain.empty_catalogue_rejected

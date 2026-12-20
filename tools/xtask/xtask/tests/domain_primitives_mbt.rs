@@ -43,6 +43,10 @@ enum Mutant {
   MissingPredicate,
   /// Removes the Lean correspondence theorem while keeping its file.
   MissingTheorem,
+  /// Removes the Lean Verify target manifest under `tools/lean/targets/`.
+  MissingTheoremTarget,
+  /// Removes the correspondence theorem from `#print axioms` in `Axioms.lean`.
+  MissingTheoremAxiomAudit,
 }
 
 #[derive(Debug, PartialEq)]
@@ -75,6 +79,8 @@ fn entry_facts(state: &Value) -> Entry {
     predicate_decl: flag("predicate"),
     theorem_file: flag("theoremFile"),
     theorem_decl: flag("theorem"),
+    theorem_target: flag("theoremTarget"),
+    theorem_axiom_audit: flag("theoremAxiomAudit"),
   }
 }
 
@@ -85,6 +91,7 @@ fn catalogue_facts(state: &Value) -> Catalogue {
 
 fn write_valid_files(root: &Path) {
   write(root, "crates/demo-domain/src/sample_id.rs", "pub struct SampleId { value: u32 }\n");
+  write(root, "tools/lean/SampleId.lean", "import SampleId.Spec\nimport SampleId.Proofs\n");
   write(
     root,
     "tools/lean/SampleId/Spec.lean",
@@ -95,6 +102,18 @@ fn write_valid_files(root: &Path) {
     "tools/lean/SampleId/Proofs.lean",
     "namespace SampleId.Proofs\ntheorem check_refines : True := trivial\nend SampleId.Proofs\n",
   );
+  write(
+    root,
+    "tools/lean/SampleId/Axioms.lean",
+    "import SampleId.Proofs\n#print axioms SampleId.Proofs.check_refines\n",
+  );
+  let target = json!({
+    "rust_paths": ["crates/demo-domain/src/sample_id.rs"],
+    "lean_paths": ["tools/lean/SampleId.lean", "tools/lean/SampleId/*"],
+    "axioms_file": "SampleId/Axioms.lean",
+    "extract": null
+  });
+  write(root, "tools/lean/targets/SampleId.json", &target.to_string());
 }
 
 fn valid_entry_json(name: &str) -> Value {
@@ -160,6 +179,22 @@ fn observe_entry(entry: Entry, mutant: Mutant, root: &Path) -> String {
     };
     write(root, thm_file, body);
   }
+  if entry.theorem_target && mutant != Mutant::MissingTheoremTarget {
+    write(root, "tools/lean/SampleId.lean", "import SampleId.Spec\nimport SampleId.Proofs\n");
+    let target = json!({
+      "rust_paths": [rust_file],
+      "lean_paths": ["tools/lean/SampleId.lean", "tools/lean/SampleId/*"],
+      "axioms_file": "SampleId/Axioms.lean",
+      "extract": null
+    });
+    write(root, "tools/lean/targets/SampleId.json", &target.to_string());
+    let axioms = if entry.theorem_axiom_audit && mutant != Mutant::MissingTheoremAxiomAudit {
+      "import SampleId.Proofs\n#print axioms SampleId.Proofs.check_refines\n"
+    } else {
+      "import SampleId.Proofs\n#print axioms SampleId.Proofs.other_theorem\n"
+    };
+    write(root, "tools/lean/SampleId/Axioms.lean", axioms);
+  }
   git(root, &["add", "-A"]);
   let output = run_cli(root);
   let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
@@ -199,7 +234,7 @@ fn observe_catalogue(catalogue: Catalogue, root: &Path) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/domain_primitives.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 12);
+  assert_eq!(states.len(), 14);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap();
@@ -299,8 +334,33 @@ fn missing_theorem_diverges() {
 }
 
 #[test]
+fn missing_theorem_target_diverges() {
+  let divergence = Divergence {
+    step: 0,
+    action: "init",
+    field: "result",
+    expected: "valid".to_string(),
+    actual: "missing-theorem-target".to_string(),
+  };
+  assert_eq!(replay(Mutant::MissingTheoremTarget), Err(divergence));
+}
+
+#[test]
+fn missing_theorem_axiom_audit_diverges() {
+  let divergence = Divergence {
+    step: 0,
+    action: "init",
+    field: "result",
+    expected: "valid".to_string(),
+    actual: "missing-theorem-axiom-audit".to_string(),
+  };
+  assert_eq!(replay(Mutant::MissingTheoremAxiomAudit), Err(divergence));
+}
+
+#[test]
 fn repository_catalogue_passes_check() {
-  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
+  let repo = if manifest.join("../../ledger").is_dir() { manifest.join("../..") } else { manifest.join("../../..") };
   let output = run_cli(&repo);
   let stdout = String::from_utf8_lossy(&output.stdout);
   let stderr = String::from_utf8_lossy(&output.stderr);
@@ -359,4 +419,81 @@ fn misspelled_module_private_and_commented_declarations_fail_check() {
   let stderr = String::from_utf8_lossy(&output.stderr);
   assert_eq!(output.status.code(), Some(1), "{stderr}");
   assert_eq!(stderr.lines().next(), Some("ledger/domain-primitives/sample-id.json: missing-theorem"), "{stderr}");
+}
+
+#[test]
+fn unbuilt_target_and_unaudited_theorem_fail_check() {
+  let root = tempdir().unwrap();
+  git(root.path(), &["init", "-q"]);
+  write_valid_files(root.path());
+  write(root.path(), "ledger/domain-primitives/sample-id.json", &valid_entry_json("SampleId").to_string());
+  // default_target: false excludes the target from Lean Verify builds.
+  write(
+    root.path(),
+    "tools/lean/targets/SampleId.json",
+    &json!({
+      "rust_paths": ["crates/demo-domain/src/sample_id.rs"],
+      "lean_paths": ["tools/lean/SampleId.lean", "tools/lean/SampleId/*"],
+      "axioms_file": "SampleId/Axioms.lean",
+      "default_target": false,
+      "extract": null
+    })
+    .to_string(),
+  );
+  git(root.path(), &["add", "-A"]);
+  let output = run_cli(root.path());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  assert_eq!(
+    stderr.lines().next(),
+    Some("ledger/domain-primitives/sample-id.json: missing-theorem-target"),
+    "{stderr}"
+  );
+
+  // Target with null axioms_file fails axiom audit check.
+  write(
+    root.path(),
+    "tools/lean/targets/SampleId.json",
+    &json!({
+      "rust_paths": ["crates/demo-domain/src/sample_id.rs"],
+      "lean_paths": ["tools/lean/SampleId.lean", "tools/lean/SampleId/*"],
+      "axioms_file": null,
+      "extract": null
+    })
+    .to_string(),
+  );
+  let output = run_cli(root.path());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  assert_eq!(
+    stderr.lines().next(),
+    Some("ledger/domain-primitives/sample-id.json: missing-theorem-axiom-audit"),
+    "{stderr}"
+  );
+
+  // Target with commented-out `#print axioms` fails axiom audit check.
+  write(
+    root.path(),
+    "tools/lean/targets/SampleId.json",
+    &json!({
+      "rust_paths": ["crates/demo-domain/src/sample_id.rs"],
+      "lean_paths": ["tools/lean/SampleId.lean", "tools/lean/SampleId/*"],
+      "axioms_file": "SampleId/Axioms.lean",
+      "extract": null
+    })
+    .to_string(),
+  );
+  write(
+    root.path(),
+    "tools/lean/SampleId/Axioms.lean",
+    "import SampleId.Proofs\n-- #print axioms SampleId.Proofs.check_refines\n",
+  );
+  let output = run_cli(root.path());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  assert_eq!(
+    stderr.lines().next(),
+    Some("ledger/domain-primitives/sample-id.json: missing-theorem-axiom-audit"),
+    "{stderr}"
+  );
 }

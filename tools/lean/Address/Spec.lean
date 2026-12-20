@@ -16,6 +16,15 @@ def invalidFinalLabel (bytes : List U8) : Bool :=
   bytes.foldl (fun invalid byte =>
     if byte = ((46#8)#uscalar : U8) then false else invalid || byte == ((95#8)#uscalar : U8)) false
 
+def validAuthority (userInfo : Option Str) (port : Option U16) : Bool :=
+  userInfo.isSome == port.isSome
+
+def isValidAuthorityAddress (host : List U8) (userInfo : Option Str) (port : Option U16) : Bool :=
+  match userInfo, port with
+  | none, none => true
+  | some _, some _ => !invalidFinalLabel host
+  | _, _ => false
+
 def orderUnits : List U16 → List U16 → Ordering
   | [], [] => .eq
   | [], _ :: _ => .lt
