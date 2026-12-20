@@ -19,6 +19,7 @@
 //! the same one, fails, and the context refuses what Pekko's refuses.
 
 use std::{
+  any::Any,
   convert::Infallible,
   panic::{self, AssertUnwindSafe},
   sync::{
@@ -31,7 +32,10 @@ use fraktor_actor_typed::{
   actor_ref::ActorRef,
   behavior::{Behavior, Behaviors, Signal},
 };
-use fraktor_testkit_typed::behavior_test_kit::{effect::spawned::Spawned, effect::Effect, BehaviorTestKit, TestInbox};
+use fraktor_testkit_typed::behavior_test_kit::{
+  effect::{spawned::Spawned, Effect, WatchedWithErased},
+  BehaviorTestKit, TestInbox,
+};
 
 #[derive(Clone, Debug, PartialEq)]
 enum Command {
@@ -172,4 +176,108 @@ fn post_stop_signal_runs_the_stop_callback() {
   }));
   kit.signal(&Signal::PostStop);
   assert_eq!(calls.load(Ordering::SeqCst), 1);
+}
+
+#[derive(Debug, PartialEq)]
+struct ErasedWatchNotice(u32);
+
+struct PanickingWatchNotice(u32);
+
+impl PartialEq for PanickingWatchNotice {
+  fn eq(&self, _: &Self) -> bool {
+    panic!("equality boom");
+  }
+}
+
+fn record_erased_watch(target: &ActorRef<Infallible>, payload: u32) -> WatchedWithErased {
+  let watched = target.clone();
+  let inner = Behaviors::receive(move |context, notice: ErasedWatchNotice| {
+    context.watch_with(&watched, notice);
+    Behaviors::same()
+  });
+  let outer = inner.transform_messages(|value: u32| Some(ErasedWatchNotice(value)));
+  let mut kit = BehaviorTestKit::new(outer);
+  kit.run(payload);
+  let mut effects = kit.retrieve_all_effects();
+  assert_eq!(effects.len(), 1);
+  match effects.remove(0) {
+    | Effect::WatchedWithErased(recorded) => recorded,
+    | other => panic!("expected WatchedWithErased effect, got {other:?}"),
+  }
+}
+
+fn panic_message(result: Result<(), Box<dyn Any + Send>>) -> String {
+  let payload = result.expect_err("expected panic");
+  if let Some(message) = payload.downcast_ref::<&'static str>() {
+    (*message).to_owned()
+  } else if let Some(message) = payload.downcast_ref::<String>() {
+    message.clone()
+  } else {
+    String::new()
+  }
+}
+
+#[test]
+fn erased_watch_with_compares_target_and_payload_and_returns_none_for_wrong_type() {
+  let target = TestInbox::<Infallible>::named("target");
+  let other_target = TestInbox::<Infallible>::named("other-target");
+  let recorded = record_erased_watch(target.actor_ref(), 7);
+
+  let expected = WatchedWithErased::expected(target.actor_ref(), ErasedWatchNotice(7));
+  assert_eq!(recorded.target(), target.actor_ref());
+  assert_eq!(recorded, expected);
+  assert_eq!(recorded, recorded.clone());
+  assert_ne!(recorded, WatchedWithErased::expected(other_target.actor_ref(), ErasedWatchNotice(7)));
+  assert_ne!(recorded, WatchedWithErased::expected(target.actor_ref(), ErasedWatchNotice(8)));
+  assert_ne!(recorded, WatchedWithErased::expected(target.actor_ref(), 7u32));
+  assert_ne!(expected, WatchedWithErased::expected(target.actor_ref(), 7u32));
+  assert_eq!(recorded.with_message(|notice: &ErasedWatchNotice| notice.0), Some(7));
+  assert_eq!(recorded.with_message(|_: &u32| ()), None);
+  assert_eq!(recorded.with_message(|notice: &ErasedWatchNotice| notice.0), Some(7));
+  assert!(format!("{recorded:?}").contains("WatchedWithErased"));
+}
+
+#[test]
+fn erased_watch_with_restores_message_after_inspection_callback_panic() {
+  let target = TestInbox::<Infallible>::named("target");
+  let recorded = record_erased_watch(target.actor_ref(), 42);
+
+  let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+    recorded.with_message(|_: &ErasedWatchNotice| {
+      panic!("inspection boom");
+    });
+  }));
+  assert_eq!(panic_message(outcome), "inspection boom");
+  assert_eq!(recorded.with_message(|notice: &ErasedWatchNotice| notice.0), Some(42));
+}
+
+#[test]
+fn erased_watch_with_restores_messages_after_equality_panic() {
+  let target = TestInbox::<Infallible>::named("target");
+  let left = WatchedWithErased::expected(target.actor_ref(), PanickingWatchNotice(11));
+  let right = WatchedWithErased::expected(target.actor_ref(), PanickingWatchNotice(19));
+
+  let outcome = panic::catch_unwind(AssertUnwindSafe(|| {
+    let _equal = left == right;
+  }));
+  assert_eq!(panic_message(outcome), "equality boom");
+  assert_eq!(left.with_message(|notice: &PanickingWatchNotice| notice.0), Some(11));
+  assert_eq!(right.with_message(|notice: &PanickingWatchNotice| notice.0), Some(19));
+}
+
+#[test]
+fn erased_watch_with_reentrant_access_while_borrowed_returns_none_and_unequal() {
+  let target = TestInbox::<Infallible>::named("target");
+  let left = WatchedWithErased::expected(target.actor_ref(), ErasedWatchNotice(5));
+  let right = WatchedWithErased::expected(target.actor_ref(), ErasedWatchNotice(5));
+
+  let observed = left.with_message(|notice: &ErasedWatchNotice| {
+    let reentrant_read = left.with_message(|inner: &ErasedWatchNotice| inner.0);
+    let left_eq_right = left == right;
+    let right_eq_left = right == left;
+    (notice.0, reentrant_read, left_eq_right, right_eq_left)
+  });
+  assert_eq!(observed, Some((5, None, false, false)));
+  assert_eq!(left, right);
+  assert_eq!(left.with_message(|notice: &ErasedWatchNotice| notice.0), Some(5));
 }
