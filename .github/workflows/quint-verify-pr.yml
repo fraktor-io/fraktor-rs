@@ -1,0 +1,68 @@
+name: Quint Verify (Changed PR Specs)
+run-name: >-
+  ${{ format('Quint Verify PR #{0} ({1})', github.event.pull_request.number, github.event.pull_request.draft && 'Draft' || 'Ready') }}
+
+# Lightweight PR-scoped Apalache verification: runs on ubuntu-latest only when
+# a pull request touches .qnt specs, quint-verify/*.json registrations, or this
+# workflow's selector, checking only the affected specs (including specs that
+# import a modified library .qnt) with their PR budget.
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - 'crates/**/specs/*.qnt'
+      - 'tools/**/specs/*.qnt'
+      - 'quint-verify/*.json'
+      - 'scripts/quint_pr_changed.py'
+      - '.github/workflows/quint-verify-pr.yml'
+
+permissions:
+  contents: read
+
+env:
+  QUINT_VERSION: "0.35.0"
+  APALACHE_VERSION: "0.62.4"
+
+concurrency:
+  group: ${{ format('quint-verify-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+jobs:
+  verify-changed:
+    name: Quint Verify (Changed PR Specs)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select changed Quint specs
+        id: select
+        shell: bash
+        run: |
+          set -euo pipefail
+          base=$(git rev-parse --verify HEAD^1)
+          python3 scripts/quint_pr_changed.py \
+            --base "$base" \
+            --cutoff-sec 120 \
+            --output "$RUNNER_TEMP/quint-verify-pr.json" \
+            --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Run Apalache quint verify on changed specs
+        if: steps.select.outputs.count != '0'
+        uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
+        with:
+          manifest: ${{ runner.temp }}/quint-verify-pr.json
+          mode: pr
+          quint-version: ${{ env.QUINT_VERSION }}
+          apalache-version: ${{ env.APALACHE_VERSION }}
+          base-ref: ''
+          working-directory: .
