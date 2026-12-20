@@ -360,7 +360,7 @@ fn mailbox_send_admission_mbt() {
       "theEndOfARunReservesForTheRestTest",
     ] {
       run_test(AdmissionDriver::default(), named_mbt_config(SPEC, run, SEED))
-        .unwrap_or_else(|err| panic!("{run}: {err}"));
+        .unwrap_or_else(|err| panic!("{run}: {err:#}"));
     }
     let driver = AdmissionDriver::default();
     let reached = Arc::clone(&driver.reached);

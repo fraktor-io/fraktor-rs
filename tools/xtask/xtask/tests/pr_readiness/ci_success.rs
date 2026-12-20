@@ -633,7 +633,7 @@ fn diverges_in(kind: Kind, phase: usize, action: &'static str, mutant: Mutant, e
     },
   };
   let err = run_test(driver, config).expect_err("mutant survived");
-  assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on status: {err}");
+  assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on status: {err:#}");
   let state = StateView { phase, status: expected.into() };
   assert_eq!(
     *observed.borrow(),

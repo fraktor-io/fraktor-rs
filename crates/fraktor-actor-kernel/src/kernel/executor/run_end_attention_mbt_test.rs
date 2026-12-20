@@ -308,7 +308,7 @@ fn run_end_attention_matches_quint_spec() {
     "fixedNestedRunLeavesTheEndToTheOuterRunTest",
   ] {
     if let Err(error) = run_test(RunEndAttentionDriver::default(), named_run(run)) {
-      panic!("{run}: {error}");
+      panic!("{run}: {error:#}");
     }
   }
   run_mbt(

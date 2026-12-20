@@ -182,7 +182,7 @@ fn replays_every_retry_action() {
   // Each action is its own run, so the slow ones wait in parallel.
   std::thread::scope(|scope| {
     for action in ACTIONS {
-      scope.spawn(move || replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}")));
+      scope.spawn(move || replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}")));
     }
   });
 }
@@ -198,7 +198,7 @@ fn rejects_retry_mutants() {
   ] {
     let seen = Rc::default();
     let err = replay(action, Some(mutant), Rc::clone(&seen)).expect_err("mutant survived");
-    assert!(err.to_string().contains("State invariant failed"), "{mutant:?}: {err}");
+    assert!(err.to_string().contains("State invariant failed"), "{mutant:?}: {err:#}");
     assert_eq!(*seen.borrow(), reached, "{mutant:?}");
   }
 }

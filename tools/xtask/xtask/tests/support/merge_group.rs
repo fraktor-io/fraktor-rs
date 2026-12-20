@@ -234,7 +234,7 @@ fn replay(action: &str, mutant: Option<Mutant>, seen: Rc<RefCell<Wire>>) -> Resu
 #[test]
 fn replays_merge_group_decisions() {
   for action in ACTIONS {
-    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
   }
 }
 
@@ -278,13 +278,13 @@ fn rejects_merge_group_mutants() {
     ("errorQueued", Mutant::ErrorVerdictSucceeds, "exitOk", published("error", "error", 1, "fail", true)),
   ] {
     let clean = Rc::default();
-    replay(action, None, Rc::clone(&clean)).unwrap_or_else(|err| panic!("{action} baseline: {err}"));
+    replay(action, None, Rc::clone(&clean)).unwrap_or_else(|err| panic!("{action} baseline: {err:#}"));
     let seen = Rc::default();
     let err = replay(action, Some(mutant), Rc::clone(&seen)).expect_err("mutant survived");
     let text = err.to_string();
     assert!(
       text.contains("State invariant failed"),
-      "{action} mutant {mutant:?} must fail the safe invariant at field {changed}: {text}"
+      "{action} mutant {mutant:?} must fail the safe invariant at field {changed}: {err:#}"
     );
     assert_ne!(
       *clean.borrow(),

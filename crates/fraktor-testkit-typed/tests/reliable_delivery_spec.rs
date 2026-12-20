@@ -828,7 +828,7 @@ fn assert_mutant_diverges(from: &str, to: &str, seed: &str, steps: usize, expect
   let driver = Replay::default();
   let mismatch = Rc::clone(&driver.mismatch);
   let error = assert_rejects_mutants(SPEC, from, to, seed, steps, driver).expect_err("the replay rejects the mutant");
-  assert_eq!(error.to_string(), "State invariant failed", "{} state divergence", expected.action);
+  assert_eq!(error.to_string(), "State invariant failed", "{} state divergence: {error:#}", expected.action);
   assert_eq!(mismatch.take(), Some(expected), "the replay names the diverging step");
 }
 
