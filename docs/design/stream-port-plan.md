@@ -186,7 +186,7 @@ pub trait InHandler: Send {
 - **Ownership.** The interpreter owns stages and connections in `Vec`s addressed by index. Before invoking a handler, it takes the handler out of its slot (`Option::take`) and borrows the stage state and `StageContext` (borrowing connections, the event queue, and the stage's handler slots) as disjoint struct fields. Neither `RefCell` nor `Arc` is needed (Prototype Q2).
 - **Dynamic handler replacement.** `setHandler` writes directly into the slot. When the running handler returns, if the slot is still `None` the original handler is restored; if populated, the original handler is dropped. Calling `getHandler` within the same invocation sees the new handler, matching upstream `complete` (`:910-914`) checking `getHandler(out)` for `Emitting` (Prototype Q2).
 - **Typing.** User-facing `Source<Out, Mat>` etc. carry type parameters, while internal stages are type-erased (§2.7). Elements travel in connection slots as `Box<dyn Any + Send>` and are downcast on `grab`.
-- **`Send` bound.** Islands run inside actors, and actors are `Send` (`crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:76`), so stage state and elements require `Send + 'static`. Elements crossing island boundaries travel in actor messages, which require `Send + Sync` (`crates/fraktor-actor-kernel/src/kernel/message/message_value.rs:127`). Whether to require `Sync` on elements is decided in Phase 3 (§2.16 unverified items). Both are type bounds and do not alter observable upstream behavior.
+- **`Send` bound.** Islands run inside actors, and actors are `Send` (`crates/fraktor-actor-kernel/src/kernel/actor.rs:188`), so stage state and elements require `Send + 'static`. Elements crossing island boundaries travel in actor messages, which require `Send + Sync` (`crates/fraktor-actor-kernel/src/kernel/message/message_value.rs:127`). Whether to require `Sync` on elements is decided in Phase 3 (§2.16 unverified items). Both are type bounds and do not alter observable upstream behavior.
 
 ### 2.2 Port State and `GraphInterpreter`
 
@@ -251,7 +251,7 @@ Upstream: each island runs on one actor (`ActorGraphInterpreter`, `impl/fusing/A
 
 Rust design:
 
-- The island actor implements actor kernel `Actor` (`actor_trait.rs:76-120`), calling `shell.run_batch` on boundary events and sending `Resume` via `tell` to itself.
+- The island actor implements actor kernel `Actor` (`actor.rs:188-232`), calling `shell.run_batch` on boundary events and sending `Resume` via `tell` to itself.
 - The boundary protocol (`Publisher::subscribe`, `Subscriber::on_subscribe`/`on_next`/`on_error`/`on_complete`, `Subscription::request`/`cancel`) lives as internal traits in kernel `boundary`. Upstream compliance checks (`impl/ReactiveStreamsCompliance.scala`: non-null elements, demand `>= 1`) are ported here, letting Rust types eliminate checks made impossible by `Option`/non-null types.
 - Implementations of these internal traits simply `tell` the island actor without locks.
 - Phase 1 keeps this protocol internal with no external Reactive Streams crate interop (§3.2).

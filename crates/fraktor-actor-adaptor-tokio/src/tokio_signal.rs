@@ -22,7 +22,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use fraktor_actor_port::{AsyncWakeSignal, WakeSignal};
 use tokio::sync::Notify;
 
-use crate::wait::{block_until, deadline_after};
+use crate::wait::{deadline_after, poll_within};
 
 #[cfg(test)]
 #[path = "tokio_signal_test.rs"]
@@ -67,18 +67,7 @@ impl WakeSignal for TokioSignal {
   }
 
   fn wait(&self, max: Duration) -> bool {
-    let deadline = deadline_after(max);
-    loop {
-      // Created before the flag is read, so a notify between the read and
-      // the block still completes it.
-      let notified = self.notify.notified();
-      if self.raised.swap(false, Ordering::SeqCst) {
-        return true;
-      }
-      if block_until(notified, deadline).is_none() {
-        return self.raised.swap(false, Ordering::SeqCst);
-      }
-    }
+    poll_within(&self.notify, deadline_after(max), || self.raised.swap(false, Ordering::SeqCst).then_some(())).is_some()
   }
 }
 

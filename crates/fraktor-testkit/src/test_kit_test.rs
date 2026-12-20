@@ -211,7 +211,7 @@ fn await_assert_times_out_while_an_actor_keeps_sending() {
   let started = Instant::now();
 
   let outcome = catch_unwind(AssertUnwindSafe(|| {
-    kit.await_assert(Duration::from_millis(200), Duration::from_millis(10), || {
+    kit.await_assert(Duration::from_millis(200), TestTimeFactor::from_env().dilated(Duration::from_millis(10)), || {
       panic!("the assertion never holds");
     });
   }));
@@ -219,7 +219,7 @@ fn await_assert_times_out_while_an_actor_keeps_sending() {
   let elapsed = started.elapsed();
   assert!(outcome.is_err(), "await_assert returned although the assertion never held");
   assert!(
-    elapsed < Duration::from_secs(4),
+    elapsed < kit.test_kit_settings().dilated(Duration::from_secs(4)),
     "await_assert checked its deadline after {elapsed:?}, only once the burst had drained"
   );
 }
@@ -231,11 +231,11 @@ fn expect_no_message_times_out_while_an_actor_keeps_sending() {
   actor.tell(1usize, actor.clone());
   let started = Instant::now();
 
-  kit.expect_no_message(Duration::from_millis(200));
+  kit.expect_no_message(TestTimeFactor::from_env().dilated(Duration::from_millis(200)));
 
   let elapsed = started.elapsed();
   assert!(
-    elapsed < Duration::from_secs(4),
+    elapsed < kit.test_kit_settings().dilated(Duration::from_secs(4)),
     "expect_no_message checked its deadline after {elapsed:?}, only once the burst had drained"
   );
 }
@@ -246,9 +246,12 @@ fn eventually_retries_within_the_remaining_time_when_the_interval_is_longer() {
   let started = Instant::now();
   let mut attempts = 0;
 
-  kit.eventually(Duration::from_millis(200), Duration::from_secs(1), || {
+  kit.eventually(Duration::from_millis(200), TestTimeFactor::from_env().dilated(Duration::from_secs(1)), || {
     attempts += 1;
-    assert!(started.elapsed() >= Duration::from_millis(50), "the assertion held before the message could arrive");
+    assert!(
+      started.elapsed() >= TestTimeFactor::from_env().dilated(Duration::from_millis(50)),
+      "the assertion held before the message could arrive"
+    );
   });
 
   assert!(attempts >= 2, "eventually failed before the remaining time could be retried");
@@ -404,7 +407,7 @@ fn receive_while_returns_what_it_has_when_max_passes() {
   let received = kit.receive_while(ReceiveWhile::new().max(Duration::from_millis(100)), small);
 
   assert_eq!(received, vec![1]);
-  assert!(started.elapsed() >= Duration::from_millis(100));
+  assert!(started.elapsed() >= kit.test_kit_settings().dilated(Duration::from_millis(100)));
   assert!(kit.last_message().is_some_and(|last| last.downcast_ref::<usize>() == Some(&1)));
 }
 
@@ -418,7 +421,7 @@ fn receive_while_stops_when_idle_passes_between_messages() {
     kit.receive_while(ReceiveWhile::new().max(Duration::from_secs(3)).idle(Duration::from_millis(50)), small);
 
   assert_eq!(received, vec![1]);
-  assert!(started.elapsed() < Duration::from_secs(1));
+  assert!(started.elapsed() < kit.test_kit_settings().dilated(Duration::from_secs(1)));
 }
 
 #[test]
@@ -442,8 +445,8 @@ fn receive_while_without_max_uses_the_remaining_time_of_within() {
     spec.within(Duration::from_millis(200), |spec| spec.test_kit_mut().receive_while(ReceiveWhile::new(), small));
 
   assert!(received.is_empty());
-  assert!(started.elapsed() >= Duration::from_millis(200));
-  assert!(started.elapsed() < Duration::from_secs(2));
+  assert!(started.elapsed() >= spec.test_kit_settings().dilated(Duration::from_millis(200)));
+  assert!(started.elapsed() < spec.test_kit_settings().dilated(Duration::from_secs(2)));
 }
 
 #[test]
@@ -455,7 +458,7 @@ fn receive_while_dilates_max() {
   let received = spec.test_kit_mut().receive_while(ReceiveWhile::new().max(Duration::from_millis(100)), small);
 
   assert!(received.is_empty());
-  assert!(started.elapsed() >= Duration::from_millis(300));
+  assert!(started.elapsed() >= factor.dilated(Duration::from_millis(100)));
 }
 
 #[test]

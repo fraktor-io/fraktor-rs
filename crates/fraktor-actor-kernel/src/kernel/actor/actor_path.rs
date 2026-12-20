@@ -16,8 +16,20 @@
 
 //! Actor path value types.
 
-mod actor_path_value;
+mod actor_path_impl;
 mod root_actor_path;
 
-pub use actor_path_value::ActorPath;
+use self::actor_path_impl::PathNode;
+use crate::kernel::sync::Arc;
 pub use root_actor_path::RootActorPath;
+
+/// A concrete actor path made of a root address and its child element names.
+///
+/// A child path holds its parent path and its own name, as Pekko's
+/// `ChildActorPath(parent, name)` does (`ActorPath.scala:356-357`), and
+/// shares both with every clone: cloning a path or taking its parent copies
+/// no name.
+#[derive(Clone)]
+pub struct ActorPath {
+  node: Arc<PathNode>,
+}

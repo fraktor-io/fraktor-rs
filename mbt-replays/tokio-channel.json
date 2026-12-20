@@ -9,7 +9,8 @@
     "tokio-channel-controls"
   ],
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs",
+    "crates/fraktor-actor-adaptor-tokio/src/wait.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
   "target": "integration",

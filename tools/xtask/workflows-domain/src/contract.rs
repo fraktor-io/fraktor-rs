@@ -339,6 +339,15 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
 /// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
 pub const LEAN_SCHEDULE: &str = "17 * * * *";
+/// Only the first attempt of a PR shares a workflow group across runs (#1558).
+pub const LEAN_RUN_GROUP: &str = "${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+  && format('lean-verify-pr-{0}', github.event.pull_request.number)
+  || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
+  || format('lean-verify-run-{0}', github.run_id) }}";
+/// Full proofs share a queue distinct from the old single-slot workflow group.
+pub const LEAN_PROOF_GROUP: &str =
+  "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-proofs-full'
+  || format('lean-proofs-run-{0}', github.run_id) }}";
 /// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217). The 03:17 UTC hour belongs to
 /// PLATFORM_SCHEDULE, so each hour starts one run.
 pub const HEAVY_SCHEDULE: &str = "17 0-2,4-23 * * *";

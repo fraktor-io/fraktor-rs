@@ -8,6 +8,7 @@ use std::{
 };
 
 use tempfile::tempdir;
+use workflow_verify::xtask_cli;
 
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
 const GATE: &str = "scripts/check_mbt_gate.py";
@@ -120,4 +121,91 @@ fn both_modes_run_once_and_propagate_each_failure() {
     assert!(!calls.iter().any(|c| c.contains(GATE)), "{calls:?}");
   }
   check_modes(root, &[], "python3");
+}
+
+#[path = "fast_gates/fixture.rs"]
+mod fixture;
+#[path = "fast_gates/selection.rs"]
+mod selection;
+
+fn replay_execution(ignore_failure: bool) -> Result<(), (usize, &'static str, bool, bool)> {
+  let trace: serde_json::Value = serde_json::from_str(include_str!("fast_gate_execution.json")).unwrap();
+  let states = trace["states"].as_array().unwrap();
+  assert_eq!(states.len(), 5);
+  for (step, state) in states.iter().enumerate() {
+    let mut db = fixture::Repo::new();
+    let scenario = state["scenario"].as_str().unwrap();
+    if scenario == "regular" {
+      db.command.env_remove("GITHUB_ACTIONS").env("CI", "true");
+    } else if scenario != "parallel-failure" {
+      db.command.env("GITHUB_ACTIONS", "true");
+    }
+    if scenario.starts_with("docs") {
+      db.command.env("TEST_XTASK", xtask_cli().get_program());
+    }
+    match scenario {
+      | "paused-ci" => fs::write(db.file("pause"), r#"{"active":true}"#).unwrap(),
+      | "parallel-failure" => {
+        db.command.env("FAST_GATES_JOBS", "4");
+        if !ignore_failure {
+          db.command.env("FAIL_CALL", fixture::HYGIENE);
+        }
+      },
+      | "docs-failure" => {
+        db.command.env("FAIL_CALL", fixture::PUBLIC);
+      },
+      | "regular" => db.write("pekko/.git", ""),
+      | "docs" => (),
+      | _ => panic!("{scenario}"),
+    }
+    let args: &[&str] = if scenario.starts_with("docs") { &["--docs-only"] } else { &["--all", "--skip-aislop"] };
+    let (out, log) = db.run(args);
+    let err = String::from_utf8_lossy(&out.stderr);
+    if scenario == "parallel-failure" {
+      eprintln!("parallel failure injected={} status={}\n{err}", !ignore_failure, out.status);
+    }
+    let accepted = match out.status.code() {
+      | Some(0) => true,
+      | Some(1) => false,
+      | code => panic!("{scenario}: {code:?} {err}"),
+    };
+    for (field, actual) in [("started", !log.is_empty()), ("accepted", accepted)] {
+      let expected = state[field].as_bool().unwrap();
+      if actual != expected {
+        return Err((step, field, expected, actual));
+      }
+    }
+    match scenario {
+      | "paused-ci" => assert!(err.contains("停止中"), "{err}"),
+      | "parallel-failure" => {
+        assert!(err.contains("[FAIL] (hygiene) scripts/check_src_hygiene.py (exit=7"), "{err}");
+        assert!(err.contains("gate-stdout-marker"), "missing child stdout: {err}");
+        assert!(err.contains("gate-stderr-marker"), "missing child stderr: {err}");
+        for (_, call) in &fixture::GATES[..5] {
+          fixture::require_call(&log, call);
+        }
+      },
+      | "docs-failure" => assert!(err.contains("gate-stderr-marker"), "{err}"),
+      | "regular" => {
+        assert_eq!(log.lines().next(), Some("uv run python3 -c pass"), "first command after the pause guard");
+        assert!(String::from_utf8_lossy(&out.stdout).contains("==> [1/5]"));
+      },
+      | _ => (),
+    }
+    if scenario.starts_with("docs") {
+      let docs = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates docs";
+      assert_eq!(log.lines().filter(|line| *line == docs).count(), 1);
+    }
+  }
+  Ok(())
+}
+
+#[test]
+fn gate_execution() {
+  assert_eq!(replay_execution(false), Ok(()));
+}
+
+#[test]
+fn rejects_lost_gate_failure() {
+  assert_eq!(replay_execution(true), Err((1, "accepted", false, true)));
 }

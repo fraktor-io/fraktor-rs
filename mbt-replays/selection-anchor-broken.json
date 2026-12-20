@@ -9,5 +9,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_value::tests::anchor_mbt_test::rust_rejects_foreign_address_anchored_at_root"
+  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_impl::tests::anchor_mbt_test::rust_rejects_foreign_address_anchored_at_root"
 }

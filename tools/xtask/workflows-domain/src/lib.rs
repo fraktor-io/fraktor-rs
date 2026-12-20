@@ -153,5 +153,28 @@ pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
   }
 }
 
+/// Where a full Lean run can be displaced or run in parallel with another full proof (#1558).
+pub enum LeanQueueFault {
+  /// A run can be cancelled before it reaches the proof queue.
+  Workflow,
+  /// Full proofs no longer share one group.
+  ProofGroup,
+  /// The proof group can cancel a running or waiting proof.
+  Pending,
+}
+
+/// Check admission to the workflow before the serial queue for full proofs.
+pub fn lean_queue_fault(isolated: bool, serial: bool, queued: bool) -> Option<LeanQueueFault> {
+  if !isolated {
+    Some(LeanQueueFault::Workflow)
+  } else if !serial {
+    Some(LeanQueueFault::ProofGroup)
+  } else if !queued {
+    Some(LeanQueueFault::Pending)
+  } else {
+    None
+  }
+}
+
 mod clippy_docs;
 pub use clippy_docs::{doc_advisory, DocAdvisory};

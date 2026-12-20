@@ -1,6 +1,6 @@
 {
   "spec": "crates/fraktor-testkit/specs/metrics_registry.qnt",
-  "source": "crates/fraktor-testkit/src/metrics_kit/metrics_registry_mbt_test.rs",
+  "source": "crates/fraktor-testkit/src/metrics_registry_mbt_test.rs",
   "layer": "runtime",
   "target_crate": "fraktor-testkit",
   "mode": "quint-connect",
@@ -12,5 +12,5 @@
   "negative_controls": [
     "metrics-registry-mutants"
   ],
-  "test": "metrics_kit::metrics_kit_value::tests::metrics_registry_mbt_test::reports_the_registry_until_cleared"
+  "test": "metrics_kit::tests::metrics_registry_mbt_test::reports_the_registry_until_cleared"
 }

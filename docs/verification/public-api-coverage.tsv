@@ -5703,6 +5703,7 @@ pub fn fraktor_stream_typed::materializer::TypedMaterializer::with_attributes(&s
 pub fn fraktor_stream_typed::pub_sub::PubSub::sink<T: Send + 'static>(topic: ActorRef<TopicCommand<T>>) -> TopicSink<T>	stream-typed-pub-sub
 pub fn fraktor_stream_typed::pub_sub::PubSub::source<T: Clone + Send + Sync + 'static>(topic: ActorRef<TopicCommand<T>>, buffer_size: u32, overflow_strategy: OverflowStrategy) -> TopicSource<T>	stream-typed-pub-sub
 pub fn fraktor_testkit::DefaultTimeout::timeout(system: &ActorSystem) -> Timeout	testkit-default-timeout-test-harness
+pub fn fraktor_testkit::ImplicitSender::self_actor_ref(spec: &FraktorSpec) -> ActorRef	testkit-implicit-sender-test-harness
 pub fn fraktor_testkit::coroner::WatchHandle::cancel(&self)	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::ready(&self, max: Duration) -> &Self	gap-testkit-state
 pub fn fraktor_testkit::coroner::WatchHandle::result(&self, max: Duration) -> bool	gap-testkit-state
@@ -5766,7 +5767,6 @@ pub fn fraktor_testkit::fraktorspec::FraktorSpec::within_range<T>(&mut self, min
 pub fn fraktor_testkit::fraktorspec::FraktorSpecHooks::after_termination(&mut self, _test_kit: &mut TestKit)	gap-testkit-state
 pub fn fraktor_testkit::fraktorspec::FraktorSpecHooks::at_startup(&mut self, _test_kit: &mut TestKit)	gap-testkit-state
 pub fn fraktor_testkit::fraktorspec::FraktorSpecHooks::before_termination(&mut self, _test_kit: &mut TestKit)	gap-testkit-state
-pub fn fraktor_testkit::implicit_sender::ImplicitSender::self_actor_ref(spec: &FraktorSpec) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::manual_scheduler::ManualScheduler::new() -> Self	gap-testkit-state
 pub fn fraktor_testkit::manual_scheduler::ManualScheduler::schedule(&self, initial_delay: Duration, interval: Duration, callback: Callback) -> ManualSchedulerTask	gap-testkit-state
 pub fn fraktor_testkit::manual_scheduler::ManualScheduler::schedule_once(&self, delay: Duration, callback: Callback) -> ManualSchedulerTask	gap-testkit-state
@@ -7988,7 +7988,6 @@ pub mod fraktor_stream_typed::pub_sub	stream-typed-pub-sub
 pub mod fraktor_testkit::coroner	namespace
 pub mod fraktor_testkit::event_filter	namespace
 pub mod fraktor_testkit::fraktorspec	namespace
-pub mod fraktor_testkit::implicit_sender	namespace
 pub mod fraktor_testkit::manual_scheduler	namespace
 pub mod fraktor_testkit::metrics_kit	namespace
 pub mod fraktor_testkit::metrics_kit::file_descriptor	namespace
@@ -8940,12 +8939,12 @@ pub struct fraktor_stream_typed::pub_sub::PubSub	stream-typed-pub-sub
 pub struct fraktor_stream_typed::pub_sub::TopicSink<T>	stream-typed-pub-sub
 pub struct fraktor_stream_typed::pub_sub::TopicSource<T>	stream-typed-pub-sub
 pub struct fraktor_testkit::DefaultTimeout	testkit-default-timeout-test-harness
+pub struct fraktor_testkit::ImplicitSender	testkit-implicit-sender-test-harness
 pub struct fraktor_testkit::coroner::WatchHandle	gap-testkit-state
 pub struct fraktor_testkit::event_filter::CauseHierarchy	gap-testkit-state
 pub struct fraktor_testkit::event_filter::EventFilter	gap-testkit-state
 pub struct fraktor_testkit::event_filter::EventSinkRegistry	gap-testkit-state
 pub struct fraktor_testkit::fraktorspec::FraktorSpec	gap-testkit-state
-pub struct fraktor_testkit::implicit_sender::ImplicitSender	gap-testkit-state
 pub struct fraktor_testkit::manual_scheduler::ManualScheduler	gap-testkit-state
 pub struct fraktor_testkit::manual_scheduler::ManualSchedulerTask	gap-testkit-state
 pub struct fraktor_testkit::metrics_kit::AveragingGauge	gap-testkit-state

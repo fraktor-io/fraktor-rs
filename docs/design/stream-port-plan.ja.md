@@ -186,7 +186,7 @@ pub trait InHandler: Send {
 - **所有。** interpreter が stage と接続を `Vec` で持ち、添字で引く。handler を呼ぶときは、その handler を枠から取り出し（`Option::take`）、stage の状態と `StageContext`（接続と列と、その stage の handler の表を借りる）を別々に貸す。構造体の別々のフィールドを借りるので、`RefCell` も `Arc` も要らない（試作 Q2）。
 - **handler の差し替え。** `setHandler` は枠にすぐ書く。走っている handler が終わったとき、枠が空のままなら元の handler を戻し、埋まっていれば元の handler を捨てる。同じ呼び出しの中の `getHandler` は新しい handler を見る。原典の `complete`（`:910-914`）が `getHandler(out)` で `Emitting` を見分けるのと同じ振る舞いになる（試作 Q2）。
 - **型。** 利用者向けの `Source<Out, Mat>` などは型引数つきで、中の stage は型を消して持つ（§2.7）。要素は `Box<dyn Any + Send>` で接続の枠に入り、`grab` で型に戻す。
-- **`Send` の制約。** 島は actor の中で動き、actor は `Send` である（`crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:76`）。だから stage の状態と要素は `Send + 'static` を要る。島の境目を越える要素は actor のメッセージに入り、メッセージは `Send + Sync` を要る（`crates/fraktor-actor-kernel/src/kernel/message/message_value.rs:127`）。要素に `Sync` まで課すかどうかは段3で決める（§2.16 の未確認）。どちらも型の制約で、原典の観察できる振る舞いは変えない。
+- **`Send` の制約。** 島は actor の中で動き、actor は `Send` である（`crates/fraktor-actor-kernel/src/kernel/actor.rs:188`）。だから stage の状態と要素は `Send + 'static` を要る。島の境目を越える要素は actor のメッセージに入り、メッセージは `Send + Sync` を要る（`crates/fraktor-actor-kernel/src/kernel/message/message_value.rs:127`）。要素に `Sync` まで課すかどうかは段3で決める（§2.16 の未確認）。どちらも型の制約で、原典の観察できる振る舞いは変えない。
 
 ### 2.2 ポートの状態と GraphInterpreter
 
@@ -250,7 +250,7 @@ Rust の形：actor の kernel の `Scheduler::schedule_once`（`crates/fraktor-
 
 Rust の形：
 
-- 島の actor は actor の kernel の `Actor`（`actor_trait.rs:76-120`）を実装する。`receive` で境目の事象を受け、shell の `run_batch` を呼ぶ。`Resume` は自分への `tell` にする。
+- 島の actor は actor の kernel の `Actor`（`actor.rs:188-232`）を実装する。`receive` で境目の事象を受け、shell の `run_batch` を呼ぶ。`Resume` は自分への `tell` にする。
 - 境目の規約（`Publisher::subscribe`、`Subscriber::on_subscribe`・`on_next`・`on_error`・`on_complete`、`Subscription::request`・`cancel`）は、kernel の `boundary` に内部の trait として置く。原典の規則の検査（`impl/ReactiveStreamsCompliance.scala`、要素が null でない、要求が 1 以上）もここに写す。null は `Option::None` に当たり、型で起こり得ない検査は型で済ませる。
 - 内部の trait の実装は島の actor への `tell` で、ロックを使わない。
 - 段1はこの規約を内部で持つだけで、外の Reactive Streams の crate とは相互運用しない（§3.2）。

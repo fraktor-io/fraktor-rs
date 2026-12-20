@@ -418,7 +418,7 @@ impl<S> Observation<S> {
   ) -> result::Result<(), String> {
     let expected_at = at.map_or_else(String::new, |action| format!(" after {action}"));
     if let Err(error) = replay_result {
-      return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error}`"));
+      return Err(format!("{name}: expected a rejection{expected_at}, got replay error `{error:#}`"));
     }
     if let Some(expected) = expected_traces {
       if self.traces_started < expected {

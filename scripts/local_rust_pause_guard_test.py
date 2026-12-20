@@ -238,12 +238,6 @@ class EntryPointTest(unittest.TestCase):
         self.assertIn("停止中", result.stderr)
         self.assertNotEqual(self.selector_started(), "")
 
-    def test_fast_gates_reach_the_gates_when_not_paused(self) -> None:
-        result = self.run_entry(["bash", "scripts/check_fast_gates.sh", "--all", "--skip-aislop"], active=False)
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("==> [1/5]", result.stdout)
-        self.assertTrue(self.started().startswith("uv run "), self.started())
-
 
 if __name__ == "__main__":
     unittest.main()

@@ -168,6 +168,22 @@ def main_cadence_fault
       else ok (some MainCadenceFault.SmokeGrown)
     else ok (some MainCadenceFault.NoHourlySchedule)
 
+/-- [workflows_domain::lean_queue_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 167:0-177:1
+    Visibility: public -/
+def lean_queue_fault
+  (isolated : Bool) (serial : Bool) (queued : Bool) :
+  Result (Option LeanQueueFault)
+  := do
+  if isolated
+  then
+    if serial
+    then if queued
+         then ok none
+         else ok (some LeanQueueFault.Pending)
+    else ok (some LeanQueueFault.ProofGroup)
+  else ok (some LeanQueueFault.Workflow)
+
 /-- [workflows_domain::makers::makefile_fault]:
     Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
     Visibility: public -/
