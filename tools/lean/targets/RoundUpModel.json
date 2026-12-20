@@ -1,5 +1,7 @@
 {
-  "rust_paths": [],
+  "rust_paths": [
+    "crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs"
+  ],
   "lean_paths": [
     "tools/lean/RoundUpModel.lean",
     "tools/lean/correspondence/*"

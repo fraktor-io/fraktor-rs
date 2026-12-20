@@ -48,6 +48,14 @@ class TargetSelectionTests(unittest.TestCase):
         )
         self.assertEqual([t["name"] for t in selected], ["FraktorBits"])
 
+    def test_round_up_rust_change_selects_round_up_model_and_correspondence(self) -> None:
+        selected = lean_verify_ci.select_targets(
+            self.targets, {"crates/fraktor-actor-kernel/src/kernel/actor/scheduler/round_up.rs"}, run_all=False
+        )
+        names = [t["name"] for t in selected]
+        self.assertEqual(names, ["RoundUp", "RoundUpModel"])
+        self.assertTrue(any(name in lean_verify_ci.CORRESPONDENCE_TARGETS for name in names))
+
     def test_receive_timeout_rust_change_selects_restart_history_dependents_and_receive_timeout(self) -> None:
         selected = lean_verify_ci.select_targets(
             self.targets,
