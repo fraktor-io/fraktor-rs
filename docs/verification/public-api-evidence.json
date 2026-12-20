@@ -633,6 +633,21 @@
     ],
     "scope": "DnsSettings::parse_nameserver_address on seeded random inputs: rendered IPv4 (zero-padded), bracketed IPv6 and IPv4-mapped addresses with and without a port parse to the rendered host and port (53 by default), and random token texts and bare IPv6 texts match a model of Pekko's lazy regex split (DnsSettings.scala:173) with the InvalidPort, UnsupportedHost and Unparseable rejections."
   },
+  "dns-record-type-code": {
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_resource_record_property_test.rs#record_type_code_matches_pekko_registry_for_every_u16",
+      "crates/fraktor-actor/tests/dns_resource_record_property_test.rs#mutated_record_type_models_are_rejected_across_u16_codes"
+    ],
+    "scope": "Exhaustive u16 property check for RecordTypeCode::new, RecordTypeCode::value, and RecordTypeCode::record_type (#1320): every u16 code maps to Some(t) with t.code() == code exactly for the 22 registered Apache Pekko v2.0.0 RecordType constants and None otherwise, with four mutated registry models rejected on their exact diverging codes."
+  },
+  "dns-resource-record": {
+    "pbt": [
+      "crates/fraktor-actor/tests/dns_resource_record_property_test.rs#random_resource_records_round_trip_through_message_parse",
+      "crates/fraktor-actor/tests/dns_resource_record_property_test.rs#truncated_overrunning_and_negative_ttl_records_match_pekko_wire_model",
+      "crates/fraktor-actor/tests/dns_resource_record_property_test.rs#mutated_resource_record_models_are_rejected_by_random_wire_cases"
+    ],
+    "scope": "Seeded property-based tests of ResourceRecord::parse reached through Message::parse (#1320): random records across answer, authority, and additional sections round-trip name, type code, class code, TTL, and data; every byte cut inside the header, owner name, or 10-byte fixed fields returns WireFormatError::Truncated; data overruns (<= 0x7FFF) clamp per Pekko ByteIterator.take/drop and starve a following declared record; high-bit data lengths (>= 0x8000) read empty data without advancing; negative TTLs return WireFormatError::NegativeTtl (or are omitted under TC); and five mutated wire models are rejected as negative controls."
+  },
   "dns-settings-values": {
     "pbt": [
       "crates/fraktor-actor/tests/dns_settings_property_test.rs#dns_settings_values_match_the_pekko_field_order_model",

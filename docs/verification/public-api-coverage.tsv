@@ -123,12 +123,12 @@ pub const fn fraktor_actor_kernel::kernel::io::dns::RecordClassCode::new(value: 
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordClassCode::value(self) -> u16	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordType::code(self) -> u16	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::RecordType::name(self) -> &'static str	gap-host-sync
-pub const fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::new(value: u16) -> Self	gap-host-sync
-pub const fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::value(self) -> u16	gap-host-sync
-pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::name(&self) -> &DomainName	gap-host-sync
-pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::record_class_code(&self) -> RecordClassCode	gap-host-sync
-pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::record_type_code(&self) -> RecordTypeCode	gap-host-sync
-pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::ttl(&self) -> Duration	gap-host-sync
+pub const fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::new(value: u16) -> Self	dns-record-type-code
+pub const fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::value(self) -> u16	dns-record-type-code
+pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::name(&self) -> &DomainName	dns-resource-record
+pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::record_class_code(&self) -> RecordClassCode	dns-resource-record
+pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::record_type_code(&self) -> RecordTypeCode	dns-resource-record
+pub const fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::ttl(&self) -> Duration	dns-resource-record
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::new(message: &'a [u8]) -> Self	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::position(&self) -> usize	gap-host-sync
 pub const fn fraktor_actor_kernel::kernel::io::dns::WireReader::starting_at(message: &'a [u8], position: usize) -> Self	gap-host-sync
@@ -3128,8 +3128,8 @@ pub fn fraktor_actor_kernel::kernel::io::dns::Message::authority_records(&self) 
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::parse(message: &[u8]) -> Result<Self, WireFormatError>	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::Message::questions(&self) -> &[Question]	gap-host-sync
 pub fn fraktor_actor_kernel::kernel::io::dns::RecordType::from_code(code: u16) -> Option<Self>	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	gap-host-sync
-pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	gap-host-sync
+pub fn fraktor_actor_kernel::kernel::io::dns::RecordTypeCode::record_type(self) -> Option<RecordType>	dns-record-type-code
+pub fn fraktor_actor_kernel::kernel::io::dns::ResourceRecord::data(&self) -> &[u8]	dns-resource-record
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings::parse_nameserver_address(text: &str) -> Result<SocketAddr, NameserverAddressError>	dns-nameserver-address
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::id_generator_policy(&self) -> &str	stored-value
 pub fn fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig::nameservers(&self) -> &NameserversSetting	stored-value
@@ -8371,8 +8371,8 @@ pub struct fraktor_actor_kernel::kernel::io::dns::Question	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordClass	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordClassCode	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::RecordType	gap-host-sync
-pub struct fraktor_actor_kernel::kernel::io::dns::RecordTypeCode	gap-host-sync
-pub struct fraktor_actor_kernel::kernel::io::dns::ResourceRecord	gap-host-sync
+pub struct fraktor_actor_kernel::kernel::io::dns::RecordTypeCode	dns-record-type-code
+pub struct fraktor_actor_kernel::kernel::io::dns::ResourceRecord	dns-resource-record
 pub struct fraktor_actor_kernel::kernel::io::dns::WireReader<'a>	gap-host-sync
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettings	data-value
 pub struct fraktor_actor_kernel::kernel::io::dns::settings::DnsSettingsConfig	data-value
