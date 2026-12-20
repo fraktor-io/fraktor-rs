@@ -42,7 +42,7 @@ private theorem byteArray_toList_loop (bs : ByteArray) :
     have hdrop : bs.data.toList.drop bs.size = [] :=
       List.drop_eq_nil_of_le (by rw [Array.length_toList]; exact Nat.le_refl _)
     unfold ByteArray.toList.loop
-    simp only [hnot, ↓reduceIte, heq, hdrop, List.append_nil]
+    rw [if_neg hnot, heq, hdrop, List.append_nil]
   | k + 1, i, r, hk, hle => by
     have hlt : i < bs.size := by scalar_tac
     have hltData : i < bs.data.toList.length := by rw [Array.length_toList]; exact hlt
@@ -98,7 +98,7 @@ private theorem as_str_and_encode (s : String) (hfit : s.toByteArray.size ≤ Us
     rw [hba]
     dsimp only
     rw [fromUTF8?_toByteArray]
-    rfl
+    simp only [bind_ok]
 
 private theorem utf16Unit_val_of_lt {n : Nat} (h : n < 65536) :
     (utf16Unit n).val = n := by
@@ -216,11 +216,11 @@ private theorem compare_nat_eq_iff (a b : Nat) : compare a b = .eq ↔ a = b := 
   simp only [compare, compareOfLessAndEq]
   by_cases hlt : a < b
   · simp only [hlt, ↓reduceIte]
-    exact ⟨fun h => by cases h, fun h => absurd (h ▸ hlt) (Nat.lt_irrefl a)⟩
+    exact ⟨fun h => (by cases h), fun h => absurd (h ▸ hlt) (Nat.lt_irrefl a)⟩
   · by_cases heq : a = b
-    · simp [hlt, heq]
+    · simp [heq]
     · simp only [hlt, heq, ↓reduceIte]
-      exact ⟨fun h => by cases h, fun h => absurd h heq⟩
+      exact ⟨fun h => (by cases h), fun h => absurd h heq⟩
 
 private theorem compare_nat_lt_trans {a b c : Nat}
     (hab : compare a b = .lt) (hbc : compare b c = .lt) : compare a c = .lt := by
@@ -251,11 +251,9 @@ private theorem orderUnits_swap : ∀ xs ys : List U16,
   | x :: xs, y :: ys => by
     unfold Spec.orderUnits
     by_cases h : x.val = y.val
-    · have h' : y.val = x.val := h.symm
-      simp only [h, h', ↓reduceIte]
+    · rw [if_pos h.symm, if_pos h]
       exact orderUnits_swap xs ys
-    · have h' : y.val ≠ x.val := Ne.symm h
-      simp only [h, h', ↓reduceIte]
+    · rw [if_neg (Ne.symm h), if_neg h]
       exact compare_nat_swap x.val y.val
 
 private theorem orderUnits_eq_iff : ∀ xs ys : List U16, Spec.orderUnits xs ys = .eq ↔ xs = ys
@@ -363,7 +361,8 @@ private theorem compareAddressKey_swap
     (k₁ k₂ : List U16 × List U16 × Option (List U16) × Option U16) :
     Spec.compareAddressKey k₂ k₁ = (Spec.compareAddressKey k₁ k₂).swap := by
   unfold Spec.compareAddressKey
-  rw [orderUnits_swap, orderUnits_swap, compareOptionUnits_swap, compareOptionU16_swap,
+  rw [orderUnits_swap k₁.1 k₂.1, orderUnits_swap k₁.2.1 k₂.2.1,
+    compareOptionUnits_swap k₁.2.2.1 k₂.2.2.1, compareOptionU16_swap k₁.2.2.2 k₂.2.2.2,
     firstDifferent_swap]
 
 private theorem compareAddressKey_eq_iff
