@@ -13,6 +13,7 @@ mod claude_review;
 mod crate_boundary;
 mod domain_primitives;
 mod envelope;
+mod evidence_audit;
 mod forward_trace;
 mod fsm_timer_scan;
 mod heavy_dispatch;
@@ -246,6 +247,15 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
     return fsm_timer_scan::main(&args[1..]);
+  }
+  if matches!(args.first().map(String::as_str), Some("audit" | "capture" | "verify")) {
+    return match evidence_audit::execute(&args) {
+      | Ok(()) => ExitCode::SUCCESS,
+      | Err(e) => {
+        eprintln!("{e}");
+        ExitCode::FAILURE
+      },
+    };
   }
   if run().is_some() {
     ExitCode::SUCCESS

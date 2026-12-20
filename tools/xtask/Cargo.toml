@@ -100,6 +100,10 @@ path = "xtask/tests/quint_shards_balance_mbt.rs"
 name = "xtask_tests_mbt"
 path = "xtask/tests/xtask_tests_mbt.rs"
 
+[[test]]
+name = "selection_mbt"
+path = "xtask/tests/selection_mbt.rs"
+
 [[bin]]
 name = "loc-badges"
 path = "src/bin/loc_badges.rs"

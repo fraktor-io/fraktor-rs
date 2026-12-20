@@ -12,6 +12,7 @@
 #![no_std]
 extern crate alloc;
 
+pub mod audit;
 pub mod derive;
 pub mod evidence;
 pub mod graph;

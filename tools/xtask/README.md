@@ -25,6 +25,12 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 - `xtask trees <pull_request|merge_group> <base> <head>`: evaluates base and head inventories against Git history and augments missing edges before selecting obligations.
 - `xtask compare <pull_request|merge_group> <base> <head>`: evaluates `trees` and verifies a candidate proposal matches the computed summary.
 
+## Stage 1b Evidence Audit Commands (#821)
+
+- `xtask capture <pull_request|merge_group> <base> <head>`: validates Git commit parents and identity binding (`event`, `base`, `head`, `source`, `run`, `attempt`, `stage`), normalizes workflow jobs, `Run CI / check` steps (`syn checker`, `quint shards domain (#2620)`), execution-host platforms (`ubuntu-latest`, `macos-15-intel`), quint matrix shards, and independent checks into normalized evidence rows (`xtask_domain::audit::normalize`).
+- `xtask audit <pull_request|merge_group> <base> <head>`: evaluates base/head inventories against Git, normalizes raw workflow/job/check capture inputs, and verifies required obligations, step conclusions, execution-host platforms, matrix part counts, and required shards (`xtask_domain::audit::audit`).
+- `xtask verify <pull_request|merge_group> <base> <head>`: evaluates base/head inventories against Git and verifies normalized evidence rows (`xtask_domain::evidence::verified`). `xtask/tests/selection_mbt.rs` replays `specs/selection.qnt` through `audit`, `capture`, and `verify`.
+
 ## Markdown Links
 
 - `xtask md-links`: checks the relative Markdown links and images in the Markdown files that `git ls-files --cached --others --exclude-standard` lists from the repository root (#1124). It does not check links in raw HTML (`<a href>`, `<img src>`), code spans, code blocks, URIs with a scheme (`https:`, `mailto:`, `ftp:`, and so on), scheme-relative `//host` links, email autolinks, footnotes, or same-page `#anchor` links. A link starting with `/` resolves from the repository root. A Markdown symlink is not scanned when it points at a tracked Markdown file that is scanned itself; any other Markdown symlink is reported as `unchecked-symlink`. If a listed file cannot be inspected for a reason other than being deleted, the command fails. A link must resolve to a listed file or directory, a `*.ja.md` page must link `foo.ja.md` when it exists, and an English page must not link a `*.ja.md` page, except for the language switcher to its own counterpart. Each violation is printed as `<file>:<line>: <missing|ja-to-en|en-to-ja>: (<link>) <fix>`, and the command exits 1.

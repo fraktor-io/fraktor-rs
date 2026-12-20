@@ -11,22 +11,22 @@ use xtask_domain::{
 
 use crate::{oid, parse, read_diff};
 
-#[derive(Deserialize, serde::Serialize)]
+#[derive(Clone, Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct Event {
-  event:   String,
-  base:    String,
-  head:    String,
-  source:  Option<String>,
-  parts:   u8,
-  shards:  u8,
-  run:     u64,
-  attempt: u32,
-  stage:   String,
+pub(crate) struct Event {
+  pub(crate) event:   String,
+  pub(crate) base:    String,
+  pub(crate) head:    String,
+  pub(crate) source:  Option<String>,
+  pub(crate) parts:   u8,
+  pub(crate) shards:  u8,
+  pub(crate) run:     u64,
+  pub(crate) attempt: u32,
+  pub(crate) stage:   String,
 }
 
 impl Event {
-  fn run_binding(&self) -> RunBinding<'_> {
+  pub(crate) fn run_binding(&self) -> RunBinding<'_> {
     RunBinding {
       event:   &self.event,
       base:    &self.base,
@@ -39,11 +39,25 @@ impl Event {
       stage:   &self.stage,
     }
   }
+
+  pub(crate) fn from_binding(b: RunBinding<'_>) -> Self {
+    Self {
+      event:   b.event.to_owned(),
+      base:    b.base.to_owned(),
+      head:    b.head.to_owned(),
+      source:  b.source.map(str::to_owned),
+      parts:   b.parts,
+      shards:  b.shards,
+      run:     b.run,
+      attempt: b.attempt,
+      stage:   b.stage.to_owned(),
+    }
+  }
 }
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct Record {
+pub(crate) struct Record {
   path:          String,
   dependencies:  Vec<String>,
   generated:     Vec<String>,
@@ -52,10 +66,10 @@ struct Record {
 
 #[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
-struct Graph {
-  revision: String,
-  complete: bool,
-  nodes:    Vec<Record>,
+pub(crate) struct Graph {
+  pub(crate) revision: String,
+  complete:            bool,
+  nodes:               Vec<Record>,
 }
 
 #[derive(Deserialize, serde::Serialize)]
@@ -111,27 +125,37 @@ fn inventory<'a>(g: &'a Graph, map: &'a BTreeMap<String, String>) -> Inventory<'
   Inventory { revision: &g.revision, nodes, complete }
 }
 
-pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<String> {
-  let mut input: Input = serde_json::from_reader(io::stdin().lock()).ok()?;
-  let binding = input.context.run_binding();
-  if !bound(binding, RunBinding { event, base, head, ..binding })
-    || input.old.revision != base
-    || input.new.revision != head
-  {
+pub(crate) fn plan_for_trees(
+  event: &str,
+  base: &str,
+  head: &str,
+  context: &Event,
+  old: &mut Graph,
+  new: &mut Graph,
+) -> Option<xtask_domain::selection::Plan> {
+  let binding = context.run_binding();
+  if !bound(binding, RunBinding { event, base, head, ..binding }) || old.revision != base || new.revision != head {
     return None;
   }
   let raw = read_diff(event, base, head, binding.source)?;
   let changes = parse(std::str::from_utf8(&raw).ok()?)?;
   let a = blobs(base)?;
   let b = blobs(head)?;
-  augment::augment(&mut input.old, &a);
-  augment::augment(&mut input.new, &b);
-  let (mut plan, _complete) = combined(&changes, &inventory(&input.old, &a), &inventory(&input.new, &b))?;
+  augment::augment(old, &a);
+  augment::augment(new, &b);
+  let (mut plan, _complete) = combined(&changes, &inventory(old, &a), &inventory(new, &b))?;
   plan.apply_stage(
     binding.stage,
     b.contains_key("website/scripts/build_site.py"),
     b.contains_key("tools/doc-semantic-verify/scripts/run_tests.sh"),
   );
+  Some(plan)
+}
+
+pub fn evaluate(mode: &str, event: &str, base: &str, head: &str) -> Option<String> {
+  let mut input: Input = serde_json::from_reader(io::stdin().lock()).ok()?;
+  let plan = plan_for_trees(event, base, head, &input.context, &mut input.old, &mut input.new)?;
+  let binding = input.context.run_binding();
   let summary = format!(
     "{} {} {} {} {} {} {} {}",
     event,

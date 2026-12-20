@@ -27,7 +27,8 @@ fn shared_selector_core_does_not_depend_on_tool_targets() {
     "xtask-domain must stay zero-dependency so the Shared selector core cannot depend on Tool crates"
   );
 
-  let core_files = ["src/lib.rs", "src/selection.rs", "src/graph.rs", "src/derive.rs", "src/evidence.rs"];
+  let core_files =
+    ["src/lib.rs", "src/selection.rs", "src/graph.rs", "src/derive.rs", "src/evidence.rs", "src/audit.rs"];
   let forbidden_imports =
     ["mod release", "mod merge_line", "crate::release", "crate::merge_line", "use release", "use merge_line"];
   for rel in core_files {
@@ -49,9 +50,11 @@ fn shared_selector_files_route_to_both_while_tool_targets_route_to_tools() {
     "tools/xtask/xtask-domain/src/graph.rs",
     "tools/xtask/xtask-domain/src/derive.rs",
     "tools/xtask/xtask-domain/src/evidence.rs",
+    "tools/xtask/xtask-domain/src/audit.rs",
     "tools/xtask/xtask/Cargo.toml",
     "tools/xtask/xtask/src/main.rs",
     "tools/xtask/xtask/src/envelope.rs",
+    "tools/xtask/xtask/src/evidence_audit.rs",
     "tools/xtask/xtask/src/augment.rs",
     "tools/xtask/xtask/src/syntax.rs",
   ];
@@ -283,4 +286,111 @@ fn config_crates_selection_skips_heavy_jobs_and_unknown_prefix_fails_closed() {
   let unknown = select(&[added("crates/fraktor-configfoo/src/lib.rs")]).unwrap();
   assert_eq!(unknown.route, "both");
   assert_eq!(unknown.required.iter().filter(|job| job.starts_with("heavy/")).count(), 6);
+}
+
+#[test]
+fn audit_and_verified_enforce_steps_platforms_shards_and_binding() {
+  use xtask_domain::{
+    audit::{audit, normalize, Capture, Check, Job, Step, CHECK_JOB_NAME, QUINT_SHARDS_STEP, SYN_CHECKER_STEP},
+    evidence::{verified, Row, VerifyError},
+  };
+
+  let base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  let head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
+  let source = "cccccccccccccccccccccccccccccccccccccccc";
+  let binding = RunBinding {
+    event: "pull_request",
+    base,
+    head,
+    source: Some(source),
+    parts: 2,
+    shards: 3,
+    run: 42,
+    attempt: 1,
+    stage: "ready",
+  };
+  let plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
+  let job = |name: &'static str, steps: Vec<Step<'static>>| Job {
+    name,
+    conclusion: "success",
+    head,
+    run: 42,
+    attempt: 1,
+    steps,
+  };
+  let full_capture = || Capture {
+    binding,
+    jobs: vec![
+      job("Run CI / trusted-base", vec![]),
+      job("Run CI / candidate", vec![]),
+      job("Run CI / fast-gates", vec![]),
+      job(CHECK_JOB_NAME, vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }, Step {
+        name:       QUINT_SHARDS_STEP,
+        conclusion: "success",
+      }]),
+      job("Run CI / windows", vec![]),
+      job("Run CI / id-allocator", vec![]),
+      job("Run CI / no-std-reentry", vec![]),
+      job("Run CI / kernel-no-std", vec![]),
+      job("Run CI / embedded-link-check", vec![]),
+      job("Run CI / execution-host-link-check (ubuntu-latest)", vec![]),
+      job("Run CI / execution-host-link-check (macos-15-intel)", vec![]),
+      job("Run CI / fsm-timer-scan-coverage", vec![]),
+      job("Run CI / condition-one-coverage", vec![]),
+      job("Run CI / quint (mbt 1/2)", vec![]),
+      job("Run CI / quint (mbt 2/2)", vec![]),
+      job("Run CI / quint (mutants)", vec![]),
+    ],
+    checks: vec![],
+  };
+
+  let rows = audit(&plan, &full_capture()).unwrap();
+  let borrowed: Vec<Row<'_>> = rows.iter().map(|r| r.as_row()).collect();
+  assert_eq!(verified(&plan, binding, &borrowed), Ok(()));
+
+  // Missing syn checker step fails.
+  let mut no_syn = full_capture();
+  no_syn.jobs[3].steps.retain(|s| s.name != SYN_CHECKER_STEP);
+  assert_eq!(audit(&plan, &no_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
+
+  // Failed quint shards domain (#2620) step fails.
+  let mut bad_qsd = full_capture();
+  bad_qsd.jobs[3].steps[1].conclusion = "failure";
+  assert_eq!(audit(&plan, &bad_qsd), Err(VerifyError::FailedObligation("quint-shards".into())));
+
+  // Missing macOS execution-host platform fails.
+  let mut no_mac = full_capture();
+  no_mac.jobs.retain(|j| j.name != "Run CI / execution-host-link-check (macos-15-intel)");
+  assert_eq!(audit(&plan, &no_mac), Err(VerifyError::MissingExecutionHostPlatform("macos-15-intel")));
+
+  // Missing shard fails shard count check.
+  let mut missing_shard = full_capture();
+  missing_shard.jobs.retain(|j| j.name != "Run CI / quint (mbt 2/2)");
+  assert_eq!(audit(&plan, &missing_shard), Err(VerifyError::InvalidShardCount { expected: 3, actual: 2 }));
+
+  // Wrong matrix parts count fails.
+  let mut wrong_parts = full_capture();
+  wrong_parts.binding.parts = 3;
+  assert_eq!(audit(&plan, &wrong_parts), Err(VerifyError::InvalidMatrixParts { expected: 3, actual: 2 }));
+
+  // Wrong run/attempt binding on a job fails as unbound-row.
+  let mut wrong_run = full_capture();
+  wrong_run.jobs[0].attempt = 2;
+  assert_eq!(audit(&plan, &wrong_run), Err(VerifyError::UnboundRow("trusted-base".into())));
+
+  // Independent Docs CI check with mismatched head fails.
+  let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
+  docs_plan.apply_stage("ready", false, false);
+  let bad_docs = Capture {
+    binding,
+    jobs: vec![
+      job("Run CI / trusted-base", vec![]),
+      job("Run CI / candidate", vec![]),
+      job("Run CI / docs-check", vec![]),
+    ],
+    checks: vec![Check { name: "Docs public hygiene", conclusion: "success", head: base }],
+  };
+  let normalized = normalize(&bad_docs).unwrap();
+  let borrowed: Vec<Row<'_>> = normalized.iter().map(|r| r.as_row()).collect();
+  assert_eq!(verified(&docs_plan, binding, &borrowed), Err(VerifyError::UnboundRow("docs-ci/hygiene".into())));
 }

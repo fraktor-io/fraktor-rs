@@ -25,6 +25,12 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask trees <pull_request|merge_group> <base> <head>`: base / head インベントリと Git 履歴を照合し、欠落辺を補完した上で選択結果を計算します。
 - `xtask compare <pull_request|merge_group> <base> <head>`: `trees` の計算結果と候補プロポーザルの一致を検証します。
 
+## Stage 1b 証跡監査コマンド（#821）
+
+- `xtask capture <pull_request|merge_group> <base> <head>`: Git の親コミットと識別子束縛（`event` / `base` / `head` / `source` / `run` / `attempt` / `stage`）を検証し、ワークフロージョブ、`Run CI / check` のステップ（`syn checker` / `quint shards domain (#2620)`）、execution-host プラットフォーム（`ubuntu-latest` / `macos-15-intel`）、Quint マトリックスシャード、独立チェックを正規化証跡行へ変換します（`xtask_domain::audit::normalize`）。
+- `xtask audit <pull_request|merge_group> <base> <head>`: base / head インベントリを Git と照合し、生のワークフロー・ジョブ・チェック入力を正規化して、必須義務・ステップ結果・execution-host プラットフォーム・マトリックスパート数・必須シャード数を検証します（`xtask_domain::audit::audit`）。
+- `xtask verify <pull_request|merge_group> <base> <head>`: base / head インベントリを Git と照合し、正規化済み証跡行を検証します（`xtask_domain::evidence::verified`）。`xtask/tests/selection_mbt.rs` が `specs/selection.qnt` を `audit` / `capture` / `verify` で再生します。
+
 ## Markdown のリンク
 
 - `xtask md-links`: リポジトリのルートで `git ls-files --cached --others --exclude-standard` が列挙する Markdown について、Markdown 記法の相対リンクと画像を検査します（#1124）。生の HTML（`<a href>`・`<img src>`）、コードスパン、コードブロック、スキームのある URI（`https:`・`mailto:`・`ftp:` など）、スキーム相対の `//host`、メールの自動リンク、脚注、同じページ内の `#アンカー` は検査しません。`/` で始まるリンクはリポジトリのルートから解決します。Markdown のシンボリックリンクは、検査対象の追跡中の Markdown を指すときだけ走査を省き、それ以外は `unchecked-symlink` として報告します。列挙したファイルを、削除以外の理由で調べられないときは失敗します。リンクは列挙されたファイルかディレクトリを指す必要があります。`*.ja.md` のページは `foo.ja.md` があればそちらへ張り、英語のページは `*.ja.md` へ張りません。例外は自分の対訳への言語切替リンクだけです。違反は `<file>:<line>: <missing|ja-to-en|en-to-ja>: (<link>) <直し方>` の形で出力し、終了コード 1 で終わります。

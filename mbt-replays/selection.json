@@ -1,0 +1,27 @@
+{
+  "spec": "tools/xtask/specs/selection.qnt",
+  "source": "tools/xtask/xtask/tests/selection_mbt.rs",
+  "layer": "domain",
+  "target_crate": "xtask-domain",
+  "target_files": [
+    "tools/xtask/xtask-domain/src/audit.rs",
+    "tools/xtask/xtask-domain/src/evidence.rs",
+    "tools/xtask/xtask/src/evidence_audit.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "selection-missing-syn-checker",
+    "selection-missing-quint-shards-step",
+    "selection-missing-macos-platform",
+    "selection-missing-quint-shard",
+    "selection-mismatched-run-attempt"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "selection_mbt",
+  "test": "replays_selection_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/selection.json",
+  "generator": "tools/xtask/examples/selection_trace.rs"
+}
