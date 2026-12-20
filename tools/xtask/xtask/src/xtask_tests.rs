@@ -73,12 +73,40 @@ const PREFIXES: &[(&str, &str, &str)] = &[
 const SETS: &[&str] = &["set -e", "set -eo pipefail", "set -euo pipefail"];
 const CHECK_JOBS: [&str; 2] = ["check-tests", "check"];
 const EXTRA_CARGO_JOBS: [&str; 3] = ["check-lints", "no-std-reentry", "kernel-no-std"];
-const EMBEDDED_LINK_MANIFESTS: &[&str] = &["tools/embedded-link-check/Cargo.toml"];
-const EXECUTION_HOST_LINK_MANIFESTS: &[&str] = &[
-  "tools/execution-host-link-check/Cargo.toml",
-  "tools/execution-host-link-check/deadline/Cargo.toml",
-  "tools/execution-host-link-check/real-kernel/Cargo.toml",
-  "tools/execution-host-link-check/single-definer/Cargo.toml",
+const EMBEDDED_LINK_TARGETS: &[(&str, &str, &str, &str)] =
+  &[("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "embedded-link-check")];
+const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor-kernel", "lib", "fraktor_actor_kernel"),
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor-adaptor-std", "lib", "fraktor_actor_adaptor_std"),
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor-port", "lib", "fraktor_actor_port"),
+  ("tools/execution-host-link-check/Cargo.toml", "fraktor-actor", "lib", "fraktor_actor"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "example1"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "example2"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "own_host"),
+  ("tools/execution-host-link-check/Cargo.toml", "link-check-user", "bin", "embedded"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "fraktor-actor", "lib", "fraktor_actor"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-middle", "lib", "link_check_middle"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "example1"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "example2"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "own_host"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-single-user", "bin", "embedded"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-indirect-user", "bin", "example1"),
+  ("tools/execution-host-link-check/single-definer/Cargo.toml", "link-check-unified-user", "bin", "example1"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-kernel", "lib", "deadline_kernel"),
+  (
+    "tools/execution-host-link-check/deadline/Cargo.toml",
+    "deadline-host-with-deadlines",
+    "lib",
+    "deadline_host_with_deadlines",
+  ),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-host-only", "lib", "deadline_host_only"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-old-host", "lib", "deadline_old_host"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "marker-probe-a", "lib", "marker_probe_a"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "marker-probe-b", "lib", "marker_probe_b"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "ask"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "no_ask"),
+  ("tools/execution-host-link-check/deadline/Cargo.toml", "deadline-user", "bin", "marker_probe"),
+  ("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "start"),
 ];
 const ALSO_LINK_EXPR: &str = "${{ runner.os == 'macOS' && 'aarch64-apple-darwin' || '' }}";
 const EXECUTION_HOST_CHECK_CMD: &str =
@@ -498,13 +526,12 @@ fn step_rows(ci: &Value) -> Result<Vec<String>> {
 }
 
 fn elsewhere(root: &Path, target: &Target, embedded_link: bool, host_link: bool) -> Result<bool> {
-  if target.kind != "test" {
-    if embedded_link && EMBEDDED_LINK_MANIFESTS.contains(&target.manifest.as_str()) {
-      return Ok(true);
-    }
-    if host_link && EXECUTION_HOST_LINK_MANIFESTS.contains(&target.manifest.as_str()) {
-      return Ok(true);
-    }
+  let key = (target.manifest.as_str(), target.package.as_str(), target.kind, target.name.as_str());
+  if embedded_link && EMBEDDED_LINK_TARGETS.contains(&key) {
+    return Ok(true);
+  }
+  if host_link && EXECUTION_HOST_LINK_TARGETS.contains(&key) {
+    return Ok(true);
   }
   if target.package != PACKAGE || target.kind != "test" {
     return Ok(false);

@@ -607,7 +607,8 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     );
   }
 
-  // (e) Link-check job credits lib/bin targets only when check.py runs; adding a test target fails by name.
+  // (e) Link-check jobs credit only the exact (package, kind, target) built by check.py; adding an
+  // extra binary or test target fails by name.
   let link_files = [
     ("tools/embedded-link-check/Cargo.toml", pkg("embedded-link-check")),
     ("tools/embedded-link-check/src/main.rs", "fn main() {}\n".into()),
@@ -637,6 +638,55 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   assert_eq!(
     stderr.lines().collect::<Vec<_>>(),
     vec![unrun_in("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "test", "extra")]
+  );
+  let extra_bin = [
+    ("tools/embedded-link-check/Cargo.toml", pkg("embedded-link-check")),
+    ("tools/embedded-link-check/src/main.rs", "fn main() {}\n".into()),
+    ("tools/embedded-link-check/src/bin/extra.rs", "fn main() {}\n".into()),
+  ];
+  let extra_bin_refs: Vec<(&str, &str)> = extra_bin.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let (ok, stdout, stderr) = run_with(
+    &extra_bin_refs,
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "embedded-link-check": link_job
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "extra")]
+  );
+  let host_extra_bin = [
+    ("tools/execution-host-link-check/real-kernel/Cargo.toml", pkg("real-kernel-user")),
+    ("tools/execution-host-link-check/real-kernel/src/bin/start.rs", "fn main() {}\n".into()),
+    ("tools/execution-host-link-check/real-kernel/src/bin/extra.rs", "fn main() {}\n".into()),
+  ];
+  let host_refs: Vec<(&str, &str)> = host_extra_bin.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let host_job = serde_json::json!({"steps": [{
+    "name": "execution host link check (#946)",
+    "shell": "bash",
+    "run": "python3 tools/execution-host-link-check/check_test.py\npython3 tools/execution-host-link-check/check.py\n"
+  }]});
+  let (ok, stdout, stderr) = run_with(
+    &host_refs[..2],
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "execution-host-link-check": host_job
+    }),
+  );
+  assert!(ok, "{stdout}\n{stderr}");
+  let (ok, stdout, stderr) = run_with(
+    &host_refs,
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "execution-host-link-check": host_job
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "extra")]
   );
 }
 
