@@ -18,6 +18,36 @@
 //!
 //! Mirrors `org.apache.pekko.testkit.TestFSMRef`.
 
-mod test_fsm_ref_value;
+mod test_fsm_ref_impl;
 
-pub use test_fsm_ref_value::TestFsmRef;
+use core::marker::PhantomData;
+use core::time::Duration;
+
+use std::sync::atomic::AtomicBool;
+use std::sync::Arc;
+
+use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
+use fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem;
+use fraktor_actor_kernel::kernel::actor::test_support::fsm::FsmHandle;
+
+#[cfg(test)]
+#[path = "test_fsm_ref_test.rs"]
+mod tests;
+
+/// A handle on a running state machine that reads its state name and data,
+/// sets its state, and starts and cancels its timers from outside the
+/// machine. The executor fires the timers; the handle's records of them
+/// are for reading.
+///
+/// Mirrors `org.apache.pekko.testkit.TestFSMRef`.
+pub struct TestFsmRef<S, D> {
+  actor_ref: ActorRef,
+  handle: FsmHandle<S, D>,
+  name: String,
+  supervisor: ActorRef,
+  stop_driver: Arc<AtomicBool>,
+  system: WeakActorSystem,
+  dead_letters: ActorRef,
+  tick_duration: Duration,
+  _machine: PhantomData<(S, D)>,
+}
