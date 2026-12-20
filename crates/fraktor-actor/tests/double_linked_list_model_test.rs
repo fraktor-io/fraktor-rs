@@ -57,7 +57,6 @@ type Value = (u8, u64);
 const ID_PANIC: &str = "the node is in this list";
 const CLOSURE_PANIC: &str = "a closure of the caller panicked";
 const LISTS: usize = 3;
-const PICK_SPACE: usize = 64;
 
 static TEMP_SEQ: AtomicU64 = AtomicU64::new(0);
 
@@ -98,14 +97,14 @@ fn expect_panic(f: impl FnOnce()) -> Option<String> {
 enum ListOp {
   Prepend { list: usize, key: u8 },
   Append { list: usize, key: u8 },
-  Remove { list: usize, target: usize },
-  MoveToEnd { list: usize, front: bool, target: usize },
+  Remove { list: usize, target: u32 },
+  MoveToEnd { list: usize, front: bool, target: u32 },
   EndOrElseInsert { list: usize, front: bool, key: u8, new_key: u8 },
-  NeighbourOrElseInsert { list: usize, forward: bool, target: usize, key: u8, new_key: u8 },
-  FindOrElseInsert { list: usize, forward: bool, target: usize, bound: u8, key: u8, new_key: u8 },
-  WriteValue { list: usize, target: usize, new_key: u8, use_index_mut: bool },
-  Stranger { list: usize, stranger: usize, variant: u8 },
-  PanickingClosure { list: usize, target: usize, variant: u8 },
+  NeighbourOrElseInsert { list: usize, forward: bool, target: u32, key: u8, new_key: u8 },
+  FindOrElseInsert { list: usize, forward: bool, target: u32, bound: u8, key: u8, new_key: u8 },
+  WriteValue { list: usize, target: u32, new_key: u8, use_index_mut: bool },
+  Stranger { list: usize, stranger: u32, variant: u8 },
+  PanickingClosure { list: usize, target: u32, variant: u8 },
 }
 
 fn push_shrunk<T: Shrinkable>(values: &T, out: &mut Vec<ListOp>, build: impl Fn(T) -> ListOp) {
@@ -264,8 +263,8 @@ fn generate_ops(rng: &mut SplitMix64, steps: usize) -> Vec<ListOp> {
     let op = match kind {
       | 0 => ListOp::Prepend { list, key: rng.next_u64_below(4) as u8 },
       | 1 => ListOp::Append { list, key: rng.next_u64_below(4) as u8 },
-      | 2 => ListOp::Remove { list, target: rng.next_usize(PICK_SPACE) },
-      | 3 | 4 => ListOp::MoveToEnd { list, front: kind == 3, target: rng.next_usize(PICK_SPACE) },
+      | 2 => ListOp::Remove { list, target: rng.next_u32() },
+      | 3 | 4 => ListOp::MoveToEnd { list, front: kind == 3, target: rng.next_u32() },
       | 5 | 6 => ListOp::EndOrElseInsert {
         list,
         front: kind == 5,
@@ -275,30 +274,26 @@ fn generate_ops(rng: &mut SplitMix64, steps: usize) -> Vec<ListOp> {
       | 7 | 8 => ListOp::NeighbourOrElseInsert {
         list,
         forward: kind == 7,
-        target: rng.next_usize(PICK_SPACE),
+        target: rng.next_u32(),
         key: rng.next_u64_below(4) as u8,
         new_key: rng.next_u64_below(4) as u8,
       },
       | 9 | 10 => ListOp::FindOrElseInsert {
         list,
         forward: kind == 9,
-        target: rng.next_usize(PICK_SPACE),
+        target: rng.next_u32(),
         bound: rng.next_u64_below(4) as u8,
         key: rng.next_u64_below(4) as u8,
         new_key: rng.next_u64_below(4) as u8,
       },
       | 11 => ListOp::WriteValue {
         list,
-        target: rng.next_usize(PICK_SPACE),
+        target: rng.next_u32(),
         new_key: rng.next_u64_below(4) as u8,
         use_index_mut: rng.chance_percent(50),
       },
-      | 12 | 13 => {
-        ListOp::Stranger { list, stranger: rng.next_usize(PICK_SPACE), variant: rng.next_u64_below(12) as u8 }
-      },
-      | _ => {
-        ListOp::PanickingClosure { list, target: rng.next_usize(PICK_SPACE), variant: rng.next_u64_below(10) as u8 }
-      },
+      | 12 | 13 => ListOp::Stranger { list, stranger: rng.next_u32(), variant: rng.next_u64_below(12) as u8 },
+      | _ => ListOp::PanickingClosure { list, target: rng.next_u32(), variant: rng.next_u64_below(10) as u8 },
     };
     ops.push(op);
   }
@@ -358,16 +353,16 @@ impl Run {
     Ok(())
   }
 
-  fn live_id(&self, l: usize, pick: usize) -> Option<NodeId> {
+  fn live_id(&self, l: usize, pick: u32) -> Option<NodeId> {
     let order = &self.models[l].order;
     if order.is_empty() {
       None
     } else {
-      Some(order[pick % order.len()].0)
+      Some(order[(pick as usize) % order.len()].0)
     }
   }
 
-  fn stranger_id(&self, l: usize, pick: usize) -> Option<NodeId> {
+  fn stranger_id(&self, l: usize, pick: u32) -> Option<NodeId> {
     let mut candidates: Vec<NodeId> = self.models[l].removed.clone();
     for (other, model) in self.models.iter().enumerate() {
       if other != l {
@@ -378,7 +373,7 @@ impl Run {
     if candidates.is_empty() {
       None
     } else {
-      Some(candidates[pick % candidates.len()])
+      Some(candidates[(pick as usize) % candidates.len()])
     }
   }
 
@@ -477,7 +472,7 @@ impl Run {
     self.record_new(l, id, at, value)
   }
 
-  fn remove(&mut self, l: usize, target: usize) -> Result<(), String> {
+  fn remove(&mut self, l: usize, target: u32) -> Result<(), String> {
     let Some(id) = self.live_id(l, target) else { return Ok(()) };
     let got = self.lists[l].remove(id);
     let i = self.models[l].index_of(id);
@@ -492,7 +487,7 @@ impl Run {
     Ok(())
   }
 
-  fn move_to_end(&mut self, l: usize, front: bool, target: usize) -> Result<(), String> {
+  fn move_to_end(&mut self, l: usize, front: bool, target: u32) -> Result<(), String> {
     let Some(id) = self.live_id(l, target) else { return Ok(()) };
     let got = if front { self.lists[l].move_to_front(id) } else { self.lists[l].move_to_back(id) };
     if got != id {
@@ -561,7 +556,7 @@ impl Run {
     &mut self,
     l: usize,
     forward: bool,
-    target: usize,
+    target: u32,
     key: u8,
     new_key: u8,
   ) -> Result<(), String> {
@@ -596,7 +591,7 @@ impl Run {
     &mut self,
     l: usize,
     forward: bool,
-    target: usize,
+    target: u32,
     bound: u8,
     key: u8,
     new_key: u8,
@@ -623,7 +618,7 @@ impl Run {
     })
   }
 
-  fn write_value(&mut self, l: usize, target: usize, new_key: u8, use_index_mut: bool) {
+  fn write_value(&mut self, l: usize, target: u32, new_key: u8, use_index_mut: bool) {
     let Some(id) = self.live_id(l, target) else { return };
     let value = self.fresh_value(new_key);
     if use_index_mut {
@@ -635,7 +630,7 @@ impl Run {
     self.models[l].order[i].1 = value;
   }
 
-  fn stranger(&mut self, l: usize, stranger: usize, variant: u8) -> Result<(), String> {
+  fn stranger(&mut self, l: usize, stranger: u32, variant: u8) -> Result<(), String> {
     let Some(id) = self.stranger_id(l, stranger) else { return Ok(()) };
     if self.lists[l].get(id).is_some() {
       return Err(format!("P5 get of stranger {id:?} returned Some at step {}", self.step));
@@ -666,7 +661,7 @@ impl Run {
     Ok(())
   }
 
-  fn panicking_closure(&mut self, l: usize, target: usize, variant: u8) -> Result<(), String> {
+  fn panicking_closure(&mut self, l: usize, target: u32, variant: u8) -> Result<(), String> {
     let id = self.live_id(l, target);
     let list = &mut self.lists[l];
     let panicking_new = || -> Value { panic!("{CLOSURE_PANIC}") };
@@ -730,10 +725,16 @@ fn random_operations_match_the_model() {
 // hundreds of nodes.
 #[test]
 fn long_random_operations_match_the_model() {
-  let config = PropertyConfig::new("double_linked_list_long_model", 0x10A6_0000)
-    .with_cases(4)
-    .with_steps_per_case(3_000)
+  const DEFAULT_SEED: u64 = 0x10A6_0000;
+  const DEFAULT_CASES: usize = 4;
+  const DEFAULT_STEPS: usize = 3_000;
+
+  let config = PropertyConfig::new("double_linked_list_long_model", DEFAULT_SEED)
+    .with_cases(DEFAULT_CASES)
+    .with_steps_per_case(DEFAULT_STEPS)
     .with_env_overrides();
+  let using_defaults =
+    config.base_seed() == DEFAULT_SEED && config.cases() == DEFAULT_CASES && config.steps_per_case() == DEFAULT_STEPS;
   let runner = SequenceRunner::new(config);
   let mut min_longest = usize::MAX;
   if let Err(outcome) = runner.run_and_persist(generate_ops, |ops| {
@@ -743,7 +744,9 @@ fn long_random_operations_match_the_model() {
   }) {
     panic!("{outcome}");
   }
-  assert!(min_longest >= 300, "the longest list across seeds had only {min_longest} nodes");
+  if using_defaults {
+    assert!(min_longest >= 300, "the longest list across seeds had only {min_longest} nodes");
+  }
 }
 
 // Persisted `ListOp` records round-trip cleanly through disk and replay deterministically.

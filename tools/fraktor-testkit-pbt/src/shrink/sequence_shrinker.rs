@@ -6,8 +6,6 @@ mod tests;
 
 use super::{ShrinkBudget, ShrinkReport, Shrinkable};
 
-const PAIR_PASS_MAX_LEN: usize = 24;
-
 /// Shrinks a failing sequence via delta-debugging (`ddmin`), pair deletion,
 /// and optional element-level shrinking.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -136,15 +134,15 @@ where
   F: FnMut(&[T]) -> Result<(), String>,
 {
   let len = state.current.len();
-  if !(2..=PAIR_PASS_MAX_LEN).contains(&len) {
+  if len < 2 {
     return false;
   }
-  for first in 0..len {
-    for second in (first + 1)..len {
+  for gap in 1..len {
+    for first in 0..(len - gap) {
       if !state.has_budget() {
         return false;
       }
-      let candidate = remove_pair(&state.current, first, second);
+      let candidate = remove_pair(&state.current, first, first + gap);
       if state.try_candidate(candidate, check) {
         return true;
       }

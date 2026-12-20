@@ -78,6 +78,51 @@ fn pair_removal_drops_cancelling_insert_remove_pairs() {
 }
 
 #[test]
+fn pair_removal_shrinks_sequences_longer_than_24_elements() {
+  #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+  enum Op {
+    Push(u8),
+    Pop(u8),
+    Bug,
+  }
+
+  // Construct 14 nested Push/Pop pairs (28 ops) plus Bug (29 ops total) where
+  // every Push(k) must be matched by Pop(k) in LIFO order to keep the bug active.
+  let mut seq = Vec::new();
+  for k in 0..14_u8 {
+    seq.push(Op::Push(k));
+  }
+  seq.push(Op::Bug);
+  for k in (0..14_u8).rev() {
+    seq.push(Op::Pop(k));
+  }
+  assert_eq!(seq.len(), 29);
+
+  let shrinker = SequenceShrinker::new(ShrinkBudget::default());
+  let report = shrinker.shrink(seq, "matched stack bug".to_owned(), |items| {
+    let mut stack = Vec::new();
+    let mut saw_bug = false;
+    for &op in items {
+      match op {
+        | Op::Push(k) => stack.push(k),
+        | Op::Pop(k) => {
+          if stack.pop() != Some(k) {
+            return Ok(());
+          }
+        },
+        | Op::Bug => saw_bug = true,
+      }
+    }
+    if saw_bug && stack.is_empty() {
+      Err("matched stack bug".to_owned())
+    } else {
+      Ok(())
+    }
+  });
+  assert_eq!(report.minimal(), &vec![Op::Bug]);
+}
+
+#[test]
 fn empty_sequence_failure_shrinks_immediately_to_empty() {
   let shrinker = SequenceShrinker::new(ShrinkBudget::default());
   let report = shrinker.shrink(vec![1_u8, 2, 3], "always fails".to_owned(), |_| Err("always fails".to_owned()));
