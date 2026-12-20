@@ -185,6 +185,25 @@ impl Session {
     format!("Read retries after a timeout {}, {} ms waited", self.retries.get(), self.waited.get())
   }
 
+  fn can_paginate(&self, reserve: usize) -> bool {
+    let elapsed = self.started.elapsed().as_millis() as u64;
+    admits(self.calls.get(), elapsed, slot_ms(Call::Read, 0), self.held.get(), reserve, false)
+  }
+
+  /// A continuation read that reserves `reserve` call/time slots for other PRs' first-page reads
+  /// and status publication. A budget refusal is isolated to the caller and never sets `limited`.
+  fn gh_continuation(&self, args: &[&str], reserve: usize) -> Result<Value> {
+    if !self.can_paginate(reserve) {
+      return Err(NotSent::Budget.into());
+    }
+    let was_limited = self.limited.get();
+    let result = self.gh(args, Call::Read, false, reserve);
+    if result.as_ref().is_err_and(|err| matches!(err.downcast_ref::<NotSent>(), Some(NotSent::Budget))) {
+      self.limited.set(was_limited);
+    }
+    result
+  }
+
   /// One call. Each attempt is admitted against its own slot, so a retry never uses the time or
   /// the calls reserved for corrections.
   fn gh(&self, args: &[&str], call: Call, correction: bool, reread: usize) -> Result<Value> {
@@ -502,7 +521,11 @@ fn collect(repo: &Session) -> Result<Groups> {
   let mut evidence = Vec::new();
   let mut queued = Vec::new();
   let mut queue_loaded = false;
-  for batch in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH) {
+  let numbers = all.keys().copied().collect::<Vec<_>>();
+  let total_batches = numbers.len().div_ceil(GRAPH_BATCH);
+  for (batch_idx, batch) in numbers.chunks(GRAPH_BATCH).enumerate() {
+    let remaining_batches = total_batches.saturating_sub(batch_idx + 1);
+    let suite_reserve = remaining_batches.saturating_add(all.len()).saturating_add(1);
     let include_queue = repo.mode == Mode::Readiness && !queue_loaded;
     let data = graph(repo, batch, None, include_queue);
     if include_queue {
@@ -534,7 +557,9 @@ fn collect(repo: &Session) -> Result<Groups> {
         view.previous = prior_status(repo, head)?;
       }
       if let (Ok(body), false, Mode::CiSuccess) = (&data, view.base.is_empty(), repo.mode) {
-        evidence.push((head.clone(), n, ci_success::runs(repo, n, head, &body[&format!("p{n}")])));
+        let mut pages = ci_success::MAX_CONTINUATION_PAGES;
+        let result = ci_success::runs(repo, n, head, &body[&format!("p{n}")], &mut pages, suite_reserve);
+        evidence.push((head.clone(), n, pages, result));
       }
       groups.entry(head.clone()).or_default().push(view);
     }
@@ -545,7 +570,7 @@ fn collect(repo: &Session) -> Result<Groups> {
     }
   }
   if repo.mode == Mode::CiSuccess {
-    ci_success::gate_rows(repo, &mut groups, &evidence);
+    ci_success::gate_rows(repo, &mut groups, &evidence, all.len());
   } else {
     attach_merge_queue(&mut groups, &all, queued);
   }

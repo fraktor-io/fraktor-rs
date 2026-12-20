@@ -308,3 +308,118 @@ fn partial_graphql_error_on_one_suite_leaves_other_prs_green() {
     assert_eq!(extract_status(&accepted, 2), expected_pr2, "{errors}: {accepted}");
   }
 }
+
+#[test]
+fn per_pr_continuation_cap_isolates_excessive_pagination() {
+  let r = Run::new(2);
+  let mut g = graph(2);
+  let pr2_suites = vec![
+    suite_node(21, ".github/workflows/main-pr-ci.yml"),
+    suite_node(22, ".github/workflows/lean-verify.yml"),
+    suite_node(23, ".github/workflows/pr-readiness-tests.yml"),
+  ];
+  configure_pr(&mut g, 2, pr2_suites, 3, None);
+  let main_runs = green_main_runs();
+  let checks_file = format!(
+    "S21 {}\nS22 {}\nS23 {}\n",
+    json!(main_runs),
+    json!([tag_run(2)]),
+    json!([tag_run(2)]),
+  );
+  fs::write(r.0.join("checks"), checks_file).unwrap();
+
+  let page0 = (0..100).map(|i| suite_node(1000 + i, ".github/workflows/other.yml")).collect::<Vec<_>>();
+  configure_pr(&mut g, 1, page0, 600, Some("c1"));
+  // Only provide continuation pages c1..=c4; c5 is intentionally absent so requesting it would fail.
+  for page_idx in 1..=4 {
+    let start = 1000 + page_idx * 100;
+    let nodes = (0..100).map(|i| suite_node(start + i, ".github/workflows/other.yml")).collect::<Vec<_>>();
+    let next_cursor = format!("c{}", page_idx + 1);
+    let body = json!({
+      "data": {
+        "repository": {
+          "pullRequest": {
+            "headRefOid": sha(1),
+            "commits": {
+              "nodes": [{
+                "commit": {
+                  "oid": sha(1),
+                  "checkSuites": {
+                    "totalCount": 600,
+                    "pageInfo": {"hasNextPage": true, "endCursor": next_cursor},
+                    "nodes": nodes
+                  }
+                }
+              }]
+            }
+          }
+        }
+      }
+    });
+    fs::write(r.0.join(format!("suite-page-c{page_idx}")), body.to_string()).unwrap();
+  }
+  r.set("graph-default", g);
+  assert!(r.ci_sweep(), "{}", r.log("stderr"));
+  let accepted = r.log("accepted");
+  assert_eq!(extract_status(&accepted, 1), "pending", "capped PR #1 must be pending: {accepted}");
+  assert_eq!(extract_status(&accepted, 2), "success", "unrelated PR #2 must remain success: {accepted}");
+}
+
+#[test]
+fn tight_shared_budget_denies_continuation_without_poisoning_other_prs() {
+  let total_prs = 155;
+  let r = Run::new(total_prs);
+  let mut g = graph(total_prs);
+  let pr1_suites = vec![
+    suite_node(11, ".github/workflows/main-pr-ci.yml"),
+    suite_node(12, ".github/workflows/lean-verify.yml"),
+    suite_node(13, ".github/workflows/pr-readiness-tests.yml"),
+  ];
+  let pr2_suites = vec![
+    suite_node(21, ".github/workflows/main-pr-ci.yml"),
+    suite_node(22, ".github/workflows/lean-verify.yml"),
+    suite_node(23, ".github/workflows/pr-readiness-tests.yml"),
+  ];
+  configure_pr(&mut g, 1, pr1_suites, 3, None);
+  configure_pr(&mut g, 2, pr2_suites, 3, None);
+  // PRs #3..#155 are draft PRs already carrying a matching pending CI Success status (0 writes needed).
+  for n in 3..=total_prs {
+    configure_pr(&mut g, n, Vec::new(), 0, None);
+    let row = pr(&mut g, n);
+    row["isDraft"] = json!(true);
+    row["commits"]["nodes"][0]["commit"]["status"] = json!({
+      "contexts": [{
+        "context": "CI Success",
+        "state": "PENDING",
+        "description": format!("#{n} Awaiting this PR's Main PR CI, Lean Verify and readiness test runs since Ready or a push")
+      }]
+    });
+  }
+  let main_runs = green_main_runs();
+  let checks_file = format!(
+    "S11 {}\nS12 {}\nS13 {}\nS21 {}\nS22 {}\nS23 {}\n",
+    json!(main_runs),
+    json!([tag_run(1)]),
+    json!([tag_run(1)]),
+    json!(main_runs),
+    json!([tag_run(2)]),
+    json!([tag_run(2)]),
+  );
+  fs::write(r.0.join("checks"), checks_file).unwrap();
+  // PR #1's Main suite needs a continuation page, but checks-page-S11-c1 is intentionally absent:
+  // with 155 open PRs reserved, gh_continuation must deny it before calling gh or setting limited.
+  let first = json!({
+    "databaseId": 11,
+    "runs": {
+      "totalCount": 101,
+      "pageInfo": {"hasNextPage": true, "endCursor": "c1"},
+      "nodes": main_runs,
+    }
+  });
+  fs::write(r.0.join("checks-node-S11"), first.to_string()).unwrap();
+  r.set("graph-default", g);
+  assert!(r.ci_sweep(), "{}", r.log("stderr"));
+  let accepted = r.log("accepted");
+  assert_eq!(extract_status(&accepted, 1), "pending", "budget-denied continuation must hold PR #1 pending: {accepted}");
+  assert_eq!(extract_status(&accepted, 2), "success", "unrelated PR #2 must still publish success: {accepted}");
+}

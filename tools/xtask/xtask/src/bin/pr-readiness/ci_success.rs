@@ -10,6 +10,11 @@ use serde_json::Value;
 
 use super::{failure, PartialGraphQl, Result, Session};
 
+/// Maximum continuation pages (across `checkSuites` and `checkRuns`) one PR may spend per sweep.
+/// Supports ordinary multi-page reads (up to 500 suites/check runs) while preventing one PR from
+/// exhausting the shared `Session` budget.
+pub(super) const MAX_CONTINUATION_PAGES: usize = 4;
+
 /// A required workflow, by its file path. A run from any other file, such as one a PR added
 /// under a required workflow's name, is not counted.
 fn workflow(path: &str) -> Option<Workflow> {
@@ -41,13 +46,13 @@ fn moment(value: &Value) -> Option<&str> {
   value.as_str().filter(|t| t.len() == 20 && t.ends_with('Z') && t.as_bytes()[10] == b'T')
 }
 
-fn suite_page(repo: &Session, n: u64, cursor: &str) -> Result<Value> {
+fn suite_page(repo: &Session, n: u64, cursor: &str, reserve: usize) -> Result<Value> {
   let (owner, name) = repo.name.split_once('/').ok_or("invalid repo")?;
   let query = format!("query=query($owner:String!,$name:String!,$cursor:String!){{repository(owner:$owner,name:$name){{pullRequest(number:{n}){{headRefOid commits(last:1){{nodes{{commit{{oid checkSuites(first:100,after:$cursor,filterBy:{{appId:15368}}){{totalCount pageInfo{{hasNextPage endCursor}} nodes{{id databaseId status conclusion workflowRun{{databaseId event createdAt file{{path}}}}}}}}}}}}}}}}}}}}");
   let owner = format!("owner={owner}");
   let name = format!("name={name}");
   let after = format!("cursor={cursor}");
-  let mut data = repo.gh(&["graphql", "-f", &query, "-f", &owner, "-f", &name, "-f", &after], Call::Read, false, 0)?;
+  let mut data = repo.gh_continuation(&["graphql", "-f", &query, "-f", &owner, "-f", &name, "-f", &after], reserve)?;
   if data.get("errors").is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty())) {
     return Err("partial GraphQL".into());
   }
@@ -66,7 +71,14 @@ fn suite_input(fatal: bool) -> Input {
   }
 }
 
-pub(super) fn runs(repo: &Session, n: u64, head: &str, pr: &Value) -> StdResult<Runs, bool> {
+pub(super) fn runs(
+  repo: &Session,
+  n: u64,
+  head: &str,
+  pr: &Value,
+  remaining_pages: &mut usize,
+  reserve: usize,
+) -> StdResult<Runs, bool> {
   let mut since = moment(&pr["createdAt"]).ok_or(false)?;
   for key in ["ready", "pushed"] {
     if let Some(event) = pr[key]["nodes"].as_array().ok_or(false)?.last() {
@@ -122,10 +134,11 @@ pub(super) fn runs(repo: &Session, n: u64, head: &str, pr: &Value) -> StdResult<
       return if ids.len() as u64 == total { Ok(Runs { draft, seen }) } else { Err(false) };
     }
     let end = page["pageInfo"]["endCursor"].as_str().filter(|c| !c.is_empty()).ok_or(false)?;
-    if nodes.is_empty() || ids.len() as u64 >= total || !cursors.insert(end.to_owned()) {
+    if nodes.is_empty() || ids.len() as u64 >= total || !cursors.insert(end.to_owned()) || *remaining_pages == 0 {
       return Err(false);
     }
-    next = Some(suite_page(repo, n, end).map_err(|err| is_fatal(err.as_ref()))?);
+    *remaining_pages -= 1;
+    next = Some(suite_page(repo, n, end, reserve).map_err(|err| is_fatal(err.as_ref()))?);
   }
 }
 
@@ -149,11 +162,26 @@ fn failed_node_indices(body: &Value, len: usize) -> Option<BTreeSet<usize>> {
   Some(failed)
 }
 
+fn take_continuation_page(owners: &[u64], pr_pages: &mut BTreeMap<u64, usize>) -> bool {
+  if !owners.iter().any(|pr| pr_pages.get(pr).copied().unwrap_or(0) > 0) {
+    return false;
+  }
+  for pr in owners {
+    if let Some(left) = pr_pages.get_mut(pr) {
+      *left = left.saturating_sub(1);
+    }
+  }
+  true
+}
+
 fn read_suite_checks(
   repo: &Session,
   suite: u64,
   node_id: &str,
   first: &Value,
+  owners: &[u64],
+  pr_pages: &mut BTreeMap<u64, usize>,
+  reserve: usize,
 ) -> StdResult<BTreeMap<String, Job>, bool> {
   let (mut named, mut cursors) = (BTreeMap::new(), BTreeSet::new());
   let (mut seen, mut expected_total, mut next) = (0u64, None, None);
@@ -178,12 +206,12 @@ fn read_suite_checks(
       return if seen == total { Ok(named) } else { Err(false) };
     }
     let end = page["pageInfo"]["endCursor"].as_str().filter(|c| !c.is_empty()).ok_or(false)?;
-    if runs.is_empty() || seen >= total || !cursors.insert(end.to_owned()) {
+    if runs.is_empty() || seen >= total || !cursors.insert(end.to_owned()) || !take_continuation_page(owners, pr_pages) {
       return Err(false);
     }
     let (id, after) = (format!("id={node_id}"), format!("cursor={end}"));
     let mut body = repo
-      .gh(&["graphql", "-f", SUITE_CHECKS, "-f", &id, "-f", &after], Call::Read, false, 0)
+      .gh_continuation(&["graphql", "-f", SUITE_CHECKS, "-f", &id, "-f", &after], reserve)
       .map_err(|err| is_fatal(err.as_ref()))?;
     if body.get("errors").is_some_and(|v| v.as_array().is_none_or(|a| !a.is_empty())) {
       return Err(false);
@@ -194,9 +222,18 @@ fn read_suite_checks(
 
 /// The latest check runs of each of `suites`, by name, read in one query per 100 suites.
 /// A read failure on one suite is scoped to that suite so unrelated PRs keep their verdict.
-fn checks(repo: &Session, suites: &[(u64, String)]) -> BTreeMap<u64, StdResult<BTreeMap<String, Job>, bool>> {
+fn checks(
+  repo: &Session,
+  suites: &[(u64, String)],
+  suite_owners: &BTreeMap<u64, Vec<u64>>,
+  pr_pages: &mut BTreeMap<u64, usize>,
+  open_prs: usize,
+) -> BTreeMap<u64, StdResult<BTreeMap<String, Job>, bool>> {
   let mut found = BTreeMap::new();
-  for chunk in suites.chunks(100) {
+  let total_chunks = suites.len().div_ceil(100);
+  for (chunk_idx, chunk) in suites.chunks(100).enumerate() {
+    let remaining_chunks = total_chunks.saturating_sub(chunk_idx + 1);
+    let reserve = remaining_chunks.saturating_add(open_prs);
     let ids = chunk.iter().map(|(_, id)| format!("ids[]={id}")).collect::<Vec<_>>();
     let mut args = vec!["graphql", "-f", CHECKS];
     for id in &ids {
@@ -224,7 +261,12 @@ fn checks(repo: &Session, suites: &[(u64, String)]) -> BTreeMap<u64, StdResult<B
       continue;
     };
     for (idx, ((suite, node_id), node)) in chunk.iter().zip(nodes).enumerate() {
-      let result = if failed.contains(&idx) { Err(false) } else { read_suite_checks(repo, *suite, node_id, node) };
+      let owners = suite_owners.get(suite).map(Vec::as_slice).unwrap_or(&[]);
+      let result = if failed.contains(&idx) {
+        Err(false)
+      } else {
+        read_suite_checks(repo, *suite, node_id, node, owners, pr_pages, reserve)
+      };
       found.insert(*suite, result);
     }
   }
@@ -263,18 +305,27 @@ fn main_run(state: Run, named: &BTreeMap<String, Job>) -> (Run, Core) {
 }
 
 /// Folds the CI Success gate of each validated row's head into its review status.
-pub(super) fn gate_rows(repo: &Session, groups: &mut Groups, evidence: &[(String, u64, StdResult<Runs, bool>)]) {
+pub(super) fn gate_rows(
+  repo: &Session,
+  groups: &mut Groups,
+  evidence: &[(String, u64, usize, StdResult<Runs, bool>)],
+  open_prs: usize,
+) {
   let mut unique = BTreeMap::new();
-  for (_, _, r) in evidence {
+  let mut suite_owners: BTreeMap<u64, Vec<u64>> = BTreeMap::new();
+  let mut pr_pages = BTreeMap::new();
+  for (_, n, pages, r) in evidence {
+    pr_pages.insert(*n, *pages);
     if let Ok(r) = r {
       for s in r.seen.iter().filter(|s| s.fresh) {
         unique.entry(s.suite).or_insert_with(|| s.node.clone());
+        suite_owners.entry(s.suite).or_default().push(*n);
       }
     }
   }
   let fresh = unique.into_iter().collect::<Vec<_>>();
-  let found = if fresh.is_empty() { BTreeMap::new() } else { checks(repo, &fresh) };
-  for (head, n, evidence) in evidence {
+  let found = if fresh.is_empty() { BTreeMap::new() } else { checks(repo, &fresh, &suite_owners, &mut pr_pages, open_prs) };
+  for (head, n, _, evidence) in evidence {
     let Some(row) = groups.get_mut(head).and_then(|rows| rows.iter_mut().find(|r| r.number == *n)) else {
       continue;
     };
