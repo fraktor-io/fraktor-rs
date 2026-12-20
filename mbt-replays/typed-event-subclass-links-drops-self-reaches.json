@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt",
+  "source": "crates/fraktor-actor-typed-domain/tests/typed_event_subclass_links_mbt_test.rs",
+  "layer": "domain",
+  "target_crate": "fraktor-actor-typed-domain",
+  "role": "negative",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-actor-typed-domain/tests/typed_event_subclass_links_drops_self_reaches_traces.json",
+  "generator": "scripts/quint_run_fixtures.py",
+  "package": "fraktor-actor-typed-domain",
+  "target": "typed_event_subclass_links_mbt_test",
+  "test": "typed_event_subclass_links_rejects_dropping_self_reaches",
+  "job": "check",
+  "step": "cargo test"
+}
