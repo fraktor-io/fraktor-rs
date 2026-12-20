@@ -5,7 +5,7 @@
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SegmentSpan {
   start: usize,
-  end:   usize,
+  end: usize,
 }
 
 impl SegmentSpan {

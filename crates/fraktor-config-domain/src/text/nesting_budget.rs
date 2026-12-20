@@ -10,11 +10,11 @@ use crate::text::BudgetError;
 /// maxima.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct NestingBudget {
-  depth:      u32,
-  max_depth:  u32,
-  bytes:      u64,
-  max_bytes:  u64,
-  tokens:     u64,
+  depth: u32,
+  max_depth: u32,
+  bytes: u64,
+  max_bytes: u64,
+  tokens: u64,
   max_tokens: u64,
 }
 
@@ -60,11 +60,11 @@ impl NestingBudget {
       return Err(BudgetError::DepthExceeded);
     }
     Ok(Self {
-      depth:      self.depth + 1,
-      max_depth:  self.max_depth,
-      bytes:      self.bytes,
-      max_bytes:  self.max_bytes,
-      tokens:     self.tokens,
+      depth: self.depth + 1,
+      max_depth: self.max_depth,
+      bytes: self.bytes,
+      max_bytes: self.max_bytes,
+      tokens: self.tokens,
       max_tokens: self.max_tokens,
     })
   }
@@ -75,11 +75,11 @@ impl NestingBudget {
       return Err(BudgetError::DepthUnderflow);
     }
     Ok(Self {
-      depth:      self.depth - 1,
-      max_depth:  self.max_depth,
-      bytes:      self.bytes,
-      max_bytes:  self.max_bytes,
-      tokens:     self.tokens,
+      depth: self.depth - 1,
+      max_depth: self.max_depth,
+      bytes: self.bytes,
+      max_bytes: self.max_bytes,
+      tokens: self.tokens,
       max_tokens: self.max_tokens,
     })
   }
@@ -94,11 +94,11 @@ impl NestingBudget {
       return Err(BudgetError::TokensExceeded);
     }
     Ok(Self {
-      depth:      self.depth,
-      max_depth:  self.max_depth,
-      bytes:      self.bytes + added_bytes,
-      max_bytes:  self.max_bytes,
-      tokens:     self.tokens + added_tokens,
+      depth: self.depth,
+      max_depth: self.max_depth,
+      bytes: self.bytes + added_bytes,
+      max_bytes: self.max_bytes,
+      tokens: self.tokens + added_tokens,
       max_tokens: self.max_tokens,
     })
   }
