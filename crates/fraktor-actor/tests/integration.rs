@@ -139,6 +139,7 @@ mod dispatcher_pool_test;
 mod dispatcher_shutdown_spec;
 mod dispatcher_shutdown_timeout_test;
 mod dispatchers_spec;
+mod dns_resource_record_property_test;
 mod dns_settings_property_test;
 mod dns_settings_spec;
 mod domain_name_spec;
