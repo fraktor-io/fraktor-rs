@@ -1,4 +1,6 @@
 -- SPDX-License-Identifier: Apache-2.0
+import DomainPrimitives.Funs
+
 /-!
 Proofs for `domain-primitives-domain` (`tools/xtask/domain-primitives-domain/src/lib.rs`),
 translating the invariants of `tools/xtask/specs/domain_primitives.qnt` (#1375):
@@ -10,7 +12,6 @@ translating the invariants of `tools/xtask/specs/domain_primitives.qnt` (#1375):
 - identifier byte predicates -> `dash_never_starts`, `dash_never_continues`,
   `ident_never_starts_with_dash`, `underscore_and_letters_start`, `digit_only_continues`
 -/
-import DomainPrimitives.Funs
 
 open Aeneas Aeneas.Std Result
 namespace domain_primitives_domain
