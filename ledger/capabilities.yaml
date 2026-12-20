@@ -105,7 +105,7 @@ capabilities:
   label: receiveN
   category: classic
   regex: \breceiveN\b
-  provided_by: null
+  provided_by: G0issue7
 - id: receive-one
   label: receiveOne
   category: classic

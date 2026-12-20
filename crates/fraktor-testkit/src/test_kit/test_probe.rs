@@ -215,6 +215,15 @@ impl TestProbe {
     self.base.await_cond(condition, max);
   }
 
+  /// Receives `n` messages before a single shared deadline.
+  ///
+  /// Mirrors `TestKitBase.receiveN`: `max` is dilated and the whole call costs
+  /// at most that much, rather than `n * max`.
+  pub fn receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage> {
+    let max = self.base.settings().dilated(max);
+    self.base.receive_n(n, max)
+  }
+
   /// Takes messages while `pick` accepts them and returns what it picked,
   /// corresponding to `receiveWhile`.
   ///

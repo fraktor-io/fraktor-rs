@@ -3914,6 +3914,10 @@
     "exclude": "test-harness",
     "reason": "ImplicitSender is a testkit helper re-exported at the crate root; its callers are test code and the ImplicitSender spec exercises the sender path."
   },
+  "testkit-probe-receive-n-test-harness": {
+    "exclude": "test-harness",
+    "reason": "TestProbe::receive_n is a classic testkit helper delegating to TestKitBase::receive_n with dilated timeout, exercised by TestProbe unit tests."
+  },
   "testkit-time-factor": {
     "pbt": [
       "crates/fraktor-testkit/src/test_kit_extension/test_kit_settings_test.rs#standalone_dilation_preserves_whole_and_half_milliseconds",
