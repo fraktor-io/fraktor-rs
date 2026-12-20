@@ -2,15 +2,20 @@ use std::collections::HashSet;
 
 use heck::ToSnakeCase;
 use quote::ToTokens;
+use serde::Deserialize;
 use syn::{
   Ident, Visibility,
   visit::{self, Visit},
 };
-use type_file_name_domain::wrong_name;
+use type_file_name_domain::{Finding, Severity, classify, wrong_name};
 
 use crate::{
-  ast, check_context::CheckContext, paths, position::Position, rule::Rule, sink::Sink, source_file::SourceFile,
+  ast, check_context::CheckContext, paths, position::Position, remediation::Remediation, report::Report, rule::Rule,
+  sink::Sink, source_file::SourceFile, violation::Violation,
 };
+
+pub(crate) const TYPE_FILE_NAME_ID: &str = "type-file-name";
+pub(crate) const TYPE_FILE_NAME_HELP: &str = "Use the full snake_case type name for the file, including any prefix shared with its parent module. Update the module declaration and callers.";
 
 /// Allows one public struct, enum, or trait per file. Ported from the old
 /// `type-per-file-lint` (`multiple_type_definitions`).
@@ -41,29 +46,41 @@ impl Rule for TypePerFile {
   }
 }
 
-pub(crate) struct TypeFileName;
+#[derive(Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum ConfiguredSeverity {
+  Warn,
+  Error,
+}
 
-impl Rule for TypeFileName {
-  fn id(&self) -> &'static str {
-    "type-file-name"
-  }
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct TypeFileNamePolicy {
+  severity: ConfiguredSeverity,
+}
 
-  fn help(&self) -> &'static str {
-    "Use the full snake_case type name for the file, including any prefix shared with its parent module. Update the module declaration and callers."
-  }
-
-  fn default_enabled(&self) -> bool {
-    false
-  }
-
-  fn check(&self, file: &SourceFile, _cx: &CheckContext<'_>, sink: &mut Sink) {
+impl TypeFileNamePolicy {
+  pub(crate) fn check(&self, file: &SourceFile, report: &mut Report) {
+    let severity = match self.severity {
+      | ConfiguredSeverity::Warn => Severity::Warn,
+      | ConfiguredSeverity::Error => Severity::Error,
+    };
     let leaf = file.path().file_name().unwrap_or_default().as_encoded_bytes();
     for record in public_types(file) {
       let name = record.name.strip_prefix("r#").unwrap_or(&record.name);
       let expected = format!("{}.rs", name.to_snake_case());
-      if wrong_name(leaf, expected.as_bytes()) {
-        sink.report(record.at, format!("Move public {} to `{expected}`.", record.describe()));
-      }
+      let findings = match classify(wrong_name(leaf, expected.as_bytes()), severity) {
+        | Finding::Clean => continue,
+        | Finding::Warning => &mut report.warnings,
+        | Finding::Error => &mut report.violations,
+      };
+      findings.push(Violation {
+        rule: TYPE_FILE_NAME_ID.to_string(),
+        path: file.path().to_path_buf(),
+        position: record.at,
+        message: format!("Move public {} to `{expected}`.", record.describe()),
+        help: Remediation::from_non_empty(TYPE_FILE_NAME_HELP),
+      });
     }
   }
 }

@@ -2,5 +2,6 @@
   "function-complexity": {
     "cyclomatic": { "limit": 15, "severity": "warn" },
     "cognitive": { "limit": 15, "severity": "warn" }
-  }
+  },
+  "type-file-name": { "severity": "warn" }
 }

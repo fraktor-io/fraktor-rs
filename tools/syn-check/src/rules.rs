@@ -14,7 +14,7 @@ mod port_adaptor_boundary;
 mod rustdoc;
 mod tell_self_sender;
 mod tests_location;
-mod type_per_file;
+pub(crate) mod type_per_file;
 mod use_placement;
 
 /// Every rule, in the order the reports list them.
@@ -23,7 +23,6 @@ pub(crate) fn all() -> Vec<Box<dyn Rule>> {
     Box::new(mod_file::ModFile),
     Box::new(module_examples::ModuleExamples),
     Box::new(type_per_file::TypePerFile),
-    Box::new(type_per_file::TypeFileName),
     Box::new(tests_location::TestsLocation),
     Box::new(use_placement::UsePlacement),
     Box::new(ambiguous_suffix::AmbiguousSuffix),
