@@ -1,0 +1,29 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_props_all_mailboxes.qnt",
+  "out": "crates/fraktor-testkit-typed/tests/typed_props_all_mailboxes_traces.json",
+  "fields": ["entries", "mailboxes"],
+  "projection": {"bigint": "integer"},
+  "runs": ["interleavedRepeatedMailboxesTest", "consecutiveDuplicateMailboxesTest"],
+  "mutants": [
+    {
+      "name": "reversed",
+      "runs": ["interleavedRepeatedMailboxesTest"],
+      "edits": [
+        {
+          "before": "chain.select(isMailbox)",
+          "after": "chain.select(isMailbox).foldl([], (acc, x) => [x].concat(acc))"
+        }
+      ]
+    },
+    {
+      "name": "deduped",
+      "runs": ["interleavedRepeatedMailboxesTest", "consecutiveDuplicateMailboxesTest"],
+      "edits": [
+        {
+          "before": "chain.select(isMailbox)",
+          "after": "chain.select(isMailbox).foldl([], (acc, x) => if (acc.select(y => y == x).length() > 0) acc else acc.append(x))"
+        }
+      ]
+    }
+  ]
+}

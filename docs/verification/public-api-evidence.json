@@ -4346,8 +4346,14 @@
     "scope": "列から得た dispatcher 一覧の先頭が、先頭検索で得た dispatcher と一致する。"
   },
   "typed-props-all-mailboxes": {
-    "exclude": "pending-issue:#1473",
-    "reason": "Spawning an actor does not check the order or multiplicity of mailbox selectors returned by Props::all_mailboxes."
+    "mbt": [
+      "typed-props-all-mailboxes"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_props_all_mailboxes.qnt#collectMailboxes",
+      "crates/fraktor-actor-typed/specs/typed_props_all_mailboxes.qnt#invariant"
+    ],
+    "scope": "Starting from empty Props, interleaving repeated mailbox selectors with dispatcher settings preserves head-to-tail order and duplicates in Props::all_mailboxes while omitting dispatcher entries."
   },
   "typed-props-count-kind": {
     "lean": [
