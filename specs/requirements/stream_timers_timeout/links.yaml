@@ -61,6 +61,7 @@ scenarios:
   SCN-STT-003:
     quint_runs:
     - timeoutAndDelayFailTest
+    - timeoutCheckIntervalBoundariesTest
     quint_invariants:
     - activeTimerHasValidGen
     - delayFailRespectsCap
