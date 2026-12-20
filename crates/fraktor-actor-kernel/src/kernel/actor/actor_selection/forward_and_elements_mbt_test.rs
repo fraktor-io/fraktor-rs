@@ -222,16 +222,21 @@ impl World {
     while let Ok((target, sender)) = self.reached.try_recv() {
       hits.push((target, self.sender_tag(&sender)));
     }
+    let mut dead_senders: Vec<&'static str> = Vec::new();
+    while let Ok(sender) = self.dead.try_recv() {
+      dead_senders.push(self.sender_tag(&sender));
+    }
+    if !hits.is_empty() && !dead_senders.is_empty() {
+      hits.sort_by_key(|(target, _)| *target);
+      let delivered = hits.iter().map(|(target, _)| *target).collect::<Vec<_>>().join(",");
+      let senders = hits.iter().map(|(_, sender)| *sender).collect::<Vec<_>>().join(",");
+      return (format!("{delivered}+deadLetters"), format!("{senders}+{}", dead_senders.join(",")));
+    }
     if !hits.is_empty() {
       hits.sort_by_key(|(target, _)| *target);
       let delivered = hits.iter().map(|(target, _)| *target).collect::<Vec<_>>().join(",");
       let senders = hits.iter().map(|(_, sender)| *sender).collect::<Vec<_>>().join(",");
       return (delivered, senders);
-    }
-
-    let mut dead_senders: Vec<&'static str> = Vec::new();
-    while let Ok(sender) = self.dead.try_recv() {
-      dead_senders.push(self.sender_tag(&sender));
     }
     if !dead_senders.is_empty() {
       return (String::from("deadLetters"), dead_senders.join(","));
