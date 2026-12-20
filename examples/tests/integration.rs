@@ -21,6 +21,7 @@ mod classic_tail_chopping_mbt_test;
 mod classic_testkit_guide;
 mod documented_test_commands;
 mod examples_output;
+mod remote_testkit_examples;
 mod typed_actor_ask_test;
 mod typed_actor_ask_with_status_test;
 mod typed_adapted_response_test;

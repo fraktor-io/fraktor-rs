@@ -1,0 +1,4 @@
+delivered: origin_uid=4101 serializer=101 manifest=domain.OrderPlaced.v1 payload_bytes=43 message=OrderPlaced { order_id: 9001, sku: "widget-42", qty: 3 }
+delivered: origin_uid=4101 serializer=102 manifest=domain.TelemetrySample.v1 payload_bytes=6 message=TelemetrySample { sensor_id: 7, value_tenths: 215 }
+outbound_dropped=1 inbound_dropped=0
+loopback_tcp: stream_id=2 serializer=101 manifest=domain.OrderPlaced.v1 round_trip_ok=true
