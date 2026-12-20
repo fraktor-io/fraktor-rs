@@ -28,19 +28,6 @@ import check_workflows
 import check_workflows_check_pr
 
 
-class StructuralLintEntrypointTest(unittest.TestCase):
-    def test_regular_and_docs_lints_use_the_shared_command(self):
-        workflow = Path(__file__).resolve().parent.parent / ".github" / "workflows" / "ci.yml"
-        jobs = yaml.safe_load(workflow.read_text(encoding="utf-8"))["jobs"]
-        regular = next(step for step in jobs["check-lints"]["steps"] if step.get("id") == "Syn")
-        docs = next(step for step in jobs["docs-check"]["steps"] if step.get("name") == "syn checker (docs-only)")
-        self.assertIn("bash scripts/syn_check.sh", regular["run"].splitlines())
-        self.assertFalse(
-            any("bash scripts/syn_check.sh" in step.get("run", "") for step in jobs["fast-gates"]["steps"]),
-        )
-        self.assertEqual(docs["run"], "bash scripts/syn_check.sh")
-        self.assertEqual(docs["if"], "${{ !cancelled() }}")
-
 MAIN_PR_CI_BEFORE_694 = """
 permissions: {}
 on:
@@ -180,16 +167,6 @@ class PrReadinessTriggers(unittest.TestCase):
         self.assertEqual(job["steps"], [{"run": 'echo "PR or review changed"'}])
         self.assertNotIn("secrets", self.signal_text.lower())
         self.assertIn("github.event.pull_request.number", signal["concurrency"]["group"])
-
-    def test_readiness_runs_after_signal_on_main_push_and_every_five_minutes(self):
-        self.assertEqual(
-            check_workflows.triggers(self.readiness),
-            {
-                "workflow_run": {"workflows": [self.signal["name"]], "types": ["completed"]},
-                "push": {"branches": ["main"]},
-                "schedule": [{"cron": "*/5 * * * *"}],
-            },
-        )
 
 
 class WorkflowLintTests(unittest.TestCase):

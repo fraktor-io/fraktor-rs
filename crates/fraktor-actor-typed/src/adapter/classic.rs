@@ -21,10 +21,10 @@
 //! `ClassicActorSystemOps` implicit classes of Pekko's
 //! `scaladsl/adapter/package.scala`.
 
-mod context_ops;
-mod ref_ops;
-mod system_ops;
+mod classic_actor_context_ops;
+mod classic_actor_ref_ops;
+mod classic_actor_system_ops;
 
-pub use context_ops::ClassicActorContextOps;
-pub use ref_ops::ClassicActorRefOps;
-pub use system_ops::ClassicActorSystemOps;
+pub use classic_actor_context_ops::ClassicActorContextOps;
+pub use classic_actor_ref_ops::ClassicActorRefOps;
+pub use classic_actor_system_ops::ClassicActorSystemOps;

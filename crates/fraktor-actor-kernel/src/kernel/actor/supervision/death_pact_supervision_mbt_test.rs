@@ -515,6 +515,7 @@ fn assert_rust_rejects(init: &str, differs: fn(&DeathPactState, &DeathPactState)
     None,
     differs,
     |step| matches!(step.action_taken.as_str(), "init" | "initCurrentBug" | "initDefaultRestartsDeathPact"),
+    Some(SAMPLES),
     |observed| run_test(observed, config),
   )]);
 }

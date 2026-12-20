@@ -6,8 +6,8 @@
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-std/src/boundary.rs",
-    "crates/fraktor-actor-adaptor-std/src/condvar/signal.rs"
+    "crates/fraktor-actor-adaptor-std/src/channel_boundary.rs",
+    "crates/fraktor-actor-adaptor-std/src/condvar/condvar_signal.rs"
   ],
   "package": "fraktor-actor-adaptor-std",
   "target": "std_boundary_mbt_test",

@@ -20,7 +20,7 @@ T1 の束のうち、behavior が context で子を作り、止め、watch す�
 
 ## 1. 型を消す形
 
-behavior は context を `&mut dyn ActorContext<T>` で受け取る（`behavior_value.rs` の `interpret_message`、`ExtensibleBehavior::receive`）。`fn spawn<U>(..) -> ActorRef<U>` を trait に足すと、trait が object safe でなくなる。
+behavior は context を `&mut dyn ActorContext<T>` で受け取る（`behavior.rs` の `interpret_message`、`ExtensibleBehavior::receive`）。`fn spawn<U>(..) -> ActorRef<U>` を trait に足すと、trait が object safe でなくなる。
 
 trait には、子の型を消した口を足す。
 

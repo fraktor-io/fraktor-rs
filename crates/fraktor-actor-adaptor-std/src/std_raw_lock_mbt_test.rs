@@ -59,7 +59,7 @@ use std::{format, vec};
 use fraktor_actor_port::sync::RawLock;
 use serde::Deserialize;
 
-use crate::sync::{StdRawLock, CONTENDED, FREE, HELD};
+use crate::std_lock_factory::{StdRawLock, CONTENDED, FREE, HELD};
 
 const THREADS: [usize; 3] = [1, 2, 3];
 /// The states the lock passes through without a place to stop.

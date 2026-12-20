@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Which reads of `secrets` `xtask check-workflows` accepts in a workflow expression. A literal
 // name sends the runner that one secret; a computed name, `secrets.*` or the whole context sends
 // every secret, and so does `toJSON` around any of them, which CodeQL reports as

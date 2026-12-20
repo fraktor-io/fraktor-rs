@@ -27,33 +27,33 @@
 
 extern crate alloc;
 
-mod boundary;
+mod channel_boundary;
 pub mod condvar;
-mod dead_letter;
 mod deadline;
 mod delivery_pool_decision;
 pub mod dns;
-mod host;
 pub mod id;
 mod process_user;
-mod scheduler;
+mod revolver_scheduler_driver;
+mod sender_thread_trampoline;
 pub mod shutdown_hooks;
+mod std_execution_host;
+mod std_lock_factory;
 mod std_process_exit;
 mod std_thread_factory;
-mod supervision;
-mod sync;
+mod system_clock;
 #[cfg(test)]
 mod tests;
 pub mod thread_pool;
-mod time;
+mod unwind_catcher;
 
-pub use boundary::ChannelBoundary;
-pub use dead_letter::SenderThreadTrampoline;
-pub use host::StdExecutionHost;
+pub use channel_boundary::ChannelBoundary;
 pub use process_user::user_name;
-pub use scheduler::RevolverSchedulerDriver;
+pub use revolver_scheduler_driver::RevolverSchedulerDriver;
+pub use sender_thread_trampoline::SenderThreadTrampoline;
+pub use std_execution_host::StdExecutionHost;
+pub use std_lock_factory::StdLockFactory;
 pub use std_process_exit::StdProcessExit;
 pub use std_thread_factory::StdThreadFactory;
-pub use supervision::UnwindCatcher;
-pub use sync::StdLockFactory;
-pub use time::SystemClock;
+pub use system_clock::SystemClock;
+pub use unwind_catcher::UnwindCatcher;

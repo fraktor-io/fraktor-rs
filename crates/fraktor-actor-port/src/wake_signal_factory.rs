@@ -18,7 +18,7 @@
 
 use alloc::boxed::Box;
 
-use crate::dispatch::WakeSignal;
+use crate::wake_signal::WakeSignal;
 
 /// Makes a new [`WakeSignal`] for each caller that waits for the execution
 /// permit of a system whose mailboxes run on a pool.

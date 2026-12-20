@@ -58,9 +58,11 @@ lock-callback の (a)「ガードが生きている間の代入で、行き先�
 
 ```sh
 cd tools/lean
-ln -s <Aeneas の release を展開した場所> .aeneas
-mkdir -p .lake && ln -s <ビルド済みの Mathlib を持つ packages> .lake/packages
+ln -sfn <Aeneas の release を展開した場所> .aeneas
+mkdir -p .lake && ln -sfn <ビルド済みの Mathlib を持つ packages> .lake/packages
 ```
+
+`.aeneas` がすでに symlink のときに `-n` なしで張り直すと、リンク先のディレクトリの中に symlink が作られ、展開した Aeneas の実行ファイルを上書きしてしまう（`.lake/packages` も同じ）。共有の置き場では読み取りだけにし、書き込めない置き場を使う。
 
 Lean の実行は `tools/lean/scripts/build.sh` から流す（#1697、#632）。このスクリプトは Mac 全体で1つのロック（`$HOME/.cache/lean/lean.lock`）を取ってから実行し、ほかの Lean の実行がロックを持っていれば終わるまで待つ。Mac 全体で同時に流す Lean は1本で、`LEAN_NUM_THREADS` の既定値は 4。手元で流すのは Charon と Aeneas による抽出の再生成までで、証明の検査（`lake build` と公理の確認）は Draft の PR の CI で流す。`mutants.py` は負の対照を確かめたいときだけ流す。
 

@@ -177,6 +177,18 @@ module merge_group_gate {
       leanShouldRun: false, leanVerify: "skipped" }
   ]
 
+  // Only a pull_request has a Draft (#1889): with change detection passed and both Quint Verify
+  // jobs skipped, a merge group passes and every event other than a pull_request or a merge group
+  // fails, whether or not draft is set and whether or not a PR shard should run.
+  run quintGateIgnoresDraftOutsidePullRequestTest =
+    init.then(apply(scenarios[7].with("draft", true), true, "quint", "success"))
+      .expect(lastEvent == "push_main" and lastQuintGate == "fail"
+        and scenarios.indices().forall(i => Set(true, false).forall(draft => Set(true, false).forall(shard => {
+          val s = scenarios[i].with("draft", draft).with("changes", "success").with("shouldRun", shard)
+            .with("verifyPr", "skipped").with("verifyFull", "skipped")
+          s.event == "pull_request" or quintVerifyGate(s) == (if (s.event == "merge_group") "pass" else "fail")
+        }))))
+
   action init = all {
     index' = 0,
     lastEvent' = "merge_group",
@@ -229,11 +241,24 @@ module merge_group_gate {
   run reportsDispatchTest = init.then(apply(scenarios[9], true, "quint", "failure")).expect(lastDownstreamNet and lastReport)
   run isolatesPrTest = init.then(apply(scenarios[4], true, "quint", "failure")).expect(not(lastDownstreamNet) and not(lastReport))
 
+  // A merge group has no Draft: draft must not change the Lean Verify Gate verdict (#1880).
+  run mergeGroupLeanGateIgnoresDraftTest =
+    init.then(apply(scenarios[0].with("draft", true).with("leanVerify", "skipped"), true, "quint", "success"))
+      .expect(lastEvent == "merge_group" and lastLeanGate == "fail"
+        and scenarios.indices().forall(i => scenarios[i].event != "merge_group"
+          or leanVerifyGate(scenarios[i].with("draft", true)) == leanVerifyGate(scenarios[i])))
+
   run retryTest = init.then(replay).then(replay).then(replay).then(replay).then(replay)
     .then(replay).then(replay)
     .expect(delivery.receipts == 1 and delivery.latest == "queued" and delivery.trigger == "human")
 
   run rejectHumanDispatchTest = init.expect(not(watchAllowed(delivery.with("actor", "human"))))
+
+  // A merge group has no Draft: draft must not change the Fraktor CI Gate verdict (#1803).
+  run mergeGroupGateIgnoresDraftTest = init.then(apply(scenarios[2].with("draft", true), true, "quint", "success"))
+    .expect(lastEvent == "merge_group" and lastFraktorGate == "fail"
+      and scenarios.indices().forall(i => scenarios[i].event != "merge_group"
+        or fraktorCiGate(scenarios[i].with("draft", true)) == fraktorCiGate(scenarios[i])))
 
   val safe = and {
     index > 0 implies (delivery.launches == 1 and delivery.url == "17"),

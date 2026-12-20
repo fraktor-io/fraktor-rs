@@ -302,6 +302,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1c66915cc5391097de7a2b0b972e8505aa33c0df401fd3a6811dbdb32881ba48"
 
 [[package]]
+name = "forward-trace-domain"
+version = "0.1.0"
+
+[[package]]
 name = "fsm-timer-scan-domain"
 version = "0.0.0"
 
@@ -1068,6 +1072,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3244542535d5de959d90ec55d1b5ff0fd2bb7b1310223907d5f11932847f7b59"
 
 [[package]]
+name = "spec-kind-domain"
+version = "0.1.0"
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1416,6 +1424,7 @@ dependencies = [
  "claude-review-domain",
  "coverage-badge-domain",
  "crate-boundary-domain",
+ "forward-trace-domain",
  "fsm-timer-scan-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
@@ -1429,6 +1438,7 @@ dependencies = [
  "selection-scope-domain",
  "serde",
  "serde_json",
+ "spec-kind-domain",
  "tempfile",
  "trace-read-domain",
  "veil-domain",
@@ -1453,6 +1463,7 @@ dependencies = [
  "fsm-timer-scan-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
+ "libc",
  "md-5",
  "md-links-domain",
  "pr-readiness-domain",
@@ -1470,6 +1481,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "shlex",
+ "spec-kind-domain",
  "syn 2.0.119",
  "tempfile",
  "toml",

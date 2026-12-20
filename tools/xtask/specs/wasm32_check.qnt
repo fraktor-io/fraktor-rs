@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // The verdict `xtask wasm32-check` gives one workspace package in one feature mode (#1711).
 module wasm32_check {
   // The facts the CLI reads: the role the words of the package name give it ("none" when the name

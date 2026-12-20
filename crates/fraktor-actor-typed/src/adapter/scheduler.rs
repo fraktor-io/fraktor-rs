@@ -16,16 +16,7 @@
 
 //! Conversion of a typed scheduler to its underlying classic scheduler.
 
-use alloc::sync::Arc;
-
-use fraktor_actor_kernel::kernel::actor::scheduler::Scheduler as ClassicScheduler;
-
 mod classic_scheduler_ops;
+mod typed_scheduler_ops;
 
-/// Converts a typed scheduler to the classic one it wraps.
-///
-/// Mirrors `TypedSchedulerOps` in Pekko's `scaladsl/adapter/package.scala`.
-pub trait TypedSchedulerOps {
-  /// Returns a handle to the original classic scheduler instance.
-  fn to_classic(&self) -> Arc<dyn ClassicScheduler>;
-}
+pub use typed_scheduler_ops::TypedSchedulerOps;

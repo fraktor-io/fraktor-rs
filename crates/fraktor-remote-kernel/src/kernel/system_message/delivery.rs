@@ -17,13 +17,13 @@
 //! Sans-IO outbound reliable system-message delivery stage and its offer, callback, and decision state (`SystemMessageDelivery.scala:51-326`).
 
 mod admitted_reply;
-mod callback;
-mod decision;
-mod delivery_value;
+mod delivery_callback;
+mod delivery_decision;
 mod offer_outcome;
+mod system_message_delivery;
 
 pub use admitted_reply::AdmittedReply;
-pub use callback::DeliveryCallback;
-pub use decision::DeliveryDecision;
-pub use delivery_value::SystemMessageDelivery;
+pub use delivery_callback::DeliveryCallback;
+pub use delivery_decision::DeliveryDecision;
 pub use offer_outcome::OfferOutcome;
+pub use system_message_delivery::SystemMessageDelivery;

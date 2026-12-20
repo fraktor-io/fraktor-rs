@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/spec-kind-domain/Cargo.toml",
+    "tools/xtask/spec-kind-domain/src/*",
+    "tools/xtask/specs/spec_kind.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/SpecKind.lean",
+    "tools/lean/SpecKind/*"
+  ],
+  "axioms_file": "SpecKind/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/spec-kind-domain",
+    "start_from": "crate::package_surface,crate::replay_surface,crate::replay_verdict,crate::header_verdict,crate::hint",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "SpecKind.llbc",
+    "aeneas_flags": ["-all-computable", "-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/SpecKind/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/SpecKind/Funs.lean"}
+    ]
+  }
+}

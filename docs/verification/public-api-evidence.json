@@ -1,4 +1,12 @@
 {
+  "testkit-default-timeout-test-harness": {
+    "exclude": "test-harness",
+    "reason": "DefaultTimeout is a testkit helper re-exported at the crate root; its callers are test code and the DefaultTimeout specs exercise the timeout path."
+  },
+  "testkit-implicit-sender-test-harness": {
+    "exclude": "test-harness",
+    "reason": "ImplicitSender is a testkit helper re-exported at the crate root; its callers are test code and the ImplicitSender spec exercises the sender path."
+  },
   "typed-default-mailbox": {
     "lean": [
       "tools/lean/DispatcherResolution/Proofs.lean#fifo_sharing_refines",
@@ -663,9 +671,11 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
-  "erased-actor-context-pending": {
-    "exclude": "pending-issue:#1242",
-    "reason": "Dedicated replay evidence is pending for these ErasedActorContext methods: keep_behavior_on_failure_erased, keep_nested_behavior_on_failure_erased, schedule_supervisor_signal, send_to_dead_letters, take_behavior_on_failure_erased, take_nested_behavior_on_failure_erased, and watch_ref_with_eq. #1242 adds replays with negative controls and moves these rows to evidence."
+  "erased-actor-context-effects": {
+    "mbt": [
+      "erased-context-effects"
+    ],
+    "scope": "The starting child exercises the watch_ref_with_eq default. A live watcher keeps the first equal registration and rejects a different one. send_to_dead_letters publishes two boxed payloads in order. schedule_supervisor_signal sends the restart and count reset to dead letters at separate deadlines after the watcher stops."
   },
   "erased-actor-context-replayed": {
     "mbt": [
@@ -694,6 +704,12 @@
     ],
     "scope": "ErasedActorContext::nesting_depth starts at zero, increases through two heterogeneous interceptors and returns to zero. ErasedActorContext::current_behavior_erased reports the starting Behavior<u8> during live child setup and exposes Behavior<u8>, Behavior<u16> and Behavior<u32> at the corresponding depths during live message delivery. A separate check confirms that the test-kit starting child has no current behavior."
   },
+  "erased-failure": {
+    "mbt": [
+      "erased-failure"
+    ],
+    "scope": "During child setup the default erased context rejects both keeps and returns no behavior. A running typed actor retains the first plain or nested behavior, rejects mismatched types, and clears both slots on a matching take."
+  },
   "event-sink-replacement": {
     "mbt": [
       "event-sink-replacement"
@@ -705,7 +721,7 @@
   },
   "execution-host-deadline-timer": {
     "pbt": [
-      "crates/fraktor-actor-adaptor-std/src/host_test.rs#optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries"
+      "crates/fraktor-actor-adaptor-std/src/std_execution_host_test.rs#optional_deadline_timer_runs_only_uncancelled_decisions_and_deliveries"
     ],
     "scope": "The standard execution host supplies a timer. Across all cancellation subsets of three pending jobs, each uncancelled decision and delivery runs once and cancelled jobs run neither."
   },
@@ -1176,6 +1192,18 @@
     ],
     "scope": "連続して全 routee が利用中で、正の処理件数を測れた観測だけを性能ログの候補にする。"
   },
+  "scheduler-catch-up-budget": {
+    "mbt": [
+      "scheduler-catch-up"
+    ],
+    "lean": [
+      "tools/lean/CatchUpTickBudget/Proofs.lean#turn_refines",
+      "tools/lean/CatchUpTickBudget/Proofs.lean#plan_within_budget",
+      "tools/lean/CatchUpTickBudget/Proofs.lean#plan_none_steps_every_tick",
+      "tools/lean/CatchUpTickBudget/Proofs.lean#run_reaches_the_clock"
+    ],
+    "scope": "The catch-up tick budget of a drive turn (#1710): a budgeted turn steps at most the budget, the next turn goes on from there, and without a budget, and in run_until_idle, one turn steps every elapsed tick. Replayed on a real LightArrayRevolverScheduler under a manual clock, with negative controls for a step over the budget, dropped catch-up, a dropped tick, a reordered bucket and a default that stops."
+  },
   "optimal-resizer-stop-exploring": {
     "mbt": [
       "optimal-resizer-stop-exploring"
@@ -1399,6 +1427,24 @@
       "tools/lean/BoundedPushWait/PushTimeoutProofs.lean#infinite_is_infinite"
     ],
     "scope": "符号付きナノ秒と Duration の変換、明示の設定・既定・有界容量の優先順位、3 変種の即時判定と ZERO・INFINITE の値を証明する。正の Duration は値を保ったまま有限待機になる。"
+  },
+  "message-buffer": {
+    "mbt": [
+      "message-buffer"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/message_buffer.qnt#invariant"
+    ],
+    "scope": "MessageBuffer and MessageBufferMap: every case of Pekko's MessageBufferSpec plus a run for a sender predicate, add on a held buffer, removal of an absent id, an append that recreates a removed id, and sorted id iteration. After every step the replay compares the buffer's entries, size, is_empty and head, and the map's visited entries, size, is_empty, total_size, contains and get for every id."
+  },
+  "recency-list": {
+    "mbt": [
+      "recency-list"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/recency_list.qnt#invariant"
+    ],
+    "scope": "RecencyList under a manual clock: Pekko's RecencyListSpec flow plus runs for an update of a held value (the list keeps and returns the value it holds and refreshes its stamp), time windows at their exact boundary and wider than the clock's reading, and count removals that skip or reach past either end. After every step the replay compares both iteration orders, len, is_empty, contains for every key and the removed values in order."
   },
   "remote-compression-bucket": {
     "lean": [
@@ -2144,8 +2190,8 @@
   },
   "std-scaled-dispatcher-factories": {
     "pbt": [
-      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
-      "crates/fraktor-actor-adaptor-std/src/thread_pool/executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs#the_scaled_dispatchers_follow_pekko_reference_conf_for_every_processor_count",
+      "crates/fraktor-actor-adaptor-std/src/thread_pool/thread_pool_executor_factory_test.rs#the_scaled_dispatchers_size_by_the_processors_of_this_machine"
     ],
     "scope": "ThreadPoolExecutorFactory::default_dispatcher and internal_dispatcher size their pools as Pekko v2.0.0 reference.conf sizes the default-dispatcher and the internal-dispatcher (parallelism-min 8 and 4, parallelism-factor 1.0, parallelism-max 64). One PBT checks the sizing for every processor count from 1 to 256 against that reference; the other checks the two public constructors on the processors of the running machine."
   },
