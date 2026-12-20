@@ -67,6 +67,62 @@ pub const TASKS: &[Task] = &[
       "${RUNNER_TEMP}/badges",
     ],
   },
+  Task {
+    name: "ci-cargo-mutants-baseline",
+    args: &[
+      "run",
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "cargo-mutants",
+      "baseline",
+    ],
+  },
+  Task {
+    name: "ci-cargo-mutants-plan",
+    args: &[
+      "run",
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "cargo-mutants",
+      "plan",
+    ],
+  },
+  Task {
+    name: "ci-cargo-mutants-shard",
+    args: &[
+      "run",
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "cargo-mutants",
+      "shard",
+    ],
+  },
+  Task {
+    name: "ci-cargo-mutants-aggregate",
+    args: &[
+      "run",
+      "--locked",
+      "--manifest-path",
+      "tools/xtask/Cargo.toml",
+      "-p",
+      "xtask",
+      "--",
+      "cargo-mutants",
+      "aggregate",
+    ],
+  },
 ];
 
 /// Every converted step, bound once to its task and mapping digest.

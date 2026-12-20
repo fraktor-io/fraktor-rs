@@ -1,11 +1,15 @@
 ---
 name: Bug Report
-about: Report a bug (adds the bug label)
+about: Report a production crate defect or real CI/operational failure (adds the bug label)
 labels: ["bug"]
 ---
 
+> **When to use `bug` vs `enhancement`**:
+> - **Use `bug` (this template)** for: (1) defects in production crates (`crates/*`) affecting public behavior, invariants, safety, or Apache Pekko v2.0.0 compatibility; or (2) real operational, CI, or public-artifact failures (broken `main` CI, silent green on failure, false-pass required checks, broken public docs/badges).
+> - **Use `Enhancement Request` (`enhancement` + `ci` / `area:formal-verification` / `security`) instead** for: (1) hardening internal checkers/linters (`tools/xtask`, `tools/syn-check`, workflow static parsers) against theoretical syntax edge cases or hypothetical adversarial workarounds that do not occur in current CI/repo usage; or (2) porting/migration subtasks (e.g., Python -> Rust `xtask` ports), file-rename debt burn-downs, and refactor splits — even when spawned from a parent `bug` issue (never mechanically inherit `bug` onto migration, refactor, or hardening child issues).
+
 # Trigger
-(Quint counterexample / upstream Pekko v2.0.0 comparison / review finding / known bug reproduction, etc.)
+(Production crate defect, Quint counterexample, upstream Pekko v2.0.0 comparison, real CI/operational failure, etc.)
 
 # Reproduction Steps
 1.

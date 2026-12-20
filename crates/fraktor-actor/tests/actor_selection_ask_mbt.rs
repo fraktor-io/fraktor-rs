@@ -480,7 +480,7 @@ impl Watch {
   ) -> result::Result<(), String> {
     if let Err(error) = replay_result {
       return Err(format!(
-        "{} ({}): expected a rejection after {} on the field it changes, got replay error `{error}`",
+        "{} ({}): expected a rejection after {} on the field it changes, got replay error `{error:#}`",
         mutant.name, mutant.run, mutant.at
       ));
     }
@@ -774,6 +774,25 @@ fn watch_verdict_rejects_partial_trace_match_regardless_of_order() {
   assert!(matching_first.is_err(), "matching trace first must still reject partial mutant: {matching_first:?}");
   assert!(wrong_first.is_err(), "wrong-diff trace first must reject partial mutant: {wrong_first:?}");
   assert_eq!(matching_first, wrong_first, "verdict must be independent of trace order");
+}
+
+#[test]
+fn watch_verdict_preserves_the_replay_error_cause() {
+  let watch = Watch::default();
+  let failure: Result = Err(
+    io::Error::other("quint-shim: quint was terminated by signal 11 (SIGSEGV); stdout (0 bytes, last 0 shown): \"\"")
+      .into(),
+  );
+  let verdict =
+    watch.verdict(&MUTANTS[0], Some(1), failure.map_err(|error| error.context("Quint returned non-zero code.")));
+
+  assert_eq!(
+    verdict,
+    Err(format!(
+      "{} ({}): expected a rejection after {} on the field it changes, got replay error `Quint returned non-zero code.: quint-shim: quint was terminated by signal 11 (SIGSEGV); stdout (0 bytes, last 0 shown): \"\"`",
+      MUTANTS[0].name, MUTANTS[0].run, MUTANTS[0].at
+    ))
+  );
 }
 
 #[test]

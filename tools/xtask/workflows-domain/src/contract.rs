@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "e6f07f4dc506009874880d24b3470fe3552eaa920806ccc2b7358bd966a3c0e4"),
+  ("Workflow replays", "ba0aa48aacfbdd04cd9390e0ca0a031ae0fed5b2ad8152d4447adfee1a11367e"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -154,7 +154,10 @@ pub const SELECTED: &[&str] = &[
 ];
 pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentry"];
 pub const CI_ONLY: &[&str] =
-  &["pr-ci-jobs", "quint-parts", "quint", "windows", "cargo-mutants", "bug-pr-mbt", "ignored-tests"];
+  &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
+/// The manual cargo-mutants workflow, pinned as one reviewed document.
+pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
+pub const CARGO_MUTANTS_WORKFLOW: &str = "01b8e3ee955e8597ef04486dbee63fb0fd12de9db7d7896db9cb97f8995bacb6";
 pub const SINGLE: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
@@ -189,7 +192,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "e6acc6edb9bd7b977d4b3c2843246cd833f0636954188290f36c105ffe03c8c3"),
+  ("Workflow replays", "c16f902c4968c495041f723d5666efe8f25c58f94d9c255c95003040973f649e"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -230,7 +233,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 ];
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
-  ("ci.yml", "8257b7fc8cd35f485918c0523e670fafbb15457d9d56dc789c7286b8a4ef90e1"),
+  ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "6afcc0a49bb962a1c1e181a01458a33e3be2d0c935eb598de925f53bcd4f964c"),
@@ -423,7 +426,14 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
   EVENTS
     .iter()
     .map(|(file, _)| *file)
-    .chain(["ignored-tests.yml", "heavy-dispatch.yml", "quint-net.yml", "pr-readiness.yml", "pr-review-signal.yml"])
+    .chain([
+      "ignored-tests.yml",
+      "heavy-dispatch.yml",
+      "quint-net.yml",
+      "pr-readiness.yml",
+      "pr-review-signal.yml",
+      CARGO_MUTANTS_FILE,
+    ])
     .chain(READY_JOBS.iter().map(|job| job.file))
     .chain(DRAFT_ROUTES.iter().map(|(file, _)| *file))
 }
@@ -509,3 +519,11 @@ pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && i
 /// The sha256 of scripts/syn_check.sh. Every change to the script that CI and scripts/check_pr.sh
 /// run for the structural scan is reviewed and updates this digest (#1873).
 pub const SYN_CHECK_SCRIPT: &str = "236331c09e4b8807bd8db703c352af47bdaf755657237118693d57cc823d8c48";
+/// The integration test targets of the `xtask` package that a required step other than `Workflow replays` runs:
+/// the target, the file holding the command, and the command (#1805). `ledger_scala_cases_corpus` reads the Pekko
+/// checkout that only the ledger fast gate prepares, so it runs there with `--ignored`.
+pub const XTASK_TESTS_ELSEWHERE: &[(&str, &str, &str)] = &[(
+  "ledger_scala_cases_corpus",
+  "scripts/check_fast_gates.sh",
+  "cargo test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test ledger_scala_cases_corpus -- --ignored",
+)];

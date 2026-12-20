@@ -626,7 +626,7 @@ fn fsm_failed_initialize_timers_matches_quint_spec() {
   for run in ["timersAfterAFailedInitializeStandTest", "stopAfterAFailedInitializeKeepsLaterTimersTest"] {
     let config = named_mbt_config(FAILED_INITIALIZE_TIMERS, run, SEED);
     if let Err(error) = run_test(FailedInitializeTimersDriver::default(), config) {
-      panic!("{run}: {error}");
+      panic!("{run}: {error:#}");
     }
   }
 }

@@ -35,7 +35,8 @@ impl<T: Clone + Send + Sync + 'static> ProducerController<T> {
     let id = producer_id.into();
     Behaviors::setup(move |ctx| {
       let send_to = ctx.message_adapter(|message| Self(ProducerCommand::Send(message)));
-      Producer::new(id.clone(), send_to).behavior()
+      let ask_to = ctx.message_adapter(|message| Self(ProducerCommand::SendWithConfirmation(message)));
+      Producer::new(id.clone(), send_to, ask_to).behavior()
     })
   }
 

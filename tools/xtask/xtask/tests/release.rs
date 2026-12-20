@@ -291,7 +291,7 @@ fn reject_quint_mutant<D, S>(
   };
   let err = run_test(driver, config).expect_err("mutant survived");
   let msg = err.to_string();
-  assert!(msg.contains("State invariant failed"), "{name}: {msg}");
+  assert!(msg.contains("State invariant failed"), "{name}: {err:#}");
   assert_eq!(
     observed.borrow().as_ref(),
     Some(&(expected_action.to_string(), expected_state.clone(), actual_state.clone())),

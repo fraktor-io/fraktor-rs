@@ -231,7 +231,7 @@ fn fsm_logging_matches_quint_spec() {
   ] {
     let config = named_mbt_config(SPEC, run, SEED);
     if let Err(error) = run_test(LoggingDriver::default(), config) {
-      panic!("{run}: {error}");
+      panic!("{run}: {error:#}");
     }
   }
 }

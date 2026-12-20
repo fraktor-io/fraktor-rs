@@ -155,7 +155,7 @@ def single_definer_scenarios() -> list[Scenario]:
             (),
             (),
             LINKS_CONFLICT,
-            workspace="single-definer/two-bundles",
+            workspace="tests/two-bundles",
             package="link-check-two-bundles",
             locked=False,
         ),

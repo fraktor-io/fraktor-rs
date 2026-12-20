@@ -10,7 +10,7 @@ use quint_connect::{
 };
 use serde_json::{json, Value};
 
-use crate::{block, graph, Run};
+use crate::{block, graph, pr, sha, Run};
 
 const SPEC: &str = "../specs/pr_readiness_merge_group.qnt";
 const ACTIONS: [&str; 7] = [
@@ -22,6 +22,7 @@ const ACTIONS: [&str; 7] = [
   "pendingQueued",
   "errorQueued",
 ];
+const REFRESH_ACTIONS: [&str; 3] = ["reviewOpenedAfterPublish", "conflictAfterPublish", "recalculatingAfterPublish"];
 const CLEAR: &str = "refs/heads/gh-readonly-queue/main/pr-1-";
 const UNREADABLE: &str = "Readiness unavailable: PR evidence could not be read";
 const STILL_PENDING: &str = "Readiness unavailable: still pending after";
@@ -69,6 +70,15 @@ enum Queued {
   Broken,
 }
 
+/// How the queued PR changed before a later `pr-readiness reconcile` refresh (#1811).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Refresh {
+  ReviewOpened,
+  Conflict,
+  Recalculating,
+  Cleared,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Mutant {
   /// An invalid event writes a status instead of publishing nothing.
@@ -83,6 +93,8 @@ enum Mutant {
   PendingPublished,
   /// An error verdict is published and the run still exits successfully.
   ErrorVerdictSucceeds,
+  /// A later reconcile run updates only PR heads and leaves the group head at `success` (#1811).
+  RefreshSkipsGroupHead,
 }
 
 struct Cli {
@@ -187,6 +199,79 @@ impl Cli {
     self.wire = wire;
     self.seen.replace(self.wire.clone());
   }
+
+  /// Runs a later `pr-readiness reconcile` after the group head was already published (#1811).
+  fn refresh(&mut self, change: Refresh) {
+    let r = Run::new(1);
+    let group_head = sha(777);
+    let prior_state = self.wire.status.to_ascii_uppercase();
+    let prior_desc = match self.wire.status.as_str() {
+      | "failure" => "#1 No conflict, 1 unresolved review thread",
+      | "pending" => "#1 Mergeability pending (recalculating), 0 unresolved review threads",
+      | _ => "#1 No conflict, 0 unresolved review threads",
+    };
+    let mut body = graph(1);
+    let expected_verdict = match change {
+      | Refresh::ReviewOpened => {
+        block(&mut body, 1);
+        "failure"
+      },
+      | Refresh::Conflict => {
+        pr(&mut body, 1)["mergeable"] = json!("CONFLICTING");
+        "failure"
+      },
+      | Refresh::Recalculating => {
+        pr(&mut body, 1)["mergeable"] = json!("UNKNOWN");
+        "pending"
+      },
+      | Refresh::Cleared => "success",
+    };
+    body["data"]["repository"]["mergeQueue"] = json!({
+      "entries": {
+        "totalCount": 1,
+        "nodes": [{
+          "headCommit": {
+            "oid": group_head,
+            "status": {
+              "contexts": [{
+                "context": "PR readiness",
+                "state": prior_state,
+                "description": prior_desc,
+              }]
+            }
+          },
+          "pullRequest": { "number": 1 }
+        }]
+      }
+    });
+    r.set("graph-default", body);
+    let trigger = match change {
+      | Refresh::ReviewOpened | Refresh::Cleared => "workflow_run",
+      | Refresh::Conflict | Refresh::Recalculating => "push",
+    };
+    let code = r.exit_code_of("reconcile", trigger, json!({"action": "completed"}));
+    let log = r.log("post");
+    let group_marker = format!("/statuses/{group_head} ");
+    let line = log.lines().rfind(|l| l.contains(&group_marker));
+    let status = line.map_or_else(|| self.wire.status.clone(), |l| field(l, "state="));
+    let mut wire = Wire {
+      outcome: "refresh".into(),
+      status,
+      exit_ok: code == 0,
+      posted: line.is_some(),
+      event_valid: true,
+      evidence_read: true,
+      verdict: expected_verdict.into(),
+      reads: 0,
+      read_step: "none".into(),
+    };
+    if matches!(self.mutant, Some(Mutant::RefreshSkipsGroupHead)) && change != Refresh::Cleared {
+      wire.status = "success".into();
+      wire.posted = false;
+    }
+    self.wire = wire;
+    self.seen.replace(self.wire.clone());
+  }
 }
 
 impl State<Cli> for Wire {
@@ -208,34 +293,54 @@ impl Driver for Cli {
       blockedQueued => self.observe(true, true, Queued::Blocked),
       pendingQueued => self.observe(true, true, Queued::RecalculatingThroughout),
       errorQueued => self.observe(true, true, Queued::Broken),
+      reviewOpenedAfterPublish => self.refresh(Refresh::ReviewOpened),
+      conflictAfterPublish => self.refresh(Refresh::Conflict),
+      recalculatingAfterPublish => self.refresh(Refresh::Recalculating),
+      clearedAfterRefresh => self.refresh(Refresh::Cleared),
     })
   }
 }
 
-fn config(action: &str, mutant: Option<Mutant>) -> Config<RunConfig> {
+fn config_with(init: Option<&str>, action: &str, max_steps: usize, mutant: Option<Mutant>) -> Config<RunConfig> {
   Config {
-    test_name:  format!("merge group {action} {mutant:?}"),
+    test_name:  format!("merge group {init:?}->{action} {mutant:?}"),
     gen_config: RunConfig {
       spec:        SPEC.into(),
       main:        None,
-      init:        None,
+      init:        init.map(str::to_owned),
       step:        Some(action.into()),
       max_samples: Some(1),
-      max_steps:   Some(1),
+      max_steps:   Some(max_steps),
       seed:        "0x1708".into(),
     },
   }
 }
 
 fn replay(action: &str, mutant: Option<Mutant>, seen: Rc<RefCell<Wire>>) -> Result<()> {
-  run_test(Cli { mutant, seen, ..Cli::default() }, config(action, mutant))
+  run_test(Cli { mutant, seen, ..Cli::default() }, config_with(None, action, 1, mutant))
+}
+
+fn replay_from(
+  init: &str,
+  action: &str,
+  max_steps: usize,
+  mutant: Option<Mutant>,
+  seen: Rc<RefCell<Wire>>,
+) -> Result<()> {
+  run_test(Cli { mutant, seen, ..Cli::default() }, config_with(Some(init), action, max_steps, mutant))
 }
 
 #[test]
 fn replays_merge_group_decisions() {
   for action in ACTIONS {
-    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
   }
+  for action in REFRESH_ACTIONS {
+    replay_from("clearQueued", action, 1, None, Rc::default())
+      .unwrap_or_else(|err| panic!("clearQueued->{action}: {err}"));
+  }
+  replay_from("clearQueued", "refreshCycle", 2, None, Rc::default())
+    .unwrap_or_else(|err| panic!("clearQueued->refreshCycle: {err}"));
 }
 
 /// The state of a run that read the queued PR and published on the group head.
@@ -250,6 +355,21 @@ fn published(status: &str, verdict: &str, reads: u64, read_step: &str, exit_ok: 
     verdict: verdict.into(),
     reads,
     read_step: read_step.into(),
+  }
+}
+
+/// The state of a reconcile refresh run on the merge group head.
+fn refreshed(status: &str, verdict: &str, posted: bool) -> Wire {
+  Wire {
+    outcome: "refresh".into(),
+    status: status.into(),
+    exit_ok: true,
+    posted,
+    event_valid: true,
+    evidence_read: true,
+    verdict: verdict.into(),
+    reads: 0,
+    read_step: "none".into(),
   }
 }
 
@@ -278,13 +398,13 @@ fn rejects_merge_group_mutants() {
     ("errorQueued", Mutant::ErrorVerdictSucceeds, "exitOk", published("error", "error", 1, "fail", true)),
   ] {
     let clean = Rc::default();
-    replay(action, None, Rc::clone(&clean)).unwrap_or_else(|err| panic!("{action} baseline: {err}"));
+    replay(action, None, Rc::clone(&clean)).unwrap_or_else(|err| panic!("{action} baseline: {err:#}"));
     let seen = Rc::default();
     let err = replay(action, Some(mutant), Rc::clone(&seen)).expect_err("mutant survived");
     let text = err.to_string();
     assert!(
       text.contains("State invariant failed"),
-      "{action} mutant {mutant:?} must fail the safe invariant at field {changed}: {text}"
+      "{action} mutant {mutant:?} must fail the safe invariant at field {changed}: {err:#}"
     );
     assert_ne!(
       *clean.borrow(),
@@ -295,6 +415,35 @@ fn rejects_merge_group_mutants() {
       *seen.borrow(),
       expected,
       "{action} mutant {mutant:?} reached {:?}, expected {expected:?} at field {changed}",
+      *seen.borrow()
+    );
+  }
+  for (action, verdict) in [
+    ("reviewOpenedAfterPublish", "failure"),
+    ("conflictAfterPublish", "failure"),
+    ("recalculatingAfterPublish", "pending"),
+  ] {
+    let clean = Rc::default();
+    replay_from("clearQueued", action, 1, None, Rc::clone(&clean))
+      .unwrap_or_else(|err| panic!("clearQueued->{action} baseline: {err}"));
+    let seen = Rc::default();
+    let err = replay_from("clearQueued", action, 1, Some(Mutant::RefreshSkipsGroupHead), Rc::clone(&seen))
+      .expect_err("refresh mutant survived");
+    let text = err.to_string();
+    let expected = refreshed("success", verdict, false);
+    assert!(
+      text.contains("State invariant failed"),
+      "clearQueued->{action} mutant RefreshSkipsGroupHead must fail the safe invariant at field status and posted: {text}"
+    );
+    assert_ne!(
+      *clean.borrow(),
+      expected,
+      "clearQueued->{action} mutant RefreshSkipsGroupHead must change field status and posted from the clean state"
+    );
+    assert_eq!(
+      *seen.borrow(),
+      expected,
+      "clearQueued->{action} mutant RefreshSkipsGroupHead reached {:?}, expected {expected:?} at field status and posted",
       *seen.borrow()
     );
   }

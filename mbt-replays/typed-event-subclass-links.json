@@ -10,7 +10,8 @@
   "negative_controls": [
     "typed-event-subclass-links-skips-above",
     "typed-event-subclass-links-skips-below",
-    "typed-event-subclass-links-keeps-self-routes"
+    "typed-event-subclass-links-keeps-self-routes",
+    "typed-event-subclass-links-drops-self-reaches"
   ],
   "package": "fraktor-actor-typed-domain",
   "target": "typed_event_subclass_links_mbt_test",

@@ -27,22 +27,27 @@ const DECLARED_FIXTURES: &str = "quint declared fixtures match the specs";
 const DECLARED_FIXTURES_IF: &str =
   "${{ matrix.part == 'fixtures' || (github.event_name == 'pull_request' && matrix.part == 'mbt') }}";
 
-fn cli(root: &Path) -> Command {
+fn xtask_binary() -> PathBuf {
   static BINARY: OnceLock<PathBuf> = OnceLock::new();
-  let binary = BINARY.get_or_init(|| {
-    let output = Command::new(env!("CARGO"))
-      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
-      .output()
-      .unwrap();
-    assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
-    String::from_utf8(output.stdout)
-      .unwrap()
-      .lines()
-      .filter_map(|line| serde_json::from_str::<Value>(line).ok())
-      .find_map(|row| row["executable"].as_str().map(PathBuf::from))
-      .unwrap()
-  });
-  let mut command = Command::new(binary);
+  BINARY
+    .get_or_init(|| {
+      let output = Command::new(env!("CARGO"))
+        .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
+        .output()
+        .unwrap();
+      assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+      String::from_utf8(output.stdout)
+        .unwrap()
+        .lines()
+        .filter_map(|line| serde_json::from_str::<Value>(line).ok())
+        .find_map(|row| row["executable"].as_str().map(PathBuf::from))
+        .unwrap()
+    })
+    .clone()
+}
+
+fn cli(root: &Path) -> Command {
+  let mut command = Command::new(xtask_binary());
   command
     .current_dir(root)
     .arg("check-workflows")
@@ -287,6 +292,7 @@ fn replay(root: &Path, case: &str) -> bool {
       "        run: cargo test --locked --workspace --no-run\n      - run: cargo test --locked --workspace\n",
     ),
     | "smoke-unsharded" => mutate(&mut smoke, "format('main-smoke-{0}', github.sha)", "'main-smoke'"),
+    | "cm-workflow" => (),
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
       let tests = producer(root, "tests");
       let lints = producer(root, "lints");
@@ -334,6 +340,13 @@ fn replay(root: &Path, case: &str) -> bool {
     )
     .unwrap();
   }
+  if case == "cm-workflow" {
+    let path = root.join(".github/workflows/cargo-mutants.yml");
+    let original = fs::read_to_string(&path).unwrap();
+    let changed = original.replacen("fail-fast: false", "fail-fast: true", 1);
+    assert_ne!(original, changed);
+    fs::write(path, changed).unwrap();
+  }
   fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
   fs::write(root.join(".github/workflows/line-count.yml"), LINE_COUNT).unwrap();
@@ -376,6 +389,9 @@ fn replay(root: &Path, case: &str) -> bool {
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
+    | "cm-workflow" => Some(
+      "cargo-mutants.yml: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed",
+    ),
     | "base-syn-unpinned" => Some("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule"),
     | "base-syn-other-events" => Some("ci.yml: BaseSyn must keep non-schedule event base selection unchanged"),
     | _ => makers_fault.or(syn_fault.as_deref()).or(lean_fault),
@@ -387,17 +403,128 @@ fn replay(root: &Path, case: &str) -> bool {
   result.status.success()
 }
 
+fn int(value: &Value) -> u64 {
+  value["#bigint"].as_str().unwrap().parse().unwrap()
+}
+
+/// Writes the shard artifacts the trace's `cargo` input names, in the shape cargo-mutants 27.1.0
+/// writes them, and runs the real aggregate with the trace's job results.
+fn cargo_replay(root: &Path, cargo: &Value) -> (bool, String) {
+  let shards_dir = root.join("cargo-mutants-shards");
+  for artifact in cargo["artifacts"].as_array().unwrap() {
+    let dir = shards_dir.join(format!("cargo-mutants-shard-{}", int(&artifact["dir"])));
+    fs::create_dir_all(dir.join("mutants.out")).unwrap();
+    fs::write(dir.join("shard.txt"), format!("{}/{}\n", int(&artifact["index"]), int(&artifact["count"]))).unwrap();
+    fs::write(dir.join("exit-code.txt"), format!("{}\n", int(&artifact["exit"]))).unwrap();
+    let mutant = |n: u64| json!({"name": format!("mutant {n}")});
+    let listed: Vec<Value> = (0..int(&artifact["listed"])).map(mutant).collect();
+    fs::write(dir.join("mutants.out/mutants.json"), Value::Array(listed).to_string()).unwrap();
+    if artifact["outcomes"].as_bool().unwrap() {
+      let entries: Vec<Value> =
+        (0..int(&artifact["entries"])).map(|n| json!({"scenario": {"Mutant": mutant(n)}})).collect();
+      let outcomes = json!({
+        "outcomes": entries,
+        "total_mutants": int(&artifact["total"]),
+        "caught": int(&artifact["caught"]),
+        "missed": int(&artifact["missed"]),
+        "timeout": int(&artifact["timeout"]),
+        "unviable": int(&artifact["unviable"]),
+        "success": 0,
+      });
+      fs::write(dir.join("mutants.out/outcomes.json"), outcomes.to_string()).unwrap();
+    }
+  }
+  let output = Command::new(xtask_binary())
+    .args(["cargo-mutants", "aggregate"])
+    .current_dir(root)
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .env("CARGO_MUTANTS_BASELINE_RESULT", cargo["baseline"].as_str().unwrap())
+    .env("CARGO_MUTANTS_SHARDS_RESULT", cargo["shards"].as_str().unwrap())
+    .env("CARGO_MUTANTS_SHARDS", int(&cargo["expected"]).to_string())
+    .env("CARGO_MUTANTS_SHARDS_DIR", &shards_dir)
+    .output()
+    .unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
+  let fault = if output.status.success() { "none".to_owned() } else { stderr.lines().last().unwrap_or("").to_owned() };
+  (output.status.success(), fault)
+}
+
+/// Runs the real baseline and plan steps with the trace's inputs, and returns whether the shards
+/// may start and what was printed: the per-mutant timeout, or the one error line. The baseline runs
+/// in an empty directory, so a filter it accepts fails only later, at the missing kernel manifest.
+fn plan_replay(root: &Path, plan: &Value) -> (bool, String) {
+  let mbt = plan["mbt"].as_bool().unwrap().to_string();
+  let filter = match plan["filter"].as_str().unwrap() {
+    | "option" => "--help",
+    | "name" => "kernel",
+    | _ => "",
+  };
+  let baseline = Command::new(xtask_binary())
+    .args(["cargo-mutants", "baseline"])
+    .current_dir(root)
+    .env_remove("GITHUB_OUTPUT")
+    .env("CARGO_MUTANTS_MBT", &mbt)
+    .env("CARGO_MUTANTS_TEST_FILTER", filter)
+    .output()
+    .unwrap();
+  let refused = String::from_utf8_lossy(&baseline.stderr).lines().last().unwrap_or("").to_owned();
+  if refused.starts_with("cargo-mutants baseline:") {
+    return (false, refused);
+  }
+  let output = Command::new(xtask_binary())
+    .args(["cargo-mutants", "plan"])
+    .current_dir(root)
+    .env_remove("GITHUB_OUTPUT")
+    .env("CARGO_MUTANTS_MBT", &mbt)
+    .env("FRAKTOR_TEST_TIME_FACTOR", int(&plan["factor"]).to_string())
+    .env("CARGO_MUTANTS_BASELINE_PASSED", int(&plan["passed"]).to_string())
+    .env("CARGO_MUTANTS_BASELINE_SECS", int(&plan["secs"]).to_string())
+    .env("CARGO_MUTANTS_MUTANTS", int(&plan["mutants"]).to_string())
+    .env("CARGO_MUTANTS_SHARDS", int(&plan["shards"]).to_string())
+    .output()
+    .unwrap();
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(matches!(output.status.code(), Some(0 | 1)), "{stderr}");
+  if output.status.success() {
+    (true, String::from_utf8_lossy(&output.stdout).trim_end().to_owned())
+  } else {
+    (false, stderr.lines().last().unwrap_or("").to_owned())
+  }
+}
+
+/// Replaces one state's `cargo` input with another state's, to show the replay diverges.
+fn masked<'a>(states: &'a [Value], case: &str, mask: Option<(&str, &str)>, var: &str) -> &'a Value {
+  let source = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
+  &states.iter().find(|state| state["scenario"] == source).unwrap()[var]
+}
+
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 56);
+  assert_eq!(states.len(), 83);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
     fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
-    let actual =
-      replay(root.path(), mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement));
+    let (actual, observed, expected) = if case.starts_with("cm-") && case != "cm-workflow" {
+      let (accepted, fault) = cargo_replay(root.path(), masked(states, case, mask, "cargo"));
+      (accepted, Some(fault), state["fault"].as_str().unwrap().to_owned())
+    } else if case.starts_with("cp-") {
+      let (accepted, printed) = plan_replay(root.path(), masked(states, case, mask, "plan"));
+      let expected = match state["planned"].as_str().unwrap() {
+        | "none" => format!("timeout={}", int(&state["timeout"])),
+        | fault => fault.to_owned(),
+      };
+      (accepted, Some(printed), expected)
+    } else {
+      let effective = mask.filter(|(fault, _)| *fault == case).map_or(case, |(_, replacement)| replacement);
+      (replay(root.path(), effective), None, String::new())
+    };
     if actual != state["accepted"].as_bool().unwrap() {
+      return Err(index);
+    }
+    if observed.is_some_and(|observed| observed != expected) {
       return Err(index);
     }
   }
@@ -649,6 +776,96 @@ fn rejects_syn_scan_that_swallows_only_violations() {
 }
 
 #[test]
+fn rejects_cargo_mutant_missed_as_accepted() {
+  assert_eq!(
+    compare(Some(("cm-missed", "cm-valid"))),
+    Err(69),
+    "state 69 must diverge if the aggregate accepts a missed mutant"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_timeout_as_missed() {
+  assert_eq!(
+    compare(Some(("cm-timeout", "cm-missed"))),
+    Err(68),
+    "state 68 must diverge if the aggregate reports a timeout as missed"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_plan_over_budget_started() {
+  assert_eq!(
+    compare(Some(("cp-over-budget", "cp-edge-fits"))),
+    Err(72),
+    "state 72 must diverge if the plan starts shards that need 600s x 168 mutants"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_unfiltered_mbt_started() {
+  assert_eq!(
+    compare(Some(("cp-unfiltered-mbt", "cp-mbt-wait"))),
+    Err(79),
+    "state 79 must diverge if the baseline starts an MBT run over every ignored replay"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_short_mbt_timeout() {
+  assert_eq!(
+    compare(Some(("cp-mbt-wait", "cp-edge-fits"))),
+    Err(80),
+    "state 80 must diverge if an MBT run gets a timeout below its 600s wait at factor 3"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_failed_shard_unnamed() {
+  assert_eq!(
+    compare(Some(("cm-shard-failed-rerun", "cm-valid"))),
+    Err(77),
+    "state 77 must diverge if the aggregate accepts a shard artifact that recorded exit 1"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_all_unviable_accepted() {
+  assert_eq!(
+    compare(Some(("cm-all-unviable", "cm-valid"))),
+    Err(71),
+    "state 71 must diverge if the aggregate accepts a run whose every mutant was unviable"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_shards_job_result_ignored() {
+  assert_eq!(
+    compare(Some(("cm-shards-failure", "cm-valid"))),
+    Err(58),
+    "state 58 must diverge if the aggregate accepts complete artifacts from a failed shards job"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_offset_shards_summed() {
+  assert_eq!(
+    compare(Some(("cm-offset", "cm-valid"))),
+    Err(66),
+    "state 66 must diverge if the aggregate sums a short and a long shard into a balanced total"
+  );
+}
+
+#[test]
+fn rejects_cargo_mutant_exit_code_ignored() {
+  assert_eq!(
+    compare(Some(("cm-exit-mismatch", "cm-valid"))),
+    Err(67),
+    "state 67 must diverge if the aggregate accepts exit 2 with no missed mutant"
+  );
+}
+
+#[test]
 fn rejects_ignored_test_fail_fast() {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let valid = &trace["states"][0];
@@ -696,7 +913,11 @@ fn rejects_draft_routing_drift() {
     ("ci.yml", "  pr-ci-jobs:\n", "  pr-ci-jobs:\n    continue-on-error: true\n"),
     ("ci.yml", timeout, &timeout.replacen("10", "5", 1)),
     ("ci.yml", "-p pr-readiness-domain -p xtask-domain", "-p xtask-domain"),
-    ("ci.yml", "--test pr_readiness", "--test workflows"),
+    (
+      "ci.yml",
+      "test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness",
+      "test --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows",
+    ),
     ("pr-readiness-tests.yml", "  push:\n    branches: [main]", "  push:"),
     ("requirements-trace.yml", "on:\n  pull_request:", "on:\n  push:\n  pull_request:"),
     ("ledger-domain-differential.yml", "  workflow_dispatch:", "  push:\n  workflow_dispatch:"),

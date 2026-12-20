@@ -367,6 +367,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "gha-expr-domain"
+version = "0.1.0"
+
+[[package]]
 name = "granit-parser"
 version = "3.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1430,6 +1434,7 @@ dependencies = [
  "crate-boundary-domain",
  "forward-trace-domain",
  "fsm-timer-scan-domain",
+ "gha-expr-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
  "loc-badges-domain",

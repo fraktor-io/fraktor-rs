@@ -5,6 +5,7 @@ use std::{
   process::{self, Command, ExitCode},
   str::from_utf8,
 };
+mod cargo_mutants;
 mod check;
 mod check_workflows;
 mod claude_review;
@@ -31,6 +32,7 @@ mod veil;
 mod wasm;
 mod wasm32_check;
 mod workflow_route;
+mod xtask_tests;
 use xtask_domain::selection::{select, Change};
 
 fn oid(s: &str) -> bool {
@@ -126,6 +128,13 @@ fn run() -> Option<()> {
     return check_workflows::run(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   // One error line on failure, without the generic message below (#1269).
+  if args.first().is_some_and(|s| s == "cargo-mutants") {
+    if let Err(e) = cargo_mutants::execute(&args[1..]) {
+      eprintln!("{e}");
+      process::exit(1);
+    }
+    return Some(());
+  }
   if matches!(args.first().map(String::as_str), Some("protection-pin")) {
     if let Err(e) = protection_pin::execute(&args[1..]) {
       eprintln!("{e}");
@@ -200,6 +209,12 @@ fn run() -> Option<()> {
     Some("check-inventory" | "check-run" | "check-verify" | "install-nextest")
   ) {
     return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if args.first().is_some_and(|s| s == "xtask-tests") {
+    if xtask_tests::execute(&args[1..]) != 0 {
+      process::exit(1);
+    }
+    return Some(());
   }
   if args.first().is_some_and(|s| s == "scope-select") {
     if scope_select::execute(&args[1..]) != 0 {

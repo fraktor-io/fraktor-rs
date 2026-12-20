@@ -1,0 +1,103 @@
+name: Quint Verify (Changed PR Specs)
+run-name: >-
+  ${{ format('Quint Verify PR #{0} ({1})', github.event.pull_request.number, github.event.pull_request.draft && 'Draft' || 'Ready') }}
+
+# Lightweight PR-scoped Apalache verification: runs on ubuntu-latest only when
+# a pull request touches .qnt specs, quint-verify/*.json registrations, or this
+# workflow's selector, checking only the affected specs (including specs that
+# import a modified library .qnt) with their PR budget.
+on:
+  pull_request:
+    branches:
+      - main
+    types:
+      - opened
+      - synchronize
+      - reopened
+      - ready_for_review
+    paths:
+      - 'crates/**/specs/*.qnt'
+      - 'tools/**/specs/*.qnt'
+      - 'quint-verify/*.json'
+      - 'scripts/quint_pr_changed.py'
+      - '.github/workflows/quint-verify-pr.yml'
+
+permissions:
+  contents: read
+
+env:
+  QUINT_VERSION: "0.35.0"
+  APALACHE_VERSION: "0.62.4"
+
+concurrency:
+  group: ${{ format('quint-verify-pr-{0}', github.event.pull_request.number) }}
+  cancel-in-progress: true
+
+jobs:
+  select:
+    name: Select Changed Quint Specs
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      base: ${{ steps.select.outputs.base }}
+      count: ${{ steps.select.outputs.count }}
+      total_shards: ${{ steps.select.outputs.total_shards }}
+      shards: ${{ steps.select.outputs.shards }}
+      minutes: ${{ steps.select.outputs.minutes }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Select changed Quint specs
+        id: select
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/quint_pr_changed.py \
+            --pull-request-merge \
+            --cutoff-sec 120 \
+            --max-shards 7 \
+            --github-output "$GITHUB_OUTPUT" | tee -a "$GITHUB_STEP_SUMMARY"
+
+  verify-changed:
+    name: Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})
+    needs: select
+    if: needs.select.outputs.count != '0'
+    runs-on: ubuntu-latest
+    timeout-minutes: ${{ fromJSON(needs.select.outputs.minutes) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: ${{ fromJSON(needs.select.outputs.shards) }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Assemble shard manifest for changed specs
+        shell: bash
+        env:
+          BASE: ${{ needs.select.outputs.base }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ needs.select.outputs.total_shards }}
+        run: |
+          set -euo pipefail
+          python3 scripts/quint_pr_changed.py \
+            --base "$BASE" \
+            --cutoff-sec 120 \
+            --shard "$((SHARD - 1))" \
+            --shards "$SHARDS" \
+            --output "$RUNNER_TEMP/quint-verify-pr.json"
+
+      - name: Run Apalache quint verify on changed specs
+        uses: j5ik2o/ci/actions/quint-verify@fafa51715fd9a15a474b854218f75ef5baafc38a
+        with:
+          manifest: ${{ runner.temp }}/quint-verify-pr.json
+          mode: pr
+          quint-version: ${{ env.QUINT_VERSION }}
+          apalache-version: ${{ env.APALACHE_VERSION }}
+          base-ref: ''
+          working-directory: .

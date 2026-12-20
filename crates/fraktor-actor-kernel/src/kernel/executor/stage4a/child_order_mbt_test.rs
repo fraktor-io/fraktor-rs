@@ -266,7 +266,7 @@ fn rust_matches_the_model_trace_for_either_failing_child() {
   for failing in [Failing::A, Failing::B] {
     let (result, replayed) = replay(&design_spec(), failing);
     if let Err(error) = result {
-      panic!("failing {failing:?}: {error}; Rust observed {replayed:?}");
+      panic!("failing {failing:?}: {error:#}; Rust observed {replayed:?}");
     }
     assert_eq!(replayed, expected(), "failing {failing:?}");
   }

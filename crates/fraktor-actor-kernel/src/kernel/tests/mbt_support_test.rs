@@ -89,7 +89,7 @@ pub(crate) fn run_mbt<D: Driver>(
   driver: D,
 ) {
   if let Err(err) = replay_mbt(test_name, spec, main, &resolve_seed(default_seed), max_samples, max_steps, driver) {
-    panic!("{err}");
+    panic!("{err:#}");
   }
 }
 
@@ -627,7 +627,7 @@ pub(crate) fn run_mbt_with_step<D: Driver>(
     },
   };
   if let Err(err) = run_test(driver, config) {
-    panic!("{err}");
+    panic!("{err:#}");
   }
 }
 

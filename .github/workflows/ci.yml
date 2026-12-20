@@ -54,7 +54,7 @@ on:
       jobs:
         description: Jobs to run
         type: choice
-        options: [all, check, docs-check, quint, no-std-reentry, kernel-no-std, id-allocator, execution-host-link-check, embedded-link-check, fsm-timer-scan-coverage, condition-one-coverage, windows, cargo-mutants, bug-pr-mbt, ignored-tests]
+        options: [all, check, docs-check, quint, no-std-reentry, kernel-no-std, id-allocator, execution-host-link-check, embedded-link-check, fsm-timer-scan-coverage, condition-one-coverage, windows, bug-pr-mbt, ignored-tests]
         default: all
       pr_numbers:
         description: PRs that jobs=bug-pr-mbt judges, separated by spaces
@@ -73,12 +73,6 @@ on:
         description: >-
           The hourly heavy run of main, set only by the workflow that dispatches it. The routes accept it
           only on main from GitHub Actions itself, so a manual or branch run stays on GitHub's runners (#1349).
-        type: boolean
-        default: false
-      cargo_mutants_mbt:
-        description: >-
-          Include the ignored Quint MBT replays in jobs=cargo-mutants. Installs Quint and its pinned
-          Rust evaluator before the run.
         type: boolean
         default: false
 
@@ -264,15 +258,22 @@ jobs:
           token: ${{ github.token }}
       # quint-connect replays spawn the bare `quint`: put the one npm ci pins first on PATH, which
       # ubuntu-latest otherwise lacks and the self-hosted image provides in its own version (#1819).
+      # Every lib, bin and test target of every Cargo workspace under tools/xtask outside tests/ runs in a plain
+      # step of this job, or as a root [[test]], or in XTASK_TESTS_ELSEWHERE; `xtask xtask-tests` fails naming any
+      # other (#1805).
       - name: Workflow replays
         id: Workflow
         run: |
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
+          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test -j2 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
@@ -1467,92 +1468,6 @@ jobs:
           cargo run --quiet --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin clippy-public-docs -- clippy
           -p fraktor-actor -p fraktor-actor-adaptor-std --all-targets -- -D warnings
 
-  cargo-mutants:
-    name: cargo-mutants (CounterMatrix)
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'cargo-mutants' }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 40
-    permissions:
-      contents: read
-    env:
-      RUSTUP_TOOLCHAIN: '1.100.0'
-      CARGO_BUILD_JOBS: '2'
-      CARGO_INCREMENTAL: '1'
-      CARGO_TERM_COLOR: never
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - name: Install pinned Rust and cargo-mutants
-        run: |
-          rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal
-          archive="$RUNNER_TEMP/cargo-mutants.tar.gz"
-          curl --fail --silent --show-error --location --retry 3 --output "$archive" \
-            https://github.com/sourcefrog/cargo-mutants/releases/download/v27.1.0/cargo-mutants-x86_64-unknown-linux-gnu.tar.gz
-          echo "dfe6dc37d0342c891d2829b5a695aa57c2d0edecef7e7d0399a30cc6e206411e  $archive" | sha256sum -c -
-          tar -xzf "$archive" -C "$RUNNER_TEMP" cargo-mutants
-          echo "$RUNNER_TEMP" >> "$GITHUB_PATH"
-      - name: Prepare the cargo-mutants output
-        shell: bash
-        run: |
-          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
-          mkdir -p "$output"
-          {
-            git rev-parse HEAD
-            rustc -vV
-            cargo -V
-            cargo mutants --version
-          } | tee "$output/environment.txt"
-      - name: Install Node for Quint MBT replays
-        if: ${{ inputs.cargo_mutants_mbt == true }}
-        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-          cache: npm
-      - name: Install Quint for MBT replays
-        if: ${{ inputs.cargo_mutants_mbt == true }}
-        run: npm ci
-      - uses: ./.github/actions/quint-evaluator
-        if: ${{ inputs.cargo_mutants_mbt == true }}
-        with:
-          token: ${{ github.token }}
-      - name: Test the baseline and CounterMatrix mutants
-        if: ${{ inputs.cargo_mutants_mbt != true }}
-        shell: bash
-        run: |
-          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
-          status=0
-          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
-            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
-            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
-            -f counter_matrix.rs \
-            --output "$output" -- kernel::collections::frequency_sketch:: \
-            2>&1 | tee "$output/console.txt" || status=$?
-          echo "$status" > "$output/exit-code.txt"
-          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
-          exit "$status"
-      - name: Test the baseline and CounterMatrix mutants with Quint MBT replays
-        if: ${{ inputs.cargo_mutants_mbt == true }}
-        shell: bash
-        run: |
-          export PATH="$PWD/node_modules/.bin:$PATH"
-          output="$RUNNER_TEMP/cargo-mutants-counter-matrix"
-          status=0
-          /usr/bin/time -p cargo mutants --in-place --caught --unviable --colors never \
-            --timeout 75 --build-timeout 480 --cargo-arg=--locked --cargo-arg=--lib \
-            --dir tools/kernel-source-tests --no-default-features --features test-support,blocking-api \
-            -f counter_matrix.rs \
-            --output "$output" -- kernel::collections::frequency_sketch:: -- --include-ignored \
-            2>&1 | tee "$output/console.txt" || status=$?
-          echo "$status" > "$output/exit-code.txt"
-          git diff --exit-code -- crates Cargo.lock tools/kernel-source-tests
-          exit "$status"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        if: ${{ always() }}
-        with:
-          name: cargo-mutants-counter-matrix
-          path: ${{ runner.temp }}/cargo-mutants-counter-matrix/
-
   # Judges given PRs with the bug PR MBT check of bug-pr-mbt.yml (#924), so
   # that the check can run on a branch before that workflow is on main. Only
   # `jobs=bug-pr-mbt` runs it; `jobs=all` does not.
@@ -1591,7 +1506,7 @@ jobs:
           done
 
   # The nightly run of ignored-tests.yml, on a branch (#1557). Like
-  # cargo-mutants, only a run that names it starts it.
+  # bug-pr-mbt, only a run that names it starts it.
   ignored-tests:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.jobs == 'ignored-tests' }}
     permissions:
