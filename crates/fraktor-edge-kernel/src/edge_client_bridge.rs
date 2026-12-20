@@ -110,24 +110,28 @@ impl EdgeClientBridge {
   /// propagates any error from `link`.
   pub fn send_data(&mut self, payload: Vec<u8>, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
     self.ensure_active_and_sized(&payload)?;
-    if !self.credits.try_consume(1) {
+    if !self.credits.can_send(1) {
       return Err(EdgeLinkError::Backpressure);
     }
     let frame = self.allocate_frame(EdgeFrameKind::Data, payload);
-    link.send_frame(&frame)
+    link.send_frame(&frame)?;
+    if !self.credits.try_consume(1) {
+      return Err(EdgeLinkError::Backpressure);
+    }
+    Ok(())
   }
 
   /// Processes an inbound [`EdgeFrame`] received from the gateway.
   ///
   /// # Errors
   /// Returns [`EdgeLinkError::MalformedFrame`] for unexpected frame kinds or state mismatches,
-  /// [`EdgeLinkError::FrameTooLarge`] for oversized data frames, or propagates any error from `link`.
+  /// [`EdgeLinkError::FrameTooLarge`] for oversized data or ping frames, or propagates any error from `link`.
   pub fn on_inbound(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
     match frame.kind() {
       | EdgeFrameKind::HandshakeAck => {
         let next = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::HandshakeAccepted)
           .map_err(|_| EdgeLinkError::MalformedFrame)?;
-        let granted = decode_u16_or(frame.payload(), self.profile.initial_credits());
+        let granted = decode_u16_exact(frame.payload())?;
         self.state = next;
         self.credits.replenish(granted);
         Ok(())
@@ -136,14 +140,12 @@ impl EdgeClientBridge {
         if self.state != EdgeSessionState::Active {
           return Err(EdgeLinkError::Closed);
         }
-        let granted = decode_u16_or(frame.payload(), 1);
+        let granted = decode_u16_exact(frame.payload())?;
         self.credits.replenish(granted);
         Ok(())
       },
       | EdgeFrameKind::Ping => {
-        if self.state != EdgeSessionState::Active {
-          return Err(EdgeLinkError::Closed);
-        }
+        self.ensure_active_and_sized(frame.payload())?;
         let pong = self.allocate_frame(EdgeFrameKind::Pong, frame.payload().to_vec());
         link.send_frame(&pong)
       },
@@ -210,9 +212,9 @@ impl EdgeClientBridge {
   }
 }
 
-fn decode_u16_or(bytes: &[u8], fallback: u16) -> u16 {
+fn decode_u16_exact(bytes: &[u8]) -> Result<u16, EdgeLinkError> {
   match bytes {
-    | [hi, lo] => u16::from_be_bytes([*hi, *lo]),
-    | _ => fallback,
+    | [hi, lo] => Ok(u16::from_be_bytes([*hi, *lo])),
+    | _ => Err(EdgeLinkError::MalformedFrame),
   }
 }

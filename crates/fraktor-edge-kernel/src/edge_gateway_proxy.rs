@@ -64,19 +64,12 @@ impl EdgeGatewayProxy {
     match frame.kind() {
       | EdgeFrameKind::Handshake => self.handle_handshake(link),
       | EdgeFrameKind::Ping => {
-        if self.state != EdgeSessionState::Active {
-          return Err(EdgeLinkError::Closed);
-        }
+        self.ensure_active_and_sized(frame.payload())?;
         let pong = self.allocate_frame(EdgeFrameKind::Pong, frame.payload().to_vec());
         link.send_frame(&pong)
       },
       | EdgeFrameKind::Data => {
-        if self.state != EdgeSessionState::Active {
-          return Err(EdgeLinkError::Closed);
-        }
-        if frame.payload().len() > usize::from(self.profile.max_frame_bytes()) {
-          return Err(EdgeLinkError::FrameTooLarge);
-        }
+        self.ensure_active_and_sized(frame.payload())?;
         self.delivered.push(frame.payload().to_vec());
         Ok(())
       },
@@ -141,6 +134,16 @@ impl EdgeGatewayProxy {
     link.send_frame(&ack)?;
     self.state = active;
     self.credits_granted = initial;
+    Ok(())
+  }
+
+  fn ensure_active_and_sized(&self, payload: &[u8]) -> Result<(), EdgeLinkError> {
+    if self.state != EdgeSessionState::Active {
+      return Err(EdgeLinkError::Closed);
+    }
+    if payload.len() > usize::from(self.profile.max_frame_bytes()) {
+      return Err(EdgeLinkError::FrameTooLarge);
+    }
     Ok(())
   }
 
