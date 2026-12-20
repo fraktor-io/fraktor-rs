@@ -16,7 +16,7 @@ fn existing_crate_path_kind(root: &std::path::Path, raw: &str) -> PathKind {
   if kind != PathKind::ProductCrateCode {
     return kind;
   }
-  let mut path = raw.trim();
+  let mut path = raw;
   while let Some(rest) = path.strip_prefix("./") {
     path = rest;
   }

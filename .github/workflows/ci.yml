@@ -572,6 +572,7 @@ jobs:
           cache: npm
       - name: npm ci
         run: npm ci
+      - uses: ./.github/actions/cargo-make
       - uses: ./.github/actions/quint-evaluator
         with:
           token: ${{ github.token }}

@@ -58,31 +58,34 @@ def combine_path (state : DiffState) (kind : PathKind) : Result DiffState := do
   | DiffState.HasNonProductPath => ok DiffState.HasNonProductPath
 
 /-- [tools_check_domain::should_run_check_tools]:
-    Source: 'tools-check-domain/src/lib.rs', lines 121:0-132:1
+    Source: 'tools-check-domain/src/lib.rs', lines 121:0-134:1
     Visibility: public -/
 def should_run_check_tools (input : CheckToolsInput) : Result Bool := do
-  if input.docs_only
-  then ok false
-  else
-    match input.event with
-    | EventKind.PullRequest =>
+  match input.event with
+  | EventKind.PullRequest =>
+    if input.docs_only
+    then ok false
+    else
       match input.diff with
       | DiffState.Unavailable => ok true
       | DiffState.Empty => ok true
       | DiffState.ProductCodeOnly => ok false
       | DiffState.HasNonProductPath => ok true
-    | EventKind.MergeGroup =>
+  | EventKind.MergeGroup =>
+    if input.docs_only
+    then ok false
+    else
       match input.diff with
       | DiffState.Unavailable => ok true
       | DiffState.Empty => ok true
       | DiffState.ProductCodeOnly => ok false
       | DiffState.HasNonProductPath => ok true
-    | EventKind.Schedule => ok true
-    | EventKind.WorkflowDispatch => ok true
-    | EventKind.Other => ok true
+  | EventKind.Schedule => ok true
+  | EventKind.WorkflowDispatch => ok true
+  | EventKind.Other => ok true
 
 /-- [tools_check_domain::check_gate_verdict]:
-    Source: 'tools-check-domain/src/lib.rs', lines 137:0-155:1
+    Source: 'tools-check-domain/src/lib.rs', lines 139:0-157:1
     Visibility: public -/
 def check_gate_verdict
   (tests : JobOutcome) (lints : JobOutcome) (tools_required : Bool)

@@ -965,6 +965,8 @@ class RunCheckToolsSelectionTests(unittest.TestCase):
             "crates/./src/file.rs",
             "crates/../src/file.rs",
             "crates/bad name/src/file.rs",
+            " crates/fraktor-actor/src/outside.rs",
+            "crates/fraktor-actor/src/outside.rs ",
             "crates/unregistered-crate/src/lib.rs",
             "../escape.rs",
             "/abs/crates/fraktor-actor/src/lib.rs",

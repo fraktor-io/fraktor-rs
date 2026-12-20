@@ -307,7 +307,9 @@ def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str]
 
 def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT) -> bool:
     """True only for existing product crate code paths `crates/<crate>/(src|tests|specs|benches|examples)/...` (#2075)."""
-    path = raw_path.strip()
+    if raw_path != raw_path.strip():
+        return False
+    path = raw_path
     while path.startswith("./"):
         path = path[2:]
     if not path or path.startswith("/") or path.endswith("/") or "\\" in path:

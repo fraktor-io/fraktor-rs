@@ -17,8 +17,8 @@ module tools_check {
   }
 
   pure def shouldRunTools(event: str, docsOnly: bool, diff: str): bool =
-    if (docsOnly) false
-    else if (event == "schedule" or event == "workflow_dispatch" or event == "other") true
+    if (event == "schedule" or event == "workflow_dispatch" or event == "other") true
+    else if (docsOnly) false
     else if (diff == "product_only") false
     else true
 
@@ -88,7 +88,7 @@ module tools_check {
       implies result.shouldRun
 
   val scheduleAndDispatchAlwaysRun =
-    (not(current.docsOnly) and (current.event == "schedule" or current.event == "workflow_dispatch"))
+    (current.event == "schedule" or current.event == "workflow_dispatch")
       implies result.shouldRun
 
   val nonProductAlwaysRuns =

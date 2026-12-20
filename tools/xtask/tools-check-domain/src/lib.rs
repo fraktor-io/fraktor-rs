@@ -119,14 +119,16 @@ pub fn combine_path(state: DiffState, kind: PathKind) -> DiffState {
 
 /// Fail-closed decision on whether `check-tools` must run.
 pub fn should_run_check_tools(input: CheckToolsInput) -> bool {
-  if input.docs_only {
-    return false;
-  }
   match input.event {
     | EventKind::Schedule | EventKind::WorkflowDispatch | EventKind::Other => true,
-    | EventKind::PullRequest | EventKind::MergeGroup => match input.diff {
-      | DiffState::ProductCodeOnly => false,
-      | DiffState::Unavailable | DiffState::Empty | DiffState::HasNonProductPath => true,
+    | EventKind::PullRequest | EventKind::MergeGroup => {
+      if input.docs_only {
+        return false;
+      }
+      match input.diff {
+        | DiffState::ProductCodeOnly => false,
+        | DiffState::Unavailable | DiffState::Empty | DiffState::HasNonProductPath => true,
+      }
     },
   }
 }
@@ -156,7 +158,10 @@ pub fn check_gate_verdict(
 
 /// Classifies a single repository-relative path into its `PathKind`.
 pub fn classify_path(raw: &str) -> PathKind {
-  let mut path = raw.trim();
+  if raw != raw.trim() {
+    return PathKind::Other;
+  }
+  let mut path = raw;
   while let Some(rest) = path.strip_prefix("./") {
     path = rest;
   }
@@ -272,6 +277,8 @@ mod tests {
       ("crates/./src/file.rs", PathKind::Other),
       ("crates/../src/file.rs", PathKind::Other),
       ("crates/bad name/src/file.rs", PathKind::Other),
+      (" crates/fraktor-actor/src/outside.rs", PathKind::Other),
+      ("crates/fraktor-actor/src/outside.rs ", PathKind::Other),
       ("../escape.rs", PathKind::Other),
       ("/abs/crates/fraktor-actor/src/lib.rs", PathKind::Other),
       ("", PathKind::Other),
@@ -304,7 +311,9 @@ mod tests {
       assert!(should_run_check_tools(CheckToolsInput { event: EventKind::MergeGroup, docs_only: false, diff }));
     }
     for event in [EventKind::Schedule, EventKind::WorkflowDispatch, EventKind::Other] {
-      assert!(should_run_check_tools(CheckToolsInput { event, docs_only: false, diff: DiffState::ProductCodeOnly }));
+      for docs_only in [false, true] {
+        assert!(should_run_check_tools(CheckToolsInput { event, docs_only, diff: DiffState::ProductCodeOnly }));
+      }
     }
   }
 

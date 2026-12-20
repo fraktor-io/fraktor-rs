@@ -196,3 +196,27 @@ fn accept_skipped_required_diverges() {
     Err(Divergence { step: 3, action: "step".into(), field: "gatePass".into(), expected: true, actual: false })
   );
 }
+
+#[test]
+fn skip_on_schedule_diverges() {
+  assert_eq!(
+    replay(include_str!("data/tools_check_skip_on_schedule_traces.json")),
+    Err(Divergence { step: 6, action: "step".into(), field: "shouldRun".into(), expected: false, actual: true })
+  );
+}
+
+#[test]
+fn reject_skipped_optional_diverges() {
+  assert_eq!(
+    replay(include_str!("data/tools_check_reject_skipped_optional_traces.json")),
+    Err(Divergence { step: 0, action: "init".into(), field: "gatePass".into(), expected: false, actual: true })
+  );
+}
+
+#[test]
+fn accept_failed_tests_diverges() {
+  assert_eq!(
+    replay(include_str!("data/tools_check_accept_failed_tests_traces.json")),
+    Err(Divergence { step: 11, action: "step".into(), field: "gatePass".into(), expected: true, actual: false })
+  );
+}

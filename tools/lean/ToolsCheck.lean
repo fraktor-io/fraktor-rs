@@ -14,20 +14,21 @@ theorem fail_closed_empty (e : EventKind) :
     should_run_check_tools ⟨e, false, .Empty⟩ = ok true := by
   cases e <;> rfl
 
-/-- Hourly `schedule` runs always execute `check-tools` when not `docs_only`. -/
-theorem schedule_always_runs (d : DiffState) :
-    should_run_check_tools ⟨.Schedule, false, d⟩ = ok true := by
-  cases d <;> rfl
+/-- Hourly `schedule` runs unconditionally execute `check-tools`, regardless of `docs_only`. -/
+theorem schedule_always_runs (docs_only : Bool) (d : DiffState) :
+    should_run_check_tools ⟨.Schedule, docs_only, d⟩ = ok true := by
+  cases docs_only <;> cases d <;> rfl
 
-/-- `workflow_dispatch` runs always execute `check-tools` when not `docs_only`. -/
-theorem workflow_dispatch_always_runs (d : DiffState) :
-    should_run_check_tools ⟨.WorkflowDispatch, false, d⟩ = ok true := by
-  cases d <;> rfl
+/-- `workflow_dispatch` runs unconditionally execute `check-tools`, regardless of `docs_only`. -/
+theorem workflow_dispatch_always_runs (docs_only : Bool) (d : DiffState) :
+    should_run_check_tools ⟨.WorkflowDispatch, docs_only, d⟩ = ok true := by
+  cases docs_only <;> cases d <;> rfl
 
-/-- Documentation-only changes skip `check-tools` (handled by `docs-check`). -/
-theorem docs_only_skips (e : EventKind) (d : DiffState) :
-    should_run_check_tools ⟨e, true, d⟩ = ok false := by
-  cases e <;> cases d <;> rfl
+/-- Documentation-only pull requests and merge groups skip `check-tools` (handled by `docs-check`). -/
+theorem docs_only_skips (d : DiffState) :
+    should_run_check_tools ⟨.PullRequest, true, d⟩ = ok false ∧
+    should_run_check_tools ⟨.MergeGroup, true, d⟩ = ok false := by
+  constructor <;> cases d <;> rfl
 
 /-- Product-code-only PRs and merge groups skip `check-tools`. -/
 theorem product_code_only_skips_pr_and_mq :

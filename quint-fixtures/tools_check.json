@@ -34,6 +34,36 @@
           "after": "val toolsOk = tools == \"success\" or tools == \"skipped\""
         }
       ]
+    },
+    {
+      "name": "skip_on_schedule",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "if (event == \"schedule\" or event == \"workflow_dispatch\" or event == \"other\") true",
+          "after": "if (event == \"workflow_dispatch\" or event == \"other\") true"
+        }
+      ]
+    },
+    {
+      "name": "reject_skipped_optional",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "val toolsOk = if (toolsRequired) tools == \"success\" else (tools == \"success\" or tools == \"skipped\")",
+          "after": "val toolsOk = tools == \"success\""
+        }
+      ]
+    },
+    {
+      "name": "accept_failed_tests",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "val testsOk = tests == \"success\"",
+          "after": "val testsOk = true"
+        }
+      ]
     }
   ]
 }

@@ -17,7 +17,10 @@
   "negative_controls": [
     "tools-check-skip-on-non-product",
     "tools-check-skip-on-unavailable",
-    "tools-check-accept-skipped-required"
+    "tools-check-accept-skipped-required",
+    "tools-check-skip-on-schedule",
+    "tools-check-reject-skipped-optional",
+    "tools-check-accept-failed-tests"
   ],
   "fixture": "tools/xtask/xtask/tests/data/tools_check_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
