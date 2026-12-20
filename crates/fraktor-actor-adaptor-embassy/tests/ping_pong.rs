@@ -6,6 +6,7 @@
 
 use std::{
   collections::BTreeMap,
+  env,
   future::Future,
   pin::Pin,
   sync::{
@@ -38,6 +39,18 @@ static HOOK_LOCK: Mutex<()> = Mutex::new(());
 
 fn next_test_rng() -> u64 {
   TEST_RNG_SEQ.fetch_add(1, Ordering::AcqRel)
+}
+
+fn dilated(duration: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|value| value.trim().parse::<f64>().ok())
+    .filter(|factor| factor.is_finite() && *factor > 0.0)
+    .map_or(1.0, |factor| factor.max(1.0));
+  if duration.is_zero() {
+    return Duration::ZERO;
+  }
+  Duration::try_from_secs_f64(duration.as_secs_f64() * factor).unwrap_or(Duration::MAX)
 }
 
 struct HookGuard {
@@ -407,9 +420,9 @@ fn embassy_wake_signal_isolates_concurrent_waiters_and_shared_host_tokens() {
   let waker_a2 = CountingWaker::new();
   let waker_b = CountingWaker::new();
 
-  let mut fut_a1 = Box::pin(signal_a.wait_async(Some(Duration::from_millis(10))));
-  let mut fut_a2 = Box::pin(signal_a.wait_async(Some(Duration::from_millis(20))));
-  let mut fut_b = Box::pin(signal_b.wait_async(Some(Duration::from_millis(30))));
+  let mut fut_a1 = Box::pin(signal_a.wait_async(Some(dilated(Duration::from_millis(10)))));
+  let mut fut_a2 = Box::pin(signal_a.wait_async(Some(dilated(Duration::from_millis(20)))));
+  let mut fut_b = Box::pin(signal_b.wait_async(Some(dilated(Duration::from_millis(30)))));
 
   let raw_a1 = Waker::from(Arc::clone(&waker_a1));
   let raw_a2 = Waker::from(Arc::clone(&waker_a2));
