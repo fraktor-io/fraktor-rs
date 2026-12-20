@@ -5,9 +5,11 @@
 //! The command scans `tools/` for `Cargo.toml` files. A manifest under a directory named `tests` is
 //! an input of a test, such as a fixture, and one under `target` is a build output, so
 //! `workflows_domain::counts_manifest` leaves both out; every other manifest is read with `cargo
-//! metadata`, which names its workspace. Every `lib`, `bin` and `test` target of every member of
-//! those workspaces counts (except `[lib] test = false`, which Cargo cannot run as a unit test
-//! target).
+//! metadata`, which names its workspace. Manifests whose `workspace_root` is the repository root
+//! `Cargo.toml` belong to the root workspace (covered by the root workspace test step) and are
+//! skipped so they do not pull root-workspace crates into the `tools/` scan. Every `lib`, `bin`
+//! and `test` target of every member of the remaining workspaces counts (except `[lib] test =
+//! false`, which Cargo cannot run as a unit test target).
 //!
 //! Only the steps of required jobs (`check-tests`/`check`, `check-lints`, `no-std-reentry`,
 //! `kernel-no-std`) that read as a plain script count. Such a step has only `name`, `id` and `run`,
@@ -191,6 +193,7 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
   for manifest in &found {
     names.insert(fs::canonicalize(root.join(manifest))?, manifest.display().to_string());
   }
+  let root_manifest = fs::canonicalize(root.join("Cargo.toml")).ok();
   let mut seen = BTreeSet::new();
   let mut targets = vec![];
   for manifest in &found {
@@ -200,6 +203,14 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
     let metadata = metadata(root, manifest)?;
     let workspace_root = metadata["workspace_root"].as_str().ok_or("cargo metadata: no workspace root")?;
     let workspace = fs::canonicalize(Path::new(workspace_root).join("Cargo.toml"))?;
+    if root_manifest.as_ref() == Some(&workspace) {
+      for package in metadata["packages"].as_array().ok_or("cargo metadata: no packages")? {
+        let package_manifest =
+          fs::canonicalize(package["manifest_path"].as_str().ok_or("cargo metadata: package without a manifest")?)?;
+        seen.insert(package_manifest);
+      }
+      continue;
+    }
     let workspace_name = names.get(&workspace).cloned().unwrap_or_else(|| workspace.display().to_string());
     let defaults = metadata["workspace_default_members"].as_array().cloned().unwrap_or_default();
     for package in metadata["packages"].as_array().ok_or("cargo metadata: no packages")? {
