@@ -1,0 +1,45 @@
+{
+  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
+  "out": "crates/fraktor-edge-kernel/tests/edge_session_traces.json",
+  "fields": ["state", "credits", "delivered", "pongs", "lastOutcome"],
+  "projection": {"bigint": "integer"},
+  "runs": ["fullLifecycleTest", "backpressureAndGrantTest", "handshakeRejectTest", "connectTest"],
+  "mutants": [
+    {
+      "name": "BugKeepCreditsOnClose",
+      "runs": ["fullLifecycleTest"],
+      "edits": [{"before": "state' = \"reconnecting\",\n    credits' = 0,", "after": "state' = \"reconnecting\",\n    credits' = credits,"}],
+      "violates": ["inactiveHasNoCredits", "closeLink"]
+    },
+    {
+      "name": "BugUnboundedCreditGrant",
+      "runs": ["fullLifecycleTest"],
+      "edits": [{"before": "credits' = if (credits + n > CAPACITY) CAPACITY else credits + n,", "after": "credits' = credits + n,"}],
+      "violates": ["creditsBounded", "grantCredits"]
+    },
+    {
+      "name": "BugSendWithoutCredit",
+      "runs": ["backpressureAndGrantTest"],
+      "edits": [{"before": "credits' = credits,\n      delivered' = delivered,\n      lastOutcome' = \"backpressure\",", "after": "credits' = credits - 1,\n      delivered' = delivered + 1,\n      lastOutcome' = \"ok\","}],
+      "violates": ["creditsBounded", "sendData"]
+    },
+    {
+      "name": "BugInvalidStateOnConnect",
+      "runs": ["connectTest"],
+      "edits": [{"before": "state == \"disconnected\",\n    state' = \"connecting\",", "after": "state == \"disconnected\",\n    state' = \"unknown\","}],
+      "violates": ["validState", "connect"]
+    },
+    {
+      "name": "BugNegativeDeliveredOnSend",
+      "runs": ["fullLifecycleTest"],
+      "edits": [{"before": "delivered' = delivered + 1,", "after": "delivered' = delivered - 1,"}],
+      "violates": ["nonNegativeCounters", "sendData"]
+    },
+    {
+      "name": "BugInvalidOutcomeOnReject",
+      "runs": ["handshakeRejectTest"],
+      "edits": [{"before": "lastOutcome' = \"rejected\",", "after": "lastOutcome' = \"invalid\","}],
+      "violates": ["validOutcome", "handshakeReject"]
+    }
+  ]
+}

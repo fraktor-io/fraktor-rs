@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
+  "source": "crates/fraktor-edge-kernel/tests/edge_session_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-edge-kernel",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-edge-kernel/tests/edge_session_BugKeepCreditsOnClose_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugUnboundedCreditGrant_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugSendWithoutCredit_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugInvalidStateOnConnect_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugNegativeDeliveredOnSend_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugInvalidOutcomeOnReject_traces.json"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "package": "fraktor-edge-kernel",
+  "target": "edge_session_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "edge_session_rejects_broken_traces"
+}

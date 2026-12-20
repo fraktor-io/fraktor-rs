@@ -1095,7 +1095,7 @@ fn workflow_and_local_drift_are_rejected() {
       "crates=(crates/*/)",
       "crates=(crates/fraktor-actor*/ crates/fraktor-stream*/)",
       "scripts/syn_check.sh: the syn-check scan must cover every crates/* directory and examples, missing \
-       crates/fraktor-persistence-domain",
+       crates/fraktor-edge",
     ),
     (syn, "examples\n", "examples\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
     (ci, RECEIPT, &*format!("{RECEIPT}      - run: \"true\"\n"), "layout=false"),

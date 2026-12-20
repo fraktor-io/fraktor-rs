@@ -1,0 +1,3 @@
+{
+"connectTest":[{"action":"init","state":"disconnected","credits":0,"delivered":0,"pongs":0,"lastOutcome":"ok"},{"action":"connect","state":"unknown","credits":0,"delivered":0,"pongs":0,"lastOutcome":"ok"}]
+}

@@ -1,0 +1,18 @@
+{
+  "issue": 2065,
+  "behavior": "EdgeClientBridge and EdgeGatewayProxy enforce the edge session lifecycle, bounded credit flow control, wire handshake rejection, and credit reset on disconnect under EdgeProfile::constrained.",
+  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
+  "module": "edge_session",
+  "run": "fullLifecycleTest",
+  "replay": "edge-session",
+  "evidence": {
+    "operation": "Drive EdgeClientBridge and EdgeGatewayProxy through connect, openLink, handshakeAccept, ping, sendData, grantCredits, closeLink, backoffElapsed, reconnect, backpressure exhaustion, and wire handshakeReject.",
+    "observation": "The client receives the gateway's real HandshakeAck and HandshakeReject frames unchanged, credits stay within [0, 8] and reset to 0 when inactive, and all six invariant-violating Quint mutants diverge at their named steps and fields.",
+    "pending": {
+      "reach": "The local edge-session replay reaches all actions across fullLifecycleTest, backpressureAndGrantTest, and handshakeRejectTest. A CI job for edge_session_replays_all_runs is pending.",
+      "quint": "Fixture generation verified Quint invariant violations for all five invariants across six mutants (BugKeepCreditsOnClose, BugUnboundedCreditGrant, BugSendWithoutCredit, BugInvalidStateOnConnect, BugNegativeDeliveredOnSend, BugInvalidOutcomeOnReject). A CI verification job is pending.",
+      "rust": "The local negative replay edge_session_rejects_broken_traces rejects all six mutant trace fixtures at their exact step, action, and field. A CI job is pending.",
+      "before_fix": "fraktor-edge-kernel is newly introduced under #2065; there is no prior implementation to run."
+    }
+  }
+}

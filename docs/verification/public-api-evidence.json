@@ -652,6 +652,40 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "edge-port-dto": {
+    "exclude": "pure-dto-accessor",
+    "reason": "Pure no_std wire envelope DTOs and sans-IO port trait declarations for fraktor-edge-port."
+  },
+  "edge-session-domain": {
+    "lean": [
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_new_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_full_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_can_send_spec",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
+      "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#session_transition_refines",
+      "tools/lean/EdgeSession/Proofs.lean#session_transition_total",
+      "tools/lean/EdgeSession/Proofs.lean#session_all_states_reachable",
+      "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking"
+    ],
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
+    ],
+    "scope": "Pure no_std edge session transitions, bounded credit accounting, and target resource profiles proved in Lean 4 and replayed in MBT."
+  },
+  "edge-session-runtime": {
+    "mbt": [
+      "edge-session"
+    ],
+    "quint": [
+      "crates/fraktor-edge-kernel/specs/edge_session.qnt#invariant"
+    ],
+    "scope": "Sans-IO edge client bridge and gateway proxy replayed against edge_session.qnt with negative controls."
+  },
   "embassy-actor-walking-skeleton-pending": {
     "exclude": "pending-issue:#2063",
     "reason": "Walking skeleton seam for no_std Embassy host adapter (EmbassyExecutionHost, EmbassyHost, EmbassyWakeSignal, EmbassyTaskSpawner, EmbassyTaskJoin, EmbassyBoundary, EmbassyDriver, EmbassyProfile); formal Quint/MBT evidence and hardware embassy-time bindings are tracked in #2063."
