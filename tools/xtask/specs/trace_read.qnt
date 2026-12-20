@@ -48,7 +48,8 @@ module trace_read {
                                "wrapperLetClosure", "wrapperParamShadow", "superStub", "rawStub", "wrapperModStub",
                                "modStubCall", "modStubImport", "assocStub", "crateStub", "rawConstShadow",
                                "rawRenamedStub", "globSelfStub", "globCrateStub", "superGlobStub",
-                               "useOrderStub", "useOrderStubReversed", "rawStaticShadow", "tupleStructStub")
+                               "useOrderStub", "useOrderStubReversed", "rawStaticShadow", "rawStaticShadow2",
+                               "tupleStructStub", "wrapperUseOrderStub", "wrapperUseOrderStubReversed")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -206,7 +207,9 @@ module trace_read {
     .then(inspect("rawConstShadow", true)).then(inspect("rawRenamedStub", true))
     .then(inspect("globSelfStub", true)).then(inspect("globCrateStub", true))
     .then(inspect("superGlobStub", true)).then(inspect("useOrderStub", true))
-    .then(inspect("useOrderStubReversed", true)).then(inspect("rawStaticShadow", true))
+    .then(inspect("useOrderStubReversed", true))
+    .then(inspect("rawStaticShadow", true)).then(inspect("rawStaticShadow2", true))
     .then(inspect("tupleStructStub", true))
+    .then(inspect("wrapperUseOrderStub", true)).then(inspect("wrapperUseOrderStubReversed", true))
     .expect(invariant and not(accepted))
 }

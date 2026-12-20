@@ -286,6 +286,16 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
       run,
       Context::Quint,
     ),
+    | "wrapperUseOrderStub" => (
+      "mod stubs { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use a::replay_mbt; use crate::stubs as a; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperUseOrderStubReversed" => (
+      "mod stubs { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use crate::stubs as a; use a::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
     | "rawConfigPathLive" => (
       format!(
         r#"const SPEC: &str = "{spec}";
@@ -454,6 +464,11 @@ fn source(route: &str, same: bool) -> (String, Context) {
     ),
     | "rawStaticShadow" => (
       r#"static DATA: &str = include_str!("trace.json");"#,
+      r#"static r#DATA: &str = ""; check(r#DATA);"#,
+      Context::Fixture,
+    ),
+    | "rawStaticShadow2" => (
+      r#"static DATA: &str = include_str!("trace.json");"#,
       r#"static r#DATA: &str = ""; check(DATA);"#,
       Context::Fixture,
     ),
@@ -612,7 +627,10 @@ forwardTest[39] "inspect(\"superGlobStub\", true)" accepted=false
 forwardTest[40] "inspect(\"useOrderStub\", true)" accepted=false
 forwardTest[41] "inspect(\"useOrderStubReversed\", true)" accepted=false
 forwardTest[42] "inspect(\"rawStaticShadow\", true)" accepted=false
-forwardTest[43] "inspect(\"tupleStructStub\", true)" accepted=false"#
+forwardTest[43] "inspect(\"rawStaticShadow2\", true)" accepted=false
+forwardTest[44] "inspect(\"tupleStructStub\", true)" accepted=false
+forwardTest[45] "inspect(\"wrapperUseOrderStub\", true)" accepted=false
+forwardTest[46] "inspect(\"wrapperUseOrderStubReversed\", true)" accepted=false"#
   );
 }
 

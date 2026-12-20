@@ -543,43 +543,6 @@ impl<'a> Index<'a> {
     }
   }
 
-  fn record_use(&self, tree: &UseTree, leading: bool, prefix: &mut Vec<String>, bound: &mut Bound) {
-    match tree {
-      | UseTree::Path(path) => {
-        prefix.push(key(&path.ident));
-        self.record_use(&path.tree, leading, prefix, bound);
-        prefix.pop();
-      },
-      | UseTree::Name(name) => {
-        let ident = key(&name.ident);
-        let mut full = prefix.to_vec();
-        full.push(ident.clone());
-        let target = path_target(leading, &full, |n| self.defined.contains(n) || bound.types.contains(n));
-        if matches!(target, PathTarget::Foreign) {
-          bound.imported.insert(ident);
-        } else {
-          bound.types.insert(ident.clone());
-          bound.values.insert(ident);
-        }
-      },
-      | UseTree::Rename(rename) => {
-        let alias = key(&rename.rename);
-        bound.types.insert(alias.clone());
-        bound.values.insert(alias);
-      },
-      | UseTree::Glob(_) => {
-        if glob_unseen(leading, prefix, |n| self.defined.contains(n) || bound.types.contains(n)) {
-          bound.glob = true;
-        }
-      },
-      | UseTree::Group(group) => {
-        for item in &group.items {
-          self.record_use(item, leading, prefix, bound);
-        }
-      },
-    }
-  }
-
   /// A reachable top-level statement of `f`, named `name`, calls a runner other than itself: a
   /// runner of another module, or a name of this module that is itself a runner and not one
   /// already on the path from the test (#1825).
@@ -598,10 +561,32 @@ impl<'a> Index<'a> {
         }
       }
     }
+    let mut defined = self.defined.clone();
+    defined.extend(bound.types.iter().cloned());
+    loop {
+      let before = defined.len();
+      for stmt in &f.block.stmts {
+        if let Stmt::Item(Item::Use(u)) = stmt {
+          if reach::compiled(&u.attrs) {
+            let mut names = BTreeSet::new();
+            bound.glob |= unseen_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &defined, &mut names);
+            renames(&u.tree, &mut names);
+            for local in names {
+              defined.insert(local.clone());
+              bound.types.insert(local.clone());
+              bound.values.insert(local);
+            }
+          }
+        }
+      }
+      if defined.len() == before {
+        break;
+      }
+    }
     for stmt in &f.block.stmts {
       if let Stmt::Item(Item::Use(u)) = stmt {
         if reach::compiled(&u.attrs) {
-          self.record_use(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &mut bound);
+          foreign_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &defined, &mut bound.imported);
         }
       }
     }
