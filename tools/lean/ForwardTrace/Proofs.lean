@@ -96,7 +96,7 @@ private theorem suite_start_total (b : Std.U8) : ∃ v, suite_start b = ok v := 
 private theorem ident_start_total (b : Std.U8) : ∃ v, ident_start b = ok v := by
   unfold ident_start
   obtain ⟨v, hv⟩ := suite_start_total b
-  rw [hv, bind_tc_ok]
+  simp only [hv, bind_ok]
   cases v
   · simp only [Bool.false_eq_true, ↓reduceIte]
     split_ifs <;> exact ⟨_, rfl⟩
@@ -106,7 +106,7 @@ private theorem ident_start_total (b : Std.U8) : ∃ v, ident_start b = ok v := 
 private theorem ident_continue_total (b : Std.U8) : ∃ v, ident_continue b = ok v := by
   unfold ident_continue
   obtain ⟨v, hv⟩ := ident_start_total b
-  rw [hv, bind_tc_ok]
+  simp only [hv, bind_ok]
   cases v
   · simp only [Bool.false_eq_true, ↓reduceIte]
     split_ifs <;> exact ⟨_, rfl⟩
@@ -116,14 +116,12 @@ private theorem ident_continue_total (b : Std.U8) : ∃ v, ident_continue b = ok
 private theorem suite_start_implies_ident_start (b : Std.U8) (h : suite_start b = ok true) :
     ident_start b = ok true := by
   unfold ident_start
-  rw [h, bind_tc_ok]
-  simp only [↓reduceIte]
+  simp only [h, bind_ok, ↓reduceIte]
 
 private theorem ident_start_implies_ident_continue (b : Std.U8) (h : ident_start b = ok true) :
     ident_continue b = ok true := by
   unfold ident_continue
-  rw [h, bind_tc_ok]
-  simp only [↓reduceIte]
+  simp only [h, bind_ok, ↓reduceIte]
 
 private theorem anchor_byte_not_delimiter (b : Std.U8) (h : anchor_byte b = ok true) :
     notDelimiter b := by
@@ -156,7 +154,7 @@ private theorem scan_anchor_loop_spec (bytes : Slice Std.U8) (hi : Std.Usize)
     rw [scan_anchor_loop]
     have hnot : ¬ (i < hi) := by scalar_tac
     simp only [hnot, ↓reduceIte, WP.spec_ok]
-    exact ⟨fun _ j hj hlt _ => by scalar_tac, fun _ => rfl⟩
+    exact ⟨fun _ j hj hlt _ => by scalar_tac, fun _ => trivial⟩
   | succ k ih =>
     intro i hn
     rw [scan_anchor_loop]
@@ -164,7 +162,7 @@ private theorem scan_anchor_loop_spec (bytes : Slice Std.U8) (hi : Std.Usize)
     simp only [hlt, ↓reduceIte]
     step as ⟨ x, hx ⟩
     obtain ⟨ b, hb ⟩ := anchor_byte_total x
-    rw [hb, bind_tc_ok]
+    simp only [hb, bind_ok]
     cases b with
     | true =>
       simp only [↓reduceIte]
@@ -245,7 +243,7 @@ private theorem name_loop_spec (bytes : Slice Std.U8) (hi : Std.Usize)
     rw [name_loop]
     have hnot : ¬ (i < hi) := by scalar_tac
     simp only [hnot, ↓reduceIte, WP.spec_ok]
-    exact ⟨fun _ j hj hlt _ => by scalar_tac, fun _ => rfl⟩
+    exact ⟨fun _ j hj hlt _ => by scalar_tac, fun _ => trivial⟩
   | succ k ih =>
     intro i hn
     rw [name_loop]
@@ -253,7 +251,7 @@ private theorem name_loop_spec (bytes : Slice Std.U8) (hi : Std.Usize)
     simp only [hlt, ↓reduceIte]
     step as ⟨ x, hx ⟩
     obtain ⟨ b, hb ⟩ := ident_continue_total x
-    rw [hb, bind_tc_ok]
+    simp only [hb, bind_ok]
     cases b with
     | true =>
       simp only [↓reduceIte]
@@ -311,7 +309,7 @@ theorem name_spec (bytes : Slice Std.U8) (start hi : Std.Usize) (suite : Bool) :
       | true =>
         simp only [↓reduceIte]
         obtain ⟨ f, hf ⟩ := suite_start_total x
-        rw [hf, bind_tc_ok]
+        simp only [hf, bind_ok]
         cases f with
         | true =>
           simp only [↓reduceIte]
@@ -343,7 +341,7 @@ theorem name_spec (bytes : Slice Std.U8) (start hi : Std.Usize) (suite : Bool) :
       | false =>
         simp only [Bool.false_eq_true, ↓reduceIte]
         obtain ⟨ f, hf ⟩ := ident_start_total x
-        rw [hf, bind_tc_ok]
+        simp only [hf, bind_ok]
         cases f with
         | true =>
           simp only [↓reduceIte]
@@ -414,10 +412,9 @@ private theorem slice_eq_at_loop_ok (bytes : Slice Std.U8) (offset : Std.Usize)
     step as ⟨ i2, hi2 ⟩
     step as ⟨ x, hx ⟩
     step as ⟨ y, hy ⟩
-    by_cases hne : (x != y) = true
-    · simp only [hne, ↓reduceIte, WP.spec_ok]
-    · simp only [hne, ↓reduceIte]
-      step as ⟨ i5, hi5 ⟩
+    split
+    · simp only [WP.spec_ok]
+    · step as ⟨ i5, hi5 ⟩
       exact ih i5 (by scalar_tac)
 
 private theorem slice_eq_at_ok (bytes : Slice Std.U8) (offset : Std.Usize)
@@ -451,7 +448,7 @@ private theorem find_slice_loop_spec (bytes : Slice Std.U8) (pattern : Slice Std
     rw [find_slice_loop]
     have hle : i ≤ limit := by scalar_tac
     simp only [hle, ↓reduceIte]
-    step with slice_eq_at_ok bytes i pattern as ⟨ b, _ ⟩
+    step with slice_eq_at_ok bytes i pattern as ⟨ b ⟩
     cases b with
     | true =>
       simp only [↓reduceIte, WP.spec_ok]
@@ -510,11 +507,10 @@ byte in the start class, has every byte in the part's class, and contains no del
 theorem scan_ref_form_spec (body : Slice Std.U8) :
     scan_ref_form body ⦃ f => AcceptedRefParts body f ⦄ := by
   unfold scan_ref_form
-  step with slice_eq_at_ok body 0#usize HOCON_PREFIX as ⟨ b, _ ⟩
+  step with slice_eq_at_ok body 0#usize HOCON_PREFIX as ⟨ b ⟩
   cases b with
   | true =>
     simp only [↓reduceIte]
-    dsimp only
     step with scan_anchor_spec body (Slice.len HOCON_PREFIX) (Slice.len body) as ⟨ b1, hb1 ⟩
     simp only [WP.spec_ok]
     cases b1 with
@@ -534,7 +530,6 @@ theorem scan_ref_form_spec (body : Slice Std.U8) :
       step with name_spec body 0#usize at_ true as ⟨ b1, hb1 ⟩
       dsimp only
       step as ⟨ i1, hi1 ⟩
-      dsimp only
       step with name_spec body i1 (Slice.len body) false as ⟨ b2, hb2 ⟩
       simp only [WP.spec_ok]
       cases b1 with
