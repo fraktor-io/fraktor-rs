@@ -1,11 +1,19 @@
-use std::{env, fs, io, path::PathBuf};
+use std::{
+  fs, io,
+  path::{Path, PathBuf},
+};
 
+use complexity_domain::{LedgerSource, ledger_source};
 use serde::Deserialize;
 
 use crate::{
+  cohesion,
   rules::{function_complexity::Policy as ComplexityPolicy, type_per_file::TypeFileNamePolicy},
   run_error::RunError,
 };
+
+const LEDGER: &str = "tools/syn-check/rules.json";
+const BUILT_IN: &str = include_str!("../rules.json");
 
 /// The configured policy for rules whose severity comes from `rules.json`.
 #[derive(Deserialize)]
@@ -18,15 +26,32 @@ pub(crate) struct RulesConfig {
 }
 
 impl RulesConfig {
-  pub(crate) fn load() -> Result<Self, RunError> {
-    let cwd = env::current_dir().map_err(|error| RunError::Io(PathBuf::from("."), error))?;
-    let ledger = cwd
-      .ancestors()
-      .map(|ancestor| ancestor.join("tools/syn-check"))
-      .find(|tool_dir| tool_dir.is_dir())
-      .unwrap_or_else(|| PathBuf::from(env!("CARGO_MANIFEST_DIR")))
-      .join("rules.json");
-    let bytes = fs::read(&ledger).map_err(|error| RunError::Io(ledger.clone(), error))?;
+  /// Read the built-in rules.json, or `explicit` for scanned paths with no rules.json of a checkout
+  /// above them. Every ancestor of each canonical root counts, however deep it is.
+  pub(crate) fn load(roots: &[PathBuf], explicit: Option<&Path>) -> Result<Self, RunError> {
+    let mut checkout = None;
+    for root in roots {
+      let absolute = cohesion::canonical(root)?;
+      checkout = absolute.ancestors().map(|dir| dir.join(LEDGER)).find(|ledger| ledger.is_file());
+      if checkout.is_some() {
+        break;
+      }
+    }
+    let (ledger, bytes) = match (ledger_source(explicit.is_some(), checkout.is_some()), explicit, checkout) {
+      | (LedgerSource::Explicit, Some(path), _) => {
+        (path.to_path_buf(), fs::read(path).map_err(|error| RunError::Io(path.to_path_buf(), error))?)
+      },
+      | (LedgerSource::Refused, _, Some(ledger)) => {
+        return Err(RunError::Io(
+          ledger,
+          io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "--ledger is refused inside a checkout that has its own rules.json; the built-in rules.json judges it",
+          ),
+        ));
+      },
+      | _ => (PathBuf::from(format!("{LEDGER} (built in)")), BUILT_IN.as_bytes().to_vec()),
+    };
     serde_json::from_slice(&bytes)
       .map_err(|error| RunError::Io(ledger, io::Error::new(io::ErrorKind::InvalidData, error)))
   }

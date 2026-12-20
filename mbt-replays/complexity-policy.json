@@ -14,7 +14,9 @@
     "complexity-policy-admit-sixteen",
     "complexity-policy-promote-warning",
     "complexity-policy-hide-structure",
-    "complexity-policy-hide-parse"
+    "complexity-policy-hide-parse",
+    "complexity-policy-read-checkout-ledger",
+    "complexity-policy-accept-ledger-inside-checkout"
   ],
   "test": "replay_complexity_policy",
   "fixture": "tools/syn-check/tests/complexity_policy_trace.json"
