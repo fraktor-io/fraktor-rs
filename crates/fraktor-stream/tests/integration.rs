@@ -41,5 +41,6 @@ mod input_stream_source_spec;
 mod json_framing_spec;
 mod output_stream_sink_spec;
 mod raw_input_pbt_test;
+mod stream_converters_output_stream_test;
 mod stream_io_review_regression_test;
 mod zstd_spec;
