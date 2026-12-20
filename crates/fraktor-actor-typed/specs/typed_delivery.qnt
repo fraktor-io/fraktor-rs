@@ -102,22 +102,33 @@ module typed_delivery {
     },
   }
 
-  action step = any { send, confirm, restart, replaced }
-
   // A late Request from a replaced consumer may raise the producer's demand past the
   // current consumer's window (Pekko keeps the highest requestedSeqNr), so the bound
   // is on the highest confirmation the producer received, not on the current
   // consumer's window. `advertised` may also exceed the current consumer's confirmation.
-  // The consumer still accepts every sequence in order (`received == sent`).
-  val invariant = and {
-    received == sent, confirmed <= sent, delivered <= sent,
-    delivered == 0 or delivered == confirmed + 1,
-    delivered == 0 iff confirmed == sent,
+  val windowBounds = and {
+    confirmed <= sent, advertised <= sent, staleSeq <= sent,
     sent <= limit, window <= limit, limit <= advertised + 4,
+    staleThrough <= staleSeq + 4,
     requested == (if (sent < limit) sent + 1 else 0),
     acknowledged <= advertised,
     first <= confirmed + 1,
     fresh implies sent == confirmed,
+  }
+
+  // The consumer still accepts every sequence in order, even past its own window.
+  val invariant = and {
+    windowBounds,
+    received == sent, delivered <= sent,
+    delivered == 0 or delivered == confirmed + 1,
+    delivered == 0 iff confirmed == sent,
+  }
+
+  // Reuse the current state's bounds so Apalache need not reconstruct the history
+  // of restarts and late requests. The invariant checks init and every successor.
+  action step = all {
+    assert(windowBounds),
+    any { send, confirm, restart, replaced },
   }
 
   run windowTest = init.then(send).then(send).then(send).then(send)
