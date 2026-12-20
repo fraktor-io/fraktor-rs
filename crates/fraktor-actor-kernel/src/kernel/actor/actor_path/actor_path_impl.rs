@@ -16,6 +16,7 @@
 
 //! A path identifying an actor below the root of an actor system.
 
+use super::ActorPath;
 use alloc::format;
 use alloc::string::String;
 use alloc::string::ToString;
@@ -34,24 +35,12 @@ use crate::kernel::sync::Arc;
 use fraktor_actor_kernel_domain::actor::{ActorPathUid, Address};
 
 #[cfg(test)]
-#[path = "actor_path_value_test.rs"]
+#[path = "actor_path_impl_test.rs"]
 mod tests;
-
 /// The special symbols that may appear inside an actor path element.
 const VALID_SYMBOLS: &str = "-_.*$+:@&=,!~';";
 
-/// A concrete actor path made of a root address and its child element names.
-///
-/// A child path holds its parent path and its own name, as Pekko's
-/// `ChildActorPath(parent, name)` does (`ActorPath.scala:356-357`), and
-/// shares both with every clone: cloning a path or taking its parent copies
-/// no name.
-#[derive(Clone)]
-pub struct ActorPath {
-  node: Arc<PathNode>,
-}
-
-enum PathNode {
+pub(super) enum PathNode {
   Root(RootActorPath),
   Child { parent: ActorPath, name: String, uid: i32, depth: usize },
 }
