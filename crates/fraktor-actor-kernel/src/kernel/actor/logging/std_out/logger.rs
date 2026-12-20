@@ -26,6 +26,7 @@
 
 //! The line format of a logger that prints to standard output.
 
+use alloc::format;
 use alloc::string::String;
 
 use crate::kernel::actor::logging::{Error, LogEvent, LogLevel, Mdc};
@@ -42,7 +43,6 @@ use crate::kernel::text::helpers;
 /// original's behaviour as their default. The kernel has no standard output,
 /// so the implementor gives [`println`](Self::println), which Pekko's trait
 /// takes from `Console.out`.
-use alloc::format;
 pub trait StdOutLogger {
   /// Writes `line` and a line break, as Scala's `println` writes to
   /// `Console.out`.
