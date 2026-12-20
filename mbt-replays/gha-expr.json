@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/gha_expr.qnt",
+  "source": "tools/xtask/tests/gha_expr_mbt.rs",
+  "layer": "domain",
+  "target_crate": "gha-expr-domain",
+  "target_files": [
+    "tools/xtask/gha-expr-domain/src/lib.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "gha-expr-negative"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "gha_expr_mbt",
+  "test": "gha_expr_replays",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/gha_expr.json",
+  "generator": "tools/xtask/examples/gha_expr_trace.rs"
+}

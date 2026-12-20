@@ -1,0 +1,23 @@
+{
+  "rust_paths": [
+    "tools/xtask/gha-expr-domain/src/*",
+    "tools/xtask/specs/gha_expr.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/GhaExpr.lean",
+    "tools/lean/GhaExpr/*"
+  ],
+  "axioms_file": "GhaExpr/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/gha-expr-domain",
+    "start_from": "crate::truthy,crate::to_num,crate::is_str,crate::loose_eq,crate::eval_not,crate::eval_and,crate::eval_or,crate::eval_eq,crate::eval_ne",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "GhaExpr.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/GhaExpr/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/GhaExpr/Funs.lean"}
+    ]
+  }
+}
