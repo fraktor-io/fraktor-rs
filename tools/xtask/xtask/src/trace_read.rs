@@ -19,8 +19,8 @@ use syn::{
   ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
 };
 use trace_read_domain::{
-  block_halts, branch_runs, builtin_macro, closure_runs, driver_read, reads, runner_call, statement_runs, Callee,
-  ClosureSite, Context, MacroBinding, Observation,
+  block_halts, branch_runs, builtin_macro, classify_path_head, closure_runs, driver_read, reads, runner_call,
+  statement_runs, Callee, ClosureSite, Context, MacroBinding, Observation, PathOrigin,
 };
 
 #[derive(Deserialize)]
@@ -110,7 +110,8 @@ impl Entry {
       format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
     })?;
     let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
-    index.collect(test_scope(&syntax.items, name)?);
+    let (scope, parent) = test_scope(&syntax.items, name)?;
+    index.collect(scope, parent, &syntax.items);
     match self.mode.as_str() {
       | "fixture" => {
         let fixtures = if self.fixtures.is_empty() { self.fixture.as_slice() } else { &self.fixtures };
@@ -144,19 +145,19 @@ impl Entry {
 
 /// Reject duplicate test names across the file, then look up unqualified
 /// helpers and bindings only in the module containing that test.
-fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
-  let mut pending = vec![items];
+fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<(&'a [Item], Option<&'a [Item]>), String> {
+  let mut pending = vec![(items, None)];
   let mut found = None;
-  while let Some(scope) = pending.pop() {
+  while let Some((scope, parent)) = pending.pop() {
     for item in scope.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
       match item {
         | Item::Mod(m) => {
           if let Some((_, children)) = &m.content {
-            pending.push(children);
+            pending.push((children, Some(scope)));
           }
         },
         | Item::Fn(f) if key(&f.sig.ident) == name => {
-          if found.replace((scope, f)).is_some() {
+          if found.replace((scope, parent, f)).is_some() {
             return Err(format!("Rust function `{name}` is defined more than once"));
           }
         },
@@ -167,8 +168,8 @@ fn test_scope<'a>(items: &'a [Item], name: &str) -> Result<&'a [Item], String> {
   let test =
     |a: &syn::Attribute| a.path().segments.last().is_some_and(|s| s.ident == "test" || s.ident == "quint_test");
   found
-    .filter(|(_, f)| f.attrs.iter().any(test))
-    .map(|(scope, _)| scope)
+    .filter(|(_, _, f)| f.attrs.iter().any(test))
+    .map(|(scope, parent, _)| (scope, parent))
     .ok_or_else(|| format!("Rust test `{name}` not found"))
 }
 
@@ -200,22 +201,68 @@ enum PathTarget {
   Foreign,
 }
 
-/// `defined` says whether a name is a module, type or other item this file defines where the path
-/// is written, or a binding that hides one.
-fn path_target(leading_colon: bool, names: &[String], defined: impl Fn(&str) -> bool) -> PathTarget {
+struct PathScope<'a> {
+  defined:          &'a BTreeSet<String>,
+  crate_defined:    &'a BTreeSet<String>,
+  glob_defined:     &'a BTreeSet<String>,
+  imported_modules: &'a BTreeSet<String>,
+  unseen_glob:      bool,
+  module_scope:     Option<&'a PathScope<'a>>,
+}
+
+/// Classifies a call or `use` path via the Lean-proven `classify_path_head` priority rule (#1825).
+fn path_target(
+  leading_colon: bool,
+  names: &[String],
+  scope: &PathScope<'_>,
+  extra_defined: impl Fn(&str) -> bool,
+) -> PathTarget {
   if leading_colon {
     return PathTarget::Foreign;
   }
+  let (scope, use_extra) = if matches!(names.first().map(String::as_str), Some("self" | "crate")) {
+    match scope.module_scope {
+      | Some(mod_scope) => (mod_scope, false),
+      | None => (scope, true),
+    }
+  } else {
+    (scope, true)
+  };
+  let self_prefixed = names.first().is_some_and(|n| n == "self");
   let rest: Vec<&String> = names.iter().skip_while(|n| *n == "self").collect();
   let (crate_prefixed, rest) = match rest.split_first() {
     | Some((first, tail)) if *first == "crate" => (true, tail),
     | _ => (false, &rest[..]),
   };
   match rest {
-    | [name] if !crate_prefixed => PathTarget::Module((*name).clone()),
+    | [name] if !crate_prefixed && !matches!(name.as_str(), "self" | "super" | "crate") => {
+      PathTarget::Module((*name).clone())
+    },
     | [] | [_] => PathTarget::Unseen,
-    | [first, ..] if matches!(first.as_str(), "self" | "super" | "crate") || defined(first) => PathTarget::Unseen,
-    | _ => PathTarget::Foreign,
+    | [first, ..] => {
+      let local_defined = matches!(first.as_str(), "self" | "super" | "crate")
+        || scope.defined.contains(first.as_str())
+        || (crate_prefixed && scope.crate_defined.contains(first.as_str()))
+        || (use_extra && extra_defined(first));
+      let explicit_foreign = scope.imported_modules.contains(first.as_str());
+      let glob_defined = scope.glob_defined.contains(first.as_str());
+      let anchored_opaque_glob = (self_prefixed || crate_prefixed) && scope.unseen_glob;
+      match classify_path_head(local_defined, explicit_foreign, glob_defined, anchored_opaque_glob) {
+        | PathOrigin::Unseen => PathTarget::Unseen,
+        | PathOrigin::Foreign => PathTarget::Foreign,
+      }
+    },
+  }
+}
+
+fn use_leaf(prefix: &[String], ident: &str) -> Option<(Vec<String>, String)> {
+  if ident == "self" {
+    let bound = prefix.last()?.clone();
+    Some((prefix.to_vec(), bound))
+  } else {
+    let mut full = prefix.to_vec();
+    full.push(ident.to_owned());
+    Some((full, ident.to_owned()))
   }
 }
 
@@ -236,19 +283,162 @@ fn defined_item(item: &Item) -> Option<String> {
   }
 }
 
+/// Whether a `use` tree contains any glob (`*`).
+fn tree_has_glob(tree: &UseTree) -> bool {
+  match tree {
+    | UseTree::Path(path) => tree_has_glob(&path.tree),
+    | UseTree::Group(group) => group.items.iter().any(tree_has_glob),
+    | UseTree::Glob(_) => true,
+    | UseTree::Name(_) | UseTree::Rename(_) => false,
+  }
+}
+
+/// Collects every bound name a `use` tree introduces (for non-glob parent `super::*` expansion).
+fn collect_use_bound_names(tree: &UseTree, prefix: &mut Vec<String>, out: &mut BTreeSet<String>) {
+  match tree {
+    | UseTree::Path(path) => {
+      prefix.push(key(&path.ident));
+      collect_use_bound_names(&path.tree, prefix, out);
+      prefix.pop();
+    },
+    | UseTree::Name(name) => {
+      if let Some((_, bound)) = use_leaf(prefix, &key(&name.ident)) {
+        out.insert(bound);
+      }
+    },
+    | UseTree::Rename(rename) => {
+      out.insert(key(&rename.rename));
+    },
+    | UseTree::Group(group) => {
+      for item in &group.items {
+        collect_use_bound_names(item, prefix, out);
+      }
+    },
+    | UseTree::Glob(_) => {},
+  }
+}
+
+/// Resolves a glob prefix (`super`, `crate::...`, `stub::inner`, etc.) to its inline module items,
+/// returning `(items, is_bare_super)` (#1825).
+fn resolve_glob_target<'a>(ctx: &ModuleContext<'a>, prefix: &[String]) -> Option<(&'a [Item], bool)> {
+  let mut segs: &[String] = prefix;
+  while let Some((first, tail)) = segs.split_first() {
+    if first == "self" {
+      segs = tail;
+    } else {
+      break;
+    }
+  }
+  let bare_super = segs.len() == 1 && segs[0] == "super";
+  let (mut cur, rest) = match segs.split_first() {
+    | Some((first, tail)) if first == "super" => (ctx.parent?, tail),
+    | Some((first, tail)) if first == "crate" => (ctx.crate_root, tail),
+    | _ => (ctx.items, segs),
+  };
+  for seg in rest {
+    let next = cur.iter().filter(|item| reach::compiled(reach::item_attrs(item))).find_map(|item| match item {
+      | Item::Mod(m) if key(&m.ident) == *seg => m.content.as_ref().map(|(_, c)| c.as_slice()),
+      | _ => None,
+    });
+    cur = next?;
+  }
+  Some((cur, bare_super))
+}
+
+/// Whether a glob target is completely known from inline items in this file without needing an
+/// opaque `unseen_glob` fallback (#1825).
+fn glob_is_expandable(ctx: &ModuleContext<'_>, prefix: &[String]) -> bool {
+  let Some((items, bare_super)) = resolve_glob_target(ctx, prefix) else {
+    return false;
+  };
+  let mut compiled = items.iter().filter(|item| reach::compiled(reach::item_attrs(item)));
+  if bare_super {
+    !compiled.any(|item| matches!(item, Item::Use(u) if tree_has_glob(&u.tree)))
+  } else {
+    !compiled.any(|item| matches!(item, Item::Use(_)))
+  }
+}
+
 /// Whether a glob imports from a module or path the scan does not resolve (#1825).
-fn glob_unseen(leading: bool, prefix: &[String], defined: impl Fn(&str) -> bool) -> bool {
+fn glob_unseen(leading: bool, prefix: &[String], scope: &PathScope<'_>, ctx: Option<&ModuleContext<'_>>) -> bool {
   if leading {
+    return false;
+  }
+  if ctx.is_some_and(|c| glob_is_expandable(c, prefix)) {
     return false;
   }
   let rest: Vec<&String> = prefix.iter().skip_while(|n| *n == "self").collect();
   if rest.first().is_some_and(|first| matches!(first.as_str(), "self" | "super" | "crate")) {
     return true;
   }
-  match path_target(false, prefix, |n| defined(n)) {
-    | PathTarget::Module(name) => defined(&name),
+  match path_target(false, prefix, scope, |_| false) {
+    | PathTarget::Module(name) => {
+      scope.defined.contains(&name) || (scope.glob_defined.contains(&name) && !scope.imported_modules.contains(&name))
+    },
     | PathTarget::Unseen => true,
     | PathTarget::Foreign => false,
+  }
+}
+
+struct ModuleContext<'a> {
+  items:      &'a [Item],
+  parent:     Option<&'a [Item]>,
+  crate_root: &'a [Item],
+}
+
+/// Collects module/type names defined inside a local inline module or parent module targeted by
+/// a glob import (#1825).
+fn collect_local_glob_names(
+  ctx: &ModuleContext<'_>,
+  tree: &UseTree,
+  leading: bool,
+  prefix: &mut Vec<String>,
+  glob_defined: &mut BTreeSet<String>,
+  glob_values: &mut BTreeSet<String>,
+) {
+  if leading {
+    return;
+  }
+  match tree {
+    | UseTree::Path(path) => {
+      prefix.push(key(&path.ident));
+      collect_local_glob_names(ctx, &path.tree, leading, prefix, glob_defined, glob_values);
+      prefix.pop();
+    },
+    | UseTree::Group(group) => {
+      for item in &group.items {
+        collect_local_glob_names(ctx, item, leading, prefix, glob_defined, glob_values);
+      }
+    },
+    | UseTree::Glob(_) => {
+      let Some((cur, _)) = resolve_glob_target(ctx, prefix) else {
+        return;
+      };
+      for item in cur.iter().filter(|item| reach::compiled(reach::item_attrs(item))) {
+        if let Some(name) = defined_item(item) {
+          glob_defined.insert(name);
+        }
+        match item {
+          | Item::Fn(f) => {
+            glob_values.insert(key(&f.sig.ident));
+          },
+          | Item::Const(c) => {
+            glob_values.insert(key(&c.ident));
+          },
+          | Item::Static(s) => {
+            glob_values.insert(key(&s.ident));
+          },
+          | Item::Use(u) => {
+            let mut bound = BTreeSet::new();
+            collect_use_bound_names(&u.tree, &mut Vec::new(), &mut bound);
+            glob_defined.extend(bound.iter().cloned());
+            glob_values.extend(bound);
+          },
+          | _ => {},
+        }
+      }
+    },
+    | UseTree::Name(_) | UseTree::Rename(_) => {},
   }
 }
 
@@ -257,76 +447,100 @@ fn glob_unseen(leading: bool, prefix: &[String], defined: impl Fn(&str) -> bool)
 fn unseen_imports(
   tree: &UseTree,
   leading: bool,
+  scope: &PathScope<'_>,
+  ctx: Option<&ModuleContext<'_>>,
   prefix: &mut Vec<String>,
-  defined: &BTreeSet<String>,
   names: &mut BTreeSet<String>,
 ) -> bool {
-  let unseen = |prefix: &[String], last: &str| {
-    let mut full = prefix.to_vec();
-    full.push(last.to_owned());
-    match path_target(leading, &full, |n| defined.contains(n)) {
-      | PathTarget::Unseen => true,
-      | PathTarget::Module(name) => defined.contains(&name),
-      | PathTarget::Foreign => false,
-    }
+  let is_unseen = |full: &[String]| match path_target(leading, full, scope, |_| false) {
+    | PathTarget::Unseen => true,
+    | PathTarget::Module(name) => {
+      scope.defined.contains(&name)
+        || (full.first().is_some_and(|s| s == "self")
+          && (scope.unseen_glob || scope.glob_defined.contains(&name))
+          && !scope.imported_modules.contains(&name))
+    },
+    | PathTarget::Foreign => false,
   };
   match tree {
     | UseTree::Path(path) => {
       prefix.push(key(&path.ident));
-      let glob = unseen_imports(&path.tree, leading, prefix, defined, names);
+      let glob = unseen_imports(&path.tree, leading, scope, ctx, prefix, names);
       prefix.pop();
       glob
     },
     | UseTree::Name(name) => {
-      if unseen(prefix, &key(&name.ident)) {
-        names.insert(key(&name.ident));
+      if let Some((full, bound)) = use_leaf(prefix, &key(&name.ident)) {
+        if is_unseen(&full) {
+          names.insert(bound);
+        }
       }
       false
     },
     | UseTree::Rename(rename) => {
-      if unseen(prefix, &key(&rename.ident)) {
-        names.insert(key(&rename.rename));
+      if let Some((full, _)) = use_leaf(prefix, &key(&rename.ident)) {
+        if is_unseen(&full) {
+          names.insert(key(&rename.rename));
+        }
       }
       false
     },
-    | UseTree::Glob(_) => glob_unseen(leading, prefix, |n| defined.contains(n)),
+    | UseTree::Glob(_) => glob_unseen(leading, prefix, scope, ctx),
     | UseTree::Group(group) => {
       let mut glob = false;
       for item in &group.items {
-        glob |= unseen_imports(item, leading, prefix, defined, names);
+        glob |= unseen_imports(item, leading, scope, ctx, prefix, names);
       }
       glob
     },
   }
 }
 
+struct ForeignTargets<'a> {
+  values:  &'a mut BTreeSet<String>,
+  modules: &'a mut BTreeSet<String>,
+}
+
 fn foreign_imports(
   tree: &UseTree,
   leading: bool,
+  scope: &PathScope<'_>,
   prefix: &mut Vec<String>,
-  defined: &BTreeSet<String>,
-  names: &mut BTreeSet<String>,
+  out: &mut ForeignTargets<'_>,
 ) {
   match tree {
     | UseTree::Path(path) => {
       prefix.push(key(&path.ident));
-      foreign_imports(&path.tree, leading, prefix, defined, names);
+      foreign_imports(&path.tree, leading, scope, prefix, out);
       prefix.pop();
     },
     | UseTree::Name(name) => {
-      let mut full = prefix.to_vec();
-      let ident = key(&name.ident);
-      full.push(ident.clone());
-      if matches!(path_target(leading, &full, |n| defined.contains(n)), PathTarget::Foreign) {
-        names.insert(ident);
+      if let Some((full, bound)) = use_leaf(prefix, &key(&name.ident)) {
+        let trusted = leading || full.first().is_some_and(|head| scope.imported_modules.contains(head));
+        if (!scope.unseen_glob || trusted)
+          && matches!(path_target(leading, &full, scope, |_| false), PathTarget::Foreign)
+        {
+          out.values.insert(bound.clone());
+          out.modules.insert(bound);
+        }
+      }
+    },
+    | UseTree::Rename(rename) => {
+      if let Some((full, _)) = use_leaf(prefix, &key(&rename.ident)) {
+        let trusted = leading || full.first().is_some_and(|head| scope.imported_modules.contains(head));
+        if (!scope.unseen_glob || trusted)
+          && matches!(path_target(leading, &full, scope, |_| false), PathTarget::Foreign)
+        {
+          out.modules.insert(key(&rename.rename));
+        }
       }
     },
     | UseTree::Group(group) => {
       for item in &group.items {
-        foreign_imports(item, leading, prefix, defined, names);
+        foreign_imports(item, leading, scope, prefix, out);
       }
     },
-    | UseTree::Rename(_) | UseTree::Glob(_) => {},
+    | UseTree::Glob(_) => {},
   }
 }
 
@@ -335,10 +549,11 @@ fn foreign_imports(
 /// (#1825).
 #[derive(Default)]
 struct Bound {
-  values:   BTreeSet<String>,
-  types:    BTreeSet<String>,
-  imported: BTreeSet<String>,
-  glob:     bool,
+  values:           BTreeSet<String>,
+  types:            BTreeSet<String>,
+  imported:         BTreeSet<String>,
+  imported_modules: BTreeSet<String>,
+  glob:             bool,
 }
 
 impl Bound {
@@ -461,18 +676,25 @@ fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>)
 
 #[derive(Default)]
 struct Index<'a> {
-  negative:    bool,
-  functions:   BTreeMap<String, Option<&'a ItemFn>>,
-  bindings:    BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
+  negative:         bool,
+  functions:        BTreeMap<String, Option<&'a ItemFn>>,
+  bindings:         BTreeMap<String, Option<(&'a Expr, Option<&'a LitStr>)>>,
   /// Names a `use` renames, or imports from a path the scan does not resolve (#1825).
-  renamed:     BTreeSet<String>,
+  renamed:          BTreeSet<String>,
   /// Names explicitly imported from a foreign module or crate (#1825).
-  imported:    BTreeSet<String>,
-  item_macros: BTreeMap<String, Option<Macros>>,
+  imported_values:  BTreeSet<String>,
+  imported_modules: BTreeSet<String>,
+  item_macros:      BTreeMap<String, Option<Macros>>,
   /// Modules and types the test's module defines, or imports from a path the scan does not resolve.
-  defined:     BTreeSet<String>,
+  defined:          BTreeSet<String>,
+  /// Modules and types defined at the file's crate root (#1825).
+  crate_defined:    BTreeSet<String>,
+  /// Modules and types brought into scope by a local inline or `super::*` glob (#1825).
+  glob_defined:     BTreeSet<String>,
+  /// Values brought into scope by a local inline or `super::*` glob (#1825).
+  glob_values:      BTreeSet<String>,
   /// A glob imports from a module this file defines, so any bare name may be its stub.
-  unseen_glob: bool,
+  unseen_glob:      bool,
 }
 
 fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
@@ -487,29 +709,94 @@ fn renames(tree: &UseTree, names: &mut BTreeSet<String>) {
 }
 
 impl<'a> Index<'a> {
-  fn collect(&mut self, items: &'a [Item]) {
+  fn collect(&mut self, items: &'a [Item], parent: Option<&'a [Item]>, crate_root: &'a [Item]) {
     let mut macros = Macros::default();
     macros.extend_imports(items);
     let compiled = || items.iter().filter(|item| reach::compiled(reach::item_attrs(item)));
     self.defined.extend(compiled().filter_map(defined_item));
+    self
+      .crate_defined
+      .extend(crate_root.iter().filter(|item| reach::compiled(reach::item_attrs(item))).filter_map(defined_item));
+    let mod_ctx = ModuleContext { items, parent, crate_root };
+    for item in compiled() {
+      if let Item::Use(u) = item {
+        collect_local_glob_names(
+          &mod_ctx,
+          &u.tree,
+          u.leading_colon.is_some(),
+          &mut Vec::new(),
+          &mut self.glob_defined,
+          &mut self.glob_values,
+        );
+      }
+    }
+    // Seed leading-colon foreign imports before evaluating glob shadowing so `use` order never
+    // suppresses explicit `::crate::...` shadowing of a local glob (#1825).
+    for item in compiled() {
+      if let Item::Use(u) = item {
+        if u.leading_colon.is_some() {
+          let mut values = BTreeSet::new();
+          let mut modules = BTreeSet::new();
+          let scope = PathScope {
+            defined:          &self.defined,
+            crate_defined:    &self.crate_defined,
+            glob_defined:     &self.glob_defined,
+            imported_modules: &self.imported_modules,
+            unseen_glob:      false,
+            module_scope:     None,
+          };
+          let mut out = ForeignTargets { values: &mut values, modules: &mut modules };
+          foreign_imports(&u.tree, true, &scope, &mut Vec::new(), &mut out);
+          self.imported_values.extend(values);
+          self.imported_modules.extend(modules);
+        }
+      }
+    }
     loop {
-      let before = self.defined.len();
+      let before = (self.defined.len(), self.unseen_glob);
       for item in compiled() {
         if let Item::Use(u) = item {
           let mut names = BTreeSet::new();
+          let scope = PathScope {
+            defined:          &self.defined,
+            crate_defined:    &self.crate_defined,
+            glob_defined:     &self.glob_defined,
+            imported_modules: &self.imported_modules,
+            unseen_glob:      self.unseen_glob,
+            module_scope:     None,
+          };
           self.unseen_glob |=
-            unseen_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &self.defined, &mut names);
+            unseen_imports(&u.tree, u.leading_colon.is_some(), &scope, Some(&mod_ctx), &mut Vec::new(), &mut names);
           self.defined.extend(names.iter().cloned());
           self.renamed.extend(names);
         }
       }
-      if self.defined.len() == before {
+      if (self.defined.len(), self.unseen_glob) == before {
         break;
       }
     }
-    for item in compiled() {
-      if let Item::Use(u) = item {
-        foreign_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &self.defined, &mut self.imported);
+    loop {
+      let before = (self.imported_values.len(), self.imported_modules.len());
+      for item in compiled() {
+        if let Item::Use(u) = item {
+          let mut values = BTreeSet::new();
+          let mut modules = BTreeSet::new();
+          let scope = PathScope {
+            defined:          &self.defined,
+            crate_defined:    &self.crate_defined,
+            glob_defined:     &self.glob_defined,
+            imported_modules: &self.imported_modules,
+            unseen_glob:      self.unseen_glob,
+            module_scope:     None,
+          };
+          let mut out = ForeignTargets { values: &mut values, modules: &mut modules };
+          foreign_imports(&u.tree, u.leading_colon.is_some(), &scope, &mut Vec::new(), &mut out);
+          self.imported_values.extend(values);
+          self.imported_modules.extend(modules);
+        }
+      }
+      if (self.imported_values.len(), self.imported_modules.len()) == before {
+        break;
       }
     }
     for item in compiled() {
@@ -561,33 +848,70 @@ impl<'a> Index<'a> {
         }
       }
     }
+    let module_scope = PathScope {
+      defined:          &self.defined,
+      crate_defined:    &self.crate_defined,
+      glob_defined:     &self.glob_defined,
+      imported_modules: &self.imported_modules,
+      unseen_glob:      self.unseen_glob,
+      module_scope:     None,
+    };
     let mut defined = self.defined.clone();
     defined.extend(bound.types.iter().cloned());
+    let mut combined_imported_modules = self.imported_modules.clone();
     loop {
-      let before = defined.len();
+      let before = (defined.len(), bound.glob);
       for stmt in &f.block.stmts {
         if let Stmt::Item(Item::Use(u)) = stmt {
           if reach::compiled(&u.attrs) {
             let mut names = BTreeSet::new();
-            bound.glob |= unseen_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &defined, &mut names);
-            renames(&u.tree, &mut names);
+            let scope = PathScope {
+              defined:          &defined,
+              crate_defined:    &self.crate_defined,
+              glob_defined:     &self.glob_defined,
+              imported_modules: &combined_imported_modules,
+              unseen_glob:      self.unseen_glob || bound.glob,
+              module_scope:     Some(&module_scope),
+            };
+            bound.glob |= unseen_imports(&u.tree, u.leading_colon.is_some(), &scope, None, &mut Vec::new(), &mut names);
             for local in names {
               defined.insert(local.clone());
               bound.types.insert(local.clone());
               bound.values.insert(local);
             }
+            renames(&u.tree, &mut bound.values);
           }
         }
       }
-      if defined.len() == before {
+      if (defined.len(), bound.glob) == before {
         break;
       }
     }
-    for stmt in &f.block.stmts {
-      if let Stmt::Item(Item::Use(u)) = stmt {
-        if reach::compiled(&u.attrs) {
-          foreign_imports(&u.tree, u.leading_colon.is_some(), &mut Vec::new(), &defined, &mut bound.imported);
+    loop {
+      let before = (bound.imported.len(), combined_imported_modules.len());
+      for stmt in &f.block.stmts {
+        if let Stmt::Item(Item::Use(u)) = stmt {
+          if reach::compiled(&u.attrs) {
+            let mut values = BTreeSet::new();
+            let mut modules = BTreeSet::new();
+            let scope = PathScope {
+              defined:          &defined,
+              crate_defined:    &self.crate_defined,
+              glob_defined:     &self.glob_defined,
+              imported_modules: &combined_imported_modules,
+              unseen_glob:      self.unseen_glob || bound.glob,
+              module_scope:     Some(&module_scope),
+            };
+            let mut out = ForeignTargets { values: &mut values, modules: &mut modules };
+            foreign_imports(&u.tree, u.leading_colon.is_some(), &scope, &mut Vec::new(), &mut out);
+            bound.imported.extend(values);
+            bound.imported_modules.extend(modules.iter().cloned());
+            combined_imported_modules.extend(modules);
+          }
         }
+      }
+      if (bound.imported.len(), combined_imported_modules.len()) == before {
+        break;
       }
     }
     let mut diverged = false;
@@ -624,8 +948,25 @@ impl<'a> Index<'a> {
       return false;
     }
     let names = path_names(&path.path);
-    let defined = |n: &str| self.defined.contains(n) || bound.types.contains(n);
-    match path_target(path.path.leading_colon.is_some(), &names, defined) {
+    let module_scope = PathScope {
+      defined:          &self.defined,
+      crate_defined:    &self.crate_defined,
+      glob_defined:     &self.glob_defined,
+      imported_modules: &self.imported_modules,
+      unseen_glob:      self.unseen_glob,
+      module_scope:     None,
+    };
+    let mut combined_imported = self.imported_modules.clone();
+    combined_imported.extend(bound.imported_modules.iter().cloned());
+    let fn_scope = PathScope {
+      defined:          &self.defined,
+      crate_defined:    &self.crate_defined,
+      glob_defined:     &self.glob_defined,
+      imported_modules: &combined_imported,
+      unseen_glob:      self.unseen_glob || bound.glob,
+      module_scope:     Some(&module_scope),
+    };
+    match path_target(path.path.leading_colon.is_some(), &names, &fn_scope, |n| bound.types.contains(n)) {
       | PathTarget::Module(target) => {
         let qualified = names.len() > 1;
         if !qualified {
@@ -664,11 +1005,10 @@ impl<'a> Index<'a> {
     if self.bindings.contains_key(name) || self.renamed.contains(name) {
       return Callee::FileLocal;
     }
-    if self.imported.contains(name) {
-      return Callee::Support;
-    }
     match self.functions.get(name) {
-      | None if self.unseen_glob || self.defined.contains(name) => Callee::FileLocal,
+      | None if self.defined.contains(name) => Callee::FileLocal,
+      | None if self.imported_values.contains(name) => Callee::Support,
+      | None if self.unseen_glob || self.glob_values.contains(name) => Callee::FileLocal,
       | None => Callee::Support,
       | Some(Some(f)) if seen.insert(name.to_owned()) && self.forwards(f, name, seen) => Callee::Wrapper,
       | Some(_) => Callee::FileLocal,
@@ -786,9 +1126,18 @@ impl Scan<'_> {
     if let Some(id) = path.get_ident() {
       return runner_call(self.index.callee(&key(id)));
     }
-    let defined =
-      |n: &str| self.index.defined.contains(n) || self.locals.iter().any(|s| s.defines(n) || s.types.contains(n));
-    match path_target(path.leading_colon.is_some(), &path_names(path), defined) {
+    let names = path_names(path);
+    let module_anchored = matches!(names.first().map(String::as_str), Some("self" | "crate"));
+    let scope = PathScope {
+      defined:          &self.index.defined,
+      crate_defined:    &self.index.crate_defined,
+      glob_defined:     &self.index.glob_defined,
+      imported_modules: &self.index.imported_modules,
+      unseen_glob:      self.index.unseen_glob,
+      module_scope:     None,
+    };
+    let local_defined = |n: &str| !module_anchored && self.locals.iter().any(|s| s.types.contains(n));
+    match path_target(path.leading_colon.is_some(), &names, &scope, local_defined) {
       | PathTarget::Module(target) => runner_call(self.index.callee(&target)),
       | PathTarget::Unseen => false,
       | PathTarget::Foreign => true,

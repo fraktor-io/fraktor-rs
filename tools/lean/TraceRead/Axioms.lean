@@ -16,3 +16,4 @@ import TraceRead
 #print axioms TraceRead.closure_runs_iff
 #print axioms TraceRead.runner_call_iff
 #print axioms TraceRead.builtin_macro_iff
+#print axioms TraceRead.classify_path_head_iff

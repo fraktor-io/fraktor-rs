@@ -42,14 +42,23 @@ module trace_read {
   pure val forwardLive = Set("wrapperChain", "selfQualifiedSupport", "selfWrapperLive", "wrapperSelfForwardLive",
                              "rawConfigPathLive", "wrapperLaterLetLive", "wrapperLaterModuleLetLive",
                              "wrapperClosureParamLive", "wrapperInBodyUseLive", "wrapperSelfQualifiedLive",
-                             "explicitGlobLive", "leadingColonImportLive", "leadingColonGlobLive")
+                             "leadingColonImportLive", "leadingColonGlobLive", "letRunnerModuleCallLive",
+                             "wrapperSelfRealLocalModLive", "wrapperLocalModSelfReimportLive",
+                             "wrapperForeignRenameNoGlobLive")
   pure val forwardBroken = Set("wrapperToStub", "wrapperSelf", "wrapperCrateSelf", "wrapperCycle",
                                "selfQualifiedStub", "selfQualifiedConst", "crateQualifiedStub", "wrapperNestedFn",
                                "wrapperLetClosure", "wrapperParamShadow", "superStub", "rawStub", "wrapperModStub",
                                "modStubCall", "modStubImport", "assocStub", "crateStub", "rawConstShadow",
                                "rawRenamedStub", "globSelfStub", "globCrateStub", "superGlobStub",
                                "useOrderStub", "useOrderStubReversed", "rawStaticShadow", "rawStaticShadow2",
-                               "tupleStructStub", "wrapperUseOrderStub", "wrapperUseOrderStubReversed")
+                               "tupleStructStub", "wrapperUseOrderStub", "wrapperUseOrderStubReversed",
+                               "wrapperSelfGroupStub", "wrapperSelfGroupStubReversed",
+                               "superSelfAliasDirectStub", "superSelfAliasReimportStub",
+                               "nestedModCrateStub", "wrapperAliasVsCrateStub",
+                               "wrapperUseStubGlobStub", "wrapperUseSuperGlobStub",
+                               "wrapperBareLocalModStub", "wrapperFnRenameStub",
+                               "wrapperSelfUnderModGlobStub", "wrapperCrateUnderModGlobStub",
+                               "wrapperSelfUseUnderModGlobStub")
 
   pure def reachable(r: str): bool =
     outerReads.contains(r) or r == "direct" or r == "helper" or r == "constant" or r == "static" or
@@ -202,7 +211,7 @@ module trace_read {
     .then(inspect("rawConfigPathLive", true)).then(inspect("wrapperLaterLetLive", true))
     .then(inspect("wrapperLaterModuleLetLive", true)).then(inspect("wrapperClosureParamLive", true))
     .then(inspect("wrapperInBodyUseLive", true)).then(inspect("wrapperSelfQualifiedLive", true))
-    .then(inspect("explicitGlobLive", true)).then(inspect("leadingColonImportLive", true))
+    .then(inspect("leadingColonImportLive", true))
     .then(inspect("leadingColonGlobLive", true))
     .then(inspect("rawConstShadow", true)).then(inspect("rawRenamedStub", true))
     .then(inspect("globSelfStub", true)).then(inspect("globCrateStub", true))
@@ -211,5 +220,18 @@ module trace_read {
     .then(inspect("rawStaticShadow", true)).then(inspect("rawStaticShadow2", true))
     .then(inspect("tupleStructStub", true))
     .then(inspect("wrapperUseOrderStub", true)).then(inspect("wrapperUseOrderStubReversed", true))
+    .expect(invariant and not(accepted))
+
+  // Kept apart from forwardTest: one longer chain nests past the evaluator's JSON depth limit.
+  run forwardGlobTest = init
+    .then(inspect("letRunnerModuleCallLive", true)).then(inspect("wrapperSelfRealLocalModLive", true))
+    .then(inspect("wrapperLocalModSelfReimportLive", true)).then(inspect("wrapperForeignRenameNoGlobLive", true))
+    .then(inspect("wrapperSelfGroupStub", true)).then(inspect("wrapperSelfGroupStubReversed", true))
+    .then(inspect("superSelfAliasDirectStub", true)).then(inspect("superSelfAliasReimportStub", true))
+    .then(inspect("nestedModCrateStub", true)).then(inspect("wrapperAliasVsCrateStub", true))
+    .then(inspect("wrapperUseStubGlobStub", true)).then(inspect("wrapperUseSuperGlobStub", true))
+    .then(inspect("wrapperBareLocalModStub", true)).then(inspect("wrapperFnRenameStub", true))
+    .then(inspect("wrapperSelfUnderModGlobStub", true)).then(inspect("wrapperCrateUnderModGlobStub", true))
+    .then(inspect("wrapperSelfUseUnderModGlobStub", true))
     .expect(invariant and not(accepted))
 }

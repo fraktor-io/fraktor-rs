@@ -9,6 +9,7 @@ mod config_kind;
 mod context;
 mod macro_binding;
 mod observation;
+mod path_origin;
 mod spec_source;
 pub use callee::Callee;
 pub use closure_site::ClosureSite;
@@ -17,6 +18,7 @@ pub use config_kind::ConfigKind;
 pub use context::Context;
 pub use macro_binding::MacroBinding;
 pub use observation::Observation;
+pub use path_origin::PathOrigin;
 pub use spec_source::SpecSource;
 
 /// A binding in a narrower scope replaces the previous match, even when unknown.
@@ -147,5 +149,25 @@ pub fn builtin_macro(binding: MacroBinding) -> bool {
   match binding {
     | MacroBinding::Builtin => true,
     | MacroBinding::Local | MacroBinding::Unresolved => false,
+  }
+}
+
+/// Pure precedence rule for a multi-segment path's leading segment (#1825):
+/// explicit local definition > explicit foreign import > glob-shadowed or anchored opaque glob >
+/// default foreign.
+pub fn classify_path_head(
+  local_defined: bool,
+  explicit_foreign: bool,
+  glob_defined: bool,
+  anchored_opaque_glob: bool,
+) -> PathOrigin {
+  if local_defined {
+    PathOrigin::Unseen
+  } else if explicit_foreign {
+    PathOrigin::Foreign
+  } else if glob_defined || anchored_opaque_glob {
+    PathOrigin::Unseen
+  } else {
+    PathOrigin::Foreign
   }
 }

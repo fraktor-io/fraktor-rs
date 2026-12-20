@@ -296,6 +296,71 @@ fn reach_source(route: &str, same: bool) -> Option<(String, Context)> {
       run,
       Context::Quint,
     ),
+    | "letRunnerModuleCallLive" => (
+      "use ::external::runner;".to_owned(),
+      format!(r#"let runner = 0; runner::run_mbt("{spec}");"#),
+      Context::Quint,
+    ),
+    | "wrapperSelfRealLocalModLive" => (
+      "use ::external::support; fn run_mbt(s: &str) { mod support { pub fn replay_mbt(_: &str) {} } self::support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperLocalModSelfReimportLive" => (
+      "use ::external::support; fn run_mbt(s: &str) { mod support { pub fn replay_mbt(_: &str) {} } use self::support::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperForeignRenameNoGlobLive" => (
+      "fn run_mbt(s: &str) { use ::external::support as ext; ext::run_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfGroupStub" => (
+      "mod outer { pub mod stubs { pub fn replay_mbt(_: &str) {} } } fn run_mbt(s: &str) { use outer::stubs::{self}; use stubs::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfGroupStubReversed" => (
+      "mod outer { pub mod stubs { pub fn replay_mbt(_: &str) {} } } fn run_mbt(s: &str) { use stubs::replay_mbt; use outer::stubs::{self}; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperAliasVsCrateStub" => (
+      "mod stub { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use ::external::support as stub; use crate::stub::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperUseStubGlobStub" => (
+      "mod stub { pub fn replay_mbt(_: &str) {} } fn run_mbt(s: &str) { use stub::*; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperBareLocalModStub" => (
+      "use ::external::support; fn run_mbt(s: &str) { mod support { pub fn replay_mbt(_: &str) {} } support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperFnRenameStub" => (
+      "fn run_mbt(s: &str) { use ::external::noop as replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfUnderModGlobStub" => (
+      "mod stub { pub mod support { pub fn replay_mbt(_: &str) {} } } use stub::*; fn run_mbt(s: &str) { use ::external::support; self::support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperCrateUnderModGlobStub" => (
+      "mod stub { pub mod support { pub fn replay_mbt(_: &str) {} } } use stub::*; fn run_mbt(s: &str) { use ::external::support; crate::support::replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
+    | "wrapperSelfUseUnderModGlobStub" => (
+      "mod stub { pub mod support { pub fn replay_mbt(_: &str) {} } } use stub::*; fn run_mbt(s: &str) { use ::external::support; use self::support::replay_mbt; replay_mbt(s); }".to_owned(),
+      run,
+      Context::Quint,
+    ),
     | "rawConfigPathLive" => (
       format!(
         r#"const SPEC: &str = "{spec}";
@@ -444,6 +509,34 @@ fn source(route: &str, same: bool) -> (String, Context) {
     let spec = if same { "trace.qnt" } else { "other.qnt" };
     let code = format!(
       r#"mod stub {{ pub fn run_mbt(_: &str) {{}} }} mod tests {{ use super::stub::*; #[test] fn replay() {{ run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "superSelfAliasDirectStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"fn run_mbt(_: &str) {{}} mod tests {{ use super::{{self as m}}; #[test] fn replay() {{ m::run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "superSelfAliasReimportStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"fn run_mbt(_: &str) {{}} mod tests {{ use super::{{self as m}}; use m::run_mbt; #[test] fn replay() {{ run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "nestedModCrateStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"mod stub {{ pub fn run_mbt(_: &str) {{}} }} mod tests {{ #[test] fn replay() {{ crate::stub::run_mbt("{spec}"); }} }}"#
+    );
+    return (code, Context::Quint);
+  }
+  if route == "wrapperUseSuperGlobStub" {
+    let spec = if same { "trace.qnt" } else { "other.qnt" };
+    let code = format!(
+      r#"pub fn replay_mbt(_: &str) {{}} mod tests {{ fn run_mbt(s: &str) {{ use super::*; replay_mbt(s); }} #[test] fn replay() {{ run_mbt("{spec}"); }} }}"#
     );
     return (code, Context::Quint);
   }
@@ -602,7 +695,20 @@ fn replays_forwarding_runners() {
 fn rejects_forwarding_to_stubs() {
   assert_eq!(
     replay(include_str!("trace_read_forwards_credit_broken_traces.json")).unwrap_err(),
-    r#"forwardTest[9] "inspect(\"wrapperToStub\", true)" accepted=false
+    r#"forwardGlobTest[5] "inspect(\"wrapperSelfGroupStub\", true)" accepted=false
+forwardGlobTest[6] "inspect(\"wrapperSelfGroupStubReversed\", true)" accepted=false
+forwardGlobTest[7] "inspect(\"superSelfAliasDirectStub\", true)" accepted=false
+forwardGlobTest[8] "inspect(\"superSelfAliasReimportStub\", true)" accepted=false
+forwardGlobTest[9] "inspect(\"nestedModCrateStub\", true)" accepted=false
+forwardGlobTest[10] "inspect(\"wrapperAliasVsCrateStub\", true)" accepted=false
+forwardGlobTest[11] "inspect(\"wrapperUseStubGlobStub\", true)" accepted=false
+forwardGlobTest[12] "inspect(\"wrapperUseSuperGlobStub\", true)" accepted=false
+forwardGlobTest[13] "inspect(\"wrapperBareLocalModStub\", true)" accepted=false
+forwardGlobTest[14] "inspect(\"wrapperFnRenameStub\", true)" accepted=false
+forwardGlobTest[15] "inspect(\"wrapperSelfUnderModGlobStub\", true)" accepted=false
+forwardGlobTest[16] "inspect(\"wrapperCrateUnderModGlobStub\", true)" accepted=false
+forwardGlobTest[17] "inspect(\"wrapperSelfUseUnderModGlobStub\", true)" accepted=false
+forwardTest[9] "inspect(\"wrapperToStub\", true)" accepted=false
 forwardTest[10] "inspect(\"wrapperSelf\", true)" accepted=false
 forwardTest[11] "inspect(\"wrapperCrateSelf\", true)" accepted=false
 forwardTest[12] "inspect(\"wrapperCycle\", true)" accepted=false
@@ -619,18 +725,18 @@ forwardTest[22] "inspect(\"modStubCall\", true)" accepted=false
 forwardTest[23] "inspect(\"modStubImport\", true)" accepted=false
 forwardTest[24] "inspect(\"assocStub\", true)" accepted=false
 forwardTest[25] "inspect(\"crateStub\", true)" accepted=false
-forwardTest[35] "inspect(\"rawConstShadow\", true)" accepted=false
-forwardTest[36] "inspect(\"rawRenamedStub\", true)" accepted=false
-forwardTest[37] "inspect(\"globSelfStub\", true)" accepted=false
-forwardTest[38] "inspect(\"globCrateStub\", true)" accepted=false
-forwardTest[39] "inspect(\"superGlobStub\", true)" accepted=false
-forwardTest[40] "inspect(\"useOrderStub\", true)" accepted=false
-forwardTest[41] "inspect(\"useOrderStubReversed\", true)" accepted=false
-forwardTest[42] "inspect(\"rawStaticShadow\", true)" accepted=false
-forwardTest[43] "inspect(\"rawStaticShadow2\", true)" accepted=false
-forwardTest[44] "inspect(\"tupleStructStub\", true)" accepted=false
-forwardTest[45] "inspect(\"wrapperUseOrderStub\", true)" accepted=false
-forwardTest[46] "inspect(\"wrapperUseOrderStubReversed\", true)" accepted=false"#
+forwardTest[34] "inspect(\"rawConstShadow\", true)" accepted=false
+forwardTest[35] "inspect(\"rawRenamedStub\", true)" accepted=false
+forwardTest[36] "inspect(\"globSelfStub\", true)" accepted=false
+forwardTest[37] "inspect(\"globCrateStub\", true)" accepted=false
+forwardTest[38] "inspect(\"superGlobStub\", true)" accepted=false
+forwardTest[39] "inspect(\"useOrderStub\", true)" accepted=false
+forwardTest[40] "inspect(\"useOrderStubReversed\", true)" accepted=false
+forwardTest[41] "inspect(\"rawStaticShadow\", true)" accepted=false
+forwardTest[42] "inspect(\"rawStaticShadow2\", true)" accepted=false
+forwardTest[43] "inspect(\"tupleStructStub\", true)" accepted=false
+forwardTest[44] "inspect(\"wrapperUseOrderStub\", true)" accepted=false
+forwardTest[45] "inspect(\"wrapperUseOrderStubReversed\", true)" accepted=false"#
   );
 }
 
