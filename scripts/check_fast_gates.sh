@@ -23,6 +23,7 @@ cd "$repo_root"
 
 python3 scripts/local_rust_pause_guard.py
 gates="$(python3 scripts/select_fast_gates.py "$@")"
+export CHECK_GATES="$gates"
 
 selected() {
   [[ " $gates " == *" $1 "* ]]
@@ -33,7 +34,7 @@ if ! selected python; then
 fi
 
 if [ -z "$gates" ]; then
-  cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
+  makers ci-check-workflows-if-needed
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- md-links
   cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
   if command -v uv >/dev/null 2>&1; then
@@ -140,7 +141,7 @@ queue_task "md-links" "xtask md-links" cargo run --locked --manifest-path tools/
 # A proof file under tools/lean-veil can lose its quint-verify entry in any diff, so the Veil
 # registration check runs on every diff; the Veil checks themselves run hourly on main (#1353).
 queue_task "veil" "xtask veil check" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil check
-queue_task "workflows" "xtask check-workflows" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates "$gates"
+queue_task "workflows" "xtask check-workflows" makers ci-check-workflows-if-needed
 
 if selected python; then
   echo "==> [1/5] python tests"

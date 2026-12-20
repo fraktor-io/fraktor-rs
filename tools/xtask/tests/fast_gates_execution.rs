@@ -57,7 +57,7 @@ fn setup(root: &Path) {
     .output()
     .unwrap();
   assert!(compiled.status.success(), "{}", String::from_utf8_lossy(&compiled.stderr));
-  for tool in ["cargo", "npm", "uv"] {
+  for tool in ["cargo", "npm", "uv", "makers"] {
     symlink("python3", bin.join(tool)).unwrap();
   }
   for tool in ["dirname", "mktemp", "rm", "git"] {
@@ -128,6 +128,67 @@ mod fixture;
 #[path = "fast_gates/selection.rs"]
 mod selection;
 
+// Exercise check_pr.sh with the same committed Python-only diff on either side of #1847.
+fn oversized_python(before: bool) {
+  let mut db = fixture::Repo::new();
+  let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+  for file in ["syn_check.sh", "select_rust_scope.py", "select_check_pr_jobs.py", "select_formal_targets.py"] {
+    let path = format!("scripts/{file}");
+    fs::copy(root.join(&path), db.root().join(path)).unwrap();
+  }
+  let mut script = include_str!("../../../scripts/check_pr.sh").to_owned();
+  if before {
+    let stage = script.find("stage \"fast gates\"").unwrap();
+    let branch = stage + script[stage..].find("\nelse\n").unwrap() + 1;
+    script.insert_str(
+      branch,
+      concat!(
+        "elif [ -z \"$scope\" ] || [ \"$scope\" = syn-check ]; then\n",
+        "  FAST_GATES_SKIPPED_REPORT=\"$skipped_report\" bash scripts/check_fast_gates.sh --skip-aislop\n"
+      ),
+    );
+  }
+  db.write("scripts/check_pr.sh", &script);
+  db.git(&["rm", "-q", "scripts/run_fast_gates_parallel.py", "crates/a/src/lib.rs"]);
+  fs::create_dir_all(db.root().join("crates/demo")).unwrap();
+  db.write("pekko/.git", "");
+  for name in ["bash", "node"] {
+    fs::remove_file(db.file(&format!("bin/{name}"))).unwrap();
+  }
+  fs::rename(db.file("bin/npm"), db.file("bin/scan-aislop")).unwrap();
+  db.write("package.json", r#"{"scripts":{"check:aislop":"scan-aislop"}}"#);
+  let logs = db.file("logs");
+  db.command
+    .env("TEST_XTASK", xtask_cli().get_program())
+    .env("TEST_AISLOP", root.join("node_modules/aislop/dist/cli.js"))
+    .env("PYTHONPATH", root.join("scripts"))
+    .env("FRAKTOR_CHECK_PR_LOG_DIR", logs);
+  db.base();
+  db.write("scripts/oversized.py", &"x = 1\n".repeat(445));
+  db.commit();
+
+  let (out, log) = db.run_script("scripts/check_pr.sh", &[], 60.0);
+  let output = format!("{}{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+  let gates = if before { "ledger" } else { r#""ledger aislop""# };
+  let call = format!("cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates {gates}");
+  eprintln!("pre-1847={before} status={}\n{log}\n{output}", out.status);
+  assert_eq!(log.lines().filter(|line| *line == call).count(), 1, "{log}\n{output}");
+  assert_eq!(log.lines().filter(|line| *line == "scan-aislop").count(), usize::from(!before), "{log}\n{output}");
+  if before {
+    assert_eq!(out.status.code(), Some(0), "{output}");
+    assert!(!output.contains("complexity/file-too-large"), "{output}");
+  } else {
+    assert_eq!(out.status.code(), Some(1), "{output}");
+    assert!(output.contains("scripts/oversized.py:0  code-quality  complexity/file-too-large"), "{output}");
+  }
+}
+
+#[test]
+fn oversized_python_fails_current_check_pr_and_passes_pre_1847() {
+  oversized_python(false);
+  oversized_python(true);
+}
+
 fn replay_execution(ignore_failure: bool) -> Result<(), (usize, &'static str, bool, bool)> {
   let trace: serde_json::Value = serde_json::from_str(include_str!("fast_gate_execution.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
@@ -193,7 +254,7 @@ fn replay_execution(ignore_failure: bool) -> Result<(), (usize, &'static str, bo
       | _ => (),
     }
     if scenario.starts_with("docs") {
-      let docs = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates docs";
+      let docs = "cargo run --locked -j2 --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --if-needed --gates docs";
       assert_eq!(log.lines().filter(|line| *line == docs).count(), 1);
     }
   }

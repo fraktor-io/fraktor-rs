@@ -40,7 +40,7 @@ fn shared_head() -> Value {
     let commit = &mut row["commits"]["nodes"][0]["commit"];
     commit["oid"] = json!(sha(1));
     commit["status"] = Value::Null;
-    commit["checkSuites"] = json!({"totalCount":0,"nodes":[]});
+    commit["checkSuites"] = json!({"totalCount":0,"pageInfo":{"hasNextPage":false},"nodes":[]});
   }
   g
 }

@@ -87,6 +87,7 @@ jobs:
       # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
       # via the same script contributors run locally (`check:aislop` stays its own step
       # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
+      - uses: ./.github/actions/cargo-make
       - name: Fast gates (python, ledger, license, hygiene)
         run: bash scripts/check_fast_gates.sh --skip-aislop
       - name: Install pinned cargo-deny (#2675)

@@ -39,7 +39,8 @@ module ci_success {
     s.foldl("missing", (acc, x) =>
       if (counts(x, wf) and rank(x.state) > rank(acc)) (if (x.state == "queued") "running" else x.state) else acc)
   pure def unfinished(jobs: str): bool = Set("none", "running", "nocheck", "checkrunning", "nogate", "gaterunning").contains(jobs)
-  pure def failed(jobs: str): bool = Set("failed", "gatecancelled", "gateskipped").contains(jobs)
+  pure def failed(jobs: str): bool =
+    Set("failed", "gatecancelled", "gateskipped", "fastskipped", "mixedtrio", "docswithfast").contains(jobs)
   pure def jobRank(jobs: str): int =
     if (failed(jobs)) 3 else if (unfinished(jobs)) 2 else 1
   pure def core(s: List[Suite]): str =
@@ -155,6 +156,11 @@ module ci_success {
   action gateCancelled = move(48, false, updateAll(suites, "success", "gatecancelled"))
   action gateSkipped = move(49, false, updateAll(suites, "success", "gateskipped"))
   action gatePassed = move(50, false, updateAll(suites, "success", "passed"))
+  // Core job shapes outside Passed, DocsOnly and Draft fail CI Success (#1818):
+  // (a) trio passed with fast-gates skipped, (b) mixed trio, (c) docs-check passed with fast-gates passed.
+  action fastSkipped = move(51, false, created("success", "fastskipped"))
+  action mixedTrio = move(52, false, created("success", "mixedtrio"))
+  action docsWithFast = move(53, false, created("success", "docswithfast"))
 
   action step = any {
     openDraft, draftRunPasses, promote, readyQueued, readyRunning, mainPasses, rerunMain, rerunFails,
@@ -165,7 +171,8 @@ module ci_success {
     mainFailsAgain, mainReopened, pushCheckMissing, checkRuns, checkPasses, mainRunAgain,
     mainJobFailsEarly,
     pushDraftAgain, draftRunCancelled, draftRerun, draftRerunPasses, threadOpens, threadResolved,
-    gateAbsent, gateInProgress, gateCancelled, gateSkipped, gatePassed
+    gateAbsent, gateInProgress, gateCancelled, gateSkipped, gatePassed,
+    fastSkipped, mixedTrio, docsWithFast
   }
 
   val safe = all {
@@ -179,7 +186,7 @@ module ci_success {
     // A head whose blockers are cleared is never stuck at failure.
     (threads == 0 and ci(draft, suites) != "failure") implies status != "failure",
     phase.in(Set(1, 2, 3, 4, 5, 7, 10, 12, 14, 15, 17, 18, 19, 20, 23, 24, 25, 29, 30, 32, 36, 37, 39, 41, 43, 44, 46, 47, 48)) implies status == "pending",
-    phase.in(Set(8, 21, 27, 34, 35, 40, 42, 45, 49, 50)) implies status == "failure",
+    phase.in(Set(8, 21, 27, 34, 35, 40, 42, 45, 49, 50, 52, 53, 54)) implies status == "failure",
     phase.in(Set(6, 9, 11, 13, 16, 22, 26, 28, 31, 33, 38, 51)) implies status == "success"
   }
 
@@ -234,5 +241,8 @@ module ci_success {
     .then(all { assert(status == "pending"), gateCancelled })
     .then(all { assert(status == "failure"), gateSkipped })
     .then(all { assert(status == "failure"), gatePassed })
-    .then(all { assert(safe and status == "success"), init })
+    .then(all { assert(status == "success"), fastSkipped })
+    .then(all { assert(status == "failure"), mixedTrio })
+    .then(all { assert(status == "failure"), docsWithFast })
+    .then(all { assert(safe and status == "failure"), init })
 }
