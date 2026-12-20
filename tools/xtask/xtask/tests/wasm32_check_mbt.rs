@@ -285,3 +285,65 @@ fn bundles_and_testkits_follow_their_dependencies() {
 fn optional(name: &str) -> String {
   format!("[dependencies]\n{name} = {{ path = \"../{name}\", optional = true }}\n")
 }
+
+/// Running without `--plan` compiles every must-check pair for wasm32 and skips excluded ones.
+#[test]
+fn compiles_checked_pairs_and_skips_excluded_ones() {
+  let root = tempdir().unwrap();
+  workspace(root.path(), &[
+    ("fraktor-probe-kernel", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
+    (
+      "fraktor-host-adaptor-std",
+      "",
+      "use std::os::unix::fs::MetadataExt;\npub fn host_only<T: MetadataExt>() {}\n",
+    ),
+  ]);
+  let output = run_cli(root.path(), &[]);
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(0), "{stderr}");
+  let lines: Vec<_> = stdout.lines().collect();
+  assert_eq!(lines, [
+    "fraktor-host-adaptor-std --no-default-features: excluded host-adaptor",
+    "fraktor-host-adaptor-std default: excluded host-adaptor",
+    "fraktor-probe-kernel --no-default-features: check",
+    "fraktor-probe-kernel default: check",
+  ]);
+}
+
+/// Introducing a host-only `std` import into a must-check package fails the gate and names the package.
+#[test]
+fn std_only_import_in_checked_package_fails_the_gate() {
+  let root = tempdir().unwrap();
+  workspace(root.path(), &[
+    (
+      "fraktor-probe-kernel",
+      "",
+      "use std::os::unix::fs::MetadataExt;\npub fn broken<T: MetadataExt>() {}\n",
+    ),
+    ("fraktor-probe-port", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
+  ]);
+  let output = run_cli(root.path(), &[]);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  assert!(
+    stderr.contains("wasm32-check: fraktor-probe-kernel --no-default-features failed cargo check for wasm32-unknown-unknown"),
+    "{stderr}"
+  );
+}
+
+/// An unclassified package fails `wasm32-check` without `--plan` too, naming the package.
+#[test]
+fn unclassified_package_fails_the_gate() {
+  let root = tempdir().unwrap();
+  workspace(root.path(), &[("fraktor-probe-kernel", "", "#![no_std]\n"), ("fraktor-probe-bench", "", "#![no_std]\n")]);
+  let output = run_cli(root.path(), &[]);
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(1), "{stderr}");
+  let named: Vec<_> = stderr.lines().filter(|line| line.ends_with(": unclassified")).collect();
+  assert_eq!(
+    named,
+    ["fraktor-probe-bench --no-default-features: unclassified", "fraktor-probe-bench default: unclassified"],
+    "{stderr}"
+  );
+}

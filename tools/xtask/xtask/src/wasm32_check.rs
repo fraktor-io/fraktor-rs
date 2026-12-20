@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask wasm32-check --plan`: gives every workspace package and feature mode one verdict for
-//! `wasm32-unknown-unknown` and prints it (#1711). The packages are the `workspace_members` of
-//! `cargo metadata`, so a new member gets a verdict without a list to edit, and what each mode
-//! brings in is read from `cargo tree` on wasm32. The decision is `wasm32_check_domain::verdict`.
+//! `xtask wasm32-check [--plan]`: gives every workspace package and feature mode one verdict for
+//! `wasm32-unknown-unknown`, prints it, and unless `--plan` is given runs `cargo check` for each
+//! pair that must check (#1711). The packages are the `workspace_members` of `cargo metadata`, so
+//! a new member gets a verdict without a list to edit, and what each mode brings in is read from
+//! `cargo tree` on wasm32. The decision is `wasm32_check_domain::verdict`.
 use std::{
   collections::BTreeMap,
   env,
@@ -132,19 +133,35 @@ fn report(pair: &Pair) {
   }
 }
 
-fn run() -> Result<(), String> {
+fn check(pair: &Pair) -> Result<(), String> {
+  let mut command = cargo();
+  command.args(["check", "-j2", "--locked", "-p", &pair.name, "--target", TARGET]);
+  command.args(mode_args(pair.mode));
+  let what = format!("wasm32-check: {} {} failed cargo check for {TARGET}", pair.name, pair.mode.code());
+  output(&mut command, &what)?;
+  Ok(())
+}
+
+fn run(plan_only: bool) -> Result<(), String> {
   let pairs = plan()?;
   pairs.iter().for_each(report);
   if pairs.iter().any(|pair| pair.verdict == Verdict::Unclassified) {
     return Err("wasm32-check: name each unclassified package after its role (#1711)".into());
+  }
+  if plan_only {
+    return Ok(());
+  }
+  for pair in pairs.iter().filter(|pair| pair.verdict == Verdict::Check) {
+    check(pair)?;
   }
   Ok(())
 }
 
 pub(super) fn execute(args: &[String]) {
   let result = match args {
-    | [flag] if flag == "--plan" => run(),
-    | _ => Err("expected wasm32-check --plan".into()),
+    | [] => run(false),
+    | [flag] if flag == "--plan" => run(true),
+    | _ => Err("expected wasm32-check [--plan]".into()),
   };
   if let Err(e) = result {
     eprintln!("{e}");

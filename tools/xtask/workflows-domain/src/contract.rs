@@ -75,7 +75,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
 pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("./.github/actions/workspace-rust", "b5e090737062c644dee0756e9b57d14c291bb3f5e639e8331dd20ef5274a3dda"),
+  ("./.github/actions/workspace-rust", "1920a363af3aa6b26176c752b387924b5b5b086216b38fa1a9eb0086ca775c63"),
   ("Verify PR test merge parents", "b48c57d21ec2726f230d81566431d034cc92469b0a439df66c0bc80c6e83ed24"),
   ("Verify merge group parents", "774e8f7741f727232ba5978a0487ef1a4207bf924c066f12a6c8ce113b4a2d55"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
@@ -92,6 +92,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "64f6325806a79cf805621ab8a85b7b42164ba5abfcdde5c7fbd3859927b52d14",
   ),
+  ("wasm32 compile gate (#1711)", "b2889f1d7c38e7b611e716ca25ac45205b4d2ca16fab9c50491a3f1608da8562"),
   ("no-test-support dependency tree (#440)", "9d83a06c044f824676a110aa299764a64cc083019b9efd7baa454af839661977"),
   ("no-test-support verify (#440)", "3b4bbdbc60dff7151bb53d75e0fa95e1b504af979ed79d2360467bf281c9a707"),
   ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
