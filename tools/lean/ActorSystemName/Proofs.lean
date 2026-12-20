@@ -232,12 +232,14 @@ theorem constructor_accepts_iff_predicate (text : Str)
       ⦃ res => res = .Ok () ↔ isValidSystemName (text.val.map classifyByte) = true ⦄ := by
   unfold kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException.check
   simp only [core.str.Str.as_bytes]
-  have hBind := Aeneas.Std.bind_ok (α := Slice U8) text (fun s => do
+  have hBind := Aeneas.Std.bind_ok (α := Slice U8) text (fun s : Slice U8 => (do
     let b ← kernel.actor.actor_system.invalid_actor_system_name_exception.is_valid_name_bytes s
     if b then ok (core.result.Result.Ok ())
     else do
       let s1 ← alloc.string.String.Insts.CoreConvertFromShared0Str.from text
-      ok (core.result.Result.Err { «name» := s1 }))
+      ok (core.result.Result.Err { «name» := s1 })
+    : Result (core.result.Result Unit
+        kernel.actor.actor_system.invalid_actor_system_name_exception.InvalidActorSystemNameException)))
   refine Eq.mpr (congrArg (fun m => WP.spec m _) hBind) ?_
   apply WP.spec_bind (is_valid_name_bytes_refines text)
   intro valid hValid
