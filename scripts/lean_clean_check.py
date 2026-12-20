@@ -214,73 +214,125 @@ def raise_stack_limit(target_bytes: int = DEFAULT_STACK_LIMIT_BYTES) -> None:
         return
 
 
-def _run_capture(cmd: list[str], cwd: Path, env: dict[str, str]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
-        cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, check=False
-    )
-
-
-def _run_logged(cmd: list[str], cwd: Path, env: dict[str, str], log_path: Path) -> tuple[int, str, float]:
+def _run_logged(
+    cmd: list[str], cwd: Path, env: dict[str, str], log_path: Path, header: str | None = None
+) -> tuple[int, str, float]:
+    """Run cmd while streaming merged stdout/stderr incrementally to stdout and log_path."""
     start = time.monotonic()
-    res = _run_capture(cmd, cwd, env)
-    log_path.write_text(res.stdout, encoding="utf-8")
-    sys.stdout.write(res.stdout)
-    return res.returncode, res.stdout, time.monotonic() - start
-
-
-def _run_leanchecker(roots: list[str], lean_dir: Path, env: dict[str, str], log_path: Path) -> tuple[int, float]:
-    """Run leanchecker in an isolated process per root module to avoid cross-module SIGSEGV (#2089)."""
-    if not roots:
-        raise ValueError("no target root modules to check with leanchecker")
-    start, total = time.monotonic(), len(roots)
+    chunks: list[str] = []
     with log_path.open("w", encoding="utf-8") as log_handle:
-        for index, root in enumerate(roots, start=1):
-            header = f"=== [{index}/{total}] leanchecker {root} ===\n"
+        if header:
             log_handle.write(header)
             log_handle.flush()
             sys.stdout.write(header)
-            res = _run_capture(["lake", "env", "leanchecker", "--verbose", root], lean_dir, env)
-            if res.stdout:
-                log_handle.write(res.stdout if res.stdout.endswith("\n") else res.stdout + "\n")
-                sys.stdout.write(res.stdout)
-            if res.returncode != 0:
-                rc, err_line = _report_failure(f"leanchecker failed for root {root} ({index}/{total})", res.returncode)
-                log_handle.write(err_line)
-                log_handle.flush()
-                return rc, time.monotonic() - start
-            log_handle.flush()
-    return 0, time.monotonic() - start
+            sys.stdout.flush()
+        with subprocess.Popen(
+            cmd,
+            cwd=cwd,
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            bufsize=1,
+        ) as proc:
+            if proc.stdout is not None:
+                for line in proc.stdout:
+                    chunks.append(line)
+                    log_handle.write(line)
+                    log_handle.flush()
+                    sys.stdout.write(line)
+                    sys.stdout.flush()
+            rc = proc.wait()
+    return rc, "".join(chunks), time.monotonic() - start
 
 
-def _run_export_and_lean4lean(
+def _run_export(
+    roots: list[str], lean_dir: Path, env: dict[str, str], export_path: Path, stderr_log: Path
+) -> tuple[int, float]:
+    """Run leanexport writing NDJSON to export_path while streaming stderr to stderr_log."""
+    start = time.monotonic()
+    with (
+        export_path.open("wb") as export_handle,
+        stderr_log.open("w", encoding="utf-8") as err_handle,
+        subprocess.Popen(
+            ["lake", "env", "leanexport", *roots],
+            cwd=lean_dir,
+            env=env,
+            stdout=export_handle,
+            stderr=subprocess.PIPE,
+            text=True,
+            bufsize=1,
+        ) as proc,
+    ):
+        if proc.stderr is not None:
+            for line in proc.stderr:
+                err_handle.write(line)
+                err_handle.flush()
+                sys.stderr.write(line)
+                sys.stderr.flush()
+        rc = proc.wait()
+    return rc, time.monotonic() - start
+
+
+def _run_kernel_stage(
+    cmd: list[str], lean_dir: Path, env: dict[str, str], log_path: Path, header: str
+) -> tuple[int, float]:
+    rc, _, elapsed = _run_logged(cmd, lean_dir, env, log_path, header=header)
+    if rc != 0:
+        fail_label = f"{' '.join(cmd[2:4])} failed" if cmd[2:3] == ["leanchecker"] else f"{cmd[2]} failed"
+        norm_rc, err_line = _report_failure(fail_label, rc)
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(err_line)
+            handle.flush()
+        return norm_rc, elapsed
+    return 0, elapsed
+
+
+def _run_export_and_kernels(
     roots: list[str], lean_dir: Path, env: dict[str, str], out_dir: Path
-) -> tuple[int, str | None, float, float]:
+) -> tuple[int, str | None, dict[str, float]]:
+    """Export all target roots once and replay the NDJSON through both leanchecker and lean4lean.
+
+    Using `leanchecker --from-export` replays every exported constant from an empty kernel
+    environment without calling `.olean` `replayFromImports` / `Environment.freeRegions`,
+    avoiding the Lean v4.36.0 `findOLean` root-cache use-after-free SIGSEGV (leanprover/lean4#16267, #2089).
+    """
+    if not roots:
+        raise ValueError("no target root modules to export")
     export_path = out_dir / "exported.ndjson"
+    timings: dict[str, float] = {}
     try:
-        t0 = time.monotonic()
-        with export_path.open("wb") as export_handle:
-            exp_res = subprocess.run(
-                ["lake", "env", "leanexport", *roots],
-                cwd=lean_dir,
-                env=env,
-                stdout=export_handle,
-                stderr=subprocess.PIPE,
-                check=False,
-            )
-        export_sec = time.monotonic() - t0
-        exp_err = exp_res.stderr.decode("utf-8", errors="replace")
-        (out_dir / "leanexport.stderr.log").write_text(exp_err, encoding="utf-8")
-        if exp_err:
-            sys.stderr.write(exp_err)
-        if exp_res.returncode != 0:
-            rc, _ = _report_failure(f"leanexport failed ({len(roots)} roots)", exp_res.returncode)
-            return rc, "leanexport", export_sec, 0.0
-        rc, _, check_sec = _run_logged(
-            ["lake", "env", "lean4lean", "--import", str(export_path)], lean_dir, env, out_dir / "lean4lean.log"
-        )
+        rc, export_sec = _run_export(roots, lean_dir, env, export_path, out_dir / "leanexport.stderr.log")
+        timings["`leanexport` (NDJSON export)"] = export_sec
         if rc != 0:
-            return _report_failure("lean4lean failed", rc)[0], "lean4lean", export_sec, check_sec
-        return 0, None, export_sec, check_sec
+            norm_rc, _ = _report_failure(f"leanexport failed ({len(roots)} roots)", rc)
+            return norm_rc, "leanexport", timings
+        size_mib = export_path.stat().st_size / (1024 * 1024) if export_path.exists() else 0.0
+        sys.stdout.write(f"leanexport: wrote {size_mib:.1f} MiB ({len(roots)} roots)\n")
+        sys.stdout.flush()
+
+        stages = (
+            (
+                "leanchecker",
+                "`leanchecker` (C++ kernel replay, `--from-export`)",
+                ["lake", "env", "leanchecker", "--from-export", str(export_path)],
+                out_dir / "leanchecker.log",
+                f"=== leanchecker --from-export ({len(roots)} roots) ===\n",
+            ),
+            (
+                "lean4lean",
+                "`lean4lean` (independent Lean 4 kernel)",
+                ["lake", "env", "lean4lean", "--import", str(export_path)],
+                out_dir / "lean4lean.log",
+                f"=== lean4lean --import ({len(roots)} roots) ===\n",
+            ),
+        )
+        for stage, label, cmd, log_path, header in stages:
+            rc, elapsed = _run_kernel_stage(cmd, lean_dir, env, log_path, header)
+            timings[label] = elapsed
+            if rc != 0:
+                return rc, stage, timings
+        return 0, None, timings
     finally:
         export_path.unlink(missing_ok=True)
 
@@ -392,14 +444,8 @@ def cmd_clean_verify(args: argparse.Namespace) -> int:
         norm_rc, _ = _report_failure("lake -R build failed", rc)
         return finish("FAILED (build)", norm_rc)
 
-    rc, checker_sec = _run_leanchecker(roots, lean_dir, env, out_dir / "leanchecker.log")
-    timings["`leanchecker` (C++ kernel replay, per-root)"] = checker_sec
-    if rc != 0:
-        return finish("FAILED (leanchecker)", rc)
-
-    rc, failed_stage, export_sec, l4l_sec = _run_export_and_lean4lean(roots, lean_dir, env, out_dir)
-    timings["`leanexport` (NDJSON export)"] = export_sec
-    timings["`lean4lean` (independent Lean 4 kernel)"] = l4l_sec
+    rc, failed_stage, kernel_timings = _run_export_and_kernels(roots, lean_dir, env, out_dir)
+    timings.update(kernel_timings)
     if rc != 0:
         return finish(f"FAILED ({failed_stage})", rc)
 
