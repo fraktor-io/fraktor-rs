@@ -39619,7 +39619,7 @@ nodes:
     module: testkit
     class: PekkoSpecSpec
     test_cases_approx: 4
-  status: unported
+  status: green
   triage:
     kind: pending
     reason: null
@@ -39630,14 +39630,15 @@ nodes:
     modules: []
     coverage: approx
   cases:
-    total: null
-    ported: null
-    passing: null
+    total: 4
+    ported: 4
+    passing: 4
     excluded: []
   rust:
-    crate: null
-    test_file: null
-  goal: null
+    crate: fraktor-testkit
+    test_file: crates/fraktor-testkit/tests/pekko_spec_spec.rs
+  goal: G0issue8
+  verified_against: v2.0.0
 - id: testkit/src/test/scala/org/apache/pekko/testkit/TestActorRefSpec.scala
   name: testkit:TestActorRefSpec
   kind: test
