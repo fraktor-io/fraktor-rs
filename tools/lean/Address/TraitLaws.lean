@@ -40,12 +40,12 @@ private theorem byteArray_toList_loop (bs : ByteArray) :
     have hnot : ¬ (i < bs.size) := by scalar_tac
     have heq : i = bs.size := by scalar_tac
     have hdrop : bs.data.toList.drop bs.size = [] :=
-      List.drop_eq_nil_of_le (by simp [ByteArray.size])
+      List.drop_eq_nil_of_le (by rw [Array.length_toList]; exact Nat.le_refl _)
     unfold ByteArray.toList.loop
-    simp [hnot, heq, hdrop]
+    simp only [hnot, ↓reduceIte, heq, hdrop, List.append_nil]
   | k + 1, i, r, hk, hle => by
     have hlt : i < bs.size := by scalar_tac
-    have hltData : i < bs.data.toList.length := by simpa [ByteArray.size] using hlt
+    have hltData : i < bs.data.toList.length := by rw [Array.length_toList]; exact hlt
     have hget : bs.get! i = bs.data.toList[i]'hltData := by
       cases bs with
       | mk data =>
@@ -61,9 +61,16 @@ private theorem byteArray_toList_eq (bs : ByteArray) : bs.toList = bs.data.toLis
 
 private theorem fromUTF8?_toByteArray (s : String) : String.fromUTF8? s.toByteArray = some s := by
   unfold String.fromUTF8?
-  rw [dif_pos s.isValidUTF8]
-  congr 1
-  exact String.toByteArray_inj.mp rfl
+  rw [dite_eq_left s.isValidUTF8]
+  rfl
+
+private theorem slice_from_val {α : Type _} :
+    ∀ (l : List α) (h : l.length ≤ Usize.max), (Slice.from l h).val = l
+  | [], _ => rfl
+  | x :: xs, h => by
+    have hxs : xs.length ≤ Usize.max := Nat.le_of_succ_le h
+    change x :: (Slice.from xs hxs).val = x :: xs
+    rw [slice_from_val xs hxs]
 
 private theorem as_str_and_encode (s : String) (hfit : s.toByteArray.size ≤ Usize.max) :
     ∃ raw, alloc.string.String.as_str s = ok raw ∧
@@ -71,12 +78,14 @@ private theorem as_str_and_encode (s : String) (hfit : s.toByteArray.size ≤ Us
   let bytes : List U8 :=
     s.toByteArray.toList.map (fun b => UScalar.ofNatCore b.toNat b.toNat_lt : UInt8 → U8)
   have hlen : bytes.length ≤ Usize.max := by
-    simpa [bytes, byteArray_toList_eq, ByteArray.size] using hfit
+    show (s.toByteArray.toList.map (fun b => UScalar.ofNatCore b.toNat b.toNat_lt : UInt8 → U8)).length ≤ Usize.max
+    rw [List.length_map, byteArray_toList_eq, Array.length_toList]
+    exact hfit
   refine ⟨Slice.from bytes hlen, ?_, ?_⟩
   · unfold alloc.string.String.as_str
     simp only [bytes, hlen, ↓reduceDIte]
   · unfold core.str.Str.encode_utf16 alloc.string.String.Insts.CoreConvertFromShared0Str.from
-    have hslice : (Slice.from bytes hlen).val = bytes := by simp [Slice.from]
+    have hslice : (Slice.from bytes hlen).val = bytes := slice_from_val bytes hlen
     have hmap :
         (Slice.from bytes hlen).val.map (fun b => UInt8.ofNat b.val) = s.toByteArray.data.toList := by
       rw [hslice]
@@ -86,7 +95,9 @@ private theorem as_str_and_encode (s : String) (hfit : s.toByteArray.size ≤ Us
         ByteArray.mk ((Slice.from bytes hlen).val.map (fun b => UInt8.ofNat b.val)).toArray =
           s.toByteArray := by
       rw [hmap, Array.toArray_toList]
-    rw [hba, fromUTF8?_toByteArray]
+    rw [hba]
+    dsimp only
+    rw [fromUTF8?_toByteArray]
     rfl
 
 private theorem utf16Unit_val_of_lt {n : Nat} (h : n < 65536) :
@@ -95,6 +106,7 @@ private theorem utf16Unit_val_of_lt {n : Nat} (h : n < 65536) :
 
 private theorem utf16UnitsOfChar_ne_nil (c : Char) : utf16UnitsOfChar c ≠ [] := by
   unfold utf16UnitsOfChar
+  dsimp only
   split <;> simp
 
 private theorem utf16UnitsOfChar_flatMap_injective :
@@ -123,7 +135,7 @@ private theorem utf16UnitsOfChar_flatMap_injective :
       have hval : c.val.toNat = d.val.toNat := by
         have hu := congrArg UScalar.val h.1
         rwa [utf16Unit_val_of_lt hc, utf16Unit_val_of_lt hd] at hu
-      have hcd : c = d := Char.eq_of_val_eq (UInt32.toNat_inj.mp hval)
+      have hcd : c = d := Char.ext (UInt32.toNat_inj.mp hval)
       have htl : cs = ds := utf16UnitsOfChar_flatMap_injective cs ds h.2
       rw [hcd, htl]
     · rename_i hc hd
@@ -167,7 +179,7 @@ private theorem utf16UnitsOfChar_flatMap_injective :
         have hd_eq := Nat.div_add_mod (d.val.toNat - 65536) 1024
         rw [← hc_eq, ← hd_eq, hdiv, hmod]
       have hval : c.val.toNat = d.val.toNat := by scalar_tac
-      have hcd : c = d := Char.eq_of_val_eq (UInt32.toNat_inj.mp hval)
+      have hcd : c = d := Char.ext (UInt32.toNat_inj.mp hval)
       have htl : cs = ds := utf16UnitsOfChar_flatMap_injective cs ds h.2.2
       rw [hcd, htl]
 
@@ -202,15 +214,30 @@ private theorem compare_nat_swap (a b : Nat) : compare b a = (compare a b).swap 
 
 private theorem compare_nat_eq_iff (a b : Nat) : compare a b = .eq ↔ a = b := by
   simp only [compare, compareOfLessAndEq]
-  split_ifs with hlt heq
-  · constructor <;> intro h <;> first | cases h | scalar_tac
-  · simp [heq]
-  · constructor <;> intro h <;> first | cases h | (exfalso; exact heq h)
+  by_cases hlt : a < b
+  · simp only [hlt, ↓reduceIte]
+    exact ⟨fun h => by cases h, fun h => absurd (h ▸ hlt) (Nat.lt_irrefl a)⟩
+  · by_cases heq : a = b
+    · simp [hlt, heq]
+    · simp only [hlt, heq, ↓reduceIte]
+      exact ⟨fun h => by cases h, fun h => absurd h heq⟩
 
 private theorem compare_nat_lt_trans {a b c : Nat}
     (hab : compare a b = .lt) (hbc : compare b c = .lt) : compare a c = .lt := by
-  simp only [compare, compareOfLessAndEq] at hab hbc ⊢
-  split_ifs at hab hbc ⊢ <;> first | rfl | cases hab | cases hbc | (exfalso; scalar_tac)
+  have h1 : a < b := by
+    simp only [compare, compareOfLessAndEq] at hab
+    by_cases h : a < b
+    · exact h
+    · simp only [h, ↓reduceIte] at hab
+      split at hab <;> cases hab
+  have h2 : b < c := by
+    simp only [compare, compareOfLessAndEq] at hbc
+    by_cases h : b < c
+    · exact h
+    · simp only [h, ↓reduceIte] at hbc
+      split at hbc <;> cases hbc
+  have h3 : a < c := Nat.lt_trans h1 h2
+  simp [compare, compareOfLessAndEq, h3]
 
 private theorem orderUnits_refl : ∀ xs : List U16, Spec.orderUnits xs xs = .eq
   | [] => rfl
@@ -224,9 +251,12 @@ private theorem orderUnits_swap : ∀ xs ys : List U16,
   | x :: xs, y :: ys => by
     unfold Spec.orderUnits
     by_cases h : x.val = y.val
-    · simp [h, orderUnits_swap xs ys]
+    · have h' : y.val = x.val := h.symm
+      simp only [h, h', ↓reduceIte]
+      exact orderUnits_swap xs ys
     · have h' : y.val ≠ x.val := Ne.symm h
-      simp [h, h', compare_nat_swap]
+      simp only [h, h', ↓reduceIte]
+      exact compare_nat_swap x.val y.val
 
 private theorem orderUnits_eq_iff : ∀ xs ys : List U16, Spec.orderUnits xs ys = .eq ↔ xs = ys
   | [], [] => by simp [Spec.orderUnits]
@@ -235,7 +265,7 @@ private theorem orderUnits_eq_iff : ∀ xs ys : List U16, Spec.orderUnits xs ys 
   | x :: xs, y :: ys => by
     unfold Spec.orderUnits
     by_cases h : x.val = y.val
-    · simp [h, orderUnits_eq_iff xs ys, UScalar.eq_of_val_eq h]
+    · simp [orderUnits_eq_iff xs ys, UScalar.eq_of_val_eq h]
     · have hcmp : compare x.val y.val ≠ .eq := by
         intro heq
         exact h ((compare_nat_eq_iff x.val y.val).mp heq)
@@ -252,15 +282,13 @@ private theorem orderUnits_lt_trans : ∀ xs ys zs : List U16,
   | x :: xs, y :: ys, z :: zs, h1, h2 => by
     simp only [Spec.orderUnits] at h1 h2 ⊢
     by_cases hxy : x.val = y.val <;> by_cases hyz : y.val = z.val
-    · have hxz : x.val = z.val := hxy.trans hyz
-      simp only [hxy, hyz, hxz, ↓reduceIte] at h1 h2 ⊢
+    · simp only [hxy, hyz, ↓reduceIte] at h1 h2 ⊢
       exact orderUnits_lt_trans xs ys zs h1 h2
-    · have hxz : x.val ≠ z.val := fun h => hyz (hxy.symm.trans h)
-      simp only [hxy, hyz, hxz, ↓reduceIte] at h1 h2 ⊢
-      simpa [hxy] using h2
+    · simp only [hxy, hyz, ↓reduceIte] at h1 h2 ⊢
+      exact h2
     · have hxz : x.val ≠ z.val := fun h => hxy (h.trans hyz.symm)
-      simp only [hxy, hyz, hxz, ↓reduceIte] at h1 h2 ⊢
-      simpa [hyz] using h1
+      simp only [hyz, hxz, ↓reduceIte] at h1 h2 ⊢
+      exact h1
     · simp only [hxy, hyz, ↓reduceIte] at h1 h2
       have hlt : compare x.val z.val = .lt := compare_nat_lt_trans h1 h2
       have hxz : x.val ≠ z.val := fun heq => by
@@ -276,7 +304,11 @@ private theorem compareOptionUnits_refl (x : Option (List U16)) :
 
 private theorem compareOptionUnits_swap (x y : Option (List U16)) :
     Spec.compareOptionUnits y x = (Spec.compareOptionUnits x y).swap := by
-  cases x <;> cases y <;> simp [Spec.compareOptionUnits, orderUnits_swap]
+  cases x <;> cases y
+  · rfl
+  · rfl
+  · rfl
+  · exact orderUnits_swap _ _
 
 private theorem compareOptionUnits_eq_iff (x y : Option (List U16)) :
     Spec.compareOptionUnits x y = .eq ↔ x = y := by
@@ -296,11 +328,15 @@ private theorem compareOptionU16_refl (x : Option U16) :
 
 private theorem compareOptionU16_swap (x y : Option U16) :
     Spec.compareOptionU16 y x = (Spec.compareOptionU16 x y).swap := by
-  cases x <;> cases y <;> simp [Spec.compareOptionU16, compare_nat_swap]
+  cases x <;> cases y
+  · rfl
+  · rfl
+  · rfl
+  · exact compare_nat_swap _ _
 
 private theorem compareOptionU16_eq_iff (x y : Option U16) :
     Spec.compareOptionU16 x y = .eq ↔ x = y := by
-  cases x <;> cases y <;> simp [Spec.compareOptionU16, compare_nat_eq_iff]
+  cases x <;> cases y <;> simp [Spec.compareOptionU16]
   exact ⟨UScalar.eq_of_val_eq, congrArg UScalar.val⟩
 
 private theorem compareOptionU16_lt_trans (x y z : Option U16)
@@ -326,8 +362,9 @@ private theorem compareAddressKey_refl
 private theorem compareAddressKey_swap
     (k₁ k₂ : List U16 × List U16 × Option (List U16) × Option U16) :
     Spec.compareAddressKey k₂ k₁ = (Spec.compareAddressKey k₁ k₂).swap := by
-  simp [Spec.compareAddressKey, orderUnits_swap, compareOptionUnits_swap,
-    compareOptionU16_swap, firstDifferent_swap]
+  unfold Spec.compareAddressKey
+  rw [orderUnits_swap, orderUnits_swap, compareOptionUnits_swap, compareOptionU16_swap,
+    firstDifferent_swap]
 
 private theorem compareAddressKey_eq_iff
     (k₁ k₂ : List U16 × List U16 × Option (List U16) × Option U16) :
@@ -369,7 +406,7 @@ private theorem compareAddressKey_lt_trans
     · have hs12_eq : s₁ = s₂ := (orderUnits_eq_iff s₁ s₂).mp hs12
       have hs23_eq : s₂ = s₃ := (orderUnits_eq_iff s₂ s₃).mp hs23
       have hs13 : Spec.orderUnits s₁ s₃ = .eq := by rw [hs12_eq, hs23_eq]; exact orderUnits_refl s₃
-      simp only [hs12, hs23, hs13, ne_eq, not_true_eq_false, ↓reduceIte] at h12 h23 ⊢
+      simp only [hs12, hs23, hs13, not_true_eq_false, ↓reduceIte] at h12 h23 ⊢
       cases hh12 : Spec.compareOptionUnits h₁ h₂ <;> cases hh23 : Spec.compareOptionUnits h₂ h₃
       · have hh13 := compareOptionUnits_lt_trans h₁ h₂ h₃ hh12 hh23
         simp [hh13]
@@ -382,7 +419,7 @@ private theorem compareAddressKey_lt_trans
         have hh23_eq : h₂ = h₃ := (compareOptionUnits_eq_iff h₂ h₃).mp hh23
         have hh13 : Spec.compareOptionUnits h₁ h₃ = .eq := by
           rw [hh12_eq, hh23_eq]; exact compareOptionUnits_refl h₃
-        simp only [hh12, hh23, hh13, ne_eq, not_true_eq_false, ↓reduceIte] at h12 h23 ⊢
+        simp only [hh12, hh23, hh13, not_true_eq_false, ↓reduceIte] at h12 h23 ⊢
         exact compareOptionU16_lt_trans n₁ n₂ n₃ h12 h23
       · simp [hh23] at h23
       · simp [hh12] at h12
@@ -414,18 +451,11 @@ private theorem compareAddressKey_le_trans
 
 /-! ## Refinement of extracted `Address` comparison to `Spec.compareAddressKey` -/
 
-private theorem ordU16_cmp_eq (a b : U16) :
-    core.cmp.OrdU16.cmp a b = ok (compare a.val b.val) := by
-  have hdef : compare a.val b.val =
-      if a.val < b.val then .lt else if a.val = b.val then .eq else .gt := rfl
-  simp [core.cmp.OrdU16, core.cmp.impls.OrdU16.cmp, lift, hdef]
-  all_goals first | rfl | (split_ifs <;> first | rfl | (exfalso; scalar_tac))
-
 private theorem compare_ports_eq (a b : Option U16) :
     core.option.Option.Insts.CoreCmpOrd.cmp core.cmp.OrdU16 a b =
       ok (Spec.compareOptionU16 a b) := by
   cases a <;> cases b <;>
-    simp [core.option.Option.Insts.CoreCmpOrd.cmp, Spec.compareOptionU16, ordU16_cmp_eq]
+    simp [core.option.Option.Insts.CoreCmpOrd.cmp, Spec.compareOptionU16]
 
 private theorem compare_hosts_refines (a b : Option String)
     (ha : match a with | none => True | some h => h.toByteArray.size ≤ Usize.max)
