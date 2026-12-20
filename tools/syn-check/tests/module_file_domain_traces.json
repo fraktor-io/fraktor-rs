@@ -1,0 +1,115 @@
+[
+  [
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": false,
+      "kind": "read",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": true,
+      "kind": "read",
+      "loaded": "byName",
+      "readsOwnDir": true,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": false,
+      "kind": "read",
+      "loaded": "byPath",
+      "readsOwnDir": true,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": true,
+      "kind": "read",
+      "loaded": "byPath",
+      "readsOwnDir": true,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": false,
+      "kind": "read",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    }
+  ],
+  [
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": false,
+      "kind": "read",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [
+        true
+      ],
+      "hasPath": false,
+      "kind": "verdict",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": true
+    },
+    {
+      "crateRoot": false,
+      "gated": [
+        true,
+        false
+      ],
+      "hasPath": false,
+      "kind": "verdict",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    },
+    {
+      "crateRoot": true,
+      "gated": [
+        true
+      ],
+      "hasPath": false,
+      "kind": "verdict",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [],
+      "hasPath": false,
+      "kind": "verdict",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    },
+    {
+      "crateRoot": false,
+      "gated": [
+        false,
+        true
+      ],
+      "hasPath": false,
+      "kind": "verdict",
+      "loaded": "byName",
+      "readsOwnDir": false,
+      "testOnly": false
+    }
+  ]
+]

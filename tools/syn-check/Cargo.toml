@@ -20,3 +20,6 @@ syn = { version = "2", features = ["full", "visit"] }
 
 # 独立したワークスペースにする。ライブラリのワークスペースができても、そこには入らない。
 [workspace]
+
+[dev-dependencies]
+module-file-domain = { path = "../module-file-domain" }
