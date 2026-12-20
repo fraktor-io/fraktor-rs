@@ -241,6 +241,29 @@ pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::from_duration(d
 pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::from_signed_nanos(nanos: i64) -> Self	push-timeout
 pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::is_immediate(self) -> bool	push-timeout
 pub const fn fraktor_actor_kernel_domain::dispatch::PushTimeout::resolve(explicit: Option<Self>, default_mailbox: Option<Self>, is_bounded_capacity_id: bool) -> Self	push-timeout
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::decide(kind: ClosedSystemMessageKind, watch_involves_dead_letters: bool) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::is_suppressed_system_dead_letter(kind: ClosedSystemMessageKind) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::become_closed_won(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::can_be_scheduled(self, has_messages: bool, has_system_messages: bool) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::from_raw(word: u32) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::has_system_messages(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_closed(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_scheduled(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::is_suspended(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::new() -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::raw(self) -> u32	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::resume_step(self) -> Option<(Self, bool)>	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::set_as_scheduled_won(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::should_process_message(self) -> bool	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::suspend_count(self) -> u32	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::suspend_step(self) -> Option<(Self, bool)>	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_closed(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_scheduled(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::with_system_flag(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_scheduled(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::without_system_flag(self) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide(payload: EnvelopePayloadClass) -> Self	mailbox-routing
+pub const fn fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::decide_enqueue(status: MailboxStatusWord, queue_full: bool, payload: EnvelopePayloadClass) -> Option<Self>	mailbox-routing
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::decide(reply: LoggerInitReply) -> Self	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_start(self) -> bool	gap-actor-domain
 pub const fn fraktor_actor_kernel_domain::event::LoggerInitVerdict::should_warn(self) -> bool	gap-actor-domain
@@ -1474,6 +1497,11 @@ pub const fraktor_actor_kernel_domain::actor::ActorPathUid::UNDEFINED: Self	acto
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::DEFAULT: Self	push-timeout
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::INFINITE: Self	push-timeout
 pub const fraktor_actor_kernel_domain::dispatch::PushTimeout::ZERO: Self	push-timeout
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::CLOSED: u32	mailbox-routing
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::HAS_SYSTEM_MESSAGES: u32	mailbox-routing
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SCHEDULED: u32	mailbox-routing
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SHOULD_NOT_PROCESS: u32	mailbox-routing
+pub const fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord::SUSPEND_UNIT: u32	mailbox-routing
 pub const fraktor_actor_kernel_domain::routing::ConsistentHashRing::DEFAULT_VIRTUAL_NODES_FACTOR: u32	gap-actor-domain
 pub const fraktor_actor_typed::actor_system::Settings::DEFAULT_RESTART_STASH_CAPACITY: usize	gap-typed-runtime
 pub const fraktor_actor_typed::props::DispatcherSelector::DEFAULT_BLOCKING_IO_DISPATCHER: &'static str	data-value
@@ -1634,6 +1662,10 @@ pub enum fraktor_actor_kernel_domain::dispatch::LifecycleStep	dispatcher-lifecyc
 pub enum fraktor_actor_kernel_domain::dispatch::ObserverLifecycle	dispatcher-interceptor
 pub enum fraktor_actor_kernel_domain::dispatch::PushTimeout	push-timeout
 pub enum fraktor_actor_kernel_domain::dispatch::ShutdownSchedule	dispatcher-lifecycle
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass	mailbox-routing
+pub enum fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute	mailbox-routing
 pub enum fraktor_actor_kernel_domain::event::LoggerInitReply	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::LoggerInitVerdict	gap-actor-domain
 pub enum fraktor_actor_kernel_domain::event::NotificationSequence	actor-event-bus-notifications
@@ -6621,6 +6653,30 @@ pub fraktor_actor_kernel_domain::dispatch::PushTimeout::Infinite	push-timeout
 pub fraktor_actor_kernel_domain::dispatch::ShutdownSchedule::Rescheduled	dispatcher-lifecycle
 pub fraktor_actor_kernel_domain::dispatch::ShutdownSchedule::Scheduled	dispatcher-lifecycle
 pub fraktor_actor_kernel_domain::dispatch::ShutdownSchedule::Unscheduled	dispatcher-lifecycle
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Create	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::DeathWatchNotification	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Failed	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Recreate	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Resume	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Supervise	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Suspend	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Terminate	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Unwatch	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind::Watch	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::Ignore	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishPlainDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::PublishSuppressedDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed: bool, address_terminated: bool }	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::DeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Identify	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Plain	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::Suppressed	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::EnvelopePayloadClass::SuppressedDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::Drop	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishPlainDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::PublishSuppressedDeadLetter	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::ReplyEmptyIdentity	mailbox-routing
+pub fraktor_actor_kernel_domain::dispatch::mailbox::RejectedEnvelopeRoute::WrapInPlainDeadLetter	mailbox-routing
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::AskFailed	gap-actor-domain
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::LoggerInitialized	gap-actor-domain
 pub fraktor_actor_kernel_domain::event::LoggerInitReply::TimedOut	gap-actor-domain
@@ -7926,6 +7982,7 @@ pub mod fraktor_actor_kernel::kernel::timing::timeout	namespace
 pub mod fraktor_actor_kernel::kernel::timing::token_bucket	namespace
 pub mod fraktor_actor_kernel_domain::actor	namespace
 pub mod fraktor_actor_kernel_domain::dispatch	namespace
+pub mod fraktor_actor_kernel_domain::dispatch::mailbox	mailbox-routing
 pub mod fraktor_actor_kernel_domain::event	namespace
 pub mod fraktor_actor_kernel_domain::executor	namespace
 pub mod fraktor_actor_kernel_domain::extension	extension-reentry
@@ -8466,6 +8523,7 @@ pub struct fraktor_actor_kernel_domain::actor::CatchUpTurn	scheduler-catch-up-bu
 pub struct fraktor_actor_kernel_domain::actor::ShutdownHookPolicy	coordinated-shutdown-hook-policy
 pub struct fraktor_actor_kernel_domain::dispatch::DefaultDispatcherPolicy	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::dispatch::DispatcherLifecycle	dispatcher-lifecycle
+pub struct fraktor_actor_kernel_domain::dispatch::mailbox::MailboxStatusWord	mailbox-routing
 pub struct fraktor_actor_kernel_domain::event::UtcTimeOfDay	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::executor::TerminationSettleInput	gap-actor-domain
 pub struct fraktor_actor_kernel_domain::extension::PreparationOrder<K, S>	extension-preparation-order

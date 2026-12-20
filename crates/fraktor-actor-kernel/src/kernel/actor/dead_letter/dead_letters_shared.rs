@@ -42,6 +42,9 @@ use crate::kernel::event::EventStreamBusWeak;
 use crate::kernel::message::Message;
 use crate::kernel::pattern::backoff::{ResetRestartCount, StartChild};
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
+use fraktor_actor_kernel_domain::dispatch::mailbox::{
+  ClosedSystemMessageRoute, EnvelopePayloadClass, RejectedEnvelopeRoute,
+};
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::DeadLetterTrampoline;
 
@@ -170,33 +173,47 @@ impl DeadLettersShared {
     recipient: ActorRef,
     dead_letters: &ActorRef,
   ) {
-    if message.downcast_ref::<DeadLetter>().is_some() {
-      return;
-    }
-    if let Some(suppressed) = message.downcast_ref::<SuppressedDeadLetter>() {
-      // A suppressed event that itself could not be delivered (for example
-      // to a subscriber that stopped while subscribed) is published once
-      // more, wrapped in a `DeadLetter` naming the actor it was addressed
-      // to. Republishing it as a fresh `SuppressedDeadLetter` would fail
-      // the same delivery again and circulate for ever; wrapped in a
-      // `DeadLetter` it is dropped by the rule above when its own delivery
-      // fails, so the chain ends.
-      let suppressed = suppressed.clone();
-      self.publish_dead_letter(DeadLetter::new(suppressed, sender, recipient), dead_letters);
-      return;
-    }
-    if let Some(identify) = message.downcast_ref::<Identify>() {
-      // `Identify` is not suppressed, but a delivery that found no actor
-      // still answers it as Pekko's empty reference does: the reply names
-      // no actor and is sent from the dead letters handle, and no
-      // `DeadLetter` is published for the request.
-      Self::reply_identity(identify, &sender, dead_letters);
-      return;
-    }
-    if self.is_suppressed(&message) {
-      self.publish(SuppressedDeadLetter::from_message(message, sender, dead_letters.clone()));
+    let payload_class = if message.downcast_ref::<DeadLetter>().is_some() {
+      EnvelopePayloadClass::DeadLetter
+    } else if message.downcast_ref::<SuppressedDeadLetter>().is_some() {
+      EnvelopePayloadClass::SuppressedDeadLetter
+    } else if message.downcast_ref::<Identify>().is_some() {
+      EnvelopePayloadClass::Identify
+    } else if self.is_suppressed(&message) {
+      EnvelopePayloadClass::Suppressed
     } else {
-      self.publish_dead_letter(DeadLetter::from_message(message, sender, recipient), dead_letters);
+      EnvelopePayloadClass::Plain
+    };
+    match RejectedEnvelopeRoute::decide(payload_class) {
+      | RejectedEnvelopeRoute::Drop => {},
+      | RejectedEnvelopeRoute::WrapInPlainDeadLetter => {
+        if let Some(suppressed) = message.downcast_ref::<SuppressedDeadLetter>() {
+          // A suppressed event that itself could not be delivered (for example
+          // to a subscriber that stopped while subscribed) is published once
+          // more, wrapped in a `DeadLetter` naming the actor it was addressed
+          // to. Republishing it as a fresh `SuppressedDeadLetter` would fail
+          // the same delivery again and circulate for ever; wrapped in a
+          // `DeadLetter` it is dropped by the rule above when its own delivery
+          // fails, so the chain ends.
+          let suppressed = suppressed.clone();
+          self.publish_dead_letter(DeadLetter::new(suppressed, sender, recipient), dead_letters);
+        }
+      },
+      | RejectedEnvelopeRoute::ReplyEmptyIdentity => {
+        if let Some(identify) = message.downcast_ref::<Identify>() {
+          // `Identify` is not suppressed, but a delivery that found no actor
+          // still answers it as Pekko's empty reference does: the reply names
+          // no actor and is sent from the dead letters handle, and no
+          // `DeadLetter` is published for the request.
+          Self::reply_identity(identify, &sender, dead_letters);
+        }
+      },
+      | RejectedEnvelopeRoute::PublishSuppressedDeadLetter => {
+        self.publish(SuppressedDeadLetter::from_message(message, sender, dead_letters.clone()));
+      },
+      | RejectedEnvelopeRoute::PublishPlainDeadLetter => {
+        self.publish_dead_letter(DeadLetter::from_message(message, sender, recipient), dead_letters);
+      },
     }
   }
 
@@ -300,18 +317,11 @@ impl DeadLettersShared {
     recipient: ActorRef,
     dead_letters: &ActorRef,
   ) {
-    match message {
-      | SystemMessage::Terminate | SystemMessage::DeathWatchNotification { .. } => {
-        self.publish(SuppressedDeadLetter::from_message(
-          Message::with_display(message),
-          recipient,
-          dead_letters.clone(),
-        ));
-      },
-      | _ => {
-        let dead = DeadLetter::from_message(Message::with_display(message), recipient.clone(), recipient);
-        self.publish_dead_letter(dead, dead_letters);
-      },
+    if ClosedSystemMessageRoute::is_suppressed_system_dead_letter(message.closed_kind()) {
+      self.publish(SuppressedDeadLetter::from_message(Message::with_display(message), recipient, dead_letters.clone()));
+    } else {
+      let dead = DeadLetter::from_message(Message::with_display(message), recipient.clone(), recipient);
+      self.publish_dead_letter(dead, dead_letters);
     }
   }
 

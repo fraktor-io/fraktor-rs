@@ -1059,6 +1059,263 @@ def actor.address.Address.Insts.CoreCmpOrd : core.cmp.Ord actor.address.Address
   cmp := actor.address.Address.Insts.CoreCmpOrd.cmp
 }
 
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:9-29:14
+    Visibility: public -/
+def actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCloneClone.clone
+  (self : actor.catch_up_tick_budget.CatchUpTickBudget) :
+  Result actor.catch_up_tick_budget.CatchUpTickBudget
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:9-29:14 -/
+@[reducible]
+def actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCloneClone :
+  core.clone.Clone actor.catch_up_tick_budget.CatchUpTickBudget := {
+  clone :=
+    actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:16-29:20 -/
+@[reducible]
+def actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreMarkerCopy :
+  core.marker.Copy actor.catch_up_tick_budget.CatchUpTickBudget := {
+  cloneInst :=
+    actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:22-29:27
+    Visibility: public -/
+def actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreFmtDebug.fmt
+  (self : actor.catch_up_tick_budget.CatchUpTickBudget)
+  (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugU64) self.max_ticks
+  core.fmt.Formatter.debug_struct_field1_finish f (toStr
+    "CatchUpTickBudget max_ticks") dyn
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:22-29:27 -/
+@[reducible]
+def actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreFmtDebug :
+  core.fmt.Debug actor.catch_up_tick_budget.CatchUpTickBudget := {
+  fmt := actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget> for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:29-29:38
+    Visibility: public -/
+def
+  actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpPartialEqCatchUpTickBudget.eq
+  (self : actor.catch_up_tick_budget.CatchUpTickBudget)
+  (other : actor.catch_up_tick_budget.CatchUpTickBudget) :
+  Result Bool
+  := do
+  ok (self.max_ticks = other.max_ticks)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget> for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:29-29:38 -/
+@[reducible]
+impl_def
+  actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpPartialEqCatchUpTickBudget
+  : core.cmp.PartialEq actor.catch_up_tick_budget.CatchUpTickBudget
+  actor.catch_up_tick_budget.CatchUpTickBudget := {
+  eq :=
+    actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpPartialEqCatchUpTickBudget.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpPartialEqCatchUpTickBudget
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:29-29:38 -/
+@[reducible]
+def
+  actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  actor.catch_up_tick_budget.CatchUpTickBudget := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:40-29:42
+    Visibility: public -/
+def
+  actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.catch_up_tick_budget.CatchUpTickBudget) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 29:40-29:42 -/
+@[reducible]
+def actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpEq : core.cmp.Eq
+  actor.catch_up_tick_budget.CatchUpTickBudget := {
+  partialEqInst :=
+    actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpPartialEqCatchUpTickBudget
+  assert_fields_are_eq :=
+    actor.catch_up_tick_budget.CatchUpTickBudget.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::new]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 38:2-44:3
+    Visibility: public -/
+def actor.catch_up_tick_budget.CatchUpTickBudget.new
+  (max_ticks : Std.U64) :
+  Result (Option actor.catch_up_tick_budget.CatchUpTickBudget)
+  := do
+  if max_ticks = 0#u64
+  then ok none
+  else ok (some { max_ticks })
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::max_ticks]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 48:2-50:3
+    Visibility: public -/
+def actor.catch_up_tick_budget.CatchUpTickBudget.impl.max_ticks
+  (self : actor.catch_up_tick_budget.CatchUpTickBudget) : Result Std.U64 := do
+  ok self.max_ticks
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::new]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 30:2-32:3 -/
+def actor.catch_up_turn.CatchUpTurn.new
+  (ticks : Std.U64) (more_remains : Bool) :
+  Result actor.catch_up_turn.CatchUpTurn
+  := do
+  ok { ticks, more_remains }
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::{fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget}::turn]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 59:2-65:3
+    Visibility: public -/
+def actor.catch_up_tick_budget.CatchUpTickBudget.turn
+  (self : actor.catch_up_tick_budget.CatchUpTickBudget) (behind : Std.U64) :
+  Result actor.catch_up_turn.CatchUpTurn
+  := do
+  if behind > self.max_ticks
+  then actor.catch_up_turn.CatchUpTurn.new self.max_ticks true
+  else actor.catch_up_turn.CatchUpTurn.new behind false
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:9-23:14
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreCloneClone.clone
+  (self : actor.catch_up_turn.CatchUpTurn) :
+  Result actor.catch_up_turn.CatchUpTurn
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:9-23:14 -/
+@[reducible]
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreCloneClone : core.clone.Clone
+  actor.catch_up_turn.CatchUpTurn := {
+  clone := actor.catch_up_turn.CatchUpTurn.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::marker::Copy for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:16-23:20 -/
+@[reducible]
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreMarkerCopy : core.marker.Copy
+  actor.catch_up_turn.CatchUpTurn := {
+  cloneInst := actor.catch_up_turn.CatchUpTurn.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::fmt]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:22-23:27
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreFmtDebug.fmt
+  (self : actor.catch_up_turn.CatchUpTurn) (f : core.fmt.Formatter) :
+  Result ((core.result.Result Unit core.fmt.Error) × core.fmt.Formatter)
+  := do
+  let dyn := Dyn.mk _ core.fmt.DebugU64 self.ticks
+  let dyn1 :=
+    Dyn.mk _ (core.fmt.DebugShared core.fmt.DebugBool) self.more_remains
+  core.fmt.Formatter.debug_struct_field2_finish f (toStr
+    "CatchUpTurn ticks more_remains") dyn dyn1
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::fmt::Debug for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:22-23:27 -/
+@[reducible]
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreFmtDebug : core.fmt.Debug
+  actor.catch_up_turn.CatchUpTurn := {
+  fmt := actor.catch_up_turn.CatchUpTurn.Insts.CoreFmtDebug.fmt
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn> for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:29-23:38
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpPartialEqCatchUpTurn.eq
+  (self : actor.catch_up_turn.CatchUpTurn)
+  (other : actor.catch_up_turn.CatchUpTurn) :
+  Result Bool
+  := do
+  if self.ticks = other.ticks
+  then ok (self.more_remains = other.more_remains)
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn> for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:29-23:38 -/
+@[reducible]
+impl_def actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpPartialEqCatchUpTurn :
+  core.cmp.PartialEq actor.catch_up_turn.CatchUpTurn
+  actor.catch_up_turn.CatchUpTurn := {
+  eq := actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpPartialEqCatchUpTurn.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpPartialEqCatchUpTurn
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:29-23:38 -/
+@[reducible]
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreMarkerStructuralPartialEq :
+  core.marker.StructuralPartialEq actor.catch_up_turn.CatchUpTurn := {
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:40-23:42
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : actor.catch_up_turn.CatchUpTurn) : Result Unit := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::actor::catch_up_turn::{impl core::cmp::Eq for fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 23:40-23:42 -/
+@[reducible]
+def actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq : core.cmp.Eq
+  actor.catch_up_turn.CatchUpTurn := {
+  partialEqInst :=
+    actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpPartialEqCatchUpTurn
+  assert_fields_are_eq :=
+    actor.catch_up_turn.CatchUpTurn.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::plan]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 39:2-44:3
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.plan
+  (budget : Option actor.catch_up_tick_budget.CatchUpTickBudget)
+  (behind : Std.U64) :
+  Result actor.catch_up_turn.CatchUpTurn
+  := do
+  match budget with
+  | none => actor.catch_up_turn.CatchUpTurn.new behind false
+  | some budget1 =>
+    actor.catch_up_tick_budget.CatchUpTickBudget.turn budget1 behind
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::ticks]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 48:2-50:3
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.impl.ticks
+  (self : actor.catch_up_turn.CatchUpTurn) : Result Std.U64 := do
+  ok self.ticks
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::{fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn}::more_remains]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 55:2-57:3
+    Visibility: public -/
+def actor.catch_up_turn.CatchUpTurn.impl.more_remains
+  (self : actor.catch_up_turn.CatchUpTurn) : Result Bool := do
+  ok self.more_remains
+
 /-- [fraktor_actor_kernel_domain::actor::deploy_setting::{impl core::clone::Clone for fraktor_actor_kernel_domain::actor::deploy_setting::DeploySetting<T>}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/deploy_setting.rs', lines 32:9-32:14
     Visibility: public -/
@@ -3156,6 +3413,935 @@ impl_def dispatch.lifecycle_step.LifecycleStep.Insts.CoreCmpEq : core.cmp.Eq
   assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
     dispatch.lifecycle_step.LifecycleStep.Insts.CoreCmpEq
 }
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:9-24:14
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  :
+  Result dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:9-24:14 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCloneClone
+  : core.clone.Clone
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind := {
+  clone :=
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:16-24:20 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind := {
+  cloneInst :=
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind> for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:22-24:31
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpPartialEqClosedSystemMessageKind.eq
+  (self : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  (other : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind> for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:22-24:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpPartialEqClosedSystemMessageKind
+  : core.cmp.PartialEq
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind := {
+  eq :=
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpPartialEqClosedSystemMessageKind.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpPartialEqClosedSystemMessageKind
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:22-24:31 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 24:33-24:35 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpEq
+  : core.cmp.Eq
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind := {
+  partialEqInst :=
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpPartialEqClosedSystemMessageKind
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:9-33:14
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCloneClone.clone
+  (self :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute) :
+  Result dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:9-33:14 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCloneClone
+  : core.clone.Clone
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute := {
+  clone :=
+    dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:16-33:20 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute := {
+  cloneInst :=
+    dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:22-33:31
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpPartialEqClosedSystemMessageRoute.eq
+  (self :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute)
+  (other :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  if self1 = other1
+  then
+    match self with
+    |
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.ReplyDeathWatchNotification
+      __self_0 __self_1 =>
+      match other with
+      |
+        dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.ReplyDeathWatchNotification
+        __arg1_0 __arg1_1 =>
+        let b ← core.cmp.impls.PartialEqBool.eq __self_0 __arg1_0
+        if b
+        then core.cmp.impls.PartialEqBool.eq __self_1 __arg1_1
+        else ok false
+      |
+        dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Ignore
+        =>
+        ok true
+      |
+        dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishSuppressedDeadLetter
+        =>
+        ok true
+      |
+        dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+        =>
+        ok true
+    |
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Ignore
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishSuppressedDeadLetter
+      =>
+      ok true
+    |
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+      =>
+      ok true
+  else ok false
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:22-33:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpPartialEqClosedSystemMessageRoute
+  : core.cmp.PartialEq
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute := {
+  eq :=
+    dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpPartialEqClosedSystemMessageRoute.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpPartialEqClosedSystemMessageRoute
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:22-33:31 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute := {
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:33-33:35
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpEq.assert_fields_are_eq
+  (self :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 33:33-33:35 -/
+@[reducible]
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpEq
+  : core.cmp.Eq
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute := {
+  partialEqInst :=
+    dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpPartialEqClosedSystemMessageRoute
+  assert_fields_are_eq :=
+    dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}::decide]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 54:2-74:3
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.decide
+  (kind : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  (watch_involves_dead_letters : Bool) :
+  Result dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+  := do
+  match kind with
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Create
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Suspend
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Resume
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Recreate
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Failed
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Terminate
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishSuppressedDeadLetter
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Supervise
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishPlainDeadLetter
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Watch
+    =>
+    if watch_involves_dead_letters
+    then
+      ok
+        dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Ignore
+    else
+      ok
+        (dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.ReplyDeathWatchNotification
+        false false)
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Unwatch
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.Ignore
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.DeathWatchNotification
+    =>
+    ok
+      dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.PublishSuppressedDeadLetter
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::{fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute}::is_suppressed_system_dead_letter]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 79:2-81:3
+    Visibility: public -/
+def
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute.is_suppressed_system_dead_letter
+  (kind : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind)
+  :
+  Result Bool
+  := do
+  match kind with
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Create
+    =>
+    ok false
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Suspend
+    =>
+    ok false
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Resume
+    =>
+    ok false
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Recreate
+    =>
+    ok false
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Failed
+    =>
+    ok false
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Terminate
+    =>
+    ok true
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Supervise
+    =>
+    ok false
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Watch
+    =>
+    ok false
+  | dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.Unwatch
+    =>
+    ok false
+  |
+    dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind.DeathWatchNotification
+    =>
+    ok true
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:9-23:14
+    Visibility: public -/
+def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:9-23:14 -/
+@[reducible]
+def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCloneClone
+  : core.clone.Clone
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass := {
+  clone :=
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:16-23:20 -/
+@[reducible]
+def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass := {
+  cloneInst :=
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass> for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:22-23:31
+    Visibility: public -/
+def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpPartialEqEnvelopePayloadClass.eq
+  (self : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass)
+  (other : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass> for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:22-23:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpPartialEqEnvelopePayloadClass
+  : core.cmp.PartialEq
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass := {
+  eq :=
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpPartialEqEnvelopePayloadClass.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpPartialEqEnvelopePayloadClass
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:22-23:31 -/
+@[reducible]
+def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 23:33-23:35 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpEq
+  : core.cmp.Eq dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+  := {
+  partialEqInst :=
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpPartialEqEnvelopePayloadClass
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:9-26:14
+    Visibility: public -/
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:9-26:14 -/
+@[reducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone
+  : core.clone.Clone dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := {
+  clone :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:16-26:20 -/
+@[reducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreMarkerCopy
+  : core.marker.Copy dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := {
+  cloneInst :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord> for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:22-26:31
+    Visibility: public -/
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord.eq
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord)
+  (other : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  ok (self = other)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord> for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:22-26:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord
+  : core.cmp.PartialEq dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord := {
+  eq :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:22-26:31 -/
+@[reducible]
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord := {
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::assert_fields_are_eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:33-26:35
+    Visibility: public -/
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpEq.assert_fields_are_eq
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Unit
+  := do
+  ok ()
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 26:33-26:35 -/
+@[reducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpEq :
+  core.cmp.Eq dispatch.mailbox.mailbox_status_word.MailboxStatusWord := {
+  partialEqInst :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpPartialEqMailboxStatusWord
+  assert_fields_are_eq :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreCmpEq.assert_fields_are_eq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::CLOSED]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 32:2-32:28
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.CLOSED : Std.U32 :=
+  1#u32
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::SCHEDULED]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 34:2-34:31
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED
+  : Std.U32 :=
+  2#u32
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::HAS_SYSTEM_MESSAGES]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 36:2-36:41
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES
+  : Std.U32 :=
+  4#u32
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::SUSPEND_UNIT]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 38:2-38:34
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
+  : Std.U32 :=
+  8#u32
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::SHOULD_NOT_PROCESS]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 40:2-40:85
+    Visibility: public -/
+@[global_simps, irreducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SHOULD_NOT_PROCESS
+  : Std.U32 :=
+  let i :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED |||
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES
+  ~~~ i
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::new]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 44:2-46:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.new
+  : Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord := do
+  ok 0#u32
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::from_raw]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 50:2-52:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.from_raw
+  (word : Std.U32) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  ok word
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::raw]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 56:2-58:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.raw
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Std.U32
+  := do
+  ok self
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::is_closed]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 62:2-64:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_closed
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  let i ←
+    lift (self &&&
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.CLOSED)
+  ok (i != 0#u32)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::is_scheduled]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 68:2-70:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_scheduled
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  let i ←
+    lift (self &&&
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED)
+  ok (i != 0#u32)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::has_system_messages]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 74:2-76:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.has_system_messages
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  let i ←
+    lift (self &&&
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES)
+  ok (i != 0#u32)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::is_suspended]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 80:2-82:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_suspended
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  ok (self >=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::suspend_count]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 86:2-88:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.suspend_count
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Std.U32
+  := do
+  self / dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::should_process_message]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 93:2-95:3
+    Visibility: public -/
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.should_process_message
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  let i ←
+    lift (self &&&
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SHOULD_NOT_PROCESS)
+  ok (i = 0#u32)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::can_be_scheduled]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 101:2-109:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.can_be_scheduled
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord)
+  (has_messages : Bool) (has_system_messages : Bool) :
+  Result Bool
+  := do
+  let b ←
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_closed self
+  if b
+  then ok false
+  else
+    let b1 ←
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_suspended self
+    if b1
+    then ok has_system_messages
+    else if has_messages
+         then ok true
+         else ok has_system_messages
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::set_as_scheduled_won]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 114:2-116:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.set_as_scheduled_won
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  let i ←
+    lift (dispatch.mailbox.mailbox_status_word.MailboxStatusWord.CLOSED |||
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED)
+  let i1 ← lift (self &&& i)
+  ok (i1 = 0#u32)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::with_scheduled]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 120:2-122:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_scheduled
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  let i ←
+    lift (self |||
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED)
+  ok i
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::without_scheduled]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 126:2-128:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.without_scheduled
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  let i ←
+    lift (~~~ dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SCHEDULED)
+  let i1 ← lift (self &&& i)
+  ok i1
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::with_system_flag]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 132:2-134:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_system_flag
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  let i ←
+    lift (self |||
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES)
+  ok i
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::without_system_flag]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 138:2-140:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.without_system_flag
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  let i ←
+    lift (~~~
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.HAS_SYSTEM_MESSAGES)
+  let i1 ← lift (self &&& i)
+  ok i1
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::become_closed_won]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 145:2-147:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.become_closed_won
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result Bool
+  := do
+  let i ←
+    lift (self &&&
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.CLOSED)
+  ok (i = 0#u32)
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::with_closed]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 151:2-153:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.with_closed
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := do
+  let i ←
+    lift (self |||
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.CLOSED)
+  ok i
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::suspend_step]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 158:2-166:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.suspend_step
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result (Option (dispatch.mailbox.mailbox_status_word.MailboxStatusWord ×
+    Bool))
+  := do
+  let b ←
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_closed self
+  if b
+  then ok none
+  else
+    let o ←
+      lift (U32.checked_add self
+        dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT)
+    match o with
+    | none => ok none
+    | some next =>
+      let b1 ←
+        dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_suspended
+          self
+      ok (some (next, ¬ b1))
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::resume_step]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 171:2-177:3
+    Visibility: public -/
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord.resume_step
+  (self : dispatch.mailbox.mailbox_status_word.MailboxStatusWord) :
+  Result (Option (dispatch.mailbox.mailbox_status_word.MailboxStatusWord ×
+    Bool))
+  := do
+  let b ←
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_closed self
+  if b
+  then ok none
+  else
+    let next ←
+      if self <
+        dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
+      then ok self
+      else
+        self -
+          dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT
+    ok (some (next, next <
+      dispatch.mailbox.mailbox_status_word.MailboxStatusWord.SUSPEND_UNIT))
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::default::Default for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}::default]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 181:2-183:3
+    Visibility: public -/
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreDefaultDefault.default
+  : Result dispatch.mailbox.mailbox_status_word.MailboxStatusWord := do
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.new
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::{impl core::default::Default for fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 180:0-184:1 -/
+@[reducible]
+def
+  dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreDefaultDefault
+  : core.default.Default dispatch.mailbox.mailbox_status_word.MailboxStatusWord
+  := {
+  default :=
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.Insts.CoreDefaultDefault.default
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::clone]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:9-32:14
+    Visibility: public -/
+def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCloneClone.clone
+  (self : dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute) :
+  Result dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+  := do
+  ok self
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:9-32:14 -/
+@[reducible]
+def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCloneClone
+  : core.clone.Clone
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute := {
+  clone :=
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCloneClone.clone
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::marker::Copy for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:16-32:20 -/
+@[reducible]
+def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreMarkerCopy
+  : core.marker.Copy
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute := {
+  cloneInst :=
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCloneClone
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::eq]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:22-32:31
+    Visibility: public -/
+def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute.eq
+  (self : dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute)
+  (other : dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute) :
+  Result Bool
+  := do
+  let self1 := read_discriminant self
+  let other1 := read_discriminant other
+  ok (self1 = other1)
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::cmp::PartialEq<fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute> for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:22-32:31 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute
+  : core.cmp.PartialEq
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute := {
+  eq :=
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute.eq
+  ne := core.cmp.PartialEq.ne.trait_default
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::marker::StructuralPartialEq for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:22-32:31 -/
+@[reducible]
+def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreMarkerStructuralPartialEq
+  : core.marker.StructuralPartialEq
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute := {
+}
+
+/-- Trait implementation: [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{impl core::cmp::Eq for fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 32:33-32:35 -/
+@[reducible]
+impl_def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpEq
+  : core.cmp.Eq dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+  := {
+  partialEqInst :=
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpPartialEqRejectedEnvelopeRoute
+  assert_fields_are_eq := core.cmp.Eq.assert_fields_are_eq.default
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Insts.CoreCmpEq
+}
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::decide]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 50:2-58:3
+    Visibility: public -/
+def dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide
+  (payload : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+  := do
+  match payload with
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.DeadLetter =>
+    ok dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.Drop
+  |
+    dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.SuppressedDeadLetter
+    =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.WrapInPlainDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Identify =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.ReplyEmptyIdentity
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Suppressed =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.PublishSuppressedDeadLetter
+  | dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass.Plain =>
+    ok
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.PublishPlainDeadLetter
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::{fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute}::decide_enqueue]:
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 64:2-74:3
+    Visibility: public -/
+def
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide_enqueue
+  (status : dispatch.mailbox.mailbox_status_word.MailboxStatusWord)
+  (queue_full : Bool)
+  (payload : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass) :
+  Result (Option
+    dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute)
+  := do
+  let b ←
+    dispatch.mailbox.mailbox_status_word.MailboxStatusWord.is_closed status
+  if b
+  then
+    let rer ←
+      dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide
+        payload
+    ok (some rer)
+  else
+    if queue_full
+    then
+      let rer ←
+        dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute.decide
+          payload
+      ok (some rer)
+    else ok none
 
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::{impl core::clone::Clone for fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle}::clone]:
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/observer_lifecycle.rs', lines 29:9-29:14

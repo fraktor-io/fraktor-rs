@@ -1,0 +1,26 @@
+import MailboxRouting.Proofs
+
+#print axioms MailboxRouting.Proofs.closed_routing_invariant
+#print axioms MailboxRouting.Proofs.closed_watch_answered
+#print axioms MailboxRouting.Proofs.watch_closed_refines
+#print axioms MailboxRouting.Proofs.unwatch_closed_refines
+#print axioms MailboxRouting.Proofs.stop_closed_refines
+#print axioms MailboxRouting.Proofs.resume_closed_refines
+#print axioms MailboxRouting.Proofs.recreate_closed_refines
+#print axioms MailboxRouting.Proofs.letters_match_sent
+#print axioms MailboxRouting.Proofs.expected_letter_refines
+#print axioms MailboxRouting.Proofs.tell_accepted_refines
+#print axioms MailboxRouting.Proofs.tell_overflow_refines
+#print axioms MailboxRouting.Proofs.tell_overflow_suppressed_refines
+#print axioms MailboxRouting.Proofs.tell_stopped_refines
+#print axioms MailboxRouting.Proofs.tell_stopped_suppressed_refines
+#print axioms MailboxRouting.Proofs.rejected_on_sender
+#print axioms MailboxRouting.Proofs.suppressed_routed_as_suppressed_dead_letter
+#print axioms MailboxRouting.Proofs.each_tell_accounted_for
+#print axioms MailboxRouting.Proofs.mailbox_dead_letter_invariant
+#print axioms MailboxRouting.Proofs.status_new_is_open
+#print axioms MailboxRouting.Proofs.status_closed_never_can_be_scheduled
+#print axioms MailboxRouting.Proofs.status_suspended_requires_system_messages
+#print axioms MailboxRouting.Proofs.status_open_unsuspended_can_be_scheduled
+#print axioms MailboxRouting.Proofs.status_closed_refuses_suspend
+#print axioms MailboxRouting.Proofs.status_closed_refuses_resume

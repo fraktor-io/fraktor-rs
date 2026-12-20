@@ -20,6 +20,8 @@ use alloc::boxed::Box;
 use alloc::string::String;
 use core::fmt;
 
+use fraktor_actor_kernel_domain::dispatch::mailbox::ClosedSystemMessageKind;
+
 use crate::kernel::dispatch::CauseOrigin;
 use crate::kernel::dispatch::InitializationWrapper;
 use crate::kernel::{
@@ -294,6 +296,22 @@ pub(crate) enum SystemMessage {
 }
 
 impl SystemMessage {
+  /// Classifies this system message for closed-mailbox routing decisions.
+  pub(crate) const fn closed_kind(&self) -> ClosedSystemMessageKind {
+    match self {
+      | Self::Create => ClosedSystemMessageKind::Create,
+      | Self::Suspend => ClosedSystemMessageKind::Suspend,
+      | Self::Resume { .. } => ClosedSystemMessageKind::Resume,
+      | Self::Recreate { .. } => ClosedSystemMessageKind::Recreate,
+      | Self::Failed(_) => ClosedSystemMessageKind::Failed,
+      | Self::Terminate => ClosedSystemMessageKind::Terminate,
+      | Self::Supervise { .. } => ClosedSystemMessageKind::Supervise,
+      | Self::Watch { .. } => ClosedSystemMessageKind::Watch,
+      | Self::Unwatch { .. } => ClosedSystemMessageKind::Unwatch,
+      | Self::DeathWatchNotification { .. } => ClosedSystemMessageKind::DeathWatchNotification,
+    }
+  }
+
   /// Returns the name of this message's kind, in the port's own namespace:
   /// the path of this module, as `core::any::type_name` gives it for the
   /// enum, and the kind's name. The path follows the crate that defines the
