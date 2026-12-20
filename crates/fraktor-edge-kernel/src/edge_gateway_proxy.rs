@@ -114,7 +114,12 @@ impl EdgeGatewayProxy {
     }
   }
 
-  /// Sends an explicit `CreditGrant` frame to replenish `count` send credits on the peer.
+  /// Sends an explicit `CreditGrant` frame advertising only the effective credit increment
+  /// admitted by the receiver ledger under the negotiated session capacity.
+  ///
+  /// When the peer's tracked credit budget is already at capacity (for example while previously
+  /// sent data frames are still in flight), no frame is emitted and `Ok(())` is returned so
+  /// client and gateway credit ledgers cannot diverge.
   ///
   /// # Errors
   /// Returns [`EdgeLinkError::Closed`] when the proxy is not active,
@@ -122,11 +127,16 @@ impl EdgeGatewayProxy {
   /// or propagates any error from `link`.
   pub fn grant_credits(&mut self, count: u16, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
     self.ensure_active()?;
+    let headroom = self.peer_credits.capacity().saturating_sub(self.peer_credits.available());
+    let admitted = count.min(headroom);
+    if admitted == 0 {
+      return Ok(());
+    }
     self.ensure_outbound_capacity(link)?;
-    let grant = self.allocate_frame(EdgeFrameKind::CreditGrant, count.to_be_bytes().to_vec());
+    let grant = self.allocate_frame(EdgeFrameKind::CreditGrant, admitted.to_be_bytes().to_vec());
     link.send_frame(&grant)?;
-    self.credits_granted = self.credits_granted.saturating_add(count);
-    self.peer_credits.replenish(count);
+    self.credits_granted = self.credits_granted.saturating_add(admitted);
+    self.peer_credits.replenish(admitted);
     Ok(())
   }
 
@@ -175,7 +185,7 @@ impl EdgeGatewayProxy {
     link.send_frame(&ack)?;
     self.state = active;
     self.credits_granted = initial;
-    self.peer_credits = EdgeCreditBudget::new(self.profile.initial_credits(), initial);
+    self.peer_credits = EdgeCreditBudget::full(initial);
     self.last_inbound_seq = Some(frame.seq());
     self.last_handshake_seq = Some(frame.seq());
     self.last_handshake_requested = requested;

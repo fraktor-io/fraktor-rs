@@ -432,3 +432,81 @@ fn gateway_rejects_invalid_inbound_control_frame_kinds() {
     assert_eq!(gateway.on_inbound(&frame, &mut g2c), Err(EdgeLinkError::MalformedFrame));
   }
 }
+
+#[test]
+fn grant_credits_while_data_in_flight_does_not_desync_credit_ledgers() {
+  let profile = EdgeProfile::constrained();
+  let (mut client, mut gateway, mut c2g, mut g2c) = activate_pair(profile);
+  let capacity = profile.initial_credits();
+
+  // Client queues a full window of Data frames while they remain in flight.
+  for idx in 0..capacity {
+    client.send_data(vec![idx as u8], &mut c2g).expect("send within initial credits");
+  }
+  assert_eq!(client.credits().available(), 0);
+
+  // Gateway ledger is still full (8/8), so grant_credits(8) admits 0 and emits no CreditGrant.
+  gateway.grant_credits(capacity, &mut g2c).expect("no-op grant when receiver ledger is full");
+  assert!(g2c.pop().is_none());
+  assert_eq!(gateway.credits_granted(), capacity);
+  assert_eq!(client.credits().available(), 0);
+
+  // Once the 8 in-flight frames arrive and are drained, headroom opens and the next grant fits.
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  assert_eq!(gateway.drain_delivered().len(), usize::from(capacity));
+
+  gateway.grant_credits(capacity, &mut g2c).expect("grant after in-flight frames freed capacity");
+  let grant_frame = g2c.pop().expect("credit grant emitted once headroom opened");
+  assert_eq!(grant_frame.kind(), EdgeFrameKind::CreditGrant);
+  assert_eq!(grant_frame.payload(), capacity.to_be_bytes());
+  client.on_inbound(&grant_frame, &mut c2g).expect("client applies credit grant");
+  assert_eq!(client.credits().available(), capacity);
+
+  // A subsequent conforming Data frame succeeds on both client and gateway.
+  client.send_data(b"post-drain".to_vec(), &mut c2g).expect("send after replenished grant");
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  assert_eq!(gateway.delivered(), &[b"post-drain".to_vec()]);
+}
+
+#[test]
+fn grant_credits_advertises_only_admitted_headroom_increment() {
+  let client_profile = EdgeProfile::constrained();
+  let gateway_profile = EdgeProfile::standard();
+  let mut client = EdgeClientBridge::new(client_profile);
+  let mut gateway = EdgeGatewayProxy::new(gateway_profile);
+  let mut c2g = InMemoryLink::default();
+  let mut g2c = InMemoryLink::default();
+
+  client.connect().expect("connect");
+  client.on_link_opened(&mut c2g).expect("open link");
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  pump_gateway_to_client(&mut g2c, &mut c2g, &mut client);
+  assert_eq!(client.credits().available(), client_profile.initial_credits());
+
+  // Deliver 1 frame to free 1 slot, and keep 2 more frames in flight.
+  client.send_data(b"d1".to_vec(), &mut c2g).expect("send d1");
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  assert_eq!(gateway.drain_delivered().len(), 1);
+  client.send_data(b"d2".to_vec(), &mut c2g).expect("send d2 in flight");
+  client.send_data(b"d3".to_vec(), &mut c2g).expect("send d3 in flight");
+
+  // Gateway has headroom 1 under negotiated capacity 8; grant_credits(64) advertises only 1.
+  gateway.grant_credits(64, &mut g2c).expect("clamped grant");
+  let grant_frame = g2c.pop().expect("credit grant frame");
+  assert_eq!(grant_frame.kind(), EdgeFrameKind::CreditGrant);
+  assert_eq!(grant_frame.payload(), 1u16.to_be_bytes());
+  assert_eq!(gateway.credits_granted(), client_profile.initial_credits() + 1);
+
+  client.on_inbound(&grant_frame, &mut c2g).expect("client applies admitted increment");
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  assert_eq!(gateway.drain_delivered().len(), 2);
+
+  // Client holds exactly 6 remaining credits and can deliver all 6 without gateway backpressure.
+  assert_eq!(client.credits().available(), client_profile.initial_credits() - 2);
+  for idx in 0..client.credits().available() {
+    client.send_data(vec![idx as u8], &mut c2g).expect("send remaining credit");
+    pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  }
+  assert_eq!(client.credits().available(), 0);
+  assert_eq!(gateway.delivered().len(), usize::from(client_profile.initial_credits() - 2));
+}
