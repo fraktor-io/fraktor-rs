@@ -9,6 +9,8 @@ pub enum EdgeFrameKind {
   Handshake,
   /// Handshake acknowledgement returned by the gateway with initial credits.
   HandshakeAck,
+  /// Handshake rejection returned by the gateway when a session request is denied.
+  HandshakeReject,
   /// Application data payload frame subject to credit flow control.
   Data,
   /// Credit replenishment grant from receiver to sender.

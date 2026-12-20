@@ -35,6 +35,10 @@ impl EdgeLinkPort for InMemoryLink {
   fn close(&mut self) {
     self.closed = true;
   }
+
+  fn queued_outbound_frames(&self) -> usize {
+    self.outbound.len()
+  }
 }
 
 fn pump_client_to_gateway(
@@ -94,6 +98,7 @@ fn walking_skeleton_handshake_ping_data_backpressure_and_reconnect() {
 
   pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
   assert_eq!(gateway.delivered().len(), usize::from(profile.initial_credits()));
+  assert_eq!(gateway.drain_delivered().len(), usize::from(profile.initial_credits()));
 
   // 4. Credit replenishment unblocks data sending
   gateway.grant_credits(2, &mut g2c).expect("grant 2 credits");
@@ -208,4 +213,222 @@ fn inbound_oversized_ping_is_rejected_on_both_gateway_and_client() {
 
   assert_eq!(client.on_inbound(&ping, &mut c2g), Err(EdgeLinkError::FrameTooLarge));
   assert!(c2g.pop().is_none());
+}
+
+fn activate_pair(profile: EdgeProfile) -> (EdgeClientBridge, EdgeGatewayProxy, InMemoryLink, InMemoryLink) {
+  let mut client = EdgeClientBridge::new(profile);
+  let mut gateway = EdgeGatewayProxy::new(profile);
+  let mut c2g = InMemoryLink::default();
+  let mut g2c = InMemoryLink::default();
+  client.connect().expect("connect");
+  client.on_link_opened(&mut c2g).expect("open link");
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  pump_gateway_to_client(&mut g2c, &mut c2g, &mut client);
+  (client, gateway, c2g, g2c)
+}
+
+#[test]
+fn gateway_rejects_data_beyond_granted_credits() {
+  let profile = EdgeProfile::constrained();
+  let mut gateway = EdgeGatewayProxy::new(profile);
+  let mut g2c = InMemoryLink::default();
+
+  let handshake = EdgeFrame::new(1, EdgeFrameKind::Handshake, 1u16.to_be_bytes().to_vec());
+  gateway.on_inbound(&handshake, &mut g2c).expect("handshake with 1 credit");
+  assert_eq!(gateway.credits_granted(), 1);
+  let _ack = g2c.pop().expect("handshake ack emitted");
+
+  let first = EdgeFrame::new(2, EdgeFrameKind::Data, b"ok".to_vec());
+  gateway.on_inbound(&first, &mut g2c).expect("first data uses granted credit");
+  assert_eq!(gateway.drain_delivered(), vec![b"ok".to_vec()]);
+
+  let over_credit = EdgeFrame::new(3, EdgeFrameKind::Data, b"excess".to_vec());
+  assert_eq!(gateway.on_inbound(&over_credit, &mut g2c), Err(EdgeLinkError::Backpressure));
+  assert!(gateway.delivered().is_empty());
+
+  gateway.grant_credits(1, &mut g2c).expect("replenish 1 credit");
+  let _grant = g2c.pop().expect("credit grant emitted");
+  gateway.on_inbound(&over_credit, &mut g2c).expect("data accepted after grant");
+  assert_eq!(gateway.delivered(), &[b"excess".to_vec()]);
+}
+
+#[test]
+fn inbound_data_buffers_enforce_profile_queue_limit() {
+  let profile = EdgeProfile::constrained();
+  let (mut client, mut gateway, mut c2g, mut g2c) = activate_pair(profile);
+  let limit = usize::from(profile.max_outbound_queue());
+
+  for idx in 0..limit {
+    client.send_data(vec![idx as u8], &mut c2g).expect("send within limit");
+  }
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  assert_eq!(gateway.delivered().len(), limit);
+
+  gateway.grant_credits(1, &mut g2c).expect("grant 1 credit");
+  pump_gateway_to_client(&mut g2c, &mut c2g, &mut client);
+  let extra = EdgeFrame::new(100, EdgeFrameKind::Data, b"blocked".to_vec());
+  assert_eq!(gateway.on_inbound(&extra, &mut g2c), Err(EdgeLinkError::Backpressure));
+  assert_eq!(gateway.delivered().len(), limit);
+
+  let _drained = gateway.drain_delivered();
+  gateway.on_inbound(&extra, &mut g2c).expect("accepted after drain");
+  assert_eq!(gateway.delivered().len(), 1);
+
+  for idx in 0..limit {
+    let seq = 50 + idx as u32;
+    let inbound = EdgeFrame::new(seq, EdgeFrameKind::Data, vec![idx as u8]);
+    client.on_inbound(&inbound, &mut c2g).expect("client buffers up to limit");
+  }
+  let overflow = EdgeFrame::new(99, EdgeFrameKind::Data, b"overflow".to_vec());
+  assert_eq!(client.on_inbound(&overflow, &mut c2g), Err(EdgeLinkError::Backpressure));
+  assert_eq!(client.drain_received().len(), limit);
+  client.on_inbound(&overflow, &mut c2g).expect("client accepts after drain");
+}
+
+#[test]
+fn duplicate_and_stale_frames_are_rejected_without_reapplying_effects() {
+  let profile = EdgeProfile::constrained();
+  let (mut client, mut gateway, mut c2g, mut g2c) = activate_pair(profile);
+
+  client.send_data(b"one".to_vec(), &mut c2g).expect("send data");
+  let data_frame = c2g.pop().expect("data frame");
+  gateway.on_inbound(&data_frame, &mut g2c).expect("deliver once");
+  assert_eq!(gateway.on_inbound(&data_frame, &mut g2c), Err(EdgeLinkError::MalformedFrame));
+  assert_eq!(gateway.delivered().len(), 1);
+
+  client.send_data(b"two".to_vec(), &mut c2g).expect("consume second credit");
+  let _ = c2g.pop();
+  assert_eq!(client.credits().available(), profile.initial_credits() - 2);
+
+  gateway.grant_credits(1, &mut g2c).expect("emit credit grant");
+  let grant_frame = g2c.pop().expect("credit grant frame");
+  client.on_inbound(&grant_frame, &mut c2g).expect("apply credit grant once");
+  let credits_after_grant = client.credits().available();
+  assert_eq!(client.on_inbound(&grant_frame, &mut c2g), Err(EdgeLinkError::MalformedFrame));
+  assert_eq!(client.credits().available(), credits_after_grant);
+
+  // Stale frame from closed session is rejected after reconnect
+  client.on_link_closed().expect("client close");
+  gateway.on_peer_disconnected().expect("gateway close");
+  client.on_backoff_elapsed().expect("backoff");
+  client.on_link_opened(&mut c2g).expect("re-handshake");
+  pump_client_to_gateway(&mut c2g, &mut g2c, &mut gateway);
+  pump_gateway_to_client(&mut g2c, &mut c2g, &mut client);
+  assert_eq!(gateway.on_inbound(&data_frame, &mut g2c), Err(EdgeLinkError::MalformedFrame));
+}
+
+#[test]
+fn malformed_handshake_payload_is_rejected_without_activating_gateway() {
+  let profile = EdgeProfile::constrained();
+  let mut gateway = EdgeGatewayProxy::new(profile);
+  let mut g2c = InMemoryLink::default();
+
+  for bad_payload in [vec![], vec![0x01], vec![0x00, 0x01, 0x02]] {
+    let bad = EdgeFrame::new(1, EdgeFrameKind::Handshake, bad_payload);
+    assert_eq!(gateway.on_inbound(&bad, &mut g2c), Err(EdgeLinkError::MalformedFrame));
+    assert_eq!(gateway.state(), EdgeSessionState::Disconnected);
+    assert!(g2c.pop().is_none());
+  }
+}
+
+#[test]
+fn oversized_control_frames_are_rejected_with_frame_too_large() {
+  let profile = EdgeProfile::constrained();
+  let (mut client, mut gateway, mut c2g, mut g2c) = activate_pair(profile);
+  let oversized = vec![0xFF; usize::from(profile.max_frame_bytes()) + 1];
+
+  for kind in [
+    EdgeFrameKind::Handshake,
+    EdgeFrameKind::CreditGrant,
+    EdgeFrameKind::Pong,
+    EdgeFrameKind::HandshakeAck,
+    EdgeFrameKind::HandshakeReject,
+  ] {
+    let frame = EdgeFrame::new(200, kind, oversized.clone());
+    assert_eq!(gateway.on_inbound(&frame, &mut g2c), Err(EdgeLinkError::FrameTooLarge));
+    assert_eq!(client.on_inbound(&frame, &mut c2g), Err(EdgeLinkError::FrameTooLarge));
+  }
+}
+
+#[test]
+fn wire_handshake_reject_transitions_client_out_of_handshaking() {
+  let profile = EdgeProfile::constrained();
+  let mut client = EdgeClientBridge::new(profile);
+  let mut gateway = EdgeGatewayProxy::new(profile);
+  let mut c2g = InMemoryLink::default();
+  let mut g2c = InMemoryLink::default();
+
+  client.connect().expect("connect");
+  client.on_link_opened(&mut c2g).expect("open link");
+  assert_eq!(client.state(), EdgeSessionState::Handshaking);
+
+  gateway.reject_handshake(&mut g2c).expect("gateway rejects handshake");
+  pump_gateway_to_client(&mut g2c, &mut c2g, &mut client);
+  assert_eq!(client.state(), EdgeSessionState::Disconnected);
+  assert_eq!(client.credits().available(), 0);
+  client.connect().expect("client can reconnect after rejection");
+}
+
+#[test]
+fn retried_handshake_after_lost_ack_resends_ack_idempotently() {
+  let profile = EdgeProfile::constrained();
+  let mut client = EdgeClientBridge::new(profile);
+  let mut gateway = EdgeGatewayProxy::new(profile);
+  let mut c2g = InMemoryLink::default();
+  let mut g2c = InMemoryLink::default();
+
+  client.connect().expect("connect");
+  client.on_link_opened(&mut c2g).expect("open link");
+  let first_hs = c2g.pop().expect("handshake");
+  gateway.on_inbound(&first_hs, &mut g2c).expect("gateway accepts first handshake");
+  let _lost_ack = g2c.pop().expect("first ack lost in transit");
+
+  // Same-seq redelivery resends HandshakeAck without double-granting credits
+  gateway.on_inbound(&first_hs, &mut g2c).expect("same-seq handshake retry");
+  assert_eq!(gateway.credits_granted(), profile.initial_credits());
+  let _second_lost_ack = g2c.pop().expect("resent ack");
+
+  // Newer-seq retry before active traffic also resends HandshakeAck idempotently
+  let retried_hs = EdgeFrame::new(first_hs.seq() + 1, EdgeFrameKind::Handshake, first_hs.payload().to_vec());
+  gateway.on_inbound(&retried_hs, &mut g2c).expect("newer-seq handshake retry");
+  assert_eq!(gateway.credits_granted(), profile.initial_credits());
+  pump_gateway_to_client(&mut g2c, &mut c2g, &mut client);
+  assert_eq!(client.state(), EdgeSessionState::Active);
+  assert_eq!(client.credits().available(), profile.initial_credits());
+
+  // After active traffic flows, a later Handshake is rejected as malformed
+  let active_data = EdgeFrame::new(retried_hs.seq() + 1, EdgeFrameKind::Data, b"hi".to_vec());
+  gateway.on_inbound(&active_data, &mut g2c).expect("active data");
+  let late_hs = EdgeFrame::new(retried_hs.seq() + 2, EdgeFrameKind::Handshake, first_hs.payload().to_vec());
+  assert_eq!(gateway.on_inbound(&late_hs, &mut g2c), Err(EdgeLinkError::MalformedFrame));
+}
+
+#[test]
+fn outbound_queue_limit_triggers_backpressure_and_preserves_credits() {
+  let profile = EdgeProfile::constrained();
+  let (mut client, _gateway, mut c2g, _g2c) = activate_pair(profile);
+  let limit = usize::from(profile.max_outbound_queue());
+
+  for idx in 0..limit {
+    client.send_ping(vec![idx as u8], &mut c2g).expect("fill outbound queue with pings");
+  }
+  assert_eq!(client.credits().available(), profile.initial_credits());
+  assert_eq!(client.send_data(b"queued-out".to_vec(), &mut c2g), Err(EdgeLinkError::Backpressure));
+  assert_eq!(client.credits().available(), profile.initial_credits());
+  assert_eq!(client.send_ping(b"ping-out".to_vec(), &mut c2g), Err(EdgeLinkError::Backpressure));
+}
+
+#[test]
+fn gateway_rejects_invalid_inbound_control_frame_kinds() {
+  let profile = EdgeProfile::constrained();
+  let (_client, mut gateway, _c2g, mut g2c) = activate_pair(profile);
+
+  for (idx, kind) in
+    [EdgeFrameKind::CreditGrant, EdgeFrameKind::Pong, EdgeFrameKind::HandshakeAck, EdgeFrameKind::HandshakeReject]
+      .into_iter()
+      .enumerate()
+  {
+    let frame = EdgeFrame::new(50 + idx as u32, kind, 1u16.to_be_bytes().to_vec());
+    assert_eq!(gateway.on_inbound(&frame, &mut g2c), Err(EdgeLinkError::MalformedFrame));
+  }
 }

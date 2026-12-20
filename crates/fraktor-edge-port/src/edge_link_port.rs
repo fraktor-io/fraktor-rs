@@ -14,4 +14,9 @@ pub trait EdgeLinkPort {
 
   /// Closes the underlying transport link.
   fn close(&mut self);
+
+  /// Returns the number of outbound frames currently buffered in this link, if queued.
+  fn queued_outbound_frames(&self) -> usize {
+    0
+  }
 }

@@ -8,7 +8,10 @@
   "fixtures": [
     "crates/fraktor-edge-kernel/tests/edge_session_BugKeepCreditsOnClose_traces.json",
     "crates/fraktor-edge-kernel/tests/edge_session_BugUnboundedCreditGrant_traces.json",
-    "crates/fraktor-edge-kernel/tests/edge_session_BugSendWithoutCredit_traces.json"
+    "crates/fraktor-edge-kernel/tests/edge_session_BugSendWithoutCredit_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugInvalidStateOnConnect_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugNegativeDeliveredOnSend_traces.json",
+    "crates/fraktor-edge-kernel/tests/edge_session_BugInvalidOutcomeOnReject_traces.json"
   ],
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
   "package": "fraktor-edge-kernel",

@@ -4131,10 +4131,12 @@ pub fn fraktor_edge_kernel::EdgeGatewayProxy::drain_delivered(&mut self) -> Vec<
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::grant_credits(&mut self, count: u16, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-session-runtime
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::on_inbound(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-session-runtime
 pub fn fraktor_edge_kernel::EdgeGatewayProxy::on_peer_disconnected(&mut self) -> Result<(), EdgeSessionError>	edge-session-runtime
+pub fn fraktor_edge_kernel::EdgeGatewayProxy::reject_handshake(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError>	edge-session-runtime
 pub fn fraktor_edge_port::EdgeClockPort::now_millis(&self) -> u64	edge-port-dto
 pub fn fraktor_edge_port::EdgeCodecPort::decode(&self, bytes: &[u8]) -> Result<EdgeFrame, EdgeLinkError>	edge-port-dto
 pub fn fraktor_edge_port::EdgeCodecPort::encode(&self, frame: &EdgeFrame, out: &mut Vec<u8>) -> Result<(), EdgeLinkError>	edge-port-dto
 pub fn fraktor_edge_port::EdgeLinkPort::close(&mut self)	edge-port-dto
+pub fn fraktor_edge_port::EdgeLinkPort::queued_outbound_frames(&self) -> usize	edge-port-dto
 pub fn fraktor_edge_port::EdgeLinkPort::send_frame(&mut self, frame: &EdgeFrame) -> Result<(), EdgeLinkError>	edge-port-dto
 pub fn fraktor_edge_port::frame::EdgeFrame::payload(&self) -> &[u8]	edge-port-dto
 pub fn fraktor_persistence_kernel::drive<F: PortFuture, E>(operation: F, waker: &Waker, mut wait: impl FnMut() -> Result<(), E>) -> Result<F::Output, E>	persistence-port-future
@@ -6889,6 +6891,7 @@ pub fraktor_edge_port::frame::EdgeFrameKind::CreditGrant	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Data	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Handshake	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeAck	edge-port-dto
+pub fraktor_edge_port::frame::EdgeFrameKind::HandshakeReject	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Ping	edge-port-dto
 pub fraktor_edge_port::frame::EdgeFrameKind::Pong	edge-port-dto
 pub fraktor_persistence_domain::PersistenceMode::Deferred	data-value

@@ -664,6 +664,7 @@
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_try_consume_spec",
       "tools/lean/EdgeSession/Proofs.lean#credit_budget_replenish_bounded",
       "tools/lean/EdgeSession/Proofs.lean#profile_empty_budget_bounded",
+      "tools/lean/EdgeSession/Proofs.lean#session_transition_refines",
       "tools/lean/EdgeSession/Proofs.lean#session_transition_total",
       "tools/lean/EdgeSession/Proofs.lean#session_all_states_reachable",
       "tools/lean/EdgeSession/Proofs.lean#session_active_only_from_handshaking"

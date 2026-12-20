@@ -3,9 +3,33 @@
 
 // Sans-IO edge session lifecycle and bounded credit flow-control contract
 // for `EdgeClientBridge` and `EdgeGatewayProxy` under `EdgeProfile::constrained`.
+//
+// State-to-production mapping:
+// - `state` -> `EdgeClientBridge::state()` / `EdgeSessionState`
+// - `credits` -> `EdgeClientBridge::credits().available()` (`EdgeCreditBudget`)
+// - `delivered` -> cumulative payloads drained from `EdgeGatewayProxy::drain_delivered()`
+// - `pongs` -> `EdgeClientBridge::pong_count()`
+// - `lastOutcome` -> observed result of the most recent bridge/proxy transition
+//
+// Action-to-production mapping:
+// - `connect` -> `EdgeClientBridge::connect`
+// - `openLink` -> `EdgeClientBridge::on_link_opened`
+// - `handshakeAccept` -> `EdgeGatewayProxy::on_inbound(Handshake)` + `EdgeClientBridge::on_inbound(HandshakeAck)`
+// - `handshakeReject` -> `EdgeGatewayProxy::reject_handshake` + `EdgeClientBridge::on_inbound(HandshakeReject)`
+// - `ping` -> `EdgeClientBridge::send_ping` + `EdgeGatewayProxy::on_inbound(Ping)` + `EdgeClientBridge::on_inbound(Pong)`
+// - `sendData` -> `EdgeClientBridge::send_data` + `EdgeGatewayProxy::on_inbound(Data)`
+// - `sendBurst(n)` -> `n` consecutive `EdgeClientBridge::send_data` + `EdgeGatewayProxy::on_inbound(Data)` calls
+// - `grantCredits(n)` -> `EdgeGatewayProxy::grant_credits(n)` + `EdgeClientBridge::on_inbound(CreditGrant)`
+// - `closeLink` -> `EdgeClientBridge::on_link_closed` + `EdgeGatewayProxy::on_peer_disconnected`
+// - `backoffElapsed` -> `EdgeClientBridge::on_backoff_elapsed`
+//
+// Model bounds and exclusions:
+// - Parameterized for `EdgeProfile::constrained` (`CAPACITY = 8`, `INITIAL_GRANT = 8`).
+// - Frame byte limits, malformed-frame decoding, sequence deduplication, and link I/O failures
+//   are out of model scope and verified by unit/integration tests in `edge_walking_skeleton_test.rs`.
 module edge_session {
   pure val CAPACITY = 8
-  pure val INITIAL_GRANT = 2
+  pure val INITIAL_GRANT = 8
 
   var state: str
   var credits: int
@@ -81,6 +105,17 @@ module edge_session {
     },
   }
 
+  action sendBurst(n: int): bool = all {
+    state == "active",
+    n > 0,
+    credits >= n,
+    state' = state,
+    credits' = credits - n,
+    delivered' = delivered + n,
+    pongs' = pongs,
+    lastOutcome' = "ok",
+  }
+
   action grantCredits(n: int): bool = all {
     state == "active",
     n > 0,
@@ -116,6 +151,7 @@ module edge_session {
     handshakeReject,
     ping,
     sendData,
+    sendBurst(4),
     grantCredits(2),
     grantCredits(8),
     closeLink,
@@ -147,8 +183,8 @@ module edge_session {
     .then(connect)
     .then(openLink)
     .then(handshakeAccept)
-    .then(sendData)
-    .then(sendData)
+    .then(sendBurst(4))
+    .then(sendBurst(4))
     .then(sendData)
     .then(grantCredits(2))
     .then(sendData)
@@ -157,5 +193,8 @@ module edge_session {
     .then(connect)
     .then(openLink)
     .then(handshakeReject)
+    .then(connect)
+
+  run connectTest = init
     .then(connect)
 }

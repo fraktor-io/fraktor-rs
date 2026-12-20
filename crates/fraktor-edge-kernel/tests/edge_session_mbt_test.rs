@@ -6,13 +6,8 @@ use std::collections::{BTreeMap, VecDeque};
 
 use fraktor_edge_domain::{session::EdgeSessionState, EdgeProfile};
 use fraktor_edge_kernel::{EdgeClientBridge, EdgeGatewayProxy};
-use fraktor_edge_port::{
-  frame::{EdgeFrame, EdgeFrameKind},
-  EdgeLinkError, EdgeLinkPort,
-};
+use fraktor_edge_port::{frame::EdgeFrame, EdgeLinkError, EdgeLinkPort};
 use serde::{Deserialize, Serialize};
-
-const INITIAL_GRANT: u16 = 2;
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -52,6 +47,10 @@ impl EdgeLinkPort for InMemoryLink {
   fn close(&mut self) {
     self.outbound.clear();
   }
+
+  fn queued_outbound_frames(&self) -> usize {
+    self.outbound.len()
+  }
 }
 
 struct SessionHarness {
@@ -59,6 +58,7 @@ struct SessionHarness {
   gateway: EdgeGatewayProxy,
   c2g: InMemoryLink,
   g2c: InMemoryLink,
+  delivered_count: usize,
   last_outcome: &'static str,
 }
 
@@ -70,6 +70,7 @@ impl SessionHarness {
       gateway: EdgeGatewayProxy::new(profile),
       c2g: InMemoryLink::default(),
       g2c: InMemoryLink::default(),
+      delivered_count: 0,
       last_outcome: "ok",
     }
   }
@@ -85,7 +86,7 @@ impl SessionHarness {
     Output {
       state: state.into(),
       credits: i64::from(self.client.credits().available()),
-      delivered: i64::try_from(self.gateway.delivered().len()).unwrap(),
+      delivered: i64::try_from(self.delivered_count).unwrap(),
       pongs: i64::from(self.client.pong_count()),
       last_outcome: self.last_outcome.into(),
     }
@@ -103,19 +104,13 @@ impl SessionHarness {
         self.last_outcome = "ok";
       },
       | "handshakeAccept" => {
-        while let Some(frame) = self.c2g.pop() {
-          self.gateway.on_inbound(&frame, &mut self.g2c).unwrap();
-        }
-        while let Some(ack) = self.g2c.pop() {
-          let bounded_ack =
-            EdgeFrame::new(ack.seq(), EdgeFrameKind::HandshakeAck, INITIAL_GRANT.to_be_bytes().to_vec());
-          self.client.on_inbound(&bounded_ack, &mut self.c2g).unwrap();
-        }
+        self.pump_both();
         self.last_outcome = "ok";
       },
       | "handshakeReject" => {
         self.c2g.close();
-        self.client.on_handshake_rejected().unwrap();
+        self.gateway.reject_handshake(&mut self.g2c).unwrap();
+        self.pump_both();
         self.last_outcome = "rejected";
       },
       | "ping" => {
@@ -132,6 +127,14 @@ impl SessionHarness {
           self.last_outcome = "backpressure";
         },
         | Err(other) => panic!("unexpected send_data error: {other}"),
+      },
+      | other if other.starts_with("sendBurst(") && other.ends_with(')') => {
+        let count: usize = other.strip_prefix("sendBurst(").and_then(|s| s.strip_suffix(')')).unwrap().parse().unwrap();
+        for _ in 0..count {
+          self.client.send_data(b"payload".to_vec(), &mut self.c2g).unwrap();
+          self.pump_both();
+        }
+        self.last_outcome = "ok";
       },
       | "closeLink" => {
         self.c2g.close();
@@ -161,6 +164,7 @@ impl SessionHarness {
     while let Some(frame) = self.c2g.pop() {
       self.gateway.on_inbound(&frame, &mut self.g2c).unwrap();
     }
+    self.delivered_count += self.gateway.drain_delivered().len();
     while let Some(frame) = self.g2c.pop() {
       self.client.on_inbound(&frame, &mut self.c2g).unwrap();
     }
@@ -191,7 +195,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn edge_session_replays_all_runs() {
   let traces = include_str!("edge_session_traces.json");
   let runs: BTreeMap<String, Vec<Step>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 3);
+  assert_eq!(runs.len(), 4);
   assert_eq!(replay(traces), Ok(()));
 }
 
@@ -203,10 +207,22 @@ fn edge_session_rejects_broken_traces() {
   );
   assert_eq!(
     replay(include_str!("edge_session_BugUnboundedCreditGrant_traces.json")),
-    Err("fullLifecycleTest step 6 grantCredits.credits: expected 9, got 8".into())
+    Err("fullLifecycleTest step 6 grantCredits.credits: expected 15, got 8".into())
   );
   assert_eq!(
     replay(include_str!("edge_session_BugSendWithoutCredit_traces.json")),
     Err("backpressureAndGrantTest step 6 sendData.credits: expected -1, got 0".into())
+  );
+  assert_eq!(
+    replay(include_str!("edge_session_BugInvalidStateOnConnect_traces.json")),
+    Err("connectTest step 1 connect.state: expected \"unknown\", got \"connecting\"".into())
+  );
+  assert_eq!(
+    replay(include_str!("edge_session_BugNegativeDeliveredOnSend_traces.json")),
+    Err("fullLifecycleTest step 5 sendData.delivered: expected -1, got 1".into())
+  );
+  assert_eq!(
+    replay(include_str!("edge_session_BugInvalidOutcomeOnReject_traces.json")),
+    Err("handshakeRejectTest step 3 handshakeReject.lastOutcome: expected \"invalid\", got \"rejected\"".into())
   );
 }
