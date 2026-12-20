@@ -4,3 +4,11 @@ import ScopeSelect
 #print axioms selection_scope_domain.verdict_docs_only
 #print axioms selection_scope_domain.verdict_regular
 #print axioms selection_scope_domain.verdict_empty
+#print axioms selection_scope_domain.merge_group_scope_selected_iff
+#print axioms selection_scope_domain.merge_group_scope_unreadable_fail_closed
+#print axioms selection_scope_domain.merge_group_scope_empty_fail_closed
+#print axioms selection_scope_domain.merge_group_scope_global_trigger_fail_closed
+#print axioms selection_scope_domain.propagate_reverse_dep_monotone
+#print axioms selection_scope_domain.propagate_reverse_dep_sound
+#print axioms selection_scope_domain.propagate_reverse_dep_restores_closure
+#print axioms selection_scope_domain.is_reverse_dep_closed_iff

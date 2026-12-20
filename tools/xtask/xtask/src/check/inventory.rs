@@ -4,7 +4,9 @@ use super::unique;
 use super::Result;
 use binary::Binary;
 use check_domain::{
-  inventory_parity, CheckPlan, InventoryComparison, LaneAssignment, Obligation, Presence, TestIdentity,
+  inventory_parity,
+  merge_group_gate::{nextest_shards_complete, JobOutcome},
+  CheckPlan, InventoryComparison, LaneAssignment, Obligation, Presence, TestIdentity,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -257,7 +259,255 @@ pub(super) fn live(path: Option<&Path>) -> Result<()> {
   }
   Ok(())
 }
+#[derive(Serialize, Deserialize)]
+struct ShardReport {
+  shard:   u32,
+  total:   u32,
+  passed:  Vec<String>,
+  ignored: Vec<String>,
+}
 
+fn parse_partition(part: &str) -> Result<(u32, u32)> {
+  let (s, n) = part.split_once('/').ok_or("partition must be <i>/<N>")?;
+  let shard: u32 = s.parse()?;
+  let total: u32 = n.parse()?;
+  if shard == 0 || total == 0 || shard > total {
+    return Err(format!("invalid partition {part}").into());
+  }
+  Ok((shard, total))
+}
+
+fn listed_shard_tests(list: &Value) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+  let mut expected = BTreeSet::new();
+  let mut ignored = BTreeSet::new();
+  for suite in list["rust-suites"].as_object().ok_or("no suites")?.values() {
+    let pkg = field(suite, "package-name")?;
+    let bin = field(suite, "binary-name")?;
+    for (name, t) in suite["testcases"].as_object().ok_or("no tests")? {
+      let id = format!("{pkg}::{bin}${name}");
+      let filter = &t["filter-match"];
+      match (t["ignored"].as_bool(), filter["status"].as_str()) {
+        | (Some(false), Some("matches")) => {
+          expected.insert(id);
+        },
+        | (Some(true), Some("mismatch")) if filter["reason"] == "ignored" => {
+          ignored.insert(id);
+        },
+        | _ => {},
+      }
+    }
+  }
+  Ok((expected, ignored))
+}
+
+/// Builds `cargo nextest run` arguments for one PR workspace shard (#2070).
+/// Keeps `--no-fail-fast` so contributors see all failures in one run, and passes
+/// `--no-tests=pass` so an empty hash partition emits a valid empty shard receipt
+/// instead of failing `check-tests`.
+fn pr_shard_nextest_args(shard: u32, total: u32) -> Vec<String> {
+  vec![
+    "nextest".into(),
+    "run".into(),
+    "--locked".into(),
+    "--workspace".into(),
+    "--no-fail-fast".into(),
+    "--retries".into(),
+    "0".into(),
+    "--no-tests=pass".into(),
+    "--partition".into(),
+    format!("hash:{shard}/{total}"),
+    "--message-format".into(),
+    "libtest-json-plus".into(),
+  ]
+}
+
+fn verify_shard_output(
+  shard: u32,
+  total: u32,
+  mut expected: BTreeSet<String>,
+  ignored_listed: &BTreeSet<String>,
+  text: &str,
+) -> Result<ShardReport> {
+  let mut started = BTreeSet::new();
+  let mut passed = BTreeSet::new();
+  let mut ignored = BTreeSet::new();
+  for line in text.lines() {
+    let row = unique::parse(line)?;
+    match (field(&row, "type")?, field(&row, "event")?) {
+      | ("suite", "started") | ("suite", "ok") if row["event"] == "started" || row["failed"] == 0 => {},
+      | ("test", "started") => {
+        let name = field(&row, "name")?;
+        if !(expected.contains(name) || ignored_listed.contains(name)) || !started.insert(name.to_owned()) {
+          return Err(format!("unexpected test start {name}").into());
+        }
+      },
+      | ("test", "ignored") => {
+        let name = field(&row, "name")?;
+        ignored.insert(name.to_owned());
+      },
+      | ("test", "ok") => {
+        let name = field(&row, "name")?;
+        if !started.remove(name) || !expected.remove(name) {
+          return Err(format!("unexpected test pass {name}").into());
+        }
+        passed.insert(name.to_owned());
+      },
+      | _ => return Err(format!("invalid shard result {row}").into()),
+    }
+  }
+  if !expected.is_empty() {
+    return Err(format!("shard {shard}/{total}: {} missing passes", expected.len()).into());
+  }
+  Ok(ShardReport { shard, total, passed: passed.into_iter().collect(), ignored: ignored.into_iter().collect() })
+}
+
+/// Runs one nextest hash partition on the workspace (`--no-fail-fast`), verifies every test
+/// listed in that partition passed, and writes a compact `ShardReport` JSON (#2070).
+pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
+  if report_path.exists() {
+    return Err("shard report path already exists".into());
+  }
+  let (shard, total) = parse_partition(part)?;
+  let partition_arg = format!("hash:{shard}/{total}");
+  let list_text = output(Command::new("cargo").args([
+    "nextest",
+    "list",
+    "--locked",
+    "--workspace",
+    "--partition",
+    &partition_arg,
+    "--message-format",
+    "json",
+  ]))?;
+  let (expected, ignored_listed) = listed_shard_tests(&unique::parse(&list_text)?)?;
+  let run_args = pr_shard_nextest_args(shard, total);
+  let text = output(Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(&run_args))?;
+  let receipt = verify_shard_output(shard, total, expected, &ignored_listed, &text)?;
+  if let Some(parent) = report_path.parent().filter(|p| !p.as_os_str().is_empty()) {
+    fs::create_dir_all(parent)?;
+  }
+  serde_json::to_writer(OpenOptions::new().write(true).create_new(true).open(report_path)?, &receipt)?;
+  Ok(())
+}
+
+/// Verifies that all workspace nextest shards succeeded and their merged passed tests cover
+/// every selected test in the Cargo workspace inventory, then writes the MBT selection record (#2070).
+pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path]) -> Result<()> {
+  if dest.exists() {
+    return Err("evidence path already exists".into());
+  }
+  if CheckPlan::lane(Obligation::Nextest) != LaneAssignment::Tests {
+    return Err("wrong lane".into());
+  }
+  if shard_paths.len() != 2 {
+    return Err("expected exactly 2 shard reports".into());
+  }
+  let record = collect()?;
+  let list =
+    output(Command::new("cargo").args(["nextest", "list", "--locked", "--workspace", "--message-format", "json"]))?;
+  compare(&record, &unique::parse(&list)?)?;
+  let tests = baseline(&record)?;
+  let mut expected: BTreeSet<String> = tests
+    .into_iter()
+    .filter_map(|(id, p)| (p == Presence::Selected).then(|| format!("{}::{}${}", id.package, id.target, id.name)))
+    .collect();
+  let mut seen_shards = BTreeSet::new();
+  for path in shard_paths {
+    let report: ShardReport = serde_json::from_slice(&fs::read(path)?)?;
+    if report.total != 2 || report.shard == 0 || report.shard > 2 || !seen_shards.insert(report.shard) {
+      return Err(format!("invalid or duplicate shard report {}", path.display()).into());
+    }
+    for name in report.passed {
+      expected.remove(&name);
+    }
+  }
+  let s1 = if seen_shards.contains(&1) { JobOutcome::Success } else { JobOutcome::Skipped };
+  let s2 = if seen_shards.contains(&2) { JobOutcome::Success } else { JobOutcome::Skipped };
+  let all_accounted = expected.is_empty();
+  if !nextest_shards_complete(s1, s2, all_accounted) {
+    return Err(format!("incomplete shard merge: {} missing passes", expected.len()).into());
+  }
+  write_record(dest, &record)?;
+  Ok(())
+}
+
+/// Builds `cargo nextest run` arguments for one `merge_group` Stage 2 shard (#2070).
+/// Always passes `--workspace` to preserve full workspace feature unification, scopes
+/// test execution via nextest `-E` package filtersets when `scope_mode == "selected"`,
+/// and passes `--no-tests=pass` so empty hash partitions on small scopes do not fail.
+fn merge_group_nextest_args(shard: u32, total: u32, scope_mode: &str, packages: &str) -> Vec<String> {
+  let mut args = vec![
+    "nextest".into(),
+    "run".into(),
+    "--locked".into(),
+    "--workspace".into(),
+    "--fail-fast".into(),
+    "--retries".into(),
+    "0".into(),
+    "--no-tests=pass".into(),
+    "--partition".into(),
+    format!("hash:{shard}/{total}"),
+  ];
+  let pkgs: Vec<&str> = packages.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+  if scope_mode == "selected" && !pkgs.is_empty() {
+    let filter = pkgs.into_iter().map(|pkg| format!("package({pkg})")).collect::<Vec<_>>().join(" | ");
+    args.push("-E".into());
+    args.push(filter);
+  }
+  args
+}
+
+/// Whether `merge_group` Stage 2 shard 1 must also run the feature-gated `fraktor-actor`
+/// test suites (`tokio` `port_contract` and `tracing` logger tests) (#2070).
+fn merge_group_needs_feature_tests(shard: u32, scope_mode: &str, packages: &str) -> bool {
+  if shard != 1 {
+    return false;
+  }
+  let pkgs: Vec<&str> = packages.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+  scope_mode != "selected" || pkgs.is_empty() || pkgs.contains(&"fraktor-actor")
+}
+
+/// Runs one fail-fast nextest shard for `merge_group` Stage 2, preserving workspace feature
+/// unification (`--workspace` + `-E`), allowing empty partitions (`--no-tests=pass`), and
+/// running the feature-gated `fraktor-actor` tests on shard 1 when affected (#2070).
+pub(super) fn run_merge_group_shard(part: &str, scope_mode: &str, packages: &str) -> Result<()> {
+  let (shard, total) = parse_partition(part)?;
+  let nextest_args = merge_group_nextest_args(shard, total, scope_mode, packages);
+  let status = Command::new("cargo").args(&nextest_args).status()?;
+  if !status.success() {
+    return Err(format!("merge-group shard {shard}/{total} exited {status}").into());
+  }
+  if merge_group_needs_feature_tests(shard, scope_mode, packages) {
+    for extra in [
+      &["test", "--locked", "-p", "fraktor-actor", "--features", "tokio", "--test", "port_contract"][..],
+      &[
+        "test",
+        "--locked",
+        "-p",
+        "fraktor-actor",
+        "--features",
+        "tracing",
+        "--lib",
+        "--test",
+        "slf4j_logger_spec",
+        "--test",
+        "tracing_logger_callsite_limit_test",
+        "--test",
+        "tracing_logger_marker_replay_test",
+        "--test",
+        "tracing_logger_message_mbt_test",
+        "--test",
+        "tracing_logger_test",
+      ][..],
+    ] {
+      let extra_status = Command::new("cargo").args(extra).status()?;
+      if !extra_status.success() {
+        return Err(format!("merge-group feature test {:?} exited {extra_status}", extra).into());
+      }
+    }
+  }
+  Ok(())
+}
 #[cfg(test)]
 mod tests {
   use super::*;
@@ -281,5 +531,66 @@ mod tests {
     assert_eq!(parsed.job, "check");
     assert_eq!(parsed.step, "cargo test");
     assert!(write_record(&dest, &record).is_err(), "existing destination must be rejected");
+  }
+
+  #[test]
+  fn selected_scope_uses_workspace_with_filterset_and_no_tests_pass() {
+    let args = merge_group_nextest_args(2, 2, "selected", "fraktor-actor-kernel,fraktor-actor");
+    assert!(args.contains(&"--workspace".to_string()));
+    assert!(!args.contains(&"-p".to_string()));
+    assert!(args.contains(&"--no-tests=pass".to_string()));
+    assert!(args.contains(&"--fail-fast".to_string()));
+    assert!(args.contains(&"hash:2/2".to_string()));
+    let filter_pos = args.iter().position(|a| a == "-E").expect("expected -E filterset");
+    assert_eq!(args[filter_pos + 1], "package(fraktor-actor-kernel) | package(fraktor-actor)");
+  }
+
+  #[test]
+  fn full_scope_omits_filterset_and_keeps_no_tests_pass() {
+    let args = merge_group_nextest_args(1, 2, "full", "");
+    assert!(args.contains(&"--workspace".to_string()));
+    assert!(args.contains(&"--no-tests=pass".to_string()));
+    assert!(!args.contains(&"-E".to_string()));
+  }
+
+  #[test]
+  fn pr_shard_nextest_args_allows_empty_partitions_and_keeps_no_fail_fast() {
+    let args = pr_shard_nextest_args(2, 2);
+    assert!(args.contains(&"--workspace".to_string()));
+    assert!(args.contains(&"--no-fail-fast".to_string()));
+    assert!(args.contains(&"--no-tests=pass".to_string()));
+    assert!(args.contains(&"hash:2/2".to_string()));
+    assert!(args.contains(&"libtest-json-plus".to_string()));
+  }
+
+  #[test]
+  fn empty_pr_shard_produces_valid_empty_receipt() {
+    let empty_list = json!({
+      "rust-suites": {
+        "demo::lib": {
+          "package-name": "demo",
+          "binary-name": "demo",
+          "testcases": {}
+        }
+      }
+    });
+    let (expected, ignored_listed) = listed_shard_tests(&empty_list).unwrap();
+    assert!(expected.is_empty());
+    assert!(ignored_listed.is_empty());
+    let report = verify_shard_output(2, 2, expected, &ignored_listed, "").unwrap();
+    assert_eq!(report.shard, 2);
+    assert_eq!(report.total, 2);
+    assert!(report.passed.is_empty());
+    assert!(report.ignored.is_empty());
+    assert!(nextest_shards_complete(JobOutcome::Success, JobOutcome::Success, true));
+  }
+
+  #[test]
+  fn feature_tests_run_only_on_shard_one_when_full_or_fraktor_actor_affected() {
+    assert!(merge_group_needs_feature_tests(1, "full", ""));
+    assert!(merge_group_needs_feature_tests(1, "selected", "fraktor-actor-kernel,fraktor-actor"));
+    assert!(!merge_group_needs_feature_tests(1, "selected", "fraktor-config-domain"));
+    assert!(!merge_group_needs_feature_tests(2, "full", ""));
+    assert!(!merge_group_needs_feature_tests(2, "selected", "fraktor-actor"));
   }
 }

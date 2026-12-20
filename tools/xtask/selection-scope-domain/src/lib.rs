@@ -40,3 +40,80 @@ impl Verdict {
     }
   }
 }
+
+/// Whether `merge_group` Stage 2 tests must run the full workspace (fail-closed)
+/// or may restrict to affected crates plus their transitive reverse dependents (#2070).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum MergeGroupScope {
+  FullWorkspace,
+  Selected,
+}
+
+impl MergeGroupScope {
+  /// Stable code printed by `xtask merge-group-scope`.
+  pub fn code(self) -> &'static str {
+    match self {
+      | Self::FullWorkspace => "full",
+      | Self::Selected => "selected",
+    }
+  }
+}
+
+/// Summary of the changed paths for a `merge_group` scope decision (#2070).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct MergeGroupDiff {
+  /// Whether `git diff` and workspace metadata were readable without error.
+  pub diff_readable:   bool,
+  /// Whether at least one changed file path was reported.
+  pub has_changes:     bool,
+  /// Whether every changed file path mapped cleanly to a workspace crate under `crates/`.
+  pub all_crate_paths: bool,
+}
+
+/// Fail-closed scope decision for `merge_group` Stage 2 tests (#2070).
+/// Selects affected crates only when the diff is readable, non-empty, and every changed
+/// path belongs to a workspace crate under `crates/`; otherwise falls back to `FullWorkspace`.
+pub fn merge_group_scope_decision(diff: MergeGroupDiff) -> MergeGroupScope {
+  if diff.diff_readable && diff.has_changes && diff.all_crate_paths {
+    MergeGroupScope::Selected
+  } else {
+    MergeGroupScope::FullWorkspace
+  }
+}
+
+/// One monotone step of transitive reverse-dependency closure (#2070).
+/// If a package depends on an already-selected package (`dep_selected`), it becomes
+/// selected; an already-selected package (`pkg_selected`) stays selected.
+pub fn propagate_reverse_dep(pkg_selected: bool, dep_selected: bool) -> bool {
+  pkg_selected || dep_selected
+}
+
+/// Whether an edge `(pkg -> dep)` satisfies reverse-dependency closure:
+/// whenever `dep` is selected, `pkg` must also be selected (#2070).
+pub fn is_reverse_dep_closed(pkg_selected: bool, dep_selected: bool) -> bool {
+  !dep_selected || pkg_selected
+}
+
+/// Whether a repository-relative path forces a fail-closed `FullWorkspace` test run (#2070).
+/// Root manifests, lockfiles, toolchain files, workflows, scripts, tools, and any path
+/// outside `crates/` force `FullWorkspace`.
+pub fn is_global_scope_trigger(path: &str) -> bool {
+  if path.is_empty()
+    || matches!(path, "Cargo.toml" | "Cargo.lock" | "Makefile.toml" | "deny.toml")
+    || path.starts_with("rust-toolchain")
+    || path.starts_with(".github/")
+    || path.starts_with("scripts/")
+    || path.starts_with("tools/")
+  {
+    return true;
+  }
+  !path.starts_with("crates/")
+}
+
+impl MergeGroupDiff {
+  /// Fail-closed scope decision for `merge_group` Stage 2 tests (#2070).
+  /// Delegates to the Aeneas/Lean-verified `merge_group_scope_decision` pure function.
+  pub fn scope_decision(self) -> MergeGroupScope {
+    merge_group_scope_decision(self)
+  }
+}

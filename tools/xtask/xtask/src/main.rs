@@ -20,6 +20,7 @@ mod mbt_manifest;
 mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
+mod merge_group_scope;
 mod non_xtask_report;
 mod protection_pin;
 mod quint_fixtures;
@@ -120,112 +121,77 @@ fn parse(raw: &str) -> Option<Vec<Change<'_>>> {
   Some(changes)
 }
 
+fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
+  let cmd = args.first().map(String::as_str)?;
+  let rest = &args[1..];
+  match cmd {
+    | "check-workflows" => Some(check_workflows::run(args).map_err(|e| eprintln!("{e}")).ok()),
+    // One error line on failure, without the generic message below (#1269).
+    | "cargo-mutants" => Some(exit_on_err(cargo_mutants::execute(rest))),
+    | "protection-pin" => Some(exit_on_err(protection_pin::execute(rest))),
+    | "md-links" if rest.is_empty() => Some(exit_on_err(md_links::run())),
+    | "ledger-scala-cases" => Some(ledger_scala_cases::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "veil" => {
+      veil::execute(rest);
+      Some(Some(()))
+    },
+    | "domain-primitives" => {
+      domain_primitives::execute(rest);
+      Some(Some(()))
+    },
+    | "wasm" => {
+      wasm::execute(rest);
+      Some(Some(()))
+    },
+    | "wasm32-check" => {
+      wasm32_check::execute(rest);
+      Some(Some(()))
+    },
+    | "spec-kind" => Some(exit_on_err(spec_kind::execute(rest))),
+    | "crate-boundary" => Some(crate_boundary::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "trace-read" => Some(trace_read::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "mbt-fidelity" => Some(mbt_fidelity::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "mbt-manifest" => Some(mbt_manifest::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "mbt-negative" => Some(mbt_negative::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "quint-shards" => Some(quint_shards::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "claude-review" => Some(claude_review::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "quint-net" => Some(quint_net::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "heavy-due" => Some(heavy_dispatch::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "workflow-route" => Some(workflow_route::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "merge-group-gate" => Some(merge_group_gate::execute(args).map_err(|e| eprintln!("{e}")).ok()),
+    | "merge-group-scope" => Some(merge_group_scope::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | "check-inventory" | "check-run" | "check-verify" | "install-nextest" => {
+      Some(check::execute(args).map_err(|e| eprintln!("{e}")).ok())
+    },
+    | "xtask-tests" => {
+      if xtask_tests::execute(rest) != 0 {
+        process::exit(1);
+      }
+      Some(Some(()))
+    },
+    | "scope-select" => {
+      if scope_select::execute(rest) != 0 {
+        process::exit(1);
+      }
+      Some(Some(()))
+    },
+    | "check-tools-needed" => Some(tools_check::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
+    | _ => None,
+  }
+}
+
+fn exit_on_err<E: std::fmt::Display>(result: Result<(), E>) -> Option<()> {
+  if let Err(e) = result {
+    eprintln!("{e}");
+    process::exit(1);
+  }
+  Some(())
+}
+
 fn run() -> Option<()> {
   let args: Vec<_> = env::args().skip(1).collect();
-  if args.first().is_some_and(|s| s == "check-workflows") {
-    return check_workflows::run(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
-  // One error line on failure, without the generic message below (#1269).
-  if args.first().is_some_and(|s| s == "cargo-mutants") {
-    if let Err(e) = cargo_mutants::execute(&args[1..]) {
-      eprintln!("{e}");
-      process::exit(1);
-    }
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("protection-pin")) {
-    if let Err(e) = protection_pin::execute(&args[1..]) {
-      eprintln!("{e}");
-      process::exit(1);
-    }
-    return Some(());
-  }
-  if matches!(args.as_slice(), [command] if command == "md-links") {
-    if let Err(e) = md_links::run() {
-      eprintln!("{e}");
-      process::exit(1);
-    }
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("ledger-scala-cases")) {
-    return ledger_scala_cases::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("veil")) {
-    veil::execute(&args[1..]);
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("domain-primitives")) {
-    domain_primitives::execute(&args[1..]);
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("wasm")) {
-    wasm::execute(&args[1..]);
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("wasm32-check")) {
-    wasm32_check::execute(&args[1..]);
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("spec-kind")) {
-    if let Err(e) = spec_kind::execute(&args[1..]) {
-      eprintln!("{e}");
-      process::exit(1);
-    }
-    return Some(());
-  }
-  if matches!(args.first().map(String::as_str), Some("crate-boundary")) {
-    return crate_boundary::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("trace-read")) {
-    return trace_read::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("mbt-fidelity")) {
-    return mbt_fidelity::execute(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("mbt-manifest")) {
-    return mbt_manifest::execute(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("mbt-negative")) {
-    return mbt_negative::execute(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("quint-shards")) {
-    return quint_shards::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("claude-review")) {
-    return claude_review::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("quint-net")) {
-    return quint_net::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("heavy-due")) {
-    return heavy_dispatch::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("workflow-route")) {
-    return workflow_route::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
-    return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if matches!(
-    args.first().map(String::as_str),
-    Some("check-inventory" | "check-run" | "check-verify" | "install-nextest")
-  ) {
-    return check::execute(&args).map_err(|e| eprintln!("{e}")).ok();
-  }
-  if args.first().is_some_and(|s| s == "xtask-tests") {
-    if xtask_tests::execute(&args[1..]) != 0 {
-      process::exit(1);
-    }
-    return Some(());
-  }
-  if args.first().is_some_and(|s| s == "scope-select") {
-    if scope_select::execute(&args[1..]) != 0 {
-      process::exit(1);
-    }
-    return Some(());
-  }
-  if args.first().is_some_and(|s| s == "check-tools-needed") {
-    return tools_check::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
+  if let Some(outcome) = dispatch_subcommand(&args) {
+    return outcome;
   }
   if let [mode, rev] = args.as_slice() {
     if mode == "inventory" {

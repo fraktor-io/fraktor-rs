@@ -46,6 +46,12 @@ on:
       docs-check-result:
         description: Outcome of the docs-check job's fast gates step
         value: ${{ jobs.docs-check.outputs.last-step-result }}
+      merge-group-preflight-result:
+        description: Outcome of the merge-group-preflight Stage 1 job's last step (empty when skipped)
+        value: ${{ jobs.merge-group-preflight.outputs.last-step-result }}
+      merge-group-tests-result:
+        description: Outcome of the merge-group-tests Stage 2 job's last step (empty when skipped)
+        value: ${{ jobs.merge-group-tests.outputs.last-step-result }}
   # Runs the jobs on a branch without a PR, e.g. to see a test fail before
   # its fix: `gh workflow run ci.yml --ref <branch> -f jobs=check`. Such a
   # run reports no required check. Usage: docs/design/ci-branch-run.md.
@@ -101,11 +107,12 @@ jobs:
   check-tests:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
-    # merge_group and the hourly run, runs the check. A Draft PR skips this job and
+    # the hourly run, runs the check. A Draft PR skips this job and
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
-    needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # merge_group runs the two-stage fail-fast pipeline instead (#2070).
+    needs: [pr-ci-jobs, check-tests-workspace]
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && needs.check-tests-workspace.result == 'success' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
     # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -229,9 +236,14 @@ jobs:
       - name: check-inventory
         id: Inventory
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-inventory
+      - name: Download workspace nextest shard reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: check-tests-shard-*
+          path: ${{ runner.temp }}/check-tests-shards
       - name: check-run
         id: Nextest
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run "$RUNNER_TEMP/mbt-test-lists/workspace.json"
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-shards "$RUNNER_TEMP/mbt-test-lists/workspace.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-1/shard-1.json" "$RUNNER_TEMP/check-tests-shards/check-tests-shard-2/shard-2.json"
       - name: cargo test (port contracts with tokio)
         id: Port
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (port contracts with tokio)" -- cargo test --locked -p fraktor-actor --features tokio --test port_contract
@@ -277,14 +289,65 @@ jobs:
           CHECK_STEPS: ${{ toJSON(steps) }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests
 
+  # Sharded workspace nextest execution for pull_request / schedule / workflow_dispatch (#2070).
+  # Splits the ~15-minute workspace test run across 2 parallel shards with fail-fast: false so
+  # contributors see all failures in one run while cutting wall-clock latency roughly in half.
+  # check-tests merges both shard receipts and verifies full workspace test completeness.
+  check-tests-workspace:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 35
+    permissions:
+      contents: read
+    env:
+      NEXTEST_TEST_THREADS: "8"
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: check-tests-${{ runner.arch }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+      - uses: ./.github/actions/cargo-make
+      - name: Download nextest archive
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+        run: makers ci-check-workflows-download
+      - name: install-nextest
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
+      - name: Run workspace nextest shard
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --partition "${{ matrix.shard }}/2" --shard-report "$RUNNER_TEMP/shard-${{ matrix.shard }}.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: check-tests-shard-${{ matrix.shard }}
+          path: ${{ runner.temp }}/shard-${{ matrix.shard }}.json
+          retention-days: 1
+
   check-lints:
     # A pull_request that changes only Markdown runs docs-check instead
     # (docs/design/ci-md-only-skip-design.md). An empty output, as in
-    # merge_group and the hourly run, runs the check. A Draft PR skips this job and
+    # the hourly run, runs the check. A Draft PR skips this job and
     # every other job that takes a self-hosted runner, so Drafts leave those
     # runners to the merge queue; marking the PR ready runs them (#640).
+    # merge_group runs the two-stage fail-fast pipeline instead (#2070).
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Merge groups run on the ephemeral self-hosted runners (`fraktor-mq`),
     # same-repo PRs and the hourly run on main on `fraktor-pr` (#2043, #1217),
     # and fork PRs / workflow_dispatch stay on GitHub's `ubuntu-latest`.
@@ -520,7 +583,7 @@ jobs:
   # diff fail closed and run this job in full.
   check-tools:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -630,7 +693,7 @@ jobs:
 
   check:
     needs: [check-tests, check-lints, check-tools, pr-ci-jobs]
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -657,6 +720,136 @@ jobs:
           VERIFY_OUTCOME: ${{ steps.verify.outcome }}
           FULL_CHECK: ${{ steps.verify.outputs.full-check }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --publish
+
+  # Stage 1 of the two-stage fail-fast merge_group pipeline (#2070).
+  # Runs in parallel with fast-gates on merge_group (non-docs-only): verifies merge_group
+  # parents, computes affected crates + transitive reverse dependents, compiles all workspace
+  # tests (--no-run), runs syn-check, and runs xtask workflow replays.
+  merge-group-preflight:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: read
+      pull-requests: read
+    env:
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      scope-mode: ${{ steps.scope.outputs.scope-mode }}
+      scope-packages: ${{ steps.scope.outputs.scope-packages }}
+      last-step-result: ${{ steps.workflow_replays.outcome }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - *verify_group
+      - name: Ignored tests name no issue this PR closes (#1557)
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GROUP_BASE: ${{ github.event.merge_group.base_sha }}
+          GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
+          GROUP_REF: ${{ github.event.merge_group.head_ref }}
+        run: python3 scripts/check_ignored_tests.py --annotate merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF"
+      - name: Compute merge group test scope
+        id: scope
+        shell: bash
+        env:
+          BASE_SHA: ${{ github.event.merge_group.base_sha }}
+          HEAD_SHA: ${{ github.event.merge_group.head_sha }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-scope --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: check-tests-${{ runner.arch }}
+          save-if: false
+      - name: Compile workspace tests (--no-run)
+        run: cargo test --locked --workspace --no-run
+      - name: syn checker
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          bash scripts/syn_check.sh
+          cargo run --quiet --release --locked --manifest-path tools/syn-check/Cargo.toml -- lock-issues .
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
+      - name: Workflow replays
+        id: workflow_replays
+        run: |
+          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows
+          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml --test workflows_policy_mbt --test merge_group_gate_mbt
+
+  # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070).
+  # Starts only after both Stage 1 jobs (fast-gates and merge-group-preflight) succeed.
+  # Runs sharded nextest with --fail-fast and strategy.fail-fast: true over affected crates
+  # + transitive reverse dependents (or full workspace when fail-closed).
+  merge-group-tests:
+    needs: [pr-ci-jobs, fast-gates, merge-group-preflight]
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.fast-gates.result == 'success' && needs.merge-group-preflight.result == 'success' }}
+    strategy:
+      fail-fast: true
+      matrix:
+        shard: [1, 2]
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    env:
+      NEXTEST_TEST_THREADS: "8"
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      last-step-result: ${{ steps.run.outcome }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: check-tests-${{ runner.arch }}
+          save-if: false
+      - uses: ./.github/actions/cargo-make
+      - name: Download nextest archive
+        env:
+          CARGO_MAKE_DISABLE_UPDATE_CHECK: 'true'
+        run: makers ci-check-workflows-download
+      - name: install-nextest
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- install-nextest "$RUNNER_TEMP/nextest.tar.gz" "$RUNNER_TEMP/nextest-bin"
+      - name: Run merge group test shard
+        id: run
+        env:
+          SCOPE_MODE: ${{ needs.merge-group-preflight.outputs.scope-mode }}
+          SCOPE_PACKAGES: ${{ needs.merge-group-preflight.outputs.scope-packages }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-run --merge-group-shard "${{ matrix.shard }}/2" --scope-mode "$SCOPE_MODE" --packages "$SCOPE_PACKAGES"
 
   # The fast gates run beside the Rust steps of check (#2704). In one job
   # they ran first and held cargo test back for 500 to 540 s (runs
@@ -1140,7 +1333,7 @@ jobs:
   # A separate job keeps the check job within its time limit.
   no-std-reentry:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'no-std-reentry') && needs.pr-ci-jobs.outputs.no-std-reentry != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1218,7 +1411,7 @@ jobs:
   # product defines no test-only host (#1021, #931 S10).
   kernel-no-std:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'kernel-no-std') && needs.pr-ci-jobs.outputs.kernel-no-std != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1275,7 +1468,7 @@ jobs:
   # qemu-user, on armv5te, which has no 64-bit atomics.
   id-allocator:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'id-allocator') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
     runs-on: ubuntu-latest
     # A first measured run sets a tighter bound (#221).
     timeout-minutes: 15
@@ -1317,7 +1510,7 @@ jobs:
   # the control of the real kernel crate with blocking-api (#950).
   execution-host-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'execution-host-link-check') && needs.pr-ci-jobs.outputs.execution-host-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     strategy:
       fail-fast: false
       matrix:
@@ -1392,7 +1585,7 @@ jobs:
   # system runs it.
   embedded-link-check:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'embedded-link-check') && needs.pr-ci-jobs.outputs.embedded-link-check != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1428,7 +1621,7 @@ jobs:
 
   fsm-timer-scan-coverage:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'fsm-timer-scan-coverage') && needs.pr-ci-jobs.outputs.fsm-timer-scan-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1471,7 +1664,7 @@ jobs:
   # setup and the teardown cancel out of the difference.
   condition-one-coverage:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'condition-one-coverage') && needs.pr-ci-jobs.outputs.condition-one-coverage != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
     runs-on: >-
       ${{ github.event_name == 'merge_group'
@@ -1513,7 +1706,7 @@ jobs:
   # and its real-host test runs only on Windows.
   windows:
     needs: pr-ci-jobs
-    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
+    if: ${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'windows') && needs.pr-ci-jobs.outputs.docs-only != 'true' && (github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *') }}
     runs-on: windows-latest
     # About 3x the slowest successful run in the 200 runs up to 2026-12-04
     # 06:00 UTC, 5.4 minutes (#221). The 6 minutes before left no room for the runner's

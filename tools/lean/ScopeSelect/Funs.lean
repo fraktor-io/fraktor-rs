@@ -29,4 +29,37 @@ def verdict (change : Change) : Result Verdict := do
   then ok { docs_only := change.docs }
   else ok { docs_only := false }
 
+/-- [selection_scope_domain::merge_group_scope_decision]:
+    Source: 'selection-scope-domain/src/lib.rs', lines 76:0-82:1
+    Visibility: public -/
+def merge_group_scope_decision
+  (diff : MergeGroupDiff) : Result MergeGroupScope := do
+  if diff.diff_readable
+  then
+    if diff.has_changes
+    then
+      if diff.all_crate_paths
+      then ok MergeGroupScope.Selected
+      else ok MergeGroupScope.FullWorkspace
+    else ok MergeGroupScope.FullWorkspace
+  else ok MergeGroupScope.FullWorkspace
+
+/-- [selection_scope_domain::propagate_reverse_dep]:
+    Source: 'selection-scope-domain/src/lib.rs', lines 87:0-89:1
+    Visibility: public -/
+def propagate_reverse_dep
+  (pkg_selected : Bool) (dep_selected : Bool) : Result Bool := do
+  if pkg_selected
+  then ok true
+  else ok dep_selected
+
+/-- [selection_scope_domain::is_reverse_dep_closed]:
+    Source: 'selection-scope-domain/src/lib.rs', lines 93:0-95:1
+    Visibility: public -/
+def is_reverse_dep_closed
+  (pkg_selected : Bool) (dep_selected : Bool) : Result Bool := do
+  if dep_selected
+  then ok pkg_selected
+  else ok true
+
 end selection_scope_domain

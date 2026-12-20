@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/merge_group_scope.qnt",
+  "main": "merge_group_scope",
+  "invariant": "safe",
+  "max_steps": 6,
+  "timeout_sec": 30,
+  "full_max_steps": 10,
+  "full_timeout_sec": 60
+}

@@ -1,8 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 use check_domain::merge_group_gate::{
-  ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, quint_verify_full_schedule_runs,
-  quint_verify_gate, quint_verify_pr_runs, DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome,
-  LeanVerifyGateInput, QuintVerifyGateInput, TriggerEvent,
+  ci_quint_runs, downstream_workflow_run_triggered, fraktor_ci_gate, lean_verify_gate, merge_group_stage2_runs,
+  nextest_shards_complete, quint_verify_full_schedule_runs, quint_verify_gate, quint_verify_pr_runs,
+  DownstreamWorkflow, FraktorGateInput, GateVerdict, JobOutcome, LeanVerifyGateInput, QuintVerifyGateInput,
+  TriggerEvent,
 };
 use std::{fs, path::Path};
 
@@ -111,18 +112,26 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | ["merge-group-gate", "downstream", wf, e] => {
       downstream_workflow_run_triggered(parse_downstream(wf)?, parse_event(e)?).to_string()
     },
-    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, qr, qs] => {
+    | ["merge-group-gate", "stage2-runs", e, d, fg, pre] => {
+      merge_group_stage2_runs(parse_event(e)?, parse_bool(d)?, parse_outcome(fg)?, parse_outcome(pre)?).to_string()
+    },
+    | ["merge-group-gate", "shards-complete", s1, s2, all_ok] => {
+      nextest_shards_complete(parse_outcome(s1)?, parse_outcome(s2)?, parse_bool(all_ok)?).to_string()
+    },
+    | ["merge-group-gate", "fraktor-gate", e, d, dr, ci, chk, fg, dc, fc, qr, qs, mgp, mgt] => {
       verdict_str(fraktor_ci_gate(FraktorGateInput {
-        event: parse_event(e)?,
-        docs_only: parse_bool(d)?,
-        draft: parse_bool(dr)?,
-        ci_result: parse_outcome(ci)?,
-        check_result: parse_outcome(chk)?,
-        fast_gates_result: parse_outcome(fg)?,
-        docs_check_result: parse_outcome(dc)?,
-        full_check: parse_bool(fc)?,
-        quint_ran: parse_bool(qr)?,
-        quint_specs_valid: parse_bool(qs)?,
+        event:                        parse_event(e)?,
+        docs_only:                    parse_bool(d)?,
+        draft:                        parse_bool(dr)?,
+        ci_result:                    parse_outcome(ci)?,
+        check_result:                 parse_outcome(chk)?,
+        fast_gates_result:            parse_outcome(fg)?,
+        docs_check_result:            parse_outcome(dc)?,
+        full_check:                   parse_bool(fc)?,
+        quint_ran:                    parse_bool(qr)?,
+        quint_specs_valid:            parse_bool(qs)?,
+        merge_group_preflight_result: parse_outcome(mgp)?,
+        merge_group_tests_result:     parse_outcome(mgt)?,
       }))
       .to_string()
     },

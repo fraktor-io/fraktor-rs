@@ -1,7 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 use check_domain::{
-  bind, cache_write_allowed, inventory_parity, release, Attempt, CheckPlan, CommitSha, EventKind, InventoryComparison,
-  LaneAssignment, Platform, Presence, Run, Status,
+  bind, cache_write_allowed, inventory_parity,
+  merge_group_gate::{
+    fraktor_ci_gate, merge_group_stage2_runs, nextest_shards_complete, FraktorGateInput, GateVerdict, JobOutcome,
+    TriggerEvent,
+  },
+  release, Attempt, CheckPlan, CommitSha, EventKind, InventoryComparison, LaneAssignment, Platform, Presence, Run,
+  Status,
 };
 
 #[test]
@@ -54,4 +59,84 @@ fn a_receipt_binds_only_to_a_run_of_its_own_event() {
       assert_eq!(bound, if expected == actual { Status::Pass } else { Status::Stale }, "{expected:?} {actual:?}");
     }
   }
+}
+
+#[test]
+fn merge_group_stage2_requires_merge_group_non_docs_and_stage1_success() {
+  let events = [
+    TriggerEvent::PullRequest,
+    TriggerEvent::MergeGroup,
+    TriggerEvent::PushMain,
+    TriggerEvent::WorkflowDispatch,
+    TriggerEvent::Schedule,
+  ];
+  let outcomes = [JobOutcome::Success, JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped];
+  for event in events {
+    for docs_only in [false, true] {
+      for fast_gates in outcomes {
+        for preflight in outcomes {
+          let expected = event == TriggerEvent::MergeGroup
+            && !docs_only
+            && fast_gates == JobOutcome::Success
+            && preflight == JobOutcome::Success;
+          assert_eq!(
+            merge_group_stage2_runs(event, docs_only, fast_gates, preflight),
+            expected,
+            "{event:?} docs_only={docs_only} fg={fast_gates:?} pre={preflight:?}"
+          );
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn nextest_shards_complete_requires_both_shards_and_full_accounting() {
+  let outcomes = [JobOutcome::Success, JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped];
+  for s1 in outcomes {
+    for s2 in outcomes {
+      for accounted in [false, true] {
+        let expected = s1 == JobOutcome::Success && s2 == JobOutcome::Success && accounted;
+        assert_eq!(nextest_shards_complete(s1, s2, accounted), expected, "{s1:?} {s2:?} {accounted}");
+      }
+    }
+  }
+}
+
+#[test]
+fn fraktor_ci_gate_enforces_two_stage_merge_group_and_docs_only_contracts() {
+  let base_mg = FraktorGateInput {
+    event:                        TriggerEvent::MergeGroup,
+    docs_only:                    false,
+    draft:                        false,
+    ci_result:                    JobOutcome::Success,
+    check_result:                 JobOutcome::Skipped,
+    fast_gates_result:            JobOutcome::Success,
+    docs_check_result:            JobOutcome::Skipped,
+    full_check:                   false,
+    quint_ran:                    false,
+    quint_specs_valid:            false,
+    merge_group_preflight_result: JobOutcome::Success,
+    merge_group_tests_result:     JobOutcome::Success,
+  };
+  assert_eq!(fraktor_ci_gate(base_mg), GateVerdict::Pass);
+  for bad in [JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped] {
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { ci_result: bad, ..base_mg }), GateVerdict::Fail);
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { fast_gates_result: bad, ..base_mg }), GateVerdict::Fail);
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { merge_group_preflight_result: bad, ..base_mg }), GateVerdict::Fail);
+    assert_eq!(fraktor_ci_gate(FraktorGateInput { merge_group_tests_result: bad, ..base_mg }), GateVerdict::Fail);
+  }
+  let docs_mg = FraktorGateInput {
+    docs_only: true,
+    fast_gates_result: JobOutcome::Skipped,
+    merge_group_preflight_result: JobOutcome::Skipped,
+    merge_group_tests_result: JobOutcome::Skipped,
+    docs_check_result: JobOutcome::Success,
+    ..base_mg
+  };
+  assert_eq!(fraktor_ci_gate(docs_mg), GateVerdict::Pass);
+  assert_eq!(
+    fraktor_ci_gate(FraktorGateInput { docs_check_result: JobOutcome::Skipped, ..docs_mg }),
+    GateVerdict::Fail
+  );
 }

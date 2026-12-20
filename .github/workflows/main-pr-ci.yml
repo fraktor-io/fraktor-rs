@@ -73,6 +73,8 @@ jobs:
           QUINT_RAN: ${{ needs.ci.outputs.quint-ran }}
           DOCS_ONLY: ${{ needs.ci.outputs.docs-only }}
           DOCS_CHECK_RESULT: ${{ needs.ci.outputs.docs-check-result }}
+          MERGE_GROUP_PREFLIGHT_RESULT: ${{ needs.ci.outputs.merge-group-preflight-result }}
+          MERGE_GROUP_TESTS_RESULT: ${{ needs.ci.outputs.merge-group-tests-result }}
           GH_TOKEN: ${{ github.token }}
           PR_URL: ${{ format('repos/{0}/pulls/{1}', github.repository, github.event.pull_request.number) }}
           ATTEMPT: ${{ github.run_attempt }}
@@ -113,6 +115,19 @@ jobs:
             printf 'event=%s docs-only=true docs-check=%s\n' "$EVENT" "$DOCS_CHECK_RESULT"
             exit 0
           fi
+          if [[ "$EVENT" == merge_group ]]; then
+            if [[ "$CI_RESULT" != success || "$FAST_GATES_RESULT" != success || "$MERGE_GROUP_PREFLIGHT_RESULT" != success || "$MERGE_GROUP_TESTS_RESULT" != success ]]; then
+              printf 'Required merge_group CI returned workflow=%s, fast-gates=%s, merge-group-preflight=%s, merge-group-tests=%s\n' \
+                "${CI_RESULT:-<missing>}" "${FAST_GATES_RESULT:-<missing>}" "${MERGE_GROUP_PREFLIGHT_RESULT:-<missing>}" "${MERGE_GROUP_TESTS_RESULT:-<missing>}" >&2
+              exit 1
+            fi
+            reason='merge_group ran two-stage fail-fast pipeline (Stage 1: fast-gates + merge-group-preflight; Stage 2: sharded fail-fast merge-group-tests) and skipped Quint/platform jobs (#959, #2070).'
+            printf '::notice::%s\n' "$reason"
+            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
+            printf 'event=%s docs-only=%s fast-gates=%s merge-group-preflight=%s merge-group-tests=%s quint-specs=skipped quint-ran=skipped\n' \
+              "$EVENT" "${DOCS_ONLY:-false}" "$FAST_GATES_RESULT" "$MERGE_GROUP_PREFLIGHT_RESULT" "$MERGE_GROUP_TESTS_RESULT"
+            exit 0
+          fi
           if [[ "$EVENT" == pull_request && "$DRAFT" == true ]]; then
             if [[ "$CI_RESULT" != success || "$FAST_GATES_RESULT" != success ]]; then
               printf 'Required CI for a Draft returned workflow=%s, fast-gates=%s\n' \
@@ -133,14 +148,6 @@ jobs:
             printf 'The run must run the full check: event=%s full-check=%s\n' \
               "$EVENT" "${FULL_CHECK:-<missing>}" >&2
             exit 1
-          fi
-          if [[ "$EVENT" == merge_group ]]; then
-            reason='Quint jobs (quint-parts and quint) are skipped in merge_group (#959): PR checks already passed before enqueueing, and push to main runs the full Quint suite.'
-            printf '::notice::%s\n' "$reason"
-            if [[ -n "${GITHUB_STEP_SUMMARY:-}" ]]; then printf '%s\n' "$reason" >> "$GITHUB_STEP_SUMMARY"; fi
-            printf 'event=%s docs-only=%s full-check=%s quint-specs=skipped quint-ran=skipped\n' \
-              "$EVENT" "${DOCS_ONLY:-false}" "$FULL_CHECK"
-            exit 0
           fi
           if [[ "$QUINT_RAN" != true ]]; then
             printf 'The quint job must run through its last step: event=%s quint-ran=%s\n' \

@@ -160,6 +160,24 @@ pub(super) fn validate(ci: &Json) -> Check {
   if !ci["jobs"]["check-tests"].is_null() {
     installs_makers("ci.yml", ci, "check-tests", "Download nextest archive")?;
   }
+  for name in ["check-tests-workspace", "merge-group-tests"] {
+    let job = &ci["jobs"][name];
+    if job.is_null() {
+      continue;
+    }
+    let steps = job["steps"].as_array().ok_or("missing steps")?;
+    let found: Vec<_> = steps.iter().filter(|step| step["name"] == "Download nextest archive").collect();
+    let [actual] = found.as_slice() else {
+      return Err("expected reviewed step: Download nextest archive".into());
+    };
+    if actual["run"] != format!("makers {DOWNLOAD}")
+      || actual["env"] != json!({"CARGO_MAKE_DISABLE_UPDATE_CHECK": "true"})
+      || actual.get("continue-on-error").is_some()
+      || actual.as_object().is_some_and(|m| m.len() != 3)
+    {
+      return Err("expected reviewed step: Download nextest archive".into());
+    }
+  }
   converted_steps()
 }
 
