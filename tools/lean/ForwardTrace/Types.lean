@@ -30,6 +30,15 @@ inductive status_word.StatusWord where
 | ReverseDraft : status_word.StatusWord
 | Other : status_word.StatusWord
 
+/-- [forward_trace_domain::status_tags::StatusTags]
+    Source: 'forward-trace-domain/src/status_tags.rs', lines 6:0-10:1
+    Visibility: public -/
+@[discriminant isize]
+inductive status_tags.StatusTags where
+| Missing : status_tags.StatusTags
+| One : status_word.StatusWord → status_tags.StatusTags
+| Several : status_tags.StatusTags
+
 /-- [forward_trace_domain::status::Status]
     Source: 'forward-trace-domain/src/status.rs', lines 5:0-8:1
     Visibility: public -/
@@ -49,17 +58,8 @@ inductive status_verdict.StatusVerdict where
 | ReverseDraft : status_verdict.StatusVerdict
 | Unknown : status_verdict.StatusVerdict
 
-/-- [forward_trace_domain::status_tags::StatusTags]
-    Source: 'forward-trace-domain/src/status_tags.rs', lines 6:0-10:1
-    Visibility: public -/
-@[discriminant isize]
-inductive status_tags.StatusTags where
-| Missing : status_tags.StatusTags
-| One : status_word.StatusWord → status_tags.StatusTags
-| Several : status_tags.StatusTags
-
 /-- [forward_trace_domain::ref_verdict::RefVerdict]
-    Source: 'forward-trace-domain/src/ref_verdict.rs', lines 4:0-13:1
+    Source: 'forward-trace-domain/src/ref_verdict.rs', lines 4:0-14:1
     Visibility: public -/
 @[discriminant isize]
 inductive ref_verdict.RefVerdict where
@@ -69,14 +69,17 @@ inductive ref_verdict.RefVerdict where
 | BadAnchor : ref_verdict.RefVerdict
 | BadSuite : ref_verdict.RefVerdict
 | BadCase : ref_verdict.RefVerdict
+| BadResource : ref_verdict.RefVerdict
 
 /-- [forward_trace_domain::ref_form::RefForm]
-    Source: 'forward-trace-domain/src/ref_form.rs', lines 5:0-16:1
+    Source: 'forward-trace-domain/src/ref_form.rs', lines 5:0-24:1
     Visibility: public -/
 @[discriminant isize]
 inductive ref_form.RefForm where
 | Hocon : Bool → ref_form.RefForm
+| Readme : Bool → ref_form.RefForm
 | Suite : Bool → Bool → ref_form.RefForm
+| Resource : Bool → ref_form.RefForm
 | Unknown : ref_form.RefForm
 
 /-- [forward_trace_domain::presence::Presence]

@@ -30,8 +30,28 @@ def HOCON_PREFIX : Slice Std.U8 :=
       72#u8, 79#u8, 67#u8, 79#u8, 78#u8, 46#u8, 109#u8, 100#u8, 35#u8
       ])
 
-/-- [forward_trace_domain::SUITE_SEPARATOR]
+/-- [forward_trace_domain::README_PREFIX]
     Source: 'forward-trace-domain/src/lib.rs', lines 28:0-28:43 -/
+@[global_simps, irreducible]
+def README_PREFIX : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 10#usize [
+      82#u8, 69#u8, 65#u8, 68#u8, 77#u8, 69#u8, 46#u8, 109#u8, 100#u8, 35#u8
+      ])
+
+/-- [forward_trace_domain::RESOURCE_PREFIX]
+    Source: 'forward-trace-domain/src/lib.rs', lines 29:0-29:61 -/
+@[global_simps, irreducible]
+def RESOURCE_PREFIX : Slice Std.U8 :=
+  Array.to_slice
+    (Array.make 26#usize [
+      99#u8, 111#u8, 110#u8, 102#u8, 105#u8, 103#u8, 47#u8, 115#u8, 114#u8,
+      99#u8, 47#u8, 116#u8, 101#u8, 115#u8, 116#u8, 47#u8, 114#u8, 101#u8,
+      115#u8, 111#u8, 117#u8, 114#u8, 99#u8, 101#u8, 115#u8, 47#u8
+      ])
+
+/-- [forward_trace_domain::SUITE_SEPARATOR]
+    Source: 'forward-trace-domain/src/lib.rs', lines 30:0-30:43 -/
 @[global_simps, irreducible]
 def SUITE_SEPARATOR : Slice Std.U8 :=
   Array.to_slice
@@ -39,8 +59,20 @@ def SUITE_SEPARATOR : Slice Std.U8 :=
       46#u8, 115#u8, 99#u8, 97#u8, 108#u8, 97#u8, 58#u8, 58#u8
       ])
 
+/-- [forward_trace_domain::observe_status]:
+    Source: 'forward-trace-domain/src/lib.rs', lines 33:0-38:1
+    Visibility: public -/
+def observe_status
+  (tags : status_tags.StatusTags) (word : status_word.StatusWord) :
+  Result status_tags.StatusTags
+  := do
+  match tags with
+  | status_tags.StatusTags.Missing => ok (status_tags.StatusTags.One word)
+  | status_tags.StatusTags.One _ => ok status_tags.StatusTags.Several
+  | status_tags.StatusTags.Several => ok status_tags.StatusTags.Several
+
 /-- [forward_trace_domain::check_status]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 31:0-40:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 41:0-50:1
     Visibility: public -/
 def check_status
   (tags : status_tags.StatusTags) : Result status_verdict.StatusVerdict := do
@@ -58,7 +90,7 @@ def check_status
   | status_tags.StatusTags.Several => ok status_verdict.StatusVerdict.Several
 
 /-- [forward_trace_domain::check_ref]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 44:0-68:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 54:0-87:1
     Visibility: public -/
 def check_ref
   (form : ref_form.RefForm) (pinned : Bool) :
@@ -66,6 +98,13 @@ def check_ref
   := do
   match form with
   | ref_form.RefForm.Hocon anchor =>
+    if pinned
+    then
+      if anchor
+      then ok ref_verdict.RefVerdict.WellFormed
+      else ok ref_verdict.RefVerdict.BadAnchor
+    else ok ref_verdict.RefVerdict.Unpinned
+  | ref_form.RefForm.Readme anchor =>
     if pinned
     then
       if anchor
@@ -82,10 +121,17 @@ def check_ref
         else ok ref_verdict.RefVerdict.BadCase
       else ok ref_verdict.RefVerdict.BadSuite
     else ok ref_verdict.RefVerdict.Unpinned
+  | ref_form.RefForm.Resource path =>
+    if pinned
+    then
+      if path
+      then ok ref_verdict.RefVerdict.WellFormed
+      else ok ref_verdict.RefVerdict.BadResource
+    else ok ref_verdict.RefVerdict.Unpinned
   | ref_form.RefForm.Unknown => ok ref_verdict.RefVerdict.UnknownForm
 
 /-- [forward_trace_domain::check_links]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 72:0-79:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 91:0-98:1
     Visibility: public -/
 def check_links
   (found_in : presence.Presence) (quint : Bool) :
@@ -100,7 +146,7 @@ def check_links
     else ok link_verdict.LinkVerdict.NoQuint
 
 /-- [forward_trace_domain::anchor_byte]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 83:0-85:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 102:0-104:1
     Visibility: public -/
 def anchor_byte (byte : Std.U8) : Result Bool := do
   if byte >= 97#u8
@@ -131,7 +177,7 @@ def anchor_byte (byte : Std.U8) : Result Bool := do
          else ok (byte = 95#u8)
 
 /-- [forward_trace_domain::suite_start]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 89:0-91:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 108:0-110:1
     Visibility: public -/
 def suite_start (byte : Std.U8) : Result Bool := do
   if byte >= 65#u8
@@ -139,7 +185,7 @@ def suite_start (byte : Std.U8) : Result Bool := do
   else ok false
 
 /-- [forward_trace_domain::ident_start]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 95:0-97:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 114:0-116:1
     Visibility: public -/
 def ident_start (byte : Std.U8) : Result Bool := do
   let b ← suite_start byte
@@ -153,7 +199,7 @@ def ident_start (byte : Std.U8) : Result Bool := do
          else ok false
 
 /-- [forward_trace_domain::ident_continue]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 101:0-103:1
+    Source: 'forward-trace-domain/src/lib.rs', lines 120:0-122:1
     Visibility: public -/
 def ident_continue (byte : Std.U8) : Result Bool := do
   let b ← ident_start byte
@@ -163,8 +209,19 @@ def ident_continue (byte : Std.U8) : Result Bool := do
        then ok (byte <= 57#u8)
        else ok false
 
+/-- [forward_trace_domain::resource_byte]:
+    Source: 'forward-trace-domain/src/lib.rs', lines 125:0-127:1
+    Visibility: public -/
+def resource_byte (byte : Std.U8) : Result Bool := do
+  let b ← ident_continue byte
+  if b
+  then ok true
+  else if byte = 45#u8
+       then ok true
+       else ok (byte = 46#u8)
+
 /-- [forward_trace_domain::slice_eq_at]: loop 0:
-    Source: 'forward-trace-domain/src/lib.rs', lines 130:2-137:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 156:2-163:1 -/
 @[rust_loop]
 def slice_eq_at_loop
   (bytes : Slice Std.U8) (offset : Std.Usize) (pattern : Slice Std.U8)
@@ -185,7 +242,7 @@ def slice_eq_at_loop
 partial_fixpoint
 
 /-- [forward_trace_domain::slice_eq_at]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 125:0-137:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 151:0-163:1 -/
 def slice_eq_at
   (bytes : Slice Std.U8) (offset : Std.Usize) (pattern : Slice Std.U8) :
   Result Bool
@@ -202,7 +259,7 @@ def slice_eq_at
     else slice_eq_at_loop bytes offset pattern 0#usize
 
 /-- [forward_trace_domain::find_slice]: loop 0:
-    Source: 'forward-trace-domain/src/lib.rs', lines 146:2-153:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 172:2-179:1 -/
 @[rust_loop]
 def find_slice_loop
   (bytes : Slice Std.U8) (pattern : Slice Std.U8) (limit : Std.Usize)
@@ -220,7 +277,7 @@ def find_slice_loop
 partial_fixpoint
 
 /-- [forward_trace_domain::find_slice]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 140:0-153:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 166:0-179:1 -/
 def find_slice
   (bytes : Slice Std.U8) (pattern : Slice Std.U8) :
   Result (Option Std.Usize)
@@ -240,7 +297,7 @@ def find_slice
       find_slice_loop bytes pattern limit 0#usize
 
 /-- [forward_trace_domain::scan_anchor]: loop 0:
-    Source: 'forward-trace-domain/src/lib.rs', lines 160:2-167:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 186:2-193:1 -/
 @[rust_loop]
 def scan_anchor_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -258,7 +315,7 @@ def scan_anchor_loop
 partial_fixpoint
 
 /-- [forward_trace_domain::scan_anchor]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 155:0-167:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 181:0-193:1 -/
 def scan_anchor
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
   Result Bool
@@ -272,7 +329,7 @@ def scan_anchor
     else scan_anchor_loop bytes «end» start
 
 /-- [forward_trace_domain::name]: loop 0:
-    Source: 'forward-trace-domain/src/lib.rs', lines 179:2-186:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 205:2-212:1 -/
 @[rust_loop]
 def name_loop
   (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
@@ -290,7 +347,7 @@ def name_loop
 partial_fixpoint
 
 /-- [forward_trace_domain::name]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 169:0-186:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 195:0-212:1 -/
 def «name»
   (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize)
   (suite : Bool) :
@@ -312,8 +369,114 @@ def «name»
            name_loop bytes «end» i1
       else ok false
 
+/-- [forward_trace_domain::is_dot_segment]:
+    Source: 'forward-trace-domain/src/lib.rs', lines 214:0-223:1 -/
+def is_dot_segment
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let len ← «end» - start
+  if len = 1#usize
+  then let i ← Slice.index_usize bytes start
+       ok (i = 46#u8)
+  else
+    if len = 2#usize
+    then
+      let i ← Slice.index_usize bytes start
+      if i = 46#u8
+      then
+        let i1 ← start + 1#usize
+        let i2 ← Slice.index_usize bytes i1
+        ok (i2 = 46#u8)
+      else ok false
+    else ok false
+
+/-- [forward_trace_domain::scan_resource_bytes]: loop 0:
+    Source: 'forward-trace-domain/src/lib.rs', lines 227:2-234:1 -/
+@[rust_loop]
+def scan_resource_bytes_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (i : Std.Usize) :
+  Result Bool
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    let b ← resource_byte i1
+    if b
+    then let i2 ← i + 1#usize
+         scan_resource_bytes_loop bytes «end» i2
+    else ok false
+  else ok true
+partial_fixpoint
+
+/-- [forward_trace_domain::scan_resource_bytes]:
+    Source: 'forward-trace-domain/src/lib.rs', lines 225:0-234:1 -/
+@[reducible]
+def scan_resource_bytes
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  scan_resource_bytes_loop bytes «end» start
+
+/-- [forward_trace_domain::scan_resource_segment]:
+    Source: 'forward-trace-domain/src/lib.rs', lines 236:0-241:1 -/
+def scan_resource_segment
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len bytes
+  if «end» > i
+  then ok false
+  else
+    if start >= «end»
+    then ok false
+    else
+      let b ← is_dot_segment bytes start «end»
+      if b
+      then ok false
+      else scan_resource_bytes bytes start «end»
+
+/-- [forward_trace_domain::scan_resource_path]: loop 0:
+    Source: 'forward-trace-domain/src/lib.rs', lines 249:2-259:1 -/
+@[rust_loop]
+def scan_resource_path_loop
+  (bytes : Slice Std.U8) («end» : Std.Usize) (seg_start : Std.Usize)
+  (i : Std.Usize) :
+  Result Bool
+  := do
+  if i < «end»
+  then
+    let i1 ← Slice.index_usize bytes i
+    if i1 = 47#u8
+    then
+      let b ← scan_resource_segment bytes seg_start i
+      if b
+      then
+        let seg_start1 ← i + 1#usize
+        scan_resource_path_loop bytes «end» seg_start1 seg_start1
+      else ok false
+    else
+      let i2 ← i + 1#usize
+      scan_resource_path_loop bytes «end» seg_start i2
+  else scan_resource_segment bytes seg_start «end»
+partial_fixpoint
+
+/-- [forward_trace_domain::scan_resource_path]:
+    Source: 'forward-trace-domain/src/lib.rs', lines 243:0-259:1 -/
+def scan_resource_path
+  (bytes : Slice Std.U8) (start : Std.Usize) («end» : Std.Usize) :
+  Result Bool
+  := do
+  let i := Slice.len bytes
+  if «end» > i
+  then ok false
+  else
+    if start >= «end»
+    then ok false
+    else scan_resource_path_loop bytes «end» start start
+
 /-- [forward_trace_domain::scan_ref_form]:
-    Source: 'forward-trace-domain/src/lib.rs', lines 188:0-199:1 -/
+    Source: 'forward-trace-domain/src/lib.rs', lines 261:0-278:1 -/
 def scan_ref_form (body : Slice Std.U8) : Result ref_form.RefForm := do
   let b ← slice_eq_at body 0#usize HOCON_PREFIX
   if b
@@ -323,15 +486,31 @@ def scan_ref_form (body : Slice Std.U8) : Result ref_form.RefForm := do
     let b1 ← scan_anchor body i i1
     ok (ref_form.RefForm.Hocon b1)
   else
-    let o ← find_slice body SUITE_SEPARATOR
-    match o with
-    | none => ok ref_form.RefForm.Unknown
-    | some «at» =>
-      let b1 ← «name» body 0#usize «at» true
-      let i := Slice.len SUITE_SEPARATOR
-      let i1 ← «at» + i
-      let i2 := Slice.len body
-      let b2 ← «name» body i1 i2 false
-      ok (ref_form.RefForm.Suite b1 b2)
+    let b1 ← slice_eq_at body 0#usize README_PREFIX
+    if b1
+    then
+      let i := Slice.len README_PREFIX
+      let i1 := Slice.len body
+      let b2 ← scan_anchor body i i1
+      ok (ref_form.RefForm.Readme b2)
+    else
+      let b2 ← slice_eq_at body 0#usize RESOURCE_PREFIX
+      if b2
+      then
+        let i := Slice.len RESOURCE_PREFIX
+        let i1 := Slice.len body
+        let b3 ← scan_resource_path body i i1
+        ok (ref_form.RefForm.Resource b3)
+      else
+        let o ← find_slice body SUITE_SEPARATOR
+        match o with
+        | none => ok ref_form.RefForm.Unknown
+        | some «at» =>
+          let b3 ← «name» body 0#usize «at» true
+          let i := Slice.len SUITE_SEPARATOR
+          let i1 ← «at» + i
+          let i2 := Slice.len body
+          let b4 ← «name» body i1 i2 false
+          ok (ref_form.RefForm.Suite b3 b4)
 
 end forward_trace_domain

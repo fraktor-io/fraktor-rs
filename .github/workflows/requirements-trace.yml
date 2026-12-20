@@ -14,6 +14,7 @@ on:
     types: [opened, synchronize, reopened, ready_for_review]
     paths:
       - specs/requirements/**
+      - specs/forward/**
       - crates/**
       - docs/pekko-differences/**
       - docs/verification/public-api-coverage.tsv
@@ -50,6 +51,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: ./.github/actions/workspace-rust
+      - name: Forward spec trace
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- forward-trace
       - name: Checker tests
         run: |
           uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/requirements_trace_test.py

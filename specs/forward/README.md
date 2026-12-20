@@ -22,14 +22,16 @@ Every scenario carries exactly one status tag. `@status:forward-draft` holds whi
 
 ## Upstream references
 
-An entry of `upstream_sources` takes one of two forms, and both end in the pinned tag `@v1.4.9`.
+An entry of `upstream_sources` takes one of four forms, and all end in the pinned tag `@v1.4.9`.
 
 | Form | Parts | Example |
 |---|---|---|
 | `HOCON.md#<anchor>@v1.4.9` | `<anchor>` is a GitHub heading anchor of `HOCON.md`: one or more lowercase ASCII letters, digits, `-`, or `_`. | `HOCON.md#self-referential-substitutions@v1.4.9` |
+| `README.md#<anchor>@v1.4.9` | `<anchor>` is a GitHub heading anchor of Lightbend `config` `README.md`: one or more lowercase ASCII letters, digits, `-`, or `_`. | `README.md#optional-system-or-env-variable-overrides@v1.4.9` |
 | `<Suite>.scala::<case>@v1.4.9` | `<Suite>` names a suite under `config/src/test/scala/com/typesafe/config/impl/`: an uppercase ASCII letter, then ASCII letters, digits, or `_`. `<case>` names a test case: an ASCII letter or `_`, then ASCII letters, digits, or `_`. | `ConfigSubstitutionTest.scala::substSelfReference@v1.4.9` |
+| `config/src/test/resources/<path>@v1.4.9` | `<path>` is one or more `/`-separated segments (never `.` or `..`) of ASCII letters, digits, `-`, `_`, or `.`. | `config/src/test/resources/equiv05/original.conf@v1.4.9` |
 
-A reference never carries a line number or a directory. Each rejected reference names the broken part: an unknown form, a missing or different tag, a bad anchor, a bad suite, or a bad case.
+A reference never carries a line number or a traversal segment. Each rejected reference names the broken part: an unknown form, a missing or different tag, a bad anchor, a bad suite, a bad case, or a bad resource path.
 
 ## `links.yaml`
 
@@ -65,4 +67,4 @@ The scenario links are total. Every scenario in `scenarios.feature` has an entry
 
 ## Enforcement
 
-The rules above are pure decisions in `tools/xtask/forward-trace-domain`. The Lean target `ForwardTrace` proves `status_closed_set`, `upstream_ref_well_formed`, and `scenario_links_total` for them. The `xtask forward-trace` command that applies them to this tree is #1002.
+The rules above are pure decisions in `tools/xtask/forward-trace-domain`. The Lean target `ForwardTrace` proves `observe_status_*`, `status_closed_set`, `upstream_ref_well_formed`, and `scenario_links_total` for them. The `xtask forward-trace` command (#1002) applies them to this tree and runs in `.github/workflows/requirements-trace.yml`.
