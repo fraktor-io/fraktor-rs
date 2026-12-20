@@ -197,7 +197,7 @@ fn checkout_root(path: &Path) -> &Path {
   path
 }
 
-fn canonical(path: &Path) -> Result<PathBuf, RunError> {
+pub(crate) fn canonical(path: &Path) -> Result<PathBuf, RunError> {
   fs::canonicalize(path).map_err(|err| RunError::Io(path.into(), err))
 }
 

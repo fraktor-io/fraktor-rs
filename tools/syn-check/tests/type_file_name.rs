@@ -22,14 +22,14 @@ fn check_with_severity(path: &str, source: &str, format: &str, rules: &str, seve
     env::temp_dir().join(format!("type-file-name-{}-{}", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
   fs::create_dir(&root).unwrap();
   fs::create_dir_all(root.join("tools/syn-check")).unwrap();
-  fs::write(root.join("tools/syn-check/rules.json"), rules_config(severity)).unwrap();
+  fs::write(root.join("policy.json"), rules_config(severity)).unwrap();
   fs::write(root.join("tools/syn-check/cohesion.lock"), "").unwrap();
   assert!(std::path::Path::new(path).components().all(|part| matches!(part, std::path::Component::Normal(_))));
   let file = root.join("crates/pkg/src").join(path);
   fs::create_dir_all(file.parent().unwrap()).unwrap();
   fs::write(file, source).unwrap();
   let mut command = Command::new(env!("CARGO_BIN_EXE_syn-check"));
-  command.current_dir(&root).args(["--format", format]);
+  command.current_dir(&root).args(["--ledger", "policy.json", "--format", format]);
   if !rules.is_empty() {
     command.args(["--rules", rules]);
   }

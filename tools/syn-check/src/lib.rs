@@ -90,6 +90,16 @@ pub fn run_with_baseline(roots: &[PathBuf], options: &Options, baseline: Option<
 
 /// Run the checker with an explicit source for the package-cohesion lock.
 pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLock) -> Result<Report, RunError> {
+  run_with_ledger(roots, options, lock, None)
+}
+
+/// Run the checker with the built-in rules.json, or with `ledger` outside a checkout that has its own.
+pub fn run_with_ledger(
+  roots: &[PathBuf],
+  options: &Options,
+  lock: &CohesionLock,
+  ledger: Option<&Path>,
+) -> Result<Report, RunError> {
   let started = Instant::now();
   let all = rules::all();
   let known: Vec<_> = all
@@ -121,7 +131,7 @@ pub fn run_with_cohesion(roots: &[PathBuf], options: &Options, lock: &CohesionLo
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
   let complexity_enabled = enabled(function_complexity::ID);
   let type_file_name_enabled = enabled(type_per_file::TYPE_FILE_NAME_ID);
-  let config = (complexity_enabled || type_file_name_enabled).then(RulesConfig::load).transpose()?;
+  let config = (complexity_enabled || type_file_name_enabled).then(|| RulesConfig::load(roots, ledger)).transpose()?;
   let complexity = config.as_ref().filter(|_| complexity_enabled).map(|config| &config.function_complexity);
   let type_file_name = config.as_ref().filter(|_| type_file_name_enabled).map(|config| &config.type_file_name);
   if complexity.is_some() && files.is_empty() {

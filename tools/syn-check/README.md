@@ -21,6 +21,7 @@ cargo build --release --locked
 | `--layout <ng\|legacy>` | パスで適用範囲を決めるルールが仮定する配置。既定は `ng` |
 | `--rules <id,id,...>` | Select rules by ID. Run `--list-rules` to see the rule ids. |
 | `--format <json\|text>` | 出力の形式。既定は `json` |
+| `--ledger <path>` | 組み込みの `rules.json` の代わりに `<path>` の設定を読む。外部のソースツリーと試験の再生用で、走査するパスの上のどこかのディレクトリに `tools/syn-check/rules.json` があれば、終了コード 2 で拒む（#1873） |
 | `--list-rules` | ルールの id を出して終わる |
 
 終了コードは 3 通りである。

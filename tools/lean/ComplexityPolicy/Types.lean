@@ -37,4 +37,13 @@ inductive Finding where
 | Warning : Finding
 | Error : Finding
 
+/-- [complexity_domain::LedgerSource]
+    Source: 'complexity-domain/src/lib.rs', lines 30:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive LedgerSource where
+| BuiltIn : LedgerSource
+| Explicit : LedgerSource
+| Refused : LedgerSource
+
 end complexity_domain

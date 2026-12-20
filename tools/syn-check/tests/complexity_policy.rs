@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
+  ffi::OsStr,
   fs,
   path::{Path, PathBuf},
   process::{Command, Output},
@@ -12,6 +13,11 @@ use serde_json::{Value, json};
 const SOURCE: &str = "crates/demo/src/lib.rs";
 const RULE: &str = "function-complexity";
 const LEDGER: &str = "tools/syn-check/rules.json";
+const OVERRIDE: &str = "policy.json";
+const PRODUCTION_LEDGER: &str = include_str!("../rules.json");
+// A checkout raising the limit and adding a key the built-in schema rejects (#1873).
+const CANDIDATE_LEDGER: &str = r#"{"function-complexity": {"cyclomatic": {"limit": 50, "severity": "error"},
+  "cognitive": {"limit": 50, "severity": "error"}}, "type-file-name": {"severity": "warn"}, "unknown-rule": {"severity": "error"}}"#;
 
 fn test_ledger(complexity_severity: &str, type_file_name_severity: &str) -> String {
   json!({
@@ -33,7 +39,6 @@ impl Sandbox {
     let path = std::env::temp_dir().join(format!("syn-check-policy-{}-{index}", std::process::id()));
     fs::create_dir(&path).unwrap();
     let sandbox = Self(path);
-    sandbox.write(LEDGER, &test_ledger("warn", "warn"));
     sandbox.write("tools/syn-check/cohesion.lock", "");
     sandbox
   }
@@ -99,11 +104,11 @@ fn default_warnings_repeat_and_the_same_findings_fail_under_the_error_policy() {
   assert!(stdout.contains("warning[function-complexity]: Worker::sample"));
   assert!(stdout.contains("warnings by rule: function-complexity=3"));
 
-  sandbox.write(LEDGER, &test_ledger("error", "warn"));
-  let changed = sandbox.scan(&["crates"]);
+  sandbox.write(OVERRIDE, &test_ledger("error", "warn"));
+  let changed = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
   assert_eq!(changed.status.code(), Some(1));
   assert_eq!(report(&changed)["violations"], warnings);
-  let text = sandbox.scan(&["--format", "text", "crates"]);
+  let text = sandbox.scan(&["--ledger", OVERRIDE, "--format", "text", "crates"]);
   assert!(String::from_utf8_lossy(&text.stdout).contains("error[function-complexity]: Worker::sample"));
 }
 
@@ -112,8 +117,8 @@ fn type_file_name_policy_handles_warnings_and_errors_for_real_violation() {
   let sandbox = Sandbox::new();
   sandbox.write("crates/demo/src/journal/port.rs", "pub trait JournalPort {}\n");
 
-  sandbox.write(LEDGER, &test_ledger("warn", "warn"));
-  let warn_json = sandbox.scan(&["crates"]);
+  sandbox.write(OVERRIDE, &test_ledger("warn", "warn"));
+  let warn_json = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
   assert_eq!(warn_json.status.code(), Some(0), "{}", String::from_utf8_lossy(&warn_json.stderr));
   let report_warn = report(&warn_json);
   assert_eq!(report_warn["clean"], true);
@@ -126,14 +131,14 @@ fn type_file_name_policy_handles_warnings_and_errors_for_real_violation() {
   let warning_message = warning["message"].as_str().unwrap();
   assert!(warning_message.contains("`JournalPort`") && warning_message.contains("`journal_port.rs`"));
   assert!(!warning["help"].as_str().unwrap().is_empty());
-  let warn_text = sandbox.scan(&["--format", "text", "crates"]);
+  let warn_text = sandbox.scan(&["--ledger", OVERRIDE, "--format", "text", "crates"]);
   assert_eq!(warn_text.status.code(), Some(0));
   let warn_stdout = String::from_utf8_lossy(&warn_text.stdout);
   assert!(warn_stdout.contains("warning[type-file-name]: Move public `JournalPort` (trait) to `journal_port.rs`."));
   assert!(warn_stdout.contains("warnings by rule: type-file-name=1"));
 
-  sandbox.write(LEDGER, &test_ledger("warn", "error"));
-  let error_json = sandbox.scan(&["crates"]);
+  sandbox.write(OVERRIDE, &test_ledger("warn", "error"));
+  let error_json = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
   assert_eq!(error_json.status.code(), Some(1), "{}", String::from_utf8_lossy(&error_json.stderr));
   let report_error = report(&error_json);
   assert_eq!(report_error["clean"], false);
@@ -146,7 +151,7 @@ fn type_file_name_policy_handles_warnings_and_errors_for_real_violation() {
   let violation_message = violation["message"].as_str().unwrap();
   assert!(violation_message.contains("`JournalPort`") && violation_message.contains("`journal_port.rs`"));
   assert!(!violation["help"].as_str().unwrap().is_empty());
-  let error_text = sandbox.scan(&["--format", "text", "crates"]);
+  let error_text = sandbox.scan(&["--ledger", OVERRIDE, "--format", "text", "crates"]);
   assert_eq!(error_text.status.code(), Some(1));
   let error_stdout = String::from_utf8_lossy(&error_text.stdout);
   assert!(error_stdout.contains("error[type-file-name]: Move public `JournalPort` (trait) to `journal_port.rs`."));
@@ -158,12 +163,14 @@ fn type_file_name_key_is_required_and_unknown_keys_fail() {
   let sandbox = Sandbox::new();
   sandbox.write(SOURCE, &source(16, 16));
   let valid: Value = serde_json::from_str(&test_ledger("warn", "warn")).unwrap();
-  sandbox.write(LEDGER, &valid.to_string());
-  let accepted = sandbox.scan(&["crates"]);
+  sandbox.write(OVERRIDE, &valid.to_string());
+  let accepted = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
   assert_eq!(accepted.status.code(), Some(0), "{}", String::from_utf8_lossy(&accepted.stderr));
 
   let mut missing_key = valid.clone();
   missing_key.as_object_mut().unwrap().remove("type-file-name");
+  let mut missing_complexity = valid.clone();
+  missing_complexity.as_object_mut().unwrap().remove("function-complexity");
   let mut unknown_top_level = valid.clone();
   unknown_top_level["unknown-rule"] = json!({"severity": "warn"});
   let mut unknown_nested = valid.clone();
@@ -172,19 +179,62 @@ fn type_file_name_key_is_required_and_unknown_keys_fail() {
   invalid_severity["type-file-name"]["severity"] = json!("ignore");
   let mut null_section = valid.clone();
   null_section["type-file-name"] = Value::Null;
+  let mut null_complexity = valid.clone();
+  null_complexity["function-complexity"] = Value::Null;
   for (label, invalid) in [
-    ("missing key", missing_key),
+    ("missing type-file-name key", missing_key),
+    ("missing function-complexity key", missing_complexity),
     ("unknown top-level key", unknown_top_level),
     ("unknown nested key", unknown_nested),
     ("invalid severity", invalid_severity),
-    ("null section", null_section),
+    ("null type-file-name section", null_section),
+    ("null function-complexity section", null_complexity),
   ] {
-    sandbox.write(LEDGER, &invalid.to_string());
-    let output = sandbox.scan(&["crates"]);
+    sandbox.write(OVERRIDE, &invalid.to_string());
+    let output = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
     assert_eq!(output.status.code(), Some(2), "{label}: {invalid}");
     let stderr = String::from_utf8_lossy(&output.stderr);
-    assert!(stderr.contains("rules.json"), "{label}: {stderr}");
+    assert!(stderr.contains(OVERRIDE), "{label}: {stderr}");
   }
+}
+
+#[test]
+fn shared_rules_config_drives_complexity_and_type_file_name_alone_and_together() {
+  let sandbox = Sandbox::new();
+  sandbox.write(SOURCE, &source(16, 16));
+  sandbox.write("crates/demo/src/journal/port.rs", "pub trait JournalPort {}\n");
+  sandbox.write(OVERRIDE, &test_ledger("warn", "warn"));
+
+  let complexity_only = sandbox.scan(&["--ledger", OVERRIDE, "--rules", "function-complexity", "crates"]);
+  assert_eq!(complexity_only.status.code(), Some(0));
+  let rep = report(&complexity_only);
+  assert_eq!(rep["summary"]["warnings"], 2);
+  assert_eq!(rep["summary"]["warnings_by_rule"], json!({"function-complexity": 2}));
+
+  let name_only = sandbox.scan(&["--ledger", OVERRIDE, "--rules", "type-file-name", "crates"]);
+  assert_eq!(name_only.status.code(), Some(0));
+  let rep = report(&name_only);
+  assert_eq!(rep["summary"]["warnings"], 1);
+  assert_eq!(rep["summary"]["warnings_by_rule"], json!({"type-file-name": 1}));
+
+  let both = sandbox.scan(&["--ledger", OVERRIDE, "--rules", "function-complexity,type-file-name", "crates"]);
+  assert_eq!(both.status.code(), Some(0));
+  let rep = report(&both);
+  assert_eq!(rep["summary"]["warnings"], 3);
+  assert_eq!(rep["summary"]["warnings_by_rule"], json!({"function-complexity": 2, "type-file-name": 1}));
+
+  let both_text = sandbox.scan(&[
+    "--ledger",
+    OVERRIDE,
+    "--format",
+    "text",
+    "--rules",
+    "function-complexity,type-file-name",
+    "crates",
+  ]);
+  assert_eq!(both_text.status.code(), Some(0));
+  let stdout = String::from_utf8_lossy(&both_text.stdout);
+  assert!(stdout.contains("warnings by rule: function-complexity=2, type-file-name=1"), "{stdout}");
 }
 
 #[test]
@@ -198,20 +248,50 @@ fn invalid_or_missing_ledger_and_empty_scan_fail() {
     valid.replace("\"limit\":15", "\"limit\":0"),
     valid.replace("\"limit\":15", "\"limit\":15,\"limit\":16"),
   ] {
-    sandbox.write(LEDGER, &text);
-    let output = sandbox.scan(&["crates"]);
+    sandbox.write(OVERRIDE, &text);
+    let output = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
     assert_eq!(output.status.code(), Some(2));
-    assert!(String::from_utf8_lossy(&output.stderr).contains("rules.json"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains(OVERRIDE));
   }
-  fs::remove_file(sandbox.0.join(LEDGER)).unwrap();
-  let missing = sandbox.scan(&["crates"]);
+  fs::remove_file(sandbox.0.join(OVERRIDE)).unwrap();
+  let missing = sandbox.scan(&["--ledger", OVERRIDE, "crates"]);
   assert_eq!(missing.status.code(), Some(2));
-  assert!(String::from_utf8_lossy(&missing.stderr).contains("rules.json"));
-  sandbox.write(LEDGER, &valid);
+  assert!(String::from_utf8_lossy(&missing.stderr).contains(OVERRIDE));
   fs::create_dir(sandbox.0.join("empty")).unwrap();
   let empty = sandbox.scan(&["empty"]);
   assert_eq!(empty.status.code(), Some(2));
   assert!(String::from_utf8_lossy(&empty.stderr).contains("no Rust files discovered"));
+}
+
+#[test]
+fn checkout_ledger_is_ignored_and_ledger_override_is_refused_inside_a_checkout() {
+  let sandbox = Sandbox::new();
+  sandbox.write(SOURCE, &source(16, 16));
+  sandbox.write(LEDGER, CANDIDATE_LEDGER);
+  let output = sandbox.scan(&["crates"]);
+  assert_eq!(output.status.code(), Some(0), "{}", String::from_utf8_lossy(&output.stderr));
+  assert_eq!(report(&output)["warnings"].as_array().unwrap().len(), 2, "built-in limit 15 still warns");
+  let refused = sandbox.scan(&["--ledger", LEDGER, "crates"]);
+  assert_eq!(refused.status.code(), Some(2));
+  assert!(String::from_utf8_lossy(&refused.stderr).contains("--ledger is refused inside a checkout"));
+  // The checkout is the one of the scanned paths, as for --cohesion-baseline, wherever the scan starts.
+  sandbox.write(OVERRIDE, PRODUCTION_LEDGER);
+  let outside = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(std::env::temp_dir())
+    .args([OsStr::new("--ledger"), sandbox.0.join(OVERRIDE).as_os_str(), sandbox.0.join("crates").as_os_str()])
+    .output()
+    .unwrap();
+  assert_eq!(outside.status.code(), Some(2), "{}", String::from_utf8_lossy(&outside.stdout));
+  assert!(String::from_utf8_lossy(&outside.stderr).contains("--ledger is refused inside a checkout"));
+  // A path deeper in the checkout, where a crate's examples or a directory holding crates/ would
+  // otherwise look like the top of a checkout, is refused as well.
+  sandbox.write("crates/demo/examples/demo.rs", "fn main() {}");
+  sandbox.write("vendor/crates/inner/src/lib.rs", "fn inner() {}");
+  for path in ["crates/demo/examples", "vendor"] {
+    let nested = sandbox.scan(&["--ledger", OVERRIDE, path]);
+    assert_eq!(nested.status.code(), Some(2), "{path}: {}", String::from_utf8_lossy(&nested.stdout));
+    assert!(String::from_utf8_lossy(&nested.stderr).contains("--ledger is refused inside a checkout"), "{path}");
+  }
 }
 
 #[derive(Deserialize)]
@@ -225,6 +305,7 @@ struct Scan {
   source: String,
   cyclomatic_finding: String,
   cognitive_finding: String,
+  ledger: String,
   status: i32,
 }
 
@@ -240,6 +321,8 @@ enum Fault {
   ErrorOnWarning,
   HideStructureFailure,
   HideParseFailure,
+  ReadCheckoutLedger,
+  AcceptLedgerInsideCheckout,
 }
 
 fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
@@ -259,7 +342,7 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
   let limit = if matches!(fault, Fault::AdmitSixteen) { 16 } else { 15 };
   let severity = if matches!(fault, Fault::ErrorOnWarning) { "error" } else { &scan.cyclomatic_policy };
   sandbox.write(
-    LEDGER,
+    OVERRIDE,
     &json!({
       "function-complexity": {
         "cyclomatic": {"limit": limit, "severity": severity},
@@ -269,8 +352,31 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
     })
     .to_string(),
   );
-  let output = sandbox.scan(&["crates"]);
-  let diagnostics = report(&output);
+  let candidate = sandbox.0.join(LEDGER);
+  let output = match (scan.ledger.as_str(), fault) {
+    | ("override", _) => {
+      fs::remove_file(&candidate).ok();
+      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
+    },
+    | ("embedded", Fault::ReadCheckoutLedger) => {
+      sandbox.write(OVERRIDE, CANDIDATE_LEDGER.replace(", \"unknown-rule\": {\"severity\": \"error\"}", "").as_str());
+      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
+    },
+    | ("embedded", _) => {
+      sandbox.write(LEDGER, CANDIDATE_LEDGER);
+      sandbox.scan(&["crates"])
+    },
+    | ("refused", Fault::AcceptLedgerInsideCheckout) => {
+      fs::remove_file(&candidate).ok();
+      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
+    },
+    | ("refused", _) => {
+      sandbox.write(LEDGER, CANDIDATE_LEDGER);
+      sandbox.scan(&["--ledger", OVERRIDE, "crates"])
+    },
+    | (other, _) => panic!("unmapped ledger source {other}"),
+  };
+  let diagnostics = if output.status.code() == Some(2) { json!({}) } else { report(&output) };
   [
     json!(metric.cyclomatic),
     json!(metric.cognitive),
@@ -283,7 +389,7 @@ fn observe(sandbox: &Sandbox, scan: &Scan, fault: Fault) -> [Value; 5] {
 fn classification(report: &Value, metric: &str, score: usize) -> &'static str {
   let expected = format!("Worker::sample {metric} {score}, limit 15");
   for (collection, grade) in [("warnings", "warn"), ("violations", "error")] {
-    for finding in report[collection].as_array().unwrap() {
+    for finding in report[collection].as_array().into_iter().flatten() {
       if finding["rule"] == RULE && finding["message"] == expected {
         return grade;
       }
@@ -338,4 +444,14 @@ fn dropping_the_structural_error_changes_the_status() {
 #[test]
 fn dropping_the_parse_error_changes_the_status() {
   assert_eq!(replay(Fault::HideParseFailure), Err(json!([8, "parse", "status", 1, 0])));
+}
+
+#[test]
+fn reading_the_checkout_ledger_changes_the_built_in_warning() {
+  assert_eq!(replay(Fault::ReadCheckoutLedger), Err(json!([9, "candidate", "cyclomatic", "warn", "within"])));
+}
+
+#[test]
+fn accepting_the_ledger_inside_a_checkout_changes_the_status() {
+  assert_eq!(replay(Fault::AcceptLedgerInsideCheckout), Err(json!([10, "refused", "cyclomatic", "within", "warn"])));
 }

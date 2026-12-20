@@ -23,6 +23,8 @@ options:
   --format <json|text>   output format (default: json)
   --cohesion-baseline <path>  use an independent lock file for an external source tree
   --cohesion-base-lock <path> compare directory roots with <base>/tools/syn-check/cohesion.lock and its files
+  --ledger <path>        read the rules ledger from <path> instead of the built-in rules.json;
+                         refused when a path is in a checkout with its own tools/syn-check/rules.json
   --list-rules           print the rule ids and exit
   -h, --help             print this help and exit
 
@@ -53,7 +55,7 @@ enum MetricsFormat {
 enum Command {
   Help,
   ListRules,
-  Check { roots: Vec<PathBuf>, options: Options, lock: CohesionLock, format: Format },
+  Check { roots: Vec<PathBuf>, options: Options, lock: CohesionLock, ledger: Option<PathBuf>, format: Format },
   Metrics { roots: Vec<PathBuf>, options: MetricsOptions, format: MetricsFormat },
   LockIssues { checkout: PathBuf, states: IssueStates },
 }
@@ -120,6 +122,7 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
   let mut roots = Vec::new();
   let mut options = Options::default();
   let mut lock = CohesionLock::Embedded;
+  let mut ledger = None;
   let mut format = Format::Json;
   while let Some(arg) = args.next() {
     let mut value = |name: &str| args.next().ok_or_else(|| format!("{name} needs a value"));
@@ -132,6 +135,7 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
         let path = PathBuf::from(value(&arg)?);
         lock = if arg == "--cohesion-baseline" { CohesionLock::External(path) } else { CohesionLock::Base(path) };
       },
+      | "--ledger" => ledger = Some(PathBuf::from(value("--ledger")?)),
       | "--list-rules" => return Ok(Command::ListRules),
       | "--layout" => {
         let name = value("--layout")?;
@@ -155,7 +159,7 @@ fn parse_check(mut args: impl Iterator<Item = String>) -> Result<Command, String
   if roots.is_empty() {
     return Err("no path given".to_string());
   }
-  Ok(Command::Check { roots, options, lock, format })
+  Ok(Command::Check { roots, options, lock, ledger, format })
 }
 
 fn main() -> ExitCode {
@@ -170,8 +174,8 @@ fn main() -> ExitCode {
       }
       ExitCode::SUCCESS
     },
-    | Ok(Command::Check { roots, options, lock, format }) => {
-      match syn_check::run_with_cohesion(&roots, &options, &lock) {
+    | Ok(Command::Check { roots, options, lock, ledger, format }) => {
+      match syn_check::run_with_ledger(&roots, &options, &lock, ledger.as_deref()) {
         | Ok(report) => {
           match format {
             | Format::Json => println!("{}", report.to_json()),
