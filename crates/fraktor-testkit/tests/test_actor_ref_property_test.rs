@@ -15,7 +15,7 @@
 // This file has been modified from the Apache Pekko original.
 
 // Property-based tests of `TestActorRef` (docs/design/issue-182-test-actor-ref.md
-// section 6). P3 lives in test_actor_ref_value_test.rs, where it can
+// section 6). P3 lives in test_actor_ref_test.rs, where it can
 // inspect the private handle.
 //
 // These are not ported from a Pekko test file and are not counted in the
