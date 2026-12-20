@@ -2,7 +2,8 @@
 # 要求のトレーサビリティの毎日の定時の検査（#1826）。PR ごとの検査（requirements-trace.yml）が
 # 見ない全体を見る：すべての領域の切れ目、スナップショットと原典の実物、除外の消し忘れ、閉じた
 # GAP の issue。見つかれば題の決まった issue を1件だけ起こすか更新し、無くなれば閉じる
-# （tools/requirements-trace/trace_daily.py）。トレーサビリティの表は生成物で、run の要約に出す。
+# （tools/requirements-trace/trace_daily.py）。各領域のトレーサビリティの表は artifact に出し、
+# run の要約には上限つきの概況表だけを書く（#2080）。
 # PR とマージキューには付かない（必須の検査にしない）。
 name: Requirements trace daily
 
@@ -52,11 +53,20 @@ jobs:
           uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/trace_daily.py \
             --pekko pekko --run-url "$RUN_URL" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Traceability tables
+        id: traceability-tables
         if: ${{ !cancelled() }}
         shell: bash
         run: |
-          for links in specs/requirements/*/links.yaml; do
-            domain=$(basename "$(dirname "$links")")
-            uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/requirements_trace.py \
-              render --domain "$domain" >> "$GITHUB_STEP_SUMMARY"
-          done
+          uv run --with pyyaml --with gherkin-official==43.1.0 python3 tools/requirements-trace/requirements_trace.py \
+            render-all \
+            --out-dir "$RUNNER_TEMP/requirements-trace-tables" \
+            --artifact-name requirements-trace-tables \
+            >> "$GITHUB_STEP_SUMMARY"
+      - name: Upload traceability tables
+        if: ${{ !cancelled() && steps.traceability-tables.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: requirements-trace-tables
+          path: ${{ runner.temp }}/requirements-trace-tables
+          if-no-files-found: error
+          retention-days: 14

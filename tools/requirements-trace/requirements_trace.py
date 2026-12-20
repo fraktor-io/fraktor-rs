@@ -13,6 +13,7 @@
     ... requirements_trace.py verify-snapshot --pekko <dir>
     # トレーサビリティの表（生成物。リポジトリには置かない）
     ... requirements_trace.py render --domain death_watch
+    ... requirements_trace.py render-all --out-dir <dir>
 """
 
 from __future__ import annotations
@@ -29,6 +30,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "ledger" / "tools")
 import trace_contracts  # noqa: E402
 import trace_ledger  # noqa: E402
 import trace_refs  # noqa: E402
+import trace_render  # noqa: E402
 import trace_rules  # noqa: E402
 from spec_port_gaps_guard import ensure_commit, first_parent, git  # noqa: E402
 from trace_model import Finding, GitTree, Tree, load_domain, load_exclusions, load_patterns  # noqa: E402
@@ -134,6 +136,12 @@ def check_all(repo: Path, out) -> int:
     return 1 if found else 0
 
 
+def render_all_domains(repo: Path, out_dir: Path, artifact_name: str, max_summary_bytes: int, out) -> int:
+    entries = trace_render.render_tables_to_dir(contexts(Tree(repo)), out_dir)
+    out.write(trace_render.render_summary(entries, artifact_name=artifact_name, max_bytes=max_summary_bytes))
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
@@ -146,16 +154,20 @@ def main(argv: list[str] | None = None) -> int:
         snap.add_argument("--domain")
     render = sub.add_parser("render")
     render.add_argument("--domain", required=True)
+    render_all = sub.add_parser("render-all")
+    render_all.add_argument("--out-dir", type=Path, required=True)
+    render_all.add_argument("--artifact-name", default=trace_render.DEFAULT_ARTIFACT_NAME)
+    render_all.add_argument("--max-summary-bytes", type=int, default=trace_render.DEFAULT_SUMMARY_MAX_BYTES)
     args = parser.parse_args(argv)
     if args.command == "check":
         return check_all(REPO, sys.stdout) if args.all else check_changed(REPO, resolve_base(args.base), sys.stdout)
     import trace_snapshot
 
     if args.command == "render":
-        import trace_render
-
         print(trace_render.render(contexts_by_name(args.domain)))
         return 0
+    if args.command == "render-all":
+        return render_all_domains(REPO, args.out_dir, args.artifact_name, args.max_summary_bytes, sys.stdout)
     targets = [c for c in contexts(Tree(REPO)) if args.domain in (None, c.domain.name)]
     if args.command == "snapshot":
         return trace_snapshot.write(REPO, targets, args.pekko, sys.stdout)
