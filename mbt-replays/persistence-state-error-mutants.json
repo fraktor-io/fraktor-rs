@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-persistence-port/specs/persistence_state_error.qnt",
+  "source": "crates/fraktor-persistence-kernel/tests/persistence_state_error_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-persistence-port",
+  "role": "negative",
+  "mode": "fixture",
+  "fixtures": [
+    "crates/fraktor-persistence-kernel/tests/persistence_state_error_BugRequireUnequalRevisions_traces.json",
+    "crates/fraktor-persistence-kernel/tests/persistence_state_error_BugClassifyOtherAsConflict_traces.json"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "package": "fraktor-persistence-kernel",
+  "target": "persistence_state_error_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "state_error_rejects_broken_traces"
+}
