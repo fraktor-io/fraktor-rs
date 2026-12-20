@@ -60,6 +60,17 @@ MUTANTS = {
 }
 
 
+def resolve_aeneas_dir() -> str | None:
+    if env_dir := os.environ.get("AENEAS_DIR"):
+        return os.path.realpath(env_dir)
+    local_dir = os.path.join(LEAN, ".aeneas")
+    if os.path.isdir(local_dir):
+        return os.path.realpath(local_dir)
+    if charon := shutil.which("charon"):
+        return os.path.dirname(charon)
+    return None
+
+
 def project(work: str, *, require_lake: bool) -> str:
     """Create a temporary Lean project with only what ActorPathUid needs."""
     root = os.path.join(work, "tools", "lean")
@@ -83,14 +94,17 @@ def project(work: str, *, require_lake: bool) -> str:
         ignore=shutil.ignore_patterns(".extract", "__pycache__"),
     )
     shutil.copytree(HERE, os.path.join(root, "ActorPathUid"), ignore=shutil.ignore_patterns(".extract", "__pycache__"))
+    aeneas_dir = resolve_aeneas_dir()
+    if aeneas_dir is not None:
+        os.symlink(aeneas_dir, os.path.join(root, ".aeneas"))
     if require_lake:
+        if aeneas_dir is None:
+            sys.exit("no Aeneas toolchain found; set AENEAS_DIR or install tools/lean/.aeneas")
         packages = os.path.realpath(os.path.join(LEAN, ".lake", "packages"))
         if not os.path.isdir(os.path.join(packages, "mathlib", ".lake", "build")):
             sys.exit(f"no built Mathlib under {packages}; link .lake/packages first")
         os.makedirs(os.path.join(root, ".lake"))
         os.symlink(packages, os.path.join(root, ".lake", "packages"))
-        aeneas_dir = os.environ.get("AENEAS_DIR") or os.path.join(LEAN, ".aeneas")
-        os.symlink(os.path.realpath(aeneas_dir), os.path.join(root, ".aeneas"))
     return root
 
 
@@ -121,10 +135,8 @@ def extract_crate_mutant(work: str, root: str, target: str, old: str, new: str, 
     replace_once(os.path.join(work, target), old, new, name)
     extract_dir = os.path.join(work, "extract")
     env = dict(os.environ, OUT=extract_dir)
-    if "AENEAS_DIR" not in env and not os.path.isdir(os.path.join(LEAN, ".aeneas")):
-        charon = shutil.which("charon")
-        if charon:
-            env["AENEAS_DIR"] = os.path.dirname(charon)
+    if "AENEAS_DIR" not in env and (aeneas_dir := resolve_aeneas_dir()) is not None:
+        env["AENEAS_DIR"] = aeneas_dir
     ex = subprocess.run(
         ["bash", os.path.join(root, "RestartHistory", "extract.sh")], capture_output=True, text=True, env=env
     )
