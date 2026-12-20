@@ -4,7 +4,8 @@
   "layer": "domain",
   "target_crate": "workflows-domain",
   "target_files": [
-    "tools/xtask/workflows-domain/src/xtask_tests.rs"
+    "tools/xtask/workflows-domain/src/xtask_tests.rs",
+    "tools/xtask/xtask/src/xtask_tests.rs"
   ],
   "role": "negative",
   "mode": "fixture",

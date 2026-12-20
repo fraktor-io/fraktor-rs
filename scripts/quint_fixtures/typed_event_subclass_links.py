@@ -23,8 +23,14 @@ def project(field: str, value: object) -> object:
 FIXTURE = Fixture(
     spec="crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt",
     out="crates/fraktor-actor-typed-domain/tests/typed_event_subclass_links_traces.json",
-    runs=("declareChainTest", "declareBelowFirstTest", "declareRepeatedAndSelfTest", "declareCycleTest"),
-    fields=("routes", "lastChild", "lastParent", "lastAdded"),
+    runs=(
+        "declareChainTest",
+        "declareBelowFirstTest",
+        "declareRepeatedAndSelfTest",
+        "declareCycleTest",
+        "reachesSelfAndRoutedTest",
+    ),
+    fields=("routes", "reachable", "lastChild", "lastParent", "lastAdded"),
     project=project,
     mutants=(
         # Leaving out the routes out of `parent` loses `child -> grandparent`.
@@ -47,6 +53,13 @@ FIXTURE = Fixture(
             (("p._1 != p._2 and not", "not"),),
             runs=("declareCycleTest",),
             violates=("noSelfRoute", "step"),
+        ),
+        # Dropping the equal-class case stops a class from reaching itself.
+        Mutant(
+            "drops_self_reaches",
+            (("x == y or (x, y).in(rs)", "(x, y).in(rs)"),),
+            runs=("reachesSelfAndRoutedTest",),
+            violates=("reachesMatchesRoutes", "init"),
         ),
     ),
 )

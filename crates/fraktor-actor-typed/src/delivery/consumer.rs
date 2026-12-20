@@ -34,8 +34,8 @@ pub(super) struct Consumer<T> {
   destination: Option<ActorRef<Delivery<T>>>,
   window: DeliveryWindow,
   received: u64,
-  in_flight: Option<u64>,
-  pending: VecDeque<Arc<Delivery<T>>>,
+  in_flight: Option<(u64, bool)>,
+  pending: VecDeque<(Arc<Delivery<T>>, bool)>,
 }
 
 impl<T: Clone + Send + Sync + 'static> Consumer<T> {
@@ -67,18 +67,14 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
             state.producer = Some(producer);
             state.register(ctx.self_ref());
           },
-          | ConsumerCommand::Sequenced { producer_id, seq_nr, message, first } => {
+          | ConsumerCommand::Sequenced { producer_id, seq_nr, message, first, ack } => {
             if first {
               state.restart_at(seq_nr);
             }
             if seq_nr == state.received + 1 {
               state.received = seq_nr;
-              state.pending.push_back(Arc::new(Delivery {
-                producer_id,
-                seq_nr,
-                message,
-                confirm_to: state.confirm_to.clone(),
-              }));
+              let delivery = Delivery { producer_id, seq_nr, message, confirm_to: state.confirm_to.clone() };
+              state.pending.push_back((Arc::new(delivery), ack));
               state.deliver();
             }
           },
@@ -123,20 +119,28 @@ impl<T: Clone + Send + Sync + 'static> Consumer<T> {
     let (None, Some(destination)) = (self.in_flight, &self.destination) else {
       return;
     };
-    if let Some(delivery) = self.pending.pop_front() {
-      self.in_flight = Some(delivery.seq_nr);
+    if let Some((delivery, ack)) = self.pending.pop_front() {
+      self.in_flight = Some((delivery.seq_nr, ack));
       destination.tell(Arc::unwrap_or_clone(delivery));
     }
   }
 
   fn confirm(&mut self) {
-    if let Some(seq) = self.in_flight.take() {
+    if let Some((seq, ack)) = self.in_flight.take() {
       let window = self.window.confirm(seq, self.size);
       if window != self.window {
         self.window = window;
         self.advertise();
+      } else if ack {
+        self.acknowledge(seq);
       }
       self.deliver();
+    }
+  }
+
+  fn acknowledge(&self, seq_nr: u64) {
+    if let Some(producer) = &self.producer {
+      producer.tell(ProducerController(ProducerCommand::Ack(seq_nr)));
     }
   }
 }

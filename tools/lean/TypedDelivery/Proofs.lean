@@ -6,7 +6,9 @@ Translated from `crates/fraktor-actor-typed/specs/typed_delivery.qnt`
 The four-slot examples follow the Quint model and the twenty-slot
 examples cover the window used by ReliableDeliverySpec. A replacement
 consumer opens its window at the first unconfirmed sequence, and the
-producer keeps the highest requested limit from any consumer. -/
+producer keeps the highest requested limit from any consumer. An Ack
+(`confirm` in `crates/fraktor-actor-typed/specs/typed_delivery_ask.qnt`)
+raises the confirmation and never changes the demand. -/
 namespace TypedDelivery.Proofs
 
 open Aeneas Aeneas.Std Result fraktor_actor_typed_domain.delivery_window
@@ -203,5 +205,19 @@ theorem lower_request_keeps_limit :
       ok ⟨2#u64, 6#u64, 2#u64⟩ := by
   unfold DeliveryWindow.apply_request
   simp
+
+theorem acknowledgement_confirms_highest (w : DeliveryWindow) (seq : U64) :
+    ∃ w', w.acknowledge seq = ok w' ∧ w'.confirmed.val = max w.confirmed.val seq.val := by
+  unfold DeliveryWindow.acknowledge
+  by_cases h : w.confirmed < seq
+  · have hv : w.confirmed.val ≤ seq.val := by scalar_tac
+    simp [h, Nat.max_eq_right hv]
+  · have hv : seq.val ≤ w.confirmed.val := by scalar_tac
+    simp [h, Nat.max_eq_left hv]
+
+theorem acknowledgement_keeps_demand (w : DeliveryWindow) (seq : U64) :
+    ∃ w', w.acknowledge seq = ok w' ∧ w'.through = w.through ∧ w'.first = w.first := by
+  unfold DeliveryWindow.acknowledge
+  by_cases h : w.confirmed < seq <;> simp [h]
 
 end TypedDelivery.Proofs

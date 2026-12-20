@@ -236,7 +236,7 @@ fn replays_recurring_reports() {
 fn rejects_missing_unchanged_warning() {
   let (result, observations) = replay(Some(Fault::MissingWarning));
   let error = result.expect_err("step 1 unchanged must detect the missing Python warning");
-  assert!(error.to_string().contains("State invariant failed"), "step 1 unchanged warnings: {error}");
+  assert!(error.to_string().contains("State invariant failed"), "step 1 unchanged warnings: {error:#}");
   let observations = observations.borrow();
   assert_eq!(observations.len(), 2, "first divergence must occur at step 1 unchanged");
   let view = &observations[1].view;
@@ -249,7 +249,7 @@ fn rejects_missing_unchanged_warning() {
 fn rejects_missing_analysis_failure() {
   let (result, observations) = replay(Some(Fault::MissingAnalysisFailure));
   let error = result.expect_err("step 3 partial must detect the masked analysis error");
-  assert!(error.to_string().contains("State invariant failed"), "step 3 partial exit and analysis error: {error}");
+  assert!(error.to_string().contains("State invariant failed"), "step 3 partial exit and analysis error: {error:#}");
   let observations = observations.borrow();
   assert_eq!(observations.len(), 4, "first divergence must occur at step 3 partial");
   let view = &observations[3].view;
@@ -263,7 +263,7 @@ fn rejects_missing_analysis_failure() {
 fn rejects_dropped_sibling_warning_for_missing_subtree() {
   let (result, observations) = replay(Some(Fault::DroppedSibling));
   let error = result.expect_err("step 4 missingSubtree must detect the missing sibling warning");
-  assert!(error.to_string().contains("State invariant failed"), "step 4 missingSubtree warnings: {error}");
+  assert!(error.to_string().contains("State invariant failed"), "step 4 missingSubtree warnings: {error:#}");
   let observations = observations.borrow();
   assert_eq!(observations.len(), 5, "first divergence must occur at step 4 missingSubtree");
   let view = &observations[4].view;

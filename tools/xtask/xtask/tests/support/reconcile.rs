@@ -166,11 +166,11 @@ fn missing_gh_is_fatal() {
 #[test]
 fn replays_reconcile_outcomes() {
   for action in ["complete", "readFailed", "deferred", "rejected", "awaiting", "writeDenied"] {
-    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+    replay(action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
   }
   for (status, oid) in [(199, 1), (200, 1), (201, 1), (299, 1), (300, 1), (422, 0)].into_iter().chain(refusal_cases()) {
     let action = format!("write(Set({status}),Set({oid}),Set(false),Set(3))");
-    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
   }
   for (status, secondary, count, oid) in [
     (403, true, 1, 1),
@@ -183,7 +183,7 @@ fn replays_reconcile_outcomes() {
     (500, false, 1, 1),
   ] {
     let action = format!("write(Set({status}),Set({oid}),Set({secondary}),Set({count}))");
-    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err}"));
+    replay(&action, None, Rc::default()).unwrap_or_else(|err| panic!("{action}: {err:#}"));
   }
 }
 
@@ -205,7 +205,7 @@ fn reject_exit(action: &str, wrong_code: i32) {
   replay(action, None, Rc::clone(&clean)).unwrap();
   let seen = Rc::default();
   let err = replay(action, Some(wrong_code), Rc::clone(&seen)).expect_err("wrong exit code survived");
-  assert!(err.to_string().contains("State invariant failed"), "{action}: {err}");
+  assert!(err.to_string().contains("State invariant failed"), "{action}: {err:#}");
   let mut expected = clean.borrow().clone();
   assert_ne!(expected.code, wrong_code, "{action} baseline exit");
   expected.code = wrong_code;

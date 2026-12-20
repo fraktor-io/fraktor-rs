@@ -159,7 +159,7 @@ fn diverges(phase: usize, action: &'static str, mutant: Mutant) {
     },
   };
   let err = run_test(driver, config).expect_err("mutant survived");
-  assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on the verdict: {err}");
+  assert!(err.to_string().contains("State invariant failed"), "{mutant:?} must diverge on the verdict: {err:#}");
   assert_eq!(*observed.borrow(), (phase, action), "{mutant:?} must diverge at step {phase} ({action})");
 }
 

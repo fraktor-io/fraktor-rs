@@ -145,3 +145,27 @@ fn rejected_verdict_accepts_when_every_failing_trace_matches_in_any_order() {
     Ok(())
   );
 }
+
+#[test]
+fn replay_error_preserves_the_cause_and_expected_action() {
+  let failure: Result = Err(
+    io::Error::other("quint-shim: quint was terminated by signal 9 (SIGKILL); stdout (0 bytes, last 0 shown): \"\"")
+      .into(),
+  );
+  let expectation = RejectionExpectation {
+    at: Some("act"),
+    differs: |_, _| false,
+    is_trace_start: default_trace_start,
+    expected_traces: None,
+  };
+  let verdict = rejected_with_expectation("omit-log", SyntheticDriver::default(), expectation, |_| {
+    failure.map_err(|error| error.context("Quint returned non-zero code."))
+  });
+
+  assert_eq!(
+    verdict,
+    Err(String::from(
+      "omit-log: expected a rejection after act, got replay error `Quint returned non-zero code.: quint-shim: quint was terminated by signal 9 (SIGKILL); stdout (0 bytes, last 0 shown): \"\"`"
+    ))
+  );
+}

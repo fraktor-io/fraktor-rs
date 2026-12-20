@@ -142,6 +142,12 @@ class OtherTargetTest(unittest.TestCase):
         duplicates = [s for s in check.scenarios() if s.expect == link_common.DUPLICATE and not s.target]
         self.assertGreaterEqual(len(duplicates), 3)
 
+    def test_the_two_bundles_input_lives_under_tests(self):
+        scenario = next(s for s in check.single_definer_scenarios() if s.name == "single: two versions of the bundle")
+        self.assertEqual(scenario.workspace, "tests/two-bundles")
+        self.assertEqual(scenario.expect, link_common.LINKS_CONFLICT)
+        self.assertTrue((link_common.HERE / scenario.workspace / "Cargo.toml").is_file())
+
 
 class VerdictTest(unittest.TestCase):
     def test_a_recorded_row_never_fails(self):

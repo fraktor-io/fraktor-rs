@@ -40,7 +40,9 @@ def delivery_window.DeliveryWindow.open
     Source: 'crates/fraktor-actor-typed-domain/src/delivery_window.rs', lines 44:2-46:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.open_at
-  (first : Std.U64) (size : Std.U32) : Result delivery_window.DeliveryWindow := do
+  (first : Std.U64) (size : Std.U32) :
+  Result delivery_window.DeliveryWindow
+  := do
   let i ← lift (core.num.U64.saturating_sub first 1#u64)
   let i1 ← lift (UScalar.cast .U64 size)
   let i2 ← lift (core.num.U64.saturating_add i i1)
@@ -100,7 +102,8 @@ def delivery_window.DeliveryWindow.confirm
     Source: 'crates/fraktor-actor-typed-domain/src/delivery_window.rs', lines 75:2-79:3
     Visibility: public -/
 def delivery_window.DeliveryWindow.apply_request
-  (self : delivery_window.DeliveryWindow) (request : delivery_window.DeliveryWindow) :
+  (self : delivery_window.DeliveryWindow)
+  (request : delivery_window.DeliveryWindow) :
   Result delivery_window.DeliveryWindow
   := do
   let confirmed ←
@@ -110,5 +113,16 @@ def delivery_window.DeliveryWindow.apply_request
   if request.through > self.through
   then ok { request with confirmed }
   else ok { self with confirmed, first := request.first }
+
+/-- [fraktor_actor_typed_domain::delivery_window::{fraktor_actor_typed_domain::delivery_window::DeliveryWindow}::acknowledge]:
+    Source: 'crates/fraktor-actor-typed-domain/src/delivery_window.rs', lines 84:2-87:3
+    Visibility: public -/
+def delivery_window.DeliveryWindow.acknowledge
+  (self : delivery_window.DeliveryWindow) (seq : Std.U64) :
+  Result delivery_window.DeliveryWindow
+  := do
+  if seq > self.confirmed
+  then ok { self with confirmed := seq }
+  else ok self
 
 end fraktor_actor_typed_domain

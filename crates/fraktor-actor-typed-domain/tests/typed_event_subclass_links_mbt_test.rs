@@ -23,6 +23,8 @@ use core::str::from_utf8;
 
 use fraktor_actor_typed_domain::eventstream::SubclassLinks;
 
+const CLASSES: [i64; 4] = [0, 1, 2, 3];
+
 enum Json {
   Int(i64),
   Bool(bool),
@@ -143,22 +145,58 @@ impl Json {
   }
 }
 
+#[derive(Debug, PartialEq, Eq)]
+struct ReachesDivergence {
+  from: i64,
+  to: i64,
+  expected: bool,
+  actual: bool,
+}
+
+struct ReachesObservation {
+  reachable: Vec<(i64, i64)>,
+  divergence: Option<ReachesDivergence>,
+}
+
 #[derive(Debug)]
 struct Mismatch {
   run: String,
+  step: usize,
   action: String,
   model_routes: Vec<(i64, i64)>,
   routes: Vec<(i64, i64)>,
   model_added: Vec<(i64, i64, bool, bool)>,
   added: Vec<(i64, i64, bool, bool)>,
+  model_reachable: Vec<(i64, i64)>,
+  reachable: Vec<(i64, i64)>,
+  reaches_divergence: Option<ReachesDivergence>,
+}
+
+fn observe_reaches(links: &SubclassLinks<i64>, model_reachable: &[(i64, i64)]) -> ReachesObservation {
+  let mut reachable = Vec::new();
+  let mut divergence = None;
+  for from in CLASSES {
+    for to in CLASSES {
+      let actual = links.reaches(from, to);
+      if actual {
+        reachable.push((from, to));
+      }
+      let expected = model_reachable.contains(&(from, to));
+      if actual != expected && divergence.is_none() {
+        divergence = Some(ReachesDivergence { from, to, expected, actual });
+      }
+    }
+  }
+  ReachesObservation { reachable, divergence }
 }
 
 /// Replays one run: each `declare` of the model is a `declare` of the same
-/// links, and the routes it adds and every route afterwards must match.
+/// links, and the routes it adds, every route afterwards, and `reaches` for
+/// every pair of classes (including equal pairs) must match.
 fn replay_run(run: &str, frames: &[Json]) -> Result<(), Box<Mismatch>> {
   let mut links = SubclassLinks::<i64>::new();
   let mut routes: Vec<(i64, i64)> = Vec::new();
-  for frame in frames {
+  for (step, frame) in frames.iter().enumerate() {
     let action = frame.field("action").str();
     let mut added: Vec<(i64, i64, bool, bool)> = Vec::new();
     if action == "init" {
@@ -173,27 +211,37 @@ fn replay_run(run: &str, frames: &[Json]) -> Result<(), Box<Mismatch>> {
         added.push((route.from(), route.to(), route.continues_below(), route.continues_above()));
       }
     }
-    let route = |pair: &Json| (pair.list()[0].int(), pair.list()[1].int());
-    let mut model_routes: Vec<(i64, i64)> = frame.field("routes").list().iter().map(route).collect();
+    let pair = |item: &Json| (item.list()[0].int(), item.list()[1].int());
+    let mut model_routes: Vec<(i64, i64)> = frame.field("routes").list().iter().map(pair).collect();
     let mut model_added: Vec<(i64, i64, bool, bool)> = frame
       .field("lastAdded")
       .list()
       .iter()
       .map(|a| (a.list()[0].int(), a.list()[1].int(), a.list()[2].bool(), a.list()[3].bool()))
       .collect();
+    let mut model_reachable: Vec<(i64, i64)> = frame.field("reachable").list().iter().map(pair).collect();
     model_routes.sort_unstable();
     model_added.sort_unstable();
+    model_reachable.sort_unstable();
     routes.sort_unstable();
     added.sort_unstable();
-    let every_route_reaches = model_routes.iter().all(|&(from, to)| links.reaches(from, to));
-    if added != model_added || routes != model_routes || !every_route_reaches {
+    let observation = observe_reaches(&links, &model_reachable);
+    if added != model_added
+      || routes != model_routes
+      || observation.reachable != model_reachable
+      || observation.divergence.is_some()
+    {
       return Err(Box::new(Mismatch {
         run: run.to_string(),
+        step,
         action: action.to_string(),
         model_routes,
         routes,
         model_added,
         added,
+        model_reachable,
+        reachable: observation.reachable,
+        reaches_divergence: observation.divergence,
       }));
     }
   }
@@ -207,9 +255,9 @@ fn replay_fixture(json: &str) -> Result<(), Box<Mismatch>> {
   runs.iter().try_for_each(|(run, frames)| replay_run(run, frames.list()))
 }
 
-fn diverges_at(json: &str, run: &str, action: &str) -> Box<Mismatch> {
+fn diverges_at(json: &str, run: &str, step: usize, action: &str) -> Box<Mismatch> {
   let mismatch = replay_fixture(json).expect_err("the mutant's runs must diverge from SubclassLinks");
-  assert_eq!((mismatch.run.as_str(), mismatch.action.as_str()), (run, action));
+  assert_eq!((mismatch.run.as_str(), mismatch.step, mismatch.action.as_str()), (run, step, action));
   mismatch
 }
 
@@ -221,7 +269,7 @@ fn typed_event_subclass_links_replays_the_runs() {
 #[test]
 fn typed_event_subclass_links_rejects_skipping_routes_above_the_parent() {
   let json = include_str!("typed_event_subclass_links_skips_above_traces.json");
-  let mismatch = diverges_at(json, "declareBelowFirstTest", "declare(2, 1)");
+  let mismatch = diverges_at(json, "declareBelowFirstTest", 3, "declare(2, 1)");
   assert_eq!(mismatch.model_routes, [(1, 0), (2, 1), (3, 1), (3, 2)]);
   assert_eq!(mismatch.routes, [(1, 0), (2, 0), (2, 1), (3, 0), (3, 1), (3, 2)]);
   assert_eq!(mismatch.model_added, [(2, 1, false, false), (3, 1, true, false)]);
@@ -231,7 +279,7 @@ fn typed_event_subclass_links_rejects_skipping_routes_above_the_parent() {
 #[test]
 fn typed_event_subclass_links_rejects_skipping_routes_below_the_child() {
   let json = include_str!("typed_event_subclass_links_skips_below_traces.json");
-  let mismatch = diverges_at(json, "declareChainTest", "declare(1, 0)");
+  let mismatch = diverges_at(json, "declareChainTest", 2, "declare(1, 0)");
   assert_eq!(mismatch.model_routes, [(1, 0), (2, 1)]);
   assert_eq!(mismatch.routes, [(1, 0), (2, 0), (2, 1)]);
   assert_eq!(mismatch.model_added, [(1, 0, false, false)]);
@@ -241,9 +289,18 @@ fn typed_event_subclass_links_rejects_skipping_routes_below_the_child() {
 #[test]
 fn typed_event_subclass_links_rejects_keeping_self_routes() {
   let json = include_str!("typed_event_subclass_links_keeps_self_routes_traces.json");
-  let mismatch = diverges_at(json, "declareCycleTest", "declare(1, 0)");
+  let mismatch = diverges_at(json, "declareCycleTest", 2, "declare(1, 0)");
   assert_eq!(mismatch.model_routes, [(0, 0), (0, 1), (1, 0), (1, 1)]);
   assert_eq!(mismatch.routes, [(0, 1), (1, 0)]);
   assert_eq!(mismatch.model_added, [(0, 0, true, false), (1, 0, false, false), (1, 1, false, true)]);
   assert_eq!(mismatch.added, [(1, 0, false, false)]);
+}
+
+#[test]
+fn typed_event_subclass_links_rejects_dropping_self_reaches() {
+  let json = include_str!("typed_event_subclass_links_drops_self_reaches_traces.json");
+  let mismatch = diverges_at(json, "reachesSelfAndRoutedTest", 0, "init");
+  assert_eq!(mismatch.reaches_divergence, Some(ReachesDivergence { from: 0, to: 0, expected: false, actual: true }));
+  assert_eq!(mismatch.model_reachable, []);
+  assert_eq!(mismatch.reachable, [(0, 0), (1, 1), (2, 2), (3, 3)]);
 }

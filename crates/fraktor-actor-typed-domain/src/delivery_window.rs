@@ -77,4 +77,12 @@ impl DeliveryWindow {
     let through = if request.through > self.through { request.through } else { self.through };
     Self { confirmed, through, first: request.first }
   }
+
+  /// Applies an acknowledgement, which confirms `seq` without requesting more demand.
+  /// A late acknowledgement never lowers the confirmation.
+  #[must_use]
+  pub const fn acknowledge(self, seq: u64) -> Self {
+    let confirmed = if seq > self.confirmed { seq } else { self.confirmed };
+    Self { confirmed, through: self.through, first: self.first }
+  }
 }

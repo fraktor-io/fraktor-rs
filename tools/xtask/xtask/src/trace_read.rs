@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Resolve replay reads from Rust syntax without expanding macros or running the test.
+mod crate_tree;
+mod manifest;
 mod paths;
 mod reach;
 mod runner;
@@ -21,12 +23,14 @@ use syn::{
   punctuated::Punctuated,
   visit::{self, Visit},
   Block, Expr, ExprCall, ExprClosure, ExprLit, ExprPath, Item, ItemFn, Lit, LitStr, Local, Macro, MetaNameValue, Pat,
-  ReturnType, Stmt, Token, Type, TypeParamBound, UseTree,
+  ReturnType, Stmt, Token, Type, TypeParamBound,
 };
 use trace_read_domain::{
   block_halts, branch_runs, builtin_macro, closure_runs, driver_read, reads, runner_call, statement_runs, Callee,
-  ClosureSite, Context, MacroBinding, Observation,
+  ClosureSite, Context, Observation,
 };
+
+use self::{crate_tree::Crates, reach::Macros};
 
 #[derive(Deserialize)]
 struct Entry {
@@ -71,11 +75,13 @@ pub(crate) fn decide(root: &Path, registrations: &[String]) -> Result<Vec<(Strin
     return Err("no registration to check".into());
   }
   let root = root.canonicalize().map_err(|e| e.to_string())?;
+  let crates = Crates::default();
   Ok(
     registrations
       .iter()
       .map(|registration| {
-        let read = check_registration(&root, registration).map_or_else(TraceRead::NotRead, |()| TraceRead::Reads);
+        let read =
+          check_registration(&root, registration, &crates).map_or_else(TraceRead::NotRead, |()| TraceRead::Reads);
         (registration.clone(), read)
       })
       .collect(),
@@ -98,22 +104,24 @@ pub(super) fn execute(args: &[String]) -> Result<(), String> {
   }
 }
 
-fn check_registration(root: &Path, registration: &str) -> Result<(), String> {
+fn check_registration(root: &Path, registration: &str, crates: &Crates) -> Result<(), String> {
   let bytes = fs::read(root.join(registration)).map_err(|e| e.to_string())?;
   let entry: Entry = serde_json::from_slice(&bytes).map_err(|e| e.to_string())?;
-  entry.check(root)
+  entry.check(root, crates)
 }
 
 impl Entry {
-  fn check(&self, root: &Path) -> Result<(), String> {
+  fn check(&self, root: &Path, crates: &Crates) -> Result<(), String> {
     let source = file(root, &self.source, ".rs")?;
     let spec = file(root, &self.spec, ".qnt")?;
     let name = self.test.rsplit_once("::").map_or(self.test.as_str(), |(_, name)| name);
-    let code = fs::read_to_string(&source).map_err(|e| e.to_string())?;
-    let syntax = syn::parse_file(&code).map_err(|e| {
+    let canonical = source.canonicalize().map_err(|e| e.to_string())?;
+    let syntax = crates.parse_result(&canonical).map_err(|e| {
       let trace = if self.mode == "fixture" { "fixture" } else { "Quint trace" };
       format!("`{name}` does not read {trace} from `{}`: cannot parse {}: {e}", self.spec, self.source)
     })?;
+    let manifest = self.manifest.as_ref().map(|p| root.join(p));
+    let discovered = crates.discover(&canonical, manifest.as_deref());
     let mut index = Index { negative: self.role.as_deref() == Some("negative"), ..Index::default() };
     let (scope, parent) = test_scope(&syntax.items, name)?;
     index.collect(scope, parent, &syntax.items);
@@ -132,10 +140,10 @@ impl Entry {
         }
       },
       | "quint-connect" => {
-        let manifest = self.manifest.as_ref().map(|p| root.join(p));
-        let base = manifest
-          .as_deref()
+        let base = discovered
+          .manifest()
           .and_then(Path::parent)
+          .or_else(|| manifest.as_deref().and_then(Path::parent))
           .or_else(|| source.ancestors().find(|dir| dir.join("Cargo.toml").is_file()))
           .unwrap_or(root);
         if !index.loaded(name, Context::Quint, base, &spec) {
@@ -193,83 +201,6 @@ const RUNNERS: [&str; 9] = [
 /// A name as Rust resolves it: `r#run_mbt` and `run_mbt` name the same item (#1825).
 pub(super) fn key(ident: &syn::Ident) -> String {
   ident.unraw().to_string()
-}
-
-#[derive(Clone, Default)]
-struct Macros {
-  shadowed: BTreeSet<String>,
-}
-
-impl Macros {
-  fn binding(&self, path: &syn::Path) -> MacroBinding {
-    if let Some(ident) = path.get_ident() {
-      return if self.shadowed.contains(&key(ident)) { MacroBinding::Local } else { MacroBinding::Builtin };
-    }
-    let standard =
-      path.segments.first().is_some_and(|segment| matches!(key(&segment.ident).as_str(), "std" | "core" | "alloc"));
-    if standard {
-      MacroBinding::Builtin
-    } else {
-      MacroBinding::Unresolved
-    }
-  }
-
-  fn extend_imports(&mut self, items: &[Item]) {
-    for item in items {
-      if let Item::Use(u) = item {
-        if reach::compiled(&u.attrs) {
-          imported_macros(&u.tree, false, &mut self.shadowed);
-        }
-      }
-    }
-  }
-
-  fn extend_block_imports(&mut self, block: &Block) {
-    for stmt in &block.stmts {
-      if let Stmt::Item(Item::Use(u)) = stmt {
-        if reach::compiled(&u.attrs) {
-          imported_macros(&u.tree, false, &mut self.shadowed);
-        }
-      }
-    }
-  }
-
-  fn define_macro(&mut self, item: &Item) {
-    if let Item::Macro(m) = item {
-      if reach::compiled(&m.attrs) && m.mac.path.is_ident("macro_rules") {
-        if let Some(name) = &m.ident {
-          self.shadowed.insert(key(name));
-        }
-      }
-    }
-  }
-
-  fn define_stmt(&mut self, stmt: &Stmt) {
-    if let Stmt::Item(item) = stmt {
-      self.define_macro(item);
-    }
-  }
-}
-
-fn imported_macros(tree: &UseTree, from_std: bool, names: &mut BTreeSet<String>) {
-  match tree {
-    | UseTree::Path(path) => {
-      let from_std = from_std || matches!(key(&path.ident).as_str(), "std" | "core" | "alloc");
-      imported_macros(&path.tree, from_std, names);
-    },
-    | UseTree::Name(name) if !from_std => {
-      names.insert(key(&name.ident));
-    },
-    | UseTree::Rename(rename) if !from_std => {
-      names.insert(key(&rename.rename));
-    },
-    | UseTree::Group(group) => {
-      for item in &group.items {
-        imported_macros(item, from_std, names);
-      }
-    },
-    | _ => {},
-  }
 }
 
 #[derive(Default)]

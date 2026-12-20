@@ -19,8 +19,9 @@ use fraktor_actor_port::{execution_host, WakeSignal};
 use crate::kernel::actor::actor_path::{ActorPath, RootActorPath};
 use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::dispatch::{
-  BlockingBoundedQueue, ClassifiedEnvelope, Mailbox, MailboxCell, message_queue::MessageQueue, Next, RunLimits, SystemMessage,
-  Throughput,
+  mailbox::{Mailbox, MailboxCell},
+  message_queue::MessageQueue,
+  BlockingBoundedQueue, ClassifiedEnvelope, Next, RunLimits, SystemMessage, Throughput,
 };
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::{Envelope, Message};
@@ -91,13 +92,19 @@ pub fn wait_for_room_while_taken_and_closed(version: Version) {
 }
 
 fn mailbox(queue: Arc<dyn MessageQueue>) -> Mailbox<NoCell> {
-  Mailbox::for_actor(
+  let mailbox = Mailbox::for_actor(
     queue,
     RunLimits::new(Throughput::new(1)),
     &LoomLockFactory,
     Weak::new(),
     Arc::new(|_refused: Envelope| {}),
-  )
+  );
+  // Keep normal sends inside `Mailbox::gate` (`LockCell`) rather than the
+  // `SenderAdmissions` `portable_atomic` spin-wait (#2325), which loom cannot
+  // intercept or preempt and which would otherwise hide interleavings or spin
+  // forever if `close()` runs while a sender is preempted inside `admit()`.
+  mailbox.mark_routing_head();
+  mailbox
 }
 
 /// The cell of a mailbox that no run reaches: the models only send, take
@@ -105,7 +112,7 @@ fn mailbox(queue: Arc<dyn MessageQueue>) -> Mailbox<NoCell> {
 struct NoCell;
 
 impl MailboxCell for NoCell {
-  type Env = ();
+  type Env<'a> = ();
 
   fn invoke(&mut self, _env: &mut (), _mailbox: &Mailbox<Self>, _envelope: Envelope) -> Next {
     unreachable!("no model runs the mailbox")

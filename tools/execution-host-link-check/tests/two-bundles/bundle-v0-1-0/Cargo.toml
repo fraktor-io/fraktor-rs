@@ -6,10 +6,10 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 links = "fraktor_actor_execution_host"
-build = "../../bundle/build.rs"
+build = "../../../single-definer/bundle/build.rs"
 
 [lib]
-path = "../../bundle/src/lib.rs"
+path = "../../../single-definer/bundle/src/lib.rs"
 
 [features]
 default = ["std"]

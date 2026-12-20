@@ -16,7 +16,7 @@
 
 use core::time::Duration;
 
-use crate::kernel::actor::scheduler::{fixed_rate_next_deadline, round_up, wheel_deadline_rounded};
+use super::{fixed_rate_next_deadline, round_up, wheel_deadline_rounded};
 
 #[test]
 fn round_up_satisfies_invariant_across_boundary_delays() {

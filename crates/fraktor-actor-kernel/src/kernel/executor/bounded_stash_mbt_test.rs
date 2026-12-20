@@ -463,7 +463,7 @@ fn bounded_stash_matches_quint_spec() {
     "preRestartUnstashesAllTest",
   ] {
     if let Err(error) = run_test(BoundedStashDriver::default(), named_run(run)) {
-      panic!("{run}: {error}");
+      panic!("{run}: {error:#}");
     }
   }
   run_mbt_with_step(
