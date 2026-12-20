@@ -206,6 +206,10 @@ name = "fraktor-actor-port"
 version = "0.2.0"
 
 [[package]]
+name = "fraktor-testkit-pbt"
+version = "0.0.0"
+
+[[package]]
 name = "futures-core"
 version = "0.3.34"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -463,6 +467,7 @@ dependencies = [
  "critical-section",
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
+ "fraktor-testkit-pbt",
  "itf",
  "kernel-test-host",
  "linkme",

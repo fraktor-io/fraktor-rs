@@ -111,12 +111,13 @@ ALLOWED = {
 KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}
 DEV_ONLY = {
     BUNDLE: {"fraktor-testkit", TESTKIT_PBT},
+    KERNEL: {TESTKIT_PBT},
     STREAM_KERNEL: {BUNDLE},
     STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT, TESTKIT_PBT},
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
     # The codec-only port of CompressionWithoutZstdSpec runs the kernel stages on the deflate adaptor alone.
     STREAM_ADAPTOR_DEFLATE: {KERNEL, STREAM_KERNEL, BUNDLE, STREAM_TESTKIT},
-    KERNEL_TESTS: {KERNEL_TEST_HOST},
+    KERNEL_TESTS: {KERNEL_TEST_HOST, TESTKIT_PBT},
     REMOTE_KERNEL: {REMOTE_TESTKIT},
 }
 # The only external crates these packages may take outside their tests (#1900).

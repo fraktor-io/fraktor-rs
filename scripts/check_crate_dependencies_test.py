@@ -333,6 +333,51 @@ class CrateDependenciesTest(unittest.TestCase):
                     [f"fraktor-actor depends on {target} ({kind or 'normal'})"],
                 )
 
+    def test_the_kernel_and_source_tests_may_use_pbt_testkit_only_in_tests(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        metadata = workspace(adaptor)
+        kernel = next(p for p in metadata["packages"] if p["name"] == "fraktor-actor-kernel")
+        kernel["dependencies"].append({"name": "fraktor-testkit-pbt", "kind": "dev"})
+        self.assertEqual(violations(metadata), [])
+        for kind in (None, "build"):
+            with self.subTest(crate="fraktor-actor-kernel", kind=kind):
+                bad = workspace(adaptor)
+                bad_kernel = next(p for p in bad["packages"] if p["name"] == "fraktor-actor-kernel")
+                bad_kernel["dependencies"].append({"name": "fraktor-testkit-pbt", "kind": kind})
+                self.assertEqual(
+                    violations(bad),
+                    [f"fraktor-actor-kernel depends on fraktor-testkit-pbt ({kind or 'normal'})"],
+                )
+        kernel_tests = {
+            "packages": [
+                package(
+                    "kernel-source-tests",
+                    ("fraktor-actor-port", None),
+                    ("fraktor-actor-kernel-domain", None),
+                    ("kernel-test-host", "dev"),
+                    ("fraktor-testkit-pbt", "dev"),
+                ),
+                package("kernel-test-host", ("fraktor-actor-port", None)),
+            ]
+        }
+        self.assertEqual(violations(kernel_tests, KERNEL_TEST_ALLOWED), [])
+        for kind in (None, "build"):
+            with self.subTest(crate="kernel-source-tests", kind=kind):
+                bad_tests = {
+                    "packages": [
+                        package(
+                            "kernel-source-tests",
+                            ("fraktor-actor-port", None),
+                            ("fraktor-testkit-pbt", kind),
+                        ),
+                        package("kernel-test-host", ("fraktor-actor-port", None)),
+                    ]
+                }
+                self.assertEqual(
+                    violations(bad_tests, KERNEL_TEST_ALLOWED),
+                    [f"kernel-source-tests depends on fraktor-testkit-pbt ({kind or 'normal'})"],
+                )
+
     def test_pbt_testkit_takes_no_dependency_of_any_kind(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
         for target, kind in (("proptest", None), ("proptest", "dev"), ("fraktor-actor", "dev")):

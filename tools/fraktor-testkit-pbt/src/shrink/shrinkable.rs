@@ -145,6 +145,19 @@ impl Shrinkable for String {
   }
 }
 
+impl<T: Shrinkable> Shrinkable for Option<T> {
+  fn shrink_candidates(&self) -> Vec<Self> {
+    let Some(inner) = self else {
+      return Vec::new();
+    };
+    let mut candidates = vec![None];
+    for simpler in inner.shrink_candidates() {
+      candidates.push(Some(simpler));
+    }
+    candidates
+  }
+}
+
 impl<T: Shrinkable> Shrinkable for Vec<T> {
   fn shrink_candidates(&self) -> Vec<Self> {
     if self.is_empty() {

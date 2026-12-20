@@ -125,3 +125,18 @@ impl SequenceCodec for Vec<u8> {
     Ok(out)
   }
 }
+
+impl SequenceCodec for String {
+  fn encode_line(&self) -> String {
+    let hex_bytes = self.as_bytes().to_vec().encode_line();
+    format!("utf8:{}", &hex_bytes[4..])
+  }
+
+  fn decode_line(line: &str) -> Result<Self, String> {
+    let Some(hex) = line.strip_prefix("utf8:") else {
+      return Err(format!("expected `utf8:` prefix, got `{line}`"));
+    };
+    let bytes = Vec::<u8>::decode_line(&format!("hex:{hex}"))?;
+    Self::from_utf8(bytes).map_err(|err| format!("invalid utf-8 string `{line}`: {err}"))
+  }
+}

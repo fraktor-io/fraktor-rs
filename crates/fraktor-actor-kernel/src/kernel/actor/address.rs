@@ -18,6 +18,8 @@
 
 #[cfg(test)]
 mod address_mbt_test;
+#[cfg(test)]
+mod address_pbt_test;
 
 mod actor_path_extractor;
 mod address_display;

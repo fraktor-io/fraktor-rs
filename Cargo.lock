@@ -277,6 +277,7 @@ dependencies = [
  "critical-section",
  "fraktor-actor-kernel-domain",
  "fraktor-actor-port",
+ "fraktor-testkit-pbt",
  "itf",
  "linkme",
  "portable-atomic",
