@@ -227,6 +227,7 @@ dependencies = [
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "fraktor-testkit",
+ "fraktor-testkit-pbt",
  "itf",
  "jiff 1.0.3",
  "quint-connect",
@@ -503,6 +504,10 @@ dependencies = [
  "serde_json",
  "spin",
 ]
+
+[[package]]
+name = "fraktor-testkit-pbt"
+version = "0.0.0"
 
 [[package]]
 name = "fraktor-testkit-typed"
