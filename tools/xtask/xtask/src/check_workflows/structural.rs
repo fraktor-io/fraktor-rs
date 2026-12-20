@@ -22,34 +22,24 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
   let downloads_shards = steps.iter().any(|step| {
     step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
   });
-  let j2_capped = [
-    "Replay draft decisions",
-    "Workflow replays",
-    "tool domain and correspondence tests (#1920)",
-    "quint shards domain (#2620)",
-    "syn-check tests",
-    "kernel loom tests (#1915)",
-  ];
-  for step_name in j2_capped {
-    let ok = steps.iter().any(|step| {
-      step["name"].as_str() == Some(step_name)
-        && step["run"].as_str().is_some_and(|run| {
-          (step_name != "Workflow replays"
-            || (run.contains("-p xtask --test workflows")
-              && run.contains("-p ledger-scala-cases-domain")
-              && !run.contains("|| true")))
-            && (step_name != "syn-check tests"
-              || run.contains(r#"scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test"#))
-            && run
-              .lines()
-              .filter(|l| l.contains("cargo test") || l.contains("cargo clippy") || l.contains("cargo run"))
-              .all(|l| l.contains("-j2"))
-        })
-    });
-    if !ok {
-      eprintln!("expected reviewed step: {step_name}");
-      return false;
-    }
+  let loom_ok = steps.iter().any(|step| {
+    step["name"].as_str() == Some("kernel loom tests (#1915)")
+      && step["run"].as_str().is_some_and(|run| {
+        run.lines().filter(|l| l.contains("cargo test")).all(|l| l.contains("-j2"))
+      })
+  });
+  if !loom_ok {
+    eprintln!("expected reviewed step: kernel loom tests (#1915)");
+    return false;
+  }
+  let replays_ok = steps.iter().any(|step| {
+    step["id"].as_str() == Some("Replays")
+      && step["if"].as_str() == Some("${{ !cancelled() }}")
+      && step["run"].as_str() == Some("python3 scripts/mbt_test_selection.py --job check check --scope product")
+  });
+  if !replays_ok {
+    eprintln!("expected reviewed step: MBT replays are selected (--scope product)");
+    return false;
   }
   job["needs"] == json!(["pr-ci-jobs", "check-tests-workspace"])
     && job["if"].as_str().is_some_and(|cond| {

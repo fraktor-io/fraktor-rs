@@ -14,8 +14,7 @@ use std::{
 };
 
 use selection_scope_domain::{
-  is_global_scope_trigger, is_reverse_dep_closed, merge_group_scope_decision, propagate_reverse_dep, MergeGroupDiff,
-  MergeGroupScope,
+  is_global_scope_trigger, is_reverse_dep_closed, propagate_reverse_dep, MergeGroupDiff, MergeGroupScope,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -102,11 +101,7 @@ pub fn resolve_scope(
   graph: Option<&BTreeMap<String, CrateNode>>,
 ) -> ScopeOutput {
   let (Some(paths), Some(graph)) = (paths, graph) else {
-    let scope = merge_group_scope_decision(MergeGroupDiff {
-      diff_readable:   false,
-      has_changes:     false,
-      all_crate_paths: false,
-    });
+    let scope = MergeGroupDiff { diff_readable: false, has_changes: false, all_crate_paths: false }.scope_decision();
     return ScopeOutput { mode: scope.code().to_owned(), packages: Vec::new() };
   };
   let mut touched = BTreeSet::new();
@@ -137,11 +132,8 @@ pub fn resolve_scope(
       },
     }
   }
-  let decision = merge_group_scope_decision(MergeGroupDiff {
-    diff_readable: true,
-    has_changes: !paths.is_empty(),
-    all_crate_paths,
-  });
+  let decision =
+    MergeGroupDiff { diff_readable: true, has_changes: !paths.is_empty(), all_crate_paths }.scope_decision();
   if decision == MergeGroupScope::FullWorkspace {
     return ScopeOutput { mode: decision.code().to_owned(), packages: Vec::new() };
   }

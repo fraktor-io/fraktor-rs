@@ -109,3 +109,11 @@ pub fn is_global_scope_trigger(path: &str) -> bool {
   }
   !path.starts_with("crates/")
 }
+
+impl MergeGroupDiff {
+  /// Fail-closed scope decision for `merge_group` Stage 2 tests (#2070).
+  /// Delegates to the Aeneas/Lean-verified `merge_group_scope_decision` pure function.
+  pub fn scope_decision(self) -> MergeGroupScope {
+    merge_group_scope_decision(self)
+  }
+}

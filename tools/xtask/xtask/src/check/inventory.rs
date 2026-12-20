@@ -300,38 +300,34 @@ fn listed_shard_tests(list: &Value) -> Result<(BTreeSet<String>, BTreeSet<String
   Ok((expected, ignored))
 }
 
-/// Runs one nextest hash partition on the workspace (`--no-fail-fast`), verifies every test
-/// listed in that partition passed, and writes a compact `ShardReport` JSON (#2070).
-pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
-  if report_path.exists() {
-    return Err("shard report path already exists".into());
-  }
-  let (shard, total) = parse_partition(part)?;
-  let partition_arg = format!("hash:{shard}/{total}");
-  let list_text = output(Command::new("cargo").args([
-    "nextest",
-    "list",
-    "--locked",
-    "--workspace",
-    "--partition",
-    &partition_arg,
-    "--message-format",
-    "json",
-  ]))?;
-  let (mut expected, ignored_listed) = listed_shard_tests(&unique::parse(&list_text)?)?;
-  let text = output(Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args([
-    "nextest",
-    "run",
-    "--locked",
-    "--workspace",
-    "--no-fail-fast",
-    "--retries",
-    "0",
-    "--partition",
-    &partition_arg,
-    "--message-format",
-    "libtest-json-plus",
-  ]))?;
+/// Builds `cargo nextest run` arguments for one PR workspace shard (#2070).
+/// Keeps `--no-fail-fast` so contributors see all failures in one run, and passes
+/// `--no-tests=pass` so an empty hash partition emits a valid empty shard receipt
+/// instead of failing `check-tests`.
+fn pr_shard_nextest_args(shard: u32, total: u32) -> Vec<String> {
+  vec![
+    "nextest".into(),
+    "run".into(),
+    "--locked".into(),
+    "--workspace".into(),
+    "--no-fail-fast".into(),
+    "--retries".into(),
+    "0".into(),
+    "--no-tests=pass".into(),
+    "--partition".into(),
+    format!("hash:{shard}/{total}"),
+    "--message-format".into(),
+    "libtest-json-plus".into(),
+  ]
+}
+
+fn verify_shard_output(
+  shard: u32,
+  total: u32,
+  mut expected: BTreeSet<String>,
+  ignored_listed: &BTreeSet<String>,
+  text: &str,
+) -> Result<ShardReport> {
   let mut started = BTreeSet::new();
   let mut passed = BTreeSet::new();
   let mut ignored = BTreeSet::new();
@@ -362,15 +358,34 @@ pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
   if !expected.is_empty() {
     return Err(format!("shard {shard}/{total}: {} missing passes", expected.len()).into());
   }
-  if let Some(parent) = report_path.parent() {
+  Ok(ShardReport { shard, total, passed: passed.into_iter().collect(), ignored: ignored.into_iter().collect() })
+}
+
+/// Runs one nextest hash partition on the workspace (`--no-fail-fast`), verifies every test
+/// listed in that partition passed, and writes a compact `ShardReport` JSON (#2070).
+pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
+  if report_path.exists() {
+    return Err("shard report path already exists".into());
+  }
+  let (shard, total) = parse_partition(part)?;
+  let partition_arg = format!("hash:{shard}/{total}");
+  let list_text = output(Command::new("cargo").args([
+    "nextest",
+    "list",
+    "--locked",
+    "--workspace",
+    "--partition",
+    &partition_arg,
+    "--message-format",
+    "json",
+  ]))?;
+  let (expected, ignored_listed) = listed_shard_tests(&unique::parse(&list_text)?)?;
+  let run_args = pr_shard_nextest_args(shard, total);
+  let text = output(Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args(&run_args))?;
+  let receipt = verify_shard_output(shard, total, expected, &ignored_listed, &text)?;
+  if let Some(parent) = report_path.parent().filter(|p| !p.as_os_str().is_empty()) {
     fs::create_dir_all(parent)?;
   }
-  let receipt = ShardReport {
-    shard,
-    total,
-    passed: passed.into_iter().collect(),
-    ignored: ignored.into_iter().collect(),
-  };
   serde_json::to_writer(OpenOptions::new().write(true).create_new(true).open(report_path)?, &receipt)?;
   Ok(())
 }
@@ -536,6 +551,38 @@ mod tests {
     assert!(args.contains(&"--workspace".to_string()));
     assert!(args.contains(&"--no-tests=pass".to_string()));
     assert!(!args.contains(&"-E".to_string()));
+  }
+
+  #[test]
+  fn pr_shard_nextest_args_allows_empty_partitions_and_keeps_no_fail_fast() {
+    let args = pr_shard_nextest_args(2, 2);
+    assert!(args.contains(&"--workspace".to_string()));
+    assert!(args.contains(&"--no-fail-fast".to_string()));
+    assert!(args.contains(&"--no-tests=pass".to_string()));
+    assert!(args.contains(&"hash:2/2".to_string()));
+    assert!(args.contains(&"libtest-json-plus".to_string()));
+  }
+
+  #[test]
+  fn empty_pr_shard_produces_valid_empty_receipt() {
+    let empty_list = json!({
+      "rust-suites": {
+        "demo::lib": {
+          "package-name": "demo",
+          "binary-name": "demo",
+          "testcases": {}
+        }
+      }
+    });
+    let (expected, ignored_listed) = listed_shard_tests(&empty_list).unwrap();
+    assert!(expected.is_empty());
+    assert!(ignored_listed.is_empty());
+    let report = verify_shard_output(2, 2, expected, &ignored_listed, "").unwrap();
+    assert_eq!(report.shard, 2);
+    assert_eq!(report.total, 2);
+    assert!(report.passed.is_empty());
+    assert!(report.ignored.is_empty());
+    assert!(nextest_shards_complete(JobOutcome::Success, JobOutcome::Success, true));
   }
 
   #[test]

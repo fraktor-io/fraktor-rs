@@ -8,7 +8,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
-use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, CHECK_TESTS, LINTS, SINGLE, TESTS, TOOLS};
+use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, LINTS, SINGLE, TESTS, TOOLS};
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
