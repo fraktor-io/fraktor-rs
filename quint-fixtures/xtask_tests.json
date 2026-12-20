@@ -1,0 +1,29 @@
+{
+  "spec": "tools/xtask/specs/xtask_tests.qnt",
+  "out": "tools/xtask/xtask/tests/data/xtask_tests_traces.json",
+  "fields": ["current", "result", "manifest", "counted"],
+  "projection": { "bigint": "integer" },
+  "runs": ["verdictsTest"],
+  "mutants": [
+    {
+      "name": "root_ignored",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "else if (t.root) \"root\"", "after": "else if (false) \"root\"" }]
+    },
+    {
+      "name": "elsewhere_ignored",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "else if (t.elsewhere) \"elsewhere\"", "after": "else if (false) \"elsewhere\"" }]
+    },
+    {
+      "name": "tests_counted",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "not(p.tests) and not(p.target)", "after": "not(p.target)" }]
+    },
+    {
+      "name": "unrun_accepted",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "else \"unrun\"", "after": "else \"root\"" }]
+    }
+  ]
+}
