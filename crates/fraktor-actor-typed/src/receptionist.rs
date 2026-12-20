@@ -114,7 +114,7 @@ impl Receptionist {
   /// `internalSystemActorOf` goes through `PropsAdapter`
   /// (`scaladsl/adapter/PropsAdapter.scala:32-36`). The adapter applies stop
   /// supervision and keeps the deployment on the internal dispatcher.
-  pub(super) fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
+  fn create(system: &WeakActorSystem) -> Result<Self, ExtensionError> {
     let deploy = Props::empty().with_dispatcher_from_config(INTERNAL_DISPATCHER_ID);
     let props = PropsAdapter::props(LocalReceptionist::behavior(), &deploy);
     let actor = system
