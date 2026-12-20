@@ -3653,8 +3653,8 @@ pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::spawn_anony
 pub fn fraktor_actor_typed::adapter::classic::ClassicActorSystemOps::to_typed(&self) -> Arc<ActorSystem<Infallible>>	classic-typed-adapter
 pub fn fraktor_actor_typed::adapter::scheduler::TypedSchedulerOps::to_classic(&self) -> Arc<dyn ClassicScheduler>	gap-typed-runtime
 pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of(&mut self, props: ClassicProps) -> Option<ClassicActorRef>	typed-classic-adapter-ops
-pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	typed-adapter-ops-pending
-pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	typed-adapter-ops-pending
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::actor_of_named(&mut self, props: ClassicProps, name: &str) -> Option<Result<ClassicActorRef, ActorCreationError>>	typed-classic-named-spawn
+pub fn fraktor_actor_typed::adapter::typed::TypedActorContextOps::to_classic<R>(&mut self, use_classic: impl FnOnce(&mut ClassicActorContext<'_>) -> R) -> Option<R>	typed-classic-named-spawn
 pub fn fraktor_actor_typed::adapter::typed::TypedActorRefOps::to_classic(&self) -> Option<ClassicActorRef>	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::adapter::typed::TypedActorSystemOps::to_classic(&self) -> &ClassicActorSystem	typed-classic-adapter-ops
 pub fn fraktor_actor_typed::behavior::AnyBehaviorInterceptor::as_any(&self) -> &'a dyn Any	gap-typed-runtime

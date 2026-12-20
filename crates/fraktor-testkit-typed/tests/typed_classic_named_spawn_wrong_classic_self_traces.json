@@ -1,0 +1,3 @@
+{
+"inspectBeforeAndAfterSpawnTest":[{"action":"init","hasAlpha":false,"hasBeta":false,"lastOutcome":"init","classicSelfMatched":false,"classicObserved":[]},{"action":"inspectClassic","hasAlpha":false,"hasBeta":false,"lastOutcome":"classic:self","classicSelfMatched":false,"classicObserved":[]},{"action":"spawnBeta","hasAlpha":false,"hasBeta":true,"lastOutcome":"started:beta","classicSelfMatched":false,"classicObserved":[]},{"action":"spawnBeta","hasAlpha":false,"hasBeta":true,"lastOutcome":"duplicate:beta","classicSelfMatched":false,"classicObserved":[]},{"action":"inspectClassic","hasAlpha":false,"hasBeta":true,"lastOutcome":"classic:self","classicSelfMatched":false,"classicObserved":["beta"]}]
+}
