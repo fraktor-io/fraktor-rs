@@ -11,7 +11,8 @@ module workflows_policy {
     makeBound: true, makeArgs: true, makeInvocation: true, makeAction: true, makeCommand: true, makeRun: true,
     makeFailure: true, makeCwd: true,
     synOne: true, synRules: true, synOptions: true, synPaths: true, synStatus: true,
-    synReviewed: true, leanIsolated: true, leanSerial: true, leanQueue: true }
+    synReviewed: true, leanIsolated: true, leanSerial: true, leanQueue: true,
+    baseSynSchedule: true, baseSynOther: true }
   pure val cases = [
     clean, clean.with("scenario","missing").with("steps",23),
     clean.with("scenario","cache").with("main",false),
@@ -62,7 +63,9 @@ module workflows_policy {
     clean.with("scenario","syn-env").with("synReviewed",false),
     clean.with("scenario","lean-shared-run").with("leanIsolated",false),
     clean.with("scenario","lean-parallel").with("leanSerial",false),
-    clean.with("scenario","lean-single").with("leanQueue",false)
+    clean.with("scenario","lean-single").with("leanQueue",false),
+    clean.with("scenario","base-syn-unpinned").with("baseSynSchedule",false),
+    clean.with("scenario","base-syn-other-events").with("baseSynOther",false)
   ]
   var index: int
   var scenario: str
@@ -77,7 +80,8 @@ module workflows_policy {
     v.makePlain, v.makeCore, v.makeRoot, v.makeCargo,
     v.makeBound, v.makeArgs, v.makeInvocation, v.makeAction, v.makeCommand, v.makeRun, v.makeFailure, v.makeCwd,
     v.synOne, v.synRules, v.synOptions, v.synPaths, v.synStatus, v.synReviewed,
-    v.leanIsolated, v.leanSerial, v.leanQueue
+    v.leanIsolated, v.leanSerial, v.leanQueue,
+    v.baseSynSchedule, v.baseSynOther
   }
   action visit(i: int): bool = all {
     index' = i, scenario' = cases[i].scenario, accepted' = accepts(cases[i])

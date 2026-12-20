@@ -91,7 +91,7 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
   ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
-  ("syn checker at the base", "2c85f3742ece21449b87cd46ba588d354748d63f486da99e3b651b1bcb4e9d66"),
+  ("syn checker at the base", "9249542e99d07d2df74ee0f1d61064989e35ab6ba72ced9eced2482aa500fb48"),
   ("syn checker", "fd909db721a008756946fefb8a9d64debab3602744ce74a7ee354164ff97beae"),
   ("PR public API additions", "dbfe2ee7695bcd9bfe622c1cd89ef5b5370749a1985cc25c3a5c099d5c1f7664"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),

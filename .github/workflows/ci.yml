@@ -513,7 +513,7 @@ jobs:
         id: BaseSyn
         shell: bash
         env:
-          BASE_SHA: ${{ inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before }}
+          BASE_SHA: ${{ inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || (github.event_name == 'schedule' && github.sha) || '' }}
         run: |
           base="$BASE_SHA"
           if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then

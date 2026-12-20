@@ -106,6 +106,19 @@ theorem lean_queue_accepted (isolated serial queued : Bool) :
 theorem lean_single_slot_rejected :
     lean_queue_fault true true false = ok (some .Pending) := by rfl
 
+/-- `BaseSyn` is accepted iff `schedule` pins `BASE_SHA` to `github.sha` and all other events stay unchanged. -/
+theorem base_syn_accepted (schedulePinned otherEventsPreserved : Bool) :
+    base_syn_fault schedulePinned otherEventsPreserved = ok none ↔
+      schedulePinned = true ∧ otherEventsPreserved = true := by
+  cases schedulePinned <;> cases otherEventsPreserved <;> simp [base_syn_fault]
+
+theorem base_syn_schedule_unpinned_rejected (otherEventsPreserved : Bool) :
+    base_syn_fault false otherEventsPreserved = ok (some .ScheduleUnpinned) := by
+  cases otherEventsPreserved <;> rfl
+
+theorem base_syn_other_events_changed_rejected :
+    base_syn_fault true false = ok (some .OtherEventsChanged) := by rfl
+
 /-! The runner routing table of tools/xtask/workflows-domain/src/routing.rs (#1319). `routing.route` is
 extracted as nested `match`es with no monadic bind, so every case below reduces by `rfl`; a bind through
 the `Result` interaction tree does not (#1346). Fork and Draft are fields of the event payload, so the

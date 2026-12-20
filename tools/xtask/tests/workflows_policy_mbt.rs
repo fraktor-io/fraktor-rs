@@ -290,6 +290,16 @@ fn replay(root: &Path, case: &str) -> bool {
       }
       cmd.arg("--needs").env("CHECK_NEEDS", data.to_string());
     },
+    | "base-syn-unpinned" => mutate(
+      &mut ci,
+      " || (github.event_name == 'schedule' && github.sha) || ''",
+      "",
+    ),
+    | "base-syn-other-events" => mutate(
+      &mut ci,
+      "inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before",
+      "inputs.syn-check-base || github.sha",
+    ),
     | case if case.starts_with("syn-") || case.starts_with("lean-") => (),
     | case if case.starts_with("make-") => {
       makers_fault = Some(makers_case(case, &mut ci, &mut makefile, &mut installer));
@@ -353,6 +363,8 @@ fn replay(root: &Path, case: &str) -> bool {
       "main-smoke.yml: the concurrency group of a push to main lacks github.sha, so a newer push replaces the pending \
        run (#1217)",
     ),
+    | "base-syn-unpinned" => Some("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule"),
+    | "base-syn-other-events" => Some("ci.yml: BaseSyn must keep non-schedule event base selection unchanged"),
     | _ => makers_fault.or(syn_fault.as_deref()).or(lean_fault),
   };
   if let Some(diagnostic) = diagnostic {
@@ -365,7 +377,7 @@ fn replay(root: &Path, case: &str) -> bool {
 fn compare(mask: Option<(&str, &str)>) -> Result<(), usize> {
   let trace: Value = serde_json::from_str(include_str!("workflows_policy.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 54);
+  assert_eq!(states.len(), 56);
   for (index, state) in states.iter().enumerate() {
     let case = state["scenario"].as_str().unwrap();
     let root = tempfile::tempdir().unwrap();
@@ -483,6 +495,122 @@ fn rejects_lost_lean_queue() {
     Err(53),
     "state 53 must diverge if the replay accepts a single pending slot for full proofs"
   );
+}
+
+#[test]
+fn rejects_base_syn_drift() {
+  assert_eq!(
+    compare(Some(("base-syn-unpinned", "valid"))),
+    Err(54),
+    "state 54 must diverge if the replay accepts an unpinned schedule BaseSyn"
+  );
+  assert_eq!(
+    compare(Some(("base-syn-other-events", "valid"))),
+    Err(55),
+    "state 55 must diverge if the replay accepts altered non-schedule BaseSyn selection"
+  );
+}
+
+#[test]
+fn base_syn_schedule_pins_github_sha_and_keeps_other_events_unchanged() {
+  let ci: Value = pr_signal_yaml::parse(CI.as_bytes()).unwrap();
+  let step = ci["jobs"]["check-lints"]["steps"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .find(|s| s["id"] == "BaseSyn")
+    .expect("BaseSyn step");
+  let expr = step["env"]["BASE_SHA"].as_str().expect("BASE_SHA env");
+  assert_eq!(
+    expr,
+    "${{ inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before || (github.event_name == 'schedule' && github.sha) || '' }}"
+  );
+
+  // Simulate GitHub Actions expression evaluation for every event type:
+  let eval_base_sha = |event_name: &str,
+                       input_base: &str,
+                       pr_base: &str,
+                       mq_base: &str,
+                       push_before: &str,
+                       github_sha: &str|
+   -> String {
+    for candidate in [input_base, pr_base, mq_base, push_before] {
+      if !candidate.is_empty() {
+        return candidate.to_owned();
+      }
+    }
+    if event_name == "schedule" {
+      github_sha.to_owned()
+    } else {
+      String::new()
+    }
+  };
+
+  // schedule pins to github.sha even when origin/main advances later:
+  assert_eq!(eval_base_sha("schedule", "", "", "", "", "e132f4c1"), "e132f4c1");
+  // pull_request, merge_group, push, workflow_dispatch, workflow_call remain unchanged:
+  assert_eq!(eval_base_sha("pull_request", "", "pr_base", "", "", "head_sha"), "pr_base");
+  assert_eq!(eval_base_sha("merge_group", "", "", "mq_base", "", "head_sha"), "mq_base");
+  assert_eq!(eval_base_sha("push", "", "", "", "before_sha", "head_sha"), "before_sha");
+  assert_eq!(eval_base_sha("workflow_dispatch", "explicit_base", "", "", "", "head_sha"), "explicit_base");
+  assert_eq!(eval_base_sha("workflow_dispatch", "", "", "", "", "head_sha"), "");
+  assert_eq!(eval_base_sha("workflow_call", "", "caller_pr_base", "", "", "head_sha"), "caller_pr_base");
+
+  // Verify the BaseSyn shell fallback script does NOT fetch moving origin/main when BASE_SHA is pinned on schedule:
+  let tmp = tempfile::tempdir().unwrap();
+  let origin = tmp.path().join("origin.git");
+  let work = tmp.path().join("work");
+  assert!(Command::new("git").args(["init", "--bare", "-b", "main"]).arg(&origin).status().unwrap().success());
+  assert!(Command::new("git").args(["init", "-b", "main"]).arg(&work).status().unwrap().success());
+  let git_work = |args: &[&str]| {
+    let out = Command::new("git")
+      .current_dir(&work)
+      .args(["-c", "user.name=Test", "-c", "user.email=test@example.com"])
+      .args(args)
+      .output()
+      .unwrap();
+    assert!(out.status.success(), "{args:?}: {}", String::from_utf8_lossy(&out.stderr));
+    String::from_utf8(out.stdout).unwrap().trim().to_owned()
+  };
+  git_work(&["remote", "add", "origin", origin.to_str().unwrap()]);
+  fs::write(work.join("f.txt"), "v1\n").unwrap();
+  git_work(&["add", "f.txt"]);
+  git_work(&["commit", "-m", "v1"]);
+  let older_sha = git_work(&["rev-parse", "HEAD"]);
+  git_work(&["push", "origin", "main"]);
+  fs::write(work.join("f.txt"), "v2\n").unwrap();
+  git_work(&["commit", "-am", "v2"]);
+  let newer_sha = git_work(&["rev-parse", "HEAD"]);
+  git_work(&["push", "origin", "main"]);
+  // Checkout older_sha (simulating scheduled run started at older_sha while origin/main moved to newer_sha):
+  git_work(&["checkout", "--detach", &older_sha]);
+
+  let resolve_script = r#"
+base="$BASE_SHA"
+if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]]; then
+  git fetch --no-tags --depth=1 origin main >/dev/null 2>&1
+  base=$(git rev-parse FETCH_HEAD)
+fi
+printf '%s' "$base"
+"#;
+  let scheduled = Command::new("bash")
+    .current_dir(&work)
+    .env("BASE_SHA", eval_base_sha("schedule", "", "", "", "", &older_sha))
+    .args(["-euo", "pipefail", "-c", resolve_script])
+    .output()
+    .unwrap();
+  assert!(scheduled.status.success());
+  assert_eq!(String::from_utf8(scheduled.stdout).unwrap(), older_sha, "schedule must stay pinned to older_sha");
+
+  // Unpinned workflow_dispatch (empty syn-check-base) still resolves to moving origin/main (newer_sha):
+  let dispatch = Command::new("bash")
+    .current_dir(&work)
+    .env("BASE_SHA", eval_base_sha("workflow_dispatch", "", "", "", "", &older_sha))
+    .args(["-euo", "pipefail", "-c", resolve_script])
+    .output()
+    .unwrap();
+  assert!(dispatch.status.success());
+  assert_eq!(String::from_utf8(dispatch.stdout).unwrap(), newer_sha, "workflow_dispatch without input keeps origin/main");
 }
 
 #[test]

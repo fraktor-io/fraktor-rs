@@ -11,7 +11,7 @@ fn main() {
   let path = env::temp_dir().join(format!("workflows-{}.itf.json", id()));
   let status = Command::new("quint")
     .current_dir(root)
-    .args(["run", "specs/workflows_policy.qnt", "--max-samples=1", "--max-steps=53", "--invariant=safe", "--out-itf"])
+    .args(["run", "specs/workflows_policy.qnt", "--max-samples=1", "--max-steps=55", "--invariant=safe", "--out-itf"])
     .arg(&path)
     .status()
     .unwrap();

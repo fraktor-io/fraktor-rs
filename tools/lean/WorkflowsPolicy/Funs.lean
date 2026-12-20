@@ -184,6 +184,20 @@ def lean_queue_fault
     else ok (some LeanQueueFault.ProofGroup)
   else ok (some LeanQueueFault.Workflow)
 
+/-- [workflows_domain::base_syn_fault]:
+    Source: 'workflows-domain/src/lib.rs', lines 189:0-197:1
+    Visibility: public -/
+def base_syn_fault
+  (schedule_pinned : Bool) (other_events_preserved : Bool) :
+  Result (Option BaseSynFault)
+  := do
+  if schedule_pinned
+  then
+    if other_events_preserved
+    then ok none
+    else ok (some BaseSynFault.OtherEventsChanged)
+  else ok (some BaseSynFault.ScheduleUnpinned)
+
 /-- [workflows_domain::makers::makefile_fault]:
     Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
     Visibility: public -/
