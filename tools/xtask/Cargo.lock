@@ -1366,6 +1366,10 @@ name = "wasm-deps-domain"
 version = "0.1.0"
 
 [[package]]
+name = "wasm-report-domain"
+version = "0.1.0"
+
+[[package]]
 name = "wasm32-check-domain"
 version = "0.1.0"
 
@@ -1494,6 +1498,7 @@ dependencies = [
  "trace-read-domain",
  "veil-domain",
  "wasm-deps-domain",
+ "wasm-report-domain",
  "wasm32-check-domain",
  "workflows-domain",
  "xtask-domain",
@@ -1550,6 +1555,7 @@ dependencies = [
  "unicode-normalization",
  "veil-domain",
  "wasm-deps-domain",
+ "wasm-report-domain",
  "wasm32-check-domain",
  "workflows-domain",
  "xtask-domain",
