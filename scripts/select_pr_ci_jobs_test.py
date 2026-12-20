@@ -688,9 +688,12 @@ def _load(name: str) -> dict:
 DOCS_SKIPPED_JOBS = (
     "check",
     "check-tests",
+    "check-tests-workspace",
     "check-lints",
     "check-tools",
     "fast-gates",
+    "merge-group-preflight",
+    "merge-group-tests",
     "quint-parts",
     "windows",
     "id-allocator",
@@ -782,8 +785,8 @@ class CiWorkflowWiringTests(unittest.TestCase):
         all_false = {job: "false" for job in mod.HEAVY_JOBS}
         all_true = {job: "true" for job in mod.HEAVY_JOBS}
         for job in mod.HEAVY_JOBS:
-            # A merge group runs the heavy jobs its change selects, as a PR does (#576).
-            self.assertTrue(self._runs(job, _context("merge_group", all_true)), job)
+            # Redundant heavy jobs are skipped on merge_group in favor of the two-stage pipeline (#2070).
+            self.assertFalse(self._runs(job, _context("merge_group", all_true)), job)
             self.assertFalse(self._runs(job, _context("merge_group", all_false)), job)
             self.assertTrue(self._runs(job, _context("workflow_dispatch", None, "all")), job)
             self.assertTrue(self._runs(job, _context("workflow_dispatch", None, job)), job)
@@ -874,6 +877,8 @@ class FraktorCiGateTests(unittest.TestCase):
             "CI_RESULT": ci_result,
             "CHECK_RESULT": "success",
             "FAST_GATES_RESULT": "success",
+            "MERGE_GROUP_PREFLIGHT_RESULT": "success",
+            "MERGE_GROUP_TESTS_RESULT": "success",
             "EVENT": event,
             "FULL_CHECK": "true",
             "QUINT_SPECS": quint_specs,

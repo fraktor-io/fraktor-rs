@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace check_domain
 
 /-- [check_domain::merge_group_gate::ci_quint_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 67:0-76:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 69:0-78:1
     Visibility: public -/
 def merge_group_gate.ci_quint_runs
   (event : merge_group_gate.TriggerEvent) (docs_only : Bool) (draft : Bool)
@@ -40,7 +40,7 @@ def merge_group_gate.ci_quint_runs
   | merge_group_gate.TriggerEvent.Schedule => ok true
 
 /-- [check_domain::merge_group_gate::quint_verify_pr_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 78:0-85:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 80:0-87:1
     Visibility: public -/
 def merge_group_gate.quint_verify_pr_runs
   (event : merge_group_gate.TriggerEvent) (due : Bool) (draft : Bool) :
@@ -57,7 +57,7 @@ def merge_group_gate.quint_verify_pr_runs
   | merge_group_gate.TriggerEvent.Schedule => ok false
 
 /-- [check_domain::merge_group_gate::quint_verify_full_schedule_runs]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 87:0-89:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 89:0-91:1
     Visibility: public -/
 def merge_group_gate.quint_verify_full_schedule_runs
   (event : merge_group_gate.TriggerEvent) : Result Bool := do
@@ -69,7 +69,7 @@ def merge_group_gate.quint_verify_full_schedule_runs
   | merge_group_gate.TriggerEvent.Schedule => ok true
 
 /-- [check_domain::merge_group_gate::downstream_workflow_run_triggered]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 91:0-97:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 93:0-99:1
     Visibility: public -/
 def merge_group_gate.downstream_workflow_run_triggered
   (workflow : merge_group_gate.DownstreamWorkflow)
@@ -94,7 +94,7 @@ def merge_group_gate.downstream_workflow_run_triggered
   | merge_group_gate.DownstreamWorkflow.PrReadiness => ok false
 
 /-- [check_domain::merge_group_gate::report_hourly_quint]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 101:0-106:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 103:0-108:1
     Visibility: public -/
 def merge_group_gate.report_hourly_quint
   (event : merge_group_gate.TriggerEvent) (main : Bool) (trusted : Bool)
@@ -123,8 +123,72 @@ def merge_group_gate.report_hourly_quint
     else ok false
   else ok false
 
+/-- [check_domain::merge_group_gate::merge_group_stage2_runs]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 112:0-122:1
+    Visibility: public -/
+def merge_group_gate.merge_group_stage2_runs
+  (event : merge_group_gate.TriggerEvent) (docs_only : Bool)
+  (fast_gates : merge_group_gate.JobOutcome)
+  (preflight : merge_group_gate.JobOutcome) :
+  Result Bool
+  := do
+  let b ←
+    match event with
+    | merge_group_gate.TriggerEvent.PullRequest => ok false
+    | merge_group_gate.TriggerEvent.MergeGroup => ok true
+    | merge_group_gate.TriggerEvent.PushMain => ok false
+    | merge_group_gate.TriggerEvent.WorkflowDispatch => ok false
+    | merge_group_gate.TriggerEvent.Schedule => ok false
+  if b
+  then
+    if docs_only
+    then ok false
+    else
+      let b1 ←
+        match fast_gates with
+        | merge_group_gate.JobOutcome.Success => ok true
+        | merge_group_gate.JobOutcome.Failure => ok false
+        | merge_group_gate.JobOutcome.Cancelled => ok false
+        | merge_group_gate.JobOutcome.Skipped => ok false
+      if b1
+      then
+        match preflight with
+        | merge_group_gate.JobOutcome.Success => ok true
+        | merge_group_gate.JobOutcome.Failure => ok false
+        | merge_group_gate.JobOutcome.Cancelled => ok false
+        | merge_group_gate.JobOutcome.Skipped => ok false
+      else ok false
+  else ok false
+
+/-- [check_domain::merge_group_gate::nextest_shards_complete]:
+    Source: 'check-domain/src/merge_group_gate.rs', lines 126:0-128:1
+    Visibility: public -/
+def merge_group_gate.nextest_shards_complete
+  (shard1 : merge_group_gate.JobOutcome) (shard2 : merge_group_gate.JobOutcome)
+  (all_tests_accounted : Bool) :
+  Result Bool
+  := do
+  let b ←
+    match shard1 with
+    | merge_group_gate.JobOutcome.Success => ok true
+    | merge_group_gate.JobOutcome.Failure => ok false
+    | merge_group_gate.JobOutcome.Cancelled => ok false
+    | merge_group_gate.JobOutcome.Skipped => ok false
+  if b
+  then
+    let b1 ←
+      match shard2 with
+      | merge_group_gate.JobOutcome.Success => ok true
+      | merge_group_gate.JobOutcome.Failure => ok false
+      | merge_group_gate.JobOutcome.Cancelled => ok false
+      | merge_group_gate.JobOutcome.Skipped => ok false
+    if b1
+    then ok all_tests_accounted
+    else ok false
+  else ok false
+
 /-- [check_domain::merge_group_gate::fraktor_ci_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 108:0-144:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 130:0-171:1
     Visibility: public -/
 def merge_group_gate.fraktor_ci_gate
   (input : merge_group_gate.FraktorGateInput) :
@@ -167,13 +231,50 @@ def merge_group_gate.fraktor_ci_gate
     else
       let b1 ←
         match te with
-        | merge_group_gate.TriggerEvent.PullRequest => ok true
-        | merge_group_gate.TriggerEvent.MergeGroup => ok false
+        | merge_group_gate.TriggerEvent.PullRequest => ok false
+        | merge_group_gate.TriggerEvent.MergeGroup => ok true
         | merge_group_gate.TriggerEvent.PushMain => ok false
         | merge_group_gate.TriggerEvent.WorkflowDispatch => ok false
         | merge_group_gate.TriggerEvent.Schedule => ok false
       if b1
       then
+        let b2 ←
+          match input.ci_result with
+          | merge_group_gate.JobOutcome.Success => ok true
+          | merge_group_gate.JobOutcome.Failure => ok false
+          | merge_group_gate.JobOutcome.Cancelled => ok false
+          | merge_group_gate.JobOutcome.Skipped => ok false
+        if b2
+        then
+          let b3 ←
+            match input.fast_gates_result with
+            | merge_group_gate.JobOutcome.Success => ok true
+            | merge_group_gate.JobOutcome.Failure => ok false
+            | merge_group_gate.JobOutcome.Cancelled => ok false
+            | merge_group_gate.JobOutcome.Skipped => ok false
+          if b3
+          then
+            let b4 ←
+              match input.merge_group_preflight_result with
+              | merge_group_gate.JobOutcome.Success => ok true
+              | merge_group_gate.JobOutcome.Failure => ok false
+              | merge_group_gate.JobOutcome.Cancelled => ok false
+              | merge_group_gate.JobOutcome.Skipped => ok false
+            if b4
+            then
+              let b5 ←
+                match input.merge_group_tests_result with
+                | merge_group_gate.JobOutcome.Success => ok true
+                | merge_group_gate.JobOutcome.Failure => ok false
+                | merge_group_gate.JobOutcome.Cancelled => ok false
+                | merge_group_gate.JobOutcome.Skipped => ok false
+              if b5
+              then ok merge_group_gate.GateVerdict.Pass
+              else ok merge_group_gate.GateVerdict.Fail
+            else ok merge_group_gate.GateVerdict.Fail
+          else ok merge_group_gate.GateVerdict.Fail
+        else ok merge_group_gate.GateVerdict.Fail
+      else
         if input.draft
         then
           let b2 ←
@@ -226,76 +327,17 @@ def merge_group_gate.fraktor_ci_gate
             else ok false
           if core_ok
           then
-            match te with
-            | merge_group_gate.TriggerEvent.PullRequest =>
-              if input.quint_ran
-              then
-                if input.quint_specs_valid
-                then ok merge_group_gate.GateVerdict.Pass
-                else ok merge_group_gate.GateVerdict.Fail
-              else ok merge_group_gate.GateVerdict.Fail
-            | merge_group_gate.TriggerEvent.MergeGroup =>
-              ok merge_group_gate.GateVerdict.Pass
-            | merge_group_gate.TriggerEvent.PushMain =>
-              ok merge_group_gate.GateVerdict.Fail
-            | merge_group_gate.TriggerEvent.WorkflowDispatch =>
-              ok merge_group_gate.GateVerdict.Fail
-            | merge_group_gate.TriggerEvent.Schedule =>
-              ok merge_group_gate.GateVerdict.Fail
-          else ok merge_group_gate.GateVerdict.Fail
-      else
-        let b2 ←
-          match input.ci_result with
-          | merge_group_gate.JobOutcome.Success => ok true
-          | merge_group_gate.JobOutcome.Failure => ok false
-          | merge_group_gate.JobOutcome.Cancelled => ok false
-          | merge_group_gate.JobOutcome.Skipped => ok false
-        let core_ok ←
-          if b2
-          then
-            do
-            let b3 ←
-              match input.check_result with
-              | merge_group_gate.JobOutcome.Success => ok true
-              | merge_group_gate.JobOutcome.Failure => ok false
-              | merge_group_gate.JobOutcome.Cancelled => ok false
-              | merge_group_gate.JobOutcome.Skipped => ok false
-            if b3
-            then
-              let b4 ←
-                match input.fast_gates_result with
-                | merge_group_gate.JobOutcome.Success => ok true
-                | merge_group_gate.JobOutcome.Failure => ok false
-                | merge_group_gate.JobOutcome.Cancelled => ok false
-                | merge_group_gate.JobOutcome.Skipped => ok false
-              if b4
-              then ok input.full_check
-              else ok false
-            else ok false
-          else ok false
-        if core_ok
-        then
-          match te with
-          | merge_group_gate.TriggerEvent.PullRequest =>
             if input.quint_ran
             then
               if input.quint_specs_valid
               then ok merge_group_gate.GateVerdict.Pass
               else ok merge_group_gate.GateVerdict.Fail
             else ok merge_group_gate.GateVerdict.Fail
-          | merge_group_gate.TriggerEvent.MergeGroup =>
-            ok merge_group_gate.GateVerdict.Pass
-          | merge_group_gate.TriggerEvent.PushMain =>
-            ok merge_group_gate.GateVerdict.Fail
-          | merge_group_gate.TriggerEvent.WorkflowDispatch =>
-            ok merge_group_gate.GateVerdict.Fail
-          | merge_group_gate.TriggerEvent.Schedule =>
-            ok merge_group_gate.GateVerdict.Fail
-        else ok merge_group_gate.GateVerdict.Fail
+          else ok merge_group_gate.GateVerdict.Fail
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::quint_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 146:0-186:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 173:0-213:1
     Visibility: public -/
 def merge_group_gate.quint_verify_gate
   (input : merge_group_gate.QuintVerifyGateInput) :
@@ -468,7 +510,7 @@ def merge_group_gate.quint_verify_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::lean_verify_gate]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 188:0-208:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 215:0-235:1
     Visibility: public -/
 def merge_group_gate.lean_verify_gate
   (input : merge_group_gate.LeanVerifyGateInput) :
@@ -576,7 +618,7 @@ def merge_group_gate.lean_verify_gate
   else ok merge_group_gate.GateVerdict.Fail
 
 /-- [check_domain::merge_group_gate::wait_for_first]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 211:0-213:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 238:0-240:1
     Visibility: public -/
 def merge_group_gate.wait_for_first
   (first : Bool) (completed : Bool) : Result Bool := do
@@ -585,7 +627,7 @@ def merge_group_gate.wait_for_first
   else ok false
 
 /-- [check_domain::merge_group_gate::hourly_source]:
-    Source: 'check-domain/src/merge_group_gate.rs', lines 216:0-226:1
+    Source: 'check-domain/src/merge_group_gate.rs', lines 243:0-253:1
     Visibility: public -/
 def merge_group_gate.hourly_source
   (ci : Bool) (ci_title : Bool) (quint : Bool) (quint_title : Bool)

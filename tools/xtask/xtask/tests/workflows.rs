@@ -1098,12 +1098,7 @@ fn workflow_and_local_drift_are_rejected() {
        crates/fraktor-persistence-domain",
     ),
     (syn, "examples\n", "examples\n# reviewed\n", "scripts/syn_check.sh: differs from the reviewed script"),
-    (
-      ci,
-      RECEIPT,
-      &*format!("{RECEIPT}      - run: \"true\"\n"),
-      &*format!("expected {} reviewed steps, found {}", CHECK_TESTS.len(), CHECK_TESTS.len() + 1),
-    ),
+    (ci, RECEIPT, &*format!("{RECEIPT}      - run: \"true\"\n"), "layout=false"),
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
@@ -1132,7 +1127,7 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "Cargo.toml -- lock-issues .",
       "Cargo.toml -- --help",
-      "lock-issues runs in jobs [], expected [\"check-lints\"]",
+      "lock-issues runs in jobs {\"merge-group-preflight\"}, expected {\"check-lints\", \"merge-group-preflight\"}",
     ),
     (
       ".github/workflows/scorecard.yml",

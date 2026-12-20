@@ -16,19 +16,46 @@ theorem merge_group_skips_quint_verify_schedule :
     quint_verify_full_schedule_runs .MergeGroup = ok false := by
   rfl
 
-theorem merge_group_all_three_gates_pass (draft : Bool) (dc : JobOutcome)
+theorem merge_group_all_three_gates_pass (draft : Bool) (chk dc : JobOutcome) (fc : Bool)
     (should_run full_needed lean_should_run : Bool) :
-    fraktor_ci_gate ⟨.MergeGroup, false, draft, .Success, .Success, .Success, dc, true, false, false⟩ = ok .Pass ∧
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, .Success, chk, .Success, dc, fc, false, false, .Success, .Success⟩ = ok .Pass ∧
     quint_verify_gate ⟨.MergeGroup, draft, .Success, should_run, full_needed, .Skipped, .Skipped⟩ = ok .Pass ∧
     lean_verify_gate ⟨.MergeGroup, draft, .Success, lean_should_run, .Success⟩ = ok .Pass := by
   cases lean_should_run <;> simp [fraktor_ci_gate, quint_verify_gate, lean_verify_gate]
 
 theorem merge_group_fraktor_gate_requires_core
-    (draft : Bool) (ci chk fg dc : JobOutcome) (fc qr qs : Bool)
-    (h : fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs⟩ = ok .Pass) :
-    ci = .Success ∧ chk = .Success ∧ fg = .Success ∧ fc = true := by
-  cases ci <;> cases chk <;> cases fg <;> cases fc <;>
+    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc qr qs : Bool)
+    (h : fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs, pre, mgt⟩ = ok .Pass) :
+    ci = .Success ∧ fg = .Success ∧ pre = .Success ∧ mgt = .Success := by
+  cases ci <;> cases fg <;> cases pre <;> cases mgt <;>
     simp [fraktor_ci_gate] at h ⊢
+
+theorem merge_group_stage2_requires_stage1
+    (e : TriggerEvent) (docs_only : Bool) (fg pre : JobOutcome) :
+    merge_group_stage2_runs e docs_only fg pre = ok true ↔
+      e = .MergeGroup ∧ docs_only = false ∧ fg = .Success ∧ pre = .Success := by
+  cases e <;> cases docs_only <;> cases fg <;> cases pre <;>
+    simp [merge_group_stage2_runs]
+
+theorem merge_group_stage1_failure_blocks_stage2
+    (fg pre : JobOutcome) (h : fg ≠ .Success ∨ pre ≠ .Success) :
+    merge_group_stage2_runs .MergeGroup false fg pre = ok false := by
+  cases fg <;> cases pre <;> simp [merge_group_stage2_runs] at h ⊢
+
+theorem merge_group_skipped_stage2_fails_gate
+    (draft : Bool) (ci chk fg dc pre : JobOutcome) (fc qr qs : Bool) :
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs, pre, .Skipped⟩ = ok .Fail := by
+  cases ci <;> cases fg <;> cases pre <;> simp [fraktor_ci_gate]
+
+theorem nextest_shards_complete_iff (s1 s2 : JobOutcome) (all_ok : Bool) :
+    nextest_shards_complete s1 s2 all_ok = ok true ↔
+      s1 = .Success ∧ s2 = .Success ∧ all_ok = true := by
+  cases s1 <;> cases s2 <;> cases all_ok <;> simp [nextest_shards_complete]
+
+theorem nextest_skipped_shard_rejected (s1 s2 : JobOutcome) (all_ok : Bool) :
+    nextest_shards_complete .Skipped s2 all_ok = ok false ∧
+    nextest_shards_complete s1 .Skipped all_ok = ok false := by
+  cases s1 <;> cases s2 <;> cases all_ok <;> simp [nextest_shards_complete]
 
 theorem merge_group_quint_verify_gate_requires_changes_and_skip
     (draft : Bool) (ch : JobOutcome) (sr fn : Bool) (pr full : JobOutcome)
@@ -38,8 +65,8 @@ theorem merge_group_quint_verify_gate_requires_changes_and_skip
     simp [quint_verify_gate] at h ⊢
 
 theorem pr_ready_fraktor_gate_requires_quint
-    (ci chk fg dc : JobOutcome) (fc qr qs : Bool)
-    (h : fraktor_ci_gate ⟨.PullRequest, false, false, ci, chk, fg, dc, fc, qr, qs⟩ = ok .Pass) :
+    (ci chk fg dc pre mgt : JobOutcome) (fc qr qs : Bool)
+    (h : fraktor_ci_gate ⟨.PullRequest, false, false, ci, chk, fg, dc, fc, qr, qs, pre, mgt⟩ = ok .Pass) :
     ci = .Success ∧ chk = .Success ∧ fg = .Success ∧ fc = true ∧ qr = true ∧ qs = true := by
   cases ci <;> cases chk <;> cases fg <;> cases fc <;> cases qr <;> cases qs <;>
     simp [fraktor_ci_gate] at h ⊢
@@ -59,8 +86,8 @@ theorem pr_ready_quint_verify_gate_requires_full_success
     simp [quint_verify_gate] at h ⊢
 
 theorem pr_ready_quint_skipped_fails_closed
-    (dc : JobOutcome) (fn : Bool) (full : JobOutcome) :
-    fraktor_ci_gate ⟨.PullRequest, false, false, .Success, .Success, .Success, dc, true, false, false⟩ = ok .Fail ∧
+    (dc pre mgt : JobOutcome) (fn : Bool) (full : JobOutcome) :
+    fraktor_ci_gate ⟨.PullRequest, false, false, .Success, .Success, .Success, dc, true, false, false, pre, mgt⟩ = ok .Fail ∧
     quint_verify_gate ⟨.PullRequest, false, .Success, true, fn, .Skipped, full⟩ = ok .Fail := by
   cases fn <;> cases full <;> simp [fraktor_ci_gate, quint_verify_gate]
 

@@ -32,16 +32,18 @@ pub enum DownstreamWorkflow {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FraktorGateInput {
-  pub event: TriggerEvent,
-  pub docs_only: bool,
-  pub draft: bool,
-  pub ci_result: JobOutcome,
-  pub check_result: JobOutcome,
-  pub fast_gates_result: JobOutcome,
-  pub docs_check_result: JobOutcome,
-  pub full_check: bool,
-  pub quint_ran: bool,
-  pub quint_specs_valid: bool,
+  pub event:                        TriggerEvent,
+  pub docs_only:                    bool,
+  pub draft:                        bool,
+  pub ci_result:                    JobOutcome,
+  pub check_result:                 JobOutcome,
+  pub fast_gates_result:            JobOutcome,
+  pub docs_check_result:            JobOutcome,
+  pub full_check:                   bool,
+  pub quint_ran:                    bool,
+  pub quint_specs_valid:            bool,
+  pub merge_group_preflight_result: JobOutcome,
+  pub merge_group_tests_result:     JobOutcome,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -105,6 +107,26 @@ pub fn report_hourly_quint(event: TriggerEvent, main: bool, trusted: bool, outco
     && matches!(outcome, JobOutcome::Failure | JobOutcome::Cancelled)
 }
 
+/// Stage 2 (`merge-group-tests`) runs only on a non-docs-only `merge_group` whose
+/// Stage 1 jobs (`fast-gates` and `merge-group-preflight`) both succeeded (#2070).
+pub fn merge_group_stage2_runs(
+  event: TriggerEvent,
+  docs_only: bool,
+  fast_gates: JobOutcome,
+  preflight: JobOutcome,
+) -> bool {
+  matches!(event, TriggerEvent::MergeGroup)
+    && !docs_only
+    && matches!(fast_gates, JobOutcome::Success)
+    && matches!(preflight, JobOutcome::Success)
+}
+
+/// Sharded nextest execution is complete only when every shard succeeded and
+/// every expected workspace test was accounted for across the merged shard receipts (#2070).
+pub fn nextest_shards_complete(shard1: JobOutcome, shard2: JobOutcome, all_tests_accounted: bool) -> bool {
+  matches!(shard1, JobOutcome::Success) && matches!(shard2, JobOutcome::Success) && all_tests_accounted
+}
+
 pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
   if !matches!(input.event, TriggerEvent::PullRequest | TriggerEvent::MergeGroup) {
     return GateVerdict::Fail;
@@ -116,7 +138,18 @@ pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
       GateVerdict::Fail
     };
   }
-  if matches!(input.event, TriggerEvent::PullRequest) && input.draft {
+  if matches!(input.event, TriggerEvent::MergeGroup) {
+    return if matches!(input.ci_result, JobOutcome::Success)
+      && matches!(input.fast_gates_result, JobOutcome::Success)
+      && matches!(input.merge_group_preflight_result, JobOutcome::Success)
+      && matches!(input.merge_group_tests_result, JobOutcome::Success)
+    {
+      GateVerdict::Pass
+    } else {
+      GateVerdict::Fail
+    };
+  }
+  if input.draft {
     return if matches!(input.ci_result, JobOutcome::Success) && matches!(input.fast_gates_result, JobOutcome::Success) {
       GateVerdict::Pass
     } else {
@@ -130,16 +163,10 @@ pub fn fraktor_ci_gate(input: FraktorGateInput) -> GateVerdict {
   if !core_ok {
     return GateVerdict::Fail;
   }
-  match input.event {
-    | TriggerEvent::MergeGroup => GateVerdict::Pass,
-    | TriggerEvent::PullRequest => {
-      if input.quint_ran && input.quint_specs_valid {
-        GateVerdict::Pass
-      } else {
-        GateVerdict::Fail
-      }
-    },
-    | _ => GateVerdict::Fail,
+  if input.quint_ran && input.quint_specs_valid {
+    GateVerdict::Pass
+  } else {
+    GateVerdict::Fail
   }
 }
 

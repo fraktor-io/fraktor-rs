@@ -17,7 +17,10 @@ pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d
 pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "pr-ci-jobs", Job::Entry),
   ("ci.yml", "fast-gates", Job::FastGates),
+  ("ci.yml", "check-tests-workspace", Job::Heavy),
   ("ci.yml", "check-tests", Job::Heavy),
+  ("ci.yml", "merge-group-preflight", Job::Heavy),
+  ("ci.yml", "merge-group-tests", Job::Heavy),
   ("ci.yml", "check-lints", Job::Heavy),
   ("ci.yml", "check-tools", Job::Heavy),
   ("ci.yml", "check", Job::Gate),
@@ -39,8 +42,8 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-verify-full", Job::QuintFull),
   ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
 ];
-pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
-pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && github.event_name != 'merge_group' && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
 pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
@@ -145,8 +148,8 @@ impl Layout {
 }
 
 /// The jobs of ci.yml that run `syn-check lock-issues`. Each reads issue states with its own token,
-/// so it needs `issues: read` and `GH_TOKEN` (#1172).
-pub const ISSUE_READERS: &[&str] = &["check-lints"];
+/// so it needs `issues: read` and `GH_TOKEN` (#1172, #2070).
+pub const ISSUE_READERS: &[&str] = &["check-lints", "merge-group-preflight"];
 pub const SELECTED: &[&str] = &[
   "kernel-no-std",
   "id-allocator",
@@ -156,7 +159,17 @@ pub const SELECTED: &[&str] = &[
   "condition-one-coverage",
 ];
 pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentry"];
-pub const CI_ONLY: &[&str] = &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
+pub const CI_ONLY: &[&str] = &[
+  "pr-ci-jobs",
+  "quint-parts",
+  "quint",
+  "windows",
+  "bug-pr-mbt",
+  "ignored-tests",
+  "check-tests-workspace",
+  "merge-group-preflight",
+  "merge-group-tests",
+];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.
 pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
 pub const CARGO_MUTANTS_WORKFLOW: &str = "01b8e3ee955e8597ef04486dbee63fb0fd12de9db7d7896db9cb97f8995bacb6";

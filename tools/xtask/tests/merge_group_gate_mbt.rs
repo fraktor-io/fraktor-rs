@@ -11,8 +11,13 @@ use workflow_verify::xtask_cli;
 
 // (event, docs_only, draft, dispatch_quint, due, ci, check, fast_gates, docs_check, full_check,
 // quint_ran, quint_specs, changes, should_run, full_needed, verify_pr, verify_full,
-// lean_should_run, lean_verify)
+// lean_should_run, lean_verify, mg_preflight, mg_tests, shard1, shard2, all_accounted)
 type Row = (
+  &'static str,
+  &'static str,
+  &'static str,
+  &'static str,
+  &'static str,
   &'static str,
   &'static str,
   &'static str,
@@ -36,197 +41,64 @@ type Row = (
 
 const SCENARIOS: [Row; 10] = [
   (
-    "merge_group",
-    "false",
-    "false",
-    "false",
-    "true",
-    "success",
-    "success",
-    "success",
-    "skipped",
-    "true",
-    "false",
-    "false",
-    "success",
-    "true",
-    "true",
-    "skipped",
-    "skipped",
-    "true",
-    "success",
+    "merge_group", "false", "false", "false", "true",
+    "success", "skipped", "success", "skipped", "false",
+    "false", "false", "success", "true", "true", "skipped", "skipped",
+    "true", "success", "success", "success", "success", "success", "true",
   ),
   (
-    "merge_group",
-    "true",
-    "false",
-    "false",
-    "false",
-    "success",
-    "skipped",
-    "skipped",
-    "success",
-    "false",
-    "false",
-    "false",
-    "success",
-    "false",
-    "false",
-    "skipped",
-    "skipped",
-    "false",
-    "skipped",
+    "merge_group", "true", "false", "false", "false",
+    "success", "skipped", "skipped", "success", "false",
+    "false", "false", "success", "false", "false", "skipped", "skipped",
+    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
   ),
   (
-    "merge_group",
-    "false",
-    "false",
-    "false",
-    "true",
-    "success",
-    "skipped",
-    "success",
-    "skipped",
-    "false",
-    "false",
-    "false",
-    "success",
-    "true",
-    "false",
-    "skipped",
-    "skipped",
-    "false",
-    "skipped",
+    "merge_group", "false", "false", "false", "true",
+    "success", "skipped", "success", "skipped", "false",
+    "false", "false", "success", "true", "false", "skipped", "skipped",
+    "false", "skipped", "failure", "skipped", "skipped", "skipped", "false",
   ),
   (
-    "merge_group",
-    "false",
-    "false",
-    "false",
-    "true",
-    "success",
-    "success",
-    "success",
-    "skipped",
-    "true",
-    "false",
-    "false",
-    "success",
-    "true",
-    "true",
-    "failure",
-    "skipped",
-    "false",
-    "skipped",
+    "merge_group", "false", "false", "false", "true",
+    "success", "skipped", "success", "skipped", "false",
+    "false", "false", "success", "true", "true", "failure", "skipped",
+    "false", "skipped", "success", "success", "success", "success", "true",
   ),
   (
-    "pull_request",
-    "false",
-    "false",
-    "false",
-    "true",
-    "success",
-    "success",
-    "success",
-    "skipped",
-    "true",
-    "true",
-    "true",
-    "success",
-    "true",
-    "true",
-    "success",
-    "success",
-    "true",
-    "success",
+    "pull_request", "false", "false", "false", "true",
+    "success", "success", "success", "skipped", "true",
+    "true", "true", "success", "true", "true", "success", "success",
+    "true", "success", "skipped", "skipped", "success", "success", "true",
   ),
   (
-    "pull_request",
-    "false",
-    "false",
-    "false",
-    "true",
-    "success",
-    "success",
-    "success",
-    "skipped",
-    "true",
-    "false",
-    "false",
-    "success",
-    "true",
-    "true",
-    "skipped",
-    "skipped",
-    "true",
-    "skipped",
+    "pull_request", "false", "false", "false", "true",
+    "success", "success", "success", "skipped", "true",
+    "false", "false", "success", "true", "true", "skipped", "skipped",
+    "true", "skipped", "skipped", "skipped", "success", "skipped", "false",
   ),
   (
-    "pull_request",
-    "false",
-    "true",
-    "false",
-    "true",
-    "success",
-    "skipped",
-    "success",
-    "skipped",
-    "false",
-    "false",
-    "false",
-    "success",
-    "true",
-    "true",
-    "skipped",
-    "skipped",
-    "true",
-    "skipped",
+    "pull_request", "false", "true", "false", "true",
+    "success", "skipped", "success", "skipped", "false",
+    "false", "false", "success", "true", "true", "skipped", "skipped",
+    "true", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
   ),
   (
-    "push_main",
-    "false",
-    "false",
-    "false",
-    "true",
-    "success",
-    "success",
-    "success",
-    "skipped",
-    "true",
-    "true",
-    "true",
-    "success",
-    "true",
-    "true",
-    "skipped",
-    "skipped",
-    "true",
-    "success",
+    "push_main", "false", "false", "false", "true",
+    "success", "success", "success", "skipped", "true",
+    "true", "true", "success", "true", "true", "skipped", "skipped",
+    "true", "success", "skipped", "skipped", "success", "success", "true",
   ),
   (
-    "schedule", "false", "false", "false", "true", "skipped", "skipped", "skipped", "skipped", "false", "false",
-    "false", "skipped", "false", "false", "skipped", "skipped", "false", "skipped",
+    "schedule", "false", "false", "false", "true",
+    "skipped", "skipped", "skipped", "skipped", "false",
+    "false", "false", "skipped", "false", "false", "skipped", "skipped",
+    "false", "skipped", "skipped", "skipped", "success", "success", "true",
   ),
   (
-    "workflow_dispatch",
-    "false",
-    "false",
-    "true",
-    "false",
-    "success",
-    "skipped",
-    "skipped",
-    "skipped",
-    "false",
-    "true",
-    "true",
-    "skipped",
-    "false",
-    "false",
-    "skipped",
-    "skipped",
-    "false",
-    "skipped",
+    "workflow_dispatch", "false", "false", "true", "false",
+    "success", "skipped", "skipped", "skipped", "false",
+    "true", "true", "skipped", "false", "false", "skipped", "skipped",
+    "false", "skipped", "skipped", "skipped", "skipped", "skipped", "false",
   ),
 ];
 
@@ -559,6 +431,9 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
     };
     let qran = if matches!(mutation, Some((idx, "skip_pr_quint")) if idx == i) { "false" } else { s.10 };
     let vpr = if matches!(mutation, Some((idx, "skip_pr_verify")) if idx == i) { "skipped" } else { s.15 };
+    let mg_pre = if matches!(mutation, Some((idx, "skip_mg_preflight")) if idx == i) { "skipped" } else { s.19 };
+    let mg_tst = if matches!(mutation, Some((idx, "skip_mg_tests")) if idx == i) { "skipped" } else { s.20 };
+    let sh2 = if matches!(mutation, Some((idx, "skip_shard2")) if idx == i) { "skipped" } else { s.22 };
     let net_event = if mutation == Some((i, "drop_dispatch")) { "push_main" } else { ev };
     let mut metadata = run_metadata(expected);
     if mutation == Some((i, "lose_failure")) {
@@ -574,8 +449,13 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
         == expected["qv_runs"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "quint-schedule", ev])
         == expected["schedule_full"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "fraktor-gate", ev, s.1, s.2, s.5, s.6, s.7, s.8, s.9, qran, s.11])
-        == expected["fraktor_gate"].as_str().unwrap()
+      && run_cli(&["merge-group-gate", "stage2-runs", ev, s.1, s.7, mg_pre])
+        == expected["stage2_runs"].as_bool().unwrap().to_string()
+      && run_cli(&["merge-group-gate", "shards-complete", s.21, sh2, s.23])
+        == expected["shards_complete"].as_bool().unwrap().to_string()
+      && run_cli(&[
+        "merge-group-gate", "fraktor-gate", ev, s.1, s.2, s.5, s.6, s.7, s.8, s.9, qran, s.11, mg_pre, mg_tst,
+      ]) == expected["fraktor_gate"].as_str().unwrap()
       && run_cli(&["merge-group-gate", "quint-gate", ev, s.2, s.12, s.13, s.14, vpr, s.16])
         == expected["quint_gate"].as_str().unwrap()
       && run_cli(&["merge-group-gate", "lean-gate", ev, s.2, s.12, s.17, s.18])
@@ -643,8 +523,11 @@ fn rejects_merge_group_gate_mutants() {
   }
   for (index, mutant) in [
     (0, "force_pr_event"),
+    (0, "skip_mg_preflight"),
+    (0, "skip_mg_tests"),
     (4, "skip_pr_quint"),
     (4, "skip_pr_verify"),
+    (4, "skip_shard2"),
     (5, "force_mg_event"),
     (7, "force_mg_event"),
     (8, "force_mg_event"),
@@ -871,17 +754,19 @@ fn real_workflow_gate_scripts_match_domain() {
   let quint = extract_gate_script("quint-verify.yml", "Require Quint Verify success");
   let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
 
-  // 1. merge_group happy path: Quint skipped -> all 3 real gate scripts exit 0.
+  // 1. merge_group happy path: Stage 1 (fast-gates + preflight) + Stage 2 (merge-group-tests) pass, Quint skipped.
   assert!(bash_gate_ok(&fraktor, &[
     ("EVENT", "merge_group"),
     ("DRAFT", "false"),
     ("ATTEMPT", "1"),
     ("DOCS_ONLY", "false"),
     ("CI_RESULT", "success"),
-    ("CHECK_RESULT", "success"),
+    ("CHECK_RESULT", "skipped"),
     ("FAST_GATES_RESULT", "success"),
+    ("MERGE_GROUP_PREFLIGHT_RESULT", "success"),
+    ("MERGE_GROUP_TESTS_RESULT", "success"),
     ("DOCS_CHECK_RESULT", ""),
-    ("FULL_CHECK", "true"),
+    ("FULL_CHECK", "false"),
     ("QUINT_SPECS", ""),
     ("QUINT_RAN", ""),
   ],));
@@ -965,9 +850,11 @@ fn merge_group_gate_script_ignores_draft() {
       "false",
       "false",
       "false",
+      "skipped",
+      "skipped",
     ]),
     "fail",
-    "fraktor_ci_gate must fail a merge group whose check was skipped, Draft or not"
+    "fraktor_ci_gate must fail a merge group whose Stage 1/2 jobs were skipped, Draft or not"
   );
   for attempt in ["1", "2"] {
     let out = Command::new("/bin/bash")
@@ -981,6 +868,8 @@ fn merge_group_gate_script_ignores_draft() {
       .env("CI_RESULT", "success")
       .env("CHECK_RESULT", "skipped")
       .env("FAST_GATES_RESULT", "success")
+      .env("MERGE_GROUP_PREFLIGHT_RESULT", "skipped")
+      .env("MERGE_GROUP_TESTS_RESULT", "skipped")
       .env("DOCS_CHECK_RESULT", "skipped")
       .env("FULL_CHECK", "false")
       .env("QUINT_SPECS", "")
@@ -989,7 +878,12 @@ fn merge_group_gate_script_ignores_draft() {
       .unwrap();
     assert_eq!(
       (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next()),
-      (Some(1), Some("Required CI returned workflow=success, check=skipped, fast-gates=success")),
+      (
+        Some(1),
+        Some(
+          "Required merge_group CI returned workflow=success, fast-gates=success, merge-group-preflight=skipped, merge-group-tests=skipped"
+        )
+      ),
       "attempt {attempt}: the real gate took the Draft branch in a merge group; stdout={}",
       String::from_utf8_lossy(&out.stdout)
     );

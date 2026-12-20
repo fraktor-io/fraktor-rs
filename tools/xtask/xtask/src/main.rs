@@ -20,6 +20,7 @@ mod mbt_manifest;
 mod mbt_negative;
 mod md_links;
 mod merge_group_gate;
+mod merge_group_scope;
 mod non_xtask_report;
 mod protection_pin;
 mod quint_fixtures;
@@ -205,6 +206,9 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("merge-group-gate")) {
     return merge_group_gate::execute(&args).map_err(|e| eprintln!("{e}")).ok();
+  }
+  if matches!(args.first().map(String::as_str), Some("merge-group-scope")) {
+    return merge_group_scope::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if matches!(
     args.first().map(String::as_str),

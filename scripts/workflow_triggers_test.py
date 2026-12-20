@@ -879,12 +879,16 @@ def gate_passes(
     check: str = "success",
     quint_ran: str = "true",
     fast_gates: str = "success",
+    merge_group_preflight: str = "success",
+    merge_group_tests: str = "success",
 ) -> bool:
     env = {
         **os.environ,
         "CI_RESULT": ci,
         "CHECK_RESULT": check,
         "FAST_GATES_RESULT": fast_gates,
+        "MERGE_GROUP_PREFLIGHT_RESULT": merge_group_preflight,
+        "MERGE_GROUP_TESTS_RESULT": merge_group_tests,
         "EVENT": event,
         "FULL_CHECK": full_check,
         "QUINT_SPECS": specs,
@@ -1250,22 +1254,32 @@ class FraktorCiGateRequiresQuintSpecsInTheMergeGroup(unittest.TestCase):
     def test_a_pr_fails_when_check_fails(self):
         self.assertFalse(gate_passes(self.script, "pull_request", "false", full_check="true", check="failure"))
 
-    def test_a_merge_group_run_passes_with_the_spec_parts_and_full_check(self):
-        self.assertTrue(gate_passes(self.script, "merge_group", "true", full_check="true"))
+    def test_a_merge_group_run_passes_with_two_stage_pipeline(self):
+        self.assertTrue(
+            gate_passes(
+                self.script,
+                "merge_group",
+                "skipped",
+                check="skipped",
+                full_check="false",
+                merge_group_preflight="success",
+                merge_group_tests="success",
+            )
+        )
+
+    def test_a_merge_group_fails_when_preflight_or_stage2_tests_missing_or_failed(self):
+        for bad in ("failure", "cancelled", "skipped", ""):
+            with self.subTest(preflight=bad):
+                self.assertFalse(gate_passes(self.script, "merge_group", "skipped", merge_group_preflight=bad))
+            with self.subTest(tests=bad):
+                self.assertFalse(gate_passes(self.script, "merge_group", "skipped", merge_group_tests=bad))
 
     def test_unchanged_does_not_excuse_a_failed_run(self):
-        # Negative control 3 (#2043): skipped secondary jobs yield CI_RESULT=success,
+        # Negative control 3 (#2043, #2070): skipped secondary jobs yield CI_RESULT=success,
         # but a core job failure must still fail the gate.
         self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", ci="failure"))
-        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", check="failure"))
-
-    def test_unchanged_does_not_excuse_a_merge_group_without_the_full_check(self):
-        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", full_check="false"))
-
-    def test_a_merge_group_run_without_the_full_check_fails(self):
-        for full_check in ("false", ""):
-            with self.subTest(full_check=full_check):
-                self.assertFalse(gate_passes(self.script, "merge_group", "true", full_check=full_check))
+        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", merge_group_preflight="failure"))
+        self.assertFalse(gate_passes(self.script, "merge_group", "unchanged", merge_group_tests="failure"))
 
     def test_a_failed_spec_part_fails_the_gate(self):
         self.assertFalse(gate_passes(self.script, "merge_group", "true", ci="failure", full_check="true"))
@@ -1346,10 +1360,26 @@ class FraktorCiGateRequiresTheFastGatesJob(unittest.TestCase):
                     self.assertFalse(gate_passes(self.script, event, specs, fast_gates=result))
 
     def test_a_failed_check_still_fails_the_gate(self):
-        for event, specs in (("pull_request", "false"), ("merge_group", "true")):
-            for ci, check in (("failure", "success"), ("success", "failure"), ("failure", "skipped")):
-                with self.subTest(event=event, ci=ci, check=check):
-                    self.assertFalse(gate_passes(self.script, event, specs, ci=ci, check=check))
+        for ci, check in (("failure", "success"), ("success", "failure"), ("failure", "skipped")):
+            with self.subTest(event="pull_request", ci=ci, check=check):
+                self.assertFalse(gate_passes(self.script, "pull_request", "false", ci=ci, check=check))
+        for ci, pre, tests in (
+            ("failure", "success", "success"),
+            ("success", "failure", "success"),
+            ("success", "success", "failure"),
+            ("success", "success", "skipped"),
+        ):
+            with self.subTest(event="merge_group", ci=ci, pre=pre, tests=tests):
+                self.assertFalse(
+                    gate_passes(
+                        self.script,
+                        "merge_group",
+                        "skipped",
+                        ci=ci,
+                        merge_group_preflight=pre,
+                        merge_group_tests=tests,
+                    )
+                )
 
     def test_a_markdown_only_pr_needs_no_fast_gates_job(self):
         # docs-check runs the fast gates for a Markdown-only change in place of

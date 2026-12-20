@@ -44,6 +44,8 @@ fn main() {
         "ci_quint_runs": s["lastCiQuintRuns"],
         "qv_runs": s["lastQvRuns"],
         "schedule_full": s["lastScheduleFull"],
+        "stage2_runs": s["lastStage2Runs"],
+        "shards_complete": s["lastShardsComplete"],
         "fraktor_gate": s["lastFraktorGate"],
         "quint_gate": s["lastQuintGate"],
         "lean_gate": s["lastLeanGate"],

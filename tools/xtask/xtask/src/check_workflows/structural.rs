@@ -1,0 +1,189 @@
+// SPDX-License-Identifier: Apache-2.0
+//! Structural workflow contract validators for `ci.yml` and `main-pr-ci.yml` (#1983, #2070).
+use std::collections::BTreeSet;
+
+use serde_json::{json, Value};
+use workflows_domain::{SELECT, TESTS};
+
+fn has_step_run(job: &Value, needle: &str) -> bool {
+  job["steps"].as_array().is_some_and(|steps| {
+    steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle)))
+  })
+}
+
+pub(super) fn check_tests_structural(job: &Value) -> bool {
+  let Some(steps) = job["steps"].as_array() else { return false };
+  let ids: BTreeSet<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
+  let all_required_ids = TESTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt");
+  let no_hidden_continue = steps.iter().all(|step| {
+    step.get("continue-on-error").is_none()
+      || step["name"].as_str() == Some("Report candidate MBT replay selection")
+  });
+  let downloads_shards = steps.iter().any(|step| {
+    step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
+  });
+  let j2_capped = [
+    "Replay draft decisions",
+    "Workflow replays",
+    "tool domain and correspondence tests (#1920)",
+    "quint shards domain (#2620)",
+    "syn-check tests",
+    "kernel loom tests (#1915)",
+  ];
+  for step_name in j2_capped {
+    let ok = steps.iter().any(|step| {
+      step["name"].as_str() == Some(step_name)
+        && step["run"].as_str().is_some_and(|run| {
+          (step_name != "Workflow replays"
+            || (run.contains("-p xtask --test workflows")
+              && run.contains("-p ledger-scala-cases-domain")
+              && !run.contains("|| true")))
+            && (step_name != "syn-check tests"
+              || run.contains(r#"scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test"#))
+            && run
+              .lines()
+              .filter(|l| l.contains("cargo test") || l.contains("cargo clippy") || l.contains("cargo run"))
+              .all(|l| l.contains("-j2"))
+        })
+    });
+    if !ok {
+      eprintln!("expected reviewed step: {step_name}");
+      return false;
+    }
+  }
+  job["needs"] == json!(["pr-ci-jobs", "check-tests-workspace"])
+    && job["if"].as_str().is_some_and(|cond| {
+      cond.contains("!cancelled()")
+        && cond.contains("github.event_name != 'merge_group'")
+        && cond.contains("needs.check-tests-workspace.result == 'success'")
+        && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
+        && cond.contains("!(github.event_name == 'pull_request' && github.event.pull_request.draft)")
+    })
+    && job["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && job["timeout-minutes"] == 54
+    && job["env"]["CHECK_TIMEOUT_MINUTES"] == 54
+    && job["env"]["CARGO_PROFILE_TEST_DEBUG"] == "line-tables-only"
+    && job["continue-on-error"].is_null()
+    && job["strategy"].is_null()
+    && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
+    && all_required_ids
+    && no_hidden_continue
+    && downloads_shards
+    && has_step_run(job, "check-run --merge-shards")
+    && has_step_run(job, "elapsed * 2 > limit")
+    && has_step_run(job, "git rev-list --first-parent")
+    && steps.last().is_some_and(|s| {
+      s["id"].as_str() == Some("receipt")
+        && s["run"].as_str()
+          == Some("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests")
+    })
+}
+
+pub(super) fn check_tests_workspace_structural(job: &Value) -> bool {
+  job["needs"] == "pr-ci-jobs"
+    && job["if"] == SELECT
+    && job["permissions"] == json!({"contents":"read"})
+    && job["continue-on-error"].is_null()
+    && job["strategy"]["fail-fast"] == false
+    && job["strategy"]["matrix"]["shard"] == json!([1, 2])
+    && has_step_run(job, "check-run --partition")
+    && job["steps"].as_array().is_some_and(|steps| {
+      steps.iter().any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/upload-artifact@")))
+    })
+}
+
+pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
+  let pre = &jobs["merge-group-preflight"];
+  let tests = &jobs["merge-group-tests"];
+  let pre_ok = pre["needs"] == "pr-ci-jobs"
+    && pre["if"].as_str().is_some_and(|cond| {
+      cond.contains("!cancelled()")
+        && cond.contains("github.event_name == 'merge_group'")
+        && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
+    })
+    && pre["permissions"] == json!({"contents":"read","issues":"read","pull-requests":"read"})
+    && pre["continue-on-error"].is_null()
+    && pre["outputs"]["scope-mode"] == "${{ steps.scope.outputs.scope-mode }}"
+    && pre["outputs"]["scope-packages"] == "${{ steps.scope.outputs.scope-packages }}"
+    && pre["outputs"]["last-step-result"] == "${{ steps.workflow_replays.outcome }}"
+    && has_step_run(pre, "merge-group-scope")
+    && has_step_run(pre, "cargo test --locked --workspace --no-run")
+    && has_step_run(pre, "scripts/syn_check.sh")
+    && has_step_run(pre, "check-workflows")
+    && has_step_run(pre, "xtask-tests");
+  let tests_ok = tests["needs"] == json!(["pr-ci-jobs", "fast-gates", "merge-group-preflight"])
+    && tests["if"].as_str().is_some_and(|cond| {
+      cond.contains("!cancelled()")
+        && cond.contains("github.event_name == 'merge_group'")
+        && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
+        && cond.contains("needs.fast-gates.result == 'success'")
+        && cond.contains("needs.merge-group-preflight.result == 'success'")
+    })
+    && tests["permissions"] == json!({"contents":"read"})
+    && tests["continue-on-error"].is_null()
+    && tests["strategy"]["fail-fast"] == true
+    && tests["strategy"]["matrix"]["shard"] == json!([1, 2])
+    && tests["outputs"]["last-step-result"] == "${{ steps.run.outcome }}"
+    && has_step_run(tests, "check-run --merge-group-shard");
+  pre_ok && tests_ok
+}
+
+pub(super) fn gate_structural(caller: &Value) -> bool {
+  let gate = &caller["jobs"]["gate"];
+  let Some(steps) = gate["steps"].as_array() else { return false };
+  let [step] = steps.as_slice() else { return false };
+  let env = &step["env"];
+  let Some(run) = step["run"].as_str() else { return false };
+  caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml"
+    && gate["name"] == "Fraktor CI Gate"
+    && gate["needs"] == "ci"
+    && gate["if"] == "${{ !cancelled() }}"
+    && gate["runs-on"] == "ubuntu-latest"
+    && gate["permissions"] == json!({"pull-requests":"read"})
+    && gate["continue-on-error"].is_null()
+    && env["CI_RESULT"] == "${{ needs.ci.result }}"
+    && env["CHECK_RESULT"] == "${{ needs.ci.outputs.check-result }}"
+    && env["FAST_GATES_RESULT"] == "${{ needs.ci.outputs.fast-gates-result }}"
+    && env["MERGE_GROUP_PREFLIGHT_RESULT"] == "${{ needs.ci.outputs.merge-group-preflight-result }}"
+    && env["MERGE_GROUP_TESTS_RESULT"] == "${{ needs.ci.outputs.merge-group-tests-result }}"
+    && env["DOCS_ONLY"] == "${{ needs.ci.outputs.docs-only }}"
+    && env["DOCS_CHECK_RESULT"] == "${{ needs.ci.outputs.docs-check-result }}"
+    && env["FULL_CHECK"] == "${{ needs.ci.outputs.full-check }}"
+    && env["QUINT_RAN"] == "${{ needs.ci.outputs.quint-ran }}"
+    && env["QUINT_SPECS"] == "${{ needs.ci.outputs.quint-specs }}"
+    && run.contains("MERGE_GROUP_PREFLIGHT_RESULT")
+    && run.contains("MERGE_GROUP_TESTS_RESULT")
+    && run.contains("FAST_GATES_RESULT")
+    && run.contains("DOCS_CHECK_RESULT")
+    && run.contains("if [[ \"$QUINT_RAN\" != true ]]; then")
+    && run.contains("if [[ \"$QUINT_SPECS\" != false ]]; then")
+}
+
+pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> bool {
+  let skipped_on_merge_group = [
+    "no-std-reentry",
+    "kernel-no-std",
+    "id-allocator",
+    "execution-host-link-check",
+    "embedded-link-check",
+    "fsm-timer-scan-coverage",
+    "condition-one-coverage",
+    "windows",
+    "quint-parts",
+    "quint",
+  ];
+  let daily_guard = "(github.event_name != 'schedule' && !inputs.hourly || github.event.schedule == '17 3 * * *')";
+  let mg_ok = skipped_on_merge_group.iter().all(|id| {
+    jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains("github.event_name != 'merge_group'"))
+  });
+  let daily_ok = ["windows", "id-allocator"]
+    .iter()
+    .all(|id| jobs.get(*id).and_then(|j| j["if"].as_str()).is_some_and(|cond| cond.contains(daily_guard)));
+  let macos_exclude_ok = jobs
+    .get("execution-host-link-check")
+    .and_then(|j| j["strategy"]["matrix"]["exclude"].as_array())
+    .is_some_and(|ex| {
+      ex.iter().any(|row| row["os"].as_str().is_some_and(|s| s.contains("17 3 * * *") && s.contains("macos-15-intel")))
+    });
+  mg_ok && daily_ok && macos_exclude_ok
+}

@@ -23,8 +23,8 @@ use workflows_domain::{
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
-  Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
-  HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  Policy, CHECK, CHECK_LINTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, HEAVY_DECIDE, HEAVY_DISPATCH,
+  HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
   LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT,
   SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
@@ -37,6 +37,7 @@ mod cargo_make;
 mod check_tools;
 mod ci_success;
 mod claude_review;
+mod structural;
 mod syn_scan;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
@@ -193,10 +194,12 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     },
     | Layout::B2 => {
       expected.extend(["check-tests", "check-lints", "check-tools"]);
-      [("check-tests", CHECK_TESTS), ("check-lints", CHECK_LINTS)].iter().all(|(name, steps)| {
-        let job = &jobs[*name];
-        worker(job, steps) && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
-      }) && check_tools::check_tools_job(&jobs["check-tools"])
+      structural::check_tests_structural(&jobs["check-tests"])
+        && structural::check_tests_workspace_structural(&jobs["check-tests-workspace"])
+        && structural::merge_group_pipeline_structural(jobs)
+        && worker(&jobs["check-lints"], CHECK_LINTS)
+        && jobs["check-lints"]["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
+        && check_tools::check_tools_job(&jobs["check-tools"])
         && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs"])
         && check["if"] == SELECT
         && check["permissions"] == json!({"contents":"read"})
@@ -217,6 +220,8 @@ fn layout(ci: &Value, kind: Layout) -> bool {
     && outputs["check-result"]["value"] == "${{ jobs.check.outputs.last-step-result }}"
     && outputs["full-check"]["value"] == "${{ jobs.check.outputs.full-check }}"
     && outputs["fast-gates-result"]["value"] == "${{ jobs.fast-gates.outputs.last-step-result }}"
+    && outputs["merge-group-preflight-result"]["value"] == "${{ jobs.merge-group-preflight.outputs.last-step-result }}"
+    && outputs["merge-group-tests-result"]["value"] == "${{ jobs.merge-group-tests.outputs.last-step-result }}"
     && outputs["quint-ran"]["value"] == "${{ jobs.quint.outputs.ran }}"
     && outputs["quint-specs"]["value"] == "${{ jobs.quint-parts.outputs.specs }}"
     && outputs["docs-only"]["value"] == "${{ jobs.pr-ci-jobs.outputs.docs-only }}"
@@ -326,7 +331,7 @@ fn validate(needs: Option<Value>) -> Check {
   heavy_dispatch(&ci)?;
   let mut policy = Policy {
     layout: layout(&ci, kind),
-    gate: caller["jobs"]["ci"]["uses"] == "./.github/workflows/ci.yml" && digest(&caller["jobs"]["gate"]) == GATE,
+    gate: structural::gate_structural(&caller),
     routing: events("ci.yml", &ci),
     cache_write: false,
     push: false,
@@ -658,8 +663,10 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
       readers.push(name.as_str());
     }
   }
-  if readers != ISSUE_READERS {
-    return Err(format!("lock-issues runs in jobs {readers:?}, expected {ISSUE_READERS:?}").into());
+  let actual: BTreeSet<&str> = readers.into_iter().collect();
+  let expected: BTreeSet<&str> = ISSUE_READERS.iter().copied().collect();
+  if actual != expected {
+    return Err(format!("lock-issues runs in jobs {actual:?}, expected {expected:?}").into());
   }
   Ok(())
 }
@@ -876,6 +883,9 @@ fn events(name: &str, doc: &Value) -> bool {
       }
     }
     rows.insert(id.clone(), Value::Object(row));
+  }
+  if name == "ci.yml" {
+    return structural::ci_events_structural(jobs);
   }
   match expected {
     | Some((_, hash)) => digest(&Value::Object(rows)) == *hash,

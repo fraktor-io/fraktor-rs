@@ -20,7 +20,12 @@ module merge_group_gate {
     verifyPr: str,
     verifyFull: str,
     leanShouldRun: bool,
-    leanVerify: str
+    leanVerify: str,
+    mgPreflight: str,
+    mgTests: str,
+    shard1: str,
+    shard2: str,
+    allAccounted: bool
   }
 
   var index: int
@@ -28,6 +33,8 @@ module merge_group_gate {
   var lastCiQuintRuns: bool
   var lastQvRuns: bool
   var lastScheduleFull: bool
+  var lastStage2Runs: bool
+  var lastShardsComplete: bool
   var lastFraktorGate: str
   var lastQuintGate: str
   var lastLeanGate: str
@@ -86,12 +93,19 @@ module merge_group_gate {
     else if (workflow == "quint_net") (upstreamEvent == "schedule" or upstreamEvent == "workflow_dispatch")
     else false
 
+  pure def mergeGroupStage2Runs(event: str, docsOnly: bool, fastGates: str, preflight: str): bool =
+    event == "merge_group" and not(docsOnly) and fastGates == "success" and preflight == "success"
+
+  pure def nextestShardsComplete(s1: str, s2: str, allAccounted: bool): bool =
+    s1 == "success" and s2 == "success" and allAccounted
+
   pure def fraktorCiGate(s: Scenario): str =
     if (s.event != "pull_request" and s.event != "merge_group") "fail"
     else if (s.docsOnly) (if (s.ci == "success" and s.docsCheck == "success") "pass" else "fail")
-    else if (s.event == "pull_request" and s.draft) (if (s.ci == "success" and s.fastGates == "success") "pass" else "fail")
+    else if (s.event == "merge_group")
+      (if (s.ci == "success" and s.fastGates == "success" and s.mgPreflight == "success" and s.mgTests == "success") "pass" else "fail")
+    else if (s.draft) (if (s.ci == "success" and s.fastGates == "success") "pass" else "fail")
     else if (s.ci != "success" or s.check != "success" or s.fastGates != "success" or not(s.fullCheck)) "fail"
-    else if (s.event == "merge_group") "pass"
     else if (s.quintRan and s.quintSpecs) "pass"
     else "fail"
 
@@ -115,66 +129,76 @@ module merge_group_gate {
     else "fail"
 
   pure val scenarios: List[Scenario] = [
-    // 0: merge_group happy path (Quint skipped, core & Lean pass -> all 3 gates pass)
+    // 0: merge_group happy path (Stage 1 fast-gates + preflight pass, Stage 2 merge-group-tests pass, Quint skipped)
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
-      ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, quintRan: false, quintSpecs: false,
+      ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
+      fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: true, leanVerify: "success" },
+      leanShouldRun: true, leanVerify: "success",
+      mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true },
     // 1: merge_group docs-only path
     { event: "merge_group", docsOnly: true, draft: false, dispatchQuint: false, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "success",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: false, leanVerify: "skipped" },
-    // 2: merge_group fails closed when check or fast-gates skipped
+      leanShouldRun: false, leanVerify: "skipped",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false },
+    // 2: merge_group fails closed when Stage 1 preflight fails -> Stage 2 skipped and gate fails
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: false, leanVerify: "skipped" },
+      leanShouldRun: false, leanVerify: "skipped",
+      mgPreflight: "failure", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false },
     // 3: merge_group fails closed when Quint Verify unexpectedly ran or failed
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
-      ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
-      fullCheck: true, quintRan: false, quintSpecs: false,
+      ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
+      fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "failure", verifyFull: "skipped",
-      leanShouldRun: false, leanVerify: "skipped" },
-    // 4: pull_request ready happy path (all Quint & Lean pass)
+      leanShouldRun: false, leanVerify: "skipped",
+      mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true },
+    // 4: pull_request ready happy path (all shards, Quint & Lean pass)
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: true, quintSpecs: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "success", verifyFull: "success",
-      leanShouldRun: true, leanVerify: "success" },
-    // 5: pull_request ready fails closed if Quint skipped (negative control)
+      leanShouldRun: true, leanVerify: "success",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true },
+    // 5: pull_request ready fails closed if Quint skipped or shard 2 skipped (negative control)
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: true, leanVerify: "skipped" },
+      leanShouldRun: true, leanVerify: "skipped",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "skipped", allAccounted: false },
     // 6: pull_request draft skips heavy jobs and passes
     { event: "pull_request", docsOnly: false, draft: true, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: true, leanVerify: "skipped" },
+      leanShouldRun: true, leanVerify: "skipped",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false },
     // 7: push_main starts no CI Quint and no downstream; only main-smoke.yml runs (#1217)
     { event: "push_main", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: true, quintSpecs: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: true, leanVerify: "success" },
+      leanShouldRun: true, leanVerify: "success",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true },
     // 8: schedule runs weekly Quint Verify Full and the hourly CI with every Quint part, then Quint Net (#1217)
     { event: "schedule", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "skipped", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: false, leanVerify: "skipped" },
+      leanShouldRun: false, leanVerify: "skipped",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true },
     // 9: workflow_dispatch with quint enabled runs both ci quint and schedule full
     { event: "workflow_dispatch", docsOnly: false, draft: false, dispatchQuint: true, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
       fullCheck: false, quintRan: true, quintSpecs: true,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
-      leanShouldRun: false, leanVerify: "skipped" }
+      leanShouldRun: false, leanVerify: "skipped",
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
   ]
 
   // Only a pull_request has a Draft (#1889): with change detection passed and both Quint Verify
@@ -195,6 +219,8 @@ module merge_group_gate {
     lastCiQuintRuns' = false,
     lastQvRuns' = false,
     lastScheduleFull' = false,
+    lastStage2Runs' = false,
+    lastShardsComplete' = false,
     lastFraktorGate' = "pass",
     lastQuintGate' = "pass",
     lastLeanGate' = "pass",
@@ -219,6 +245,8 @@ module merge_group_gate {
     lastCiQuintRuns' = ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
     lastQvRuns' = qvPrRuns(s.event, s.due, s.draft),
     lastScheduleFull' = qvScheduleFullRuns(s.event),
+    lastStage2Runs' = mergeGroupStage2Runs(s.event, s.docsOnly, s.fastGates, s.mgPreflight),
+    lastShardsComplete' = nextestShardsComplete(s.shard1, s.shard2, s.allAccounted),
     lastFraktorGate' = fraktorCiGate(s),
     lastQuintGate' = quintVerifyGate(s),
     lastLeanGate' = leanVerifyGate(s),
@@ -259,6 +287,16 @@ module merge_group_gate {
     .expect(lastEvent == "merge_group" and lastFraktorGate == "fail"
       and scenarios.indices().forall(i => scenarios[i].event != "merge_group"
         or fraktorCiGate(scenarios[i].with("draft", true)) == fraktorCiGate(scenarios[i])))
+
+  // Stage 1 failure blocks Stage 2 and fails Fraktor CI Gate (#2070).
+  run stage1FailureBlocksStage2Test =
+    init.then(apply(scenarios[2], true, "quint", "success"))
+      .expect(lastEvent == "merge_group" and not(lastStage2Runs) and lastFraktorGate == "fail")
+
+  // Nextest shard completeness rejects a skipped shard (#2070).
+  run skippedShardFailsCompletenessTest =
+    init.then(apply(scenarios[5], true, "quint", "success"))
+      .expect(not(lastShardsComplete))
 
   val safe = and {
     index > 0 implies (delivery.launches == 1 and delivery.url == "17"),

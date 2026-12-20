@@ -4,7 +4,9 @@ use super::unique;
 use super::Result;
 use binary::Binary;
 use check_domain::{
-  inventory_parity, CheckPlan, InventoryComparison, LaneAssignment, Obligation, Presence, TestIdentity,
+  inventory_parity,
+  merge_group_gate::{nextest_shards_complete, JobOutcome},
+  CheckPlan, InventoryComparison, LaneAssignment, Obligation, Presence, TestIdentity,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -254,6 +256,184 @@ pub(super) fn live(path: Option<&Path>) -> Result<()> {
     write_record(dest, &record)?;
   } else {
     println!("{}", json!(record));
+  }
+  Ok(())
+}
+#[derive(Serialize, Deserialize)]
+struct ShardReport {
+  shard:   u32,
+  total:   u32,
+  passed:  Vec<String>,
+  ignored: Vec<String>,
+}
+
+fn parse_partition(part: &str) -> Result<(u32, u32)> {
+  let (s, n) = part.split_once('/').ok_or("partition must be <i>/<N>")?;
+  let shard: u32 = s.parse()?;
+  let total: u32 = n.parse()?;
+  if shard == 0 || total == 0 || shard > total {
+    return Err(format!("invalid partition {part}").into());
+  }
+  Ok((shard, total))
+}
+
+fn listed_shard_tests(list: &Value) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
+  let mut expected = BTreeSet::new();
+  let mut ignored = BTreeSet::new();
+  for suite in list["rust-suites"].as_object().ok_or("no suites")?.values() {
+    let pkg = field(suite, "package-name")?;
+    let bin = field(suite, "binary-name")?;
+    for (name, t) in suite["testcases"].as_object().ok_or("no tests")? {
+      let id = format!("{pkg}::{bin}${name}");
+      let filter = &t["filter-match"];
+      match (t["ignored"].as_bool(), filter["status"].as_str()) {
+        | (Some(false), Some("matches")) => {
+          expected.insert(id);
+        },
+        | (Some(true), Some("mismatch")) if filter["reason"] == "ignored" => {
+          ignored.insert(id);
+        },
+        | _ => {},
+      }
+    }
+  }
+  Ok((expected, ignored))
+}
+
+/// Runs one nextest hash partition on the workspace (`--no-fail-fast`), verifies every test
+/// listed in that partition passed, and writes a compact `ShardReport` JSON (#2070).
+pub(super) fn run_shard(part: &str, report_path: &Path) -> Result<()> {
+  if report_path.exists() {
+    return Err("shard report path already exists".into());
+  }
+  let (shard, total) = parse_partition(part)?;
+  let partition_arg = format!("hash:{shard}/{total}");
+  let list_text = output(Command::new("cargo").args([
+    "nextest",
+    "list",
+    "--locked",
+    "--workspace",
+    "--partition",
+    &partition_arg,
+    "--message-format",
+    "json",
+  ]))?;
+  let (mut expected, ignored_listed) = listed_shard_tests(&unique::parse(&list_text)?)?;
+  let text = output(Command::new("cargo").env("NEXTEST_EXPERIMENTAL_LIBTEST_JSON", "1").args([
+    "nextest",
+    "run",
+    "--locked",
+    "--workspace",
+    "--no-fail-fast",
+    "--retries",
+    "0",
+    "--partition",
+    &partition_arg,
+    "--message-format",
+    "libtest-json-plus",
+  ]))?;
+  let mut started = BTreeSet::new();
+  let mut passed = BTreeSet::new();
+  let mut ignored = BTreeSet::new();
+  for line in text.lines() {
+    let row = unique::parse(line)?;
+    match (field(&row, "type")?, field(&row, "event")?) {
+      | ("suite", "started") | ("suite", "ok") if row["event"] == "started" || row["failed"] == 0 => {},
+      | ("test", "started") => {
+        let name = field(&row, "name")?;
+        if !(expected.contains(name) || ignored_listed.contains(name)) || !started.insert(name.to_owned()) {
+          return Err(format!("unexpected test start {name}").into());
+        }
+      },
+      | ("test", "ignored") => {
+        let name = field(&row, "name")?;
+        ignored.insert(name.to_owned());
+      },
+      | ("test", "ok") => {
+        let name = field(&row, "name")?;
+        if !started.remove(name) || !expected.remove(name) {
+          return Err(format!("unexpected test pass {name}").into());
+        }
+        passed.insert(name.to_owned());
+      },
+      | _ => return Err(format!("invalid shard result {row}").into()),
+    }
+  }
+  if !expected.is_empty() {
+    return Err(format!("shard {shard}/{total}: {} missing passes", expected.len()).into());
+  }
+  if let Some(parent) = report_path.parent() {
+    fs::create_dir_all(parent)?;
+  }
+  let receipt = ShardReport {
+    shard,
+    total,
+    passed: passed.into_iter().collect(),
+    ignored: ignored.into_iter().collect(),
+  };
+  serde_json::to_writer(OpenOptions::new().write(true).create_new(true).open(report_path)?, &receipt)?;
+  Ok(())
+}
+
+/// Verifies that all workspace nextest shards succeeded and their merged passed tests cover
+/// every selected test in the Cargo workspace inventory, then writes the MBT selection record (#2070).
+pub(super) fn merge_shards(dest: &Path, shard_paths: &[&Path]) -> Result<()> {
+  if dest.exists() {
+    return Err("evidence path already exists".into());
+  }
+  if CheckPlan::lane(Obligation::Nextest) != LaneAssignment::Tests {
+    return Err("wrong lane".into());
+  }
+  if shard_paths.len() != 2 {
+    return Err("expected exactly 2 shard reports".into());
+  }
+  let record = collect()?;
+  let list =
+    output(Command::new("cargo").args(["nextest", "list", "--locked", "--workspace", "--message-format", "json"]))?;
+  compare(&record, &unique::parse(&list)?)?;
+  let tests = baseline(&record)?;
+  let mut expected: BTreeSet<String> = tests
+    .into_iter()
+    .filter_map(|(id, p)| (p == Presence::Selected).then(|| format!("{}::{}${}", id.package, id.target, id.name)))
+    .collect();
+  let mut seen_shards = BTreeSet::new();
+  for path in shard_paths {
+    let report: ShardReport = serde_json::from_slice(&fs::read(path)?)?;
+    if report.total != 2 || report.shard == 0 || report.shard > 2 || !seen_shards.insert(report.shard) {
+      return Err(format!("invalid or duplicate shard report {}", path.display()).into());
+    }
+    for name in report.passed {
+      expected.remove(&name);
+    }
+  }
+  let s1 = if seen_shards.contains(&1) { JobOutcome::Success } else { JobOutcome::Skipped };
+  let s2 = if seen_shards.contains(&2) { JobOutcome::Success } else { JobOutcome::Skipped };
+  let all_accounted = expected.is_empty();
+  if !nextest_shards_complete(s1, s2, all_accounted) {
+    return Err(format!("incomplete shard merge: {} missing passes", expected.len()).into());
+  }
+  write_record(dest, &record)?;
+  Ok(())
+}
+
+/// Runs one fail-fast nextest shard for `merge_group` Stage 2, scoped to affected packages
+/// or falling back fail-closed to `--workspace` (#2070).
+pub(super) fn run_merge_group_shard(part: &str, scope_mode: &str, packages: &str) -> Result<()> {
+  let (shard, total) = parse_partition(part)?;
+  let partition_arg = format!("hash:{shard}/{total}");
+  let mut cmd = Command::new("cargo");
+  cmd.args(["nextest", "run", "--locked", "--fail-fast", "--retries", "0", "--partition", &partition_arg]);
+  let pkgs: Vec<&str> = packages.split(',').map(str::trim).filter(|s| !s.is_empty()).collect();
+  if scope_mode == "selected" && !pkgs.is_empty() {
+    for pkg in pkgs {
+      cmd.args(["-p", pkg]);
+    }
+  } else {
+    cmd.arg("--workspace");
+  }
+  let status = cmd.status()?;
+  if !status.success() {
+    return Err(format!("merge-group shard {shard}/{total} exited {status}").into());
   }
   Ok(())
 }

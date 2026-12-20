@@ -33,4 +33,20 @@ structure Change where
   changed : Bool
   docs : Bool
 
+/-- [selection_scope_domain::MergeGroupScope]
+    Source: 'selection-scope-domain/src/lib.rs', lines 47:0-50:1
+    Visibility: public -/
+@[discriminant isize]
+inductive MergeGroupScope where
+| FullWorkspace : MergeGroupScope
+| Selected : MergeGroupScope
+
+/-- [selection_scope_domain::MergeGroupDiff]
+    Source: 'selection-scope-domain/src/lib.rs', lines 64:0-71:1
+    Visibility: public -/
+structure MergeGroupDiff where
+  diff_readable : Bool
+  has_changes : Bool
+  all_crate_paths : Bool
+
 end selection_scope_domain
