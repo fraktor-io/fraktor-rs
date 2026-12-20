@@ -460,7 +460,7 @@ def ci.verdict (gate : ci.Gate) : Result verdict.Verdict := do
   | ci.Gate.Ready => ok verdict.Verdict.Success
 
 /-- [pr_readiness_domain::decision::decide]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 12:0-19:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 29:0-36:1
     Visibility: public -/
 def decision.decide
   (evidence : decision.Input) (blocked : Bool) (exhausted : Bool) :
@@ -484,8 +484,47 @@ def decision.decide
       then ok verdict.Verdict.Pending
       else ok verdict.Verdict.Success
 
+/-- [pr_readiness_domain::decision::mergeability_input]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 46:0-53:1
+    Visibility: public -/
+def decision.mergeability_input
+  (target : decision.ReviewTarget) (mergeability : decision.Mergeability) :
+  Result decision.Input
+  := do
+  match mergeability with
+  | decision.Mergeability.Mergeable => ok decision.Input.Clear
+  | decision.Mergeability.Conflicting => ok decision.Input.Clear
+  | decision.Mergeability.Unknown =>
+    match target with
+    | decision.ReviewTarget.PullRequest => ok decision.Input.Recalculating
+    | decision.ReviewTarget.MergeGroup => ok decision.Input.Clear
+  | decision.Mergeability.Invalid => ok decision.Input.Fatal
+
+/-- [pr_readiness_domain::decision::review_verdict]:
+    Source: 'pr-readiness-domain/src/decision.rs', lines 56:0-64:1
+    Visibility: public -/
+def decision.review_verdict
+  (target : decision.ReviewTarget) (mergeability : decision.Mergeability)
+  (open_threads : Bool) (exhausted : Bool) :
+  Result verdict.Verdict
+  := do
+  let (mergeability1, blocked) ←
+    if open_threads
+    then ok (mergeability, true)
+    else
+      do
+      let b ←
+        match mergeability with
+        | decision.Mergeability.Mergeable => ok false
+        | decision.Mergeability.Conflicting => ok true
+        | decision.Mergeability.Unknown => ok false
+        | decision.Mergeability.Invalid => ok false
+      ok (mergeability, b)
+  let i ← decision.mergeability_input target mergeability1
+  decision.decide i blocked exhausted
+
 /-- [pr_readiness_domain::decision::retains]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 24:0-26:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 69:0-71:1
     Visibility: public -/
 def decision.retains (blocked : Bool) (cleared : Bool) : Result Bool := do
   if blocked
@@ -493,7 +532,7 @@ def decision.retains (blocked : Bool) (cleared : Bool) : Result Bool := do
   else ok false
 
 /-- [pr_readiness_domain::decision::classify]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 28:0-34:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 73:0-79:1
     Visibility: public -/
 def decision.classify
   (denied : Bool) (retryable : Bool) (incomplete : Bool) :
@@ -510,7 +549,7 @@ def decision.classify
   else ok decision.Input.Transient
 
 /-- [pr_readiness_domain::decision::refused_status]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 61:0-63:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 106:0-108:1
     Visibility: public -/
 def decision.refused_status (status : Std.U16) : Result Bool := do
   let b ←
@@ -522,7 +561,7 @@ def decision.refused_status (status : Std.U16) : Result Bool := do
   ok (¬ b)
 
 /-- [pr_readiness_domain::decision::retryable_status]:
-    Source: 'pr-readiness-domain/src/decision.rs', lines 66:0-68:1
+    Source: 'pr-readiness-domain/src/decision.rs', lines 111:0-113:1
     Visibility: public -/
 def decision.retryable_status
   (status : Std.U16) (secondary : Bool) : Result Bool := do

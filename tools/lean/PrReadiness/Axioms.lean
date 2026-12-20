@@ -75,3 +75,11 @@ import PrReadiness
 #print axioms PrReadiness.merge_group_shape_skipped_iff
 #print axioms PrReadiness.merge_group_all_skipped_fails
 #print axioms PrReadiness.merge_group_core_passed_and_docs_only
+#print axioms PrReadiness.mergeability_input_recalculating_iff
+#print axioms PrReadiness.merge_group_unknown_clears_without_blockers
+#print axioms PrReadiness.pr_head_unknown_stays_pending
+#print axioms PrReadiness.review_verdict_conflicting_always_fails
+#print axioms PrReadiness.review_verdict_open_threads_never_succeeds
+#print axioms PrReadiness.review_verdict_exhausted_never_succeeds
+#print axioms PrReadiness.review_verdict_success_iff
+#print axioms PrReadiness.review_verdict_error_iff_invalid

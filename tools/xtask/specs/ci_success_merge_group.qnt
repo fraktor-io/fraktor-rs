@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
-// CI Success on GitHub Merge Queue (`merge_group`) commits (#2082).
+// CI Success on GitHub Merge Queue (`merge_group`) commits (#2082, #2085).
 // Evaluates an active `merge_group` commit alongside its queued Ready PR.
 // Only `merge_group`-event runs from the canonical workflow files (Main PR CI, Lean Verify,
 // PR readiness tests) count. Main PR CI requires its terminal Fraktor CI Gate and either the
@@ -10,7 +10,8 @@
 // skipping all jobs fails. Lean Verify requires `Lean Verify Gate` succeeded, and PR readiness
 // tests requires `readiness-tests` succeeded. Review threads, merge conflicts, or Draft state on
 // the queued PR block `CI Success` on the `merge_group` head, and unreadable `merge_group` suites
-// are isolated from the PR head.
+// are isolated from the PR head. Stale `pullRequest.mergeable == UNKNOWN` keeps the PR head
+// `pending`, while the already-synthesized `merge_group` head is not blocked by `UNKNOWN` (#2085).
 module ci_success_merge_group {
   // wf: "Main PR CI", "Lean Verify", or "PR readiness tests".
   // ev: true when workflowRun.event == "merge_group".
@@ -25,7 +26,7 @@ module ci_success_merge_group {
   var phase: int
   var draft: bool
   var threads: int
-  var conflict: bool
+  var mergeable: str
   var readable: bool
   var suites: List[Suite]
   var prStatus: str
@@ -82,13 +83,13 @@ module ci_success_merge_group {
       else "success"
     }
 
-  pure def groupVerdict(isDraft: bool, open: int, hasConflict: bool, isReadable: bool, s: List[Suite]): str =
-    if (open > 0 or hasConflict) "failure"
+  pure def groupVerdict(isDraft: bool, open: int, m: str, isReadable: bool, s: List[Suite]): str =
+    if (open > 0 or m == "CONFLICTING") "failure"
     else ciVerdict(isDraft, isReadable, s)
 
-  pure def prVerdict(isDraft: bool, open: int, hasConflict: bool): str =
-    if (open > 0 or hasConflict) "failure"
-    else if (isDraft) "pending"
+  pure def prVerdict(isDraft: bool, open: int, m: str): str =
+    if (open > 0 or m == "CONFLICTING") "failure"
+    else if (m == "UNKNOWN" or isDraft) "pending"
     else "success"
 
   pure def suite(wf: str, state: str, gate: str, jobs: str): Suite =
@@ -100,25 +101,25 @@ module ci_success_merge_group {
     suite("PR readiness tests", "success", "success", "none"),
   ]
 
-  action go(at: int, d: bool, open: int, hasConflict: bool, isReadable: bool, after: List[Suite]): bool = all {
+  action go(at: int, d: bool, open: int, m: str, isReadable: bool, after: List[Suite]): bool = all {
     phase == at,
     phase' = at + 1,
     draft' = d,
     threads' = open,
-    conflict' = hasConflict,
+    mergeable' = m,
     readable' = isReadable,
     suites' = after,
-    prStatus' = prVerdict(d, open, hasConflict),
-    groupStatus' = groupVerdict(d, open, hasConflict, isReadable, after),
+    prStatus' = prVerdict(d, open, m),
+    groupStatus' = groupVerdict(d, open, m, isReadable, after),
   }
 
-  action move(at: int, after: List[Suite]): bool = go(at, false, 0, false, true, after)
+  action move(at: int, after: List[Suite]): bool = go(at, false, 0, "MERGEABLE", true, after)
 
   action init = all {
     phase' = 0,
     draft' = false,
     threads' = 0,
-    conflict' = false,
+    mergeable' = "MERGEABLE",
     readable' = true,
     suites' = [],
     prStatus' = "success",
@@ -166,12 +167,12 @@ module ci_success_merge_group {
     suite("PR readiness tests", "running", "running", "none"),
   ])
   action allGreen = move(8, allPassed("passed"))
-  action reviewThreadOpens = go(9, false, 1, false, true, allPassed("passed"))
-  action reviewThreadResolved = go(10, false, 0, false, true, allPassed("passed"))
-  action conflictAppears = go(11, false, 0, true, true, allPassed("passed"))
-  action conflictResolved = go(12, false, 0, false, true, allPassed("passed"))
-  action prBecomesDraft = go(13, true, 0, false, true, allPassed("passed"))
-  action prReadyAgain = go(14, false, 0, false, true, allPassed("passed"))
+  action reviewThreadOpens = go(9, false, 1, "MERGEABLE", true, allPassed("passed"))
+  action reviewThreadResolved = go(10, false, 0, "MERGEABLE", true, allPassed("passed"))
+  action conflictAppears = go(11, false, 0, "CONFLICTING", true, allPassed("passed"))
+  action conflictResolved = go(12, false, 0, "MERGEABLE", true, allPassed("passed"))
+  action prBecomesDraft = go(13, true, 0, "MERGEABLE", true, allPassed("passed"))
+  action prReadyAgain = go(14, false, 0, "MERGEABLE", true, allPassed("passed"))
   action docsOnlyPasses = move(15, allPassed("docs"))
   action preflightFails = move(16, [
     suite("Main PR CI", "cancelled", "failure", "failed"),
@@ -207,7 +208,21 @@ module ci_success_merge_group {
     suite("Lean Verify", "success", "success", "none"),
     suite("PR readiness tests", "success", "success", "none"),
   ])
-  action unreadableGroupSuites = go(26, false, 0, false, false, allPassed("passed"))
+  action unreadableGroupSuites = go(26, false, 0, "MERGEABLE", false, allPassed("passed"))
+  // Stale pullRequest.mergeable == UNKNOWN after an earlier batch merged (#2085).
+  action unknownMergeablePasses = go(27, false, 0, "UNKNOWN", true, allPassed("passed"))
+  action unknownMergeableBlockedByThread = go(28, false, 1, "UNKNOWN", true, allPassed("passed"))
+  action unknownMergeableBlockedByDraft = go(29, true, 0, "UNKNOWN", true, allPassed("passed"))
+  action unknownMergeableWaitingOnCi = go(30, false, 0, "UNKNOWN", true, [
+    suite("Main PR CI", "success", "success", "passed"),
+    suite("Lean Verify", "running", "missing", "none"),
+    suite("PR readiness tests", "success", "success", "none"),
+  ])
+  action unknownMergeableFailedCi = go(31, false, 0, "UNKNOWN", true, [
+    suite("Main PR CI", "failure", "failure", "failed"),
+    suite("Lean Verify", "success", "success", "none"),
+    suite("PR readiness tests", "success", "success", "none"),
+  ])
 
   action step = any {
     enterQueue, stage1Running, shard1DoneShard2Running, shard2Missing, unexpandedTestsSucceeded,
@@ -218,25 +233,28 @@ module ci_success_merge_group {
     testsSkippedOutsideDocs, allJobsSkipped, docsWithFast,
     leanGateSkipped, readinessTestsSkipped,
     pullRequestEventIgnored, foreignFileIgnored, unreadableGroupSuites,
+    unknownMergeablePasses, unknownMergeableBlockedByThread, unknownMergeableBlockedByDraft,
+    unknownMergeableWaitingOnCi, unknownMergeableFailedCi,
   }
 
   val safe = all {
     groupStatus == "success" implies all {
       not(draft),
       threads == 0,
-      not(conflict),
+      mergeable != "CONFLICTING",
       readable,
       observed(suites, "Main PR CI") == "success",
       observed(suites, "Lean Verify") == "success",
       observed(suites, "PR readiness tests") == "success",
       core(suites).in(Set("passed", "docs")),
     },
+    (mergeable == "UNKNOWN" and threads == 0) implies prStatus == "pending",
     draft implies groupStatus != "success",
-    (threads > 0 or conflict) implies groupStatus == "failure",
+    (threads > 0 or mergeable == "CONFLICTING") implies groupStatus == "failure",
     not(readable) implies (groupStatus != "success" and prStatus == "success"),
-    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 8, 14, 18, 25, 26, 27)) implies groupStatus == "pending",
-    phase.in(Set(10, 12, 17, 20, 21, 22, 23, 24)) implies groupStatus == "failure",
-    phase.in(Set(9, 11, 13, 15, 16, 19)) implies groupStatus == "success",
+    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 8, 14, 18, 25, 26, 27, 30, 31)) implies groupStatus == "pending",
+    phase.in(Set(10, 12, 17, 20, 21, 22, 23, 24, 29, 32)) implies groupStatus == "failure",
+    phase.in(Set(9, 11, 13, 15, 16, 19, 28)) implies groupStatus == "success",
   }
 
   run walkTest = init
@@ -267,5 +285,10 @@ module ci_success_merge_group {
     .then(all { assert(groupStatus == "failure"), pullRequestEventIgnored })
     .then(all { assert(groupStatus == "pending"), foreignFileIgnored })
     .then(all { assert(groupStatus == "pending"), unreadableGroupSuites })
-    .then(all { assert(safe and groupStatus == "pending" and prStatus == "success"), init })
+    .then(all { assert(groupStatus == "pending" and prStatus == "success"), unknownMergeablePasses })
+    .then(all { assert(groupStatus == "success" and prStatus == "pending"), unknownMergeableBlockedByThread })
+    .then(all { assert(groupStatus == "failure" and prStatus == "failure"), unknownMergeableBlockedByDraft })
+    .then(all { assert(groupStatus == "pending" and prStatus == "pending"), unknownMergeableWaitingOnCi })
+    .then(all { assert(groupStatus == "pending" and prStatus == "pending"), unknownMergeableFailedCi })
+    .then(all { assert(safe and groupStatus == "failure" and prStatus == "pending"), init })
 }

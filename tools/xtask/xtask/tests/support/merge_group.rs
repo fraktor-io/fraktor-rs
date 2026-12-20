@@ -13,16 +13,23 @@ use serde_json::{json, Value};
 use crate::{block, graph, pr, sha, Run};
 
 const SPEC: &str = "../specs/pr_readiness_merge_group.qnt";
-const ACTIONS: [&str; 7] = [
+const ACTIONS: [&str; 9] = [
   "invalidEvent",
   "unreadableEvidence",
   "clearQueued",
+  "unknownMergeableQueued",
+  "unknownMergeableBlockedQueued",
   "settledQueued",
   "blockedQueued",
   "pendingQueued",
   "errorQueued",
 ];
-const REFRESH_ACTIONS: [&str; 3] = ["reviewOpenedAfterPublish", "conflictAfterPublish", "recalculatingAfterPublish"];
+const REFRESH_ACTIONS: [&str; 4] = [
+  "reviewOpenedAfterPublish",
+  "conflictAfterPublish",
+  "incompleteEvidenceAfterPublish",
+  "unknownMergeableAfterPublish",
+];
 const CLEAR: &str = "refs/heads/gh-readonly-queue/main/pr-1-";
 const UNREADABLE: &str = "Readiness unavailable: PR evidence could not be read";
 const STILL_PENDING: &str = "Readiness unavailable: still pending after";
@@ -61,21 +68,26 @@ impl Wire {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Queued {
   Clear,
+  /// Stale `pullRequest.mergeable == UNKNOWN` on a synthesized `merge_group` commit (#2085).
+  UnknownMergeable,
+  /// Stale `pullRequest.mergeable == UNKNOWN` with an unresolved review thread (#2085).
+  UnknownMergeableBlocked,
   Blocked,
-  /// GitHub recalculates mergeability for the first read only.
-  RecalculatingOnce,
-  /// GitHub recalculates mergeability for every read.
-  RecalculatingThroughout,
+  /// Transient incomplete evidence (base OID mismatch) on the first read only.
+  PendingOnce,
+  /// Transient incomplete evidence (base OID mismatch) on every read.
+  PendingThroughout,
   /// Mergeability is a value the readiness verdict treats as an error.
   Broken,
 }
 
-/// How the queued PR changed before a later `pr-readiness reconcile` refresh (#1811).
+/// How the queued PR changed before a later `pr-readiness reconcile` refresh (#1811, #2085).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Refresh {
   ReviewOpened,
   Conflict,
-  Recalculating,
+  IncompleteEvidence,
+  UnknownMergeable,
   Cleared,
 }
 
@@ -89,12 +101,14 @@ enum Mutant {
   BlockedSucceeds,
   /// A readable queued PR exits successfully without publishing.
   ClearFails,
-  /// A PR still recalculating after every re-read leaves `pending` on the group head.
+  /// A PR with incomplete evidence after every re-read leaves `pending` on the group head.
   PendingPublished,
   /// An error verdict is published and the run still exits successfully.
   ErrorVerdictSucceeds,
   /// A later reconcile run updates only PR heads and leaves the group head at `success` (#1811).
   RefreshSkipsGroupHead,
+  /// Stale `pullRequest.mergeable == UNKNOWN` blocks the `merge_group` head (#2085 regression).
+  UnknownBlocksMergeGroup,
 }
 
 struct Cli {
@@ -131,18 +145,23 @@ impl Cli {
     let r = Run::new(1);
     if event_valid && evidence_read {
       let mut body = graph(1);
-      if queued == Queued::Blocked {
+      if matches!(queued, Queued::Blocked | Queued::UnknownMergeableBlocked) {
         block(&mut body, 1);
       }
-      let mut recalculating = body.clone();
-      recalculating["data"]["repository"]["p1"]["mergeable"] = json!("UNKNOWN");
+      if matches!(queued, Queued::UnknownMergeable | Queued::UnknownMergeableBlocked) {
+        body["data"]["repository"]["p1"]["mergeable"] = json!("UNKNOWN");
+      }
+      let mut incomplete = body.clone();
+      incomplete["data"]["repository"]["p1"]["baseRef"]["target"]["oid"] = json!(sha(888));
       match queued {
-        | Queued::Clear | Queued::Blocked => r.set("graph-default", body),
-        | Queued::RecalculatingOnce => {
-          r.set("graph0", recalculating);
+        | Queued::Clear | Queued::UnknownMergeable | Queued::UnknownMergeableBlocked | Queued::Blocked => {
+          r.set("graph-default", body)
+        },
+        | Queued::PendingOnce => {
+          r.set("graph0", incomplete);
           r.set("graph-default", body);
         },
-        | Queued::RecalculatingThroughout => r.set("graph-default", recalculating),
+        | Queued::PendingThroughout => r.set("graph-default", incomplete),
         | Queued::Broken => {
           body["data"]["repository"]["p1"]["mergeable"] = json!("BOGUS");
           r.set("graph-default", body);
@@ -190,10 +209,17 @@ impl Cli {
         wire.posted = true;
       },
       | (Some(Mutant::ErrorSucceeds), _, "publishError") => wire.exit_ok = true,
-      | (Some(Mutant::BlockedSucceeds), Queued::Blocked, "publish") => wire.status = "success".into(),
+      | (Some(Mutant::BlockedSucceeds), Queued::Blocked | Queued::UnknownMergeableBlocked, "publish") => {
+        wire.status = "success".into()
+      },
       | (Some(Mutant::ClearFails), Queued::Clear, "publish") => wire.exit_ok = false,
-      | (Some(Mutant::PendingPublished), Queued::RecalculatingThroughout, "publish") => wire.status = "pending".into(),
+      | (Some(Mutant::PendingPublished), Queued::PendingThroughout, "publish") => wire.status = "pending".into(),
       | (Some(Mutant::ErrorVerdictSucceeds), Queued::Broken, "publish") => wire.exit_ok = true,
+      | (Some(Mutant::UnknownBlocksMergeGroup), Queued::UnknownMergeable, "publish") => {
+        wire.status = "error".into();
+        wire.exit_ok = false;
+        wire.read_step = "fail".into();
+      },
       | _ => {},
     }
     self.wire = wire;
@@ -207,7 +233,7 @@ impl Cli {
     let prior_state = self.wire.status.to_ascii_uppercase();
     let prior_desc = match self.wire.status.as_str() {
       | "failure" => "#1 No conflict, 1 unresolved review thread",
-      | "pending" => "#1 Mergeability pending (recalculating), 0 unresolved review threads",
+      | "pending" => "#1 Readiness pending, awaiting fresh evidence",
       | _ => "#1 No conflict, 0 unresolved review threads",
     };
     let mut body = graph(1);
@@ -220,9 +246,13 @@ impl Cli {
         pr(&mut body, 1)["mergeable"] = json!("CONFLICTING");
         "failure"
       },
-      | Refresh::Recalculating => {
-        pr(&mut body, 1)["mergeable"] = json!("UNKNOWN");
+      | Refresh::IncompleteEvidence => {
+        pr(&mut body, 1)["baseRef"]["target"]["oid"] = json!(sha(888));
         "pending"
+      },
+      | Refresh::UnknownMergeable => {
+        pr(&mut body, 1)["mergeable"] = json!("UNKNOWN");
+        "success"
       },
       | Refresh::Cleared => "success",
     };
@@ -247,10 +277,17 @@ impl Cli {
     r.set("graph-default", body);
     let trigger = match change {
       | Refresh::ReviewOpened | Refresh::Cleared => "workflow_run",
-      | Refresh::Conflict | Refresh::Recalculating => "push",
+      | Refresh::Conflict | Refresh::IncompleteEvidence | Refresh::UnknownMergeable => "push",
     };
     let code = r.exit_code_of("reconcile", trigger, json!({"action": "completed"}));
     let log = r.log("post");
+    if change == Refresh::UnknownMergeable {
+      let pr_marker = format!("/statuses/{} -f context=PR readiness -f state=pending", sha(1));
+      assert!(
+        log.contains(&pr_marker),
+        "reconcile with UNKNOWN mergeable must keep PR head pending while keeping group head success: {log}"
+      );
+    }
     let group_marker = format!("/statuses/{group_head} ");
     let line = log.lines().rfind(|l| l.contains(&group_marker));
     let status = line.map_or_else(|| self.wire.status.clone(), |l| field(l, "state="));
@@ -268,6 +305,9 @@ impl Cli {
     if matches!(self.mutant, Some(Mutant::RefreshSkipsGroupHead)) && change != Refresh::Cleared {
       wire.status = "success".into();
       wire.posted = false;
+    }
+    if matches!(self.mutant, Some(Mutant::UnknownBlocksMergeGroup)) && change == Refresh::UnknownMergeable {
+      wire.status = "pending".into();
     }
     self.wire = wire;
     self.seen.replace(self.wire.clone());
@@ -289,13 +329,16 @@ impl Driver for Cli {
       invalidEvent => self.observe(false, false, Queued::Clear),
       unreadableEvidence => self.observe(true, false, Queued::Clear),
       clearQueued => self.observe(true, true, Queued::Clear),
-      settledQueued => self.observe(true, true, Queued::RecalculatingOnce),
+      unknownMergeableQueued => self.observe(true, true, Queued::UnknownMergeable),
+      unknownMergeableBlockedQueued => self.observe(true, true, Queued::UnknownMergeableBlocked),
+      settledQueued => self.observe(true, true, Queued::PendingOnce),
       blockedQueued => self.observe(true, true, Queued::Blocked),
-      pendingQueued => self.observe(true, true, Queued::RecalculatingThroughout),
+      pendingQueued => self.observe(true, true, Queued::PendingThroughout),
       errorQueued => self.observe(true, true, Queued::Broken),
       reviewOpenedAfterPublish => self.refresh(Refresh::ReviewOpened),
       conflictAfterPublish => self.refresh(Refresh::Conflict),
-      recalculatingAfterPublish => self.refresh(Refresh::Recalculating),
+      incompleteEvidenceAfterPublish => self.refresh(Refresh::IncompleteEvidence),
+      unknownMergeableAfterPublish => self.refresh(Refresh::UnknownMergeable),
       clearedAfterRefresh => self.refresh(Refresh::Cleared),
     })
   }
@@ -393,6 +436,18 @@ fn rejects_merge_group_mutants() {
       ..Wire::idle()
     }),
     ("blockedQueued", Mutant::BlockedSucceeds, "status", published("success", "failure", 1, "publish", true)),
+    (
+      "unknownMergeableQueued",
+      Mutant::UnknownBlocksMergeGroup,
+      "status and exitOk",
+      published("error", "success", 1, "fail", false),
+    ),
+    (
+      "unknownMergeableBlockedQueued",
+      Mutant::BlockedSucceeds,
+      "status",
+      published("success", "failure", 1, "publish", true),
+    ),
     ("clearQueued", Mutant::ClearFails, "exitOk", published("success", "success", 1, "publish", false)),
     ("pendingQueued", Mutant::PendingPublished, "status", published("pending", "pending", 4, "fail", false)),
     ("errorQueued", Mutant::ErrorVerdictSucceeds, "exitOk", published("error", "error", 1, "fail", true)),
@@ -421,7 +476,7 @@ fn rejects_merge_group_mutants() {
   for (action, verdict) in [
     ("reviewOpenedAfterPublish", "failure"),
     ("conflictAfterPublish", "failure"),
-    ("recalculatingAfterPublish", "pending"),
+    ("incompleteEvidenceAfterPublish", "pending"),
   ] {
     let clean = Rc::default();
     replay_from("clearQueued", action, 1, None, Rc::clone(&clean))
@@ -447,4 +502,33 @@ fn rejects_merge_group_mutants() {
       *seen.borrow()
     );
   }
+  let clean = Rc::default();
+  replay_from("clearQueued", "unknownMergeableAfterPublish", 1, None, Rc::clone(&clean))
+    .unwrap_or_else(|err| panic!("clearQueued->unknownMergeableAfterPublish baseline: {err}"));
+  let seen = Rc::default();
+  let err = replay_from(
+    "clearQueued",
+    "unknownMergeableAfterPublish",
+    1,
+    Some(Mutant::UnknownBlocksMergeGroup),
+    Rc::clone(&seen),
+  )
+  .expect_err("unknownMergeableAfterPublish mutant survived");
+  let text = err.to_string();
+  let expected = refreshed("pending", "success", true);
+  assert!(
+    text.contains("State invariant failed"),
+    "clearQueued->unknownMergeableAfterPublish mutant UnknownBlocksMergeGroup must fail the safe invariant at field status: {text}"
+  );
+  assert_ne!(
+    *clean.borrow(),
+    expected,
+    "clearQueued->unknownMergeableAfterPublish mutant UnknownBlocksMergeGroup must change field status from the clean state"
+  );
+  assert_eq!(
+    *seen.borrow(),
+    expected,
+    "clearQueued->unknownMergeableAfterPublish mutant UnknownBlocksMergeGroup reached {:?}, expected {expected:?} at field status",
+    *seen.borrow()
+  );
 }

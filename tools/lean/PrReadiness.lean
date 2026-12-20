@@ -467,4 +467,60 @@ theorem merge_group_core_passed_and_docs_only :
   ⟨by simp [pr_readiness_domain.ci.merge_group_core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.merge_group_shape, bind_ok],
     by simp [pr_readiness_domain.ci.merge_group_core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.merge_group_shape, bind_ok]⟩
 
+/-! Mergeability evaluation for PR heads vs synthesized `merge_group` commits (#2085).
+On a PR head (`PullRequest`), `Unknown` stays `Recalculating` (`Pending`). On a `merge_group` head
+whose conflict-free commit already exists (`MergeGroup`), `Unknown` maps to `Clear` so stale
+`pullRequest.mergeable == UNKNOWN` never blocks `PR readiness` or `CI Success`, while `Conflicting`,
+unresolved review threads, paginated (`exhausted`) reads, and `Invalid` mergeability values remain
+strictly enforced. -/
+
+theorem mergeability_input_recalculating_iff (target : ReviewTarget) (m : Mergeability) :
+    pr_readiness_domain.decision.mergeability_input target m = ok Input.Recalculating ↔
+      target = .PullRequest ∧ m = .Unknown := by
+  cases target <;> cases m <;> simp [pr_readiness_domain.decision.mergeability_input]
+
+theorem merge_group_unknown_clears_without_blockers :
+    pr_readiness_domain.decision.review_verdict .MergeGroup .Unknown false false = ok Verdict.Success := by
+  simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+    pr_readiness_domain.decision.decide, bind_ok]
+
+theorem pr_head_unknown_stays_pending (exhausted : Bool) :
+    pr_readiness_domain.decision.review_verdict .PullRequest .Unknown false exhausted = ok Verdict.Pending := by
+  cases exhausted <;>
+    simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+      pr_readiness_domain.decision.decide, bind_ok]
+
+theorem review_verdict_conflicting_always_fails (target : ReviewTarget) (open_threads exhausted : Bool) :
+    pr_readiness_domain.decision.review_verdict target .Conflicting open_threads exhausted = ok Verdict.Failure := by
+  cases target <;> cases open_threads <;> cases exhausted <;>
+    simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+      pr_readiness_domain.decision.decide, bind_ok]
+
+theorem review_verdict_open_threads_never_succeeds (target : ReviewTarget) (m : Mergeability) (exhausted : Bool) :
+    pr_readiness_domain.decision.review_verdict target m true exhausted ≠ ok Verdict.Success := by
+  cases target <;> cases m <;> cases exhausted <;>
+    simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+      pr_readiness_domain.decision.decide, bind_ok]
+
+theorem review_verdict_exhausted_never_succeeds (target : ReviewTarget) (m : Mergeability) (open_threads : Bool) :
+    pr_readiness_domain.decision.review_verdict target m open_threads true ≠ ok Verdict.Success := by
+  cases target <;> cases m <;> cases open_threads <;>
+    simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+      pr_readiness_domain.decision.decide, bind_ok]
+
+theorem review_verdict_success_iff (target : ReviewTarget) (m : Mergeability) (open_threads exhausted : Bool) :
+    pr_readiness_domain.decision.review_verdict target m open_threads exhausted = ok Verdict.Success ↔
+      open_threads = false ∧ exhausted = false ∧
+        (m = .Mergeable ∨ (target = .MergeGroup ∧ m = .Unknown)) := by
+  cases target <;> cases m <;> cases open_threads <;> cases exhausted <;>
+    simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+      pr_readiness_domain.decision.decide, bind_ok]
+
+theorem review_verdict_error_iff_invalid (target : ReviewTarget) (m : Mergeability) (open_threads exhausted : Bool) :
+    pr_readiness_domain.decision.review_verdict target m open_threads exhausted = ok Verdict.Error ↔
+      m = .Invalid := by
+  cases target <;> cases m <;> cases open_threads <;> cases exhausted <;>
+    simp [pr_readiness_domain.decision.review_verdict, pr_readiness_domain.decision.mergeability_input,
+      pr_readiness_domain.decision.decide, bind_ok]
+
 end PrReadiness
