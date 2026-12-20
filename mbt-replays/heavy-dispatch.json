@@ -14,6 +14,7 @@
     "heavy-dispatch-failed-rerun",
     "heavy-dispatch-interval",
     "heavy-dispatch-unlisted-run",
+    "heavy-dispatch-shared-verdict",
     "heavy-dispatch-group-per-run",
     "heavy-dispatch-unsettled-round"
   ],

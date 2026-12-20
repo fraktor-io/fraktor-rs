@@ -44,3 +44,24 @@ pub fn heavy_run_due(last: Option<LastHeavyRun>) -> bool {
     },
   }
 }
+
+/// The last hourly run on `main` observed for each hourly workflow (#1558).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HourlyRuns {
+  pub ci:    Option<LastHeavyRun>,
+  pub lean:  Option<LastHeavyRun>,
+  pub quint: Option<LastHeavyRun>,
+}
+
+/// Per-workflow dispatch verdict: each workflow is decided from its own run history alone (#1558).
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct HourlyVerdicts {
+  pub ci:    bool,
+  pub lean:  bool,
+  pub quint: bool,
+}
+
+/// Decides each hourly workflow independently from its own last hourly run on `main` (#1558).
+pub fn heavy_runs_due(runs: HourlyRuns) -> HourlyVerdicts {
+  HourlyVerdicts { ci: heavy_run_due(runs.ci), lean: heavy_run_due(runs.lean), quint: heavy_run_due(runs.quint) }
+}

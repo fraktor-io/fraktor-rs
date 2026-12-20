@@ -8,18 +8,18 @@ use workflows_domain::{
 fn cache_and_completion_truth_table() {
   for flags in 0..64 {
     let policy = Policy {
-      layout: true,
-      gate: true,
-      routing: true,
-      cache_write: flags & 1 != 0,
-      push: flags & 2 != 0,
-      main: flags & 4 != 0,
-      external: false,
+      layout:          true,
+      gate:            true,
+      routing:         true,
+      cache_write:     flags & 1 != 0,
+      push:            flags & 2 != 0,
+      main:            flags & 4 != 0,
+      external:        false,
       revision_length: 0,
-      lower_hex: false,
-      cancelled: flags & 8 != 0,
-      tests: flags & 16 != 0,
-      lints: flags & 32 != 0,
+      lower_hex:       false,
+      cancelled:       flags & 8 != 0,
+      tests:           flags & 16 != 0,
+      lints:           flags & 32 != 0,
     };
     let allowed = (flags & 1 == 0 || flags & 6 == 6) && flags & 56 == 48;
     assert_eq!(accepts_workflow(&policy), allowed);
@@ -47,10 +47,10 @@ fn workflow_selection_truth_table() {
 fn main_push_fault_truth_table() {
   for bits in 0..16 {
     let fault = main_push_fault(&MainPushConcurrency {
-      block: bits & 1 != 0,
+      block:           bits & 1 != 0,
       group_names_sha: bits & 2 != 0,
       cancel_reviewed: bits & 4 != 0,
-      group_reviewed: bits & 8 != 0,
+      group_reviewed:  bits & 8 != 0,
     });
     let expected = match bits {
       | 15 => None,
@@ -68,8 +68,8 @@ fn main_cadence_fault_truth_table() {
   for bits in 0..8 {
     let fault = main_cadence_fault(&MainCadence {
       heavy_on_push: bits & 1 != 0,
-      heavy_hourly: bits & 2 != 0,
-      smoke_shape: bits & 4 != 0,
+      heavy_hourly:  bits & 2 != 0,
+      smoke_shape:   bits & 4 != 0,
     });
     let expected = match bits {
       | 6 => None,
@@ -84,18 +84,18 @@ fn main_cadence_fault_truth_table() {
 #[test]
 fn caches_are_written_only_by_main_push_or_schedule() {
   let policy = Policy {
-    layout: true,
-    gate: true,
-    routing: true,
-    cache_write: false,
-    push: false,
-    main: false,
-    external: false,
+    layout:          true,
+    gate:            true,
+    routing:         true,
+    cache_write:     false,
+    push:            false,
+    main:            false,
+    external:        false,
     revision_length: 0,
-    lower_hex: false,
-    cancelled: false,
-    tests: true,
-    lints: true,
+    lower_hex:       false,
+    cancelled:       false,
+    tests:           true,
+    lints:           true,
   };
   for (event, allowed) in [("push", true), ("schedule", true), ("pull_request", false), ("merge_group", false)] {
     let guard = format!("${{{{ github.event_name == '{event}' && github.ref == 'refs/heads/main' }}}}");
@@ -128,6 +128,31 @@ fn heavy_run_due_truth_table() {
 }
 
 #[test]
+fn heavy_runs_due_decides_each_workflow_independently() {
+  use workflows_domain::{heavy_runs_due, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
+  let recent_running =
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false });
+  let recent_succeeded =
+    Some(LastHeavyRun { same_head: false, outcome: LastOutcome::Succeeded, interval_elapsed: false });
+  let stale_failed =
+    Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Failed, interval_elapsed: true });
+
+  // When ci.yml has no hourly run (e.g. its previous dispatch failed), Lean and Quint still skip
+  // when their own runs are recent.
+  assert_eq!(heavy_runs_due(HourlyRuns { ci: None, lean: recent_running, quint: recent_succeeded }), HourlyVerdicts {
+    ci:    true,
+    lean:  false,
+    quint: false,
+  },);
+  // Each workflow follows its own history without leaking into the others.
+  assert_eq!(heavy_runs_due(HourlyRuns { ci: recent_running, lean: stale_failed, quint: None }), HourlyVerdicts {
+    ci:    false,
+    lean:  true,
+    quint: true,
+  },);
+}
+
+#[test]
 fn cargo_mutants_fault_truth_table() {
   use workflows_domain::cargo_mutants::{fault, start, Fault, Findings, JobResult};
   let clean = Findings { no_mutants: false, ..start(JobResult::Success, JobResult::Success) };
@@ -150,16 +175,16 @@ fn cargo_mutants_fault_truth_table() {
     "timeouts are named before missed mutants"
   );
   let everything = Findings {
-    baseline_ok: false,
-    shards_ok: false,
-    shard_failed: true,
-    shard_missing: true,
+    baseline_ok:      false,
+    shards_ok:        false,
+    shard_failed:     true,
+    shard_missing:    true,
     shard_unexpected: true,
-    unaccounted: true,
-    exit_mismatch: true,
-    no_mutants: true,
-    timeout: true,
-    missed: true,
+    unaccounted:      true,
+    exit_mismatch:    true,
+    no_mutants:       true,
+    timeout:          true,
+    missed:           true,
   };
   assert_eq!(fault(everything), Some(Fault::BaselineFailed), "a failed baseline is named before every other fault");
   assert_eq!(
@@ -201,7 +226,8 @@ fn cargo_mutants_shard_verdict_checks_each_shard() {
     "caught + missed + timeout + unviable must equal total"
   );
   assert_eq!(shard_verdict(&record(0, Tally { entries: 2, ..tally(3, 0, 0, 0) })), ShardVerdict::Unaccounted);
-  let huge = Tally { entries: u64::MAX, total: u64::MAX, caught: u64::MAX, missed: 1, timeout: 0, unviable: 0 };
+  let huge =
+    Tally { entries: u64::MAX, total: u64::MAX, caught: u64::MAX, missed: 1, timeout: 0, unviable: 0 };
   assert_eq!(shard_verdict(&record(2, huge)), ShardVerdict::Unaccounted, "the sum does not wrap");
 }
 

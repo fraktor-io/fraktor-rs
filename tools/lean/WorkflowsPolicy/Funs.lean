@@ -491,8 +491,18 @@ def heavy.heavy_run_due (last : Option heavy.LastHeavyRun) : Result Bool := do
       | heavy.LastOutcome.Failed => ok true
     else ok false
 
+/-- [workflows_domain::heavy::heavy_runs_due]:
+    Source: 'workflows-domain/src/heavy.rs', lines 65:0-67:1
+    Visibility: public -/
+def heavy.heavy_runs_due
+  (runs : heavy.HourlyRuns) : Result heavy.HourlyVerdicts := do
+  let b ← heavy.heavy_run_due runs.ci
+  let b1 ← heavy.heavy_run_due runs.lean
+  let b2 ← heavy.heavy_run_due runs.quint
+  ok { ci := b, lean := b1, quint := b2 }
+
 /-- [workflows_domain::accepts_workflow]:
-    Source: 'workflows-domain/src/lib.rs', lines 42:0-51:1
+    Source: 'workflows-domain/src/lib.rs', lines 46:0-55:1
     Visibility: public -/
 def accepts_workflow (p : Policy) : Result Bool := do
   if p.layout
@@ -553,7 +563,7 @@ def accepts_workflow (p : Policy) : Result Bool := do
   else ok false
 
 /-- [workflows_domain::pinned]:
-    Source: 'workflows-domain/src/lib.rs', lines 78:0-83:1
+    Source: 'workflows-domain/src/lib.rs', lines 83:0-88:1
     Visibility: public -/
 def pinned
   (only_ci_success : Bool) (app_id : Option Std.I64) : Result Bool := do
@@ -565,7 +575,7 @@ def pinned
     else ok false
 
 /-- [workflows_domain::should_run_workflows]:
-    Source: 'workflows-domain/src/lib.rs', lines 86:0-88:1
+    Source: 'workflows-domain/src/lib.rs', lines 91:0-93:1
     Visibility: public -/
 def should_run_workflows
   (python_selected : Bool) (docs_only : Bool) (xtask_changed : Bool)
@@ -582,7 +592,7 @@ def should_run_workflows
          else ok (¬ diff_readable)
 
 /-- [workflows_domain::main_push_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 113:0-125:1
+    Source: 'workflows-domain/src/lib.rs', lines 119:0-131:1
     Visibility: public -/
 def main_push_fault
   (c : MainPushConcurrency) : Result (Option MainPushFault) := do
@@ -600,7 +610,7 @@ def main_push_fault
   else ok (some MainPushFault.NoConcurrency)
 
 /-- [workflows_domain::main_cadence_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 147:0-157:1
+    Source: 'workflows-domain/src/lib.rs', lines 154:0-164:1
     Visibility: public -/
 def main_cadence_fault
   (c : MainCadence) : Result (Option MainCadenceFault) := do
@@ -615,7 +625,7 @@ def main_cadence_fault
     else ok (some MainCadenceFault.NoHourlySchedule)
 
 /-- [workflows_domain::lean_queue_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 170:0-180:1
+    Source: 'workflows-domain/src/lib.rs', lines 177:0-187:1
     Visibility: public -/
 def lean_queue_fault
   (isolated : Bool) (serial : Bool) (queued : Bool) :
@@ -631,7 +641,7 @@ def lean_queue_fault
   else ok (some LeanQueueFault.Workflow)
 
 /-- [workflows_domain::base_syn_fault]:
-    Source: 'workflows-domain/src/lib.rs', lines 192:0-200:1
+    Source: 'workflows-domain/src/lib.rs', lines 200:0-208:1
     Visibility: public -/
 def base_syn_fault
   (schedule_pinned : Bool) (other_events_preserved : Bool) :

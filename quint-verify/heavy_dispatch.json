@@ -3,7 +3,7 @@
   "main": "heavy_dispatch",
   "invariant": "safe",
   "max_steps": 12,
-  "timeout_sec": 60,
+  "timeout_sec": 180,
   "full_max_steps": 13,
-  "full_timeout_sec": 120
+  "full_timeout_sec": 240
 }

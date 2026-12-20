@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `heavy-due`: whether `heavy-dispatch.yml` starts the hourly heavy run of main (#1349).
+//! `heavy-due`: whether `heavy-dispatch.yml` starts each hourly workflow of main (#1349, #1558).
 use std::{
   env,
   error::Error,
@@ -12,17 +12,120 @@ use std::{
 
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
-use workflows_domain::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome};
+use workflows_domain::{
+  heavy_run_due, heavy_runs_due, interval_elapsed, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome,
+};
 
 type Check = Result<(), Box<dyn Error>>;
 
 /// The run name `ci.yml` gives the hourly run that `heavy-dispatch.yml` starts.
 const HOURLY_TITLE: &str = "CI hourly ";
 const BOT: &str = "github-actions[bot]";
-/// How long `settle` waits for GitHub to list the dispatched run: up to 36 readings with bounded
+/// How long `settle` waits for GitHub to list the dispatched runs: up to 36 readings with bounded
 /// exponential backoff (`1s -> 2s -> 4s -> 8s -> 10s` cap, total wait capped at 180s).
 const SETTLE_READINGS: u32 = 36;
 const SETTLE_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 10_000, 2, SETTLE_READINGS, Some(180_000));
+
+/// One hourly workflow controlled by `heavy-dispatch.yml`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum HourlyWorkflow {
+  Ci,
+  Lean,
+  Quint,
+}
+
+impl HourlyWorkflow {
+  const ALL: [Self; 3] = [Self::Ci, Self::Lean, Self::Quint];
+
+  fn key(self) -> &'static str {
+    match self {
+      | Self::Ci => "ci",
+      | Self::Lean => "lean",
+      | Self::Quint => "quint",
+    }
+  }
+
+  fn file(self) -> &'static str {
+    match self {
+      | Self::Ci => "ci.yml",
+      | Self::Lean => "lean-verify.yml",
+      | Self::Quint => "quint-verify.yml",
+    }
+  }
+
+  fn started_env(self) -> &'static str {
+    match self {
+      | Self::Ci => "STARTED_CI",
+      | Self::Lean => "STARTED_LEAN",
+      | Self::Quint => "STARTED_QUINT",
+    }
+  }
+
+  fn from_key(key: &str) -> Result<Self, Box<dyn Error>> {
+    match key {
+      | "ci" => Ok(Self::Ci),
+      | "lean" => Ok(Self::Lean),
+      | "quint" => Ok(Self::Quint),
+      | other => Err(format!("unknown hourly workflow {other}").into()),
+    }
+  }
+
+  /// Whether a GitHub workflow run counts as this workflow's hourly run on `main`.
+  ///
+  /// For `quint-verify.yml`, both `schedule` events (hourly shards `23 * * * *` and weekly Full
+  /// `0 18 * * 6`) are `event == "schedule"` on `main` and count as an hourly run in the listing.
+  fn is_hourly_run(self, run: &Value) -> bool {
+    if run["head_branch"] != "main" {
+      return false;
+    }
+    if run["event"] == "schedule" {
+      return true;
+    }
+    if run["event"] != "workflow_dispatch" || run["triggering_actor"]["login"] != BOT {
+      return false;
+    }
+    match self {
+      | Self::Ci => run["display_title"].as_str().is_some_and(|title| title.starts_with(HOURLY_TITLE)),
+      | Self::Lean | Self::Quint => true,
+    }
+  }
+}
+
+/// Seam for reading workflow listings, current time, and sleeping between `settle` polls.
+trait HeavyEnv {
+  fn runs(&mut self, workflow: HourlyWorkflow) -> Result<Vec<Value>, Box<dyn Error>>;
+  fn now(&self) -> Result<u64, Box<dyn Error>>;
+  fn pause(&mut self, duration: Duration);
+}
+
+struct GitHubEnv {
+  repo: String,
+}
+
+impl HeavyEnv for GitHubEnv {
+  fn runs(&mut self, workflow: HourlyWorkflow) -> Result<Vec<Value>, Box<dyn Error>> {
+    let output = Command::new("gh")
+      .args([
+        "api",
+        &format!("repos/{}/actions/workflows/{}/runs?branch=main&per_page=100", self.repo, workflow.file()),
+      ])
+      .output()?;
+    if !output.status.success() {
+      return Err(format!("gh api failed for {}: {}", workflow.file(), String::from_utf8_lossy(&output.stderr)).into());
+    }
+    let body: Value = serde_json::from_slice(&output.stdout)?;
+    let runs = body["workflow_runs"].as_array().ok_or("missing workflow_runs")?;
+    Ok(runs.clone())
+  }
+
+  fn now(&self) -> Result<u64, Box<dyn Error>> {
+    Ok(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs())
+  }
+
+  fn pause(&mut self, duration: Duration) {
+    sleep(duration);
+  }
+}
 
 fn verdict(due: bool) -> &'static str {
   if due {
@@ -51,16 +154,14 @@ fn epoch(stamp: &str) -> Result<u64, Box<dyn Error>> {
   u64::try_from(days * 86_400 + hour * 3_600 + minute * 60 + second).map_err(Into::into)
 }
 
-/// The last hourly heavy run of main among `runs` (newest first, as the API lists them).
-fn last_run(runs: &[Value], head: &str, now: u64) -> Result<Option<LastHeavyRun>, Box<dyn Error>> {
-  let hourly = runs.iter().find(|run| {
-    run["head_branch"] == "main"
-      && (run["event"] == "schedule"
-        || run["event"] == "workflow_dispatch"
-          && run["display_title"].as_str().is_some_and(|title| title.starts_with(HOURLY_TITLE))
-          && run["triggering_actor"]["login"] == BOT)
-  });
-  let Some(run) = hourly else { return Ok(None) };
+/// The last hourly run of `workflow` on `main` among `runs` (newest first, as the API lists them).
+fn last_run(
+  workflow: HourlyWorkflow,
+  runs: &[Value],
+  head: &str,
+  now: u64,
+) -> Result<Option<LastHeavyRun>, Box<dyn Error>> {
+  let Some(run) = runs.iter().find(|run| workflow.is_hourly_run(run)) else { return Ok(None) };
   let outcome = match (run["status"].as_str(), run["conclusion"].as_str()) {
     | (Some("completed"), Some("success" | "skipped" | "neutral")) => LastOutcome::Succeeded,
     | (Some("completed"), _) => LastOutcome::Failed,
@@ -72,6 +173,30 @@ fn last_run(runs: &[Value], head: &str, now: u64) -> Result<Option<LastHeavyRun>
     outcome,
     interval_elapsed: interval_elapsed(now.saturating_sub(started) / 60),
   }))
+}
+
+fn parse_case(last: &str, head: &str, minutes: u64) -> Result<Option<LastHeavyRun>, Box<dyn Error>> {
+  let outcome = match last {
+    | "none" => return Ok(None),
+    | "running" => LastOutcome::Running,
+    | "succeeded" => LastOutcome::Succeeded,
+    | "failed" => LastOutcome::Failed,
+    | other => return Err(format!("unknown last {other}").into()),
+  };
+  let same_head = match head {
+    | "same" => true,
+    | "changed" => false,
+    | other => return Err(format!("unknown head {other}").into()),
+  };
+  Ok(Some(LastHeavyRun { same_head, outcome, interval_elapsed: interval_elapsed(minutes) }))
+}
+
+fn parse_compact_case(spec: &str) -> Result<Option<LastHeavyRun>, Box<dyn Error>> {
+  let mut parts = spec.split(':');
+  let (Some(last), Some(head), Some(minutes), None) = (parts.next(), parts.next(), parts.next(), parts.next()) else {
+    return Err(format!("expected <last>:<head>:<minutes>, got {spec}").into());
+  };
+  parse_case(last, head, minutes.parse::<u64>()?)
 }
 
 /// `heavy-due decide last=<none|running|succeeded|failed> head=<same|changed> minutes=<n>` prints
@@ -88,73 +213,142 @@ fn decide(args: &[String]) -> Result<bool, Box<dyn Error>> {
       | _ => return Err(format!("unexpected argument {arg}").into()),
     }
   }
-  let outcome = match last.as_deref().ok_or("missing last")? {
-    | "none" => return Ok(heavy_run_due(None)),
-    | "running" => LastOutcome::Running,
-    | "succeeded" => LastOutcome::Succeeded,
-    | "failed" => LastOutcome::Failed,
-    | other => return Err(format!("unknown last {other}").into()),
-  };
-  let same_head = match head.as_deref().ok_or("missing head")? {
-    | "same" => true,
-    | "changed" => false,
-    | other => return Err(format!("unknown head {other}").into()),
-  };
-  let interval_elapsed = interval_elapsed(minutes.ok_or("missing minutes")?);
-  Ok(heavy_run_due(Some(LastHeavyRun { same_head, outcome, interval_elapsed })))
+  let last_str = last.as_deref().ok_or("missing last")?;
+  if last_str == "none" {
+    return Ok(heavy_run_due(None));
+  }
+  let case = parse_case(last_str, head.as_deref().ok_or("missing head")?, minutes.ok_or("missing minutes")?)?;
+  Ok(heavy_run_due(case))
 }
 
-/// Reads the recent runs of ci.yml on main and decides whether the hourly heavy run is due now.
-fn due_now() -> Result<bool, Box<dyn Error>> {
-  let repo = env::var("GITHUB_REPOSITORY")?;
-  let head = env::var("GITHUB_SHA")?;
-  let output = Command::new("gh")
-    .args(["api", &format!("repos/{repo}/actions/workflows/ci.yml/runs?branch=main&per_page=100")])
-    .output()?;
-  if !output.status.success() {
-    return Err(format!("gh api failed: {}", String::from_utf8_lossy(&output.stderr)).into());
+/// `heavy-due decide-all ci=<last>:<head>:<min> lean=<last>:<head>:<min> quint=<last>:<head>:<min>`
+/// prints the per-workflow verdicts for one state, the form the per-workflow Quint trace replays.
+fn decide_all(args: &[String]) -> Result<HourlyVerdicts, Box<dyn Error>> {
+  let mut ci = None;
+  let mut lean = None;
+  let mut quint = None;
+  for arg in args {
+    match arg.split_once('=') {
+      | Some(("ci", value)) if ci.is_none() => ci = Some(parse_compact_case(value)?),
+      | Some(("lean", value)) if lean.is_none() => lean = Some(parse_compact_case(value)?),
+      | Some(("quint", value)) if quint.is_none() => quint = Some(parse_compact_case(value)?),
+      | _ => return Err(format!("unexpected argument {arg}").into()),
+    }
   }
-  let body: Value = serde_json::from_slice(&output.stdout)?;
-  let runs = body["workflow_runs"].as_array().ok_or("missing workflow_runs")?;
-  let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-  let last = last_run(runs, &head, now)?;
+  Ok(heavy_runs_due(HourlyRuns {
+    ci:    ci.ok_or("missing ci")?,
+    lean:  lean.ok_or("missing lean")?,
+    quint: quint.ok_or("missing quint")?,
+  }))
+}
+
+/// Reads the recent runs of `workflow` on `main` and decides whether it is due now.
+fn due_now_for(env: &mut impl HeavyEnv, workflow: HourlyWorkflow, head: &str) -> Result<bool, Box<dyn Error>> {
+  let runs = env.runs(workflow)?;
+  let now = env.now()?;
+  let last = last_run(workflow, &runs, head, now)?;
   let due = heavy_run_due(last);
-  println!("heavy run {} for {head} (last: {last:?})", verdict(due));
+  println!("heavy run {} {} for {head} (last: {last:?})", workflow.key(), verdict(due));
   Ok(due)
 }
 
-/// Writes `due=true|false` to `GITHUB_OUTPUT`.
+/// Reads each hourly workflow's own recent runs on `main` and decides all three independently.
+fn due_now(env: &mut impl HeavyEnv, head: &str) -> Result<HourlyVerdicts, Box<dyn Error>> {
+  let now = env.now()?;
+  let ci_runs = env.runs(HourlyWorkflow::Ci)?;
+  let lean_runs = env.runs(HourlyWorkflow::Lean)?;
+  let quint_runs = env.runs(HourlyWorkflow::Quint)?;
+  let runs = HourlyRuns {
+    ci:    last_run(HourlyWorkflow::Ci, &ci_runs, head, now)?,
+    lean:  last_run(HourlyWorkflow::Lean, &lean_runs, head, now)?,
+    quint: last_run(HourlyWorkflow::Quint, &quint_runs, head, now)?,
+  };
+  let verdicts = heavy_runs_due(runs);
+  println!(
+    "heavy runs for {head}: ci={} ({:?}), lean={} ({:?}), quint={} ({:?})",
+    verdict(verdicts.ci),
+    runs.ci,
+    verdict(verdicts.lean),
+    runs.lean,
+    verdict(verdicts.quint),
+    runs.quint,
+  );
+  Ok(verdicts)
+}
+
+/// Writes `ci=true|false`, `lean=true|false`, and `quint=true|false` to `GITHUB_OUTPUT`.
 fn from_github() -> Check {
-  let due = due_now()?;
-  writeln!(OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?, "due={due}")?;
+  let repo = env::var("GITHUB_REPOSITORY")?;
+  let head = env::var("GITHUB_SHA")?;
+  let mut github = GitHubEnv { repo };
+  let verdicts = due_now(&mut github, &head)?;
+  let mut output = OpenOptions::new().append(true).open(env::var("GITHUB_OUTPUT")?)?;
+  writeln!(output, "ci={}\nlean={}\nquint={}", verdicts.ci, verdicts.lean, verdicts.quint)?;
   Ok(())
 }
 
-/// Ends the round once the next round would skip. GitHub accepts a dispatch before it lists the
-/// run, so a round that ended earlier would let the next one read no run and start a second.
-fn settle() -> Check {
-  let mut backoff = BackoffSchedule::new(SETTLE_POLICY);
-  for _ in 1..=SETTLE_READINGS {
-    if !due_now()? {
+/// Ends the round once every workflow this round dispatched is listed so the next round skips it.
+fn settle_workflows(env: &mut impl HeavyEnv, head: &str, started: &[HourlyWorkflow], max_readings: u32) -> Check {
+  let mut pending: Vec<HourlyWorkflow> = started.to_vec();
+  if pending.is_empty() {
+    return Err("no started workflows specified for settle".into());
+  }
+  let mut backoff = BackoffSchedule::new(BackoffPolicy { max_attempts: max_readings, ..SETTLE_POLICY });
+  for _ in 1..=max_readings {
+    let mut still_due = Vec::new();
+    for workflow in pending {
+      if due_now_for(env, workflow, head)? {
+        still_due.push(workflow);
+      }
+    }
+    pending = still_due;
+    if pending.is_empty() {
       return Ok(());
     }
     let Some(delay_ms) = backoff.next_delay_ms(None) else {
       break;
     };
-    sleep(Duration::from_millis(delay_ms));
+    env.pause(Duration::from_millis(delay_ms));
   }
-  Err("the dispatched hourly run is still not listed; the next round will start one".into())
+  let names: Vec<&str> = pending.into_iter().map(HourlyWorkflow::key).collect();
+  Err(format!("dispatched hourly runs still not listed ({}); the next round will start them", names.join(", ")).into())
+}
+
+fn started_from_args_or_env(args: &[String]) -> Result<Vec<HourlyWorkflow>, Box<dyn Error>> {
+  if !args.is_empty() {
+    return args.iter().map(|arg| HourlyWorkflow::from_key(arg)).collect();
+  }
+  let mut started = Vec::new();
+  for workflow in HourlyWorkflow::ALL {
+    if env::var(workflow.started_env()).ok().as_deref() == Some("true") {
+      started.push(workflow);
+    }
+  }
+  Ok(started)
+}
+
+fn settle(args: &[String]) -> Check {
+  let repo = env::var("GITHUB_REPOSITORY")?;
+  let head = env::var("GITHUB_SHA")?;
+  let started = started_from_args_or_env(args)?;
+  let mut github = GitHubEnv { repo };
+  settle_workflows(&mut github, &head, &started, SETTLE_READINGS)
 }
 
 pub(crate) fn execute(args: &[String]) -> Check {
   match args {
     | [] => from_github(),
-    | [mode] if mode == "settle" => settle(),
+    | [mode, rest @ ..] if mode == "settle" => settle(rest),
     | [mode, rest @ ..] if mode == "decide" => {
       println!("{}", verdict(decide(rest)?));
       Ok(())
     },
-    | _ => Err("expected heavy-due [settle | decide last=... head=... minutes=...]".into()),
+    | [mode, rest @ ..] if mode == "decide-all" => {
+      let verdicts = decide_all(rest)?;
+      println!("ci={} lean={} quint={}", verdict(verdicts.ci), verdict(verdicts.lean), verdict(verdicts.quint));
+      Ok(())
+    },
+    | _ => Err("expected heavy-due [settle [ci|lean|quint ...] | decide ... | decide-all ...]".into()),
   }
 }
 

@@ -218,6 +218,37 @@ theorem heavy_waits (same : Bool) (o : heavy.LastOutcome) :
       heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Running, true⟩) = ok false := by
   cases same <;> cases o <;> exact ⟨rfl, rfl⟩
 
+/-- `heavy_run_due` is total, so every hourly workflow always receives a boolean verdict (#1558). -/
+theorem heavy_run_due_total (last : Option heavy.LastHeavyRun) :
+    ∃ b, heavy.heavy_run_due last = ok b := by
+  cases last with
+  | none => exact ⟨true, rfl⟩
+  | some r =>
+    obtain ⟨s, o, e⟩ := r
+    cases s <;> cases o <;> cases e <;> exact ⟨_, rfl⟩
+
+/-- `heavy_runs_due` decides each hourly workflow from its own run history alone (#1558). -/
+theorem heavy_runs_due_per_workflow (c l q : Option heavy.LastHeavyRun)
+    (bc bl bq : Bool)
+    (hc : heavy.heavy_run_due c = ok bc)
+    (hl : heavy.heavy_run_due l = ok bl)
+    (hq : heavy.heavy_run_due q = ok bq) :
+    heavy.heavy_runs_due ⟨c, l, q⟩ = ok ⟨bc, bl, bq⟩ := by
+  unfold heavy.heavy_runs_due
+  simp [hc, hl, hq]
+
+/-- Failing or absent `ci.yml` runs never cause Lean Verify or Quint Verify to dispatch while their
+own interval has not elapsed (#1558). -/
+theorem heavy_runs_due_independent_of_ci (c : Option heavy.LastHeavyRun)
+    (sl sq : Bool) (ol oq : heavy.LastOutcome) :
+    ∃ bc, heavy.heavy_runs_due ⟨c, some ⟨sl, ol, false⟩, some ⟨sq, oq, false⟩⟩ =
+      ok ⟨bc, false, false⟩ := by
+  obtain ⟨bc, hbc⟩ := heavy_run_due_total c
+  refine ⟨bc, ?_⟩
+  have hl : heavy.heavy_run_due (some ⟨sl, ol, false⟩) = ok false := (heavy_waits sl ol).1
+  have hq : heavy.heavy_run_due (some ⟨sq, oq, false⟩) = ok false := (heavy_waits sq oq).1
+  exact heavy_runs_due_per_workflow c _ _ bc false false hbc hl hq
+
 /-! CI Success pin (#1269, G5). main's required status checks are accepted only when CI Success is
 the only one and is pinned to the App that publishes it. -/
 

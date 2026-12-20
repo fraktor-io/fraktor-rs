@@ -30,6 +30,9 @@ import WorkflowsPolicy
 #print axioms workflows_domain.heavy_unchanged_success_never_runs
 #print axioms workflows_domain.heavy_failure_reruns
 #print axioms workflows_domain.heavy_waits
+#print axioms workflows_domain.heavy_run_due_total
+#print axioms workflows_domain.heavy_runs_due_per_workflow
+#print axioms workflows_domain.heavy_runs_due_independent_of_ci
 #print axioms workflows_domain.unpinned_rejected
 #print axioms workflows_domain.pinned_iff
 #print axioms workflows_domain.other_app_rejected

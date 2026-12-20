@@ -1,6 +1,4 @@
 // SPDX-License-Identifier: Apache-2.0
-use serde_json::{json, Map, Value};
-use sha2::{Digest, Sha256};
 use std::{
   collections::BTreeSet,
   env,
@@ -11,19 +9,21 @@ use std::{
   path::{Path, PathBuf},
   process::Command,
 };
+
+use serde_json::{json, Map, Value};
+use sha2::{Digest, Sha256};
 use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
-    HEAVY_NOTIFY, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS,
-    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
+    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
-  Policy, CHECK, CHECK_LINTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, HEAVY_DECIDE, HEAVY_DISPATCH,
-  HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
-  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT,
-  SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
+  Policy, CHECK, CHECK_LINTS, CI_ONLY, DOCS_CHECK, EVENTS, FAST_GATES, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS,
+  LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS,
+  PLATFORM_SCHEDULE, SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -35,6 +35,7 @@ mod cargo_make;
 mod check_tools;
 mod ci_success;
 mod claude_review;
+mod heavy_dispatch;
 mod parity;
 mod structural;
 mod syn_scan;
@@ -243,7 +244,6 @@ fn actions(ci: &Value, policy: &Policy) -> Check {
   Ok(())
 }
 
-
 /// Reads one fast-gates line that names the MBT gate. A call is the task `queue_task "mbt"`
 /// labelled with the gate's command line, under `uv run python3` or the `python3` fallback, with no
 /// flag, `--io-adaptor` or `--trace-rules`; any other text is `Layers::Other`.
@@ -304,20 +304,20 @@ fn validate(needs: Option<Value>) -> Check {
   }
   main_cadence(&ci)?;
   quint_cadence(&ci)?;
-  heavy_dispatch(&ci)?;
+  heavy_dispatch::check(&ci)?;
   let mut policy = Policy {
-    layout: layout(&ci, kind),
-    gate: structural::gate_structural(&caller),
-    routing: events("ci.yml", &ci),
-    cache_write: false,
-    push: false,
-    main: false,
-    external: false,
+    layout:          layout(&ci, kind),
+    gate:            structural::gate_structural(&caller),
+    routing:         events("ci.yml", &ci),
+    cache_write:     false,
+    push:            false,
+    main:            false,
+    external:        false,
     revision_length: 0,
-    lower_hex: false,
-    cancelled: false,
-    tests: true,
-    lints: true,
+    lower_hex:       false,
+    cancelled:       false,
+    tests:           true,
+    lints:           true,
   };
   if let Some(data) = &needs {
     let tests = &data["check-tests"]["result"];
@@ -424,7 +424,8 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
   Ok(())
 }
 
-// ci.yml runs the heavy checks on main every hour, and a push to main runs only main-smoke.yml (#1217).
+// ci.yml runs the heavy checks on main every hour, and a push to main runs only main-smoke.yml
+// (#1217).
 fn main_cadence(ci: &Value) -> Check {
   let smoke: Value = fs::read(".github/workflows/main-smoke.yml")
     .ok()
@@ -466,7 +467,8 @@ fn main_cadence(ci: &Value) -> Check {
   }
 }
 
-// The mbt part of quint runs on every Ready pull request and gates merging; the hourly run on main runs every part.
+// The mbt part of quint runs on every Ready pull request and gates merging; the hourly run on main
+// runs every part.
 fn quint_cadence(ci: &Value) -> Check {
   let jobs = &ci["jobs"];
   if jobs["quint-parts"]["if"] != QUINT_PARTS_IF
@@ -493,97 +495,8 @@ fn quint_cadence(ci: &Value) -> Check {
   Ok(())
 }
 
-// heavy-dispatch.yml starts the hourly heavy run of main from each completed Main Smoke run, since
-// GitHub delivers this repository's cron late and rarely (#1349). Its triggers, shared group,
-// permissions and steps are reviewed; the hourly route itself is pinned by the routing table.
-fn heavy_dispatch(ci: &Value) -> Check {
-  let error = || "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)";
-  let raw = fs::read(".github/workflows/heavy-dispatch.yml").map_err(|_| error())?;
-  let doc: Value = pr_signal_yaml::parse(&raw).map_err(|_| error())?;
-  let jobs = doc["jobs"].as_object().ok_or_else(error)?;
-  let (decide, dispatch, settle) = (&doc["jobs"]["decide"], &doc["jobs"]["dispatch"], &doc["jobs"]["settle"]);
-  // One group with every waiting round kept: a round reads the run the round before it started.
-  if doc["concurrency"] != json!({"group":"heavy-dispatch","queue":"max","cancel-in-progress":false}) {
-    return Err(
-      "heavy-dispatch.yml: the rounds must share the heavy-dispatch concurrency group with queue: max, or two rounds \
-       started seconds apart both start an hourly run (#1349)"
-        .into(),
-    );
-  }
-  let only =
-    |job: &Value, keys: &[&str]| job.as_object().is_some_and(|job| job.keys().all(|key| keys.contains(&key.as_str())));
-  let pinned = doc["on"]
-    == json!({"workflow_run":{"workflows":["Main Smoke"],"types":["completed"],"branches":["main"]},
-      "schedule":[{"cron":"41 * * * *"}]})
-    && doc["permissions"] == json!({})
-    && doc.get("env").is_none()
-    && doc.get("defaults").is_none()
-    && jobs.len() == 5
-    && decide["if"] == "${{ github.event_name == 'schedule' || github.event.workflow_run.event == 'push' }}"
-    && decide["runs-on"] == "ubuntu-latest"
-    && decide["permissions"] == json!({"actions":"read","contents":"read"})
-    && decide["outputs"] == json!({"due":"${{ steps.due.outputs.due }}"})
-    && only(decide, &["if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
-    && steps_match(decide, HEAVY_DECIDE)
-    && dispatch["needs"] == "decide"
-    && dispatch["if"] == "${{ needs.decide.outputs.due == 'true' }}"
-    && dispatch["runs-on"] == "ubuntu-latest"
-    && dispatch["permissions"] == json!({"actions":"write"})
-    && dispatch["outputs"]
-      == json!({"started":"${{ steps.ci.outputs.started }}","quint":"${{ steps.quint.outputs.quint }}","ci":"${{ steps.ci.outputs.ci }}"})
-    && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
-    && steps_match(dispatch, HEAVY_DISPATCH)
-    && digest(&doc["jobs"]["notify-quint"]) == HEAVY_NOTIFY[0]
-    && digest(&doc["jobs"]["notify-ci"]) == HEAVY_NOTIFY[1]
-    && settle["needs"] == "dispatch"
-    && settle["if"] == "${{ !cancelled() && needs.dispatch.outputs.started == 'true' }}"
-    && settle["runs-on"] == "ubuntu-latest"
-    && settle["permissions"] == json!({"actions":"read","contents":"read"})
-    && only(settle, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
-    && steps_match(settle, HEAVY_SETTLE);
-  if !pinned {
-    return Err(error().into());
-  }
-  // The decision recognises the hourly run by its name, and the dispatch needs each workflow to accept it.
-  let text = |value: &Value| value.as_str().map(|s| s.split_whitespace().collect::<Vec<_>>().join(" "));
-  let expected = CI_RUN_NAME.split_whitespace().collect::<Vec<_>>().join(" ");
-  if text(&ci["run-name"]).as_deref() != Some(expected.as_str()) {
-    return Err("ci.yml: run-name differs from CI_RUN_NAME, which xtask heavy-due reads (#1349)".into());
-  }
-  let hourly = &ci["on"]["workflow_dispatch"]["inputs"]["hourly"];
-  if hourly["type"] != "boolean" || hourly["default"] != false {
-    return Err("ci.yml: the hourly dispatch input is missing or not a boolean that defaults to false (#1349)".into());
-  }
-  for name in ["lean-verify.yml", "quint-verify.yml"] {
-    let doc: Value = pr_signal_yaml::parse(&fs::read(Path::new(".github/workflows").join(name))?)?;
-    let inputs = doc["on"]["workflow_dispatch"]["inputs"].as_object();
-    let required = inputs.into_iter().flatten().any(|(_, input)| input["required"] == true);
-    if doc["on"].get("workflow_dispatch").is_none() || required {
-      return Err(format!("{name}: heavy-dispatch.yml cannot dispatch it without inputs (#1349)").into());
-    }
-    // Quint Verify is dispatched without a spec, and only an empty spec selects the hourly shards.
-    if name == "quint-verify.yml"
-      && (doc["on"]["workflow_dispatch"]["inputs"]["spec"]["default"] != ""
-        || text(&doc["jobs"]["quint-verify-hourly"]["if"]).as_deref() != Some(QUINT_VERIFY_HOURLY_IF))
-    {
-      return Err(
-        "quint-verify.yml: a dispatch without a spec no longer starts the hourly shards, which heavy-dispatch.yml \
-         relies on (#1349)"
-          .into(),
-      );
-    }
-  }
-  if !Path::new(".github/workflows/quint-net.yml").is_file() {
-    return Err("missing quint-net.yml".into());
-  }
-  let smoke: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-smoke.yml")?)?;
-  if smoke["name"] != "Main Smoke" {
-    return Err("main-smoke.yml: heavy-dispatch.yml starts on a workflow named Main Smoke (#1349)".into());
-  }
-  Ok(())
-}
-
-// A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group (#1217).
+// A push to main must never end as cancelled: GitHub keeps one pending run per concurrency group
+// (#1217).
 fn main_push_concurrency(name: &str, doc: &Value) -> Check {
   let on = &doc["on"];
   let pushes_main = match on {
@@ -607,10 +520,10 @@ fn main_push_concurrency(name: &str, doc: &Value) -> Check {
   let group = words(if block.is_string() { block } else { &block["group"] });
   let cancel = words(&block["cancel-in-progress"]);
   let fault = main_push_fault(&MainPushConcurrency {
-    block: !block.is_null(),
+    block:           !block.is_null(),
     group_names_sha: group.contains("github.sha"),
     cancel_reviewed: MAIN_PUSH_CANCEL.contains(&cancel.as_str()),
-    group_reviewed: MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
+    group_reviewed:  MAIN_PUSH_GROUPS.contains(&(name, group.as_str())),
   });
   let reason = match fault {
     | None => return Ok(()),
@@ -830,7 +743,8 @@ fn events(name: &str, doc: &Value) -> bool {
       return false;
     }
   } else if name == "quint-verify.yml" {
-    // Quint Verify runs on main only: its two crons and a manual run (owner decision of 2026-12-19).
+    // Quint Verify runs on main only: its two crons and a manual run (owner decision of
+    // 2026-12-19).
     if on.get("pull_request").is_some()
       || on.get("merge_group").is_some()
       || on.get("push").is_some()
