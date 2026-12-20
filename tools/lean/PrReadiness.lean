@@ -397,4 +397,74 @@ theorem merge_group_never_reads_again_at_limit (read : Std.U32) (v : pr_readines
     simp
   all_goals simp [pr_readiness_domain.merge_group.after_read]
 
+/-! CI Success on `merge_group` commits (#2082). Only `merge_group` runs from canonical workflow
+files count, sharded `merge-group-tests` jobs fold worst-first, each workflow suite requires its
+terminal gate job to succeed, and `merge_group_core` accepts only the two-stage `Passed` shape
+(`fast-gates`, `merge-group-preflight`, `merge-group-tests` succeeded with `docs-check` skipped)
+or `DocsOnly` (`docs-check` succeeded with all three pipeline jobs skipped) — never a Draft shape. -/
+
+theorem merge_group_counts_iff (is_merge_group_event canonical_file : Bool) :
+    pr_readiness_domain.ci.merge_group_counts is_merge_group_event canonical_file =
+      ok pr_readiness_domain.ci.Count.Counted ↔
+      is_merge_group_event = true ∧ canonical_file = true := by
+  cases is_merge_group_event <;> cases canonical_file <;>
+    simp [pr_readiness_domain.ci.merge_group_counts]
+
+theorem merge_job_succeeded_iff (a b : pr_readiness_domain.ci.Job) :
+    pr_readiness_domain.ci.merge_job a b = ok pr_readiness_domain.ci.Job.Succeeded ↔
+      a = .Succeeded ∧ b = .Succeeded := by
+  cases a <;> cases b <;> simp [pr_readiness_domain.ci.merge_job]
+
+theorem merge_job_failed_iff (a b : pr_readiness_domain.ci.Job) :
+    pr_readiness_domain.ci.merge_job a b = ok pr_readiness_domain.ci.Job.Failed ↔
+      a = .Failed ∨ b = .Failed := by
+  cases a <;> cases b <;> simp [pr_readiness_domain.ci.merge_job]
+
+theorem gate_job_succeeded_iff (state : pr_readiness_domain.ci.Run) (gate_check : pr_readiness_domain.ci.Job) :
+    pr_readiness_domain.ci.gate_job state gate_check = ok pr_readiness_domain.ci.Run.Succeeded ↔
+      state = .Succeeded ∧ gate_check = .Succeeded := by
+  cases state <;> cases gate_check <;>
+    simp [pr_readiness_domain.ci.gate_job, pr_readiness_domain.ci.require, bind_ok]
+
+theorem gate_job_skipped_never_succeeds (state : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.gate_job state .Skipped ≠ ok pr_readiness_domain.ci.Run.Succeeded := by
+  cases state <;> simp [pr_readiness_domain.ci.gate_job, pr_readiness_domain.ci.require, bind_ok]
+
+theorem merge_group_shape_passed_iff (pipeline docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.merge_group_shape pipeline docs = ok pr_readiness_domain.ci.Core.Passed ↔
+      pipeline = .Succeeded ∧ docs = .Skipped := by
+  cases pipeline <;> cases docs <;> simp [pr_readiness_domain.ci.merge_group_shape]
+
+theorem merge_group_shape_docs_only_iff (pipeline docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.merge_group_shape pipeline docs = ok pr_readiness_domain.ci.Core.DocsOnly ↔
+      pipeline = .Skipped ∧ docs = .Succeeded := by
+  cases pipeline <;> cases docs <;> simp [pr_readiness_domain.ci.merge_group_shape]
+
+theorem merge_group_shape_never_draft (pipeline docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.merge_group_shape pipeline docs ≠ ok pr_readiness_domain.ci.Core.Draft := by
+  cases pipeline <;> cases docs <;> simp [pr_readiness_domain.ci.merge_group_shape]
+
+theorem merge_group_shape_skipped_iff (pipeline docs : pr_readiness_domain.ci.Seen) :
+    pr_readiness_domain.ci.merge_group_shape pipeline docs = ok pr_readiness_domain.ci.Core.Skipped ↔
+      ¬ (pipeline = .Succeeded ∧ docs = .Skipped) ∧
+      ¬ (pipeline = .Skipped ∧ docs = .Succeeded) := by
+  cases pipeline <;> cases docs <;> simp [pr_readiness_domain.ci.merge_group_shape]
+
+theorem merge_group_all_skipped_fails (runs : pr_readiness_domain.ci.Run) :
+    pr_readiness_domain.ci.merge_group_core .Skipped .Skipped .Skipped .Skipped =
+      ok pr_readiness_domain.ci.Core.Skipped ∧
+      pr_readiness_domain.ci.gate false .Succeeded .Skipped = ok pr_readiness_domain.ci.Gate.Skipped ∧
+      pr_readiness_domain.ci.gate false runs .Skipped ≠ ok pr_readiness_domain.ci.Gate.Ready := by
+  refine ⟨by simp [pr_readiness_domain.ci.merge_group_core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.merge_group_shape, bind_ok],
+    by simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished], ?_⟩
+  cases runs <;> simp [pr_readiness_domain.ci.gate, pr_readiness_domain.ci.broken, pr_readiness_domain.ci.finished]
+
+theorem merge_group_core_passed_and_docs_only :
+    pr_readiness_domain.ci.merge_group_core .Succeeded .Succeeded .Succeeded .Skipped =
+      ok pr_readiness_domain.ci.Core.Passed ∧
+    pr_readiness_domain.ci.merge_group_core .Skipped .Skipped .Skipped .Succeeded =
+      ok pr_readiness_domain.ci.Core.DocsOnly :=
+  ⟨by simp [pr_readiness_domain.ci.merge_group_core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.merge_group_shape, bind_ok],
+    by simp [pr_readiness_domain.ci.merge_group_core, pr_readiness_domain.ci.seen, pr_readiness_domain.ci.both, pr_readiness_domain.ci.merge_group_shape, bind_ok]⟩
+
 end PrReadiness

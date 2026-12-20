@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/ci_success_merge_group.qnt",
+  "main": "ci_success_merge_group",
+  "invariant": "safe",
+  "max_steps": 27,
+  "timeout_sec": 60,
+  "full_max_steps": 27,
+  "full_timeout_sec": 120
+}

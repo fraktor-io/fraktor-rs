@@ -80,12 +80,12 @@ pub struct Suite {
 }
 
 /// Whether a run counts for the PR. It must be fresh: created at or after the moment the PR last
-/// became Ready or its head last changed. A Main PR CI run then counts; its Draft-time shape is left
-/// out by `main_state`, and another PR's run on its head tested the same code. Others count only when
-/// its "CI Success tag #<PR>" job for this PR succeeded. That job is skipped in a Draft-time run and
-/// names another PR in that PR's run, so neither stands in for this PR's absent run, and a fork PR's
-/// runs count without a branch to match. A run still going without its tag holds the head
-/// at pending.
+/// became Ready or its head last changed. A Main PR CI run then counts; its Draft-time shape is
+/// left out by `main_state`, and another PR's run on its head tested the same code. Others count
+/// only when its "CI Success tag #<PR>" job for this PR succeeded. That job is skipped in a
+/// Draft-time run and names another PR in that PR's run, so neither stands in for this PR's absent
+/// run, and a fork PR's runs count without a branch to match. A run still going without its tag
+/// holds the head at pending.
 pub fn counts(main: bool, fresh: bool, tag: Job, state: Run) -> Count {
   if !fresh {
     Count::Ignored
@@ -98,6 +98,42 @@ pub fn counts(main: bool, fresh: bool, tag: Job, state: Run) -> Count {
       | _ => Count::Ignored,
     }
   }
+}
+
+/// Whether a workflow run on a `merge_group` commit counts for `CI Success` (#2082).
+/// Unlike `pull_request` heads, a merge group commit is synthesized exclusively for the queued
+/// entry and runs no Draft-time or per-PR tag jobs; only `merge_group` runs from the canonical
+/// workflow files count.
+pub fn merge_group_counts(is_merge_group_event: bool, canonical_file: bool) -> Count {
+  if is_merge_group_event && canonical_file {
+    Count::Counted
+  } else {
+    Count::Ignored
+  }
+}
+
+/// The worse of two check runs representing shards of the same job (e.g. `merge-group-tests`
+/// shards 1 and 2): failed, then running, then missing, then skipped, then succeeded.
+pub fn merge_job(a: Job, b: Job) -> Job {
+  match (a, b) {
+    | (Job::Failed, _) | (_, Job::Failed) => Job::Failed,
+    | (Job::Running, _) | (_, Job::Running) => Job::Running,
+    | (Job::Missing, _) | (_, Job::Missing) => Job::Missing,
+    | (Job::Skipped, _) | (_, Job::Skipped) => Job::Skipped,
+    | (Job::Succeeded, Job::Succeeded) => Job::Succeeded,
+  }
+}
+
+/// Combines a workflow suite's own state with its terminal gate job (e.g. `Fraktor CI Gate`,
+/// `Lean Verify Gate`, or `readiness-tests`). A missing or running gate holds the suite open;
+/// a skipped or failed gate fails the suite even if GitHub reported the suite completed.
+pub fn gate_job(state: Run, gate_check: Job) -> Run {
+  let gate = match gate_check {
+    | Job::Missing | Job::Running => Run::Running,
+    | Job::Skipped | Job::Failed => Run::Failed,
+    | Job::Succeeded => Run::Succeeded,
+  };
+  require(state, gate)
 }
 
 /// The worse of two counted runs of one workflow: failed or cancelled, then running, then
@@ -174,8 +210,8 @@ fn both(a: Seen, b: Seen) -> Seen {
 }
 
 /// The shape of finished core jobs: `trio` is check-tests, check-lints and check together. All four
-/// build jobs succeeded is Passed; all four skipped with docs-check succeeded is DocsOnly; the three
-/// skipped with docs-check skipped is the Draft-time shape, whatever fast-gates did.
+/// build jobs succeeded is Passed; all four skipped with docs-check succeeded is DocsOnly; the
+/// three skipped with docs-check skipped is the Draft-time shape, whatever fast-gates did.
 fn shape(trio: Seen, fast: Seen, docs: Seen) -> Core {
   match trio {
     | Seen::Succeeded => match fast {
@@ -201,6 +237,30 @@ pub fn core(tests: Job, lints: Job, fast: Job, check: Job, docs: Job) -> Core {
     | Seen::Failed => Core::Failed,
     | Seen::Pending => Core::Pending,
     | _ => shape(trio, seen(fast), seen(docs)),
+  }
+}
+
+/// The shape of finished `merge_group` Main PR CI core jobs: `pipeline` is `fast-gates`,
+/// `merge-group-preflight`, and `merge-group-tests` together. All three pipeline jobs succeeded
+/// with `docs-check` skipped is `Passed`; all three skipped with `docs-check` succeeded is
+/// `DocsOnly`. Unlike `pull_request`, a `merge_group` run has no Draft shape, so any other
+/// finished mix (including all jobs skipped) is `Skipped` and fails `CI Success` (#2082).
+fn merge_group_shape(pipeline: Seen, docs: Seen) -> Core {
+  match (pipeline, docs) {
+    | (Seen::Succeeded, Seen::Skipped) => Core::Passed,
+    | (Seen::Skipped, Seen::Succeeded) => Core::DocsOnly,
+    | _ => Core::Skipped,
+  }
+}
+
+/// The core jobs of one `merge_group` Main PR CI run: `fast-gates`, `merge-group-preflight`,
+/// `merge-group-tests` (folded across shards), and `docs-check`.
+pub fn merge_group_core(fast: Job, preflight: Job, tests: Job, docs: Job) -> Core {
+  let pipeline = both(both(seen(fast), seen(preflight)), seen(tests));
+  match both(pipeline, seen(docs)) {
+    | Seen::Failed => Core::Failed,
+    | Seen::Pending => Core::Pending,
+    | _ => merge_group_shape(pipeline, seen(docs)),
   }
 }
 

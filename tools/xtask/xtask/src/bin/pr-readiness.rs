@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #[path = "pr-readiness/ci_success.rs"]
 mod ci_success;
-use pr_readiness_domain::*;
-use serde_json::Value;
-use sha2::{Digest as _, Sha256};
 use std::{
   cell::Cell,
+  collections::BTreeMap,
   env,
   error::Error,
   fmt::{Debug, Display, Formatter, Result as FmtResult},
@@ -16,6 +14,10 @@ use std::{
   thread,
   time::{Duration, Instant},
 };
+
+use pr_readiness_domain::*;
+use serde_json::Value;
+use sha2::{Digest as _, Sha256};
 
 type Result<T> = StdResult<T, Box<dyn Error>>;
 fn digest(text: &str) -> String {
@@ -150,19 +152,26 @@ impl Mode {
       | Mode::CiSuccess => CI_FIELDS,
     }
   }
+
+  fn merge_queue(self) -> &'static str {
+    match self {
+      | Mode::Readiness => MERGE_QUEUE,
+      | Mode::CiSuccess => CI_MERGE_QUEUE,
+    }
+  }
 }
 struct Session {
-  name: String,
-  mode: Mode,
-  started: Instant,
-  calls: Cell<usize>,
-  held: Cell<usize>,
-  read_cost: Cell<usize>,
-  limited: Cell<bool>,
+  name:          String,
+  mode:          Mode,
+  started:       Instant,
+  calls:         Cell<usize>,
+  held:          Cell<usize>,
+  read_cost:     Cell<usize>,
+  limited:       Cell<bool>,
   fatal_request: Cell<Option<Call>>,
   write_retries: Cell<usize>,
-  retries: Cell<usize>,
-  waited: Cell<u64>,
+  retries:       Cell<usize>,
+  waited:        Cell<u64>,
 }
 impl Session {
   fn new(name: String, mode: Mode) -> Self {
@@ -340,11 +349,15 @@ fn heads(repo: &Session) -> Result<Heads> {
 const FIELDS:&str="number state headRefOid baseRefName baseRef{target{oid}} mergeable reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}}}}}";
 const CI_FIELDS:&str="number state isDraft createdAt headRefOid baseRefName baseRef{target{oid}} mergeable ready:timelineItems(last:1,itemTypes:[READY_FOR_REVIEW_EVENT]){nodes{...on ReadyForReviewEvent{createdAt}}} pushed:timelineItems(last:1,itemTypes:[HEAD_REF_FORCE_PUSHED_EVENT]){nodes{...on HeadRefForcePushedEvent{createdAt}}} reviewThreads(first:100,after:$cursor){totalCount pageInfo{hasNextPage endCursor} nodes{id isResolved}} commits(last:1){nodes{commit{oid status{contexts{context state description}} checkSuites(first:100,filterBy:{appId:15368}){totalCount pageInfo{hasNextPage endCursor} nodes{id databaseId status conclusion workflowRun{databaseId event createdAt file{path}}}}}}}";
 const MERGE_QUEUE: &str = "mergeQueue(branch:\"main\"){entries(first:100){totalCount nodes{headCommit{oid status{contexts{context state description}}} pullRequest{number}}}}";
+const CI_MERGE_QUEUE: &str = "mergeQueue(branch:\"main\"){entries(first:100){totalCount nodes{headCommit{oid status{contexts{context state description}} checkSuites(first:100,filterBy:{appId:15368}){totalCount pageInfo{hasNextPage endCursor} nodes{id databaseId status conclusion workflowRun{databaseId event createdAt file{path}}}}} pullRequest{number}}}}";
 fn graph(repo: &Session, numbers: &[u64], cursor: Option<&str>, include_queue: bool) -> Result<Value> {
   let (owner, name) = repo.name.split_once('/').ok_or("invalid repo")?;
-  let fields =
-    numbers.iter().map(|n| format!("p{n}:pullRequest(number:{n}){{{}}}", repo.mode.fields())).collect::<Vec<_>>().join(" ");
-  let queue = if include_queue { MERGE_QUEUE } else { "" };
+  let fields = numbers
+    .iter()
+    .map(|n| format!("p{n}:pullRequest(number:{n}){{{}}}", repo.mode.fields()))
+    .collect::<Vec<_>>()
+    .join(" ");
+  let queue = if include_queue { repo.mode.merge_queue() } else { "" };
   let query=format!("query=query($owner:String!,$name:String!,$cursor:String){{repository(owner:$owner,name:$name){{main:ref(qualifiedName:\"refs/heads/main\"){{target{{oid}}}} {queue} {fields}}}}}");
   let owner = format!("owner={owner}");
   let name = format!("name={name}");
@@ -370,7 +383,12 @@ fn commit_status(commit: &Value, context: &str) -> Option<Option<(String, String
   };
   Some(Some((c["state"].as_str()?.to_ascii_lowercase(), c["description"].as_str()?.into())))
 }
-type QueuedEntry = (String, u64, Option<(String, String)>);
+struct QueuedEntry {
+  head:     String,
+  number:   u64,
+  previous: Option<(String, String)>,
+  commit:   Value,
+}
 fn merge_queue_entries(data: &Value, context: &str) -> Result<Vec<QueuedEntry>> {
   let queue = &data["mergeQueue"];
   if queue.is_null() {
@@ -392,29 +410,29 @@ fn merge_queue_entries(data: &Value, context: &str) -> Result<Vec<QueuedEntry>> 
       continue;
     };
     let previous = commit_status(commit, context).ok_or("bad merge queue commit status")?;
-    found.push((head.to_owned(), number, previous));
+    found.push(QueuedEntry { head: head.to_owned(), number, previous, commit: commit.clone() });
   }
   Ok(found)
 }
-fn attach_merge_queue(groups: &mut Groups, all: &Heads, queued: Vec<QueuedEntry>) {
-  for (group_head, number, previous) in queued {
-    let Some(pr_head) = all.get(&number) else { continue };
-    if group_head == *pr_head {
+fn attach_merge_queue(groups: &mut Groups, all: &Heads, queued: &[QueuedEntry]) {
+  for entry in queued {
+    let Some(pr_head) = all.get(&entry.number) else { continue };
+    if entry.head == *pr_head {
       continue;
     }
-    let Some(pr_row) = groups.get(pr_head).and_then(|rows| rows.iter().find(|r| r.number == number)) else {
+    let Some(pr_row) = groups.get(pr_head).and_then(|rows| rows.iter().find(|r| r.number == entry.number)) else {
       continue;
     };
-    let entry = Row {
-      number: pr_row.number,
-      base: pr_row.base.clone(),
-      status: pr_row.status.clone(),
-      previous,
-      cleared: pr_row.cleared,
+    let row = Row {
+      number:   pr_row.number,
+      base:     pr_row.base.clone(),
+      status:   pr_row.status.clone(),
+      previous: entry.previous.clone(),
+      cleared:  pr_row.cleared,
     };
-    let rows = groups.entry(group_head).or_default();
-    if !rows.iter().any(|r| r.number == number) {
-      rows.push(entry);
+    let rows = groups.entry(entry.head.clone()).or_default();
+    if !rows.iter().any(|r| r.number == entry.number) {
+      rows.push(row);
     }
   }
 }
@@ -437,13 +455,13 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
       let commit = &node["commit"];
       let evidence = Evidence {
         number: p["number"].as_u64()?,
-        state: p["state"].as_str()?,
+        state:  p["state"].as_str()?,
         target: p["baseRefName"].as_str()?,
-        head: p["headRefOid"].as_str()?,
+        head:   p["headRefOid"].as_str()?,
         commit: commit["oid"].as_str()?,
-        merge: p["mergeable"].as_str()?,
-        base: p["baseRef"]["target"]["oid"].as_str()?,
-        main: page["main"]["target"]["oid"].as_str()?,
+        merge:  p["mergeable"].as_str()?,
+        base:   p["baseRef"]["target"]["oid"].as_str()?,
+        main:   page["main"]["target"]["oid"].as_str()?,
       };
       if !evidence.matches(n, head, merge, base) {
         interrupted = Some(Input::Transient);
@@ -519,6 +537,7 @@ fn collect(repo: &Session) -> Result<Groups> {
   let all = heads(repo)?;
   let mut groups = Groups::new();
   let mut evidence = Vec::new();
+  let mut pr_draft = BTreeMap::new();
   let mut queued = Vec::new();
   let mut queue_loaded = false;
   let numbers = all.keys().copied().collect::<Vec<_>>();
@@ -526,7 +545,7 @@ fn collect(repo: &Session) -> Result<Groups> {
   for (batch_idx, batch) in numbers.chunks(GRAPH_BATCH).enumerate() {
     let remaining_batches = total_batches.saturating_sub(batch_idx + 1);
     let suite_reserve = remaining_batches.saturating_add(all.len()).saturating_add(1);
-    let include_queue = repo.mode == Mode::Readiness && !queue_loaded;
+    let include_queue = !queue_loaded;
     let data = graph(repo, batch, None, include_queue);
     if include_queue {
       if let Ok(body) = &data {
@@ -539,40 +558,58 @@ fn collect(repo: &Session) -> Result<Groups> {
       let mut view = match &data {
         | Ok(body) => row(repo, body, n, head),
         | Err(err) => Some(Row {
-          number: n,
-          base: String::new(),
-          status: unavailable(failure(err.as_ref()), false),
+          number:   n,
+          base:     String::new(),
+          status:   unavailable(failure(err.as_ref()), false),
           previous: None,
-          cleared: false,
+          cleared:  false,
         }),
       }
       .unwrap_or_else(|| Row {
-        number: n,
-        base: String::new(),
-        status: unavailable(Input::Fatal, false),
+        number:   n,
+        base:     String::new(),
+        status:   unavailable(Input::Fatal, false),
         previous: None,
-        cleared: false,
+        cleared:  false,
       });
       if view.status.0 == "pending" && view.base.is_empty() {
         view.previous = prior_status(repo, head)?;
       }
       if let (Ok(body), false, Mode::CiSuccess) = (&data, view.base.is_empty(), repo.mode) {
+        let pr = &body[&format!("p{n}")];
+        if let Some(draft) = pr["isDraft"].as_bool() {
+          pr_draft.insert(n, draft);
+        }
         let mut pages = ci_success::MAX_CONTINUATION_PAGES;
-        let result = ci_success::runs(repo, n, head, &body[&format!("p{n}")], &mut pages, suite_reserve);
-        evidence.push((head.clone(), n, pages, result));
+        let result = ci_success::runs(repo, n, head, pr, &mut pages, suite_reserve);
+        evidence.push(ci_success::TargetEvidence::pull_request(head.clone(), n, pages, result));
       }
       groups.entry(head.clone()).or_default().push(view);
     }
   }
-  if repo.mode == Mode::Readiness && !all.is_empty() && !queue_loaded {
+  if !all.is_empty() && !queue_loaded {
     if let Ok(body) = graph(repo, &[], None, true) {
       queued = merge_queue_entries(&body, repo.mode.context())?;
     }
   }
+  attach_merge_queue(&mut groups, &all, &queued);
   if repo.mode == Mode::CiSuccess {
-    ci_success::gate_rows(repo, &mut groups, &evidence, all.len());
-  } else {
-    attach_merge_queue(&mut groups, &all, queued);
+    let group_reserve = groups.len().saturating_add(1);
+    for entry in &queued {
+      let Some(pr_head) = all.get(&entry.number) else { continue };
+      if entry.head == *pr_head {
+        continue;
+      }
+      if !groups.get(&entry.head).is_some_and(|rows| rows.iter().any(|r| r.number == entry.number)) {
+        continue;
+      }
+      let Some(&draft) = pr_draft.get(&entry.number) else { continue };
+      let mut pages = ci_success::MAX_CONTINUATION_PAGES;
+      let result = ci_success::group_runs(repo, &entry.head, &entry.commit, draft, &mut pages, group_reserve);
+      evidence.push(ci_success::TargetEvidence::merge_group(entry.head.clone(), entry.number, pages, result));
+    }
+    let open_heads = groups.len();
+    ci_success::gate_rows(repo, &mut groups, &evidence, open_heads);
   }
   if repo.limited.get() {
     return Err(NotSent::Budget.into());
@@ -603,7 +640,8 @@ fn publish(repo: &Session, head: &str, status: &Status, correcting: bool) -> Res
     correcting,
     if correcting { 0 } else { repo.read_cost.get() },
   )?;
-  if response["state"] != status.0 || response["context"] != repo.mode.context() || response["description"] != status.1 {
+  if response["state"] != status.0 || response["context"] != repo.mode.context() || response["description"] != status.1
+  {
     return Err("Unconfirmed status response".into());
   }
   Ok(())
@@ -731,7 +769,13 @@ fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
   Ok(aggregate(&[row], digest))
 }
 
-fn merge_group_confirm(repo: &Session, head: &str, number: u64, status: Status, next: MergeGroupRead) -> Result<(Status, MergeGroupRead)> {
+fn merge_group_confirm(
+  repo: &Session,
+  head: &str,
+  number: u64,
+  status: Status,
+  next: MergeGroupRead,
+) -> Result<(Status, MergeGroupRead)> {
   if status.0 != "success" {
     return Ok((status, next));
   }
@@ -760,9 +804,10 @@ fn merge_group_confirm(repo: &Session, head: &str, number: u64, status: Status, 
   };
   match verdict_of(fresh.0) {
     | Verdict::Success | Verdict::Failure => Ok((fresh, MergeGroupRead::Publish)),
-    | Verdict::Pending => {
-      Ok((Status("error", "Readiness unavailable: PR became pending after a newer status".into()), MergeGroupRead::Fail))
-    },
+    | Verdict::Pending => Ok((
+      Status("error", "Readiness unavailable: PR became pending after a newer status".into()),
+      MergeGroupRead::Fail,
+    )),
     | Verdict::Error => Ok((fresh, MergeGroupRead::Fail)),
   }
 }

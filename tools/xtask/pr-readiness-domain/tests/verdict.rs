@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use pr_readiness_domain::{
-  combine, core, counts, gate, required, state, Core, Count, Job, Run, Status, Suite, Threads, Workflow,
+  combine, core, counts, gate, gate_job, merge_group_core, merge_group_counts, merge_job, required, state, Core, Count,
+  Job, Run, Status, Suite, Threads, Workflow,
 };
 
 #[test]
@@ -70,6 +71,76 @@ fn core_classifies_every_job_combination() {
             );
           }
         }
+      }
+    }
+  }
+}
+
+#[test]
+fn merge_group_core_classifies_every_job_combination() {
+  let jobs = [Job::Missing, Job::Running, Job::Succeeded, Job::Skipped, Job::Failed];
+  for fast in jobs {
+    for preflight in jobs {
+      for tests in jobs {
+        for docs in jobs {
+          let all = [fast, preflight, tests, docs];
+          let pipeline = [fast, preflight, tests];
+          let expected = if all.contains(&Job::Failed) {
+            Core::Failed
+          } else if all.iter().any(|j| matches!(j, Job::Missing | Job::Running)) {
+            Core::Pending
+          } else if pipeline.iter().all(|j| *j == Job::Succeeded) && docs == Job::Skipped {
+            Core::Passed
+          } else if pipeline.iter().all(|j| *j == Job::Skipped) && docs == Job::Succeeded {
+            Core::DocsOnly
+          } else {
+            Core::Skipped
+          };
+          assert_eq!(
+            merge_group_core(fast, preflight, tests, docs),
+            expected,
+            "fast={fast:?} preflight={preflight:?} tests={tests:?} docs={docs:?}"
+          );
+        }
+      }
+    }
+  }
+}
+
+#[test]
+fn merge_group_counts_and_job_folding_cover_every_case() {
+  for event in [false, true] {
+    for canonical in [false, true] {
+      let expected = if event && canonical { Count::Counted } else { Count::Ignored };
+      assert_eq!(merge_group_counts(event, canonical), expected);
+    }
+  }
+
+  let jobs = [Job::Missing, Job::Running, Job::Succeeded, Job::Skipped, Job::Failed];
+  for a in jobs {
+    for b in jobs {
+      let expected = if a == Job::Failed || b == Job::Failed {
+        Job::Failed
+      } else if a == Job::Running || b == Job::Running {
+        Job::Running
+      } else if a == Job::Missing || b == Job::Missing {
+        Job::Missing
+      } else if a == Job::Skipped || b == Job::Skipped {
+        Job::Skipped
+      } else {
+        Job::Succeeded
+      };
+      assert_eq!(merge_job(a, b), expected, "a={a:?} b={b:?}");
+    }
+  }
+
+  let runs = [Run::Missing, Run::Running, Run::Cancelled, Run::Failed, Run::Succeeded];
+  for r in runs {
+    for j in jobs {
+      let result = gate_job(r, j);
+      assert_eq!(result == Run::Succeeded, r == Run::Succeeded && j == Job::Succeeded, "r={r:?} j={j:?}");
+      if j == Job::Skipped || j == Job::Failed {
+        assert!(matches!(result, Run::Failed | Run::Cancelled), "r={r:?} j={j:?} -> {result:?}");
       }
     }
   }
