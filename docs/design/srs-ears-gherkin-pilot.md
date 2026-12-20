@@ -140,7 +140,7 @@ EARS の定型は `ears-patterns.yaml` の表（データ）で持ち、5 つの
 - **PR ごとの base**。`pull_request` ではテストのマージコミットの第 1 親、`merge_group` ではこの PR の squash のコミットの第 1 親（前に並んだ PR まで入った木）を使う（`ledger/tools/spec_port_gaps_guard.py` の `first_parent`）。base と head の両方に同じ規則を当て、(規則、領域、鍵、文) が head にだけあるものを、この変更が足した切れ目とする。文まで含めるのは、base で指摘のある同じ鍵に、この変更が別の切れ目を足したときに隠さないためである。main にほかの PR が残した切れ目は base にもあるので、関係の無い PR を落とさない。
 - **必須でなくても赤は止める**。必須でない検査の赤や取り消しも statusCheckRollup を FAILURE にし、auto-merge がキューに入れないことがある（legacy-1139 の記録）。そのため、関係の無い PR では走らせないか（paths）、緑にする（差だけを見る）。待ちの run は workflow の段の concurrency で畳み、取り消しの check run を残さない。
 - **一度きりの除外**。検証機は `specs/requirements/trace-exclusions.yaml` に書いた PR の番号を、`pull_request`（`PR_NUMBER`）と `merge_group`（`head_ref` の `pr-<N>-`）の両方で落とさない。毎日の定時の検査は、その PR が閉じていたら消し忘れとして issue に出す。除外を書くのは決まりの例外なので、書く前に運用担当を通してオーナーに確認する（運用担当 2026-12-07）。この PR では書いていない。legacy-1824（death_watch.qnt に action 1・不変条件 1・run 8 を足した）は、この PR より先に main に入ったので、`links.yaml` はマージの後の main の `.qnt` で作り直した。legacy-1824 の前の版の `links.yaml` を当てると、足された 10 個（action 1・不変条件 1・run 8）がさかのぼれないものとして出た。
-- **トレーサビリティの表**は生成物で、リポジトリに置かない。`requirements_trace.py render --domain <domain>` で出し、毎日の定時の run の要約にも出す。
+- **トレーサビリティの表**は生成物で、リポジトリに置かない。単一領域は `requirements_trace.py render --domain <domain>` で出し、毎日の定時の run では `requirements_trace.py render-all` で各領域の詳細 Markdown 表を `requirements-trace-tables` アーティファクトへ保存し、run の要約にはサイズ上限つきの概況表だけを出す（#2080）。
 
 ### 原典の file:line（運用決定 4）
 
