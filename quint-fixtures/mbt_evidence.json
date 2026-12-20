@@ -1,0 +1,29 @@
+{
+  "spec": "tools/xtask/specs/mbt_evidence.qnt",
+  "out": "tools/xtask/tests/mbt_evidence_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["verdictsTest"],
+  "mutants": [
+    {
+      "name": "zero_steps_accepted",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "else if (obs.stepsReplayed < 1) \"zero_steps\"", "after": "else if (false) \"zero_steps\"" }]
+    },
+    {
+      "name": "wrong_spec_accepted",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "else if (not(obs.specMatches)) \"spec_mismatch\"", "after": "else if (false) \"spec_mismatch\"" }]
+    },
+    {
+      "name": "missing_record_accepted",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "else if (not(obs.recordPresent)) \"missing_record\"", "after": "else if (false) \"missing_record\"" }]
+    },
+    {
+      "name": "malformed_ignored",
+      "runs": ["verdictsTest"],
+      "edits": [{ "before": "if (obs.malformed) \"malformed_input\"", "after": "if (false) \"malformed_input\"" }]
+    }
+  ]
+}

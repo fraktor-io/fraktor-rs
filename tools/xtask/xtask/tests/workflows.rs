@@ -233,8 +233,8 @@ fn unrun(package: &str, kind: &str, name: &str) -> String {
 
 const XTASK_TESTS_NAMED: [&str; 8] =
   ["workflows", "cargo_mutants", "coverage_mbt", "md_links", "release", "routes", "scope_select_parity", "trees"];
-const XTASK_BINS: [&str; 7] =
-  ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim"];
+const XTASK_BINS: [&str; 8] =
+  ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim", "mbt-evidence"];
 
 /// Every test target of every member of the xtask workspace runs in a required step. A target left out of the
 /// `Workflow replays` step or the fast gates fails the check by name, and so does every target of a line written
