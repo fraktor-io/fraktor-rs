@@ -1,0 +1,132 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Lean Clean Kernel Check
+
+# Weekly clean-cache Lean 4 rebuild and independent kernel checker verification (#1998).
+# Rebuilds every registered target in tools/lean/targets/*.json from a clean
+# tools/lean/.lake/build directory with all Actions/host caches disabled, then
+# re-checks all exported environments with both `leanchecker` (C++ kernel replay)
+# and `lean4lean` (independent Apache-2.0 Lean 4 kernel) plus a full-environment
+# axiom audit. Runs only on a weekly schedule and workflow_dispatch so PR CI
+# (`Lean Verify Gate`) caching and latency remain unchanged.
+on:
+  schedule:
+    # Weekly Sunday 19:17 UTC (Monday 04:17 JST), outside peak PR/merge-queue hours.
+    - cron: "17 19 * * 0"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lean-clean-check
+  cancel-in-progress: false
+
+env:
+  LEAN_DIR: tools/lean
+
+jobs:
+  clean-kernel-check:
+    name: Clean Lean rebuild and independent kernel check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+
+      - name: Load pinned Aeneas release metadata from lean-verify.yml
+        shell: bash
+        run: >-
+          uv run --with pyyaml python3 scripts/lean_clean_check.py aeneas-pins
+          --github-env "$GITHUB_ENV"
+
+      - name: Download and verify the Aeneas release (no cache)
+        shell: bash
+        run: |
+          set -euo pipefail
+          arch=$(uname -m)
+          case "$arch" in
+            x86_64)
+              base="https://github.com/${GITHUB_REPOSITORY}/releases/download/aeneas-mirror-$AENEAS_RELEASE_TAG"
+              aeneas_tar="aeneas-linux-x86_64.tar.gz"
+              lean_build_tar="lean-build-aeneas-x86_64-unknown-linux-gnu.tar.gz"
+              aeneas_sha="$AENEAS_SHA256"
+              lean_build_sha="$AENEAS_LEAN_BUILD_SHA256"
+              ;;
+            aarch64|arm64)
+              base="https://github.com/AeneasVerif/aeneas/releases/download/$AENEAS_RELEASE_TAG"
+              aeneas_tar="aeneas-linux-aarch64.tar.gz"
+              lean_build_tar="lean-build-aeneas-aarch64-unknown-linux-gnu.tar.gz"
+              aeneas_sha="$AENEAS_SHA256_ARM64"
+              lean_build_sha="$AENEAS_LEAN_BUILD_SHA256_ARM64"
+              ;;
+            *)
+              echo "::error::Unsupported architecture: $arch" >&2
+              exit 1
+              ;;
+          esac
+          tmp=$(mktemp -d)
+          trap 'rm -rf "$tmp"' EXIT
+          curl -sSfL -o "$tmp/$aeneas_tar" "$base/$aeneas_tar"
+          curl -sSfL -o "$tmp/$lean_build_tar" "$base/$lean_build_tar"
+          (
+            cd "$tmp"
+            printf '%s  %s\n%s  %s\n' \
+              "$aeneas_sha" "$aeneas_tar" \
+              "$lean_build_sha" "$lean_build_tar" | sha256sum -c -
+          )
+          cd "$GITHUB_WORKSPACE/$LEAN_DIR"
+          rm -rf .aeneas .lake/build
+          mkdir -p .aeneas/backends/lean/.lake/build
+          tar xzf "$tmp/$aeneas_tar" -C .aeneas
+          tar xzf "$tmp/$lean_build_tar" -C .aeneas/backends/lean/.lake/build
+
+      - name: Install elan and Lean toolchain (no cache)
+        shell: bash
+        run: |
+          set -euo pipefail
+          if ! command -v elan >/dev/null 2>&1; then
+            case "$(uname -m)" in
+              x86_64)
+                arch=x86_64
+                sha256=797beeb1244d07a6887942f85b32b5c03339c5a69adbb24ffa6ca747eb6bd5e4
+                ;;
+              aarch64|arm64)
+                arch=aarch64
+                sha256=bcbd317af7c5b6a14c55cbaa601045f4bd2513ec36ae38cc0764bd894e270695
+                ;;
+              *)
+                echo "::error::Unsupported architecture for elan" >&2
+                exit 1
+                ;;
+            esac
+            tmp=$(mktemp -d)
+            trap 'rm -rf "$tmp"' EXIT
+            curl -fsSL "https://github.com/leanprover/elan/releases/download/v4.5.0/elan-$arch-unknown-linux-gnu.tar.gz" -o "$tmp/elan.tar.gz"
+            echo "$sha256  $tmp/elan.tar.gz" | sha256sum --check -
+            tar -xzf "$tmp/elan.tar.gz" -C "$tmp" elan-init
+            "$tmp/elan-init" -y --default-toolchain none
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Fetch Mathlib olean cache
+        working-directory: ${{ env.LEAN_DIR }}
+        shell: bash
+        run: lake exe cache get
+
+      - name: Clean rebuild, independent kernel check, and axiom audit
+        shell: bash
+        run: >-
+          uv run --with pyyaml python3 scripts/lean_clean_check.py clean-verify
+          --out-dir out
+          --timeout-minutes 120
+          --github-step-summary "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: lean-clean-check
+          path: out
+          retention-days: 14
