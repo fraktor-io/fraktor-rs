@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+// spec-kind: boundary
 // Which files of a cargo build output `xtask wasm deps` lists for the #751 registration replay,
 // which of their directories it prints, and whether the listing passes (#1718). Each state is a
 // build output of a few files. A directory is a list of path components, and `T` stands for the
