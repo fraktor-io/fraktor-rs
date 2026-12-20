@@ -290,6 +290,9 @@ jobs:
       - name: syn-check tests
         id: SynTests
         run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml
+      # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
+      - name: kernel loom tests (#1915)
+        run: RUSTFLAGS="--cfg loom" cargo test -j2 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
       # Keep the registry's logical job "check" for both the verified
       # workspace.json and the six feature and tool selections (#922).
       - name: MBT replays are selected
