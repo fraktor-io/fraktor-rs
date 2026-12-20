@@ -55,6 +55,7 @@ critical-section = { version = "1.2", default-features = false }
 jiff = { version = "1", default-features = false, features = ["std", "tz-system", "tzdb-zoneinfo", "tzdb-concatenated", "tzdb-bundle-platform"] }
 critical-section = { version = "1.2", features = ["std"] }
 fraktor-testkit = { path = "../fraktor-testkit" }
+fraktor-testkit-pbt = { workspace = true }
 itf = "0.4.0"
 quint-connect = "0.1.2"
 serde = { version = "1.0", features = ["derive"] }

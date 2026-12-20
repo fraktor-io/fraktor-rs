@@ -31,6 +31,7 @@ members = [
     "crates/fraktor-testkit",
     "crates/fraktor-testkit-typed",
     "examples",
+    "tools/fraktor-testkit-pbt",
 ]
 resolver = "2"
 
@@ -70,6 +71,7 @@ fraktor-stream-port = { version = "0.0.0", path = "crates/fraktor-stream-port" }
 fraktor-stream-testkit = { version = "0.0.0", path = "crates/fraktor-stream-testkit" }
 fraktor-stream-typed = { version = "0.0.0", path = "crates/fraktor-stream-typed" }
 fraktor-testkit = { version = "0.0.0", path = "crates/fraktor-testkit" }
+fraktor-testkit-pbt = { version = "0.0.0", path = "tools/fraktor-testkit-pbt" }
 fraktor-testkit-typed = { version = "0.0.0", path = "crates/fraktor-testkit-typed" }
 
 [workspace.lints.rust]
