@@ -449,6 +449,7 @@ if in_job kernel-no-std; then
   stage "[jobs] kernel-no-std (#964, #950)"
   kernel_tests="$repo_root/target/kernel-source-tests"
   CARGO_TARGET_DIR="$kernel_tests" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
+  CARGO_TARGET_DIR="$kernel_tests" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host
   CARGO_TARGET_DIR="$kernel_tests" mbt_run kernel-no-std "kernel unit tests with the blocking waits (#950)" cargo test -j "$jobs" --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support,blocking-api
   mbt_check kernel-no-std
 fi
@@ -639,6 +640,9 @@ cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
 cargo test -j "$jobs" --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
+cargo test -j "$jobs" --locked --manifest-path tools/lean/correspondence/Cargo.toml
+cargo test -j "$jobs" --locked --manifest-path tools/ledger-domain/Cargo.toml
+cargo test -j "$jobs" --locked --manifest-path tools/module-file-domain/Cargo.toml
 # The replays of quint_shards.qnt run by manifest, so every scope runs and checks them (#2620).
 mbt_run check "quint shards domain (#2620)" cargo test -j "$jobs" --locked --manifest-path tools/quint-shards-domain/Cargo.toml
 # The package-cohesion replays run by manifest too, so every scope runs and checks them (#1171).

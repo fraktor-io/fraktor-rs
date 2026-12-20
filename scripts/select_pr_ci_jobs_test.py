@@ -113,6 +113,25 @@ class SelectPrCiJobsSafeSkipTests(unittest.TestCase):
         files = ["crates/fraktor-testkit-typed/src/logging_test_kit/logging_event.rs"]
         self.assertEqual(mod.select_pr_ci_jobs("pull_request", files), ALL_FALSE)
 
+    def test_config_crates_skip_all_six_and_are_not_docs_only(self) -> None:
+        files = [
+            "crates/fraktor-config-domain/src/lib.rs",
+            "crates/fraktor-config-port/src/lib.rs",
+            "crates/fraktor-config-kernel/src/lib.rs",
+            "crates/fraktor-config-adaptor-std/src/lib.rs",
+            "crates/fraktor-config/src/lib.rs",
+        ]
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.assertFalse(mod.docs_only(event, files))
+                self.assertEqual(mod.select_pr_ci_jobs(event, files), ALL_FALSE)
+        for path in files:
+            with self.subTest(path=path):
+                self.assertEqual(mod.select_pr_ci_jobs("pull_request", [path]), ALL_FALSE)
+
+    def test_config_like_unknown_crate_fails_closed(self) -> None:
+        self.assertEqual(mod.select_pr_ci_jobs("pull_request", ["crates/fraktor-configfoo/src/lib.rs"]), ALL_TRUE)
+
     def test_actor_typed_only_runs_no_std_reentry_and_skips_other_five(self) -> None:
         # tools/no-std-reentry-verify/Cargo.toml directly depends on fraktor-actor-typed.
         files = ["crates/fraktor-actor-typed/src/behavior.rs"]
