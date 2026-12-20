@@ -1,0 +1,21 @@
+{
+  "spec": "crates/fraktor-persistence-port/specs/persistence_state_error.qnt",
+  "out": "crates/fraktor-persistence-kernel/tests/persistence_state_error_traces.json",
+  "fields": ["errorKind", "expected", "actual", "conflict"],
+  "projection": {"bigint": "integer"},
+  "runs": ["conflictRevisionsTest", "otherVariantsTest", "mixedClassificationTest"],
+  "mutants": [
+    {
+      "name": "BugRequireUnequalRevisions",
+      "runs": ["conflictRevisionsTest"],
+      "edits": [{"before": "conflict' = true", "after": "conflict' = (exp != act)"}],
+      "violates": ["conflictMatchesKind", "classifyConflict"]
+    },
+    {
+      "name": "BugClassifyOtherAsConflict",
+      "runs": ["otherVariantsTest"],
+      "edits": [{"before": "errorKind' = kind, expected' = 0, actual' = 0, conflict' = false", "after": "errorKind' = kind, expected' = 0, actual' = 0, conflict' = (kind == \"rejected\")"}],
+      "violates": ["conflictMatchesKind", "classifyOther"]
+    }
+  ]
+}

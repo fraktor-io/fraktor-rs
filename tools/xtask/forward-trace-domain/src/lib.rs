@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 //! The trace rules of `specs/forward/`, whose schema is `docs/design/config-forward-specs.md`
-//! (#1001). The decisions over enums, booleans, and bytes are proven in the Lean target
-//! `ForwardTrace`. The text-to-fact functions below them are covered by tests.
+//! (#1001, #1774). The decisions over enums, booleans, and bytes and the anchor and name scans are
+//! proven in the Lean target `ForwardTrace`. The remaining text-to-fact functions are covered by
+//! tests.
 #![no_std]
 mod status;
 pub use status::Status;
@@ -118,25 +119,81 @@ pub fn upstream_ref(text: &[u8]) -> RefVerdict {
     | Some(at) => (&text[..at], Some(&text[at + 1..])),
     | None => (text, None),
   };
-  check_ref(ref_form(body), tag == Some(UPSTREAM_TAG))
+  check_ref(scan_ref_form(body), tag == Some(UPSTREAM_TAG))
 }
 
-fn ref_form(body: &[u8]) -> RefForm {
-  if let Some(anchor) = body.strip_prefix(HOCON_PREFIX) {
-    return RefForm::Hocon { anchor: !anchor.is_empty() && anchor.iter().all(|byte| anchor_byte(*byte)) };
+fn slice_eq_at(bytes: &[u8], offset: usize, pattern: &[u8]) -> bool {
+  if offset > bytes.len() || bytes.len() - offset < pattern.len() {
+    return false;
   }
-  match body.windows(SUITE_SEPARATOR.len()).position(|window| window == SUITE_SEPARATOR) {
+  let mut i = 0;
+  while i < pattern.len() {
+    if bytes[offset + i] != pattern[i] {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+#[expect(clippy::len_zero, reason = "Aeneas extracts Slice::len directly without Slice::is_empty")]
+fn find_slice(bytes: &[u8], pattern: &[u8]) -> Option<usize> {
+  if pattern.len() == 0 || bytes.len() < pattern.len() {
+    return None;
+  }
+  let limit = bytes.len() - pattern.len();
+  let mut i = 0;
+  while i <= limit {
+    if slice_eq_at(bytes, i, pattern) {
+      return Some(i);
+    }
+    i += 1;
+  }
+  None
+}
+
+fn scan_anchor(bytes: &[u8], start: usize, end: usize) -> bool {
+  if end > bytes.len() || start >= end {
+    return false;
+  }
+  let mut i = start;
+  while i < end {
+    if !anchor_byte(bytes[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn name(bytes: &[u8], start: usize, end: usize, suite: bool) -> bool {
+  if end > bytes.len() || start >= end {
+    return false;
+  }
+  let first = bytes[start];
+  let first_ok = if suite { suite_start(first) } else { ident_start(first) };
+  if !first_ok {
+    return false;
+  }
+  let mut i = start + 1;
+  while i < end {
+    if !ident_continue(bytes[i]) {
+      return false;
+    }
+    i += 1;
+  }
+  true
+}
+
+fn scan_ref_form(body: &[u8]) -> RefForm {
+  if slice_eq_at(body, 0, HOCON_PREFIX) {
+    return RefForm::Hocon { anchor: scan_anchor(body, HOCON_PREFIX.len(), body.len()) };
+  }
+  match find_slice(body, SUITE_SEPARATOR) {
     | Some(at) => RefForm::Suite {
-      suite:     name(&body[..at], suite_start),
-      case_name: name(&body[at + SUITE_SEPARATOR.len()..], ident_start),
+      suite:     name(body, 0, at, true),
+      case_name: name(body, at + SUITE_SEPARATOR.len(), body.len(), false),
     },
     | None => RefForm::Unknown,
-  }
-}
-
-fn name(text: &[u8], start: fn(u8) -> bool) -> bool {
-  match text.split_first() {
-    | None => false,
-    | Some((first, rest)) => start(*first) && rest.iter().all(|byte| ident_continue(*byte)),
   }
 }

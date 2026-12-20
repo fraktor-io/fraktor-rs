@@ -1,5 +1,5 @@
 {
-  "spec": "tools/wasm-browser-prototype/specs/wasm_host_signal.qnt",
+  "spec": "crates/fraktor-actor-adaptor-wasm/specs/wasm_host_signal.qnt",
   "main": "wasm_host_signal",
   "invariant": "invariant",
   "max_steps": 10,

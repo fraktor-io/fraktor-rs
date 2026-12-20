@@ -36,6 +36,7 @@ from pathlib import Path
 PORT = "fraktor-actor-port"
 ADAPTOR_STD = "fraktor-actor-adaptor-std"
 ADAPTOR_TOKIO = "fraktor-actor-adaptor-tokio"
+ADAPTOR_WASM = "fraktor-actor-adaptor-wasm"
 KERNEL = "fraktor-actor-kernel"
 KERNEL_DOMAIN = "fraktor-actor-kernel-domain"
 BUNDLE = "fraktor-actor"
@@ -57,6 +58,7 @@ STREAM_ADAPTOR_STD = "fraktor-stream-adaptor-std"
 STREAM_ADAPTOR_DEFLATE = "fraktor-stream-adaptor-deflate"
 STREAM_ADAPTOR_ZSTD = "fraktor-stream-adaptor-zstd"
 STREAM_BUNDLE = "fraktor-stream"
+TESTKIT_PBT = "fraktor-testkit-pbt"
 TESTKIT_TYPED = "fraktor-testkit-typed"
 KERNEL_TESTS = "kernel-source-tests"
 KERNEL_TEST_HOST = "kernel-test-host"
@@ -76,9 +78,10 @@ ALLOWED = {
     PORT: set(),
     ADAPTOR_STD: {PORT},
     ADAPTOR_TOKIO: {PORT},
+    ADAPTOR_WASM: {PORT, KERNEL},
     KERNEL_DOMAIN: set(),
     KERNEL: {PORT, KERNEL_DOMAIN},
-    BUNDLE: {PORT, KERNEL, ADAPTOR_STD, ADAPTOR_TOKIO},
+    BUNDLE: {PORT, KERNEL, ADAPTOR_STD, ADAPTOR_TOKIO, ADAPTOR_WASM},
     TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN},
     TYPED_DOMAIN: set(),
     STREAM_KERNEL_DOMAIN: set(),
@@ -101,12 +104,13 @@ ALLOWED = {
     STREAM_TESTKIT: {STREAM_KERNEL, BUNDLE},
     STREAM_TYPED: {KERNEL, TYPED, STREAM_KERNEL},
     # As actor-testkit-typed depends on testkit in Pekko's build.sbt (owner, 2026-12-07, #1728).
+    TESTKIT_PBT: set(),
     TESTKIT_TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED, BUNDLE, "fraktor-testkit"},
     **REMOTE_ALLOWED,
 }
 KERNEL_TEST_ALLOWED = {KERNEL_TESTS: {PORT, KERNEL_DOMAIN}, KERNEL_TEST_HOST: {PORT}}
 DEV_ONLY = {
-    BUNDLE: {"fraktor-testkit"},
+    BUNDLE: {"fraktor-testkit", TESTKIT_PBT},
     STREAM_KERNEL: {BUNDLE},
     STREAM_BUNDLE: {BUNDLE, STREAM_TESTKIT},
     STREAM_TYPED: {BUNDLE, STREAM_TESTKIT, "fraktor-testkit", TESTKIT_TYPED},
@@ -117,6 +121,7 @@ DEV_ONLY = {
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
+    ADAPTOR_WASM: set(),
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
@@ -137,7 +142,15 @@ STREAM_PACKAGES = {
 }
 LOGGING_FACADES = {"log", "tracing", "tracing-core", "tracing-log", "tracing-subscriber"}
 FACADE_FREE = {PORT, KERNEL, STREAM_KERNEL, STREAM_PORT, STREAM_TYPED, REMOTE_KERNEL, KERNEL_TESTS, KERNEL_TEST_HOST}
-DEPENDENCY_FREE = {KERNEL_DOMAIN, STREAM_KERNEL_DOMAIN, STREAM_PORT, TYPED_DOMAIN, REMOTE_KERNEL_DOMAIN, REMOTE_PORT}
+DEPENDENCY_FREE = {
+    KERNEL_DOMAIN,
+    STREAM_KERNEL_DOMAIN,
+    STREAM_PORT,
+    TYPED_DOMAIN,
+    REMOTE_KERNEL_DOMAIN,
+    REMOTE_PORT,
+    TESTKIT_PBT,
+}
 # Enforce the actor and remote domain boundaries for packages without an allowlist.
 DOMAIN_USERS = {KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS}, REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL}}
 

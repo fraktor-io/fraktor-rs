@@ -10,3 +10,9 @@ import ForwardTrace
 #print axioms forward_trace_domain.scenario_links_total
 #print axioms forward_trace_domain.unlinked_scenario_rejected
 #print axioms forward_trace_domain.orphan_link_rejected
+#print axioms forward_trace_domain.scan_anchor_spec
+#print axioms forward_trace_domain.scan_anchor_slice_accepted
+#print axioms forward_trace_domain.name_spec
+#print axioms forward_trace_domain.name_slice_accepted
+#print axioms forward_trace_domain.scan_ref_form_spec
+#print axioms forward_trace_domain.accepted_ref_excludes_delimiters

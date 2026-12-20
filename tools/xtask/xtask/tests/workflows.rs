@@ -690,6 +690,41 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   );
 }
 
+/// A crate under `tools/` that belongs to the repository's root Cargo workspace (`Cargo.toml`) is
+/// covered by the root workspace test step and must not pull root-workspace crates into
+/// `xtask-tests`, while a standalone workspace under `tools/` still fails by name when unrun
+/// (#1920, #2046).
+#[test]
+fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_still_fail() {
+  let root_member = [
+    ("Cargo.toml", "[workspace]\nmembers = [\"crates/app\", \"tools/root-member\"]\n"),
+    ("crates/app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("crates/app/src/lib.rs", ""),
+    ("tools/root-member/Cargo.toml", "[package]\nname = \"root-member\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("tools/root-member/src/lib.rs", ""),
+  ];
+  let (ok, stdout, stderr) = scan(&root_member, XBIN);
+  assert!(ok, "{stdout}\n{stderr}");
+  assert!(stderr.is_empty(), "{stderr}");
+  assert!(!stdout.contains("app\t"), "{stdout}");
+  assert!(!stdout.contains("root-member\t"), "{stdout}");
+
+  let mut with_standalone = root_member.to_vec();
+  with_standalone.extend([
+    (
+      "tools/standalone/Cargo.toml",
+      "[package]\nname = \"standalone\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+    ),
+    ("tools/standalone/src/lib.rs", ""),
+  ]);
+  let (ok, stdout, stderr) = scan(&with_standalone, XBIN);
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/standalone/Cargo.toml", "standalone", "lib", "standalone")]
+  );
+}
+
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";

@@ -1,0 +1,3 @@
+{
+"otherVariantsTest":[{"action":"init","errorKind":"none","expected":0,"actual":0,"conflict":false},{"action":"classifyOther(\"rejected\")","errorKind":"rejected","expected":0,"actual":0,"conflict":true},{"action":"classifyOther(\"io_failure\")","errorKind":"io_failure","expected":0,"actual":0,"conflict":false},{"action":"classifyOther(\"serialization\")","errorKind":"serialization","expected":0,"actual":0,"conflict":false},{"action":"classifyOther(\"unavailable\")","errorKind":"unavailable","expected":0,"actual":0,"conflict":false}]
+}
