@@ -19,14 +19,16 @@ use core::time::Duration;
 
 use loom::sync::Mutex;
 
-use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::actor_system::coordinated_shutdown::{
   CoordinatedShutdown, CoordinatedShutdownConfig, CoordinatedShutdownSettings, ShutdownPhaseConfig, UnknownReason,
 };
+use crate::kernel::actor::actor_system::{SystemPlatform, WeakActorSystem};
+use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
   Cancellable, InlineTaskExecutor, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
-use crate::kernel::sync::Arc;
+use crate::kernel::executor::{NoOpBoundary, ShardBoundary};
+use crate::kernel::sync::{Arc, Weak};
 use crate::loom_lock_factory::LoomLockFactory;
 
 /// How the completer of the task's future wakes it.
@@ -149,7 +151,18 @@ fn shutdown() -> CoordinatedShutdown {
   let scheduler: Arc<dyn Scheduler> = Arc::new(ShutDownScheduler);
   let executor: Arc<dyn TaskExecutor> = Arc::new(InlineTaskExecutor::new());
   let log: Arc<dyn Fn(LogLevel, String) + Send + Sync> = Arc::new(|_, _| {});
-  CoordinatedShutdown::new(settings, scheduler, executor, log, &LoomLockFactory)
+  let boundary: Arc<dyn ShardBoundary> = Arc::new(NoOpBoundary);
+  let weak_boundary = Arc::downgrade(&boundary);
+  let platform = SystemPlatform::read(&weak_boundary, "loom");
+  let system = WeakActorSystem::new(
+    String::from("loom"),
+    Weak::new(),
+    weak_boundary,
+    Weak::new(),
+    Weak::new(),
+    Arc::downgrade(&executor),
+  );
+  CoordinatedShutdown::new(settings, scheduler, executor, log, system, platform, &LoomLockFactory)
 }
 
 /// The run starts the task, whose future waits, while another thread
