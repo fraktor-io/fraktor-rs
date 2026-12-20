@@ -240,6 +240,10 @@ name = "classic_typed_watch_mbt_test"
 path = "tests/classic_typed_watch_mbt_test.rs"
 
 [[test]]
+name = "typed_classic_named_spawn_mbt_test"
+path = "tests/typed_classic_named_spawn_mbt_test.rs"
+
+[[test]]
 name = "reliable_delivery_spec"
 path = "tests/reliable_delivery_spec.rs"
 

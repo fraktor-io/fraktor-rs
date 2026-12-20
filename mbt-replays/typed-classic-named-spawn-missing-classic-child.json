@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_classic_named_spawn.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_classic_named_spawn_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_classic_named_spawn_mbt_test",
+  "test": "rejects_missing_classic_child",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_classic_named_spawn_missing_classic_child_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}

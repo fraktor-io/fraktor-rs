@@ -1,0 +1,30 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_classic_named_spawn.qnt",
+  "out": "crates/fraktor-testkit-typed/tests/typed_classic_named_spawn_traces.json",
+  "fields": ["hasAlpha", "hasBeta", "lastOutcome", "classicSelfMatched", "classicObserved"],
+  "projection": {"bigint": "integer"},
+  "runs": ["namedSpawnAndDuplicateTest", "inspectBeforeAndAfterSpawnTest"],
+  "mutants": [
+    {
+      "name": "duplicate_accepted",
+      "runs": ["namedSpawnAndDuplicateTest"],
+      "edits": [
+        {"before": "if (hasAlpha) \"duplicate:alpha\" else \"started:alpha\"", "after": "\"started:alpha\""}
+      ]
+    },
+    {
+      "name": "wrong_classic_self",
+      "runs": ["inspectBeforeAndAfterSpawnTest"],
+      "edits": [
+        {"before": "classicSelfMatched' = true", "after": "classicSelfMatched' = false"}
+      ]
+    },
+    {
+      "name": "missing_classic_child",
+      "runs": ["namedSpawnAndDuplicateTest"],
+      "edits": [
+        {"before": "if (hasAlpha and hasBeta) [\"alpha\", \"beta\"]", "after": "if (hasAlpha and hasBeta) [\"alpha\"]"}
+      ]
+    }
+  ]
+}

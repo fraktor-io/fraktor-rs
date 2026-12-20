@@ -4024,9 +4024,14 @@
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
   },
-  "typed-adapter-ops-pending": {
-    "exclude": "pending-issue:#1232",
-    "reason": "No MBT replay calls TypedActorContextOps::actor_of_named or to_classic. #1232 adds replays with negative controls and moves these rows to evidence."
+  "typed-classic-named-spawn": {
+    "mbt": [
+      "typed-classic-named-spawn"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_classic_named_spawn.qnt#invariant"
+    ],
+    "scope": "A typed actor calls actor_of_named to start named classic children and reject duplicates, and calls to_classic to inspect its own classic context and children."
   },
   "typed-adapter-terminate": {
     "mbt": [
