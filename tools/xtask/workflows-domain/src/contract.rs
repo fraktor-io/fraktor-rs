@@ -100,7 +100,8 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
 pub const CHECK: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
   ("./.github/actions/workspace-rust", "00f2a1ea3787c3f05d527e49a3ebd5f325b8d68cdaa67960927873fff7619885"),
-  ("Validate workflow and dependencies", "9af0c3470ad99fc3926f279ea1be2e7024cb1b18711e9abdec6e20b3709a03c2"),
+  ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
+  ("Validate workflow and dependencies", "65e32104b9ea149f88e55025221fe0969ac4fdc3b582712521d552dd4dad0506"),
   ("Verify check evidence", "681ed9996e910c59a0a4b127b1f9e95562caf791a0fd996f7cc1cdc02f2b8e7d"),
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
 ];
@@ -213,6 +214,7 @@ pub const FAST_GATES: &[(&str, &str)] = &[
   ("j5ik2o/ci/actions/aislop-bootstrap-verify", "d229917c58c700b4d67bbe88c751eb0e7a4b2b518d1c2b75f361fdf2d7d023dd"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("Pekko source", "e9216b8db9416fe14b37ea6d86c8f7821da73ece060b47c82dcd26d6b0d76a83"),
+  ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
   ("Fast gates (python, ledger, license, hygiene)", "8ed4165f68a14f5bcf8994965e264671cd86d1f427751f42f7f4cfe79e7f14c3"),
   ("Install pinned cargo-deny (#2675)", "a5d365e290c0563106d2a1f554cd0eb6194e38c8eabe0abd8259c10a99612f81"),
   ("Dependency licenses (#2675)", "d82172236027a7c046ddb3a8d81d64fd900111574b7a83ce2d27460c6b2163ed"),
@@ -229,6 +231,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
   ),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
   ("syn checker (docs-only)", "84dd39a31414d6d7ba53d93731bf30221635e90252c6366218b2a84f12193d35"),
+  ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
   ("Fast gates (docs-only)", "2865f0f9ff1d264079007b40136724c97de3c45329e0ee5aadf6a7e7fe59662f"),
 ];
 pub const EVENTS: &[(&str, &str)] = &[

@@ -574,10 +574,11 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
       - uses: ./.github/actions/workspace-rust
+      - uses: ./.github/actions/cargo-make
       - name: Validate workflow and dependencies
         env:
           CHECK_NEEDS: ${{ toJSON(needs) }}
-        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --needs
+        run: makers ci-check-workflows-needs
       - name: Verify check evidence
         id: verify
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-verify "$RUNNER_TEMP/tests.json" "$RUNNER_TEMP/lints.json" >> "$GITHUB_OUTPUT"
@@ -666,6 +667,7 @@ jobs:
       # Runs python tests, Pekko baseline/differences, license headers, and src hygiene
       # via the same script contributors run locally (`check:aislop` stays its own step
       # so prepare_pekko_source_test.py verifies its placement after `npm ci`).
+      - uses: ./.github/actions/cargo-make
       - name: Fast gates (python, ledger, license, hygiene)
         run: bash scripts/check_fast_gates.sh --skip-aislop
       - name: Install pinned cargo-deny (#2675)
@@ -1055,6 +1057,7 @@ jobs:
       - name: syn checker (docs-only)
         if: ${{ !cancelled() }}
         run: bash scripts/syn_check.sh
+      - uses: ./.github/actions/cargo-make
       - name: Fast gates (docs-only)
         id: fast_gates
         run: bash scripts/check_fast_gates.sh --docs-only
