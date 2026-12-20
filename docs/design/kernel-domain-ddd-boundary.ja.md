@@ -256,7 +256,6 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/bytes.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/collections.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
@@ -283,11 +282,12 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_killed_exception.rs:27` | `ActorKilledException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_not_found.rs:33` | `ActorNotFound` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:33` | `ActorPath` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | パスの構造と検証は子モジュールで実装する。 |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_selection_value.rs:53` | `SelectionPathElement`、`ActorSelectionMessage`、`ActorSelectionInner`、`ActorSelection` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection.rs:55` | `ActorSelection` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_selection_impl.rs:55,133,164` | `SelectionPathElement`、`ActorSelectionMessage`、`ActorSelectionInner` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_trait.rs:45` | `BeforeInstallToken`、`DeliveryToken`、`Actor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
+| `crates/fraktor-actor-kernel/src/kernel/actor.rs:159` | `BeforeInstallToken`、`DeliveryToken`、`Actor` | ランタイム機構 | kernel 残置 | — | — | — | トレイトオブジェクト、トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/address.rs:1` | — | 配線 | kernel 残置 | — | — | — | `mod`・`use` の配線だけ。子が移る Wave で配線を直す |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/all_dead_letters.rs:28` | `AllDeadLetters` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/dead_letter/any_dead_letter.rs:32` | `AnyDeadLetter` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_ref_value`、`message_value` |
@@ -376,7 +376,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 
 | ファイル:行 | 型 | 分類 | 判定 | 移設先 | 影響 crate | Lean | 理由 |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_value.rs:36` | `ActorPath`、`PathCode` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。アクターのパスの検証（`find_invalid_path_element_char_position` など）を持つ中核の VO。判断 B が通れば最優先の候補（定理案：`valid_element_chars_accepted`・`invalid_char_position_is_first`） |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_impl.rs:43,368` | `PathNode`、`PathCode` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない。アクターのパスの検証（`find_invalid_path_element_char_position` など）を持つ中核の VO。判断 B が通れば最優先の候補（定理案：`valid_element_chars_accepted`・`invalid_char_position_is_first`） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO 候補（alloc） | 要オーナー判断 B | — | — | — | `String`・`Vec` などの alloc に依存。domain は今 alloc を使わない |
 
 ### 8.4 `kernel/actor/actor_ref`（8 ファイル）
@@ -517,7 +517,7 @@ kernel の中に、抽出で証明済みのターゲットが4つある。Frakto
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | ランタイム機構 | kernel 残置 | — | — | — | 内部可変性・ロック・一度だけの初期化、共有所有（Arc/Weak）、トレイトオブジェクト |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialization_exception.rs:31` | `LoggerInitializationException` | 失敗の値 | kernel 残置 | — | — | — | 判定を持たない失敗の値（alloc 依存） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | 制御メッセージ・標識 | kernel 残置 | — | — | — | 不変条件も判定も持たない（#2164 で空の定理を作らない） |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor_trait`、`default_logger`、`props` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`actor`、`default_logger`、`props` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | ランタイム依存 | kernel 残置 | — | — | — | ランタイム機構の型に依存：`logger_spec`、`setup_trait` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | ランタイム機構 | kernel 残置 | — | — | — | トレイト定義（拡張点・ポート） |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/setup.rs:27` | `Factory`、`LoggingFilterSetup` | ランタイム機構 | kernel 残置 | — | — | — | 共有所有（Arc/Weak）、トレイトオブジェクト、閉包を保持 |

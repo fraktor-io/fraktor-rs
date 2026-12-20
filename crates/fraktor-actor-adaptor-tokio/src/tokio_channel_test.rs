@@ -24,6 +24,8 @@ use fraktor_actor_port::Transport;
 
 use super::TokioChannel;
 
+mod tokio_channel_wait_mbt_test;
+
 #[test]
 fn a_post_raises_the_wake_signal() {
   let channel = TokioChannel::<u32>::new();

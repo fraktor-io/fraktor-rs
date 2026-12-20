@@ -16,10 +16,6 @@
 
 //! The predicate that decides whether a log event is expected.
 
-#[cfg(test)]
-#[path = "event_filter_value_test.rs"]
-mod tests;
-
 use core::any::{type_name, Any, TypeId};
 use core::fmt;
 use std::string::String;
@@ -28,6 +24,7 @@ use std::string::ToString;
 use fraktor_actor_kernel::kernel::actor::logging::{Error, LogEvent, LogLevel};
 use regex_lite::Regex;
 
+use super::EventFilter;
 use crate::event_filter::CauseHierarchy;
 
 /// The cause class whose instances Pekko throws without a stack trace.
@@ -42,7 +39,7 @@ const NO_STACK_TRACE: &str = "NoStackTrace";
 /// compared whole, a `start` as a prefix, and a `pattern` is a regular
 /// expression searched for anywhere in the message.
 #[derive(Clone, Debug)]
-enum EventFilterText {
+pub(super) enum EventFilterText {
   /// No text restriction.
   Any,
   /// The whole text must equal this.
@@ -73,7 +70,7 @@ impl EventFilterText {
 /// The concrete type of the cause value an error filter expects, with its
 /// name for the filter's `Debug` output.
 #[derive(Clone, Copy)]
-struct CauseType {
+pub(super) struct CauseType {
   id: TypeId,
   name: &'static str,
 }
@@ -82,27 +79,6 @@ impl fmt::Debug for CauseType {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
     formatter.write_str(self.name)
   }
-}
-
-/// Decides whether a log event is one that a test expects.
-///
-/// Mirrors `org.apache.pekko.testkit.EventFilter`. Pekko builds a filter from
-/// the kind of the event, an optional source, an optional text, and the
-/// number of occurrences the test expects, and its `intercept` mutes the
-/// matching events while the test body runs. The port keeps those parts:
-/// the level, for an error the cause (by its name, or by the concrete
-/// type of its value), the source compared whole, one
-/// text restriction, and the expected count, which defaults to
-/// `usize::MAX` and so is not checked; [`with_occurrences`](Self::with_occurrences)
-/// narrows it to an exact count.
-#[derive(Clone, Debug)]
-pub struct EventFilter {
-  level: LogLevel,
-  cause_name: Option<String>,
-  cause_type: Option<CauseType>,
-  source: Option<String>,
-  text: EventFilterText,
-  occurrences: usize,
 }
 
 impl EventFilter {

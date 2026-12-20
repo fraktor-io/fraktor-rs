@@ -17,6 +17,7 @@
 //! A path-based address whose target is resolved when the message is
 //! delivered.
 
+use super::ActorSelection;
 use alloc::boxed::Box;
 use alloc::string::String;
 use alloc::string::ToString;
@@ -44,9 +45,8 @@ use crate::kernel::sync::Weak;
 use crate::kernel::text::glob::GlobPattern;
 
 #[cfg(test)]
-#[path = "actor_selection_value_test.rs"]
+#[path = "actor_selection_impl_test.rs"]
 mod tests;
-
 /// One compiled path element in an [`ActorSelection`].
 ///
 /// Mirrors `org.apache.pekko.actor.SelectionPathElement` (`SelectParent`,
@@ -161,7 +161,7 @@ impl ActorSelectionMessage {
   }
 }
 
-struct ActorSelectionInner {
+pub(super) struct ActorSelectionInner {
   boundary: Arc<dyn ShardBoundary>,
   gate: BoundaryGate,
   carrier: ActorRef,
@@ -169,24 +169,6 @@ struct ActorSelectionInner {
   path: ActorPath,
   elements: Vec<SelectionPathElement>,
   actors: Weak<ActorTree>,
-}
-
-/// An address that names its target by path.
-///
-/// Mirrors `org.apache.pekko.actor.ActorSelection` for the local scope of
-/// this port. The selection never borrows the executor, which is what makes
-/// it safe to use from inside an actor's `receive`, and it keeps the
-/// selection `Send`.
-///
-/// When `tell` is called, the selection walks the shared [`ActorTree`] on the
-/// sender's thread, mirroring Pekko's `deliverSelection`: exact names use
-/// `get_single_child` (cell children first, then function references),
-/// wildcard patterns (`*` and `?`) match cell children only, and `..` steps to
-/// the parent. Any unresolved branch when `wildcard_fan_out` is false is
-/// posted to the shard boundary so the dead letter rules route it with an
-/// empty reference for that path as the recipient.
-pub struct ActorSelection {
-  inner: Arc<ActorSelectionInner>,
 }
 
 impl ActorSelection {

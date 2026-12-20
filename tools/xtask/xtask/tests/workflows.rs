@@ -249,6 +249,24 @@ fn workflow_and_local_drift_are_rejected() {
   let contract = "runner or event contract changed in sonarqube-cloud.yml";
   let step = |name| format!("expected reviewed step: {name}\n{contract}");
   for (file, from, to, reason) in [
+    (
+      lean,
+      "github.event.action == 'synchronize'",
+      "github.event_name == 'workflow_dispatch'",
+      "lean-verify.yml: keep full runs in separate workflow groups",
+    ),
+    (
+      lean,
+      "    name: Detect Lean Changes\n",
+      "    name: Detect Lean Changes\n    concurrency: lean-verify-full\n",
+      "lean-verify.yml: keep full runs in separate workflow groups",
+    ),
+    (
+      lean,
+      "      cancel-in-progress: false",
+      "      cancel-in-progress: true",
+      "lean-verify.yml: keep every waiting full proof",
+    ),
     (sonar, "  push:", "  pull_request:\n  push:", contract),
     (sonar, "branches: [main]", "branches: [topic]", contract),
     (sonar, "ubuntu-latest", "self-hosted", contract),

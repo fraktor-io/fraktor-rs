@@ -20,16 +20,16 @@
 //!
 //! The model's `pending` count is read through `has_pending`, which is `true`
 //! exactly when the count is above zero. The queue is read through what `poll`
-//! returns.
+//! returns. A concurrent post can be consumed before the producer returns,
+//! so the replay checks the queue and the result together when the call
+//! finishes. The paired in-crate replay controls the precise post schedule.
 
 use std::{
   collections::BTreeMap,
   env,
   sync::{
     atomic::{AtomicBool, Ordering},
-    mpsc,
-    mpsc::TryRecvError,
-    Arc, Weak,
+    mpsc, Arc, Weak,
   },
   thread::{self, JoinHandle},
   time::{Duration, Instant},
@@ -92,12 +92,10 @@ struct Driver {
   signal: Arc<dyn WakeSignal>,
   next_item: u32,
   closed: bool,
-  waiter_phase: &'static str,
   last_polled: u32,
   saw_pending_during_closed_drop: Arc<AtomicBool>,
   poll_rx: Option<mpsc::Receiver<(Option<u32>, Duration)>>,
   poll_handle: Option<JoinHandle<()>>,
-  completed_timeout: Option<(Option<u32>, Duration)>,
 }
 
 impl Driver {
@@ -109,12 +107,10 @@ impl Driver {
       signal,
       next_item: 1,
       closed: false,
-      waiter_phase: "ChIdle",
       last_polled: 0,
       saw_pending_during_closed_drop: Arc::new(AtomicBool::new(false)),
       poll_rx: None,
       poll_handle: None,
-      completed_timeout: None,
     }
   }
 
@@ -139,7 +135,6 @@ impl Driver {
       let _send = tx.send((item, start.elapsed()));
     });
     started_rx.recv_timeout(dilated(SYNC_TIMEOUT)).expect("poll_within thread started");
-    thread::sleep(dilated(Duration::from_millis(10)));
     self.poll_rx = Some(rx);
     self.poll_handle = Some(handle);
   }
@@ -149,7 +144,6 @@ impl Driver {
       | "init"
       | "initLeakPendingOnClosedPost"
       | "initSignalOnClosedPost"
-      | "initLosePostDuringPollWithin"
       | "initDropQueuedOnClose"
       | "initDropBeforePendingRollback" => {},
       | "post" => {
@@ -179,77 +173,34 @@ impl Driver {
       | "beginPollWithin" => {
         if self.channel.has_pending() {
           self.last_polled = self.channel.poll_within(Duration::ZERO).map_or(0, |tracked| tracked.id);
-          self.waiter_phase = "ChIdle";
           return;
         }
         let timeout =
-          if matches!(next_action, Some("parkPollWithin")) { EMPTY_POLL_TIMEOUT } else { WAKE_POLL_TIMEOUT };
+          if matches!(next_action, Some("timeoutPollWithin")) { EMPTY_POLL_TIMEOUT } else { WAKE_POLL_TIMEOUT };
         self.spawn_poll_within(timeout);
-        self.waiter_phase = "ChArmed";
-      },
-      | "parkPollWithin" => {
-        if matches!(next_action, Some("timeoutPollWithin")) {
-          // Verify the parked `poll_within` has NOT returned early before its deadline.
-          let rx = self.poll_rx.as_ref().expect("poll_within receiver exists");
-          match rx.try_recv() {
-            | Err(TryRecvError::Empty) => {
-              self.waiter_phase = "ChParked";
-            },
-            | Ok((None, elapsed)) if elapsed >= dilated(EMPTY_POLL_TIMEOUT) => {
-              // Parent thread was delayed past the deadline; preserve this exact result
-              // for `timeoutPollWithin` to verify.
-              if let Some(handle) = self.poll_handle.take() {
-                handle.join().expect("poll_within thread did not panic");
-              }
-              self.poll_rx = None;
-              self.completed_timeout = Some((None, elapsed));
-              self.waiter_phase = "ChParked";
-            },
-            | Ok((item, elapsed)) => {
-              panic!("poll_within returned early ({item:?}) after {elapsed:?} before timeout");
-            },
-            | Err(TryRecvError::Disconnected) => panic!("poll_within worker disconnected"),
-          }
-          return;
-        }
-        let rx = self.poll_rx.take().expect("poll_within receiver exists");
-        let (item, elapsed) = rx.recv_timeout(dilated(SYNC_TIMEOUT)).expect("poll_within received posted item");
-        if let Some(handle) = self.poll_handle.take() {
-          handle.join().expect("poll_within thread did not panic");
-        }
-        assert!(elapsed < dilated(WAKE_POLL_TIMEOUT), "poll_within must wake before its deadline");
-        let val = item.expect("posted item must be received by poll_within");
-        self.last_polled = val;
-        self.waiter_phase = "ChIdle";
       },
       | "wakePollWithin" | "timeoutPollWithin" => {
-        let (item, elapsed) = if let Some(completed) = self.completed_timeout.take() {
-          completed
+        let rx = self.poll_rx.take().expect("poll_within receiver exists");
+        let (item, elapsed) = rx.recv_timeout(dilated(WAKE_POLL_TIMEOUT + SYNC_TIMEOUT)).expect("poll_within finished");
+        self.poll_handle.take().expect("poll_within started").join().expect("poll_within thread did not panic");
+        if action == "timeoutPollWithin" {
+          assert!(elapsed >= dilated(EMPTY_POLL_TIMEOUT), "poll_within returned early after {elapsed:?}");
         } else {
-          let rx = self.poll_rx.take().expect("poll_within receiver exists");
-          let received = rx.recv_timeout(dilated(SYNC_TIMEOUT)).expect("poll_within finished");
-          if let Some(handle) = self.poll_handle.take() {
-            handle.join().expect("poll_within thread did not panic");
-          }
-          received
-        };
-        if action == "timeoutPollWithin" && item.is_none() {
-          let expected = dilated(EMPTY_POLL_TIMEOUT);
-          assert!(elapsed >= expected, "poll_within returned None early after {elapsed:?} (< {expected:?})");
+          assert!(elapsed < dilated(WAKE_POLL_TIMEOUT), "poll_within must wake before its deadline");
         }
         self.last_polled = item.unwrap_or(0);
-        self.waiter_phase = "ChIdle";
       },
       | other => panic!("unknown action in tokio_channel trace: {other}"),
     }
   }
 
   fn check(&self, step: usize, action: &str, expected: &ExpectedState) -> Result<(), Diverged> {
-    if self.waiter_phase != expected.waiter {
+    let waiter = if self.poll_handle.is_some() { "ChWaiting" } else { "ChIdle" };
+    if waiter != expected.waiter {
       return Err(Diverged {
         step,
         action: action.to_string(),
-        detail: format!("waiter: expected {}, got {}", expected.waiter, self.waiter_phase),
+        detail: format!("waiter: expected {}, got {waiter}", expected.waiter),
       });
     }
     if self.closed != expected.closed {
@@ -331,7 +282,7 @@ fn tokio_channel_replays_positive_runs() {
     "postPollFifoAndSignalTest",
     "closePreservesQueuedAndRejectsNewPostTest",
     "postToClosedEmptyChannelKeepsPendingZeroAndSignalLowTest",
-    "pollWithinReceivesPostBetweenArmAndParkTest",
+    "pollWithinReceivesConcurrentPostTest",
     "pollWithinTimesOutEmptyTest",
   ] {
     replay(run).unwrap_or_else(|err| panic!("{run} diverged at step {} ({}): {}", err.step, err.action, err.detail));
@@ -343,7 +294,6 @@ fn tokio_channel_rejects_negative_control_runs() {
   for (run, expected_action, expected_detail) in [
     ("leakPendingOnClosedPostViolatesInvariantTest", "rollbackClosedPost", "hasPending: expected true, got false"),
     ("signalOnClosedPostViolatesInvariantTest", "post", "signalRaised: expected true, got false"),
-    ("losePostDuringPollWithinViolatesInvariantTest", "parkPollWithin", "waiter: expected ChParked, got ChIdle"),
     ("dropQueuedOnCloseViolatesInvariantTest", "poll", "lastPolled: expected 0, got 1"),
     (
       "dropBeforePendingRollbackViolatesInvariantTest",

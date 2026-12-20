@@ -12,5 +12,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_value::tests::temp_container_mbt_test::temp_container_matches_quint_spec"
+  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_impl::tests::temp_container_mbt_test::temp_container_matches_quint_spec"
 }

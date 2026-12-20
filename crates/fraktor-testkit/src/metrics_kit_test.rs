@@ -24,7 +24,8 @@ use std::sync::{Arc, TryLockError};
 use std::thread::{self, JoinHandle};
 use std::time::Instant;
 
-use super::{MetricKey, MetricsKit, MetricsKitSettings, ReporterThreadState};
+use super::metrics_kit_impl::ReporterThreadState;
+use super::{MetricKey, MetricsKit, MetricsKitSettings};
 
 mod metrics_registry_mbt_test;
 

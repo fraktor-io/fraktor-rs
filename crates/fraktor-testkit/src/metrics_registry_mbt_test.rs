@@ -37,7 +37,7 @@ use spin::Mutex;
 use crate::{
   metrics_kit::{
     averaging_gauge::AveragingGauge, metric::Metric, metric_key::MetricKey, metrics_kit_settings::MetricsKitSettings,
-    metrics_kit_value::MetricsKit,
+    MetricsKit,
   },
   tests::{assert_rejects_mutants, pick, MbtMutant},
 };

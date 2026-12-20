@@ -180,3 +180,22 @@ fn rejected_as_named_never_counts_a_replay_error_as_a_rejection() {
     ))
   );
 }
+
+#[test]
+fn replay_error_preserves_the_cause_and_expected_action() {
+  let failure: Result = Err(io::Error::other("controlled stderr").into());
+  let verdict = rejected_as_named(
+    "omit-log",
+    SyntheticDriver::default(),
+    Some("receive"),
+    |_, _| false,
+    |_| failure.map_err(|error| error.context("Quint returned non-zero code.")),
+  );
+
+  assert_eq!(
+    verdict,
+    Err(String::from(
+      "omit-log: expected a rejection after receive, got replay error `Quint returned non-zero code.: controlled stderr`"
+    ))
+  );
+}
