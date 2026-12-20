@@ -17,8 +17,11 @@
 //! The handle a test holds on an actor it started.
 
 use core::any::Any;
+use core::fmt;
 use core::time::Duration;
 
+use std::panic;
+use std::thread;
 use std::time::Instant;
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
@@ -29,19 +32,13 @@ use fraktor_actor_kernel::kernel::dispatch::DispatcherKind;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::supervision::RunOutcome;
 
+use super::TestActorRef;
 use crate::test_actor_ref::{StartWaitStep, CALLING_THREAD_DISPATCHER_ID};
 use crate::DefaultTimeout;
-
-#[cfg(test)]
-#[path = "test_actor_ref_value_test.rs"]
-mod tests;
 
 /// How long a read of the underlying actor waits for its probe, the
 /// test kit's default timeout, which is what Pekko's `underlyingActor`
 /// waits with (`DefaultTimeout`).
-use core::fmt;
-use std::panic;
-use std::thread;
 const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// The two shapes a creation reaches this handle through: the system a
@@ -50,7 +47,7 @@ const PROBE_TIMEOUT: Duration = Duration::from_secs(5);
 /// reference from, whose creation cannot drive the system because the
 /// actor is running inside it. The ported cases call the openings with
 /// both, so the openings accept both through this one face.
-trait StartSystem {
+pub(super) trait StartSystem {
   /// Returns the non-owning handle the reference keeps.
   fn weak_system(&self) -> WeakActorSystem;
   /// Returns the dead letters handle of the system.
@@ -96,28 +93,6 @@ impl StartSystem for WeakActorSystem {
   fn guardian_ref(&self) -> Option<ActorRef> {
     None
   }
-}
-
-/// A handle on a running actor that a test reads and drives directly.
-///
-/// Mirrors `org.apache.pekko.testkit.TestActorRef`: the actor starts on
-/// the calling-thread dispatcher when its recipe names none, a test
-/// reads a copy of the actor's state instead of the actor itself (the
-/// port does not hand the actor out), and `receive` runs the behaviour
-/// once outside the mailbox.
-///
-/// A reference built in a system that does not know the
-/// calling-thread dispatcher -- one a plain `ActorSystem::new` built,
-/// without the testkit's setup -- is refused with
-/// [`ActorCreationError::Configuration`], as Pekko refuses it when the
-/// testkit's `reference.conf` is absent.
-pub struct TestActorRef {
-  actor_ref: ActorRef,
-  handle: ActorHandle,
-  name: String,
-  supervisor: ActorRef,
-  system: WeakActorSystem,
-  dead_letters: ActorRef,
 }
 
 #[allow(private_bounds)]
