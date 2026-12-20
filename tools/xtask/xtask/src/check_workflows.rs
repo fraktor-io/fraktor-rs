@@ -15,18 +15,18 @@ use std::{
 };
 use tempfile::tempdir;
 use workflows_domain::{
-  accepts_workflow, action_allowed,
+  accepts_workflow, action_allowed, base_syn_fault,
   contract::{
     pinned_files, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET,
     QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS,
     SELECTOR_TIMEOUT_MINUTES,
   },
-  lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, GateCall, Interpreter,
-  Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault, Policy, CHECK,
-  CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE, HEAVY_DISPATCH,
-  HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE,
-  LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT, SELECTED,
-  SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
+  lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
+  Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
+  Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
+  HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
+  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT,
+  SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -297,6 +297,7 @@ fn validate(needs: Option<Value>) -> Check {
       .ok_or("invalid worker set")?;
   if matches!(kind, Layout::B2) {
     makers::validate(&ci)?;
+    base_syn(&ci)?;
   }
   crate::workflow_route::check()?;
   issue_readers(&ci, &caller)?;
@@ -705,6 +706,27 @@ fn draft_routing(name: &str, doc: &Value) -> Check {
     }
   }
   Ok(())
+}
+
+fn base_syn(ci: &Value) -> Check {
+  const PREFIX: &str =
+    "inputs.syn-check-base || github.event.pull_request.base.sha || github.event.merge_group.base_sha || github.event.before";
+  const SCHEDULE_TAIL: &str = " || (github.event_name == 'schedule' && github.sha) || ''";
+  let expr = ci["jobs"]["check-lints"]["steps"]
+    .as_array()
+    .and_then(|steps| steps.iter().find(|step| step["id"] == "BaseSyn"))
+    .and_then(|step| step["env"]["BASE_SHA"].as_str())
+    .and_then(|raw| raw.trim().strip_prefix("${{").and_then(|s| s.strip_suffix("}}")))
+    .map(str::trim);
+  let schedule_pinned = expr.is_some_and(|e| e.ends_with(SCHEDULE_TAIL));
+  let other_events_preserved = expr.is_some_and(|e| e.strip_suffix(SCHEDULE_TAIL).unwrap_or(e) == PREFIX);
+  match base_syn_fault(schedule_pinned, other_events_preserved) {
+    | Some(BaseSynFault::ScheduleUnpinned) => Err("ci.yml: BaseSyn must pin BASE_SHA to github.sha on schedule".into()),
+    | Some(BaseSynFault::OtherEventsChanged) => {
+      Err("ci.yml: BaseSyn must keep non-schedule event base selection unchanged".into())
+    },
+    | None => Ok(()),
+  }
 }
 
 fn lean_queue(doc: &Value) -> Check {

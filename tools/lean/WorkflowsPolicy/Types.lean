@@ -99,6 +99,14 @@ inductive LeanQueueFault where
 | ProofGroup : LeanQueueFault
 | Pending : LeanQueueFault
 
+/-- [workflows_domain::BaseSynFault]
+    Source: 'workflows-domain/src/lib.rs', lines 180:0-185:1
+    Visibility: public -/
+@[discriminant isize]
+inductive BaseSynFault where
+| ScheduleUnpinned : BaseSynFault
+| OtherEventsChanged : BaseSynFault
+
 /-- [workflows_domain::makers::MakefileFault]
     Source: 'workflows-domain/src/makers.rs', lines 5:0-16:1
     Visibility: public -/

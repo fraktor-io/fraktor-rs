@@ -176,5 +176,25 @@ pub fn lean_queue_fault(isolated: bool, serial: bool, queued: bool) -> Option<Le
   }
 }
 
+/// Where `BaseSyn`'s base-commit selection can drift on `schedule` or weaken other events.
+pub enum BaseSynFault {
+  /// Scheduled runs do not pin `BASE_SHA` to `github.sha`, so a later push to `main` skews the base.
+  ScheduleUnpinned,
+  /// Non-schedule events no longer keep their reviewed `BASE_SHA` precedence.
+  OtherEventsChanged,
+}
+
+/// Check that `BaseSyn` pins `BASE_SHA` to `github.sha` only on `schedule` while preserving
+/// every other event's base-selection precedence.
+pub fn base_syn_fault(schedule_pinned: bool, other_events_preserved: bool) -> Option<BaseSynFault> {
+  if !schedule_pinned {
+    Some(BaseSynFault::ScheduleUnpinned)
+  } else if !other_events_preserved {
+    Some(BaseSynFault::OtherEventsChanged)
+  } else {
+    None
+  }
+}
+
 mod clippy_docs;
 pub use clippy_docs::{doc_advisory, DocAdvisory};
