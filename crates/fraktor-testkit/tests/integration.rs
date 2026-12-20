@@ -34,6 +34,7 @@ mod metrics_kit_overlapping_reports_test;
 mod metrics_kit_property_test;
 mod metrics_kit_review_followup_test;
 mod metrics_kit_spec;
+mod pekko_spec_spec;
 mod test_actor_cell_semantics_test;
 mod test_actor_ref_child_stop_order_test;
 mod test_actor_ref_lock_free_test;
