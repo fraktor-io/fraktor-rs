@@ -353,6 +353,29 @@ fn validate(needs: Option<Value>) -> Check {
   {
     return Err("invalid main PR gate triggers".into());
   }
+  validate_workflow_files(&ci, &policy)?;
+  for name in pinned_files() {
+    if !Path::new(".github/workflows").join(name).is_file() {
+      return Err(format!("missing {name}").into());
+    }
+  }
+  parity(&ci)?;
+  syn_scan::check()?;
+  if let Some(data) = needs {
+    for lane in ["tests", "lints"] {
+      let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
+      let record: Value = serde_json::from_str(raw)?;
+      if record != lane_record(lane)? {
+        return Err("incorrect producer or failed receipt".into());
+      }
+      let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
+      OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
+    }
+  }
+  Ok(())
+}
+
+fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
   let mut workflow_paths: Vec<PathBuf> =
     fs::read_dir(".github/workflows")?.collect::<Result<Vec<_>, _>>()?.into_iter().map(|entry| entry.path()).collect();
   workflow_paths.sort();
@@ -366,7 +389,7 @@ fn validate(needs: Option<Value>) -> Check {
       claude_review::other_workflow(name, &text)?;
     }
     if name == "ci.yml" {
-      main_push_concurrency(name, &ci)?;
+      main_push_concurrency(name, ci)?;
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
@@ -393,7 +416,7 @@ fn validate(needs: Option<Value>) -> Check {
     if matches!(name, "lean-verify.yml" | "pr-readiness-tests.yml") {
       ci_success::check_tag(name, &doc)?;
     }
-    actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
+    actions(&doc, policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
       claude_review::check(&doc)?;
@@ -404,24 +427,6 @@ fn validate(needs: Option<Value>) -> Check {
     draft_routing(name, &doc)?;
     if name == "lean-verify.yml" {
       lean_proofs(&doc).map_err(|e| format!("{name}: {e}"))?;
-    }
-  }
-  for name in pinned_files() {
-    if !Path::new(".github/workflows").join(name).is_file() {
-      return Err(format!("missing {name}").into());
-    }
-  }
-  parity(&ci)?;
-  syn_scan::check()?;
-  if let Some(data) = needs {
-    for lane in ["tests", "lints"] {
-      let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
-      let record: Value = serde_json::from_str(raw)?;
-      if record != lane_record(lane)? {
-        return Err("incorrect producer or failed receipt".into());
-      }
-      let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
-      OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
     }
   }
   Ok(())
