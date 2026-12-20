@@ -1322,6 +1322,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "wasm-deps-domain"
+version = "0.1.0"
+
+[[package]]
 name = "wasm32-check-domain"
 version = "0.1.0"
 
@@ -1442,6 +1446,7 @@ dependencies = [
  "tempfile",
  "trace-read-domain",
  "veil-domain",
+ "wasm-deps-domain",
  "wasm32-check-domain",
  "workflows-domain",
  "xtask-domain",
@@ -1488,6 +1493,7 @@ dependencies = [
  "toml_edit 0.25.15+spec-1.1.0",
  "trace-read-domain",
  "veil-domain",
+ "wasm-deps-domain",
  "wasm32-check-domain",
  "workflows-domain",
  "xtask-domain",

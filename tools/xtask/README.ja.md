@@ -40,11 +40,15 @@ Shared セレクタの変更は `"both"`（Product + Tools CI）へルーティ�
 - `xtask veil hourly`: この workflow の run が `main` の毎時の Veil の run（`refs/heads/main` そのものの `schedule` か `workflow_dispatch`）かを、`$GITHUB_OUTPUT` に `veil=true` か `veil=false` で書きます。GitHub の式の `==` は大文字と小文字を区別せず `refs/heads/Main` も通すので、`GITHUB_REF` と `GITHUB_EVENT_NAME` をバイト単位で比べます。判定は `veil-domain::hourly` です。
 - `veil-domain`: 判定（`verdict`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/VeilRegistration.lean` で証明し、`xtask/tests/veil_registration_mbt.rs` が `specs/veil_registration.qnt` を CLI 経由で再生します。
 
+## Wasm の実行
+
+- `xtask wasm deps <artifacts.jsonl> <target>`: `cargo build --message-format=json` が `<target>` 向けに書いた rlib の置き場を、重複なしで出力します。cargo 1.100 は依存の rlib を `deps/` ではなく `build/<package>/<hash>/out/` に置くので、`tools/wasm-registration/replay.sh` はこれを `rustc` の `-L dependency=` に渡します。
+- `wasm-deps-domain`: `deps` が並べるファイル（`listed`: `compiler-artifact` の行で、名前が `.rlib` で終わり、パスに target が丸ごとの区切りとして入っているもの）、出力するディレクトリ（`first`: 1つずつ）、並べた結果を通すか（`outcome`）の判定を持つ、`alloc` 以外の外部依存がない `#![no_std]` ライブラリです。`tools/lean/WasmDeps.lean` で、出力するディレクトリに重複がなく、取りこぼしもないことを含めて証明し、`xtask/tests/wasm_deps_mbt.rs` が `specs/wasm_deps.qnt` を CLI 経由で再生します。
+
 ## wasm32 の判定
 
 - `xtask wasm32-check --plan`: `cargo metadata` の workspace の各メンバーに、feature のモード（`--no-default-features` と default）ごとに、名前の語が示す役割から wasm32 の判定を一つ出します（#1711）。層（`-kernel`、`-port`、`-domain`、`-typed`、`-kernel-domain`、`-typed-domain`）と、ホストのランタイムを持たない adaptor（`std` と `tokio` 以外の `-adaptor-<name>`）は両モードで検査対象です。ホストの adaptor（`-adaptor-std`、`-adaptor-tokio`）は両モードで除外します。testkit（語 `testkit` を含む名前）はそのモードの、`fraktor-actor` のような層のない package は default のモードの、`wasm32-unknown-unknown` での通常の依存グラフ（`cargo tree` から読む）が、役割がホストの adaptor であるほかの package に届くときだけ除外します。層のない package は default feature なしでは常に検査対象です。名前も feature の名前も、testkit や bundle を除外する理由にしません。出力は `<package> <mode>: check`、`<package> <mode>: excluded <host-adaptor|host-testkit|host-bundle> [(<詳細>)]`（詳細はグラフが届くホストの adaptor と、そこにある `getrandom` か `mio`）、または知られた形にない名前について標準エラーへの `<package> <mode>: unclassified` で、その場合は失敗します。metadata の欠落、どの package にも合わない member、member のない workspace も失敗します。コンパイルはしません。
 - `wasm32-check-domain`: 判定（`verdict`）、名前の役割（`role`）、原因（`cause`）を持つ、外部依存ゼロの `#![no_std]` ライブラリです。`tools/lean/Wasm32Check.lean` で判定を証明し、`xtask/tests/wasm32_check_mbt.rs` が `specs/wasm32_check.qnt` を CLI 経由で再生します。単体試験は CI の workflow replay のパッケージが流す `tests/wasm32_check_domain.rs` にあります。`role` は Lean の抽出の外にあり、単体試験と再生で覆います（#1824）。
-
 ## 仕様の種別
 
 - `xtask spec-kind <root> [--list]`: `crates/*/specs/*.qnt` と `tools/*/specs/*.qnt` の `// spec-kind: interface | boundary | impl` 行を検査します（#1191）。`interface` の仕様は、`mbt-replays/` の正の再生が `src/` の下で動くとき、または `crates/` 配下のライブラリクレート以外のパッケージを名指すときに拒否されます。この行のない仕様は拒否されます。`--list` は仕様ごとの種別と再生ごとのホストを表示します。詳細は [docs/design/spec-kind.md](../../docs/design/spec-kind.md) を参照してください。

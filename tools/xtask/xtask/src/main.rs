@@ -28,6 +28,7 @@ mod script_tree;
 mod spec_kind;
 mod trace_read;
 mod veil;
+mod wasm;
 mod wasm32_check;
 mod workflow_route;
 use xtask_domain::selection::{select, Change};
@@ -144,6 +145,10 @@ fn run() -> Option<()> {
   }
   if matches!(args.first().map(String::as_str), Some("veil")) {
     veil::execute(&args[1..]);
+    return Some(());
+  }
+  if matches!(args.first().map(String::as_str), Some("wasm")) {
+    wasm::execute(&args[1..]);
     return Some(());
   }
   if matches!(args.first().map(String::as_str), Some("wasm32-check")) {

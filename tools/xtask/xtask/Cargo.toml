@@ -36,6 +36,7 @@ quote = "1"
 syn = { version = "2", features = ["full", "visit"] }
 toml = "0.8"
 veil-domain = { path = "../veil-domain" }
+wasm-deps-domain = { path = "../wasm-deps-domain" }
 wasm32-check-domain = { path = "../wasm32-check-domain" }
 xtask-domain = { path = "../xtask-domain" }
 selection-scope-domain = { path = "../selection-scope-domain" }
