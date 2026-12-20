@@ -489,6 +489,8 @@ fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+const CI_SUCCESS_CONTRACT: &str =
+  "ci-success.yml: the reviewed CI Success trigger, trusted-build, App token or publish contract changed (#1269)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
@@ -1076,12 +1078,49 @@ fn workflow_and_local_drift_are_rejected() {
       "      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
       PR_READINESS_CONTRACT,
     ),
-    // PR readiness follows PR Review Signal by its workflow name, so renaming the signal fails.
+    // CI Success and PR readiness follow PR Review Signal by its workflow name, so renaming the signal fails.
     (
       ".github/workflows/pr-review-signal.yml",
       "name: PR Review Signal\n",
       "name: PR Review Signals\n",
-      PR_READINESS_CONTRACT,
+      CI_SUCCESS_CONTRACT,
+    ),
+    // CI Success watches all four workflows, mints the App token with statuses: write, and verifies the trusted binary.
+    (
+      ".github/workflows/ci-success.yml",
+      "workflows: [Main PR CI, Lean Verify, PR readiness tests, PR Review Signal]",
+      "workflows: [Main PR CI, PR readiness tests, PR Review Signal]",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "          permission-statuses: write\n",
+      "          permission-statuses: read\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "          GH_TOKEN: ${{ steps.app.outputs.token }}\n",
+      "          GH_TOKEN: ${{ github.token }}\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "      - run: echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -\n        env:\n          DIGEST: ${{ needs.trusted-build.outputs.digest }}\n      - run: chmod +x \"./$BINARY\"\n",
+      "      - run: chmod +x \"./$BINARY\"\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/lean-verify.yml",
+      "    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false\n",
+      "    if: github.event_name == 'pull_request'\n",
+      "lean-verify.yml: the reviewed ci-success-tag job contract changed (#1269)",
+    ),
+    (
+      ".github/workflows/pr-readiness-tests.yml",
+      "    name: \"CI Success tag #${{ github.event.pull_request.number }}\"\n",
+      "    name: \"CI Success tag\"\n",
+      "pr-readiness-tests.yml: the reviewed ci-success-tag job contract changed (#1269)",
     ),
     (
       ".github/workflows/pr-readiness.yml",

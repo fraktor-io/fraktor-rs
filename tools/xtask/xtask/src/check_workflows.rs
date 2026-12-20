@@ -17,9 +17,9 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
-    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
-    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
+    HEAVY_NOTIFY, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS,
+    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
@@ -34,6 +34,7 @@ type Check = Result<(), Box<dyn Error>>;
 const PR_READINESS_CONTRACT: &str =
   "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
+mod ci_success;
 mod claude_review;
 mod makers;
 mod syn_scan;
@@ -232,7 +233,8 @@ fn actions(ci: &Value, policy: &Policy) -> Check {
 }
 
 // GraphQL markPullRequestReadyForReview answers FORBIDDEN unless the App token also carries contents: write.
-const APP_TOKENS: &[(&str, &[&str])] = &[("draft-ready.yml", &["contents", "pull-requests"])];
+const APP_TOKENS: &[(&str, &[&str])] =
+  &[("draft-ready.yml", &["contents", "pull-requests"]), ("ci-success.yml", &["statuses"])];
 
 fn app_token(name: &str, doc: &Value) -> Check {
   let Some((_, scopes)) = APP_TOKENS.iter().find(|(file, _)| *file == name) else { return Ok(()) };
@@ -382,6 +384,12 @@ fn validate(needs: Option<Value>) -> Check {
     }
     if name == "pr-readiness.yml" {
       pr_readiness_contract(&doc)?;
+    }
+    if name == "ci-success.yml" {
+      ci_success::check_workflow(&doc)?;
+    }
+    if matches!(name, "lean-verify.yml" | "pr-readiness-tests.yml") {
+      ci_success::check_tag(name, &doc)?;
     }
     actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
@@ -686,7 +694,10 @@ fn ready_job(name: &str, doc: &Value) -> Check {
   if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
     let jobs = doc["jobs"].as_object().ok_or_else(error)?;
     let job = jobs.get(expected.job).ok_or_else(error)?;
-    if jobs.len() != 1
+    let expected_count = if name == "pr-readiness-tests.yml" { 2 } else { 1 };
+    let extra_ok = name != "pr-readiness-tests.yml" || jobs.contains_key(CI_SUCCESS_TAG_JOB);
+    if jobs.len() != expected_count
+      || !extra_ok
       || doc["name"] != expected.workflow
       || job["name"].as_str().unwrap_or(expected.job) != expected.check
       || digest(&doc["on"]) != expected.triggers
