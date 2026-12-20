@@ -1,0 +1,11 @@
+# SPDX-License-Identifier: Apache-2.0
+# Pure issue classification and reconciliation domain for consistent issue labeling (#748).
+
+[package]
+name = "issue-labeler-domain"
+version = "0.1.0"
+edition = "2021"
+publish = false
+license = "Apache-2.0"
+
+[dependencies]

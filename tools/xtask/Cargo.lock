@@ -456,6 +456,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "issue-labeler-domain"
+version = "0.1.0"
+
+[[package]]
 name = "itf"
 version = "0.4.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1496,6 +1500,7 @@ dependencies = [
  "crate-boundary-domain",
  "domain-primitives-domain",
  "fsm-timer-scan-domain",
+ "issue-labeler-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
  "libc",

@@ -4784,5 +4784,90 @@ class PerCrateCheckConcurrency(unittest.TestCase):
         self.assertEqual(len(groups), 4, groups)
 
 
+def issue_labeler_workflow_errors(workflow: dict) -> list[str]:
+    """issue-labeler.yml uses minimal issue permissions, builds from main, and never interpolates issue text (#748)."""
+    errors = []
+    on = workflow["on"] or {}
+    if on != {
+        "issues": {"types": ["opened", "edited", "reopened"]},
+        "schedule": [{"cron": "53 * * * *"}],
+    }:
+        errors.append(f"unexpected triggers {on}")
+    if workflow.get("permissions") != {}:
+        errors.append("workflow permissions are not empty")
+    concurrency = workflow.get("concurrency") or {}
+    if concurrency.get("group") != "issue-labeler-${{ github.event.issue.number || 'schedule' }}":
+        errors.append(f"unexpected concurrency group {concurrency.get('group')!r}")
+    if concurrency.get("cancel-in-progress") is not False:
+        errors.append("concurrency cancel-in-progress is not false")
+    jobs = workflow.get("jobs") or {}
+    if len(jobs) != 1:
+        errors.append(f"{len(jobs)} jobs, not one")
+    for name, job in jobs.items():
+        if job.get("permissions") != {"contents": "read", "issues": "write"}:
+            errors.append(f"{name}: permissions are not contents: read and issues: write")
+        if job.get("runs-on") != "ubuntu-latest":
+            errors.append(f"{name}: runs on {job.get('runs-on')!r}, not ubuntu-latest")
+        if not isinstance(job.get("timeout-minutes"), int) or job["timeout-minutes"] > 15:
+            errors.append(f"{name}: timeout-minutes is not at most 15")
+        steps = job.get("steps") or []
+        saw_checkout = False
+        for step in steps:
+            uses = str(step.get("uses", ""))
+            if uses and not re.fullmatch(r"[^@]+@[0-9a-f]{40}", uses):
+                errors.append(f"{name}: {uses} is not pinned to a 40-character SHA")
+            if uses.lower().startswith("actions/checkout@"):
+                saw_checkout = True
+                with_cfg = step.get("with") or {}
+                if with_cfg.get("ref") != "refs/heads/main":
+                    errors.append(f"{name}: checkout ref is not refs/heads/main")
+                if with_cfg.get("persist-credentials") is not False:
+                    errors.append(f"{name}: checkout persist-credentials is not false")
+            if "${{" in str(step.get("run", "")):
+                errors.append(f"{name}: interpolates expressions into shell step")
+            for env_val in (step.get("env") or {}).values():
+                if "issue.title" in str(env_val) or "issue.body" in str(env_val):
+                    errors.append(f"{name}: passes untrusted issue text via env")
+        if not saw_checkout:
+            errors.append(f"{name}: missing main checkout")
+    return errors
+
+
+class IssueLabelerWorkflowSafety(unittest.TestCase):
+    """issue-labeler.yml keeps separate minimal issue permissions and never executes issue text (#748)."""
+
+    def setUp(self):
+        self.text = (WORKFLOWS / "issue-labeler.yml").read_text(encoding="utf-8")
+        self.workflow = parse(self.text)
+
+    def mutated(self, edit) -> list[str]:
+        workflow = parse(self.text)
+        edit(workflow, next(iter(workflow["jobs"].values())))
+        return issue_labeler_workflow_errors(workflow)
+
+    def test_the_workflow_keeps_every_safety_invariant(self):
+        self.assertEqual(issue_labeler_workflow_errors(self.workflow), [])
+
+    def test_wider_permissions_do_not_pass(self):
+        self.assertEqual(
+            self.mutated(lambda workflow, _: workflow.update({"permissions": {"issues": "write"}})),
+            ["workflow permissions are not empty"],
+        )
+        self.assertEqual(
+            self.mutated(lambda _, job: job["permissions"].update({"pull-requests": "write"})),
+            ["label: permissions are not contents: read and issues: write"],
+        )
+
+    def test_issue_text_interpolation_does_not_pass(self):
+        errors = self.mutated(
+            lambda _, job: job["steps"][-1].update({"run": "echo ${{ github.event.issue.title }}"})
+        )
+        self.assertIn("label: interpolates expressions into shell step", errors)
+
+    def test_non_main_checkout_does_not_pass(self):
+        errors = self.mutated(lambda _, job: job["steps"][0]["with"].update({"ref": "HEAD"}))
+        self.assertIn("label: checkout ref is not refs/heads/main", errors)
+
+
 if __name__ == "__main__":
     unittest.main()
