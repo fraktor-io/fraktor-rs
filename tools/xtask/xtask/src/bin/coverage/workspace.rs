@@ -3,7 +3,7 @@
 #[path = "workspace_test.rs"]
 mod tests;
 
-use super::{checked, collect, log, Path, PathBuf, Result};
+use super::{checked, collect, log, summary, Path, PathBuf, Result};
 use serde_json::Value;
 use std::{
   collections::{BTreeMap, BTreeSet},
@@ -14,13 +14,17 @@ use std::{
   iter,
   process::Command,
   str,
-  time::{SystemTime, UNIX_EPOCH},
+  time::{Instant, SystemTime, UNIX_EPOCH},
 };
 
 const RUNNER_ENV: &str = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER";
 /// Bodiless traits and derives get no coverage mappings, so `llvm-cov`
 /// rejects this crate's test binary. Its source is outside the report anyway.
 const UNMAPPED: &str = "fraktor-remote-port";
+pub(super) const OMITTED_CRATES: [(&str, &str); 2] = [
+  ("fraktor-examples", "example binaries and demonstration sources, excluded from production line coverage"),
+  (UNMAPPED, "bodiless traits and derived types emit no LLVM coverage mappings (`--exclude fraktor-remote-port`)"),
+];
 const TEST: [&str; 6] = ["test", "--locked", "--workspace", "--exclude", UNMAPPED, "--tests"];
 
 pub(super) fn compile(rustc: &OsStr, args: impl Iterator<Item = OsString>) -> Result<()> {
@@ -120,7 +124,7 @@ fn plan(events: &str, metadata: &Value) -> Result<BTreeSet<PathBuf>> {
   Ok(expected)
 }
 
-fn verify_workspace_results(success: bool, raw: &Path, expected: &BTreeSet<PathBuf>) -> Result<()> {
+fn verify_workspace_results(success: bool, raw: &Path, expected: &BTreeSet<PathBuf>) -> Result<usize> {
   if !success {
     return Err("incomplete workspace test results".into());
   }
@@ -149,10 +153,27 @@ fn verify_workspace_results(success: bool, raw: &Path, expected: &BTreeSet<PathB
   if total_passed == 0 {
     return Err("incomplete workspace test results".into());
   }
-  Ok(())
+  Ok(total_passed)
 }
 
-fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
+fn current_commit() -> String {
+  if let Ok(sha) = env::var("GITHUB_SHA") {
+    if !sha.trim().is_empty() {
+      return sha;
+    }
+  }
+  Command::new("git")
+    .args(["rev-parse", "HEAD"])
+    .output()
+    .ok()
+    .filter(|out| out.status.success())
+    .and_then(|out| String::from_utf8(out.stdout).ok())
+    .map(|s| s.trim().to_owned())
+    .filter(|s| !s.is_empty())
+    .unwrap_or_else(|| "unknown".into())
+}
+
+fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<summary::RunMeta> {
   let cli = env::current_exe()?;
   let mut cargo = Command::new("cargo");
   cargo
@@ -162,19 +183,36 @@ fn run_tests(raw: &Path, target: &Path, metadata: &Value) -> Result<()> {
     .env("COVERAGE_RAW", raw)
     .env("LLVM_PROFILE_FILE", raw.join("%b-%p-%m.profraw"))
     .env(RUNNER_ENV, format!("{} launch", cli.display()));
+  let build_start = Instant::now();
   let build = cargo.args(["--no-run", "--message-format=json-render-diagnostics"]).output()?;
+  let build_seconds = build_start.elapsed().as_secs();
   fs::write("diagnostics/binaries.jsonl", &build.stdout)?;
   fs::write("diagnostics/build.log", &build.stderr)?;
   if !build.status.success() {
     return Err("test build failed".into());
   }
   let expected = plan(str::from_utf8(&build.stdout)?, metadata)?;
+  let test_start = Instant::now();
   let mut tests = Command::new("cargo");
   tests.envs(cargo.get_envs().filter_map(|(k, v)| v.map(|v| (k, v))));
   let output = tests.args(TEST).output()?;
+  let test_seconds = test_start.elapsed().as_secs();
   fs::write("diagnostics/tests.log", &output.stdout)?;
   fs::write("diagnostics/tests.stderr", &output.stderr)?;
-  verify_workspace_results(output.status.success(), raw, &expected)
+  let tests_passed = verify_workspace_results(output.status.success(), raw, &expected)?;
+  Ok(summary::RunMeta {
+    commit:        current_commit(),
+    test_command:  format!("cargo {}", TEST.join(" ")),
+    runner_label:  env::var("ImageOS").unwrap_or_else(|_| "ubuntu-24.04".into()),
+    runner_os:     env::consts::OS.into(),
+    runner_arch:   env::consts::ARCH.into(),
+    cpu_count:     std::thread::available_parallelism().ok().map(std::num::NonZeroUsize::get),
+    memory_mib:    summary::read_memory_mib(),
+    build_seconds: Some(build_seconds),
+    test_seconds:  Some(test_seconds),
+    test_binaries: Some(expected.len()),
+    tests_passed:  Some(tests_passed),
+  })
 }
 
 pub(super) fn run() -> Result<()> {
@@ -197,8 +235,9 @@ pub(super) fn run() -> Result<()> {
   fs::create_dir(&root)?;
   let raw = root.join("raw");
   fs::create_dir(&raw)?;
-  run_tests(&raw, &root.join("target"), &metadata)?;
+  let meta = run_tests(&raw, &root.join("target"), &metadata)?;
   fs::write("diagnostics/metadata.json", serde_json::to_vec(&metadata)?)?;
+  fs::write("diagnostics/run-meta.json", serde_json::to_vec(&meta)?)?;
   collect()
 }
 

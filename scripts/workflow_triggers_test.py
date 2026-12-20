@@ -3285,6 +3285,25 @@ class LinuxCoverageWorkflowTests(unittest.TestCase):
         download = self.publish["steps"][0]
         self.assertEqual(download["with"], {"name": "linux-coverage-badge", "path": "${{ runner.temp }}/badge"})
 
+    def test_artifact_links_are_appended_to_step_summary_via_env(self):
+        steps = self.coverage["steps"]
+        link = next(s for s in steps if s.get("name") == "Link coverage artifacts in summary")
+        self.assertEqual(link.get("if"), "always()")
+        self.assertEqual(
+            link.get("env"),
+            {
+                "ARTIFACT_HTML_URL": "${{ steps.html.outputs.artifact-url }}",
+                "ARTIFACT_LCOV_URL": "${{ steps.lcov.outputs.artifact-url }}",
+                "ARTIFACT_EVIDENCE_URL": "${{ steps.evidence.outputs.artifact-url }}",
+            },
+        )
+        run = link["run"]
+        self.assertNotIn("${{", run)
+        self.assertIn("linux-coverage-html", run)
+        self.assertIn("linux-coverage-lcov", run)
+        self.assertIn("linux-coverage-evidence", run)
+        self.assertIn('>> "$GITHUB_STEP_SUMMARY"', run)
+
     def test_only_the_publish_job_writes_and_only_for_main_schedule_or_dispatch(self):
         writers = [name for name, job in self.workflow["jobs"].items() if "permissions" in job]
         self.assertEqual(writers, ["publish-badge"])

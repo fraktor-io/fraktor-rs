@@ -70,7 +70,7 @@ fn verify_workspace_results_accepts_complete_per_launch_records() {
   write_launch(&root, "launch-1", &one, Some("123"), true);
   write_launch(&root, "launch-2", &two, Some("0"), true);
 
-  verify_workspace_results(true, &root, &expected).expect("complete launches should pass");
+  assert_eq!(verify_workspace_results(true, &root, &expected).expect("complete launches should pass"), 123);
   fs::remove_dir_all(root).unwrap();
 }
 
