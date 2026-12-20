@@ -1446,6 +1446,7 @@ dependencies = [
  "gha-expr-domain",
  "lean-layer1-domain",
  "ledger-scala-cases-domain",
+ "libc",
  "loc-badges-domain",
  "md-links-domain",
  "pr-signal-yaml",
