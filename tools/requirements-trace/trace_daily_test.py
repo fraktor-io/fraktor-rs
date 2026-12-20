@@ -119,7 +119,10 @@ class ClosedReferenceTests(unittest.TestCase):
 
     def test_view_state_treats_only_a_missing_issue_or_pr_as_a_missing_reference(self):
         gh = FakeGh(
-            failures={("issue", "1"): NOT_FOUND_STDERR["issue"].format(1), ("pr", "42"): NOT_FOUND_STDERR["pr"].format(42)}
+            failures={
+                ("issue", "1"): NOT_FOUND_STDERR["issue"].format(1),
+                ("pr", "42"): NOT_FOUND_STDERR["pr"].format(42),
+            }
         )
         self.assertIsNone(trace_daily.view_state(gh, "issue", "1"))
         self.assertIsNone(trace_daily.view_state(gh, "pr", "42"))
@@ -230,16 +233,63 @@ class DailySummaryAndWorkflowTests(unittest.TestCase):
             with self.subTest(max_bytes=tight_budget):
                 tight = trace_render.render_summary(entries, artifact_name="要件表-artifact", max_bytes=tight_budget)
                 self.assertLessEqual(len(tight.encode("utf-8")), tight_budget)
+                self.assertIn("要件表-artifact", tight)
+                default_tight = trace_render.render_summary(entries, max_bytes=tight_budget)
+                self.assertLessEqual(len(default_tight.encode("utf-8")), tight_budget)
+                self.assertIn(trace_render.DEFAULT_ARTIFACT_NAME, default_tight)
 
     def test_invalid_summary_budget_is_rejected(self):
         for bad_budget in (
             0,
             -1,
+            32,
             trace_render.GITHUB_STEP_SUMMARY_LIMIT_BYTES,
             trace_render.GITHUB_STEP_SUMMARY_LIMIT_BYTES + 1,
         ):
             with self.subTest(max_bytes=bad_budget), self.assertRaises(ValueError):
                 trace_render.render_summary([], max_bytes=bad_budget)
+
+    def test_render_tables_to_dir_removes_stale_markdown_and_rejects_bad_domain_names(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            repo_dir = Path(tmp) / "repo"
+            repo_dir.mkdir()
+            fx = Fixture(repo_dir)
+            out_dir = Path(tmp) / "tables"
+            out_dir.mkdir()
+            stale = out_dir / "obsolete_domain.md"
+            stale.write_text("stale\n", encoding="utf-8")
+            ctxs = rt.contexts(Tree(fx.root))
+            trace_render.render_tables_to_dir(ctxs, out_dir)
+            self.assertFalse(stale.exists())
+            self.assertTrue((out_dir / "mini.md").is_file())
+            for bad_name in ("../escape", "bad|pipe", "bad`tick", "bad\nline", "UpperCase"):
+                with self.subTest(name=bad_name), self.assertRaises(ValueError):
+                    trace_render._validate_domain_name(bad_name)
+
+    def test_summary_escapes_markdown_metacharacters_in_cells(self):
+        entry = trace_render.DomainTableStats(
+            domain="a|b`c\nd",
+            filename="a|b`c\nd.md",
+            ears_count=1,
+            scenarios_count=1,
+            gaps_count=0,
+            cases_total=1,
+            cases_bound=1,
+            cases_excluded=0,
+            cases_other_domain=0,
+            cases_holes=0,
+            rendered_bytes=100,
+            rendered_lines=5,
+        )
+        summary = trace_render.render_summary([entry], artifact_name="art|name`1\n2")
+        self.assertIn("generated for workflow artifact", summary)
+        self.assertNotIn("are uploaded as", summary)
+        data_rows = [
+            line for line in summary.splitlines() if line.startswith("| ") and not line.startswith("| Domain ")
+        ]
+        self.assertEqual(len(data_rows), 1, data_rows)
+        self.assertIn(r"``a\|b`c d``", data_rows[0])
+        self.assertIn(r"``art\|name`1 2``", summary)
 
     def test_render_all_domains_writes_files_and_prints_bounded_summary(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -278,7 +328,9 @@ class DailySummaryAndWorkflowTests(unittest.TestCase):
         violations = daily_workflow_violations(unbounded)
         self.assertIn("appends unbounded per-domain render output to GITHUB_STEP_SUMMARY", violations)
         self.assertIn("missing render-all step writing tables to --out-dir and bounded summary", violations)
-        self.assertIn("missing commit-SHA-pinned actions/upload-artifact step for requirements-trace-tables", violations)
+        self.assertIn(
+            "missing commit-SHA-pinned actions/upload-artifact step for requirements-trace-tables", violations
+        )
 
 
 if __name__ == "__main__":

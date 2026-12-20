@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import re
 from collections.abc import Sequence
 from dataclasses import dataclass
 from pathlib import Path
@@ -15,6 +16,7 @@ from trace_rules import Context
 GITHUB_STEP_SUMMARY_LIMIT_BYTES = 1024 * 1024
 DEFAULT_SUMMARY_MAX_BYTES = 64 * 1024
 DEFAULT_ARTIFACT_NAME = "requirements-trace-tables"
+DOMAIN_NAME_PATTERN = re.compile(r"^[a-z0-9][a-z0-9_-]*$")
 
 
 @dataclass(frozen=True)
@@ -132,17 +134,37 @@ def _format_kib(size_bytes: int) -> str:
 
 
 def _validate_domain_name(name: str) -> None:
-    if not name or "/" in name or "\\" in name or name in (".", ".."):
+    if not DOMAIN_NAME_PATTERN.fullmatch(name):
         raise ValueError(f"invalid domain name for output filename: {name!r}")
+
+
+def _md_code_cell(value: str) -> str:
+    """Format `value` as a Markdown code span safe inside a GFM table cell."""
+    cleaned = value.replace("\r", " ").replace("\n", " ").replace("|", r"\|")
+    longest = max((len(match.group(0)) for match in re.finditer(r"`+", cleaned)), default=0)
+    fence = "`" * (longest + 1)
+    if (
+        cleaned.startswith("`")
+        or cleaned.endswith("`")
+        or (cleaned.startswith(" ") and cleaned.endswith(" ") and cleaned.strip())
+    ):
+        return f"{fence} {cleaned} {fence}"
+    return f"{fence}{cleaned}{fence}"
 
 
 def render_tables_to_dir(ctxs: Sequence[Context], out_dir: Path) -> list[DomainTableStats]:
     """Write every domain's full rendered Markdown table to `out_dir/<domain>.md`."""
+    ordered = sorted(ctxs, key=lambda c: c.domain.name)
+    for ctx in ordered:
+        _validate_domain_name(ctx.domain.name)
     out_dir.mkdir(parents=True, exist_ok=True)
+    expected = {f"{ctx.domain.name}.md" for ctx in ordered}
+    for existing in out_dir.glob("*.md"):
+        if existing.name not in expected and (existing.is_file() or existing.is_symlink()):
+            existing.unlink()
     entries: list[DomainTableStats] = []
-    for ctx in sorted(ctxs, key=lambda c: c.domain.name):
+    for ctx in ordered:
         name = ctx.domain.name
-        _validate_domain_name(name)
         filename = f"{name}.md"
         text = render(ctx)
         (out_dir / filename).write_text(text, encoding="utf-8")
@@ -171,26 +193,31 @@ def _summary_row(entry: DomainTableStats) -> str:
     cases_cell = f"{entry.cases_bound}/{entry.cases_total} ({entry.cases_holes} {hole_word})"
     size_cell = f"{_format_kib(entry.rendered_bytes)} ({entry.rendered_lines:,} lines)"
     return (
-        f"| `{entry.domain}` | {entry.ears_count} | {entry.scenarios_count} | "
-        f"{entry.gaps_count} | {cases_cell} | `{entry.filename}` | {size_cell} |"
+        f"| {_md_code_cell(entry.domain)} | {entry.ears_count} | {entry.scenarios_count} | "
+        f"{entry.gaps_count} | {cases_cell} | {_md_code_cell(entry.filename)} | {size_cell} |"
     )
 
 
-def _truncation_notice(shown: int, total: int, max_bytes: int, artifact_name: str) -> str:
+def _truncation_notice(shown: int, total: int, max_bytes: int, artifact_code: str) -> str:
     return (
         f"\n_Truncated: showing {shown} of {total} domains to stay within the "
-        f"{max_bytes:,}-byte step summary budget. Download artifact `{artifact_name}` "
+        f"{max_bytes:,}-byte step summary budget. See workflow artifact {artifact_code} "
         "for all domain tables._\n"
     )
 
 
-def _truncate_utf8(text: str, max_bytes: int) -> str:
-    raw = text.encode("utf-8")
-    if len(raw) <= max_bytes:
-        return text
-    if max_bytes == 1:
-        return "\n"
-    return raw[: max_bytes - 1].decode("utf-8", errors="ignore") + "\n"
+def _minimal_pointer(artifact_code: str) -> str:
+    return f"_Truncated: artifact {artifact_code}._\n"
+
+
+def _short_fallback(artifact_code: str, domain_count: int, max_bytes: int) -> str:
+    with_heading = (
+        f"## Requirements Traceability Tables\n\n"
+        f"_Truncated: see workflow artifact {artifact_code} ({domain_count} domains)._\n"
+    )
+    if len(with_heading.encode("utf-8")) <= max_bytes:
+        return with_heading
+    return _minimal_pointer(artifact_code)
 
 
 def render_summary(
@@ -200,8 +227,13 @@ def render_summary(
     max_bytes: int = DEFAULT_SUMMARY_MAX_BYTES,
 ) -> str:
     """Render a compact Markdown summary strictly bounded below GitHub Actions' 1,024 KiB cap."""
-    if not (0 < max_bytes < GITHUB_STEP_SUMMARY_LIMIT_BYTES):
-        raise ValueError(f"max_bytes must be between 1 and {GITHUB_STEP_SUMMARY_LIMIT_BYTES - 1}, got {max_bytes}")
+    artifact_code = _md_code_cell(artifact_name)
+    min_bytes = len(_minimal_pointer(artifact_code).encode("utf-8"))
+    if not (min_bytes <= max_bytes < GITHUB_STEP_SUMMARY_LIMIT_BYTES):
+        raise ValueError(
+            f"max_bytes must be between {min_bytes} and {GITHUB_STEP_SUMMARY_LIMIT_BYTES - 1} "
+            f"to preserve artifact pointer {artifact_name!r}, got {max_bytes}"
+        )
     ordered = sorted(entries, key=lambda entry: entry.domain)
     total_bytes = sum(entry.rendered_bytes for entry in ordered)
     total_lines = sum(entry.rendered_lines for entry in ordered)
@@ -209,7 +241,7 @@ def render_summary(
         "## Requirements Traceability Tables",
         "",
         (
-            f"Full per-domain traceability tables are uploaded as workflow artifact `{artifact_name}` "
+            f"Full per-domain traceability tables are generated for workflow artifact {artifact_code} "
             f"({len(ordered)} domains, {_format_kib(total_bytes)}, {total_lines:,} lines total)."
         ),
         "",
@@ -222,21 +254,17 @@ def render_summary(
         return full
 
     prefix = "\n".join(header) + "\n"
-    zero_notice = _truncation_notice(0, len(rows), max_bytes, artifact_name)
+    zero_notice = _truncation_notice(0, len(rows), max_bytes, artifact_code)
     if len((prefix + zero_notice).encode("utf-8")) > max_bytes:
-        short = (
-            f"## Requirements Traceability Tables\n\n"
-            f"_Truncated: download artifact `{artifact_name}` ({len(ordered)} domains)._\n"
-        )
-        return _truncate_utf8(short, max_bytes)
+        return _short_fallback(artifact_code, len(ordered), max_bytes)
 
     kept: list[str] = []
     used_bytes = len(prefix.encode("utf-8"))
     for row in rows:
         row_bytes = len((row + "\n").encode("utf-8"))
-        notice_bytes = len(_truncation_notice(len(kept) + 1, len(rows), max_bytes, artifact_name).encode("utf-8"))
+        notice_bytes = len(_truncation_notice(len(kept) + 1, len(rows), max_bytes, artifact_code).encode("utf-8"))
         if used_bytes + row_bytes + notice_bytes > max_bytes:
             break
         kept.append(row)
         used_bytes += row_bytes
-    return "\n".join([*header, *kept]) + "\n" + _truncation_notice(len(kept), len(rows), max_bytes, artifact_name)
+    return "\n".join([*header, *kept]) + "\n" + _truncation_notice(len(kept), len(rows), max_bytes, artifact_code)
