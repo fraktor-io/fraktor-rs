@@ -3,9 +3,10 @@
 
 use std::{
   env,
+  ffi::CString,
   fs::{self, File, OpenOptions},
   io,
-  os::unix::{fs::PermissionsExt, io::AsRawFd, process::CommandExt},
+  os::unix::{ffi::OsStrExt, fs::PermissionsExt, io::AsRawFd, process::CommandExt},
   path::{Path, PathBuf},
   process::{Child, Command, ExitStatus, Output, Stdio},
   thread,
@@ -25,13 +26,17 @@ pub fn real_ps() -> &'static str {
   }
 }
 
+/// Scales `base` using a parsed factor: positive values below `1.0` clamp to `1.0`, non-positive /
+/// non-finite / unparseable values fall back to `1.0`, and overflow saturates to `Duration::MAX`.
+pub fn dilate_with(base: Duration, raw: Option<&str>) -> Duration {
+  let factor =
+    raw.and_then(|v| v.parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0).map(|v| v.max(1.0)).unwrap_or(1.0);
+  Duration::try_from_secs_f64(base.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
 pub fn dilated(base: Duration) -> Duration {
-  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
-    .ok()
-    .and_then(|v| v.parse::<f64>().ok())
-    .filter(|v| v.is_finite() && *v > 0.0)
-    .unwrap_or(1.0);
-  base.mul_f64(factor)
+  let raw = env::var("FRAKTOR_TEST_TIME_FACTOR").ok();
+  dilate_with(base, raw.as_deref())
 }
 
 /// Polls `condition` using bounded exponential backoff (`10ms -> 250ms`, capped to remaining
@@ -63,6 +68,14 @@ pub fn wait_exit(child: &mut Child, timeout: Duration, message: &str) -> ExitSta
     thread::sleep(delay.min(remaining));
     delay = delay.saturating_mul(2).min(max_delay);
   }
+}
+
+pub fn create_fifo(path: &Path) -> File {
+  let cpath = CString::new(path.as_os_str().as_bytes()).expect("fifo path has no interior NUL");
+  let rc = unsafe { libc::mkfifo(cpath.as_ptr(), 0o600) };
+  assert_eq!(rc, 0, "mkfifo failed: {}", io::Error::last_os_error());
+  // Opening read-write prevents open() from blocking and avoids EPIPE if writers arrive late.
+  OpenOptions::new().read(true).write(true).open(path).expect("open fifo read-write")
 }
 
 pub fn send_signal(pid: i32, sig: i32) {
@@ -139,13 +152,17 @@ impl Drop for ChildGuard {
       if child.try_wait().ok().flatten().is_none() {
         let pid = child.id() as i32;
         send_signal(pid, libc::SIGTERM);
-        let deadline = Instant::now() + Duration::from_secs(5);
+        let deadline = Instant::now() + dilated(Duration::from_secs(5));
+        let mut delay = Duration::from_millis(10);
+        let max_delay = Duration::from_millis(250);
         while child.try_wait().ok().flatten().is_none() {
-          if Instant::now() >= deadline {
+          let now = Instant::now();
+          if now >= deadline {
             let _killed = child.kill();
             break;
           }
-          thread::sleep(Duration::from_millis(20));
+          thread::sleep(delay.min(deadline.saturating_duration_since(now)));
+          delay = delay.saturating_mul(2).min(max_delay);
         }
       }
       let _reaped = child.wait();

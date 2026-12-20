@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use std::{
   env,
+  ffi::{OsStr, OsString},
   io::{self, Read},
   process::{self, Command, ExitCode},
   str::from_utf8,
@@ -220,6 +221,12 @@ fn run() -> Option<()> {
 }
 
 fn main() -> ExitCode {
+  let mut os_args = env::args_os();
+  let _program = os_args.next();
+  if os_args.next().as_deref() == Some(OsStr::new("lean-lock")) {
+    let rest: Vec<OsString> = os_args.collect();
+    return lean_lock::execute(&rest);
+  }
   let args: Vec<_> = env::args().skip(1).collect();
   if args.first().is_some_and(|s| s == "non-xtask-report") {
     return non_xtask_report::execute(&args[1..]);
@@ -229,9 +236,6 @@ fn main() -> ExitCode {
   }
   if args.first().is_some_and(|s| s == "fsm-timer-scan-coverage") {
     return fsm_timer_scan::main(&args[1..]);
-  }
-  if args.first().is_some_and(|s| s == "lean-lock") {
-    return lean_lock::execute(&args[1..]);
   }
   if run().is_some() {
     ExitCode::SUCCESS

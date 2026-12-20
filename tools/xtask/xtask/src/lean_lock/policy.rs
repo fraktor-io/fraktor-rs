@@ -1,7 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Pure locking, cancellation, exit-code, and bounded exponential backoff policy for `lean-lock`.
 
-use std::{path::PathBuf, time::Duration};
+use std::{
+  ffi::{OsStr, OsString},
+  path::PathBuf,
+  time::Duration,
+};
 
 pub(crate) const DEFAULT_CANCEL_SECONDS: u64 = 30;
 pub(crate) const POST_KILL_SECONDS: u64 = 10;
@@ -61,32 +65,60 @@ pub(crate) fn cancel_action(elapsed: Duration, grace: Duration) -> CancelAction 
   CancelAction::Wait(grace.saturating_sub(elapsed))
 }
 
-pub(crate) fn parse_cancel_seconds(raw: Option<&str>) -> Result<u64, String> {
-  match raw {
-    | None | Some("") => Ok(DEFAULT_CANCEL_SECONDS),
-    | Some(text) => {
-      if !text.bytes().all(|b| b.is_ascii_digit()) {
-        return Err(format!("build.sh: FRAKTOR_LEAN_CANCEL_SECONDS must be a whole number of seconds, not '{text}'"));
-      }
-      text
-        .parse::<u64>()
-        .map_err(|_| format!("build.sh: FRAKTOR_LEAN_CANCEL_SECONDS must be a whole number of seconds, not '{text}'"))
-    },
+pub(crate) fn parse_cancel_seconds(raw: Option<&OsStr>) -> Result<u64, String> {
+  let Some(value) = raw else {
+    return Ok(DEFAULT_CANCEL_SECONDS);
+  };
+  let Some(text) = value.to_str() else {
+    return Err(format!(
+      "build.sh: FRAKTOR_LEAN_CANCEL_SECONDS must be a whole number of seconds, not '{}'",
+      value.to_string_lossy()
+    ));
+  };
+  if text.is_empty() {
+    return Ok(DEFAULT_CANCEL_SECONDS);
+  }
+  if !text.bytes().all(|b| b.is_ascii_digit()) {
+    return Err(format!("build.sh: FRAKTOR_LEAN_CANCEL_SECONDS must be a whole number of seconds, not '{text}'"));
+  }
+  text
+    .parse::<u64>()
+    .map_err(|_| format!("build.sh: FRAKTOR_LEAN_CANCEL_SECONDS must be a whole number of seconds, not '{text}'"))
+}
+
+#[cfg(unix)]
+fn trim_trailing_slashes(home: &OsStr) -> OsString {
+  use std::os::unix::ffi::OsStrExt;
+  let mut bytes = home.as_bytes();
+  while let Some(stripped) = bytes.strip_suffix(b"/") {
+    bytes = stripped;
+  }
+  OsStr::from_bytes(bytes).to_os_string()
+}
+
+#[cfg(not(unix))]
+fn trim_trailing_slashes(home: &OsStr) -> OsString {
+  match home.to_str() {
+    | Some(s) => OsString::from(s.trim_end_matches('/')),
+    | None => home.to_os_string(),
   }
 }
 
-pub(crate) fn resolve_lock_file(explicit: Option<&str>, home: Option<&str>) -> Result<PathBuf, String> {
+/// Resolves the lock file path, normalizing trailing slashes on `$HOME` to match `build.sh`.
+pub(crate) fn resolve_lock_file(explicit: Option<&OsStr>, home: Option<&OsStr>) -> Result<PathBuf, String> {
   if let Some(path) = explicit.filter(|s| !s.is_empty()) {
     return Ok(PathBuf::from(path));
   }
   if let Some(dir) = home.filter(|s| !s.is_empty()) {
-    return Ok(PathBuf::from(dir).join(".cache").join("lean").join("lean.lock"));
+    let mut joined = trim_trailing_slashes(dir);
+    joined.push("/.cache/lean/lean.lock");
+    return Ok(PathBuf::from(joined));
   }
   Err("build.sh: neither FRAKTOR_LEAN_LOCK_FILE nor HOME is set".to_owned())
 }
 
-pub(crate) fn holds_lock(github_actions: Option<&str>, lock_held: Option<&str>, lock_file: &str) -> bool {
-  github_actions == Some("true") || lock_held == Some(lock_file)
+pub(crate) fn holds_lock(github_actions: Option<&OsStr>, lock_held: Option<&OsStr>, lock_file: &OsStr) -> bool {
+  github_actions == Some(OsStr::new("true")) || lock_held == Some(lock_file)
 }
 
 /// Returns `true` when `ps -A -o pgid=,stat=` output lists a non-zombie process in `pgid`.

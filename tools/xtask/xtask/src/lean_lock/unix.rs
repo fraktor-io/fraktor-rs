@@ -2,6 +2,7 @@
 //! Unix `flock`, process-group isolation, pre-spawn signal arming, and group-drain wait loop.
 
 use std::{
+  ffi::{OsStr, OsString},
   fs::{self, File, OpenOptions},
   io::{self, Write},
   mem,
@@ -40,7 +41,7 @@ extern "C" fn handle_signal(sig: libc::c_int) {
 fn install_signal_handlers() -> io::Result<[libc::sigaction; 3]> {
   let mut sa: libc::sigaction = unsafe { mem::zeroed() };
   sa.sa_sigaction = handle_signal as *const () as libc::sighandler_t;
-  // Omit SA_RESTART so `flock` and `nanosleep` return EINTR immediately on signal delivery.
+  // Omit SA_RESTART so blocking syscalls return EINTR immediately on signal delivery.
   sa.sa_flags = 0;
   let mut previous: [libc::sigaction; 3] = unsafe { mem::zeroed() };
   unsafe {
@@ -80,6 +81,21 @@ fn set_sigmask(how: libc::c_int, set: &libc::sigset_t) -> io::Result<libc::sigse
   Ok(old)
 }
 
+/// Atomically unmasks `unmasked` for the duration of the sleep so no signal arriving before
+/// sleeping can be missed.
+fn sleep_pselect(duration: Duration, unmasked: &libc::sigset_t) {
+  if duration.is_zero() {
+    return;
+  }
+  let ts = libc::timespec {
+    tv_sec:  duration.as_secs().min(libc::time_t::MAX as u64) as libc::time_t,
+    tv_nsec: libc::c_long::from(duration.subsec_nanos()),
+  };
+  unsafe {
+    let _rc = libc::pselect(0, ptr::null_mut(), ptr::null_mut(), ptr::null_mut(), &ts, unmasked);
+  }
+}
+
 fn open_lock_file(lock_path: &Path) -> io::Result<File> {
   if let Some(parent) = lock_path.parent().filter(|p| !p.as_os_str().is_empty()) {
     fs::create_dir_all(parent)?;
@@ -92,8 +108,12 @@ fn open_lock_file(lock_path: &Path) -> io::Result<File> {
   Ok(file)
 }
 
-fn acquire_flock(file: &File, lock_path: &Path) -> Result<Option<u8>, io::Error> {
+fn acquire_flock(file: &File, lock_path: &Path, block_set: &libc::sigset_t) -> Result<Option<u8>, io::Error> {
   let fd = file.as_raw_fd();
+  let pending = FIRST_SIGNAL.load(Ordering::Acquire);
+  if pending != 0 {
+    return Ok(Some(signal_exit_code(pending)));
+  }
   if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
     return Ok(None);
   }
@@ -105,20 +125,28 @@ fn acquire_flock(file: &File, lock_path: &Path) -> Result<Option<u8>, io::Error>
   let _written = writeln!(stderr, "build.sh: another Lean run holds {}; waiting for it to finish", lock_path.display());
   let _flushed = stderr.flush();
   drop(stderr);
-  loop {
-    let pending = FIRST_SIGNAL.load(Ordering::Acquire);
-    if pending != 0 {
-      return Ok(Some(signal_exit_code(pending)));
+
+  let old_mask = set_sigmask(libc::SIG_BLOCK, block_set)?;
+  let mut backoff = Backoff::new(POLL_MIN, POLL_MAX);
+  let outcome = loop {
+    let sig = FIRST_SIGNAL.load(Ordering::Acquire);
+    if sig != 0 {
+      break Ok(Some(signal_exit_code(sig)));
     }
-    if unsafe { libc::flock(fd, libc::LOCK_EX) } == 0 {
-      return Ok(None);
+    if unsafe { libc::flock(fd, libc::LOCK_EX | libc::LOCK_NB) } == 0 {
+      break Ok(None);
     }
     let err = io::Error::last_os_error();
     if err.kind() == io::ErrorKind::Interrupted {
       continue;
     }
-    return Err(err);
-  }
+    if err.kind() != io::ErrorKind::WouldBlock {
+      break Err(err);
+    }
+    sleep_pselect(backoff.next_delay(None), &old_mask);
+  };
+  let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
+  outcome
 }
 
 fn signal_group(pgid: libc::pid_t, sig: libc::c_int) {
@@ -141,29 +169,15 @@ fn group_running(pgid: libc::pid_t) -> bool {
   ps_group_running(&String::from_utf8_lossy(&output.stdout), pgid)
 }
 
-fn sleep_interruptible(duration: Duration) {
-  if duration.is_zero() {
-    return;
-  }
-  let ts = libc::timespec {
-    tv_sec:  duration.as_secs().min(libc::time_t::MAX as u64) as libc::time_t,
-    tv_nsec: libc::c_long::from(duration.subsec_nanos()),
-  };
-  unsafe {
-    let _slept = libc::nanosleep(&ts, ptr::null_mut());
-  }
-}
-
 fn spawn_isolated(
-  program: &str,
-  args: &[String],
+  program: &OsStr,
+  args: &[OsString],
   lock_path: &Path,
   previous_actions: [libc::sigaction; 3],
+  block_set: &libc::sigset_t,
 ) -> Result<Result<Child, u8>, io::Error> {
-  let block_set = forwarded_sigset()?;
-  let old_mask = set_sigmask(libc::SIG_BLOCK, &block_set)?;
+  let old_mask = set_sigmask(libc::SIG_BLOCK, block_set)?;
 
-  // If a signal already arrived before we masked it, abort cleanly without spawning a child.
   let pending = FIRST_SIGNAL.load(Ordering::Acquire);
   if pending != 0 {
     let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
@@ -208,7 +222,19 @@ fn spawn_isolated(
   }
 }
 
-fn wait_for_child_and_group(mut child: Child, lock_path: &Path, grace: Duration) -> io::Result<u8> {
+fn record_cancellation(cancelled_at: &mut Option<Instant>, backoff: &mut Backoff) {
+  if cancelled_at.is_none() && FIRST_SIGNAL.load(Ordering::Acquire) != 0 {
+    *cancelled_at = Some(Instant::now());
+    backoff.reset();
+  }
+}
+
+fn wait_for_child_and_group(
+  mut child: Child,
+  lock_path: &Path,
+  grace: Duration,
+  block_set: &libc::sigset_t,
+) -> io::Result<u8> {
   let pgid = child.id() as libc::pid_t;
   let mut backoff = Backoff::new(POLL_MIN, POLL_MAX);
   let mut exit_code: Option<u8> = None;
@@ -216,10 +242,7 @@ fn wait_for_child_and_group(mut child: Child, lock_path: &Path, grace: Duration)
   let mut sigkill_sent = false;
 
   loop {
-    if cancelled_at.is_none() && FIRST_SIGNAL.load(Ordering::Acquire) != 0 {
-      cancelled_at = Some(Instant::now());
-      backoff.reset();
-    }
+    record_cancellation(&mut cancelled_at, &mut backoff);
 
     if exit_code.is_none() {
       if let Some(status) = child.try_wait()? {
@@ -227,9 +250,21 @@ fn wait_for_child_and_group(mut child: Child, lock_path: &Path, grace: Duration)
       }
     }
 
-    let wait_for_group = cancelled_at.is_some() && group_running(pgid);
+    // Recheck after reaping the leader so a signal delivered right as the leader exited still
+    // keeps the lock until every worker in the group stops.
+    record_cancellation(&mut cancelled_at, &mut backoff);
+
     if let Some(code) = exit_code {
-      if !wait_for_group {
+      if cancelled_at.is_none() {
+        let old_mask = set_sigmask(libc::SIG_BLOCK, block_set)?;
+        if FIRST_SIGNAL.load(Ordering::Acquire) == 0 {
+          CHILD_PGID.store(0, Ordering::Release);
+          let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
+          return Ok(code);
+        }
+        let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
+        record_cancellation(&mut cancelled_at, &mut backoff);
+      } else if !group_running(pgid) {
         CHILD_PGID.store(0, Ordering::Release);
         return Ok(code);
       }
@@ -259,13 +294,18 @@ fn wait_for_child_and_group(mut child: Child, lock_path: &Path, grace: Duration)
       None
     };
 
-    sleep_interruptible(backoff.next_delay(remaining));
+    let delay = backoff.next_delay(remaining);
+    let old_mask = set_sigmask(libc::SIG_BLOCK, block_set)?;
+    if cancelled_at.is_some() || FIRST_SIGNAL.load(Ordering::Acquire) == 0 {
+      sleep_pselect(delay, &old_mask);
+    }
+    let _restored = set_sigmask(libc::SIG_SETMASK, &old_mask);
   }
 }
 
-pub(crate) fn exec_bypass(program: &str, args: &[String]) -> u8 {
+pub(crate) fn exec_bypass(program: &OsStr, args: &[OsString]) -> u8 {
   let err = Command::new(program).args(args).exec();
-  eprintln!("build.sh: failed to exec {program}: {err}");
+  eprintln!("build.sh: failed to exec {}: {err}", program.to_string_lossy());
   if err.kind() == io::ErrorKind::NotFound {
     127
   } else {
@@ -273,9 +313,17 @@ pub(crate) fn exec_bypass(program: &str, args: &[String]) -> u8 {
   }
 }
 
-pub(crate) fn run_locked(lock_path: &Path, grace: Duration, program: &str, args: &[String]) -> u8 {
+pub(crate) fn run_locked(lock_path: &Path, grace: Duration, program: &OsStr, args: &[OsString]) -> u8 {
   CHILD_PGID.store(0, Ordering::Release);
   FIRST_SIGNAL.store(0, Ordering::Release);
+
+  let block_set = match forwarded_sigset() {
+    | Ok(set) => set,
+    | Err(err) => {
+      eprintln!("build.sh: failed to prepare signal mask: {err}");
+      return 1;
+    },
+  };
 
   let previous_actions = match install_signal_handlers() {
     | Ok(actions) => actions,
@@ -293,7 +341,7 @@ pub(crate) fn run_locked(lock_path: &Path, grace: Duration, program: &str, args:
     },
   };
 
-  match acquire_flock(&lock_file, lock_path) {
+  match acquire_flock(&lock_file, lock_path, &block_set) {
     | Ok(Some(code)) => return code,
     | Ok(None) => (),
     | Err(err) => {
@@ -302,16 +350,16 @@ pub(crate) fn run_locked(lock_path: &Path, grace: Duration, program: &str, args:
     },
   }
 
-  let child = match spawn_isolated(program, args, lock_path, previous_actions) {
+  let child = match spawn_isolated(program, args, lock_path, previous_actions, &block_set) {
     | Ok(Ok(child)) => child,
     | Ok(Err(code)) => return code,
     | Err(err) => {
-      eprintln!("build.sh: failed to spawn {program}: {err}");
+      eprintln!("build.sh: failed to spawn {}: {err}", program.to_string_lossy());
       return if err.kind() == io::ErrorKind::NotFound { 127 } else { 126 };
     },
   };
 
-  let exit_code = match wait_for_child_and_group(child, lock_path, grace) {
+  let exit_code = match wait_for_child_and_group(child, lock_path, grace, &block_set) {
     | Ok(code) => code,
     | Err(err) => {
       eprintln!("build.sh: failed while waiting for child: {err}");

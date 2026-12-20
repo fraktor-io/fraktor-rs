@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::{path::PathBuf, time::Duration};
+use std::{ffi::OsStr, path::PathBuf, time::Duration};
 
 use super::{
   cancel_action, exit_code_from_wait, holds_lock, parse_cancel_seconds, ps_group_running, resolve_lock_file,
@@ -44,30 +44,40 @@ fn cancel_action_transitions_from_wait_to_sigkill_to_force_release() {
 #[test]
 fn parse_cancel_seconds_validates_whole_numbers() {
   assert_eq!(parse_cancel_seconds(None), Ok(DEFAULT_CANCEL_SECONDS));
-  assert_eq!(parse_cancel_seconds(Some("")), Ok(DEFAULT_CANCEL_SECONDS));
-  assert_eq!(parse_cancel_seconds(Some("0")), Ok(0));
-  assert_eq!(parse_cancel_seconds(Some("45")), Ok(45));
+  assert_eq!(parse_cancel_seconds(Some(OsStr::new(""))), Ok(DEFAULT_CANCEL_SECONDS));
+  assert_eq!(parse_cancel_seconds(Some(OsStr::new("0"))), Ok(0));
+  assert_eq!(parse_cancel_seconds(Some(OsStr::new("45"))), Ok(45));
   for invalid in ["30s", "-1", " 5", "1.5", "abc"] {
-    let err = parse_cancel_seconds(Some(invalid)).unwrap_err();
+    let err = parse_cancel_seconds(Some(OsStr::new(invalid))).unwrap_err();
     assert!(err.contains("FRAKTOR_LEAN_CANCEL_SECONDS"), "{invalid}: {err}");
   }
 }
 
 #[test]
-fn resolve_lock_file_prefers_explicit_env_then_home_cache() {
-  assert_eq!(resolve_lock_file(Some("/tmp/custom.lock"), Some("/home/u")), Ok(PathBuf::from("/tmp/custom.lock")));
-  assert_eq!(resolve_lock_file(None, Some("/home/u")), Ok(PathBuf::from("/home/u/.cache/lean/lean.lock")));
-  assert_eq!(resolve_lock_file(Some(""), Some("/home/u")), Ok(PathBuf::from("/home/u/.cache/lean/lean.lock")));
+fn resolve_lock_file_prefers_explicit_env_and_normalizes_home_slashes() {
+  let custom = OsStr::new("/tmp/custom.lock");
+  let fixture_home = OsStr::new("/var/tmp/fixture-home");
+  let fixture_home_slash = OsStr::new("/var/tmp/fixture-home/");
+  let fixture_home_multi = OsStr::new("/var/tmp/fixture-home///");
+  let expected = PathBuf::from("/var/tmp/fixture-home/.cache/lean/lean.lock");
+
+  assert_eq!(resolve_lock_file(Some(custom), Some(fixture_home)), Ok(PathBuf::from("/tmp/custom.lock")));
+  assert_eq!(resolve_lock_file(None, Some(fixture_home)), Ok(expected.clone()));
+  assert_eq!(resolve_lock_file(Some(OsStr::new("")), Some(fixture_home)), Ok(expected.clone()));
+  assert_eq!(resolve_lock_file(None, Some(fixture_home_slash)), Ok(expected.clone()));
+  assert_eq!(resolve_lock_file(None, Some(fixture_home_multi)), Ok(expected));
+  assert_eq!(resolve_lock_file(None, Some(OsStr::new("/"))), Ok(PathBuf::from("/.cache/lean/lean.lock")));
   assert!(resolve_lock_file(None, None).is_err());
 }
 
 #[test]
 fn holds_lock_checks_github_actions_and_exact_lock_path() {
-  assert!(holds_lock(Some("true"), None, "/tmp/lean.lock"));
-  assert!(!holds_lock(Some("false"), None, "/tmp/lean.lock"));
-  assert!(holds_lock(None, Some("/tmp/lean.lock"), "/tmp/lean.lock"));
-  assert!(!holds_lock(None, Some("/tmp/other.lock"), "/tmp/lean.lock"));
-  assert!(!holds_lock(None, None, "/tmp/lean.lock"));
+  let lock = OsStr::new("/tmp/lean.lock");
+  assert!(holds_lock(Some(OsStr::new("true")), None, lock));
+  assert!(!holds_lock(Some(OsStr::new("false")), None, lock));
+  assert!(holds_lock(None, Some(lock), lock));
+  assert!(!holds_lock(None, Some(OsStr::new("/tmp/other.lock")), lock));
+  assert!(!holds_lock(None, None, lock));
 }
 
 #[test]

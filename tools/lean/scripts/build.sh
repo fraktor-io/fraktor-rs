@@ -21,7 +21,11 @@ unset CDPATH
 
 lean_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
 self="$lean_dir/scripts/build.sh"
-lock_file="${FRAKTOR_LEAN_LOCK_FILE:-$HOME/.cache/lean/lean.lock}"
+default_home="${HOME:-}"
+while [[ "$default_home" == */ ]]; do
+  default_home="${default_home%/}"
+done
+lock_file="${FRAKTOR_LEAN_LOCK_FILE:-$default_home/.cache/lean/lean.lock}"
 export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-4}"
 
 usage() {
@@ -33,16 +37,29 @@ holds_lock() {
   [ "${GITHUB_ACTIONS:-}" = true ] || [ "${FRAKTOR_LEAN_LOCK_HELD:-}" = "$lock_file" ]
 }
 
+xtask_bin=""
+cargo_pid=""
+
+cancel_xtask_build() {
+  local sig="$1" code="$2"
+  trap - INT TERM HUP
+  if [ -n "$cargo_pid" ]; then
+    kill -"$sig" "$cargo_pid" 2>/dev/null || true
+    wait "$cargo_pid" 2>/dev/null || true
+  fi
+  exit "$code"
+}
+
 resolve_xtask() {
   if [ -n "${FRAKTOR_LEAN_XTASK_BIN:-}" ]; then
     if [ ! -x "$FRAKTOR_LEAN_XTASK_BIN" ]; then
       echo "build.sh: FRAKTOR_LEAN_XTASK_BIN is not executable: $FRAKTOR_LEAN_XTASK_BIN" >&2
       exit 2
     fi
-    printf '%s\n' "$FRAKTOR_LEAN_XTASK_BIN"
+    xtask_bin="$FRAKTOR_LEAN_XTASK_BIN"
     return 0
   fi
-  local repo_root manifest target_dir bin
+  local repo_root manifest target_dir host_target
   repo_root="$(cd "$lean_dir/../.." && pwd -P)"
   manifest="$repo_root/tools/xtask/Cargo.toml"
   if [ ! -f "$manifest" ]; then
@@ -50,13 +67,23 @@ resolve_xtask() {
     exit 2
   fi
   target_dir="${CARGO_TARGET_DIR:-$repo_root/tools/xtask/target}"
-  if [ -n "${CARGO_BUILD_TARGET:-}" ]; then
-    bin="$target_dir/$CARGO_BUILD_TARGET/debug/xtask"
-  else
-    bin="$target_dir/debug/xtask"
+  host_target="$(rustc -vV | sed -n 's/^host: //p')"
+  if [ -z "$host_target" ]; then
+    echo "build.sh: failed to determine rustc host target" >&2
+    exit 2
   fi
-  cargo build --quiet --locked --manifest-path "$manifest" -p xtask --bin xtask >&2
-  printf '%s\n' "$bin"
+  xtask_bin="$target_dir/$host_target/debug/xtask"
+  trap 'cancel_xtask_build INT 130' INT
+  trap 'cancel_xtask_build TERM 143' TERM
+  trap 'cancel_xtask_build HUP 129' HUP
+  local build_status=0
+  env -u CARGO_BUILD_TARGET cargo build --quiet --locked --manifest-path "$manifest" \
+    --target-dir "$target_dir" --target "$host_target" -p xtask --bin xtask >&2 &
+  cargo_pid=$!
+  wait "$cargo_pid" || build_status=$?
+  cargo_pid=""
+  trap - INT TERM HUP
+  [ "$build_status" -eq 0 ] || exit "$build_status"
 }
 
 [ $# -ge 1 ] || usage
@@ -76,7 +103,7 @@ case "${FRAKTOR_LEAN_CANCEL_SECONDS:-30}" in
 esac
 
 if ! holds_lock; then
-  xtask_bin="$(resolve_xtask)"
+  resolve_xtask
   exec "$xtask_bin" lean-lock run -- "$self" "$@"
 fi
 
