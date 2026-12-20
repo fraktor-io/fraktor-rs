@@ -1,0 +1,39 @@
+{
+  "spec": "tools/xtask/specs/tools_check.qnt",
+  "out": "tools/xtask/xtask/tests/data/tools_check_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["verdictsTest"],
+  "mutants": [
+    {
+      "name": "skip_on_non_product",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "else if (diff == \"product_only\") false",
+          "after": "else if (diff == \"product_only\" or diff == \"has_non_product\") false"
+        }
+      ]
+    },
+    {
+      "name": "skip_on_unavailable",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "else if (diff == \"product_only\") false",
+          "after": "else if (diff == \"product_only\" or diff == \"unavailable\") false"
+        }
+      ]
+    },
+    {
+      "name": "accept_skipped_required",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "val toolsOk = if (toolsRequired) tools == \"success\" else (tools == \"success\" or tools == \"skipped\")",
+          "after": "val toolsOk = tools == \"success\" or tools == \"skipped\""
+        }
+      ]
+    }
+  ]
+}

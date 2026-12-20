@@ -5,15 +5,10 @@ pub struct CheckPlan;
 impl CheckPlan {
   pub fn lane(step: Obligation) -> LaneAssignment {
     match step {
-      | Obligation::Inventory
-      | Obligation::Nextest
-      | Obligation::Port
-      | Obligation::Tracing
-      | Obligation::Draft
-      | Obligation::Workflow
-      | Obligation::Shards
-      | Obligation::SynTests
-      | Obligation::Replays => LaneAssignment::Tests,
+      | Obligation::Inventory | Obligation::Nextest | Obligation::Port | Obligation::Tracing | Obligation::Replays => {
+        LaneAssignment::Tests
+      },
+      | Obligation::Draft | Obligation::Workflow | Obligation::Shards | Obligation::SynTests => LaneAssignment::Tools,
       | Obligation::Docs
       | Obligation::Clippy
       | Obligation::KernelClippy

@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/tools-check-domain/src/*",
+    "tools/xtask/xtask/src/tools_check.rs",
+    "tools/xtask/specs/tools_check.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/ToolsCheck.lean",
+    "tools/lean/ToolsCheck/*"
+  ],
+  "axioms_file": "ToolsCheck/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/tools-check-domain",
+    "start_from": "crate::path_requires_check_tools,crate::combine_path,crate::should_run_check_tools,crate::check_gate_verdict",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ToolsCheck.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ToolsCheck/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ToolsCheck/Funs.lean"}
+    ]
+  }
+}

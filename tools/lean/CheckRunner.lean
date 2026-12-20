@@ -62,8 +62,10 @@ theorem cancel_final (event : notification.Notification) :
     evidence.advance .Cancelled event = ok .Cancelled := by rfl
 
 theorem one_lane (step : obligation.Obligation) :
-    (plan.CheckPlan.lane step = ok .Tests ∨ plan.CheckPlan.lane step = ok .Lints) ∧
-      ¬ (plan.CheckPlan.lane step = ok .Tests ∧ plan.CheckPlan.lane step = ok .Lints) := by
+    (plan.CheckPlan.lane step = ok .Tests ∨ plan.CheckPlan.lane step = ok .Lints ∨ plan.CheckPlan.lane step = ok .Tools) ∧
+      ¬ (plan.CheckPlan.lane step = ok .Tests ∧ plan.CheckPlan.lane step = ok .Lints) ∧
+      ¬ (plan.CheckPlan.lane step = ok .Tests ∧ plan.CheckPlan.lane step = ok .Tools) ∧
+      ¬ (plan.CheckPlan.lane step = ok .Lints ∧ plan.CheckPlan.lane step = ok .Tools) := by
   cases step <;> simp [plan.CheckPlan.lane]
 
 theorem unknown_asset : release.release .Unsupported = ok none := by rfl

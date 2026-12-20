@@ -26,15 +26,15 @@ use workflows_domain::{
   Policy, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
   HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
   LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, SELECT,
-  SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
+  SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
 
 type Check = Result<(), Box<dyn Error>>;
 
-const PR_READINESS_CONTRACT: &str =
-  "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
 mod cargo_make;
+mod check_tools;
 mod ci_success;
 mod claude_review;
 mod syn_scan;
@@ -102,9 +102,9 @@ pub(super) fn run(command: &[String]) -> Check {
       }
       Ok(())
     },
-    | _ => {
-      Err("expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints | --publish]".into())
-    },
+    | _ => Err(
+      "expected check-workflows [--if-needed --gates GATES | --needs | --receipt tests|lints|tools | --publish]".into(),
+    ),
   }
 }
 
@@ -112,6 +112,7 @@ fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
   let (steps, notifications) = match lane {
     | "tests" => (TESTS, &["inventory", "start", "tests"][..]),
     | "lints" => (LINTS, &["lints"][..]),
+    | "tools" => (TOOLS, &["tools"][..]),
     | _ => return Err("unknown lane".into()),
   };
   let run = env::var("GITHUB_RUN_ID")?.parse::<u64>()?;
@@ -127,7 +128,12 @@ fn lane_record(lane: &str) -> Result<Value, Box<dyn Error>> {
 
 fn receipt(lane: &str) -> Check {
   let record = lane_record(lane)?;
-  let steps = if lane == "tests" { TESTS } else { LINTS };
+  let steps = match lane {
+    | "tests" => TESTS,
+    | "lints" => LINTS,
+    | "tools" => TOOLS,
+    | _ => return Err("unknown lane".into()),
+  };
   let outcomes: Value = serde_json::from_str(&env::var("CHECK_STEPS")?)?;
   for id in steps {
     if outcomes[*id]["outcome"] != "success" {
@@ -186,11 +192,12 @@ fn layout(ci: &Value, kind: Layout) -> bool {
         && check["outputs"]["full-check"] == "${{ steps.syn_checker.outcome == 'success' && 'true' || 'false' }}"
     },
     | Layout::B2 => {
-      expected.extend(["check-tests", "check-lints"]);
+      expected.extend(["check-tests", "check-lints", "check-tools"]);
       [("check-tests", CHECK_TESTS), ("check-lints", CHECK_LINTS)].iter().all(|(name, steps)| {
         let job = &jobs[*name];
         worker(job, steps) && job["outputs"]["receipt"] == "${{ steps.receipt.outputs.receipt }}"
-      }) && check["needs"] == json!(["check-tests", "check-lints", "pr-ci-jobs"])
+      }) && check_tools::check_tools_job(&jobs["check-tools"])
+        && check["needs"] == json!(["check-tests", "check-lints", "check-tools", "pr-ci-jobs"])
         && check["if"] == SELECT
         && check["permissions"] == json!({"contents":"read"})
         && check["continue-on-error"].is_null()
@@ -334,9 +341,11 @@ fn validate(needs: Option<Value>) -> Check {
   if let Some(data) = &needs {
     let tests = &data["check-tests"]["result"];
     let lints = &data["check-lints"]["result"];
-    policy.cancelled = tests == "cancelled" || lints == "cancelled";
+    let tools = &data["check-tools"]["result"];
+    policy.cancelled = tests == "cancelled" || lints == "cancelled" || tools == "cancelled";
     policy.tests = tests == "success";
     policy.lints = lints == "success";
+    check_tools::check_tools_needs(data)?;
   }
   if !accepts_workflow(&policy) {
     return Err(
@@ -371,6 +380,7 @@ fn validate(needs: Option<Value>) -> Check {
       let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
       OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
     }
+    check_tools::check_tools_receipt(&data, lane_record("tools")?)?;
   }
   Ok(())
 }
@@ -402,10 +412,9 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
       return Err("quint-net.yml: the dispatch handoff or publication policy changed (#1349)".into());
     }
     if name == CARGO_MUTANTS_FILE && digest(&doc) != CARGO_MUTANTS_WORKFLOW {
-      return Err(format!(
-        "{name}: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed"
-      )
-      .into());
+      return Err(
+        format!("{name}: the cargo-mutants shard matrix, baseline, aggregate or workflow contract changed").into(),
+      );
     }
     if name == "pr-readiness.yml" {
       pr_readiness_contract(&doc)?;
@@ -448,9 +457,10 @@ fn main_cadence(ci: &Value) -> Check {
   let gates = &ci["jobs"]["fast-gates"];
   let smoke_shape = smoke["on"] == json!({ "push": { "branches": ["main"] } })
     && smoke.get("defaults").is_none()
-    && jobs.as_object().is_some_and(|names| {
-    names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name))
-  }) && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
+    && jobs
+      .as_object()
+      .is_some_and(|names| names.len() == SMOKE_JOBS.len() && SMOKE_JOBS.iter().all(|name| names.contains_key(*name)))
+    && SMOKE_JOBS.iter().all(|name| pooled(&jobs[*name]))
     && steps_match(&jobs["build"], SMOKE_BUILD)
     && jobs["fast-gates"]["steps"] == gates["steps"]
     && jobs["fast-gates"]["env"] == gates["env"];
@@ -483,9 +493,11 @@ fn quint_cadence(ci: &Value) -> Check {
     || jobs["quint"].get("continue-on-error").is_some()
     || !steps_match(&jobs["quint"], QUINT_STEPS)
   {
-    return Err("ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
+    return Err(
+      "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run on main, and \
                 may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)"
-      .into());
+        .into(),
+    );
   }
   let verify: Value = fs::read(".github/workflows/quint-verify.yml")
     .ok()
@@ -515,9 +527,8 @@ fn heavy_dispatch(ci: &Value) -> Check {
         .into(),
     );
   }
-  let only = |job: &Value, keys: &[&str]| {
-    job.as_object().is_some_and(|job| job.keys().all(|key| keys.contains(&key.as_str())))
-  };
+  let only =
+    |job: &Value, keys: &[&str]| job.as_object().is_some_and(|job| job.keys().all(|key| keys.contains(&key.as_str())));
   let pinned = doc["on"]
     == json!({"workflow_run":{"workflows":["Main Smoke"],"types":["completed"],"branches":["main"]},
       "schedule":[{"cron":"41 * * * *"}]})
@@ -535,7 +546,8 @@ fn heavy_dispatch(ci: &Value) -> Check {
     && dispatch["if"] == "${{ needs.decide.outputs.due == 'true' }}"
     && dispatch["runs-on"] == "ubuntu-latest"
     && dispatch["permissions"] == json!({"actions":"write"})
-    && dispatch["outputs"] == json!({"started":"${{ steps.ci.outputs.started }}","quint":"${{ steps.quint.outputs.quint }}","ci":"${{ steps.ci.outputs.ci }}"})
+    && dispatch["outputs"]
+      == json!({"started":"${{ steps.ci.outputs.started }}","quint":"${{ steps.quint.outputs.quint }}","ci":"${{ steps.ci.outputs.ci }}"})
     && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
     && steps_match(dispatch, HEAVY_DISPATCH)
     && digest(&doc["jobs"]["notify-quint"]) == HEAVY_NOTIFY[0]
@@ -816,7 +828,8 @@ fn events(name: &str, doc: &Value) -> bool {
       || doc["permissions"] != json!({"contents":"read"})
       || doc.get("env").is_some()
       || doc.get("defaults").is_some()
-      || doc["concurrency"] != json!({"group":"${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
+      || doc["concurrency"]
+        != json!({"group":"${{ github.event_name == 'push' && format('sonarqube-cloud-push-{0}', github.sha) || format('sonarqube-cloud-{0}', github.ref) }}","cancel-in-progress":false})
       || scan["env"] != json!({"HAS_TOKEN":"${{ secrets.SONAR_TOKEN != '' }}"})
       || !scan.as_object().is_some_and(|job| {
         job.keys().all(|key| matches!(key.as_str(), "runs-on" | "timeout-minutes" | "env" | "steps"))
@@ -848,7 +861,7 @@ fn events(name: &str, doc: &Value) -> bool {
   }
   let mut rows = Map::new();
   for (id, job) in jobs {
-    if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints") {
+    if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints" | "check-tools") {
       continue;
     }
     if expected.is_none() && crate::workflow_route::job_uses_hosted_runner_only(job) {
@@ -1031,12 +1044,12 @@ fn parity(ci: &Value) -> Check {
     return Err("local job selector differs from workflow inventory".into());
   }
   let log = local_calls()?;
-  for name in LOCAL.iter().chain(SELECTED).chain(["check-tests", "check-lints"].iter()) {
+  for name in LOCAL.iter().chain(SELECTED).chain(["check-tests", "check-lints", "check-tools"].iter()) {
     let job = &ci["jobs"][*name];
     for step in job["steps"].as_array().into_iter().flatten() {
       let Some(run) = step["run"].as_str() else { continue };
       // Only the exact B2 steps already matched against the reviewed contract are CI-only.
-      if matches!(*name, "check-tests" | "check-lints" | "check")
+      if matches!(*name, "check-tests" | "check-lints" | "check-tools" | "check")
         && ci["jobs"].get("check-tests").is_some()
         && run.starts_with("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- ")
       {

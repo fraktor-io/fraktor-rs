@@ -74,7 +74,7 @@ const PREFIXES: &[(&str, &str, &str)] = &[
 ];
 const SETS: &[&str] = &["set -e", "set -eo pipefail", "set -euo pipefail"];
 const CHECK_JOBS: [&str; 2] = ["check-tests", "check"];
-const EXTRA_CARGO_JOBS: [&str; 3] = ["check-lints", "no-std-reentry", "kernel-no-std"];
+const EXTRA_CARGO_JOBS: [&str; 4] = ["check-lints", "check-tools", "no-std-reentry", "kernel-no-std"];
 const EMBEDDED_LINK_TARGETS: &[(&str, &str, &str, &str)] =
   &[("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "embedded-link-check")];
 const EXECUTION_HOST_LINK_TARGETS: &[(&str, &str, &str, &str)] = &[
@@ -118,18 +118,18 @@ const EXECUTION_HOST_CHECK_CMD: &str =
 /// it.
 pub(crate) struct Target {
   pub(crate) package: String,
-  pub(crate) kind:    &'static str,
-  pub(crate) name:    String,
+  pub(crate) kind: &'static str,
+  pub(crate) name: String,
   /// The root manifest of the target's workspace, relative to the repository.
-  manifest:           String,
+  manifest: String,
   /// Whether the target's package is a default member of that workspace, which a `cargo test`
   /// without `-p` runs.
-  default_member:     bool,
-  file:               PathBuf,
+  default_member: bool,
+  file: PathBuf,
   /// The target's `test` key: whether a `cargo test` that names no target runs it.
-  default_run:        bool,
+  default_run: bool,
   /// The target has `required-features`, which no resolved line enables.
-  gated:              bool,
+  gated: bool,
 }
 
 fn place(relative: &Path) -> ManifestPlace {
@@ -244,12 +244,12 @@ fn targets(root: &Path) -> Result<Vec<Target>> {
 /// The targets one resolved `cargo test` line runs.
 #[derive(Default)]
 struct Run {
-  manifest:  String,
+  manifest: String,
   workspace: bool,
-  packages:  Vec<String>,
-  lib:       bool,
-  bins:      Vec<String>,
-  tests:     Vec<String>,
+  packages: Vec<String>,
+  lib: bool,
+  bins: Vec<String>,
+  tests: Vec<String>,
 }
 
 impl Run {
@@ -299,11 +299,11 @@ fn has_shell_syntax(text: &str) -> bool {
 pub(crate) struct ScriptCommand {
   /// The environment prefix written before the command, as name and unexpanded value, from
   /// `PREFIXES`.
-  pub(crate) env:     Vec<(&'static str, &'static str)>,
+  pub(crate) env: Vec<(&'static str, &'static str)>,
   /// The command runs behind the step's own MBT selection wrapper, which runs it unchanged.
   pub(crate) wrapped: bool,
   /// The words of the `cargo` command, starting with `cargo`.
-  pub(crate) words:   Vec<String>,
+  pub(crate) words: Vec<String>,
 }
 
 /// Reads one command line of a script, or `None` when the line is not a plain `cargo` command.
@@ -571,7 +571,8 @@ pub(crate) fn runs(root: &Path, ci: &Value) -> Result<Vec<(Target, XtaskTestRun)
     let named = ran(target);
     let root_run = target.package != ROOT_PACKAGE
       && targets.iter().any(|other| other.package == ROOT_PACKAGE && other.file == target.file && ran(other));
-    let facts = XtaskTestTarget { root: root_run, named, elsewhere: elsewhere(root, target, embedded_link, host_link)? };
+    let facts =
+      XtaskTestTarget { root: root_run, named, elsewhere: elsewhere(root, target, embedded_link, host_link)? };
     rows.push(xtask_test_run(&facts));
   }
   Ok(targets.into_iter().zip(rows).collect())

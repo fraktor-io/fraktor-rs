@@ -111,12 +111,13 @@ inductive inventory_comparison.InventoryComparison where
 | Duplicate : inventory_comparison.InventoryComparison
 
 /-- [check_domain::lane_assignment::LaneAssignment]
-    Source: 'check-domain/src/lane_assignment.rs', lines 3:0-6:1
+    Source: 'check-domain/src/lane_assignment.rs', lines 3:0-7:1
     Visibility: public -/
 @[discriminant isize]
 inductive lane_assignment.LaneAssignment where
 | Tests : lane_assignment.LaneAssignment
 | Lints : lane_assignment.LaneAssignment
+| Tools : lane_assignment.LaneAssignment
 
 /-- [check_domain::presence::Presence]
     Source: 'check-domain/src/presence.rs', lines 3:0-9:1

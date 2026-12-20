@@ -886,5 +886,62 @@ class ShardingTests(unittest.TestCase):
             self.assertIn("actor-r", failures[0])
 
 
+class CheckScopeSplitTests(unittest.TestCase):
+    def test_product_and_tools_scopes_partition_all_check_replays(self) -> None:
+        check_replays = [r for r in selection.load_replays(selection.ROOT) if r.job == "check"]
+        all_ids = {r.replay_id for r in check_replays}
+        product_ids = {r.replay_id for r in check_replays if selection.matches_scope(r, "product")}
+        tools_ids = {r.replay_id for r in check_replays if selection.matches_scope(r, "tools")}
+        self.assertTrue(product_ids, "expected product replays in job check")
+        self.assertTrue(tools_ids, "expected tools replays in job check")
+        self.assertEqual(product_ids | tools_ids, all_ids)
+        self.assertEqual(product_ids & tools_ids, set())
+
+    def test_scope_filters_product_and_tools_independently(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp) / "repo"
+            lists = Path(tmp) / "lists"
+            (root / "ledger").mkdir(parents=True)
+            lists.mkdir()
+            replays = {
+                RECEIVE: {
+                    "product-replay": {
+                        "source": "crates/fraktor-actor/tests/terminate_from_receive_replay_test.rs",
+                        "package": "fraktor-actor",
+                        "target": "terminate_from_receive_replay_test",
+                        "test": "terminate_from_receive_replay",
+                        "job": "check",
+                        "step": "cargo test",
+                    },
+                    "tool-replay": {
+                        "source": "tools/xtask/xtask/tests/tools_check_mbt.rs",
+                        "manifest": "tools/xtask/Cargo.toml",
+                        "target": "tools_check_mbt",
+                        "test": "replays_tools_check_trace",
+                        "job": "check",
+                        "step": "Workflow replays",
+                    },
+                }
+            }
+            write_registry(root, mbt_registry.REPLAYS_FILE, replays)
+            write_registry(root, mbt_registry.TARGETS_FILE, {"targets": {}, "retired": {}})
+            # Only product list is present (check-tools was skipped).
+            (lists / "1.json").write_text(
+                json.dumps(
+                    record(
+                        "check",
+                        "cargo test",
+                        [binary("terminate_from_receive_replay_test", compiled=["terminate_from_receive_replay"])],
+                    )
+                )
+            )
+            prod_failures, _, prod_selected = selection.check(root, "check", lists, scope="product")
+            self.assertEqual(prod_failures, [])
+            self.assertEqual(len(prod_selected), 1)
+            tools_failures, _, _ = selection.check(root, "check", lists, scope="tools")
+            self.assertEqual(len(tools_failures), 1)
+            self.assertIn("tool-replay", tools_failures[0])
+
+
 if __name__ == "__main__":
     unittest.main()

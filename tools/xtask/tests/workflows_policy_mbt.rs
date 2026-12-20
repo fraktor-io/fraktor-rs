@@ -9,7 +9,7 @@ use std::{
 };
 
 use serde_json::{json, Value};
-use workflows_domain::{contract::pinned_files, LINTS, TESTS};
+use workflows_domain::{contract::pinned_files, LINTS, TESTS, TOOLS};
 
 const CI: &str = include_str!("../../../.github/workflows/ci.yml");
 const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
@@ -63,13 +63,19 @@ fn producer(root: &Path, lane: &str) -> String {
   let dest = root.join(lane);
   fs::write(&dest, "").unwrap();
   let mut outcomes = json!({});
-  for id in if lane == "tests" { TESTS } else { LINTS } {
+  let ids = match lane {
+    | "tests" => TESTS,
+    | "lints" => LINTS,
+    | "tools" => TOOLS,
+    | other => panic!("unknown lane {other}"),
+  };
+  for id in ids {
     outcomes[*id] = json!({"outcome":"success"});
   }
   let mut cmd = cli(root);
   cmd.args(["--receipt", lane]).env("GITHUB_OUTPUT", &dest);
   let refused = cmd.env("CHECK_STEPS", "{}").output().unwrap();
-  let first = if lane == "tests" { TESTS[0] } else { LINTS[0] };
+  let first = ids[0];
   assert_eq!(
     (refused.status.code(), String::from_utf8_lossy(&refused.stderr).lines().next()),
     (Some(1), Some(format!("missing success for {first}").as_str())),
@@ -296,8 +302,13 @@ fn replay(root: &Path, case: &str) -> bool {
     | "cancelled" | "late" | "lost" | "failed" | "reentrant" | "complete" => {
       let tests = producer(root, "tests");
       let lints = producer(root, "lints");
-      let mut data = json!({"check-tests":{"result":"success","outputs":{"receipt":tests}},
- "check-lints":{"result":"success","outputs":{"receipt":lints}}});
+      let tools = producer(root, "tools");
+      let mut data = json!({
+        "check-tests": {"result":"success","outputs":{"receipt":tests}},
+        "check-lints": {"result":"success","outputs":{"receipt":lints}},
+        "check-tools": {"result":"success","outputs":{"receipt":tools}},
+        "pr-ci-jobs": {"outputs":{"run-check-tools":"true"}}
+      });
       match case {
         | "cancelled" => data["check-tests"]["result"] = json!("cancelled"),
         | "late" => data["check-lints"]["result"] = json!("cancelled"),
@@ -959,8 +970,11 @@ fn rejects_increased_cargo_parallelism() {
   fs::create_dir_all(root.path().join(".github/workflows")).unwrap();
   assert_eq!(replay(root.path(), valid["scenario"].as_str().unwrap()), valid["accepted"], "valid workflow");
   for (command, step) in [
-    ("cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml", "Workflow replays"),
-    ("cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml", "syn-check tests"),
+    (
+      "cargo test -j2 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml",
+      "kernel loom tests (#1915)",
+    ),
+    ("cargo test -j2 --locked --manifest-path tools/lock-discipline-trial/Cargo.toml", "lock discipline trial (#1286,"),
     ("cargo check -j2 -p fraktor-actor", "no-test-support verify (#440)"),
   ] {
     let changed = CI.replacen(command, &command.replace("-j2", "-j3"), 1);

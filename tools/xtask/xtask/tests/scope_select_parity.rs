@@ -107,11 +107,11 @@ fn xtask_heavy_jobs(paths: &[String]) -> Vec<String> {
   let changes: Vec<Change<'_>> = paths
     .iter()
     .map(|path| Change {
-      path:    path.as_str(),
-      blob:    "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      path: path.as_str(),
+      blob: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
       regular: true,
-      added:   true,
-      before:  "0000000000000000000000000000000000000000",
+      added: true,
+      before: "0000000000000000000000000000000000000000",
     })
     .collect();
   let plan = select(&changes).expect("select plan");
@@ -152,4 +152,50 @@ fn config_crate_selection_parity_between_python_and_xtask() {
   let xtask_unknown = xtask_heavy_jobs(&unknown);
   assert_eq!(py_unknown.len(), 6);
   assert_eq!(py_unknown, xtask_unknown);
+}
+
+#[test]
+fn check_tools_selection_parity_between_python_and_domain_on_every_tracked_path() {
+  let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("scripts/select_pr_ci_jobs.py").is_file())
+    .expect("repository root");
+  let paths = tracked_paths(root);
+  assert!(!paths.is_empty());
+
+  let script = r#"
+import json, sys
+sys.path.insert(0, "scripts")
+import select_pr_ci_jobs as jobs
+paths = json.loads(sys.stdin.read())
+print(json.dumps({path: jobs.is_product_code_path(path) for path in paths}))
+"#;
+  let mut child = Command::new("python3")
+    .current_dir(root)
+    .args(["-c", script])
+    .stdin(std::process::Stdio::piped())
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::piped())
+    .spawn()
+    .expect("spawn python3");
+  use std::io::Write;
+  child.stdin.take().unwrap().write_all(serde_json::to_string(&paths).unwrap().as_bytes()).unwrap();
+  let output = child.wait_with_output().unwrap();
+  assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
+  let py_map: BTreeMap<String, bool> = serde_json::from_slice(&output.stdout).unwrap();
+
+  let mut mismatches = Vec::new();
+  for path in &paths {
+    let rust_is_product = !tools_check_domain::path_requires_check_tools(tools_check_domain::classify_path(path));
+    let py_is_product = py_map.get(path).copied().unwrap_or(false);
+    if rust_is_product != py_is_product {
+      mismatches.push((path.clone(), rust_is_product, py_is_product));
+    }
+  }
+  assert!(
+    mismatches.is_empty(),
+    "tools_check_domain and select_pr_ci_jobs disagree on {} path(s): {:?}",
+    mismatches.len(),
+    &mismatches[..mismatches.len().min(10)]
+  );
 }

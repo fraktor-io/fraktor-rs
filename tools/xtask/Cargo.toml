@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain", "wasm-deps-domain", "spec-kind-domain", "wasm32-check-domain"]
+members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "spec-kind-domain", "wasm32-check-domain"]
 resolver = "2"
 
 [package]
@@ -81,6 +81,10 @@ name = "scope_select_mbt"
 path = "xtask/tests/scope_select_mbt.rs"
 
 [[test]]
+name = "tools_check_mbt"
+path = "xtask/tests/tools_check_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -124,4 +128,5 @@ wasm-deps-domain = { path = "wasm-deps-domain" }
 workflows-domain = { path = "workflows-domain" }
 xtask-domain = { path = "xtask-domain" }
 selection-scope-domain = { path = "selection-scope-domain" }
+tools-check-domain = { path = "tools-check-domain" }
 wasm32-check-domain = { path = "wasm32-check-domain" }

@@ -184,14 +184,26 @@ def replay_gaps(replay, lists):
     return gaps
 
 
-def check(root, job, directory, packages=None, shard=None, unit_owners=None):
-    """The replays of `job`, or of those of its replays whose package is in `packages` and the ones run by manifest."""
+CHECK_SCOPES = ("all", "product", "tools")
+
+
+def matches_scope(replay: Replay, scope: str) -> bool:
+    if scope == "all":
+        return True
+    if scope in ("product", "tools"):
+        return (replay.package is not None) if scope == "product" else (replay.manifest is not None)
+    raise ValueError(f"unknown scope: {scope!r}")
+
+
+def check(root, job, directory, packages=None, shard=None, unit_owners=None, scope="all"):
+    """The replays of `job`, or of those of its replays matching `scope`, `packages`, and `shard`."""
     lists = read_lists(directory, job)
     owners = unit_owners or {}
     replays = [
         r
         for r in load_replays(root)
         if r.job == job
+        and matches_scope(r, scope)
         and (packages is None or r.package is None or r.package in packages)
         and (shard is None or owned_by_shard(r, lists, shard, owners))
     ]
@@ -387,6 +399,7 @@ def main(argv=None):
         dest="unit_owners",
         help="assign an unsharded package or manifest to a shard as UNIT=SHARD (repeatable)",
     )
+    check_parser.add_argument("--scope", choices=CHECK_SCOPES, default="all", help="filter by product or tools (#2075)")
     args = parser.parse_args(argv)
     if not args.job or args.lists is None:
         parser.error("--job and --lists are required outside GitHub Actions")
@@ -400,7 +413,7 @@ def main(argv=None):
         return run(args.job, args.step, args.lists, command, args.root, shard=shard, unit_owners=unit_owners)
     try:
         failures, known, selected = check(
-            args.root, args.job, args.lists, args.packages, shard=shard, unit_owners=unit_owners
+            args.root, args.job, args.lists, args.packages, shard=shard, unit_owners=unit_owners, scope=args.scope
         )
     except (OSError, ValueError, KeyError, json.JSONDecodeError) as error:
         print(f"::error::MBT test selection: {error}", file=sys.stderr)

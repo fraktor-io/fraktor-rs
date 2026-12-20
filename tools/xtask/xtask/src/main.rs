@@ -28,6 +28,7 @@ mod quint_shards;
 mod scope_select;
 mod script_tree;
 mod spec_kind;
+mod tools_check;
 mod trace_read;
 mod veil;
 mod wasm;
@@ -222,6 +223,9 @@ fn run() -> Option<()> {
       process::exit(1);
     }
     return Some(());
+  }
+  if args.first().is_some_and(|s| s == "check-tools-needed") {
+    return tools_check::execute(&args[1..]).map_err(|e| eprintln!("{e}")).ok();
   }
   if let [mode, rev] = args.as_slice() {
     if mode == "inventory" {

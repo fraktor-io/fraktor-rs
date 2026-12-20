@@ -536,9 +536,13 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertEqual(json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True})
+            self.assertEqual(json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True, mod.RUN_CHECK_TOOLS: False})
             lines = output_file.read_text(encoding="utf-8").splitlines()
-            self.assertEqual(lines, [f"{job}=false" for job in mod.HEAVY_JOBS] + [f"{mod.DOCS_ONLY}=true"])
+            self.assertEqual(
+                lines,
+                [f"{job}=false" for job in mod.HEAVY_JOBS]
+                + [f"{mod.DOCS_ONLY}=true", f"{mod.RUN_CHECK_TOOLS}=false"],
+            )
 
     def test_cli_git_diff_and_empty_or_invalid_base_fail_closed(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -573,7 +577,9 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                             ]
                         )
                     self.assertEqual(rc, 0)
-                    self.assertEqual(json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True})
+                    self.assertEqual(
+                        json.loads(buf.getvalue()), {**ALL_FALSE, mod.DOCS_ONLY: True, mod.RUN_CHECK_TOOLS: False}
+                    )
 
             for event, base_ref in (
                 ("pull_request", "main"),
@@ -599,7 +605,9 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                                 ]
                             )
                         self.assertEqual(rc, 0)
-                        self.assertEqual(json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False})
+                        self.assertEqual(
+                            json.loads(buf.getvalue()), {**ALL_TRUE, mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True}
+                        )
 
     def test_cli_git_diff_reads_mbt_replay_from_head_not_worktree(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -635,7 +643,10 @@ class SelectPrCiJobsCliTests(unittest.TestCase):
                     ]
                 )
             self.assertEqual(rc, 0)
-            self.assertEqual(json.loads(buf.getvalue()), {**_only("kernel-no-std"), mod.DOCS_ONLY: False})
+            self.assertEqual(
+                json.loads(buf.getvalue()),
+                {**_only("kernel-no-std"), mod.DOCS_ONLY: False, mod.RUN_CHECK_TOOLS: True},
+            )
 
 
 STATUS_FUNCTIONS = ("success()", "failure()", "always()", "cancelled()")
@@ -907,6 +918,60 @@ class FraktorCiGateTests(unittest.TestCase):
         self.assertEqual(self._exit_code("success", "push", **skipped_check, DOCS_ONLY="true"), 1)
         for docs_only in ("", "false", "TRUE"):
             self.assertEqual(self._exit_code("success", **skipped_check, DOCS_ONLY=docs_only), 1, docs_only)
+
+
+class RunCheckToolsSelectionTests(unittest.TestCase):
+    def test_product_only_pr_and_merge_group_skip_check_tools(self) -> None:
+        product_paths = [
+            "crates/fraktor-actor/src/lib.rs",
+            "crates/fraktor-actor/tests/actor_spec.rs",
+            "crates/fraktor-actor/specs/actor_lifecycle.qnt",
+            "crates/fraktor-actor/benches/mailbox.rs",
+            "crates/fraktor-actor/examples/hello.rs",
+        ]
+        for event in ("pull_request", "merge_group"):
+            with self.subTest(event=event):
+                self.assertFalse(mod.run_check_tools(event, product_paths))
+        self.assertFalse(mod.run_check_tools("merge_group", product_paths, base_ref="refs/heads/main"))
+
+    def test_non_product_paths_force_check_tools(self) -> None:
+        forcing_paths = [
+            "crates/fraktor-actor/Cargo.toml",
+            "crates/fraktor-actor/build.rs",
+            "crates/fraktor-actor/README.md",
+            "Cargo.toml",
+            "Cargo.lock",
+            "Makefile.toml",
+            "tools/xtask/xtask/src/main.rs",
+            ".github/workflows/ci.yml",
+            "scripts/select_pr_ci_jobs.py",
+            "mbt-replays/tools-check.json",
+            "quint-verify/tools_check.json",
+            "quint-fixtures/tools_check.json",
+            "docs/guides/testing-and-verification.md",
+            "../escape.rs",
+            "/abs/crates/fraktor-actor/src/lib.rs",
+            "",
+        ]
+        for path in forcing_paths:
+            with self.subTest(path=path):
+                self.assertTrue(
+                    mod.run_check_tools("pull_request", ["crates/fraktor-actor/src/lib.rs", path]),
+                    f"{path} must force run-check-tools",
+                )
+
+    def test_docs_only_skips_check_tools(self) -> None:
+        self.assertFalse(mod.run_check_tools("pull_request", ["docs/guides/testing-and-verification.md"]))
+        self.assertFalse(mod.run_check_tools("merge_group", ["README.md"], base_ref="refs/heads/main"))
+
+    def test_fail_closed_on_empty_none_other_events_and_non_main(self) -> None:
+        self.assertTrue(mod.run_check_tools("pull_request", None))
+        self.assertTrue(mod.run_check_tools("pull_request", []))
+        self.assertTrue(mod.run_check_tools("merge_group", None))
+        self.assertTrue(mod.run_check_tools("merge_group", []))
+        self.assertTrue(mod.run_check_tools("schedule", ["crates/fraktor-actor/src/lib.rs"]))
+        self.assertTrue(mod.run_check_tools("workflow_dispatch", ["crates/fraktor-actor/src/lib.rs"]))
+        self.assertTrue(mod.run_check_tools("pull_request", ["crates/fraktor-actor/src/lib.rs"], base_ref="release"))
 
 
 if __name__ == "__main__":
