@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Read what the syntax alone says about whether code runs: `cfg` predicates, literal
 //! conditions and statements after a diverging one (#1329).
-use syn::{punctuated::Punctuated, Attribute, Expr, ExprLit, Item, Lit, Macro, Meta, Stmt, Token};
-use trace_read_domain::{builtin_macro, cfg_all, cfg_any, cfg_not, statement_runs, Condition};
+use std::collections::BTreeSet;
 
-use super::Macros;
+use syn::{punctuated::Punctuated, Attribute, Block, Expr, ExprLit, Item, Lit, Macro, Meta, Stmt, Token, UseTree};
+use trace_read_domain::{builtin_macro, cfg_all, cfg_any, cfg_not, statement_runs, Condition, MacroBinding};
+
+use super::key;
 
 const DIVERGING_MACROS: [&str; 4] = ["panic", "unreachable", "todo", "unimplemented"];
 
@@ -151,5 +153,82 @@ pub(super) fn condition(expr: &Expr, macros: &Macros) -> Condition {
     },
     | Expr::Paren(inner) => condition(&inner.expr, macros),
     | _ => Condition::Unknown,
+  }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Macros {
+  shadowed: BTreeSet<String>,
+}
+
+impl Macros {
+  pub(super) fn binding(&self, path: &syn::Path) -> MacroBinding {
+    if let Some(ident) = path.get_ident() {
+      return if self.shadowed.contains(&key(ident)) { MacroBinding::Local } else { MacroBinding::Builtin };
+    }
+    let standard =
+      path.segments.first().is_some_and(|segment| matches!(key(&segment.ident).as_str(), "std" | "core" | "alloc"));
+    if standard {
+      MacroBinding::Builtin
+    } else {
+      MacroBinding::Unresolved
+    }
+  }
+
+  pub(super) fn extend_imports(&mut self, items: &[Item]) {
+    for item in items {
+      if let Item::Use(u) = item {
+        if compiled(&u.attrs) {
+          imported_macros(&u.tree, true, false, &mut self.shadowed);
+        }
+      }
+    }
+  }
+
+  pub(super) fn extend_block_imports(&mut self, block: &Block) {
+    for stmt in &block.stmts {
+      if let Stmt::Item(Item::Use(u)) = stmt {
+        if compiled(&u.attrs) {
+          imported_macros(&u.tree, true, false, &mut self.shadowed);
+        }
+      }
+    }
+  }
+
+  pub(super) fn define_macro(&mut self, item: &Item) {
+    if let Item::Macro(m) = item {
+      if compiled(&m.attrs) && m.mac.path.is_ident("macro_rules") {
+        if let Some(name) = &m.ident {
+          self.shadowed.insert(key(name));
+        }
+      }
+    }
+  }
+
+  pub(super) fn define_stmt(&mut self, stmt: &Stmt) {
+    if let Stmt::Item(item) = stmt {
+      self.define_macro(item);
+    }
+  }
+}
+
+pub(super) fn imported_macros(tree: &UseTree, at_root: bool, from_std: bool, names: &mut BTreeSet<String>) {
+  match tree {
+    | UseTree::Path(path) => {
+      let from_std = from_std || (at_root && matches!(key(&path.ident).as_str(), "std" | "core" | "alloc"));
+      imported_macros(&path.tree, false, from_std, names);
+    },
+    | UseTree::Name(name) if !from_std => {
+      names.insert(key(&name.ident));
+    },
+    | UseTree::Rename(rename) if !from_std => {
+      names.insert(key(&rename.rename));
+    },
+    | UseTree::Group(group) => {
+      for item in &group.items {
+        imported_macros(item, at_root, from_std, names);
+      }
+    },
+    | _ => {},
   }
 }
