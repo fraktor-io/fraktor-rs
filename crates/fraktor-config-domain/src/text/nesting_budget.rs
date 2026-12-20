@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! Parser resource budget for nesting depth, document bytes, and token count.
 
 use crate::text::BudgetError;

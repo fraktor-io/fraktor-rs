@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! Error variants returned by [`crate::text::NestingBudget`].
 
 /// Failure reported when a parser resource budget limit is reached or depth underflows.

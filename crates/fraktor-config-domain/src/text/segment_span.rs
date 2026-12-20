@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! Byte span of a single segment inside a HOCON path expression.
 
 /// Half-open byte range `[start, end)` referencing one segment inside a path expression slice.

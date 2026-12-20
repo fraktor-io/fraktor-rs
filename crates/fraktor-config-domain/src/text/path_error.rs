@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! Error variants returned by [`crate::text::PathExpr::scan`].
 
 /// Failure reported while scanning a HOCON path expression.

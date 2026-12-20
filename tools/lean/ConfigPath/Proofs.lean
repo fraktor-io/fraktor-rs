@@ -10,31 +10,23 @@ open text.budget_error text.char_class text.nesting_budget text.path_error text.
   text.segment_span
 
 /-- Every Unicode scalar code point is classified into a `CharClass` without error. -/
-theorem char_class_total (cp : Std.U32) :
-    ∃ c : CharClass, CharClass.classify cp = ok c := by
+theorem char_class_total (cp : Std.U32) : ∃ c : CharClass, CharClass.classify cp = ok c := by
   unfold CharClass.classify; split <;> exact ⟨_, rfl⟩
-
 /-- HOCON whitespace and forbidden-in-unquoted classes are strictly disjoint. -/
 theorem char_class_disjoint (c : CharClass) :
-    ¬ (CharClass.is_hocon_whitespace c = ok true ∧
-       CharClass.is_forbidden_in_unquoted c = ok true) := by
+    ¬ (CharClass.is_hocon_whitespace c = ok true ∧ CharClass.is_forbidden_in_unquoted c = ok true) := by
   cases c <;> simp [CharClass.is_hocon_whitespace, CharClass.is_forbidden_in_unquoted]
-
 /-- A code point classified as `ForbiddenInUnquoted` is never allowed in unquoted text. -/
-theorem forbidden_never_unquoted (cp : Std.U32)
-    (hf : CharClass.classify cp = ok .ForbiddenInUnquoted) :
+theorem forbidden_never_unquoted (cp : Std.U32) (hf : CharClass.classify cp = ok .ForbiddenInUnquoted) :
     (do let c ← CharClass.classify cp; CharClass.can_appear_in_unquoted c) = ok false := by
   rw [hf, bind_ok]; rfl
-
 /-- Counts ASCII `.` (`0x2E` = 46) bytes in a byte list. -/
 def dotCount : List Std.U8 → Nat
   | [] => 0
   | b :: rest => (if b = 46#u8 then 1 else 0) + dotCount rest
-
 private theorem dotCount_drop_step (xs : List Std.U8) (i : Nat) (h : i < xs.length) :
     dotCount (xs.drop i) = (if xs[i]'h = 46#u8 then 1 else 0) + dotCount (xs.drop (i + 1)) := by
   rw [List.drop_eq_getElem_cons h]; rfl
-
 private theorem dotCount_drop_mono (xs : List Std.U8) :
     ∀ {i j : Nat}, i ≤ j → dotCount (xs.drop j) ≤ dotCount (xs.drop i) := by
   intro i j hij; induction hij with
@@ -232,61 +224,48 @@ theorem scan_spans_ordered (input : Slice Std.U8) (out : Slice SegmentSpan) :
     PathExpr.scan input out ⦃ res => match res.1 with | .Ok n => SpansOrdered res.2 n.val | .Err _ => True ⦄ := by
   refine WP.spec_mono (scan_spec input out) ?_; intro res hres; cases h1 : res.1 with
   | Err _ => trivial | Ok _ => simp only [ScanPost, h1] at hres; exact hres.2.2.2.2.2
-
 /-- Every returned segment span is non-empty and lies within `[0, input.len]`. -/
 theorem scan_spans_within_input (input : Slice Std.U8) (out : Slice SegmentSpan) :
     PathExpr.scan input out ⦃ res => match res.1 with | .Ok n => SpansWithin res.2 n.val input.val.length | .Err _ => True ⦄ := by
   refine WP.spec_mono (scan_spec input out) ?_; intro res hres; cases h1 : res.1 with
   | Err _ => trivial | Ok _ => simp only [ScanPost, h1] at hres; exact hres.2.2.2.2.1
-
 /-- The number of emitted segments never exceeds the number of `.` bytes plus one. -/
 theorem scan_segments_le_dots_succ (input : Slice Std.U8) (out : Slice SegmentSpan) :
     PathExpr.scan input out ⦃ res => match res.1 with | .Ok n => n.val ≤ dotCount input.val + 1 | .Err _ => True ⦄ := by
   refine WP.spec_mono (scan_spec input out) ?_; intro res hres; cases h1 : res.1 with
   | Err _ => trivial | Ok _ => simp only [ScanPost, h1] at hres; exact hres.2.2.2.1
-
 /-- The number of emitted segments never exceeds `PathExpr::MAX_DEPTH` or `out.len()`. -/
 theorem scan_segments_le_max_depth (input : Slice Std.U8) (out : Slice SegmentSpan) :
     PathExpr.scan input out ⦃ res => match res.1 with | .Ok n => n.val ≤ PathExpr.MAX_DEPTH.val ∧ n.val ≤ out.val.length | .Err _ => True ⦄ := by
   refine WP.spec_mono (scan_spec input out) ?_; intro res hres; cases h1 : res.1 with
   | Err _ => trivial | Ok _ => simp only [ScanPost, h1] at hres; exact ⟨hres.1, by rw [← hres.2.2.1]; exact hres.2.1⟩
-
 /-- Empty input is rejected with `PathError::EmptySegment`. -/
 theorem scan_rejects_empty_segment (input : Slice Std.U8) (out : Slice SegmentSpan)
-    (hempty : input.val.length = 0) :
-    PathExpr.scan input out = ok (.Err .EmptySegment, out) := by
+    (hempty : input.val.length = 0) : PathExpr.scan input out = ok (.Err .EmptySegment, out) := by
   unfold PathExpr.scan; have hlen : Slice.len input = 0#usize := by scalar_tac; simp [hlen]
-
 /-- A `.` byte inside double quotes (`mode = 1`) is never a separator. -/
 theorem scan_quoted_dot_not_separator (input : Slice Std.U8) (i : Std.Usize)
     (hlt : i.val < input.val.length) (hdot : input.val[i.val]'hlt = 46#u8) :
     PathExpr.next_segment_loop input i 1#u8 =
       (do let i2 ← i + 1#usize; PathExpr.next_segment_loop input i2 1#u8) := by
-  rw [PathExpr.next_segment_loop]
-  have hlt_u : i < Slice.len input := by scalar_tac
+  rw [PathExpr.next_segment_loop]; have hlt_u : i < Slice.len input := by scalar_tac
   have hidx : Slice.index_usize input i = ok 46#u8 := by simp [Slice.index_usize, hlt, hdot]
   simp [hlt_u, hidx]
-
 /-- Entering a nesting level never lets depth exceed `max_depth`. -/
 theorem nesting_depth_le_max (b : NestingBudget) :
     NestingBudget.enter b ⦃ r => match r with | .Ok b' => b'.depth.val ≤ b'.max_depth.val | .Err _ => True ⦄ := by
   unfold NestingBudget.enter; by_cases hge : b.depth >= b.max_depth
   · simp only [hge, ↓reduceIte, spec_ok]
   · simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [spec_ok]; scalar_tac
-
 /-- Entering and immediately leaving restores the exact `NestingBudget` state. -/
 theorem nesting_enter_leave_id (b : NestingBudget) (hlt : b.depth.val < b.max_depth.val) :
     (do let r ← NestingBudget.enter b
-        match r with | .Ok b' => NestingBudget.leave b' | .Err e => ok (.Err e))
-      ⦃ r => r = .Ok b ⦄ := by
-  unfold NestingBudget.enter
-  have hge : ¬ (b.depth >= b.max_depth) := by scalar_tac
+        match r with | .Ok b' => NestingBudget.leave b' | .Err e => ok (.Err e)) ⦃ r => r = .Ok b ⦄ := by
+  unfold NestingBudget.enter; have hge : ¬ (b.depth >= b.max_depth) := by scalar_tac
   simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [bind_ok]
-  unfold NestingBudget.leave
-  have hne : ¬ (i = 0#u32) := by scalar_tac
+  unfold NestingBudget.leave; have hne : ¬ (i = 0#u32) := by scalar_tac
   simp only [hne, ↓reduceIte]; step as ⟨ j, hj ⟩; simp only [spec_ok]
   have hjb : j = b.depth := by scalar_tac; cases b; simp_all
-
 /-- Consuming bytes and tokens is monotone and never exceeds `max_bytes` or `max_tokens`. -/
 theorem nesting_consume_monotone (b : NestingBudget) (added_bytes added_tokens : Std.U64) :
     NestingBudget.consume b added_bytes added_tokens ⦃ r => match r with
@@ -303,10 +282,8 @@ theorem nesting_consume_monotone (b : NestingBudget) (added_bytes added_tokens :
         · simp only [hat, ↓reduceIte, spec_ok]
         · simp only [hat, ↓reduceIte]; step as ⟨ i2, hi2 ⟩; step as ⟨ i3, hi3 ⟩
           simp only [spec_ok]; exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
-
 /-- Exhausted depth returns `Err DepthExceeded` rather than incrementing past `max_depth`. -/
 theorem nesting_exhaust_err (b : NestingBudget) (h : b.depth >= b.max_depth) :
-    NestingBudget.enter b = ok (.Err .DepthExceeded) := by
-  unfold NestingBudget.enter; simp [h]
+    NestingBudget.enter b = ok (.Err .DepthExceeded) := by unfold NestingBudget.enter; simp [h]
 
 end fraktor_config_domain

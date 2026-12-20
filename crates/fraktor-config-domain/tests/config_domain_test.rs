@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! Unit tests for `fraktor-config-domain` (`CharClass`, `PathExpr`, `NestingBudget`).
 
 use fraktor_config_domain::text::{BudgetError, CharClass, NestingBudget, PathError, PathExpr, SegmentSpan};

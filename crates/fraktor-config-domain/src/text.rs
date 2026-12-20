@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! HOCON character classification, path-expression scanning, and parser nesting budgets.
 
 mod budget_error;

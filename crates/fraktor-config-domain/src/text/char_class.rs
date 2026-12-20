@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-//! HOCON 1.0 character classification per Lightbend `config` v1.4.9 `HOCON.md`.
+
+//! HOCON 1.0 character classification per `HOCON.md` (v1.4.9).
 
 /// Classification of a Unicode code point under HOCON 1.0 lexical rules.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

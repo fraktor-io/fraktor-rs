@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+
 //! Zero-allocation HOCON path expression scanner.
 
 use crate::text::{PathError, SegmentSpan};
