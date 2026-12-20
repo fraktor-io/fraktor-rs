@@ -93,4 +93,5 @@ flowchart TB
 - Lean に来るのは不変条件と遷移関係だけである。時相性質（活性）と並行は Quint と MBT の受け持ちとする。ただし今、活性を捕まえる検査は無い。
 - 内部可変性・IO・並行は証明の外に置く（オーナー 2026-12-06）。実装の鎖の入口はドメインモデルと値オブジェクトにする。
 - PBT は Quint のトレース生成とは別物である。証明もモデルも覆わない性質を受け持つ。
-- `tools/lean/correspondence/` は、手書きの模型 `tools/lean/RoundUpModel.lean` と Rust の `crates/fraktor-actor-kernel/src/kernel/scheduler/round_up.rs` を同じ入力で比べる。`round_up` は Aeneas の生成物に `Duration` などの `axiom` が残るので、合流の証明の代わりにこの比較で確かめる。
+- `tools/lean/correspondence/` は、手書きの模型 `tools/lean/RoundUpModel.lean` と Rust の `crates/fraktor-actor-kernel/src/kernel/scheduler/round_up.rs` を同じ入力で比べる。`RoundUp` と `RoundUpModel` の定理自体は `CoreTime.lean` によりカスタム公理なしで `Axioms.lean` 監査され、手書き `Duration` / `RoundUpModel` モデルの忠実さは `correspondence/` の出力比較で補う。
+- 検証鎖全体の信頼計算基盤（TCB）・誤解を招く仕様の分類・定期レッドチーム監査手順は[検証の脅威モデル・TCB 一覧・レッドチーム監査プレイブック](../verification/threat-model.md)を参照する。
