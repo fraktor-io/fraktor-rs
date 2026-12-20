@@ -4,9 +4,8 @@
 # second crate of the same `links`. It reuses the kernel, adaptor-std and the
 # user binaries of the main fixture. middle puts the bundle one dependency
 # away: indirect-user sees it only through middle, and unified-user asks for
-# it without std itself while middle asks for std. two-bundles/ is its own
-# workspace, since its graph must not resolve.
+# it without std itself while middle asks for std. ../tests/two-bundles/ is its
+# own workspace, since its graph must not resolve.
 [workspace]
 members = ["bundle", "middle", "user", "indirect-user", "unified-user"]
-exclude = ["two-bundles"]
 resolver = "2"
