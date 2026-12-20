@@ -13,4 +13,5 @@ import TypeFileName
 #print axioms TypeFileName.wrongNameRefines
 #print axioms TypeFileName.publicComparison
 #print axioms TypeFileName.classifyClean
+#print axioms TypeFileName.classifyWarn
 #print axioms TypeFileName.classifyExact

@@ -138,6 +138,11 @@ theorem classifyClean (severity : type_file_name_domain.Severity) :
     type_file_name_domain.classify false severity = ok type_file_name_domain.Finding.Clean := by
   simp [type_file_name_domain.classify]
 
+theorem classifyWarn :
+    type_file_name_domain.classify true type_file_name_domain.Severity.Warn =
+      ok type_file_name_domain.Finding.Warning := by
+  simp [type_file_name_domain.classify]
+
 theorem classifyExact (wrong : Bool) (severity : type_file_name_domain.Severity) :
     type_file_name_domain.classify wrong severity = ok type_file_name_domain.Finding.Error ↔
       wrong = true ∧ severity = type_file_name_domain.Severity.Error := by
