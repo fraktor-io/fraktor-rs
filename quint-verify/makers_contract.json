@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/makers_contract.qnt",
+  "main": "makers_contract",
+  "invariant": "safe",
+  "max_steps": 1,
+  "timeout_sec": 30,
+  "full_max_steps": 2,
+  "full_timeout_sec": 60
+}
