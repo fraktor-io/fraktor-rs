@@ -1,0 +1,39 @@
+{
+  "rust_paths": [
+    "crates/fraktor-edge-domain/*",
+    "crates/fraktor-edge-domain/src/edge_credit_budget.rs",
+    "crates/fraktor-edge-domain/src/edge_profile.rs",
+    "crates/fraktor-edge-domain/src/session/edge_session_error.rs",
+    "crates/fraktor-edge-domain/src/session/edge_session_event.rs",
+    "crates/fraktor-edge-domain/src/session/edge_session_state.rs",
+    "crates/fraktor-edge-domain/src/session/edge_session_transition.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/EdgeSession.lean",
+    "tools/lean/EdgeSession/*"
+  ],
+  "axioms_file": "EdgeSession/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-edge-domain",
+    "start_from": "crate::session::edge_session_transition::EdgeSessionTransition::next_state,crate::edge_credit_budget::EdgeCreditBudget::new,crate::edge_credit_budget::EdgeCreditBudget::full,crate::edge_credit_budget::EdgeCreditBudget::capacity,crate::edge_credit_budget::EdgeCreditBudget::available,crate::edge_credit_budget::EdgeCreditBudget::can_send,crate::edge_credit_budget::EdgeCreditBudget::try_consume,crate::edge_credit_budget::EdgeCreditBudget::replenish,crate::edge_profile::EdgeProfile::constrained,crate::edge_profile::EdgeProfile::standard,crate::edge_profile::EdgeProfile::max_frame_bytes,crate::edge_profile::EdgeProfile::initial_credits,crate::edge_profile::EdgeProfile::max_outbound_queue,crate::edge_profile::EdgeProfile::empty_credit_budget",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "EdgeSession.llbc",
+    "aeneas_flags": [
+      "-loops-to-rec",
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/EdgeSession/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/EdgeSession/Funs.lean"
+      }
+    ]
+  }
+}

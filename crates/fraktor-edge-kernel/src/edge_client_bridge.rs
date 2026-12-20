@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Sans-IO edge client bridge managing session lifecycle, credits, and framing.
+
+use alloc::vec::Vec;
+use core::mem;
+
+use fraktor_edge_domain::{
+  session::{EdgeSessionError, EdgeSessionEvent, EdgeSessionState, EdgeSessionTransition},
+  EdgeCreditBudget, EdgeProfile,
+};
+use fraktor_edge_port::{
+  frame::{EdgeFrame, EdgeFrameKind},
+  EdgeLinkError, EdgeLinkPort,
+};
+
+/// Sans-IO client-side bridge coordinating handshake, flow-control credits, and data framing.
+#[derive(Debug, Clone)]
+pub struct EdgeClientBridge {
+  profile: EdgeProfile,
+  state: EdgeSessionState,
+  credits: EdgeCreditBudget,
+  next_seq: u32,
+  received_data: Vec<Vec<u8>>,
+  pong_count: u32,
+}
+
+impl EdgeClientBridge {
+  /// Creates a new client bridge in [`EdgeSessionState::Disconnected`] using `profile`.
+  #[must_use]
+  pub const fn new(profile: EdgeProfile) -> Self {
+    Self {
+      profile,
+      state: EdgeSessionState::Disconnected,
+      credits: profile.empty_credit_budget(),
+      next_seq: 1,
+      received_data: Vec::new(),
+      pong_count: 0,
+    }
+  }
+
+  /// Returns the static resource profile configured for this bridge.
+  #[must_use]
+  pub const fn profile(&self) -> EdgeProfile {
+    self.profile
+  }
+
+  /// Returns the current [`EdgeSessionState`].
+  #[must_use]
+  pub const fn state(&self) -> EdgeSessionState {
+    self.state
+  }
+
+  /// Returns a snapshot of the current [`EdgeCreditBudget`].
+  #[must_use]
+  pub const fn credits(&self) -> EdgeCreditBudget {
+    self.credits
+  }
+
+  /// Returns the number of `Pong` frames received while active.
+  #[must_use]
+  pub const fn pong_count(&self) -> u32 {
+    self.pong_count
+  }
+
+  /// Drains and returns all inbound `Data` payloads received so far.
+  pub fn drain_received(&mut self) -> Vec<Vec<u8>> {
+    mem::take(&mut self.received_data)
+  }
+
+  /// Requests initiating a connection from [`EdgeSessionState::Disconnected`].
+  ///
+  /// # Errors
+  /// Returns [`EdgeSessionError::InvalidTransition`] if the bridge is not disconnected.
+  pub fn connect(&mut self) -> Result<(), EdgeSessionError> {
+    self.state = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::ConnectRequested)?;
+    Ok(())
+  }
+
+  /// Notifies the bridge that the underlying transport link opened and emits a `Handshake` frame.
+  ///
+  /// # Errors
+  /// Returns [`EdgeLinkError::Closed`] if the bridge is not in [`EdgeSessionState::Connecting`],
+  /// or propagates any error from `link`.
+  pub fn on_link_opened(&mut self, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    let next =
+      EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::LinkOpened).map_err(|_| EdgeLinkError::Closed)?;
+    let frame = self.allocate_frame(EdgeFrameKind::Handshake, self.profile.initial_credits().to_be_bytes().to_vec());
+    link.send_frame(&frame)?;
+    self.state = next;
+    Ok(())
+  }
+
+  /// Sends a `Ping` liveness probe while the session is [`EdgeSessionState::Active`].
+  ///
+  /// # Errors
+  /// Returns [`EdgeLinkError::Closed`] if the session is not active, [`EdgeLinkError::FrameTooLarge`]
+  /// if `payload` exceeds `max_frame_bytes`, or propagates any error from `link`.
+  pub fn send_ping(&mut self, payload: Vec<u8>, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    self.ensure_active_and_sized(&payload)?;
+    let frame = self.allocate_frame(EdgeFrameKind::Ping, payload);
+    link.send_frame(&frame)
+  }
+
+  /// Sends a flow-controlled `Data` frame while the session is [`EdgeSessionState::Active`].
+  ///
+  /// # Errors
+  /// Returns [`EdgeLinkError::Closed`] if not active, [`EdgeLinkError::FrameTooLarge`] if `payload`
+  /// exceeds `max_frame_bytes`, [`EdgeLinkError::Backpressure`] if no credit is available, or
+  /// propagates any error from `link`.
+  pub fn send_data(&mut self, payload: Vec<u8>, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    self.ensure_active_and_sized(&payload)?;
+    if !self.credits.try_consume(1) {
+      return Err(EdgeLinkError::Backpressure);
+    }
+    let frame = self.allocate_frame(EdgeFrameKind::Data, payload);
+    link.send_frame(&frame)
+  }
+
+  /// Processes an inbound [`EdgeFrame`] received from the gateway.
+  ///
+  /// # Errors
+  /// Returns [`EdgeLinkError::MalformedFrame`] for unexpected frame kinds or state mismatches,
+  /// [`EdgeLinkError::FrameTooLarge`] for oversized data frames, or propagates any error from `link`.
+  pub fn on_inbound(&mut self, frame: &EdgeFrame, link: &mut dyn EdgeLinkPort) -> Result<(), EdgeLinkError> {
+    match frame.kind() {
+      | EdgeFrameKind::HandshakeAck => {
+        let next = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::HandshakeAccepted)
+          .map_err(|_| EdgeLinkError::MalformedFrame)?;
+        let granted = decode_u16_or(frame.payload(), self.profile.initial_credits());
+        self.state = next;
+        self.credits.replenish(granted);
+        Ok(())
+      },
+      | EdgeFrameKind::CreditGrant => {
+        if self.state != EdgeSessionState::Active {
+          return Err(EdgeLinkError::Closed);
+        }
+        let granted = decode_u16_or(frame.payload(), 1);
+        self.credits.replenish(granted);
+        Ok(())
+      },
+      | EdgeFrameKind::Ping => {
+        if self.state != EdgeSessionState::Active {
+          return Err(EdgeLinkError::Closed);
+        }
+        let pong = self.allocate_frame(EdgeFrameKind::Pong, frame.payload().to_vec());
+        link.send_frame(&pong)
+      },
+      | EdgeFrameKind::Pong => {
+        if self.state != EdgeSessionState::Active {
+          return Err(EdgeLinkError::Closed);
+        }
+        self.pong_count = self.pong_count.saturating_add(1);
+        Ok(())
+      },
+      | EdgeFrameKind::Data => {
+        self.ensure_active_and_sized(frame.payload())?;
+        self.received_data.push(frame.payload().to_vec());
+        Ok(())
+      },
+      | EdgeFrameKind::Handshake => Err(EdgeLinkError::MalformedFrame),
+    }
+  }
+
+  /// Records a transport link drop, transitioning into [`EdgeSessionState::Reconnecting`] and
+  /// clearing available send credits.
+  ///
+  /// # Errors
+  /// Returns [`EdgeSessionError::InvalidTransition`] if the current state cannot close.
+  pub fn on_link_closed(&mut self) -> Result<(), EdgeSessionError> {
+    self.state = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::LinkClosed)?;
+    self.credits = self.profile.empty_credit_budget();
+    Ok(())
+  }
+
+  /// Records reconnect backoff completion, transitioning into [`EdgeSessionState::Connecting`].
+  ///
+  /// # Errors
+  /// Returns [`EdgeSessionError::InvalidTransition`] if the bridge is not reconnecting.
+  pub fn on_backoff_elapsed(&mut self) -> Result<(), EdgeSessionError> {
+    self.state = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::BackoffElapsed)?;
+    Ok(())
+  }
+
+  /// Records a rejected handshake, returning to [`EdgeSessionState::Disconnected`].
+  ///
+  /// # Errors
+  /// Returns [`EdgeSessionError::InvalidTransition`] if the bridge is not handshaking.
+  pub fn on_handshake_rejected(&mut self) -> Result<(), EdgeSessionError> {
+    self.state = EdgeSessionTransition::next_state(self.state, EdgeSessionEvent::HandshakeRejected)?;
+    self.credits = self.profile.empty_credit_budget();
+    Ok(())
+  }
+
+  fn ensure_active_and_sized(&self, payload: &[u8]) -> Result<(), EdgeLinkError> {
+    if self.state != EdgeSessionState::Active {
+      return Err(EdgeLinkError::Closed);
+    }
+    if payload.len() > usize::from(self.profile.max_frame_bytes()) {
+      return Err(EdgeLinkError::FrameTooLarge);
+    }
+    Ok(())
+  }
+
+  fn allocate_frame(&mut self, kind: EdgeFrameKind, payload: Vec<u8>) -> EdgeFrame {
+    let seq = self.next_seq;
+    self.next_seq = self.next_seq.wrapping_add(1);
+    EdgeFrame::new(seq, kind, payload)
+  }
+}
+
+fn decode_u16_or(bytes: &[u8], fallback: u16) -> u16 {
+  match bytes {
+    | [hi, lo] => u16::from_be_bytes([*hi, *lo]),
+    | _ => fallback,
+  }
+}

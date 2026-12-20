@@ -53,6 +53,20 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             package("fraktor-testkit", ("fraktor-actor", None)),
             package("fraktor-actor-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed-domain", None)),
             package("fraktor-actor-typed-domain"),
+            package("fraktor-edge-domain"),
+            package("fraktor-edge-port"),
+            package(
+                "fraktor-edge-kernel",
+                ("fraktor-edge-domain", None),
+                ("fraktor-edge-port", None),
+                ("fraktor-actor-kernel-domain", None),
+            ),
+            package(
+                "fraktor-edge",
+                ("fraktor-edge-domain", None),
+                ("fraktor-edge-port", None),
+                ("fraktor-edge-kernel", None),
+            ),
             package("fraktor-stream-kernel-domain"),
             package("fraktor-stream-port"),
             package(
@@ -156,6 +170,10 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor-kernel-domain is missing from Cargo metadata",
                 "fraktor-actor-typed is missing from Cargo metadata",
                 "fraktor-actor-typed-domain is missing from Cargo metadata",
+                "fraktor-edge is missing from Cargo metadata",
+                "fraktor-edge-domain is missing from Cargo metadata",
+                "fraktor-edge-kernel is missing from Cargo metadata",
+                "fraktor-edge-port is missing from Cargo metadata",
                 "fraktor-stream is missing from Cargo metadata",
                 "fraktor-stream-adaptor-deflate is missing from Cargo metadata",
                 "fraktor-stream-adaptor-std is missing from Cargo metadata",
@@ -590,6 +608,26 @@ class CrateDependenciesTest(unittest.TestCase):
                 "kernel-test-host depends on the logging facade log (normal)",
             ],
         )
+
+    def test_edge_domain_and_port_are_dependency_free(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        for name in ("fraktor-edge-domain", "fraktor-edge-port"):
+            for target in ("fraktor-actor-kernel-domain", "serde"):
+                with self.subTest(name=name, target=target):
+                    metadata = workspace(adaptor)
+                    crate = next(p for p in metadata["packages"] if p["name"] == name)
+                    crate["dependencies"].append({"name": target, "kind": None})
+                    self.assertEqual(violations(metadata), [f"{name} depends on {target} (normal)"])
+
+    def test_edge_kernel_and_bundle_forbid_remote_and_actor_kernel(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        for name in ("fraktor-edge-kernel", "fraktor-edge"):
+            for target in ("fraktor-remote", "fraktor-remote-kernel", "fraktor-actor-kernel"):
+                with self.subTest(name=name, target=target):
+                    metadata = workspace(adaptor)
+                    crate = next(p for p in metadata["packages"] if p["name"] == name)
+                    crate["dependencies"].append({"name": target, "kind": None})
+                    self.assertEqual(violations(metadata), [f"{name} depends on {target} (normal)"])
 
 
 if __name__ == "__main__":

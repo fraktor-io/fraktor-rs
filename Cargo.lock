@@ -322,6 +322,34 @@ name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-edge"
+version = "0.0.0"
+dependencies = [
+ "fraktor-edge-domain",
+ "fraktor-edge-kernel",
+ "fraktor-edge-port",
+]
+
+[[package]]
+name = "fraktor-edge-domain"
+version = "0.0.0"
+
+[[package]]
+name = "fraktor-edge-kernel"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor-kernel-domain",
+ "fraktor-edge-domain",
+ "fraktor-edge-port",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "fraktor-edge-port"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-examples"
 version = "0.0.0"
 dependencies = [

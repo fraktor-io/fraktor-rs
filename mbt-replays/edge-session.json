@@ -1,0 +1,18 @@
+{
+  "spec": "crates/fraktor-edge-kernel/specs/edge_session.qnt",
+  "source": "crates/fraktor-edge-kernel/tests/edge_session_mbt_test.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-edge-kernel",
+  "role": "positive",
+  "mode": "fixture",
+  "fixture": "crates/fraktor-edge-kernel/tests/edge_session_traces.json",
+  "negative_controls": [
+    "edge-session-mutants"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "package": "fraktor-edge-kernel",
+  "target": "edge_session_mbt_test",
+  "job": "check",
+  "step": "cargo test",
+  "test": "edge_session_replays_all_runs"
+}

@@ -1,0 +1,10 @@
+import EdgeSession
+#print axioms EdgeSession.Proofs.credit_budget_new_bounded
+#print axioms EdgeSession.Proofs.credit_budget_full_bounded
+#print axioms EdgeSession.Proofs.credit_budget_can_send_spec
+#print axioms EdgeSession.Proofs.credit_budget_try_consume_spec
+#print axioms EdgeSession.Proofs.credit_budget_replenish_bounded
+#print axioms EdgeSession.Proofs.profile_empty_budget_bounded
+#print axioms EdgeSession.Proofs.session_transition_total
+#print axioms EdgeSession.Proofs.session_all_states_reachable
+#print axioms EdgeSession.Proofs.session_active_only_from_handshaking

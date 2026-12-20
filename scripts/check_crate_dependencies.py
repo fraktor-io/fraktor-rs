@@ -43,6 +43,10 @@ KERNEL_DOMAIN = "fraktor-actor-kernel-domain"
 BUNDLE = "fraktor-actor"
 TYPED = "fraktor-actor-typed"
 TYPED_DOMAIN = "fraktor-actor-typed-domain"
+EDGE_DOMAIN = "fraktor-edge-domain"
+EDGE_PORT = "fraktor-edge-port"
+EDGE_KERNEL = "fraktor-edge-kernel"
+EDGE_BUNDLE = "fraktor-edge"
 STREAM_KERNEL_DOMAIN = "fraktor-stream-kernel-domain"
 STREAM_KERNEL = "fraktor-stream-kernel"
 STREAM_TESTKIT = "fraktor-stream-testkit"
@@ -86,6 +90,10 @@ ALLOWED = {
     BUNDLE: {PORT, KERNEL, ADAPTOR_EMBASSY, ADAPTOR_STD, ADAPTOR_TOKIO, ADAPTOR_WASM},
     TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN},
     TYPED_DOMAIN: set(),
+    EDGE_DOMAIN: set(),
+    EDGE_PORT: set(),
+    EDGE_KERNEL: {EDGE_DOMAIN, EDGE_PORT, KERNEL_DOMAIN},
+    EDGE_BUNDLE: {EDGE_DOMAIN, EDGE_PORT, EDGE_KERNEL},
     STREAM_KERNEL_DOMAIN: set(),
     STREAM_PORT: set(),
     STREAM_KERNEL: {PORT, KERNEL, STREAM_KERNEL_DOMAIN, STREAM_PORT},
@@ -126,6 +134,8 @@ DEV_ONLY = {
 EXTERNAL_ALLOWED = {
     ADAPTOR_EMBASSY: {"critical-section", "portable-atomic"},
     ADAPTOR_WASM: set(),
+    EDGE_KERNEL: set(),
+    EDGE_BUNDLE: set(),
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},
@@ -145,9 +155,23 @@ STREAM_PACKAGES = {
     STREAM_TYPED,
 }
 LOGGING_FACADES = {"log", "tracing", "tracing-core", "tracing-log", "tracing-subscriber"}
-FACADE_FREE = {PORT, KERNEL, STREAM_KERNEL, STREAM_PORT, STREAM_TYPED, REMOTE_KERNEL, KERNEL_TESTS, KERNEL_TEST_HOST}
+FACADE_FREE = {
+    PORT,
+    KERNEL,
+    EDGE_DOMAIN,
+    EDGE_PORT,
+    EDGE_KERNEL,
+    STREAM_KERNEL,
+    STREAM_PORT,
+    STREAM_TYPED,
+    REMOTE_KERNEL,
+    KERNEL_TESTS,
+    KERNEL_TEST_HOST,
+}
 DEPENDENCY_FREE = {
     KERNEL_DOMAIN,
+    EDGE_DOMAIN,
+    EDGE_PORT,
     STREAM_KERNEL_DOMAIN,
     STREAM_PORT,
     TYPED_DOMAIN,
@@ -155,8 +179,12 @@ DEPENDENCY_FREE = {
     REMOTE_PORT,
     TESTKIT_PBT,
 }
-# Enforce the actor and remote domain boundaries for packages without an allowlist.
-DOMAIN_USERS = {KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS}, REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL}}
+# Enforce the actor, edge, and remote domain boundaries for packages without an allowlist.
+DOMAIN_USERS = {
+    KERNEL_DOMAIN: {KERNEL, KERNEL_TESTS, EDGE_KERNEL},
+    EDGE_DOMAIN: {EDGE_KERNEL, EDGE_BUNDLE},
+    REMOTE_KERNEL_DOMAIN: {REMOTE_KERNEL},
+}
 
 
 def violations(metadata: dict, allowed: dict[str, set[str]] = ALLOWED) -> list[str]:
