@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/gha_expr.qnt",
+  "main": "gha_expr",
+  "invariant": "safe",
+  "max_steps": 10,
+  "timeout_sec": 60,
+  "full_max_steps": 22,
+  "full_timeout_sec": 120
+}
