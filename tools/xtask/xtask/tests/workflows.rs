@@ -6,7 +6,7 @@ use std::{
 };
 use std::{os::unix::fs::symlink, path::Path};
 use tempfile::tempdir;
-use workflows_domain::{CHECK_TESTS, LINTS, SINGLE, TESTS};
+use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, CHECK_TESTS, LINTS, SINGLE, TESTS};
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
@@ -195,6 +195,283 @@ fn both_layouts_install_the_pinned_quint_before_the_replays() {
     for install in ["actions/setup-node", "npm ci", "./.github/actions/quint-evaluator"] {
       assert!(position(install).is_some_and(|at| at < replays), "{layout}: {install} must precede Workflow replays");
     }
+  }
+}
+
+/// The fast gates command that runs `ledger_scala_cases_corpus`, the one target outside `Workflow
+/// replays` (#1805).
+const CORPUS: &str = XTASK_TESTS_ELSEWHERE[0].2;
+
+/// Lets `cargo metadata` read the xtask workspace from `root`, with the path dependency it reaches
+/// outside it.
+fn link_xtask_workspace(repo: &Path, root: &Path) {
+  fs::create_dir_all(root.join("tools")).unwrap();
+  for dir in ["tools/xtask", "tools/quint-shards-domain"] {
+    symlink(repo.join(dir), root.join(dir)).unwrap();
+  }
+}
+
+/// The error line `xtask xtask-tests` prints for one target of a workspace no required step runs.
+fn unrun_in(manifest: &str, package: &str, kind: &str, name: &str) -> String {
+  format!(
+    "{package} {kind} target {name} runs in no required step: run it with --manifest-path {manifest} in a plain step \
+     of the check-tests job and in scripts/check_pr.sh (#1805)"
+  )
+}
+
+/// The same line for a target of the `tools/xtask` workspace.
+fn unrun(package: &str, kind: &str, name: &str) -> String {
+  unrun_in("tools/xtask/Cargo.toml", package, kind, name)
+}
+
+const XTASK_TESTS_NAMED: [&str; 8] =
+  ["workflows", "cargo_mutants", "coverage_mbt", "md_links", "release", "routes", "scope_select_parity", "trees"];
+const XTASK_BINS: [&str; 8] =
+  ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim", "mbt-evidence"];
+
+/// Every test target of every member of the xtask workspace runs in a required step. A target left out of the
+/// `Workflow replays` step or the fast gates fails the check by name, and so does every target of a line written
+/// in a form that runs fewer targets than it names, which the check cannot resolve (#1805).
+#[test]
+fn every_xtask_workspace_target_runs_in_a_required_step() {
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let root = tempdir().unwrap();
+  let ci = ".github/workflows/ci.yml";
+  let gates = "scripts/check_fast_gates.sh";
+  for file in [ci, gates] {
+    fs::create_dir_all(root.path().join(file).parent().unwrap()).unwrap();
+    fs::copy(repo.join(file), root.path().join(file)).unwrap();
+  }
+  link_xtask_workspace(&repo, root.path());
+  let run = || Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output();
+  let baseline = run().unwrap();
+  let rows = String::from_utf8(baseline.stdout).unwrap();
+  assert!(baseline.status.success(), "{}", String::from_utf8_lossy(&baseline.stderr));
+  let named = XTASK_TESTS_NAMED.iter().map(|name| format!("xtask\ttest\t{name}\tnamed"));
+  let bins = XTASK_BINS.iter().map(|name| format!("xtask\tbin\t{name}\tnamed"));
+  let members = [
+    "pr_readiness",
+    "workflows-domain\ttest\tpolicy",
+    "pr-signal-yaml\tlib\tpr_signal_yaml",
+    "check-domain\ttest\tdecisions",
+    "xtask-domain\ttest\tselection_graph_test",
+    "ledger-scala-cases-domain\tlib\tledger_scala_cases_domain",
+    "workflow-verify\ttest\tworkflows_policy_mbt",
+  ]
+  .map(|row| if row.contains('\t') { format!("{row}\tnamed") } else { format!("xtask\ttest\t{row}\tnamed") });
+  for row in named.chain(bins).chain(members).chain(["xtask\ttest\tledger_scala_cases_corpus\telsewhere".into()]) {
+    assert!(rows.lines().any(|line| line == row), "{row}: {rows}");
+  }
+  assert!(!rows.contains("\tunrun"), "{rows}");
+  let xtask_tests = || XTASK_TESTS_NAMED.iter().map(|name| unrun("xtask", "test", name)).collect::<Vec<_>>();
+  let xtask_bins = || XTASK_BINS.iter().map(|name| unrun("xtask", "bin", name)).collect::<Vec<_>>();
+  let domains = || {
+    vec![
+      unrun("check-domain", "test", "decisions"),
+      unrun("pr-signal-yaml", "lib", "pr_signal_yaml"),
+      unrun("workflows-domain", "test", "policy"),
+      unrun("xtask-domain", "test", "selection_graph_test"),
+    ]
+  };
+  let members_line = "-p check-domain -p claude-review-domain";
+  let xtask_line = "-p xtask --test workflows --test cargo_mutants";
+  let domain = "tools/xtask/draft-ready-domain/Cargo.toml";
+  let domain_line = format!("          cargo test -j2 --locked --manifest-path {domain}\n");
+  let domain_targets = || {
+    vec![
+      unrun_in(domain, "draft-ready-domain", "lib", "draft_ready_domain"),
+      unrun_in(domain, "draft-ready-domain", "test", "admission"),
+    ]
+  };
+  // A step that does not read as a plain script runs nothing, so all of its targets are named.
+  let step = || [xtask_tests(), domains(), domain_targets()].concat();
+  let root_step =
+    || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")]].concat();
+  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets";
+  let check = "          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
+  let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
+  for (file, from, to, expected) in [
+    (ci, domain_line.as_str(), "", domain_targets()),
+    (ci, clippy, &format!("          set +e\n{clippy}"), step()),
+    (ci, check, &format!("          exit 0\n{check}"), step()),
+    (ci, &domain_line, &format!("          if false; then\n{domain_line}          fi\n"), step()),
+    (ci, &domain_line, &format!("          cat > /dev/null <<'EOF'\n{domain_line}          EOF\n"), step()),
+    (ci, quint, "PATH=/tmp/fake cargo test", step()),
+    (ci, &domain_line, &domain_line.replacen("cargo", "RUSTFLAGS=--cfg=skip cargo", 1), step()),
+    (ci, &domain_line, &domain_line.replacen("cargo", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=true cargo", 1), step()),
+    // The MBT selection wrapper counts only as itself, for its own step.
+    (ci, "--step \"Workflow replays\" -- cargo test", "--step \"Other\" -- cargo test", root_step()),
+    (ci, "python3 scripts/mbt_test_selection.py --job check run --step \"Workflow replays\"", "python3 scripts/other.py --job check run --step \"Workflow replays\"", root_step()),
+    (ci, "        id: Workflow\n", "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n", step()),
+    (
+      ci,
+      "      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
+      "      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n      RUSTFLAGS: --cfg=skip\n",
+      step(),
+    ),
+    (ci, " --test routes", "", vec![unrun("xtask", "test", "routes")]),
+    (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", vec![unrun("xtask", "test", "pr_readiness")]),
+    (gates, CORPUS, ":", vec![unrun("xtask", "test", "ledger_scala_cases_corpus")]),
+    (ci, " --bin coverage", "", vec![unrun("xtask", "bin", "coverage")]),
+    (
+      ci,
+      " -p workflows-domain",
+      "",
+      vec![unrun("workflows-domain", "lib", "workflows_domain"), unrun("workflows-domain", "test", "policy")],
+    ),
+    // Forms that run fewer targets than they name resolve to nothing, so every target of the line is unrun.
+    (ci, "-p xtask --test workflows", "-p xtask --test=workflows", xtask_tests()),
+    (ci, "-p xtask --bin xtask", "-p xtask --bin=xtask", xtask_bins()),
+    (ci, xtask_line, &format!("--no-run {xtask_line}"), xtask_tests()),
+    (ci, " --test trees\n", " --test trees -- --ignored\n", xtask_tests()),
+    (ci, " --test trees\n", " --test trees || true\n", xtask_tests()),
+    (ci, " --test trees\n", " --test trees workflow\n", xtask_tests()),
+    (ci, members_line, &format!("--workspace --exclude xtask {members_line}"), domains()),
+  ] {
+    let path = root.path().join(file);
+    let original = fs::read_to_string(&path).unwrap();
+    assert!(original.contains(from), "{from}");
+    fs::write(&path, original.replacen(from, to, 1)).unwrap();
+    let output = run().unwrap();
+    let stderr = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert_eq!(output.status.code(), Some(1), "{to}: {stderr}");
+    for line in &expected {
+      assert!(stderr.lines().any(|error| error == line), "{to}: missing {line} in {stderr}");
+    }
+    assert!(stderr.lines().all(|error| error.contains(" runs in no required step: ")), "{to}: {stderr}");
+    fs::write(path, original).unwrap();
+  }
+}
+
+/// A root `[[test]]` with the file of an xtask test counts only when the bare `cargo test` really runs it: not
+/// with `test = false`, and not with `required-features`, which no resolved line enables (#1805).
+#[test]
+fn a_root_test_that_cargo_skips_runs_nothing() {
+  for (extra, expected) in [("", "root"), ("test = false\n", "unrun"), ("required-features = [\"slow\"]\n", "unrun")] {
+    let root = tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+      let file = root.path().join(path);
+      fs::create_dir_all(file.parent().unwrap()).unwrap();
+      fs::write(file, text).unwrap();
+    };
+    let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write(
+      "tools/xtask/Cargo.toml",
+      &format!(
+        "[workspace]\nmembers = [\"xtask\"]\n\n{}\n[features]\nslow = []\n\n[[test]]\nname = \"probe\"\npath = \
+         \"xtask/tests/probe.rs\"\n{extra}",
+        package("workflow-verify")
+      ),
+    );
+    write("tools/xtask/src/lib.rs", "");
+    write("tools/xtask/xtask/Cargo.toml", &package("xtask"));
+    write("tools/xtask/xtask/src/main.rs", "fn main() {}\n");
+    write("tools/xtask/xtask/tests/probe.rs", "");
+    write("scripts/check_fast_gates.sh", "");
+    let manifest = "--manifest-path tools/xtask/Cargo.toml";
+    let run = format!("cargo test -j2 --locked {manifest}\ncargo test -j2 --locked {manifest} -p xtask --bin xtask\n");
+    let step = serde_json::json!({"jobs": {"check-tests": {"steps": [{"name": "Workflow replays", "run": run}]}}});
+    write(".github/workflows/ci.yml", &step.to_string());
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output().unwrap();
+    let rows = String::from_utf8_lossy(&output.stdout);
+    assert!(rows.lines().any(|row| row == format!("xtask\ttest\tprobe\t{expected}")), "{extra}: {rows}");
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let probe = unrun("xtask", "test", "probe");
+    assert_eq!(
+      (output.status.success(), stderr.lines().any(|line| line == probe)),
+      (expected == "root", expected == "unrun"),
+      "{extra}: {stderr}"
+    );
+  }
+}
+
+/// The step line that runs the `xtask` binary of the repository `scan` builds.
+const XBIN: &str = "cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask\n";
+
+/// Runs `xtask xtask-tests` on a repository with the root xtask workspace, whose root package a bare `cargo test`
+/// runs, the extra files, and the extra step lines.
+fn scan(files: &[(&str, &str)], lines: &str) -> (bool, String, String) {
+  let root = tempdir().unwrap();
+  let write = |path: &str, text: &str| {
+    let file = root.path().join(path);
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(file, text).unwrap();
+  };
+  let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+  write("tools/xtask/Cargo.toml", &format!("[workspace]\nmembers = [\"xtask\"]\n\n{}", package("workflow-verify")));
+  write("tools/xtask/src/lib.rs", "");
+  write("tools/xtask/xtask/Cargo.toml", &package("xtask"));
+  write("tools/xtask/xtask/src/main.rs", "fn main() {}\n");
+  write("scripts/check_fast_gates.sh", "");
+  for (path, text) in files {
+    write(path, &text.replace("{package}", &package("dr")));
+  }
+  let manifest = "--manifest-path tools/xtask/Cargo.toml";
+  let run = format!("cargo test -j2 --locked {manifest}\n{lines}");
+  let step = serde_json::json!({"jobs": {"check-tests": {"steps": [{"name": "Workflow replays", "run": run}]}}});
+  write(".github/workflows/ci.yml", &step.to_string());
+  let output =
+    Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output().unwrap();
+  let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+  (output.status.success(), text(output.stdout), text(output.stderr))
+}
+
+/// The check scans `tools/xtask` for workspaces: a new one outside `tests` fails by name until a step runs it, a
+/// new target of a workspace whose step names its targets fails by name, and a manifest under `tests` is an
+/// input of a test, which the check never reads (#1805).
+#[test]
+fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
+  let dr = "tools/xtask/dr/Cargo.toml";
+  let workspace = [
+    ("tools/xtask/dr/Cargo.toml", "{package}\n[workspace]\n"),
+    ("tools/xtask/dr/src/main.rs", "fn main() {}\n"),
+    ("tools/xtask/dr/tests/a.rs", ""),
+    ("tools/xtask/dr/tests/b.rs", ""),
+  ];
+  let bin = format!("{XBIN}cargo test -j2 --locked --manifest-path {dr} --bin dr --test a\n");
+  let both = format!("{XBIN}cargo test -j2 --locked --manifest-path {dr} --bin dr --test a --test b\n");
+  // The `xtask` binary named under the manifest of another workspace is not run.
+  let elsewhere = format!(
+    "cargo test -j2 --locked --manifest-path {dr} --bin dr --test a --test b\ncargo test -j2 --locked --manifest-path \
+     {dr} -p xtask --bin xtask\n"
+  );
+  let unrun_dr = |kind, name| unrun_in(dr, "dr", kind, name);
+  // A workspace whose default members leave its root package out: a bare `cargo test` runs only `sub`.
+  let members = [
+    ("tools/xtask/dr/Cargo.toml", "{package}\n[workspace]\nmembers = [\"sub\"]\ndefault-members = [\"sub\"]\n"),
+    ("tools/xtask/dr/src/lib.rs", ""),
+    ("tools/xtask/dr/sub/Cargo.toml", "[package]\nname = \"sub\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("tools/xtask/dr/sub/src/lib.rs", ""),
+  ];
+  let bare = format!("{XBIN}cargo test -j2 --locked --manifest-path {dr}\n");
+  let library = [
+    ("tools/xtask/dr/Cargo.toml", "{package}\n[workspace]\n"),
+    ("tools/xtask/dr/src/lib.rs", ""),
+    ("tools/xtask/dr/tests/t.rs", ""),
+  ];
+  let lib = format!("{XBIN}cargo test -j2 --locked --manifest-path {dr} -p dr --lib\n");
+  let test = format!("{XBIN}cargo test -j2 --locked --manifest-path {dr} -p dr --test t\n");
+  let lib_and_test = format!("{lib}cargo test -j2 --locked --manifest-path {dr} -p dr --test t\n");
+  for (files, lines, passed, errors) in [
+    (&workspace[..], XBIN, false, vec![unrun_dr("bin", "dr"), unrun_dr("test", "a"), unrun_dr("test", "b")]),
+    (&workspace[..], bin.as_str(), false, vec![unrun_dr("test", "b")]),
+    (&workspace[..], both.as_str(), true, vec![]),
+    (&workspace[..], elsewhere.as_str(), false, vec![unrun("xtask", "bin", "xtask")]),
+    (&members[..], bare.as_str(), false, vec![unrun_dr("lib", "dr")]),
+    (&library[..], lib.as_str(), false, vec![unrun_dr("test", "t")]),
+    (&library[..], test.as_str(), false, vec![unrun_dr("lib", "dr")]),
+    (&library[..], lib_and_test.as_str(), true, vec![]),
+    (&[("tools/xtask/xtask/tests/data/broken/Cargo.toml", "not a manifest [")][..], XBIN, true, vec![]),
+    (
+      &[("tools/xtask/tests/dr/Cargo.toml", "{package}\n[workspace]\n"), ("tools/xtask/tests/dr/src/lib.rs", "")][..],
+      XBIN,
+      true,
+      vec![],
+    ),
+  ] {
+    let (success, stdout, stderr) = scan(files, lines);
+    assert_eq!((success, stderr.lines().map(str::to_owned).collect::<Vec<_>>()), (passed, errors), "{lines}: {stdout}");
   }
 }
 
@@ -455,8 +732,8 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
-    (ci, " -p xtask --bin xtask --test workflows", "", "expected reviewed step: Workflow replays"),
-    (ci, "-p xtask --bin xtask --test workflows", "-p xtask --bin xtask --test workflows || true", "expected reviewed step: Workflow replays"),
+    (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
+    (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
     (ci, " -p ledger-scala-cases-domain", "", "expected reviewed step: Workflow replays"),
     (ci, "-p ledger-scala-cases-domain", "-p ledger-scala-cases-domain || true", "expected reviewed step: Workflow replays"),
     (
