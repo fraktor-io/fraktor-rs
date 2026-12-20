@@ -34,7 +34,12 @@ fn observe(seen: &Value, total: &Value) -> Value {
   let dir = tempfile::tempdir().unwrap();
   let source = dir.path().join("tokei.json");
   fs::write(&source, tokei.to_string()).unwrap();
-  let output = Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(dir.path()).output().unwrap();
+  let output = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .arg(&source)
+    .arg(dir.path())
+    .output()
+    .unwrap();
   assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
   let (mut codes, mut files) = (Map::new(), Map::new());
   for line in String::from_utf8(output.stdout).unwrap().lines() {
@@ -127,7 +132,12 @@ fn unpartitioned_rust_code_is_rejected_at_the_first_report() {
   fs::write(&source, tokei.to_string()).unwrap();
   let out = dir.path().join("out");
   fs::create_dir(&out).unwrap();
-  let output = Command::new(env!("CARGO_BIN_EXE_loc-badges")).arg(&source).arg(&out).output().unwrap();
+  let output = Command::new(env!("CARGO_BIN_EXE_loc-badges"))
+    .env_remove("GITHUB_STEP_SUMMARY")
+    .arg(&source)
+    .arg(&out)
+    .output()
+    .unwrap();
   assert_eq!(output.status.code(), Some(1));
   assert_eq!(
     String::from_utf8(output.stderr).unwrap(),

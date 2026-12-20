@@ -20,6 +20,17 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_make::MakefileFault]
+    Source: 'workflows-domain/src/cargo_make.rs', lines 193:0-204:1
+    Visibility: public -/
+@[discriminant isize]
+inductive cargo_make.MakefileFault where
+| Fields : cargo_make.MakefileFault
+| CoreTasks : cargo_make.MakefileFault
+| Workspace : cargo_make.MakefileFault
+| Command : cargo_make.MakefileFault
+| Arguments : cargo_make.MakefileFault
+
 /-- [workflows_domain::cargo_mutants::JobResult]
     Source: 'workflows-domain/src/cargo_mutants.rs', lines 7:0-12:1
     Visibility: public -/
@@ -197,17 +208,6 @@ inductive LeanQueueFault where
 inductive BaseSynFault where
 | ScheduleUnpinned : BaseSynFault
 | OtherEventsChanged : BaseSynFault
-
-/-- [workflows_domain::makers::MakefileFault]
-    Source: 'workflows-domain/src/makers.rs', lines 5:0-16:1
-    Visibility: public -/
-@[discriminant isize]
-inductive makers.MakefileFault where
-| Fields : makers.MakefileFault
-| CoreTasks : makers.MakefileFault
-| Workspace : makers.MakefileFault
-| Command : makers.MakefileFault
-| Arguments : makers.MakefileFault
 
 /-- [workflows_domain::mbt_gate::Interpreter]
     Source: 'workflows-domain/src/mbt_gate.rs', lines 8:0-11:1

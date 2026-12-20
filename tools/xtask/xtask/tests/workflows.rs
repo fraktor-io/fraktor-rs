@@ -1124,6 +1124,36 @@ fn workflow_and_local_drift_are_rejected() {
       "line-count.yml: a push to main starts it without a concurrency block",
     ),
     (
+      "Makefile.toml",
+      "[tasks.ci-line-count]\ncommand = \"cargo\"",
+      "[tasks.ci-line-count]\ncommand = \"sh\"",
+      "Makefile.toml: ci-line-count must run cargo",
+    ),
+    (
+      "Makefile.toml",
+      "\"line-count\", \"--\", \"${RUNNER_TEMP}/loc.json\"",
+      "\"check-inventory\", \"--\", \"${RUNNER_TEMP}/loc.json\"",
+      "Makefile.toml: ci-line-count must keep the reviewed ordered cargo arguments",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "      - uses: ./.github/actions/cargo-make\n      - name: Count lines and write step summary\n",
+      "      - name: Count lines and write step summary\n",
+      "line-count.yml: line-count must run one bare uses: ./.github/actions/cargo-make before its first makers step",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "        run: makers ci-line-count\n",
+      "        run: makers ci-check-workflows-download\n",
+      "expected reviewed step: Count lines and write step summary",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "        run: makers ci-line-count-badges\n",
+      "        run: makers ci-line-count\n",
+      "expected reviewed step: Render badges",
+    ),
+    (
       ".github/workflows/docs-ci.yml",
       "format('docs-ci-push-main-{0}', github.sha)",
       "format('docs-ci-main-{0}', github.sha)",

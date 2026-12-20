@@ -6,7 +6,7 @@ Status: decided by the owner on #933 (2026-12-18). Stage 1 converts the steps th
 
 ## First task (#1571)
 
-The `Download nextest archive` step in `check-tests` runs `makers ci-check-workflows-download`. `xtask check-workflows` checks the root tasks, the installer, the workflow defaults and the ordered job steps. See `fixed_makers_task` in `tools/lean/WorkflowsPolicy.lean` and the `make-*` cases in `tools/xtask/specs/workflows_policy.qnt` and `tools/xtask/tests/workflows_policy_mbt.rs`.
+The `Download nextest archive` step in `check-tests` runs `makers ci-check-workflows-download`, and the line-count workflow steps run `makers ci-line-count` and `makers ci-line-count-badges`. `xtask check-workflows` checks the reviewed root tasks in `cargo_make::TASKS`, the converted steps in `cargo_make::STEPS`, the installer, the workflow defaults and the ordered job steps. See `fixed_cargo_make_task` in `tools/lean/WorkflowsPolicy.lean` and the `make-*` cases in `tools/xtask/specs/workflows_policy.qnt` and `tools/xtask/tests/workflows_policy_mbt.rs`.
 
 The `check` job passes its dependency JSON in `CHECK_NEEDS` to `makers ci-check-workflows-needs`. Install `makers` 0.37.24 on PATH before running `scripts/check_fast_gates.sh` locally. Both script paths pass the selected gates to `makers ci-check-workflows-if-needed` in `CHECK_GATES`. An empty selection is one empty argument. An unset variable or extra task arguments cause an error. The real calls are replayed in `tools/xtask/tests/makers_mbt.rs`.
 
