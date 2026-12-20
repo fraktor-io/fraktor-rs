@@ -15,7 +15,8 @@
     "crates/fraktor-persistence-domain/tests/persistence_effector_BugStashWhileStopping_traces.json",
     "crates/fraktor-persistence-domain/tests/persistence_effector_BugStoppedTakesEvents_traces.json",
     "crates/fraktor-persistence-domain/tests/persistence_effector_BugOverflowStashes_traces.json",
-    "crates/fraktor-persistence-domain/tests/persistence_effector_BugDeferredRetains_traces.json"
+    "crates/fraktor-persistence-domain/tests/persistence_effector_BugDeferredRetains_traces.json",
+    "crates/fraktor-persistence-domain/tests/persistence_effector_BugEphemeralWritesJournal_traces.json"
   ],
-  "generator": "scripts/quint_run_fixtures.py"
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }
