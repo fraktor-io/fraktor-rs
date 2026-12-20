@@ -1,0 +1,28 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_document
+domain_code: CDOC
+requirements:
+  - id: SRS-CDOC-000
+    parent: null
+    title: HOCON 1.0 document parsing, path scanning, and query compatibility
+    description: Observable behavior of the domain matches Lightbend config v1.4.9 as documented in HOCON.md and exercised by its test suite, except for the differences recorded in docs/pekko-differences/ and the Phase 1 non-goals of the design.
+    status: forward-draft
+    sources: [HOCON.md#whitespace@v1.4.9, HOCON.md#unquoted-strings@v1.4.9, HOCON.md#path-expressions@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9]
+  - id: SRS-CDOC-002
+    parent: SRS-CDOC-000
+    title: Comments and whitespace classification
+    description: Every Unicode code point is classified into HOCON whitespace (Unicode Zs, Zl, Zp, BOM 0xFEFF, 0x09..=0x0D, and 0x1C..=0x1F), newline (0x0A only), forbidden-in-unquoted, or ordinary without overlap.
+    status: forward-draft
+    sources: [HOCON.md#whitespace@v1.4.9, HOCON.md#unquoted-strings@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9]
+  - id: SRS-CDOC-007
+    parent: SRS-CDOC-000
+    title: Path expressions and segment scanning
+    description: A path expression scanner splits dot-separated segments into ordered, disjoint byte spans inside the input, preserves dots inside double-quoted segments, and rejects empty segments, unclosed quotes, and paths deeper than the bound.
+    status: forward-draft
+    sources: [HOCON.md#path-expressions@v1.4.9]
+  - id: SRS-CDOC-008
+    parent: SRS-CDOC-000
+    title: Resource bounds
+    description: Parser nesting depth, document byte count, and token count are bounded by a budget that rejects transitions at the limit rather than overflowing or recursing unboundedly.
+    status: forward-draft
+    sources: []

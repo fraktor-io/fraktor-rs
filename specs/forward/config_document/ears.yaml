@@ -1,0 +1,46 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_document
+domain_code: CDOC
+requirements:
+  - id: EARS-CDOC-001
+    parent: SRS-CDOC-002
+    pattern: ubiquitous
+    text: The character classifier shall assign every Unicode code point to exactly one class among whitespace, newline, forbidden-in-unquoted, and ordinary per HOCON.md.
+    status: forward-draft
+    sources: [HOCON.md#whitespace@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9]
+  - id: EARS-CDOC-002
+    parent: SRS-CDOC-002
+    pattern: unwanted
+    text: If a code point is forbidden in unquoted text or is a newline, then the character classifier shall reject it as an unquoted text character.
+    status: forward-draft
+    sources: [HOCON.md#unquoted-strings@v1.4.9]
+  - id: EARS-CDOC-003
+    parent: SRS-CDOC-007
+    pattern: event_driven
+    text: When scanning a valid path expression, the path scanner shall emit ordered, disjoint segment spans within the input whose count does not exceed the dot count plus one or the depth bound.
+    status: forward-draft
+    sources: [HOCON.md#path-expressions@v1.4.9]
+  - id: EARS-CDOC-004
+    parent: SRS-CDOC-007
+    pattern: state_driven
+    text: While inside a double-quoted path segment, the path scanner shall treat embedded dots as segment bytes rather than separators.
+    status: forward-draft
+    sources: [HOCON.md#path-expressions@v1.4.9]
+  - id: EARS-CDOC-005
+    parent: SRS-CDOC-007
+    pattern: unwanted
+    text: If a path expression contains an empty segment, an unclosed quote, or more segments than the bound, then the path scanner shall return a path error.
+    status: forward-draft
+    sources: [HOCON.md#path-expressions@v1.4.9]
+  - id: EARS-CDOC-006
+    parent: SRS-CDOC-008
+    pattern: ubiquitous
+    text: The nesting budget shall keep nesting depth, consumed bytes, and consumed tokens at or below their configured maxima and restore state when leaving after entering.
+    status: forward-draft
+    sources: []
+  - id: EARS-CDOC-007
+    parent: SRS-CDOC-008
+    pattern: unwanted
+    text: If entering a nesting level or consuming bytes or tokens would exceed a budget maximum, then the nesting budget shall return an error.
+    status: forward-draft
+    sources: []

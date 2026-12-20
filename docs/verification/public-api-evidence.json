@@ -441,6 +441,24 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "config-path-domain": {
+    "lean": [
+      "tools/lean/ConfigPath/Proofs.lean#char_class_total",
+      "tools/lean/ConfigPath/Proofs.lean#char_class_disjoint",
+      "tools/lean/ConfigPath/Proofs.lean#forbidden_never_unquoted",
+      "tools/lean/ConfigPath/Proofs.lean#scan_spans_ordered",
+      "tools/lean/ConfigPath/Proofs.lean#scan_spans_within_input",
+      "tools/lean/ConfigPath/Proofs.lean#scan_segments_le_dots_succ",
+      "tools/lean/ConfigPath/Proofs.lean#scan_segments_le_max_depth",
+      "tools/lean/ConfigPath/Proofs.lean#scan_rejects_empty_segment",
+      "tools/lean/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
+      "tools/lean/ConfigPath/Proofs.lean#nesting_depth_le_max",
+      "tools/lean/ConfigPath/Proofs.lean#nesting_enter_leave_id",
+      "tools/lean/ConfigPath/Proofs.lean#nesting_consume_monotone",
+      "tools/lean/ConfigPath/Proofs.lean#nesting_exhaust_err"
+    ],
+    "scope": "HOCON 1.0 character classification, zero-allocation path expression scanning, and parser nesting budget bounds (#1004)."
+  },
   "consistent-hashing-routing": {
     "mbt": [
       "consistent-hashing-router"

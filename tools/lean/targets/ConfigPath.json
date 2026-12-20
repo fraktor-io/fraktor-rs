@@ -1,0 +1,27 @@
+{
+  "rust_paths": [
+    "crates/fraktor-config-domain/src/text/budget_error.rs",
+    "crates/fraktor-config-domain/src/text/char_class.rs",
+    "crates/fraktor-config-domain/src/text/nesting_budget.rs",
+    "crates/fraktor-config-domain/src/text/path_error.rs",
+    "crates/fraktor-config-domain/src/text/path_expr.rs",
+    "crates/fraktor-config-domain/src/text/segment_span.rs"
+  ],
+  "lean_paths": [
+    "tools/lean/ConfigPath.lean",
+    "tools/lean/ConfigPath/*"
+  ],
+  "axioms_file": "ConfigPath/Axioms.lean",
+  "extract": {
+    "crate_dir": "crates/fraktor-config-domain",
+    "start_from": "crate::text::char_class::CharClass::classify,crate::text::char_class::CharClass::is_hocon_whitespace,crate::text::char_class::CharClass::is_newline,crate::text::char_class::CharClass::is_forbidden_in_unquoted,crate::text::char_class::CharClass::can_appear_in_unquoted,crate::text::segment_span::SegmentSpan::new,crate::text::segment_span::SegmentSpan::start,crate::text::segment_span::SegmentSpan::end,crate::text::path_expr::PathExpr::scan,crate::text::nesting_budget::NestingBudget::new,crate::text::nesting_budget::NestingBudget::enter,crate::text::nesting_budget::NestingBudget::leave,crate::text::nesting_budget::NestingBudget::consume",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "ConfigPath.llbc",
+    "aeneas_flags": ["-loops-to-rec", "-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/ConfigPath/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/ConfigPath/Funs.lean"}
+    ]
+  }
+}

@@ -322,6 +322,10 @@ name = "fraktor-actor-typed-domain"
 version = "0.0.0"
 
 [[package]]
+name = "fraktor-config-domain"
+version = "0.0.0"
+
+[[package]]
 name = "fraktor-edge"
 version = "0.0.0"
 dependencies = [
