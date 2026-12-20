@@ -168,6 +168,29 @@ fn observe(locked: &Locked, state: &Value, as_tests: bool) -> Value {
   fs::remove_dir_all(root.join("tools")).unwrap();
   fs::write(root.join("cand.lock"), &rows).unwrap();
   let candidate = verdicts(locked, &syn_check(&root, &[&["--cohesion-baseline", "cand.lock"], &scan[..]].concat()));
+  // A scan from a directory above a checkout: the lock of a nested checkout decides, not the scan root.
+  let probe = sandbox();
+  let repo = probe.join("repo");
+  fs::create_dir_all(repo.join("crates/demo/src")).unwrap();
+  fs::write(repo.join("crates/demo/src/lib.rs"), "pub fn sample() {}\n").unwrap();
+  if state["aboveLock"] == true {
+    fs::create_dir_all(repo.join("tools/syn-check")).unwrap();
+    fs::write(repo.join("tools/syn-check/cohesion.lock"), "").unwrap();
+  }
+  fs::write(probe.join("own.lock"), "").unwrap();
+  let above = Command::new(env!("CARGO_BIN_EXE_syn-check"))
+    .current_dir(&probe)
+    .args(["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "."])
+    .output()
+    .unwrap();
+  let above_verdict = match above.status.code() {
+    | Some(2) if String::from_utf8_lossy(&above.stderr).contains("repo/tools/syn-check/cohesion.lock") => "refused",
+    | Some(2) => "unnamed-refusal",
+    | Some(0) => "accepted",
+    | _ => "error",
+  };
+  let above_lock = repo.join("tools/syn-check/cohesion.lock").is_file();
+  fs::remove_dir_all(&probe).unwrap();
   fs::remove_dir_all(root).unwrap();
   assert_eq!(base["shim"], candidate["shim"], "shim verdict differs across checker roles");
   observed["verdictA"] = base["A"].clone();
@@ -175,6 +198,8 @@ fn observe(locked: &Locked, state: &Value, as_tests: bool) -> Value {
   observed["candVerdictA"] = candidate["A"].clone();
   observed["candVerdictB"] = candidate["B"].clone();
   observed["shim"] = base["shim"].clone();
+  observed["aboveLock"] = json!(above_lock);
+  observed["aboveVerdict"] = json!(above_verdict);
   observed
 }
 
@@ -182,7 +207,7 @@ fn observe(locked: &Locked, state: &Value, as_tests: bool) -> Value {
 /// checker with one known defect would report; `as_tests` feeds it a classifier's view.
 fn replay(as_tests: bool, broken: fn(&mut Value)) -> Option<Value> {
   let traces: Vec<Vec<Value>> = serde_json::from_str(include_str!("cohesion_traces.json")).unwrap();
-  assert_eq!(traces.len(), 10);
+  assert_eq!(traces.len(), 11);
   let locked = locked();
   for (index, trace) in traces.iter().enumerate() {
     assert!(!trace.is_empty());
@@ -190,7 +215,7 @@ fn replay(as_tests: bool, broken: fn(&mut Value)) -> Option<Value> {
     for (step, state) in trace.iter().enumerate() {
       let mut observed = observe(locked, state, as_tests);
       let current = transition::State::read(&observed);
-      observed["event"] = json!(current.event(previous));
+      observed["event"] = json!(current.clone().event(previous));
       previous = Some(current);
       broken(&mut observed);
       if &observed != state {
@@ -212,6 +237,16 @@ fn accept(observed: &mut Value, verdict: &str) {
       observed[key] = json!("clean");
     }
   }
+}
+
+#[test]
+fn refusing_baseline_above_a_checkout_changes_the_status() {
+  let broken = |v: &mut Value| {
+    if v["aboveLock"] == true {
+      v["aboveVerdict"] = json!("accepted");
+    }
+  };
+  assert_eq!(first_divergence(replay(false, broken)), (10, 1, "aboveLocked".into()));
 }
 
 #[test]
@@ -318,6 +353,26 @@ fn baseline_flag_is_refused_inside_a_checkout_with_a_lock() {
   fs::remove_dir_all(root).unwrap();
   assert_eq!(output.status.code(), Some(2));
   assert!(String::from_utf8(output.stderr).unwrap().contains("--cohesion-baseline is refused"));
+}
+
+#[test]
+fn baseline_flag_is_refused_above_a_checkout_with_a_lock() {
+  let root = sandbox();
+  let repo = root.join("repo");
+  fs::create_dir_all(repo.join(DIR)).unwrap();
+  fs::create_dir_all(repo.join("tools/syn-check")).unwrap();
+  fs::write(repo.join(LOCK), "").unwrap();
+  fs::write(repo.join(DIR).join("leaf.rs"), "").unwrap();
+  fs::write(root.join("own.lock"), "").unwrap();
+  let output = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "."]);
+  assert_eq!(output.status.code(), Some(2));
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert!(stderr.contains("--cohesion-baseline is refused"));
+  assert!(stderr.contains("repo/tools/syn-check/cohesion.lock"));
+  fs::remove_file(repo.join(LOCK)).unwrap();
+  let external = syn_check(&root, &["--rules", "package-cohesion", "--cohesion-baseline", "own.lock", "."]);
+  fs::remove_dir_all(root).unwrap();
+  assert_eq!(external.status.code(), Some(0), "{}", String::from_utf8_lossy(&external.stderr));
 }
 
 #[test]

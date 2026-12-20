@@ -21,7 +21,7 @@ cargo build --release --locked
 | `--layout <ng\|legacy>` | パスで適用範囲を決めるルールが仮定する配置。既定は `ng` |
 | `--rules <id,id,...>` | Select rules by ID. Run `--list-rules` to see the rule ids. |
 | `--format <json\|text>` | 出力の形式。既定は `json` |
-| `--ledger <path>` | 組み込みの `rules.json` の代わりに `<path>` の設定を読む。外部のソースツリーと試験の再生用で、走査するパスの上のどこかのディレクトリに `tools/syn-check/rules.json` があれば、終了コード 2 で拒む（#1873） |
+| `--ledger <path>` | 組み込みの `rules.json` の代わりに `<path>` の設定を読む。外部のソースツリーと試験の再生用で、走査するパスまたはファイルが `tools/syn-check/rules.json` を持つチェックアウトの中にあれば、終了コード 2 で拒む（#1873, #1938） |
 | `--list-rules` | ルールの id を出して終わる |
 
 終了コードは 3 通りである。
@@ -91,7 +91,7 @@ JSON の出力は次の形である。
 - 判定は `cohesion-domain` の `judge` が一手に行い、Lean 4（`tools/lean/Cohesion.lean`）で証明し、`specs/cohesion.qnt` の 2 つのチェックアウトのモデルを `tests/cohesion.rs` が本物のバイナリで両方の役割について再生する。
 - 数えるファイルの判定は `cohesion-domain` の `is_leaf` で、Lean 4 で証明し、`specs/cohesion_leaf.qnt` のパッケージのモデル（上限ちょうどと 1 つ超えの境目を含む）を `tests/cohesion_leaf.rs` が本物のバイナリで再生する。
 - 頭が組に入るかの判定は `cohesion-domain` の `head_joins` で、Lean 4 で証明し、`specs/cohesion_head.qnt` の 1 つの組のモデルを `tests/cohesion_head.rs` が本物のバイナリで再生する。モデルは、頭の 2 種類それぞれの上限ちょうどと 1 つ超えの境目、組に入らない `mod.rs`・クレートのルート・試験のファイル、組に入った頭がディレクトリ全体の数を増やさないことを含む。組に入った頭は、違反のメッセージに `N files (N-1 leaves and the head foo.rs)` と書く。
-- `--cohesion-baseline` は外部のソースツリー用である。`tools/syn-check/cohesion.lock` を持つチェックアウトの中を走査するときは、終了コード 2 で拒む。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る（#1077）。
+- `--cohesion-baseline` は外部のソースツリー用である。走査するパスまたはファイルが `tools/syn-check/cohesion.lock` を持つチェックアウトの中にあるときは、そのチェックアウトより上のディレクトリから走査した場合も含めて、終了コード 2 で拒む（#1077, #1938）。判定は `cohesion-domain` の `lock_source` で、Lean 4（`tools/lean/Cohesion.lean` の `embedded_lock`・`external_lock_exact`・`refused_lock_exact`）で証明する。`cohesion.lock` を変えた変更は、`scripts/check_pr.sh` でも CI でも `syn checker at the base` を通る。
 - 直し方は、関係するファイルを `<name>.rs` を入口にした `<name>/` のサブモジュールにまとめ、呼び出し側を直接移し、互換のための再エクスポートを残さないことである。Pekko の 1 つのソースファイルから複数の公開型を移植したときの置き方は [移植ルール](../../docs/guides/porting-rules.md) にある。
 
 ## 抑制コメントは使えない（#1044）

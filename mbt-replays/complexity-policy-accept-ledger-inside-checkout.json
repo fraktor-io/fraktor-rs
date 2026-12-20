@@ -10,6 +10,6 @@
   "step": "syn-check tests",
   "generator": "tools/syn-check/examples/cohesion_traces.rs",
   "role": "negative",
-  "test": "accepting_the_ledger_inside_a_checkout_changes_the_status",
+  "test": "accepting_the_ledger_inside_or_above_a_checkout_changes_the_status",
   "fixture": "tools/syn-check/tests/complexity_policy_trace.json"
 }

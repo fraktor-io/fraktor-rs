@@ -30,3 +30,6 @@ import Cohesion
 #print axioms cohesion_domain.track_open_sound
 #print axioms cohesion_domain.gate_sound
 #print axioms cohesion_domain.gate_complete
+#print axioms cohesion_domain.embedded_lock
+#print axioms cohesion_domain.external_lock_exact
+#print axioms cohesion_domain.refused_lock_exact

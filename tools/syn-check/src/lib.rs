@@ -131,7 +131,8 @@ pub fn run_with_ledger(
   let enabled = |rule| options.rules.as_ref().is_none_or(|ids| ids.iter().any(|id| id == rule));
   let complexity_enabled = enabled(function_complexity::ID);
   let type_file_name_enabled = enabled(type_per_file::TYPE_FILE_NAME_ID);
-  let config = (complexity_enabled || type_file_name_enabled).then(|| RulesConfig::load(roots, ledger)).transpose()?;
+  let config =
+    (complexity_enabled || type_file_name_enabled).then(|| RulesConfig::load(roots, &files, ledger)).transpose()?;
   let complexity = config.as_ref().filter(|_| complexity_enabled).map(|config| &config.function_complexity);
   let type_file_name = config.as_ref().filter(|_| type_file_name_enabled).map(|config| &config.type_file_name);
   if complexity.is_some() && files.is_empty() {
