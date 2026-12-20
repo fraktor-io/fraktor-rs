@@ -223,6 +223,23 @@ impl WeakActorSystem {
     }
   }
 
+  /// Returns an already-registered extension from a non-owning system handle.
+  ///
+  /// # Errors
+  ///
+  /// Returns an error when the extension is not registered, its creation failed,
+  /// or waiting for an in-progress creation cannot complete.
+  ///
+  /// # Panics
+  ///
+  /// Panics when the system has already been dropped.
+  pub fn extension<E: ExtensionId>(&self, _id: &E) -> Result<Arc<E::Ext>, ExtensionError> {
+    let executor = self.upgrade();
+    let extensions = executor.extension_registry().ok_or_else(ExtensionError::not_registered)?;
+    let caller = extensions.classic_caller(&executor);
+    extensions.lookup_waiting::<E>(caller)
+  }
+
   /// Returns an extension or creates it from a non-owning system handle.
   ///
   /// This uses the same registry as classic extension registration. The

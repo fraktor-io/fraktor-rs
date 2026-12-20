@@ -1,0 +1,439 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+//! Ports `remote/src/test/scala/org/apache/pekko/remote/serialization/ArteryMessageSerializerSpec.
+//! scala`.
+
+use core::fmt::Debug;
+use std::{
+  collections::{hash_map::RandomState, VecDeque},
+  hash::{BuildHasher, Hasher},
+  panic::{catch_unwind, resume_unwind, AssertUnwindSafe},
+  sync::{Arc, Mutex},
+  time::Duration,
+};
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup, supervision::ActorError, Actor, ActorContext, Props},
+  executor::ShardBoundary,
+  message::{Envelope, Message},
+  serialization::{
+    Serialization, SerializationErrorKind, SerializationExtension, Serializer, SerializerWithStringManifest,
+  },
+};
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_actor_port::{
+  define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
+};
+use fraktor_remote_kernel::kernel::{
+  control::{HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
+  serialization::{
+    artery::{
+      ActorRefCompressionAdvertisement, ActorRefCompressionAdvertisementAck, ActorSystemTerminating,
+      ActorSystemTerminatingAck, ArteryHeartbeat, ArteryHeartbeatRsp, ClassManifestCompressionAdvertisement,
+      ClassManifestCompressionAdvertisementAck, Flush, FlushAck, Quarantined, SystemMessageDeliveryAck,
+      SystemMessageDeliveryEnvelope, SystemMessageDeliveryNack,
+    },
+    ArteryMessageSerializer, ArterySerializationSetup, CompressionLimits,
+  },
+};
+
+struct TestHost;
+
+impl ExecutionHost for TestHost {
+  fn catch(&self, body: &mut dyn FnMut()) -> Result<(), PanicPayload> {
+    catch_unwind(AssertUnwindSafe(body))
+  }
+
+  fn resume(&self, payload: PanicPayload) -> ! {
+    resume_unwind(payload)
+  }
+
+  fn context_id(&self) -> Option<usize> {
+    Some(1)
+  }
+
+  fn random_u64(&self) -> u64 {
+    RandomState::new().build_hasher().finish()
+  }
+}
+
+impl DeadlineTimer for TestHost {
+  fn schedule_after(&self, _delay: Duration, _decide: DeadlineDecision) -> DeadlineJob {
+    panic!("ArteryMessageSerializerSpec does not schedule deadlines")
+  }
+}
+
+define_execution_host!(TestHost, deadlines);
+
+#[derive(Default)]
+struct TestBoundary {
+  queue: Mutex<(bool, VecDeque<Envelope>)>,
+}
+
+impl ShardBoundary for TestBoundary {
+  fn post(&self, envelope: Envelope) {
+    let mut queue = self.queue.lock().expect("boundary lock");
+    if !queue.0 {
+      queue.1.push_back(envelope);
+    }
+  }
+
+  fn poll(&self) -> Option<Envelope> {
+    self.queue.lock().expect("boundary lock").1.pop_front()
+  }
+
+  fn poll_within(&self, _max: Duration) -> Option<Envelope> {
+    self.poll()
+  }
+
+  fn has_pending(&self) -> bool {
+    !self.queue.lock().expect("boundary lock").1.is_empty()
+  }
+
+  fn close(&self) {
+    self.queue.lock().expect("boundary lock").0 = true;
+  }
+
+  fn is_closed(&self) -> bool {
+    self.queue.lock().expect("boundary lock").0
+  }
+}
+
+struct EmptyActor;
+
+impl Actor for EmptyActor {
+  fn receive(&mut self, _context: &mut ActorContext<'_>, _message: Message) -> Result<(), ActorError> {
+    Ok(())
+  }
+}
+
+fn start_system(limits: CompressionLimits) -> ActorSystem {
+  let setup = ArterySerializationSetup::with_limits(limits).prepend_to(ActorSystemSetup::empty());
+  ActorSystem::with_setup("artery-serializer-spec", Arc::new(TestBoundary::default()), setup)
+}
+
+fn unique_address() -> UniqueAddress {
+  UniqueAddress::new(Address::with_host_port("abc", "def", "host", 12345), 2342)
+}
+
+fn round_trip_typed<T: Clone + PartialEq + Debug + Send + Sync + 'static>(
+  serialization: &Serialization,
+  serializer: &ArteryMessageSerializer,
+  item: T,
+) -> T {
+  let message = Message::new(item);
+  let manifest = serializer.manifest(&message);
+  let bytes = serializer.to_binary(&message).expect("serialize");
+  let decoded = serialization.deserialize(&bytes, serializer.identifier(), &manifest).expect("deserialize");
+  decoded.downcast_ref::<T>().expect("decoded type matches").clone()
+}
+
+#[test]
+fn resolve_serializer_for_all_artery_control_messages() {
+  let mut system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let actor_a = system.actor_of(Props::new(|| EmptyActor));
+  let actor_b = system.actor_of(Props::new(|| EmptyActor));
+
+  let cases: Vec<(&str, Message)> = vec![
+    ("Quarantined", Message::new(Quarantined::new(unique_address(), unique_address()))),
+    ("ActorSystemTerminating", Message::new(ActorSystemTerminating::new(unique_address()))),
+    ("ActorSystemTerminatingAck", Message::new(ActorSystemTerminatingAck::new(unique_address()))),
+    ("Flush", Message::new(Flush)),
+    ("FlushAck", Message::new(FlushAck::new(3))),
+    ("HandshakeReq", Message::new(HandshakeReq::new(unique_address(), unique_address().address().clone()))),
+    ("HandshakeRsp", Message::new(HandshakeRsp::new(unique_address()))),
+    (
+      "ActorRefCompressionAdvertisement",
+      Message::new(ActorRefCompressionAdvertisement::new(
+        unique_address(),
+        17,
+        123,
+        vec![(actor_a, 123), (actor_b, 456), (system.dead_letters(), 0)],
+      )),
+    ),
+    (
+      "ActorRefCompressionAdvertisementAck",
+      Message::new(ActorRefCompressionAdvertisementAck::new(unique_address(), 23)),
+    ),
+    (
+      "ClassManifestCompressionAdvertisement",
+      Message::new(ClassManifestCompressionAdvertisement::new(
+        unique_address(),
+        17,
+        42,
+        vec![(String::from("a"), 535), (String::from("b"), 23)],
+      )),
+    ),
+    (
+      "ClassManifestCompressionAdvertisementAck",
+      Message::new(ClassManifestCompressionAdvertisementAck::new(unique_address(), 23)),
+    ),
+    (
+      "SystemMessageDelivery.SystemMessageEnvelope",
+      Message::new(SystemMessageDeliveryEnvelope::new(
+        Message::new(String::from("test")),
+        1_234_567_890_123,
+        unique_address(),
+      )),
+    ),
+    ("SystemMessageDelivery.Ack", Message::new(SystemMessageDeliveryAck::new(98_765_432_109_876, unique_address()))),
+    ("SystemMessageDelivery.Nack", Message::new(SystemMessageDeliveryNack::new(98_765_432_109_876, unique_address()))),
+    ("RemoteWatcher.ArteryHeartbeat", Message::new(ArteryHeartbeat)),
+    ("RemoteWatcher.ArteryHeartbeatRsp", Message::new(ArteryHeartbeatRsp::new(i64::MAX as u64))),
+  ];
+
+  for (scenario, message) in &cases {
+    let resolved = serialization.find_serializer_for(message).unwrap_or_else(|e| panic!("{scenario}: {e}"));
+    assert_eq!(resolved.class_name(), ArteryMessageSerializer::NAME, "scenario: {scenario}");
+    assert_eq!(resolved.identifier(), ArteryMessageSerializer::DEFAULT_ID, "scenario: {scenario}");
+  }
+  system.terminate();
+}
+
+#[test]
+fn serialize_and_deserialize_all_artery_control_messages() {
+  let mut system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = ArteryMessageSerializer::new(system.downgrade());
+  let actor_a = system.actor_of(Props::new(|| EmptyActor));
+  let actor_b = system.actor_of(Props::new(|| EmptyActor));
+
+  let q = Quarantined::new(unique_address(), unique_address());
+  assert_eq!(round_trip_typed(&serialization, &serializer, q.clone()), q);
+
+  let term = ActorSystemTerminating::new(unique_address());
+  assert_eq!(round_trip_typed(&serialization, &serializer, term.clone()), term);
+
+  let term_ack = ActorSystemTerminatingAck::new(unique_address());
+  assert_eq!(round_trip_typed(&serialization, &serializer, term_ack.clone()), term_ack);
+
+  assert_eq!(round_trip_typed(&serialization, &serializer, Flush), Flush);
+
+  let flush_ack = FlushAck::new(3);
+  assert_eq!(round_trip_typed(&serialization, &serializer, flush_ack), flush_ack);
+
+  let legacy_flush_ack_msg = serialization
+    .deserialize(&[], serializer.identifier(), ArteryMessageSerializer::FLUSH_ACK_MANIFEST)
+    .expect("legacy empty FlushAck");
+  let legacy_flush_ack = legacy_flush_ack_msg.downcast_ref::<FlushAck>().expect("FlushAck");
+  assert_eq!(*legacy_flush_ack, FlushAck::new(1));
+
+  let req = HandshakeReq::new(unique_address(), unique_address().address().clone());
+  assert_eq!(round_trip_typed(&serialization, &serializer, req.clone()), req);
+
+  let rsp = HandshakeRsp::new(unique_address());
+  assert_eq!(round_trip_typed(&serialization, &serializer, rsp.clone()), rsp);
+
+  let ref_adv = ActorRefCompressionAdvertisement::new(
+    unique_address(),
+    17,
+    123,
+    vec![(actor_a, 123), (actor_b, 456), (system.dead_letters(), 0)],
+  );
+  assert_eq!(round_trip_typed(&serialization, &serializer, ref_adv.clone()), ref_adv);
+
+  let ref_ack = ActorRefCompressionAdvertisementAck::new(unique_address(), 23);
+  assert_eq!(round_trip_typed(&serialization, &serializer, ref_ack.clone()), ref_ack);
+
+  let manifest_adv = ClassManifestCompressionAdvertisement::new(
+    unique_address(),
+    17,
+    42,
+    vec![(String::from("a"), 535), (String::from("b"), 23)],
+  );
+  assert_eq!(round_trip_typed(&serialization, &serializer, manifest_adv.clone()), manifest_adv);
+
+  let manifest_ack = ClassManifestCompressionAdvertisementAck::new(unique_address(), 23);
+  assert_eq!(round_trip_typed(&serialization, &serializer, manifest_ack.clone()), manifest_ack);
+
+  let env = SystemMessageDeliveryEnvelope::new(Message::new(String::from("test")), 1_234_567_890_123, unique_address());
+  let env_msg = Message::new(env);
+  let env_bytes = serializer.to_binary(&env_msg).expect("encode SystemMessageDeliveryEnvelope");
+  let env_decoded_msg = serialization
+    .deserialize(&env_bytes, serializer.identifier(), &serializer.manifest(&env_msg))
+    .expect("decode SystemMessageDeliveryEnvelope");
+  let env_decoded =
+    env_decoded_msg.downcast_ref::<SystemMessageDeliveryEnvelope>().expect("SystemMessageDeliveryEnvelope");
+  assert_eq!(env_decoded.seq_no(), 1_234_567_890_123);
+  assert_eq!(env_decoded.ack_reply_to(), &unique_address());
+  assert_eq!(env_decoded.message().downcast_ref::<String>().map(String::as_str), Some("test"));
+
+  let ack = SystemMessageDeliveryAck::new(98_765_432_109_876, unique_address());
+  assert_eq!(round_trip_typed(&serialization, &serializer, ack.clone()), ack);
+
+  let nack = SystemMessageDeliveryNack::new(98_765_432_109_876, unique_address());
+  assert_eq!(round_trip_typed(&serialization, &serializer, nack.clone()), nack);
+
+  assert_eq!(round_trip_typed(&serialization, &serializer, ArteryHeartbeat), ArteryHeartbeat);
+
+  let hb_rsp = ArteryHeartbeatRsp::new(i64::MAX as u64);
+  assert_eq!(round_trip_typed(&serialization, &serializer, hb_rsp), hb_rsp);
+
+  system.terminate();
+}
+
+#[test]
+fn not_support_unique_addresses_without_host_or_port() {
+  let system = start_system(CompressionLimits::default());
+  let serializer = ArteryMessageSerializer::new(system.downgrade());
+  let local_only = UniqueAddress::new(Address::new("pekko", "local-sys"), 42);
+  let error = serializer
+    .to_binary(&Message::new(HandshakeRsp::new(local_only)))
+    .expect_err("address without host/port must fail");
+  assert_eq!(error.kind(), SerializationErrorKind::IllegalArgument);
+  system.terminate();
+}
+
+#[test]
+fn reject_compression_table_advertisement_with_more_entries_than_configured_maximum() {
+  let max = 16;
+  let system = start_system(CompressionLimits::new(max, max));
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+
+  let build_adv = |entries: usize| -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+    writer.varint::<2>(17);
+    writer.varint::<3>(1);
+    for i in 0..entries {
+      let key = format!("pekko://sys@host:1234/user/a{i}");
+      writer.bytes::<4>(key.as_bytes());
+      writer.varint::<5>(i as u64);
+    }
+    writer.finish()
+  };
+
+  let ok = serialization
+    .deserialize(
+      &build_adv(max),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("table at configured maximum must succeed");
+  assert!(ok.downcast_ref::<ActorRefCompressionAdvertisement>().is_some());
+
+  let err = serialization
+    .deserialize(
+      &build_adv(max + 1),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect_err("table above configured maximum must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+  assert!(err.message().contains(&format!("more than the configured maximum of [{max}]")), "{}", err.message());
+
+  system.terminate();
+}
+
+#[test]
+fn reject_compression_table_advertisement_whose_keys_and_values_disagree_in_length() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+
+  let mut writer = ProtoWriter::new();
+  writer.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  writer.varint::<2>(17);
+  writer.varint::<3>(1);
+  writer.bytes::<4>(b"a");
+  writer.bytes::<4>(b"b");
+  writer.varint::<5>(0);
+  let bytes = writer.finish();
+
+  let err = serialization
+    .deserialize(
+      &bytes,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect_err("mismatched keys and values must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+  assert!(err.message().contains("must match"), "{}", err.message());
+
+  system.terminate();
+}
+
+#[test]
+fn reject_compression_table_version_that_does_not_fit_in_a_byte() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+
+  let mut adv = ProtoWriter::new();
+  adv.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  adv.varint::<2>(17);
+  adv.varint::<3>(128);
+  let adv_err = serialization
+    .deserialize(
+      &adv.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect_err("version 128 in advertisement must fail");
+  assert_eq!(adv_err.kind(), SerializationErrorKind::NotSerializable);
+  assert!(adv_err.message().contains("outside the range"), "{}", adv_err.message());
+
+  let mut ack = ProtoWriter::new();
+  ack.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  ack.varint::<2>(128);
+  let ack_err = serialization
+    .deserialize(
+      &ack.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_ACK_MANIFEST,
+    )
+    .expect_err("version 128 in ack must fail");
+  assert_eq!(ack_err.kind(), SerializationErrorKind::NotSerializable);
+  assert!(ack_err.message().contains("outside the range"), "{}", ack_err.message());
+
+  system.terminate();
+}
+
+#[test]
+fn accept_the_whole_byte_range_of_compression_table_versions() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = ArteryMessageSerializer::new(system.downgrade());
+
+  for version in [i8::MIN, -1, 0, 1, i8::MAX] {
+    let msg = ClassManifestCompressionAdvertisementAck::new(unique_address(), version);
+    let decoded = round_trip_typed(&serialization, &serializer, msg.clone());
+    assert_eq!(decoded, msg, "version {version}");
+  }
+
+  system.terminate();
+}
+
+#[test]
+fn reject_invalid_manifest() {
+  let system = start_system(CompressionLimits::default());
+  let serializer = ArteryMessageSerializer::new(system.downgrade());
+  let invalid = Message::new(String::from("INVALID"));
+  let err = serializer.manifest_for(&invalid).expect_err("invalid manifest must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::IllegalArgument);
+  system.terminate();
+}
+
+#[test]
+fn reject_deserialization_with_invalid_manifest() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let err = serialization
+    .deserialize(&[], ArteryMessageSerializer::DEFAULT_ID, "INVALID")
+    .expect_err("invalid manifest must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+  system.terminate();
+}
