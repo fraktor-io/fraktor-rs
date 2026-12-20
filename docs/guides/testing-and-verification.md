@@ -99,6 +99,20 @@ For concurrent primitives that cannot be paused at intermediate states without a
 
 For taxonomy, types, and checker details, see [Bug Shift-Left Definition](../design/bug-shift-left.md) and [Rule-to-Enforcement Mapping](../../AGENTS.md#rule-to-enforcement-mapping).
 
+### `bug` vs `enhancement` Classification Boundary
+
+Apply the `bug` label — and the §4.1 shift-left feedback workflow — only to:
+
+1. **Production crate defects (`crates/*`)** affecting public behavior, invariants, memory/concurrency safety, or Apache Pekko v2.0.0 compatibility.
+2. **Real operational, CI, or public-artifact failures**: broken `main` CI, silent green on failure, false-pass required checks, or broken public documentation/badges.
+
+Use `enhancement` (combined with `ci`, `area:formal-verification`, or `security` as appropriate) — **not** `bug` — for:
+
+1. **Internal checker/linter hardening** (`tools/xtask`, `tools/syn-check`, workflow static parsers) against theoretical syntax edge cases or hypothetical adversarial workarounds that do not occur in current CI or repository usage.
+2. **Porting/migration subtasks** (such as Python -> Rust `xtask` ports), file-rename debt burn-downs, and refactor splits — even when spawned from a parent `bug` issue. Never mechanically inherit the `bug` label onto migration, refactor, or hardening child issues.
+
+### Shift-Left Workflow for `bug` Issues
+
 - When filing a bug in Quint-modeled behavior, test a mutation reproducing the failure against the target `.qnt` and record the result in the issue. If no invariant breaks or no spec exists, add the missing spec coverage to the acceptance criteria, and include a negative control proving the invariant catches the failure in the fix PR.
 - Stateless text/value-only fixes without state transitions or decision logic are exempt from the 4-category feedback loop and verified with normal regression tests. Bugs outside Quint and Lean follow Principle 3 in §4.1; `unsafe` synchronization bugs are verified with Miri.
 - Every PR closing a `bug` issue must identify the earliest stage that could have caught the bug (design, spec, Quint, static analysis, test strength, review, or CI/ops) and add a check at that stage in the same PR or file a follow-up issue rather than merely patching the symptom.
@@ -107,7 +121,7 @@ For taxonomy, types, and checker details, see [Bug Shift-Left Definition](../des
 
 ## 4.1. Three Principles for Feeding Bugs Back into Quint, Lean 4, MBT, and Static Analysis
 
-To ensure bug-fix lessons strengthen specs, proofs, real-path tests, and static checks rather than stopping at one-off tests, follow these three principles:
+To ensure bug-fix lessons strengthen specs, proofs, real-path tests, and static checks rather than stopping at one-off tests, follow these three principles for issues classified as `bug` under §4 (do not trigger §4.1 cascading sub-issues for `enhancement` checker-hardening, migration, or refactor work):
 
 ### Principle 1: 4-Category Escape Classification and Same-PR Feedback
 
@@ -140,6 +154,17 @@ Handle category (4) bugs without adding external crate dependencies to core crat
 - `unsafe` synchronization layers (such as `lock_cell`): cover with Miri checks.
 
 - Source: Direct owner approval (2026-12-10 10:37 JST, #2254).
+
+## 4.2. Internal Tooling and Checker Design Principles
+
+Internal verification tools (`tools/xtask`, `tools/syn-check`, `tools/xtask/workflows-domain`) must stay shallow, deterministic, and low-maintenance so checker maintenance does not drown out production crate work:
+
+- **Do not reimplement `rustc` on raw `syn` ASTs (`#1982`)**:
+  - **Avoid**: emulating Rust name resolution, glob imports (`use foo::*`), macro expansion, `cfg`/`cfg_attr` evaluation, or cross-expression dataflow analysis on raw `syn` ASTs inside `tools/xtask` or `tools/syn-check` (as in `tools/xtask/xtask/src/trace_read*`).
+  - **Preserve**: prefer runtime observation and structured evidence emitted by executed tests, or enforce a single rigid harness convention where any static check stays local and syntactic.
+- **Enforce structural workflow invariants instead of whole-step text digests (`#1983`)**:
+  - **Avoid**: adding new whole-step YAML SHA-256 text digests (as in `tools/xtask/workflows-domain/src/contract.rs`) or building full GitHub Actions expression/shell emulators in `tools/xtask/workflows-domain`.
+  - **Preserve**: check structural invariants (required gates wired, `!cancelled()` / `always()` propagation, pinned action SHAs, no `pull_request_target` with `actions/checkout`) and keep workflow YAML thin by invoking fixed entry-point scripts or `xtask` commands.
 
 ## 4.5. Recording and Aggregating Formal-Verification Catches (N/M)
 
