@@ -36,6 +36,7 @@ from pathlib import Path
 PORT = "fraktor-actor-port"
 ADAPTOR_STD = "fraktor-actor-adaptor-std"
 ADAPTOR_TOKIO = "fraktor-actor-adaptor-tokio"
+ADAPTOR_WASM = "fraktor-actor-adaptor-wasm"
 KERNEL = "fraktor-actor-kernel"
 KERNEL_DOMAIN = "fraktor-actor-kernel-domain"
 BUNDLE = "fraktor-actor"
@@ -76,9 +77,10 @@ ALLOWED = {
     PORT: set(),
     ADAPTOR_STD: {PORT},
     ADAPTOR_TOKIO: {PORT},
+    ADAPTOR_WASM: {PORT, KERNEL},
     KERNEL_DOMAIN: set(),
     KERNEL: {PORT, KERNEL_DOMAIN},
-    BUNDLE: {PORT, KERNEL, ADAPTOR_STD, ADAPTOR_TOKIO},
+    BUNDLE: {PORT, KERNEL, ADAPTOR_STD, ADAPTOR_TOKIO, ADAPTOR_WASM},
     TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN},
     TYPED_DOMAIN: set(),
     STREAM_KERNEL_DOMAIN: set(),
@@ -117,6 +119,7 @@ DEV_ONLY = {
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
+    ADAPTOR_WASM: set(),
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),
     STREAM_ADAPTOR_DEFLATE: {"miniz_oxide"},

@@ -1,0 +1,34 @@
+[package]
+name = "fraktor-actor-adaptor-wasm"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+homepage.workspace = true
+description = "Single-threaded browser WebAssembly host adapter for fraktor-rs actors"
+keywords = ["actor", "wasm", "webassembly", "adaptor", "fraktor"]
+categories = ["concurrency", "asynchronous", "wasm"]
+publish = false
+autotests = false
+exclude = ["**/*.qnt"]
+
+[[test]]
+name = "driver"
+path = "tests/driver.rs"
+
+[[test]]
+name = "host_signal_mbt"
+path = "tests/host_signal_mbt.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-port = { workspace = true }
+
+[dev-dependencies]
+serde_json = "1.0"

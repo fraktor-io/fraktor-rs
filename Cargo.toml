@@ -3,6 +3,7 @@ members = [
     "crates/fraktor-actor",
     "crates/fraktor-actor-adaptor-std",
     "crates/fraktor-actor-adaptor-tokio",
+    "crates/fraktor-actor-adaptor-wasm",
     "crates/fraktor-actor-kernel",
     "crates/fraktor-actor-kernel-domain",
     "crates/fraktor-actor-port",
@@ -45,6 +46,7 @@ homepage = "https://github.com/fraktor-io/fraktor-rs"
 fraktor-actor = { version = "0.0.0", path = "crates/fraktor-actor" }
 fraktor-actor-adaptor-std = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-std" }
 fraktor-actor-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-tokio" }
+fraktor-actor-adaptor-wasm = { version = "0.0.0", path = "crates/fraktor-actor-adaptor-wasm" }
 fraktor-actor-kernel = { version = "0.0.0", path = "crates/fraktor-actor-kernel" }
 fraktor-actor-kernel-domain = { version = "0.0.0", path = "crates/fraktor-actor-kernel-domain" }
 fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-port" }

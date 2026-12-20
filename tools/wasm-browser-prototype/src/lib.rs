@@ -1,37 +1,23 @@
 // SPDX-License-Identifier: Apache-2.0
 //! Drives a classic `ActorSystem` with `ActorSystem::drive_async` on a
-//! single-threaded browser Wasm host (#765), through the kernel's existing
-//! ports and no new kernel API.
+//! single-threaded browser Wasm host (#765).
 //!
-//! The host is JavaScript on one thread. It owns every `setTimeout` handle,
-//! keyed by a token this crate allocates, and calls back into the module
-//! through exported functions. [`HostWakeSignal`] waits on those timers,
-//! [`HostTaskSpawner`] runs each turn in place and yields to the host, and
-//! [`Driver`] polls the system's driver whenever the host pumps it.
+//! The reusable single-threaded adapter (`Host`, `HostBoundary`,
+//! `HostWakeSignal`, `HostTaskSpawner`, `Driver`, and `WasmExecutionHost`)
+//! lives in `fraktor-actor-adaptor-wasm` (#1712). This crate keeps only
+//! [`InstanceSlot`], the `env` import/export bindings, and the `#765` ping
+//! scenario.
 
-// Host callbacks, timer tokens and the pump assume the one thread a Wasm
-// instance has without shared memory. Refuse a build that could run them on
-// several threads instead of documenting the hazard.
-#[cfg(target_feature = "atomics")]
-compile_error!(
-  "wasm-browser-prototype requires a single-threaded Wasm build: build without the `atomics` target feature"
-);
+// Link the `fraktor-actor` bundle (`wasm` feature) so the binary gets its
+// single `ExecutionHost` definition (`WasmExecutionHost`, #999, #1712).
+extern crate fraktor_actor as _;
 
-mod boundary;
-mod driver;
-mod execution_host;
-mod host;
 mod instance_slot;
+#[cfg(target_arch = "wasm32")]
 mod lock;
 pub mod ping;
-mod signal;
-mod spawner;
 #[cfg(target_arch = "wasm32")]
 mod wasm;
 
-pub use boundary::HostBoundary;
-pub use driver::Driver;
-pub use host::Host;
+pub use fraktor_actor_adaptor_wasm::{Driver, Host, HostBoundary, HostTaskJoin, HostTaskSpawner, HostWakeSignal};
 pub use instance_slot::{Entry, InstanceSlot, Phase, Pumped, Refused};
-pub use signal::HostWakeSignal;
-pub use spawner::{HostTaskJoin, HostTaskSpawner};

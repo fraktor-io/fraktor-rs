@@ -9,6 +9,24 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
+name = "fraktor-actor"
+version = "0.0.0"
+dependencies = [
+ "critical-section",
+ "fraktor-actor-adaptor-wasm",
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+]
+
+[[package]]
+name = "fraktor-actor-adaptor-wasm"
+version = "0.0.0"
+dependencies = [
+ "fraktor-actor-kernel",
+ "fraktor-actor-port",
+]
+
+[[package]]
 name = "fraktor-actor-kernel"
 version = "0.0.0"
 dependencies = [
@@ -169,6 +187,8 @@ checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 name = "wasm-browser-prototype"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-adaptor-wasm",
  "fraktor-actor-kernel",
  "fraktor-actor-port",
  "serde_json",

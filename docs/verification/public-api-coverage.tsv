@@ -1523,6 +1523,7 @@ pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	ga
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
+pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_kernel::kernel::actor::ActorCreationError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::PoolKind	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::ProviderSelection	gap-actor-executor
@@ -1873,6 +1874,15 @@ pub fn fraktor_actor_adaptor_tokio::TokioSignal::new() -> Self	tokio-signal
 pub fn fraktor_actor_adaptor_tokio::TokioSpawner::new(handle: &Handle) -> Self	tokio-spawner
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::close(&self)	tokio-tick-driver
 pub fn fraktor_actor_adaptor_tokio::TokioTickDriver::start<S: SchedulerTick + 'static>(handle: &Handle, scheduler: Arc<S>) -> Self	tokio-tick-driver
+pub fn fraktor_actor_adaptor_wasm::Driver::pump(&mut self) -> Poll<Outcome>	wasm-browser-host-adapter
+pub fn fraktor_actor_adaptor_wasm::Driver::start(system: ActorSystem, control: Arc<DriveControl<HostWakeSignal>>, host: Arc<dyn Host>) -> Self	wasm-browser-host-adapter
+pub fn fraktor_actor_adaptor_wasm::Host::clear_timer(&self, token: u32)	wasm-browser-host-signal
+pub fn fraktor_actor_adaptor_wasm::Host::now(&self) -> Duration	wasm-browser-host-signal
+pub fn fraktor_actor_adaptor_wasm::Host::request_pump(&self)	wasm-browser-host-signal
+pub fn fraktor_actor_adaptor_wasm::Host::set_timer(&self, token: u32, after: Duration)	wasm-browser-host-signal
+pub fn fraktor_actor_adaptor_wasm::HostBoundary::new(host: Arc<dyn Host>, signal: Arc<HostWakeSignal>) -> Self	wasm-browser-host-adapter
+pub fn fraktor_actor_adaptor_wasm::HostWakeSignal::new(host: Arc<dyn Host>) -> Self	wasm-browser-host-signal
+pub fn fraktor_actor_adaptor_wasm::HostWakeSignal::on_timer(&self, token: u32) -> bool	wasm-browser-host-signal
 pub fn fraktor_actor_kernel::kernel::actor::Actor::enter_delivery(&mut self, _context: &mut ActorContext<'_>, _message: &Message, _token: DeliveryToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::initialize_before_install(&mut self, _context: &mut ActorContext<'_>, _token: BeforeInstallToken) -> Result<(), ActorError>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::Actor::leave_delivery(&mut self, _token: DeliveryToken)	gap-actor-executor
@@ -6152,6 +6162,8 @@ pub fn fraktor_testkit_typed::test_probe::TestProbe::stop(&self)	gap-testkit-sta
 pub fn fraktor_testkit_typed::test_probe::TestProbe::with_settings<S: Send + 'static>(system: &ActorSystem<S>, name: &str, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::within<T>(&self, min: Duration, max: Duration, f: impl FnOnce() -> T) -> T	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::within_max<T>(&self, max: Duration, f: impl FnOnce() -> T) -> T	gap-testkit-state
+pub fraktor_actor_adaptor_wasm::HostTaskJoin::Done { output: Option<T>, yielded: bool }	wasm-browser-host-adapter
+pub fraktor_actor_adaptor_wasm::HostTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	wasm-browser-host-adapter
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::Configuration(ConfigurationException)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::IllegalState(IllegalStateException)	gap-actor-executor
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::InvalidName(InvalidActorNameException)	gap-actor-executor
@@ -8036,6 +8048,11 @@ pub struct fraktor_actor_adaptor_tokio::TokioClock	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSignal	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioSpawner	gap-host-sync
 pub struct fraktor_actor_adaptor_tokio::TokioTickDriver	gap-host-sync
+pub struct fraktor_actor_adaptor_wasm::Driver	wasm-browser-host-adapter
+pub struct fraktor_actor_adaptor_wasm::HostBoundary	wasm-browser-host-adapter
+pub struct fraktor_actor_adaptor_wasm::HostTaskSpawner	wasm-browser-host-adapter
+pub struct fraktor_actor_adaptor_wasm::HostWakeSignal	wasm-browser-host-signal
+pub struct fraktor_actor_adaptor_wasm::WasmExecutionHost	wasm-browser-host-adapter
 pub struct fraktor_actor_kernel::kernel::actor::ActorContext<'a>	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorIdentity	gap-actor-executor
 pub struct fraktor_actor_kernel::kernel::actor::ActorKilledException	gap-actor-executor
@@ -8998,6 +9015,7 @@ pub struct fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContex
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingEvent	gap-testkit-state
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingTestKit	gap-testkit-state
 pub struct fraktor_testkit_typed::test_probe::TestProbe<M: 'static>	gap-testkit-state
+pub trait fraktor_actor_adaptor_wasm::Host: Send + Sync	wasm-browser-host-signal
 pub trait fraktor_actor_kernel::kernel::actor::Actor: Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::CustomRouterConfig: Send + Sync	gap-actor-executor

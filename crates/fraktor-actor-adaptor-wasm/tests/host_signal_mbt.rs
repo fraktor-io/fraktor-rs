@@ -1,8 +1,24 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
 //! Replays every state of the `specs/wasm_host_signal.qnt` runs on the real
 //! `HostWakeSignal` and a fake host, comparing the host's armed timers and
 //! the waits' outcomes after each step. Regenerate the fixtures with
 //! `cargo run --example quint_trace`.
+
 mod support;
 
 use std::{
@@ -16,10 +32,10 @@ use std::{
   time::Duration,
 };
 
+use fraktor_actor_adaptor_wasm::HostWakeSignal;
 use fraktor_actor_port::{AsyncWakeSignal, WakeSignal};
 use serde_json::{json, Value};
 use support::FakeHost;
-use wasm_browser_prototype::HostWakeSignal;
 
 /// A waker that counts its wakes.
 #[derive(Default)]
@@ -36,14 +52,16 @@ impl Wake for CountingWaker {
 }
 
 const FIELDS: [&str; 5] = ["armed", "completed", "wakes", "ignored", "waiting"];
+// Virtual-clock wait duration handed to FakeHost (never sleeps in real time).
+const VIRTUAL_WAIT_LIMIT: Duration = Duration::from_millis(10);
 
 #[derive(Debug, PartialEq)]
 struct Divergence {
-  step:     usize,
-  action:   String,
-  field:    &'static str,
+  step: usize,
+  action: String,
+  field: &'static str,
   expected: Value,
-  actual:   Value,
+  actual: Value,
 }
 
 fn run(fixture: &str, name: &str) -> Vec<Value> {
@@ -66,7 +84,7 @@ fn replay(states: &[Value]) -> Result<(), Divergence> {
     match action {
       | "init" => {},
       | "notify" => signal.notify(),
-      | "beginWait(limited)" => wait = Some(Box::pin(signal.wait_async(Some(Duration::from_millis(10))))),
+      | "beginWait(limited)" => wait = Some(Box::pin(signal.wait_async(Some(VIRTUAL_WAIT_LIMIT)))),
       | "beginWait(unlimited)" => wait = Some(Box::pin(signal.wait_async(None))),
       | "poll" => {
         let pending = wait.as_mut().expect("poll needs a wait");
@@ -120,13 +138,7 @@ fn rejects_a_model_that_loses_a_raise_before_the_wait() {
   let states = run(include_str!("host_signal_loses_early_raise_traces.json"), "notifyBeforeWaitIsNotLostTest");
   assert_eq!(
     replay(&states),
-    Err(Divergence {
-      step:     3,
-      action:   "poll".to_owned(),
-      field:    "armed",
-      expected: json!([0]),
-      actual:   json!([]),
-    })
+    Err(Divergence { step: 3, action: "poll".to_owned(), field: "armed", expected: json!([0]), actual: json!([]) })
   );
 }
 
@@ -135,13 +147,7 @@ fn rejects_a_model_that_keeps_the_timer_of_an_ended_wait() {
   let states = run(include_str!("host_signal_keeps_ended_timer_traces.json"), "notifyClearsArmedTimerTest");
   assert_eq!(
     replay(&states),
-    Err(Divergence {
-      step:     4,
-      action:   "poll".to_owned(),
-      field:    "armed",
-      expected: json!([0]),
-      actual:   json!([]),
-    })
+    Err(Divergence { step: 4, action: "poll".to_owned(), field: "armed", expected: json!([0]), actual: json!([]) })
   );
 }
 
@@ -150,13 +156,7 @@ fn rejects_a_model_that_wakes_a_dropped_wait() {
   let states = run(include_str!("host_signal_wakes_dropped_wait_traces.json"), "droppedWaitIsNotWokenTest");
   assert_eq!(
     replay(&states),
-    Err(Divergence {
-      step:     4,
-      action:   "notify".to_owned(),
-      field:    "wakes",
-      expected: json!(1),
-      actual:   json!(0),
-    })
+    Err(Divergence { step: 4, action: "notify".to_owned(), field: "wakes", expected: json!(1), actual: json!(0) })
   );
 }
 
@@ -165,12 +165,6 @@ fn rejects_a_model_that_arms_a_second_timer_for_one_wait() {
   let states = run(include_str!("host_signal_arms_twice_traces.json"), "repeatedPollArmsOnceTest");
   assert_eq!(
     replay(&states),
-    Err(Divergence {
-      step:     3,
-      action:   "poll".to_owned(),
-      field:    "armed",
-      expected: json!([0, 1]),
-      actual:   json!([0]),
-    })
+    Err(Divergence { step: 3, action: "poll".to_owned(), field: "armed", expected: json!([0, 1]), actual: json!([0]) })
   );
 }

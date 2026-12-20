@@ -1,4 +1,19 @@
 // SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
 //! The system's boundary on the host thread.
 
 use std::{
@@ -15,17 +30,18 @@ use crate::{lock::lock, Host, HostWakeSignal};
 #[derive(Default)]
 struct Queue {
   envelopes: VecDeque<Envelope>,
-  closed:    bool,
+  closed: bool,
 }
 
 /// Reads time from the host and raises the shared [`HostWakeSignal`].
 pub struct HostBoundary {
-  host:   Arc<dyn Host>,
+  host: Arc<dyn Host>,
   signal: Arc<HostWakeSignal>,
-  queue:  Mutex<Queue>,
+  queue: Mutex<Queue>,
 }
 
 impl HostBoundary {
+  /// Creates a boundary backed by `host` and `signal`.
   pub fn new(host: Arc<dyn Host>, signal: Arc<HostWakeSignal>) -> Self {
     Self { host, signal, queue: Mutex::default() }
   }
