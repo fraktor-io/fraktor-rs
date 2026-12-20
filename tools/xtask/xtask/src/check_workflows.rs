@@ -833,7 +833,7 @@ fn events(name: &str, doc: &Value) -> bool {
     if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints") {
       continue;
     }
-    if expected.is_none() && !job["runs-on"].to_string().contains("self-hosted") {
+    if expected.is_none() && crate::workflow_route::job_uses_hosted_runner_only(job) {
       continue;
     }
     let mut row = Map::new();
