@@ -22,6 +22,7 @@
     "crates/fraktor-actor-kernel-domain/src/actor/actor_path_uid.rs",
     "crates/fraktor-actor-kernel-domain/src/actor/address.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_impl.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/address/address_from_uri_string.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/address/address_display.rs",
     "crates/fraktor-actor-kernel/src/kernel/actor/address/uri_parts.rs"

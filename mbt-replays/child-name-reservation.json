@@ -15,6 +15,7 @@
   "generator": "scripts/quint_run_fixtures.py",
   "target_files": [
     "crates/fraktor-actor-kernel/src/kernel/executor/live_actors.rs",
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs"
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs",
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_impl.rs"
   ]
 }

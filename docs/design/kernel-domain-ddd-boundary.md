@@ -256,7 +256,6 @@ Column definitions:
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
 | `crates/fraktor-actor-kernel/src/kernel.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/fraktor-actor-kernel/src/kernel/actor.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/bytes.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/collections.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/dispatch.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
@@ -283,9 +282,10 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_identity.rs:28` | `ActorIdentity` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_ref_value`, `message_value` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_killed_exception.rs:27` | `ActorKilledException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_not_found.rs:33` | `ActorNotFound` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:33` | `ActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | The child module implements the path structure and validation. |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_ref.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection.rs:74` | `SelectionPathElement`, `ActorSelectionMessage`, `ActorSelectionInner`, `ActorSelection` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection.rs:55` | `ActorSelection` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_selection/actor_selection_impl.rs:55,133,164` | `SelectionPathElement`, `ActorSelectionMessage`, `ActorSelectionInner` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_system.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
 | `crates/fraktor-actor-kernel/src/kernel/actor.rs:159` | `BeforeInstallToken`, `DeliveryToken`, `Actor` | Runtime mechanism | Keep in kernel | — | — | — | Trait objects, trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/address.rs:1` | — | Wiring | Keep in kernel | — | — | — | Only `mod` / `use` wiring. Update wiring in the Wave that moves children |
@@ -376,7 +376,7 @@ Column definitions:
 
 | File:line | Types | Category | Verdict | Target module | Affected crates | Lean | Reason |
 |---|---|---|---|---|---|---|---|
-| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path.rs:55` | `ActorPath`, `PathCode` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Core VO with actor path validation (such as `find_invalid_path_element_char_position`). Top-priority candidate if Decision B passes (proposed theorems: `valid_element_chars_accepted`, `invalid_char_position_is_first`) |
+| `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/actor_path_impl.rs:43,368` | `PathNode`, `PathCode` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today. Core VO with actor path validation (such as `find_invalid_path_element_char_position`). Top-priority candidate if Decision B passes (proposed theorems: `valid_element_chars_accepted`, `invalid_char_position_is_first`) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/actor_path/root_actor_path.rs:34` | `RootActorPath` | VO candidate (alloc) | Needs owner decision B | — | — | — | Depends on alloc (such as `String` and `Vec`). Domain does not use alloc today |
 
 ### 8.4 `kernel/actor/actor_ref` (8 files)
@@ -517,7 +517,7 @@ Column definitions:
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/log_publisher.rs:64` | `LogPublisher` | Runtime mechanism | Keep in kernel | — | — | — | Interior mutability / locks / once-init, shared ownership (Arc/Weak), trait objects |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialization_exception.rs:31` | `LoggerInitializationException` | Error value | Keep in kernel | — | — | — | Error value without decision logic (depends on alloc) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_initialized.rs:25` | `LoggerInitialized` | Control message / marker | Keep in kernel | — | — | — | No invariants or decision logic (do not write vacuous theorems under #2164) |
-| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor_trait`, `default_logger`, `props` |
+| `crates/fraktor-actor-kernel/src/kernel/actor/logging/logger_spec.rs:33` | `LoggerSpec` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `actor`, `default_logger`, `props` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/loggers_setup.rs:41` | `LoggersSetup` | Runtime-dependent | Keep in kernel | — | — | — | Depends on runtime mechanism types: `logger_spec`, `setup_trait` |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/logging_filter.rs:34` | `LoggingFilter` | Runtime mechanism | Keep in kernel | — | — | — | Trait definition (extension point / port) |
 | `crates/fraktor-actor-kernel/src/kernel/actor/logging/filter/setup.rs:27` | `Factory`, `LoggingFilterSetup` | Runtime mechanism | Keep in kernel | — | — | — | Shared ownership (Arc/Weak), trait objects, holds closures |

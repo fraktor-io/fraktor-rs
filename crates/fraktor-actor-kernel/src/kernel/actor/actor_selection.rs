@@ -45,7 +45,7 @@ pub use resolve_one_future::ResolveOneFuture;
 /// it safe to use from inside an actor's `receive`, and it keeps the
 /// selection `Send`.
 ///
-/// When `tell` is called, the selection walks the shared [`ActorTree`] on the
+/// When `tell` is called, the selection walks the shared `ActorTree` on the
 /// sender's thread, mirroring Pekko's `deliverSelection`: exact names use
 /// `get_single_child` (cell children first, then function references),
 /// wildcard patterns (`*` and `?`) match cell children only, and `..` steps to
