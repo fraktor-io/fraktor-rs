@@ -690,6 +690,41 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
   );
 }
 
+/// A crate under `tools/` that belongs to the repository's root Cargo workspace (`Cargo.toml`) is
+/// covered by the root workspace test step and must not pull root-workspace crates into
+/// `xtask-tests`, while a standalone workspace under `tools/` still fails by name when unrun
+/// (#1920, #2046).
+#[test]
+fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_still_fail() {
+  let root_member = [
+    ("Cargo.toml", "[workspace]\nmembers = [\"crates/app\", \"tools/root-member\"]\n"),
+    ("crates/app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("crates/app/src/lib.rs", ""),
+    ("tools/root-member/Cargo.toml", "[package]\nname = \"root-member\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("tools/root-member/src/lib.rs", ""),
+  ];
+  let (ok, stdout, stderr) = scan(&root_member, XBIN);
+  assert!(ok, "{stdout}\n{stderr}");
+  assert!(stderr.is_empty(), "{stderr}");
+  assert!(!stdout.contains("app\t"), "{stdout}");
+  assert!(!stdout.contains("root-member\t"), "{stdout}");
+
+  let mut with_standalone = root_member.to_vec();
+  with_standalone.extend([
+    (
+      "tools/standalone/Cargo.toml",
+      "[package]\nname = \"standalone\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+    ),
+    ("tools/standalone/src/lib.rs", ""),
+  ]);
+  let (ok, stdout, stderr) = scan(&with_standalone, XBIN);
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/standalone/Cargo.toml", "standalone", "lib", "standalone")]
+  );
+}
+
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
@@ -1089,6 +1124,36 @@ fn workflow_and_local_drift_are_rejected() {
       "line-count.yml: a push to main starts it without a concurrency block",
     ),
     (
+      "Makefile.toml",
+      "[tasks.ci-line-count]\ncommand = \"cargo\"",
+      "[tasks.ci-line-count]\ncommand = \"sh\"",
+      "Makefile.toml: ci-line-count must run cargo",
+    ),
+    (
+      "Makefile.toml",
+      "\"line-count\", \"--\", \"${RUNNER_TEMP}/loc.json\"",
+      "\"check-inventory\", \"--\", \"${RUNNER_TEMP}/loc.json\"",
+      "Makefile.toml: ci-line-count must keep the reviewed ordered cargo arguments",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "      - uses: ./.github/actions/cargo-make\n      - name: Count lines and write step summary\n",
+      "      - name: Count lines and write step summary\n",
+      "line-count.yml: line-count must run one bare uses: ./.github/actions/cargo-make before its first makers step",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "        run: makers ci-line-count\n",
+      "        run: makers ci-check-workflows-download\n",
+      "expected reviewed step: Count lines and write step summary",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "        run: makers ci-line-count-badges\n",
+      "        run: makers ci-line-count\n",
+      "expected reviewed step: Render badges",
+    ),
+    (
       ".github/workflows/docs-ci.yml",
       "format('docs-ci-push-main-{0}', github.sha)",
       "format('docs-ci-main-{0}', github.sha)",
@@ -1477,10 +1542,13 @@ for name in (*EXTRA_TESTS, *RUN_ELSEWHERE, *SLOW_TEST_INPUTS):
     path.touch()
 PY
       touch docs/design/issue-206-file-origin.tsv
-      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed
+      mkdir -p ledger/domain-primitives crates/demo-domain/src tools/lean/Seed tools/lean/targets
       printf 'pub struct Seed;\n' > crates/demo-domain/src/seed.rs
+      printf 'import Seed.Spec\nimport Seed.Proofs\n' > tools/lean/Seed.lean
       printf 'namespace Seed.Spec\ndef ok : Bool := true\nend Seed.Spec\n' > tools/lean/Seed/Spec.lean
       printf 'namespace Seed.Proofs\ntheorem ok_refines : True := trivial\nend Seed.Proofs\n' > tools/lean/Seed/Proofs.lean
+      printf 'import Seed.Proofs\n#print axioms Seed.Proofs.ok_refines\n' > tools/lean/Seed/Axioms.lean
+      printf '{"rust_paths":["crates/demo-domain/src/seed.rs"],"lean_paths":["tools/lean/Seed.lean","tools/lean/Seed/*"],"axioms_file":"Seed/Axioms.lean","extract":null}\n' > tools/lean/targets/Seed.json
       printf '{"name":"Seed","rust":{"file":"crates/demo-domain/src/seed.rs","type":"demo_domain::Seed"},"constraint":"seed","lean_predicate":{"file":"tools/lean/Seed/Spec.lean","symbol":"Seed.Spec.ok"},"correspondence_theorem":{"file":"tools/lean/Seed/Proofs.lean","symbol":"Seed.Proofs.ok_refines"}}\n' > ledger/domain-primitives/seed.json
       echo 'jobs: {}' > .github/workflows/ci.yml
       echo 'jobs: {}' > .github/workflows/main-pr-ci.yml

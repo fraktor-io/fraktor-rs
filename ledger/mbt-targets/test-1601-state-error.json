@@ -1,0 +1,18 @@
+{
+  "issue": 1601,
+  "behavior": "DurableStateError::is_revision_conflict recognizes RevisionConflict for both equal and unequal diagnostic revisions and rejects all four other variants.",
+  "spec": "crates/fraktor-persistence-port/specs/persistence_state_error.qnt",
+  "module": "persistence_state_error",
+  "run": "conflictRevisionsTest",
+  "replay": "persistence-state-error",
+  "evidence": {
+    "operation": "Classify RevisionConflict with equal (1, 1; 0, 0) and unequal (2, 1; 1, 2) diagnostic revisions as well as Rejected, IoFailure, Serialization, and Unavailable through DurableStateError::is_revision_conflict.",
+    "observation": "is_revision_conflict returns true for every RevisionConflict step regardless of whether expected equals actual, and false for all four other variants.",
+    "pending": {
+      "reach": "The local conflictRevisionsTest, otherVariantsTest, and mixedClassificationTest traces cover equal/unequal revisions and all four other variants. A CI job for state_error_replays_all_runs is pending.",
+      "quint": "BugRequireUnequalRevisions requires expected != actual for RevisionConflict and violates conflictMatchesKind on classifyConflict; BugClassifyOtherAsConflict classifies Rejected as a conflict. CI verification is pending.",
+      "rust": "The negative replay checks classifyConflict.conflict at step 1 of conflictRevisionsTest and classifyOther.conflict at step 1 of otherVariantsTest. A CI job for state_error_rejects_broken_traces is pending.",
+      "before_fix": "A production mutation requiring expected != actual in DurableStateError::is_revision_conflict survived existing persistence checks because no port replay exercised equal revision fields."
+    }
+  }
+}

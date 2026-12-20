@@ -3,10 +3,11 @@ import DomainPrimitives.Funs
 
 /-!
 Proofs for `domain-primitives-domain` (`tools/xtask/domain-primitives-domain/src/lib.rs`),
-translating the invariants of `tools/xtask/specs/domain_primitives.qnt` (#1375):
+translating the invariants of `tools/xtask/specs/domain_primitives.qnt` (#1375, #1379):
 - `safe` / `accepted` -> `valid_iff`, `invalid_metadata`, `missing_rust_file`,
   `missing_rust_type`, `missing_predicate_file`, `missing_predicate`,
-  `missing_theorem_file`, `missing_theorem`, `total`
+  `missing_theorem_file`, `missing_theorem`, `missing_theorem_target`,
+  `missing_theorem_axiom_audit`, `total`
 - `catalogueAccepted` -> `catalogue_ok_iff`, `empty_catalogue_rejected`,
   `duplicate_name_rejected`, `invalid_entries_rejected`, `catalogue_total`
 - identifier byte predicates -> `dash_never_starts`, `dash_never_continues`,
@@ -16,35 +17,43 @@ translating the invariants of `tools/xtask/specs/domain_primitives.qnt` (#1375):
 open Aeneas Aeneas.Std Result
 namespace domain_primitives_domain
 
-theorem invalid_metadata (rf rt pf pd tf td : Bool) :
-    verdict ⟨false, rf, rt, pf, pd, tf, td⟩ = ok Verdict.InvalidMetadata := rfl
+theorem invalid_metadata (rf rt pf pd tf td tt ta : Bool) :
+    verdict ⟨false, rf, rt, pf, pd, tf, td, tt, ta⟩ = ok Verdict.InvalidMetadata := rfl
 
-theorem missing_rust_file (rt pf pd tf td : Bool) :
-    verdict ⟨true, false, rt, pf, pd, tf, td⟩ = ok Verdict.MissingRustFile := rfl
+theorem missing_rust_file (rt pf pd tf td tt ta : Bool) :
+    verdict ⟨true, false, rt, pf, pd, tf, td, tt, ta⟩ = ok Verdict.MissingRustFile := rfl
 
-theorem missing_rust_type (pf pd tf td : Bool) :
-    verdict ⟨true, true, false, pf, pd, tf, td⟩ = ok Verdict.MissingRustType := rfl
+theorem missing_rust_type (pf pd tf td tt ta : Bool) :
+    verdict ⟨true, true, false, pf, pd, tf, td, tt, ta⟩ = ok Verdict.MissingRustType := rfl
 
-theorem missing_predicate_file (pd tf td : Bool) :
-    verdict ⟨true, true, true, false, pd, tf, td⟩ = ok Verdict.MissingPredicateFile := rfl
+theorem missing_predicate_file (pd tf td tt ta : Bool) :
+    verdict ⟨true, true, true, false, pd, tf, td, tt, ta⟩ = ok Verdict.MissingPredicateFile := rfl
 
-theorem missing_predicate (tf td : Bool) :
-    verdict ⟨true, true, true, true, false, tf, td⟩ = ok Verdict.MissingPredicate := rfl
+theorem missing_predicate (tf td tt ta : Bool) :
+    verdict ⟨true, true, true, true, false, tf, td, tt, ta⟩ = ok Verdict.MissingPredicate := rfl
 
-theorem missing_theorem_file (td : Bool) :
-    verdict ⟨true, true, true, true, true, false, td⟩ = ok Verdict.MissingTheoremFile := rfl
+theorem missing_theorem_file (td tt ta : Bool) :
+    verdict ⟨true, true, true, true, true, false, td, tt, ta⟩ = ok Verdict.MissingTheoremFile := rfl
 
-theorem missing_theorem :
-    verdict ⟨true, true, true, true, true, true, false⟩ = ok Verdict.MissingTheorem := rfl
+theorem missing_theorem (tt ta : Bool) :
+    verdict ⟨true, true, true, true, true, true, false, tt, ta⟩ = ok Verdict.MissingTheorem := rfl
+
+theorem missing_theorem_target (ta : Bool) :
+    verdict ⟨true, true, true, true, true, true, true, false, ta⟩ = ok Verdict.MissingTheoremTarget := rfl
+
+theorem missing_theorem_axiom_audit :
+    verdict ⟨true, true, true, true, true, true, true, true, false⟩ = ok Verdict.MissingTheoremAxiomAudit := rfl
 
 /-- An entry passes validation if and only if its metadata, Rust file and type, Lean predicate file
-and declaration, and correspondence theorem file and declaration all exist. -/
+and declaration, correspondence theorem file and declaration, Lean Verify target registration, and
+target `Axioms.lean` audit coverage all hold. -/
 theorem valid_iff (e : Entry) :
     verdict e = ok Verdict.Valid ↔
       e.metadata = true ∧ e.rust_file = true ∧ e.rust_type = true ∧
         e.predicate_file = true ∧ e.predicate_decl = true ∧
-        e.theorem_file = true ∧ e.theorem_decl = true := by
-  obtain ⟨m, rf, rt, pf, pd, tf, td⟩ := e
+        e.theorem_file = true ∧ e.theorem_decl = true ∧
+        e.theorem_target = true ∧ e.theorem_axiom_audit = true := by
+  obtain ⟨m, rf, rt, pf, pd, tf, td, tt, ta⟩ := e
   cases m
   · simp [verdict]
   · cases rf
@@ -57,11 +66,15 @@ theorem valid_iff (e : Entry) :
           · simp [verdict]
           · cases tf
             · simp [verdict]
-            · cases td <;> simp [verdict]
+            · cases td
+              · simp [verdict]
+              · cases tt
+                · simp [verdict]
+                · cases ta <;> simp [verdict]
 
 /-- The entry verdict never fails. -/
 theorem total (e : Entry) : ∃ v, verdict e = ok v := by
-  obtain ⟨m, rf, rt, pf, pd, tf, td⟩ := e
+  obtain ⟨m, rf, rt, pf, pd, tf, td, tt, ta⟩ := e
   cases m
   · exact ⟨_, rfl⟩
   · cases rf
@@ -74,7 +87,11 @@ theorem total (e : Entry) : ∃ v, verdict e = ok v := by
           · exact ⟨_, rfl⟩
           · cases tf
             · exact ⟨_, rfl⟩
-            · cases td <;> exact ⟨_, rfl⟩
+            · cases td
+              · exact ⟨_, rfl⟩
+              · cases tt
+                · exact ⟨_, rfl⟩
+                · cases ta <;> exact ⟨_, rfl⟩
 
 theorem empty_catalogue_rejected (u a : Bool) :
     catalogue_verdict ⟨false, u, a⟩ = ok CatalogueVerdict.EmptyCatalogue := rfl

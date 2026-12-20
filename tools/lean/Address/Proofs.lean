@@ -203,4 +203,73 @@ theorem compare_text_refines (left right : Str) (leftUnits rightUnits : List U16
 theorem absent_host_sorts_before_present (host : String) :
     actor.address.Address.compare_hosts none (some host) = ok .lt := rfl
 
+/-- The Aeneas-extracted `Address::from_authority` returns `some _` if and only if
+`Address.Spec.validAuthority` holds on `(user_info, port)`. -/
+theorem from_authority_accepts_iff_valid_authority
+    (protocol host : Str) (user_info : Option Str) (port : Option U16)
+    (p h : String)
+    (hp : decode protocol = ok p) (hh : decode host = ok h)
+    (hu : ∀ u, user_info = some u → ∃ s, decode u = ok s) :
+    actor.address.Address.from_authority protocol host user_info port
+      ⦃ opt => (∃ addr, opt = some addr) ↔ Spec.validAuthority user_info port = true ⦄ := by
+  cases user_info with
+  | none =>
+    cases port with
+    | none =>
+      rw [uri_authority_absent_user_and_port_is_local protocol host p h hp hh]
+      simp [WP.spec_ok, Spec.validAuthority]
+    | some pt =>
+      rw [(uri_authority_rejects_mismatched_user_and_port protocol host host pt).2]
+      simp [WP.spec_ok, Spec.validAuthority]
+  | some u =>
+    cases port with
+    | none =>
+      rw [(uri_authority_rejects_mismatched_user_and_port protocol host u 0#u16).1]
+      simp [WP.spec_ok, Spec.validAuthority]
+    | some pt =>
+      obtain ⟨s, hs⟩ := hu u rfl
+      rw [uri_authority_user_and_port_is_remote protocol host u pt p h s hp hh hs]
+      simp [WP.spec_ok, Spec.validAuthority]
+
+/-- The Aeneas-extracted `Address::from_authority` constructs an `Address` accepted by
+`Address::has_invalid_host_characters` (`false`) if and only if
+`Address.Spec.isValidAuthorityAddress` holds. -/
+theorem constructor_accepts_iff_predicate
+    (protocol host : Str) (user_info : Option Str) (port : Option U16)
+    (p h : String)
+    (hp : decode protocol = ok p) (hh : decode host = ok h)
+    (hhStr : alloc.string.String.as_str h = ok host)
+    (hu : ∀ u, user_info = some u → ∃ s, decode u = ok s) :
+    (do
+      let opt ← actor.address.Address.from_authority protocol host user_info port
+      match opt with
+      | none => ok false
+      | some addr => do
+        let invalid ← actor.address.Address.has_invalid_host_characters addr
+        ok (!invalid))
+      ⦃ accepted => accepted = true ↔ Spec.isValidAuthorityAddress host.val user_info port = true ⦄ := by
+  cases user_info with
+  | none =>
+    cases port with
+    | none =>
+      rw [uri_authority_absent_user_and_port_is_local protocol host p h hp hh, bind_ok]
+      dsimp only
+      rw [absent_host_has_no_invalid_characters _ rfl, bind_ok]
+      simp [WP.spec_ok, Spec.isValidAuthorityAddress]
+    | some pt =>
+      rw [(uri_authority_rejects_mismatched_user_and_port protocol host host pt).2, bind_ok]
+      simp [WP.spec_ok, Spec.isValidAuthorityAddress]
+  | some u =>
+    cases port with
+    | none =>
+      rw [(uri_authority_rejects_mismatched_user_and_port protocol host u 0#u16).1, bind_ok]
+      simp [WP.spec_ok, Spec.isValidAuthorityAddress]
+    | some pt =>
+      obtain ⟨s, hs⟩ := hu u rfl
+      rw [uri_authority_user_and_port_is_remote protocol host u pt p h s hp hh hs, bind_ok]
+      dsimp only
+      apply WP.spec_bind (present_host_checks_its_final_label _ h host rfl hhStr)
+      intro invalid hInvalid
+      simp [hInvalid, Spec.isValidAuthorityAddress, WP.spec_ok]
+
 end Address.Proofs

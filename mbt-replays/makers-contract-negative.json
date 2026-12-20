@@ -5,8 +5,8 @@
   "target_crate": "workflows-domain",
   "target_files": [
     "Makefile.toml",
-    "tools/xtask/workflows-domain/src/makers.rs",
-    "tools/xtask/xtask/src/check_workflows/makers.rs",
+    "tools/xtask/workflows-domain/src/cargo_make.rs",
+    "tools/xtask/xtask/src/check_workflows/cargo_make.rs",
     "tools/xtask/xtask/src/check_workflows.rs",
     "tools/xtask/xtask/src/main.rs",
     "scripts/check_fast_gates.sh",

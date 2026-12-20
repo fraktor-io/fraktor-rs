@@ -21,6 +21,59 @@ set_option maxRecDepth 2048
 
 namespace workflows_domain
 
+/-- [workflows_domain::cargo_make::makefile_fault]:
+    Source: 'workflows-domain/src/cargo_make.rs', lines 207:0-222:1
+    Visibility: public -/
+def cargo_make.makefile_fault
+  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
+  (args : Bool) :
+  Result (Option cargo_make.MakefileFault)
+  := do
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || fields)))))
+  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
+    ((¬ args) || skip_core)))))
+  if fields
+  then
+    if skip_core
+    then
+      if root_only
+      then
+        if cargo
+        then
+          if args
+          then massert root_only
+               massert cargo
+               ok none
+          else ok (some cargo_make.MakefileFault.Arguments)
+        else ok (some cargo_make.MakefileFault.Command)
+      else ok (some cargo_make.MakefileFault.Workspace)
+    else ok (some cargo_make.MakefileFault.CoreTasks)
+  else ok (some cargo_make.MakefileFault.Fields)
+
+/-- [workflows_domain::cargo_make::exact_tasks]:
+    Source: 'workflows-domain/src/cargo_make.rs', lines 225:0-227:1
+    Visibility: public -/
+def cargo_make.exact_tasks
+  (download : Bool) (needs : Bool) (gates : Bool) (extra : Bool) :
+  Result Bool
+  := do
+  if download
+  then if needs
+       then if gates
+            then ok (¬ extra)
+            else ok false
+       else ok false
+  else ok false
+
+/-- [workflows_domain::cargo_make::fixed_call]:
+    Source: 'workflows-domain/src/cargo_make.rs', lines 230:0-232:1
+    Visibility: public -/
+def cargo_make.fixed_call (extra : Bool) (bound : Bool) : Result Bool := do
+  if extra
+  then ok false
+  else ok bound
+
 /-- [workflows_domain::cargo_mutants::MINIMUM_TEST_TIMEOUT_SECS]
     Source: 'workflows-domain/src/cargo_mutants.rs', lines 34:0-34:46
     Visibility: public -/
@@ -590,59 +643,6 @@ def base_syn_fault
     then ok none
     else ok (some BaseSynFault.OtherEventsChanged)
   else ok (some BaseSynFault.ScheduleUnpinned)
-
-/-- [workflows_domain::makers::makefile_fault]:
-    Source: 'workflows-domain/src/makers.rs', lines 19:0-34:1
-    Visibility: public -/
-def makers.makefile_fault
-  (fields : Bool) (skip_core : Bool) (root_only : Bool) (cargo : Bool)
-  (args : Bool) :
-  Result (Option makers.MakefileFault)
-  := do
-  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
-    ((¬ args) || fields)))))
-  massert ((¬ fields) || ((¬ skip_core) || ((¬ root_only) || ((¬ cargo) ||
-    ((¬ args) || skip_core)))))
-  if fields
-  then
-    if skip_core
-    then
-      if root_only
-      then
-        if cargo
-        then
-          if args
-          then massert root_only
-               massert cargo
-               ok none
-          else ok (some makers.MakefileFault.Arguments)
-        else ok (some makers.MakefileFault.Command)
-      else ok (some makers.MakefileFault.Workspace)
-    else ok (some makers.MakefileFault.CoreTasks)
-  else ok (some makers.MakefileFault.Fields)
-
-/-- [workflows_domain::makers::exact_tasks]:
-    Source: 'workflows-domain/src/makers.rs', lines 37:0-39:1
-    Visibility: public -/
-def makers.exact_tasks
-  (download : Bool) (needs : Bool) (gates : Bool) (extra : Bool) :
-  Result Bool
-  := do
-  if download
-  then if needs
-       then if gates
-            then ok (¬ extra)
-            else ok false
-       else ok false
-  else ok false
-
-/-- [workflows_domain::makers::fixed_call]:
-    Source: 'workflows-domain/src/makers.rs', lines 42:0-44:1
-    Visibility: public -/
-def makers.fixed_call (extra : Bool) (bound : Bool) : Result Bool := do
-  if extra
-  then ok false
-  else ok bound
 
 /-- [workflows_domain::mbt_gate::is_call]:
     Source: 'workflows-domain/src/mbt_gate.rs', lines 34:0-41:1 -/

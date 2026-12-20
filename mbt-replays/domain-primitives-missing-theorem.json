@@ -5,7 +5,8 @@
   "target_crate": "domain-primitives-domain",
   "target_files": [
     "tools/xtask/domain-primitives-domain/src/lib.rs",
-    "tools/xtask/xtask/src/domain_primitives.rs"
+    "tools/xtask/xtask/src/domain_primitives.rs",
+    "tools/xtask/xtask/src/domain_primitives/lean_targets.rs"
   ],
   "role": "negative",
   "mode": "fixture",

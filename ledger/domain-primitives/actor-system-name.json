@@ -11,6 +11,6 @@
   },
   "correspondence_theorem": {
     "file": "tools/lean/ActorSystemName/Proofs.lean",
-    "symbol": "ActorSystemName.Proofs.rust_check_matches_spec"
+    "symbol": "ActorSystemName.Proofs.constructor_accepts_iff_predicate"
   }
 }

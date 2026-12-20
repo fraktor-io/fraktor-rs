@@ -6,10 +6,10 @@
   "target_files": [
     "tools/xtask/workflows-domain/src/lib.rs",
     "tools/xtask/workflows-domain/src/contract.rs",
-    "tools/xtask/workflows-domain/src/makers.rs",
+    "tools/xtask/workflows-domain/src/cargo_make.rs",
     "tools/xtask/workflows-domain/src/cargo_mutants.rs",
     "tools/xtask/xtask/src/check_workflows.rs",
-    "tools/xtask/xtask/src/check_workflows/makers.rs",
+    "tools/xtask/xtask/src/check_workflows/cargo_make.rs",
     "tools/xtask/xtask/src/cargo_mutants.rs",
     "tools/xtask/workflows-domain/src/syn_scan.rs",
     "tools/xtask/xtask/src/check_workflows/syn_scan.rs"

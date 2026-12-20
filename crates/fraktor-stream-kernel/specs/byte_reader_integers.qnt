@@ -12,17 +12,26 @@ module byte_reader_integers {
   action init = prefix(10)
 
   // Sign extend the most significant byte before accumulating lower bytes.
+  pure def decode(rest: List[int], width: int, little: bool): int =
+    if (width == 2) {
+      rest[0] * 256 + rest[1]
+    } else if (width == 4) {
+      val b0 = if (rest[0] >= 128) rest[0] - 256 else rest[0]
+      ((b0 * 256 + rest[1]) * 256 + rest[2]) * 256 + rest[3]
+    } else if (little) {
+      val b7 = if (rest[7] >= 128) rest[7] - 256 else rest[7]
+      (((((((b7 * 256 + rest[6]) * 256 + rest[5]) * 256 + rest[4]) * 256 + rest[3]) * 256 + rest[2]) * 256 + rest[1]) * 256 + rest[0])
+    } else {
+      val b0 = if (rest[0] >= 128) rest[0] - 256 else rest[0]
+      (((((((b0 * 256 + rest[1]) * 256 + rest[2]) * 256 + rest[3]) * 256 + rest[4]) * 256 + rest[5]) * 256 + rest[6]) * 256 + rest[7])
+    }
+
   action read(width: int, little: bool): bool = {
     val available = st.rest.length()
     if (available < width)
       st' = { ...st, ok: false, little: little, value: 0 }
     else {
-      val decoded = range(0, width).foldl(0, (acc, i) => {
-        val b = st.rest.nth(if (little) width - 1 - i else i)
-        val digit = if (i == 0 and width > 2 and b >= 128) b - 256 else b
-        acc * 256 + digit
-      })
-      st' = { offset: st.offset + width, rest: st.rest.slice(width, available), ok: true, little: little, value: decoded }
+      st' = { offset: st.offset + width, rest: st.rest.slice(width, available), ok: true, little: little, value: decode(st.rest, width, little) }
     }
   }
 

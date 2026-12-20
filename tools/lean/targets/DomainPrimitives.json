@@ -2,6 +2,7 @@
   "rust_paths": [
     "tools/xtask/domain-primitives-domain/src/*",
     "tools/xtask/xtask/src/domain_primitives.rs",
+    "tools/xtask/xtask/src/domain_primitives/*",
     "tools/xtask/specs/domain_primitives.qnt"
   ],
   "lean_paths": [

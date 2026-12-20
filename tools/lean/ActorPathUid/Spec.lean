@@ -187,6 +187,9 @@ def parseUidBytes (bytes : List U8) : Option Int :=
       | none => none
       | some mag => some (if negative then -mag else mag)
 
+def isValidUidBytes (bytes : List U8) : Bool :=
+  (parseUidBytes bytes).isSome
+
 theorem parseUidBytes_in_i32_range (bytes : List U8) (v : Int)
     (h : parseUidBytes bytes = some v) :
     -2147483648 ≤ v ∧ v ≤ 2147483647 := by

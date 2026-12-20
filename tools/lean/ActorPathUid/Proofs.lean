@@ -604,6 +604,40 @@ theorem parse_refines (text : Str) :
   have hBind := Aeneas.Std.bind_ok (α := Slice U8) text actor.actor_path_uid.ActorPathUid.parse_bytes
   exact Eq.mpr (congrArg (fun m => WP.spec m _) hBind) (parse_bytes_refines text)
 
+/-- The Aeneas-extracted `ActorPathUid::parse_bytes` returns `some _` if and only if
+`ActorPathUid.Spec.isValidUidBytes` holds on `bytes.val`. -/
+theorem parse_bytes_accepts_iff_predicate (bytes : Slice U8) :
+    actor.actor_path_uid.ActorPathUid.parse_bytes bytes
+      ⦃ opt => (∃ uid, opt = some uid) ↔ Spec.isValidUidBytes bytes.val = true ⦄ := by
+  apply WP.spec_mono (parse_bytes_refines bytes)
+  intro opt hOpt
+  cases hSpec : Spec.parseUidBytes bytes.val with
+  | none =>
+    simp only [hSpec] at hOpt
+    subst hOpt
+    simp [Spec.isValidUidBytes, hSpec]
+  | some v =>
+    simp only [hSpec] at hOpt
+    obtain ⟨uid, rfl, _⟩ := hOpt
+    simp [Spec.isValidUidBytes, hSpec]
+
+/-- The Aeneas-extracted `ActorPathUid::parse` returns `some _` if and only if
+`ActorPathUid.Spec.isValidUidBytes` holds on `text.val`. -/
+theorem constructor_accepts_iff_predicate (text : Str) :
+    actor.actor_path_uid.ActorPathUid.parse text
+      ⦃ opt => (∃ uid, opt = some uid) ↔ Spec.isValidUidBytes text.val = true ⦄ := by
+  apply WP.spec_mono (parse_refines text)
+  intro opt hOpt
+  cases hSpec : Spec.parseUidBytes text.val with
+  | none =>
+    simp only [hSpec] at hOpt
+    subst hOpt
+    simp [Spec.isValidUidBytes, hSpec]
+  | some v =>
+    simp only [hSpec] at hOpt
+    obtain ⟨uid, rfl, _⟩ := hOpt
+    simp [Spec.isValidUidBytes, hSpec]
+
 theorem parse_bytes_rejects_empty (bytes : Slice U8) (h : bytes.val = []) :
     actor.actor_path_uid.ActorPathUid.parse_bytes bytes ⦃ opt => opt = none ⦄ := by
   simpa [h, Spec.parseUidBytes] using parse_bytes_refines bytes

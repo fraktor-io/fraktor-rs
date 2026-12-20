@@ -1,0 +1,3 @@
+{
+"conflictRevisionsTest":[{"action":"init","errorKind":"none","expected":0,"actual":0,"conflict":false},{"action":"classifyConflict(1, 1)","errorKind":"revision_conflict","expected":1,"actual":1,"conflict":false},{"action":"classifyConflict(0, 0)","errorKind":"revision_conflict","expected":0,"actual":0,"conflict":false},{"action":"classifyConflict(2, 1)","errorKind":"revision_conflict","expected":2,"actual":1,"conflict":true},{"action":"classifyConflict(1, 2)","errorKind":"revision_conflict","expected":1,"actual":2,"conflict":true}]
+}

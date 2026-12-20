@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
 //! `xtask domain-primitives check`: checks every entry under `ledger/domain-primitives/`
-//! against tracked Rust types and Lean predicates/theorems (#1375).
+//! against tracked Rust types, Lean predicates/theorems, Lean Verify target registration,
+//! and `Axioms.lean` coverage (#1375, #1379).
 //! The pure decisions live in `domain_primitives_domain`.
+mod lean_targets;
+
 use std::{
   collections::{BTreeMap, BTreeSet},
   fs,
@@ -12,6 +15,7 @@ use std::{
 use domain_primitives_domain::{
   catalogue_verdict, ident, lean_symbol, rust_type_path, verdict, Catalogue, Entry, Verdict,
 };
+use lean_targets::{axioms_file_covers_theorem, find_built_theorem_target, load_lean_targets, LeanTarget};
 use serde_json::{Map, Value};
 use syn::Item;
 
@@ -39,6 +43,14 @@ struct CheckedEntry {
 enum LeanScope {
   Namespace(Vec<String>),
   Section(Option<String>),
+}
+
+struct CheckContext<'a> {
+  files: &'a BTreeSet<String>,
+  targets: &'a BTreeMap<String, LeanTarget>,
+  lean_cache: BTreeMap<String, LeanDecls>,
+  axioms_cache: BTreeMap<String, BTreeSet<String>>,
+  seen_names: BTreeSet<String>,
 }
 
 struct LeanDecls {
@@ -361,45 +373,67 @@ fn load_lean_decls<'a>(cache: &'a mut BTreeMap<String, LeanDecls>, file: &str) -
   Ok(&cache[file])
 }
 
-fn evaluate_entry(
-  file: &str,
-  raw: &RawEntry,
-  files: &BTreeSet<String>,
-  lean_cache: &mut BTreeMap<String, LeanDecls>,
-  seen_names: &mut BTreeSet<String>,
-) -> Result<CheckedEntry, String> {
+fn evaluate_entry(file: &str, raw: &RawEntry, ctx: &mut CheckContext<'_>) -> Result<CheckedEntry, String> {
   let metadata = ident(raw.name.as_bytes()) && !raw.constraint.trim().is_empty();
-  let duplicate = ident(raw.name.as_bytes()) && !seen_names.insert(raw.name.clone());
-  let rust_file = rust_file_tracked(&raw.rust_file, files);
+  let duplicate = ident(raw.name.as_bytes()) && !ctx.seen_names.insert(raw.name.clone());
+  let rust_file = rust_file_tracked(&raw.rust_file, ctx.files);
   let rust_type = if rust_file { rust_declares_type(&raw.rust_file, &raw.rust_type)? } else { false };
-  let predicate_file = lean_file_tracked(&raw.predicate_file, files);
+  let predicate_file = lean_file_tracked(&raw.predicate_file, ctx.files);
   let predicate_decl = if predicate_file && lean_symbol(&raw.predicate_symbol) {
-    load_lean_decls(lean_cache, &raw.predicate_file)?.predicates.contains(&raw.predicate_symbol)
+    load_lean_decls(&mut ctx.lean_cache, &raw.predicate_file)?.predicates.contains(&raw.predicate_symbol)
   } else {
     false
   };
-  let theorem_file = lean_file_tracked(&raw.theorem_file, files);
+  let theorem_file = lean_file_tracked(&raw.theorem_file, ctx.files);
   let theorem_decl = if theorem_file && lean_symbol(&raw.theorem_symbol) {
-    load_lean_decls(lean_cache, &raw.theorem_file)?.theorems.contains(&raw.theorem_symbol)
+    load_lean_decls(&mut ctx.lean_cache, &raw.theorem_file)?.theorems.contains(&raw.theorem_symbol)
   } else {
     false
   };
-  let facts = Entry { metadata, rust_file, rust_type, predicate_file, predicate_decl, theorem_file, theorem_decl };
+  let built_target = if theorem_file && rust_file {
+    find_built_theorem_target(&raw.theorem_file, &raw.rust_file, ctx.files, ctx.targets)
+  } else {
+    None
+  };
+  let theorem_target = built_target.is_some();
+  let theorem_axiom_audit = match built_target {
+    | Some(target) if lean_symbol(&raw.theorem_symbol) => {
+      axioms_file_covers_theorem(target, &raw.theorem_symbol, ctx.files, &mut ctx.axioms_cache)?
+    },
+    | _ => false,
+  };
+  let facts = Entry {
+    metadata,
+    rust_file,
+    rust_type,
+    predicate_file,
+    predicate_decl,
+    theorem_file,
+    theorem_decl,
+    theorem_target,
+    theorem_axiom_audit,
+  };
   Ok(CheckedEntry { file: file.to_string(), name: raw.name.clone(), verdict: verdict(facts), duplicate })
 }
 
 fn check() -> Result<(), String> {
   let files = tree()?;
+  let targets = load_lean_targets(&files)?;
   let is_entry =
     |p: &&String| p.strip_prefix(CATALOGUE_DIR).is_some_and(|name| name.ends_with(".json") && !name.contains('/'));
-  let mut lean_cache = BTreeMap::new();
-  let mut seen_names = BTreeSet::new();
+  let mut ctx = CheckContext {
+    files: &files,
+    targets: &targets,
+    lean_cache: BTreeMap::new(),
+    axioms_cache: BTreeMap::new(),
+    seen_names: BTreeSet::new(),
+  };
   let mut checked = Vec::new();
   for file in files.iter().filter(is_entry) {
     let text = fs::read_to_string(file).map_err(|e| format!("{file}: {e}"))?;
     let doc: Value = serde_json::from_str(&text).map_err(|e| format!("{file}: {e}"))?;
     let raw = parse_entry(file, &doc)?;
-    checked.push(evaluate_entry(file, &raw, &files, &mut lean_cache, &mut seen_names)?);
+    checked.push(evaluate_entry(file, &raw, &mut ctx)?);
   }
   let summary = Catalogue {
     non_empty: !checked.is_empty(),

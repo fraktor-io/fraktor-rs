@@ -13,18 +13,33 @@ fn entry_verdict_covers_every_boolean_combination() {
           for predicate_decl in [false, true] {
             for theorem_file in [false, true] {
               for theorem_decl in [false, true] {
-                let entry =
-                  Entry { metadata, rust_file, rust_type, predicate_file, predicate_decl, theorem_file, theorem_decl };
-                let result = verdict(entry);
-                let all_present = metadata
-                  && rust_file
-                  && rust_type
-                  && predicate_file
-                  && predicate_decl
-                  && theorem_file
-                  && theorem_decl;
-                assert_eq!(result == Verdict::Valid, all_present);
-                assert_eq!(result.accepted(), all_present);
+                for theorem_target in [false, true] {
+                  for theorem_axiom_audit in [false, true] {
+                    let entry = Entry {
+                      metadata,
+                      rust_file,
+                      rust_type,
+                      predicate_file,
+                      predicate_decl,
+                      theorem_file,
+                      theorem_decl,
+                      theorem_target,
+                      theorem_axiom_audit,
+                    };
+                    let result = verdict(entry);
+                    let all_present = metadata
+                      && rust_file
+                      && rust_type
+                      && predicate_file
+                      && predicate_decl
+                      && theorem_file
+                      && theorem_decl
+                      && theorem_target
+                      && theorem_axiom_audit;
+                    assert_eq!(result == Verdict::Valid, all_present);
+                    assert_eq!(result.accepted(), all_present);
+                  }
+                }
               }
             }
           }
