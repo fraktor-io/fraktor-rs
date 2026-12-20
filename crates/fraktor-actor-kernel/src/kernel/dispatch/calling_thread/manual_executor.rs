@@ -408,39 +408,39 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// needed. A caller that drives a system on pools by hand gets only the
   /// tasks no executor runs, so that every other task runs on the thread of
   /// its dispatcher.
-  pub(crate) fn pop(self: &Arc<Self>) -> Option<ReadyTask<C>> {
-    self.pop_where(Some(None))
+  pub(crate) fn pop(this: &Arc<Self>) -> Option<ReadyTask<C>> {
+    Self::pop_where(this, Some(None))
   }
 
   /// Takes the first runnable task, also one an executor of the pools runs,
   /// for a caller that must finish the work itself, as a termination does.
-  pub(crate) fn pop_any(self: &Arc<Self>) -> Option<ReadyTask<C>> {
-    self.pop_where(None)
+  pub(crate) fn pop_any(this: &Arc<Self>) -> Option<ReadyTask<C>> {
+    Self::pop_where(this, None)
   }
 
   /// Takes the first runnable task of the executor `slot` of the pools, for a
   /// ticket of that executor.
-  pub(crate) fn pop_for(self: &Arc<Self>, slot: usize) -> Option<ReadyTask<C>> {
-    self.pop_where(Some(Some(slot)))
+  pub(crate) fn pop_for(this: &Arc<Self>, slot: usize) -> Option<ReadyTask<C>> {
+    Self::pop_where(this, Some(Some(slot)))
   }
 
   /// Takes the first runnable task whose executor slot is `slot`, `Some(None)`
   /// selecting the tasks a caller drives by hand, or any task when `slot` is
   /// `None`. A system without pools has only tasks a caller drives.
-  fn pop_where(self: &Arc<Self>, slot: Option<Option<usize>>) -> Option<ReadyTask<C>> {
-    let pooled = self.pool.get().is_some();
-    let (task, is_user_turn) = self.tasks.with(|tasks| {
+  fn pop_where(this: &Arc<Self>, slot: Option<Option<usize>>) -> Option<ReadyTask<C>> {
+    let pooled = this.pool.get().is_some();
+    let (task, is_user_turn) = this.tasks.with(|tasks| {
       let queue = tasks.as_mut()?;
       let index = match slot {
-        | Some(slot) if pooled => queue.runnable_index_where(&|task| self.slot_of(task) == slot)?,
+        | Some(slot) if pooled => queue.runnable_index_where(&|task| this.slot_of(task) == slot)?,
         | _ => queue.runnable_index()?,
       };
       let task = queue.remove(index)?;
-      let is_user_turn = task.is_user_turn(self.user_guardian);
+      let is_user_turn = task.is_user_turn(this.user_guardian);
       queue.user_busy |= is_user_turn;
       Some((task, is_user_turn))
     })?;
-    Some((task, is_user_turn.then(|| UserTurn(Some(Arc::clone(self))))))
+    Some((task, is_user_turn.then(|| UserTurn(Some(Arc::clone(this))))))
   }
 
   /// Returns whether a task a caller can drive by hand is runnable.
@@ -529,7 +529,7 @@ impl<C: MailboxCell> ManualExecutor<C> {
   /// Keeps the ticket of `slot` that found nothing it could run while the
   /// list holds tasks of the slot, and hands it over again at once if one of
   /// them became runnable meanwhile.
-  pub(crate) fn park_ticket(self: &Arc<Self>, slot: usize) {
+  pub(crate) fn park_ticket(&self, slot: usize) {
     let Some(pool) = self.pool.get() else {
       return;
     };

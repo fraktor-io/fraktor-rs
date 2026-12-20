@@ -138,7 +138,7 @@ fn a_panicking_lazy_factory_restores_the_mailbox_reservation() {
   assert!(failed.is_err());
   assert!(manual.is_empty(), "the failed handover took back its run");
   submit();
-  assert!(manual.pop_for(0).is_some(), "the next reservation can run");
+  assert!(ManualExecutor::pop_for(&manual, 0).is_some(), "the next reservation can run");
 }
 
 #[derive(Deserialize, Debug, Clone)]
@@ -251,7 +251,7 @@ impl Bench {
       let into = Arc::clone(&into);
       Box::new(move || {
         if let Some(manual) = weak.upgrade() {
-          match manual.pop_for(slot) {
+          match ManualExecutor::pop_for(&manual, slot) {
             | Some(task) => *into.lock() = Some(task),
             | None => manual.park_ticket(slot),
           }

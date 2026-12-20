@@ -16,6 +16,7 @@
 
 //! The routers a deployment section can name beyond the built-in ones.
 
+use alloc::boxed::Box;
 use alloc::collections::BTreeMap;
 use alloc::string::String;
 use core::fmt;
@@ -56,7 +57,10 @@ impl CustomRouterRegistry {
   where
     F: Fn(&DeploymentSection) -> Arc<dyn CustomRouterConfig> + Send + Sync + 'static,
   {
-    self.factories.insert(String::from(name), Arc::new(factory));
+    self.factories.insert(
+      String::from(name),
+      Arc::from(Box::new(factory) as Box<dyn Fn(&DeploymentSection) -> Arc<dyn CustomRouterConfig> + Send + Sync>),
+    );
     self
   }
 

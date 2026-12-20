@@ -27,10 +27,8 @@ use alloc::{
   string::{String, ToString},
   vec::Vec,
 };
-use core::{
-  any::Any,
-  sync::atomic::{AtomicUsize, Ordering},
-};
+use core::any::Any;
+use portable_atomic::{AtomicUsize, Ordering};
 
 use fraktor_actor_kernel_domain::event::{LoggerInitReply, LoggerInitVerdict};
 use fraktor_actor_port::sync::LockFactory;
@@ -497,15 +495,18 @@ impl EventStream {
           let message = format!("Could not start logger due to [{detail}]");
           let wrapped = match error {
             | ActorCreationError::Configuration(inner) => ConfigurationException::with_source(message, inner),
-            | ActorCreationError::InvalidName(inner) => {
-              ConfigurationException::with_thrown(message, ErrorCause::Shared(Arc::new(inner)))
-            },
-            | ActorCreationError::IllegalState(inner) => {
-              ConfigurationException::with_thrown(message, ErrorCause::Shared(Arc::new(inner)))
-            },
-            | ActorCreationError::UnsupportedOperation(inner) => {
-              ConfigurationException::with_thrown(message, ErrorCause::Shared(Arc::new(inner)))
-            },
+            | ActorCreationError::InvalidName(inner) => ConfigurationException::with_thrown(
+              message,
+              ErrorCause::Shared(Arc::from(Box::new(inner) as Box<dyn Any + Send + Sync>)),
+            ),
+            | ActorCreationError::IllegalState(inner) => ConfigurationException::with_thrown(
+              message,
+              ErrorCause::Shared(Arc::from(Box::new(inner) as Box<dyn Any + Send + Sync>)),
+            ),
+            | ActorCreationError::UnsupportedOperation(inner) => ConfigurationException::with_thrown(
+              message,
+              ErrorCause::Shared(Arc::from(Box::new(inner) as Box<dyn Any + Send + Sync>)),
+            ),
           };
           return Err(wrapped);
         },
@@ -760,7 +761,8 @@ impl EventStream {
       });
       drop(late);
     };
-    let asker = next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(keep))));
+    let boundary = FunctionBoundary::new(Arc::from(Box::new(keep) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>));
+    let asker = next_actor_ref(path, Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>));
     logger.tell(InitializeLogger::new(self.bus.clone()), asker);
     let _remaining = self.drive_until(started, timeout, || answer.with(|slot| slot.is_some()));
     match answer.with(Option::take) {
@@ -1088,5 +1090,11 @@ fn logger_init_failure(name: &str, sent: &str) -> (String, ConfigurationExceptio
   ));
   let detail = format!("{}: {failure}", LoggerInitializationException::PEKKO_CLASS_NAME);
   let message = format!("Could not start logger due to [{detail}]");
-  (detail, ConfigurationException::with_thrown(message, ErrorCause::Shared(Arc::new(failure))))
+  (
+    detail,
+    ConfigurationException::with_thrown(
+      message,
+      ErrorCause::Shared(Arc::from(Box::new(failure) as Box<dyn Any + Send + Sync>)),
+    ),
+  )
 }

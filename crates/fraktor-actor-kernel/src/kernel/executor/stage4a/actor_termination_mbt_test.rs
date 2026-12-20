@@ -64,6 +64,7 @@
 //! state, after the action, and in the actors, or the order of the sends,
 //! the mode or the bug action changes.
 
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use alloc::{
   boxed::Box,
   collections::{BTreeMap, BTreeSet, VecDeque},
@@ -725,7 +726,7 @@ impl World {
         refs.iter().filter_map(|(name, actor)| executor.mailbox_of(actor).map(|mailbox| (*name, mailbox))).collect();
       loop {
         let polled = executor.take_one_from_boundary();
-        let Some((task, turn)) = executor.manual.pop() else {
+        let Some((task, turn)) = ManualExecutor::pop(&executor.manual) else {
           if polled {
             continue;
           }

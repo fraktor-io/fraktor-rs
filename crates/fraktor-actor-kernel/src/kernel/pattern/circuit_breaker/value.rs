@@ -271,12 +271,12 @@ impl CircuitBreaker {
   /// Counts a success in the current state, as a successful call would
   /// (Pekko's `succeed`).
   pub fn succeed(&self) {
-    self.shared.succeed();
+    CircuitBreakerShared::succeed(&self.shared);
   }
 
   /// Counts a failure in the current state, as a failed call would (Pekko's `fail`).
   pub fn fail(&self) {
-    self.shared.fail();
+    CircuitBreakerShared::fail(&self.shared);
   }
 
   /// Returns whether the breaker is closed.

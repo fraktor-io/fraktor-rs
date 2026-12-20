@@ -16,17 +16,19 @@
 
 //! The logger that prints log events to the host's standard output.
 
+use alloc::boxed::Box;
+use core::any::Any;
+
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_ref::{next_actor_ref, ActorRef};
 use crate::kernel::actor::logging::{std_out::StdOutLogger, Debug, Error, EventSink, Info, LogEvent, Warning};
 use crate::kernel::execution_host;
-use crate::kernel::executor::FunctionBoundary;
+use crate::kernel::executor::{FunctionBoundary, ShardBoundary};
 use crate::kernel::message::Message;
 use crate::kernel::sync::Arc;
 
 /// The path of the logger's reference, which belongs to no system
 /// (`Logging.scala`: `RootActorPath(Address("pekko", "all-systems"), "/StandardOutLogger")`).
-use core::any::Any;
 const PATH: &str = "pekko://all-systems/StandardOutLogger";
 
 /// The one reference of the logger, shared by every event stream.
@@ -54,7 +56,7 @@ impl EventSink for StandardOutLogger {
     self.print(event);
   }
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }
@@ -71,7 +73,9 @@ impl StandardOutLogger {
     REFERENCE
       .call_once(|| {
         let path = ActorPath::from_string(PATH).expect("the path of the standard out logger is valid");
-        next_actor_ref(path, Arc::new(FunctionBoundary::new(Arc::new(receive)))).minimal()
+        let boundary =
+          FunctionBoundary::new(Arc::from(Box::new(receive) as Box<dyn Fn(&ActorRef, Message) + Send + Sync>));
+        next_actor_ref(path, Arc::from(Box::new(boundary) as Box<dyn ShardBoundary>)).minimal()
       })
       .clone()
   }

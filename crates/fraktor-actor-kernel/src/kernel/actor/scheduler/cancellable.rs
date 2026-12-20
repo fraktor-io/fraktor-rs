@@ -16,6 +16,8 @@
 
 //! Cancellation handle for a scheduled task.
 
+use crate::kernel::sync::Arc;
+
 /// Signifies something that can be cancelled.
 ///
 /// Mirrors `org.apache.pekko.actor.Cancellable`. Cancellation is best-effort
@@ -34,4 +36,14 @@ pub trait Cancellable: Send + Sync {
 
   /// Returns `true` if the task has been cancelled.
   fn is_cancelled(&self) -> bool;
+}
+
+impl<T: Cancellable + ?Sized> Cancellable for Arc<T> {
+  fn cancel(&self) -> bool {
+    (**self).cancel()
+  }
+
+  fn is_cancelled(&self) -> bool {
+    (**self).is_cancelled()
+  }
 }

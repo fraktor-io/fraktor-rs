@@ -16,7 +16,7 @@
 
 //! A drop guard that reverts a switch's state unless it is defused.
 
-use core::sync::atomic::{AtomicBool, Ordering};
+use portable_atomic::{AtomicBool, Ordering};
 
 /// Reverts the state in `on` back to `from` on drop, unless defused.
 ///

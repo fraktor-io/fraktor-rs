@@ -473,7 +473,7 @@ mod unwind {
     }
 
     fn take_run(&self) -> MailboxRun<Fragile> {
-      match self.executor.pop() {
+      match ManualExecutor::pop(&self.executor) {
         | Some((ManualTask::Run(run), None)) => run,
         | _ => panic!("no run waits"),
       }
@@ -700,12 +700,16 @@ mod single_system {
     }
 
     fn run_to_idle(&mut self) {
-      let Some((ManualTask::Run(run), None)) = self.executor.pop() else { panic!("one run is pending") };
+      let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&self.executor) else {
+        panic!("one run is pending")
+      };
       assert!(matches!(run.run(&mut self.events, None).outcome, RunOutcome::Idle));
     }
 
     fn run_unwinding(&mut self) {
-      let Some((ManualTask::Run(run), None)) = self.executor.pop() else { panic!("one run is pending") };
+      let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&self.executor) else {
+        panic!("one run is pending")
+      };
       let Err(cause) = panic::catch_unwind(panic::AssertUnwindSafe(|| run.run(&mut self.events, None))) else {
         panic!("the run should unwind");
       };

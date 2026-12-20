@@ -28,19 +28,19 @@ extern crate std;
 #[cfg(feature = "std")]
 pub mod adaptor;
 
-#[cfg(any(feature = "std", feature = "wasm"))]
+#[cfg(any(feature = "std", feature = "wasm", feature = "embassy"))]
 use fraktor_actor_port::define_execution_host;
 
-/// The execution host of a build without the standard library or Wasm adaptor.
+/// The execution host of a build without the standard library, Wasm, or Embassy adaptor.
 ///
 /// The final binary links exactly one host (`fraktor_actor_port::ExecutionHost`).
-/// A build on the standard library or the Wasm adaptor links that adaptor's
+/// A build on the standard library, Wasm, or Embassy adaptor links that adaptor's
 /// host; this one links a host that catches nothing and names no execution
 /// context. The kernel then tells contexts apart by the one the boundary names
 /// (`ShardBoundary::reentry_context_id`): a call back into the system from
 /// `receive` reuses the permit when the boundary names the context that
 /// holds it, and is refused when the boundary names none (#689).
-#[cfg(not(any(feature = "std", feature = "wasm")))]
+#[cfg(not(any(feature = "std", feature = "wasm", feature = "embassy")))]
 mod no_std_host {
   use alloc::boxed::Box;
   use core::any::Any;
@@ -100,8 +100,25 @@ define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost, deadlines);
 // (#1712). When both `std` and `wasm` are active (for example under
 // `--all-features`), `std` keeps the host with its deadline timer so
 // `blocking-api` stays satisfied.
-#[cfg(all(feature = "wasm", not(feature = "std")))]
+#[cfg(all(feature = "wasm", not(feature = "std"), not(feature = "embassy")))]
 extern crate fraktor_actor_adaptor_wasm as _;
 
-#[cfg(all(feature = "wasm", not(feature = "std")))]
+#[cfg(all(feature = "wasm", not(feature = "std"), not(feature = "embassy")))]
 define_execution_host!(fraktor_actor_adaptor_wasm::WasmExecutionHost);
+
+// An Embassy `no_std` build links the Embassy adaptor's execution host (#2063).
+#[cfg(all(feature = "embassy", not(feature = "std"), not(feature = "wasm")))]
+extern crate fraktor_actor_adaptor_embassy as _;
+
+#[cfg(all(feature = "embassy", not(feature = "std"), not(feature = "wasm")))]
+define_execution_host!(fraktor_actor_adaptor_embassy::EmbassyExecutionHost);
+
+#[cfg(all(feature = "embassy", feature = "std"))]
+compile_error!(
+  "fraktor-actor features `embassy` and `std` are mutually exclusive: build with `--no-default-features --features embassy`"
+);
+
+#[cfg(all(feature = "embassy", feature = "wasm"))]
+compile_error!(
+  "fraktor-actor features `embassy` and `wasm` are mutually exclusive: enable only one execution host feature"
+);

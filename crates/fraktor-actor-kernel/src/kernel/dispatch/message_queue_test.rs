@@ -403,7 +403,7 @@ fn logger_queue_clean_up_emits_only_log_events_within_level() {
       self.0.lock().push((event.level(), event.message().map(String::from)));
     }
 
-    fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+    fn as_any(&self) -> &(dyn Any + Send + Sync) {
       self
     }
   }

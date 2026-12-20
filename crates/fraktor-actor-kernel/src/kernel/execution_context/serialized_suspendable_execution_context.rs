@@ -93,7 +93,7 @@ impl Drop for SweepEnd<'_> {
     let inner = self.0;
     inner.state.fetch_and(!ON, Ordering::AcqRel);
     if inner.handing.compare_exchange(HANDING, DEFERRED, Ordering::AcqRel, Ordering::Acquire).is_err() {
-      inner.attach();
+      Inner::attach(inner);
     }
   }
 }
@@ -108,7 +108,7 @@ struct HandOver<'a> {
 impl Drop for HandOver<'_> {
   fn drop(&mut self) {
     if !self.returned && self.inner.handing.swap(IDLE, Ordering::AcqRel) == DEFERRED {
-      self.inner.attach();
+      Inner::attach(self.inner);
     }
   }
 }
@@ -144,7 +144,7 @@ impl SerializedSuspendableExecutionContext {
   /// Resumes running the tasks. Calling it when not suspended changes
   /// nothing.
   pub fn resume(&self) {
-    self.inner.remove_state(SUSPENDED);
+    Inner::remove_state(&self.inner, SUSPENDED);
   }
 
   /// Returns the number of tasks waiting to run.
@@ -161,39 +161,39 @@ impl SerializedSuspendableExecutionContext {
 }
 
 impl Inner {
-  fn remove_state(self: &Arc<Self>, state: u8) {
-    self.state.fetch_and(!state, Ordering::AcqRel);
-    self.attach();
+  fn remove_state(this: &Arc<Self>, state: u8) {
+    this.state.fetch_and(!state, Ordering::AcqRel);
+    Self::attach(this);
   }
 
-  fn attach(self: &Arc<Self>) {
+  fn attach(this: &Arc<Self>) {
     loop {
-      let waiting = !self.tasks.with(|tasks| tasks.is_empty());
-      if !waiting || self.state.compare_exchange(OFF, ON, Ordering::AcqRel, Ordering::Acquire).is_err() {
+      let waiting = !this.tasks.with(|tasks| tasks.is_empty());
+      if !waiting || this.state.compare_exchange(OFF, ON, Ordering::AcqRel, Ordering::Acquire).is_err() {
         return;
       }
-      self.handing.store(HANDING, Ordering::Release);
-      let mut hand_over = HandOver { inner: self, returned: false };
-      let inner = self.clone();
-      self.context.execute(Box::new(move || inner.sweep()));
+      this.handing.store(HANDING, Ordering::Release);
+      let mut hand_over = HandOver { inner: this, returned: false };
+      let inner = Arc::clone(this);
+      this.context.execute(Box::new(move || Self::sweep(&inner)));
       hand_over.returned = true;
-      if self.handing.swap(IDLE, Ordering::AcqRel) != DEFERRED {
+      if this.handing.swap(IDLE, Ordering::AcqRel) != DEFERRED {
         return;
       }
     }
   }
 
-  fn sweep(self: &Arc<Self>) {
-    let _end = SweepEnd(self);
-    for _ in 0..self.throughput.get() {
-      if self.state.load(Ordering::Acquire) != ON {
+  fn sweep(this: &Arc<Self>) {
+    let _end = SweepEnd(this);
+    for _ in 0..this.throughput.get() {
+      if this.state.load(Ordering::Acquire) != ON {
         return;
       }
-      let Some(task) = self.tasks.with(VecDeque::pop_front) else {
+      let Some(task) = this.tasks.with(VecDeque::pop_front) else {
         return;
       };
       if let Err(payload) = catch_unwind(task) {
-        self.report_panic(payload);
+        this.report_panic(payload);
       }
     }
   }
@@ -209,7 +209,7 @@ impl Inner {
 impl TaskExecutor for SerializedSuspendableExecutionContext {
   fn execute(&self, task: Task) {
     self.inner.tasks.with(|tasks| tasks.push_back(task));
-    self.inner.attach();
+    Inner::attach(&self.inner);
   }
 
   fn report_failure(&self, message: Option<&str>) {

@@ -45,6 +45,7 @@ use super::{
     DEFAULT_THROUGHPUT, MANUAL_THROUGHPUT,
   },
 };
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use crate::kernel::{
   actor::{
     actor_path::ActorPath,
@@ -155,12 +156,16 @@ impl SharedTables {
       .executor_registrations()
       .iter()
       .find(|registration| !registration.pinned && registration.id == default)
-      .and_then(|registration| registration.interceptor.as_ref().map(Arc::clone));
+      .and_then(|registration| registration.interceptor.clone());
     let mut bootstrap_executor = None;
     if let Some(context) = context {
       let executor = Arc::new(ExecutionContextExecutor::new(Arc::clone(context)));
       bootstrap_executor = Some(Arc::clone(&executor));
-      dispatchers = dispatchers.with_executor(&default, executor, Throughput::new(DEFAULT_THROUGHPUT));
+      dispatchers = dispatchers.with_executor(
+        &default,
+        Arc::from(Box::new((*executor).clone()) as Box<dyn DispatcherExecutorFactory>),
+        Throughput::new(DEFAULT_THROUGHPUT),
+      );
       if let Some(interceptor) = prior_default_interceptor {
         dispatchers = dispatchers.with_interceptor(&default, interceptor);
       }
@@ -302,7 +307,7 @@ impl SharedTables {
   ) -> Option<Arc<dyn DispatcherExecutorFactory>> {
     s.pinned_factories.get(terminal).cloned().or_else(|| {
       (!has_slot && kind == Some(DispatcherKind::Pinned))
-        .then(|| s.default_executor_factory.as_ref().and_then(|(_, _, pinned)| pinned.as_ref().map(Arc::clone)))
+        .then(|| s.default_executor_factory.as_ref().and_then(|(_, _, pinned)| pinned.clone()))
         .flatten()
     })
   }
@@ -335,11 +340,13 @@ impl SharedTables {
       pool.is_some(),
     );
     match target {
-      | ExecutionContextTarget::CallingThread => Ok(Arc::new(self.dispatcher_execution_context.on_calling_thread())),
-      | ExecutionContextTarget::DefaultContext => Ok(self.execution_context()),
-      | ExecutionContextTarget::ExistingSlot => {
-        Ok(Arc::new(self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot"))))
+      | ExecutionContextTarget::CallingThread => {
+        Ok(Arc::from(Box::new(self.dispatcher_execution_context.on_calling_thread()) as Box<dyn TaskExecutor>))
       },
+      | ExecutionContextTarget::DefaultContext => Ok(self.execution_context()),
+      | ExecutionContextTarget::ExistingSlot => Ok(Arc::from(Box::new(
+        self.dispatcher_execution_context.on_slot(existing_slot.expect("ExistingSlot implies a slot")),
+      ) as Box<dyn TaskExecutor>)),
       | ExecutionContextTarget::BuiltinFallbackSlot | ExecutionContextTarget::DefaultFallbackSlot => {
         let (factory, throughput) = if target == ExecutionContextTarget::BuiltinFallbackSlot {
           (builtin_factory.expect("BuiltinFallbackSlot implies a built-in factory"), fallback_throughput)
@@ -348,7 +355,7 @@ impl SharedTables {
         };
         let slot =
           self.ensure_fallback_pool(pool.expect("fallback implies a pool"), terminal, factory, throughput, settings).0;
-        Ok(Arc::new(self.dispatcher_execution_context.on_slot(slot)))
+        Ok(Arc::from(Box::new(self.dispatcher_execution_context.on_slot(slot)) as Box<dyn TaskExecutor>))
       },
       | ExecutionContextTarget::PinnedDedicated => {
         let Some(factory) = pinned_factory else {
@@ -356,7 +363,7 @@ impl SharedTables {
         };
         let name = format!("{}-{terminal}", self.root.root().address().system());
         let dispatcher = LazyDispatcherExecutor::pinned(name, factory, shutdown_timeout, self.active_scheduler_weak());
-        Ok(Arc::new(self.dispatcher_execution_context.on_pinned(dispatcher)))
+        Ok(Arc::from(Box::new(self.dispatcher_execution_context.on_pinned(dispatcher)) as Box<dyn TaskExecutor>))
       },
       | ExecutionContextTarget::NoExecutor => Err(format!("Dispatcher [{id}] has no executor to run tasks on")),
     }
@@ -515,7 +522,7 @@ impl SharedTables {
       return;
     };
     self.fire_due_timers();
-    match self.manual.pop_for(slot) {
+    match ManualExecutor::pop_for(&self.manual, slot) {
       | Some(task) => {
         self.run_task(task, None);
       },
@@ -909,7 +916,7 @@ impl SharedTables {
     let build = move || Self::new_queue(&kind, bounded_capacity, push_timeout, &control, &*locks);
     let (queue, unstarted) = if attached {
       let unstarted = Arc::new(UnstartedQueue::new(Box::new(build)));
-      (Arc::clone(&unstarted) as Arc<dyn MessageQueue>, Some(unstarted))
+      (Arc::from(Box::new(Arc::clone(&unstarted)) as Box<dyn MessageQueue>), Some(unstarted))
     } else {
       (catch_unwind(build)?, None)
     };
@@ -942,35 +949,41 @@ impl SharedTables {
   ) -> Arc<dyn MessageQueue> {
     match kind {
       | MailboxKind::SingleConsumerOnlyUnboundedMailbox => {
-        Arc::new(SingleConsumerQueue::new(CapacityLimit::Unlimited, locks))
+        Arc::from(Box::new(SingleConsumerQueue::new(CapacityLimit::Unlimited, locks)) as Box<dyn MessageQueue>)
       },
       | MailboxKind::NonBlockingBoundedMailbox => {
-        Arc::new(SingleConsumerQueue::new(CapacityLimit::from_count(bounded_capacity), locks))
+        Arc::from(Box::new(SingleConsumerQueue::new(CapacityLimit::from_count(bounded_capacity), locks))
+          as Box<dyn MessageQueue>)
       },
-      | MailboxKind::Unbounded | MailboxKind::UnboundedDeque => Arc::new(UnboundedQueue::new(locks)),
+      | MailboxKind::Unbounded | MailboxKind::UnboundedDeque => {
+        Arc::from(Box::new(UnboundedQueue::new(locks)) as Box<dyn MessageQueue>)
+      },
       | MailboxKind::Bounded | MailboxKind::BoundedDeque => match push_timeout {
-        | PushTimeout::Immediate => Arc::new(BoundedQueue::new(bounded_capacity, locks)),
+        | PushTimeout::Immediate => {
+          Arc::from(Box::new(BoundedQueue::new(bounded_capacity, locks)) as Box<dyn MessageQueue>)
+        },
         | PushTimeout::Finite(_) | PushTimeout::Infinite => {
-          Arc::new(BlockingBoundedQueue::with_push_timeout(bounded_capacity, push_timeout, locks))
+          Arc::from(Box::new(BlockingBoundedQueue::with_push_timeout(bounded_capacity, push_timeout, locks))
+            as Box<dyn MessageQueue>)
         },
       },
       | MailboxKind::UnboundedControlAware => {
         let table = Arc::clone(control);
-        Arc::new(ControlAwareQueue::new(
+        Arc::from(Box::new(ControlAwareQueue::new(
           move |message| table.with(|table| table.contains(&message.payload_type_id())),
           locks,
-        ))
+        )) as Box<dyn MessageQueue>)
       },
       | MailboxKind::BoundedControlAware => {
         let table = Arc::clone(control);
-        Arc::new(BoundedControlAwareQueue::with_push_timeout(
+        Arc::from(Box::new(BoundedControlAwareQueue::with_push_timeout(
           bounded_capacity,
           push_timeout,
           move |message| table.with(|table| table.contains(&message.payload_type_id())),
           locks,
-        ))
+        )) as Box<dyn MessageQueue>)
       },
-      | MailboxKind::Logger => Arc::new(LoggerQueue::new(locks)),
+      | MailboxKind::Logger => Arc::from(Box::new(LoggerQueue::new(locks)) as Box<dyn MessageQueue>),
       | MailboxKind::Custom(factory, _) => factory.create_queue(locks),
     }
   }
@@ -986,13 +999,13 @@ impl SharedTables {
   ) -> Arc<Mailbox<ActorCell>> {
     let weak_shared = self.self_shared();
     let refused_system_route: Arc<dyn Fn(SystemMessage, ActorRef) + Send + Sync> =
-      Arc::new(move |message, recipient| {
+      Arc::from(Box::new(move |message, recipient| {
         if let Some(shared) = weak_shared.upgrade() {
           shared.route_closed_system_message(message, recipient);
         } else {
           fallback_closed_system_message(message);
         }
-      });
+      }) as Box<dyn Fn(SystemMessage, ActorRef) + Send + Sync>);
     let mailbox = mailbox
       .with_deferred_start(deferred)
       .with_reservations(Arc::clone(&self.reservations))

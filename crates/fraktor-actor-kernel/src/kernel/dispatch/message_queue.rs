@@ -28,6 +28,7 @@ use core::time::Duration;
 use crate::kernel::dispatch::ClassifiedEnvelope;
 use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::message::Envelope;
+use crate::kernel::sync::Arc;
 
 pub use bounded::BoundedQueue;
 pub use bounded_control_aware::BoundedControlAwareQueue;
@@ -138,5 +139,47 @@ pub trait MessageQueue: Send + Sync {
   /// Returns the envelopes when the queue cannot put them first.
   fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
     Err(envelopes)
+  }
+}
+
+impl<T: MessageQueue + ?Sized> MessageQueue for Arc<T> {
+  fn classify(&self, envelope: Envelope) -> ClassifiedEnvelope {
+    (**self).classify(envelope)
+  }
+
+  fn enqueue_classified(&self, envelope: ClassifiedEnvelope) -> Result<(), Envelope> {
+    (**self).enqueue_classified(envelope)
+  }
+
+  fn enqueue(&self, envelope: Envelope) -> Result<(), Envelope> {
+    (**self).enqueue(envelope)
+  }
+
+  fn wait_for_room(&self, spent: &mut Duration) -> bool {
+    (**self).wait_for_room(spent)
+  }
+
+  fn wake_waiting_senders(&self) {
+    (**self).wake_waiting_senders();
+  }
+
+  fn dequeue(&self) -> Option<Envelope> {
+    (**self).dequeue()
+  }
+
+  fn has_messages(&self) -> bool {
+    (**self).has_messages()
+  }
+
+  fn number_of_messages(&self) -> usize {
+    (**self).number_of_messages()
+  }
+
+  fn drain(&self) -> Vec<Envelope> {
+    (**self).drain()
+  }
+
+  fn enqueue_first(&self, envelopes: Vec<Envelope>) -> Result<(), Vec<Envelope>> {
+    (**self).enqueue_first(envelopes)
   }
 }

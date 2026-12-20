@@ -318,7 +318,7 @@ impl LazyDispatcherExecutor {
       if state.lifecycle.ensure_executor() == LifecycleStep::CreateExecutor {
         mem::swap(&mut state.executor, &mut made);
       }
-      state.executor.as_ref().map(Arc::clone)
+      state.executor.clone()
     });
     if let Some(unused) = made {
       unused.shutdown();

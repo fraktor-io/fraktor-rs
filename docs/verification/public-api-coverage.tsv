@@ -16,6 +16,12 @@ pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::read_frames_
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpConnection::shutdown_write(&mut self) -> Result<(), TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::accept(&self) -> Result<TokioTcpConnection, TokioTransportError>	remote-adaptor-tokio-tcp
 pub async fn fraktor_remote_adaptor_tokio::tcp::TokioTcpListener::bind(config: &TokioBindConfig, recorder: &dyn RemoteFlightRecorderPort) -> Result<Self, TokioTransportError>	remote-adaptor-tokio-tcp
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::mailbox_capacity(&self) -> usize	embassy-actor-walking-skeleton-pending
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2040() -> Self	embassy-actor-walking-skeleton-pending
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::rp2350() -> Self	embassy-actor-walking-skeleton-pending
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::shutdown_timeout(&self) -> Duration	embassy-actor-walking-skeleton-pending
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::tick_duration(&self) -> Duration	embassy-actor-walking-skeleton-pending
+pub const fn fraktor_actor_adaptor_embassy::EmbassyProfile::ticks_per_wheel(&self) -> u32	embassy-actor-walking-skeleton-pending
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::default_blocking_io_dispatcher() -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::new(threads: NonZeroUsize) -> Self	std-thread-pool-factory
 pub const fn fraktor_actor_adaptor_std::thread_pool::ThreadPoolExecutorFactory::threads(&self) -> NonZeroUsize	std-thread-pool-factory
@@ -1523,6 +1529,7 @@ pub const fraktor_testkit::coroner::DEFAULT_START_AND_STOP_DURATION: Duration	ga
 pub const fraktor_testkit::test_actor_ref::CALLING_THREAD_DISPATCHER_ID: &str	gap-testkit-state
 pub const fraktor_testkit::test_kit::TestLatch::DEFAULT_TIMEOUT: Duration	gap-testkit-state
 pub const fraktor_testkit_typed::logging_test_kit::LoggingTestKit::UNLIMITED_OCCURRENCES: usize	gap-testkit-state
+pub enum fraktor_actor_adaptor_embassy::EmbassyTaskJoin<T>	embassy-actor-walking-skeleton-pending
 pub enum fraktor_actor_adaptor_wasm::HostTaskJoin<T>	wasm-browser-host-adapter
 pub enum fraktor_actor_kernel::kernel::actor::ActorCreationError	gap-actor-executor
 pub enum fraktor_actor_kernel::kernel::actor::PoolKind	gap-actor-executor
@@ -1845,6 +1852,20 @@ pub fn fraktor_actor::adaptor::TracingLogger::new() -> Self	gap-host-sync
 pub fn fraktor_actor::adaptor::attach_wait_driver(system: &ActorSystem)	gap-host-sync
 pub fn fraktor_actor::adaptor::spawn_system<T>(handle: &Handle, name: &str, setup: ActorSystemSetup, initialize: impl FnOnce(&mut ActorSystem) -> T) -> (SpawnedActorSystem, T)	gap-host-sync
 pub fn fraktor_actor::adaptor::std_dispatcher_prerequisites() -> DispatcherPrerequisites	data-value
+pub fn fraktor_actor_adaptor_embassy::EmbassyBoundary::new(host: Arc<dyn EmbassyHost>, signal: Arc<EmbassyWakeSignal>) -> Self	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::pump(&mut self) -> Poll<Outcome>	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyDriver::start(system: ActorSystem, control: Arc<DriveControl<EmbassyWakeSignal>>, host: Arc<dyn EmbassyHost>) -> Self	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::monotonic_now() -> Option<Duration>	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_monotonic_clock(provider: Option<fn () -> Duration>)	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyExecutionHost::set_random_provider(provider: Option<fn () -> u64>)	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyHost::clear_timer(&self, token: u32)	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyHost::now(&self) -> Duration	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyHost::random_u64(&self) -> u64	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyHost::request_pump(&self)	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyHost::set_timer(&self, token: u32, after: Duration)	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyProfile::scheduler_settings(&self) -> SchedulerSettings	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::new(host: Arc<dyn EmbassyHost>) -> Self	embassy-actor-walking-skeleton-pending
+pub fn fraktor_actor_adaptor_embassy::EmbassyWakeSignal::on_timer(&self, token: u32) -> bool	embassy-actor-walking-skeleton-pending
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::exit_on_fatal_error(&self) -> !	gap-host-sync
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::monotonic_time(&self) -> Duration	gap-host-sync
 pub fn fraktor_actor_adaptor_std::ChannelBoundary::new() -> Self	gap-host-sync
@@ -2416,8 +2437,8 @@ pub fn fraktor_actor_kernel::kernel::actor::logging::Error::with_failure_cause(c
 pub fn fraktor_actor_kernel::kernel::actor::logging::Error::with_logger_name(mut self, logger_name: String) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::Error::with_marker(mut self, marker: LogMarker) -> Self	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::Error::without_message(mut self) -> Self	data-value
+pub fn fraktor_actor_kernel::kernel::actor::logging::EventSink::as_any(&self) -> &(dyn Any + Send + Sync)	event-sink-replacement
 pub fn fraktor_actor_kernel::kernel::actor::logging::EventSink::handles_routed_dead_letters(&self) -> bool	gap-actor-event
-pub fn fraktor_actor_kernel::kernel::actor::logging::EventSink::into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync>	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::EventSink::publish(&self, event: &dyn LogEvent)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::EventSink::publish_dead_letter(&self, _dead_letter: &DeadLetter, _kind: DeadLetterKind)	gap-actor-event
 pub fn fraktor_actor_kernel::kernel::actor::logging::Info::new(log_source: String, log_class: i32, message: &str) -> Self	gap-actor-event
@@ -6162,6 +6183,8 @@ pub fn fraktor_testkit_typed::test_probe::TestProbe::stop(&self)	gap-testkit-sta
 pub fn fraktor_testkit_typed::test_probe::TestProbe::with_settings<S: Send + 'static>(system: &ActorSystem<S>, name: &str, settings: TestKitSettings) -> Self	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::within<T>(&self, min: Duration, max: Duration, f: impl FnOnce() -> T) -> T	gap-testkit-state
 pub fn fraktor_testkit_typed::test_probe::TestProbe::within_max<T>(&self, max: Duration, f: impl FnOnce() -> T) -> T	gap-testkit-state
+pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Done { output: Option<T>, yielded: bool }	embassy-actor-walking-skeleton-pending
+pub fraktor_actor_adaptor_embassy::EmbassyTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	embassy-actor-walking-skeleton-pending
 pub fraktor_actor_adaptor_wasm::HostTaskJoin::Done { output: Option<T>, yielded: bool }	wasm-browser-host-adapter
 pub fraktor_actor_adaptor_wasm::HostTaskJoin::Task(Pin<Box<dyn Future<Output = T> + Send>>)	wasm-browser-host-adapter
 pub fraktor_actor_kernel::kernel::actor::ActorCreationError::Configuration(ConfigurationException)	gap-actor-executor
@@ -8023,6 +8046,12 @@ pub mod fraktor_testkit_typed::test_probe	namespace
 pub struct fraktor_actor::adaptor::ChannelBoundary	gap-host-sync
 pub struct fraktor_actor::adaptor::SpawnedActorSystem	gap-host-sync
 pub struct fraktor_actor::adaptor::TracingLogger	gap-host-sync
+pub struct fraktor_actor_adaptor_embassy::EmbassyBoundary	embassy-actor-walking-skeleton-pending
+pub struct fraktor_actor_adaptor_embassy::EmbassyDriver	embassy-actor-walking-skeleton-pending
+pub struct fraktor_actor_adaptor_embassy::EmbassyExecutionHost	embassy-actor-walking-skeleton-pending
+pub struct fraktor_actor_adaptor_embassy::EmbassyProfile	embassy-actor-walking-skeleton-pending
+pub struct fraktor_actor_adaptor_embassy::EmbassyTaskSpawner	embassy-actor-walking-skeleton-pending
+pub struct fraktor_actor_adaptor_embassy::EmbassyWakeSignal	embassy-actor-walking-skeleton-pending
 pub struct fraktor_actor_adaptor_std::ChannelBoundary<E>	gap-host-sync
 pub struct fraktor_actor_adaptor_std::RevolverSchedulerDriver	gap-host-sync
 pub struct fraktor_actor_adaptor_std::SenderThreadTrampoline	gap-host-sync
@@ -9015,6 +9044,7 @@ pub struct fraktor_testkit_typed::behavior_test_kit::stubbed::StubbedActorContex
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingEvent	gap-testkit-state
 pub struct fraktor_testkit_typed::logging_test_kit::LoggingTestKit	gap-testkit-state
 pub struct fraktor_testkit_typed::test_probe::TestProbe<M: 'static>	gap-testkit-state
+pub trait fraktor_actor_adaptor_embassy::EmbassyHost: Send + Sync	embassy-actor-walking-skeleton-pending
 pub trait fraktor_actor_adaptor_wasm::Host: Send + Sync	wasm-browser-host-signal
 pub trait fraktor_actor_kernel::kernel::actor::Actor: Send	gap-actor-executor
 pub trait fraktor_actor_kernel::kernel::actor::ClassicActorSystemProvider	gap-actor-executor

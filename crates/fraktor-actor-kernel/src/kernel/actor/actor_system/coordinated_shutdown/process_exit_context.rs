@@ -18,9 +18,9 @@
 
 #[cfg(feature = "blocking-api")]
 use alloc::boxed::Box;
-use core::sync::atomic::{AtomicBool, Ordering};
 #[cfg(feature = "blocking-api")]
 use core::time::Duration;
+use portable_atomic::{AtomicBool, Ordering};
 
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::is_running_jvm_hook;

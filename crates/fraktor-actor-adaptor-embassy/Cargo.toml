@@ -1,0 +1,31 @@
+[package]
+name = "fraktor-actor-adaptor-embassy"
+version = "0.0.0"
+edition.workspace = true
+rust-version.workspace = true
+# Crate-level license is Apache-2.0; per-file license headers state each source file's SPDX identifier.
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+description = "no_std Embassy runtime host adapter skeleton for fraktor-rs actors"
+keywords = ["actor", "embassy", "embedded", "no-std", "fraktor"]
+categories = ["concurrency", "asynchronous", "embedded", "no-std"]
+publish = false
+autotests = false
+exclude = ["**/*.qnt"]
+
+[[test]]
+name = "ping_pong"
+path = "tests/ping_pong.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+fraktor-actor-kernel = { workspace = true }
+fraktor-actor-port = { workspace = true }
+portable-atomic = { version = "1", default-features = false, features = ["fallback", "critical-section"] }
+spin = { version = "0.9", default-features = false, features = ["spin_mutex", "portable_atomic"] }
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }

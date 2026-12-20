@@ -652,6 +652,10 @@
     ],
     "scope": "Ttl::from_positive returns Ok with the duration unchanged exactly for a non-zero Duration and NonPositiveTtlError for zero (Pekko CachePolicy.scala:47-52). Lean proves it for every Duration on the Charon/Aeneas extraction, together with TtlSetting::cache_policy, and a PBT checks it on seeded random durations."
   },
+  "embassy-actor-walking-skeleton-pending": {
+    "exclude": "pending-issue:#2063",
+    "reason": "Walking skeleton seam for no_std Embassy host adapter (EmbassyExecutionHost, EmbassyHost, EmbassyWakeSignal, EmbassyTaskSpawner, EmbassyTaskJoin, EmbassyBoundary, EmbassyDriver, EmbassyProfile); formal Quint/MBT evidence and hardware embassy-time bindings are tracked in #2063."
+  },
   "erased-actor-context-effects": {
     "mbt": [
       "erased-context-effects"

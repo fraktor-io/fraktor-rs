@@ -63,13 +63,10 @@ impl TimeoutFixture {
     let settings = spec.test_kit_settings();
     let default_timeout = Timeout::new(settings.dilated(Duration::from_millis(200)));
     let leeway = settings.dilated(Duration::from_millis(500));
-    let registry = spec
-      .system()
-      .event_sink()
-      .expect("FraktorSpec installs an event sink")
-      .into_any()
-      .downcast::<EventSinkRegistry>()
-      .expect("FraktorSpec installs EventSinkRegistry");
+    let sink = spec.system().event_sink().expect("FraktorSpec installs an event sink");
+    let registry = Arc::new(
+      sink.as_any().downcast_ref::<EventSinkRegistry>().expect("FraktorSpec installs EventSinkRegistry").clone(),
+    );
     // The original warning mute is configuration, not an event-count assertion.
     let warning_filter = registry.arm(EventFilter::warning().pattern(".*unhandled message from.*hallo"));
     Self { spec, default_timeout, leeway, registry, warning_filter }

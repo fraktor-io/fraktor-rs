@@ -568,7 +568,7 @@ impl Driver for SchedulingDriver {
         Self::set(&mut self.regs, &who("r")?, "RIdle");
       },
       | "take" => {
-        drop(self.pool.manual.pop_any());
+        drop(ManualExecutor::pop_any(&self.pool.manual));
         self.submitted -= 1;
         match self.mailbox.acquire_cell_for_run() {
           | AcquireCell::Acquired(cell) => self.run_cell = Some(cell),

@@ -192,32 +192,32 @@ impl CircuitBreakerShared {
   }
 
   /// Applies the success of a call admitted in `origin`.
-  pub(crate) fn call_succeeded(self: &Arc<Self>, origin: CircuitBreakerPhase) {
-    self.apply(Step::Succeeded(origin));
+  pub(crate) fn call_succeeded(this: &Arc<Self>, origin: CircuitBreakerPhase) {
+    Self::apply(this, Step::Succeeded(origin));
   }
 
   /// Applies the failure of a call admitted in `origin`.
-  pub(crate) fn call_failed(self: &Arc<Self>, origin: CircuitBreakerPhase) {
-    self.apply(Step::Failed(origin));
+  pub(crate) fn call_failed(this: &Arc<Self>, origin: CircuitBreakerPhase) {
+    Self::apply(this, Step::Failed(origin));
   }
 
   /// Pekko's `succeed()`: a success of the current state.
-  pub(crate) fn succeed(self: &Arc<Self>) {
-    self.apply(Step::SucceedCurrent);
+  pub(crate) fn succeed(this: &Arc<Self>) {
+    Self::apply(this, Step::SucceedCurrent);
   }
 
   /// Pekko's `fail()`: a failure of the current state.
-  pub(crate) fn fail(self: &Arc<Self>) {
-    self.apply(Step::FailCurrent);
+  pub(crate) fn fail(this: &Arc<Self>) {
+    Self::apply(this, Step::FailCurrent);
   }
 
-  fn attempt_reset(self: &Arc<Self>) {
-    self.apply(Step::ResetTimeoutElapsed);
+  fn attempt_reset(this: &Arc<Self>) {
+    Self::apply(this, Step::ResetTimeoutElapsed);
   }
 
-  fn apply(self: &Arc<Self>, step: Step) {
-    let draw = if step.can_open() { self.backoff_draw() } else { 0.0 };
-    let entered = self.state.with(|state| {
+  fn apply(this: &Arc<Self>, step: Step) {
+    let draw = if step.can_open() { this.backoff_draw() } else { 0.0 };
+    let entered = this.state.with(|state| {
       let phase = match step {
         | Step::Succeeded(origin) => state.machine.call_succeeded(origin),
         | Step::Failed(origin) => state.machine.call_failed(origin),
@@ -240,10 +240,10 @@ impl CircuitBreakerShared {
     let Some(entered) = entered else {
       return;
     };
-    if entered.phase == CircuitBreakerPhase::Open && !self.enter_open(entered.reset_delay, draw) {
+    if entered.phase == CircuitBreakerPhase::Open && !Self::enter_open(this, entered.reset_delay, draw) {
       return;
     }
-    self.notify_transition(entered.phase);
+    this.notify_transition(entered.phase);
   }
 
   /// The rest of Pekko's `Open._enter` once the breaker is open: records the
@@ -260,22 +260,22 @@ impl CircuitBreakerShared {
   /// the candidate is a finite duration beyond Pekko's range. Either leaves
   /// the breaker open with its reset timeout unchanged, and is reported to
   /// the executor.
-  fn enter_open(self: &Arc<Self>, reset_delay: Duration, draw: f64) -> bool {
-    let opened_at = self.now();
-    self.state.with(|state| state.opened_at = opened_at);
-    if let Err(error) = self.schedule_reset(reset_delay) {
-      self.executor.report_failure(Some(&format!("circuit breaker could not schedule its reset timer: {error:?}")));
+  fn enter_open(this: &Arc<Self>, reset_delay: Duration, draw: f64) -> bool {
+    let opened_at = this.now();
+    this.state.with(|state| state.opened_at = opened_at);
+    if let Err(error) = Self::schedule_reset(this, reset_delay) {
+      this.executor.report_failure(Some(&format!("circuit breaker could not schedule its reset timer: {error:?}")));
       return false;
     }
-    let settings = self.settings;
-    let advanced: Result<(), Duration> = self.state.with(|state| {
+    let settings = this.settings;
+    let advanced: Result<(), Duration> = this.state.with(|state| {
       let current = state.backoff.current();
       let candidate = settings.backoff_candidate(current, draw).ok_or(current)?;
       state.backoff.advance(candidate);
       Ok(())
     });
     if let Err(current) = advanced {
-      self.executor.report_failure(Some(&format!(
+      this.executor.report_failure(Some(&format!(
         "circuit breaker could not back off its reset timeout of {current:?}: the next one is too large a duration"
       )));
       return false;
@@ -295,14 +295,14 @@ impl CircuitBreakerShared {
 
   /// Schedules the reset of the open state. Both refusals (a delay beyond
   /// the scheduler's range, a scheduler that has shut down) are permanent.
-  fn schedule_reset(self: &Arc<Self>, delay: Duration) -> Result<(), ScheduleError> {
-    let breaker = Arc::downgrade(self);
+  fn schedule_reset(this: &Arc<Self>, delay: Duration) -> Result<(), ScheduleError> {
+    let breaker = Arc::downgrade(this);
     let task = FnSchedulerTask::new(move || {
       if let Some(breaker) = breaker.upgrade() {
-        breaker.attempt_reset();
+        Self::attempt_reset(&breaker);
       }
     });
-    self.scheduler.schedule_once(delay, Arc::from(Box::new(task) as Box<dyn SchedulerTask>), self.executor()).map(drop)
+    this.scheduler.schedule_once(delay, Arc::from(Box::new(task) as Box<dyn SchedulerTask>), this.executor()).map(drop)
   }
 
   /// Runs `settle`, a part of a call's settlement that Pekko runs as a timer
@@ -377,7 +377,7 @@ impl CircuitBreakerShared {
 
   fn run_listeners(&self, listeners: Vec<TransitionListener>) {
     for listener in listeners {
-      self.executor.execute(Box::new(move || listener()));
+      self.executor.execute(Box::new(move || listener.as_ref()()));
     }
   }
 

@@ -298,7 +298,7 @@ impl EventSink for RecordedLogs {
   fn publish(&self, event: &dyn LogEvent) {
     self.0.lock().unwrap().push(event.message().expect("the event carries a message").to_string());
   }
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }

@@ -123,9 +123,9 @@ impl SharedTables {
   /// influence the receive timeout.
   pub(crate) fn not_influence_check(&self) -> Arc<dyn Fn(&Message) -> bool + Send + Sync> {
     let registry = Arc::clone(&self.not_influence_receive_timeout);
-    Arc::new(move |message: &Message| {
+    Arc::from(Box::new(move |message: &Message| {
       Self::is_not_influence_kind(message) || registry.contains(message.payload_type_id())
-    })
+    }) as Box<dyn Fn(&Message) -> bool + Send + Sync>)
   }
 
   /// Runs `cancelReceiveTimeoutIfNeeded` before `cell` handles a message

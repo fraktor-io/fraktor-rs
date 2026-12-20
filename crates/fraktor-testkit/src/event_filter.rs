@@ -104,5 +104,5 @@ impl EventFilter {
 /// Returns the registry the system publishes to, if any.
 fn registry_of(system: &ActorSystem) -> Option<Arc<EventSinkRegistry>> {
   let sink = system.event_sink()?;
-  sink.into_any().downcast::<EventSinkRegistry>().ok()
+  sink.as_any().downcast_ref::<EventSinkRegistry>().cloned().map(Arc::new)
 }

@@ -34,6 +34,7 @@ import sys
 from pathlib import Path
 
 PORT = "fraktor-actor-port"
+ADAPTOR_EMBASSY = "fraktor-actor-adaptor-embassy"
 ADAPTOR_STD = "fraktor-actor-adaptor-std"
 ADAPTOR_TOKIO = "fraktor-actor-adaptor-tokio"
 ADAPTOR_WASM = "fraktor-actor-adaptor-wasm"
@@ -76,12 +77,13 @@ REMOTE_ALLOWED = {
 REMOTE_PREREQUISITES = set().union(*REMOTE_ALLOWED.values()).difference(REMOTE_ALLOWED)
 ALLOWED = {
     PORT: set(),
+    ADAPTOR_EMBASSY: {PORT, KERNEL},
     ADAPTOR_STD: {PORT},
     ADAPTOR_TOKIO: {PORT},
     ADAPTOR_WASM: {PORT, KERNEL},
     KERNEL_DOMAIN: set(),
     KERNEL: {PORT, KERNEL_DOMAIN},
-    BUNDLE: {PORT, KERNEL, ADAPTOR_STD, ADAPTOR_TOKIO, ADAPTOR_WASM},
+    BUNDLE: {PORT, KERNEL, ADAPTOR_EMBASSY, ADAPTOR_STD, ADAPTOR_TOKIO, ADAPTOR_WASM},
     TYPED: {PORT, KERNEL, KERNEL_DOMAIN, TYPED_DOMAIN},
     TYPED_DOMAIN: set(),
     STREAM_KERNEL_DOMAIN: set(),
@@ -122,6 +124,7 @@ DEV_ONLY = {
 }
 # The only external crates these packages may take outside their tests (#1900).
 EXTERNAL_ALLOWED = {
+    ADAPTOR_EMBASSY: {"portable-atomic", "spin"},
     ADAPTOR_WASM: set(),
     STREAM_KERNEL: {"portable-atomic", "portable-atomic-util", "spin"},
     STREAM_ADAPTOR_STD: set(),

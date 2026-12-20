@@ -231,13 +231,9 @@ impl World {
     let spec = FraktorSpec::new("EventFilterMatchMbt");
     spec.declare_cause_subclass(any::type_name::<KilledCause>(), "ActorKilledException");
     spec.declare_cause_subclass(any::type_name::<IllegalStateCause>(), "IllegalStateException");
-    let registry = spec
-      .system()
-      .event_sink()
-      .expect("the spec system has an event sink")
-      .into_any()
-      .downcast::<EventSinkRegistry>()
-      .expect("the spec uses an EventSinkRegistry");
+    let sink = spec.system().event_sink().expect("the spec system has an event sink");
+    let registry =
+      Arc::new(sink.as_any().downcast_ref::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry").clone());
     Self { spec, registry, last: None }
   }
 

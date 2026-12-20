@@ -20,15 +20,14 @@ use alloc::boxed::Box;
 use alloc::collections::{BTreeMap, VecDeque};
 use alloc::format;
 use alloc::string::String;
-use alloc::task::Wake;
 use alloc::vec::Vec;
 use core::error::Error;
 use core::fmt;
 use core::future::{ready, Future};
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use core::task::{Context, Poll, Waker};
+use core::task::{Context, Poll, RawWaker, RawWakerVTable, Waker};
 use core::time::Duration;
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::coordinated_shutdown::future::RunOutcome;
@@ -49,7 +48,7 @@ use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, Ter
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
-  AlreadyCancelled, Cancellable, FnSchedulerTask, ScheduleError, Scheduler, TaskExecutor,
+  AlreadyCancelled, Cancellable, FnSchedulerTask, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
 };
 #[cfg(feature = "blocking-api")]
 use crate::kernel::execution_host::wait_time;
@@ -306,8 +305,8 @@ impl CoordinatedShutdown {
       return Err(CoordinatedShutdownError::EmptyTaskName);
     }
     let factory: TaskFactory = Box::new(move || -> TaskFuture { Box::pin(task()) });
-    let registered: Arc<dyn Cancellable> = self.shared.registry.register(phase, task_name, factory);
-    Ok(registered)
+    let registered = TaskRegistry::register(&self.shared.registry, phase, task_name, factory);
+    Ok(Arc::from(Box::new(registered) as Box<dyn Cancellable>))
   }
 
   /// Adds `task` to `phase`.
@@ -677,7 +676,7 @@ impl Shared {
     reason: R,
     from_phase: Option<&str>,
   ) -> (CoordinatedShutdownFuture, bool) {
-    let reason: Arc<dyn Reason> = Arc::new(reason);
+    let reason: Arc<dyn Reason> = Arc::from(Box::new(reason) as Box<dyn Reason>);
     let (first, replaced) =
       self.reason.with(
         |started| {
@@ -832,7 +831,9 @@ impl Shared {
         return;
       };
       let Some(phase) = self.settings.phases().get(&name) else {
-        self.finish(Err(Arc::new(CoordinatedShutdownError::UndefinedPhase { phase: name })));
+        self.finish(Err(Arc::from(
+          Box::new(CoordinatedShutdownError::UndefinedPhase { phase: name }) as Box<dyn Error + Send + Sync>
+        )));
         return;
       };
       let tasks = self.registry.tasks(&name);
@@ -910,11 +911,11 @@ impl Shared {
   /// as the original's scheduler runs its pending tasks when it closes.
   fn arm_deadline(&self, epoch: u64, timeout: Duration) {
     let this = self.this.clone();
-    let task = Arc::new(FnSchedulerTask::run_on_close(move || {
+    let task = Arc::from(Box::new(FnSchedulerTask::run_on_close(move || {
       if let Some(shared) = this.upgrade() {
         shared.submit(Input::Deadline { epoch });
       }
-    }));
+    })) as Box<dyn SchedulerTask>);
     match self.scheduler.schedule_once(timeout, task, Arc::clone(&self.executor)) {
       | Ok(handle) => {
         let stale = self.driver.with(|driver| match driver.phase.as_mut() {
@@ -926,7 +927,7 @@ impl Shared {
         }
       },
       | Err(ScheduleError::SchedulerShutDown(_)) => {},
-      | Err(error) => self.finish(Err(Arc::new(error))),
+      | Err(error) => self.finish(Err(Arc::from(Box::new(error) as Box<dyn Error + Send + Sync>))),
     }
   }
 
@@ -936,7 +937,7 @@ impl Shared {
     let Some(mut future) = taken else {
       return;
     };
-    let waker = Waker::from(Arc::new(TaskWaker { shared: self.this.clone(), epoch, index }));
+    let waker = TaskWaker::into_waker(Arc::new(TaskWaker { shared: self.this.clone(), epoch, index }));
     let polled = match catch_unwind(|| future.as_mut().poll(&mut Context::from_waker(&waker))) {
       | Ok(polled) => polled,
       | Err(payload) => Poll::Ready(Err(TaskPanicked::boxed(payload))),
@@ -1006,7 +1007,7 @@ impl Shared {
       self.close_phase(epoch);
       self.open_phases();
     } else {
-      self.finish(Err(Arc::new(TimeoutException::new(message))));
+      self.finish(Err(Arc::from(Box::new(TimeoutException::new(message)) as Box<dyn Error + Send + Sync>)));
     }
   }
 
@@ -1050,12 +1051,43 @@ struct TaskWaker {
   index: usize,
 }
 
-impl Wake for TaskWaker {
-  fn wake(self: Arc<Self>) {
-    self.wake_by_ref();
+impl TaskWaker {
+  const VTABLE: RawWakerVTable =
+    RawWakerVTable::new(Self::clone_raw, Self::wake_raw, Self::wake_by_ref_raw, Self::drop_raw);
+
+  fn into_waker(waker: Arc<Self>) -> Waker {
+    let raw = RawWaker::new(Arc::into_raw(waker).cast::<()>(), &Self::VTABLE);
+    // SAFETY: `raw` owns one strong count of `Arc<TaskWaker>`, and each
+    // vtable entry preserves its reference count invariants.
+    unsafe { Waker::from_raw(raw) }
   }
 
-  fn wake_by_ref(self: &Arc<Self>) {
+  unsafe fn clone_raw(data: *const ()) -> RawWaker {
+    // SAFETY: `data` was produced by `Arc::into_raw` and remains live for the
+    // duration of this call.
+    let waker = mem::ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<Self>()) });
+    let cloned = Arc::clone(&waker);
+    RawWaker::new(Arc::into_raw(cloned).cast::<()>(), &Self::VTABLE)
+  }
+
+  unsafe fn wake_raw(data: *const ()) {
+    // SAFETY: `data` transfers one owned strong count from `RawWaker`.
+    let waker = unsafe { Arc::from_raw(data.cast::<Self>()) };
+    waker.wake_by_ref();
+  }
+
+  unsafe fn wake_by_ref_raw(data: *const ()) {
+    // SAFETY: `data` was produced by `Arc::into_raw` and remains borrowed here.
+    let waker = mem::ManuallyDrop::new(unsafe { Arc::from_raw(data.cast::<Self>()) });
+    waker.wake_by_ref();
+  }
+
+  unsafe fn drop_raw(data: *const ()) {
+    // SAFETY: `data` transfers the last owned strong count for this `RawWaker`.
+    drop(unsafe { Arc::from_raw(data.cast::<Self>()) });
+  }
+
+  fn wake_by_ref(&self) {
     if let Some(shared) = self.shared.upgrade() {
       shared.submit(Input::Poll { epoch: self.epoch, index: self.index });
     }

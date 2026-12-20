@@ -494,7 +494,9 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(burst_capacity >= BURST_SIZE);
 
   let mut seen = (0, 0);
-  let Some((ManualTask::Run(run), None)) = executor.pop() else { panic!("the burst should be scheduled") };
+  let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
+    panic!("the burst should be scheduled")
+  };
   let Err(error) = std_panic::catch_unwind(std_panic::AssertUnwindSafe(|| run.run(&mut seen, None))) else {
     panic!("the penultimate message should unwind");
   };
@@ -505,7 +507,9 @@ fn issue533_open_unwind_releases_the_large_buffer_after_its_last_message() {
   assert!(mailbox.status_has_system_flag());
   assert_eq!(mailbox.gate.with(|gate| (gate.system.len(), gate.system.capacity())), (1, burst_capacity));
 
-  let Some((ManualTask::Run(run), None)) = executor.pop() else { panic!("the tail should be rescheduled") };
+  let Some((ManualTask::Run(run), None)) = ManualExecutor::pop(&executor) else {
+    panic!("the tail should be rescheduled")
+  };
   assert!(executor.is_empty(), "only one run should be rescheduled");
   assert!(matches!(run.run(&mut seen, None).outcome, RunOutcome::Idle));
   assert_eq!(seen, (BURST_SIZE, 1));
@@ -630,12 +634,12 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
   ));
   mailbox.put_back_cell(boxed::Box::new(Keeper::default()));
   assert!(mailbox.enqueue(envelope(10)).is_ok());
-  assert!(manual.pop().is_none(), "enqueue alone does not schedule the mailbox");
+  assert!(ManualExecutor::pop(&manual).is_none(), "enqueue alone does not schedule the mailbox");
 
   let refused =
     Mailbox::send_first(&mailbox, vec![envelope(1), envelope(2)]).expect_err("partial enqueue returns victims");
   assert_eq!(refused.iter().map(number).collect::<Vec<_>>(), [1]);
-  assert!(manual.pop().is_some(), "partial send_first must schedule the mailbox");
+  assert!(ManualExecutor::pop(&manual).is_some(), "partial send_first must schedule the mailbox");
   assert_eq!(mailbox.queue.drain().iter().map(number).collect::<Vec<_>>(), [2, 10]);
 
   let manual_full = Arc::new(ManualExecutor::new(0, None, &CheckedLocks));
@@ -653,7 +657,7 @@ fn send_first_schedules_mailbox_on_partial_bounded_enqueue_and_skips_when_all_re
   let refused_all =
     Mailbox::send_first(&mailbox_full, vec![envelope(1), envelope(2)]).expect_err("full queue refuses all");
   assert_eq!(refused_all.iter().map(number).collect::<Vec<_>>(), [2, 1]);
-  assert!(manual_full.pop().is_none(), "send_first must not schedule when nothing was enqueued");
+  assert!(ManualExecutor::pop(&manual_full).is_none(), "send_first must not schedule when nothing was enqueued");
 }
 
 mod routed_startup_mbt_test {
@@ -719,7 +723,7 @@ mod routed_startup_mbt_test {
     }
 
     fn drain_head(&mut self) {
-      let (ManualTask::Run(run), _) = self.dispatcher.pop().expect("the head is scheduled") else {
+      let (ManualTask::Run(run), _) = ManualExecutor::pop(&self.dispatcher).expect("the head is scheduled") else {
         panic!("expected a head run");
       };
       assert!(matches!(run.run(&mut (), None).outcome, RunOutcome::Idle));

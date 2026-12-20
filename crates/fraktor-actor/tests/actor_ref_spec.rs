@@ -659,7 +659,7 @@ fn check_initialization_case(
     filter = filter.with_message(text);
   }
   let sink = spec.system().event_sink().expect("the spec system has an event sink");
-  let registry = sink.into_any().downcast::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry");
+  let registry = sink.as_any().downcast_ref::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry");
   let armed = registry.arm(filter);
   // The log count alone cannot tell one failing side from two failures of the
   // same side, so the test actor also reads the `Error` events themselves and

@@ -42,6 +42,7 @@ mod tests;
 /// without a borrowed context, which a failure has already unwound. The
 /// second argument is the cause, which a decider may match by its
 /// [`kind`](FailureCause::kind) or by the value it carries.
+use alloc::boxed::Box;
 use core::fmt;
 pub type Decider = dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync;
 
@@ -305,7 +306,9 @@ impl SupervisorStrategy {
   pub fn all_for_one_with_window(max_retries: RestartLimit, window: RestartWindow) -> Self {
     Self {
       policy: Policy::AllForOne { max_retries, window },
-      decider: Some(Arc::new(restart_on_exception)),
+      decider: Some(Arc::from(
+        Box::new(restart_on_exception) as Box<dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync>
+      )),
       decider_custom: false,
       child_terminated: None,
       logging_enabled: true,
@@ -360,7 +363,8 @@ impl SupervisorStrategy {
   where
     D: Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync + 'static,
   {
-    self.decider = Some(Arc::new(decider));
+    self.decider =
+      Some(Arc::from(Box::new(decider) as Box<dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync>));
     self.decider_custom = true;
     self
   }
@@ -386,7 +390,8 @@ impl SupervisorStrategy {
   where
     H: Fn(&mut ActorContext<'_>, &ActorRef, &[ActorRef]) + Send + Sync + 'static,
   {
-    self.child_terminated = Some(Arc::new(hook));
+    self.child_terminated =
+      Some(Arc::from(Box::new(hook) as Box<dyn Fn(&mut ActorContext<'_>, &ActorRef, &[ActorRef]) + Send + Sync>));
     self
   }
 
@@ -414,7 +419,7 @@ impl SupervisorStrategy {
   where
     F: Fn(&FailureCause) -> bool + Send + Sync + 'static,
   {
-    self.log_filter = Some(Arc::new(filter));
+    self.log_filter = Some(Arc::from(Box::new(filter) as Box<dyn Fn(&FailureCause) -> bool + Send + Sync>));
     self
   }
 
@@ -503,7 +508,8 @@ impl SupervisorStrategy {
     D: Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync + 'static,
   {
     if self.decider.is_none() {
-      self.decider = Some(Arc::new(decider));
+      self.decider =
+        Some(Arc::from(Box::new(decider) as Box<dyn Fn(&ActorRef, &FailureCause) -> Directive + Send + Sync>));
       self.decider_custom = true;
     }
   }

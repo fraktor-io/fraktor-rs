@@ -54,8 +54,9 @@ use crate::event_filter::EventFilter;
 /// A spec hands an `Arc` of this to its system; a test arms filters on it for
 /// the duration of `intercept` or `filter_events` and reads the counts
 /// afterwards.
+#[derive(Clone)]
 pub struct EventSinkRegistry {
-  state: Mutex<RegistryState>,
+  state: Arc<Mutex<RegistryState>>,
   spec_stream: Option<i64>,
 }
 
@@ -86,7 +87,11 @@ impl EventSinkRegistry {
   /// hierarchy.
   pub fn new() -> Self {
     Self {
-      state: Mutex::new(RegistryState { armed: Vec::new(), hierarchy: CauseHierarchy::with_builtin(), next_id: 0 }),
+      state: Arc::new(Mutex::new(RegistryState {
+        armed: Vec::new(),
+        hierarchy: CauseHierarchy::with_builtin(),
+        next_id: 0,
+      })),
       spec_stream: None,
     }
   }
@@ -339,7 +344,7 @@ impl EventSink for EventSinkRegistry {
     }
   }
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }

@@ -238,7 +238,7 @@ impl EventSink for ThreadRecordingSink {
     drop(self.events.lock().unwrap().send((current.id(), name)));
   }
 
-  fn into_any(self: Arc<Self>) -> Arc<dyn Any + Send + Sync> {
+  fn as_any(&self) -> &(dyn Any + Send + Sync) {
     self
   }
 }

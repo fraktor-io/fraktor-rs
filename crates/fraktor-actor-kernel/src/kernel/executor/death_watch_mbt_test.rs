@@ -29,6 +29,7 @@
 //! child's system notification. The replay compares the number of pending
 //! notices and records the target generation of each delivered `Terminated`.
 
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use alloc::{
   boxed::Box,
   collections::{BTreeMap, BTreeSet},
@@ -376,7 +377,7 @@ impl World {
     let mailbox = self.executor.mailbox_of(self.actor("w")).expect("watcher mailbox");
     Executor::lend(&self.executor, |executor| loop {
       let polled = executor.take_one_from_boundary();
-      let Some(task) = executor.manual.pop() else {
+      let Some(task) = ManualExecutor::pop(&executor.manual) else {
         if polled {
           continue;
         }

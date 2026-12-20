@@ -257,7 +257,8 @@ impl Props {
     A: Actor + 'static,
   {
     Self {
-      factory: Arc::new(move |context| Box::new(factory(context))),
+      factory: Arc::from(Box::new(move |context: &mut ActorContext<'_>| Box::new(factory(context)) as Box<dyn Actor>)
+        as Box<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>),
       actor_log_class: ActorLogClass::of::<A>(),
       mailbox_requirement: A::mailbox_requirement().map(Arc::new),
       dispatcher: None,
@@ -542,13 +543,13 @@ impl Props {
   /// build of it fails instead of running a head without routees.
   pub(crate) fn failing_router_head_when(mut self, failed: impl Fn() -> bool + Send + Sync + 'static) -> Self {
     let factory = Arc::clone(&self.factory);
-    self.factory = Arc::new(move |context: &mut ActorContext<'_>| {
+    self.factory = Arc::from(Box::new(move |context: &mut ActorContext<'_>| {
       assert!(
         !failed(),
         "Router actor can only be used in RoutedActorRef, not in class org.apache.pekko.actor.ActorCell"
       );
       factory(context)
-    });
+    }) as Box<dyn Fn(&mut ActorContext<'_>) -> Box<dyn Actor> + Send + Sync>);
     self
   }
 

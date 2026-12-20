@@ -92,7 +92,7 @@ impl UnstartedQueue {
       | Ok(queue) => (queue, None),
       | Err(payload) => {
         self.failed.store(true, Ordering::Release);
-        (Arc::new(UnboundedQueue::new(&SpinLockFactory)), Some(payload))
+        (Arc::from(Box::new(UnboundedQueue::new(&SpinLockFactory)) as Box<dyn MessageQueue>), Some(payload))
       },
     }
   }

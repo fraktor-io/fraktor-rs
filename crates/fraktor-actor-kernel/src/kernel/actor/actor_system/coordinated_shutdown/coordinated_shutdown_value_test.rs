@@ -26,9 +26,9 @@ use alloc::vec::Vec;
 use core::error::Error;
 use core::future::{poll_fn, ready, Future};
 use core::mem;
-use core::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use core::task::{Poll, Waker};
 use core::time::Duration;
+use portable_atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Mutex;
 
 #[cfg(feature = "blocking-api")]

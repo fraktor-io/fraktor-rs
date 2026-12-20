@@ -144,7 +144,7 @@ fn child_under(supervisor: &ActorRef, props: Props, timeout: Duration) -> ActorR
 fn run_case(strategy: SupervisorStrategy, expected_reply: &'static str) {
   let mut spec = FraktorSpec::new(SPEC_SYSTEM_NAME);
   let sink = spec.system().event_sink().expect("the spec system has an event sink");
-  let registry = sink.into_any().downcast::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry");
+  let registry = sink.as_any().downcast_ref::<EventSinkRegistry>().expect("the spec uses an EventSinkRegistry");
   let expected_cause = cause_name();
   let armed = registry.arm(EventFilter::typed(expected_cause).with_message(CAUSE_MESSAGE));
   {

@@ -14,6 +14,7 @@
 //
 // This file has been modified from the Apache Pekko original.
 
+use crate::kernel::dispatch::calling_thread::ManualExecutor;
 use alloc::{format, string::String};
 
 use quint_connect::{Driver, Result, State, Step};
@@ -55,7 +56,7 @@ impl DeliveryOrderDriver {
   }
 
   fn take_next(&mut self) -> Result {
-    let (task, _turn) = self.executor.manual.pop().expect("a user turn is ready");
+    let (task, _turn) = ManualExecutor::pop(&self.executor.manual).expect("a user turn is ready");
     let ManualTask::Envelope(envelope) = task else {
       return Err(io::Error::other("expected an envelope to /user").into());
     };

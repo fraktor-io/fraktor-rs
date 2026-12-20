@@ -207,7 +207,7 @@ impl Error {
       origin: EventOrigin::now(),
       cause: Some(format!("{:?}", cause)),
       cause_message: Some(format!("{}", cause)),
-      cause_value: Some(ErrorCause::Shared(cause as Arc<dyn Any + Send + Sync>)),
+      cause_value: Some(ErrorCause::from_shared_arc(cause)),
       log_source,
       log_class,
       actor_log_class: None,
