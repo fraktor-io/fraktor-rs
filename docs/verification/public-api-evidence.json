@@ -2209,9 +2209,14 @@
     "exclude": "pure-dto-accessor",
     "reason": "既存の resizer の種別を調べ、保持する実体への参照か上下限を返す。ルータの状態更新は別の操作で扱う。"
   },
-  "resolv-conf-parse-lines-pending": {
-    "exclude": "pending-issue:#1261",
-    "reason": "No PBT, MBT, or Lean evidence checks ResolvConfParser::parse_lines against Pekko ResolvConfParser.parseLines. #1261 adds a PBT with negative controls and moves this row to evidence."
+  "resolv-conf-parse-lines": {
+    "pbt": [
+      "crates/fraktor-actor-port/tests/resolv_conf_parser_property_test.rs#random_resolv_conf_documents_match_the_pekko_parse_lines_model",
+      "crates/fraktor-actor-port/tests/resolv_conf_parser_property_test.rs#random_ndots_values_match_java_integer_parse_int",
+      "crates/fraktor-actor-port/tests/resolv_conf_parser_property_test.rs#mutated_line_models_are_rejected_by_random_resolv_conf_cases",
+      "crates/fraktor-actor-port/tests/resolv_conf_parser_property_test.rs#mutated_ndots_models_are_rejected_by_random_ndots_cases"
+    ],
+    "scope": "ResolvConfParser::parse_lines on seeded random resolv.conf documents (search, domain, options, comments, blank lines, unknown/wrong-case labels, repeated and conflicting entries) and random ndots values (signs, leading zeros, all 37 BMP Unicode Nd digit runs, non-BMP digits, non-Nd numerals, and values outside the i32 range) matches a reference model of Pekko's ResolvConfParser.parseLines and Java's Integer.parseInt. Negative controls reject eight line-rule mutants and six ndots mutants, including out-of-range saturation and u32-range acceptance."
   },
   "restart-permission": {
     "lean": [
