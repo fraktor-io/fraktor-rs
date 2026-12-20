@@ -15,6 +15,7 @@
     "ci-success-suite-isolation-negative"
   ],
   "target_files": [
-    "tools/xtask/xtask/src/bin/pr-readiness.rs"
+    "tools/xtask/xtask/src/bin/pr-readiness.rs",
+    "tools/xtask/xtask/src/bin/pr-readiness/ci_success.rs"
   ]
 }
