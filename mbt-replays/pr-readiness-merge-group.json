@@ -15,7 +15,9 @@
     "pr-readiness-merge-group-negative"
   ],
   "target_files": [
+    "tools/xtask/pr-readiness-domain/src/decision.rs",
     "tools/xtask/pr-readiness-domain/src/merge_group.rs",
+    "tools/xtask/pr-readiness-domain/src/pr_readiness.rs",
     "tools/xtask/xtask/src/bin/pr-readiness.rs"
   ]
 }

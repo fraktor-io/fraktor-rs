@@ -1,12 +1,29 @@
 // SPDX-License-Identifier: Apache-2.0
 use crate::Verdict;
 
-#[derive(Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Input {
   Transient,
   Fatal,
   Recalculating,
   Clear,
+}
+
+/// GitHub `pullRequest.mergeable` value parsed at the API boundary (#2085).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Mergeability {
+  Mergeable,
+  Conflicting,
+  Unknown,
+  Invalid,
+}
+
+/// Whether review readiness is evaluated for a PR head commit or a synthesized GitHub Merge Queue
+/// (`merge_group`) commit whose conflict-free tree already exists (#2085).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ReviewTarget {
+  PullRequest,
+  MergeGroup,
 }
 
 pub fn decide(evidence: Input, blocked: bool, exhausted: bool) -> Verdict {
@@ -16,6 +33,34 @@ pub fn decide(evidence: Input, blocked: bool, exhausted: bool) -> Verdict {
     | Input::Clear if !exhausted => Verdict::Success,
     | _ => Verdict::Pending,
   }
+}
+
+/// Maps `pullRequest.mergeable` to a review `Input` for the target commit kind (#2085).
+///
+/// On a PR head (`PullRequest`), `Unknown` stays `Input::Recalculating` (pending). On a
+/// `merge_group` head (`MergeGroup`), GitHub Merge Queue has already synthesized the conflict-free
+/// merge commit (`mergeQueue.entries[].headCommit.oid` or `merge_group.head_sha`) and does not
+/// recompute `pullRequest.mergeable` while the PR remains queued after an earlier batch merges;
+/// `Unknown` therefore maps to `Input::Clear` while `Conflicting` still blocks and `Invalid` stays
+/// `Input::Fatal`.
+pub fn mergeability_input(target: ReviewTarget, mergeability: Mergeability) -> Input {
+  match (target, mergeability) {
+    | (_, Mergeability::Invalid) => Input::Fatal,
+    | (ReviewTarget::PullRequest, Mergeability::Unknown) => Input::Recalculating,
+    | (ReviewTarget::MergeGroup, Mergeability::Unknown)
+    | (_, Mergeability::Mergeable | Mergeability::Conflicting) => Input::Clear,
+  }
+}
+
+/// Evaluates the review readiness verdict for one PR head or `merge_group` head (#2085).
+pub fn review_verdict(
+  target: ReviewTarget,
+  mergeability: Mergeability,
+  open_threads: bool,
+  exhausted: bool,
+) -> Verdict {
+  let blocked = open_threads || matches!(mergeability, Mergeability::Conflicting);
+  decide(mergeability_input(target, mergeability), blocked, exhausted)
 }
 
 /// A pending result does not replace a published failure (`blocked`) unless every row's review

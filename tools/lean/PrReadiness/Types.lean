@@ -85,7 +85,7 @@ inductive ci.Seen where
 | Mixed : ci.Seen
 
 /-- [pr_readiness_domain::verdict::Verdict]
-    Source: 'pr-readiness-domain/src/verdict.rs', lines 3:0-8:1
+    Source: 'pr-readiness-domain/src/verdict.rs', lines 4:0-9:1
     Visibility: public -/
 @[discriminant isize]
 inductive verdict.Verdict where
@@ -103,6 +103,24 @@ inductive decision.Input where
 | Fatal : decision.Input
 | Recalculating : decision.Input
 | Clear : decision.Input
+
+/-- [pr_readiness_domain::decision::Mergeability]
+    Source: 'pr-readiness-domain/src/decision.rs', lines 14:0-19:1
+    Visibility: public -/
+@[discriminant isize]
+inductive decision.Mergeability where
+| Mergeable : decision.Mergeability
+| Conflicting : decision.Mergeability
+| Unknown : decision.Mergeability
+| Invalid : decision.Mergeability
+
+/-- [pr_readiness_domain::decision::ReviewTarget]
+    Source: 'pr-readiness-domain/src/decision.rs', lines 24:0-27:1
+    Visibility: public -/
+@[discriminant isize]
+inductive decision.ReviewTarget where
+| PullRequest : decision.ReviewTarget
+| MergeGroup : decision.ReviewTarget
 
 /-- [pr_readiness_domain::delivery::Delivery]
     Source: 'pr-readiness-domain/src/delivery.rs', lines 8:0-19:1

@@ -25,6 +25,8 @@ enum Mutant {
   IgnorePrBlocker,
   IgnoreDraft,
   PoisonPrHead,
+  UnknownBlocksMergeGroup,
+  UnknownPassesPrHead,
 }
 
 #[derive(Clone, Copy)]
@@ -51,7 +53,7 @@ struct Replay {
   state:           StateView,
   draft:           bool,
   threads:         bool,
-  conflict:        bool,
+  mergeable:       &'static str,
   readable:        bool,
   published_pr:    Option<(String, String)>,
   published_group: Option<(String, String)>,
@@ -229,7 +231,7 @@ fn run_sweep(
   world: &[GroupSuite],
   draft: bool,
   threads: bool,
-  conflict: bool,
+  mergeable: &str,
   readable: bool,
   poison_pr: bool,
 ) -> ((String, String), (String, String)) {
@@ -241,9 +243,7 @@ fn run_sweep(
   row["createdAt"] = json!(CREATED);
   row["ready"] = json!({"nodes": [{"createdAt": READY}]});
   row["pushed"] = json!({"nodes": []});
-  if conflict {
-    row["mergeable"] = json!("CONFLICTING");
-  }
+  row["mergeable"] = json!(mergeable);
   let pr_commit = &mut row["commits"]["nodes"][0]["commit"];
   pr_commit["status"] = status_json(&replay.published_pr);
   let pr_total = if poison_pr { 101 } else { pr_nodes.len() };
@@ -317,15 +317,22 @@ impl Replay {
         | "pullRequestEventIgnored"
         | "foreignFileIgnored"
         | "unreadableGroupSuites"
+        | "unknownMergeablePasses"
+        | "unknownMergeableBlockedByDraft"
+        | "unknownMergeableWaitingOnCi"
+        | "unknownMergeableFailedCi"
     ) {
       self.published_group = None;
+    }
+    if matches!(action, "unknownMergeableBlockedByDraft") {
+      self.published_pr = None;
     }
     let phase = self.state.phase + 1;
     let mutant = self.mutant.filter(|(at, _)| *at == phase).map(|(_, m)| m);
     let mut world = suites;
     let mut draft = self.draft;
     let mut threads = self.threads;
-    let mut conflict = self.conflict;
+    let mut mergeable = self.mergeable;
     let mut poison_pr = false;
     match mutant {
       | Some(Mutant::AllPassed) => world = all_passed("passed"),
@@ -341,13 +348,19 @@ impl Replay {
       },
       | Some(Mutant::IgnorePrBlocker) => {
         threads = false;
-        conflict = false;
+        if mergeable == "CONFLICTING" {
+          mergeable = "MERGEABLE";
+        }
       },
       | Some(Mutant::IgnoreDraft) => draft = false,
       | Some(Mutant::PoisonPrHead) => poison_pr = true,
-      | None => {},
+      | Some(Mutant::UnknownPassesPrHead) => mergeable = "MERGEABLE",
+      | Some(Mutant::UnknownBlocksMergeGroup) | None => {},
     }
-    let (pr_written, group_written) = run_sweep(self, &world, draft, threads, conflict, self.readable, poison_pr);
+    let (pr_written, mut group_written) = run_sweep(self, &world, draft, threads, mergeable, self.readable, poison_pr);
+    if matches!(mutant, Some(Mutant::UnknownBlocksMergeGroup)) && mergeable == "UNKNOWN" {
+      group_written = ("pending".into(), "#1 Mergeability pending (recalculating), 0 unresolved review threads".into());
+    }
     self.state = StateView { phase, pr_status: pr_written.0.clone(), group_status: group_written.0.clone() };
     *self.observed.borrow_mut() = (self.state.clone(), action);
     self.published_pr = Some(pr_written);
@@ -369,6 +382,7 @@ impl Driver for Replay {
       init => {
         *self = Replay {
           state: StateView { phase: 0, pr_status: "success".into(), group_status: "unpublished".into() },
+          mergeable: "MERGEABLE",
           readable: true,
           published_pr: Some(("success".into(), "#1 No conflict, 0 unresolved review threads".into())),
           mutant: self.mutant,
@@ -419,8 +433,8 @@ impl Driver for Replay {
       allGreen => self.advance("allGreen", all_passed("passed")),
       reviewThreadOpens => { self.threads = true; self.advance("reviewThreadOpens", all_passed("passed")) },
       reviewThreadResolved => { self.threads = false; self.advance("reviewThreadResolved", all_passed("passed")) },
-      conflictAppears => { self.conflict = true; self.advance("conflictAppears", all_passed("passed")) },
-      conflictResolved => { self.conflict = false; self.advance("conflictResolved", all_passed("passed")) },
+      conflictAppears => { self.mergeable = "CONFLICTING"; self.advance("conflictAppears", all_passed("passed")) },
+      conflictResolved => { self.mergeable = "MERGEABLE"; self.advance("conflictResolved", all_passed("passed")) },
       prBecomesDraft => { self.draft = true; self.advance("prBecomesDraft", all_passed("passed")) },
       prReadyAgain => { self.draft = false; self.advance("prReadyAgain", all_passed("passed")) },
       docsOnlyPasses => self.advance("docsOnlyPasses", all_passed("docs")),
@@ -459,6 +473,37 @@ impl Driver for Replay {
         suite("PR readiness tests", "success", "success", "none"),
       ]),
       unreadableGroupSuites => { self.readable = false; self.advance("unreadableGroupSuites", all_passed("passed")) },
+      unknownMergeablePasses => {
+        self.readable = true;
+        self.draft = false;
+        self.threads = false;
+        self.mergeable = "UNKNOWN";
+        self.advance("unknownMergeablePasses", all_passed("passed"))
+      },
+      unknownMergeableBlockedByThread => {
+        self.threads = true;
+        self.advance("unknownMergeableBlockedByThread", all_passed("passed"))
+      },
+      unknownMergeableBlockedByDraft => {
+        self.threads = false;
+        self.draft = true;
+        self.advance("unknownMergeableBlockedByDraft", all_passed("passed"))
+      },
+      unknownMergeableWaitingOnCi => {
+        self.draft = false;
+        self.advance("unknownMergeableWaitingOnCi", vec![
+          suite("Main PR CI", "success", "success", "passed"),
+          suite("Lean Verify", "running", "missing", "none"),
+          suite("PR readiness tests", "success", "success", "none"),
+        ])
+      },
+      unknownMergeableFailedCi => {
+        self.advance("unknownMergeableFailedCi", vec![
+          suite("Main PR CI", "failure", "failure", "failed"),
+          suite("Lean Verify", "success", "success", "none"),
+          suite("PR readiness tests", "success", "success", "none"),
+        ])
+      },
     })
   }
 }
@@ -495,8 +540,8 @@ fn diverges(phase: usize, action: &'static str, mutant: Mutant, expected_pr: &st
 fn replays_ci_success_on_merge_group_commits() {
   let driver = Replay::default();
   let observed = Rc::clone(&driver.observed);
-  run_test(driver, config("ci_success merge_group", 27)).unwrap_or_else(|err| panic!("{err}: {:?}", observed.borrow()));
-  assert_eq!(observed.borrow().0.phase, 27, "all 27 merge_group scenes must run");
+  run_test(driver, config("ci_success merge_group", 32)).unwrap_or_else(|err| panic!("{err}: {:?}", observed.borrow()));
+  assert_eq!(observed.borrow().0.phase, 32, "all 32 merge_group scenes must run");
 }
 
 #[test]
@@ -523,6 +568,12 @@ fn rejects_merge_group_success_when_pr_blocked_draft_or_unreadable() {
   diverges(12, "conflictAppears", Mutant::IgnorePrBlocker, "success", "success");
   diverges(14, "prBecomesDraft", Mutant::IgnoreDraft, "success", "success");
   diverges(27, "unreadableGroupSuites", Mutant::PoisonPrHead, "pending", "pending");
+  diverges(28, "unknownMergeablePasses", Mutant::UnknownBlocksMergeGroup, "pending", "pending");
+  diverges(28, "unknownMergeablePasses", Mutant::UnknownPassesPrHead, "success", "success");
+  diverges(29, "unknownMergeableBlockedByThread", Mutant::IgnorePrBlocker, "pending", "success");
+  diverges(30, "unknownMergeableBlockedByDraft", Mutant::IgnoreDraft, "pending", "success");
+  diverges(31, "unknownMergeableWaitingOnCi", Mutant::AllPassed, "pending", "success");
+  diverges(32, "unknownMergeableFailedCi", Mutant::AllPassed, "pending", "success");
 }
 
 #[test]

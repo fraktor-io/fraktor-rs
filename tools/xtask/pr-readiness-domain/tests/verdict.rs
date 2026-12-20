@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: Apache-2.0
 use pr_readiness_domain::{
-  combine, core, counts, gate, gate_job, merge_group_core, merge_group_counts, merge_job, required, state, Core, Count,
-  Job, Run, Status, Suite, Threads, Workflow,
+  combine, core, counts, gate, gate_job, merge_group_core, merge_group_counts, merge_job, mergeability_input,
+  parse_mergeability, required, review_verdict, state, Core, Count, Input, Job, Mergeability, ReviewTarget, Run,
+  Status, Suite, Threads, Verdict, Workflow,
 };
 
 #[test]
@@ -16,6 +17,68 @@ fn unknown_without_blockers_stays_pending() {
   let mut single = Threads::default();
   single.page(1, vec![("a".into(), true)], false, None).unwrap();
   assert_eq!(single.verdict("UNKNOWN").0, "pending");
+  assert_eq!(single.verdict_for(ReviewTarget::MergeGroup, "UNKNOWN").0, "success");
+  assert_eq!(single.verdict_for(ReviewTarget::MergeGroup, "CONFLICTING").0, "failure");
+  assert_eq!(single.verdict_for(ReviewTarget::MergeGroup, "BOGUS").0, "error");
+  // Paginated threads on merge_group still cannot pass even when mergeable is UNKNOWN.
+  assert_eq!(threads.verdict_for(ReviewTarget::MergeGroup, "UNKNOWN").0, "pending");
+  // Unresolved thread still blocks merge_group even when mergeable is UNKNOWN.
+  let mut blocked = Threads::default();
+  blocked.page(1, vec![("a".into(), false)], false, None).unwrap();
+  assert_eq!(blocked.verdict_for(ReviewTarget::MergeGroup, "UNKNOWN").0, "failure");
+}
+
+#[test]
+fn review_verdict_distinguishes_pr_head_and_merge_group_unknown() {
+  assert_eq!(parse_mergeability("MERGEABLE"), Mergeability::Mergeable);
+  assert_eq!(parse_mergeability("CONFLICTING"), Mergeability::Conflicting);
+  assert_eq!(parse_mergeability("UNKNOWN"), Mergeability::Unknown);
+  assert_eq!(parse_mergeability("BOGUS"), Mergeability::Invalid);
+
+  let targets = [ReviewTarget::PullRequest, ReviewTarget::MergeGroup];
+  let states = [Mergeability::Mergeable, Mergeability::Conflicting, Mergeability::Unknown, Mergeability::Invalid];
+  for target in targets {
+    for mergeability in states {
+      let expected_input = match (target, mergeability) {
+        | (_, Mergeability::Invalid) => Input::Fatal,
+        | (ReviewTarget::PullRequest, Mergeability::Unknown) => Input::Recalculating,
+        | _ => Input::Clear,
+      };
+      assert_eq!(mergeability_input(target, mergeability), expected_input, "{target:?} {mergeability:?}");
+
+      for open_threads in [false, true] {
+        for exhausted in [false, true] {
+          let expected = match mergeability {
+            | Mergeability::Invalid => Verdict::Error,
+            | Mergeability::Conflicting => Verdict::Failure,
+            | Mergeability::Mergeable => {
+              if open_threads {
+                Verdict::Failure
+              } else if exhausted {
+                Verdict::Pending
+              } else {
+                Verdict::Success
+              }
+            },
+            | Mergeability::Unknown => {
+              if open_threads {
+                Verdict::Failure
+              } else if target == ReviewTarget::MergeGroup && !exhausted {
+                Verdict::Success
+              } else {
+                Verdict::Pending
+              }
+            },
+          };
+          assert_eq!(
+            review_verdict(target, mergeability, open_threads, exhausted),
+            expected,
+            "target={target:?} mergeability={mergeability:?} open_threads={open_threads} exhausted={exhausted}"
+          );
+        }
+      }
+    }
+  }
 }
 
 #[test]

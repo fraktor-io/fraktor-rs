@@ -414,7 +414,12 @@ fn merge_queue_entries(data: &Value, context: &str) -> Result<Vec<QueuedEntry>> 
   }
   Ok(found)
 }
-fn attach_merge_queue(groups: &mut Groups, all: &Heads, queued: &[QueuedEntry]) {
+fn attach_merge_queue(
+  groups: &mut Groups,
+  all: &Heads,
+  queued: &[QueuedEntry],
+  group_statuses: &BTreeMap<u64, Status>,
+) {
   for entry in queued {
     let Some(pr_head) = all.get(&entry.number) else { continue };
     if entry.head == *pr_head {
@@ -423,12 +428,13 @@ fn attach_merge_queue(groups: &mut Groups, all: &Heads, queued: &[QueuedEntry]) 
     let Some(pr_row) = groups.get(pr_head).and_then(|rows| rows.iter().find(|r| r.number == entry.number)) else {
       continue;
     };
+    let status = group_statuses.get(&entry.number).cloned().unwrap_or_else(|| pr_row.status.clone());
     let row = Row {
-      number:   pr_row.number,
-      base:     pr_row.base.clone(),
-      status:   pr_row.status.clone(),
+      number: pr_row.number,
+      base: pr_row.base.clone(),
+      status,
       previous: entry.previous.clone(),
-      cleared:  pr_row.cleared,
+      cleared: pr_row.cleared,
     };
     let rows = groups.entry(entry.head.clone()).or_default();
     if !rows.iter().any(|r| r.number == entry.number) {
@@ -436,7 +442,7 @@ fn attach_merge_queue(groups: &mut Groups, all: &Heads, queued: &[QueuedEntry]) 
     }
   }
 }
-fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
+fn read_row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<(Row, Status)> {
   let base = data["main"]["target"]["oid"].as_str().filter(|b| valid_oid(b))?;
   let key = format!("p{n}");
   let merge = data[&key]["mergeable"].as_str()?;
@@ -495,19 +501,23 @@ fn row(repo: &Session, data: &Value, n: u64, head: &str) -> Option<Row> {
   if !validated && interrupted.is_none() {
     return None;
   }
-  Some(Row {
-    number: n,
-    base: if validated { base.into() } else { String::new() },
-    status: if let Some(input) = interrupted {
+  let status_for = |target| {
+    if let Some(input) = interrupted {
       unavailable(input, states.blocked() || (validated && merge == "CONFLICTING"))
     } else if complete.is_some() {
-      states.verdict(merge)
+      states.verdict_for(target, merge)
     } else {
       incomplete_review(merge)
-    },
+    }
+  };
+  let pr_row = Row {
+    number: n,
+    base: if validated { base.into() } else { String::new() },
+    status: status_for(ReviewTarget::PullRequest),
     previous,
     cleared: false,
-  })
+  };
+  Some((pr_row, status_for(ReviewTarget::MergeGroup)))
 }
 // A failed GraphQL batch has no trustworthy prior status. Read the same SHA
 // separately before replacing a possible blocker with pending.
@@ -538,6 +548,7 @@ fn collect(repo: &Session) -> Result<Groups> {
   let mut groups = Groups::new();
   let mut evidence = Vec::new();
   let mut pr_draft = BTreeMap::new();
+  let mut group_statuses = BTreeMap::new();
   let mut queued = Vec::new();
   let mut queue_loaded = false;
   let numbers = all.keys().copied().collect::<Vec<_>>();
@@ -555,23 +566,34 @@ fn collect(repo: &Session) -> Result<Groups> {
     }
     for &n in batch {
       let head = &all[&n];
-      let mut view = match &data {
-        | Ok(body) => row(repo, body, n, head),
-        | Err(err) => Some(Row {
-          number:   n,
-          base:     String::new(),
-          status:   unavailable(failure(err.as_ref()), false),
-          previous: None,
-          cleared:  false,
-        }),
+      let (mut view, group_status) = match &data {
+        | Ok(body) => read_row(repo, body, n, head).map(|(r, g)| (r, Some(g))),
+        | Err(err) => Some((
+          Row {
+            number:   n,
+            base:     String::new(),
+            status:   unavailable(failure(err.as_ref()), false),
+            previous: None,
+            cleared:  false,
+          },
+          None,
+        )),
       }
-      .unwrap_or_else(|| Row {
-        number:   n,
-        base:     String::new(),
-        status:   unavailable(Input::Fatal, false),
-        previous: None,
-        cleared:  false,
+      .unwrap_or_else(|| {
+        (
+          Row {
+            number:   n,
+            base:     String::new(),
+            status:   unavailable(Input::Fatal, false),
+            previous: None,
+            cleared:  false,
+          },
+          None,
+        )
       });
+      if let Some(status) = group_status {
+        group_statuses.insert(n, status);
+      }
       if view.status.0 == "pending" && view.base.is_empty() {
         view.previous = prior_status(repo, head)?;
       }
@@ -592,7 +614,7 @@ fn collect(repo: &Session) -> Result<Groups> {
       queued = merge_queue_entries(&body, repo.mode.context())?;
     }
   }
-  attach_merge_queue(&mut groups, &all, &queued);
+  attach_merge_queue(&mut groups, &all, &queued, &group_statuses);
   if repo.mode == Mode::CiSuccess {
     let group_reserve = groups.len().saturating_add(1);
     for entry in &queued {
@@ -765,7 +787,8 @@ fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
   let data = graph(repo, &[number], None, false)?;
   let key = format!("p{number}");
   let head = data[&key]["headRefOid"].as_str().filter(|s| valid_oid(s)).ok_or("invalid merge group PR head")?;
-  let row = row(repo, &data, number, head).ok_or("merge group PR evidence unavailable")?;
+  let (mut row, group_status) = read_row(repo, &data, number, head).ok_or("merge group PR evidence unavailable")?;
+  row.status = group_status;
   Ok(aggregate(&[row], digest))
 }
 

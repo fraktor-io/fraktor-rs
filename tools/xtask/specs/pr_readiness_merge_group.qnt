@@ -1,23 +1,35 @@
 // SPDX-License-Identifier: Apache-2.0
 // spec-kind: boundary
 // One `pr-readiness merge-group` run and subsequent `pr-readiness reconcile` refreshes on the
-// group head (#1811). The initial `merge-group` run reads a merge group event and, when the event
-// names the queued PR on main, reads that PR's review evidence. An invalid event publishes nothing.
-// Valid event with unreadable evidence publishes `error` and fails. Readable evidence is read again
-// while its verdict is pending, at most READS times, so the initial run never leaves `pending` on
-// the group head. A success or failure verdict is published and the run succeeds; an error verdict,
-// or a verdict still pending on the last read, publishes `error` and fails. Later `reconcile` runs
-// read active `main` merge queue entries and refresh the group head whenever the queued PR's review
-// or mergeability state changes, so a newly opened review thread or conflict turns the group head
-// away from `success`.
+// group head (#1811, #2085). The initial `merge-group` run reads a merge group event and, when
+// the event names the queued PR on main, reads that PR's review evidence. An invalid event
+// publishes nothing. Valid event with unreadable evidence publishes `error` and fails. Because
+// GitHub Merge Queue has already synthesized the conflict-free merge-group commit and does not
+// recompute `pullRequest.mergeable` while a PR stays queued after an earlier batch merges,
+// `mergeable == UNKNOWN` is non-blocking on the merge-group head while staying `pending` on the
+// PR head; `CONFLICTING`, unresolved review threads, paginated threads, and invalid mergeability
+// remain strictly enforced (#2085). Readable evidence with a transient/paginated `pending` verdict
+// is read again, at most READS times, so the initial run never leaves `pending` on the group head.
+// A success or failure verdict is published and the run succeeds; an error verdict, or a verdict
+// still pending on the last read, publishes `error` and fails. Later `reconcile` runs read active
+// `main` merge queue entries and refresh the group head whenever the queued PR's review, conflict,
+// or evidence completeness state changes, so a newly opened review thread or conflict turns the
+// group head away from `success`, while stale `mergeable == UNKNOWN` keeps it `success`.
 module pr_readiness_merge_group {
-  // Mirrors tools/xtask/pr-readiness-domain/src/merge_group.rs.
+  // Mirrors tools/xtask/pr-readiness-domain/src/merge_group.rs and decision.rs.
   pure val READS = 4
 
   pure def decide(eventValid: bool, evidenceRead: bool): str =
     if (not(eventValid)) "refuse"
     else if (not(evidenceRead)) "publishError"
     else "publish"
+
+  pure def reviewVerdict(target: str, mergeable: str, openThreads: bool, exhausted: bool): str =
+    if (mergeable == "INVALID") "error"
+    else if (openThreads or mergeable == "CONFLICTING") "failure"
+    else if (mergeable == "UNKNOWN" and target == "pr") "pending"
+    else if (exhausted) "pending"
+    else "success"
 
   pure def afterRead(verdict: str, read: int): str =
     if (verdict == "pending") (if (read < READS) "readAgain" else "fail")
@@ -95,24 +107,31 @@ module pr_readiness_merge_group {
 
   action invalidEvent = observe(false, false, 0, "success")
   action unreadableEvidence = observe(true, false, 0, "success")
-  action clearQueued = observe(true, true, 0, "success")
-  // The first read sees mergeability recalculating; the second read settles on a clear verdict.
+  action clearQueued = observe(true, true, 0, reviewVerdict("mergeGroup", "MERGEABLE", false, false))
+  // Stale pullRequest.mergeable == UNKNOWN on a synthesized merge_group commit (#2085).
+  action unknownMergeableQueued = observe(true, true, 0, reviewVerdict("mergeGroup", "UNKNOWN", false, false))
+  action unknownMergeableBlockedQueued = observe(true, true, 0, reviewVerdict("mergeGroup", "UNKNOWN", true, false))
+  // The first read sees transient incomplete evidence; the second read settles on a clear verdict.
   action settledQueued = observe(true, true, 1, "success")
-  action blockedQueued = observe(true, true, 0, "failure")
+  action blockedQueued = observe(true, true, 0, reviewVerdict("mergeGroup", "MERGEABLE", true, false))
   action pendingQueued = observe(true, true, READS, "success")
-  action errorQueued = observe(true, true, 0, "error")
-  // Later reconcile refreshes after the group head was published as `success` (#1811).
+  action errorQueued = observe(true, true, 0, reviewVerdict("mergeGroup", "INVALID", false, false))
+  // Later reconcile refreshes after the group head was published as `success` (#1811, #2085).
   action reviewOpenedAfterPublish = all {
     status == "success",
-    refresh("failure"),
+    refresh(reviewVerdict("mergeGroup", "MERGEABLE", true, false)),
   }
   action conflictAfterPublish = all {
     status == "success",
-    refresh("failure"),
+    refresh(reviewVerdict("mergeGroup", "CONFLICTING", false, false)),
   }
-  action recalculatingAfterPublish = all {
+  action incompleteEvidenceAfterPublish = all {
     status == "success",
-    refresh("pending"),
+    refresh(reviewVerdict("mergeGroup", "MERGEABLE", false, true)),
+  }
+  action unknownMergeableAfterPublish = all {
+    status == "success",
+    refresh(reviewVerdict("mergeGroup", "UNKNOWN", false, false)),
   }
   action clearedAfterRefresh = all {
     outcome == "refresh" and (status == "failure" or status == "pending"),
@@ -121,20 +140,23 @@ module pr_readiness_merge_group {
   action refreshCycle = any {
     reviewOpenedAfterPublish,
     conflictAfterPublish,
-    recalculatingAfterPublish,
+    incompleteEvidenceAfterPublish,
     clearedAfterRefresh,
   }
   action step = any {
     invalidEvent,
     unreadableEvidence,
     clearQueued,
+    unknownMergeableQueued,
+    unknownMergeableBlockedQueued,
     settledQueued,
     blockedQueued,
     pendingQueued,
     errorQueued,
     reviewOpenedAfterPublish,
     conflictAfterPublish,
-    recalculatingAfterPublish,
+    incompleteEvidenceAfterPublish,
+    unknownMergeableAfterPublish,
     clearedAfterRefresh,
   }
 
@@ -142,6 +164,15 @@ module pr_readiness_merge_group {
   val invalidEventRefuses = ALL.forall(r => decide(false, r) == "refuse")
   val unreadableEvidenceErrors = decide(true, false) == "publishError"
   val publishIff = ALL.forall(e => ALL.forall(r => (decide(e, r) == "publish") == (e and r)))
+  // Mergeability target laws (#2085).
+  val prHeadUnknownPending = ALL.forall(ex => reviewVerdict("pr", "UNKNOWN", false, ex) == "pending")
+  val mergeGroupUnknownClears = reviewVerdict("mergeGroup", "UNKNOWN", false, false) == "success"
+  val mergeGroupUnknownEnforcesGuards = and {
+    reviewVerdict("mergeGroup", "UNKNOWN", true, false) == "failure",
+    reviewVerdict("mergeGroup", "UNKNOWN", false, true) == "pending",
+    reviewVerdict("mergeGroup", "CONFLICTING", false, false) == "failure",
+    reviewVerdict("mergeGroup", "INVALID", false, false) == "error",
+  }
   // Re-read laws, over every verdict and read number.
   val pendingReadsAgainWhileReadsRemain =
     1.to(READS + 1).forall(r => afterRead("pending", r) == (if (r < READS) "readAgain" else "fail"))
@@ -171,6 +202,9 @@ module pr_readiness_merge_group {
     invalidEventRefuses,
     unreadableEvidenceErrors,
     publishIff,
+    prHeadUnknownPending,
+    mergeGroupUnknownClears,
+    mergeGroupUnknownEnforcesGuards,
     pendingReadsAgainWhileReadsRemain,
     settledVerdictsNeverReadAgain,
     decisionMatches,
@@ -190,13 +224,16 @@ module pr_readiness_merge_group {
     .then(all { assert(safe and outcome == "none"), invalidEvent })
     .then(all { assert(safe and outcome == "refuse" and not(posted) and not(exitOk)), unreadableEvidence })
     .then(all { assert(safe and outcome == "publishError" and status == "error" and posted and not(exitOk)), clearQueued })
-    .then(all { assert(safe and outcome == "publish" and status == "success" and reads == 1 and exitOk), reviewOpenedAfterPublish })
+    .then(all { assert(safe and outcome == "publish" and status == "success" and reads == 1 and exitOk), unknownMergeableAfterPublish })
+    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), reviewOpenedAfterPublish })
     .then(all { assert(safe and outcome == "refresh" and status == "failure" and posted and exitOk), clearedAfterRefresh })
     .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), conflictAfterPublish })
     .then(all { assert(safe and outcome == "refresh" and status == "failure" and posted and exitOk), clearedAfterRefresh })
-    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), recalculatingAfterPublish })
+    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), incompleteEvidenceAfterPublish })
     .then(all { assert(safe and outcome == "refresh" and status == "pending" and posted and exitOk), clearedAfterRefresh })
-    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), blockedQueued })
+    .then(all { assert(safe and outcome == "refresh" and status == "success" and posted and exitOk), unknownMergeableQueued })
+    .then(all { assert(safe and outcome == "publish" and status == "success" and reads == 1 and exitOk), unknownMergeableBlockedQueued })
+    .then(all { assert(safe and outcome == "publish" and status == "failure" and reads == 1 and exitOk), blockedQueued })
     .then(all { assert(safe and outcome == "publish" and status == "failure" and posted and exitOk), pendingQueued })
     .then(all { assert(safe and status == "error" and verdict == "pending" and reads == READS and not(exitOk)), settledQueued })
     .then(all { assert(safe and status == "success" and reads == 2 and exitOk), errorQueued })

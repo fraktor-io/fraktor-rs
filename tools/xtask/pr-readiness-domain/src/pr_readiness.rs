@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
-use crate::{decide, retains, timeout_ms, unknown, Call, Input, Row, Status};
+use crate::{
+  decide, retains, review_verdict, timeout_ms, unknown, Call, Input, Mergeability, ReviewTarget, Row, Status,
+};
 use alloc::{
   collections::{BTreeMap, BTreeSet},
   format,
@@ -26,6 +28,15 @@ pub struct Threads {
   total: Option<u64>,
   open: usize,
 }
+pub fn parse_mergeability(merge: &str) -> Mergeability {
+  match merge {
+    | "MERGEABLE" => Mergeability::Mergeable,
+    | "CONFLICTING" => Mergeability::Conflicting,
+    | "UNKNOWN" => Mergeability::Unknown,
+    | _ => Mergeability::Invalid,
+  }
+}
+
 impl Threads {
   pub fn page(
     &mut self,
@@ -65,20 +76,30 @@ impl Threads {
   }
 
   pub fn verdict(&self, merge: &str) -> Status {
+    self.verdict_for(ReviewTarget::PullRequest, merge)
+  }
+
+  pub fn verdict_for(&self, target: ReviewTarget, merge: &str) -> Status {
     let n = self.open;
     let suffix = if n == 1 { "" } else { "s" };
     let reviews = format!("{n} unresolved review thread{suffix}");
     let consistent = self.cursors.is_empty() && self.total == Some(self.ids.len() as u64);
-    let (input, label) = match merge {
-      | "CONFLICTING" => (Input::Clear, "Merge conflict"),
-      | "UNKNOWN" => {
-        (Input::Recalculating, if n == 0 { "Mergeability pending (recalculating)" } else { "Mergeability pending" })
+    let mergeability = parse_mergeability(merge);
+    let label = match (target, mergeability) {
+      | (_, Mergeability::Conflicting) => "Merge conflict",
+      | (ReviewTarget::PullRequest, Mergeability::Unknown) => {
+        if n == 0 {
+          "Mergeability pending (recalculating)"
+        } else {
+          "Mergeability pending"
+        }
       },
-      | "MERGEABLE" => (Input::Clear, "No conflict"),
-      | _ => (Input::Fatal, "Mergeability unknown"),
+      | (ReviewTarget::MergeGroup, Mergeability::Unknown) => "Merge queue head built",
+      | (_, Mergeability::Mergeable) => "No conflict",
+      | (_, Mergeability::Invalid) => "Mergeability unknown",
     };
-    let verdict = decide(input, n > 0 || merge == "CONFLICTING", !consistent);
-    let description = if !consistent && n == 0 && merge != "CONFLICTING" {
+    let verdict = review_verdict(target, mergeability, n > 0, !consistent);
+    let description = if !consistent && n == 0 && mergeability != Mergeability::Conflicting {
       "Cross-page consistency unknown, unresolved count unavailable".into()
     } else {
       format!("{label}, {reviews}")

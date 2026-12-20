@@ -18,6 +18,8 @@
   ],
   "target_files": [
     "tools/xtask/pr-readiness-domain/src/ci.rs",
+    "tools/xtask/pr-readiness-domain/src/decision.rs",
+    "tools/xtask/pr-readiness-domain/src/pr_readiness.rs",
     "tools/xtask/xtask/src/bin/pr-readiness.rs",
     "tools/xtask/xtask/src/bin/pr-readiness/ci_success.rs"
   ]

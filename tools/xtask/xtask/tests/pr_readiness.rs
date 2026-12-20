@@ -188,20 +188,20 @@ fn merge_group_rejects_other_events_and_refs_and_reports_unavailable_evidence() 
 #[test]
 fn merge_group_never_leaves_pending_on_the_group_head() {
   let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
-  let mut recalculating = graph(1);
-  pr(&mut recalculating, 1)["mergeable"] = json!("UNKNOWN");
+  let mut incomplete = graph(1);
+  pr(&mut incomplete, 1)["baseRef"]["target"]["oid"] = json!(sha(888));
 
   let r = Run::new(1);
-  r.set("graph0", recalculating.clone());
+  r.set("graph0", incomplete.clone());
   assert!(r.merge_group(event.clone()));
   let log = r.log("post");
   assert!(
     log.contains(&format!("/statuses/{} -f context=PR readiness -f state=success", sha(777))) && !log.contains("state=pending"),
-    "a recalculating PR is read again until its verdict settles: {log}"
+    "a transient incomplete PR read is retried until its verdict settles: {log}"
   );
 
   let r = Run::new(1);
-  r.set("graph-default", recalculating);
+  r.set("graph-default", incomplete);
   assert!(!r.merge_group(event));
   let log = r.log("post");
   assert!(
@@ -209,6 +209,73 @@ fn merge_group_never_leaves_pending_on_the_group_head() {
     "no later run refreshes the group head, so a verdict still pending fails the merge group: {log}"
   );
   assert_eq!(r.log("graph").lines().count(), 4, "the run reads the queued PR at most 4 times");
+}
+
+#[test]
+fn merge_group_allows_unknown_mergeable_without_weakening_pr_head_or_blockers() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+
+  // merge-group with stale mergeable=UNKNOWN and 0 open threads succeeds immediately on read 1.
+  let r = Run::new(1);
+  let mut unknown_clear = graph(1);
+  pr(&mut unknown_clear, 1)["mergeable"] = json!("UNKNOWN");
+  r.set("graph-default", unknown_clear.clone());
+  assert!(r.merge_group(event.clone()));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!(
+      "/statuses/{} -f context=PR readiness -f state=success -f description=#1 Merge queue head built, 0 unresolved review threads",
+      sha(777)
+    )),
+    "merge-group must succeed on stale UNKNOWN mergeable: {log}"
+  );
+  assert_eq!(r.log("graph").lines().count(), 1, "UNKNOWN mergeable on merge-group needs no re-read");
+
+  // merge-group with mergeable=UNKNOWN and an unresolved review thread still fails immediately.
+  let r = Run::new(1);
+  let mut unknown_blocked = unknown_clear.clone();
+  block(&mut unknown_blocked, 1);
+  r.set("graph-default", unknown_blocked);
+  assert!(r.merge_group(event.clone()));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=failure", sha(777))),
+    "unresolved review threads must still block merge-group with UNKNOWN mergeable: {log}"
+  );
+
+  // merge-group with explicit CONFLICTING still fails immediately.
+  let r = Run::new(1);
+  let mut conflicting = graph(1);
+  pr(&mut conflicting, 1)["mergeable"] = json!("CONFLICTING");
+  r.set("graph-default", conflicting);
+  assert!(r.merge_group(event));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=failure", sha(777))),
+    "CONFLICTING must still fail merge-group: {log}"
+  );
+
+  // reconcile keeps PR head pending on UNKNOWN while publishing success on the merge_group head.
+  let r = Run::new(1);
+  let mut queued_unknown = unknown_clear;
+  with_merge_queue(
+    &mut queued_unknown,
+    json!([{
+      "headCommit": {"oid": sha(777), "status": null},
+      "pullRequest": {"number": 1}
+    }]),
+  );
+  r.set("graph-default", queued_unknown);
+  assert!(r.sweep());
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=pending", sha(1))),
+    "PR head must stay pending on UNKNOWN mergeable: {log}"
+  );
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=success", sha(777))),
+    "merge_group head must succeed on stale UNKNOWN mergeable: {log}"
+  );
 }
 
 #[test]
@@ -398,18 +465,18 @@ fn merge_group_does_not_overwrite_newer_refresh_with_stale_success() {
     "unverifiable prior status must fail closed: {log}"
   );
 
-  // Recalculating on confirmation re-read publishes error and fails (never pending or stale success).
+  // Incomplete evidence on confirmation re-read publishes error and fails (never pending or stale success).
   let r = Run::new(1);
-  let mut recalculating = graph(1);
-  pr(&mut recalculating, 1)["mergeable"] = json!("UNKNOWN");
+  let mut incomplete = graph(1);
+  pr(&mut incomplete, 1)["baseRef"]["target"]["oid"] = json!(sha(888));
   r.set("graph0", clear);
-  r.set("graph-default", recalculating);
+  r.set("graph-default", incomplete);
   r.set("prior1", prior_failure);
   assert!(!r.merge_group(event));
   let log = r.log("post");
   assert!(
     log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))) && !log.contains("state=success") && !log.contains("state=pending"),
-    "recalculating after newer failure must publish error: {log}"
+    "incomplete evidence after newer failure must publish error: {log}"
   );
 }
 
