@@ -29,8 +29,8 @@ use fraktor_actor_typed::{
 };
 
 use crate::behavior_test_kit::{
-  actor_system_stub::ActorSystemStub, any_inbox_ref::AnyInboxRef, behavior_test_kit::BehaviorTestKit,
-  message_queue::MessageQueue, starting_child::StartingChild,
+  actor_system_stub::ActorSystemStub, any_inbox_ref::AnyInboxRef, message_queue::MessageQueue,
+  starting_child::StartingChild, BehaviorTestKit,
 };
 
 /// A child of a stubbed actor context.

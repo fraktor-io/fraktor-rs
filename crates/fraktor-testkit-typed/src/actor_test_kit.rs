@@ -16,11 +16,24 @@
 
 //! The test kit that runs typed actors in a real system.
 
-#[expect(clippy::module_inception, reason = "type-file-name requires the child file to share its module name")]
-mod actor_test_kit;
+use crate::{system_driver::SystemDriver, test_kit_settings::TestKitSettings};
+use fraktor_actor_typed::actor_system::ActorSystem;
+
+mod actor_test_kit_impl;
 mod event_stream_bridge;
 mod test_kit_command;
 
-pub use actor_test_kit::ActorTestKit;
 pub(crate) use event_stream_bridge::EventStreamBridge;
 pub use test_kit_command::TestKitCommand;
+
+/// A test kit that runs typed actors in an actor system of its own.
+///
+/// Mirrors `org.apache.pekko.actor.testkit.typed.scaladsl.ActorTestKit`. The
+/// system's guardian is the test kit's guardian, which spawns and stops the
+/// actors under test as the test asks. The test kit waits for the guardian
+/// by delivering the system's messages on the test thread.
+pub struct ActorTestKit {
+  system: ActorSystem<TestKitCommand>,
+  driver: SystemDriver,
+  settings: TestKitSettings,
+}

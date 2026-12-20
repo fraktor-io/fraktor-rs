@@ -1,18 +1,22 @@
 {
   "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_signal.qnt",
-  "source": "crates/fraktor-actor-adaptor-tokio/src/tokio_signal_mbt_test.rs",
+  "source": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_mbt_test.rs",
   "layer": "io-adaptor",
   "target_crate": "fraktor-actor-adaptor-tokio",
   "role": "negative",
   "mode": "fixture",
   "target_files": [
-    "crates/fraktor-actor-adaptor-tokio/src/tokio_signal.rs"
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_signal.rs",
+    "crates/fraktor-actor-adaptor-tokio/src/wait.rs"
   ],
   "package": "fraktor-actor-adaptor-tokio",
-  "target": "fraktor_actor_adaptor_tokio",
-  "test": "tokio_signal::tests::tokio_signal_mbt_test::tokio_signal_rejects_negative_control_runs",
+  "target": "integration",
+  "test": "tokio_signal_mbt_test::tokio_signal_rejects_mutated_models",
   "job": "check",
   "step": "cargo test",
-  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_traces.json",
-  "generator": "scripts/quint_run_fixtures.py"
+  "fixtures": [
+    "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_consume_on_cancel_traces.json",
+    "crates/fraktor-actor-adaptor-tokio/tests/tokio_signal_double_consume_traces.json"
+  ],
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
 }

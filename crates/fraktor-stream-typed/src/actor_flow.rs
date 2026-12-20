@@ -16,6 +16,7 @@
 
 //! Typed request/reply flows for actor-backed processing.
 
-#[expect(clippy::module_inception, reason = "the leaf module is named after its public type ActorFlow")]
-mod actor_flow;
-pub use actor_flow::ActorFlow;
+mod actor_flow_impl;
+
+/// Builds ordered request/reply flows (Pekko `ActorFlow.scala:31-214`).
+pub struct ActorFlow;

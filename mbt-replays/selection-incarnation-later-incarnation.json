@@ -9,5 +9,5 @@
   "target": "kernel_source_tests",
   "job": "quint",
   "step": "quint-connect MBT",
-  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_value::tests::incarnation_mbt_test::rust_rejects_traces_that_deliver_to_a_later_incarnation"
+  "test": "kernel_crate::kernel::actor::actor_selection::actor_selection_impl::tests::incarnation_mbt_test::rust_rejects_traces_that_deliver_to_a_later_incarnation"
 }

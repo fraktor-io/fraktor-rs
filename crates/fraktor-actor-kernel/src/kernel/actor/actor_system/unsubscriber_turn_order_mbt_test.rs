@@ -230,9 +230,10 @@ fn rust_rejects_traces_that_handle_the_terminated_at_once() {
   assert_all_rejected([rejected_as_named_with_start(
     "stepBugImmediateTerminated",
     UnsubscriberTurnOrderDriver::default(),
-    None,
+    Some("bugTargetDies"),
     |model, rust| model.log != rust.log,
     |step| step.nondet_picks.get("watchedAtStart").is_some(),
+    Some(SAMPLES),
     |observed| run_test(observed, config),
   )]);
 }

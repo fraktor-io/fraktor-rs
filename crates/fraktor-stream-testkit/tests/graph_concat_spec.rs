@@ -29,11 +29,11 @@ use fraktor_stream_kernel::kernel::{
   graph_ops::{Concat, GraphDsl, Inlet, Outlet},
   stage::MaterializationEnv,
 };
-use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
-use fraktor_stream_testkit::testkit::graph::{
-  GraphSinkProbe, GraphSourceProbe, GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
-  GraphVecSource,
+use fraktor_stream_testkit::testkit::graph::harness::{
+  GraphTwoStreamsPublisher as Publisher, GraphTwoStreamsSetup as Setup,
 };
+use fraktor_stream_testkit::testkit::graph::{GraphInterpreterSpecKit, InterpreterTestEvent};
+use fraktor_stream_testkit::testkit::graph::{GraphSinkProbe, GraphSourceProbe, GraphVecSource};
 
 const LIMIT: usize = 10_000;
 

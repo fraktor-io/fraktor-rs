@@ -1,0 +1,22 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel_wait.qnt",
+  "source": "crates/fraktor-actor-adaptor-tokio/src/tokio_channel_wait_mbt_test.rs",
+  "layer": "io-adaptor",
+  "target_crate": "fraktor-actor-adaptor-tokio",
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "tokio-channel-wait-controls"
+  ],
+  "target_files": [
+    "crates/fraktor-actor-adaptor-tokio/src/tokio_channel.rs",
+    "crates/fraktor-actor-adaptor-tokio/src/wait.rs"
+  ],
+  "package": "fraktor-actor-adaptor-tokio",
+  "target": "fraktor_actor_adaptor_tokio",
+  "test": "tokio_channel::tests::tokio_channel_wait_mbt_test::tokio_channel_wait_replays_positive_runs",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-actor-adaptor-tokio/tests/tokio_channel_wait_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

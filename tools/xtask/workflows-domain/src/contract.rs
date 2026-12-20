@@ -4,7 +4,7 @@ use crate::routing::Job;
 /// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
 /// protection pins the check to it.
 pub const CI_SUCCESS_APP_ID: i64 = 6226862;
-pub const GATE: &str = "a243b3965b036ecef8dd677c8788ac177f5c2d16da787c9dc7056888af251175";
+pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d3f6e62b6";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
 /// kind. `check-workflows` renders each `runs-on` from `routing::rules` and rejects a self-hosted
@@ -59,7 +59,7 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "8043da3222a4e338fe03931509fd56a49a1f6dff5147cbc049d17b44b0307154"),
+  ("Workflow replays", "e6f07f4dc506009874880d24b3470fe3552eaa920806ccc2b7358bd966a3c0e4"),
   ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -186,7 +186,10 @@ pub const SINGLE: &[(&str, &str)] = &[
   ),
   ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
-  ("Workflow replays", "7531b2848bc53fed7a4396d9b74202080752603f83e86c7b4a9e21c7dd3e0edf"),
+  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
+  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
+  ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
+  ("Workflow replays", "e6acc6edb9bd7b977d4b3c2843246cd833f0636954188290f36c105ffe03c8c3"),
   ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -336,6 +339,15 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
 pub const MAIN_PUSH_CANCEL: &[&str] = &["false", "${{ github.event.action == 'synchronize' }}"];
 /// The cron of Lean Verify's full proof of main: once an hour, never on a push (#1217).
 pub const LEAN_SCHEDULE: &str = "17 * * * *";
+/// Only the first attempt of a PR shares a workflow group across runs (#1558).
+pub const LEAN_RUN_GROUP: &str = "${{ github.event_name == 'pull_request' && github.run_attempt == '1'
+  && format('lean-verify-pr-{0}', github.event.pull_request.number)
+  || github.event_name == 'push' && format('lean-verify-push-{0}', github.sha)
+  || format('lean-verify-run-{0}', github.run_id) }}";
+/// Full proofs share a queue distinct from the old single-slot workflow group.
+pub const LEAN_PROOF_GROUP: &str =
+  "${{ (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && 'lean-proofs-full'
+  || format('lean-proofs-run-{0}', github.run_id) }}";
 /// The cron of ci.yml's heavy checks on main: once an hour, never on a push (#1217). The 03:17 UTC hour belongs to
 /// PLATFORM_SCHEDULE, so each hour starts one run.
 pub const HEAVY_SCHEDULE: &str = "17 0-2,4-23 * * *";
@@ -494,3 +506,6 @@ pub const QUINT_VERIFY_HOURLY_IF: &str = "github.event_name == 'schedule' && git
 pub const CI_RUN_NAME: &str = "${{ github.event_name == 'workflow_dispatch' && inputs.hourly && format('CI hourly \
                                {0}', github.sha) || github.event_name == 'workflow_dispatch' && format('CI branch \
                                run {0} {1} jobs={2}', github.ref_name, github.sha, inputs.jobs) || '' }}";
+/// The sha256 of scripts/syn_check.sh. Every change to the script that CI and scripts/check_pr.sh
+/// run for the structural scan is reviewed and updates this digest (#1873).
+pub const SYN_CHECK_SCRIPT: &str = "236331c09e4b8807bd8db703c352af47bdaf755657237118693d57cc823d8c48";

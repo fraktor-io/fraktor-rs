@@ -25,6 +25,7 @@ For the full 25-workflow catalog, architecture diagram, and design rationale, re
 | [`release-gate.py`](release-gate.py) | Script | Checks that all publishable crates share the release version before tagging or publishing. |
 | [`release_gate_manifest.py`](release_gate_manifest.py) | Module | `Cargo.toml` and `Cargo.lock` parsing, lockfile delta verification, and workspace metadata checks for `release-gate.py`. |
 | [`release_workspace.py`](release_workspace.py) | Module | Selects workspace libraries for release and packaging checks from Cargo metadata. |
+| [`scorecard.yml`](scorecard.yml) | Config | OpenSSF Scorecard Maintainer Annotations for v5.7.0: annotates the `Code-Review` check as `not-applicable` while the project has one maintainer. |
 
 ## Issue templates
 

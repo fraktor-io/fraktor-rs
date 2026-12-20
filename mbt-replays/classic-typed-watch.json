@@ -10,7 +10,7 @@
     "classic-typed-watch-late-notice"
   ],
   "target_files": [
-    "crates/fraktor-actor-typed/src/adapter/classic/context_ops.rs"
+    "crates/fraktor-actor-typed/src/adapter/classic/classic_actor_context_ops.rs"
   ],
   "package": "fraktor-testkit-typed",
   "target": "classic_typed_watch_mbt_test",

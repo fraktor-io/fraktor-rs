@@ -1,0 +1,17 @@
+{
+  "spec": "crates/fraktor-actor-adaptor-tokio/specs/tokio_channel_wait.qnt",
+  "out": "crates/fraktor-actor-adaptor-tokio/tests/tokio_channel_wait_traces.json",
+  "fields": ["s"],
+  "projection": {"bigint": "integer", "keys": ["waiter", "pending", "lastPolled"]},
+  "runs": ["pollWithinReceivesPostBetweenArmAndParkTest"],
+  "mutants": [
+    {
+      "name": "lose_post_during_poll_within",
+      "runs": ["pollWithinReceivesPostBetweenArmAndParkTest"],
+      "edits": [
+        {"before": "action init = initWith(Fixed)", "after": "action init = initWith(LosePostDuringPollWithin)"}
+      ],
+      "violates": ["noLostPost", "parkPollWithin"]
+    }
+  ]
+}

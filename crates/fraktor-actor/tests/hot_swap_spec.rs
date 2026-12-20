@@ -51,7 +51,7 @@ use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
-use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, implicit_sender::ImplicitSender};
+use fraktor_testkit::{event_filter::EventFilter, fraktorspec::FraktorSpec, ImplicitSender};
 
 use core::any;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

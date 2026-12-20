@@ -1,0 +1,38 @@
+{
+  "spec": "crates/fraktor-actor/specs/scheduler_catch_up.qnt",
+  "out": "crates/fraktor-actor/tests/scheduler_catch_up_traces.json",
+  "fields": ["budget", "now", "wheel", "queue", "fired", "catchingUp"],
+  "projection": {"bigint": "integer"},
+  "runs": [
+    "budgetStopsAndTheNextTurnGoesOnTest",
+    "noBudgetRunsToTheClockTest",
+    "runUntilIdleIgnoresTheBudgetTest",
+    "turnAtTheBudgetTakesTheQueueInTest"
+  ],
+  "mutants": [
+    {
+      "name": "over_budget",
+      "runs": ["budgetStopsAndTheNextTurnGoesOnTest"],
+      "edits": [
+        {"before": "int = if (b == 0 or behind <= b) behind else b", "after": "int = behind"}
+      ],
+      "violates": ["withinBudget", "turn"]
+    },
+    {
+      "name": "drops_a_tick",
+      "runs": ["budgetStopsAndTheNextTurnGoesOnTest"],
+      "edits": [
+        {"before": "      wheel: w.wheel + 1,", "after": "      wheel: w.wheel + 2,"}
+      ],
+      "violates": ["caughtUpLeavesNoDueTask", "turn"]
+    },
+    {
+      "name": "default_stops",
+      "runs": ["noBudgetRunsToTheClockTest"],
+      "edits": [
+        {"before": "int = if (b == 0 or behind <= b) behind else b", "after": "int = if (behind <= b) behind else b"}
+      ],
+      "violates": ["caughtUpLeavesNoDueTask", "turn"]
+    }
+  ]
+}

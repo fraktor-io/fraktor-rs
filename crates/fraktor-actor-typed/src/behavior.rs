@@ -19,7 +19,6 @@
 mod any_behavior_interceptor;
 mod backoff_supervisor_strategy;
 mod behavior_interceptor;
-mod behavior_value;
 mod behaviors;
 mod child_failed;
 mod death_pact_exception;
@@ -41,7 +40,6 @@ mod terminated;
 pub use any_behavior_interceptor::AnyBehaviorInterceptor;
 pub use backoff_supervisor_strategy::BackoffSupervisorStrategy;
 pub use behavior_interceptor::BehaviorInterceptor;
-pub use behavior_value::Behavior;
 pub use behaviors::Behaviors;
 pub use child_failed::ChildFailed;
 pub use death_pact_exception::DeathPactException;
@@ -58,3 +56,543 @@ pub use signal_target::SignalTarget;
 pub use supervise::Supervise;
 pub use supervisor_strategy::SupervisorStrategy;
 pub use terminated::Terminated;
+
+use alloc::{boxed::Box, sync::Arc};
+use core::{any::Any, fmt};
+
+use fraktor_actor_kernel::kernel::actor::supervision::ActorError;
+use fraktor_actor_typed_domain::behavior::{BehaviorTag, CanonicalStep};
+
+use crate::{
+  context::ActorContext,
+  internal::{
+    behavior::{ErasedInterceptorBehavior, PartialAnyReceive, ReceiveBehavior, TransformMessagesInterceptor},
+    supervision::SupervisorSignal,
+  },
+};
+
+/// Builds the behavior a deferred behavior stands for.
+type Factory<T> = Arc<dyn Fn(&mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> + Send + Sync>;
+
+/// Post-stop callback attached to `Behaviors::stopped_with_post_stop`.
+type PostStopCallback = Arc<dyn Fn() + Send + Sync>;
+
+/// How an actor reacts to its next message or signal.
+///
+/// Mirrors `org.apache.pekko.actor.typed.Behavior`, and the interpreter of its
+/// companion object. A behavior is an immutable value. Handling a message or
+/// a signal yields the behavior for the next one: `same` keeps the current
+/// behavior, `unhandled` keeps it and reports the input as unhandled, and a
+/// deferred behavior is replaced by the behavior its factory builds when it
+/// is started.
+pub struct Behavior<T: 'static> {
+  kind: Kind<T>,
+}
+
+/// The variants Pekko tells apart by `BehaviorTags`.
+///
+/// `Receive` is Pekko's `ReceiveBehavior`, an extensible behavior whose
+/// function may give an unhandled message back.
+enum Kind<T: 'static> {
+  Extensible(Arc<dyn ExtensibleBehavior<T>>),
+  Receive(Arc<ReceiveBehavior<T>>),
+  Intercepted(Arc<dyn ErasedInterceptorBehavior<T>>),
+  Deferred(Factory<T>),
+  Empty,
+  Ignore,
+  Unhandled,
+  Same,
+  Stopped(Option<PostStopCallback>),
+  Failed(ActorError),
+}
+
+/// What a behavior is asked to interpret.
+enum Input<'a, T: 'static> {
+  Message(T),
+  Signal(&'a Signal),
+}
+
+impl<T: 'static> Behavior<T> {
+  /// Wraps a behavior that handles messages and signals itself.
+  ///
+  /// If the behavior holds mutable state, construct it inside
+  /// [`Behaviors::setup`] so each restart creates a fresh instance.
+  ///
+  /// Mirrors extending `ExtensibleBehavior`.
+  pub fn from_extensible(behavior: Arc<dyn ExtensibleBehavior<T>>) -> Self {
+    Self { kind: Kind::Extensible(behavior) }
+  }
+
+  pub(crate) fn receive(behavior: ReceiveBehavior<T>) -> Self {
+    Self { kind: Kind::Receive(Arc::new(behavior)) }
+  }
+
+  pub(crate) fn intercepted(behavior: Arc<dyn ErasedInterceptorBehavior<T>>) -> Self {
+    Self { kind: Kind::Intercepted(behavior) }
+  }
+
+  pub(crate) fn deferred(factory: Factory<T>) -> Self {
+    Self { kind: Kind::Deferred(factory) }
+  }
+
+  pub(crate) const fn empty() -> Self {
+    Self { kind: Kind::Empty }
+  }
+
+  pub(crate) const fn ignore() -> Self {
+    Self { kind: Kind::Ignore }
+  }
+
+  pub(crate) const fn unhandled() -> Self {
+    Self { kind: Kind::Unhandled }
+  }
+
+  pub(crate) const fn same() -> Self {
+    Self { kind: Kind::Same }
+  }
+
+  pub(crate) const fn stopped() -> Self {
+    Self { kind: Kind::Stopped(None) }
+  }
+
+  pub(crate) fn stopped_with_post_stop(post_stop: PostStopCallback) -> Self {
+    Self { kind: Kind::Stopped(Some(post_stop)) }
+  }
+
+  pub(crate) fn post_stop_callback(&self) -> Option<PostStopCallback> {
+    match &self.kind {
+      | Kind::Stopped(callback) => callback.clone(),
+      | _ => None,
+    }
+  }
+
+  pub(crate) const fn failed(cause: ActorError) -> Self {
+    Self { kind: Kind::Failed(cause) }
+  }
+
+  pub(crate) fn failed_cause(&self) -> Option<&ActorError> {
+    match &self.kind {
+      | Kind::Failed(cause) => Some(cause),
+      | _ => None,
+    }
+  }
+
+  /// Returns whether an actor with this behavior keeps running.
+  ///
+  /// Mirrors `Behavior.isAlive`.
+  pub fn is_alive(&self) -> bool {
+    !matches!(self.kind, Kind::Stopped(_) | Kind::Failed(_))
+  }
+
+  /// Returns whether this is the `unhandled` behavior.
+  ///
+  /// Mirrors `Behavior.isUnhandled`.
+  pub fn is_unhandled(&self) -> bool {
+    matches!(self.kind, Kind::Unhandled)
+  }
+
+  /// Returns whether this is the `same` behavior.
+  pub fn is_same(&self) -> bool {
+    matches!(self.kind, Kind::Same)
+  }
+
+  /// Returns the kind of this behavior.
+  ///
+  /// Mirrors `Behavior._tag`.
+  pub(crate) fn tag(&self) -> BehaviorTag {
+    match &self.kind {
+      | Kind::Extensible(_) | Kind::Receive(_) => BehaviorTag::Extensible,
+      | Kind::Intercepted(_) => BehaviorTag::Intercepted,
+      | Kind::Deferred(_) => BehaviorTag::Deferred,
+      | Kind::Empty => BehaviorTag::Empty,
+      | Kind::Ignore => BehaviorTag::Ignore,
+      | Kind::Unhandled => BehaviorTag::Unhandled,
+      | Kind::Same => BehaviorTag::Same,
+      | Kind::Stopped(_) => BehaviorTag::Stopped,
+      | Kind::Failed(_) => BehaviorTag::Failed,
+    }
+  }
+
+  /// Returns whether this behavior is built by a factory when it starts.
+  ///
+  /// Mirrors `Behavior.isDeferred`.
+  pub fn is_deferred(&self) -> bool {
+    matches!(self.kind, Kind::Deferred(_))
+  }
+
+  /// Returns this behavior when an actor may start with it.
+  ///
+  /// Mirrors `Behavior.validateAsInitial`.
+  ///
+  /// # Panics
+  ///
+  /// Panics for `same` and `unhandled`, which only make sense relative to a
+  /// current behavior.
+  pub fn validate_as_initial(self) -> Self {
+    assert!(!matches!(self.kind, Kind::Same | Kind::Unhandled), "cannot use {self:?} as initial behavior");
+    self
+  }
+
+  /// Resolves this behavior, returned for an input, against `current`.
+  ///
+  /// Mirrors `Behavior.canonicalize`: `same` and `unhandled` become
+  /// `current`, and a deferred behavior is built, with itself as the current
+  /// behavior of what it builds.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] when a deferred behavior factory fails.
+  pub fn canonicalize(self, current: &Behavior<T>, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> {
+    let mut behavior = self;
+    let mut current = current.clone();
+    loop {
+      match (CanonicalStep::of(behavior.tag()), &behavior.kind) {
+        | (CanonicalStep::ReturnCurrent, _) => return Ok(current),
+        | (CanonicalStep::Expand, Kind::Deferred(factory)) => {
+          let next = factory(ctx)?;
+          current = behavior;
+          behavior = next;
+        },
+        | _ => return Ok(behavior),
+      }
+    }
+  }
+
+  /// Transforms incoming messages of type `O` into `T` using `matcher`,
+  /// leaving non-matching messages unhandled.
+  ///
+  /// Mirrors `Behavior.transformMessages`. Signals are not transformed.
+  /// Stacking the same [`MessageTransformer`](crate::behavior::MessageTransformer)
+  /// deduplicates to a single interceptor; stacking a different matcher panics.
+  #[track_caller]
+  pub fn transform_messages<O, F>(self, matcher: F) -> Behavior<O>
+  where
+    O: Send + 'static,
+    T: Send + 'static,
+    F: IntoMessageTransformer<O, T>,
+  {
+    let transformer = matcher.into_message_transformer();
+    Behaviors::intercept(move || TransformMessagesInterceptor::new(transformer.clone()), self)
+  }
+
+  /// Wraps this behavior in one more supervisor that applies `strategy` to
+  /// failures of concrete type `E`.
+  ///
+  /// Mirrors chaining `SuperviseBehavior.onFailure`:
+  /// `supervise(b).on_failure::<A>(s1).on_failure::<B>(s2)` builds the same
+  /// supervisors as `supervise(supervise(b).on_failure::<A>(s1)).on_failure::<B>(s2)`,
+  /// the first one innermost.
+  ///
+  /// # Panics
+  ///
+  /// Panics if this behavior is `same` or `unhandled`.
+  #[must_use]
+  pub fn on_failure<E: Any + Send + Sync + 'static>(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T>
+  where
+    T: Send,
+  {
+    Behaviors::supervise(self).on_failure::<E>(strategy)
+  }
+
+  /// Wraps this behavior in one more supervisor that applies `strategy` to
+  /// any failure, mirroring chaining `SuperviseBehavior.onFailure[Throwable]`.
+  ///
+  /// # Panics
+  ///
+  /// Panics if this behavior is `same` or `unhandled`.
+  #[must_use]
+  pub fn on_failure_any(self, strategy: impl Into<SupervisorStrategy>) -> Behavior<T>
+  where
+    T: Send,
+  {
+    Behaviors::supervise(self).on_failure_any(strategy)
+  }
+
+  /// Starts this behavior: builds a deferred behavior, including one nested
+  /// in an interceptor.
+  ///
+  /// Mirrors `Behavior.start`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] when starting a deferred or intercepted behavior
+  /// fails.
+  pub fn start(self, ctx: &mut dyn ActorContext<T>) -> Result<Behavior<T>, ActorError> {
+    match &self.kind {
+      | Kind::Deferred(factory) => {
+        let next = factory(ctx)?;
+        next.start(ctx)
+      },
+      | Kind::Intercepted(behavior) => match behavior.start_nested(ctx)? {
+        | Some(replaced) => Ok(replaced),
+        | None => Ok(self),
+      },
+      | _ => Ok(self),
+    }
+  }
+
+  /// Lets this behavior handle `message`, and returns the next behavior,
+  /// or `message` itself when the behavior gives it back unhandled.
+  ///
+  /// Mirrors `Behavior.interpretMessage`. `empty` and a partial handler that
+  /// is not defined at `message` give it back as
+  /// [`PartialReceive::Unhandled`], so the caller can publish it. A behavior
+  /// that took `message` answers [`PartialReceive::Handled`], with the
+  /// `unhandled` behavior when it took `message` and left it unhandled.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] when the behavior or its interceptor returns an
+  /// error.
+  ///
+  /// # Panics
+  ///
+  /// Panics when this behavior is `same`, `unhandled` or deferred, which
+  /// cannot handle an input before they are resolved or started.
+  pub fn interpret_message(&self, ctx: &mut dyn ActorContext<T>, message: T) -> Result<PartialReceive<T>, ActorError> {
+    let received = match &self.kind {
+      | Kind::Empty => return Ok(PartialReceive::Unhandled(message)),
+      | Kind::Receive(behavior) => behavior.receive_partial(ctx, message)?,
+      | Kind::Intercepted(behavior) => behavior.receive(ctx, message)?,
+      | _ => return self.interpret(ctx, Input::Message(message)).map(PartialReceive::Handled),
+    };
+    match received {
+      | PartialReceive::Handled(next) => next.start(ctx).map(PartialReceive::Handled),
+      | unhandled @ PartialReceive::Unhandled(_) => Ok(unhandled),
+    }
+  }
+
+  /// Lets this behavior handle `signal`, and returns the next behavior.
+  ///
+  /// Mirrors `Behavior.interpretSignal`.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] when the signal handler or its interceptor returns
+  /// an error.
+  ///
+  /// # Panics
+  ///
+  /// Panics as [`Self::interpret_message`] does, and when a `Terminated` (or
+  /// `ChildFailed`) signal is left unhandled: that is the death pact.
+  pub fn interpret_signal(&self, ctx: &mut dyn ActorContext<T>, signal: &Signal) -> Result<Behavior<T>, ActorError> {
+    let result = self.interpret(ctx, Input::Signal(signal))?;
+    if let Some(terminated) = signal.terminated() {
+      if result.is_unhandled() {
+        return Err(ActorError::from(DeathPactException::new(terminated.actor_ref().clone())));
+      }
+    }
+    Ok(result)
+  }
+
+  /// Delivers an internal [`SupervisorSignal`] through any active supervision
+  /// interceptors in this behavior stack.
+  ///
+  /// A signal that no supervisor owns reaches the behavior as
+  /// [`Signal::Supervisor`], as Pekko's supervisors pass an unowned
+  /// `ScheduledRestart` or `ResetRestartCount` on to it.
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] when a supervised restart or stash replay fails.
+  #[doc(hidden)]
+  pub fn interpret_supervisor_signal(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    signal: SupervisorSignal,
+  ) -> Result<Behavior<T>, ActorError> {
+    match &self.kind {
+      | Kind::Intercepted(behavior) => {
+        let next = behavior.receive_supervisor_signal(ctx, signal)?;
+        next.start(ctx)
+      },
+      | Kind::Extensible(_) | Kind::Receive(_) | Kind::Empty | Kind::Ignore => {
+        self.interpret_signal(ctx, &Signal::Supervisor(signal))
+      },
+      | _ => Ok(Behavior::same()),
+    }
+  }
+
+  fn interpret(&self, ctx: &mut dyn ActorContext<T>, input: Input<'_, T>) -> Result<Behavior<T>, ActorError> {
+    match &self.kind {
+      | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
+      | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
+      | Kind::Ignore => Ok(Behavior::same()),
+      | Kind::Stopped(callback) => {
+        if let (Input::Signal(Signal::PostStop), Some(callback)) = (&input, callback) {
+          callback();
+        }
+        Ok(self.clone())
+      },
+      | Kind::Failed(_) => Ok(self.clone()),
+      | Kind::Empty => Ok(Behavior::unhandled()),
+      | Kind::Extensible(behavior) => {
+        let next = match input {
+          | Input::Message(message) => behavior.receive(ctx, message)?,
+          | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
+        };
+        next.start(ctx)
+      },
+      | Kind::Receive(behavior) => {
+        let next = match input {
+          | Input::Message(message) => behavior.receive(ctx, message)?,
+          | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
+        };
+        next.start(ctx)
+      },
+      | Kind::Intercepted(behavior) => {
+        let next = match input {
+          | Input::Message(message) => behavior.receive(ctx, message)?.into_behavior(),
+          | Input::Signal(signal) => behavior.receive_signal(ctx, signal)?,
+        };
+        next.start(ctx)
+      },
+    }
+  }
+
+  /// Lets this behavior handle a type-erased `message`, routing through
+  /// interceptors whose outer type matches the message and bypassing others.
+  ///
+  /// Mirrors `InterceptorImpl.receive` (`InterceptorImpl.scala:90-99`).
+  ///
+  /// # Errors
+  ///
+  /// Returns [`ActorError`] when the behavior or its interceptor returns an
+  /// error.
+  ///
+  /// # Panics
+  ///
+  /// Panics when this behavior is `same`, `unhandled`, or deferred, or when
+  /// an extensible behavior receives a message of an incompatible type.
+  #[doc(hidden)]
+  pub fn interpret_any_message(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<Behavior<T>, ActorError>
+  where
+    T: Send + 'static,
+  {
+    Ok(self.interpret_any_message_partial(ctx, message)?.into_behavior())
+  }
+
+  /// Lets this behavior handle a type-erased `message`, returning any declined
+  /// payload intact so `ActorAdapter` can publish it in `UnhandledMessage`.
+  pub(crate) fn interpret_any_message_partial(
+    &self,
+    ctx: &mut dyn ActorContext<T>,
+    message: Box<dyn Any + Send>,
+  ) -> Result<PartialAnyReceive<T>, ActorError>
+  where
+    T: Send + 'static,
+  {
+    let received = match &self.kind {
+      | Kind::Same | Kind::Unhandled => panic!("cannot execute with [{self:?}] as behavior"),
+      | Kind::Deferred(_) => panic!("deferred [{self:?}] should not be passed to interpreter"),
+      | Kind::Ignore => return Ok(PartialAnyReceive::Handled(Behavior::same())),
+      | Kind::Stopped(_) | Kind::Failed(_) => return Ok(PartialAnyReceive::Handled(self.clone())),
+      | Kind::Empty => return Ok(PartialAnyReceive::Unhandled(message)),
+      | Kind::Extensible(behavior) => PartialReceive::Handled(behavior.receive_any(ctx, message)?),
+      | Kind::Receive(behavior) => behavior.receive_any_partial(ctx, message)?,
+      | Kind::Intercepted(behavior) => behavior.receive_any(ctx, message)?,
+    };
+    match received {
+      | PartialReceive::Handled(next) => next.start(ctx).map(PartialAnyReceive::Handled),
+      | PartialReceive::Unhandled(declined) => Ok(PartialAnyReceive::declined(declined)),
+    }
+  }
+
+  /// Returns whether `predicate` holds for any interceptor in this behavior
+  /// stack, traversing across heterogeneous outer/inner message types.
+  ///
+  /// Mirrors `Behavior.existsInStack` for `InterceptorImpl` deduplication.
+  ///
+  /// # Panics
+  ///
+  /// Panics when it reaches a deferred behavior, which must be started first.
+  /// Returns this stack without the interceptors `predicate` holds for, or
+  /// `None` when it has none of them.
+  pub(crate) fn without_interceptors(
+    &self,
+    predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool,
+  ) -> Option<Behavior<T>> {
+    match &self.kind {
+      | Kind::Intercepted(intercepted) => intercepted.without_interceptors(predicate),
+      | _ => None,
+    }
+  }
+
+  pub(crate) fn exists_interceptor_in_stack(&self, predicate: &dyn Fn(&AnyBehaviorInterceptor<'_>) -> bool) -> bool {
+    match &self.kind {
+      | Kind::Intercepted(intercepted) => intercepted.exists_interceptor_in_stack(predicate),
+      | Kind::Deferred(_) => panic!(
+        "Cannot verify behavior existence when there are deferred in the behavior stack, Behavior.start the stack \
+         first. This is probably a bug, please create an issue. {self:?}"
+      ),
+      | _ => false,
+    }
+  }
+
+  /// Converts a special (`same`, `unhandled`) or terminal (`stopped`, `failed`)
+  /// behavior to another message type `O` without unsafe casts.
+  pub(crate) fn into_special_or_terminal<O: 'static>(self) -> Behavior<O> {
+    match self.kind {
+      | Kind::Same => Behavior::same(),
+      | Kind::Unhandled => Behavior::unhandled(),
+      | Kind::Stopped(callback) => Behavior { kind: Kind::Stopped(callback) },
+      | Kind::Failed(cause) => Behavior::failed(cause),
+      | _ => panic!("expected special or terminal behavior, found {self:?}"),
+    }
+  }
+
+  /// Returns whether `other` is this very behavior, as Pekko's `eq` does.
+  pub(crate) fn is_instance(&self, other: &Behavior<T>) -> bool {
+    match (&self.kind, &other.kind) {
+      | (Kind::Extensible(left), Kind::Extensible(right)) => Arc::ptr_eq(left, right),
+      | (Kind::Receive(left), Kind::Receive(right)) => Arc::ptr_eq(left, right),
+      | (Kind::Intercepted(left), Kind::Intercepted(right)) => Arc::ptr_eq(left, right),
+      | (Kind::Deferred(left), Kind::Deferred(right)) => Arc::ptr_eq(left, right),
+      | (Kind::Empty, Kind::Empty)
+      | (Kind::Ignore, Kind::Ignore)
+      | (Kind::Unhandled, Kind::Unhandled)
+      | (Kind::Same, Kind::Same) => true,
+      | (Kind::Stopped(None), Kind::Stopped(None)) => true,
+      | (Kind::Stopped(Some(left)), Kind::Stopped(Some(right))) => Arc::ptr_eq(left, right),
+      | _ => false,
+    }
+  }
+}
+
+impl<T: 'static> Clone for Behavior<T> {
+  fn clone(&self) -> Self {
+    let kind = match &self.kind {
+      | Kind::Extensible(behavior) => Kind::Extensible(behavior.clone()),
+      | Kind::Receive(behavior) => Kind::Receive(behavior.clone()),
+      | Kind::Intercepted(behavior) => Kind::Intercepted(behavior.clone()),
+      | Kind::Deferred(factory) => Kind::Deferred(factory.clone()),
+      | Kind::Empty => Kind::Empty,
+      | Kind::Ignore => Kind::Ignore,
+      | Kind::Unhandled => Kind::Unhandled,
+      | Kind::Same => Kind::Same,
+      | Kind::Stopped(callback) => Kind::Stopped(callback.clone()),
+      | Kind::Failed(cause) => Kind::Failed(cause.clone()),
+    };
+    Self { kind }
+  }
+}
+
+impl<T: 'static> fmt::Debug for Behavior<T> {
+  fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+    match &self.kind {
+      | Kind::Extensible(_) | Kind::Receive(_) => formatter.write_str("Extensible"),
+      | Kind::Intercepted(behavior) => behavior.fmt_debug(formatter),
+      | Kind::Deferred(_) => formatter.write_str("Deferred"),
+      | Kind::Empty => formatter.write_str("Empty"),
+      | Kind::Ignore => formatter.write_str("Ignore"),
+      | Kind::Unhandled => formatter.write_str("Unhandled"),
+      | Kind::Same => formatter.write_str("Same"),
+      | Kind::Stopped(_) => formatter.write_str("Stopped()"),
+      | Kind::Failed(cause) => write!(formatter, "Failed({cause})"),
+    }
+  }
+}

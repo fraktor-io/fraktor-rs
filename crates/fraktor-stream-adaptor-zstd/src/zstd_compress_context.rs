@@ -18,9 +18,8 @@
 
 use std::sync::Arc;
 
-use fraktor_stream_port::zstd::{
-  ZstdCompressContextPort, ZstdCompressProgress, ZstdDictCompressPort, ZstdEndDirective,
-};
+use fraktor_stream_port::zstd::progress::ZstdCompressProgress;
+use fraktor_stream_port::zstd::{ZstdCompressContextPort, ZstdDictCompressPort, ZstdEndDirective};
 use fraktor_stream_port::{IoErrorKind, PortIoError};
 use zstd::zstd_safe::{zstd_sys::ZSTD_EndDirective, CCtx, CDict, CParameter, InBuffer, OutBuffer};
 

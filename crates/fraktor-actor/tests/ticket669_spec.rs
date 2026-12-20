@@ -29,7 +29,7 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::event_filter::{EventFilter, EventSinkRegistry};
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit::implicit_sender::ImplicitSender;
+use fraktor_testkit::ImplicitSender;
 
 use core::any;
 use fraktor_actor_kernel::kernel::actor::supervision::ActorError;

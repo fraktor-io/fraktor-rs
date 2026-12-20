@@ -28,6 +28,10 @@ use super::{ActorSystem, TerminationFailure};
 use crate::kernel::actor::Terminated;
 use crate::kernel::sync::Arc;
 
+#[cfg(test)]
+#[path = "async_drive_test.rs"]
+mod tests;
+
 /// Requests shutdown of a system driven by [`ActorSystem::drive_async`].
 pub struct DriveControl<S> {
   work: Arc<S>,
@@ -121,7 +125,9 @@ impl<D: FnOnce(ActorSystem)> DrivenSystem<D> {
       system.terminate();
     }
     let terminated = system.when_terminated();
-    if !terminated.is_completed() && system.run_one() {
+    // A turn that stopped at the catch-up tick budget goes on at once, without
+    // waiting for a wake (#1710).
+    if !terminated.is_completed() && (system.run_one() || system.scheduler_is_catching_up()) {
       return DriveTurn::Ready(Self::new(system, detached_drop));
     }
     if let Some(outcome) = terminated.result() {

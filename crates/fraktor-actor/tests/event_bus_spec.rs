@@ -50,8 +50,8 @@ use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, PoisonPill, Props
 use fraktor_actor_kernel::kernel::event::{ActorEventBus, EventClass, LookupEventBus, ScanningEventBus};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_testkit::fraktorspec::FraktorSpec;
-use fraktor_testkit::implicit_sender::ImplicitSender;
 use fraktor_testkit::test_kit::TestProbe;
+use fraktor_testkit::ImplicitSender;
 
 // Pekko's `expectMsg` and `expectTerminated` use the test kit's
 // `single-expect-default`; the port spells that wait out explicitly where a

@@ -3,7 +3,7 @@ import HeavyQueueGuard
 Declared subclass links of the typed event stream, translated from the Quint
 model `crates/fraktor-actor-typed/specs/typed_event_subclass_links.qnt`
 (#431), which Quint Verify checks and
-`crates/fraktor-actor-typed-domain/src/eventstream/subclass_links_mbt_test.rs`
+`crates/fraktor-actor-typed-domain/tests/typed_event_subclass_links_mbt_test.rs`
 replays against `SubclassLinks::declare`
 (`crates/fraktor-actor-typed-domain/src/eventstream/subclass_links.rs`).
 

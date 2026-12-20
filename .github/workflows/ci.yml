@@ -262,11 +262,13 @@ jobs:
       - uses: ./.github/actions/quint-evaluator
         with:
           token: ${{ github.token }}
+      # quint-connect replays spawn the bare `quint`: put the one npm ci pins first on PATH, which
+      # ubuntu-latest otherwise lacks and the self-hosted image provides in its own version (#1819).
       - name: Workflow replays
         id: Workflow
         run: |
           cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
@@ -704,7 +706,7 @@ jobs:
   # Every crates/*/specs/*.qnt is typechecked, its runs are executed and its
   # `invariant` is simulated (scripts/quint-check-specs.sh). This checks the
   # specs themselves; whether the Rust code keeps a spec's properties is checked
-  # by the Rust property tests that name the spec (e.g. test_kit_value_test.rs
+  # by the Rust property tests that name the spec (e.g. test_kit_test.rs
   # for receive_while.qnt). The glob is re-read on every run: a new crate with
   # specs needs no change to this job. Design: docs/design/quint-in-ci.md.
   #

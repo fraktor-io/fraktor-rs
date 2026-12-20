@@ -1,0 +1,3 @@
+{
+"notifyThenTwoWaitsTest":[{"action":"init","blocked":0,"pending":false,"trues":0,"falses":0},{"action":"notify","blocked":0,"pending":false,"trues":0,"falses":0},{"action":"beginWait","blocked":0,"pending":false,"trues":1,"falses":0},{"action":"beginWait","blocked":0,"pending":false,"trues":2,"falses":0}]
+}

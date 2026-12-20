@@ -16,6 +16,20 @@
 
 //! Stage actors: the `ActorRef` a stage answers to, hosted on the stream supervisor's cell
 //! (`GraphStage.scala:205-500`, `GraphStageLogic.getStageActor`).
+//!
+//! The minimal actor of one stage (`GraphStageLogic.StageActor`, `GraphStage.scala:211-318`).
+
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_ref::ActorRef, FunctionRef, Terminated},
+  message::Message,
+};
+use fraktor_stream_kernel_domain::actor_interop::TerminatedRouting;
+
+use crate::kernel::{
+  error::StreamError,
+  stage::{callback::AsyncCallback, AsyncBinding},
+  sync::Arc,
+};
 
 mod actor_ref_name;
 mod ignored_control;
@@ -23,7 +37,6 @@ mod stage_actor_input;
 mod stage_actor_mailbox;
 mod stage_actor_mailbox_state;
 mod stage_actor_receive;
-mod stage_actor_value;
 mod stream_supervisor;
 mod stream_supervisor_actor;
 mod supervisor_aborts;
@@ -34,7 +47,141 @@ pub(crate) use stage_actor_input::StageActorInput;
 pub(crate) use stage_actor_mailbox::StageActorMailbox;
 use stage_actor_mailbox_state::StageActorMailboxState;
 pub use stage_actor_receive::StageActorReceive;
-pub use stage_actor_value::StageActor;
 pub use stream_supervisor::StreamSupervisor;
 use stream_supervisor_actor::StreamSupervisorActor;
 pub(crate) use supervisor_aborts::{AbortHook, SupervisorAborts};
+
+/// The `ActorRef` a stage answers to, with `become`, `watch`, and `unwatch`.
+///
+/// Messages run the current behaviour inside the interpreter, one at a time; a `PoisonPill` or
+/// `Kill` is logged and ignored. The function reference is removed when the stage stops.
+pub struct StageActor {
+  function_ref: FunctionRef,
+  supervisor: StreamSupervisor,
+  mailbox: Option<Arc<StageActorMailbox>>,
+  behaviour: Option<StageActorReceive>,
+  replaced: bool,
+  stopped: bool,
+}
+
+impl StageActor {
+  /// Creates a lazy stage actor: the first tell schedules a drain in the interpreter's queue
+  /// (`StageActor.LazyDispatch`).
+  pub(crate) fn lazy(
+    supervisor: &StreamSupervisor,
+    name: &str,
+    binding: AsyncBinding,
+    receive: StageActorReceive,
+  ) -> Result<Self, StreamError> {
+    let mailbox = Arc::new(StageActorMailbox::new(binding));
+    let queue = mailbox.clone();
+    let function_ref = supervisor.try_register_function_ref("StageActor", name, move |sender, message| {
+      queue.tell(sender, message);
+    })?;
+    Ok(Self::with_ref(function_ref, supervisor, Some(mailbox), receive))
+  }
+
+  /// Creates an eager stage actor: each tell is one async callback invocation
+  /// (`getEagerStageActor`).
+  pub(crate) fn eager(
+    supervisor: &StreamSupervisor,
+    name: &str,
+    callback: AsyncCallback<StageActorInput>,
+    receive: StageActorReceive,
+  ) -> Result<Self, StreamError> {
+    let function_ref = supervisor.try_register_function_ref("StageActor", name, move |sender, message| {
+      callback.invoke(StageActorInput { sender, message });
+    })?;
+    Ok(Self::with_ref(function_ref, supervisor, None, receive))
+  }
+
+  fn with_ref(
+    function_ref: FunctionRef,
+    supervisor: &StreamSupervisor,
+    mailbox: Option<Arc<StageActorMailbox>>,
+    receive: StageActorReceive,
+  ) -> Self {
+    Self {
+      function_ref,
+      supervisor: supervisor.clone(),
+      mailbox,
+      behaviour: Some(receive),
+      replaced: false,
+      stopped: false,
+    }
+  }
+
+  /// Returns the actor reference other actors address this stage by (`StageActor.ref`).
+  #[must_use]
+  pub fn actor_ref(&self) -> ActorRef {
+    self.function_ref.as_actor_ref()
+  }
+
+  /// Watches `target`; a delivered `Terminated` clears the watch before invoking the behaviour.
+  pub fn watch(&self, target: &ActorRef) {
+    let _watched = self.supervisor.system().function_ref_watch(&self.function_ref, target);
+  }
+
+  /// Stops watching `target` (`StageActor.unwatch`).
+  pub fn unwatch(&self, target: &ActorRef) {
+    let _unwatched = self.supervisor.system().function_ref_unwatch(&self.function_ref, target);
+  }
+
+  /// Returns whether the stage actor watches `target`.
+  #[must_use]
+  pub(crate) fn is_watching(&self, target: &ActorRef) -> bool {
+    self.supervisor.system().function_ref_is_watching(&self.function_ref, target)
+  }
+
+  pub(crate) fn mailbox(&self) -> Option<Arc<StageActorMailbox>> {
+    self.mailbox.clone()
+  }
+
+  pub(crate) const fn drain_batch(&self) -> usize {
+    self.supervisor.drain_batch()
+  }
+
+  /// Replaces the behaviour (`StageActor.become`); inside a handler the new behaviour applies
+  /// from the next message.
+  pub(crate) fn become_receive(&mut self, receive: StageActorReceive) {
+    self.behaviour = Some(receive);
+    self.replaced = true;
+  }
+
+  pub(crate) fn take_behaviour(&mut self, message: &Message) -> Option<StageActorReceive> {
+    if let Some(notice) = message.downcast_ref::<Terminated>() {
+      match TerminatedRouting::route(self.is_watching(notice.target())) {
+        | TerminatedRouting::Drop => return None,
+        | TerminatedRouting::UnwatchAndDeliver => self.unwatch(notice.target()),
+      }
+    }
+    self.replaced = false;
+    self.behaviour.take()
+  }
+
+  /// Puts back the behaviour that just ran, unless the handler replaced it or the stage stopped;
+  /// returns the one to drop.
+  pub(crate) fn restore_behaviour(&mut self, ran: StageActorReceive) -> Option<StageActorReceive> {
+    if self.stopped || self.replaced || self.behaviour.is_some() {
+      self.replaced = false;
+      Some(ran)
+    } else {
+      self.behaviour = Some(ran);
+      None
+    }
+  }
+
+  /// Removes the function reference, drops the queued messages, and releases the behaviour
+  /// (`StageActor.stop`, `GraphStage.scala:299-301`, and `afterPostStop` clearing `_stageActor`).
+  pub(crate) fn stop(&mut self) {
+    if self.stopped {
+      return;
+    }
+    self.stopped = true;
+    let queued = self.mailbox.as_ref().map(|mailbox| mailbox.close());
+    let behaviour = self.behaviour.take();
+    self.supervisor.remove_function_ref(&self.function_ref);
+    drop(queued);
+    drop(behaviour);
+  }
+}

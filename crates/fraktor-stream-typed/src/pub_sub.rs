@@ -27,11 +27,12 @@
 //! }
 //! ```
 
-#[expect(clippy::module_inception, reason = "the leaf module is named after its public type PubSub")]
-mod pub_sub;
+mod pub_sub_impl;
 mod topic_sink;
 mod topic_source;
 
-pub use pub_sub::PubSub;
 pub use topic_sink::TopicSink;
 pub use topic_source::TopicSource;
+
+/// Connects streams to a typed topic (Pekko `PubSub.scala`).
+pub struct PubSub;

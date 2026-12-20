@@ -1,0 +1,3 @@
+{
+"mapContainsAddAppendRemoveTest":[{"action":"init","buffer":[],"buffers":[]},{"action":"add(1)","buffer":[],"buffers":[{"entries":[],"id":1}]},{"action":"appendTo(1, 1, 1)","buffer":[],"buffers":[{"entries":[{"message":1,"sender":1}],"id":1}]},{"action":"remove(1)","buffer":[],"buffers":[{"entries":[],"id":1}]}]
+}

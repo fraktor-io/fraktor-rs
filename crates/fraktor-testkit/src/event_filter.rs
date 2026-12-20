@@ -17,18 +17,45 @@
 //! The predicate that a test uses to mute an expected log event.
 
 mod cause_hierarchy;
+mod event_filter_impl;
 mod event_filter_listener;
-mod event_filter_value;
 mod event_sink_registry;
 
 pub use cause_hierarchy::CauseHierarchy;
 pub(crate) use event_filter_listener::{install_listener, EventFilterListenerScope};
-pub use event_filter_value::EventFilter;
 pub use event_sink_registry::EventSinkRegistry;
 
 use std::{slice, sync::Arc};
 
 use fraktor_actor_kernel::kernel::actor::actor_system::ActorSystem;
+use fraktor_actor_kernel::kernel::actor::logging::LogLevel;
+
+use self::event_filter_impl::{CauseType, EventFilterText};
+
+#[cfg(test)]
+#[path = "event_filter_test.rs"]
+mod tests;
+
+/// Decides whether a log event is one that a test expects.
+///
+/// Mirrors `org.apache.pekko.testkit.EventFilter`. Pekko builds a filter from
+/// the kind of the event, an optional source, an optional text, and the
+/// number of occurrences the test expects, and its `intercept` mutes the
+/// matching events while the test body runs. The port keeps those parts:
+/// the level, for an error the cause (by its name, or by the concrete
+/// type of its value), the source compared whole, one
+/// text restriction, and the expected count, which defaults to
+/// `usize::MAX` and so is not checked; [`with_occurrences`](Self::with_occurrences)
+/// narrows it to an exact count.
+#[derive(Clone, Debug)]
+pub struct EventFilter {
+  level: LogLevel,
+  cause_name: Option<String>,
+  cause_type: Option<CauseType>,
+  source: Option<String>,
+  text: EventFilterText,
+  occurrences: usize,
+}
 
 impl EventFilter {
   /// Runs `body` while muting the events this filter matches, and

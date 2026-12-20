@@ -447,8 +447,12 @@ fn handoff_stub_is_self_contained() {
 }
 
 #[cfg(unix)]
-fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
-  let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap();
+fn heavy_dispatch_workflow() -> Value {
+  pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/heavy-dispatch.yml")).unwrap()
+}
+
+#[cfg(unix)]
+fn retry_delivery(states: &[Value], workflow: &Value, mutant: &str) -> Result<(), &'static str> {
   let jobs = &workflow["jobs"];
   let phases = states.iter().map(|s| &s["delivery"]).take(7).collect::<Vec<_>>();
   let dir = tempfile::tempdir().unwrap();
@@ -456,7 +460,7 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
   for kind in ["quint", "ci"] {
     let notify = &jobs[format!("notify-{kind}")];
     let steps = notify["steps"].as_array().ok_or("missing notification")?;
-    if notify["needs"] != "dispatch" || steps.len() != 1 || mutant == "drop" {
+    if notify["needs"] != "dispatch" || steps.len() != 1 {
       return Err("missing notification");
     }
     let step = &steps[0];
@@ -484,11 +488,12 @@ fn retry_delivery(states: &[Value], mutant: &str) -> Result<(), &'static str> {
           if out.status.success() != retry {
             return Err("retry status");
           }
-          if retry && out.stdout != format!("workflow run quint-net.yml --ref main -f run_url={URL}\n").as_bytes() {
+          let expected = format!("workflow run quint-net.yml --ref main -f run_url={URL}\n");
+          if retry && out.stdout != expected.as_bytes() {
+            if String::from_utf8_lossy(&out.stdout).lines().count() > 1 {
+              return Err("launch count");
+            }
             return Err("original URL");
-          }
-          if retry && mutant == "relaunch" {
-            launches += 1;
           }
         },
         | "watchFailed" | "humanRetry" | "poll" | "reported" => {},
@@ -592,7 +597,11 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
 fn merge_group_gate_replays() {
   #[cfg(unix)]
   assert_eq!(
-    retry_delivery(&serde_json::from_str::<Vec<Value>>(include_str!("merge_group_gate.json")).unwrap(), ""),
+    retry_delivery(
+      &serde_json::from_str::<Vec<Value>>(include_str!("merge_group_gate.json")).unwrap(),
+      &heavy_dispatch_workflow(),
+      "",
+    ),
     Ok(())
   );
   assert_eq!(replay(None), Ok(()));
@@ -602,16 +611,35 @@ fn merge_group_gate_replays() {
 #[test]
 fn rejects_merge_group_gate_mutants() {
   #[cfg(unix)]
-  for (mutant, reason) in [
-    ("drop", "missing notification"),
-    ("replace", "original URL"),
-    ("relaunch", "launch count"),
-    ("latest", "attempt one report"),
-    ("retry_actor", "skipped watch retry"),
-    ("open_dispatch", "human dispatch"),
-  ] {
+  {
     let states: Vec<Value> = serde_json::from_str(include_str!("merge_group_gate.json")).unwrap();
-    assert_eq!(retry_delivery(&states, mutant), Err(reason), "wrong divergence for {mutant}");
+    let workflow = heavy_dispatch_workflow();
+    let mut dropped = workflow.clone();
+    dropped["jobs"].as_object_mut().unwrap().remove("notify-quint");
+    assert_eq!(
+      retry_delivery(&states, &dropped, ""),
+      Err("missing notification"),
+      "dropping notify-quint must fail on the missing notification job"
+    );
+    let mut relaunched = workflow.clone();
+    let run = format!(
+      "{}\ngh workflow run ci.yml --ref main -f hourly=true",
+      relaunched["jobs"]["notify-quint"]["steps"][0]["run"].as_str().unwrap()
+    );
+    relaunched["jobs"]["notify-quint"]["steps"][0]["run"] = json!(run);
+    assert_eq!(
+      retry_delivery(&states, &relaunched, ""),
+      Err("launch count"),
+      "relaunching from the notify step must fail on the extra launch"
+    );
+    for (mutant, reason) in [
+      ("replace", "original URL"),
+      ("latest", "attempt one report"),
+      ("retry_actor", "skipped watch retry"),
+      ("open_dispatch", "human dispatch"),
+    ] {
+      assert_eq!(retry_delivery(&states, &workflow, mutant), Err(reason), "wrong divergence for {mutant}");
+    }
   }
   for (index, mutant) in [
     (0, "force_pr_event"),
@@ -653,6 +681,66 @@ fn rejects_merge_group_gate_mutants() {
   fs::remove_dir_all(&dir).unwrap();
 }
 
+/// Runs the real Quint Verify Gate script with no tool on `PATH`, both Quint Verify jobs skipped
+/// and no Full spec needed, and returns its exit status and first stderr line.
+fn quint_gate_run(event: &str, draft: &str, attempt: &str) -> (Option<i32>, Option<String>) {
+  let quint = extract_gate_script("quint-verify.yml", "Require Quint Verify success");
+  let empty = tempfile::tempdir().unwrap();
+  let out = Command::new("/bin/bash")
+    .args(["-e", "-c", &quint])
+    .env("PATH", empty.path())
+    .env("GITHUB_STEP_SUMMARY", "")
+    .env("EVENT", event)
+    .env("DRAFT", draft)
+    .env("ATTEMPT", attempt)
+    .env("CHANGES_RESULT", "success")
+    .env("SHOULD_RUN", "true")
+    .env("PR_SHARDS", "[1]")
+    .env("FULL_COUNT", "0")
+    .env("VERIFY_RESULT", "skipped")
+    .env("FULL_RESULT", "skipped")
+    .output()
+    .unwrap();
+  (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next().map(str::to_owned))
+}
+
+/// Only a pull_request has a Draft, so a stray `DRAFT=true` must neither send a merge group to the
+/// Draft replay check nor let another event pass with Quint Verify skipped (#1889).
+#[test]
+fn quint_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
+  let workflow = fs::read_to_string(repo_root().join(".github/workflows/quint-verify.yml")).unwrap();
+  let step = workflow.split_once("- name: Require Quint Verify success").unwrap().1.split_once("run: |").unwrap().0;
+  assert!(
+    step.contains("EVENT: ${{ github.event_name }}"),
+    "the Quint Verify Gate step must pass the event to its script"
+  );
+  let gate = |event: &str, draft: &str| {
+    run_cli(&["merge-group-gate", "quint-gate", event, draft, "success", "true", "false", "skipped", "skipped"])
+  };
+  assert_eq!(gate("merge_group", "true"), "pass");
+  assert_eq!(
+    quint_gate_run("merge_group", "true", "2"),
+    (Some(0), None),
+    "the real Quint gate ran the Draft replay check in a merge group"
+  );
+  for (event, domain) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")] {
+    for draft in ["true", "false"] {
+      assert_eq!(gate(domain, draft), "fail");
+      assert_eq!(
+        quint_gate_run(event, draft, "1"),
+        (Some(1), Some(format!("Unexpected event for Quint Verify Gate: {event}"))),
+        "{event}, DRAFT={draft}: the real Quint gate passed an event quint_verify_gate fails"
+      );
+    }
+  }
+  assert_eq!(gate("pull_request", "true"), "pass");
+  assert_eq!(
+    quint_gate_run("pull_request", "true", "1"),
+    (Some(0), None),
+    "a Draft pull request must still pass with Quint Verify skipped"
+  );
+}
+
 fn extract_gate_script(workflow_file: &str, step_name: &str) -> String {
   let content = fs::read_to_string(repo_root().join(".github/workflows").join(workflow_file)).unwrap();
   let after_run = content.split_once(&format!("- name: {step_name}")).unwrap().1.split_once("run: |\n").unwrap().1;
@@ -671,6 +759,110 @@ fn bash_gate_ok(script: &str, envs: &[(&str, &str)]) -> bool {
     cmd.env(k, v);
   }
   cmd.output().unwrap().status.success()
+}
+
+/// The exit status and first stderr line of a real gate script run.
+type GateRun = (Option<i32>, Option<String>);
+
+/// Runs the real Lean Verify Gate script with no tool on `PATH` and the given env.
+fn lean_gate_exec(envs: &[(&str, &str)]) -> GateRun {
+  let lean = extract_gate_script("lean-verify.yml", "Require Lean Verify success");
+  let empty = tempfile::tempdir().unwrap();
+  let mut cmd = Command::new("/bin/bash");
+  cmd.args(["-e", "-c", &lean]).env("PATH", empty.path()).env("GITHUB_STEP_SUMMARY", "");
+  for (k, v) in envs {
+    cmd.env(k, v);
+  }
+  let out = cmd.output().unwrap();
+  (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next().map(str::to_owned))
+}
+
+/// Runs the real Lean Verify Gate script with change detection passed.
+fn lean_gate_run(event: &str, draft: &str, attempt: &str, should_run: &str, verify: &str) -> GateRun {
+  lean_gate_exec(&[
+    ("EVENT", event),
+    ("DRAFT", draft),
+    ("ATTEMPT", attempt),
+    ("CHANGES_RESULT", "success"),
+    ("SHOULD_RUN", should_run),
+    ("VERIFY_RESULT", verify),
+  ])
+}
+
+/// A pull_request and a merge group pass on the same terms (#576): outside a Draft, the real Lean
+/// Verify Gate requires change detection, a valid should_run, and the proofs when they should run.
+#[test]
+fn lean_gate_script_requires_the_proofs_on_a_pull_request_and_a_merge_group() {
+  let pass = (Some(0), None);
+  let fail = |line: &str| (Some(1), Some(line.to_owned()));
+  for event in ["pull_request", "merge_group"] {
+    let run = |changes: &str, should_run: &str, verify: &str| {
+      lean_gate_exec(&[
+        ("EVENT", event),
+        ("DRAFT", "false"),
+        ("ATTEMPT", "1"),
+        ("CHANGES_RESULT", changes),
+        ("SHOULD_RUN", should_run),
+        ("VERIFY_RESULT", verify),
+      ])
+    };
+    let cases: [(&str, &str, &str, GateRun); 9] = [
+      ("success", "false", "skipped", pass.clone()),
+      ("success", "true", "success", pass.clone()),
+      ("success", "true", "failure", fail("Lean proofs required but returned failure")),
+      ("success", "true", "cancelled", fail("Lean proofs required but returned cancelled")),
+      ("success", "true", "skipped", fail("Lean proofs required but returned skipped")),
+      ("success", "true", "", fail("Lean proofs required but returned <missing>")),
+      ("success", "false", "failure", fail("Lean proofs returned failure")),
+      ("failure", "false", "skipped", fail("Lean change detection returned failure")),
+      ("success", "", "skipped", fail("Lean change detection returned unexpected should_run=<missing>")),
+    ];
+    for (changes, should_run, verify, expected) in cases {
+      let label = format!("{event}: changes={changes} should_run={should_run:?} verify={verify:?}");
+      assert_eq!(run(changes, should_run, verify), expected, "{label}");
+      if !should_run.is_empty() && !verify.is_empty() {
+        let domain = run_cli(&["merge-group-gate", "lean-gate", event, "false", changes, should_run, verify]);
+        let script = if expected.0 == Some(0) { "pass" } else { "fail" };
+        assert_eq!(domain, script, "{label}: lean_verify_gate disagrees with the real script");
+      }
+    }
+  }
+}
+
+/// Only a pull_request has a Draft, so a stray `DRAFT=true` must not let the real Lean
+/// Verify Gate pass a merge group whose proofs were skipped (#1880).
+#[test]
+fn lean_gate_script_takes_the_draft_branch_only_on_a_pull_request() {
+  let workflow = fs::read_to_string(repo_root().join(".github/workflows/lean-verify.yml")).unwrap();
+  let step = workflow.split_once("- name: Require Lean Verify success").unwrap().1.split_once("run: |").unwrap().0;
+  assert!(
+    step.contains("EVENT: ${{ github.event_name }}"),
+    "the Lean Verify Gate step must pass the event to its script"
+  );
+  assert_eq!(run_cli(&["merge-group-gate", "lean-gate", "merge_group", "true", "success", "true", "skipped"]), "fail");
+  for attempt in ["1", "2"] {
+    assert_eq!(
+      lean_gate_run("merge_group", "true", attempt, "true", "skipped"),
+      (Some(1), Some("Lean proofs required but returned skipped".to_owned())),
+      "attempt {attempt}: the real Lean gate took the Draft branch in a merge group"
+    );
+  }
+  for (event, domain) in [("schedule", "schedule"), ("workflow_dispatch", "workflow_dispatch"), ("push", "push_main")] {
+    for draft in ["true", "false"] {
+      assert_eq!(run_cli(&["merge-group-gate", "lean-gate", domain, draft, "success", "false", "skipped"]), "fail");
+      assert_eq!(
+        lean_gate_run(event, draft, "1", "false", "skipped"),
+        (Some(1), Some(format!("Unexpected event for Lean Verify Gate: {event}"))),
+        "{event}, DRAFT={draft}: the real Lean gate passed an event lean_verify_gate fails"
+      );
+    }
+  }
+  assert_eq!(run_cli(&["merge-group-gate", "lean-gate", "pull_request", "true", "success", "true", "skipped"]), "pass");
+  assert_eq!(
+    lean_gate_run("pull_request", "true", "1", "true", "skipped"),
+    (Some(0), None),
+    "a Draft pull request must still pass with the Lean proofs skipped"
+  );
 }
 
 #[test]
@@ -705,6 +897,7 @@ fn real_workflow_gate_scripts_match_domain() {
     ("FULL_RESULT", "skipped"),
   ],));
   assert!(bash_gate_ok(&lean, &[
+    ("EVENT", "merge_group"),
     ("DRAFT", "false"),
     ("ATTEMPT", "1"),
     ("CHANGES_RESULT", "success"),
@@ -750,4 +943,55 @@ fn real_workflow_gate_scripts_match_domain() {
     ("VERIFY_RESULT", "failure"),
     ("FULL_RESULT", "skipped"),
   ],));
+}
+
+/// A merge group has no Draft, so a stray `DRAFT=true` must not let the real
+/// gate skip the core checks that `fraktor_ci_gate` requires (#1803).
+#[test]
+fn merge_group_gate_script_ignores_draft() {
+  let fraktor = extract_gate_script("main-pr-ci.yml", "Require CI success");
+  let empty = tempfile::tempdir().unwrap();
+  assert_eq!(
+    run_cli(&[
+      "merge-group-gate",
+      "fraktor-gate",
+      "merge_group",
+      "false",
+      "true",
+      "success",
+      "skipped",
+      "success",
+      "skipped",
+      "false",
+      "false",
+      "false",
+    ]),
+    "fail",
+    "fraktor_ci_gate must fail a merge group whose check was skipped, Draft or not"
+  );
+  for attempt in ["1", "2"] {
+    let out = Command::new("/bin/bash")
+      .args(["-e", "-c", &fraktor])
+      .env("PATH", empty.path())
+      .env("GITHUB_STEP_SUMMARY", "")
+      .env("EVENT", "merge_group")
+      .env("DRAFT", "true")
+      .env("ATTEMPT", attempt)
+      .env("DOCS_ONLY", "false")
+      .env("CI_RESULT", "success")
+      .env("CHECK_RESULT", "skipped")
+      .env("FAST_GATES_RESULT", "success")
+      .env("DOCS_CHECK_RESULT", "skipped")
+      .env("FULL_CHECK", "false")
+      .env("QUINT_SPECS", "")
+      .env("QUINT_RAN", "")
+      .output()
+      .unwrap();
+    assert_eq!(
+      (out.status.code(), String::from_utf8_lossy(&out.stderr).lines().next()),
+      (Some(1), Some("Required CI returned workflow=success, check=skipped, fast-gates=success")),
+      "attempt {attempt}: the real gate took the Draft branch in a merge group; stdout={}",
+      String::from_utf8_lossy(&out.stdout)
+    );
+  }
 }

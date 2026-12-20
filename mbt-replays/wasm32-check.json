@@ -1,0 +1,25 @@
+{
+  "spec": "tools/xtask/specs/wasm32_check.qnt",
+  "source": "tools/xtask/xtask/tests/wasm32_check_mbt.rs",
+  "layer": "domain",
+  "target_crate": "wasm32-check-domain",
+  "target_files": [
+    "tools/xtask/wasm32-check-domain/src/lib.rs",
+    "tools/xtask/xtask/src/wasm32_check.rs"
+  ],
+  "role": "positive",
+  "mode": "fixture",
+  "negative_controls": [
+    "wasm32-check-std-feature-only",
+    "wasm32-check-indirect-host",
+    "wasm32-check-extra-word",
+    "wasm32-check-testkit-without-host"
+  ],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "wasm32_check_mbt",
+  "test": "replays_wasm32_check_trace",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/wasm32_check.json",
+  "generator": "tools/xtask/examples/wasm32_check_trace.rs"
+}
