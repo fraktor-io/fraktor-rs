@@ -39,6 +39,8 @@ ALL_JOBS: frozenset[str] = frozenset(HEAVY_JOBS)
 KERNEL_SOURCE_JOBS: frozenset[str] = frozenset({"kernel-no-std", "fsm-timer-scan-coverage", "condition-one-coverage"})
 MBT_HEAVY_JOBS: frozenset[str] = frozenset({"kernel-no-std", "no-std-reentry"})
 DOCS_ONLY = "docs-only"
+RUN_CHECK_TOOLS = "run-check-tools"
+PRODUCT_CODE_SUBDIRS: frozenset[str] = frozenset({"src", "tests", "specs", "benches", "examples"})
 DOCS_ONLY_EVENTS: frozenset[str] = frozenset({"pull_request", "merge_group", "push"})
 DOCS_ONLY_PREFIXES: tuple[str, ...] = ("website/", "tools/doc-semantic-verify/")
 # Explicit fail-closed allowlist for non-executable .github/ files (#418).
@@ -303,9 +305,45 @@ def git_changed_files(base: str, head: str, repo_root: Path = ROOT) -> list[str]
     return [entry for entry in proc.stdout.split("\0") if entry]
 
 
+def is_product_code_path(raw_path: str, *, repo_root: Path = ROOT) -> bool:
+    """True only for existing product crate code paths `crates/<crate>/(src|tests|specs|benches|examples)/...` (#2075)."""
+    if raw_path != raw_path.strip():
+        return False
+    path = raw_path
+    while path.startswith("./"):
+        path = path[2:]
+    if not path or path.startswith("/") or path.endswith("/") or "\\" in path:
+        return False
+    parts = path.split("/")
+    if any(part in ("", ".", "..") for part in parts):
+        return False
+    if len(parts) < 4 or parts[0] != "crates" or parts[2] not in PRODUCT_CODE_SUBDIRS:
+        return False
+    crate_name = parts[1]
+    if not all(ch.isascii() and (ch.isalnum() or ch in "-_") for ch in crate_name):
+        return False
+    return (repo_root / "crates" / crate_name / "Cargo.toml").is_file()
+
+
+def run_check_tools(event: str, paths: Iterable[str] | None, *, base_ref: str = "main", repo_root: Path = ROOT) -> bool:
+    """Fail-closed decision on whether `check-tools` must run (#2075)."""
+    if docs_only(event, paths, base_ref=base_ref):
+        return False
+    if event not in ("pull_request", "merge_group") or _normalize_base_ref(event, base_ref) != "main":
+        return True
+    if paths is None:
+        return True
+    path_list = list(paths)
+    if not path_list:
+        return True
+    return not all(is_product_code_path(path, repo_root=repo_root) for path in path_list)
+
+
 def format_github_output(selection: dict[str, bool]) -> str:
     """Format selection as GitHub Actions GITHUB_OUTPUT key=value lines."""
-    return "".join(f"{key}={'true' if selection[key] else 'false'}\n" for key in (*HEAVY_JOBS, DOCS_ONLY))
+    return "".join(
+        f"{key}={'true' if selection[key] else 'false'}\n" for key in (*HEAVY_JOBS, DOCS_ONLY, RUN_CHECK_TOOLS)
+    )
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -348,6 +386,7 @@ def main(argv: list[str] | None = None) -> int:
     reader = read_repo_file(args.repo_root) if args.files is not None else read_git_file(args.repo_root, args.head)
     selection = select_pr_ci_jobs(args.event, paths, base_ref=args.base_ref, read_file=reader)
     selection[DOCS_ONLY] = docs_only(args.event, paths, base_ref=args.base_ref)
+    selection[RUN_CHECK_TOOLS] = run_check_tools(args.event, paths, base_ref=args.base_ref, repo_root=args.repo_root)
     print(json.dumps(selection, separators=(",", ":")))
     if args.github_output:
         with open(args.github_output, "a", encoding="utf-8") as handle:

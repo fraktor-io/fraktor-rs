@@ -3,4 +3,5 @@
 pub enum LaneAssignment {
   Tests,
   Lints,
+  Tools,
 }

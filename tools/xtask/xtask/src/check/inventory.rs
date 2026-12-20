@@ -219,6 +219,14 @@ pub(super) fn compare_files(cargo: &str, nextest: &str) -> Result<()> {
   compare(&serde_json::from_slice(&fs::read(cargo)?)?, &unique::parse(&fs::read_to_string(nextest)?)?)
 }
 
+fn write_record(dest: &Path, record: &Record) -> Result<()> {
+  if let Some(parent) = dest.parent().filter(|p| !p.as_os_str().is_empty()) {
+    fs::create_dir_all(parent)?;
+  }
+  serde_json::to_writer(OpenOptions::new().write(true).create_new(true).open(dest)?, record)?;
+  Ok(())
+}
+
 pub(super) fn live(path: Option<&Path>) -> Result<()> {
   if path.is_some_and(Path::exists) {
     return Err("evidence path already exists".into());
@@ -243,9 +251,35 @@ pub(super) fn live(path: Option<&Path>) -> Result<()> {
       "libtest-json-plus",
     ]))?;
     report(&record, &text)?;
-    serde_json::to_writer(OpenOptions::new().write(true).create_new(true).open(dest)?, &record)?;
+    write_record(dest, &record)?;
   } else {
     println!("{}", json!(record));
   }
   Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+  use super::*;
+  use tempfile::tempdir;
+
+  #[test]
+  fn write_record_creates_missing_parent_directory() {
+    let dir = tempdir().unwrap();
+    let dest = dir.path().join("mbt-test-lists").join("workspace.json");
+    assert!(!dest.parent().unwrap().exists());
+    let record = Record {
+      job:      "check".into(),
+      step:     "cargo test".into(),
+      command:  vec!["cargo".into(), "test".into(), "--locked".into(), "--workspace".into()],
+      error:    Value::Null,
+      binaries: vec![],
+    };
+    write_record(&dest, &record).unwrap();
+    assert!(dest.is_file());
+    let parsed: Record = serde_json::from_slice(&fs::read(&dest).unwrap()).unwrap();
+    assert_eq!(parsed.job, "check");
+    assert_eq!(parsed.step, "cargo test");
+    assert!(write_record(&dest, &record).is_err(), "existing destination must be rejected");
+  }
 }

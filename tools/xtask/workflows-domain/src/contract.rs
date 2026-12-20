@@ -19,6 +19,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("ci.yml", "fast-gates", Job::FastGates),
   ("ci.yml", "check-tests", Job::Heavy),
   ("ci.yml", "check-lints", Job::Heavy),
+  ("ci.yml", "check-tools", Job::Heavy),
   ("ci.yml", "check", Job::Gate),
   ("ci.yml", "quint", Job::Quint),
   ("ci.yml", "no-std-reentry", Job::Heavy),
@@ -39,6 +40,7 @@ pub const ROUTED: &[(&str, &str, Job)] = &[
   ("quint-verify.yml", "quint-verify-hourly", Job::QuintFull),
 ];
 pub const SELECT: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
+pub const SELECT_TOOLS: &str = r#"${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}"#;
 // Each digest covers the complete step mapping with sorted keys, excluding the independently checked action revision.
 pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("Record the job's start", "ee580e2f295b93b31989c1758d6729355e9598d9bcd0bc67bd3a968bfdb50eec"),
@@ -53,7 +55,6 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("Report Quint and MBT gaps", "14ff6ff4d49fdff7d2c7334b7714427c695495a830a7c25b6885d063c0dc49f7"),
   ("astral-sh/setup-uv", "073151ce18f7fbe777ea95e00fd3da79984f9182d76b867e3f054d5a8189e591"),
   ("Swatinem/rust-cache", "94566edcbfddb87b7c32b06b0fb6d5d86be615cfed66c327c5e5e98f89768423"),
-  ("Replay draft decisions", "c880465e4cd2028dd77e9be920f0f8ea2be363fe0be026e9b0ac326ce2ac3e53"),
   ("./.github/actions/cargo-make", "4103de1d2e29199ee298beada4c42174786d66e16faa4c3e23cddce4b717edd9"),
   ("Download nextest archive", "50e897066918e3419b5cd05a0cb7aa005948a951e1009334723e230bc4b1df63"),
   ("install-nextest", "7850101a3bb817db087405b33fd8b60f0b5ea888737944f3050b0e66532d0aaf"),
@@ -61,19 +62,8 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("check-run", "27e54e5946e2f88346c5a07da6135143a1aab0dc07ccfcf6d911487d00a83823"),
   ("cargo test (port contracts with tokio)", "4094b01a09e6942550aa4b3a2a8a271a9894b42c6a44c058e4c5274de917e60a"),
   ("cargo test (tracing logger)", "e7cef846be1f886095de5ea461cc24d69ed61957c86edc5ebfb04f1ec4a0efdd"),
-  ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
-  ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
-  ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "31ba7fefddba2b7b5e2ce1c8d15105a475e283b6296ae91a6adc11cae71997fd"),
-  (
-    "tool domain and correspondence tests (#1920)",
-    "f4a14bc06f7547ba86edaa2f2d338632a69a5e0732fbb52dd720dd8983ed2802",
-  ),
-  ("quint shards domain (#2620)", "cc92bc8c6855a058a75f5ecb0a7525cdad97a7f0b4ea6afffc0bd6faa100f33e"),
-  ("quint shards differential (#2620)", "8c8c04989fc85474c924ee1174559ad5ace23d03d04d13cfda5d3686bccc9a10"),
-  ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("kernel loom tests (#1915)", "52630391e8bc64440af31e3c05fda9f6fb2d46066efc4b114f69c86cdcfbf521"),
-  ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
+  ("MBT replays are selected", "a940d8f24e4ac038480cf6afc3a3049df2b390d5230c5bbf28f07b1963ce8278"),
   ("Report candidate MBT replay selection", "7845abb5affc67d6d9153c6af90ff945ad606d6a07691e97b1746b7928f260f6"),
   ("Run time against the limit", "6080c46970c1ca22745de2619cdff5d766f02c0878134a0506ae4b7d911c3a22"),
   ("Record tests evidence", "572506b19386be15875a7def5e3172e72bd5cbf4795a63bff4123684d2eb16e2"),
@@ -117,8 +107,8 @@ pub const CHECK: &[(&str, &str)] = &[
   ("Verify check evidence", "681ed9996e910c59a0a4b127b1f9e95562caf791a0fd996f7cc1cdc02f2b8e7d"),
   ("Publish verified completion", "e86b6776dbfee0182983164a90944c15efea4d47dc67ac6563d9395472d8d4ee"),
 ];
-pub const TESTS: &[&str] =
-  &["Inventory", "Nextest", "Port", "Tracing", "Draft", "Workflow", "Shards", "SynTests", "Replays"];
+pub const TESTS: &[&str] = &["Inventory", "Nextest", "Port", "Tracing", "Replays"];
+pub const TOOLS: &[&str] = &["Draft", "Workflow", "Shards", "SynTests", "Replays"];
 pub const LINTS: &[&str] = &[
   "Docs",
   "Clippy",
@@ -166,8 +156,7 @@ pub const SELECTED: &[&str] = &[
   "condition-one-coverage",
 ];
 pub const LOCAL: &[&str] = &["check", "fast-gates", "docs-check", "no-std-reentry"];
-pub const CI_ONLY: &[&str] =
-  &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
+pub const CI_ONLY: &[&str] = &["pr-ci-jobs", "quint-parts", "quint", "windows", "bug-pr-mbt", "ignored-tests"];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.
 pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";
 pub const CARGO_MUTANTS_WORKFLOW: &str = "01b8e3ee955e8597ef04486dbee63fb0fd12de9db7d7896db9cb97f8995bacb6";
@@ -207,10 +196,7 @@ pub const SINGLE: &[(&str, &str)] = &[
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
   ("Workflow replays", "5cc4d9796e7613d94c51bca2fab7e094344458e68d0809ad6512d3d36578823a"),
-  (
-    "tool domain and correspondence tests (#1920)",
-    "f4a14bc06f7547ba86edaa2f2d338632a69a5e0732fbb52dd720dd8983ed2802",
-  ),
+  ("tool domain and correspondence tests (#1920)", "f4a14bc06f7547ba86edaa2f2d338632a69a5e0732fbb52dd720dd8983ed2802"),
   ("quint shards domain (#2620)", "f42a0f8d44163ecd5fe8adb1404d0af341d7c2e81d65894df0b6c2d5ef296863"),
   ("quint shards differential (#2620)", "8c8c04989fc85474c924ee1174559ad5ace23d03d04d13cfda5d3686bccc9a10"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
@@ -322,10 +308,7 @@ pub const IGNORED_TESTS: &[(&str, Option<&str>, &str)] = &[
 /// push to main a group of its own by naming `github.sha`. CodeQL, CodSpeed, Security and Lean Verify run on
 /// main on schedules only and have no row, so a push trigger added back to one of them is rejected.
 pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
-  (
-    "main-smoke.yml",
-    "${{ format('main-smoke-{0}', github.sha) }}",
-  ),
+  ("main-smoke.yml", "${{ format('main-smoke-{0}', github.sha) }}"),
   (
     "docs-ci.yml",
     "${{ github.event_name == 'merge_group' && format('docs-ci-merge-group-{0}', github.event.merge_group.head_sha) \
@@ -495,7 +478,10 @@ pub const QUINT_STEPS: &[(&str, &str)] = &[
   ("MBT replays are selected", "e629b183626b924ad373b4056019bb3ea89d94007d7a1c880cf4c38779f96662"),
   ("Report candidate MBT replay selection", "02923e30b5a7ee1fc658143540940c23e2adb91aea48f50764dc3752c6f919f7"),
   ("quint run fixtures match the specs", "4d812952f9314decf0ac7ef0de7663f580dbf6b13cfb7d088eb33e6a3bd4aac0"),
-  ("quint typecheck, test, and a short run of the changed specs", "2e51fc2f5cb1ccc6c067bcbb846d3a78c908f04a381ef79b3842378d7fd06ff4"),
+  (
+    "quint typecheck, test, and a short run of the changed specs",
+    "2e51fc2f5cb1ccc6c067bcbb846d3a78c908f04a381ef79b3842378d7fd06ff4",
+  ),
   ("quint declared fixtures match the specs", "d53969d53d8441c0e2f978d1a1f42400cc989ba63493735a8c0cdffcf42a2e03"),
   ("Report that the part ran", "5228c22577e89947cb003c5665a3f131b00b8869bffcaa11056f40a22208c2e8"),
 ];

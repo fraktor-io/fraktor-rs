@@ -248,7 +248,7 @@ def inventory_parity
     ok inventory_comparison.InventoryComparison.Duplicate
 
 /-- [check_domain::plan::{check_domain::plan::CheckPlan}::lane]:
-    Source: 'check-domain/src/plan.rs', lines 6:2-33:3
+    Source: 'check-domain/src/plan.rs', lines 6:2-30:3
     Visibility: public -/
 def plan.CheckPlan.lane
   (step : obligation.Obligation) : Result lane_assignment.LaneAssignment := do
@@ -257,9 +257,9 @@ def plan.CheckPlan.lane
   | obligation.Obligation.Nextest => ok lane_assignment.LaneAssignment.Tests
   | obligation.Obligation.Port => ok lane_assignment.LaneAssignment.Tests
   | obligation.Obligation.Tracing => ok lane_assignment.LaneAssignment.Tests
-  | obligation.Obligation.Draft => ok lane_assignment.LaneAssignment.Tests
-  | obligation.Obligation.Workflow => ok lane_assignment.LaneAssignment.Tests
-  | obligation.Obligation.Shards => ok lane_assignment.LaneAssignment.Tests
+  | obligation.Obligation.Draft => ok lane_assignment.LaneAssignment.Tools
+  | obligation.Obligation.Workflow => ok lane_assignment.LaneAssignment.Tools
+  | obligation.Obligation.Shards => ok lane_assignment.LaneAssignment.Tools
   | obligation.Obligation.Replays => ok lane_assignment.LaneAssignment.Tests
   | obligation.Obligation.Docs => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Clippy => ok lane_assignment.LaneAssignment.Lints
@@ -276,7 +276,7 @@ def plan.CheckPlan.lane
     ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Hosts => ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.Manifest => ok lane_assignment.LaneAssignment.Lints
-  | obligation.Obligation.SynTests => ok lane_assignment.LaneAssignment.Tests
+  | obligation.Obligation.SynTests => ok lane_assignment.LaneAssignment.Tools
   | obligation.Obligation.Suppression =>
     ok lane_assignment.LaneAssignment.Lints
   | obligation.Obligation.BaseSyn => ok lane_assignment.LaneAssignment.Lints

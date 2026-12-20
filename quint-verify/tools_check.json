@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/tools_check.qnt",
+  "main": "tools_check",
+  "invariant": "safe",
+  "max_steps": 12,
+  "timeout_sec": 30,
+  "full_max_steps": 13,
+  "full_timeout_sec": 60
+}

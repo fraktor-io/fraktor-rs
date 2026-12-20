@@ -9,10 +9,11 @@ mod routing;
 pub mod syn_scan;
 mod xtask_tests;
 pub use contract::{
-  Layout, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME, DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE,
-  HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES,
-  LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED,
-  SELECT, SELECTED, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS,
+  Layout, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE, HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS,
+  ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
+  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED, SELECT, SELECTED, SELECT_TOOLS, SINGLE,
+  SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
 };
 pub use heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome, HEAVY_INTERVAL_MINUTES};
 pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
@@ -24,18 +25,18 @@ pub use xtask_tests::{counts_manifest, xtask_test_run, ManifestPlace, XtaskTestR
 
 /// One action and one event valuation, checked universally by the workflow reader.
 pub struct Policy {
-  pub layout:          bool,
-  pub gate:            bool,
-  pub routing:         bool,
-  pub cache_write:     bool,
-  pub push:            bool,
-  pub main:            bool,
-  pub external:        bool,
+  pub layout: bool,
+  pub gate: bool,
+  pub routing: bool,
+  pub cache_write: bool,
+  pub push: bool,
+  pub main: bool,
+  pub external: bool,
   pub revision_length: usize,
-  pub lower_hex:       bool,
-  pub cancelled:       bool,
-  pub tests:           bool,
-  pub lints:           bool,
+  pub lower_hex: bool,
+  pub cancelled: bool,
+  pub tests: bool,
+  pub lints: bool,
 }
 
 /// Reject incomplete or cancelled dependencies even if both producers report success.

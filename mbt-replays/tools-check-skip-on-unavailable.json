@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/tools_check.qnt",
+  "source": "tools/xtask/xtask/tests/tools_check_mbt.rs",
+  "layer": "domain",
+  "target_crate": "tools-check-domain",
+  "target_files": [
+    "tools/xtask/tools-check-domain/src/lib.rs",
+    "tools/xtask/xtask/src/tools_check.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "tools_check_mbt",
+  "test": "skip_on_unavailable_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/tools_check_skip_on_unavailable_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

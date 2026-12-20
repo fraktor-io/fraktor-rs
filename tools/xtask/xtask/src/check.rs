@@ -110,6 +110,7 @@ fn publish(name: &str) -> Result<()> {
   let (lane, notifications) = match name {
     | "tests" => (LaneAssignment::Tests, vec!["inventory".into(), "start".into(), "tests".into()]),
     | "lints" => (LaneAssignment::Lints, vec!["lints".into()]),
+    | "tools" => (LaneAssignment::Tools, vec!["tools".into()]),
     | _ => return Err("unknown producer".into()),
   };
   let outcomes = unique::parse(&env::var("CHECK_STEPS")?)?;
@@ -146,6 +147,7 @@ fn receipt(path: &str, expected: Run, lane: LaneAssignment) -> Result<Status> {
   let observed = match lane {
     | LaneAssignment::Tests => progress(&r.notifications)? == Phase::TestsComplete,
     | LaneAssignment::Lints => r.notifications == ["lints"],
+    | LaneAssignment::Tools => r.notifications == ["tools"],
   };
   let steps: Vec<_> = r
     .steps

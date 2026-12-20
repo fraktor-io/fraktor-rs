@@ -1,0 +1,16 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ToolsCheck
+
+#print axioms tools_check_domain.fail_closed_unavailable
+#print axioms tools_check_domain.fail_closed_empty
+#print axioms tools_check_domain.schedule_always_runs
+#print axioms tools_check_domain.workflow_dispatch_always_runs
+#print axioms tools_check_domain.docs_only_skips
+#print axioms tools_check_domain.product_code_only_skips_pr_and_mq
+#print axioms tools_check_domain.non_product_path_requires_check_tools
+#print axioms tools_check_domain.non_product_path_forces_run
+#print axioms tools_check_domain.gate_rejects_skipped_when_required
+#print axioms tools_check_domain.gate_rejects_failed_or_cancelled_when_required
+#print axioms tools_check_domain.gate_passes_skipped_when_not_required
+#print axioms tools_check_domain.gate_rejects_failed_or_cancelled_when_not_required
+#print axioms tools_check_domain.gate_pass_iff

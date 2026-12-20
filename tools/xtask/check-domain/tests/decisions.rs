@@ -12,7 +12,7 @@ fn rejects_lost_ignore() {
 #[test]
 fn plan_is_an_exact_partition() {
   let mut all = 0;
-  for lane in [LaneAssignment::Tests, LaneAssignment::Lints] {
+  for lane in [LaneAssignment::Tests, LaneAssignment::Lints, LaneAssignment::Tools] {
     let steps: Vec<_> = CheckPlan::REQUIRED.into_iter().filter(|s| CheckPlan::lane(*s) == lane).collect();
     assert!(CheckPlan::complete(lane, &steps));
     all += steps.len();
@@ -46,7 +46,8 @@ fn only_main_push_or_schedule_writes_cache() {
 #[test]
 fn a_receipt_binds_only_to_a_run_of_its_own_event() {
   let run = |event| Run { event, attempt: Attempt(1), sha: CommitSha(7, 7), id: 321 };
-  let events = [EventKind::Dispatch, EventKind::MergeGroup, EventKind::Push, EventKind::PullRequest, EventKind::Schedule];
+  let events =
+    [EventKind::Dispatch, EventKind::MergeGroup, EventKind::Push, EventKind::PullRequest, EventKind::Schedule];
   for expected in events {
     for actual in events {
       let bound = bind(run(expected), run(actual), Status::Pass);

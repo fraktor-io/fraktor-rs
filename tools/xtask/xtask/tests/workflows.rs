@@ -8,7 +8,7 @@ use std::{
 
 use sha2::{Digest, Sha256};
 use tempfile::tempdir;
-use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, CHECK_TESTS, LINTS, SINGLE, TESTS};
+use workflows_domain::{contract::XTASK_TESTS_ELSEWHERE, CHECK_TESTS, LINTS, SINGLE, TESTS, TOOLS};
 
 #[test]
 fn publish_requires_both_success_and_evidence() {
@@ -33,16 +33,16 @@ fn publish_requires_both_success_and_evidence() {
 }
 
 #[test]
-fn tests_receipt_requires_the_selected_syn_check_tests() {
+fn tools_receipt_requires_the_selected_syn_check_tests() {
   let output = env::temp_dir().join(format!("workflow-receipt-{}", id()));
   fs::File::create_new(&output).unwrap();
-  let steps: serde_json::Map<_, _> = TESTS
+  let steps: serde_json::Map<_, _> = TOOLS
     .iter()
     .filter(|id| **id != "SynTests")
     .map(|id| (id.to_string(), serde_json::json!({"outcome":"success"})))
     .collect();
   let result = Command::new(env!("CARGO_BIN_EXE_xtask"))
-    .args(["check-workflows", "--receipt", "tests"])
+    .args(["check-workflows", "--receipt", "tools"])
     .env("GITHUB_OUTPUT", &output)
     .env("GITHUB_EVENT_NAME", "merge_group")
     .env("GITHUB_RUN_ID", "321")
@@ -162,7 +162,7 @@ const SYN_SCAN: &str = "exec cargo run -j \"${CARGO_BUILD_JOBS:-2}\" --quiet --r
                         tools/syn-check/Cargo.toml -- --format text \"${crates[@]%/}\" examples";
 const SYN_CHECK_TESTS: &str = "      - name: syn-check tests\n        id: SynTests\n        run: python3 \
                                scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- \
-                               cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml\n";
+                               cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml\n";
 
 /// Shared steps have the same digest after removing the split job's `id`.
 #[test]
@@ -170,7 +170,7 @@ fn single_layout_digests_match_the_split_steps() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
   let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
   let mut split = vec![];
-  for job in ["check-tests", "check-lints"] {
+  for job in ["check-tests", "check-lints", "check-tools"] {
     for step in ci["jobs"][job]["steps"].as_array().unwrap() {
       let mut step = step.clone();
       if let Some((action, _)) = step["uses"].as_str().and_then(|s| s.split_once('@')) {
@@ -181,7 +181,16 @@ fn single_layout_digests_match_the_split_steps() {
       split.push((label, format!("{:x}", Sha256::digest(step.to_string()))));
     }
   }
-  let distinct = ["Swatinem/rust-cache", "cargo test"];
+  let distinct = [
+    "Swatinem/rust-cache",
+    "cargo test",
+    "Replay draft decisions",
+    "Workflow replays",
+    "tool domain and correspondence tests (#1920)",
+    "quint shards domain (#2620)",
+    "syn-check tests",
+    "MBT replays are selected",
+  ];
   let mut checked = vec![];
   for (name, hash) in SINGLE {
     if distinct.contains(name) {
@@ -193,15 +202,30 @@ fn single_layout_digests_match_the_split_steps() {
     checked.push(*name);
   }
   assert_eq!(checked.len(), SINGLE.len() - distinct.len());
-  assert!(checked.contains(&"syn-check tests"));
 }
 
 /// Both layouts install the pinned quint before `Workflow replays`, whose quint-connect replays
 /// spawn the bare `quint`, so no layout depends on a quint of the runner image (#1819).
 #[test]
 fn both_layouts_install_the_pinned_quint_before_the_replays() {
-  for (layout, steps) in [("CHECK_TESTS", CHECK_TESTS), ("SINGLE", SINGLE)] {
-    let position = |name: &str| steps.iter().position(|(step, _)| *step == name);
+  let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+  let ci: serde_json::Value = pr_signal_yaml::parse(&fs::read(repo.join(".github/workflows/ci.yml")).unwrap()).unwrap();
+  let tools_steps: Vec<String> = ci["jobs"]["check-tools"]["steps"]
+    .as_array()
+    .unwrap()
+    .iter()
+    .map(|step| {
+      if let Some(name) = step["name"].as_str() {
+        name.to_owned()
+      } else {
+        let uses = step["uses"].as_str().unwrap();
+        uses.split_once('@').map_or(uses, |(a, _)| a).to_owned()
+      }
+    })
+    .collect();
+  let single_steps: Vec<String> = SINGLE.iter().map(|(s, _)| (*s).to_owned()).collect();
+  for (layout, steps) in [("check-tools", &tools_steps), ("SINGLE", &single_steps)] {
+    let position = |name: &str| steps.iter().position(|step| step == name);
     let replays = position("Workflow replays").unwrap_or_else(|| panic!("{layout}: no Workflow replays"));
     for install in ["actions/setup-node", "npm ci", "./.github/actions/quint-evaluator"] {
       assert!(position(install).is_some_and(|at| at < replays), "{layout}: {install} must precede Workflow replays");
@@ -287,7 +311,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   let members_line = "-p check-domain -p claude-review-domain";
   let xtask_line = "-p xtask --test workflows --test cargo_mutants";
   let domain = "tools/xtask/draft-ready-domain/Cargo.toml";
-  let domain_line = format!("          cargo test -j2 --locked --manifest-path {domain}\n");
+  let domain_line = format!("          cargo test -j4 --locked --manifest-path {domain}\n");
   let domain_targets = || {
     vec![
       unrun_in(domain, "draft-ready-domain", "lib", "draft_ready_domain"),
@@ -296,10 +320,15 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   };
   // A step that does not read as a plain script runs nothing, so all of its targets are named.
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
-  let root_step =
-    || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")]].concat();
-  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
-  let check = "          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
+  let root_step = || {
+    [
+      step(),
+      vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")],
+    ]
+    .concat()
+  };
+  let clippy = "          cargo clippy -j4 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
+  let check = "          cargo run -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
     (ci, domain_line.as_str(), "", domain_targets()),
@@ -316,8 +345,8 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
     (ci, "        id: Workflow\n", "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n", step()),
     (
       ci,
-      "      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
-      "      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n      RUSTFLAGS: --cfg=skip\n",
+      "      CHECK_TIMEOUT_MINUTES: 30\n      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
+      "      CHECK_TIMEOUT_MINUTES: 30\n      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n      RUSTFLAGS: --cfg=skip\n",
       step(),
     ),
     (ci, " --test routes", "", vec![unrun("xtask", "test", "routes")]),
@@ -516,7 +545,8 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     (output.status.success(), text(output.stdout), text(output.stderr))
   };
   let base_run = format!("cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml\n{XBIN}");
-  let pkg = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n");
+  let pkg =
+    |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n");
 
   // (a) A new workspace under tools/ outside tests/ fails by name; one under tests/ stays out by rule.
   let new_ws = [
@@ -531,7 +561,10 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     serde_json::json!({"check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]}}),
   );
   assert!(!ok, "{stdout}");
-  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in("tools/new-tool/Cargo.toml", "new-tool", "lib", "new_tool")]);
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/new-tool/Cargo.toml", "new-tool", "lib", "new_tool")]
+  );
 
   // (b) A workspace run in another required job (kernel-no-std) passes with --lib, and adding a new
   // integration test target to it fails by name.
@@ -589,10 +622,7 @@ fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
     ]}}),
   );
   assert!(ok, "{stdout}\n{stderr}");
-  for bad_cmd in [
-    loom_cmd.replace("--test-threads=1", "--ignored"),
-    loom_cmd.replace("\"--cfg loom\"", "--cfg=skip"),
-  ] {
+  for bad_cmd in [loom_cmd.replace("--test-threads=1", "--ignored"), loom_cmd.replace("\"--cfg loom\"", "--cfg=skip")] {
     let (ok, stdout, stderr) = run_with(
       &loom_files,
       serde_json::json!({"check-tests": {"steps": [
@@ -985,10 +1015,10 @@ fn workflow_and_local_drift_are_rejected() {
       "missing local script scripts/check_workflows.py",
     ),
     (ci, "timeout-minutes: 54", "timeout-minutes: 55", "layout=false"),
-    (ci, " -p xtask --test workflows", "", "expected reviewed step: Workflow replays"),
-    (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "expected reviewed step: Workflow replays"),
-    (ci, " -p ledger-scala-cases-domain", "", "expected reviewed step: Workflow replays"),
-    (ci, "-p ledger-scala-cases-domain", "-p ledger-scala-cases-domain || true", "expected reviewed step: Workflow replays"),
+    (ci, " -p xtask --test workflows", "", "layout=false"),
+    (ci, "-p xtask --test workflows", "-p xtask --test workflows || true", "layout=false"),
+    (ci, " -p ledger-scala-cases-domain", "", "layout=false"),
+    (ci, "-p ledger-scala-cases-domain", "-p ledger-scala-cases-domain || true", "layout=false"),
     (
       script,
       r#"cargo test -j "$jobs" --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain"#,
@@ -999,10 +1029,10 @@ fn workflow_and_local_drift_are_rejected() {
       ci,
       "run: python3 scripts/mbt_test_selection.py --job check run --step \"syn-check tests\" -- cargo test",
       "run: cargo test",
-      "expected reviewed step: syn-check tests",
+      "layout=false",
     ),
-    (ci, "--step \"syn-check tests\"", "--step \"syn-check\"", "expected reviewed step: syn-check tests"),
-    (ci, SYN_CHECK_TESTS, "", "expected reviewed step: syn-check tests"),
+    (ci, "--step \"syn-check tests\"", "--step \"syn-check\"", "layout=false"),
+    (ci, SYN_CHECK_TESTS, "", "layout=false"),
     (ci, "          bash scripts/syn_check.sh\n", "", "expected reviewed step: syn checker\n"),
     (ci, "run: bash scripts/syn_check.sh", "run: echo skipped", "expected reviewed step: syn checker (docs-only)"),
     (syn, "exec cargo run", "exit 1\nexec cargo run", "check_pr dry run failed"),
@@ -1511,10 +1541,7 @@ fn workflow_and_local_drift_are_rejected() {
   fs::write(&target, moved).unwrap();
   let output = run();
   let error = String::from_utf8_lossy(&output.stderr);
-  assert!(
-    !output.status.success() && error.lines().next() == Some("expected reviewed step: syn-check tests"),
-    "{error}"
-  );
+  assert!(!output.status.success() && error.contains("layout=false"), "{error}");
   fs::write(target, original).unwrap();
 }
 

@@ -10,7 +10,7 @@ use std::{
 use serde_json::{json, Value};
 use tempfile::tempdir;
 use workflow_verify::xtask_cli;
-use workflows_domain::{LINTS, TESTS};
+use workflows_domain::{LINTS, TESTS, TOOLS};
 
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const SCRIPT: &str = include_str!("../../../scripts/check_fast_gates.sh");
@@ -126,8 +126,8 @@ fn identity(cmd: &mut Command) {
 }
 
 fn receipts(root: &Path) -> Value {
-  let mut data = json!({});
-  for (lane, ids) in [("tests", TESTS), ("lints", LINTS)] {
+  let mut data = json!({"pr-ci-jobs":{"outputs":{"run-check-tools":"true"}}});
+  for (lane, ids) in [("tests", TESTS), ("lints", LINTS), ("tools", TOOLS)] {
     let mut steps = json!({});
     for id in ids {
       steps[*id] = json!({"outcome":"success"});

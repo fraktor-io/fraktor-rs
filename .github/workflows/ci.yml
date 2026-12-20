@@ -219,14 +219,6 @@ jobs:
         with:
           key: check-tests-${{ runner.arch }}
           save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
-      # The wrapper lists the tests the command selects before it runs it,
-      # for the check of the replays at the end of the job (#922).
-      - name: Replay draft decisions
-        id: Draft
-        run: |
-          cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
-          cargo clippy -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
-          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j2 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
       - uses: ./.github/actions/cargo-make
       - name: Download nextest archive
         env:
@@ -247,65 +239,15 @@ jobs:
       - name: cargo test (tracing logger)
         id: Tracing
         run: python3 scripts/mbt_test_selection.py --job check run --step "cargo test (tracing logger)" -- cargo test --locked -p fraktor-actor --features tracing --lib --test slf4j_logger_spec --test tracing_logger_callsite_limit_test --test tracing_logger_marker_replay_test --test tracing_logger_message_mbt_test --test tracing_logger_test
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: "22"
-          cache: npm
-      - name: npm ci
-        run: npm ci
-      - uses: ./.github/actions/quint-evaluator
-        with:
-          token: ${{ github.token }}
-      # quint-connect replays spawn the bare `quint`: put the one npm ci pins first on PATH, which
-      # ubuntu-latest otherwise lacks and the self-hosted image provides in its own version (#1819).
-      # Every lib, bin and test target of every Cargo workspace under tools/xtask outside tests/ runs in a plain
-      # step of this job, or as a root [[test]], or in XTASK_TESTS_ELSEWHERE; `xtask xtask-tests` fails naming any
-      # other (#1805).
-      - name: Workflow replays
-        id: Workflow
-        run: |
-          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
-          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
-          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
-          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
-          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
-          cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
-          cargo test -j2 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
-      # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
-      - name: tool domain and correspondence tests (#1920)
-        run: |
-          cargo test -j2 --locked --manifest-path tools/lean/correspondence/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/ledger-domain/Cargo.toml
-          cargo test -j2 --locked --manifest-path tools/module-file-domain/Cargo.toml
-      # The Rust model of the Quint PR shard planners: its replays of
-      # quint_shards.qnt and its comparison with the Python planners (#2620).
-      - name: quint shards domain (#2620)
-        id: Shards
-        run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
-      - name: quint shards differential (#2620)
-        run: |
-          for seed in 1 2 3; do
-            python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
-              --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
-          done
-      # The checker's own tests, among them the public API lister's (#279)
-      # and the package-cohesion replays (#1126). The selection proves the
-      # replays run (#1171).
-      - name: syn-check tests
-        id: SynTests
-        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j2 --locked --manifest-path tools/syn-check/Cargo.toml
       # Loom concurrency tests for bounded mailbox wait and shutdown wake (#1264, #1915).
       - name: kernel loom tests (#1915)
         run: RUSTFLAGS="--cfg loom" cargo test -j2 --locked --release --manifest-path tools/kernel-loom-tests/Cargo.toml -- --test-threads=1
-      # Keep the registry's logical job "check" for both the verified
-      # workspace.json and the six feature and tool selections (#922).
+      # Keep the registry's logical job "check" for workspace.json and the product feature
+      # selections; tool replays are verified in check-tools (#922, #2075).
       - name: MBT replays are selected
         id: Replays
         if: ${{ !cancelled() }}
-        run: python3 scripts/mbt_test_selection.py --job check check
+        run: python3 scripts/mbt_test_selection.py --job check check --scope product
       - name: Report candidate MBT replay selection
         if: ${{ !cancelled() && env.MBT_BASE_SHA != '' && env.MBT_BASE_SHA != '0000000000000000000000000000000000000000' }}
         continue-on-error: true
@@ -572,8 +514,122 @@ jobs:
           CHECK_STEPS: ${{ toJSON(steps) }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt lints
 
+  # Tooling tests (`tools/xtask`, `draft-ready`, `quint-shards-domain`, `syn-check`) run in
+  # parallel with `check-tests` and are skipped on pure existing-crate product-code PRs (#2075).
+  # Hourly `main` runs (`schedule`), `workflow_dispatch`, and any non-product/unknown/unavailable
+  # diff fail closed and run this job in full.
+  check-tools:
+    needs: pr-ci-jobs
+    if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.pr-ci-jobs.outputs.run-check-tools != 'false' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
+    # Rendered by `xtask workflow-route render heavy` from the routing table (#1319).
+    runs-on: >-
+      ${{ github.event_name == 'merge_group'
+        && fromJSON('["self-hosted", "linux", "fraktor-mq"]')
+        || (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && inputs.hourly && github.ref == 'refs/heads/main' && github.triggering_actor == 'github-actions[bot]')
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || github.event_name == 'pull_request'
+        && !github.event.pull_request.draft
+        && github.event.pull_request.head.repo.full_name == github.repository
+        && fromJSON('["self-hosted", "linux", "fraktor", "fraktor-pr"]')
+        || 'ubuntu-latest' }}
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      CHECK_TIMEOUT_MINUTES: 30
+      CARGO_PROFILE_TEST_DEBUG: line-tables-only
+    outputs:
+      receipt: ${{ steps.receipt.outputs.receipt }}
+    steps:
+      - *check_start
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+      - uses: ./.github/actions/workspace-rust
+      - *verify_pr
+      - *verify_group
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: check-tools-${{ runner.arch }}
+          save-if: ${{ github.event_name == 'schedule' && github.ref == 'refs/heads/main' }}
+          workspaces: |
+            tools/xtask
+            tools/xtask/draft-ready
+            tools/xtask/draft-ready-domain
+            tools/syn-check
+            tools/quint-shards-domain
+            tools/lean/correspondence
+            tools/ledger-domain
+            tools/module-file-domain
+      - name: Replay draft decisions
+        id: Draft
+        run: |
+          cargo fmt --manifest-path tools/xtask/draft-ready/Cargo.toml --check
+          cargo clippy -j4 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml --all-targets -- -D warnings
+          python3 scripts/mbt_test_selection.py --job check run --step "Replay draft decisions" -- cargo test -j4 --locked --manifest-path tools/xtask/draft-ready/Cargo.toml
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: "22"
+          cache: npm
+      - name: npm ci
+        run: npm ci
+      - uses: ./.github/actions/cargo-make
+      - uses: ./.github/actions/quint-evaluator
+        with:
+          token: ${{ github.token }}
+      # quint-connect replays spawn the bare `quint`: put the one npm ci pins first on PATH, which
+      # ubuntu-latest otherwise lacks and the self-hosted image provides in its own version (#1819).
+      # Every lib, bin and test target of every Cargo workspace under tools/xtask outside tests/ runs in a plain
+      # step of this job, or as a root [[test]], or in XTASK_TESTS_ELSEWHERE; `xtask xtask-tests` fails naming any
+      # other (#1805).
+      - name: Workflow replays
+        id: Workflow
+        run: |
+          cargo clippy -j4 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
+          cargo run -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
+          PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
+          PATH="$PWD/node_modules/.bin:$PATH" cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test pr_readiness
+          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask --bin clippy-public-docs --bin coverage --bin pr-readiness --bin release --bin signal-policy --bin quint-shim --bin mbt-evidence
+          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p ledger-scala-cases-domain
+          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
+          cargo test -j4 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p tools-check-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
+          cargo test -j4 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
+      # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
+      - name: tool domain and correspondence tests (#1920)
+        run: |
+          cargo test -j4 --locked --manifest-path tools/lean/correspondence/Cargo.toml
+          cargo test -j4 --locked --manifest-path tools/ledger-domain/Cargo.toml
+          cargo test -j4 --locked --manifest-path tools/module-file-domain/Cargo.toml
+      # The Rust model of the Quint PR shard planners: its replays of
+      # quint_shards.qnt and its comparison with the Python planners (#2620).
+      - name: quint shards domain (#2620)
+        id: Shards
+        run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j4 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+      - name: quint shards differential (#2620)
+        run: |
+          for seed in 1 2 3; do
+            python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
+              --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
+          done
+      # The checker's own tests, among them the public API lister's (#279)
+      # and the package-cohesion replays (#1126). The selection proves the
+      # replays run (#1171).
+      - name: syn-check tests
+        id: SynTests
+        run: python3 scripts/mbt_test_selection.py --job check run --step "syn-check tests" -- cargo test -j4 --locked --manifest-path tools/syn-check/Cargo.toml
+      - name: MBT replays are selected
+        id: Replays
+        if: ${{ !cancelled() }}
+        run: python3 scripts/mbt_test_selection.py --job check check --scope tools
+      - *check_timeout
+      - name: Record tools evidence
+        id: receipt
+        env:
+          CHECK_STEPS: ${{ toJSON(steps) }}
+        run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tools
+
   check:
-    needs: [check-tests, check-lints, pr-ci-jobs]
+    needs: [check-tests, check-lints, check-tools, pr-ci-jobs]
     if: ${{ !cancelled() && (github.event_name != 'workflow_dispatch' || inputs.jobs == 'all' || inputs.jobs == 'check') && needs.pr-ci-jobs.outputs.docs-only != 'true' && !(github.event_name == 'pull_request' && github.event.pull_request.draft) }}
     # Rendered by `xtask workflow-route render gate` from the routing table (#1319).
     runs-on: ubuntu-latest
@@ -949,6 +1005,7 @@ jobs:
       fsm-timer-scan-coverage: ${{ steps.select.outputs.fsm-timer-scan-coverage }}
       condition-one-coverage: ${{ steps.select.outputs.condition-one-coverage }}
       docs-only: ${{ steps.select.outputs.docs-only }}
+      run-check-tools: ${{ steps.select.outputs.run-check-tools }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:

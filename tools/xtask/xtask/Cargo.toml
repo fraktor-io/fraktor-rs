@@ -41,6 +41,7 @@ wasm-deps-domain = { path = "../wasm-deps-domain" }
 wasm32-check-domain = { path = "../wasm32-check-domain" }
 xtask-domain = { path = "../xtask-domain" }
 selection-scope-domain = { path = "../selection-scope-domain" }
+tools-check-domain = { path = "../tools-check-domain" }
 xtask-release-domain = { path = "../xtask-release-domain" }
 semver = "1"
 spec-kind-domain = { path = "../spec-kind-domain" }
