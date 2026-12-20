@@ -313,6 +313,107 @@ fn reconcile_handles_pending_head_commit_and_truncated_merge_queue() {
 }
 
 #[test]
+fn reconcile_refreshes_merge_group_when_first_batch_fails() {
+  let group_head = sha(777);
+  let queued = |number: u64| {
+    json!([{
+      "headCommit": {
+        "oid": group_head,
+        "status": {
+          "contexts": [{
+            "context": "PR readiness",
+            "state": "SUCCESS",
+            "description": format!("#{number} No conflict, 0 unresolved review threads")
+          }]
+        }
+      },
+      "pullRequest": {"number": number}
+    }])
+  };
+
+  // Multi-batch: batch 0 fails, batch 1 carries mergeQueue for queued PR #21.
+  let r = Run::new(21);
+  let mut body = graph(21);
+  block(&mut body, 21);
+  with_merge_queue(&mut body, queued(21));
+  r.set("graph0", json!({"errors": [{"message": "batch 0 transient failure"}]}));
+  r.set("graph-default", body);
+  assert!(r.sweep());
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{group_head} -f context=PR readiness -f state=failure")),
+    "later batch must load mergeQueue after batch 0 failure: {log}"
+  );
+
+  // Single-batch: batch 0 fails, standalone mergeQueue fallback still sees the queued group head.
+  let r = Run::new(1);
+  let mut blocked = graph(1);
+  block(&mut blocked, 1);
+  with_merge_queue(&mut blocked, queued(1));
+  let mut queue_only = json!({"data": {"repository": {}}});
+  with_merge_queue(&mut queue_only, queued(1));
+  r.set("graph0", json!({"errors": [{"message": "batch 0 transient failure"}]}));
+  r.set("graph1", queue_only);
+  r.set("graph-default", blocked);
+  assert!(r.sweep());
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{group_head} -f context=PR readiness -f state=failure")),
+    "standalone mergeQueue fallback must prevent stale success on group head: {log}"
+  );
+}
+
+#[test]
+fn merge_group_does_not_overwrite_newer_refresh_with_stale_success() {
+  let event = merge_group_event(&format!("refs/heads/gh-readonly-queue/main/pr-1-{}", "b".repeat(40)));
+  let prior_failure = json!([{
+    "context": "PR readiness",
+    "state": "failure",
+    "description": "#1 No conflict, 1 unresolved review thread"
+  }]);
+
+  // Earlier read saw clear, reconcile wrote failure before publish; merge-group must re-read and publish failure.
+  let r = Run::new(1);
+  let clear = graph(1);
+  let mut blocked = graph(1);
+  block(&mut blocked, 1);
+  r.set("graph0", clear.clone());
+  r.set("graph-default", blocked);
+  r.set("prior1", prior_failure.clone());
+  assert!(r.merge_group(event.clone()));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=failure", sha(777))) && !log.contains("state=success"),
+    "merge-group must not overwrite newer failure with stale success: {log}"
+  );
+
+  // Unverifiable prior status fails closed instead of publishing success.
+  let r = Run::new(1);
+  r.set("graph-default", clear.clone());
+  r.fail("prior1");
+  assert!(!r.merge_group(event.clone()));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))) && !log.contains("state=success"),
+    "unverifiable prior status must fail closed: {log}"
+  );
+
+  // Recalculating on confirmation re-read publishes error and fails (never pending or stale success).
+  let r = Run::new(1);
+  let mut recalculating = graph(1);
+  pr(&mut recalculating, 1)["mergeable"] = json!("UNKNOWN");
+  r.set("graph0", clear);
+  r.set("graph-default", recalculating);
+  r.set("prior1", prior_failure);
+  assert!(!r.merge_group(event));
+  let log = r.log("post");
+  assert!(
+    log.contains(&format!("/statuses/{} -f context=PR readiness -f state=error", sha(777))) && !log.contains("state=success") && !log.contains("state=pending"),
+    "recalculating after newer failure must publish error: {log}"
+  );
+}
+
+#[test]
 fn merge_group_contract_covers_required_check() {
   let writer = include_str!("../../../../.github/workflows/pr-readiness.yml");
   let workflow: Value = pr_signal_yaml::parse(writer.as_bytes()).unwrap();

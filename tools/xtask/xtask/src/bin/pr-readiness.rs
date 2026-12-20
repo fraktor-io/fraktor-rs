@@ -651,12 +651,14 @@ fn collect(repo: &Session) -> Result<Groups> {
   let mut groups = Groups::new();
   let mut evidence = Vec::new();
   let mut queued = Vec::new();
-  for (batch_idx, batch) in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH).enumerate() {
-    let include_queue = repo.mode == Mode::Readiness && batch_idx == 0;
+  let mut queue_loaded = false;
+  for batch in all.keys().copied().collect::<Vec<_>>().chunks(GRAPH_BATCH) {
+    let include_queue = repo.mode == Mode::Readiness && !queue_loaded;
     let data = graph(repo, batch, None, include_queue);
     if include_queue {
       if let Ok(body) = &data {
         queued = merge_queue_entries(body, repo.mode.context())?;
+        queue_loaded = true;
       }
     }
     for &n in batch {
@@ -685,6 +687,11 @@ fn collect(repo: &Session) -> Result<Groups> {
         evidence.push((head.clone(), n, runs(&body[&format!("p{n}")])));
       }
       groups.entry(head.clone()).or_default().push(view);
+    }
+  }
+  if repo.mode == Mode::Readiness && !all.is_empty() && !queue_loaded {
+    if let Ok(body) = graph(repo, &[], None, true) {
+      queued = merge_queue_entries(&body, repo.mode.context())?;
     }
   }
   if repo.mode == Mode::CiSuccess {
@@ -849,6 +856,42 @@ fn merge_group_read(repo: &Session, number: u64) -> Result<Status> {
   Ok(aggregate(&[row], digest))
 }
 
+fn merge_group_confirm(repo: &Session, head: &str, number: u64, status: Status, next: MergeGroupRead) -> Result<(Status, MergeGroupRead)> {
+  if status.0 != "success" {
+    return Ok((status, next));
+  }
+  let prior = match prior_status(repo, head) {
+    | Ok(prior) => prior,
+    | Err(err) => {
+      let failed = Status("error", "Readiness unavailable: prior status could not be verified".into());
+      if publish(repo, head, &failed, false).is_err() {
+        eprintln!("could not publish unavailable PR readiness for {head}");
+      }
+      return Err(err);
+    },
+  };
+  if !prior.as_ref().is_some_and(|(state, _)| state != "success") {
+    return Ok((status, next));
+  }
+  let fresh = match merge_group_read(repo, number) {
+    | Ok(fresh) => fresh,
+    | Err(err) => {
+      let failed = Status("error", "Readiness unavailable: PR evidence could not be read".into());
+      if publish(repo, head, &failed, false).is_err() {
+        eprintln!("could not publish unavailable PR readiness for {head}");
+      }
+      return Err(err);
+    },
+  };
+  match verdict_of(fresh.0) {
+    | Verdict::Success | Verdict::Failure => Ok((fresh, MergeGroupRead::Publish)),
+    | Verdict::Pending => {
+      Ok((Status("error", "Readiness unavailable: PR became pending after a newer status".into()), MergeGroupRead::Fail))
+    },
+    | Verdict::Error => Ok((fresh, MergeGroupRead::Fail)),
+  }
+}
+
 fn merge_group(repo: &Session) -> Result<()> {
   let event: Value = serde_json::from_slice(&fs::read(env::var("GITHUB_EVENT_PATH")?)?)?;
   let target = merge_group_target(&event);
@@ -876,6 +919,7 @@ fn merge_group(repo: &Session) -> Result<()> {
         | Some(Ok(settled)) => settled,
         | _ => return Err("merge group PR evidence unavailable".into()),
       };
+      let (status, next) = merge_group_confirm(repo, &head, number, status, next)?;
       let status = match (next, status.0) {
         | (MergeGroupRead::Fail, "pending") => {
           Status("error", format!("Readiness unavailable: still pending after {MERGE_GROUP_READS} reads"))
