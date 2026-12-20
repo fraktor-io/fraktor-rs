@@ -17,9 +17,9 @@ use tempfile::tempdir;
 use workflows_domain::{
   accepts_workflow, action_allowed, base_syn_fault,
   contract::{
-    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, DRAFT_READINESS, DRAFT_ROUTES, HEAVY_NOTIFY,
-    LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS, QUINT_VERIFY_HOURLY_STEPS,
-    QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
+    pinned_files, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CI_SUCCESS_TAG_JOB, DRAFT_READINESS, DRAFT_ROUTES,
+    HEAVY_NOTIFY, LEAN_PROOF_GROUP, LEAN_RUN_GROUP, QUINT_IF, QUINT_NET, QUINT_PARTS_IF, QUINT_STEPS,
+    QUINT_VERIFY_HOURLY_STEPS, QUINT_VERIFY_SCHEDULE, READY_IF, READY_JOBS, SELECTOR_TIMEOUT_MINUTES,
   },
   lean_queue_fault, main_cadence_fault, main_push_fault, runs_both_modes, should_run_workflows, BaseSynFault, GateCall,
   Interpreter, Layers, Layout, LeanQueueFault, MainCadence, MainCadenceFault, MainPushConcurrency, MainPushFault,
@@ -34,8 +34,9 @@ type Check = Result<(), Box<dyn Error>>;
 const PR_READINESS_CONTRACT: &str =
   "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
 
+mod cargo_make;
+mod ci_success;
 mod claude_review;
-mod makers;
 mod syn_scan;
 
 // Match select_fast_gates_git.py, including a staged edit reverted only in the working tree.
@@ -85,7 +86,7 @@ fn validate_if_needed(gates: &str) -> Check {
 
 pub(super) fn run(command: &[String]) -> Check {
   let args = &command[1..];
-  makers::invocation(args)?;
+  cargo_make::invocation(args)?;
   match args {
     | [mode] if matches!(mode.as_str(), "--download" | "--doctests") => crate::check::execute(command),
     | [] => validate(None),
@@ -232,7 +233,8 @@ fn actions(ci: &Value, policy: &Policy) -> Check {
 }
 
 // GraphQL markPullRequestReadyForReview answers FORBIDDEN unless the App token also carries contents: write.
-const APP_TOKENS: &[(&str, &[&str])] = &[("draft-ready.yml", &["contents", "pull-requests"])];
+const APP_TOKENS: &[(&str, &[&str])] =
+  &[("draft-ready.yml", &["contents", "pull-requests"]), ("ci-success.yml", &["statuses"])];
 
 fn app_token(name: &str, doc: &Value) -> Check {
   let Some((_, scopes)) = APP_TOKENS.iter().find(|(file, _)| *file == name) else { return Ok(()) };
@@ -287,7 +289,7 @@ fn mbt_gate_modes() -> Check {
       .into(),
     );
   }
-  makers::gate_calls(&script)
+  cargo_make::gate_calls(&script)
 }
 
 fn validate(needs: Option<Value>) -> Check {
@@ -299,7 +301,7 @@ fn validate(needs: Option<Value>) -> Check {
     Layout::detect(jobs.contains_key("check"), jobs.contains_key("check-tests"), jobs.contains_key("check-lints"))
       .ok_or("invalid worker set")?;
   if matches!(kind, Layout::B2) {
-    makers::validate(&ci)?;
+    cargo_make::validate(&ci)?;
     base_syn(&ci)?;
   }
   crate::workflow_route::check()?;
@@ -351,8 +353,33 @@ fn validate(needs: Option<Value>) -> Check {
   {
     return Err("invalid main PR gate triggers".into());
   }
-  for entry in fs::read_dir(".github/workflows")? {
-    let path = entry?.path();
+  validate_workflow_files(&ci, &policy)?;
+  for name in pinned_files() {
+    if !Path::new(".github/workflows").join(name).is_file() {
+      return Err(format!("missing {name}").into());
+    }
+  }
+  parity(&ci)?;
+  syn_scan::check()?;
+  if let Some(data) = needs {
+    for lane in ["tests", "lints"] {
+      let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
+      let record: Value = serde_json::from_str(raw)?;
+      if record != lane_record(lane)? {
+        return Err("incorrect producer or failed receipt".into());
+      }
+      let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
+      OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
+    }
+  }
+  Ok(())
+}
+
+fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
+  let mut workflow_paths: Vec<PathBuf> =
+    fs::read_dir(".github/workflows")?.collect::<Result<Vec<_>, _>>()?.into_iter().map(|entry| entry.path()).collect();
+  workflow_paths.sort();
+  for path in workflow_paths {
     if !matches!(path.extension().and_then(|e| e.to_str()), Some("yaml" | "yml")) {
       continue;
     }
@@ -362,7 +389,7 @@ fn validate(needs: Option<Value>) -> Check {
       claude_review::other_workflow(name, &text)?;
     }
     if name == "ci.yml" {
-      main_push_concurrency(name, &ci)?;
+      main_push_concurrency(name, ci)?;
       continue;
     }
     let doc: Value = pr_signal_yaml::parse(text.as_bytes())?;
@@ -383,7 +410,13 @@ fn validate(needs: Option<Value>) -> Check {
     if name == "pr-readiness.yml" {
       pr_readiness_contract(&doc)?;
     }
-    actions(&doc, &policy).map_err(|e| format!("{name}: {e}"))?;
+    if name == "ci-success.yml" {
+      ci_success::check_workflow(&doc)?;
+    }
+    if matches!(name, "lean-verify.yml" | "pr-readiness-tests.yml") {
+      ci_success::check_tag(name, &doc)?;
+    }
+    actions(&doc, policy).map_err(|e| format!("{name}: {e}"))?;
     app_token(name, &doc).map_err(|e| format!("{name}: {e}"))?;
     if name == "claude-review.yml" {
       claude_review::check(&doc)?;
@@ -394,24 +427,6 @@ fn validate(needs: Option<Value>) -> Check {
     draft_routing(name, &doc)?;
     if name == "lean-verify.yml" {
       lean_proofs(&doc).map_err(|e| format!("{name}: {e}"))?;
-    }
-  }
-  for name in pinned_files() {
-    if !Path::new(".github/workflows").join(name).is_file() {
-      return Err(format!("missing {name}").into());
-    }
-  }
-  parity(&ci)?;
-  syn_scan::check()?;
-  if let Some(data) = needs {
-    for lane in ["tests", "lints"] {
-      let raw = data[format!("check-{lane}")]["outputs"]["receipt"].as_str().ok_or("missing receipt")?;
-      let record: Value = serde_json::from_str(raw)?;
-      if record != lane_record(lane)? {
-        return Err("incorrect producer or failed receipt".into());
-      }
-      let file = PathBuf::from(env::var("RUNNER_TEMP")?).join(format!("{lane}.json"));
-      OpenOptions::new().write(true).create_new(true).open(file)?.write_all(raw.as_bytes())?;
     }
   }
   Ok(())
@@ -686,7 +701,10 @@ fn ready_job(name: &str, doc: &Value) -> Check {
   if let Some(expected) = READY_JOBS.iter().find(|j| j.file == name) {
     let jobs = doc["jobs"].as_object().ok_or_else(error)?;
     let job = jobs.get(expected.job).ok_or_else(error)?;
-    if jobs.len() != 1
+    let expected_count = if name == "pr-readiness-tests.yml" { 2 } else { 1 };
+    let extra_ok = name != "pr-readiness-tests.yml" || jobs.contains_key(CI_SUCCESS_TAG_JOB);
+    if jobs.len() != expected_count
+      || !extra_ok
       || doc["name"] != expected.workflow
       || job["name"].as_str().unwrap_or(expected.job) != expected.check
       || digest(&doc["on"]) != expected.triggers
@@ -833,7 +851,7 @@ fn events(name: &str, doc: &Value) -> bool {
     if name == "ci.yml" && matches!(id.as_str(), "check" | "check-tests" | "check-lints") {
       continue;
     }
-    if expected.is_none() && !job["runs-on"].to_string().contains("self-hosted") {
+    if expected.is_none() && crate::workflow_route::job_uses_hosted_runner_only(job) {
       continue;
     }
     let mut row = Map::new();

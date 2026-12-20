@@ -16,6 +16,7 @@ const CALLER: &str = include_str!("../../../.github/workflows/main-pr-ci.yml");
 // A push to main still starts PR readiness tests, so the push-group scenarios mutate it (#1217).
 const READINESS: &str = include_str!("../../../.github/workflows/pr-readiness-tests.yml");
 const SMOKE: &str = include_str!("../../../.github/workflows/main-smoke.yml");
+const LINE_COUNT: &str = include_str!("../../../.github/workflows/line-count.yml");
 const LEAN: &str = include_str!("../../../.github/workflows/lean-verify.yml");
 const MAKEFILE: &str = include_str!("../../../Makefile.toml");
 const MAKERS_INSTALLER: &str = include_str!("../../../.github/actions/cargo-make/action.yml");
@@ -86,7 +87,11 @@ fn mutate(s: &mut String, from: &str, to: &str) {
 fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &mut String) -> &'static str {
   match case {
     | "make-script" => {
-      mutate(makefile, "command = \"cargo\"", "command = \"cargo\"\nscript = [\"echo fallback\"]");
+      mutate(
+        makefile,
+        "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"",
+        "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nscript = [\"echo fallback\"]",
+      );
       "Makefile.toml: expected only the reviewed config and task fields"
     },
     | "make-core" => {
@@ -99,16 +104,23 @@ fn makers_case(case: &str, ci: &mut String, makefile: &mut String, installer: &m
     },
     | "make-shell" | "make-no-command" => {
       let replacement = if case == "make-shell" { "command = \"sh\"\n" } else { "" };
-      mutate(makefile, "command = \"cargo\"\n", replacement);
+      mutate(
+        makefile,
+        "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\n",
+        &format!("[tasks.ci-check-workflows-download]\n{replacement}"),
+      );
       "Makefile.toml: ci-check-workflows-download must run cargo"
     },
     | "make-rebound" | "make-substitution" | "make-dropped-flag" => {
-      let (from, to) = match case {
-        | "make-rebound" => ("\"check-workflows\", \"--download\"", "\"check-inventory\""),
-        | "make-substitution" => ("\"--download\"", "\"${MODE}\""),
-        | _ => ("\"--locked\", ", ""),
-      };
-      mutate(makefile, from, to);
+      match case {
+        | "make-rebound" => mutate(makefile, "\"check-workflows\", \"--download\"", "\"check-inventory\""),
+        | "make-substitution" => mutate(makefile, "\"--download\"", "\"${MODE}\""),
+        | _ => mutate(
+          makefile,
+          "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nargs = [\"run\", \"--locked\", ",
+          "[tasks.ci-check-workflows-download]\ncommand = \"cargo\"\nargs = [\"run\", ",
+        ),
+      }
       "Makefile.toml: ci-check-workflows-download must keep the reviewed ordered cargo arguments"
     },
     | "make-latest" => {
@@ -182,7 +194,7 @@ fn syn_case(case: &str, script: &mut String) -> String {
       "crates/fraktor-actor crates/fraktor-stream",
       format!(
         "the syn-check scan must cover every crates/* directory and examples, missing \
-         crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio, crates/fraktor-actor-kernel and {} \
+         crates/fraktor-actor-adaptor-std, crates/fraktor-actor-adaptor-tokio, crates/fraktor-actor-adaptor-wasm and {} \
          more, unexpected none {first}",
         crate_dirs().len() - 5
       ),
@@ -337,6 +349,7 @@ fn replay(root: &Path, case: &str) -> bool {
   }
   fs::write(root.join(".github/workflows/pr-readiness-tests.yml"), readiness).unwrap();
   fs::write(root.join(".github/workflows/main-smoke.yml"), smoke).unwrap();
+  fs::write(root.join(".github/workflows/line-count.yml"), LINE_COUNT).unwrap();
   fs::write(root.join(".github/workflows/lean-verify.yml"), lean).unwrap();
   // Link every script but syn_check.sh, which the replay may mutate.
   fs::create_dir(root.join("scripts")).unwrap();

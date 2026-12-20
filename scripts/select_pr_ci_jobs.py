@@ -105,6 +105,8 @@ PATH_RULES: tuple[tuple[tuple[str, ...], frozenset[str]], ...] = (
     # Proven independent crates, examples, docs, and metadata.
     (
         (
+            "crates/fraktor-config/*",
+            "crates/fraktor-config-*/*",
             "crates/fraktor-stream-testkit/*",
             "crates/fraktor-stream-typed/*",
             "crates/fraktor-testkit/*",

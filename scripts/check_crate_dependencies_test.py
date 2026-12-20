@@ -23,6 +23,12 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
             port or package("fraktor-actor-port"),
             adaptor,
             package("fraktor-actor-adaptor-tokio", ("fraktor-actor-port", None), ("tokio", None)),
+            package(
+                "fraktor-actor-adaptor-wasm",
+                ("fraktor-actor-port", None),
+                ("fraktor-actor-kernel", None),
+                ("serde_json", "dev"),
+            ),
             package("fraktor-actor-kernel", ("fraktor-actor-port", None), ("fraktor-actor-kernel-domain", None)),
             package("fraktor-actor-kernel-domain"),
             bundle
@@ -31,6 +37,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-actor-port", None),
                 ("fraktor-actor-adaptor-std", None),
                 ("fraktor-actor-adaptor-tokio", None),
+                ("fraktor-actor-adaptor-wasm", None),
                 ("fraktor-actor-kernel", None),
                 ("fraktor-testkit", "dev"),
             ),
@@ -80,6 +87,7 @@ def workspace(adaptor: dict, port: dict | None = None, *, bundle: dict | None = 
                 ("fraktor-testkit", "dev"),
                 ("fraktor-testkit-typed", "dev"),
             ),
+            package("fraktor-testkit-pbt"),
             package("fraktor-testkit-typed", ("fraktor-actor-kernel", None), ("fraktor-actor-typed", None)),
         ]
     }
@@ -133,6 +141,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-actor is missing from Cargo metadata",
                 "fraktor-actor-adaptor-std is missing from Cargo metadata",
                 "fraktor-actor-adaptor-tokio is missing from Cargo metadata",
+                "fraktor-actor-adaptor-wasm is missing from Cargo metadata",
                 "fraktor-actor-kernel is missing from Cargo metadata",
                 "fraktor-actor-kernel-domain is missing from Cargo metadata",
                 "fraktor-actor-typed is missing from Cargo metadata",
@@ -146,6 +155,7 @@ class CrateDependenciesTest(unittest.TestCase):
                 "fraktor-stream-port is missing from Cargo metadata",
                 "fraktor-stream-testkit is missing from Cargo metadata",
                 "fraktor-stream-typed is missing from Cargo metadata",
+                "fraktor-testkit-pbt is missing from Cargo metadata",
                 "fraktor-testkit-typed is missing from Cargo metadata",
             ],
         )
@@ -311,12 +321,24 @@ class CrateDependenciesTest(unittest.TestCase):
 
     def test_the_bundle_may_use_testkit_only_in_tests(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
-        for kind in (None, "build"):
-            bundle = package("fraktor-actor", ("fraktor-testkit", kind))
-            self.assertEqual(
-                violations(workspace(adaptor, bundle=bundle)),
-                [f"fraktor-actor depends on fraktor-testkit ({kind or 'normal'})"],
-            )
+        for target in ("fraktor-testkit", "fraktor-testkit-pbt"):
+            for kind in (None, "build"):
+                bundle = package("fraktor-actor", (target, kind))
+                self.assertEqual(
+                    violations(workspace(adaptor, bundle=bundle)),
+                    [f"fraktor-actor depends on {target} ({kind or 'normal'})"],
+                )
+
+    def test_pbt_testkit_takes_no_dependency_of_any_kind(self) -> None:
+        adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))
+        for target, kind in (("proptest", None), ("proptest", "dev"), ("fraktor-actor", "dev")):
+            with self.subTest(target=target, kind=kind):
+                metadata = workspace(adaptor)
+                pbt = next(p for p in metadata["packages"] if p["name"] == "fraktor-testkit-pbt")
+                pbt["dependencies"].append({"name": target, "kind": kind})
+                self.assertEqual(
+                    violations(metadata), [f"fraktor-testkit-pbt depends on {target} ({kind or 'normal'})"]
+                )
 
     def test_the_typed_crates_on_the_kernel_and_the_port_pass(self) -> None:
         adaptor = package("fraktor-actor-adaptor-std", ("fraktor-actor-port", None))

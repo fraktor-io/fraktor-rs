@@ -5,20 +5,18 @@ edition = "2021"
 license = "Apache-2.0"
 publish = false
 description = "Drives a classic ActorSystem through drive_async on a single-threaded browser Wasm host (#765)."
-# The crate defines the execution host the Wasm module links. The same
-# `links` value as the fraktor-actor bundle keeps the bundle out of the graph.
-links = "fraktor_actor_execution_host"
-build = "build.rs"
 
 [lib]
 crate-type = ["cdylib", "rlib"]
 
 [dependencies]
+fraktor-actor = { path = "../../crates/fraktor-actor", default-features = false, features = ["wasm"] }
+fraktor-actor-adaptor-wasm = { path = "../../crates/fraktor-actor-adaptor-wasm" }
 fraktor-actor-kernel = { path = "../../crates/fraktor-actor-kernel", default-features = false }
 fraktor-actor-port = { path = "../../crates/fraktor-actor-port" }
 
 [dev-dependencies]
-# Reads and writes the Quint trace fixture of the host signal replay.
+# Reads and writes the Quint trace fixture of the instance slot replay.
 serde_json = "1"
 
 # Keep the prototype outside the root workspace, as tools/wasm-registration is.

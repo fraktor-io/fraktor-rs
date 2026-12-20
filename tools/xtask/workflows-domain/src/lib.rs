@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 #![no_std]
+pub mod cargo_make;
 pub mod cargo_mutants;
 pub mod contract;
 mod heavy;
-pub mod makers;
 mod mbt_gate;
 mod routing;
 pub mod syn_scan;
@@ -201,3 +201,9 @@ pub fn base_syn_fault(schedule_pinned: bool, other_events_preserved: bool) -> Op
 
 mod clippy_docs;
 pub use clippy_docs::{doc_advisory, DocAdvisory};
+
+mod runner_allowlist;
+pub use runner_allowlist::{
+  classify_runner_label, evaluate_matrix_labels, fold_matrix_label, is_github_hosted_allowed, is_hosted_runner_label,
+  runner_allowlist_verdict, HostedRunnerLabel, JobRunnerShape, RunnerAllowlistVerdict,
+};

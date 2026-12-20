@@ -298,7 +298,7 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   let step = || [xtask_tests(), domains(), domain_targets()].concat();
   let root_step =
     || [step(), vec![unrun("workflow-verify", "lib", "workflow_verify"), unrun("workflow-verify", "test", "workflows_mbt")]].concat();
-  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets";
+  let clippy = "          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets";
   let check = "          cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests\n";
   let quint = "PATH=\"$PWD/node_modules/.bin:$PATH\" cargo test";
   for (file, from, to, expected) in [
@@ -486,9 +486,250 @@ fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
   }
 }
 
+/// Scanning `tools/` catches a new workspace outside `tools/xtask`, catches a new target added to a
+/// workspace run in another required job (`kernel-no-std`, `check-lints`, `no-std-reentry`,
+/// `embedded-link-check`), accepts the exact loom command form, and fails closed on unreadable steps
+/// (#1920).
+#[test]
+fn tools_wide_scan_catches_new_workspaces_and_targets_in_other_jobs() {
+  let run_with = |files: &[(&str, &str)], jobs: serde_json::Value| -> (bool, String, String) {
+    let root = tempdir().unwrap();
+    let write = |path: &str, text: &str| {
+      let file = root.path().join(path);
+      fs::create_dir_all(file.parent().unwrap()).unwrap();
+      fs::write(file, text).unwrap();
+    };
+    let package = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n");
+    write("tools/xtask/Cargo.toml", &format!("[workspace]\nmembers = [\"xtask\"]\n\n{}", package("workflow-verify")));
+    write("tools/xtask/src/lib.rs", "");
+    write("tools/xtask/xtask/Cargo.toml", &package("xtask"));
+    write("tools/xtask/xtask/src/main.rs", "fn main() {}\n");
+    write("scripts/check_fast_gates.sh", "");
+    for (path, text) in files {
+      write(path, text);
+    }
+    let ci = serde_json::json!({"jobs": jobs});
+    write(".github/workflows/ci.yml", &ci.to_string());
+    let output =
+      Command::new(env!("CARGO_BIN_EXE_xtask")).arg("xtask-tests").arg("--root").arg(root.path()).output().unwrap();
+    let text = |bytes: Vec<u8>| String::from_utf8(bytes).unwrap();
+    (output.status.success(), text(output.stdout), text(output.stderr))
+  };
+  let base_run = format!("cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml\n{XBIN}");
+  let pkg = |name: &str| format!("[package]\nname = \"{name}\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n");
+
+  // (a) A new workspace under tools/ outside tests/ fails by name; one under tests/ stays out by rule.
+  let new_ws = [
+    ("tools/new-tool/Cargo.toml", pkg("new-tool")),
+    ("tools/new-tool/src/lib.rs", String::new()),
+    ("tools/new-tool/tests/fixture/Cargo.toml", pkg("fixture")),
+    ("tools/new-tool/tests/fixture/src/lib.rs", String::new()),
+  ];
+  let new_ws_refs: Vec<(&str, &str)> = new_ws.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let (ok, stdout, stderr) = run_with(
+    &new_ws_refs,
+    serde_json::json!({"check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]}}),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in("tools/new-tool/Cargo.toml", "new-tool", "lib", "new_tool")]);
+
+  // (b) A workspace run in another required job (kernel-no-std) passes with --lib, and adding a new
+  // integration test target to it fails by name.
+  let other_ws = [
+    ("tools/other/Cargo.toml", pkg("other")),
+    ("tools/other/src/lib.rs", String::new()),
+    ("tools/other/tests/added.rs", String::new()),
+  ];
+  let other_refs: Vec<(&str, &str)> = other_ws.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let kernel_lib_only =
+    "cargo test -j2 --locked --manifest-path tools/other/Cargo.toml --lib --no-default-features --features test-support";
+  let (ok, stdout, stderr) = run_with(
+    &other_refs[..2],
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "kernel-no-std": {"steps": [{"name": "kernel lib", "run": kernel_lib_only}]}
+    }),
+  );
+  assert!(ok, "{stdout}\n{stderr}");
+  let (ok, stdout, stderr) = run_with(
+    &other_refs,
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "kernel-no-std": {"steps": [{"name": "kernel lib", "run": kernel_lib_only}]}
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in("tools/other/Cargo.toml", "other", "test", "added")]);
+
+  // (c) An unreadable step in another required job fails closed and names every target.
+  let (ok, stdout, stderr) = run_with(
+    &other_refs[..2],
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "check-lints": {"steps": [{"name": "broken", "run": format!("set +e\n{kernel_lib_only}\n")}]}
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(stderr.lines().collect::<Vec<_>>(), vec![unrun_in("tools/other/Cargo.toml", "other", "lib", "other")]);
+
+  // (d) The exact loom command form passes ([lib] test = false skipped); --ignored or another RUSTFLAGS fails closed.
+  let loom_manifest = format!("{}\n[lib]\ntest = false\n", pkg("loom-tool"));
+  let loom_files = [
+    ("tools/loom-tool/Cargo.toml", loom_manifest.as_str()),
+    ("tools/loom-tool/src/lib.rs", ""),
+    ("tools/loom-tool/tests/model.rs", ""),
+  ];
+  let loom_cmd =
+    "RUSTFLAGS=\"--cfg loom\" cargo test -j2 --locked --release --manifest-path tools/loom-tool/Cargo.toml -- --test-threads=1";
+  let (ok, stdout, stderr) = run_with(
+    &loom_files,
+    serde_json::json!({"check-tests": {"steps": [
+      {"name": "Workflow replays", "run": base_run},
+      {"name": "kernel loom tests", "run": loom_cmd}
+    ]}}),
+  );
+  assert!(ok, "{stdout}\n{stderr}");
+  for bad_cmd in [
+    loom_cmd.replace("--test-threads=1", "--ignored"),
+    loom_cmd.replace("\"--cfg loom\"", "--cfg=skip"),
+  ] {
+    let (ok, stdout, stderr) = run_with(
+      &loom_files,
+      serde_json::json!({"check-tests": {"steps": [
+        {"name": "Workflow replays", "run": base_run},
+        {"name": "kernel loom tests", "run": bad_cmd}
+      ]}}),
+    );
+    assert!(!ok, "{stdout}");
+    assert_eq!(
+      stderr.lines().collect::<Vec<_>>(),
+      vec![unrun_in("tools/loom-tool/Cargo.toml", "loom-tool", "test", "model")]
+    );
+  }
+
+  // (e) Link-check jobs credit only the exact (package, kind, target) built by check.py; adding an
+  // extra binary or test target fails by name.
+  let link_files = [
+    ("tools/embedded-link-check/Cargo.toml", pkg("embedded-link-check")),
+    ("tools/embedded-link-check/src/main.rs", "fn main() {}\n".into()),
+    ("tools/embedded-link-check/tests/extra.rs", String::new()),
+  ];
+  let link_refs: Vec<(&str, &str)> = link_files.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let link_job = serde_json::json!({"steps": [{
+    "name": "embedded link check",
+    "run": "python3 tools/embedded-link-check/check_test.py\npython3 tools/embedded-link-check/check.py\n"
+  }]});
+  let (ok, stdout, stderr) = run_with(
+    &link_refs[..2],
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "embedded-link-check": link_job
+    }),
+  );
+  assert!(ok, "{stdout}\n{stderr}");
+  let (ok, stdout, stderr) = run_with(
+    &link_refs,
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "embedded-link-check": link_job
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "test", "extra")]
+  );
+  let extra_bin = [
+    ("tools/embedded-link-check/Cargo.toml", pkg("embedded-link-check")),
+    ("tools/embedded-link-check/src/main.rs", "fn main() {}\n".into()),
+    ("tools/embedded-link-check/src/bin/extra.rs", "fn main() {}\n".into()),
+  ];
+  let extra_bin_refs: Vec<(&str, &str)> = extra_bin.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let (ok, stdout, stderr) = run_with(
+    &extra_bin_refs,
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "embedded-link-check": link_job
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/embedded-link-check/Cargo.toml", "embedded-link-check", "bin", "extra")]
+  );
+  let host_extra_bin = [
+    ("tools/execution-host-link-check/real-kernel/Cargo.toml", pkg("real-kernel-user")),
+    ("tools/execution-host-link-check/real-kernel/src/bin/start.rs", "fn main() {}\n".into()),
+    ("tools/execution-host-link-check/real-kernel/src/bin/extra.rs", "fn main() {}\n".into()),
+  ];
+  let host_refs: Vec<(&str, &str)> = host_extra_bin.iter().map(|(p, t)| (*p, t.as_str())).collect();
+  let host_job = serde_json::json!({"steps": [{
+    "name": "execution host link check (#946)",
+    "shell": "bash",
+    "run": "python3 tools/execution-host-link-check/check_test.py\npython3 tools/execution-host-link-check/check.py\n"
+  }]});
+  let (ok, stdout, stderr) = run_with(
+    &host_refs[..2],
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "execution-host-link-check": host_job
+    }),
+  );
+  assert!(ok, "{stdout}\n{stderr}");
+  let (ok, stdout, stderr) = run_with(
+    &host_refs,
+    serde_json::json!({
+      "check-tests": {"steps": [{"name": "Workflow replays", "run": base_run}]},
+      "execution-host-link-check": host_job
+    }),
+  );
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/execution-host-link-check/real-kernel/Cargo.toml", "real-kernel-user", "bin", "extra")]
+  );
+}
+
+/// A crate under `tools/` that belongs to the repository's root Cargo workspace (`Cargo.toml`) is
+/// covered by the root workspace test step and must not pull root-workspace crates into
+/// `xtask-tests`, while a standalone workspace under `tools/` still fails by name when unrun
+/// (#1920, #2046).
+#[test]
+fn root_workspace_members_under_tools_are_skipped_while_standalone_workspaces_still_fail() {
+  let root_member = [
+    ("Cargo.toml", "[workspace]\nmembers = [\"crates/app\", \"tools/root-member\"]\n"),
+    ("crates/app/Cargo.toml", "[package]\nname = \"app\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("crates/app/src/lib.rs", ""),
+    ("tools/root-member/Cargo.toml", "[package]\nname = \"root-member\"\nversion = \"0.0.0\"\nedition = \"2021\"\n"),
+    ("tools/root-member/src/lib.rs", ""),
+  ];
+  let (ok, stdout, stderr) = scan(&root_member, XBIN);
+  assert!(ok, "{stdout}\n{stderr}");
+  assert!(stderr.is_empty(), "{stderr}");
+  assert!(!stdout.contains("app\t"), "{stdout}");
+  assert!(!stdout.contains("root-member\t"), "{stdout}");
+
+  let mut with_standalone = root_member.to_vec();
+  with_standalone.extend([
+    (
+      "tools/standalone/Cargo.toml",
+      "[package]\nname = \"standalone\"\nversion = \"0.0.0\"\nedition = \"2021\"\n[workspace]\n",
+    ),
+    ("tools/standalone/src/lib.rs", ""),
+  ]);
+  let (ok, stdout, stderr) = scan(&with_standalone, XBIN);
+  assert!(!ok, "{stdout}");
+  assert_eq!(
+    stderr.lines().collect::<Vec<_>>(),
+    vec![unrun_in("tools/standalone/Cargo.toml", "standalone", "lib", "standalone")]
+  );
+}
+
 const QUINT_CADENCE: &str = "ci.yml: quint-parts and quint must run on every Ready pull request and in the hourly run \
                              on main, and may not continue on error (QUINT_PARTS_IF, QUINT_IF, QUINT_STEPS)";
 const PR_READINESS_CONTRACT: &str = "pr-readiness.yml: the reviewed merge group trigger and job contract changed";
+const CI_SUCCESS_CONTRACT: &str =
+  "ci-success.yml: the reviewed CI Success trigger, trusted-build, App token or publish contract changed (#1269)";
 const QUINT_HOURLY: &str = "quint-verify.yml: the hourly shards may not continue on error (QUINT_VERIFY_HOURLY_STEPS)";
 
 #[test]
@@ -836,7 +1077,7 @@ fn workflow_and_local_drift_are_rejected() {
     (ci, "elapsed * 2 > limit", "elapsed > limit", "layout=false"),
     (ci, "git rev-list --first-parent", "git rev-list", "layout=false"),
     (ci, "  check:\n", "  missing-check:\n", "invalid worker set"),
-    (ci, "  check:\n", "  surprise: {}\n  check:\n", "layout=false"),
+    (ci, "  check:\n", "  surprise: { runs-on: ubuntu-latest }\n  check:\n", "layout=false"),
     (
       ci,
       "    runs-on: ubuntu-latest\n    timeout-minutes: 5\n    permissions:\n      contents: read\n    outputs:\n      matrix:",
@@ -881,6 +1122,36 @@ fn workflow_and_local_drift_are_rejected() {
        format('line-count-{0}', github.ref) }}\n  cancel-in-progress: false\n",
       "",
       "line-count.yml: a push to main starts it without a concurrency block",
+    ),
+    (
+      "Makefile.toml",
+      "[tasks.ci-line-count]\ncommand = \"cargo\"",
+      "[tasks.ci-line-count]\ncommand = \"sh\"",
+      "Makefile.toml: ci-line-count must run cargo",
+    ),
+    (
+      "Makefile.toml",
+      "\"line-count\", \"--\", \"${RUNNER_TEMP}/loc.json\"",
+      "\"check-inventory\", \"--\", \"${RUNNER_TEMP}/loc.json\"",
+      "Makefile.toml: ci-line-count must keep the reviewed ordered cargo arguments",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "      - uses: ./.github/actions/cargo-make\n      - name: Count lines and write step summary\n",
+      "      - name: Count lines and write step summary\n",
+      "line-count.yml: line-count must run one bare uses: ./.github/actions/cargo-make before its first makers step",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "        run: makers ci-line-count\n",
+      "        run: makers ci-check-workflows-download\n",
+      "expected reviewed step: Count lines and write step summary",
+    ),
+    (
+      ".github/workflows/line-count.yml",
+      "        run: makers ci-line-count-badges\n",
+      "        run: makers ci-line-count\n",
+      "expected reviewed step: Render badges",
     ),
     (
       ".github/workflows/docs-ci.yml",
@@ -1076,12 +1347,49 @@ fn workflow_and_local_drift_are_rejected() {
       "      - run: chmod +x \"./$BINARY\"\n      - run: '\"./$BINARY\" merge-group'",
       PR_READINESS_CONTRACT,
     ),
-    // PR readiness follows PR Review Signal by its workflow name, so renaming the signal fails.
+    // CI Success and PR readiness follow PR Review Signal by its workflow name, so renaming the signal fails.
     (
       ".github/workflows/pr-review-signal.yml",
       "name: PR Review Signal\n",
       "name: PR Review Signals\n",
-      PR_READINESS_CONTRACT,
+      CI_SUCCESS_CONTRACT,
+    ),
+    // CI Success watches all four workflows, mints the App token with statuses: write, and verifies the trusted binary.
+    (
+      ".github/workflows/ci-success.yml",
+      "workflows: [Main PR CI, Lean Verify, PR readiness tests, PR Review Signal]",
+      "workflows: [Main PR CI, PR readiness tests, PR Review Signal]",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "          permission-statuses: write\n",
+      "          permission-statuses: read\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "          GH_TOKEN: ${{ steps.app.outputs.token }}\n",
+      "          GH_TOKEN: ${{ github.token }}\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/ci-success.yml",
+      "      - run: echo \"$DIGEST  $BINARY\" | sha256sum --check --strict -\n        env:\n          DIGEST: ${{ needs.trusted-build.outputs.digest }}\n      - run: chmod +x \"./$BINARY\"\n",
+      "      - run: chmod +x \"./$BINARY\"\n",
+      CI_SUCCESS_CONTRACT,
+    ),
+    (
+      ".github/workflows/lean-verify.yml",
+      "    if: github.event_name == 'pull_request' && github.event.pull_request.draft == false\n",
+      "    if: github.event_name == 'pull_request'\n",
+      "lean-verify.yml: the reviewed ci-success-tag job contract changed (#1269)",
+    ),
+    (
+      ".github/workflows/pr-readiness-tests.yml",
+      "    name: \"CI Success tag #${{ github.event.pull_request.number }}\"\n",
+      "    name: \"CI Success tag\"\n",
+      "pr-readiness-tests.yml: the reviewed ci-success-tag job contract changed (#1269)",
     ),
     (
       ".github/workflows/pr-readiness.yml",

@@ -3,7 +3,8 @@ use std::{collections::BTreeMap, error::Error, fs, path::Path};
 
 use serde_json::Value;
 use workflows_domain::{
-  route, rules, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner, When, ROUTED,
+  classify_runner_label, evaluate_matrix_labels, is_github_hosted_allowed, route, rules, DispatchRunner, Draft, Event,
+  HostedRunnerLabel, Hourly, Job, JobRunnerShape, Origin, Os, Phase, Run, Runner, When, ROUTED,
 };
 
 type Check = Result<(), Box<dyn Error>>;
@@ -101,9 +102,82 @@ pub(crate) fn render(job: Job) -> String {
   text
 }
 
+fn matrix_expression_key(expr: &str) -> Option<&str> {
+  let inner = expr.trim().strip_prefix("${{")?.strip_suffix("}}")?.trim();
+  let key = inner.strip_prefix("matrix.")?;
+  if !key.is_empty() && key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+    Some(key)
+  } else {
+    None
+  }
+}
+
+fn classify_matrix_entry(value: &Value) -> HostedRunnerLabel {
+  match value.as_str() {
+    | Some(raw) if !raw.contains("${{") && !raw.contains("}}") => classify_runner_label(raw),
+    | _ => HostedRunnerLabel::Other,
+  }
+}
+
+/// Inspect a job's `runs-on`, `uses`, and `strategy.matrix` to classify its runner shape.
+pub(crate) fn job_runner_shape(job: &Value) -> JobRunnerShape {
+  let Some(runs_on) = job.get("runs-on") else {
+    if job.get("uses").and_then(Value::as_str).is_some_and(|u| !u.trim().is_empty()) {
+      return JobRunnerShape::ReusableWorkflow;
+    }
+    return JobRunnerShape::Unresolved;
+  };
+  let Some(raw) = runs_on.as_str() else {
+    return JobRunnerShape::Unresolved;
+  };
+  if let Some(key) = matrix_expression_key(raw) {
+    let Some(matrix) = job.get("strategy").and_then(|s| s.get("matrix")).and_then(Value::as_object) else {
+      return JobRunnerShape::Unresolved;
+    };
+    let mut labels = Vec::new();
+    let has_base = match matrix.get(key) {
+      | Some(Value::Array(items)) => {
+        for item in items {
+          labels.push(classify_matrix_entry(item));
+        }
+        true
+      },
+      | Some(_) => return JobRunnerShape::Unresolved,
+      | None => false,
+    };
+    match matrix.get("include") {
+      | Some(Value::Array(entries)) => {
+        for entry in entries {
+          let Some(map) = entry.as_object() else {
+            return JobRunnerShape::Unresolved;
+          };
+          if let Some(val) = map.get(key) {
+            labels.push(classify_matrix_entry(val));
+          } else if !has_base {
+            labels.push(HostedRunnerLabel::Other);
+          }
+        }
+      },
+      | Some(_) => return JobRunnerShape::Unresolved,
+      | None => (),
+    }
+    return evaluate_matrix_labels(&labels);
+  }
+  if raw.contains("${{") || raw.contains("}}") {
+    return JobRunnerShape::Unresolved;
+  }
+  JobRunnerShape::Literal(classify_runner_label(raw))
+}
+
+/// Whether a job is guaranteed to run only on explicitly allowed GitHub-hosted runners
+/// (`ubuntu-latest`, `ubuntu-24.04`, `windows-latest`, `macos-latest`), or delegates via `uses:`.
+pub(crate) fn job_uses_hosted_runner_only(job: &Value) -> bool {
+  is_github_hosted_allowed(job_runner_shape(job))
+}
+
 /// Each routed job asks for its rendered route, and no other job of a workflow with routed jobs can
-/// take a self-hosted runner. The other contracted workflows are pinned by their `EVENTS` digests,
-/// and `check-workflows` rejects a self-hosted job in any workflow outside the contract.
+/// run outside the GitHub-hosted runner allowlist. The other contracted workflows are pinned by
+/// their `EVENTS` digests, and `check-workflows` rejects any non-hosted job outside the contract.
 pub(crate) fn check() -> Check {
   let mut docs = BTreeMap::new();
   for (file, _, _) in ROUTED {
@@ -123,7 +197,7 @@ pub(crate) fn check() -> Check {
   for (file, doc) in &docs {
     for (job, body) in doc["jobs"].as_object().into_iter().flatten() {
       let routed = ROUTED.iter().any(|(f, j, _)| f == file && j == job);
-      if !routed && body["runs-on"].to_string().contains("self-hosted") {
+      if !routed && !job_uses_hosted_runner_only(body) {
         return Err(
           format!(
             "{file}: job {job} can take a self-hosted runner without a row in the workflow routing table (#1319)"

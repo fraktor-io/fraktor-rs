@@ -4,6 +4,11 @@ use crate::routing::Job;
 /// The GitHub App that publishes CI Success, the one required check of main (#1269). Branch
 /// protection pins the check to it.
 pub const CI_SUCCESS_APP_ID: i64 = 6226862;
+/// The per-PR Ready-time tag job that Lean Verify and PR readiness tests emit so `pr-readiness
+/// ci-success` can attribute runs to a PR without counting Draft-time runs (#1269).
+pub const CI_SUCCESS_TAG_JOB: &str = "ci-success-tag";
+pub const CI_SUCCESS_TAG_NAME: &str = "CI Success tag #${{ github.event.pull_request.number }}";
+pub const CI_SUCCESS_TAG_IF: &str = "github.event_name == 'pull_request' && github.event.pull_request.draft == false";
 pub const GATE: &str = "7ea86fb6eca9ea4a5fa875cbd54bf834be36618416a27524ab39702d3f6e62b6";
 
 /// Every job of the contracted workflows whose runner the routing table decides, with its routing
@@ -59,8 +64,13 @@ pub const CHECK_TESTS: &[(&str, &str)] = &[
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "a9edc50ae8f7797bdffa6a47befd369cc57e3aa3b7779277692c19d177b235a5"),
-  ("quint shards domain (#2620)", "b3fb56ce6db3eacd3ddc6e12e76a68aa5ff2b19d22f3f1e9ec2c4883423f1269"),
+  ("Workflow replays", "31ba7fefddba2b7b5e2ce1c8d15105a475e283b6296ae91a6adc11cae71997fd"),
+  (
+    "tool domain and correspondence tests (#1920)",
+    "f4a14bc06f7547ba86edaa2f2d338632a69a5e0732fbb52dd720dd8983ed2802",
+  ),
+  ("quint shards domain (#2620)", "cc92bc8c6855a058a75f5ecb0a7525cdad97a7f0b4ea6afffc0bd6faa100f33e"),
+  ("quint shards differential (#2620)", "8c8c04989fc85474c924ee1174559ad5ace23d03d04d13cfda5d3686bccc9a10"),
   ("syn-check tests", "fd8ec9b89c9b82b1ba9de9c7bbdcb976f8803c6288e62066daa3eb1416ef745e"),
   ("kernel loom tests (#1915)", "52630391e8bc64440af31e3c05fda9f6fb2d46066efc4b114f69c86cdcfbf521"),
   ("MBT replays are selected", "c7417dbfa88cca3e877f627ae459baf4f6dce2c2f871dfa7a44d6227ea0e1b13"),
@@ -88,7 +98,8 @@ pub const CHECK_LINTS: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "64f6325806a79cf805621ab8a85b7b42164ba5abfcdde5c7fbd3859927b52d14",
   ),
-  ("no-test-support verify (#440)", "bb53c2c7657eea1c24c09fc872fb28dbb49930e3e13d3032dba1fc9a26e194fc"),
+  ("no-test-support dependency tree (#440)", "9d83a06c044f824676a110aa299764a64cc083019b9efd7baa454af839661977"),
+  ("no-test-support verify (#440)", "3b4bbdbc60dff7151bb53d75e0fa95e1b504af979ed79d2360467bf281c9a707"),
   ("lock discipline trial (#1286,", "8ab0f5724f58896d4718b9901188f2268c207e03315b77d3af5e31d0b98bf413"),
   ("Workspace doctests", "449131704699117eac995dce55c41d9871fbee2388d77c3780e085d80f3ea9b5"),
   ("No syn-check suppression comments", "1e87700701c8362c355d686b7e03a47d96304f2c3077e966804df51e61700cda"),
@@ -189,13 +200,19 @@ pub const SINGLE: &[(&str, &str)] = &[
     "cargo check (no_std, thumbv7em, blocking waits)",
     "d6615711ba6d9e76d28339381988aaecc1dee2188ceadee4ba9ec2528f2b54c0",
   ),
-  ("no-test-support verify (#440)", "87a26318341ff1a221449c7187cfb0951dae823b8268d78b0d92e4a5a4bda974"),
+  ("no-test-support dependency tree (#440)", "9d83a06c044f824676a110aa299764a64cc083019b9efd7baa454af839661977"),
+  ("no-test-support verify (#440)", "630bacc8ff6be4de84248544d0688292c04e1cde7c27f55f12febfd6bd9e0984"),
   ("lock discipline trial (#1286,", "fa73708189ff9b4889c708730cb78575b20b83e4dc8e18074008ee85fe56417a"),
   ("actions/setup-node", "b1114cddb40652f2e575ea03f067c255e591fcb57dc96f5a9a1c6d9ef3c8fece"),
   ("npm ci", "2158a9cc1051d8f01cd16b4db29cee6f50833c819f0ac8dbb9e9670da228e21b"),
   ("./.github/actions/quint-evaluator", "f579df101e8f0e1024f370625178e777feba41b6b2ffe88db11d32a8f71209a4"),
-  ("Workflow replays", "d968e867aba305853ba4f0030ad637ff9776ba74d902911b30a2f45296defda1"),
-  ("quint shards domain (#2620)", "6090b7255d1b6bbba94d49bd2d9f4fa45fa2ceba19f296c9eb6b72b327aa3fc3"),
+  ("Workflow replays", "5cc4d9796e7613d94c51bca2fab7e094344458e68d0809ad6512d3d36578823a"),
+  (
+    "tool domain and correspondence tests (#1920)",
+    "f4a14bc06f7547ba86edaa2f2d338632a69a5e0732fbb52dd720dd8983ed2802",
+  ),
+  ("quint shards domain (#2620)", "f42a0f8d44163ecd5fe8adb1404d0af341d7c2e81d65894df0b6c2d5ef296863"),
+  ("quint shards differential (#2620)", "8c8c04989fc85474c924ee1174559ad5ace23d03d04d13cfda5d3686bccc9a10"),
   ("syn-check tests", "b462c5bddd56547b119f4b54f08ceed56842bf5a19a05cfb307ee86a84ebc6b1"),
   ("kernel loom tests (#1915)", "52630391e8bc64440af31e3c05fda9f6fb2d46066efc4b114f69c86cdcfbf521"),
   ("No syn-check suppression comments", "d6ede9b3f5a148dd07c822f9d3072a2c5d6940b505731b3114cf44390ea4d93c"),
@@ -239,7 +256,7 @@ pub const DOCS_CHECK: &[(&str, &str)] = &[
 pub const EVENTS: &[(&str, &str)] = &[
   ("sonarqube-cloud.yml", "2db9d4418ad34bf773176bc213bca7077bd495a2454c23096478ba6ce9a68b28"),
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
-  ("lean-verify.yml", "1248c1ea98f0351a32b559d005146c20e1730b0d4eaf3dbfac15260d774cd23b"),
+  ("lean-verify.yml", "aa7d62208438792cfdadaa572ef75b44b7e609c8c98614d8e81e6da819a1bb42"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
   ("quint-verify.yml", "6afcc0a49bb962a1c1e181a01458a33e3be2d0c935eb598de925f53bcd4f964c"),
 ];
@@ -435,6 +452,7 @@ pub fn pinned_files() -> impl Iterator<Item = &'static str> {
       "ignored-tests.yml",
       "heavy-dispatch.yml",
       "quint-net.yml",
+      "ci-success.yml",
       "pr-readiness.yml",
       "pr-review-signal.yml",
       CARGO_MUTANTS_FILE,

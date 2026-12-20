@@ -264,7 +264,7 @@ jobs:
       - name: Workflow replays
         id: Workflow
         run: |
-          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --all-targets -- -D warnings
+          cargo clippy -j2 --locked --manifest-path tools/xtask/Cargo.toml --workspace --all-targets -- -D warnings
           cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" python3 scripts/mbt_test_selection.py --job check run --step "Workflow replays" -- cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml
           PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test workflows --test cargo_mutants --test coverage_mbt --test md_links --test release --test routes --test scope_select_parity --test trees
@@ -274,12 +274,19 @@ jobs:
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --test quint_shim
           cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p check-domain -p claude-review-domain -p coverage-badge-domain -p coverage-domain -p crate-boundary-domain -p domain-primitives-domain -p forward-trace-domain -p fsm-timer-scan-domain -p gha-expr-domain -p lean-layer1 -p lean-layer1-domain -p loc-badges-domain -p md-links-domain -p pr-readiness-domain -p pr-signal-yaml -p quint-fixtures-domain -p quint-pr-specs-domain -p selection-scope-domain -p signal-policy-domain -p spec-kind-domain -p trace-read-domain -p veil-domain -p wasm-deps-domain -p wasm32-check-domain -p workflows-domain -p xtask-domain -p xtask-release-domain
           cargo test -j2 --locked --manifest-path tools/xtask/draft-ready-domain/Cargo.toml
+      # Unit tests for standalone tool domain crates and Lean correspondence (#1920).
+      - name: tool domain and correspondence tests (#1920)
+        run: |
+          cargo test -j2 --locked --manifest-path tools/lean/correspondence/Cargo.toml
+          cargo test -j2 --locked --manifest-path tools/ledger-domain/Cargo.toml
+          cargo test -j2 --locked --manifest-path tools/module-file-domain/Cargo.toml
       # The Rust model of the Quint PR shard planners: its replays of
       # quint_shards.qnt and its comparison with the Python planners (#2620).
       - name: quint shards domain (#2620)
         id: Shards
+        run: python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
+      - name: quint shards differential (#2620)
         run: |
-          python3 scripts/mbt_test_selection.py --job check run --step "quint shards domain (#2620)" -- cargo test -j2 --locked --manifest-path tools/quint-shards-domain/Cargo.toml
           for seed in 1 2 3; do
             python3 tools/quint-shards-domain/differential.py --seed "$seed" --count 20000 \
               --binary "${CARGO_TARGET_DIR:-tools/quint-shards-domain/target}/debug/quint-shards-verdicts"
@@ -463,8 +470,7 @@ jobs:
       # no_std, exercises it under std, and compares both feature settings.
       # Built without std, its tests also check that the binary links the
       # execution host of a build without std (#941).
-      - name: no-test-support verify (#440)
-        id: Support
+      - name: no-test-support dependency tree (#440)
         run: |
           if cargo tree --locked -e features -i fraktor-actor --manifest-path tools/no-test-support-verify/Cargo.toml | grep -F '"test-support"'; then
             echo "::error::fraktor-actor is built with test-support in the verify crate" >&2
@@ -480,6 +486,9 @@ jobs:
             echo "::error::fraktor-actor-adaptor-std is missing from the graph of the default bundle" >&2
             exit 1
           fi
+      - name: no-test-support verify (#440)
+        id: Support
+        run: |
           cargo check -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --no-default-features
           cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml
           cargo test -j2 --locked --manifest-path tools/no-test-support-verify/Cargo.toml --features with-test-support
@@ -1105,17 +1114,16 @@ jobs:
             tools/xtask
       - name: no-std reentry verify (#689)
         run: |
-          step="no-std reentry verify (#689)"
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "no-std reentry verify (#689)" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "no-std reentry verify (#689)" -- cargo test -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --features std
           cargo check -j2 --locked --manifest-path tools/no-std-reentry-verify/Cargo.toml --target thumbv7em-none-eabihf
       # The single-thread gate check builds with +atomics, which only the
       # nightly of fuzz.yml turns into a cfg.
+      - name: Install nightly wasm toolchain (#765)
+        run: rustup toolchain install nightly-2026-11-25 --profile minimal --target wasm32-unknown-unknown
       - name: wasm browser host verify (#765)
         run: |
-          rustup toolchain install nightly-2026-11-25 --profile minimal --target wasm32-unknown-unknown
-          step="wasm browser host verify (#765)"
-          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "$step" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
+          python3 scripts/mbt_test_selection.py --job no-std-reentry run --step "wasm browser host verify (#765)" -- cargo test -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml
           cargo build -j2 --locked --manifest-path tools/wasm-browser-prototype/Cargo.toml --target wasm32-unknown-unknown
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
@@ -1178,6 +1186,8 @@ jobs:
           workspaces: tools/kernel-source-tests
       - name: kernel unit tests without std (#964)
         run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml --lib --no-default-features --features test-support
+      - name: kernel test host (#1920)
+        run: cargo test -j2 --locked --manifest-path tools/kernel-source-tests/Cargo.toml -p kernel-test-host
       # The tests the bundle's own unit tests ran before the split (#950): with
       # the blocking waits, which the bundle's std turns on.
       # The wrapper lists the tests the command selects before it runs it, for

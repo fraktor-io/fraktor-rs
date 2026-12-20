@@ -36,10 +36,10 @@ theorem unreadable_diff_runs (changed : Bool) :
   rw [workflow_selection]
   cases changed <;> rfl
 
-theorem fixed_makers_task (fields skipCore rootOnly cargo args : Bool) :
-    makers.makefile_fault fields skipCore rootOnly cargo args = ok none ↔
+theorem fixed_cargo_make_task (fields skipCore rootOnly cargo args : Bool) :
+    cargo_make.makefile_fault fields skipCore rootOnly cargo args = ok none ↔
       fields = true ∧ skipCore = true ∧ rootOnly = true ∧ cargo = true ∧ args = true := by
-  cases fields <;> cases skipCore <;> cases rootOnly <;> cases cargo <;> cases args <;> simp [makers.makefile_fault]
+  cases fields <;> cases skipCore <;> cases rootOnly <;> cases cargo <;> cases args <;> simp [cargo_make.makefile_fault]
 
 /-- `scripts/syn_check.sh` passes only when every run takes one scan with every default rule, only
 `--format text`, every crate directory and `examples`, returns the scan status, and the script is the
@@ -572,12 +572,12 @@ theorem cargo_mutants_no_tests (elapsed : Std.U64) (mbt : Bool) (f : Std.U64) :
   simp [cargo_mutants.mutant_timeout]
 
 theorem exact_makers_tasks (download needs gates extra : Bool) :
-    makers.exact_tasks download needs gates extra = ok true ↔
+    cargo_make.exact_tasks download needs gates extra = ok true ↔
       download = true ∧ needs = true ∧ gates = true ∧ extra = false := by
-  cases download <;> cases needs <;> cases gates <;> cases extra <;> simp [makers.exact_tasks]
+  cases download <;> cases needs <;> cases gates <;> cases extra <;> simp [cargo_make.exact_tasks]
 
 theorem fixed_makers_call (extra bound : Bool) :
-    makers.fixed_call extra bound = ok true ↔ extra = false ∧ bound = true := by
-  cases extra <;> cases bound <;> simp [makers.fixed_call]
+    cargo_make.fixed_call extra bound = ok true ↔ extra = false ∧ bound = true := by
+  cases extra <;> cases bound <;> simp [cargo_make.fixed_call]
 
 end workflows_domain

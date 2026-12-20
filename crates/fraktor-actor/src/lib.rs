@@ -28,19 +28,19 @@ extern crate std;
 #[cfg(feature = "std")]
 pub mod adaptor;
 
-#[cfg(feature = "std")]
+#[cfg(any(feature = "std", feature = "wasm"))]
 use fraktor_actor_port::define_execution_host;
 
-/// The execution host of a build without the standard library.
+/// The execution host of a build without the standard library or Wasm adaptor.
 ///
 /// The final binary links exactly one host (`fraktor_actor_port::ExecutionHost`).
-/// A build on the standard library links the adaptor's; this one links a host
-/// that catches nothing and names no execution context. The kernel then tells
-/// contexts apart by the one the boundary names
+/// A build on the standard library or the Wasm adaptor links that adaptor's
+/// host; this one links a host that catches nothing and names no execution
+/// context. The kernel then tells contexts apart by the one the boundary names
 /// (`ShardBoundary::reentry_context_id`): a call back into the system from
 /// `receive` reuses the permit when the boundary names the context that
 /// holds it, and is refused when the boundary names none (#689).
-#[cfg(not(feature = "std"))]
+#[cfg(not(any(feature = "std", feature = "wasm")))]
 mod no_std_host {
   use alloc::boxed::Box;
   use core::any::Any;
@@ -95,3 +95,13 @@ extern crate fraktor_actor_adaptor_std as _;
 
 #[cfg(feature = "std")]
 define_execution_host!(fraktor_actor_adaptor_std::StdExecutionHost, deadlines);
+
+// A single-threaded Wasm build without `std` links the Wasm adaptor's host
+// (#1712). When both `std` and `wasm` are active (for example under
+// `--all-features`), `std` keeps the host with its deadline timer so
+// `blocking-api` stays satisfied.
+#[cfg(all(feature = "wasm", not(feature = "std")))]
+extern crate fraktor_actor_adaptor_wasm as _;
+
+#[cfg(all(feature = "wasm", not(feature = "std")))]
+define_execution_host!(fraktor_actor_adaptor_wasm::WasmExecutionHost);
