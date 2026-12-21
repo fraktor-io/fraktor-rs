@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import concurrent.futures
 import io
 import json
 import resource
@@ -389,39 +390,52 @@ class CleanVerifyFlowTests(unittest.TestCase):
             root = Path(tmp)
             ctx = lean_clean_check.VerifyContext(root, {}, root, [], root / "audit.lean", threading.Lock())
             targets = [{"name": f"T{i}"} for i in range(6)]
-            started: list[int] = []
-            started_lock = threading.Lock()
-            worker2_entered = threading.Event()
-            worker1_failed = threading.Event()
+            submitted: list[concurrent.futures.Future] = []
 
-            def fake_verify(index: int, total: int, target: dict, _ctx):
-                zero = {
-                    "axioms": 0.1,
-                    "leanexport": 0.1,
-                    "leanchecker": 0.1,
-                    "con-leche": 0.1,
-                    "con-ron": 0.1,
-                    "lean4lean": 0.0,
-                }
-                with started_lock:
-                    started.append(index)
-                if index == 1:
-                    worker2_entered.wait(timeout=1.0)
-                    worker1_failed.set()
-                    return 1, "con-leche", zero
-                if index == 2:
-                    worker2_entered.set()
-                    worker1_failed.wait(timeout=1.0)
-                    # Hold briefly so verify_all_targets cancels queued futures 3..6 before slot 2 frees.
-                    threading.Event().wait(timeout=0.05)
-                    return 0, None, zero
-                return 0, None, zero
+            class NotifyingFuture(concurrent.futures.Future):
+                def cancel(self) -> bool:
+                    cancelled = super().cancel()
+                    if cancelled:
+                        self.set_running_or_notify_cancel()
+                    return cancelled
 
-            with mock.patch.object(lean_clean_check_runner, "verify_single_target", side_effect=fake_verify):
+            class ControlledExecutor:
+                def __init__(self, max_workers: int) -> None:
+                    self.max_workers = max_workers
+
+                def __enter__(self):
+                    return self
+
+                def __exit__(self, exc_type, exc, tb) -> bool:
+                    return False
+
+                def submit(self, fn, *args, **kwargs):
+                    fut: concurrent.futures.Future = NotifyingFuture()
+                    index = args[0]
+                    submitted.append(fut)
+                    if index == 1:
+                        fut.set_result(
+                            (
+                                1,
+                                "con-leche",
+                                {
+                                    "axioms": 0.1,
+                                    "leanexport": 0.1,
+                                    "leanchecker": 0.1,
+                                    "con-leche": 0.1,
+                                    "con-ron": 0.1,
+                                    "lean4lean": 0.0,
+                                },
+                            )
+                        )
+                    return fut
+
+            with mock.patch.object(lean_clean_check_runner, "ThreadPoolExecutor", ControlledExecutor):
                 rc, stage, _ = lean_clean_check_runner.verify_all_targets(targets, ctx, 2)
             self.assertEqual(rc, 1)
             self.assertEqual(stage, "con-leche")
-            self.assertLess(len(started), len(targets))
+            self.assertEqual(len(submitted), len(targets))
+            self.assertTrue(all(fut.cancelled() for fut in submitted[1:]))
 
     def test_rejects_empty_targets_for_verification(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
