@@ -1,0 +1,21 @@
+{
+  "spec": "tools/xtask/specs/merge_line.qnt",
+  "source": "tools/xtask/xtask/tests/merge_line_mbt.rs",
+  "layer": "domain",
+  "target_crate": "merge-line-domain",
+  "target_files": [
+    "tools/xtask/merge-line-domain/src/lib.rs",
+    "tools/xtask/xtask/src/merge_line.rs",
+    "tools/xtask/xtask/src/merge_line/graphql.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "merge_line_mbt",
+  "test": "merge_line_rejects_missing_checks",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/tests/workflows.json",
+  "generator": "tools/xtask/generate.py"
+}

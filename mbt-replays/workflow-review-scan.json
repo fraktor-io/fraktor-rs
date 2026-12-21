@@ -1,11 +1,11 @@
 {
   "spec": "tools/xtask/specs/review_scan.qnt",
-  "source": "tools/xtask/tests/workflows_mbt.rs",
-  "layer": "runtime",
-  "target_crate": "workflow-verify",
+  "source": "tools/xtask/xtask/tests/merge_line_mbt.rs",
+  "layer": "domain",
+  "target_crate": "merge-line-domain",
   "target_files": [
-    "scripts/merge_line_graphql.py",
-    "scripts/merge_line_github.py"
+    "tools/xtask/xtask/src/merge_line/graphql.rs",
+    "tools/xtask/xtask/src/merge_line.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -13,7 +13,7 @@
     "workflow-review-scan-negative"
   ],
   "manifest": "tools/xtask/Cargo.toml",
-  "target": "workflows_mbt",
+  "target": "merge_line_mbt",
   "test": "review_scan_replays",
   "job": "check",
   "step": "Workflow replays",

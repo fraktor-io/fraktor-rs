@@ -20,39 +20,6 @@ fn replay(workflow: &str, fault: &str) -> Result<(), Mismatch> {
 }
 
 #[test]
-fn merge_line_replays() {
-  assert_eq!(replay("merge_line", ""), Ok(()));
-}
-
-#[test]
-fn merge_line_rejects_ignore_hold() {
-  assert_eq!(replay("merge_line", "ignore_hold"), Err((9, Some(json!([true, false])), Some(json!([true, true])))));
-}
-
-#[test]
-fn review_gate_replays() {
-  assert_eq!(replay("review_gate", ""), Ok(()));
-}
-
-#[test]
-fn review_gate_rejects_extend_grace() {
-  assert_eq!(
-    replay("review_gate", "extend_grace"),
-    Err((1, Some(json!(["ready", true])), Some(json!(["wait", false]))))
-  );
-}
-
-#[test]
-fn review_scan_replays() {
-  assert_eq!(replay("review_scan", ""), Ok(()));
-}
-
-#[test]
-fn review_scan_rejects_stale_confirmation() {
-  assert_eq!(replay("review_scan", "stale_confirmation"), Err((0, Some(json!(false)), Some(json!(true)))));
-}
-
-#[test]
 fn release_path_replays() {
   assert_eq!(replay("release_path", ""), Ok(()));
 }

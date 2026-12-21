@@ -14,7 +14,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import check_ignored_tests  # noqa: E402
 import merge_group_sweep  # noqa: E402
-import merge_line_github  # noqa: E402
 import quint_fsm_timing_mutants  # noqa: E402
 import quint_time_margin  # noqa: E402
 import review_bot_wait  # noqa: E402
@@ -85,21 +84,6 @@ class BackoffMathTests(unittest.TestCase):
 
 
 class UnifiedScriptCallerTests(unittest.TestCase):
-    def test_merge_line_retrying_uses_bounded_exponential_backoff(self) -> None:
-        sleeps: list[float] = []
-        calls = 0
-
-        def flaky(_args: list[str]) -> str:
-            nonlocal calls
-            calls += 1
-            if calls < 4:
-                raise RuntimeError("gh api: HTTP 503 Service Unavailable")
-            return "ok"
-
-        wrapped = merge_line_github.retrying(flaky, tries=4, wait=2.0, max_wait=5.0, sleep=sleeps.append)
-        self.assertEqual(wrapped(["api"]), "ok")
-        self.assertEqual(sleeps, [2.0, 4.0, 5.0])
-
     def test_merge_group_sweep_polls_with_bounded_exponential_backoff(self) -> None:
         running = merge_group_sweep.Run(1, "CI", "merge_group", "in_progress", "gh-readonly-queue/a", "a" * 40, "t")
         done = merge_group_sweep.Run(1, "CI", "merge_group", "completed", "gh-readonly-queue/a", "a" * 40, "t", "cancelled")
@@ -144,51 +128,7 @@ class UnifiedScriptCallerTests(unittest.TestCase):
         self.assertEqual(check_ignored_tests.retried(flaky, sleep=sleeps.append), "ok")
         self.assertEqual(sleeps, [10.0, 20.0])
 
-    def test_merge_line_retrying_retries_timeout_expired(self) -> None:
-        sleeps: list[float] = []
-        calls = 0
-
-        def slow(_args: list[str]) -> str:
-            nonlocal calls
-            calls += 1
-            if calls == 1:
-                raise subprocess.TimeoutExpired(["gh"], 120)
-            return "done"
-
-        wrapped = merge_line_github.retrying(slow, tries=3, wait=5.0, sleep=sleeps.append)
-        self.assertEqual(wrapped(["api"]), "done")
-        self.assertEqual(sleeps, [5.0])
-
-    def test_merge_line_retrying_tries_zero_stops_finitely(self) -> None:
-        sleeps: list[float] = []
-        calls = 0
-
-        def always_transient(_args: list[str]) -> str:
-            nonlocal calls
-            calls += 1
-            raise RuntimeError("gh api: HTTP 503 Service Unavailable")
-
-        wrapped = merge_line_github.retrying(always_transient, tries=0, wait=2.0, sleep=sleeps.append)
-        with self.assertRaises(RuntimeError):
-            wrapped(["api"])
-        self.assertEqual(calls, 1)
-        self.assertEqual(sleeps, [])
-
     def test_positional_sleep_arguments_remain_compatible(self) -> None:
-        line_sleeps: list[float] = []
-        calls = 0
-
-        def flaky(_args: list[str]) -> str:
-            nonlocal calls
-            calls += 1
-            if calls < 3:
-                raise RuntimeError("gh api: HTTP 502 Bad Gateway")
-            return "ok"
-
-        wrapped = merge_line_github.retrying(flaky, 3, 2.0, line_sleeps.append)
-        self.assertEqual(wrapped(["api"]), "ok")
-        self.assertEqual(line_sleeps, [2.0, 4.0])
-
         running = merge_group_sweep.Run(1, "CI", "merge_group", "in_progress", "gh-readonly-queue/a", "a" * 40, "t")
         done = merge_group_sweep.Run(1, "CI", "merge_group", "completed", "gh-readonly-queue/a", "a" * 40, "t", "cancelled")
         states = iter([running, running, done])

@@ -68,7 +68,6 @@ import ci_quint_parts  # noqa: E402
 import quint_net_report  # noqa: E402
 from ci_quint_parts import SPEC_PARTS, choose, specs_output  # noqa: E402
 from gha_expr import evaluate  # noqa: E402
-from merge_line_checks import SUCCESS, required_checks  # noqa: E402
 from merge_group_sweep import GitHub, PollConfig, Run, runs_to_cancel, sweep  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -2811,12 +2810,19 @@ class MergeGroupSweep(unittest.TestCase):
         self.assertIn("scripts/merge_group_sweep.py", job["steps"][-1]["run"])
 
         merge_line = load("merge-line.yml")
+        merge_line_checkout = merge_line["jobs"]["line"]["steps"][0]
+        self.assertEqual(merge_line_checkout["with"]["ref"], "refs/heads/main")
+        self.assertFalse(merge_line_checkout["with"]["persist-credentials"])
         merge_line_sparse = {
             line.strip()
-            for line in merge_line["jobs"]["line"]["steps"][0]["with"]["sparse-checkout"].splitlines()
+            for line in merge_line_checkout["with"]["sparse-checkout"].splitlines()
             if line.strip()
         }
-        self.assertIn("scripts/retry_backoff.py", merge_line_sparse)
+        self.assertEqual(merge_line_sparse, {"tools/xtask", "tools/quint-shards-domain"})
+        self.assertIn(
+            "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-line",
+            merge_line["jobs"]["line"]["steps"][-1]["run"],
+        )
 
 
 class ExecutionHostLinkCheckRunners(unittest.TestCase):
@@ -3618,16 +3624,22 @@ class CodeqlWorkflowTests(unittest.TestCase):
                 self.assertFalse(_paths_triggered(paths, changes))
         self.assertTrue(_paths_triggered(paths, ["README.md", "website/docs/assets/lang-switch.js"]))
 
-    def test_merge_line_accepts_missing_or_neutral_codeql_with_green_required_gates(self):
-        required = frozenset({"Fraktor CI Gate", "Lean Verify Gate", "PR readiness"})
-        green = [
-            {"__typename": "CheckRun", "name": name, "status": "COMPLETED", "conclusion": "SUCCESS"}
-            for name in required
-        ]
-        self.assertEqual(required_checks(green, required), SUCCESS)
-        neutral = dict(green[0], name="CodeQL", conclusion="NEUTRAL")
-        self.assertEqual(required_checks([*green, neutral], required), SUCCESS)
-        self.assertNotEqual(required_checks([*green[1:], neutral], required), SUCCESS)
+    def test_merge_line_uses_rust_xtask_single_writer_and_read_only_default(self):
+        merge_line = load("merge-line.yml")
+        self.assertEqual(merge_line["concurrency"], {"group": "merge-line", "cancel-in-progress": False})
+        self.assertEqual(merge_line["permissions"], {})
+        job = merge_line["jobs"]["line"]
+        self.assertEqual(
+            job["permissions"],
+            {"contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read"},
+        )
+        run_step = job["steps"][-1]
+        self.assertEqual(
+            run_step["run"],
+            'cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-line --mode "$MODE" --stage "$STAGE"',
+        )
+        self.assertEqual(run_step["env"]["MODE"], "${{ vars.MERGE_LINE_MODE == 'act' && 'act' || 'shadow' }}")
+        self.assertEqual(run_step["env"]["STAGE"], "${{ vars.MERGE_LINE_STAGE == '1' && '1' || '2' }}")
 
     def languages(self, ctx, *paths):
         select = self.workflow["jobs"]["select"]
