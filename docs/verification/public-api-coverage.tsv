@@ -1603,6 +1603,7 @@ pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_FROM_CONFIG: u8	da
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_NONE: u8	data-value
 pub const fraktor_actor_typed::props::PropsLookup::DISPATCHER_SAME_AS_PARENT: u8	data-value
 pub const fraktor_actor_typed_domain::DeliveryWindow::INITIAL: Self	typed-delivery
+pub const fraktor_config_domain::text::PathExpr::MAX_DEPTH: usize	config-path-domain
 pub const fraktor_persistence_domain::DurableStateRevision::ZERO: Self	data-value
 pub const fraktor_persistence_domain::effector::EffectorPhase::INITIAL: Self	persistence-effector-phase
 pub const fraktor_persistence_domain::event_sourcing::SequenceNr::ZERO: Self	data-value
@@ -1835,6 +1836,9 @@ pub enum fraktor_actor_typed_domain::context::PipePollEnd	pipe-poll-state
 pub enum fraktor_actor_typed_domain::context::PipePollState	pipe-poll-state
 pub enum fraktor_actor_typed_domain::receptionist::ReceptionistAction	data-value
 pub enum fraktor_actor_typed_domain::routing::GroupRouteeSource	typed-group-router
+pub enum fraktor_config_domain::text::BudgetError	config-path-domain
+pub enum fraktor_config_domain::text::CharClass	config-path-domain
+pub enum fraktor_config_domain::text::PathError	config-path-domain
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
@@ -4272,6 +4276,28 @@ pub fn fraktor_actor_typed_domain::receptionist::Registry::subscribers(&self, ke
 pub fn fraktor_actor_typed_domain::receptionist::Registry::subscriptions_of(&self, actor: &A) -> Vec<K>	typed-receptionist
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::routees_updated<R: PartialEq>(&mut self, current: &[R], updated: &[R])	typed-pool-router
 pub fn fraktor_actor_typed_domain::routing::RoundRobinCursor::select(&mut self, routee_count: usize) -> usize	typed-pool-router
+pub fn fraktor_config_domain::text::CharClass::can_appear_in_unquoted(self) -> bool	config-path-domain
+pub fn fraktor_config_domain::text::CharClass::classify(code_point: u32) -> Self	config-path-domain
+pub fn fraktor_config_domain::text::CharClass::is_forbidden_in_unquoted(self) -> bool	config-path-domain
+pub fn fraktor_config_domain::text::CharClass::is_hocon_whitespace(self) -> bool	config-path-domain
+pub fn fraktor_config_domain::text::CharClass::is_newline(self) -> bool	config-path-domain
+pub fn fraktor_config_domain::text::NestingBudget::bytes(self) -> u64	stored-value
+pub fn fraktor_config_domain::text::NestingBudget::consume(self, added_bytes: u64, added_tokens: u64) -> Result<Self, BudgetError>	config-path-domain
+pub fn fraktor_config_domain::text::NestingBudget::depth(self) -> u32	stored-value
+pub fn fraktor_config_domain::text::NestingBudget::enter(self) -> Result<Self, BudgetError>	config-path-domain
+pub fn fraktor_config_domain::text::NestingBudget::leave(self) -> Result<Self, BudgetError>	config-path-domain
+pub fn fraktor_config_domain::text::NestingBudget::max_bytes(self) -> u64	stored-value
+pub fn fraktor_config_domain::text::NestingBudget::max_depth(self) -> u32	stored-value
+pub fn fraktor_config_domain::text::NestingBudget::max_tokens(self) -> u64	stored-value
+pub fn fraktor_config_domain::text::NestingBudget::new(max_depth: u32, max_bytes: u64, max_tokens: u64) -> Self	data-value
+pub fn fraktor_config_domain::text::NestingBudget::tokens(self) -> u64	stored-value
+pub fn fraktor_config_domain::text::PathExpr::next_segment(input: &[u8], start: usize) -> Result<SegmentSpan, PathError>	config-path-domain
+pub fn fraktor_config_domain::text::PathExpr::scan(input: &[u8], out: &mut [SegmentSpan]) -> Result<usize, PathError>	config-path-domain
+pub fn fraktor_config_domain::text::SegmentSpan::end(self) -> usize	stored-value
+pub fn fraktor_config_domain::text::SegmentSpan::is_empty(self) -> bool	stored-value
+pub fn fraktor_config_domain::text::SegmentSpan::len(self) -> usize	stored-value
+pub fn fraktor_config_domain::text::SegmentSpan::new(start: usize, end: usize) -> Self	data-value
+pub fn fraktor_config_domain::text::SegmentSpan::start(self) -> usize	stored-value
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self) -> Result<(), EdgeSessionError>	edge-session-runtime
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_received(&mut self) -> Vec<Vec<u8>>	edge-session-runtime
 pub fn fraktor_edge_kernel::EdgeClientBridge::on_backoff_elapsed(&mut self) -> Result<(), EdgeSessionError>	edge-session-runtime
@@ -7155,6 +7181,17 @@ pub fraktor_actor_typed_domain::receptionist::ReceptionistTransition::publish: b
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllInstances	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::AllReachable	typed-group-router
 pub fraktor_actor_typed_domain::routing::GroupRouteeSource::LocalReachable	typed-group-router
+pub fraktor_config_domain::text::BudgetError::BytesExceeded	config-path-domain
+pub fraktor_config_domain::text::BudgetError::DepthExceeded	config-path-domain
+pub fraktor_config_domain::text::BudgetError::DepthUnderflow	config-path-domain
+pub fraktor_config_domain::text::BudgetError::TokensExceeded	config-path-domain
+pub fraktor_config_domain::text::CharClass::ForbiddenInUnquoted	config-path-domain
+pub fraktor_config_domain::text::CharClass::Newline	config-path-domain
+pub fraktor_config_domain::text::CharClass::Ordinary	config-path-domain
+pub fraktor_config_domain::text::CharClass::Whitespace	config-path-domain
+pub fraktor_config_domain::text::PathError::DepthExceeded	config-path-domain
+pub fraktor_config_domain::text::PathError::EmptySegment	config-path-domain
+pub fraktor_config_domain::text::PathError::UnclosedQuote	config-path-domain
 pub fraktor_edge_domain::session::EdgeSessionError::InvalidTransition { state: EdgeSessionState, event: EdgeSessionEvent }	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::BackoffElapsed	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::ConnectRequested	edge-session-domain
@@ -8318,6 +8355,7 @@ pub mod fraktor_actor_typed_domain::context	namespace
 pub mod fraktor_actor_typed_domain::eventstream	namespace
 pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
+pub mod fraktor_config_domain::text	namespace
 pub mod fraktor_edge_domain::session	edge-session-domain
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
@@ -8920,6 +8958,9 @@ pub struct fraktor_actor_typed_domain::receptionist::Membership	data-value
 pub struct fraktor_actor_typed_domain::receptionist::ReceptionistTransition	data-value
 pub struct fraktor_actor_typed_domain::receptionist::Registry<K, A, S, U>	data-value
 pub struct fraktor_actor_typed_domain::routing::RoundRobinCursor	typed-pool-router
+pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
+pub struct fraktor_config_domain::text::PathExpr	config-path-domain
+pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain
 pub struct fraktor_edge::EdgeBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeClientBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeGatewayBundle	edge-session-runtime

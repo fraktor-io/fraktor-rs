@@ -1,0 +1,38 @@
+# SPDX-License-Identifier: Apache-2.0
+domain: config_document
+domain_code: CDOC
+upstream:
+  name: lightbend-config
+  tag: v1.4.9
+  license: Apache-2.0
+scenarios:
+  SCN-CDOC-001:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::char_class_definition_of_whitespace, crates/fraktor-config-domain/tests/config_domain_test.rs::char_class_supplementary_code_points_are_ordinary]
+    lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.char_class_disjoint]
+    upstream_sources: [HOCON.md#whitespace@v1.4.9, UtilTest.scala::definitionOfWhitespace@v1.4.9, UtilTest.scala::unicodeTrimSupplementaryChars@v1.4.9]
+  SCN-CDOC-002:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::char_class_forbidden_in_unquoted]
+    lean_theorems: [fraktor_config_domain.forbidden_never_unquoted]
+    upstream_sources: [HOCON.md#unquoted-strings@v1.4.9]
+  SCN-CDOC-003:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_scans_simple_and_multi_segment_paths]
+    lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.scan_spans_within_input, fraktor_config_domain.scan_segments_le_dots_succ, fraktor_config_domain.scan_segments_le_max_depth]
+    upstream_sources: [HOCON.md#path-expressions@v1.4.9]
+  SCN-CDOC-004:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_quoted_dots_and_escapes, crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_preserves_triple_quoted_segments_and_quotes]
+    lean_theorems: [fraktor_config_domain.scan_quoted_dot_not_separator, fraktor_config_domain.scan_triple_quoted_dot_not_separator, fraktor_config_domain.scan_triple_quoted_backslash_literal, fraktor_config_domain.scan_triple_quoted_closing_run]
+    upstream_sources: [HOCON.md#path-expressions@v1.4.9, HOCON.md#multi-line-strings@v1.4.9]
+  SCN-CDOC-005:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_rejects_empty_segments_and_unclosed_quotes, crates/fraktor-config-domain/tests/config_domain_test.rs::path_expr_enforces_depth_bounds]
+    lean_theorems: [fraktor_config_domain.scan_rejects_empty_segment, fraktor_config_domain.scan_segments_le_max_depth]
+    upstream_sources: [HOCON.md#path-expressions@v1.4.9]
+  SCN-CDOC-006:
+    quint_excluded_reason: pure function; covered by Lean target ConfigPath and conformance tests
+    rust_tests: [crates/fraktor-config-domain/tests/config_domain_test.rs::nesting_budget_enforces_depth_bytes_and_tokens]
+    lean_theorems: [fraktor_config_domain.nesting_depth_le_max, fraktor_config_domain.nesting_enter_leave_id, fraktor_config_domain.nesting_consume_monotone, fraktor_config_domain.nesting_exhaust_err]
+    upstream_sources: []

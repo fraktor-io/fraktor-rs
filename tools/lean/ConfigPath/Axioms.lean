@@ -1,0 +1,19 @@
+-- SPDX-License-Identifier: Apache-2.0
+import ConfigPath
+
+#print axioms fraktor_config_domain.char_class_total
+#print axioms fraktor_config_domain.char_class_disjoint
+#print axioms fraktor_config_domain.forbidden_never_unquoted
+#print axioms fraktor_config_domain.scan_spans_ordered
+#print axioms fraktor_config_domain.scan_spans_within_input
+#print axioms fraktor_config_domain.scan_segments_le_dots_succ
+#print axioms fraktor_config_domain.scan_segments_le_max_depth
+#print axioms fraktor_config_domain.scan_rejects_empty_segment
+#print axioms fraktor_config_domain.scan_quoted_dot_not_separator
+#print axioms fraktor_config_domain.scan_triple_quoted_dot_not_separator
+#print axioms fraktor_config_domain.scan_triple_quoted_backslash_literal
+#print axioms fraktor_config_domain.scan_triple_quoted_closing_run
+#print axioms fraktor_config_domain.nesting_depth_le_max
+#print axioms fraktor_config_domain.nesting_enter_leave_id
+#print axioms fraktor_config_domain.nesting_consume_monotone
+#print axioms fraktor_config_domain.nesting_exhaust_err

@@ -458,6 +458,7 @@ jobs:
         run: |
           cargo check -p fraktor-actor-port --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel-domain --target thumbv7em-none-eabihf
+          cargo check -p fraktor-config-domain --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-kernel --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor --no-default-features --target thumbv7em-none-eabihf
           cargo check -p fraktor-actor-typed --target thumbv7em-none-eabihf
