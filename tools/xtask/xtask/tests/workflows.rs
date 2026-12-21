@@ -978,8 +978,8 @@ fn workflow_and_local_drift_are_rejected() {
     // The hourly Apalache shards made optional.
     (
       quint,
-      "    name: Quint Verify (hourly ${{ matrix.shard }}/7)\n",
-      "    name: Quint Verify (hourly ${{ matrix.shard }}/7)\n    continue-on-error: true\n",
+      "    name: Quint Verify (hourly ${{ matrix.shard }}/14)\n",
+      "    name: Quint Verify (hourly ${{ matrix.shard }}/14)\n    continue-on-error: true\n",
       QUINT_HOURLY,
     ),
     (

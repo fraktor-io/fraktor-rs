@@ -1959,11 +1959,11 @@ class QuintNetReport(unittest.TestCase):
         )
         self.assertEqual(quint_net_report.failed_parts(jobs[4:]), [])
         self.assertEqual(quint_net_report.quint_part(jobs[3]["name"]), "Quint Verify (Full)")
-        hourly = [{"name": "Quint Verify (hourly 3/7)", "conclusion": "failure"}]
-        self.assertEqual(quint_net_report.failed_parts(hourly), ["Quint Verify (hourly 3/7)"])
+        hourly = [{"name": "Quint Verify (hourly 3/14)", "conclusion": "failure"}]
+        self.assertEqual(quint_net_report.failed_parts(hourly), ["Quint Verify (hourly 3/14)"])
         self.assertEqual(quint_net_report.quint_part(hourly[0]["name"]), "Quint Verify (hourly)")
         job_name = load("quint-verify.yml")["jobs"]["quint-verify-hourly"]["name"]
-        self.assertEqual(job_name, "Quint Verify (hourly ${{ matrix.shard }}/7)")
+        self.assertEqual(job_name, "Quint Verify (hourly ${{ matrix.shard }}/14)")
 
     def test_failures_of_the_shards_of_a_net_part_are_reported(self):
         # specs and fixtures run as shards since #2541; the names before it matched only by suffix.

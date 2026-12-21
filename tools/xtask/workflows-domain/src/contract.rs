@@ -257,7 +257,7 @@ pub const EVENTS: &[(&str, &str)] = &[
   ("ci.yml", "8914459681577387580fca7622df87d3a6804ae2ee22317c2bf5a3e6f1c15962"),
   ("lean-verify.yml", "aa7d62208438792cfdadaa572ef75b44b7e609c8c98614d8e81e6da819a1bb42"),
   ("main-pr-ci.yml", "ba861a59828d2d9c924c1667f22705c5931ee7d0a8a326a437cfe90f452b87a9"),
-  ("quint-verify.yml", "6afcc0a49bb962a1c1e181a01458a33e3be2d0c935eb598de925f53bcd4f964c"),
+  ("quint-verify.yml", "06d4e668b41846b99b191a1f98cef540036000d6d48cc91545cb97fdf9619418"),
 ];
 /// `lean-verify.yml` job `verify`: the timeout its runs were measured against (#1335), its job-level
 /// keys, and its reviewed steps, among them the thread cap and the host Layer 1 probe with its
@@ -435,7 +435,7 @@ pub const DRAFT_ROUTES: &[(&str, &str)] = &[
   ("codspeed.yml", "dd6a06af62271c3cda9ff8eb0fe84c20190b02fabafe6c4b5bbea778124aec99"),
   ("security.yml", "af4e1a23604531c100033bfd5e48387facafbfb0d94e1ca7f0d7f50684a77352"),
   ("labeler.yml", "976a6d7207abbe45644f35b04602c1893083cca405499243ad6820667fd267a6"),
-  ("quint-verify.yml", "5a8da8af28929567ac786c437ce67c41c1717309726b19f825b7bf17a1f1f55c"),
+  ("quint-verify.yml", "dd32ddc52d96d7d81f84c2c258ab88f9b597efbf177f01342f964f6267784382"),
   ("quint-result-record.yml", "d536073a91cb4d2e700649ddd04c461305883b8ae593f8b2c2e49ad14dadad81"),
   ("docs-ci.yml", "9427c7d49081e9b758e98ab8969ec66c0f040e61f364f4861641a2035e6909fa"),
 ];
@@ -501,7 +501,7 @@ pub const QUINT_STEPS: &[(&str, &str)] = &[
 /// Every step of quint-verify.yml's hourly shards, the only Apalache run on most days.
 pub const QUINT_VERIFY_HOURLY_STEPS: &[(&str, &str)] = &[
   ("actions/checkout", "fcdcad393c9f58ee51ff2aac2ad502ef986480a4cd953cf84089064fc87d2dc8"),
-  ("Assemble the Quint verify manifest", "a208abdb33b1cf76727acd6045a242572988b0d166b913a7407fd9943730d6d1"),
+  ("Assemble the Quint verify manifest", "f06ed005e90f3800733f73dfa19b0a74f81fb9202cd719acc5d3a811046a0e42"),
   ("j5ik2o/ci/actions/quint-verify", "4c105a53098f929d9df8508a560dbf0212698f1bf19fa80e1add9cfab018c3a2"),
 ];
 /// The steps of heavy-dispatch.yml's `decide` job, which builds xtask with a read-only token (#1349).
