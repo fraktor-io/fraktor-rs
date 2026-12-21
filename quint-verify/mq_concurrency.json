@@ -1,0 +1,9 @@
+{
+  "spec": "tools/xtask/specs/mq_concurrency.qnt",
+  "main": "mq_concurrency",
+  "invariant": "safe",
+  "max_steps": 10,
+  "timeout_sec": 30,
+  "full_max_steps": 11,
+  "full_timeout_sec": 60
+}

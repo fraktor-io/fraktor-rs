@@ -647,6 +647,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "4566d79b1fa17cb1520b5ec00f8d8865b2121b8e2e27a6ebbac504f45d86eb36"
 
 [[package]]
+name = "mq-concurrency-domain"
+version = "0.0.0"
+
+[[package]]
 name = "multiversion_no_op"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1456,6 +1460,7 @@ dependencies = [
  "libc",
  "loc-badges-domain",
  "md-links-domain",
+ "mq-concurrency-domain",
  "pr-signal-yaml",
  "quint-connect",
  "quint-fixtures-domain",
@@ -1496,6 +1501,7 @@ dependencies = [
  "libc",
  "md-5",
  "md-links-domain",
+ "mq-concurrency-domain",
  "pr-readiness-domain",
  "pr-signal-yaml",
  "proc-macro2",

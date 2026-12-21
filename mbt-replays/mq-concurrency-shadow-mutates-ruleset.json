@@ -1,0 +1,20 @@
+{
+  "spec": "tools/xtask/specs/mq_concurrency.qnt",
+  "source": "tools/xtask/xtask/tests/mq_concurrency_mbt.rs",
+  "layer": "domain",
+  "target_crate": "mq-concurrency-domain",
+  "target_files": [
+    "tools/xtask/mq-concurrency-domain/src/lib.rs",
+    "tools/xtask/xtask/src/mq_concurrency.rs"
+  ],
+  "role": "negative",
+  "mode": "fixture",
+  "negative_controls": [],
+  "manifest": "tools/xtask/Cargo.toml",
+  "target": "mq_concurrency_mbt",
+  "test": "shadow_mutates_ruleset_diverges",
+  "job": "check",
+  "step": "Workflow replays",
+  "fixture": "tools/xtask/xtask/tests/data/mq_concurrency_shadow_mutates_ruleset_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs"
+}

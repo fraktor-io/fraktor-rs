@@ -1,0 +1,24 @@
+{
+  "rust_paths": [
+    "tools/xtask/mq-concurrency-domain/src/*",
+    "tools/xtask/xtask/src/mq_concurrency.rs",
+    "tools/xtask/specs/mq_concurrency.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/MqConcurrency.lean",
+    "tools/lean/MqConcurrency/*"
+  ],
+  "axioms_file": "MqConcurrency/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/mq-concurrency-domain",
+    "start_from": "crate::compute_desired,crate::decide_hysteresis,crate::evaluate,crate::action::Action::mutates_ruleset,crate::action::Action::target,crate::decision::Decision::apply_schedule_gate,crate::policy_config::PolicyConfig::validate,crate::policy_config::PolicyConfig::new",
+    "rustc_cap_lints": true,
+    "cargo_args": ["--lib"],
+    "llbc_name": "MqConcurrency.llbc",
+    "aeneas_flags": ["-split-files"],
+    "generated_files": [
+      {"generated": "Types.lean", "committed": "tools/lean/MqConcurrency/Types.lean"},
+      {"generated": "Funs.lean", "committed": "tools/lean/MqConcurrency/Funs.lean"}
+    ]
+  }
+}

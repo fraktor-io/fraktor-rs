@@ -1,0 +1,22 @@
+-- SPDX-License-Identifier: Apache-2.0
+import MqConcurrency
+
+#print axioms mq_concurrency_domain.compute_desired_spec
+#print axioms mq_concurrency_domain.compute_desired_in_bounds
+#print axioms mq_concurrency_domain.compute_desired_zero_runners
+#print axioms mq_concurrency_domain.scale_down_immediate
+#print axioms mq_concurrency_domain.steady_noop
+#print axioms mq_concurrency_domain.scale_up_damped
+#print axioms mq_concurrency_domain.scale_up_fires
+#print axioms mq_concurrency_domain.decide_hysteresis_spec
+#print axioms mq_concurrency_domain.evaluate_scale_up_safe
+#print axioms mq_concurrency_domain.evaluate_invalid_config_none
+#print axioms mq_concurrency_domain.non_mutating_actions_preserve_ruleset
+#print axioms mq_concurrency_domain.mutating_actions_target
+#print axioms mq_concurrency_domain.schedule_gate_holds_scale_up
+#print axioms mq_concurrency_domain.schedule_gate_holds_streak
+#print axioms mq_concurrency_domain.schedule_gate_preserves_scale_down
+#print axioms mq_concurrency_domain.schedule_gate_preserves_noop
+#print axioms mq_concurrency_domain.schedule_gate_scheduled_identity
+#print axioms mq_concurrency_domain.policy_config_validate_ok_iff
+#print axioms mq_concurrency_domain.policy_config_new_eq_validate
