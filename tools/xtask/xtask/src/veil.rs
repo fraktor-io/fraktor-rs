@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
-//! `xtask veil check|hourly`: the Veil checks of the specs that `quint-verify/<spec>.json`
+//! `xtask veil check|hourly|run`: the Veil checks of the specs that `quint-verify/<spec>.json`
 //! registers with a `veil` entry (#1353). `check` reads the entries and the proof files under
-//! `tools/lean-veil/`; `hourly` decides whether a workflow run is the hourly Veil run of `main`.
+//! `tools/lean-veil/`; `hourly` decides whether a workflow run is the hourly Veil run of `main`;
+//! `run` validates the registrations and Lean toolchain, then runs `quint verify --backend veil`
+//! (and `--proofs` without `--trust-smt` when a proof file is registered).
 //! The decisions are `veil_domain::verdict` and `veil_domain::hourly`.
 use std::{
   collections::BTreeSet,
@@ -16,13 +18,20 @@ use veil_domain::{hourly, main_ref, name, spec_path, trigger, verdict, Entry, Ru
 
 const REGISTRY: &str = "quint-verify/";
 const PROOF_DIR: &str = "tools/lean-veil/";
+const TOOLCHAIN_FILE: &str = "tools/lean-veil/lean-toolchain";
+const QUINT_BIN: &str = "node_modules/.bin/quint";
+const QUINT_LEAN_DIR_DEFAULT: &str = "node_modules/@informalsystems/quint/dist/src/lean";
 const RESERVED: &str = "invariant";
 
 /// One `veil` entry.
 struct Registration {
-  file:    String,
-  proof:   Option<String>,
-  verdict: Verdict,
+  file:       String,
+  spec:       String,
+  main:       String,
+  invariant:  String,
+  proof:      Option<String>,
+  invariants: Vec<String>,
+  verdict:    Verdict,
 }
 
 /// Tracked and untracked-but-not-ignored files, as `md-links` reads the tree. A listed path that
@@ -97,7 +106,15 @@ fn registration(file: &str, doc: &Value, tree: &BTreeSet<String>) -> Result<Regi
     tracked:    proof.is_some() && tree.contains(path),
     reserved:   invariants.iter().any(|name| name == RESERVED),
   };
-  Ok(Registration { file: file.to_string(), proof, verdict: verdict(entry) })
+  Ok(Registration {
+    file: file.to_string(),
+    spec: doc["spec"].as_str().unwrap_or_default().to_string(),
+    main: doc["main"].as_str().unwrap_or_default().to_string(),
+    invariant: doc["invariant"].as_str().unwrap_or_default().to_string(),
+    proof,
+    invariants,
+    verdict: verdict(entry),
+  })
 }
 
 /// The `veil` entries of the registry, and the proof files no entry names.
@@ -146,6 +163,88 @@ fn hourly_output() -> Result<(), String> {
   Ok(())
 }
 
+/// Reads Quint's required Lean toolchain from `$QUINT_LEAN_DIR/lean-toolchain` or the installed
+/// `@informalsystems/quint` package.
+fn expected_toolchain() -> Result<String, String> {
+  let dir = env::var("QUINT_LEAN_DIR").ok().filter(|v| !v.is_empty()).unwrap_or_else(|| QUINT_LEAN_DIR_DEFAULT.into());
+  let path = format!("{}/lean-toolchain", dir.trim_end_matches('/'));
+  let raw = fs::read_to_string(&path).map_err(|e| format!("veil: cannot read Quint toolchain {path}: {e}"))?;
+  let trimmed = raw.trim().to_string();
+  if trimmed.is_empty() {
+    return Err(format!("veil: Quint toolchain {path} is empty"));
+  }
+  Ok(trimmed)
+}
+
+/// Extracts the Lean release number (e.g. `4.35.0`) from a `lean-toolchain` string.
+fn lean_version(toolchain: &str) -> Result<&str, String> {
+  let suffix = toolchain.rsplit_once(':').map_or(toolchain, |(_, v)| v);
+  let version = suffix.strip_prefix('v').unwrap_or(suffix);
+  if version.is_empty() {
+    return Err(format!("veil: cannot parse Lean version from toolchain `{toolchain}`"));
+  }
+  Ok(version)
+}
+
+/// Rejects any Lean toolchain pin or active `lake` version other than Quint's required toolchain.
+fn check_toolchain() -> Result<(), String> {
+  let expected = expected_toolchain()?;
+  let actual_raw =
+    fs::read_to_string(TOOLCHAIN_FILE).map_err(|e| format!("veil: cannot read {TOOLCHAIN_FILE}: {e}"))?;
+  let actual = actual_raw.trim();
+  if actual != expected {
+    return Err(format!("veil: {TOOLCHAIN_FILE} is `{actual}`, expected Quint's `{expected}` (#1353)"));
+  }
+  let version = lean_version(&expected)?;
+  let output = Command::new("lake")
+    .arg("--version")
+    .current_dir(PROOF_DIR)
+    .output()
+    .map_err(|e| format!("veil: failed to run `lake --version` in {PROOF_DIR}: {e}"))?;
+  if !output.status.success() {
+    return Err(format!("veil: `lake --version` failed: {}", String::from_utf8_lossy(&output.stderr).trim()));
+  }
+  let stdout = String::from_utf8_lossy(&output.stdout);
+  let marker = format!("(Lean version {version})");
+  if !stdout.contains(&marker) {
+    return Err(format!(
+      "veil: active lake reports `{}`, expected Lean version `{version}` from Quint's `{expected}` (#1353)",
+      stdout.trim()
+    ));
+  }
+  Ok(())
+}
+
+fn invoke_quint(args: &[&str]) -> Result<(), String> {
+  let status =
+    Command::new(QUINT_BIN).args(args).status().map_err(|e| format!("veil: failed to run {QUINT_BIN}: {e}"))?;
+  if !status.success() {
+    return Err(format!("veil: {QUINT_BIN} {} failed with {status}", args.join(" ")));
+  }
+  Ok(())
+}
+
+/// Validates registrations and the Lean toolchain, then runs Veil model checking and (when a proof
+/// file is registered) Lean kernel proof checking without `--trust-smt`.
+fn run_registrations() -> Result<(), String> {
+  let (registrations, unregistered) = read()?;
+  if !report(&registrations, &unregistered) {
+    return Err("veil: fix the entries and proof files above (#1353)".into());
+  }
+  check_toolchain()?;
+  for r in &registrations {
+    invoke_quint(&["verify", &r.spec, "--backend", "veil", "--main", &r.main, "--invariant", &r.invariant])?;
+    if r.verdict == Verdict::Prove {
+      let proof = r.proof.as_deref().ok_or_else(|| format!("{}: missing proof path", r.file))?;
+      let mut args = vec!["verify", &r.spec, "--backend", "veil", "--main", &r.main, "--invariants"];
+      args.extend(r.invariants.iter().map(String::as_str));
+      args.extend(["--proofs", proof]);
+      invoke_quint(&args)?;
+    }
+  }
+  Ok(())
+}
+
 pub(super) fn execute(args: &[String]) {
   let result = match args {
     | [mode] if mode == "check" => read().and_then(|(registrations, unregistered)| {
@@ -155,7 +254,8 @@ pub(super) fn execute(args: &[String]) {
       Ok(())
     }),
     | [mode] if mode == "hourly" => hourly_output(),
-    | _ => Err("expected veil check|hourly".into()),
+    | [mode] if mode == "run" => run_registrations(),
+    | _ => Err("expected veil check|hourly|run".into()),
   };
   if let Err(e) = result {
     eprintln!("{e}");

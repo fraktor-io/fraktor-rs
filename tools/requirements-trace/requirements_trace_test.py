@@ -1102,6 +1102,29 @@ class MultiSpecAndSyntaxTests(unittest.TestCase):
         self.assertEqual(sym.actions, {"alpha", "bugBeta", "gamma"})
         self.assertEqual(sym.runs, {"okTest"})
 
+    def test_block_conjunction_alias_is_expanded_for_veil_invariants(self):
+        from trace_quint import quint_symbols
+
+        qnt = """module m {
+  var x: int
+  action step = any { bump }
+  val a = x >= 0
+  val b = and {
+    x <= 10,
+    x != 5,
+  }
+  val subInvariant = and {
+    a,
+    b,
+  }
+  val invariant = subInvariant
+  run okTest = step
+}
+"""
+        sym = quint_symbols(qnt, "invariant", "step")
+        self.assertEqual(sym.missing_roots, [])
+        self.assertEqual(sym.invariants, {"a", "b"})
+
     def test_guarded_step_branches_collect_actions_without_guards(self):
         from trace_quint import quint_symbols
 

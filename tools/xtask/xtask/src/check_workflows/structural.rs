@@ -178,3 +178,74 @@ pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> boo
     });
   mg_ok && daily_ok && macos_exclude_ok
 }
+
+/// Structural contract for `lean-verify.yml`'s `veil-verify` job (#1353, #1983).
+/// Pins routing (`ubuntu-24.04`, never self-hosted), condition (hourly `schedule` or
+/// `workflow_dispatch`, gated by `xtask veil hourly`), isolation from `Lean Verify Gate`, and
+/// thin-wrapper steps (`xtask veil run` without `--trust-smt`).
+pub(super) fn veil_verify_structural(doc: &Value) -> Result<(), String> {
+  let jobs = &doc["jobs"];
+  let gate_needs = &jobs["gate"]["needs"];
+  if gate_needs.as_array().is_some_and(|needs| needs.iter().any(|n| n == "veil-verify"))
+    || gate_needs.as_str() == Some("veil-verify")
+  {
+    return Err("veil-verify must not be part of Lean Verify Gate (#1353)".into());
+  }
+  let job = &jobs["veil-verify"];
+  let reviewed = ["name", "if", "runs-on", "timeout-minutes", "steps"];
+  if job["name"] != "Veil spec checks"
+    || !job.as_object().is_some_and(|keys| keys.keys().all(|k| reviewed.contains(&k.as_str())))
+  {
+    return Err("veil-verify job keys changed (#1353)".into());
+  }
+  if job["if"] != "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" {
+    return Err("veil-verify condition must run only on schedule and workflow_dispatch (#1353)".into());
+  }
+  if job["runs-on"] != "ubuntu-24.04" {
+    return Err("veil-verify runs-on must be ubuntu-24.04 (never a heavy-queue host) (#1353)".into());
+  }
+  if job["timeout-minutes"] != 45 {
+    return Err("veil-verify timeout-minutes must be 45 (#1353)".into());
+  }
+  veil_verify_steps(job)
+}
+
+fn veil_verify_steps(job: &Value) -> Result<(), String> {
+  let steps = job["steps"].as_array().ok_or("veil-verify missing steps (#1353)")?;
+  if steps.iter().any(|s| s.get("continue-on-error").is_some()) {
+    return Err("veil-verify steps must not continue-on-error (#1353)".into());
+  }
+  if steps.iter().any(|s| s["run"].as_str().is_some_and(|r| r.contains("--trust-smt"))) {
+    return Err("veil-verify must never pass --trust-smt (#1353)".into());
+  }
+  let hourly_cmd = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil hourly";
+  let run_cmd = "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- veil run";
+  let hourly_idx = steps
+    .iter()
+    .position(|s| s["id"] == "hourly" && s["run"] == hourly_cmd && s.get("if").is_none())
+    .ok_or("veil-verify must decide hourly eligibility with `xtask veil hourly` (#1353)")?;
+  let before = &steps[..hourly_idx];
+  let after = &steps[hourly_idx + 1..];
+  let has_checkout = before.iter().any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")));
+  let has_rust = before.iter().any(|s| s["uses"] == "./.github/actions/workspace-rust");
+  if !has_checkout || !has_rust {
+    return Err("veil-verify must check out and configure Rust before `xtask veil hourly` (#1353)".into());
+  }
+  if after.is_empty() || !after.iter().all(|s| s["if"] == "steps.hourly.outputs.veil == 'true'") {
+    return Err("veil-verify steps after hourly must guard on `steps.hourly.outputs.veil == 'true'` (#1353)".into());
+  }
+  let has_node = after.iter().any(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/setup-node@")));
+  let has_npm = after.iter().any(|s| s["run"] == "npm ci");
+  let has_cache = after.iter().any(|s| {
+    s["uses"].as_str().is_some_and(|u| u.starts_with("actions/cache@"))
+      && s["with"]["path"].as_str().is_some_and(|p| p.contains("~/.elan") && p.contains("~/.quint/veil"))
+  });
+  let has_elan = after.iter().any(|s| {
+    s["run"].as_str().is_some_and(|r| r.contains("elan-init") && r.contains("sha256sum --check"))
+  });
+  let ends_with_run = after.last().is_some_and(|s| s["run"] == run_cmd);
+  if !has_node || !has_npm || !has_cache || !has_elan || !ends_with_run {
+    return Err("veil-verify steps changed (#1353)".into());
+  }
+  Ok(())
+}

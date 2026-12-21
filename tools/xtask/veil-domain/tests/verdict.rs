@@ -85,7 +85,7 @@ fn spec_paths_never_read_as_options() {
   for text in ["crates/a/specs/s.qnt", "s.qnt", "specs/a-b.qnt"] {
     assert!(spec_path(text.as_bytes()), "{text}");
   }
-  for text in ["", "--trust-smt.qnt", "-s.qnt", "specs/s.qn", "specs/s.qnt.json"] {
+  for text in ["", "--trust-smt.qnt", " --trust-smt.qnt", "\ts.qnt", "-s.qnt", "specs/s.qn", "specs/s.qnt.json"] {
     assert!(!spec_path(text.as_bytes()), "{text}");
   }
 }

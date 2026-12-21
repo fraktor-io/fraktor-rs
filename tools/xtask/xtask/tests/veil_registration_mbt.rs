@@ -278,6 +278,7 @@ fn option_like_names_fail_check() {
   let base = json!({"spec": "specs/spec.qnt", "main": "spec", "invariant": "invariant", "veil": veil});
   let crafted = [
     ("/spec", json!("--trust-smt.qnt")),
+    ("/spec", json!(" --trust-smt.qnt")),
     ("/main", json!("--trust-smt")),
     ("/invariant", json!("--trust-smt")),
     ("/veil/invariants", json!(["specInvariant", "--trust-smt"])),
@@ -319,4 +320,106 @@ fn hourly_runs_only_on_exact_main() {
   for (git_ref, event, due) in cases {
     assert_eq!(hourly(git_ref, event), (Some(0), format!("veil={due}\n")), "{git_ref} {event}");
   }
+}
+
+fn write_executable(path: &Path, content: &str) {
+  fs::create_dir_all(path.parent().unwrap()).unwrap();
+  fs::write(path, content).unwrap();
+  #[cfg(unix)]
+  {
+    use std::os::unix::fs::PermissionsExt;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755)).unwrap();
+  }
+}
+
+fn setup_veil_run_repo(root: &Path, repo_tc: &str, quint_tc: &str, lake_ver: &str) -> PathBuf {
+  git(root, &["init", "-q"]);
+  write(root, "tools/lean-veil/lean-toolchain", &format!("{repo_tc}\n"));
+  write(root, "node_modules/@informalsystems/quint/dist/src/lean/lean-toolchain", &format!("{quint_tc}\n"));
+  let log = root.join("quint-argv.log");
+  let quint = format!("#!/bin/sh\nprintf '%s|' \"$@\" >> \"{}\"\nprintf '\\n' >> \"{}\"\n", log.display(), log.display());
+  write_executable(&root.join("node_modules/.bin/quint"), &quint);
+  let lake = format!("#!/bin/sh\necho 'Lake version 5.0.0 (Lean version {lake_ver})'\n");
+  write_executable(&root.join("bin/lake"), &lake);
+  log
+}
+
+fn run_veil_with_path(root: &Path) -> Output {
+  let path = format!("{}:{}", root.join("bin").display(), std::env::var("PATH").unwrap_or_default());
+  Command::new(cli()).args(["veil", "run"]).env("PATH", path).env_remove("QUINT_LEAN_DIR").current_dir(root).output().unwrap()
+}
+
+/// `xtask veil run` invokes Quint with only `spec`, `main`, `invariant`, `invariants` and `proof`
+/// as separate argv entries (ignoring extra keys such as `init`) and never passes `--trust-smt`.
+#[test]
+fn veil_run_executes_model_check_and_proof_without_trust_smt() {
+  let root = tempdir().unwrap();
+  let log = setup_veil_run_repo(root.path(), "leanprover/lean4:v4.35.0", "leanprover/lean4:v4.35.0", "4.35.0");
+  let model = json!({"spec":"specs/m.qnt","main":"m","invariant":"invariant","init":"--trust-smt","veil":{}});
+  let proved = json!({
+    "spec": "specs/p.qnt",
+    "main": "p",
+    "invariant": "invariant",
+    "init": "--trust-smt",
+    "veil": {"proof": "tools/lean-veil/P.lean", "invariants": ["pInv"]}
+  });
+  write(root.path(), "quint-verify/model.json", &model.to_string());
+  write(root.path(), "quint-verify/proved.json", &proved.to_string());
+  write(root.path(), "tools/lean-veil/P.lean", "-- proof\n");
+  git(root.path(), &["add", "-A"]);
+
+  let output = run_veil_with_path(root.path());
+  let stderr = String::from_utf8_lossy(&output.stderr);
+  assert_eq!(output.status.code(), Some(0), "{stderr}");
+  let calls = fs::read_to_string(&log).unwrap();
+  let lines: Vec<_> = calls.lines().collect();
+  assert_eq!(
+    lines,
+    vec![
+      "verify|specs/m.qnt|--backend|veil|--main|m|--invariant|invariant|",
+      "verify|specs/p.qnt|--backend|veil|--main|p|--invariant|invariant|",
+      "verify|specs/p.qnt|--backend|veil|--main|p|--invariants|pInv|--proofs|tools/lean-veil/P.lean|",
+    ]
+  );
+  assert!(!calls.contains("--trust-smt"), "{calls}");
+}
+
+/// `xtask veil run` rejects both a mismatched `tools/lean-veil/lean-toolchain` and a `lake`
+/// binary from another Lean toolchain before invoking Quint.
+#[test]
+fn veil_run_rejects_wrong_lean_toolchain() {
+  let pin_root = tempdir().unwrap();
+  let pin_log = setup_veil_run_repo(pin_root.path(), "leanprover/lean4:v4.36.0", "leanprover/lean4:v4.35.0", "4.35.0");
+  let reg = json!({"spec":"specs/m.qnt","main":"m","invariant":"invariant","veil":{}});
+  write(pin_root.path(), "quint-verify/m.json", &reg.to_string());
+  git(pin_root.path(), &["add", "-A"]);
+  let out = run_veil_with_path(pin_root.path());
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("tools/lean-veil/lean-toolchain"), "{stderr}");
+  assert!(!pin_log.exists(), "quint must not run on toolchain mismatch");
+
+  let lake_root = tempdir().unwrap();
+  let lake_log = setup_veil_run_repo(lake_root.path(), "leanprover/lean4:v4.35.0", "leanprover/lean4:v4.35.0", "4.36.0");
+  write(lake_root.path(), "quint-verify/m.json", &reg.to_string());
+  git(lake_root.path(), &["add", "-A"]);
+  let out = run_veil_with_path(lake_root.path());
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert!(stderr.contains("active lake reports"), "{stderr}");
+  assert!(!lake_log.exists(), "quint must not run when active lake mismatches");
+}
+
+/// `xtask veil run` rejects an unregistered proof file before invoking Quint.
+#[test]
+fn veil_run_rejects_unregistered_proof() {
+  let root = tempdir().unwrap();
+  let log = setup_veil_run_repo(root.path(), "leanprover/lean4:v4.35.0", "leanprover/lean4:v4.35.0", "4.35.0");
+  write(root.path(), "tools/lean-veil/Orphan.lean", "-- proof\n");
+  git(root.path(), &["add", "-A"]);
+  let out = run_veil_with_path(root.path());
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "{stderr}");
+  assert_eq!(stderr.lines().next(), Some("tools/lean-veil/Orphan.lean: unregistered"), "{stderr}");
+  assert!(!log.exists(), "quint must not run when an orphan proof exists");
 }
