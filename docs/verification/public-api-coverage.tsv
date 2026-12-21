@@ -1860,6 +1860,8 @@ pub enum fraktor_config_domain::literal::NumberShape	config-literal-domain
 pub enum fraktor_config_domain::text::BudgetError	config-path-domain
 pub enum fraktor_config_domain::text::CharClass	config-path-domain
 pub enum fraktor_config_domain::text::PathError	config-path-domain
+pub enum fraktor_config_kernel::ConfigError	config-kernel-json
+pub enum fraktor_config_kernel::value::ConfigValue	config-kernel-json
 pub enum fraktor_edge_domain::session::EdgeSessionError	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionEvent	edge-session-domain
 pub enum fraktor_edge_domain::session::EdgeSessionState	edge-session-domain
@@ -4334,6 +4336,44 @@ pub fn fraktor_config_domain::text::SegmentSpan::is_empty(self) -> bool	stored-v
 pub fn fraktor_config_domain::text::SegmentSpan::len(self) -> usize	stored-value
 pub fn fraktor_config_domain::text::SegmentSpan::new(start: usize, end: usize) -> Self	data-value
 pub fn fraktor_config_domain::text::SegmentSpan::start(self) -> usize	stored-value
+pub fn fraktor_config_kernel::Config::empty() -> Self	config-kernel-json
+pub fn fraktor_config_kernel::Config::from_object(root: ConfigObject) -> Self	data-value
+pub fn fraktor_config_kernel::Config::get_bool(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_config(&self, path: &str) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_double(&self, path: &str) -> Result<f64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_int(&self, path: &str) -> Result<i32, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_is_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_long(&self, path: &str) -> Result<i64, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_string(&self, path: &str) -> Result<String, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::get_value(&self, path: &str) -> Result<ConfigValue, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::has_path(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::has_path_or_null(&self, path: &str) -> Result<bool, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::parse_str(input: &str) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::Config::root(&self) -> &ConfigObject	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::entries(&self) -> &BTreeMap<String, ConfigValue>	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::get(&self, key: &str) -> Option<&ConfigValue>	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::is_empty(&self) -> bool	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::len(&self) -> usize	stored-value
+pub fn fraktor_config_kernel::value::ConfigObject::new(entries: BTreeMap<String, ConfigValue>, origin: Origin) -> Self	data-value
+pub fn fraktor_config_kernel::value::ConfigObject::origin(&self) -> &Origin	stored-value
+pub fn fraktor_config_kernel::value::ConfigPath::from_segments(segments: Vec<String>) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::is_empty(&self) -> bool	stored-value
+pub fn fraktor_config_kernel::value::ConfigPath::last(&self) -> &str	stored-value
+pub fn fraktor_config_kernel::value::ConfigPath::len(&self) -> usize	stored-value
+pub fn fraktor_config_kernel::value::ConfigPath::parent(&self) -> Option<Self>	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::parse(text: &str) -> Result<Self, ConfigError>	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::prepend(&self, prefix: &Self) -> Self	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::render(&self) -> String	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigPath::segments(&self) -> &[String]	stored-value
+pub fn fraktor_config_kernel::value::ConfigPath::starts_with(&self, prefix: &Self) -> bool	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigValue::origin(&self) -> &Origin	stored-value
+pub fn fraktor_config_kernel::value::ConfigValue::render_json(&self) -> String	config-kernel-json
+pub fn fraktor_config_kernel::value::ConfigValue::type_name(&self) -> &'static str	stored-value
+pub fn fraktor_config_kernel::value::Origin::description(&self) -> &str	stored-value
+pub fn fraktor_config_kernel::value::Origin::line(&self) -> usize	stored-value
+pub fn fraktor_config_kernel::value::Origin::new(description: &str, line: usize) -> Self	data-value
+pub fn fraktor_config_kernel::value::Origin::with_line(&self, line: usize) -> Self	stored-value
 pub fn fraktor_edge_kernel::EdgeClientBridge::connect(&mut self) -> Result<(), EdgeSessionError>	edge-session-runtime
 pub fn fraktor_edge_kernel::EdgeClientBridge::drain_received(&mut self) -> Vec<Vec<u8>>	edge-session-runtime
 pub fn fraktor_edge_kernel::EdgeClientBridge::on_backoff_elapsed(&mut self) -> Result<(), EdgeSessionError>	edge-session-runtime
@@ -7285,6 +7325,19 @@ pub fraktor_config_domain::text::CharClass::Whitespace	config-path-domain
 pub fraktor_config_domain::text::PathError::DepthExceeded	config-path-domain
 pub fraktor_config_domain::text::PathError::EmptySegment	config-path-domain
 pub fraktor_config_domain::text::PathError::UnclosedQuote	config-path-domain
+pub fraktor_config_kernel::ConfigError::BadPath { text: String, reason: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::BadValue { path: String, reason: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::Missing { path: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::Null { path: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::Parse { origin: Origin, reason: String }	config-kernel-json
+pub fraktor_config_kernel::ConfigError::WrongType { path: String, expected: &'static str, actual: &'static str }	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Bool(bool, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Double(f64, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Int(i64, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::List(Vec<ConfigValue>, Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Null(Origin)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::Object(ConfigObject)	config-kernel-json
+pub fraktor_config_kernel::value::ConfigValue::String(String, Origin)	config-kernel-json
 pub fraktor_edge_domain::session::EdgeSessionError::InvalidTransition { state: EdgeSessionState, event: EdgeSessionEvent }	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::BackoffElapsed	edge-session-domain
 pub fraktor_edge_domain::session::EdgeSessionEvent::ConnectRequested	edge-session-domain
@@ -8474,6 +8527,7 @@ pub mod fraktor_actor_typed_domain::receptionist	namespace
 pub mod fraktor_actor_typed_domain::routing	namespace
 pub mod fraktor_config_domain::literal	namespace
 pub mod fraktor_config_domain::text	namespace
+pub mod fraktor_config_kernel::value	namespace
 pub mod fraktor_edge_domain::session	edge-session-domain
 pub mod fraktor_edge_port::frame	edge-port-dto
 pub mod fraktor_persistence_domain::at_least_once_delivery	namespace
@@ -9083,6 +9137,10 @@ pub struct fraktor_config_domain::literal::UnquotedRule	config-literal-domain
 pub struct fraktor_config_domain::text::NestingBudget	config-path-domain
 pub struct fraktor_config_domain::text::PathExpr	config-path-domain
 pub struct fraktor_config_domain::text::SegmentSpan	config-path-domain
+pub struct fraktor_config_kernel::Config	config-kernel-json
+pub struct fraktor_config_kernel::value::ConfigObject	config-kernel-json
+pub struct fraktor_config_kernel::value::ConfigPath	config-kernel-json
+pub struct fraktor_config_kernel::value::Origin	config-kernel-json
 pub struct fraktor_edge::EdgeBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeClientBundle	edge-session-runtime
 pub struct fraktor_edge::EdgeGatewayBundle	edge-session-runtime

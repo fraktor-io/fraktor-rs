@@ -62,3 +62,33 @@ requirements:
     text: If a token begins with an ASCII digit, hyphen, keyword prefix (true, false, null), forbidden character, whitespace, or //, then UnquotedRule shall reject starting an unquoted string and stop scanning at any //.
     status: forward-draft
     sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#comments@v1.4.9]
+  - id: EARS-CDOC-011
+    parent: SRS-CDOC-001
+    pattern: event_driven
+    text: When Config::parse_str parses a valid JSON object, it shall produce a value tree with line-bearing origins that round-trips through JSON rendering, and invalid JSON shall return ConfigError::Parse carrying the 1-based error line.
+    status: forward-draft
+    sources: [HOCON.md#unchanged-from-json@v1.4.9, JsonTest.scala::validJsonWorks@v1.4.9, JsonTest.scala::invalidJsonThrows@v1.4.9, JsonTest.scala::renderingJsonStrings@v1.4.9]
+  - id: EARS-CDOC-012
+    parent: SRS-CDOC-007
+    pattern: ubiquitous
+    text: ConfigPath shall parse dot-separated and quoted path expressions through PathExpr and EscapeDecoding, support equality, length, parent, last, prepend, and starts_with operations, and render canonical paths that parse back identically.
+    status: forward-draft
+    sources: [HOCON.md#path-expressions@v1.4.9, PathTest.scala::pathEquality@v1.4.9, PathTest.scala::pathRender@v1.4.9, PathTest.scala::pathsAreInvalid@v1.4.9]
+  - id: EARS-CDOC-013
+    parent: SRS-CDOC-010
+    pattern: event_driven
+    text: When an application queries a path with get_string, get_bool, get_int, get_long, get_double, get_config, get_object, or get_value, Config shall apply HOCON scalar conversions and return WrongType on incompatible values.
+    status: forward-draft
+    sources: [HOCON.md#automatic-type-conversions@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, ConfigValueTest.scala::configIntAndDoubleEquality@v1.4.9]
+  - id: EARS-CDOC-014
+    parent: SRS-CDOC-011
+    pattern: unwanted
+    text: If a numeric value is outside the signed 32-bit or 64-bit range requested by get_int or get_long, then Config shall return ConfigError::BadValue.
+    status: forward-draft
+    sources: [ConfigTest.scala::integerRangeChecks@v1.4.9, ConfigValueTest.scala::roundTripNumbersThroughString@v1.4.9]
+  - id: EARS-CDOC-015
+    parent: SRS-CDOC-012
+    pattern: unwanted
+    text: If a queried path is missing or explicit null, then Config shall return Missing or Null according to has_path, has_path_or_null, get_is_null, get_value, and typed getter rules.
+    status: forward-draft
+    sources: [ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::hasPathWorks@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]

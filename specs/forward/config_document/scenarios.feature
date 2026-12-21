@@ -56,3 +56,21 @@ Feature: HOCON character classification, path expression scanning, and nesting b
     Given a byte slice at a token boundary
     When KeywordPrefix and UnquotedRule inspect the token
     Then true/false/null split only at token start, digits and minus never start unquoted text, and // always ends unquoted scanning
+
+  @SCN-CDOC-010 @EARS-CDOC-011 @status:forward-draft
+  Scenario: Parse valid JSON documents with line origins and reject invalid JSON with error lines
+    Given valid, invalid, and over-budget RFC 8259 JSON documents
+    When Config::parse_str parses each document
+    Then valid documents round-trip through JSON rendering and invalid inputs return Parse errors carrying the error line
+
+  @SCN-CDOC-011 @EARS-CDOC-012 @status:forward-draft
+  Scenario: Parse, manipulate, and canonically render owned ConfigPath values
+    Given valid and invalid path expressions
+    When ConfigPath parses, inspects, prepends, and renders paths
+    Then path operations match Lightbend PathTest semantics, rendered paths parse back identically, and invalid paths return BadPath
+
+  @SCN-CDOC-012 @EARS-CDOC-013 @EARS-CDOC-014 @EARS-CDOC-015 @status:forward-draft
+  Scenario: Read typed values by path with equality, integer ranges, and missing/null semantics
+    Given empty and populated JSON configurations with scalars, nulls, lists, and nested objects
+    When ConfigValue equality and Config path getters are evaluated
+    Then equality ignores Origin with exact int/double comparison, range violations return BadValue, and missing/null/wrong-type rules match CFG-03

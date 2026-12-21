@@ -690,6 +690,9 @@ RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-kernel-domain --
 if in_scope fraktor-config-domain; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-config-domain --target thumbv7em-none-eabihf
 fi
+if in_scope fraktor-config-kernel; then
+  RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-config-kernel --target thumbv7em-none-eabihf
+fi
 if in_scope fraktor-actor-kernel; then
   RUSTFLAGS="-D warnings" cargo check -j "$jobs" -p fraktor-actor-kernel --target thumbv7em-none-eabihf
   cargo check -j "$jobs" -p fraktor-actor-kernel --features blocking-api --target thumbv7em-none-eabihf

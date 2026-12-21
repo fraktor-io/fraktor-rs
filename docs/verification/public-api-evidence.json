@@ -459,6 +459,25 @@
     ],
     "scope": "並行呼び出しで同じ型付きアダプタを返し、アダプタの破棄とクラシック系の終了を区別する。"
   },
+  "config-kernel-json": {
+    "lean": [
+      "tools/lean/ConfigPath/Proofs.lean#char_class_total",
+      "tools/lean/ConfigPath/Proofs.lean#scan_spans_ordered",
+      "tools/lean/ConfigPath/Proofs.lean#scan_quoted_dot_not_separator",
+      "tools/lean/ConfigPath/Proofs.lean#nesting_depth_le_max",
+      "tools/lean/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",
+      "tools/lean/ConfigLiteral/Proofs.lean#escape_decodes_documented",
+      "tools/lean/ConfigLiteral/Proofs.lean#keyword_prefix_exact"
+    ],
+    "pbt": [
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#valid_json_and_render_round_trip_property",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#invalid_json_reports_accurate_line_numbers",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#config_path_operations_and_round_trip_property",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#round_trip_numbers_through_string_and_integer_range_checks",
+      "crates/fraktor-config-kernel/tests/config_kernel_test.rs#public_api_empty_has_path_null_and_typed_queries"
+    ],
+    "scope": "JSON-compatible parsing, NestingBudget bounds, owned ConfigPath, and typed path reads reusing ConfigPath and ConfigLiteral (#1006)."
+  },
   "config-literal-domain": {
     "lean": [
       "tools/lean/ConfigLiteral/Proofs.lean#number_shape_accepts_json_int",

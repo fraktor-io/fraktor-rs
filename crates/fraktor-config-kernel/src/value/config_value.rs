@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Tagged configuration value tree with source origins and JSON rendering.
+
+use alloc::{
+  format,
+  string::{String, ToString},
+  vec::Vec,
+};
+use core::fmt::{Display, Formatter, Result as FmtResult};
+
+use fraktor_config_domain::literal::EscapeDecoding;
+
+use crate::value::{ConfigObject, Origin};
+
+/// Configuration value carrying its source [`Origin`] (HOCON analogue: `ConfigValue`).
+#[derive(Debug, Clone)]
+pub enum ConfigValue {
+  /// Explicit JSON/HOCON `null`.
+  Null(Origin),
+  /// Boolean literal.
+  Bool(bool, Origin),
+  /// Signed 64-bit integer number.
+  Int(i64, Origin),
+  /// IEEE 754 double-precision floating-point number.
+  Double(f64, Origin),
+  /// UTF-8 string value.
+  String(String, Origin),
+  /// Ordered list of values.
+  List(Vec<ConfigValue>, Origin),
+  /// Nested key-value object.
+  Object(ConfigObject),
+}
+
+impl ConfigValue {
+  /// Returns the source [`Origin`] attached to this value.
+  pub fn origin(&self) -> &Origin {
+    match self {
+      | Self::Null(o)
+      | Self::Bool(_, o)
+      | Self::Int(_, o)
+      | Self::Double(_, o)
+      | Self::String(_, o)
+      | Self::List(_, o) => o,
+      | Self::Object(obj) => obj.origin(),
+    }
+  }
+
+  /// Returns the human-readable value kind name.
+  pub fn type_name(&self) -> &'static str {
+    match self {
+      | Self::Null(_) => "null",
+      | Self::Bool(_, _) => "boolean",
+      | Self::Int(_, _) | Self::Double(_, _) => "number",
+      | Self::String(_, _) => "string",
+      | Self::List(_, _) => "list",
+      | Self::Object(_) => "object",
+    }
+  }
+
+  /// Renders this value as a compact RFC 8259 JSON string.
+  pub fn render_json(&self) -> String {
+    let mut out = String::new();
+    self.write_json(&mut out);
+    out
+  }
+
+  pub(crate) fn write_json(&self, out: &mut String) {
+    match self {
+      | Self::Null(_) => out.push_str("null"),
+      | Self::Bool(b, _) => out.push_str(if *b { "true" } else { "false" }),
+      | Self::Int(n, _) => out.push_str(&n.to_string()),
+      | Self::Double(d, _) => out.push_str(&format_double(*d)),
+      | Self::String(s, _) => write_json_string(s, out),
+      | Self::Object(obj) => obj.write_json(out),
+      | Self::List(items, _) => {
+        out.push('[');
+        for (i, item) in items.iter().enumerate() {
+          if i > 0 {
+            out.push(',');
+          }
+          item.write_json(out);
+        }
+        out.push(']');
+      },
+    }
+  }
+}
+
+impl PartialEq for ConfigValue {
+  fn eq(&self, other: &Self) -> bool {
+    match (self, other) {
+      | (Self::Null(_), Self::Null(_)) => true,
+      | (Self::Bool(a, _), Self::Bool(b, _)) => a == b,
+      | (Self::Int(a, _), Self::Int(b, _)) => a == b,
+      | (Self::Double(a, _), Self::Double(b, _)) => a == b,
+      | (Self::Int(i, _), Self::Double(d, _)) | (Self::Double(d, _), Self::Int(i, _)) => {
+        d.is_finite()
+          && (-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(d)
+          && (*d as i64) == *i
+          && ((*d as i64) as f64) == *d
+      },
+      | (Self::String(a, _), Self::String(b, _)) => a == b,
+      | (Self::List(a, _), Self::List(b, _)) => a == b,
+      | (Self::Object(a), Self::Object(b)) => a == b,
+      | _ => false,
+    }
+  }
+}
+
+impl Display for ConfigValue {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    f.write_str(&self.render_json())
+  }
+}
+
+pub(crate) fn format_double(value: f64) -> String {
+  if value == 0.0 {
+    return if value.is_sign_negative() { "-0.0" } else { "0.0" }.to_string();
+  }
+  let mut s = value.to_string();
+  if !s.contains(['.', 'e', 'E']) {
+    s.push_str(".0");
+  }
+  s
+}
+
+pub(crate) fn decode_json_escape(bytes: &[u8]) -> Result<(char, usize), &'static str> {
+  match EscapeDecoding::decode(bytes) {
+    | EscapeDecoding::Decoded { code_point, consumed } => {
+      char::from_u32(code_point).map(|c| (c, consumed)).ok_or("invalid scalar")
+    },
+    | EscapeDecoding::Incomplete => Err("incomplete escape"),
+    | EscapeDecoding::UnknownEscape => Err("unknown escape"),
+    | EscapeDecoding::InvalidHex => Err("invalid unicode hex"),
+    | EscapeDecoding::LoneSurrogate => Err("lone UTF-16 surrogate"),
+  }
+}
+
+pub(crate) fn write_json_string(value: &str, out: &mut String) {
+  out.push('"');
+  for ch in value.chars() {
+    match ch {
+      | '"' => out.push_str("\\\""),
+      | '\\' => out.push_str("\\\\"),
+      | '\x08' => out.push_str("\\b"),
+      | '\x0C' => out.push_str("\\f"),
+      | '\n' => out.push_str("\\n"),
+      | '\r' => out.push_str("\\r"),
+      | '\t' => out.push_str("\\t"),
+      | c if (c as u32) < 0x20 => out.push_str(&format!("\\u{:04x}", c as u32)),
+      | c => out.push(c),
+    }
+  }
+  out.push('"');
+}

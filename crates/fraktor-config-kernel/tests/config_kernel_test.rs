@@ -1,0 +1,185 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Conformance and property tests covering all CFG-03 (#1006) inventory cases.
+
+use std::collections::BTreeMap;
+
+use fraktor_config_domain::text::NestingBudget;
+use fraktor_config_kernel::{
+  value::{ConfigObject, ConfigPath, ConfigValue, Origin},
+  Config, ConfigError,
+};
+
+#[test]
+fn valid_json_and_render_round_trip_property() {
+  for doc in [
+    r#"{}"#,
+    r#"{"a":1,"b":"hello","c":true,"d":false,"e":null,"neg":-42,"zero":0,"frac":3.5,"exp":1.25e-2}"#,
+    r#"{"nested":{"x":[1,"two",true,null,{"deep":9}]},"dup":1,"dup":2}"#,
+    r#"{"esc":"q\"s\\n\nt\tc\u0001b\u03b1e\uD83D\uDE00"}"#,
+    "{\n  \"l2\": 2,\n  \"l3\": {\n    \"l4\": \"ok\"\n  }\n}",
+  ] {
+    let parsed = Config::parse_str(doc).expect("valid JSON");
+    assert_eq!(parsed, Config::parse_str(&parsed.to_string()).expect("reparse"));
+  }
+  for s in ["", "plain", "quote\"back\\slash", "\x08\x0c\n\r\t\x00\x1f", "日本語😀"] {
+    let json = ConfigValue::String(s.to_string(), Origin::new("test", 1)).render_json();
+    assert_eq!(Config::parse_str(&format!(r#"{{"s":{json}}}"#)).expect("p").get_string("s"), Ok(s.into()));
+  }
+}
+
+#[test]
+fn invalid_json_reports_accurate_line_numbers() {
+  for (input, line) in [
+    ("", 1),
+    ("[]", 1),
+    ("42", 1),
+    ("{", 1),
+    (r#"{"a":1,}"#, 1),
+    (r#"{"a":[1,]}"#, 1),
+    (r#"{"a" 1}"#, 1),
+    (r#"{"a":01}"#, 1),
+    (r#"{"a":.5}"#, 1),
+    (r#"{"a":"\x"}"#, 1),
+    (r#"{"a":truefoo}"#, 1),
+    ("{\n\"a\":1,\n\"b\":\"\\uD800\"\n}", 3),
+    ("{\n\"a\":1\n\"b\":2\n}", 3),
+    ("{\n\"a\":1\n}\ntrailing", 4),
+  ] {
+    let err = Config::parse_str(input).unwrap_err();
+    assert!(matches!(&err, ConfigError::Parse { origin, .. } if origin.line() == line) && !err.to_string().is_empty());
+  }
+  for (doc, b) in [
+    (r#"{"a":{"b":{"c":1}}}"#, NestingBudget::new(2, 4096, 1024)),
+    (r#"{"abcdef":12345}"#, NestingBudget::new(32, 8, 1024)),
+    (r#"{"a":1,"b":2}"#, NestingBudget::new(32, 4096, 3)),
+  ] {
+    assert!(matches!(Config::parse_str_with_budget(doc, b), Err(ConfigError::Parse { .. })));
+  }
+}
+
+#[test]
+fn config_path_operations_and_round_trip_property() {
+  let a_b = ConfigPath::parse("a.b").expect("a.b");
+  let one = ConfigPath::from_segments(vec!["a".into()]).expect("a");
+  assert_eq!(a_b, ConfigPath::from_segments(vec!["a".into(), "b".into()]).expect("segs"));
+  assert_eq!((a_b.len(), a_b.is_empty(), a_b.last(), a_b.parent(), one.parent()), (2, false, "b", Some(one), None));
+  let prefix = ConfigPath::parse("root").expect("root");
+  let combined = a_b.prepend(&prefix);
+  assert_eq!((combined.render(), combined.to_string()), ("root.a.b".into(), "root.a.b".into()));
+  assert!(combined.starts_with(&prefix) && !combined.starts_with(&ConfigPath::parse("other").expect("o")));
+  assert_eq!(ConfigPath::parse(r#""""a.b""".c"#).expect("triple").segments(), &["a.b", "c"]);
+  assert_eq!(ConfigPath::parse("  a . b  ").expect("ws").segments(), &["a", "b"]);
+  for raw in [&["simple"][..], &["a", "b"], &["a.b", "c"], &[""], &["has space", "q\"x"], &["a//b", "k$v"]] {
+    let path = ConfigPath::from_segments(raw.iter().map(|s| (*s).to_string()).collect()).expect("segs");
+    assert_eq!(path, ConfigPath::parse(&path.render()).expect("reparse"));
+  }
+  for bad in ["", ".", "..", ".a", "a.", "a..b", "   ", "a. .b", "\"unclosed", "a.\"\\x\"", "a$b", "a//b"] {
+    assert!(matches!(ConfigPath::parse(bad), Err(ConfigError::BadPath { .. })));
+  }
+  assert!(matches!(ConfigPath::from_segments(Vec::new()), Err(ConfigError::BadPath { .. })));
+  assert!(matches!(ConfigPath::from_segments(vec!["a".into(); 65]), Err(ConfigError::BadPath { .. })));
+}
+
+#[test]
+fn config_value_origin_and_numeric_equality() {
+  let (o1, o2) = (Origin::new("doc.json", 1), Origin::new("doc.json", 1).with_line(2));
+  assert!(o1 == Origin::new("doc.json", 1) && o1 != o2 && Origin::new("s", 0).to_string() == "s");
+  assert_eq!((o1.description(), o1.line(), o1.to_string().as_str()), ("doc.json", 1, "doc.json: 1"));
+  assert_eq!(ConfigValue::Int(42, o1.clone()), ConfigValue::Double(42.0, o2.clone()));
+  assert_eq!(ConfigValue::Double(42.0, o2.clone()), ConfigValue::Int(42, o1.clone()));
+  assert_ne!(ConfigValue::Int(42, o1.clone()), ConfigValue::Double(42.5, o1.clone()));
+  assert_ne!(ConfigValue::Int((1_i64 << 53) + 1, o1.clone()), ConfigValue::Double((1_i64 << 53) as f64, o1.clone()));
+  assert_eq!(ConfigValue::Int(i64::MIN, o1.clone()), ConfigValue::Double(i64::MIN as f64, o1.clone()));
+  assert_eq!(ConfigValue::Int(42, o2.clone()).origin(), &o2);
+  let m1 = BTreeMap::from([("k".to_string(), ConfigValue::Int(1, o1.clone()))]);
+  let m2 = BTreeMap::from([("k".to_string(), ConfigValue::Double(1.0, o2.clone()))]);
+  let (obj1, obj2) = (ConfigObject::new(m1, o1.clone()), ConfigObject::new(m2, o2.clone()));
+  assert_eq!((obj1.len(), obj1.is_empty(), obj1.entries().len()), (1, false, 1));
+  assert_eq!(ConfigValue::Object(obj1), ConfigValue::Object(obj2));
+  assert_eq!(
+    ConfigValue::List(vec![ConfigValue::Int(1, o1.clone())], o1.clone()),
+    ConfigValue::List(vec![ConfigValue::Double(1.0, o2.clone())], o2)
+  );
+  assert!(!ConfigValue::Null(o1).to_string().is_empty());
+}
+
+#[test]
+fn round_trip_numbers_through_string_and_integer_range_checks() {
+  let cfg = Config::parse_str(r#"{"z":0,"mn32":-2147483648,"mx32":2147483647,"ov32":2147483648,"un32":-2147483649,"mx64":9223372036854775807,"mn64":-9223372036854775808,"huge":99999999999999999999999999,"f":3.75,"nf":-3.75,"si":"123","sov":"3000000000","sd":"1.5e2"}"#).expect("nums");
+  for (k, v) in [("z", 0), ("mn32", i32::MIN), ("mx32", i32::MAX), ("f", 3), ("nf", -3), ("si", 123)] {
+    assert_eq!(cfg.get_int(k), Ok(v));
+  }
+  for k in ["ov32", "un32", "sov"] {
+    assert!(matches!(cfg.get_int(k), Err(ConfigError::BadValue { .. })));
+  }
+  for (k, v) in [("ov32", 2_147_483_648), ("mx64", i64::MAX), ("mn64", i64::MIN), ("sov", 3_000_000_000)] {
+    assert_eq!(cfg.get_long(k), Ok(v));
+  }
+  assert!(matches!(cfg.get_long("huge"), Err(ConfigError::BadValue { .. })) && cfg.get_double("sd") == Ok(150.0));
+  for k in ["z", "mn32", "mx32", "mx64", "mn64", "f", "nf"] {
+    let re = Config::parse_str(&format!(r#"{{"v":{}}}"#, cfg.get_string(k).expect("s"))).expect("re");
+    assert_eq!(re.get_value("v").expect("v"), cfg.get_value(k).expect("o"));
+  }
+}
+
+#[test]
+fn public_api_empty_has_path_null_and_typed_queries() {
+  let empty = Config::empty();
+  assert!(empty == Config::parse_str("{}").expect("e") && empty.root().is_empty());
+  assert!(
+    empty.has_path("a") == Ok(false)
+      && empty.has_path_or_null("a") == Ok(false)
+      && matches!(empty.get_value("a"), Err(ConfigError::Missing { .. }))
+  );
+  let cfg = Config::parse_str(r#"{"s":"hi","bt":true,"by":"yes","bo":"on","bn":"no","bf":"off","n":42,"d":2.5,"nil":null,"l":[1,2],"sub":{"k":"v","ni":null},"a.b":"dot"}"#).expect("doc");
+  for (k, v) in [("s", "hi"), ("n", "42"), ("bt", "true"), (r#""a.b""#, "dot")] {
+    assert_eq!(cfg.get_string(k), Ok(v.into()));
+  }
+  for (k, v) in [("bt", true), ("by", true), ("bo", true), ("bn", false), ("bf", false)] {
+    assert_eq!(cfg.get_bool(k), Ok(v));
+  }
+  assert_eq!(
+    (cfg.get_double("n"), cfg.get_double("d"), cfg.get_config("sub").expect("s").get_string("k")),
+    (Ok(42.0), Ok(2.5), Ok("v".into()))
+  );
+  for (k, hp, hpn) in [
+    ("n", true, true),
+    ("nil", false, true),
+    ("sub.ni", false, true),
+    ("missing", false, false),
+    ("nil.c", false, false),
+    ("n.c", false, false),
+  ] {
+    assert_eq!((cfg.has_path(k), cfg.has_path_or_null(k)), (Ok(hp), Ok(hpn)));
+  }
+  assert_eq!((cfg.get_is_null("nil"), cfg.get_is_null("n")), (Ok(true), Ok(false)));
+  assert!(
+    matches!(cfg.get_is_null("missing"), Err(ConfigError::Missing { .. }))
+      && matches!(cfg.get_is_null("nil.c"), Err(ConfigError::Missing { .. }))
+  );
+  assert!(
+    matches!(cfg.get_value("nil"), Ok(ConfigValue::Null(_)))
+      && matches!(cfg.get_int(".."), Err(ConfigError::BadPath { .. }))
+  );
+  assert!([
+    cfg.get_string("nil").err(),
+    cfg.get_bool("nil").err(),
+    cfg.get_int("nil").err(),
+    cfg.get_long("nil").err(),
+    cfg.get_double("nil").err(),
+    cfg.get_config("nil").err()
+  ]
+  .iter()
+  .all(|e| matches!(e, Some(ConfigError::Null { .. }))));
+  assert!([
+    cfg.get_string("l").err(),
+    cfg.get_bool("s").err(),
+    cfg.get_int("s").err(),
+    cfg.get_double("s").err(),
+    cfg.get_config("n").err(),
+    cfg.get_int("n.c").err()
+  ]
+  .iter()
+  .all(|e| matches!(e, Some(ConfigError::WrongType { .. }))));
+}
