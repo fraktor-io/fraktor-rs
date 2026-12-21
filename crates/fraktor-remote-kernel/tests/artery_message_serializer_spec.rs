@@ -42,6 +42,7 @@ use fraktor_actor_port::{
   define_execution_host, DeadlineDecision, DeadlineJob, DeadlineTimer, ExecutionHost, PanicPayload,
 };
 use fraktor_remote_kernel::kernel::{
+  compression::CompressionTable,
   control::{ControlPayload, HandshakeReq, HandshakeRsp, ProtoWriter, UniqueAddress},
   serialization::{
     artery::{
@@ -53,7 +54,10 @@ use fraktor_remote_kernel::kernel::{
     ArteryMessageSerializer, ArterySerializationSetup, CompressionLimits,
   },
 };
-use fraktor_remote_kernel_domain::envelope_header::WireType;
+use fraktor_remote_kernel_domain::{
+  compression_table::TableVersion,
+  envelope_header::{Varint, WireType},
+};
 
 struct TestHost;
 
@@ -812,4 +816,196 @@ fn merges_repeated_embedded_unique_addresses_in_compression_messages() {
   assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
 
   system.terminate();
+}
+
+#[test]
+fn round_trip_remote_actor_ref_advertisement_preserves_equality_and_compression_lookup() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = new_serializer(&system);
+
+  let remote_a =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("path"));
+  let remote_b =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/plain").expect("path"));
+  let other_uid =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#78").expect("path"));
+
+  let adv =
+    ActorRefCompressionAdvertisement::new(unique_address(), 17, 3, vec![(remote_a.clone(), 0), (remote_b.clone(), 1)]);
+  let decoded = round_trip_typed(&serialization, &serializer, adv.clone());
+  assert_eq!(decoded, adv, "decoded remote advertisement must compare equal to the original");
+
+  let table = CompressionTable::new(decoded.origin_uid(), TableVersion::FIRST, decoded.entries().to_vec());
+  assert_eq!(table.compress(&remote_a), Some(0));
+  assert_eq!(table.compress(&remote_b), Some(1));
+  assert_eq!(table.compress(&other_uid), None);
+
+  system.terminate();
+}
+
+fn encode_packed_u32(values: &[u32]) -> Vec<u8> {
+  let mut bytes = Vec::new();
+  let mut buf = [0_u8; Varint::MAX_WIDTH];
+  for value in values {
+    let width = Varint::encode(u64::from(*value), &mut buf);
+    bytes.extend_from_slice(&buf[..width]);
+  }
+  bytes
+}
+
+#[test]
+fn decode_packed_and_mixed_compression_dictionary_values() {
+  let system = start_system(CompressionLimits::default());
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+
+  let mut manifest_adv = ProtoWriter::new();
+  manifest_adv.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  manifest_adv.varint::<2>(17);
+  manifest_adv.varint::<3>(4);
+  manifest_adv.bytes::<4>(b"alpha");
+  manifest_adv.bytes::<4>(b"beta");
+  manifest_adv.bytes::<5>(&encode_packed_u32(&[0, 535]));
+  let decoded_manifest = serialization
+    .deserialize(
+      &manifest_adv.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("packed ClassManifestCompressionAdvertisement must decode");
+  assert_eq!(
+    decoded_manifest.downcast_ref::<ClassManifestCompressionAdvertisement>(),
+    Some(&ClassManifestCompressionAdvertisement::new(
+      unique_address(),
+      17,
+      4,
+      vec![(String::from("alpha"), 0), (String::from("beta"), 535)],
+    ))
+  );
+
+  let remote_a =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/a#11").expect("path"));
+  let remote_b =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/b#22").expect("path"));
+  let remote_c =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/c#33").expect("path"));
+
+  let mut ref_adv = ProtoWriter::new();
+  ref_adv.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  ref_adv.varint::<2>(19);
+  ref_adv.varint::<3>(5);
+  ref_adv.bytes::<4>(b"pekko://peer@10.0.0.2:2552/user/a#11");
+  ref_adv.bytes::<4>(b"pekko://peer@10.0.0.2:2552/user/b#22");
+  ref_adv.bytes::<4>(b"pekko://peer@10.0.0.2:2552/user/c#33");
+  ref_adv.bytes::<5>(&encode_packed_u32(&[0, 1]));
+  ref_adv.varint::<5>(2);
+  let decoded_refs = serialization
+    .deserialize(
+      &ref_adv.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect("packed+unpacked ActorRefCompressionAdvertisement must decode");
+  assert_eq!(
+    decoded_refs.downcast_ref::<ActorRefCompressionAdvertisement>(),
+    Some(&ActorRefCompressionAdvertisement::new(
+      unique_address(),
+      19,
+      5,
+      vec![(remote_a, 0), (remote_b, 1), (remote_c, 2)]
+    ))
+  );
+
+  let mut truncated_packed = ProtoWriter::new();
+  truncated_packed.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+  truncated_packed.varint::<2>(19);
+  truncated_packed.varint::<3>(5);
+  truncated_packed.bytes::<4>(b"alpha");
+  truncated_packed.bytes::<5>(&[0x80]);
+  let err = serialization
+    .deserialize(
+      &truncated_packed.finish(),
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect_err("truncated varint inside packed values must fail");
+  assert_eq!(err.kind(), SerializationErrorKind::NotSerializable);
+
+  system.terminate();
+}
+
+#[test]
+fn default_compression_limits_match_pekko_reference_conf_default_of_256() {
+  assert_eq!(CompressionLimits::DEFAULT_MAX_ENTRIES, 256);
+  assert_eq!(CompressionLimits::default(), CompressionLimits::new(256, 256));
+
+  let setup = ArterySerializationSetup::setup().prepend_to(ActorSystemSetup::empty());
+  let system = ActorSystem::with_setup("artery-default-limit-spec", Arc::new(TestBoundary::default()), setup);
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+  let serializer = ArteryMessageSerializer::new(system.downgrade());
+  assert_eq!(serializer.limits(), CompressionLimits::new(256, 256));
+
+  let build_adv = |entries: usize, prefix: &str| -> Vec<u8> {
+    let mut writer = ProtoWriter::new();
+    writer.bytes::<1>(&unique_address().encode().expect("encode UniqueAddress"));
+    writer.varint::<2>(17);
+    writer.varint::<3>(1);
+    for i in 0..entries {
+      let key = format!("{prefix}{i}");
+      writer.bytes::<4>(key.as_bytes());
+      writer.varint::<5>(i as u64);
+    }
+    writer.finish()
+  };
+
+  let ref_at_limit = build_adv(256, "pekko://sys@host:1234/user/a");
+  assert!(serialization
+    .deserialize(
+      &ref_at_limit,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .is_ok());
+
+  let ref_over_limit = build_adv(257, "pekko://sys@host:1234/user/a");
+  let ref_err = serialization
+    .deserialize(
+      &ref_over_limit,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect_err("257 actor-ref entries must exceed the default limit of 256");
+  assert_eq!(ref_err.kind(), SerializationErrorKind::NotSerializable);
+
+  let manifest_at_limit = build_adv(256, "manifest.");
+  assert!(serialization
+    .deserialize(
+      &manifest_at_limit,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .is_ok());
+
+  let manifest_over_limit = build_adv(257, "manifest.");
+  let manifest_err = serialization
+    .deserialize(
+      &manifest_over_limit,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::CLASS_MANIFEST_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .expect_err("257 class-manifest entries must exceed the default limit of 256");
+  assert_eq!(manifest_err.kind(), SerializationErrorKind::NotSerializable);
+
+  system.terminate();
+
+  let expanded_system = start_system(CompressionLimits::new(300, 300));
+  let expanded_serialization = expanded_system.extension(&SerializationExtension).expect("serialization extension");
+  assert!(expanded_serialization
+    .deserialize(
+      &ref_over_limit,
+      ArteryMessageSerializer::DEFAULT_ID,
+      ArteryMessageSerializer::ACTOR_REF_COMPRESSION_ADVERTISEMENT_MANIFEST,
+    )
+    .is_ok());
+  expanded_system.terminate();
 }

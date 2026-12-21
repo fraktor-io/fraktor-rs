@@ -52,8 +52,10 @@ pub use weak_actor_ref::WeakActorRef;
 /// actor's mailbox, or a shard boundary for a handle without a cell behind
 /// it. A handle to a re-created actor carries a new identifier, so it does
 /// not compare equal to the handle of the actor it replaced. Equality and
-/// hashing use only the identifier and the generation; the path and the
-/// endpoint are carried along and never take part in comparing two handles.
+/// hashing use the identifier and generation for local handles, and the path
+/// and incarnation UID for unresolved remote references created with
+/// [`ActorRef::for_remote_path`]; the endpoint never takes part in comparing
+/// two handles.
 pub struct ActorRef {
   id: u64,
   generation: u32,

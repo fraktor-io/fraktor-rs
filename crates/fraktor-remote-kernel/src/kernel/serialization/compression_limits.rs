@@ -28,7 +28,7 @@ pub struct CompressionLimits {
 
 impl CompressionLimits {
   /// Default maximum entries from Pekko's `reference.conf` (`actor-refs.max` and `manifests.max`).
-  pub const DEFAULT_MAX_ENTRIES: usize = 16_384;
+  pub const DEFAULT_MAX_ENTRIES: usize = 256;
 
   /// Creates compression limits for actor-ref and class-manifest tables.
   #[must_use]

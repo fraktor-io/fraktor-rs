@@ -18,6 +18,7 @@ use super::*;
 
 use alloc::{format, string::ToString, sync::Arc};
 use core::cmp::Ordering;
+use core::hash::{Hash, Hasher};
 
 use crate::kernel::actor::actor_path::ActorPath;
 use crate::kernel::actor::actor_path::RootActorPath;
@@ -244,6 +245,55 @@ fn for_remote_path_preserves_remote_address_and_uid() {
   assert!(!remote.is_terminated());
   assert!(!remote.is_dead_letters());
   assert!(!remote.is_empty_local());
+}
+
+fn hash_of<T: Hash>(value: &T) -> u64 {
+  struct FnvHasher(u64);
+  impl Hasher for FnvHasher {
+    fn finish(&self) -> u64 {
+      self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+      for byte in bytes {
+        self.0 ^= u64::from(*byte);
+        self.0 = self.0.wrapping_mul(0x1000_0000_01b3);
+      }
+    }
+  }
+  let mut hasher = FnvHasher(0xcbf2_9ce4_8422_2325);
+  value.hash(&mut hasher);
+  hasher.finish()
+}
+
+#[test]
+fn for_remote_path_uses_stable_path_and_uid_equality_and_hash() {
+  let same_a =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("path"));
+  let same_b =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#77").expect("path"));
+  let other_uid =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker#78").expect("path"));
+  let no_uid_a =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker").expect("path"));
+  let no_uid_b =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/worker").expect("path"));
+  let other_path =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2552/user/other#77").expect("path"));
+  let other_port =
+    ActorRef::for_remote_path(ActorPath::from_string("pekko://peer@10.0.0.2:2553/user/worker#77").expect("path"));
+  let local = reference(1, 0, "worker").with_uid(77);
+
+  assert_eq!(same_a, same_b, "separately constructed remote refs with matching path and uid must be equal");
+  assert_eq!(hash_of(&same_a), hash_of(&same_b), "equal remote refs must produce identical hashes");
+  assert_eq!(no_uid_a, no_uid_b, "remote refs without uid must also compare equal");
+  assert_eq!(hash_of(&no_uid_a), hash_of(&no_uid_b));
+
+  assert_ne!(same_a, other_uid, "different uids on the same remote path must not compare equal");
+  assert_ne!(same_a, no_uid_a, "defined uid and undefined uid must not compare equal");
+  assert_ne!(same_a, other_path, "different paths must not compare equal");
+  assert_ne!(same_a, other_port, "different ports must not compare equal");
+  assert_ne!(same_a, local, "a remote ref must never compare equal to a local ref");
 }
 
 #[test]

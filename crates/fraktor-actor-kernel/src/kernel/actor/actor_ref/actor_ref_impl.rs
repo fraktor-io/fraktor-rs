@@ -73,6 +73,8 @@ pub(crate) enum ActorRefKind {
   /// The stand-in for Pekko's `Actor.noSender` where no dead letters stand
   /// in for it, which a function reference hands to its function as `None`.
   NoSender,
+  /// An unresolved remote actor reference identified by its remote path and UID.
+  Remote,
   Unclassified,
 }
 
@@ -88,7 +90,7 @@ impl ActorRefKind {
       | Self::RouterHead => -5,
       #[cfg(feature = "test-support")]
       | Self::TestActor => -6,
-      | Self::TemporaryReply | Self::NoSender | Self::Empty | Self::Unclassified => 0,
+      | Self::TemporaryReply | Self::NoSender | Self::Empty | Self::Remote | Self::Unclassified => 0,
     }
   }
 }
@@ -150,7 +152,10 @@ impl ActorRef {
   pub fn for_remote_path(path: ActorPath) -> Self {
     assert!(path.root().address().host().is_some(), "remote actor ref path must carry a host address: [{path}]");
     let uid = path.uid();
-    next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>)).with_uid(uid).minimal()
+    next_actor_ref(path, Arc::from(Box::new(NoOpBoundary) as Box<dyn ShardBoundary>))
+      .with_uid(uid)
+      .with_kind(ActorRefKind::Remote)
+      .minimal()
   }
 
   /// Returns a handle that names this actor without keeping where its
@@ -902,7 +907,11 @@ impl Clone for ActorRef {
 
 impl PartialEq for ActorRef {
   fn eq(&self, other: &Self) -> bool {
-    self.id == other.id && self.generation == other.generation
+    match (self.kind == ActorRefKind::Remote, other.kind == ActorRefKind::Remote) {
+      | (true, true) => *self.path == *other.path && self.uid.get() == other.uid.get(),
+      | (false, false) => self.id == other.id && self.generation == other.generation,
+      | (true, false) | (false, true) => false,
+    }
   }
 }
 
@@ -910,14 +919,25 @@ impl Eq for ActorRef {}
 
 impl Hash for ActorRef {
   fn hash<H: Hasher>(&self, state: &mut H) {
-    self.id.hash(state);
-    self.generation.hash(state);
+    if self.kind == ActorRefKind::Remote {
+      1_u8.hash(state);
+      self.path.hash(state);
+      self.uid.get().hash(state);
+    } else {
+      0_u8.hash(state);
+      self.id.hash(state);
+      self.generation.hash(state);
+    }
   }
 }
 
 impl fmt::Debug for ActorRef {
   fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-    write!(formatter, "ActorRef({}, generation {})", self.id, self.generation)
+    if self.kind == ActorRefKind::Remote {
+      write!(formatter, "ActorRef(remote: {}, uid {})", self.path, self.uid.get())
+    } else {
+      write!(formatter, "ActorRef({}, generation {})", self.id, self.generation)
+    }
   }
 }
 

@@ -28,7 +28,7 @@ use fraktor_actor_kernel::kernel::{
   },
 };
 use fraktor_actor_kernel_domain::actor::Address;
-use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, WireType};
+use fraktor_remote_kernel_domain::envelope_header::{ControlManifest, Varint, WireType};
 
 use super::{
   artery::{
@@ -332,16 +332,41 @@ impl ArteryMessageSerializer {
   fn collect_compression_entries(payload: &ControlPayload<'_>) -> Result<(Vec<String>, Vec<u32>), SerializationError> {
     let mut keys = Vec::new();
     let mut values = Vec::new();
+    let mut packed_error = None;
     payload
       .for_each_field(|field, message| {
+        if packed_error.is_some() {
+          return;
+        }
         if field.key.field() == 4 && field.key.wire_type() == WireType::LengthDelimited {
           keys.push(String::from_utf8_lossy(&message[field.value_start..field.value_end]).into_owned());
-        } else if field.key.field() == 5 && field.key.wire_type() == WireType::Varint {
-          values.push(field.value as u32);
+        } else if field.key.field() == 5 {
+          match field.key.wire_type() {
+            | WireType::Varint => values.push(field.value as u32),
+            | WireType::LengthDelimited => {
+              if let Err(error) = Self::decode_packed_u32(&message[field.value_start..field.value_end], &mut values) {
+                packed_error = Some(error);
+              }
+            },
+            | WireType::Fixed64 | WireType::Fixed32 | WireType::StartGroup | WireType::EndGroup => {},
+          }
         }
       })
       .map_err(Self::map_envelope_decode_error)?;
+    if let Some(error) = packed_error {
+      return Err(Self::map_envelope_decode_error(error));
+    }
     Ok((keys, values))
+  }
+
+  fn decode_packed_u32(packed: &[u8], values: &mut Vec<u32>) -> Result<(), EnvelopeError> {
+    let mut position = 0;
+    while position < packed.len() {
+      let read = Varint::decode(packed, position).ok_or(EnvelopeError::InvalidControlPayload)?;
+      values.push(read.value as u32);
+      position = read.next;
+    }
+    Ok(())
   }
 
   fn validate_compression_counts(
