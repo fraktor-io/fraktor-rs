@@ -1,0 +1,857 @@
+// SPDX-License-Identifier: Apache-2.0
+// spec-kind: behavioral
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+// Models PersistentActor recovery (default snapshot + paged replay with writer
+// filter flush, empty-journal skip, Recovery::None high-water mark read,
+// same-page failure), command stashing across write-failure backoff, stale/late
+// replies, timeouts, pending stop deferral, and write rejection vs uncertain
+// storage failure (#942).
+module persistence_recovery_and_journal {
+  var phase: str
+  var recoveryNone: bool
+  var awaitingSnapshot: bool
+  var highestRead: bool
+  var sessionId: int
+  var batchId: int
+  var snapshotAccepted: bool
+  var journalHighest: int
+  var lastSeq: int
+  var replayFrom: int
+  var pagesRead: int
+  var page2Read: bool
+  var awaitingAck: bool
+  var stopPending: bool
+  var staleAccepted: bool
+  var bufferedEvents: List[str]
+  var recoveredEvents: List[str]
+  var survivingCount: int
+  var stashedCommands: List[str]
+  var stashedCount: int
+  var totalStashed: int
+  var deliveredCommands: List[str]
+  var lastRecommendedSeq: int
+  var lastSavedSnapshotSeq: int
+  var snapshotRecommended: bool
+  var lastOutcome: str
+
+  action init = all {
+    phase' = "idle",
+    recoveryNone' = false,
+    awaitingSnapshot' = false,
+    highestRead' = false,
+    sessionId' = 1,
+    batchId' = 0,
+    snapshotAccepted' = false,
+    journalHighest' = 0,
+    lastSeq' = 0,
+    replayFrom' = 1,
+    pagesRead' = 0,
+    page2Read' = false,
+    awaitingAck' = false,
+    stopPending' = false,
+    staleAccepted' = false,
+    bufferedEvents' = [],
+    recoveredEvents' = [],
+    survivingCount' = 0,
+    stashedCommands' = [],
+    stashedCount' = 0,
+    totalStashed' = 0,
+    deliveredCommands' = [],
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
+    lastOutcome' = "init",
+  }
+
+  // Start recovery: Recovery::Default loads snapshot; Recovery::None skips snapshot
+  // and event replay but still queries the journal high-water mark before Ready.
+  action start(noneMode: bool): bool = all {
+    phase == "idle",
+    phase' = "recovering",
+    recoveryNone' = noneMode,
+    awaitingSnapshot' = not(noneMode),
+    highestRead' = false,
+    sessionId' = sessionId,
+    batchId' = 1,
+    snapshotAccepted' = false,
+    journalHighest' = 0,
+    lastSeq' = 0,
+    replayFrom' = 1,
+    pagesRead' = 0,
+    page2Read' = false,
+    awaitingAck' = false,
+    stopPending' = false,
+    staleAccepted' = false,
+    bufferedEvents' = [],
+    recoveredEvents' = [],
+    survivingCount' = 0,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
+    lastOutcome' = if (noneMode) "readHighest" else "loadSnapshot",
+  }
+
+  // Handled snapshot at seq 4 starts replay at 5; at 4711 with empty journal reads no page.
+  action acceptSnapshot(seq: int): bool = all {
+    phase == "recovering",
+    awaitingSnapshot,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = false,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId + 1,
+    snapshotAccepted' = true,
+    journalHighest' = journalHighest,
+    lastSeq' = seq,
+    replayFrom' = seq + 1,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "snapshotAccepted",
+  }
+
+  // Ignored snapshot offer leaves a fresh actor starting replay at 1.
+  action ignoreSnapshot = all {
+    phase == "recovering",
+    awaitingSnapshot,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = false,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId + 1,
+    snapshotAccepted' = false,
+    journalHighest' = journalHighest,
+    lastSeq' = 0,
+    replayFrom' = 1,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "snapshotIgnored",
+  }
+
+  // Journal reports high-water mark H; skip replay for Recovery::None or when replayFrom > H.
+  action receiveHighest(h: int): bool = all {
+    phase == "recovering",
+    not(awaitingSnapshot),
+    not(highestRead),
+    pagesRead == 0,
+    not(awaitingAck),
+    val skipReplay = recoveryNone or replayFrom > h
+    val nextPos = if (h > lastSeq) h else lastSeq
+    all {
+      phase' = if (skipReplay) (if (stopPending) "stopping" else "ready") else "recovering",
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = false,
+      highestRead' = true,
+      sessionId' = sessionId,
+      batchId' = if (skipReplay) batchId else batchId + 1,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = h,
+      lastSeq' = if (skipReplay) nextPos else lastSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead,
+      page2Read' = page2Read,
+      awaitingAck' = false,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = bufferedEvents,
+      recoveredEvents' = recoveredEvents,
+      survivingCount' = survivingCount,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
+      lastOutcome' = if (skipReplay) "recoveryCompleted" else "replayStarted",
+    }
+  }
+
+  // Receive a non-empty replay page buffered in the ReplayFilter sliding window.
+  // Page 1 carries [13/writer-a, 14/writer-a]; page 2 carries [15/writer-a, 15/writer-b]
+  // where RepairByDiscardOld discards 15/writer-a and keeps 15/writer-b.
+  action receiveReplayPage(page: int): bool = all {
+    phase == "recovering",
+    highestRead,
+    not(awaitingAck),
+    not(recoveryNone),
+    replayFrom <= journalHighest,
+    (page == 1 and pagesRead == 0 and not(page2Read)) or (page == 2 and not(page2Read)),
+    val added = if (page == 1) ["13/writer-a", "14/writer-a"] else ["15/writer-b"]
+    all {
+      phase' = "recovering",
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = false,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = lastSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead + 1,
+      page2Read' = if (page == 2) true else page2Read,
+      awaitingAck' = true,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = bufferedEvents.concat(added),
+      recoveredEvents' = recoveredEvents,
+      survivingCount' = survivingCount + added.length(),
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
+      lastOutcome' = "pageReceived",
+    }
+  }
+
+  action ackReplayBatch = all {
+    phase == "recovering",
+    awaitingAck,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = false,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "batchAcked",
+  }
+
+  // Final empty page closes the pager, flushes surviving filter entries, and finishes recovery.
+  action finishReplayPage = all {
+    phase == "recovering",
+    highestRead,
+    not(awaitingAck),
+    not(recoveryNone),
+    replayFrom <= journalHighest,
+    val nextPos = if (journalHighest > lastSeq) journalHighest else lastSeq
+    all {
+      phase' = if (stopPending) "stopping" else "ready",
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = false,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = nextPos,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead + 1,
+      page2Read' = page2Read,
+      awaitingAck' = false,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = [],
+      recoveredEvents' = recoveredEvents.concat(bufferedEvents),
+      survivingCount' = survivingCount,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
+      lastOutcome' = "recoveryCompleted",
+    }
+  }
+
+  // Same-page failure flushes surviving prefix (advancing lastSeq) then stops.
+  action samePageFailure(prefixSeq: int): bool = all {
+    phase == "recovering",
+    highestRead,
+    not(awaitingAck),
+    not(recoveryNone),
+    replayFrom <= journalHighest,
+    pagesRead == 0,
+    not(page2Read),
+    val entry = if (prefixSeq == 14) "14/writer-a" else "13/writer-a"
+    all {
+      phase' = "stopped",
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = false,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = if (prefixSeq > lastSeq) prefixSeq else lastSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead + 1,
+      page2Read' = page2Read,
+      awaitingAck' = false,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = [],
+      recoveredEvents' = recoveredEvents.concat(bufferedEvents).append(entry),
+      survivingCount' = survivingCount + 1,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = snapshotRecommended,
+      lastOutcome' = "recoveryFailed",
+    }
+  }
+
+  // Stash an incoming command while recovering or persisting (within capacity 2).
+  action stashCommand(cmd: str): bool = all {
+    (phase == "recovering" or phase == "persisting"),
+    not(stopPending),
+    stashedCount < 2,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands.append(cmd),
+    stashedCount' = stashedCount + 1,
+    totalStashed' = totalStashed + 1,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "commandStashed",
+  }
+
+  // Deliver the oldest stashed command in FIFO order once Ready.
+  action popStashed = all {
+    phase == "ready",
+    stashedCount > 0,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands.tail(),
+    stashedCount' = stashedCount - 1,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands.append(stashedCommands.head()),
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "commandPopped",
+  }
+
+  // Request stop: deferred while recovering or persisting; immediate when ready.
+  action requestStop = all {
+    phase == "recovering" or phase == "ready" or phase == "persisting",
+    phase' = if (phase == "ready") "stopping" else phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = true,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "stopRequested",
+  }
+
+  action startPersist = all {
+    phase == "ready",
+    not(stopPending),
+    phase' = "persisting",
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId + 1,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = false,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "persistStarted",
+  }
+
+  action commitWrite = all {
+    phase == "persisting",
+    val nextSeq = lastSeq + 1
+    val recommends = nextSeq % 2 == 0
+    all {
+      phase' = if (stopPending) "stopping" else "ready",
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = awaitingSnapshot,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = nextSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead,
+      page2Read' = page2Read,
+      awaitingAck' = false,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = bufferedEvents,
+      recoveredEvents' = recoveredEvents,
+      survivingCount' = survivingCount,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = if (recommends) nextSeq else lastRecommendedSeq,
+      lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+      snapshotRecommended' = if (recommends) true else snapshotRecommended,
+      lastOutcome' = "persisted",
+    }
+  }
+
+  // Per-batch rejection keeps the actor alive (ready or stopping) without advancing lastSeq.
+  action rejectWrite = all {
+    phase == "persisting",
+    phase' = if (stopPending) "stopping" else "ready",
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = false,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "rejected",
+  }
+
+  // Uncertain storage failure or timeout invalidates sessionId and enters backoff/stopping.
+  action timeoutWrite = all {
+    phase == "persisting",
+    phase' = "backoff",
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId + 1,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = false,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "writeTimeout",
+  }
+
+  // Backoff timer fires: restart recovery preserving sessionId monotonicity and stashed commands.
+  action backoffElapsed = all {
+    phase == "backoff",
+    phase' = "recovering",
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = not(recoveryNone),
+    highestRead' = false,
+    sessionId' = sessionId,
+    batchId' = batchId + 1,
+    snapshotAccepted' = false,
+    journalHighest' = 0,
+    lastSeq' = 0,
+    replayFrom' = 1,
+    pagesRead' = 0,
+    page2Read' = false,
+    awaitingAck' = false,
+    stopPending' = false,
+    staleAccepted' = false,
+    bufferedEvents' = [],
+    recoveredEvents' = [],
+    survivingCount' = 0,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = 0,
+    lastSavedSnapshotSeq' = 0,
+    snapshotRecommended' = false,
+    lastOutcome' = if (recoveryNone) "backoffReadHighest" else "backoffLoadSnapshot",
+  }
+
+  // Successful snapshot save clears snapshotRecommended only when seq covers lastRecommendedSeq.
+  action snapshotSavedOk(seq: int): bool = all {
+    phase != "idle",
+    seq > 0,
+    seq <= lastSeq,
+    val nextSaved = if (seq > lastSavedSnapshotSeq) seq else lastSavedSnapshotSeq
+    val cleared = seq >= lastRecommendedSeq
+    all {
+      phase' = phase,
+      recoveryNone' = recoveryNone,
+      awaitingSnapshot' = awaitingSnapshot,
+      highestRead' = highestRead,
+      sessionId' = sessionId,
+      batchId' = batchId,
+      snapshotAccepted' = snapshotAccepted,
+      journalHighest' = journalHighest,
+      lastSeq' = lastSeq,
+      replayFrom' = replayFrom,
+      pagesRead' = pagesRead,
+      page2Read' = page2Read,
+      awaitingAck' = awaitingAck,
+      stopPending' = stopPending,
+      staleAccepted' = staleAccepted,
+      bufferedEvents' = bufferedEvents,
+      recoveredEvents' = recoveredEvents,
+      survivingCount' = survivingCount,
+      stashedCommands' = stashedCommands,
+      stashedCount' = stashedCount,
+      totalStashed' = totalStashed,
+      deliveredCommands' = deliveredCommands,
+      lastRecommendedSeq' = lastRecommendedSeq,
+      lastSavedSnapshotSeq' = nextSaved,
+      snapshotRecommended' = if (cleared) false else snapshotRecommended,
+      lastOutcome' = "snapshotSaved",
+    }
+  }
+
+  // Failed snapshot save preserves any outstanding snapshot recommendation.
+  action snapshotSavedFailed(seq: int): bool = all {
+    phase != "idle",
+    seq > 0,
+    seq <= lastSeq,
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = staleAccepted,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "snapshotSaveFailed",
+  }
+
+  // Stale reply or late commit from an older sessionId is rejected without changing actor state.
+  action staleOrLateReply = all {
+    phase != "idle",
+    sessionId > 1 or phase != "recovering",
+    phase' = phase,
+    recoveryNone' = recoveryNone,
+    awaitingSnapshot' = awaitingSnapshot,
+    highestRead' = highestRead,
+    sessionId' = sessionId,
+    batchId' = batchId,
+    snapshotAccepted' = snapshotAccepted,
+    journalHighest' = journalHighest,
+    lastSeq' = lastSeq,
+    replayFrom' = replayFrom,
+    pagesRead' = pagesRead,
+    page2Read' = page2Read,
+    awaitingAck' = awaitingAck,
+    stopPending' = stopPending,
+    staleAccepted' = false,
+    bufferedEvents' = bufferedEvents,
+    recoveredEvents' = recoveredEvents,
+    survivingCount' = survivingCount,
+    stashedCommands' = stashedCommands,
+    stashedCount' = stashedCount,
+    totalStashed' = totalStashed,
+    deliveredCommands' = deliveredCommands,
+    lastRecommendedSeq' = lastRecommendedSeq,
+    lastSavedSnapshotSeq' = lastSavedSnapshotSeq,
+    snapshotRecommended' = snapshotRecommended,
+    lastOutcome' = "staleIgnored",
+  }
+
+  action step = any {
+    start(false),
+    start(true),
+    acceptSnapshot(4),
+    acceptSnapshot(4711),
+    ignoreSnapshot,
+    receiveHighest(0),
+    receiveHighest(15),
+    receiveReplayPage(1),
+    receiveReplayPage(2),
+    ackReplayBatch,
+    finishReplayPage,
+    samePageFailure(14),
+    stashCommand("c1"),
+    stashCommand("c2"),
+    popStashed,
+    requestStop,
+    startPersist,
+    commitWrite,
+    rejectWrite,
+    timeoutWrite,
+    backoffElapsed,
+    snapshotSavedOk(2),
+    snapshotSavedOk(4),
+    snapshotSavedOk(16),
+    snapshotSavedFailed(16),
+    staleOrLateReply,
+  }
+
+  val positionAtLeastHighest =
+    (phase == "ready" or phase == "persisting") implies lastSeq >= journalHighest
+  val noPageOnEmptySnapshot =
+    (snapshotAccepted and journalHighest == 0) implies pagesRead == 0
+  val recoveryNoneReadsHighest =
+    (recoveryNone and (phase == "ready" or phase == "persisting")) implies highestRead
+  val flushedOnRecoveryComplete =
+    (lastOutcome == "recoveryCompleted") implies (bufferedEvents.length() == 0 and recoveredEvents.length() == survivingCount)
+  val stashConserved =
+    stashedCount + deliveredCommands.length() == totalStashed
+  val staleNeverMutates = not(staleAccepted)
+  val pendingStopStopsOnDone = not(phase == "ready" and stopPending)
+  val rejectionKeepsAlive =
+    (lastOutcome == "rejected") implies (phase == "ready" or phase == "stopping")
+  val snapshotRecommendationMatchesCoverage =
+    snapshotRecommended == (lastRecommendedSeq > lastSavedSnapshotSeq)
+  val invariant =
+    positionAtLeastHighest
+      and noPageOnEmptySnapshot
+      and recoveryNoneReadsHighest
+      and flushedOnRecoveryComplete
+      and stashConserved
+      and staleNeverMutates
+      and pendingStopStopsOnDone
+      and rejectionKeepsAlive
+      and snapshotRecommendationMatchesCoverage
+
+  run snapshotFourReplayTest =
+    init.then(start(false)).then(acceptSnapshot(4)).then(receiveHighest(15))
+      .then(receiveReplayPage(1)).then(ackReplayBatch)
+      .then(receiveReplayPage(2)).then(ackReplayBatch)
+      .then(finishReplayPage)
+      .then(startPersist).then(commitWrite)
+      .expect(
+        invariant
+          and lastSeq == 16
+          and pagesRead == 3
+          and recoveredEvents == ["13/writer-a", "14/writer-a", "15/writer-b"]
+      )
+
+  run snapshotEmptyJournalTest =
+    init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite)
+      .expect(invariant and pagesRead == 0 and lastSeq == 4712 and recoveredEvents == [])
+
+  run ignoredSnapshotRejectionTest =
+    init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(15))
+      .then(receiveReplayPage(2)).then(ackReplayBatch).then(finishReplayPage)
+      .then(startPersist).then(rejectWrite)
+      .expect(invariant and phase == "ready" and lastSeq == 15 and recoveredEvents == ["15/writer-b"])
+
+  run samePageFailureTest =
+    init.then(start(false)).then(ignoreSnapshot).then(receiveHighest(15))
+      .then(samePageFailure(14))
+      .expect(invariant and phase == "stopped" and lastSeq == 14 and recoveredEvents == ["14/writer-a"])
+
+  run timeoutLateCommitTest =
+    init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
+      .then(startPersist).then(timeoutWrite).then(staleOrLateReply)
+      .expect(invariant and phase == "backoff" and sessionId == 2 and lastSeq == 4711)
+
+  run pendingStopDeferredTest =
+    init.then(start(false)).then(acceptSnapshot(4711)).then(requestStop).then(receiveHighest(0))
+      .expect(invariant and phase == "stopping" and lastSeq == 4711)
+
+  run backoffRestartRetryTest =
+    init.then(start(false)).then(acceptSnapshot(4711)).then(receiveHighest(0))
+      .then(startPersist).then(timeoutWrite).then(backoffElapsed)
+      .then(acceptSnapshot(4711)).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite)
+      .expect(invariant and phase == "ready" and sessionId == 2 and lastSeq == 4712)
+
+  run recoveryNoneStartTest =
+    init.then(start(true))
+      .expect(invariant and recoveryNone and phase == "recovering" and lastOutcome == "readHighest")
+
+  run backoffStashRetainedTest =
+    init.then(start(true)).then(receiveHighest(15))
+      .then(startPersist).then(stashCommand("c1")).then(stashCommand("c2"))
+      .then(timeoutWrite).then(backoffElapsed)
+      .expect(invariant and phase == "recovering" and stashedCount == 2)
+
+  run recoveryNoneBackoffTest =
+    init.then(start(true)).then(receiveHighest(15))
+      .then(startPersist).then(timeoutWrite).then(backoffElapsed)
+      .then(receiveHighest(16))
+      .then(startPersist).then(commitWrite)
+      .expect(invariant and recoveryNone and phase == "ready" and sessionId == 2 and pagesRead == 0 and lastSeq == 17)
+
+  run backoffPreservesStashTest =
+    init.then(start(true)).then(receiveHighest(15))
+      .then(startPersist).then(stashCommand("c1")).then(stashCommand("c2"))
+      .then(timeoutWrite).then(backoffElapsed)
+      .then(receiveHighest(15))
+      .then(popStashed).then(popStashed)
+      .expect(invariant and phase == "ready" and stashedCount == 0 and deliveredCommands == ["c1", "c2"])
+
+  run overlappingSnapshotRecommendationTest =
+    init.then(start(true)).then(receiveHighest(0))
+      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite)
+      .then(startPersist).then(commitWrite)
+      .then(snapshotSavedOk(2))
+      .then(snapshotSavedFailed(4))
+      .then(snapshotSavedOk(4))
+      .expect(invariant and lastSeq == 4 and not(snapshotRecommended))
+}

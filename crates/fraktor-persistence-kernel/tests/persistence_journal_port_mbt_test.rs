@@ -67,6 +67,7 @@ fn record(sequence_nr: u64, writer: &str, deleted: bool) -> JournalRecord {
     payload: Vec::new(),
     serializer_id: 1,
     manifest: String::new(),
+    adapter_manifest: String::new(),
     timestamp_millis: 0,
     tags: Vec::new(),
   }

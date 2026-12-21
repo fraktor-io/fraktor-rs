@@ -27,6 +27,10 @@ fn sequence_nr_successor_is_strictly_greater_until_the_maximum() {
 #[test]
 fn criteria_match_only_within_every_inclusive_bound() {
   let criteria = SnapshotSelectionCriteria::new(10, 200, 5, 100);
+  assert_eq!(criteria.max_sequence_nr(), 10);
+  assert_eq!(criteria.max_timestamp(), 200);
+  assert_eq!(criteria.min_sequence_nr(), 5);
+  assert_eq!(criteria.min_timestamp(), 100);
   assert!(criteria.matches(5, 100) && criteria.matches(10, 200));
   for (sequence_nr, timestamp) in [(11, 150), (4, 150), (7, 201), (7, 99)] {
     assert!(!criteria.matches(sequence_nr, timestamp));

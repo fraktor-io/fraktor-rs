@@ -1379,8 +1379,13 @@
     "scope": "Decide whether the persisted, ephemeral and deferred modes write the journal and retain writes, in the persistence domain value object and Lean 4."
   },
   "persistence-plugin-registry": {
-    "exclude": "pending-issue:#942",
-    "reason": "Plugin identifier validation and default ID selection await kernel integration (#942). Each storage lookup has separate replay coverage."
+    "mbt": [
+      "persistence-recovery-and-journal"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-kernel/specs/persistence_recovery_and_journal.qnt#invariant"
+    ],
+    "scope": "Plugin identifier validation and default ID selection integrated with fraktor-persistence-kernel (#942); each storage lookup has separate replay coverage."
   },
   "persistence-port-batch-selection": {
     "pbt": [
@@ -1414,6 +1419,15 @@
       "tools/lean/PersistenceDomain/Proofs.lean#recovery_none_and_default_bounds"
     ],
     "scope": "Derive the snapshot criteria and replay bounds of Recovery::Default, Recovery::None and Recovery::Custom in the persistence domain value object and Lean 4."
+  },
+  "persistence-recovery-and-journal": {
+    "mbt": [
+      "persistence-recovery-and-journal"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-kernel/specs/persistence_recovery_and_journal.qnt#invariant"
+    ],
+    "scope": "Verify PersistentActor recovery (snapshot offer, empty-journal skip, paged replay with writer filter, same-page failure), stale/late reply rejection, timeouts, pending stop deferral, write rejection vs uncertain failure, retention criteria, and per-ID write coordination."
   },
   "persistence-redelivery": {
     "lean": [
@@ -4105,15 +4119,6 @@
     ],
     "scope": "Serialize and resolve typed ActorRef values, rejecting foreign-system actor cells while permitting cell-less MinimalActorRef values."
   },
-  "typed-classic-named-spawn": {
-    "mbt": [
-      "typed-classic-named-spawn"
-    ],
-    "quint": [
-      "crates/fraktor-actor-typed/specs/typed_classic_named_spawn.qnt#invariant"
-    ],
-    "scope": "A typed actor calls actor_of_named to start named classic children and reject duplicates, and calls to_classic to inspect its own classic context and children."
-  },
   "typed-adapter-terminate": {
     "mbt": [
       "classic-actor-system-to-typed"
@@ -4147,6 +4152,15 @@
       "typed-pipe-to-self-deferred"
     ],
     "scope": "Each adapter operation is called on the replay path of one of these MBT runs: typed-classic-adapter calls ClassicActorContextOps::spawn_anonymous, ClassicActorRefOps::to_typed, TypedActorContextOps::actor_of, and TypedActorRefOps::to_classic; message-adaption-failure calls ClassicActorContextOps::spawn; typed-pipe-to-self-deferred calls ClassicActorSystemOps::spawn; typed-children-sweep calls ClassicActorSystemOps::spawn_anonymous; classic-actor-system-to-typed calls TypedActorSystemOps::to_classic."
+  },
+  "typed-classic-named-spawn": {
+    "mbt": [
+      "typed-classic-named-spawn"
+    ],
+    "quint": [
+      "crates/fraktor-actor-typed/specs/typed_classic_named_spawn.qnt#invariant"
+    ],
+    "scope": "A typed actor calls actor_of_named to start named classic children and reject duplicates, and calls to_classic to inspect its own classic context and children."
   },
   "typed-classic-watch": {
     "mbt": [

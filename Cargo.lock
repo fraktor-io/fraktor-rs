@@ -380,6 +380,9 @@ version = "0.0.0"
 name = "fraktor-persistence-kernel"
 version = "0.0.0"
 dependencies = [
+ "fraktor-actor",
+ "fraktor-actor-kernel",
+ "fraktor-persistence-domain",
  "fraktor-persistence-port",
  "serde",
  "serde_json",
