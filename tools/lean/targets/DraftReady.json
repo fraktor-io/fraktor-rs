@@ -11,7 +11,7 @@
   "axioms_file": "DraftReady/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/draft-ready-domain",
-    "start_from": "crate::admission::needs_detail,crate::admission::isolate_forbidden",
+    "start_from": "crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

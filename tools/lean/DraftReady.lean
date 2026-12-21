@@ -164,11 +164,55 @@ end DraftReady
 namespace DraftReady
 open Aeneas Aeneas.Std Result draft_ready_domain
 
-theorem exhausted_regular : admission.needs_detail false 0#u32 = ok false := by
-  simp [admission.needs_detail]
-
-theorem exempt_detail (slotsLeft : U32) : admission.needs_detail true slotsLeft = ok true := by
+theorem exempt_out_of_quota (wipValid : Bool) (limit : admission.BackpressureLimit)
+    (queued slotsLeft : U32) :
+    admission.admit_verdict true wipValid limit queued slotsLeft = ok admission.Verdict.OutOfQuota := by
   rfl
+
+theorem exempt_detail (wipValid : Bool) (limit : admission.BackpressureLimit)
+    (queued slotsLeft : U32) :
+    admission.needs_detail true wipValid limit queued slotsLeft = ok true := by
+  simp [admission.needs_detail, admission.admit_verdict]
+
+theorem invalid_wip_fail_closed (limit : admission.BackpressureLimit) (queued slotsLeft : U32) :
+    admission.admit_verdict false false limit queued slotsLeft = ok admission.Verdict.InvalidCap ∧
+    admission.needs_detail false false limit queued slotsLeft = ok false := by
+  simp [admission.needs_detail, admission.admit_verdict]
+
+theorem invalid_backpressure_fail_closed (wipValid : Bool) (queued slotsLeft : U32) :
+    admission.admit_verdict false wipValid admission.BackpressureLimit.Invalid queued slotsLeft =
+      ok admission.Verdict.InvalidCap ∧
+    admission.needs_detail false wipValid admission.BackpressureLimit.Invalid queued slotsLeft =
+      ok false := by
+  cases wipValid <;> simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_limit]
+
+theorem unlimited_never_backpressured (queued : U32) :
+    admission.is_backpressured admission.BackpressureLimit.Unlimited queued = ok false := by
+  rfl
+
+theorem backpressure_defers_regular (max queued slotsLeft : U32) (h : queued > max) :
+    admission.admit_verdict false true (admission.BackpressureLimit.Max max) queued slotsLeft =
+      ok admission.Verdict.Backpressure ∧
+    admission.needs_detail false true (admission.BackpressureLimit.Max max) queued slotsLeft =
+      ok false := by
+  simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_limit,
+    admission.is_backpressured, h]
+
+theorem at_limit_admits_regular (max queued slotsLeft : U32) (h : ¬ queued > max)
+    (hslot : slotsLeft ≠ 0#u32) :
+    admission.admit_verdict false true (admission.BackpressureLimit.Max max) queued slotsLeft =
+      ok admission.Verdict.WithinCap ∧
+    admission.needs_detail false true (admission.BackpressureLimit.Max max) queued slotsLeft =
+      ok true := by
+  simp [admission.needs_detail, admission.admit_verdict, admission.is_valid_limit,
+    admission.is_backpressured, h, hslot]
+
+theorem exhausted_regular (limit : admission.BackpressureLimit) (queued : U32)
+    (hvalid : admission.is_valid_limit limit = ok true)
+    (hbp : admission.is_backpressured limit queued = ok false) :
+    admission.admit_verdict false true limit queued 0#u32 = ok admission.Verdict.AtCapacity ∧
+    admission.needs_detail false true limit queued 0#u32 = ok false := by
+  simp [admission.needs_detail, admission.admit_verdict, hvalid, hbp]
 
 theorem partial_denial (hasNode hasPath : Bool) :
     admission.isolate_forbidden true hasNode hasPath = ok (hasNode || hasPath) := by

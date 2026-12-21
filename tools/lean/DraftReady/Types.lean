@@ -20,4 +20,24 @@ set_option maxRecDepth 2048
 
 namespace draft_ready_domain
 
+/-- [draft_ready_domain::admission::Verdict]
+    Source: 'src/admission.rs', lines 31:0-37:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.Verdict where
+| OutOfQuota : admission.Verdict
+| WithinCap : admission.Verdict
+| AtCapacity : admission.Verdict
+| Backpressure : admission.Verdict
+| InvalidCap : admission.Verdict
+
+/-- [draft_ready_domain::admission::BackpressureLimit]
+    Source: 'src/admission.rs', lines 40:0-44:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.BackpressureLimit where
+| Unlimited : admission.BackpressureLimit
+| Max : Std.U32 → admission.BackpressureLimit
+| Invalid : admission.BackpressureLimit
+
 end draft_ready_domain

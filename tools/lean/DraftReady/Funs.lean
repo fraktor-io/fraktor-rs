@@ -21,17 +21,76 @@ set_option maxRecDepth 2048
 
 namespace draft_ready_domain
 
+/-- [draft_ready_domain::admission::is_backpressured]:
+    Source: 'src/admission.rs', lines 59:0-64:1
+    Visibility: public -/
+def admission.is_backpressured
+  (limit : admission.BackpressureLimit) (queued_heavy_runs : Std.U32) :
+  Result Bool
+  := do
+  match limit with
+  | admission.BackpressureLimit.Unlimited => ok false
+  | admission.BackpressureLimit.Max max => ok (queued_heavy_runs > max)
+  | admission.BackpressureLimit.Invalid => ok false
+
+/-- [draft_ready_domain::admission::is_valid_limit]:
+    Source: 'src/admission.rs', lines 66:0-68:1
+    Visibility: public -/
+def admission.is_valid_limit
+  (limit : admission.BackpressureLimit) : Result Bool := do
+  let b ←
+    match limit with
+    | admission.BackpressureLimit.Unlimited => ok false
+    | admission.BackpressureLimit.Max _ => ok false
+    | admission.BackpressureLimit.Invalid => ok true
+  ok (¬ b)
+
+/-- [draft_ready_domain::admission::admit_verdict]:
+    Source: 'src/admission.rs', lines 70:0-88:1
+    Visibility: public -/
+def admission.admit_verdict
+  (is_exempt : Bool) (wip_valid : Bool) (limit : admission.BackpressureLimit)
+  (queued_heavy_runs : Std.U32) (remaining : Std.U32) :
+  Result admission.Verdict
+  := do
+  if is_exempt
+  then ok admission.Verdict.OutOfQuota
+  else
+    if wip_valid
+    then
+      let b ← admission.is_valid_limit limit
+      if b
+      then
+        let b1 ← admission.is_backpressured limit queued_heavy_runs
+        if b1
+        then ok admission.Verdict.Backpressure
+        else
+          if remaining = 0#u32
+          then ok admission.Verdict.AtCapacity
+          else ok admission.Verdict.WithinCap
+      else ok admission.Verdict.InvalidCap
+    else ok admission.Verdict.InvalidCap
+
 /-- [draft_ready_domain::admission::needs_detail]:
-    Source: 'src/admission.rs', lines 77:0-79:1
+    Source: 'src/admission.rs', lines 90:0-101:1
     Visibility: public -/
 def admission.needs_detail
-  (is_exempt : Bool) (remaining : Std.U32) : Result Bool := do
-  if is_exempt
-  then ok true
-  else ok (remaining > 0#u32)
+  (is_exempt : Bool) (wip_valid : Bool) (limit : admission.BackpressureLimit)
+  (queued_heavy_runs : Std.U32) (remaining : Std.U32) :
+  Result Bool
+  := do
+  let v ←
+    admission.admit_verdict is_exempt wip_valid limit queued_heavy_runs
+      remaining
+  match v with
+  | admission.Verdict.OutOfQuota => ok true
+  | admission.Verdict.WithinCap => ok true
+  | admission.Verdict.AtCapacity => ok false
+  | admission.Verdict.Backpressure => ok false
+  | admission.Verdict.InvalidCap => ok false
 
 /-- [draft_ready_domain::admission::isolate_forbidden]:
-    Source: 'src/admission.rs', lines 81:0-83:1
+    Source: 'src/admission.rs', lines 164:0-166:1
     Visibility: public -/
 def admission.isolate_forbidden
   (detail : Bool) (partial_node : Bool) (node_path : Bool) : Result Bool := do

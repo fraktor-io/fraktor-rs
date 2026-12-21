@@ -142,6 +142,8 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
         self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
         self.assertEqual(env["AUTO_READY_MODE"], "${{ vars.AUTO_READY_MODE }}")
+        self.assertEqual(env["DRAFT_READY_MAX_ACTIVE_READY"], "${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}")
+        self.assertEqual(env["DRAFT_READY_MAX_QUEUED_RUNS"], "${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}")
 
 
 class BugPrMbtTriggers(unittest.TestCase):

@@ -16,7 +16,13 @@ import DraftReady
 #print axioms DraftReady.closed
 #print axioms DraftReady.at_capacity
 #print axioms DraftReady.scan_bound
-#print axioms DraftReady.exhausted_regular
+#print axioms DraftReady.exempt_out_of_quota
 #print axioms DraftReady.exempt_detail
+#print axioms DraftReady.invalid_wip_fail_closed
+#print axioms DraftReady.invalid_backpressure_fail_closed
+#print axioms DraftReady.unlimited_never_backpressured
+#print axioms DraftReady.backpressure_defers_regular
+#print axioms DraftReady.at_limit_admits_regular
+#print axioms DraftReady.exhausted_regular
 #print axioms DraftReady.partial_denial
 #print axioms DraftReady.global_denial

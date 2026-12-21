@@ -60,4 +60,6 @@ jobs:
           AUTO_READY_MODE: ${{ vars.AUTO_READY_MODE }}
           # Empty defaults to 10. Zero or invalid values block regular promotions.
           DRAFT_READY_MAX_ACTIVE_READY: ${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}
+          # Empty disables queued-run backpressure. Invalid values fail closed for regular promotions.
+          DRAFT_READY_MAX_QUEUED_RUNS: ${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}
         run: ./target/debug/draft-ready

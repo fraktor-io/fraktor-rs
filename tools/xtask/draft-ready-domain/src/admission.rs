@@ -27,29 +27,97 @@ impl<'a> Priority<'a> {
   }
 }
 
-#[derive(Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Verdict {
   OutOfQuota,
   WithinCap,
   AtCapacity,
+  Backpressure,
   InvalidCap,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BackpressureLimit {
+  Unlimited,
+  Max(u32),
+  Invalid,
+}
+
+pub fn parse_backpressure_limit(raw: &str) -> BackpressureLimit {
+  if raw.is_empty() {
+    BackpressureLimit::Unlimited
+  } else if raw.bytes().all(|b| b.is_ascii_digit()) {
+    match raw.parse::<u32>() {
+      | Ok(limit) => BackpressureLimit::Max(limit),
+      | Err(_) => BackpressureLimit::Invalid,
+    }
+  } else {
+    BackpressureLimit::Invalid
+  }
+}
+
+pub fn is_backpressured(limit: BackpressureLimit, queued_heavy_runs: u32) -> bool {
+  match limit {
+    | BackpressureLimit::Max(max) => queued_heavy_runs > max,
+    | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => false,
+  }
+}
+
+pub fn is_valid_limit(limit: BackpressureLimit) -> bool {
+  !matches!(limit, BackpressureLimit::Invalid)
+}
+
+pub fn admit_verdict(
+  is_exempt: bool,
+  wip_valid: bool,
+  limit: BackpressureLimit,
+  queued_heavy_runs: u32,
+  remaining: u32,
+) -> Verdict {
+  if is_exempt {
+    Verdict::OutOfQuota
+  } else if !wip_valid || !is_valid_limit(limit) {
+    Verdict::InvalidCap
+  } else if is_backpressured(limit, queued_heavy_runs) {
+    Verdict::Backpressure
+  } else if remaining == 0 {
+    Verdict::AtCapacity
+  } else {
+    Verdict::WithinCap
+  }
+}
+
+pub fn needs_detail(
+  is_exempt: bool,
+  wip_valid: bool,
+  limit: BackpressureLimit,
+  queued_heavy_runs: u32,
+  remaining: u32,
+) -> bool {
+  matches!(
+    admit_verdict(is_exempt, wip_valid, limit, queued_heavy_runs, remaining),
+    Verdict::OutOfQuota | Verdict::WithinCap
+  )
 }
 
 pub struct Budget {
   cap: Option<u32>,
   remaining: u32,
+  backpressure: BackpressureLimit,
+  queued_heavy_runs: u32,
 }
 
 impl Budget {
-  pub fn new(raw: &str, active: u32) -> Self {
-    let cap = if raw.is_empty() {
+  pub fn new(raw_cap: &str, active: u32, raw_max_queued: &str, queued_heavy_runs: u32) -> Self {
+    let cap = if raw_cap.is_empty() {
       Some(10)
-    } else if raw.bytes().all(|b| b.is_ascii_digit()) {
-      raw.parse().ok()
+    } else if raw_cap.bytes().all(|b| b.is_ascii_digit()) {
+      raw_cap.parse().ok()
     } else {
       None
     };
-    Self { cap, remaining: cap.unwrap_or(0u32).saturating_sub(active) }
+    let backpressure = parse_backpressure_limit(raw_max_queued);
+    Self { cap, remaining: cap.unwrap_or(0u32).saturating_sub(active), backpressure, queued_heavy_runs }
   }
 
   pub fn cap(&self) -> Option<u32> {
@@ -60,22 +128,37 @@ impl Budget {
     self.remaining
   }
 
-  pub fn admit(&mut self, exempt: bool) -> Verdict {
-    if exempt {
-      Verdict::OutOfQuota
-    } else if self.cap.is_none() {
-      Verdict::InvalidCap
-    } else if self.remaining == 0 {
-      Verdict::AtCapacity
-    } else {
-      self.remaining -= 1;
-      Verdict::WithinCap
-    }
+  pub fn backpressure_limit(&self) -> BackpressureLimit {
+    self.backpressure
   }
-}
 
-pub fn needs_detail(is_exempt: bool, remaining: u32) -> bool {
-  is_exempt || remaining > 0
+  pub fn queued_heavy_runs(&self) -> u32 {
+    self.queued_heavy_runs
+  }
+
+  pub fn is_backpressured(&self) -> bool {
+    is_backpressured(self.backpressure, self.queued_heavy_runs)
+  }
+
+  pub fn is_invalid(&self) -> bool {
+    self.cap.is_none() || !is_valid_limit(self.backpressure)
+  }
+
+  pub fn peek(&self, is_exempt: bool) -> Verdict {
+    admit_verdict(is_exempt, self.cap.is_some(), self.backpressure, self.queued_heavy_runs, self.remaining)
+  }
+
+  pub fn needs_detail(&self, is_exempt: bool) -> bool {
+    needs_detail(is_exempt, self.cap.is_some(), self.backpressure, self.queued_heavy_runs, self.remaining)
+  }
+
+  pub fn admit(&mut self, is_exempt: bool) -> Verdict {
+    let verdict = self.peek(is_exempt);
+    if verdict == Verdict::WithinCap {
+      self.remaining -= 1;
+    }
+    verdict
+  }
 }
 
 pub fn isolate_forbidden(detail: bool, partial_node: bool, node_path: bool) -> bool {

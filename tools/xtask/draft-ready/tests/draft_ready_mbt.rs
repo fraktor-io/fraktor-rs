@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-use draft_ready::{reconcile, Failure, Nodes, Snapshot};
+use draft_ready::{reconcile, Failure, Limits, Nodes, Snapshot};
 use serde_json::{json, Value};
 
 fn job(name: &str, workflow: &str) -> Value {
@@ -72,6 +72,53 @@ fn snapshot(v: &Value) -> Snapshot {
   if v["light"] == false {
     s.checks.get_mut("fast").unwrap()["conclusion"] = json!("FAILURE");
   }
+  match v["readyOnly"].as_str() {
+    | Some("SKIPPED_MAIN") => {
+      for name in [
+        "Run CI / check-tests",
+        "Run CI / check-lints",
+        "Run CI / check-tools",
+        "Run CI / check-tests-workspace",
+        "Run CI / merge-group-preflight",
+        "Run CI / merge-group-tests",
+      ] {
+        let mut c = job(name, "Main PR CI");
+        c["conclusion"] = json!("SKIPPED");
+        s.checks.insert(name.into(), c);
+      }
+    },
+    | Some("SKIPPED_OTHER") => {
+      let mut c = job("Run CI / check-tests", "other");
+      c["conclusion"] = json!("SKIPPED");
+      s.checks.insert("ready-only-other".into(), c);
+    },
+    | Some("FAILED") => {
+      let mut c = job("Run CI / check-tests", "Main PR CI");
+      c["conclusion"] = json!("FAILURE");
+      s.checks.insert("ready-only-failed".into(), c);
+    },
+    | _ => (),
+  }
+  match v["ciTag"].as_str() {
+    | Some("NUMBER") => {
+      let mut c = job("CI Success tag #42", "Lean Verify");
+      c["conclusion"] = json!("SKIPPED");
+      s.checks.insert("ci-tag-num".into(), c);
+    },
+    | Some("UNEXPANDED") => {
+      for wf in ["Lean Verify", "PR readiness tests"] {
+        let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
+        c["conclusion"] = json!("SKIPPED");
+        s.checks.insert(format!("ci-tag-{wf}"), c);
+      }
+    },
+    | Some("WRONG_WORKFLOW") => {
+      let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, "Main PR CI");
+      c["conclusion"] = json!("SKIPPED");
+      s.checks.insert("ci-tag-wrong-wf".into(), c);
+    },
+    | _ => (),
+  }
   s
 }
 
@@ -109,7 +156,7 @@ fn replay(rows: &[Value]) -> Vec<Step> {
     let mut last = None;
     let outcome = reconcile(
       listing((offset..offset + batch.len()).map(|i| i.to_string())),
-      "",
+      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: 0 },
       batch[0]["view"]["act"].as_bool().unwrap(),
       |id| {
         let i = id.parse::<usize>().unwrap();
@@ -168,11 +215,11 @@ fn draft_ready_replays() {
   #[cfg(unix)]
   cli::check(false);
   let rows = trace(include_str!("decisions.json"));
-  assert_eq!(rows.len(), 34);
+  assert_eq!(rows.len(), 39);
   for row in &rows {
     assert!(matches_scan(&row["admission"]), "{row}");
   }
-  for run in [&rows[..], &rows[32..]] {
+  for run in [&rows[..], &rows[37..]] {
     let observed = replay(run);
     for (i, step) in observed.iter().enumerate() {
       if i > 0 && run[i - 1]["stopped"] == true {
@@ -198,6 +245,10 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (4, "first"),
     (5, "first"),
     (6, "second"),
+    (10, "first"),
+    (10, "bug"),
+    (12, "first"),
+    (13, "first"),
   ] {
     let mut changed = rows[i]["admission"].clone();
     changed[field] = json!(!changed[field].as_bool().unwrap());
@@ -214,8 +265,8 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     Some((4, Step { reads: 1, writes: 0, stopped: false }, Step { reads: 2, writes: 1, stopped: false },))
   );
   let observed = replay(&rows);
-  assert_eq!(observed[30], Step { reads: 2, writes: 1, stopped: true });
-  assert_eq!(observed[31], Step { reads: 0, writes: 0, stopped: true });
+  assert_eq!(observed[35], Step { reads: 2, writes: 1, stopped: true });
+  assert_eq!(observed[36], Step { reads: 0, writes: 0, stopped: true });
 }
 
 #[test]
@@ -277,7 +328,7 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
     let mut reads = 0;
     reconcile(
       listing(["a".into()]),
-      "",
+      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: 0 },
       true,
       |_| {
         reads += 1;
@@ -294,7 +345,7 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
   }
   let result = reconcile(
     listing(["a".into(), "b".into()]),
-    "",
+    Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: 0 },
     true,
     |id| {
       assert_eq!(id, "a");
@@ -401,18 +452,87 @@ fn draft_allows_pending_ci_success_and_skipped_ci_success_tags() {
     s.checks.insert("ci".into(), json!({"__typename":"StatusContext","context":"CI Success","state":state}));
     assert_eq!(s.eligible(), matches!(state, "SUCCESS" | "PENDING"), "CI Success {state}");
   }
-  for workflow in ["Lean Verify", "PR readiness tests"] {
-    let mut s = clean();
-    let mut tag = job("CI Success tag #42", workflow);
+  for name in ["CI Success tag #42", workflows_domain::contract::CI_SUCCESS_TAG_NAME] {
+    for workflow in ["Lean Verify", "PR readiness tests"] {
+      let mut s = clean();
+      let mut tag = job(name, workflow);
+      tag["conclusion"] = json!("SKIPPED");
+      s.checks.insert("tag".into(), tag);
+      assert!(s.eligible(), "{name} {workflow}");
+    }
+    let mut wrong_wf = clean();
+    let mut tag = job(name, "Main PR CI");
     tag["conclusion"] = json!("SKIPPED");
-    s.checks.insert("tag".into(), tag);
-    assert!(s.eligible(), "{workflow}");
+    wrong_wf.checks.insert("tag".into(), tag);
+    assert!(!wrong_wf.eligible(), "{name} from Main PR CI");
   }
-  let mut wrong_wf = clean();
-  let mut tag = job("CI Success tag #42", "Main PR CI");
-  tag["conclusion"] = json!("SKIPPED");
-  wrong_wf.checks.insert("tag".into(), tag);
-  assert!(!wrong_wf.eligible());
+}
+
+#[test]
+fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code() {
+  for name in [
+    "Run CI / check",
+    "Run CI / check-tests",
+    "Run CI / check-tests-workspace",
+    "Run CI / check-lints",
+    "Run CI / quint-parts",
+    "Run CI / quint (${{ matrix.label }})",
+  ] {
+    let mut draft = clean();
+    let mut c = job(name, "Main PR CI");
+    c["conclusion"] = json!("SKIPPED");
+    draft.checks.insert("split".into(), c);
+    assert!(draft.eligible(), "draft skip {name}");
+
+    let mut wrong_wf = clean();
+    let mut c = job(name, "other");
+    c["conclusion"] = json!("SKIPPED");
+    wrong_wf.checks.insert("split".into(), c);
+    assert!(!wrong_wf.eligible(), "wrong workflow {name}");
+
+    // On a Ready code PR, a skipped Ready-only Main PR CI job must keep the Ready PR active (not green).
+    let mut writes = vec![];
+    let mut prs = listing(["1".into(), "2".into()]);
+    prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+    reconcile(
+      prs,
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      true,
+      |id| {
+        let mut s = clean();
+        if id == "1" {
+          s.pr["isDraft"] = json!(false);
+          s.pr["isInMergeQueue"] = json!(false);
+          s.checks.insert("check".into(), job("Run CI / check", "Main PR CI"));
+          let mut skipped = job(name, "Main PR CI");
+          skipped["conclusion"] = json!("SKIPPED");
+          s.checks.insert(if name == "Run CI / check" { "check" } else { "split" }.into(), skipped);
+        }
+        Ok(s)
+      },
+      |id| {
+        writes.push(id.to_owned());
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert!(writes.is_empty(), "ready code PR with skipped {name} must occupy a WIP slot");
+  }
+  // Third-party checks without app.slug (matching the READ query) pass when green, but cannot spoof a required gate.
+  let mut third_party = clean();
+  third_party.checks.insert(
+    "cursor".into(),
+    json!({"__typename":"CheckRun","name":"Cursor Bugbot","status":"COMPLETED","conclusion":"SUCCESS",
+      "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+  );
+  assert!(third_party.eligible());
+  let mut spoofed = clean();
+  spoofed.checks.insert(
+    "lean".into(),
+    json!({"__typename":"CheckRun","name":"Lean Verify Gate","status":"COMPLETED","conclusion":"SUCCESS",
+      "checkSuite":{"createdAt":"2026-01-01T00:00:00Z","workflowRun":null}}),
+  );
+  assert!(!spoofed.eligible());
 }
 
 fn matches_scan(scan: &Value) -> bool {
@@ -421,11 +541,21 @@ fn matches_scan(scan: &Value) -> bool {
     .filter(|(field, _)| scan[*field] == true)
     .map(|(_, id)| id)
     .collect();
-  let actual = admissions(scan["raw"].as_str().unwrap(), scan["ready"].as_str().unwrap(), false);
+  let actual = admissions_with_bp(
+    scan["raw"].as_str().unwrap(),
+    scan["ready"].as_str().unwrap(),
+    scan["bpRaw"].as_str().unwrap(),
+    scan["queued"].as_u64().unwrap() as u32,
+    false,
+  );
   actual == expected
 }
 
 fn admissions(raw: &str, ready: &str, older_four: bool) -> Vec<String> {
+  admissions_with_bp(raw, ready, "", 0, older_four)
+}
+
+fn admissions_with_bp(raw: &str, ready: &str, bp_raw: &str, queued: u32, older_four: bool) -> Vec<String> {
   let labels = ["regular", "Bug", "SECURITY", "regular"];
   let mut writes = vec![];
   let mut prs = listing(["4", "3", "2", "1", "5"].map(String::from));
@@ -445,7 +575,7 @@ fn admissions(raw: &str, ready: &str, older_four: bool) -> Vec<String> {
   }
   reconcile(
     prs,
-    raw,
+    Limits { raw_cap: raw, raw_max_queued: bp_raw, queued_heavy_runs: queued },
     true,
     |id| {
       let mut s = clean();
@@ -500,14 +630,20 @@ fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
   let mut prs = listing(["1".into(), "2".into()]);
   prs.get_mut("2").unwrap()["labels"]["totalCount"] = json!(2);
   assert_eq!(
-    reconcile(prs, "1", true, |_| Ok(clean()), |_| panic!()),
+    reconcile(
+      prs,
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      true,
+      |_| Ok(clean()),
+      |_| panic!()
+    ),
     Err(Failure::Stop("inventory", "incomplete labels"))
   );
   let prs = listing(["1".into(), "2".into()]);
   let mut reads = 0;
   reconcile(
     prs,
-    "1",
+    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
     false,
     |_| {
       reads += 1;
@@ -529,7 +665,7 @@ fn incomplete_label_pages_isolate_drafts_and_reserve_ready_slots() {
     let mut writes = Vec::new();
     let result = reconcile(
       prs,
-      "2",
+      Limits { raw_cap: "2", raw_max_queued: "", queued_heavy_runs: 0 },
       true,
       |id| if id == "1" { Err(Failure::Skip) } else { Ok(clean()) },
       |id| {
@@ -553,7 +689,7 @@ fn missing_required_gate_reserves_capacity_without_a_detail_request() {
   let mut reads = Vec::new();
   reconcile(
     prs,
-    "1",
+    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
     true,
     |id| {
       reads.push(id.to_owned());
@@ -576,7 +712,13 @@ fn partial_or_potentially_green_inventory_retains_fatal_detail_errors() {
     let ready = prs.get_mut("1").unwrap();
     ready["isDraft"] = json!(false);
     ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":contexts}}}]});
-    let result = reconcile(prs, "1", false, |_| Err(Failure::Stop("read", "FORBIDDEN")), |_| panic!());
+    let result = reconcile(
+      prs,
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      false,
+      |_| Err(Failure::Stop("read", "FORBIDDEN")),
+      |_| panic!(),
+    );
     assert_eq!(result, Err(Failure::Stop("read", "FORBIDDEN")));
   }
 }
@@ -628,7 +770,9 @@ mod cli {
           | "path" => {
             response = json!({"data":{"node":null},"errors":[{"extensions":{"code":"FORBIDDEN"},"path":["node","timelineItems"]}]})
           },
-          | "global" | "zero" => response = json!({"errors":[{"type":"FORBIDDEN"}]}),
+          | "global" | "zero" | "backpressure" | "bad-bp" | "bad-queued" => {
+            response = json!({"errors":[{"type":"FORBIDDEN"}]})
+          },
           | "clean" => (),
           | _ => panic!("unknown fault"),
         }
@@ -637,11 +781,28 @@ mod cli {
     }
     let list = json!({"data":{"repository":{"pullRequests":page(prs.into_values().collect())}}});
     fs::write(dir.join("list"), list.to_string()).unwrap();
+    let queued = match fault {
+      | "backpressure" => json!({
+        "total_count": 2,
+        "workflow_runs": [
+          {"id": 10, "path": ".github/workflows/main-pr-ci.yml"},
+          {"id": 11, "path": ".github/workflows/lean-verify.yml"}
+        ]
+      }),
+      | "bad-queued" => json!({"total_count": 101, "workflow_runs": []}),
+      | _ => json!({"total_count": 0, "workflow_runs": []}),
+    };
+    fs::write(dir.join("queued"), queued.to_string()).unwrap();
   }
 
   fn observe(dir: &Path, fault: &str, response: &str) -> Value {
     fixtures(dir, response);
     fs::write(dir.join("calls"), "").unwrap();
+    let max_queued = match response {
+      | "backpressure" => "1",
+      | "bad-bp" => "bad",
+      | _ => "",
+    };
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(dir)
       .env_clear()
@@ -650,12 +811,26 @@ mod cli {
       .env("DRAFT_READY_WRITE_TOKEN", "writer")
       .env("AUTO_READY_MODE", "act")
       .env("DRAFT_READY_MAX_ACTIVE_READY", if response == "zero" { "0" } else { "1" })
+      .env("DRAFT_READY_MAX_QUEUED_RUNS", max_queued)
       .output()
       .unwrap();
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
     let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert!(writes.len() <= 1);
-    assert_eq!(out.status.code(), Some(if response == "global" { 1 } else { 0 }), "{out:?}");
+    let expect_fail = matches!(response, "global" | "bad-queued");
+    assert_eq!(out.status.code(), Some(if expect_fail { 1 } else { 0 }), "{out:?}");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    if response == "backpressure" {
+      assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "missing backpressure verdict: {stdout}");
+    } else if response == "bad-bp" {
+      assert!(stdout.contains(r#""verdict":"defer:invalid-cap""#), "missing invalid-cap verdict: {stdout}");
+    } else if response == "bad-queued" {
+      assert!(
+        stderr.contains("draft-ready: queued-runs: incomplete queued runs"),
+        "unexpected stderr for bad-queued: {stderr}"
+      );
+    }
     json!({"fault":fault,"aborted":!out.status.success(),"reads":calls.lines().filter(|s| *s=="read").count(),
     "promoted":writes.first().map_or(0,|id|id.parse::<usize>().unwrap())})
   }
@@ -667,6 +842,10 @@ mod cli {
     fs::write(
       &stub,
       r#"#!/bin/sh
+if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100" ]; then
+  /bin/cat queued
+  exit 0
+fi
 case "$6" in
   *pullRequests*) /bin/cat list ;;
   *markPullRequestReadyForReview*)
@@ -686,14 +865,16 @@ esac
       let fault = expected["fault"].as_str().unwrap();
       let actual = observe(&dir, fault, fault);
       assert_eq!(&actual, expected);
-      if negative && matches!(fault, "zero" | "partial" | "path") {
-        // Simulate accepting a denied snapshot or spending a nonexistent slot.
+      if negative && matches!(fault, "zero" | "partial" | "path" | "backpressure" | "bad-bp" | "bad-queued") {
+        // Simulate accepting a denied snapshot, ignoring backpressure, or spending a nonexistent slot.
         let promoted = observe(&dir, fault, "clean");
         assert_eq!(promoted["promoted"], 1);
         assert_ne!(&promoted, expected);
-        let aborted = observe(&dir, fault, "global");
-        assert_eq!(aborted["aborted"], true);
-        assert_ne!(&aborted, expected);
+        if fault != "bad-queued" {
+          let aborted = observe(&dir, fault, "global");
+          assert_eq!(aborted["aborted"], true);
+          assert_ne!(&aborted, expected);
+        }
       }
     }
     fs::remove_dir_all(dir).unwrap();
