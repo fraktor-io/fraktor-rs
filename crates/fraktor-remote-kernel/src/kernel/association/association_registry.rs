@@ -23,7 +23,7 @@ use alloc::{collections::BTreeMap, vec::Vec};
 use fraktor_actor_kernel_domain::actor::Address;
 use fraktor_remote_kernel_domain::{
   association_state::{InboundDeliveryDecision, UidQuarantineStatus, UidRegistrationDecision},
-  handshake::{HandshakeAcceptance, HandshakeKind},
+  handshake::{HandshakeAcceptance, HandshakeKind, HandshakePhase},
 };
 
 use super::{HandshakeCompletion, HandshakeInboundOutcome, OutboundDispatch, RemoteAssociation, TickOutcome};
@@ -81,6 +81,65 @@ impl<M> AssociationRegistry<M> {
     address.system() == self.local.address().system()
       && address.host() == self.local.address().host()
       && address.port() == self.local.address().port()
+  }
+
+  fn is_known_actor_protocol(protocol: &str) -> bool {
+    matches!(protocol, "fraktor" | "pekko")
+  }
+
+  fn same_remote_endpoint(left: &Address, right: &Address) -> bool {
+    left.host().is_some()
+      && left.port().is_some()
+      && left.system() == right.system()
+      && left.host() == right.host()
+      && left.port() == right.port()
+  }
+
+  fn find_alias_association(&self, address: &Address, allow_pending_actor_alias: bool) -> Option<u32> {
+    let mut fallback = None;
+    for (&id, assoc) in &self.associations {
+      if !Self::same_remote_endpoint(assoc.remote(), address) {
+        continue;
+      }
+      let existing_protocol = assoc.remote().protocol();
+      let is_accepted_alias = self.accepts_protocol(existing_protocol);
+      let is_pending_actor_alias = allow_pending_actor_alias
+        && assoc.phase() == HandshakePhase::Waiting
+        && Self::is_known_actor_protocol(existing_protocol);
+      if !is_accepted_alias && !is_pending_actor_alias {
+        continue;
+      }
+      if assoc.phase() == HandshakePhase::Waiting {
+        return Some(id);
+      }
+      if fallback.is_none() {
+        fallback = Some(id);
+      }
+    }
+    fallback
+  }
+
+  fn resolve_inbound_association(&mut self, address: &Address, now_nanos: u64) -> (u32, bool) {
+    if let Some(&id) = self.address_to_id.get(address) {
+      return (id, false);
+    }
+    if let Some(id) = self.find_alias_association(address, true) {
+      return (id, false);
+    }
+    (self.ensure_association(address.clone(), now_nanos), true)
+  }
+
+  fn resolve_outbound_association(&mut self, remote: Address, now_nanos: u64) -> u32 {
+    if let Some(&id) = self.address_to_id.get(&remote) {
+      return id;
+    }
+    if self.accepts_protocol(remote.protocol()) {
+      if let Some(id) = self.find_alias_association(&remote, true) {
+        self.address_to_id.insert(remote, id);
+        return id;
+      }
+    }
+    self.ensure_association(remote, now_nanos)
   }
 
   /// Ensures a [`RemoteAssociation`] exists for `remote`, returning its monotonic ID (`>= 1`).
@@ -143,36 +202,48 @@ impl<M> AssociationRegistry<M> {
   /// UID ownership, and returning a `HandshakeRsp` plus any flushed outbound messages on success.
   pub fn receive_handshake_req(&mut self, req: &HandshakeReq, now_nanos: u64) -> HandshakeInboundOutcome<M> {
     let targets_local = self.matches_local_endpoint(req.to()) && self.accepts_protocol(req.to().protocol());
-    let from_protocol_accepted = self.accepts_protocol(req.from().address().protocol());
+    let from_addr = req.from().address();
+    let from_protocol_accepted = self.accepts_protocol(from_addr.protocol());
     if !targets_local || !from_protocol_accepted {
       return HandshakeInboundOutcome::DeniedUnknownLocalAddress;
     }
-    let from_peer = !self.matches_local_endpoint(req.from().address());
+    let from_peer = !self.matches_local_endpoint(from_addr);
     if !HandshakeAcceptance::completes(HandshakeKind::Request, true, targets_local, from_peer) {
       let (completion, _) = self.complete_handshake_by_id(0, req.from().uid(), now_nanos);
       return HandshakeInboundOutcome::Rejected { completion };
     }
-    let assoc_id = self.ensure_association(req.from().address().clone(), now_nanos);
+    let (assoc_id, created) = self.resolve_inbound_association(from_addr, now_nanos);
     let (completion, flushed) = self.complete_handshake_by_id(assoc_id, req.from().uid(), now_nanos);
     if completion.registration().permits_completion() {
+      if !created {
+        self.address_to_id.entry(from_addr.clone()).or_insert(assoc_id);
+      }
       HandshakeInboundOutcome::AcceptedRequest { completion, reply: HandshakeRsp::new(self.local.clone()), flushed }
     } else {
       HandshakeInboundOutcome::Rejected { completion }
     }
   }
 
-  /// Admits an inbound `HandshakeRsp`, completing the peer association and flushing buffered
-  /// outbound messages when UID registration succeeds.
+  /// Admits an inbound `HandshakeRsp`, correlating canonical protocol responses with any pending
+  /// protocol-alias association for the same remote endpoint and flushing buffered outbound
+  /// messages when UID registration succeeds.
   pub fn receive_handshake_rsp(&mut self, rsp: &HandshakeRsp, now_nanos: u64) -> HandshakeInboundOutcome<M> {
-    let from_local = rsp.from().address() == self.local.address()
-      || (self.matches_local_endpoint(rsp.from().address()) && self.accepts_protocol(rsp.from().address().protocol()));
+    let rsp_addr = rsp.from().address();
+    let from_local = rsp_addr == self.local.address()
+      || (self.matches_local_endpoint(rsp_addr) && self.accepts_protocol(rsp_addr.protocol()));
     if from_local {
       let (completion, _) = self.complete_handshake_by_id(0, rsp.from().uid(), now_nanos);
       return HandshakeInboundOutcome::Rejected { completion };
     }
-    let assoc_id = self.ensure_association(rsp.from().address().clone(), now_nanos);
+    if !self.accepts_protocol(rsp_addr.protocol()) {
+      return HandshakeInboundOutcome::DeniedUnknownLocalAddress;
+    }
+    let (assoc_id, created) = self.resolve_inbound_association(rsp_addr, now_nanos);
     let (completion, flushed) = self.complete_handshake_by_id(assoc_id, rsp.from().uid(), now_nanos);
     if completion.registration().permits_completion() {
+      if !created {
+        self.address_to_id.entry(rsp_addr.clone()).or_insert(assoc_id);
+      }
       HandshakeInboundOutcome::AcceptedResponse { completion, flushed }
     } else {
       HandshakeInboundOutcome::Rejected { completion }
@@ -205,7 +276,7 @@ impl<M> AssociationRegistry<M> {
   /// Offers an outbound user message to `remote`, starting or lazily restarting the outbound
   /// handshake if required.
   pub fn send(&mut self, remote: Address, message: M, now_nanos: u64) -> OutboundDispatch<M> {
-    let assoc_id = self.ensure_association(remote, now_nanos);
+    let assoc_id = self.resolve_outbound_association(remote, now_nanos);
     let local = &self.local;
     let settings = self.settings;
     match self.associations.get_mut(&assoc_id) {

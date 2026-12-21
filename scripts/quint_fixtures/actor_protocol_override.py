@@ -8,8 +8,8 @@ from quint_fixtures import Fixture, Mutant
 FIXTURE = Fixture(
     spec="crates/fraktor-actor/specs/actor_protocol_override.qnt",
     out="crates/fraktor-remote-kernel/tests/actor_protocol_override_traces.json",
-    runs=("defaultAndPekkoOverrideTest", "emptyAcceptedRejectedTest"),
-    fields=("bootstrapOverride", "systemProtocol", "artery"),
+    runs=("defaultAndPekkoOverrideTest", "emptyAcceptedRejectedTest", "dualProtocolAliasExchangeFlushesTest"),
+    fields=("bootstrapOverride", "systemProtocol", "artery", "exchange"),
     mutants=(
         Mutant(
             name="default_is_pekko",
@@ -37,6 +37,17 @@ FIXTURE = Fixture(
             ),
             runs=("bugAcceptEmptyProtocolsTest",),
             violates=("arteryAcceptedNonEmptyAndDistinct", "setArteryAccepted"),
+        ),
+        Mutant(
+            name="uncorrelated_canonical_rsp",
+            edits=(
+                (
+                    "action exchangeHandshake(dialed: str, canonical: str): bool =\n    exchangeHandshakeWith(dialed, canonical, true)",
+                    "action exchangeHandshake(dialed: str, canonical: str): bool =\n    exchangeHandshakeWith(dialed, canonical, false)",
+                ),
+            ),
+            runs=("bugUncorrelatedCanonicalResponseTest",),
+            violates=("acceptedAliasExchangeFlushes", "exchangeHandshake"),
         ),
     ),
 )

@@ -1,3 +1,3 @@
 {
-"bugDefaultIsPekkoTest":[{"action":"initWith(false)","bootstrapOverride":"","systemProtocol":"pekko","artery":{"tag":"Valid","value":{"accepted":["pekko"],"protocol":"pekko"}}},{"action":"setArteryProtocol(PEKKO)","bootstrapOverride":"","systemProtocol":"pekko","artery":{"tag":"Valid","value":{"accepted":["pekko"],"protocol":"pekko"}}}]
+"bugDefaultIsPekkoTest":[{"action":"initWith(false)","bootstrapOverride":"","systemProtocol":"pekko","artery":{"tag":"Valid","value":{"accepted":["pekko"],"protocol":"pekko"}},"exchange":{"tag":"Idle","value":{"#tup":[]}}},{"action":"setArteryProtocol(PEKKO)","bootstrapOverride":"","systemProtocol":"pekko","artery":{"tag":"Valid","value":{"accepted":["pekko"],"protocol":"pekko"}},"exchange":{"tag":"Idle","value":{"#tup":[]}}}]
 }

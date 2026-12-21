@@ -21,11 +21,18 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use fraktor_remote::StdRemoteBundle;
-use fraktor_remote_adaptor_std::{tcp::TcpTransportError, RecordingFlightRecorder};
+#[cfg(feature = "tokio")]
+use fraktor_remote::TokioRemoteBundle;
+use fraktor_remote_adaptor_std::{
+  tcp::{StdTcpListener, TcpBindConfig, TcpTransportError},
+  RecordingFlightRecorder,
+};
+#[cfg(feature = "tokio")]
+use fraktor_remote_adaptor_tokio::{tcp::TokioTcpListener, TokioBindConfig, TokioTransportError};
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome},
-  control::{HandshakeReq, UniqueAddress},
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeSettings,
 };
 use fraktor_remote_port::{FrameSinkPort, RemoteClockPort, RemoteTimerPort, RemoteTransportPort, TimerKey};
@@ -197,6 +204,15 @@ fn assert_std_policy_over_loopback(settings: &ArterySettings, expected_protocols
   }
 }
 
+fn encode_framed_stream(stream_id: u8, bodies: &[&[u8]]) -> Vec<u8> {
+  let mut bytes = vec![b'P', b'E', b'K', b'K', stream_id];
+  for body in bodies {
+    bytes.extend_from_slice(&(body.len() as i32).to_le_bytes());
+    bytes.extend_from_slice(body);
+  }
+  bytes
+}
+
 #[test]
 fn std_remote_bundle_preserves_and_enforces_accepted_protocols() {
   assert_std_policy_over_loopback(&ArterySettings::default(), &["fraktor"]);
@@ -205,6 +221,80 @@ fn std_remote_bundle_preserves_and_enforces_accepted_protocols() {
     &ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko", "fraktor"]),
     &["fraktor", "pekko"],
   );
+}
+
+fn send_std_and_read(
+  listener: &StdTcpListener,
+  cfg: &TcpBindConfig,
+  wire: Vec<u8>,
+  expected_frames: usize,
+) -> Vec<(u8, Vec<u8>)> {
+  let (addr, c_cfg) = (listener.local_addr(), cfg.clone());
+  let w = thread::spawn(move || {
+    let mut c = StdRemoteBundle::connect(addr, &c_cfg).expect("connect");
+    c.write(&wire);
+    assert!(matches!(c.shutdown_write(), Ok(()) | Err(TcpTransportError::Closed)));
+    c.close();
+  });
+  let mut srv = listener.accept().expect("accept");
+  srv.set_read_timeout(Some(dilated(Duration::from_secs(5)))).expect("timeout");
+  let mut sink = CollectSink::default();
+  assert_eq!(srv.read_frames_into(&mut sink).expect("read"), expected_frames);
+  srv.close();
+  w.join().expect("join");
+  sink.0
+}
+
+#[test]
+fn std_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payload() {
+  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
+  let cfg_a = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let cfg_b = StdRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let rec = RecordingFlightRecorder::new();
+  let listener_a = StdRemoteBundle::bind(&cfg_a, &rec).expect("bind A");
+  let listener_b = StdRemoteBundle::bind(&cfg_b, &rec).expect("bind B");
+
+  let local_a = decode_unique_address("pekko", "peerA", "127.0.0.1", listener_a.canonical_port(), 101);
+  let local_b = decode_unique_address("fraktor", "peerB", "127.0.0.1", listener_b.canonical_port(), 202);
+  let dialed_b =
+    UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
+      .expect("alias B");
+  let mut reg_a: AssociationRegistry<Vec<u8>> =
+    StdRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+  let mut reg_b: AssociationRegistry<Vec<u8>> =
+    StdRemoteBundle::association_registry(local_b, handshake_settings(), &cfg_b);
+
+  let first = reg_a.send(dialed_b.clone(), b"hello-over-alias".to_vec(), 0);
+  let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
+  let req_frames = send_std_and_read(&listener_b, &cfg_a, req_wire, 1);
+  let req = HandshakeReq::decode(&req_frames[0].1).expect("decode req");
+  let reply = match reg_b.receive_handshake_req(&req, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | other => panic!("expected AcceptedRequest on B, got {other:?}"),
+  };
+  assert_eq!(reply.from().address().protocol(), "fraktor");
+
+  let rsp_wire = encode_framed_stream(1, &[&reply.encode().expect("encode rsp")]);
+  let rsp_frames = send_std_and_read(&listener_a, &cfg_b, rsp_wire, 1);
+  let rsp = HandshakeRsp::decode(&rsp_frames[0].1).expect("decode rsp");
+  let flushed = match reg_a.receive_handshake_rsp(&rsp, 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse on A, got {other:?}"),
+  };
+  assert_eq!(flushed, vec![b"hello-over-alias".to_vec()]);
+  assert!(reg_a.association(2).is_none());
+  assert!(reg_a.on_tick(Duration::from_secs(10).as_nanos() as u64).timed_out().is_empty());
+
+  let follow_up = reg_a.send(dialed_b, b"follow-up-msg".to_vec(), 3);
+  assert!(follow_up.handshake_req().is_none() && follow_up.delivered() == [b"follow-up-msg".to_vec()]);
+  let payload_wire = encode_framed_stream(2, &[flushed[0].as_slice(), follow_up.delivered()[0].as_slice()]);
+  let data_frames = send_std_and_read(&listener_b, &cfg_a, payload_wire, 2);
+  listener_a.close(&rec);
+  listener_b.close(&rec);
+
+  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert_eq!(data_frames, vec![(2, b"hello-over-alias".to_vec()), (2, b"follow-up-msg".to_vec())]);
 }
 
 #[cfg(feature = "tokio")]
@@ -270,4 +360,81 @@ async fn tokio_remote_bundle_preserves_and_enforces_accepted_protocols() {
     &["fraktor", "pekko"],
   )
   .await;
+}
+
+#[cfg(feature = "tokio")]
+async fn send_tokio_and_read(
+  listener: &TokioTcpListener,
+  cfg: &TokioBindConfig,
+  wire: Vec<u8>,
+  expected_frames: usize,
+) -> Vec<(u8, Vec<u8>)> {
+  use tokio::time::timeout;
+
+  let (addr, c_cfg, limit) = (listener.local_addr(), cfg.clone(), dilated(Duration::from_secs(5)));
+  let w = tokio::spawn(async move {
+    let mut c = TokioRemoteBundle::connect(addr, &c_cfg).await.expect("connect");
+    c.write(&wire);
+    assert!(matches!(c.shutdown_write().await, Ok(()) | Err(TokioTransportError::Closed)));
+    c.close();
+  });
+  let mut srv = timeout(limit, listener.accept()).await.expect("accept").expect("accept");
+  let mut sink = CollectSink::default();
+  assert_eq!(timeout(limit, srv.read_frames_into(&mut sink)).await.expect("read").expect("read"), expected_frames);
+  srv.close();
+  w.await.expect("join");
+  sink.0
+}
+
+#[cfg(feature = "tokio")]
+#[tokio::test]
+async fn tokio_remote_bundle_completes_dual_protocol_alias_handshake_and_delivers_payload() {
+  let dual = ArterySettings::default().with_accept_protocol_name_strings(&["fraktor", "pekko"]);
+  let cfg_a = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let cfg_b = TokioRemoteBundle::bind_config("127.0.0.1", 0, &dual);
+  let rec = RecordingFlightRecorder::new();
+  let listener_a = TokioRemoteBundle::bind(&cfg_a, &rec).await.expect("bind A");
+  let listener_b = TokioRemoteBundle::bind(&cfg_b, &rec).await.expect("bind B");
+
+  let local_a = decode_unique_address("pekko", "peerA", "127.0.0.1", listener_a.canonical_port(), 301);
+  let local_b = decode_unique_address("fraktor", "peerB", "127.0.0.1", listener_b.canonical_port(), 402);
+  let dialed_b =
+    UniqueAddress::decode_address(&encode_address_proto("pekko", "peerB", "127.0.0.1", listener_b.canonical_port()))
+      .expect("alias B");
+  let mut reg_a: AssociationRegistry<Vec<u8>> =
+    TokioRemoteBundle::association_registry(local_a.clone(), handshake_settings(), &cfg_a);
+  let mut reg_b: AssociationRegistry<Vec<u8>> =
+    TokioRemoteBundle::association_registry(local_b, handshake_settings(), &cfg_b);
+
+  let first = reg_a.send(dialed_b.clone(), b"tokio-hello-alias".to_vec(), 0);
+  let req_wire = encode_framed_stream(1, &[&first.handshake_req().expect("req").encode().expect("encode req")]);
+  let req_frames = send_tokio_and_read(&listener_b, &cfg_a, req_wire, 1).await;
+  let req = HandshakeReq::decode(&req_frames[0].1).expect("decode req");
+  let reply = match reg_b.receive_handshake_req(&req, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | other => panic!("expected AcceptedRequest on B, got {other:?}"),
+  };
+  assert_eq!(reply.from().address().protocol(), "fraktor");
+
+  let rsp_wire = encode_framed_stream(1, &[&reply.encode().expect("encode rsp")]);
+  let rsp_frames = send_tokio_and_read(&listener_a, &cfg_b, rsp_wire, 1).await;
+  let rsp = HandshakeRsp::decode(&rsp_frames[0].1).expect("decode rsp");
+  let flushed = match reg_a.receive_handshake_rsp(&rsp, 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse on A, got {other:?}"),
+  };
+  assert_eq!(flushed, vec![b"tokio-hello-alias".to_vec()]);
+  assert!(reg_a.association(2).is_none());
+  assert!(reg_a.on_tick(Duration::from_secs(10).as_nanos() as u64).timed_out().is_empty());
+
+  let follow_up = reg_a.send(dialed_b, b"tokio-follow-up".to_vec(), 3);
+  assert!(follow_up.handshake_req().is_none() && follow_up.delivered() == [b"tokio-follow-up".to_vec()]);
+  let payload_wire = encode_framed_stream(2, &[flushed[0].as_slice(), follow_up.delivered()[0].as_slice()]);
+  let data_frames = send_tokio_and_read(&listener_b, &cfg_a, payload_wire, 2).await;
+  listener_a.close(&rec);
+  listener_b.close(&rec);
+
+  let b_assoc = reg_b.association_by_address(local_a.address()).expect("B knows A").id();
+  assert_eq!(format!("{:?}", reg_b.evaluate_inbound(b_assoc, local_a.uid())), "Deliver");
+  assert_eq!(data_frames, vec![(2, b"tokio-hello-alias".to_vec()), (2, b"tokio-follow-up".to_vec())]);
 }

@@ -8,7 +8,8 @@
   "fixtures": [
     "crates/fraktor-remote-kernel/tests/actor_protocol_override_default_is_pekko_traces.json",
     "crates/fraktor-remote-kernel/tests/actor_protocol_override_stale_accepted_traces.json",
-    "crates/fraktor-remote-kernel/tests/actor_protocol_override_accept_empty_traces.json"
+    "crates/fraktor-remote-kernel/tests/actor_protocol_override_accept_empty_traces.json",
+    "crates/fraktor-remote-kernel/tests/actor_protocol_override_uncorrelated_canonical_rsp_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

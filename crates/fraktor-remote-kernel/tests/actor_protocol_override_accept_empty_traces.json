@@ -1,3 +1,3 @@
 {
-"bugAcceptEmptyProtocolsTest":[{"action":"init","bootstrapOverride":"","systemProtocol":"fraktor","artery":{"tag":"Valid","value":{"accepted":["fraktor"],"protocol":"fraktor"}}},{"action":"setArteryAcceptedWith(List(), false)","bootstrapOverride":"","systemProtocol":"fraktor","artery":{"tag":"Valid","value":{"accepted":[],"protocol":"fraktor"}}}]
+"bugAcceptEmptyProtocolsTest":[{"action":"init","bootstrapOverride":"","systemProtocol":"fraktor","artery":{"tag":"Valid","value":{"accepted":["fraktor"],"protocol":"fraktor"}},"exchange":{"tag":"Idle","value":{"#tup":[]}}},{"action":"setArteryAcceptedWith(List(), false)","bootstrapOverride":"","systemProtocol":"fraktor","artery":{"tag":"Valid","value":{"accepted":[],"protocol":"fraktor"}},"exchange":{"tag":"Idle","value":{"#tup":[]}}}]
 }

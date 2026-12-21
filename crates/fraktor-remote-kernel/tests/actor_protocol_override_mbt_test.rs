@@ -45,10 +45,14 @@ use fraktor_actor_port::{
 use fraktor_remote_kernel::kernel::{
   artery::artery_settings::ArterySettings,
   association::{AssociationRegistry, HandshakeInboundOutcome},
-  control::{HandshakeReq, UniqueAddress},
+  control::{HandshakeReq, HandshakeRsp, UniqueAddress},
   handshake::HandshakeTransportSettings,
 };
-use fraktor_remote_kernel_domain::{association_state::UidRegistrationDecision, framing::StreamId};
+use fraktor_remote_kernel_domain::{
+  association_state::{InboundDeliveryDecision, UidRegistrationDecision},
+  framing::StreamId,
+  handshake::HandshakePhase,
+};
 use serde::Deserialize;
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
@@ -89,6 +93,7 @@ struct State {
   bootstrap_override: String,
   system_protocol: String,
   artery: Value,
+  exchange: Value,
 }
 
 fn parse_protocol(token: &str) -> ActorProtocol {
@@ -191,10 +196,67 @@ fn system_protocol_for(override_protocol: Option<ActorProtocol>) -> String {
   protocol
 }
 
+fn run_real_alias_exchange(settings: &ArterySettings, dialed: ActorProtocol, canonical: ActorProtocol) -> Value {
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+  let peer_a_local =
+    UniqueAddress::new(Address::with_host_port(settings.protocol().as_str(), "peerA", "127.0.0.1", 2551), 101);
+  let peer_b_local = UniqueAddress::new(Address::with_host_port(canonical.as_str(), "peerB", "127.0.0.1", 2552), 202);
+  let dialed_addr = Address::with_host_port(dialed.as_str(), "peerB", "127.0.0.1", 2552);
+  let mut reg_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(peer_a_local.clone(), hs).with_artery_settings(settings);
+  let mut reg_b: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(peer_b_local.clone(), hs).with_artery_settings(settings);
+
+  let first = reg_a.send(dialed_addr.clone(), "payload", 0);
+  let req = first.handshake_req().expect("initial send must emit HandshakeReq").clone();
+  let reply = match reg_b.receive_handshake_req(&req, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | HandshakeInboundOutcome::DeniedUnknownLocalAddress => {
+      return json!({
+        "tag": "Denied",
+        "value": { "dialed": dialed.as_str(), "canonical": canonical.as_str() }
+      });
+    },
+    | other => panic!("unexpected responder outcome: {other:?}"),
+  };
+  assert_eq!(reply.from(), &peer_b_local);
+
+  let flushed = match reg_a.receive_handshake_rsp(&reply, 2) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | HandshakeInboundOutcome::DeniedUnknownLocalAddress => {
+      return json!({
+        "tag": "Denied",
+        "value": { "dialed": dialed.as_str(), "canonical": canonical.as_str() }
+      });
+    },
+    | other => panic!("unexpected initiator outcome: {other:?}"),
+  };
+  let after_timeout = hs.timeout.as_nanos() as u64 + 1_000_000_000;
+  let tick = reg_a.on_tick(after_timeout);
+  let orphaned = !tick.timed_out().is_empty() || !tick.dead_letters().is_empty() || reg_a.association(2).is_some();
+  let flushed_ok = flushed == vec!["payload"];
+  if flushed_ok && !orphaned {
+    let next = reg_a.send(dialed_addr, "follow-up", after_timeout + 1);
+    assert!(next.handshake_req().is_none() && next.delivered() == ["follow-up"]);
+    let b_assoc = reg_b.association_by_address(peer_a_local.address()).expect("B knows A").id();
+    assert_eq!(reg_b.evaluate_inbound(b_assoc, peer_a_local.uid()), InboundDeliveryDecision::Deliver);
+  }
+  json!({
+    "tag": "Completed",
+    "value": {
+      "dialed": dialed.as_str(),
+      "canonical": canonical.as_str(),
+      "flushed": flushed_ok,
+      "orphaned": orphaned,
+    }
+  })
+}
+
 struct Harness {
   bootstrap_override: Option<ActorProtocol>,
   system_protocol: String,
   artery: Option<ArterySettings>,
+  exchange: Value,
 }
 
 impl Harness {
@@ -203,6 +265,7 @@ impl Harness {
       bootstrap_override: None,
       system_protocol: system_protocol_for(None),
       artery: Some(ArterySettings::default()),
+      exchange: json!({ "tag": "Idle", "value": { "#tup": [] } }),
     }
   }
 
@@ -215,6 +278,7 @@ impl Harness {
       bootstrap_override: self.bootstrap_override.map_or_else(String::new, |p| p.as_str().to_owned()),
       system_protocol: self.system_protocol.clone(),
       artery,
+      exchange: self.exchange.clone(),
     }
   }
 
@@ -248,6 +312,14 @@ impl Harness {
             },
           }
         }
+      },
+      | "exchangeHandshake" | "exchangeHandshakeWith" => {
+        let dialed = parse_protocol(args[0]);
+        let canonical = parse_protocol(args[1]);
+        self.exchange = match &self.artery {
+          | Some(settings) => run_real_alias_exchange(settings, dialed, canonical),
+          | None => json!({ "tag": "Idle", "value": { "#tup": [] } }),
+        };
       },
       | other => panic!("unexpected Quint action {other}"),
     }
@@ -291,6 +363,26 @@ fn actor_protocol_override_reject_mutants() {
   assert_eq!((diff.step, diff.action.as_str()), (1, "setArteryAcceptedWith(List(), false)"));
   assert_eq!(diff.actual.artery, json!({ "tag": "EmptyRejected", "value": { "#tup": [] } }));
   assert_eq!(diff.expected.artery, json!({ "tag": "Valid", "value": { "protocol": "fraktor", "accepted": [] } }));
+
+  let traces = load::<State>(include_str!("actor_protocol_override_uncorrelated_canonical_rsp_traces.json"));
+  let mut harness = Harness::new();
+  let diff = mismatch(&traces["bugUncorrelatedCanonicalResponseTest"], |action| harness.apply(action))
+    .expect("uncorrelated canonical HandshakeRsp must diverge from alias correlation");
+  assert_eq!((diff.step, diff.action.as_str()), (2, "exchangeHandshakeWith(PEKKO, FRAKTOR, false)"));
+  assert_eq!(
+    diff.actual.exchange,
+    json!({
+      "tag": "Completed",
+      "value": { "dialed": "pekko", "canonical": "fraktor", "flushed": true, "orphaned": false }
+    })
+  );
+  assert_eq!(
+    diff.expected.exchange,
+    json!({
+      "tag": "Completed",
+      "value": { "dialed": "pekko", "canonical": "fraktor", "flushed": false, "orphaned": true }
+    })
+  );
 }
 
 #[test]
@@ -394,4 +486,171 @@ fn association_registry_enforces_default_pekko_only_and_dual_protocol_policies()
     HandshakeInboundOutcome::Rejected { completion }
       if completion.registration() == UidRegistrationDecision::RejectedSelfAddress
   ));
+}
+
+fn assert_complete_alias_exchange(
+  initiator_local: UniqueAddress,
+  initiator_settings: &ArterySettings,
+  responder_local: UniqueAddress,
+  responder_settings: &ArterySettings,
+  dialed_remote: Address,
+) {
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+  let mut reg_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(initiator_local.clone(), hs).with_artery_settings(initiator_settings);
+  let mut reg_b: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(responder_local.clone(), hs).with_artery_settings(responder_settings);
+
+  let first = reg_a.send(dialed_remote.clone(), "queued-1", 0);
+  assert!(first.delivered().is_empty());
+  let second = reg_a.send(dialed_remote.clone(), "queued-2", 1);
+  assert_eq!(second.association_id(), first.association_id());
+  let req = first.handshake_req().expect("initial send must emit HandshakeReq").clone();
+
+  let reply = match reg_b.receive_handshake_req(&req, 2) {
+    | HandshakeInboundOutcome::AcceptedRequest { reply, .. } => reply,
+    | other => panic!("expected AcceptedRequest, got {other:?}"),
+  };
+  assert_eq!(reply.from(), &responder_local);
+
+  let flushed = match reg_a.receive_handshake_rsp(&reply, 3) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse, got {other:?}"),
+  };
+  assert_eq!(flushed, vec!["queued-1", "queued-2"]);
+  assert_eq!(reg_a.association(first.association_id()).map(|a| a.phase()), Some(HandshakePhase::Completed));
+  assert_eq!(reg_a.association(first.association_id()).and_then(|a| a.peer_uid()), Some(responder_local.uid()));
+  assert!(reg_a.association(2).is_none(), "no duplicate association may be created");
+  assert_eq!(reg_a.association_by_address(&dialed_remote).map(|a| a.id()), Some(first.association_id()));
+  assert_eq!(reg_a.association_by_address(responder_local.address()).map(|a| a.id()), Some(first.association_id()));
+
+  let tick = reg_a.on_tick(hs.timeout.as_nanos() as u64 + 1_000_000_000);
+  assert!(tick.timed_out().is_empty() && tick.dead_letters().is_empty() && tick.retry_requests().is_empty());
+
+  let via_alias = reg_a.send(dialed_remote, "after-alias", 10);
+  assert!(via_alias.handshake_req().is_none() && via_alias.delivered() == ["after-alias"]);
+  let via_canonical = reg_a.send(responder_local.address().clone(), "after-canonical", 11);
+  assert!(via_canonical.handshake_req().is_none() && via_canonical.delivered() == ["after-canonical"]);
+
+  let b_assoc = reg_b.association_by_address(initiator_local.address()).expect("B knows A").id();
+  assert_eq!(reg_b.evaluate_inbound(b_assoc, initiator_local.uid()), InboundDeliveryDecision::Deliver);
+  assert_eq!(reg_a.evaluate_inbound(first.association_id(), responder_local.uid()), InboundDeliveryDecision::Deliver);
+}
+
+#[test]
+fn dual_protocol_alias_handshake_flushes_queue_without_timeout_or_duplicate() {
+  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let dual_pekko = dual.clone().with_protocol(ActorProtocol::Pekko);
+  let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
+  let pekko_a = UniqueAddress::new(Address::with_host_port("pekko", "sysA", "127.0.0.1", 2551), 102);
+  let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
+  let pekko_b = UniqueAddress::new(Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552), 203);
+
+  assert_complete_alias_exchange(pekko_a, &dual_pekko, fraktor_b.clone(), &dual, pekko_b.address().clone());
+  assert_complete_alias_exchange(fraktor_a.clone(), &dual, fraktor_b.clone(), &dual, pekko_b.address().clone());
+  assert_complete_alias_exchange(
+    fraktor_a.clone(),
+    &ArterySettings::default(),
+    fraktor_b.clone(),
+    &dual,
+    pekko_b.address().clone(),
+  );
+  assert_complete_alias_exchange(fraktor_a, &dual, pekko_b, &dual_pekko, fraktor_b.address().clone());
+}
+
+#[test]
+fn alias_handshake_simultaneous_open_and_established_send_reuse_association() {
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
+  let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
+  let pekko_b = Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552);
+
+  let mut reg_a: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a.clone(), hs).with_artery_settings(&dual);
+  let pending = reg_a.send(pekko_b.clone(), "sim-open", 0);
+  let req_from_b = HandshakeReq::new(fraktor_b, fraktor_a.address().clone());
+  let flushed = match reg_a.receive_handshake_req(&req_from_b, 1) {
+    | HandshakeInboundOutcome::AcceptedRequest { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedRequest, got {other:?}"),
+  };
+  assert_eq!(flushed, vec!["sim-open"]);
+  assert!(reg_a.association(2).is_none());
+  assert_eq!(reg_a.association(pending.association_id()).map(|a| a.phase()), Some(HandshakePhase::Completed));
+
+  let mut reg_a2: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a, hs).with_artery_settings(&dual);
+  assert!(matches!(reg_a2.receive_handshake_req(&req_from_b, 0), HandshakeInboundOutcome::AcceptedRequest { .. }));
+  let reused = reg_a2.send(pekko_b, "reused", 1);
+  assert_eq!(reused.association_id(), 1);
+  assert_eq!(reused.delivered(), &["reused"]);
+  assert!(reg_a2.association(2).is_none());
+}
+
+#[test]
+fn alias_correlation_isolates_endpoints_unaccepted_protocols_and_uid_collisions() {
+  let hs = HandshakeTransportSettings::DEFAULT.lane(StreamId::Control);
+  let dual = ArterySettings::default().with_accept_protocol_names(&[ActorProtocol::Fraktor, ActorProtocol::Pekko]);
+  let fraktor_a = UniqueAddress::new(Address::with_host_port("fraktor", "sysA", "127.0.0.1", 2551), 101);
+  let fraktor_b = UniqueAddress::new(Address::with_host_port("fraktor", "sysB", "127.0.0.1", 2552), 202);
+  let mut reg: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a.clone(), hs).with_artery_settings(&dual);
+
+  let other_sys = reg.send(Address::with_host_port("pekko", "other", "127.0.0.1", 2552), "m-sys", 0);
+  let other_host = reg.send(Address::with_host_port("pekko", "sysB", "127.0.0.2", 2552), "m-host", 1);
+  let other_port = reg.send(Address::with_host_port("pekko", "sysB", "127.0.0.1", 2553), "m-port", 2);
+  let unrelated_proto = reg.send(Address::with_host_port("akka", "sysB", "127.0.0.1", 2552), "m-akka", 3);
+
+  let rsp = HandshakeRsp::new(fraktor_b.clone());
+  let flushed = match reg.receive_handshake_rsp(&rsp, 4) {
+    | HandshakeInboundOutcome::AcceptedResponse { flushed, .. } => flushed,
+    | other => panic!("expected AcceptedResponse, got {other:?}"),
+  };
+  assert!(flushed.is_empty(), "unrelated associations must never be flushed");
+  for id in [
+    other_sys.association_id(),
+    other_host.association_id(),
+    other_port.association_id(),
+    unrelated_proto.association_id(),
+  ] {
+    assert_eq!(reg.association(id).map(|a| a.phase()), Some(HandshakePhase::Waiting));
+  }
+
+  assert_eq!(
+    reg.receive_handshake_rsp(
+      &HandshakeRsp::new(UniqueAddress::new(Address::with_host_port("akka", "sysB", "127.0.0.1", 2552), 303)),
+      5
+    ),
+    HandshakeInboundOutcome::DeniedUnknownLocalAddress
+  );
+  assert!(matches!(
+    reg.receive_handshake_rsp(&HandshakeRsp::new(UniqueAddress::new(Address::with_host_port("pekko", "sysA", "127.0.0.1", 2551), 101)), 6),
+    HandshakeInboundOutcome::Rejected { completion }
+      if completion.registration() == UidRegistrationDecision::RejectedSelfAddress
+  ));
+
+  let mut strict_pekko: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(UniqueAddress::new(Address::with_host_port("pekko", "sysA", "127.0.0.1", 2551), 101), hs);
+  let strict_pending = strict_pekko.send(Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552), "strict", 0);
+  assert_eq!(strict_pekko.receive_handshake_rsp(&rsp, 1), HandshakeInboundOutcome::DeniedUnknownLocalAddress);
+  assert_eq!(
+    strict_pekko.association(strict_pending.association_id()).map(|a| a.phase()),
+    Some(HandshakePhase::Waiting)
+  );
+
+  let mut collision_reg: AssociationRegistry<&'static str> =
+    AssociationRegistry::new(fraktor_a, hs).with_artery_settings(&dual);
+  let peer_c = UniqueAddress::new(Address::with_host_port("pekko", "sysC", "127.0.0.1", 2553), 202);
+  assert!(matches!(
+    collision_reg.receive_handshake_rsp(&HandshakeRsp::new(peer_c), 0),
+    HandshakeInboundOutcome::AcceptedResponse { .. }
+  ));
+  let pending_b = collision_reg.send(Address::with_host_port("pekko", "sysB", "127.0.0.1", 2552), "colliding", 1);
+  assert!(matches!(
+    collision_reg.receive_handshake_rsp(&rsp, 2),
+    HandshakeInboundOutcome::Rejected { completion }
+      if matches!(completion.registration(), UidRegistrationDecision::Collision { .. })
+  ));
+  assert_eq!(collision_reg.association(pending_b.association_id()).map(|a| a.phase()), Some(HandshakePhase::Waiting));
+  assert!(collision_reg.association_by_address(fraktor_b.address()).is_none());
 }

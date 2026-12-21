@@ -50,6 +50,7 @@
       "actor-protocol-override"
     ],
     "quint": [
+      "crates/fraktor-actor/specs/actor_protocol_override.qnt#acceptedAliasExchangeFlushes",
       "crates/fraktor-actor/specs/actor_protocol_override.qnt#arteryAcceptedNonEmptyAndDistinct",
       "crates/fraktor-actor/specs/actor_protocol_override.qnt#systemDefaultsToFraktor",
       "crates/fraktor-actor/specs/actor_protocol_override.qnt#systemHonorsOverride"

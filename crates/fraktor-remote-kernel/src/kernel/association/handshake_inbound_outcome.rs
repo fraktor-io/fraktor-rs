@@ -40,8 +40,8 @@ pub enum HandshakeInboundOutcome<M> {
     /// Outbound user messages released once the handshake completed.
     flushed: Vec<M>,
   },
-  /// Dropped because `HandshakeReq.to` did not match the local canonical address or used an
-  /// unaccepted protocol name.
+  /// Dropped because `HandshakeReq.to` did not match the local canonical address or an
+  /// inbound handshake carried an unaccepted protocol name.
   DeniedUnknownLocalAddress,
   /// Rejected because the peer used the local system address or collided on an owned UID.
   Rejected {

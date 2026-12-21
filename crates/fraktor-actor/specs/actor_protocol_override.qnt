@@ -5,11 +5,12 @@
 // override across `BootstrapSetup` / `ActorSystem` and `ArterySettings` (#2109).
 //
 // Rust-specific 3-point checklist (testing-and-verification.md §4.1):
-// 1. in-flight / deferred callback: protocol selection is evaluated synchronously
-//    at `ActorSystem` construction and in pure `ArterySettings` builders.
-// 2. Drop before completion: `ActorProtocol` is a `Copy` enum with no heap
-//    resources or drop glue.
-// 3. callback re-entry: no callbacks are invoked during protocol resolution.
+// 1. in-flight / deferred callback: protocol selection and `AssociationRegistry`
+//    alias correlation execute synchronously without deferred callbacks.
+// 2. Drop before completion: `ActorProtocol` is a `Copy` enum and `AssociationRegistry`
+//    owns its association map by value with no external drop handles.
+// 3. callback re-entry: no callbacks are invoked during protocol resolution or
+//    handshake request/response correlation.
 module actor_protocol_override {
   pure val FRAKTOR = "fraktor"
   pure val PEKKO = "pekko"
@@ -19,9 +20,15 @@ module actor_protocol_override {
     | Valid({ protocol: str, accepted: List[str] })
     | EmptyRejected
 
+  type HandshakeExchange =
+    | Idle
+    | Completed({ dialed: str, canonical: str, flushed: bool, orphaned: bool })
+    | Denied({ dialed: str, canonical: str })
+
   var bootstrapOverride: str
   var systemProtocol: str
   var artery: ArteryOutcome
+  var exchange: HandshakeExchange
 
   pure def keepFirst(kept: List[str], entry: str): List[str] =
     if (kept.indices().exists(i => kept[i] == entry)) kept else kept.append(entry)
@@ -52,6 +59,27 @@ module actor_protocol_override {
       | EmptyRejected => EmptyRejected
     }
 
+  pure def acceptedContains(values: List[str], protocol: str): bool =
+    values.indices().exists(i => values[i] == protocol)
+
+  pure def evalAliasExchange(
+    current: ArteryOutcome,
+    dialed: str,
+    canonical: str,
+    correlateAlias: bool
+  ): HandshakeExchange =
+    match current {
+      | Valid(s) =>
+        if (acceptedContains(s.accepted, dialed) and acceptedContains(s.accepted, canonical))
+          if (dialed == canonical or correlateAlias)
+            Completed({ dialed: dialed, canonical: canonical, flushed: true, orphaned: false })
+          else
+            Completed({ dialed: dialed, canonical: canonical, flushed: false, orphaned: true })
+        else
+          Denied({ dialed: dialed, canonical: canonical })
+      | EmptyRejected => Idle
+    }
+
   action initWith(defaultToFraktor: bool): bool = all {
     bootstrapOverride' = "",
     systemProtocol' = resolveSystem("", defaultToFraktor),
@@ -59,6 +87,7 @@ module actor_protocol_override {
       protocol: if (defaultToFraktor) FRAKTOR else PEKKO,
       accepted: List(if (defaultToFraktor) FRAKTOR else PEKKO),
     }),
+    exchange' = Idle,
   }
 
   action init = initWith(true)
@@ -67,12 +96,14 @@ module actor_protocol_override {
     bootstrapOverride' = protocol,
     systemProtocol' = resolveSystem(protocol, true),
     artery' = artery,
+    exchange' = exchange,
   }
 
   action setArteryProtocolWith(protocol: str, syncDefaultAccepted: bool): bool = all {
     bootstrapOverride' = bootstrapOverride,
     systemProtocol' = systemProtocol,
     artery' = applyArteryProtocol(artery, protocol, syncDefaultAccepted),
+    exchange' = exchange,
   }
 
   action setArteryProtocol(protocol: str): bool = setArteryProtocolWith(protocol, true)
@@ -81,12 +112,24 @@ module actor_protocol_override {
     bootstrapOverride' = bootstrapOverride,
     systemProtocol' = systemProtocol,
     artery' = applyArteryAccepted(artery, values, rejectEmpty),
+    exchange' = exchange,
   }
 
   action setArteryAccepted(values: List[str]): bool = setArteryAcceptedWith(values, true)
 
+  action exchangeHandshakeWith(dialed: str, canonical: str, correlateAlias: bool): bool = all {
+    bootstrapOverride' = bootstrapOverride,
+    systemProtocol' = systemProtocol,
+    artery' = artery,
+    exchange' = evalAliasExchange(artery, dialed, canonical, correlateAlias),
+  }
+
+  action exchangeHandshake(dialed: str, canonical: str): bool =
+    exchangeHandshakeWith(dialed, canonical, true)
+
   action step = {
     nondet p = PROTOCOLS.oneOf()
+    nondet q = PROTOCOLS.oneOf()
     any {
       init,
       setBootstrapProtocol(p),
@@ -96,6 +139,7 @@ module actor_protocol_override {
       setArteryAccepted(List(FRAKTOR, PEKKO)),
       setArteryAccepted(List(PEKKO, FRAKTOR, PEKKO)),
       setArteryAccepted(List()),
+      exchangeHandshake(p, q),
     }
   }
 
@@ -114,10 +158,16 @@ module actor_protocol_override {
     | EmptyRejected => true
   }
 
+  val acceptedAliasExchangeFlushes = match exchange {
+    | Completed(e) => e.flushed and not(e.orphaned)
+    | _ => true
+  }
+
   val invariant = and {
     systemDefaultsToFraktor,
     systemHonorsOverride,
     arteryAcceptedNonEmptyAndDistinct,
+    acceptedAliasExchangeFlushes,
   }
 
   run defaultAndPekkoOverrideTest =
@@ -139,6 +189,17 @@ module actor_protocol_override {
       .then(setArteryAccepted(List()))
       .expect(artery == EmptyRejected)
 
+  run dualProtocolAliasExchangeFlushesTest =
+    init
+      .then(setArteryAccepted(List(FRAKTOR, PEKKO)))
+      .then(exchangeHandshake(PEKKO, FRAKTOR))
+      .expect(exchange == Completed({ dialed: PEKKO, canonical: FRAKTOR, flushed: true, orphaned: false }))
+      .then(exchangeHandshake(FRAKTOR, PEKKO))
+      .expect(exchange == Completed({ dialed: FRAKTOR, canonical: PEKKO, flushed: true, orphaned: false }))
+      .then(setArteryAccepted(List(FRAKTOR)))
+      .then(exchangeHandshake(PEKKO, FRAKTOR))
+      .expect(exchange == Denied({ dialed: PEKKO, canonical: FRAKTOR }))
+
   run bugDefaultIsPekkoTest =
     initWith(false)
       .expect(not(systemDefaultsToFraktor))
@@ -153,4 +214,10 @@ module actor_protocol_override {
     init
       .then(setArteryAcceptedWith(List(), false))
       .expect(not(arteryAcceptedNonEmptyAndDistinct))
+
+  run bugUncorrelatedCanonicalResponseTest =
+    init
+      .then(setArteryAccepted(List(FRAKTOR, PEKKO)))
+      .then(exchangeHandshakeWith(PEKKO, FRAKTOR, false))
+      .expect(not(acceptedAliasExchangeFlushes))
 }
