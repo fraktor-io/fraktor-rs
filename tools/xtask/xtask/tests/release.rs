@@ -1,4 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
+#[path = "release/parity.rs"]
+mod parity;
 use std::{
   cell::RefCell,
   fmt::Debug,

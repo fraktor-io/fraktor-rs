@@ -1,0 +1,34 @@
+{
+  "rust_paths": [
+    "tools/xtask/xtask-release-domain/src/lib.rs",
+    "tools/xtask/specs/release.qnt",
+    "tools/xtask/specs/recovery.qnt"
+  ],
+  "lean_paths": [
+    "tools/lean/XtaskReleaseDomain.lean",
+    "tools/lean/XtaskReleaseDomain/*"
+  ],
+  "axioms_file": "XtaskReleaseDomain/Axioms.lean",
+  "extract": {
+    "crate_dir": "tools/xtask/xtask-release-domain",
+    "start_from": "crate::decide,crate::dependency_allowed,crate::evidence,crate::ordered,crate::completed,crate::eligible,crate::within_window,crate::unsent,crate::recoverable,crate::succeeded,crate::preserve_pending,crate::advances,crate::confirmed,crate::fresh,crate::receipt_valid,crate::intent_matches",
+    "rustc_cap_lints": true,
+    "cargo_args": [
+      "--lib"
+    ],
+    "llbc_name": "XtaskReleaseDomain.llbc",
+    "aeneas_flags": [
+      "-split-files"
+    ],
+    "generated_files": [
+      {
+        "generated": "Types.lean",
+        "committed": "tools/lean/XtaskReleaseDomain/Types.lean"
+      },
+      {
+        "generated": "Funs.lean",
+        "committed": "tools/lean/XtaskReleaseDomain/Funs.lean"
+      }
+    ]
+  }
+}
