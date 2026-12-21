@@ -25,6 +25,7 @@ mod merge_group_gate;
 mod merge_group_scope;
 mod mq_concurrency;
 mod non_xtask_report;
+mod per_crate_check;
 mod protection_pin;
 mod quint_fixtures;
 mod quint_net;
@@ -132,6 +133,7 @@ fn dispatch_subcommand(args: &[String]) -> Option<Option<()>> {
     | "check-workflows" => Some(check_workflows::run(args).map_err(|e| eprintln!("{e}")).ok()),
     // One error line on failure, without the generic message below (#1269).
     | "cargo-mutants" => Some(exit_on_err(cargo_mutants::execute(rest))),
+    | "per-crate-check" => Some(exit_on_err(per_crate_check::execute(rest))),
     | "protection-pin" => Some(exit_on_err(protection_pin::execute(rest))),
     | "md-links" if rest.is_empty() => Some(exit_on_err(md_links::run())),
     | "ledger-scala-cases" => Some(ledger_scala_cases::execute(rest).map_err(|e| eprintln!("{e}")).ok()),
