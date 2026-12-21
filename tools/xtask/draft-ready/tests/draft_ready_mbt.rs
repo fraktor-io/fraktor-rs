@@ -10,7 +10,7 @@ fn job(name: &str, workflow: &str) -> Value {
 
 fn snapshot(v: &Value) -> Snapshot {
   let mut s = Snapshot {
-    pr: json!({"state":if v["open"]==true {"OPEN"} else {"CLOSED"}, "isDraft":v["draft"],
+    pr:     json!({"state":if v["open"]==true {"OPEN"} else {"CLOSED"}, "isDraft":v["draft"],
             "baseRefName":if v["main"]==true {"main"} else {"release"},
             "headRepository":{"nameWithOwner":if v["local"]==true {"fraktor-io/fraktor-rs"} else {"fork/repo"}},
             "headRefOid":"live", "commits":{"nodes":[{"commit":{"oid":"live"}}]},
@@ -128,8 +128,8 @@ fn trace(input: &str) -> Vec<Value> {
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 struct Step {
-  reads: usize,
-  writes: usize,
+  reads:   usize,
+  writes:  usize,
   stopped: bool,
 }
 
@@ -274,7 +274,8 @@ fn only_completed_trusted_gates_and_successful_light_jobs_pass() {
   let rows = trace(include_str!("decisions.json"));
   let clean = snapshot(&rows[5]["view"]);
   assert!(clean.eligible());
-  // Quint Verify runs hourly on main, not on a pull request, so a head without its checks is eligible.
+  // Quint Verify runs hourly on main, not on a pull request, so a head without its checks is
+  // eligible.
   let mut s = snapshot(&rows[5]["view"]);
   s.checks.remove("quint");
   s.checks.remove("spec");
@@ -470,14 +471,7 @@ fn draft_allows_pending_ci_success_and_skipped_ci_success_tags() {
 
 #[test]
 fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code() {
-  for name in [
-    "Run CI / check",
-    "Run CI / check-tests",
-    "Run CI / check-tests-workspace",
-    "Run CI / check-lints",
-    "Run CI / quint-parts",
-    "Run CI / quint (${{ matrix.label }})",
-  ] {
+  for name in ["Run CI / check", "Run CI / check-tests", "Run CI / check-lints", "Run CI / quint-parts"] {
     let mut draft = clean();
     let mut c = job(name, "Main PR CI");
     c["conclusion"] = json!("SKIPPED");
@@ -490,7 +484,8 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     wrong_wf.checks.insert("split".into(), c);
     assert!(!wrong_wf.eligible(), "wrong workflow {name}");
 
-    // On a Ready code PR, a skipped Ready-only Main PR CI job must keep the Ready PR active (not green).
+    // On a Ready code PR, a skipped scalar Ready-only Main PR CI job must keep the Ready PR active
+    // (not green).
     let mut writes = vec![];
     let mut prs = listing(["1".into(), "2".into()]);
     prs.get_mut("1").unwrap()["isDraft"] = json!(false);
@@ -518,7 +513,56 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     .unwrap();
     assert!(writes.is_empty(), "ready code PR with skipped {name} must occupy a WIP slot");
   }
-  // Third-party checks without app.slug (matching the READ query) pass when green, but cannot spoof a required gate.
+  // Matrix jobs and unexpanded CI Success tags leave Draft-time SKIPPED remnants under different
+  // check names after Ready runs succeed on the same head; once Run CI / check succeeds, they must
+  // not occupy a WIP slot.
+  for (name, wf) in [
+    ("Run CI / check-tests-workspace", "Main PR CI"),
+    ("Run CI / quint (${{ matrix.label }})", "Main PR CI"),
+    (workflows_domain::contract::CI_SUCCESS_TAG_NAME, "Lean Verify"),
+    (workflows_domain::contract::CI_SUCCESS_TAG_NAME, "PR readiness tests"),
+  ] {
+    let mut draft = clean();
+    let mut c = job(name, wf);
+    c["conclusion"] = json!("SKIPPED");
+    draft.checks.insert("remnant".into(), c);
+    assert!(draft.eligible(), "draft skip {name}");
+
+    let mut wrong_wf = clean();
+    let mut c = job(name, "other");
+    c["conclusion"] = json!("SKIPPED");
+    wrong_wf.checks.insert("remnant".into(), c);
+    assert!(!wrong_wf.eligible(), "wrong workflow {name}");
+
+    let mut writes = vec![];
+    let mut prs = listing(["1".into(), "2".into()]);
+    prs.get_mut("1").unwrap()["isDraft"] = json!(false);
+    reconcile(
+      prs,
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      true,
+      |id| {
+        let mut s = clean();
+        if id == "1" {
+          s.pr["isDraft"] = json!(false);
+          s.pr["isInMergeQueue"] = json!(false);
+          s.checks.insert("check".into(), job("Run CI / check", "Main PR CI"));
+          let mut skipped = job(name, wf);
+          skipped["conclusion"] = json!("SKIPPED");
+          s.checks.insert("remnant".into(), skipped);
+        }
+        Ok(s)
+      },
+      |id| {
+        writes.push(id.to_owned());
+        Ok(())
+      },
+    )
+    .unwrap();
+    assert_eq!(writes, vec!["2"], "green ready PR with Draft-skip remnant {name} must release its WIP slot");
+  }
+  // Third-party checks without app.slug (matching the READ query) pass when green, but cannot spoof
+  // a required gate.
   let mut third_party = clean();
   third_party.checks.insert(
     "cursor".into(),
@@ -738,9 +782,11 @@ fn shadow_stop_identifies_missing_credentials_without_echoing_input() {
 
 #[cfg(unix)]
 mod cli {
-  use super::{clean, listing, trace};
-  use serde_json::{json, Value};
   use std::{env::temp_dir, fs, os::unix::fs::PermissionsExt, path::Path, process::Command};
+
+  use serde_json::{json, Value};
+
+  use super::{clean, listing, trace};
 
   fn page(nodes: Vec<Value>) -> Value {
     json!({"totalCount":nodes.len(),"nodes":nodes,"pageInfo":{"hasNextPage":false}})
@@ -866,7 +912,8 @@ esac
       let actual = observe(&dir, fault, fault);
       assert_eq!(&actual, expected);
       if negative && matches!(fault, "zero" | "partial" | "path" | "backpressure" | "bad-bp" | "bad-queued") {
-        // Simulate accepting a denied snapshot, ignoring backpressure, or spending a nonexistent slot.
+        // Simulate accepting a denied snapshot, ignoring backpressure, or spending a nonexistent
+        // slot.
         let promoted = observe(&dir, fault, "clean");
         assert_eq!(promoted["promoted"], 1);
         assert_ne!(&promoted, expected);

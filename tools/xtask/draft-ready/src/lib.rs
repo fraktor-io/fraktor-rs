@@ -15,19 +15,20 @@ pub const HEAVY_WORKFLOW_PATHS: &[&str] = &[
 
 #[derive(Clone, Copy, Debug)]
 pub struct Limits<'a> {
-  pub raw_cap: &'a str,
-  pub raw_max_queued: &'a str,
+  pub raw_cap:           &'a str,
+  pub raw_max_queued:    &'a str,
   pub queued_heavy_runs: u32,
 }
 
 #[derive(Debug, PartialEq)]
 pub struct Snapshot {
-  pub pr: Value,
+  pub pr:     Value,
   pub labels: Nodes,
   pub checks: Nodes,
 }
 
-// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks is required.
+// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks
+// is required.
 const REQUIRED: &[(&str, &str)] = &[
   ("Fraktor CI Gate", "Main PR CI"),
   ("Lean Verify Gate", "Lean Verify"),
@@ -60,16 +61,14 @@ fn from_workflow(check: &Value, workflow: &str) -> bool {
     && suite["workflowRun"]["workflow"]["name"] == workflow
 }
 
-fn ready_only_main_ci(name: &str) -> bool {
-  matches!(
-    name,
-    "Run CI / check"
-      | "Run CI / check-tests"
-      | "Run CI / check-tests-workspace"
-      | "Run CI / check-lints"
-      | "Run CI / quint-parts"
-      | "Run CI / quint (${{ matrix.label }})"
-  )
+fn ready_only_scalar_main_ci(name: &str) -> bool {
+  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / quint-parts")
+}
+
+/// Matrix jobs whose Draft skip uses the unexpanded/unsharded check name while a Ready run
+/// reports distinct shard/label check names on the same head commit.
+fn ready_only_matrix_main_ci(name: &str) -> bool {
+  matches!(name, "Run CI / check-tests-workspace" | "Run CI / quint (${{ matrix.label }})")
 }
 
 fn main_ci_optional_skip(name: &str) -> bool {
@@ -125,23 +124,26 @@ fn is_ci_success_tag_name(name: &str) -> bool {
     || name.strip_prefix("CI Success tag #").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
 }
 
-fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool) -> bool {
+fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool, passed_check: bool) -> bool {
   let deferred = !ready
     && workflows_domain::contract::READY_JOBS
       .iter()
       .any(|job| job.check == name && runs.iter().all(|c| from_workflow(c, job.workflow)));
-  let ci_tag = !ready
-    && is_ci_success_tag_name(name)
+  let ci_tag = ((!ready && is_ci_success_tag_name(name)) || name == workflows_domain::contract::CI_SUCCESS_TAG_NAME)
     && runs.iter().all(|c| from_workflow(c, "Lean Verify") || from_workflow(c, "PR readiness tests"));
-  let ready_only_main =
-    (!ready || docs) && ready_only_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
+  let ready_only_scalar =
+    (!ready || docs) && ready_only_scalar_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
+  let ready_only_matrix = (!ready || docs || (code && passed_check))
+    && ready_only_matrix_main_ci(name)
+    && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
   let main_optional = main_ci_optional_skip(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
   let quint_pr_optional = name
     == "Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})"
     && runs.iter().all(|c| from_workflow(c, "Quint Verify (Changed PR Specs)"));
   deferred
     || ci_tag
-    || ready_only_main
+    || ready_only_scalar
+    || ready_only_matrix
     || main_optional
     || quint_pr_optional
     || optional_skip(name)
@@ -184,11 +186,12 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
     |name: &str, workflow: &str| groups.get(name).is_some_and(|runs| runs.iter().all(|c| success(c, workflow)));
   let docs = passed("Run CI / docs-check", "Main PR CI");
   let code = CODE_JOBS.iter().all(|name| passed(name, "Main PR CI"));
+  let passed_check = passed("Run CI / check", "Main PR CI");
   REQUIRED.iter().all(|(name, workflow)| passed(name, workflow))
-    && (docs || (code && (!ready || passed("Run CI / check", "Main PR CI"))))
+    && (docs || (code && (!ready || passed_check)))
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
-      | Some("SKIPPED") => allowed_skip(name, runs, ready, docs, code),
+      | Some("SKIPPED") => allowed_skip(name, runs, ready, docs, code, passed_check),
       | _ => false,
     })
 }
