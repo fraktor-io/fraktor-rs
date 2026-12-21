@@ -4,15 +4,16 @@
 //! optionality tests).
 use std::{
   collections::{BTreeMap, BTreeSet},
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use merge_line_domain::{CheckRollup, MergeStateStatus, MergeableState, Mode, SnapshotEvidence, Stage};
 use serde_json::{json, Value};
+use tempfile::tempdir;
 
 use super::{
   checks::{ejected_at, required_checks, to_pull},
-  graphql::{apply, armed_files, conflict_noted, read_line, required_names, RetryingRunner, Runner},
+  graphql::{apply, armed_files, conflict_noted, read_line, required_names, GhRunner, RetryingRunner, Runner},
   parse_args, run_with_runner,
   time::{format_utc_rfc3339, parse_rfc3339_secs},
   types::{
@@ -1079,4 +1080,45 @@ fn rfc3339_roundtrip_and_timezone_offsets() {
   assert_eq!(parse_rfc3339_secs("2026-12-16T01:04:59+09:00").unwrap(), secs);
   assert_eq!(parse_rfc3339_secs("2026-12-15T16:04:59.123456Z").unwrap(), secs);
   assert!(parse_rfc3339_secs("not-a-timestamp").is_err());
+}
+
+#[test]
+fn gh_runner_enforces_deadline_and_retrying_runner_retries_timeouts() {
+  assert_eq!(GhRunner::new().timeout, Duration::from_secs(120));
+
+  let mut normal = GhRunner::with_command("/bin/sh", Duration::from_secs(5));
+  let out = normal.run(&["-c".into(), "printf 'ok'".into()]).unwrap();
+  assert_eq!(out, "ok");
+
+  let dir = tempdir().unwrap();
+  let marker = dir.path().join("seen");
+  let script = "if [ ! -f \"$1\" ]; then : > \"$1\"; exec sleep 30; fi; printf 'recovered'";
+  let args = vec!["-c".into(), script.into(), "sh".into(), marker.to_string_lossy().into_owned()];
+  let mut sleeps = Vec::new();
+  let mut retrying = RetryingRunner::with_policy(
+    GhRunner::with_command("/bin/sh", Duration::from_millis(80)),
+    2,
+    1,
+    1,
+    |d: Duration| sleeps.push(d.as_millis()),
+  );
+  let start = Instant::now();
+  let recovered = retrying.run(&args).unwrap();
+  assert_eq!(recovered, "recovered");
+  assert_eq!(sleeps, vec![1]);
+  assert!(start.elapsed() < Duration::from_secs(5), "retried command hung: {:?}", start.elapsed());
+
+  let mut exhaust_sleeps = Vec::new();
+  let mut always_hangs = RetryingRunner::with_policy(
+    GhRunner::with_command("/bin/sh", Duration::from_millis(80)),
+    2,
+    1,
+    1,
+    |d: Duration| exhaust_sleeps.push(d.as_millis()),
+  );
+  let start = Instant::now();
+  let err = always_hangs.run(&["-c".into(), "exec sleep 30".into()]).unwrap_err();
+  assert!(err.contains("timed out"), "expected timeout error, got: {err}");
+  assert_eq!(exhaust_sleeps, vec![1]);
+  assert!(start.elapsed() < Duration::from_secs(5), "hanging command exceeded timeout: {:?}", start.elapsed());
 }

@@ -2,9 +2,11 @@
 //! GitHub GraphQL/REST transport, complete pagination, bounded retries, and head-revalidated writes.
 use std::{
   collections::{BTreeMap, BTreeSet},
-  process::Command,
+  ffi::OsString,
+  io::{self, Read},
+  process::{Child, Command, ExitStatus, Stdio},
   thread,
-  time::Duration,
+  time::{Duration, Instant},
 };
 
 use merge_line_domain::{authorize_enqueue, authorize_write, MergeableState, Mode, SnapshotEvidence, Stage};
@@ -41,25 +43,95 @@ const PR_FIELDS_PREFIX: &str = "id number headRefOid createdAt additions deletio
 const ARM_MUTATION: &str = "mutation($id:ID!,$head:GitObjectID!){enablePullRequestAutoMerge(\
   input:{pullRequestId:$id,expectedHeadOid:$head,mergeMethod:SQUASH}){clientMutationId}}";
 
+const DEFAULT_GH_TIMEOUT: Duration = Duration::from_secs(120);
+
 /// Abstraction over `gh` CLI invocations for offline testing and retry wrapping.
 pub(crate) trait Runner {
   fn run(&mut self, args: &[String]) -> Result<String, String>;
 }
 
-/// Live `gh` CLI runner.
-pub(crate) struct GhRunner;
+/// Live `gh` CLI runner with a per-invocation subprocess deadline.
+pub(crate) struct GhRunner {
+  program: OsString,
+  pub(crate) timeout: Duration,
+}
+
+impl GhRunner {
+  pub(crate) fn new() -> Self {
+    Self::with_command("gh", DEFAULT_GH_TIMEOUT)
+  }
+
+  pub(crate) fn with_command(program: impl Into<OsString>, timeout: Duration) -> Self {
+    Self { program: program.into(), timeout }
+  }
+}
+
+fn spawn_pipe_reader(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<io::Result<Vec<u8>>> {
+  thread::spawn(move || {
+    let mut bytes = Vec::new();
+    pipe.read_to_end(&mut bytes).map(|_| bytes)
+  })
+}
+
+fn wait_with_timeout(child: &mut Child, timeout: Duration, head_args: &str) -> Result<ExitStatus, String> {
+  let start = Instant::now();
+  let mut poll_backoff = BackoffSchedule::new(BackoffPolicy::unbounded(5, 50, 2));
+  loop {
+    match child.try_wait() {
+      | Ok(Some(status)) => return Ok(status),
+      | Ok(None) => {},
+      | Err(e) => {
+        child.kill().ok();
+        child.wait().ok();
+        return Err(format!("gh wait failed: {e}"));
+      },
+    }
+    let elapsed = start.elapsed();
+    if elapsed >= timeout {
+      child.kill().ok();
+      child.wait().ok();
+      return Err(format!("gh {head_args}: timed out after {}ms", timeout.as_millis()));
+    }
+    let remaining = timeout.saturating_sub(elapsed);
+    let remaining_ms = remaining.as_millis().min(u64::MAX as u128) as u64;
+    let sleep_ms = poll_backoff.next_delay_ms(Some(remaining_ms)).unwrap_or(remaining_ms);
+    let sleep_dur = if sleep_ms == 0 { remaining } else { Duration::from_millis(sleep_ms).min(remaining) };
+    thread::sleep(sleep_dur);
+  }
+}
 
 impl Runner for GhRunner {
   fn run(&mut self, args: &[String]) -> Result<String, String> {
-    let output = Command::new("gh").args(args).output().map_err(|e| format!("gh failed to start: {e}"))?;
-    if !output.status.success() {
-      let head_args = args.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
-      let stderr = String::from_utf8_lossy(&output.stderr);
-      let trimmed = stderr.trim();
-      let snippet: String = trimmed.chars().take(300).collect();
+    let head_args = args.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
+    let mut child = Command::new(&self.program)
+      .args(args)
+      .stdin(Stdio::null())
+      .stdout(Stdio::piped())
+      .stderr(Stdio::piped())
+      .spawn()
+      .map_err(|e| format!("gh failed to start: {e}"))?;
+    let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
+      child.kill().ok();
+      child.wait().ok();
+      return Err("gh stdio pipe unavailable".into());
+    };
+    let stdout_reader = spawn_pipe_reader(stdout);
+    let stderr_reader = spawn_pipe_reader(stderr);
+    let status = wait_with_timeout(&mut child, self.timeout, &head_args)?;
+    let stdout_bytes = stdout_reader
+      .join()
+      .map_err(|_| "gh stdout reader thread panicked".to_owned())?
+      .map_err(|e| format!("gh stdout read failed: {e}"))?;
+    let stderr_bytes = stderr_reader
+      .join()
+      .map_err(|_| "gh stderr reader thread panicked".to_owned())?
+      .map_err(|e| format!("gh stderr read failed: {e}"))?;
+    if !status.success() {
+      let stderr_text = String::from_utf8_lossy(&stderr_bytes);
+      let snippet: String = stderr_text.trim().chars().take(300).collect();
       return Err(format!("gh {head_args}: {snippet}"));
     }
-    String::from_utf8(output.stdout).map_err(|e| format!("gh stdout is not UTF-8: {e}"))
+    String::from_utf8(stdout_bytes).map_err(|e| format!("gh stdout is not UTF-8: {e}"))
   }
 }
 

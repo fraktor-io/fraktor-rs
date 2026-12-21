@@ -118,7 +118,7 @@ fn run_with_runner(opts: &CliOptions, run: &mut dyn Runner) -> Result<(String, s
 
 pub fn execute(args: &[String]) -> Result<(), String> {
   let opts = parse_args(args)?;
-  let mut runner = RetryingRunner::new(GhRunner);
+  let mut runner = RetryingRunner::new(GhRunner::new());
   let (text, report) = run_with_runner(&opts, &mut runner)?;
   if opts.json_output {
     println!("{report}");
