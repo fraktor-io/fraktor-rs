@@ -116,7 +116,8 @@ module fsm_timing {
   type Timing = {
     tickMs: int,
     nowMs: int,
-    reservations: str -> int,
+    resA: int,
+    resB: int,
     name: str,
     delayMs: int,
     failure: str,
@@ -135,6 +136,9 @@ module fsm_timing {
   pure val DefaultTickMs = 10
   pure val CustomTickMs = 20
 
+  pure def isValidState(s: int): bool =
+    s == SNoTimeout or s == SWithTimeoutA or s == SWithTimeoutB
+
   pure def defaultHasTimeout(s: int): bool =
     s == SWithTimeoutA or s == SWithTimeoutB
 
@@ -146,11 +150,17 @@ module fsm_timing {
       | NoOverride => defaultHasTimeout(targetState)
     }
 
-  pure def without(table: str -> a, name: str): str -> a =
-    table.keys().exclude(Set(name)).mapBy(k => table.get(k))
+  pure def clearRes(resA: int, resB: int, name: str): { resA: int, resB: int } =
+    { resA: if (name == "a") -1 else resA, resB: if (name == "b") -1 else resB }
 
-  pure def eidsOf(table: str -> TimerRow): Set[int] =
-    table.keys().map(k => table.get(k).eid)
+  pure def setRes(resA: int, resB: int, name: str, deadline: int): { resA: int, resB: int } =
+    { resA: if (name == "a") deadline else resA, resB: if (name == "b") deadline else resB }
+
+  pure def eidsOfSlots(aOn: bool, aEid: int, bOn: bool, bEid: int): Set[int] =
+    if (aOn and bOn) Set(aEid, bEid)
+    else if (aOn) Set(aEid)
+    else if (bOn) Set(bEid)
+    else Set()
 
   // Drops the first occurrence of `x` from `xs`, keeping the rest in order.
   // The mailbox is a list because one deadline can put the same mark in it
@@ -163,16 +173,13 @@ module fsm_timing {
         else { out: acc.out.append(y), done: acc.done }
     ).out
 
-  pure def countOf(counts: int -> int, key: int): int =
-    if (counts.keys().contains(key)) counts.get(key) else 0
-
   pure def reverseList(xs: List[a]): List[a] =
     xs.foldl([], (acc, x) => List(x).concat(acc))
 
   pure def transitionArms(curState: int, kind: TransitionKind, target: int, ov: TimeoutOverride): bool = {
     val effTarget = if (kind == Goto) target else curState
     val effOv = if (kind == Unhandled) NoOverride else ov
-    ValidStates.contains(effTarget) and selectionShouldArm(effTarget, effOv)
+    isValidState(effTarget) and selectionShouldArm(effTarget, effOv)
   }
 
   // Actor lifecycle and instance identity.
@@ -189,7 +196,7 @@ module fsm_timing {
   val canTerminate = stopReason == NoStopReason
 
   def clearsOnMissingState(kind: TransitionKind, target: int): bool =
-    kind == Goto and not(ValidStates.contains(target)) and canTerminate
+    kind == Goto and not(isValidState(target)) and canTerminate
 
   // The machine's state timer slot. `stActive` is Pekko's
   // `timeoutFuture.isDefined` (`isStateTimerActive`, `FSM.scala:636`). Every
@@ -220,8 +227,27 @@ module fsm_timing {
   var liveSid: int
   var stIssued: bool
 
-  // Named timer table.
-  var timers: str -> TimerRow
+  // Named timer table stored as flat scalar slots for Names = {"a", "b"}
+  // to avoid dynamic `str -> TimerRow` map encoding in Apalache.
+  var tAOn: bool
+  var tAGen: int
+  var tARepeat: bool
+  var tAEid: int
+  var tBOn: bool
+  var tBGen: int
+  var tBRepeat: bool
+  var tBEid: int
+
+  // Derived map view for `run` tests and witnesses; `step` and invariants read slots directly.
+  val timers: str -> TimerRow = {
+    val mA = if (tAOn) Map("a" -> { gen: tAGen, repeat: tARepeat, eid: tAEid }) else Map()
+    if (tBOn) mA.put("b", { gen: tBGen, repeat: tBRepeat, eid: tBEid }) else mA
+  }
+
+  def hasTimer(name: str): bool = (name == "a" and tAOn) or (name == "b" and tBOn)
+  def timerGenOf(name: str): int = if (name == "a") tAGen else tBGen
+  def timerRepeatOf(name: str): bool = if (name == "a") tARepeat else tBRepeat
+  def timerEidOf(name: str): int = if (name == "a") tAEid else tBEid
 
   // Marks already enqueued in the mailbox and not yet processed. Lists, not
   // sets: the same mark can be delivered twice (a fixed-rate timer that
@@ -249,19 +275,18 @@ module fsm_timing {
   // ever dropped (Pekko accepts it whatever instance or slot it meets).
   var matchingStateMarkDropped: bool
   var acceptedSingle: str
-  // How many marks each `Single` registration (`eid`, the identifier the timer
-  // got when it was started) has had accepted. Keying by `eid` rather than by
-  // name is what makes a second acceptance of the same registration visible:
-  // a name seen twice is a double fire, while the same name started again is a
-  // new `eid` (review: a name set could not tell the two apart).
-  var acceptedSingles: int -> int
+  // Tracks which `Single` registrations (`eid`) have had a mark accepted and
+  // whether any `eid` was accepted more than once (avoiding an `int -> int` map).
+  var acceptedSingleEids: Set[int]
+  var singleFiredTwice: bool
   // The repeating timer whose mark was accepted last, kept until the next
   // ordinary message, start, cancel, restart, stop, or table-clearing
   // transition (#343).
   var acceptedRepeat: str
-  // How many marks the executor enqueued for each state timer deadline
-  // (`sid`), and whether any deadline fired after the actor stopped (I4).
-  var stateFires: int -> int
+  // Tracks which state timer deadlines (`sid`) have fired, whether any fired
+  // more than once, and whether any deadline fired after the actor stopped (I4).
+  var firedSids: Set[int]
+  var stateFiredTwice: bool
   var firedAfterStop: bool
   // Which action (and branch) took the last step. Read by namedDispatchMatches, witnesses, and
   // runs (`scripts/quint_fsm_timing_mutants.py`, check (b)).
@@ -295,7 +320,14 @@ module fsm_timing {
     stGen' = 0,
     stSid' = -1,
     stIssued' = false,
-    timers' = Map(),
+    tAOn' = false,
+    tAGen' = 0,
+    tARepeat' = false,
+    tAEid' = 0,
+    tBOn' = false,
+    tBGen' = 0,
+    tBRepeat' = false,
+    tBEid' = 0,
     namedMarks' = List(),
     stateMarks' = List(),
     nextEid' = 0,
@@ -310,14 +342,16 @@ module fsm_timing {
     staleNamedAccepted' = false,
     matchingStateMarkDropped' = false,
     acceptedSingle' = NoName,
-    acceptedSingles' = Map(),
+    acceptedSingleEids' = Set(),
+    singleFiredTwice' = false,
     acceptedRepeat' = NoName,
-    stateFires' = Map(),
+    firedSids' = Set(),
+    stateFiredTwice' = false,
     firedAfterStop' = false,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
     lastAction' = "init",
-    timing' = { tickMs: tickMs, nowMs: 0, reservations: Map(), name: NoName, delayMs: 0, failure: "" },
+    timing' = { tickMs: tickMs, nowMs: 0, resA: -1, resB: -1, name: NoName, delayMs: 0, failure: "" },
     lastReplies' = [],
     deliveredReplies' = [],
     unhandledHandler' = DefaultUnhandled,
@@ -329,7 +363,7 @@ module fsm_timing {
   // (`FSM.scala:487-488, 700-702, 886-914`). `initialize()` runs
   // `makeTransition(currentState)` at `stateGen = 0`.
   action initWithStateWith(initialState: int, ov: TimeoutOverride, actualArm: bool): bool = {
-    val valid = ValidStates.contains(initialState)
+    val valid = isValidState(initialState)
     val arms = valid and actualArm
     all {
       alive' = true,
@@ -343,7 +377,14 @@ module fsm_timing {
       stGen' = 0,
       stSid' = if (arms) 0 else -1,
       stIssued' = false,
-      timers' = Map(),
+      tAOn' = false,
+    tAGen' = 0,
+    tARepeat' = false,
+    tAEid' = 0,
+    tBOn' = false,
+    tBGen' = 0,
+    tBRepeat' = false,
+    tBEid' = 0,
       namedMarks' = List(),
       stateMarks' = List(),
       nextEid' = 0,
@@ -358,14 +399,16 @@ module fsm_timing {
       staleNamedAccepted' = false,
       matchingStateMarkDropped' = false,
       acceptedSingle' = NoName,
-      acceptedSingles' = Map(),
+      acceptedSingleEids' = Set(),
+      singleFiredTwice' = false,
       acceptedRepeat' = NoName,
-      stateFires' = Map(),
+      firedSids' = Set(),
+      stateFiredTwice' = false,
       firedAfterStop' = false,
       namedDispatch' = [],
       lastAcceptedStateInst' = -1,
       lastAction' = "initialize",
-      timing' = { tickMs: DefaultTickMs, nowMs: 0, reservations: Map(), name: NoName, delayMs: 0, failure: "" },
+      timing' = { tickMs: DefaultTickMs, nowMs: 0, resA: -1, resB: -1, name: NoName, delayMs: 0, failure: "" },
       lastReplies' = [],
       deliveredReplies' = [],
       unhandledHandler' = DefaultUnhandled,
@@ -385,8 +428,74 @@ module fsm_timing {
     nextInst' = nextInst,
   }
 
+  action keepTimerSlots = all {
+    tAOn' = tAOn,
+    tAGen' = tAGen,
+    tARepeat' = tARepeat,
+    tAEid' = tAEid,
+    tBOn' = tBOn,
+    tBGen' = tBGen,
+    tBRepeat' = tBRepeat,
+    tBEid' = tBEid,
+  }
+
+  action clearTimerSlotsIf(cond: bool): bool = all {
+    tAOn' = if (cond) false else tAOn,
+    tAGen' = tAGen,
+    tARepeat' = tARepeat,
+    tAEid' = tAEid,
+    tBOn' = if (cond) false else tBOn,
+    tBGen' = tBGen,
+    tBRepeat' = tBRepeat,
+    tBEid' = tBEid,
+  }
+
+  pure def cancelSlotActive(on: bool, matches: bool): bool =
+    if (matches) false else on
+
+  pure def startTimerGen(present: bool, oldGen: int, curNamedGen: int): int =
+    curNamedGen + 1
+
+  pure def stopClearsTimers(canTerm: bool): bool = canTerm
+
+  pure def stopClearsLiveSid(fromOrdinary: bool, canTerm: bool): bool =
+    fromOrdinary or canTerm
+
+  pure def ordinaryClearsTimers(clears: bool): bool = clears
+
+  pure def restartInst(cur: int, nxt: int): { cur: int, nxt: int } =
+    { cur: nxt, nxt: nxt + 1 }
+
+  pure def restartClearsTimers: bool = true
+
+  pure def deliveredRepliesFor(effTarget: int, reqReplies: List[int]): List[int] =
+    if (isValidState(effTarget)) reqReplies else []
+
+  pure def resolveUnhandled(
+    ev: UnhandledEvent, handler: UnhandledHandler, curState: int
+  ): { dispatch: str, kind: TransitionKind, target: int } = {
+    val isA = ev == UnhandledEventA and handler == CustomUnhandledA
+    val isB = ev == UnhandledEventB and handler == CustomUnhandledB
+    {
+      dispatch: if (isA) "customA" else if (isB) "customB" else "default",
+      kind: if (isA or isB) Goto else Unhandled,
+      target: if (isA) SWithTimeoutA else if (isB) SWithTimeoutB else curState,
+    }
+  }
+
+  action dropTimerSlot(name: str): bool = all {
+    tAOn' = cancelSlotActive(tAOn, name == "a"),
+    tAGen' = tAGen,
+    tARepeat' = tARepeat,
+    tAEid' = tAEid,
+    tBOn' = cancelSlotActive(tBOn, name == "b"),
+    tBGen' = tBGen,
+    tBRepeat' = tBRepeat,
+    tBEid' = tBEid,
+  }
+
   action keepTimers = all {
-    timers' = timers,
+    keepTimerSlots,
     namedGen' = namedGen,
     nextEid' = nextEid,
     deadEids' = deadEids,
@@ -420,7 +529,8 @@ module fsm_timing {
   }
 
   action keepFireLog = all {
-    stateFires' = stateFires,
+    firedSids' = firedSids,
+    stateFiredTwice' = stateFiredTwice,
     firedAfterStop' = firedAfterStop,
   }
 
@@ -448,7 +558,7 @@ module fsm_timing {
   ): bool = {
     val effTarget = if (kind == Goto) target else state
     val effOv = if (kind == Unhandled) NoOverride else ov
-    val valid = ValidStates.contains(effTarget)
+    val valid = isValidState(effTarget)
     val arms = valid and actualArm
     // Read the pre-state before any assignment: inside `all { }` a later
     // assignment would otherwise be visible to `stActive` below.
@@ -508,30 +618,34 @@ module fsm_timing {
   // `nextStateGen` is `stateGen + 1`; only a negative control passes another.
   action receiveOrdinaryWith(
     nextStateGen: int, kind: TransitionKind, target: int, ov: TimeoutOverride, label: str
-  ): bool = all {
-    alive,
-    applyTransition(nextStateGen, kind, target, ov, false),
-    liveSids' = if (transitionArms(state, kind, target, ov)) Set(nextSid) else Set(),
-    keepLifecycle,
-    timers' = if (clearsOnMissingState(kind, target)) Map() else timers,
-    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOf(timers)) else deadEids,
-    namedGen' = namedGen,
-    nextEid' = nextEid,
-    keepMarks,
-    keepStaleFlags,
-    keepFireLog,
-    acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
-    acceptedRepeat' = NoName,
-    namedDispatch' = [],
-    lastAcceptedStateInst' = -1,
-    lastAction' = label,
-    timing' = timing,
-    clearStepExtras,
+  ): bool = {
+    val clears = clearsOnMissingState(kind, target)
+    all {
+      alive,
+      applyTransition(nextStateGen, kind, target, ov, false),
+      liveSids' = if (transitionArms(state, kind, target, ov)) Set(nextSid) else Set(),
+      keepLifecycle,
+      clearTimerSlotsIf(ordinaryClearsTimers(clears)),
+      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
+      namedGen' = namedGen,
+      nextEid' = nextEid,
+      keepMarks,
+      keepStaleFlags,
+      keepFireLog,
+      acceptedSingle' = NoName,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
+      acceptedRepeat' = NoName,
+      namedDispatch' = [],
+      lastAcceptedStateInst' = -1,
+      lastAction' = label,
+      timing' = timing,
+      clearStepExtras,
+    }
   }
 
   action receiveOrdinary(kind: TransitionKind, target: int, ov: TimeoutOverride): bool =
-    receiveOrdinaryWith(stateGen + 1, kind, target, ov, "ordinary")
+    receiveOrdinaryWith(nextOrdinaryStateGen(stateGen), kind, target, ov, "ordinary")
 
   action receiveOrdinaryReplyingWith(
     kind: TransitionKind,
@@ -545,15 +659,16 @@ module fsm_timing {
     applyTransition(stateGen + 1, kind, target, ov, false),
     liveSids' = if (transitionArms(state, kind, target, ov)) Set(nextSid) else Set(),
     keepLifecycle,
-    timers' = if (clearsOnMissingState(kind, target)) Map() else timers,
-    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOf(timers)) else deadEids,
+    clearTimerSlotsIf(clearsOnMissingState(kind, target)),
+    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
     namedGen' = namedGen,
     nextEid' = nextEid,
     keepMarks,
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -574,7 +689,7 @@ module fsm_timing {
   ): bool = {
     val effTarget = if (kind == Goto) target else state
     val reqReplies = if (kind == Unhandled) [] else replies
-    val delivered = if (ValidStates.contains(effTarget)) reqReplies else []
+    val delivered = deliveredRepliesFor(effTarget, reqReplies)
     receiveOrdinaryReplyingWith(kind, target, ov, reqReplies, delivered, "ordinaryReplying")
   }
 
@@ -591,7 +706,8 @@ module fsm_timing {
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -617,15 +733,16 @@ module fsm_timing {
     applyTransition(stateGen + 1, kind, target, NoOverride, false),
     liveSids' = if (transitionArms(state, kind, target, NoOverride)) Set(nextSid) else Set(),
     keepLifecycle,
-    timers' = if (clearsOnMissingState(kind, target)) Map() else timers,
-    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOf(timers)) else deadEids,
+    clearTimerSlotsIf(clearsOnMissingState(kind, target)),
+    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
     namedGen' = namedGen,
     nextEid' = nextEid,
     keepMarks,
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -638,46 +755,55 @@ module fsm_timing {
     unhandledDispatch' = dispatch,
   }
 
-  action receiveUnhandled(ev: UnhandledEvent): bool =
-    if (ev == UnhandledEventA and unhandledHandler == CustomUnhandledA)
-      receiveUnhandledWith(ev, "customA", Goto, SWithTimeoutA)
-    else if (ev == UnhandledEventB and unhandledHandler == CustomUnhandledB)
-      receiveUnhandledWith(ev, "customB", Goto, SWithTimeoutB)
-    else
-      receiveUnhandledWith(ev, "default", Unhandled, state)
+  action receiveUnhandled(ev: UnhandledEvent): bool = {
+    val resolved = resolveUnhandled(ev, unhandledHandler, state)
+    receiveUnhandledWith(ev, resolved.dispatch, resolved.kind, resolved.target)
+  }
 
   // Starts or replaces a named timer (from a state function or `onTransition`).
   // Uses `namedGen` independently of `stateGen`, leaving any armed state timer
   // intact (I2, I3).
-  action startNamedTimerWith(name: str, repeat: bool, label: str, nextTiming: Timing): bool = all {
-    alive,
-    timers' = timers.put(name, { gen: namedGen + 1, repeat: repeat, eid: nextEid }),
-    namedGen' = namedGen + 1,
-    nextEid' = nextEid + 1,
-    deadEids' = if (timers.keys().contains(name)) deadEids.union(Set(timers.get(name).eid)) else deadEids,
-    keepLifecycle,
-    keepStateMachine,
-    keepMarks,
-    keepStaleFlags,
-    keepFireLog,
-    acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
-    acceptedRepeat' = NoName,
-    namedDispatch' = [],
-    lastAcceptedStateInst' = -1,
-    lastAction' = label,
-    timing' = nextTiming,
-    clearStepExtras,
+  action startNamedTimerWith(name: str, repeat: bool, label: str, nextTiming: Timing): bool = {
+    val isA = name == "a"
+    val nextGen = startTimerGen(hasTimer(name), timerGenOf(name), namedGen)
+    all {
+      alive,
+      tAOn' = if (isA) true else tAOn,
+      tAGen' = if (isA) nextGen else tAGen,
+      tARepeat' = if (isA) repeat else tARepeat,
+      tAEid' = if (isA) nextEid else tAEid,
+      tBOn' = if (isA) tBOn else true,
+      tBGen' = if (isA) tBGen else nextGen,
+      tBRepeat' = if (isA) tBRepeat else repeat,
+      tBEid' = if (isA) tBEid else nextEid,
+      namedGen' = namedGen + 1,
+      nextEid' = nextEid + 1,
+      deadEids' = if (hasTimer(name)) deadEids.union(Set(timerEidOf(name))) else deadEids,
+      keepLifecycle,
+      keepStateMachine,
+      keepMarks,
+      keepStaleFlags,
+      keepFireLog,
+      acceptedSingle' = NoName,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
+      acceptedRepeat' = NoName,
+      namedDispatch' = [],
+      lastAcceptedStateInst' = -1,
+      lastAction' = label,
+      timing' = nextTiming,
+      clearStepExtras,
+    }
   }
 
   action startNamedTimer(name: str, repeat: bool): bool =
-    startNamedTimerWith(name, repeat, if (timers.keys().contains(name)) "start:replace" else "start:new", timing)
+    startNamedTimerWith(name, repeat, if (hasTimer(name)) "start:replace" else "start:new", timing)
 
   // Cancels a named timer without touching the state timer (I2, I3).
   action cancelNamedTimerWith(name: str, label: str, nextTiming: Timing): bool = all {
     alive,
-    timers' = without(timers, name),
-    deadEids' = if (timers.keys().contains(name)) deadEids.union(Set(timers.get(name).eid)) else deadEids,
+    dropTimerSlot(name),
+    deadEids' = if (hasTimer(name)) deadEids.union(Set(timerEidOf(name))) else deadEids,
     namedGen' = namedGen,
     nextEid' = nextEid,
     keepLifecycle,
@@ -686,7 +812,8 @@ module fsm_timing {
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -696,31 +823,40 @@ module fsm_timing {
   }
 
   action cancelNamedTimer(name: str): bool =
-    cancelNamedTimerWith(name, if (timers.keys().contains(name)) "cancel:present" else "cancel:absent", timing)
+    cancelNamedTimerWith(name, if (hasTimer(name)) "cancel:present" else "cancel:absent", timing)
 
   // A registered named timer can become due after the actor stops. The
   // executor consumes its row; the stopped actor cannot receive the mark.
   action namedTimerDue(name: str): bool = all {
-    timers.keys().contains(name),
+    hasTimer(name),
     namedMarks' = namedMarks.append({
       inst: curInst,
       name: name,
-      gen: timers.get(name).gen,
-      eid: timers.get(name).eid,
+      gen: timerGenOf(name),
+      eid: timerEidOf(name),
       sender: DeadLetters,
     }),
     stateMarks' = stateMarks,
     keepLifecycle,
     keepStateMachine,
-    timers' = if (alive) timers else without(timers, name),
+    tAOn' = if (not(alive) and name == "a") false else tAOn,
+    tAGen' = tAGen,
+    tARepeat' = tARepeat,
+    tAEid' = tAEid,
+    tBOn' = if (not(alive) and name == "b") false else tBOn,
+    tBGen' = tBGen,
+    tBRepeat' = tBRepeat,
+    tBEid' = tBEid,
     namedGen' = namedGen,
     nextEid' = nextEid,
     deadEids' = deadEids,
     keepStaleFlags,
-    stateFires' = stateFires,
+    firedSids' = firedSids,
+    stateFiredTwice' = stateFiredTwice,
     firedAfterStop' = (firedAfterStop or not(alive)),
     acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = acceptedRepeat,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -754,10 +890,12 @@ module fsm_timing {
     keepLifecycle,
     keepTimers,
     keepStaleFlags,
-    stateFires' = stateFires.put(stSid, countOf(stateFires, stSid) + 1),
+    firedSids' = firedSids.union(Set(stSid)),
+    stateFiredTwice' = (stateFiredTwice or firedSids.contains(stSid)),
     firedAfterStop' = (firedAfterStop or not(alive)),
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = acceptedRepeat,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -777,15 +915,23 @@ module fsm_timing {
     target: int,
     ov: TimeoutOverride
   ): bool = {
-    val single = timers.keys().contains(m.name) and not(timers.get(m.name).repeat)
+    val single = hasTimer(m.name) and not(timerRepeatOf(m.name))
     val clears = clearsOnMissingState(kind, target)
+    val dropThis = single
     all {
       applyTransition(nextStateGen, kind, target, ov, false),
       liveSids' = if (transitionArms(state, kind, target, ov)) Set(nextSid) else Set(),
-      timers' = if (clears) Map() else if (single) without(timers, m.name) else timers,
+      tAOn' = if (clears or (dropThis and m.name == "a")) false else tAOn,
+      tAGen' = tAGen,
+      tARepeat' = tARepeat,
+      tAEid' = tAEid,
+      tBOn' = if (clears or (dropThis and m.name == "b")) false else tBOn,
+      tBGen' = tBGen,
+      tBRepeat' = tBRepeat,
+      tBEid' = tBEid,
       namedGen' = namedGen,
       nextEid' = nextEid,
-      deadEids' = if (clears) deadEids.union(eidsOf(timers)).union(Set(m.eid))
+      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)).union(Set(m.eid))
         else if (single) deadEids.union(Set(m.eid))
         else deadEids,
       namedMarks' = dropFirst(namedMarks, m),
@@ -797,12 +943,13 @@ module fsm_timing {
       staleNamedAccepted' = (
         staleNamedAccepted
           or deadEids.contains(m.eid)
-          or not(timers.keys().contains(m.name) and timers.get(m.name).eid == m.eid)
+          or not(hasTimer(m.name) and timerEidOf(m.name) == m.eid)
       ),
       acceptedSingle' = if (single) m.name else acceptedSingle,
-      acceptedSingles' =
-        if (single) acceptedSingles.put(m.eid, countOf(acceptedSingles, m.eid) + 1)
-        else acceptedSingles,
+      acceptedSingleEids' =
+        if (single) acceptedSingleEids.union(Set(m.eid))
+        else acceptedSingleEids,
+      singleFiredTwice' = (singleFiredTwice or (single and acceptedSingleEids.contains(m.eid))),
       acceptedRepeat' = if (single or clears) NoName else m.name,
       namedDispatch' = [(Machine, m.sender)],
       lastAcceptedStateInst' = -1,
@@ -821,26 +968,26 @@ module fsm_timing {
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = acceptedRepeat,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
     lastAction' =
       if (m.inst != curInst) "dropNamed:inst"
-      else if (not(timers.keys().contains(m.name))) "dropNamed:absent"
+      else if (not(hasTimer(m.name))) "dropNamed:absent"
       else "dropNamed:gen",
     timing' = timing,
     clearStepExtras,
   }
 
-  pure def namedMarkMatches(m: NamedMark, inst: int, table: str -> TimerRow): bool =
-    m.inst == inst and table.keys().contains(m.name) and table.get(m.name).gen == m.gen
+  def namedMarkMatches(m: NamedMark, inst: int): bool =
+    m.inst == inst and hasTimer(m.name) and timerGenOf(m.name) == m.gen
 
   // Named timer mark reception (Pekko FSM.scala:822-833).
   action receiveNamedMark(m: NamedMark, kind: TransitionKind, target: int, ov: TimeoutOverride): bool = all {
     alive,
-    namedMarks.indices().exists(i => namedMarks[i] == m),
-    if (namedMarkMatches(m, curInst, timers))
+    if (namedMarkMatches(m, curInst))
       acceptNamedWith(stateGen + 1, m, kind, target, ov)
     else
       dropNamed(m),
@@ -854,8 +1001,8 @@ module fsm_timing {
     stateMarks' = dropFirst(stateMarks, m),
     namedMarks' = namedMarks,
     keepLifecycle,
-    timers' = if (clearsOnMissingState(kind, target)) Map() else timers,
-    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOf(timers)) else deadEids,
+    clearTimerSlotsIf(clearsOnMissingState(kind, target)),
+    deadEids' = if (clearsOnMissingState(kind, target)) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
     namedGen' = namedGen,
     nextEid' = nextEid,
     keepFireLog,
@@ -863,7 +1010,8 @@ module fsm_timing {
     staleStateAccepted' = (staleStateAccepted or (m.inst == curInst and not(liveSids.contains(m.sid)))),
     matchingStateMarkDropped' = matchingStateMarkDropped,
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = if (clearsOnMissingState(kind, target)) NoName else acceptedRepeat,
     namedDispatch' = [],
     lastAcceptedStateInst' = m.inst,
@@ -883,7 +1031,8 @@ module fsm_timing {
     matchingStateMarkDropped' = (matchingStateMarkDropped or m.gen == stateGen),
     keepFireLog,
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = acceptedRepeat,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -897,7 +1046,6 @@ module fsm_timing {
   // until #356 and `instance_id` until #424; see the header.
   action receiveStateMark(m: StateMark, kind: TransitionKind, target: int, ov: TimeoutOverride): bool = all {
     alive,
-    stateMarks.indices().exists(i => stateMarks[i] == m),
     if (m.gen == stateGen)
       acceptState(m, kind, target, ov)
     else
@@ -922,9 +1070,9 @@ module fsm_timing {
     stGen' = 0,
     stSid' = -1,
     stIssued' = false,
-    timers' = Map(),
+    clearTimerSlotsIf(restartClearsTimers),
     nextEid' = nextEid,
-    deadEids' = deadEids.union(timers.keys().map(k => timers.get(k).eid)),
+    deadEids' = deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)),
     nextSid' = nextSid,
     liveSid' = -1,
     liveSids' = Set(),
@@ -935,7 +1083,8 @@ module fsm_timing {
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -948,7 +1097,10 @@ module fsm_timing {
     unhandledDispatch' = "none",
   }
 
-  action restartActor = restartWith(nextInst, nextInst + 1)
+  action restartActor = {
+    val ids = restartInst(curInst, nextInst)
+    restartWith(ids.cur, ids.nxt)
+  }
 
   // An ordinary receipt clears the state timer slot before applying its
   // answer. External stop leaves the slot as it is (FSM.scala:849-853, 939).
@@ -965,11 +1117,11 @@ module fsm_timing {
     stGen' = stGen,
     stSid' = stSid,
     stIssued' = stIssued,
-    timers' = if (canTerminate) Map() else timers,
+    clearTimerSlotsIf(stopClearsTimers(canTerminate)),
     nextEid' = nextEid,
-    deadEids' = if (canTerminate) deadEids.union(eidsOf(timers)) else deadEids,
+    deadEids' = if (canTerminate) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
     nextSid' = nextSid,
-    liveSid' = if (fromOrdinary or canTerminate) -1 else liveSid,
+    liveSid' = if (stopClearsLiveSid(fromOrdinary, canTerminate)) -1 else liveSid,
     liveSids' = Set(),
     lastOverride' = NoOverride,
     lastTarget' = 0,
@@ -978,7 +1130,8 @@ module fsm_timing {
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -1019,9 +1172,9 @@ module fsm_timing {
     stGen' = stGen,
     stSid' = stSid,
     stIssued' = stIssued,
-    timers' = if (canTerminate) Map() else timers,
+    clearTimerSlotsIf(canTerminate),
     nextEid' = nextEid,
-    deadEids' = if (canTerminate) deadEids.union(eidsOf(timers)) else deadEids,
+    deadEids' = if (canTerminate) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
     nextSid' = nextSid,
     liveSid' = -1,
     liveSids' = Set(),
@@ -1032,7 +1185,8 @@ module fsm_timing {
     keepStaleFlags,
     keepFireLog,
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -1051,7 +1205,10 @@ module fsm_timing {
   // ---- Timed operations for fixed runs ----
 
   // The boundary inputs are whole ticks, so no fractional tick needs rounding.
-  pure def delayLimitMs(tickMs: int): int = 2147483647 * tickMs
+  pure def delayLimitMs(tickMs: int): int =
+    if (tickMs == DefaultTickMs) 21474836470
+    else if (tickMs == CustomTickMs) 42949672940
+    else 2147483647 * tickMs
 
   pure def timerDelayAccepted(tickMs: int, delayMs: int): bool =
     delayMs <= delayLimitMs(tickMs)
@@ -1063,12 +1220,13 @@ module fsm_timing {
     keepMarks,
     keepStaleFlags,
     keepFireLog,
-    timers' = timers,
+    keepTimerSlots,
     deadEids' = deadEids,
     nextEid' = nextEid,
     namedGen' = nextNamedGen,
     acceptedSingle' = NoName,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = NoName,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -1081,16 +1239,17 @@ module fsm_timing {
   // A late cancellation can therefore stop the actor even after its timer
   // table entry has been removed.
   action startTimedPoisonPill(name: str, delayMs: int): bool = {
-    val reservations = timing.reservations
     val request = { ...timing, name: name, delayMs: delayMs, failure: "" }
     if (timerDelayAccepted(timing.tickMs, delayMs)) {
       // Before the check was added, an out-of-range request appeared to
       // succeed but had no usable deadline.
       val armed = delayMs <= delayLimitMs(timing.tickMs)
-      val nextDeadlines = if (armed) reservations.put(name, timing.nowMs + delayMs) else without(reservations, name)
-      startNamedTimerWith(name, false, "startTimedPoisonPill", { ...request, reservations: nextDeadlines })
+      val nextRes = if (armed) setRes(timing.resA, timing.resB, name, timing.nowMs + delayMs)
+        else clearRes(timing.resA, timing.resB, name)
+      startNamedTimerWith(name, false, "startTimedPoisonPill", { ...request, resA: nextRes.resA, resB: nextRes.resB })
     } else {
-      val rejected = { ...request, reservations: without(reservations, name), failure: "tooFar" }
+      val cleared = clearRes(timing.resA, timing.resB, name)
+      val rejected = { ...request, resA: cleared.resA, resB: cleared.resB, failure: "tooFar" }
       keepTimersDuringTimedStep(rejected, namedGen + 1, "startTimedPoisonPill")
     }
   }
@@ -1098,8 +1257,8 @@ module fsm_timing {
   // Both repeating modes cancel the old reservation before checkPeriod
   // throws. The timer table still contains the old entry (FSM.scala:596-605).
   action startZeroRepeat(name: str, mode: RepeatMode): bool = {
-    val cancelled = without(timing.reservations, name)
-    val rejected = { ...timing, reservations: cancelled, name: name, delayMs: 0, failure: "zeroPeriod" }
+    val cancelled = clearRes(timing.resA, timing.resB, name)
+    val rejected = { ...timing, resA: cancelled.resA, resB: cancelled.resB, name: name, delayMs: 0, failure: "zeroPeriod" }
     val label = if (mode == FixedDelay) "startZeroFixedDelay" else "startZeroFixedRate"
     keepTimersDuringTimedStep(rejected, namedGen + 1, label)
   }
@@ -1109,20 +1268,20 @@ module fsm_timing {
   // eligible to fire before the queued operation could flush.
   action cancelInFailingHandler(name: str, site: CancelSite): bool = {
     val label = if (site == ReceiveHandler) "cancelFromReceive" else "cancelFromTestTransition"
-    val deadlines = without(timing.reservations, name)
+    val deadlines = clearRes(timing.resA, timing.resB, name)
     all {
       not(stActive) and liveSid == -1,
-      cancelNamedTimerWith(name, label, { ...timing, reservations: deadlines, name: name, failure: "handler" }),
+      cancelNamedTimerWith(name, label, { ...timing, resA: deadlines.resA, resB: deadlines.resB, name: name, failure: "handler" }),
     }
   }
 
   action advanceTimedClock(nowMs: int): bool = {
-    val due = timing.reservations.keys().exists(name => timing.reservations.get(name) <= nowMs)
+    val due = (timing.resA != -1 and timing.resA <= nowMs) or (timing.resB != -1 and timing.resB <= nowMs)
     val nextTiming = { ...timing, nowMs: nowMs, name: NoName, delayMs: 0, failure: "" }
     all {
       nowMs >= timing.nowMs,
       if (due)
-        stopWithTiming(Shutdown, false, "advanceTimedClock", { ...nextTiming, reservations: Map() })
+        stopWithTiming(Shutdown, false, "advanceTimedClock", { ...nextTiming, resA: -1, resB: -1 })
       else
         keepTimersDuringTimedStep(nextTiming, namedGen, "advanceTimedClock"),
     }
@@ -1132,14 +1291,15 @@ module fsm_timing {
   // selected deadline (FSM.scala:886-912; TestFSMRef.scala:50-58).
   // These runs start the move without a standing state timer.
   action setStateTimed(target: int, ov: TimeoutOverride, delayMs: int): bool = {
-    val valid = ValidStates.contains(target)
+    val valid = isValidState(target)
     val clears = clearsOnMissingState(Goto, target)
     val finite = ov == OverrideAfter
     val failed = valid and finite and not(timerDelayAccepted(timing.tickMs, delayMs))
     val armed = valid and finite and not(failed)
     val nextTiming = {
       ...timing,
-      reservations: if (clears) Map() else timing.reservations,
+      resA: if (clears) -1 else timing.resA,
+      resB: if (clears) -1 else timing.resB,
       delayMs: delayMs,
       failure: if (failed) "tooFar" else "",
     }
@@ -1151,12 +1311,13 @@ module fsm_timing {
       keepMarks,
       keepStaleFlags,
       keepFireLog,
-      timers' = if (clears) Map() else timers,
-      deadEids' = if (clears) deadEids.union(eidsOf(timers)) else deadEids,
+      clearTimerSlotsIf(clears),
+      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
       namedGen' = namedGen,
       nextEid' = nextEid,
       acceptedSingle' = NoName,
-      acceptedSingles' = acceptedSingles,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
       acceptedRepeat' = NoName,
       namedDispatch' = [],
       lastAcceptedStateInst' = -1,
@@ -1183,7 +1344,8 @@ module fsm_timing {
     keepFireLog,
     liveSids' = Set(),
     acceptedSingle' = acceptedSingle,
-    acceptedSingles' = acceptedSingles,
+    acceptedSingleEids' = acceptedSingleEids,
+    singleFiredTwice' = singleFiredTwice,
     acceptedRepeat' = acceptedRepeat,
     namedDispatch' = [],
     lastAcceptedStateInst' = -1,
@@ -1259,7 +1421,7 @@ module fsm_timing {
   action bugNamedMarkKeepsGeneration(m: NamedMark, kind: TransitionKind, target: int, ov: TimeoutOverride): bool = all {
     alive,
     namedMarks.indices().exists(i => namedMarks[i] == m),
-    namedMarkMatches(m, curInst, timers),
+    namedMarkMatches(m, curInst),
     acceptNamedWith(stateGen, m, kind, target, ov),
   }
 
@@ -1302,37 +1464,207 @@ module fsm_timing {
   action bugWhenUnhandledIgnored =
     receiveUnhandledWith(UnhandledEventA, "default", Unhandled, state)
 
-  action step = {
-    nondet target = Targets.oneOf()
-    nondet kind = Set(Goto, Stay, Unhandled).oneOf()
-    nondet ov = Set(NoOverride, OverrideAfter, OverrideInfinite).oneOf()
-    nondet name = Names.oneOf()
-    nondet repeat = Set(true, false).oneOf()
-    nondet handler = Set(DefaultUnhandled, CustomUnhandledA, CustomUnhandledB).oneOf()
-    nondet unhandledEv = Set(UnhandledEventA, UnhandledEventB).oneOf()
-    // Draw lifecycle actions less often so the trace can exercise more timer steps.
-    nondet lifecycleDraw = 0.to(3).oneOf()
-    any {
-      receiveOrdinary(kind, target, ov),
-      receiveOrdinaryReplying(kind, target, ov, [1, 2]),
-      replaceWhenUnhandled(handler),
-      receiveUnhandled(unhandledEv),
-      startNamedTimer(name, repeat),
-      cancelNamedTimer(name),
-      namedTimerDue(name),
-      stateTimerDue,
-      all { lifecycleDraw == 0, any { restartActor, stopActor } },
-      all {
-        namedMarks != List(),
-        nondet i = namedMarks.indices().oneOf()
-        receiveNamedMark(namedMarks[i], kind, target, ov),
-      },
-      all {
-        stateMarks != List(),
-        nondet i = stateMarks.indices().oneOf()
-        receiveStateMark(stateMarks[i], kind, target, ov),
-      },
+  // Single-transition ordinary step combining receiveOrdinary and receiveOrdinaryReplying.
+  pure def nextOrdinaryStateGen(gen: int): int = gen + 1
+
+  action ordinaryStep(kind: TransitionKind, target: int, ov: TimeoutOverride, replying: bool): bool = {
+    val effTarget = if (kind == Goto) target else state
+    val reqReplies = if (replying and kind != Unhandled) [1, 2] else []
+    val delivered = if (replying) deliveredRepliesFor(effTarget, reqReplies) else []
+    val label = if (replying) "ordinaryReplying" else "ordinary"
+    val clears = clearsOnMissingState(kind, target)
+    all {
+      alive,
+      applyTransition(nextOrdinaryStateGen(stateGen), kind, target, ov, false),
+      liveSids' = if (transitionArms(state, kind, target, ov)) Set(nextSid) else Set(),
+      keepLifecycle,
+      clearTimerSlotsIf(ordinaryClearsTimers(clears)),
+      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
+      namedGen' = namedGen,
+      nextEid' = nextEid,
+      keepMarks,
+      keepStaleFlags,
+      keepFireLog,
+      acceptedSingle' = NoName,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
+      acceptedRepeat' = NoName,
+      namedDispatch' = [],
+      lastAcceptedStateInst' = -1,
+      lastAction' = label,
+      timing' = timing,
+      lastReplies' = reqReplies,
+      deliveredReplies' = delivered,
+      unhandledHandler' = unhandledHandler,
+      lastUnhandledEvent' = NoUnhandledEvent,
+      unhandledDispatch' = "none",
     }
+  }
+
+  // Single-transition named timer control step combining startNamedTimer and cancelNamedTimer.
+  action namedTimerStep(name: str, repeat: bool, isStart: bool): bool = {
+    val isA = name == "a"
+    val present = hasTimer(name)
+    val nextGen = startTimerGen(present, timerGenOf(name), namedGen)
+    all {
+      alive,
+      tAOn' = if (isStart) (if (isA) true else tAOn) else cancelSlotActive(tAOn, isA),
+      tAGen' = if (isStart and isA) nextGen else tAGen,
+      tARepeat' = if (isStart and isA) repeat else tARepeat,
+      tAEid' = if (isStart and isA) nextEid else tAEid,
+      tBOn' = if (isStart) (if (not(isA)) true else tBOn) else cancelSlotActive(tBOn, not(isA)),
+      tBGen' = if (isStart and not(isA)) nextGen else tBGen,
+      tBRepeat' = if (isStart and not(isA)) repeat else tBRepeat,
+      tBEid' = if (isStart and not(isA)) nextEid else tBEid,
+      namedGen' = if (isStart) namedGen + 1 else namedGen,
+      nextEid' = if (isStart) nextEid + 1 else nextEid,
+      deadEids' = if (present) deadEids.union(Set(timerEidOf(name))) else deadEids,
+      keepLifecycle,
+      keepStateMachine,
+      keepMarks,
+      keepStaleFlags,
+      keepFireLog,
+      acceptedSingle' = NoName,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
+      acceptedRepeat' = NoName,
+      namedDispatch' = [],
+      lastAcceptedStateInst' = -1,
+      lastAction' = if (isStart) (if (present) "start:replace" else "start:new")
+        else (if (present) "cancel:present" else "cancel:absent"),
+      timing' = timing,
+      clearStepExtras,
+    }
+  }
+
+  // Single-transition unhandled step combining replaceWhenUnhandled and receiveUnhandled.
+  action unhandledStep(isReplace: bool, handler: UnhandledHandler, ev: UnhandledEvent): bool = {
+    val resolved = resolveUnhandled(ev, unhandledHandler, state)
+    val kind = if (isReplace) Stay else resolved.kind
+    val target = if (isReplace) state else resolved.target
+    val clears = clearsOnMissingState(kind, target)
+    all {
+      alive,
+      applyTransition(stateGen + 1, kind, target, NoOverride, false),
+      liveSids' = if (transitionArms(state, kind, target, NoOverride)) Set(nextSid) else Set(),
+      keepLifecycle,
+      clearTimerSlotsIf(clears),
+      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
+      namedGen' = namedGen,
+      nextEid' = nextEid,
+      keepMarks,
+      keepStaleFlags,
+      keepFireLog,
+      acceptedSingle' = NoName,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
+      acceptedRepeat' = NoName,
+      namedDispatch' = [],
+      lastAcceptedStateInst' = -1,
+      lastAction' = if (isReplace) "replaceWhenUnhandled" else "receiveUnhandled",
+      timing' = timing,
+      lastReplies' = [],
+      deliveredReplies' = [],
+      unhandledHandler' = if (isReplace) handler else unhandledHandler,
+      lastUnhandledEvent' = if (isReplace) NoUnhandledEvent else ev,
+      unhandledDispatch' = if (isReplace) "none" else resolved.dispatch,
+    }
+  }
+
+  // Single-transition lifecycle step combining restartActor and stopActor.
+  action lifecycleStep(isStop: bool): bool = {
+    val clears = not(isStop) or canTerminate
+    val clearsTimers = if (isStop) stopClearsTimers(canTerminate) else restartClearsTimers
+    val clearsLiveSid = if (isStop) stopClearsLiveSid(false, canTerminate) else true
+    val ids = restartInst(curInst, nextInst)
+    all {
+      alive,
+      alive' = not(isStop),
+      curInst' = if (isStop) curInst else ids.cur,
+      nextInst' = if (isStop) nextInst else ids.nxt,
+      state' = if (isStop) state else SNoTimeout,
+      stopReason' = if (isStop) (if (canTerminate) Shutdown else stopReason) else NoStopReason,
+      stateGen' = if (isStop) stateGen else 0,
+      namedGen' = if (isStop) namedGen else 0,
+      stActive' = if (isStop) stActive else false,
+      stGen' = if (isStop) stGen else 0,
+      stSid' = if (isStop) stSid else -1,
+      stIssued' = if (isStop) stIssued else false,
+      clearTimerSlotsIf(clearsTimers),
+      nextEid' = nextEid,
+      deadEids' = if (clears) deadEids.union(eidsOfSlots(tAOn, tAEid, tBOn, tBEid)) else deadEids,
+      nextSid' = nextSid,
+      liveSid' = if (clearsLiveSid) -1 else liveSid,
+      liveSids' = Set(),
+      lastOverride' = NoOverride,
+      lastTarget' = 0,
+      keptAfterMark' = false,
+      keepMarks,
+      keepStaleFlags,
+      keepFireLog,
+      acceptedSingle' = acceptedSingle,
+      acceptedSingleEids' = acceptedSingleEids,
+      singleFiredTwice' = singleFiredTwice,
+      acceptedRepeat' = NoName,
+      namedDispatch' = [],
+      lastAcceptedStateInst' = -1,
+      lastAction' = if (isStop) "stop" else "restart",
+      timing' = timing,
+      lastReplies' = [],
+      deliveredReplies' = [],
+      unhandledHandler' = if (isStop) unhandledHandler else DefaultUnhandled,
+      lastUnhandledEvent' = NoUnhandledEvent,
+      unhandledDispatch' = "none",
+    }
+  }
+
+  action step = any {
+    {
+      nondet target = Targets.oneOf()
+      nondet kind = Set(Goto, Stay, Unhandled).oneOf()
+      nondet ov = Set(NoOverride, OverrideAfter, OverrideInfinite).oneOf()
+      nondet replying = Set(false, true).oneOf()
+      ordinaryStep(kind, target, ov, replying)
+    },
+    {
+      nondet isReplace = Set(true, false).oneOf()
+      nondet handler = Set(DefaultUnhandled, CustomUnhandledA, CustomUnhandledB).oneOf()
+      nondet unhandledEv = Set(UnhandledEventA, UnhandledEventB).oneOf()
+      unhandledStep(isReplace, handler, unhandledEv)
+    },
+    {
+      nondet isStart = Set(true, false).oneOf()
+      nondet name = Names.oneOf()
+      nondet repeat = Set(true, false).oneOf()
+      namedTimerStep(name, repeat, isStart)
+    },
+    {
+      nondet name = Names.oneOf()
+      namedTimerDue(name)
+    },
+    stateTimerDue,
+    {
+      // Draw lifecycle actions less often so the trace can exercise more timer steps.
+      nondet lifecycleDraw = 0.to(9).oneOf()
+      nondet isStop = Set(false, true).oneOf()
+      all { lifecycleDraw == 0, lifecycleStep(isStop) }
+    },
+    all {
+      namedMarks != List(),
+      nondet i = namedMarks.indices().oneOf()
+      nondet target = Targets.oneOf()
+      nondet kind = Set(Goto, Stay, Unhandled).oneOf()
+      nondet ov = Set(NoOverride, OverrideAfter, OverrideInfinite).oneOf()
+      receiveNamedMark(namedMarks[i], kind, target, ov),
+    },
+    all {
+      stateMarks != List(),
+      nondet i = stateMarks.indices().oneOf()
+      nondet target = Targets.oneOf()
+      nondet kind = Set(Goto, Stay, Unhandled).oneOf()
+      nondet ov = Set(NoOverride, OverrideAfter, OverrideInfinite).oneOf()
+      receiveStateMark(stateMarks[i], kind, target, ov),
+    },
   }
 
   // ---- Invariants ----
@@ -1349,7 +1681,7 @@ module fsm_timing {
   val armedMatchesSelection =
     alive
     implies
-      (if (not(ValidStates.contains(lastTarget)))
+      (if (not(isValidState(lastTarget)))
          // A `goto` into a state without a state function arms nothing under
          // any override (`FSM.scala:886-888` calls `terminate` before the
          // timeout is read). The slot is what the receipt left: kept after a
@@ -1394,23 +1726,23 @@ module fsm_timing {
   // I4: a stop that ran cleanup leaves no deadline behind. If a failed
   // transition already recorded a reason, its guarded cleanup leaves
   // reservations made after that failure in place.
-  val stoppedNeverArms = (not(alive) and stopReason != MissingState) implies (liveSid == -1 and timers == Map())
+  val stoppedNeverArms = (not(alive) and stopReason != MissingState) implies (liveSid == -1 and not(tAOn) and not(tBOn))
   val stoppedNeverFires = stopReason != MissingState implies not(firedAfterStop)
   // I4 (#342): the executor fires each state timer deadline at most once.
-  val stateTimerFiresOnce = stateFires.keys().forall(s => stateFires.get(s) <= 1)
+  val stateTimerFiresOnce = not(stateFiredTwice)
   // I3: a single-shot named timer leaves the table once its mark is accepted.
   // The marker persists until the next ordinary message, start, cancel or
   // transition, so this is a real check and not a tautology (review low 1).
-  val singleLeavesTable = acceptedSingle != NoName implies not(timers.keys().contains(acceptedSingle))
+  val singleLeavesTable = acceptedSingle != NoName implies not(hasTimer(acceptedSingle))
   // I3: a `Single` fires at most once. Every registration (`eid`) whose mark
-  // was accepted exactly once, so a second acceptance of the same `eid` shows
-  // here even though a re-started timer is a different `eid`.
-  val singleFiresOnce = acceptedSingles.keys().forall(e => acceptedSingles.get(e) <= 1)
+  // was accepted is tracked in `acceptedSingleEids`, so a second acceptance of
+  // the same `eid` sets `singleFiredTwice` while a re-started timer gets a new `eid`.
+  val singleFiresOnce = not(singleFiredTwice)
   // I3 (#343): a repeating timer stays in the table, still repeating, after
   // its mark is accepted, until it is cancelled or replaced.
   val repeatStaysInTable =
     acceptedRepeat != NoName
-      implies (timers.keys().contains(acceptedRepeat) and timers.get(acceptedRepeat).repeat)
+      implies (hasTimer(acceptedRepeat) and timerRepeatOf(acceptedRepeat))
 
   val namedDispatchMatches =
     namedDispatch == (if (lastAction == "acceptNamed") [(Machine, DeadLetters)] else [])
@@ -1421,7 +1753,7 @@ module fsm_timing {
   val repliesMatchTransition =
     if (lastAction == "stopFromState" or lastAction == "stopFromStateReplying")
       deliveredReplies == lastReplies
-    else if (ValidStates.contains(lastTarget))
+    else if (isValidState(lastTarget))
       deliveredReplies == lastReplies
     else
       deliveredReplies == []
@@ -1488,7 +1820,7 @@ module fsm_timing {
   run defaultTickNamedDelayLimitTest =
     init
       .then(startTimedPoisonPill("b", delayLimitMs(DefaultTickMs) + DefaultTickMs))
-      .expect(timing.failure == "tooFar" and timers == Map() and timing.reservations == Map())
+      .expect(timing.failure == "tooFar" and timers == Map() and timing.resA == -1 and timing.resB == -1)
       .then(startTimedPoisonPill("a", delayLimitMs(DefaultTickMs)))
       .expect(timing.failure == "" and timers.keys().contains("a"))
       .then(advanceTimedClock(delayLimitMs(DefaultTickMs) - DefaultTickMs))
@@ -1499,7 +1831,7 @@ module fsm_timing {
   run configuredTickNamedDelayLimitTest =
     initWithTick(CustomTickMs)
       .then(startTimedPoisonPill("b", delayLimitMs(CustomTickMs) + CustomTickMs))
-      .expect(timing.failure == "tooFar" and timers == Map() and timing.reservations == Map())
+      .expect(timing.failure == "tooFar" and timers == Map() and timing.resA == -1 and timing.resB == -1)
       .then(startTimedPoisonPill("a", delayLimitMs(CustomTickMs)))
       .expect(timing.failure == "" and timers.keys().contains("a"))
       .then(advanceTimedClock(delayLimitMs(CustomTickMs) - CustomTickMs))
@@ -1623,7 +1955,7 @@ module fsm_timing {
     init
       .then(receiveOrdinary(Goto, SWithTimeoutA, NoOverride))
       .then(stateTimerDue)
-      .expect(stateMarks.length() == 1 and stateFires.get(0) == 1 and invariant)
+      .expect(stateMarks.length() == 1 and firedSids.contains(0) and not(stateFiredTwice) and invariant)
       .then(stateTimerDue.fail())
 
   // Pekko's case 7 shape (`FSMTimingSpec.scala:102-113`, `:237-251`): a mark
@@ -1892,12 +2224,12 @@ module fsm_timing {
       .then(startNamedTimer("a", false))
       .then(namedTimerDue("a"))
       .then(receiveNamedMark({ inst: 0, name: "a", gen: 1, eid: 0, sender: DeadLetters }, Stay, SNoTimeout, NoOverride))
-      .expect(acceptedSingles.get(0) == 1 and not(timers.keys().contains("a")) and invariant)
+      .expect(acceptedSingleEids.contains(0) and not(singleFiredTwice) and not(timers.keys().contains("a")) and invariant)
       .then(startNamedTimer("a", false))
       .expect(timers.get("a").eid == 1 and invariant)
       .then(namedTimerDue("a"))
       .then(receiveNamedMark({ inst: 0, name: "a", gen: 2, eid: 1, sender: DeadLetters }, Stay, SNoTimeout, NoOverride))
-      .expect(acceptedSingles.get(0) == 1 and acceptedSingles.get(1) == 1 and invariant)
+      .expect(acceptedSingleEids.contains(0) and acceptedSingleEids.contains(1) and not(singleFiredTwice) and invariant)
 
   // #1890: `initialize()` arms the initial state's default timeout at `stateGen = 0`.
   run initializeArmsDefaultTimeoutTest =

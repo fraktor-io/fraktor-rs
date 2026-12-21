@@ -25,7 +25,7 @@ mod support {
 
   pub(super) use extension_preparation::{classic_startup, host, joined_startup, prepared_startup, PreparationOutcome};
   pub(super) use extension_registry_host::Boundary;
-  pub(super) use extension_registry_live::{Creator, Entry, LiveReplay, Registry, Reply, Wait};
+  pub(super) use extension_registry_live::{Creator, Entry, Joiner, LiveReplay, Registry, Reply, Wait};
   pub(super) use extension_startup_probe::StartupProbe;
 }
 
@@ -52,8 +52,8 @@ use fraktor_actor_kernel::{
 use itf::from_str;
 use serde::Deserialize;
 use support::{
-  classic_startup, host, joined_startup, prepared_startup, Boundary, Creator, Entry, LiveReplay, PreparationOutcome,
-  Registry, Reply, StartupProbe, Wait,
+  classic_startup, host, joined_startup, prepared_startup, Boundary, Creator, Entry, Joiner, LiveReplay,
+  PreparationOutcome, Registry, Reply, StartupProbe, Wait,
 };
 
 const LINKED_SYSTEM: &str = "extension-linked-mbt";
@@ -138,9 +138,44 @@ struct Snapshot {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Step {
   action: String,
-  state: Snapshot,
+  mode: Mode,
+  #[serde(default)]
+  wasm: WasmState,
+  entry: Entry,
+  factories: usize,
+  owner: Reply,
+  reentry: Reply,
+  joiner: Joiner,
+  queued: Wait,
+  contender: Reply,
+  observed: Reply,
+  classic_deadline: Reply,
+  startup: Startup,
+}
+
+impl Step {
+  fn into_parts(self) -> (String, Snapshot) {
+    let snapshot = Snapshot {
+      mode: self.mode,
+      wasm: self.wasm,
+      registry: Registry {
+        entry: self.entry,
+        factories: self.factories,
+        owner: self.owner,
+        reentry: self.reentry,
+        joiner: self.joiner,
+        queued: self.queued,
+        contender: self.contender,
+        observed: self.observed,
+        classic_deadline: self.classic_deadline,
+      },
+      startup: self.startup,
+    };
+    (self.action, snapshot)
+  }
 }
 
 #[derive(Default, Deserialize)]
@@ -343,13 +378,25 @@ impl CoordinatorReplay {
   }
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq)]
 struct WasmState {
   collected: Vec<u8>,
   declared: bool,
   expected: Vec<u8>,
   result: String,
   evaluated: Vec<u8>,
+}
+
+impl Default for WasmState {
+  fn default() -> Self {
+    Self {
+      collected: Vec::new(),
+      declared: false,
+      expected: Vec::new(),
+      result: "pending".into(),
+      evaluated: Vec::new(),
+    }
+  }
 }
 
 thread_local! {
@@ -553,10 +600,11 @@ fn replay(steps: Vec<Step>) -> Result<(), Box<Mismatch>> {
   let exercise_timeout = steps.iter().any(|step| matches!(step.action.as_str(), "expire" | "tickClassicDeadline"));
   let mut replay = Replay::default();
   for (frame, step) in steps.into_iter().enumerate() {
-    replay.apply(&step.action, exercise_timeout);
+    let (action, model) = step.into_parts();
+    replay.apply(&action, exercise_timeout);
     let runtime = replay.observe();
-    if runtime != step.state {
-      return Err(Box::new(Mismatch { frame, action: step.action, model: step.state, runtime }));
+    if runtime != model {
+      return Err(Box::new(Mismatch { frame, action, model, runtime }));
     }
   }
   Ok(())

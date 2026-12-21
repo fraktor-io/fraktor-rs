@@ -44,27 +44,56 @@ module actor_address {
     { creation: creation, input: input, uri: uri, hostPort: hostPort,
       hostBytes: hostBytes, invalidHost: invalidHost }
 
+  pure val inspectionNames = Set(
+    "local", "remote", "onlyHost", "onlyPort", "beforeDot",
+    "finalLabel", "trailingDot", "singleLabel", "ipv6"
+  )
+
   // Host bytes include '.' (46), '_' (95), and ordinary bytes. The canonical
   // URI and hostPort strings come from the source's separator rules.
-  pure val inspections = Map(
-    "local" -> sample("local", local("pekko", "sys"), "pekko://sys", "sys", List(), false),
-    "remote" -> sample("remote", remote("pekko", "MySystem", "localhost", 2525),
-      "pekko://MySystem@localhost:2525", "MySystem@localhost:2525", List(108, 111, 99, 97, 108, 104, 111, 115, 116), false),
-    "onlyHost" -> sample("optional", { ...local("pekko", "sys"), host: List("") },
-      "pekko://sys@", "sys@", List(), false),
-    "onlyPort" -> sample("optional", { ...local("pekko", "sys"), port: List(0) },
-      "pekko://sys:0", "sys:0", List(), false),
-    "beforeDot" -> sample("remote", remote("pekko", "sys", "a_b.org", 65535),
-      "pekko://sys@a_b.org:65535", "sys@a_b.org:65535", List(97, 95, 98, 46, 111, 114, 103), false),
-    "finalLabel" -> sample("remote", remote("pekko", "sys", "a._b", 0),
-      "pekko://sys@a._b:0", "sys@a._b:0", List(97, 46, 95, 98), true),
-    "trailingDot" -> sample("remote", remote("pekko", "sys", "a_b.", 0),
-      "pekko://sys@a_b.:0", "sys@a_b.:0", List(97, 95, 98, 46), false),
-    "singleLabel" -> sample("remote", remote("pekko", "sys", "a_b", 0),
-      "pekko://sys@a_b:0", "sys@a_b:0", List(97, 95, 98), true),
-    "ipv6" -> sample("remote", remote("pekko", "sys", "[::1]", 2552),
+  pure def inspectionOf(name: str): Inspection =
+    if (name == "local") sample("local", local("pekko", "sys"), "pekko://sys", "sys", List(), false)
+    else if (name == "remote") sample("remote", remote("pekko", "MySystem", "localhost", 2525),
+      "pekko://MySystem@localhost:2525", "MySystem@localhost:2525", List(108, 111, 99, 97, 108, 104, 111, 115, 116), false)
+    else if (name == "onlyHost") sample("optional", { ...local("pekko", "sys"), host: List("") },
+      "pekko://sys@", "sys@", List(), false)
+    else if (name == "onlyPort") sample("optional", { ...local("pekko", "sys"), port: List(0) },
+      "pekko://sys:0", "sys:0", List(), false)
+    else if (name == "beforeDot") sample("remote", remote("pekko", "sys", "a_b.org", 65535),
+      "pekko://sys@a_b.org:65535", "sys@a_b.org:65535", List(97, 95, 98, 46, 111, 114, 103), false)
+    else if (name == "finalLabel") sample("remote", remote("pekko", "sys", "a._b", 0),
+      "pekko://sys@a._b:0", "sys@a._b:0", List(97, 46, 95, 98), true)
+    else if (name == "trailingDot") sample("remote", remote("pekko", "sys", "a_b.", 0),
+      "pekko://sys@a_b.:0", "sys@a_b.:0", List(97, 95, 98, 46), false)
+    else if (name == "singleLabel") sample("remote", remote("pekko", "sys", "a_b", 0),
+      "pekko://sys@a_b:0", "sys@a_b:0", List(97, 95, 98), true)
+    else sample("remote", remote("pekko", "sys", "[::1]", 2552),
       "pekko://sys@[::1]:2552", "sys@[::1]:2552", List(91, 58, 58, 49, 93), false)
-  )
+
+  pure def expectedInvalidHost(name: str): bool =
+    name == "finalLabel" or name == "singleLabel"
+
+  pure def expectedInspectionUri(name: str): str =
+    if (name == "local") "pekko://sys"
+    else if (name == "remote") "pekko://MySystem@localhost:2525"
+    else if (name == "onlyHost") "pekko://sys@"
+    else if (name == "onlyPort") "pekko://sys:0"
+    else if (name == "beforeDot") "pekko://sys@a_b.org:65535"
+    else if (name == "finalLabel") "pekko://sys@a._b:0"
+    else if (name == "trailingDot") "pekko://sys@a_b.:0"
+    else if (name == "singleLabel") "pekko://sys@a_b:0"
+    else "pekko://sys@[::1]:2552"
+
+  pure def expectedInspectionHostPort(name: str): str =
+    if (name == "local") "sys"
+    else if (name == "remote") "MySystem@localhost:2525"
+    else if (name == "onlyHost") "sys@"
+    else if (name == "onlyPort") "sys:0"
+    else if (name == "beforeDot") "sys@a_b.org:65535"
+    else if (name == "finalLabel") "sys@a._b:0"
+    else if (name == "trailingDot") "sys@a_b.:0"
+    else if (name == "singleLabel") "sys@a_b:0"
+    else "sys@[::1]:2552"
 
   pure def construct(c: Inspection): Address =
     if (c.creation == "local") local(c.input.protocol, c.input.system)
@@ -103,17 +132,26 @@ module actor_address {
   pure def pair(left: Address, right: Address, order: int): Pair =
     { left: left, right: right, order: order }
 
-  pure val pairs = Map(
-    "protocolFirst" -> pair(remote("akka", "z", "host2", 65535), local("pekko", "a"), -1),
-    "systemBeforeHost" -> pair(remote("pekko", "a", "z", 65535), remote("pekko", "b", "a", 0), -1),
-    "hostBeforePort" -> pair(remote("pekko", "sys", "host1", 65535), remote("pekko", "sys", "host2", 0), -1),
-    "port" -> pair(remote("pekko", "sys", "host1", 65535), remote("pekko", "sys", "host1", 0), 1),
-    "absentHost" -> pair(local("pekko", "sys"), remote("pekko", "sys", "", 0), -1),
-    "absentPort" -> pair({ ...local("pekko", "sys"), host: List("host1") },
-      remote("pekko", "sys", "host1", 0), -1),
-    "unicode" -> pair(local("pekko", "𐀀"), local("pekko", ""), -1),
-    "equal" -> pair(remote("pekko", "sys", "host1", 0), remote("pekko", "sys", "host1", 0), 0)
+  pure val pairNames = Set(
+    "protocolFirst", "systemBeforeHost", "hostBeforePort", "port",
+    "absentHost", "absentPort", "unicode", "equal"
   )
+
+  pure def pairOf(name: str): Pair =
+    if (name == "protocolFirst") pair(remote("akka", "z", "host2", 65535), local("pekko", "a"), -1)
+    else if (name == "systemBeforeHost") pair(remote("pekko", "a", "z", 65535), remote("pekko", "b", "a", 0), -1)
+    else if (name == "hostBeforePort") pair(remote("pekko", "sys", "host1", 65535), remote("pekko", "sys", "host2", 0), -1)
+    else if (name == "port") pair(remote("pekko", "sys", "host1", 65535), remote("pekko", "sys", "host1", 0), 1)
+    else if (name == "absentHost") pair(local("pekko", "sys"), remote("pekko", "sys", "", 0), -1)
+    else if (name == "absentPort") pair({ ...local("pekko", "sys"), host: List("host1") },
+      remote("pekko", "sys", "host1", 0), -1)
+    else if (name == "unicode") pair(local("pekko", "𐀀"), local("pekko", ""), -1)
+    else pair(remote("pekko", "sys", "host1", 0), remote("pekko", "sys", "host1", 0), 0)
+
+  pure def expectedPairOrder(name: str): int =
+    if (name == "port") 1
+    else if (name == "equal") 0
+    else -1
 
   pure def uriCase(uri: str, scheme: str, host: str, userInfo: List[str], port: List[int],
       expected: List[Address], actorPath: bool): UriCase =
@@ -123,107 +161,181 @@ module actor_address {
   pure def malformed(uri: str): UriCase =
     { input: List(uri), authority: List(), expected: List(), actorPath: false }
 
-  pure val uris = Map(
-    "local" -> uriCase("pekko://sys", "pekko", "sys", List(), List(), List(local("pekko", "sys")), false),
-    "remote" -> uriCase("akka://my_sys@host:1234", "akka", "host", List("my_sys"), List(1234),
-      List(remote("akka", "my_sys", "host", 1234)), false),
-    "ipv6Path" -> uriCase("pekko://sys@[::1]:2552/user/a#123", "pekko", "[::1]", List("sys"), List(2552),
-      List(remote("pekko", "sys", "[::1]", 2552)), true),
-    "maxPort" -> uriCase("pekko://sys@host:65535", "pekko", "host", List("sys"), List(65535),
-      List(remote("pekko", "sys", "host", 65535)), false),
-    "missingUser" -> uriCase("pekko://sys:2552", "pekko", "sys", List(), List(2552), List(), false),
-    "missingPort" -> uriCase("pekko://sys@host", "pekko", "host", List("sys"), List(), List(), false),
-    "absent" -> { input: List(), authority: List(), expected: List(), actorPath: false },
-    "empty" -> malformed(""),
-    "noScheme" -> malformed("sys@host:2552"),
-    "invalidHost" -> malformed("pekko://sys@in_valid:2552"),
-    "invalidIpv6" -> malformed("pekko://sys@[1::2::3]:2552"),
-    "portOverflow" -> malformed("pekko://sys@host:65536"),
-    "hostWithFinalDot" -> uriCase("pekko://sys@host.example.:2552", "pekko", "host.example.", List("sys"), List(2552),
-      List(remote("pekko", "sys", "host.example.", 2552)), false),
-    "localWithFinalDot" -> uriCase("pekko://sys.", "pekko", "sys.", List(), List(), List(local("pekko", "sys.")), false),
-    "encodedUser" -> uriCase("pekko://my%5Fsys@host:2552", "pekko", "host", List("my_sys"), List(2552),
-      List(remote("pekko", "my_sys", "host", 2552)), false),
-    "encodedOnce" -> uriCase("pekko://my%255Fsys@host:2552", "pekko", "host", List("my%5Fsys"), List(2552),
-      List(remote("pekko", "my%5Fsys", "host", 2552)), false),
-    "encodedUtf8" -> uriCase("pekko://caf%c3%a9@host:2552", "pekko", "host", List("café"), List(2552),
-      List(remote("pekko", "café", "host", 2552)), false),
-    "rawUtf8" -> uriCase("pekko://café@host:2552", "pekko", "host", List("café"), List(2552),
-      List(remote("pekko", "café", "host", 2552)), false),
-    "encodedSurrogate" -> uriCase("pekko://sys%ED%A0%80@host:2552", "pekko", "host", List("sys�"), List(2552),
-      List(remote("pekko", "sys�", "host", 2552)), false),
-    "encodedUserWithFinalDotPath" -> uriCase("pekko://my%5Fsys@host.example.:2552/user/a", "pekko", "host.example.",
-      List("my_sys"), List(2552), List(remote("pekko", "my_sys", "host.example.", 2552)), true),
-    "emptyRootLabel" -> malformed("pekko://sys@host..:2552"),
-    "numericTopLabel" -> malformed("pekko://sys@host.3com.:2552"),
-    "ipv4WithFinalDot" -> malformed("pekko://sys@127.0.0.1.:2552"),
-    "shortEscape" -> malformed("pekko://my%5@host:2552"),
-    "nonHexEscape" -> malformed("pekko://my%ZZ@host:2552"),
-    "escapedHost" -> malformed("pekko://sys%5F")
+  pure val uriNames = Set(
+    "local", "remote", "ipv6Path", "maxPort", "missingUser", "missingPort",
+    "absent", "empty", "noScheme", "invalidHost", "invalidIpv6", "portOverflow",
+    "hostWithFinalDot", "localWithFinalDot", "encodedUser", "encodedOnce",
+    "encodedUtf8", "rawUtf8", "encodedSurrogate", "encodedUserWithFinalDotPath",
+    "emptyRootLabel", "numericTopLabel", "ipv4WithFinalDot", "shortEscape",
+    "nonHexEscape", "escapedHost"
   )
+
+  pure def uriOf(name: str): UriCase =
+    if (name == "local") uriCase("pekko://sys", "pekko", "sys", List(), List(), List(local("pekko", "sys")), false)
+    else if (name == "remote") uriCase("akka://my_sys@host:1234", "akka", "host", List("my_sys"), List(1234),
+      List(remote("akka", "my_sys", "host", 1234)), false)
+    else if (name == "ipv6Path") uriCase("pekko://sys@[::1]:2552/user/a#123", "pekko", "[::1]", List("sys"), List(2552),
+      List(remote("pekko", "sys", "[::1]", 2552)), true)
+    else if (name == "maxPort") uriCase("pekko://sys@host:65535", "pekko", "host", List("sys"), List(65535),
+      List(remote("pekko", "sys", "host", 65535)), false)
+    else if (name == "missingUser") uriCase("pekko://sys:2552", "pekko", "sys", List(), List(2552), List(), false)
+    else if (name == "missingPort") uriCase("pekko://sys@host", "pekko", "host", List("sys"), List(), List(), false)
+    else if (name == "absent") { input: List(), authority: List(), expected: List(), actorPath: false }
+    else if (name == "empty") malformed("")
+    else if (name == "noScheme") malformed("sys@host:2552")
+    else if (name == "invalidHost") malformed("pekko://sys@in_valid:2552")
+    else if (name == "invalidIpv6") malformed("pekko://sys@[1::2::3]:2552")
+    else if (name == "portOverflow") malformed("pekko://sys@host:65536")
+    else if (name == "hostWithFinalDot") uriCase("pekko://sys@host.example.:2552", "pekko", "host.example.", List("sys"), List(2552),
+      List(remote("pekko", "sys", "host.example.", 2552)), false)
+    else if (name == "localWithFinalDot") uriCase("pekko://sys.", "pekko", "sys.", List(), List(), List(local("pekko", "sys.")), false)
+    else if (name == "encodedUser") uriCase("pekko://my%5Fsys@host:2552", "pekko", "host", List("my_sys"), List(2552),
+      List(remote("pekko", "my_sys", "host", 2552)), false)
+    else if (name == "encodedOnce") uriCase("pekko://my%255Fsys@host:2552", "pekko", "host", List("my%5Fsys"), List(2552),
+      List(remote("pekko", "my%5Fsys", "host", 2552)), false)
+    else if (name == "encodedUtf8") uriCase("pekko://caf%c3%a9@host:2552", "pekko", "host", List("café"), List(2552),
+      List(remote("pekko", "café", "host", 2552)), false)
+    else if (name == "rawUtf8") uriCase("pekko://café@host:2552", "pekko", "host", List("café"), List(2552),
+      List(remote("pekko", "café", "host", 2552)), false)
+    else if (name == "encodedSurrogate") uriCase("pekko://sys%ED%A0%80@host:2552", "pekko", "host", List("sys�"), List(2552),
+      List(remote("pekko", "sys�", "host", 2552)), false)
+    else if (name == "encodedUserWithFinalDotPath") uriCase("pekko://my%5Fsys@host.example.:2552/user/a", "pekko", "host.example.",
+      List("my_sys"), List(2552), List(remote("pekko", "my_sys", "host.example.", 2552)), true)
+    else if (name == "emptyRootLabel") malformed("pekko://sys@host..:2552")
+    else if (name == "numericTopLabel") malformed("pekko://sys@host.3com.:2552")
+    else if (name == "ipv4WithFinalDot") malformed("pekko://sys@127.0.0.1.:2552")
+    else if (name == "shortEscape") malformed("pekko://my%5@host:2552")
+    else if (name == "nonHexEscape") malformed("pekko://my%ZZ@host:2552")
+    else malformed("pekko://sys%5F")
+
+  pure def expectedUriAddress(name: str): List[Address] =
+    if (name == "local") List(local("pekko", "sys"))
+    else if (name == "remote") List(remote("akka", "my_sys", "host", 1234))
+    else if (name == "ipv6Path") List(remote("pekko", "sys", "[::1]", 2552))
+    else if (name == "maxPort") List(remote("pekko", "sys", "host", 65535))
+    else if (name == "hostWithFinalDot") List(remote("pekko", "sys", "host.example.", 2552))
+    else if (name == "localWithFinalDot") List(local("pekko", "sys."))
+    else if (name == "encodedUser") List(remote("pekko", "my_sys", "host", 2552))
+    else if (name == "encodedOnce") List(remote("pekko", "my%5Fsys", "host", 2552))
+    else if (name == "encodedUtf8" or name == "rawUtf8") List(remote("pekko", "café", "host", 2552))
+    else if (name == "encodedSurrogate") List(remote("pekko", "sys�", "host", 2552))
+    else if (name == "encodedUserWithFinalDotPath") List(remote("pekko", "my_sys", "host.example.", 2552))
+    else List()
 
   pure def fromAuthority(a: Authority): List[Address] =
     if (a.userInfo.length() != a.port.length()) List()
     else if (a.userInfo.length() == 0) List(local(a.scheme, a.host))
     else List(remote(a.scheme, a.userInfo[0], a.host, a.port[0]))
 
-  pure val bmpDecimalDigitZeros = List(
-    48, 1632, 1776, 1984, 2406, 2534, 2662, 2790, 2918, 3046, 3174, 3302,
-    3430, 3558, 3664, 3792, 3872, 4160, 4240, 6112, 6160, 6470, 6608, 6784,
-    6800, 6992, 7088, 7232, 7248, 42528, 43216, 43264, 43472, 43504, 43600,
-    44016, 65296
-  )
+  pure def digitIn(cp: int, base: int): int =
+    if (cp >= base and cp <= base + 9) cp - base else -1
 
-  pure def bmpDecimalDigit(cp: int): int =
-    bmpDecimalDigitZeros.foldl(-1, (found, base) =>
-      if (found >= 0) found
-      else if (cp >= base and cp <= base + 9) cp - base
-      else -1)
+  // 2-byte UTF-8 BMP decimal digit blocks (128 <= cp <= 2047).
+  pure def bmp2ByteDecimalDigit(cp: int): int =
+    if (cp < 1776) digitIn(cp, 1632)
+    else if (cp < 1984) digitIn(cp, 1776)
+    else digitIn(cp, 1984)
 
-  pure def applyUidDigit(acc: int, digit: int, limit: int): { valid: bool, acc: int, mode: int, b0: int, b1: int } = {
+  // Balanced lookup over 3-byte UTF-8 BMP decimal digit blocks (cp >= 2048),
+  // avoiding a 37-element symbolic foldl inside the byte parser loop.
+  pure def bmp3ByteDecimalDigit(cp: int): int =
+    if (cp < 4160) (
+      if (cp < 3174) (
+        if (cp < 2662) (
+          if (cp < 2534) digitIn(cp, 2406) else digitIn(cp, 2534)
+        ) else if (cp < 2918) (
+          if (cp < 2790) digitIn(cp, 2662) else digitIn(cp, 2790)
+        ) else (
+          if (cp < 3046) digitIn(cp, 2918) else digitIn(cp, 3046)
+        )
+      ) else if (cp < 3664) (
+        if (cp < 3430) (
+          if (cp < 3302) digitIn(cp, 3174) else digitIn(cp, 3302)
+        ) else (
+          if (cp < 3558) digitIn(cp, 3430) else digitIn(cp, 3558)
+        )
+      ) else (
+        if (cp < 3792) digitIn(cp, 3664)
+        else if (cp < 3872) digitIn(cp, 3792)
+        else digitIn(cp, 3872)
+      )
+    ) else if (cp < 7232) (
+      if (cp < 6608) (
+        if (cp < 6112) (
+          if (cp < 4240) digitIn(cp, 4160) else digitIn(cp, 4240)
+        ) else (
+          if (cp < 6160) digitIn(cp, 6112)
+          else if (cp < 6470) digitIn(cp, 6160)
+          else digitIn(cp, 6470)
+        )
+      ) else (
+        if (cp < 6800) (
+          if (cp < 6784) digitIn(cp, 6608) else digitIn(cp, 6784)
+        ) else if (cp < 6992) digitIn(cp, 6800)
+        else if (cp < 7088) digitIn(cp, 6992)
+        else digitIn(cp, 7088)
+      )
+    ) else (
+      if (cp < 43472) (
+        if (cp < 42528) (
+          if (cp < 7248) digitIn(cp, 7232) else digitIn(cp, 7248)
+        ) else (
+          if (cp < 43216) digitIn(cp, 42528)
+          else if (cp < 43264) digitIn(cp, 43216)
+          else digitIn(cp, 43264)
+        )
+      ) else (
+        if (cp < 43600) (
+          if (cp < 43504) digitIn(cp, 43472) else digitIn(cp, 43504)
+        ) else if (cp < 44016) digitIn(cp, 43600)
+        else if (cp < 65296) digitIn(cp, 44016)
+        else digitIn(cp, 65296)
+      )
+    )
+
+  pure def applyUidDigit(
+    acc: int, digit: int, neg: bool, limit: int
+  ): { valid: bool, hasDigit: bool, neg: bool, acc: int, mode: int, b0: int, b1: int } = {
     val nextAcc = acc * 10 + digit
-    if (digit < 0 or nextAcc > limit) { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
-    else { valid: true, acc: nextAcc, mode: 0, b0: 0, b1: 0 }
+    if (digit < 0 or nextAcc > limit) { valid: false, hasDigit: false, neg: neg, acc: 0, mode: 0, b0: 0, b1: 0 }
+    else { valid: true, hasDigit: true, neg: neg, acc: nextAcc, mode: 0, b0: 0, b1: 0 }
   }
 
   // Signed 32-bit decimal UID parser mirroring ActorCell.splitNameAndUid
   // (ASCII +/- sign + Unicode BMP Nd decimal digits).
-  pure def parseUidBytes(bytes: List[int]): PathUidResult =
-    if (bytes.length() == 0) { valid: false, uid: 0 }
-    else {
-      val first = bytes[0]
-      val negative = (first == 45)
-      val hasSign = (first == 45 or first == 43)
-      val digits = if (hasSign) bytes.slice(1, bytes.length()) else bytes
-      val limit = if (negative) 2147483648 else 2147483647
-      if (digits.length() == 0) { valid: false, uid: 0 }
-      else {
-        val folded = digits.foldl({ valid: true, acc: 0, mode: 0, b0: 0, b1: 0 }, (st, b) =>
-          if (not(st.valid)) st
-          else if (st.mode == 0) {
-            if (b >= 48 and b <= 57) applyUidDigit(st.acc, b - 48, limit)
+  pure def parseUidBytes(bytes: List[int]): PathUidResult = {
+    val folded = bytes.foldl(
+      { valid: true, hasDigit: false, neg: false, acc: 0, mode: -1, b0: 0, b1: 0 },
+      (st, b) =>
+        if (not(st.valid)) st
+        else {
+          val limit = if (st.neg) 2147483648 else 2147483647
+          if (st.mode == -1 and (b == 45 or b == 43))
+            { ...st, neg: b == 45, mode: 0 }
+          else if (st.mode <= 0) {
+            if (b >= 48 and b <= 57) applyUidDigit(st.acc, b - 48, st.neg, limit)
             else if (b >= 194 and b <= 223) { ...st, mode: 1, b0: b }
             else if (b >= 224 and b <= 239) { ...st, mode: 2, b0: b }
-            else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+            else { valid: false, hasDigit: false, neg: st.neg, acc: 0, mode: 0, b0: 0, b1: 0 }
           } else if (st.mode == 1) {
             if (b >= 128 and b <= 191) {
               val cp = (st.b0 - 192) * 64 + (b - 128)
-              applyUidDigit(st.acc, bmpDecimalDigit(cp), limit)
-            } else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+              applyUidDigit(st.acc, bmp2ByteDecimalDigit(cp), st.neg, limit)
+            } else { valid: false, hasDigit: false, neg: st.neg, acc: 0, mode: 0, b0: 0, b1: 0 }
           } else if (st.mode == 2) {
             val okB1 = if (st.b0 == 224) (b >= 160 and b <= 191) else (b >= 128 and b <= 191)
             if (okB1) { ...st, mode: 3, b1: b }
-            else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
+            else { valid: false, hasDigit: false, neg: st.neg, acc: 0, mode: 0, b0: 0, b1: 0 }
           } else {
             if (b >= 128 and b <= 191) {
               val cp = (st.b0 - 224) * 4096 + (st.b1 - 128) * 64 + (b - 128)
-              applyUidDigit(st.acc, bmpDecimalDigit(cp), limit)
-            } else { valid: false, acc: 0, mode: 0, b0: 0, b1: 0 }
-          })
-        if (not(folded.valid) or folded.mode != 0) { valid: false, uid: 0 }
-        else { valid: true, uid: if (negative) 0 - folded.acc else folded.acc }
-      }
-    }
+              applyUidDigit(st.acc, bmp3ByteDecimalDigit(cp), st.neg, limit)
+            } else { valid: false, hasDigit: false, neg: st.neg, acc: 0, mode: 0, b0: 0, b1: 0 }
+          }
+        })
+    if (not(folded.valid) or not(folded.hasDigit) or folded.mode != 0) { valid: false, uid: 0 }
+    else { valid: true, uid: if (folded.neg) 0 - folded.acc else folded.acc }
+  }
 
   pure def pathCase(uri: str, baseUri: str, hasFragment: bool, fragmentBytes: List[int],
       expectedValid: bool, expectedUid: int, expectedSerialization: str): PathCase =
@@ -231,40 +343,67 @@ module actor_address {
       expectedValid: expectedValid, expectedUid: expectedUid,
       expectedSerialization: expectedSerialization }
 
-  pure val pathCases = Map(
-    "nonNumericF" -> pathCase("pekko://system@host:2552/user/a#f",
-      "pekko://system@host:2552/user/a", true, List(102), false, 0, ""),
-    "queryNonNumericF" -> pathCase("pekko://system@host:2552/user/a?x#f",
-      "pekko://system@host:2552/user/a", true, List(102), false, 0, ""),
-    "nonNumericX" -> pathCase("pekko://system@host:2552/user/a#x",
-      "pekko://system@host:2552/user/a", true, List(120), false, 0, ""),
-    "emptyFragment" -> pathCase("pekko://system@host:2552/user/a#",
-      "pekko://system@host:2552/user/a", true, List(), false, 0, ""),
-    "bareMinus" -> pathCase("pekko://system@host:2552/user/a#-",
-      "pekko://system@host:2552/user/a", true, List(45), false, 0, ""),
-    "overflowMax" -> pathCase("pekko://system@host:2552/user/a#2147483648",
-      "pekko://system@host:2552/user/a", true, List(50, 49, 52, 55, 52, 56, 51, 54, 52, 56), false, 0, ""),
-    "numericPositive" -> pathCase("pekko://system@host:2552/user/a#1",
-      "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1"),
-    "numericNegative" -> pathCase("pekko://system@host:2552/user/a#-42",
-      "pekko://system@host:2552/user/a", true, List(45, 52, 50), true, -42, "pekko://system@host:2552/user/a#-42"),
-    "numericZero" -> pathCase("pekko://system@host:2552/user/a#0",
-      "pekko://system@host:2552/user/a", true, List(48), true, 0, "pekko://system@host:2552/user/a"),
-    "numericMinI32" -> pathCase("pekko://system@host:2552/user/a#-2147483648",
-      "pekko://system@host:2552/user/a", true, List(45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56),
-      true, -2147483648, "pekko://system@host:2552/user/a#-2147483648"),
-    "queryNumeric" -> pathCase("pekko://system@host:2552/user/a?x#1",
-      "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1"),
-    "arabicIndicOne" -> pathCase("pekko://system@host:2552/user/a#١",
-      "pekko://system@host:2552/user/a", true, List(217, 161), true, 1, "pekko://system@host:2552/user/a#1"),
-    "fullwidthNegative" -> pathCase("pekko://system@host:2552/user/a#-４２",
-      "pekko://system@host:2552/user/a", true, List(45, 239, 188, 148, 239, 188, 146), true, -42,
-      "pekko://system@host:2552/user/a#-42"),
-    "supplementaryDigit" -> pathCase("pekko://system@host:2552/user/a#𝟏",
-      "pekko://system@host:2552/user/a", true, List(240, 157, 159, 143), false, 0, ""),
-    "plainPath" -> pathCase("pekko://system@host:2552/user/a",
-      "pekko://system@host:2552/user/a", false, List(), true, 0, "pekko://system@host:2552/user/a")
+  pure val pathCaseNames = Set(
+    "nonNumericF", "queryNonNumericF", "nonNumericX", "emptyFragment", "bareMinus",
+    "overflowMax", "numericPositive", "numericNegative", "numericZero", "numericMinI32",
+    "queryNumeric", "arabicIndicOne", "fullwidthNegative", "supplementaryDigit", "plainPath"
   )
+
+  pure def pathCaseOf(name: str): PathCase =
+    if (name == "nonNumericF") pathCase("pekko://system@host:2552/user/a#f",
+      "pekko://system@host:2552/user/a", true, List(102), false, 0, "")
+    else if (name == "queryNonNumericF") pathCase("pekko://system@host:2552/user/a?x#f",
+      "pekko://system@host:2552/user/a", true, List(102), false, 0, "")
+    else if (name == "nonNumericX") pathCase("pekko://system@host:2552/user/a#x",
+      "pekko://system@host:2552/user/a", true, List(120), false, 0, "")
+    else if (name == "emptyFragment") pathCase("pekko://system@host:2552/user/a#",
+      "pekko://system@host:2552/user/a", true, List(), false, 0, "")
+    else if (name == "bareMinus") pathCase("pekko://system@host:2552/user/a#-",
+      "pekko://system@host:2552/user/a", true, List(45), false, 0, "")
+    else if (name == "overflowMax") pathCase("pekko://system@host:2552/user/a#2147483648",
+      "pekko://system@host:2552/user/a", true, List(50, 49, 52, 55, 52, 56, 51, 54, 52, 56), false, 0, "")
+    else if (name == "numericPositive") pathCase("pekko://system@host:2552/user/a#1",
+      "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1")
+    else if (name == "numericNegative") pathCase("pekko://system@host:2552/user/a#-42",
+      "pekko://system@host:2552/user/a", true, List(45, 52, 50), true, -42, "pekko://system@host:2552/user/a#-42")
+    else if (name == "numericZero") pathCase("pekko://system@host:2552/user/a#0",
+      "pekko://system@host:2552/user/a", true, List(48), true, 0, "pekko://system@host:2552/user/a")
+    else if (name == "numericMinI32") pathCase("pekko://system@host:2552/user/a#-2147483648",
+      "pekko://system@host:2552/user/a", true, List(45, 50, 49, 52, 55, 52, 56, 51, 54, 52, 56),
+      true, -2147483648, "pekko://system@host:2552/user/a#-2147483648")
+    else if (name == "queryNumeric") pathCase("pekko://system@host:2552/user/a?x#1",
+      "pekko://system@host:2552/user/a", true, List(49), true, 1, "pekko://system@host:2552/user/a#1")
+    else if (name == "arabicIndicOne") pathCase("pekko://system@host:2552/user/a#١",
+      "pekko://system@host:2552/user/a", true, List(217, 161), true, 1, "pekko://system@host:2552/user/a#1")
+    else if (name == "fullwidthNegative") pathCase("pekko://system@host:2552/user/a#-４２",
+      "pekko://system@host:2552/user/a", true, List(45, 239, 188, 148, 239, 188, 146), true, -42,
+      "pekko://system@host:2552/user/a#-42")
+    else if (name == "supplementaryDigit") pathCase("pekko://system@host:2552/user/a#𝟏",
+      "pekko://system@host:2552/user/a", true, List(240, 157, 159, 143), false, 0, "")
+    else pathCase("pekko://system@host:2552/user/a",
+      "pekko://system@host:2552/user/a", false, List(), true, 0, "pekko://system@host:2552/user/a")
+
+  pure def expectedPathValid(name: str): bool =
+    name == "numericPositive" or name == "numericNegative" or name == "numericZero"
+      or name == "numericMinI32" or name == "queryNumeric" or name == "arabicIndicOne"
+      or name == "fullwidthNegative" or name == "plainPath"
+
+  pure def expectedPathUid(name: str): int =
+    if (name == "numericPositive" or name == "queryNumeric" or name == "arabicIndicOne") 1
+    else if (name == "numericNegative" or name == "fullwidthNegative") -42
+    else if (name == "numericMinI32") -2147483648
+    else 0
+
+  pure def expectedPathSerialization(name: str): str =
+    if (name == "numericPositive" or name == "queryNumeric" or name == "arabicIndicOne")
+      "pekko://system@host:2552/user/a#1"
+    else if (name == "numericNegative" or name == "fullwidthNegative")
+      "pekko://system@host:2552/user/a#-42"
+    else if (name == "numericZero" or name == "plainPath")
+      "pekko://system@host:2552/user/a"
+    else if (name == "numericMinI32")
+      "pekko://system@host:2552/user/a#-2147483648"
+    else ""
 
   pure def renderSerialization(c: PathCase, parsed: PathUidResult): str =
     if (not(parsed.valid)) ""
@@ -274,7 +413,7 @@ module actor_address {
   action init = observed' = Idle
 
   action inspect(name: str): bool = {
-    val c = inspections.get(name)
+    val c = inspectionOf(name)
     val address = construct(c)
     observed' = Inspected({ name: name, creation: c.creation, input: c.input, address: address,
       local: address.host.length() == 0, global: address.host.length() == 1,
@@ -282,19 +421,19 @@ module actor_address {
   }
 
   action compareAddresses(name: str): bool = {
-    val c = pairs.get(name)
+    val c = pairOf(name)
     observed' = Compared({ name: name, left: c.left, right: c.right,
       order: orderAddress(c.left, c.right), equal: c.left == c.right })
   }
 
   action parseAddress(name: str): bool = {
-    val c = uris.get(name)
+    val c = uriOf(name)
     val address = if (c.authority.length() == 0) List() else fromAuthority(c.authority[0])
     observed' = Parsed({ name: name, input: c.input, address: address, actorPath: c.actorPath })
   }
 
   action parseActorPath(name: str): bool = {
-    val c = pathCases.get(name)
+    val c = pathCaseOf(name)
     val parsed = if (c.hasFragment) parseUidBytes(c.fragmentBytes) else { valid: true, uid: 0 }
     observed' = ParsedPath({
       name: name,
@@ -306,13 +445,13 @@ module actor_address {
   }
 
   action step = any {
-    nondet name = inspections.keys().oneOf()
+    nondet name = inspectionNames.oneOf()
     inspect(name),
-    nondet name = pairs.keys().oneOf()
+    nondet name = pairNames.oneOf()
     compareAddresses(name),
-    nondet name = uris.keys().oneOf()
+    nondet name = uriNames.oneOf()
     parseAddress(name),
-    nondet name = pathCases.keys().oneOf()
+    nondet name = pathCaseNames.oneOf()
     parseActorPath(name)
   }
 
@@ -321,28 +460,28 @@ module actor_address {
         r.address == r.input,
         r.local == (r.input.host.length() == 0),
         r.global == not(r.local),
-        r.invalidHost == inspections.get(r.name).invalidHost,
-        r.uri == inspections.get(r.name).uri,
-        r.hostPort == inspections.get(r.name).hostPort
+        r.invalidHost == expectedInvalidHost(r.name),
+        r.uri == expectedInspectionUri(r.name),
+        r.hostPort == expectedInspectionHostPort(r.name)
       }
     | _ => true
   }
 
   val orderingMatches = match observed {
-    | Compared(r) => r.order == pairs.get(r.name).order and r.equal == (r.order == 0)
+    | Compared(r) => r.order == expectedPairOrder(r.name) and r.equal == (r.order == 0)
     | _ => true
   }
 
   val parseMatches = match observed {
-    | Parsed(r) => r.address == uris.get(r.name).expected
+    | Parsed(r) => r.address == expectedUriAddress(r.name)
     | _ => true
   }
 
   val pathMatches = match observed {
     | ParsedPath(r) => all {
-        r.valid == pathCases.get(r.name).expectedValid,
-        r.uid == pathCases.get(r.name).expectedUid,
-        r.serialization == pathCases.get(r.name).expectedSerialization
+        r.valid == expectedPathValid(r.name),
+        r.uid == expectedPathUid(r.name),
+        r.serialization == expectedPathSerialization(r.name)
       }
     | _ => true
   }

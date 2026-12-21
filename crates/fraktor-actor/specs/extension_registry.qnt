@@ -29,32 +29,75 @@ module extension_registry {
   type Wasm = { collected: List[int], declared: bool, expected: List[int], result: str, evaluated: List[int] }
   type State = { wasm: Wasm, mode: str, registry: Registry, startup: Startup }
 
-  var state: State
+  // Split independent state variables so Apalache prunes untouched invariants
+  // per transition and avoids rebuilding records on every step.
+  var mode: str
+  var wasm: Wasm
+  var entry: Entry
+  var factories: int
+  var owner: Reply
+  var reentry: Reply
+  var joiner: str
+  var queued: str
+  var contender: Reply
+  var observed: Reply
+  var classicDeadline: Reply
+  var startup: Startup
+
+  // Derived combined views for `run` tests; `step` and invariants read variables directly.
+  val registry: Registry = {
+    entry: entry, factories: factories, owner: owner, reentry: reentry,
+    joiner: joiner, queued: queued, contender: contender,
+    observed: observed, classicDeadline: classicDeadline,
+  }
+  val state: State = { wasm: wasm, mode: mode, registry: registry, startup: startup }
 
   pure val reentryError = 2
   pure val coordinatorSystemMismatch = 3
 
-  action init = state' = {
-    mode: "fresh",
-    wasm: { collected: [], declared: false, expected: [], result: "pending", evaluated: [] },
-    registry: {
-      entry: Empty, factories: 0, owner: NoReply, reentry: NoReply,
-      joiner: "none", queued: "none", contender: NoReply, observed: NoReply, classicDeadline: NoReply,
-    },
-    startup: { attempted: [], failure: false, terminated: false, outcome: "none", reported: "none", selected: [] },
+  action init = all {
+    mode' = "fresh",
+    wasm' = { collected: [], declared: false, expected: [], result: "pending", evaluated: [] },
+    entry' = Empty,
+    factories' = 0,
+    owner' = NoReply,
+    reentry' = NoReply,
+    joiner' = "none",
+    queued' = "none",
+    contender' = NoReply,
+    observed' = NoReply,
+    classicDeadline' = NoReply,
+    startup' = { attempted: [], failure: false, terminated: false, outcome: "none", reported: "none", selected: [] },
+  }
+
+  action keepWasmStartup = all { wasm' = wasm, startup' = startup }
+  action keepModeWasmStartup = all { mode' = mode, wasm' = wasm, startup' = startup }
+  action keepReg = all {
+    entry' = entry, factories' = factories, owner' = owner, reentry' = reentry,
+    joiner' = joiner, queued' = queued, contender' = contender,
+    observed' = observed, classicDeadline' = classicDeadline,
   }
 
   action open = all {
-    state.mode == "fresh",
-    state' = { ...state, mode: "live" },
+    mode == "fresh",
+    mode' = "live",
+    keepReg,
+    keepWasmStartup,
   }
 
   action begin(creator: str): bool = all {
-    state.mode == "live",
-    state.registry.entry == Empty,
-    state' = { ...state, registry: {
-      ...state.registry, entry: Creating(creator), factories: state.registry.factories + 1, observed: NoReply,
-    } },
+    mode == "live",
+    entry == Empty,
+    entry' = Creating(creator),
+    factories' = factories + 1,
+    owner' = owner,
+    reentry' = reentry,
+    joiner' = joiner,
+    queued' = queued,
+    contender' = contender,
+    observed' = NoReply,
+    classicDeadline' = classicDeadline,
+    keepModeWasmStartup,
   }
 
   pure def reply(entry: Entry, request: str): Reply = match entry {
@@ -109,116 +152,185 @@ module extension_registry {
   }
 
   action queue(caller: str): bool = all {
-    creating(state.registry.entry),
-    state.registry.joiner == "none",
-    val waits = mayWait(state.registry.entry, caller)
-    state' = { ...state, registry: {
-      ...state.registry,
-      joiner: caller,
-      queued: if (waits) "waiting" else "none",
-      contender: if (waits) NoReply else InProgress,
-    } },
+    creating(entry),
+    joiner == "none",
+    val waits = mayWait(entry, caller)
+    all {
+      entry' = entry,
+      factories' = factories,
+      owner' = owner,
+      reentry' = reentry,
+      joiner' = caller,
+      queued' = if (waits) "waiting" else "none",
+      contender' = if (waits) NoReply else InProgress,
+      observed' = observed,
+      classicDeadline' = classicDeadline,
+      keepModeWasmStartup,
+    },
   }
 
-  pure def notified(queued: str): str = if (queued == "waiting") "notified" else queued
+  pure def notified(q: str): str = if (q == "waiting") "notified" else q
 
   action reenter = all {
-    match state.registry.entry {
+    match entry {
       | Creating(creator) => reenters(KnownWeak(1), ownerCaller(creator))
       | _ => false
     },
-    state.registry.reentry == NoReply,
-    val fails = Set(
-      Creating("namedWithReentry"), Creating("typedWithReentry"), Creating("classicWithReentry"),
-    ).contains(state.registry.entry)
-    val queued = if (fails) notified(state.registry.queued) else state.registry.queued
-    state' = { ...state, registry: {
-      ...state.registry,
-      entry: if (fails) Failed(reentryError) else state.registry.entry,
-      reentry: if (fails) InitError(reentryError) else InProgress,
-      observed: NoReply,
-      queued: queued,
-    } },
+    reentry == NoReply,
+    val fails = entry == Creating("namedWithReentry")
+      or entry == Creating("typedWithReentry")
+      or entry == Creating("classicWithReentry")
+    val nextQueued = if (fails) notified(queued) else queued
+    all {
+      entry' = if (fails) Failed(reentryError) else entry,
+      factories' = factories,
+      owner' = owner,
+      reentry' = if (fails) InitError(reentryError) else InProgress,
+      joiner' = joiner,
+      queued' = nextQueued,
+      contender' = contender,
+      observed' = NoReply,
+      classicDeadline' = classicDeadline,
+      keepModeWasmStartup,
+    },
   }
 
   // Publication notifies a waiter even if the factory never returns a result.
-  action finish(entry: Entry, owner: Reply): bool = {
-    val saved = state.registry.reentry == InitError(reentryError)
+  action finish(nextEntry: Entry, nextOwner: Reply): bool = {
+    val saved = reentry == InitError(reentryError)
     all {
-      state.registry.owner == NoReply,
-      creating(state.registry.entry) or saved,
-      state' = { ...state, registry: {
-        ...state.registry,
-        entry: if (saved) state.registry.entry else entry,
-        owner: if (saved and owner != Unwound) state.registry.reentry else owner,
-        observed: NoReply,
-        queued: notified(state.registry.queued),
-      } },
+      owner == NoReply,
+      creating(entry) or saved,
+      entry' = if (saved) entry else nextEntry,
+      factories' = factories,
+      owner' = if (saved and nextOwner != Unwound) reentry else nextOwner,
+      reentry' = reentry,
+      joiner' = joiner,
+      queued' = notified(queued),
+      contender' = contender,
+      observed' = NoReply,
+      classicDeadline' = classicDeadline,
+      keepModeWasmStartup,
     }
   }
 
   action complete(succeeds: bool): bool = all {
-    val token = state.registry.factories
-    val entry = if (succeeds) Ready(token) else Failed(token)
-    finish(entry, reply(entry, "register")),
+    val token = factories
+    val nextEntry = if (succeeds) Ready(token) else Failed(token)
+    finish(nextEntry, reply(nextEntry, "register")),
   }
 
   // Zero denotes the error recorded by unwinding the reservation. A classic
   // creation keeps the failure as well (ActorSystem.scala:1240-1245).
   action unwind = finish(Failed(0), Unwound)
 
-  pure def resolveRequest(joiner: str): str =
-    if (joiner == "has") "has"
-    else if (joiner == "lookup") "lookup"
+  pure def resolveRequest(j: str): str =
+    if (j == "has") "has"
+    else if (j == "lookup") "lookup"
     else "register"
 
+  pure def resolveFactories(f: int): int = f
+
   action resolve = all {
-    state.registry.queued == "notified",
-    state' = { ...state, registry: {
-      ...state.registry,
-      contender: reply(state.registry.entry, resolveRequest(state.registry.joiner)),
-      queued: "none",
-    } },
+    queued == "notified",
+    entry' = entry,
+    factories' = resolveFactories(factories),
+    owner' = owner,
+    reentry' = reentry,
+    joiner' = joiner,
+    queued' = "none",
+    contender' = reply(entry, resolveRequest(joiner)),
+    observed' = observed,
+    classicDeadline' = classicDeadline,
+    keepModeWasmStartup,
   }
 
   action expire = all {
-    state.registry.queued == "waiting",
-    state.registry.joiner != "typed",
-    state' = { ...state, registry: { ...state.registry, queued: "none", contender: TimedOut } },
+    queued == "waiting",
+    joiner != "typed",
+    entry' = entry,
+    factories' = factories,
+    owner' = owner,
+    reentry' = reentry,
+    joiner' = joiner,
+    queued' = "none",
+    contender' = TimedOut,
+    observed' = observed,
+    classicDeadline' = classicDeadline,
+    keepModeWasmStartup,
   }
 
   // A classic caller using the configured deadline can expire while the
   // typed caller keeps waiting for the same reservation.
   action tickClassicDeadline = all {
-    state.registry.queued == "waiting",
-    state.registry.joiner == "typed",
-    state.registry.classicDeadline == NoReply,
-    state' = { ...state, registry: { ...state.registry, classicDeadline: TimedOut } },
+    queued == "waiting",
+    joiner == "typed",
+    classicDeadline == NoReply,
+    entry' = entry,
+    factories' = factories,
+    owner' = owner,
+    reentry' = reentry,
+    joiner' = joiner,
+    queued' = queued,
+    contender' = contender,
+    observed' = observed,
+    classicDeadline' = TimedOut,
+    keepModeWasmStartup,
   }
 
+  pure def callFactories(e: Entry, req: str, f: int): int = f
+  pure def callObserved(e: Entry, req: str, f: int): Reply = reply(e, req)
+
   action call(request: str): bool = all {
-    state.mode == "live",
-    request == "register" implies not(creating(state.registry.entry) or state.registry.entry == Empty),
-    state' = { ...state, registry: { ...state.registry, observed: reply(state.registry.entry, request) } },
+    mode == "live",
+    request == "register" implies not(creating(entry) or entry == Empty),
+    entry' = entry,
+    factories' = callFactories(entry, request, factories),
+    owner' = owner,
+    reentry' = reentry,
+    joiner' = joiner,
+    queued' = queued,
+    contender' = contender,
+    observed' = callObserved(entry, request, factories),
+    classicDeadline' = classicDeadline,
+    keepModeWasmStartup,
   }
 
   action registerCoordinator(owned: bool): bool = all {
-    state.mode == "fresh",
-    val entry = if (owned) Ready(1) else Failed(coordinatorSystemMismatch)
-    state' = { ...state,
-      mode: if (owned) "localCoordinator" else "foreignCoordinator",
-      registry: { ...state.registry, entry: entry, factories: 1, owner: reply(entry, "register") },
+    mode == "fresh",
+    val nextEntry = if (owned) Ready(1) else Failed(coordinatorSystemMismatch)
+    all {
+      mode' = if (owned) "localCoordinator" else "foreignCoordinator",
+      entry' = nextEntry,
+      factories' = 1,
+      owner' = reply(nextEntry, "register"),
+      reentry' = reentry,
+      joiner' = joiner,
+      queued' = queued,
+      contender' = contender,
+      observed' = observed,
+      classicDeadline' = classicDeadline,
+      keepWasmStartup,
     },
   }
 
   action retryCoordinator = all {
-    state.mode == "localCoordinator" or state.mode == "foreignCoordinator",
-    state' = { ...state, registry: { ...state.registry, observed: reply(state.registry.entry, "register") } },
+    mode == "localCoordinator" or mode == "foreignCoordinator",
+    entry' = entry,
+    factories' = factories,
+    owner' = owner,
+    reentry' = reentry,
+    joiner' = joiner,
+    queued' = queued,
+    contender' = contender,
+    observed' = reply(entry, "register"),
+    classicDeadline' = classicDeadline,
+    keepModeWasmStartup,
   }
 
   // 1 is the shared ID, 2 fails, and 3 and 4 distinguish the two columns.
   pure val startupPlans = Set(
-    ([], [1]), ([1, 1, 3], [1, 4]), ([1, 1, 3], [1, 2, 4]), ([1, 2, 3], [1, 4]),
+    ([], [1]), ([1, 1], []), ([1, 1, 3], [1, 4]), ([1, 1, 3], [1, 2, 4]), ([1, 2, 3], [1, 4]),
   )
 
   pure def countId(ids: List[int], id: int): int =
@@ -228,12 +340,17 @@ module extension_registry {
     if (countId(attempted, 2) > 0 or countId(attempted, id) > 0) attempted else attempted.append(id)
 
   action boot(libraryIds: List[int], listedIds: List[int]): bool = all {
-    state.mode == "fresh",
+    mode == "fresh",
     val attempted = libraryIds.concat(listedIds).foldl([], (history, id) => createAtStartup(history, id))
     val failed = countId(attempted, 2) > 0
-    state' = { ...state, mode: "startup", startup: {
-      attempted: attempted, failure: failed, terminated: failed, outcome: "none", reported: "none", selected: [],
-    } },
+    all {
+      mode' = "startup",
+      startup' = {
+        attempted: attempted, failure: failed, terminated: failed, outcome: "none", reported: "none", selected: [],
+      },
+      wasm' = wasm,
+      keepReg,
+    },
   }
 
   action bootLinked = boot([1, 1], [])
@@ -248,14 +365,19 @@ module extension_registry {
   // creator of the system observes: a returned error fails the creation, a
   // panic unwinds out of it, and either ends the half-started system.
   action bootPrepared(outcome: str, waitable: bool): bool = all {
-    state.mode == "fresh",
+    mode == "fresh",
     val prepares = true
     val succeeds = outcome == "ok"
     val attempted = if (not(prepares)) [2, 5, 3, 4] else if (succeeds) [2, 6, 1, 5, 3, 4] else [2, 6, 1]
-    state' = { ...state, mode: "preparedStartup", startup: {
-      attempted: attempted, failure: not(succeeds), terminated: not(succeeds), outcome: outcome, reported: outcome,
-      selected: [],
-    } },
+    all {
+      mode' = "preparedStartup",
+      startup' = {
+        attempted: attempted, failure: not(succeeds), terminated: not(succeeds), outcome: outcome, reported: outcome,
+        selected: [],
+      },
+      wasm' = wasm,
+      keepReg,
+    },
   }
 
   // A joined system's preparations: 6 and 8 prepare the extension of the
@@ -284,15 +406,20 @@ module extension_registry {
   // A typed constructor joins its own preparations with `then` and prepends
   // them to those the caller selected, which the caller also joined with `then`.
   action bootJoined(waitable: bool, typed: List[int], callers: List[int]): bool = all {
-    state.mode == "fresh",
+    mode == "fresh",
     val order = joinPreparations(joinPreparations([], typed), joinPreparations([], callers))
     val events = runPreparations(order)
     val stopped = countId(events, 9) > 0
     val outcome = if (stopped) "error" else "ok"
-    state' = { ...state, mode: "joinedStartup", startup: {
-      attempted: [2].concat(events).concat(if (stopped) [] else [5, 3]),
-      failure: stopped, terminated: stopped, reported: outcome, outcome: outcome, selected: typed.concat(callers),
-    } },
+    all {
+      mode' = "joinedStartup",
+      startup' = {
+        attempted: [2].concat(events).concat(if (stopped) [] else [5, 3]),
+        failure: stopped, terminated: stopped, reported: outcome, outcome: outcome, selected: typed.concat(callers),
+      },
+      wasm' = wasm,
+      keepReg,
+    },
   }
 
   // The typed constructor's and the caller's preparations: a repeated one,
@@ -302,62 +429,175 @@ module extension_registry {
 
   // A classic system linked with typed keeps its order on every host.
   action bootClassic(waitable: bool): bool = all {
-    state.mode == "fresh",
-    state' = { ...state, mode: "classicStartup", startup: {
+    mode == "fresh",
+    mode' = "classicStartup",
+    startup' = {
       attempted: [2, 5, 3], failure: false, terminated: false, outcome: "none", reported: "none", selected: [],
-    } },
+    },
+    wasm' = wasm,
+    keepReg,
   }
 
   // The startup caller can observe its result and the termination
   // notification again once the system has started or failed to start.
   action observeStartup = all {
-    Set("startup", "preparedStartup", "joinedStartup", "classicStartup").contains(state.mode),
-    state' = state,
+    mode == "startup" or mode == "preparedStartup" or mode == "joinedStartup" or mode == "classicStartup",
+    mode' = mode,
+    wasm' = wasm,
+    keepReg,
+    startup' = startup,
   }
 
   // Numbers identify distinct static addresses, not the extension IDs they evaluate.
-  val collecting = Set("fresh", "wasm").contains(state.mode) and state.wasm.result == "pending"
+  val collecting = (mode == "fresh" or mode == "wasm") and wasm.result == "pending"
+
+  pure def nextWasmCollected(seen: List[int], id: int): List[int] =
+    if (countId(seen, id) == 0) seen.append(id) else seen
+
+  pure def nextWasmEvaluated(matched: bool, collected: List[int]): List[int] =
+    if (matched) collected else []
+
   action collect(id: int): bool = all {
     collecting,
-    val seen = state.wasm.collected
-    val entries = if (countId(seen, id) == 0) seen.append(id) else seen
-    state' = { ...state, mode: "wasm", wasm: { ...state.wasm, collected: entries } },
+    mode' = "wasm",
+    wasm' = { ...wasm, collected: nextWasmCollected(wasm.collected, id) },
+    keepReg,
+    startup' = startup,
   }
 
   action expectEntries(entries: List[int]): bool = all {
     collecting,
-    not(state.wasm.declared) or state.wasm.expected == entries,
-    state' = { ...state, mode: "wasm", wasm: { ...state.wasm, declared: true, expected: entries } },
+    not(wasm.declared) or wasm.expected == entries,
+    mode' = "wasm",
+    wasm' = { ...wasm, declared: true, expected: entries },
+    keepReg,
+    startup' = startup,
   }
 
   val manifestMatches = all {
-    state.wasm.declared,
-    state.wasm.expected.length() == state.wasm.collected.length(),
-    state.wasm.collected.indices().forall(i => countId(state.wasm.expected, state.wasm.collected.nth(i)) == 1),
+    wasm.declared,
+    wasm.expected.length() == wasm.collected.length(),
+    (wasm.collected.length() == 0)
+      or (wasm.collected.length() == 1 and wasm.expected[0] == wasm.collected[0])
+      or (wasm.collected.length() == 2 and wasm.collected[0] != wasm.collected[1] and (
+        (wasm.expected[0] == wasm.collected[0] and wasm.expected[1] == wasm.collected[1])
+          or (wasm.expected[0] == wasm.collected[1] and wasm.expected[1] == wasm.collected[0])
+      )),
   }
 
   action validateWasm = all {
     collecting,
-    state' = { ...state, mode: "wasm", wasm: { ...state.wasm,
+    mode' = "wasm",
+    wasm' = { ...wasm,
       result: if (manifestMatches) "loaded" else "rejected",
-      evaluated: if (manifestMatches) state.wasm.collected else [],
-    } },
+      evaluated: nextWasmEvaluated(manifestMatches, wasm.collected),
+    },
+    keepReg,
+    startup' = startup,
   }
 
   val wasmBeforeIds = all {
-    Set(1, 2).forall(id => countId(state.wasm.collected, id) <= 1),
-    (state.wasm.result == "loaded") implies manifestMatches,
-    (state.wasm.result == "rejected") implies not(manifestMatches),
-    state.wasm.evaluated == (if (state.wasm.result == "loaded") state.wasm.collected else []),
+    wasm.collected.length() <= 2,
+    wasm.collected.length() < 2 or wasm.collected[0] != wasm.collected[1],
+    (wasm.result == "loaded") implies manifestMatches,
+    (wasm.result == "rejected") implies not(manifestMatches),
+    wasm.evaluated == (if (wasm.result == "loaded") wasm.collected else []),
+  }
+
+  // Separate Step-1 Wasm start (`mode == "fresh" -> "wasm"`) from steady-state
+  // `wasmStep` (`mode == "wasm"`, `mode' = mode`) so Apalache prunes startup and
+  // coordinator invariants on every subsequent Wasm transition.
+  action startWasm = {
+    // 0: collect(1), 1: collect(2), 2..5: expectEntries, 6: validateWasm
+    nondet op = 0.to(6).oneOf()
+    val isCollect = op <= 1
+    val isExpect = op >= 2 and op <= 5
+    val isValidate = op == 6
+    val id = if (op == 0) 1 else 2
+    val entries = if (op == 2) [] else if (op == 3) [1] else if (op == 4) [1, 1] else [1, 2]
+    val ok = manifestMatches
+    all {
+      mode == "fresh",
+      mode' = "wasm",
+      wasm' = {
+        collected: if (isCollect) nextWasmCollected(wasm.collected, id) else wasm.collected,
+        declared: if (isExpect) true else wasm.declared,
+        expected: if (isExpect) entries else wasm.expected,
+        result: if (isValidate) (if (ok) "loaded" else "rejected") else wasm.result,
+        evaluated: if (isValidate) nextWasmEvaluated(ok, wasm.collected) else wasm.evaluated,
+      },
+      keepReg,
+      startup' = startup,
+    }
+  }
+
+  action wasmStep = {
+    // 0: collect(1), 1: collect(2), 2..5: expectEntries, 6: validateWasm, 7: stutter
+    nondet op = 0.to(7).oneOf()
+    val isCollect = op <= 1
+    val isExpect = op >= 2 and op <= 5
+    val isValidate = op == 6
+    val isStutter = op == 7
+    val id = if (op == 0) 1 else 2
+    val entries = if (op == 2) [] else if (op == 3) [1] else if (op == 4) [1, 1] else [1, 2]
+    val ok = manifestMatches
+    all {
+      mode == "wasm",
+      if (isStutter) wasm.result != "pending"
+      else (wasm.result == "pending" and (not(isExpect) or not(wasm.declared) or wasm.expected == entries)),
+      mode' = mode,
+      wasm' = if (isStutter) wasm else {
+        collected: if (isCollect) nextWasmCollected(wasm.collected, id) else wasm.collected,
+        declared: if (isExpect) true else wasm.declared,
+        expected: if (isExpect) entries else wasm.expected,
+        result: if (isValidate) (if (ok) "loaded" else "rejected") else wasm.result,
+        evaluated: if (isValidate) nextWasmEvaluated(ok, wasm.collected) else wasm.evaluated,
+      },
+      keepReg,
+      startup' = startup,
+    }
+  }
+
+  action resolveOrExpire = {
+    val isResolve = queued == "notified"
+    all {
+      isResolve or (queued == "waiting" and joiner != "typed"),
+      entry' = entry,
+      factories' = if (isResolve) resolveFactories(factories) else factories,
+      owner' = owner,
+      reentry' = reentry,
+      joiner' = joiner,
+      queued' = "none",
+      contender' = if (isResolve) reply(entry, resolveRequest(joiner)) else TimedOut,
+      observed' = observed,
+      classicDeadline' = classicDeadline,
+      keepModeWasmStartup,
+    }
+  }
+
+  action readStep = {
+    nondet request = Set("register", "lookup", "has").oneOf()
+    val isLive = mode == "live"
+    val isCoord = mode == "localCoordinator" or mode == "foreignCoordinator"
+    all {
+      (isLive and (request == "register" implies not(creating(entry) or entry == Empty)))
+        or (isCoord and request == "register"),
+      entry' = entry,
+      factories' = if (isLive) callFactories(entry, request, factories) else factories,
+      owner' = owner,
+      reentry' = reentry,
+      joiner' = joiner,
+      queued' = queued,
+      contender' = contender,
+      observed' = if (isLive) callObserved(entry, request, factories) else reply(entry, "register"),
+      classicDeadline' = classicDeadline,
+      keepModeWasmStartup,
+    }
   }
 
   action step = any {
-    { nondet id = Set(1, 2).oneOf()
-      collect(id) },
-    { nondet entries = Set([], [1], [1, 1], [1, 2]).oneOf()
-      expectEntries(entries) },
-    validateWasm,
-    all { state.mode == "wasm", state.wasm.result != "pending", state' = state },
+    startWasm,
+    wasmStep,
     open,
     {
       nondet creator = Set("classic", "classicWithReentry", "named", "namedWithReentry", "anonymous").oneOf()
@@ -372,16 +612,15 @@ module extension_registry {
       nondet succeeds = Set(true, false).oneOf()
       complete(succeeds)
     },
-    unwind, resolve, expire, tickClassicDeadline,
-    {
-      nondet request = Set("register", "lookup", "has").oneOf()
-      call(request)
-    },
+    unwind,
+    resolveOrExpire,
+    tickClassicDeadline,
+    readStep,
     {
       nondet plan = startupPlans.oneOf()
       boot(plan._1, plan._2)
     },
-    bootLinked, observeStartup,
+    observeStartup,
     {
       nondet waitable = Set(true, false).oneOf()
       bootClassic(waitable)
@@ -400,79 +639,86 @@ module extension_registry {
       nondet owned = Set(true, false).oneOf()
       registerCoordinator(owned)
     },
-    retryCoordinator,
   }
 
-  val singleFactory = state.registry.factories == (if (state.registry.entry == Empty) 0 else 1)
-  val unpublishedWhileCreating = creating(state.registry.entry) implies all {
-    state.registry.owner == NoReply,
-    Set(NoReply, InProgress, TimedOut).contains(state.registry.contender),
+  val singleFactory = factories == (if (entry == Empty) 0 else 1)
+  val unpublishedWhileCreating = creating(entry) implies all {
+    owner == NoReply,
+    contender == NoReply or contender == InProgress or contender == TimedOut,
   }
-  val distinctCallersWait = match state.registry.entry {
+  val distinctCallersWait = match entry {
     | Creating(creator) =>
-        (Set("classic", "other", "anonymous", "lookup", "has").contains(state.registry.joiner)
-          or (Set("classic", "classicWithReentry", "named", "namedWithReentry", "typed", "typedWithReentry").contains(creator)
-              and state.registry.joiner == "typed"))
-          implies state.registry.contender != InProgress
+        ((joiner == "classic" or joiner == "other"
+          or joiner == "anonymous" or joiner == "lookup"
+          or joiner == "has")
+          or ((creator == "classic" or creator == "classicWithReentry" or creator == "named"
+              or creator == "namedWithReentry" or creator == "typed" or creator == "typedWithReentry")
+              and joiner == "typed"))
+          implies contender != InProgress
     | _ => true
   }
   val completionNotifiesWaiter =
-    state.registry.queued == "waiting" implies creating(state.registry.entry)
-  val reentryFailureIsRetained = state.registry.reentry == InitError(reentryError)
-    implies state.registry.entry == Failed(reentryError)
-  val callersAgree = match state.registry.entry {
-    | Empty => state.registry.owner == NoReply
-    | Creating(_) => state.registry.owner == NoReply
+    queued == "waiting" implies creating(entry)
+  val reentryFailureIsRetained = reentry == InitError(reentryError)
+    implies entry == Failed(reentryError)
+  val callersAgree = match entry {
+    | Empty => owner == NoReply
+    | Creating(_) => owner == NoReply
     | Ready(instance) => all {
-      state.registry.owner == Instance(instance),
-      Set(NoReply, InProgress, TimedOut, Instance(instance), Present).contains(state.registry.contender),
+      owner == Instance(instance),
+      contender == NoReply or contender == InProgress
+        or contender == TimedOut or contender == Instance(instance)
+        or contender == Present,
     }
     | Failed(error) => all {
-      if (error == reentryError) Set(NoReply, InitError(error), Unwound).contains(state.registry.owner)
-        else state.registry.owner == (if (error == 0) Unwound else InitError(error)),
-      Set(NoReply, InProgress, TimedOut, InitError(error)).contains(state.registry.contender),
+      if (error == reentryError)
+        owner == NoReply or owner == InitError(error) or owner == Unwound
+      else owner == (if (error == 0) Unwound else InitError(error)),
+      contender == NoReply or contender == InProgress
+        or contender == TimedOut or contender == InitError(error),
     }
   }
-  val readsAgree = {
-    val observed = state.registry.observed
-    observed == NoReply or match state.registry.entry {
+  val readsAgree =
+    observed == NoReply or match entry {
       | Empty => observed == Unregistered or observed == Absent
       | Creating(_) => observed == InProgress or observed == Absent
       | Ready(instance) => observed == Instance(instance) or observed == Present
       | Failed(error) => observed == InitError(error)
     }
-  }
   val coordinatorOwnership = all {
-    state.mode == "localCoordinator" implies state.registry.entry == Ready(1),
-    state.mode == "foreignCoordinator" implies state.registry.entry == Failed(coordinatorSystemMismatch),
+    mode == "localCoordinator" implies entry == Ready(1),
+    mode == "foreignCoordinator" implies entry == Failed(coordinatorSystemMismatch),
   }
-  val startupCreatesEachIdOnce =
-    Set(1, 2, 3, 4).forall(id => countId(state.startup.attempted, id) <= 1)
-  val startupStopsAtFailure = if (state.mode == "startup" and state.startup.failure)
-    state.startup.attempted.nth(state.startup.attempted.length() - 1) == 2
+  val startupCreatesEachIdOnce = all {
+    countId(startup.attempted, 1) <= 1,
+    countId(startup.attempted, 2) <= 1,
+    countId(startup.attempted, 3) <= 1,
+    countId(startup.attempted, 4) <= 1,
+  }
+  val startupStopsAtFailure = if (mode == "startup" and startup.failure)
+    startup.attempted.nth(startup.attempted.length() - 1) == 2
     else true
-  val startupResultMatchesFactory = state.mode == "startup" implies
-    state.startup.failure == (countId(state.startup.attempted, 2) > 0)
-  val startupFailureTerminates = state.startup.failure == state.startup.terminated
-  val typedDoesNotExpire = state.registry.joiner == "typed" implies state.registry.contender != TimedOut
-  val preparationPrecedesUserActors = state.mode == "preparedStartup" implies
-    state.startup.attempted == (if (state.startup.failure) [2, 6, 1] else [2, 6, 1, 5, 3, 4])
-  val preparationPanicStaysPanic = state.mode == "preparedStartup" implies
-    state.startup.reported == state.startup.outcome
+  val startupResultMatchesFactory = mode == "startup" implies
+    startup.failure == (countId(startup.attempted, 2) > 0)
+  val startupFailureTerminates = startup.failure == startup.terminated
+  val typedDoesNotExpire = joiner == "typed" implies contender != TimedOut
+  val preparationPrecedesUserActors = mode == "preparedStartup" implies
+    startup.attempted == (if (startup.failure) [2, 6, 1] else [2, 6, 1, 5, 3, 4])
+  val preparationPanicStaysPanic = mode == "preparedStartup" implies
+    startup.reported == startup.outcome
   // The first preparation of each selected extension, in selection order.
   pure def firstPreparations(selected: List[int]): List[int] =
-    selected.foldl({ firsts: [], seen: Set() }, (acc, event) =>
-      if (acc.seen.contains(extensionOf(event))) acc
-      else { firsts: acc.firsts.append(event), seen: acc.seen.union(Set(extensionOf(event))) }).firsts
+    selected.foldl([], (firsts, event) =>
+      if (prepares(firsts, extensionOf(event))) firsts else firsts.append(event))
   pure def throughFailure(events: List[int]): List[int] =
     events.foldl([], (ran, event) => if (countId(ran, 9) > 0) ran else ran.append(event))
-  val joinedRunsFirstPreparations = state.mode == "joinedStartup" implies all {
-    state.startup.attempted.select(event => event >= 6) == throughFailure(firstPreparations(state.startup.selected)),
-    state.startup.failure == (countId(state.startup.attempted, 9) > 0),
-    state.startup.attempted.nth(0) == 2,
-    countId(state.startup.attempted, 1) == (if (prepares(state.startup.attempted, 1)) 1 else 0),
+  val joinedRunsFirstPreparations = mode == "joinedStartup" implies all {
+    startup.attempted.select(event => event >= 6) == throughFailure(firstPreparations(startup.selected)),
+    startup.failure == (countId(startup.attempted, 9) > 0),
+    startup.attempted.nth(0) == 2,
+    countId(startup.attempted, 1) == (if (prepares(startup.attempted, 1)) 1 else 0),
   }
-  val classicDoesNotPrepare = state.mode == "classicStartup" implies state.startup.attempted == [2, 5, 3]
+  val classicDoesNotPrepare = mode == "classicStartup" implies startup.attempted == [2, 5, 3]
   val invariant = all {
     singleFactory, unpublishedWhileCreating, distinctCallersWait, completionNotifiesWaiter,
     reentryFailureIsRetained, callersAgree, readsAgree, coordinatorOwnership,

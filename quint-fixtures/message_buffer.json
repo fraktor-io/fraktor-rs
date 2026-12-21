@@ -32,21 +32,30 @@
       "name": "add_clears_buffer",
       "runs": ["senderAndMapEdgesTest"],
       "edits": [
-        {"before": "onMap(if (byId.keys().contains(id)) byId else byId.put(id, []))", "after": "onMap(byId.put(id, []))"}
+        {
+          "before": "      has0 or id == 0, buf0,\n      has1 or id == 1, buf1,\n      has2 or id == 2, buf2,",
+          "after": "      has0 or id == 0, if (id == 0) [] else buf0,\n      has1 or id == 1, if (id == 1) [] else buf1,\n      has2 or id == 2, if (id == 2) [] else buf2,"
+        }
       ]
     },
     {
       "name": "append_needs_buffer",
       "runs": ["mapMultipleBuffersTest"],
       "edits": [
-        {"before": "onMap(byId.put(id, held.append({ message: message, sender: sender })))", "after": "onMap(if (byId.keys().contains(id)) byId.put(id, held.append({ message: message, sender: sender })) else byId)"}
+        {
+          "before": "      has0 or id == 0, if (id == 0) buf0.append(entry) else buf0,\n      has1 or id == 1, if (id == 1) buf1.append(entry) else buf1,\n      has2 or id == 2, if (id == 2) buf2.append(entry) else buf2,",
+          "after": "      has0, if (id == 0 and has0) buf0.append(entry) else buf0,\n      has1, if (id == 1 and has1) buf1.append(entry) else buf1,\n      has2, if (id == 2 and has2) buf2.append(entry) else buf2,"
+        }
       ]
     },
     {
       "name": "remove_keeps_id",
       "runs": ["mapContainsAddAppendRemoveTest"],
       "edits": [
-        {"before": "onMap(byId.keys().exclude(Set(id)).mapBy(i => byId.get(i)))", "after": "onMap(if (byId.keys().contains(id)) byId.put(id, []) else byId)"}
+        {
+          "before": "      if (id == 0) false else has0, if (id == 0) [] else buf0,\n      if (id == 1) false else has1, if (id == 1) [] else buf1,\n      if (id == 2) false else has2, if (id == 2) [] else buf2,",
+          "after": "      has0, if (id == 0) [] else buf0,\n      has1, if (id == 1) [] else buf1,\n      has2, if (id == 2) [] else buf2,"
+        }
       ]
     }
   ]

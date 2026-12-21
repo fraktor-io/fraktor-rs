@@ -80,11 +80,6 @@ const STEPS: usize = 16;
 const DEADLINE: Duration = Duration::from_secs(300);
 const SENDERS: [&str; 2] = ["s1", "s2"];
 
-#[derive(Deserialize)]
-struct Tag {
-  tag: String,
-}
-
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct AdmissionState {
   closed: bool,
@@ -110,27 +105,77 @@ impl<'de> Deserialize<'de> for AdmissionState {
       closed: bool,
       announced: i64,
       sealed_at: i64,
-      queue: Vec<String>,
-      senders: BTreeMap<String, Tag>,
-      fate: BTreeMap<String, Tag>,
-      closer: Tag,
+      q_len: i64,
+      q0: i64,
+      q1: i64,
+      s1_phase: i64,
+      s2_phase: i64,
+      s1_fate: i64,
+      s2_fate: i64,
+      closer: i64,
       scheduled: bool,
       pending_runs: i64,
-      runner: Tag,
+      runner: i64,
     }
     let spec = Spec::deserialize(deserializer)?;
-    let tags = |map: BTreeMap<String, Tag>| map.into_iter().map(|(name, tag)| (name, tag.tag)).collect();
+    let slot_name = |id: i64| match id {
+      | 1 => "s1".to_string(),
+      | 2 => "s2".to_string(),
+      | other => panic!("unexpected sender slot id {other}"),
+    };
+    let sender_phase = |phase: i64| match phase {
+      | 0 => "Idle".to_string(),
+      | 1 => "Admitted".to_string(),
+      | 2 => "Pushed".to_string(),
+      | 3 => "Reserving".to_string(),
+      | 4 => "Done".to_string(),
+      | 5 => "Refused".to_string(),
+      | other => panic!("unexpected sender phase {other}"),
+    };
+    let fate_name = |fate: i64| match fate {
+      | 0 => "Unsent".to_string(),
+      | 1 => "Queued".to_string(),
+      | 2 => "Handled".to_string(),
+      | 3 => "DrainedOut".to_string(),
+      | 4 => "DeadLetter".to_string(),
+      | other => panic!("unexpected fate {other}"),
+    };
+    let closer_name = |closer: i64| match closer {
+      | 0 => "Open".to_string(),
+      | 1 => "Sealed".to_string(),
+      | 2 => "Drained".to_string(),
+      | other => panic!("unexpected closer phase {other}"),
+    };
+    let runner_name = |runner: i64| match runner {
+      | 0 => "Waiting".to_string(),
+      | 1 => "Running".to_string(),
+      | 2 => "Rescheduling".to_string(),
+      | other => panic!("unexpected runner phase {other}"),
+    };
+    let mut queue = Vec::new();
+    if spec.q_len >= 1 {
+      queue.push(slot_name(spec.q0));
+    }
+    if spec.q_len >= 2 {
+      queue.push(slot_name(spec.q1));
+    }
+    let senders = BTreeMap::from([
+      ("s1".to_string(), sender_phase(spec.s1_phase)),
+      ("s2".to_string(), sender_phase(spec.s2_phase)),
+    ]);
+    let fate =
+      BTreeMap::from([("s1".to_string(), fate_name(spec.s1_fate)), ("s2".to_string(), fate_name(spec.s2_fate))]);
     Ok(Self {
       closed: spec.closed,
       announced: spec.announced,
       sealed_at: spec.sealed_at,
-      queue: spec.queue,
-      senders: tags(spec.senders),
-      fate: tags(spec.fate),
-      closer: spec.closer.tag,
+      queue,
+      senders,
+      fate,
+      closer: closer_name(spec.closer),
       scheduled: spec.scheduled,
       pending_runs: spec.pending_runs,
-      runner: spec.runner.tag,
+      runner: runner_name(spec.runner),
     })
   }
 }

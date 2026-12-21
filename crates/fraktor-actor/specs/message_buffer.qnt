@@ -15,37 +15,89 @@ module message_buffer {
 
   // The MessageBuffer under test, head first.
   var buffer: List[Entry]
-  // The MessageBufferMap under test.
-  var byId: int -> List[Entry]
-  // byId in id order: what MessageBufferMap.for_each visits.
+  // The MessageBufferMap under test, stored as flat bounded slots per id (0..2)
+  // to avoid dynamic `int -> List[Entry]` map/fold SMT encoding in Apalache.
+  var has0: bool
+  var buf0: List[Entry]
+  var has1: bool
+  var buf1: List[Entry]
+  var has2: bool
+  var buf2: List[Entry]
+  // The map entries in ascending id order: what MessageBufferMap.for_each visits.
   var buffers: List[Listed]
 
-  pure val IdRange = range(0, 4)
   pure val Ids = 0.to(2)
   pure val Values = 1.to(3)
   pure val MaxLength = 3
 
-  pure def listed(m: int -> List[Entry]): List[Listed] =
-    IdRange.foldl([], (acc, i) => if (m.keys().contains(i)) acc.append({ id: i, entries: m.get(i) }) else acc)
+  pure def listedSlots(
+    h0: bool, b0: List[Entry],
+    h1: bool, b1: List[Entry],
+    h2: bool, b2: List[Entry]
+  ): List[Listed] =
+    if (h0) (
+      if (h1) (
+        if (h2) [{ id: 0, entries: b0 }, { id: 1, entries: b1 }, { id: 2, entries: b2 }]
+        else [{ id: 0, entries: b0 }, { id: 1, entries: b1 }]
+      ) else (
+        if (h2) [{ id: 0, entries: b0 }, { id: 2, entries: b2 }]
+        else [{ id: 0, entries: b0 }]
+      )
+    ) else (
+      if (h1) (
+        if (h2) [{ id: 1, entries: b1 }, { id: 2, entries: b2 }]
+        else [{ id: 1, entries: b1 }]
+      ) else (
+        if (h2) [{ id: 2, entries: b2 }]
+        else []
+      )
+    )
+
+  val totalMapSize: int = buf0.length() + buf1.length() + buf2.length()
+
+  val byId: int -> List[Entry] = {
+    val m0 = if (has0) Map(0 -> buf0) else Map()
+    val m1 = if (has1) m0.put(1, buf1) else m0
+    if (has2) m1.put(2, buf2) else m1
+  }
 
   pure def totalSize(m: int -> List[Entry]): int = m.keys().fold(0, (n, i) => n + m.get(i).length())
 
   action init = all {
     buffer' = [],
-    byId' = Map(),
+    has0' = false,
+    buf0' = [],
+    has1' = false,
+    buf1' = [],
+    has2' = false,
+    buf2' = [],
     buffers' = [],
   }
 
   action onBuffer(after: List[Entry]): bool = all {
     buffer' = after,
-    byId' = byId,
+    has0' = has0,
+    buf0' = buf0,
+    has1' = has1,
+    buf1' = buf1,
+    has2' = has2,
+    buf2' = buf2,
     buffers' = buffers,
   }
 
-  action onMap(after: int -> List[Entry]): bool = all {
+  action onSlots(
+    h0: bool, b0: List[Entry],
+    h1: bool, b1: List[Entry],
+    h2: bool, b2: List[Entry]
+  ): bool = all {
     buffer' = buffer,
-    byId' = after,
-    buffers' = listed(after),
+    has0' = h0,
+    buf0' = b0,
+    has1' = h1,
+    buf1' = b1,
+    has2' = h2,
+    buf2' = b2,
+    buffers' = listedSlots(h0, b0, h1, b1, h2, b2),
   }
 
   // MessageBuffer.scala:57-68.
@@ -64,16 +116,30 @@ module message_buffer {
   action filterNotSender(s: int): bool = onBuffer(buffer.select(e => e.sender != s))
 
   // MessageBufferMap: MessageBuffer.scala:224-238.
-  action add(id: int): bool = onMap(if (byId.keys().contains(id)) byId else byId.put(id, []))
+  action add(id: int): bool =
+    onSlots(
+      has0 or id == 0, buf0,
+      has1 or id == 1, buf1,
+      has2 or id == 2, buf2,
+    )
 
   // MessageBufferMap: MessageBuffer.scala:224-231 and :247-250.
   action appendTo(id: int, message: int, sender: int): bool = {
-    val held = if (byId.keys().contains(id)) byId.get(id) else []
-    onMap(byId.put(id, held.append({ message: message, sender: sender })))
+    val entry = { message: message, sender: sender }
+    onSlots(
+      has0 or id == 0, if (id == 0) buf0.append(entry) else buf0,
+      has1 or id == 1, if (id == 1) buf1.append(entry) else buf1,
+      has2 or id == 2, if (id == 2) buf2.append(entry) else buf2,
+    )
   }
 
   // MessageBufferMap: MessageBuffer.scala:257-259.
-  action remove(id: int): bool = onMap(byId.keys().exclude(Set(id)).mapBy(i => byId.get(i)))
+  action remove(id: int): bool =
+    onSlots(
+      if (id == 0) false else has0, if (id == 0) [] else buf0,
+      if (id == 1) false else has1, if (id == 1) [] else buf1,
+      if (id == 2) false else has2, if (id == 2) [] else buf2,
+    )
 
   action appendAny = all {
     buffer.length() < MaxLength,
@@ -91,7 +157,7 @@ module message_buffer {
   }
   action addAny = { nondet id = Ids.oneOf() add(id) }
   action appendToAny = all {
-    totalSize(byId) < MaxLength,
+    totalMapSize < MaxLength,
     nondet id = Ids.oneOf()
     nondet m = Values.oneOf()
     appendTo(id, m, m),
@@ -107,7 +173,7 @@ module message_buffer {
     removeAny,
   }
 
-  val buffersListed = buffers == listed(byId)
+  val buffersListed = buffers == listedSlots(has0, buf0, has1, buf1, has2, buf2)
   val idsAscending = buffers.indices().forall(i => i == 0 or buffers[i - 1].id < buffers[i].id)
 
   val invariant = all {
