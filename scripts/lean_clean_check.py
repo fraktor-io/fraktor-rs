@@ -56,6 +56,16 @@ open Lean
 
 def allowedAxioms : Array Name := #[`propext, `Classical.choice, `Quot.sound]
 
+-- Built-in kernel constants referenced implicitly by Nat/String literals and reductions
+-- (matches Lake.Check.primitiveTargets / builtinTargets in Lean 4).
+def kernelPrimitives : Array Name := #[
+  `Nat, `Nat.add, `Nat.sub, `Nat.mul, `Nat.pow, `Nat.gcd, `Nat.div, `Nat.mod,
+  `Nat.beq, `Nat.ble, `Nat.land, `Nat.lor, `Nat.xor, `Nat.shiftLeft, `Nat.shiftRight,
+  `String, `String.mk, `String.ofList, `Char, `Char.ofNat, `List,
+  `eagerReduce, `optParam, `autoParam, `semiOutParam, `outParam,
+  `Quot, `Quot.mk, `Quot.lift, `Quot.ind
+]
+
 def main (args : List String) : IO UInt32 := do
   initSearchPath (← findSysroot)
   let [configPath, declsPath] := args
@@ -116,9 +126,22 @@ def main (args : List String) : IO UInt32 := do
   if decls.isEmpty then
     IO.eprintln s!"error: no exportable project declarations found for {targetName}"
     return 1
-  let sorted := decls.qsort (· < ·)
-  IO.FS.writeFile declsPath ("\\n".intercalate sorted.toList ++ "\\n")
-  IO.println s!"axiom-audit({targetName}): verified {thmCount} theorems across {targetIdxs.size} modules ({sorted.size} decls, 0 unexpected axioms)"
+  -- Emit kernel primitives FIRST so export-order checkers (lean4lean) define Nat/String/Char/Quot
+  -- before any project declaration whose Expr.lit reduction depends on them.
+  let mut ordered : Array String := #[]
+  let mut seen : Std.HashSet String := {}
+  for prim in kernelPrimitives do
+    if env.contains prim then
+      let s := prim.toString
+      if !seen.contains s then
+        seen := seen.insert s
+        ordered := ordered.push s
+  for d in decls.qsort (· < ·) do
+    if !seen.contains d then
+      seen := seen.insert d
+      ordered := ordered.push d
+  IO.FS.writeFile declsPath ("\\n".intercalate ordered.toList ++ "\\n")
+  IO.println s!"axiom-audit({targetName}): verified {thmCount} theorems across {targetIdxs.size} modules ({decls.size} project decls, 0 unexpected axioms)"
   return 0
 """
 
@@ -497,6 +520,8 @@ def _verify_all_targets(
                 for index, target in enumerate(targets, start=1)
             }
             for future in as_completed(futures):
+                if future.cancelled():
+                    continue
                 rc, stage, times = future.result()
                 for key, sec in times.items():
                     totals[key] += sec

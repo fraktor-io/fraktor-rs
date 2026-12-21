@@ -379,6 +379,25 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(observed_mid_run, ["=== header ===\nline one\n"])
             self.assertEqual(log_path.read_text(encoding="utf-8"), "=== header ===\nline one\nline two\n")
 
+    def test_parallel_failure_cancels_pending_targets_without_cancelled_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            ctx = lean_clean_check.VerifyContext(root, {}, root, [], root / "audit.lean", threading.Lock())
+            targets = [{"name": f"T{i}"} for i in range(6)]
+            started = threading.Event()
+
+            def fake_verify(index: int, total: int, target: dict, _ctx):
+                if index == 1:
+                    started.set()
+                    return 1, "lean4lean", {"axioms": 0.1, "leanexport": 0.1, "leanchecker": 0.1, "lean4lean": 0.1}
+                started.wait(timeout=1.0)
+                return 0, None, {"axioms": 0.1, "leanexport": 0.1, "leanchecker": 0.1, "lean4lean": 0.1}
+
+            with mock.patch.object(lean_clean_check, "_verify_single_target", side_effect=fake_verify):
+                rc, stage, _ = lean_clean_check._verify_all_targets(targets, ctx, 2)
+            self.assertEqual(rc, 1)
+            self.assertEqual(stage, "lean4lean")
+
     def test_rejects_empty_targets_for_verification(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
