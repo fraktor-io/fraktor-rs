@@ -62,7 +62,7 @@ fn a_receipt_binds_only_to_a_run_of_its_own_event() {
 }
 
 #[test]
-fn merge_group_stage2_requires_merge_group_non_docs_and_stage1_success() {
+fn merge_group_stage2_requires_merge_group_non_docs_and_preflight_success() {
   let events = [
     TriggerEvent::PullRequest,
     TriggerEvent::MergeGroup,
@@ -73,18 +73,13 @@ fn merge_group_stage2_requires_merge_group_non_docs_and_stage1_success() {
   let outcomes = [JobOutcome::Success, JobOutcome::Failure, JobOutcome::Cancelled, JobOutcome::Skipped];
   for event in events {
     for docs_only in [false, true] {
-      for fast_gates in outcomes {
-        for preflight in outcomes {
-          let expected = event == TriggerEvent::MergeGroup
-            && !docs_only
-            && fast_gates == JobOutcome::Success
-            && preflight == JobOutcome::Success;
-          assert_eq!(
-            merge_group_stage2_runs(event, docs_only, fast_gates, preflight),
-            expected,
-            "{event:?} docs_only={docs_only} fg={fast_gates:?} pre={preflight:?}"
-          );
-        }
+      for preflight in outcomes {
+        let expected = event == TriggerEvent::MergeGroup && !docs_only && preflight == JobOutcome::Success;
+        assert_eq!(
+          merge_group_stage2_runs(event, docs_only, preflight),
+          expected,
+          "{event:?} docs_only={docs_only} pre={preflight:?}"
+        );
       }
     }
   }

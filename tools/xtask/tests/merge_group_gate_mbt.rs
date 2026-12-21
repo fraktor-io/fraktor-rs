@@ -477,6 +477,7 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
     };
     let qran = if matches!(mutation, Some((idx, "skip_pr_quint")) if idx == i) { "false" } else { s.10 };
     let vpr = if matches!(mutation, Some((idx, "skip_pr_verify")) if idx == i) { "skipped" } else { s.15 };
+    let fg = if matches!(mutation, Some((idx, "fail_fast_gates")) if idx == i) { "failure" } else { s.7 };
     let mg_pre = if matches!(mutation, Some((idx, "skip_mg_preflight")) if idx == i) { "skipped" } else { s.19 };
     let mg_tst = if matches!(mutation, Some((idx, "skip_mg_tests")) if idx == i) { "skipped" } else { s.20 };
     let sh2 = if matches!(mutation, Some((idx, "skip_shard2")) if idx == i) { "skipped" } else { s.22 };
@@ -501,12 +502,12 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
         == expected["qv_runs"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "quint-schedule", ev])
         == expected["schedule_full"].as_bool().unwrap().to_string()
-      && run_cli(&["merge-group-gate", "stage2-runs", ev, s.1, s.7, mg_pre])
+      && run_cli(&["merge-group-gate", "stage2-runs", ev, s.1, mg_pre])
         == expected["stage2_runs"].as_bool().unwrap().to_string()
       && run_cli(&["merge-group-gate", "shards-complete", s.21, sh2, s.23])
         == expected["shards_complete"].as_bool().unwrap().to_string()
       && run_cli(&[
-        "merge-group-gate", "fraktor-gate", ev, s.1, s.2, s.5, s.6, s.7, s.8, s.9, qran, s.11, mg_pre, mg_tst,
+        "merge-group-gate", "fraktor-gate", ev, s.1, s.2, s.5, s.6, fg, s.8, s.9, qran, s.11, mg_pre, mg_tst,
       ]) == expected["fraktor_gate"].as_str().unwrap()
       && run_cli(&["merge-group-gate", "quint-gate", ev, s.2, s.12, s.13, s.14, vpr, s.16])
         == expected["quint_gate"].as_str().unwrap()
@@ -575,6 +576,7 @@ fn rejects_merge_group_gate_mutants() {
   }
   for (index, mutant) in [
     (0, "force_pr_event"),
+    (0, "fail_fast_gates"),
     (0, "skip_mg_preflight"),
     (0, "skip_mg_tests"),
     (4, "skip_pr_quint"),
@@ -881,6 +883,39 @@ fn real_workflow_gate_scripts_match_domain() {
     ("FULL_COUNT", "1"),
     ("VERIFY_RESULT", "failure"),
     ("FULL_RESULT", "skipped"),
+  ],));
+
+  // 4. Negative control (#2151): merge_group where merge-group-tests succeeded in parallel
+  // with fast-gates, but fast-gates failed, MUST still fail Fraktor CI Gate closed.
+  assert!(!bash_gate_ok(&fraktor, &[
+    ("EVENT", "merge_group"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("DOCS_ONLY", "false"),
+    ("CI_RESULT", "failure"),
+    ("CHECK_RESULT", "skipped"),
+    ("FAST_GATES_RESULT", "failure"),
+    ("MERGE_GROUP_PREFLIGHT_RESULT", "success"),
+    ("MERGE_GROUP_TESTS_RESULT", "success"),
+    ("DOCS_CHECK_RESULT", ""),
+    ("FULL_CHECK", "false"),
+    ("QUINT_SPECS", ""),
+    ("QUINT_RAN", ""),
+  ],));
+  assert!(!bash_gate_ok(&fraktor, &[
+    ("EVENT", "merge_group"),
+    ("DRAFT", "false"),
+    ("ATTEMPT", "1"),
+    ("DOCS_ONLY", "false"),
+    ("CI_RESULT", "success"),
+    ("CHECK_RESULT", "skipped"),
+    ("FAST_GATES_RESULT", "failure"),
+    ("MERGE_GROUP_PREFLIGHT_RESULT", "success"),
+    ("MERGE_GROUP_TESTS_RESULT", "success"),
+    ("DOCS_CHECK_RESULT", ""),
+    ("FULL_CHECK", "false"),
+    ("QUINT_SPECS", ""),
+    ("QUINT_RAN", ""),
   ],));
 }
 

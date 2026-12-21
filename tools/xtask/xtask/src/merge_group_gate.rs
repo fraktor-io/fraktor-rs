@@ -112,8 +112,8 @@ pub fn execute(args: &[String]) -> Result<(), String> {
     | ["merge-group-gate", "downstream", wf, e] => {
       downstream_workflow_run_triggered(parse_downstream(wf)?, parse_event(e)?).to_string()
     },
-    | ["merge-group-gate", "stage2-runs", e, d, fg, pre] => {
-      merge_group_stage2_runs(parse_event(e)?, parse_bool(d)?, parse_outcome(fg)?, parse_outcome(pre)?).to_string()
+    | ["merge-group-gate", "stage2-runs", e, d, pre] => {
+      merge_group_stage2_runs(parse_event(e)?, parse_bool(d)?, parse_outcome(pre)?).to_string()
     },
     | ["merge-group-gate", "shards-complete", s1, s2, all_ok] => {
       nextest_shards_complete(parse_outcome(s1)?, parse_outcome(s2)?, parse_bool(all_ok)?).to_string()

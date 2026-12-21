@@ -6,8 +6,9 @@ import MergeGroupGate
 #print axioms MergeGroupGate.merge_group_skips_quint_verify_schedule
 #print axioms MergeGroupGate.merge_group_all_three_gates_pass
 #print axioms MergeGroupGate.merge_group_fraktor_gate_requires_core
-#print axioms MergeGroupGate.merge_group_stage2_requires_stage1
-#print axioms MergeGroupGate.merge_group_stage1_failure_blocks_stage2
+#print axioms MergeGroupGate.merge_group_stage2_requires_preflight
+#print axioms MergeGroupGate.merge_group_preflight_failure_blocks_stage2
+#print axioms MergeGroupGate.merge_group_fast_gates_failure_fails_gate
 #print axioms MergeGroupGate.merge_group_skipped_stage2_fails_gate
 #print axioms MergeGroupGate.nextest_shards_complete_iff
 #print axioms MergeGroupGate.nextest_skipped_shard_rejected
