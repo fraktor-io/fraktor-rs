@@ -15,7 +15,7 @@ use std::{
   path::{Path, PathBuf},
 };
 
-use lean_layer1::{key, lean_threads, probe_store, seal, Decision, Quota, Res, LEAN_DIR};
+use lean_layer1::{key, lean_threads, probe_store, seal, symlink_dir, Decision, Quota, Res, LEAN_DIR};
 
 fn main() {
   if let Err(error) = run(&env::args().skip(1).collect::<Vec<_>>()) {
@@ -72,8 +72,8 @@ fn probe(store: &Path, github_output: &Path, github_path: &Path) -> Res<()> {
 fn link(dir: &Path) -> Res<()> {
   let lean = Path::new(LEAN_DIR);
   fs::create_dir_all(lean.join(".lake"))?;
-  std::os::unix::fs::symlink(dir.join("aeneas"), lean.join(".aeneas"))?;
-  std::os::unix::fs::symlink(dir.join("packages"), lean.join(".lake/packages"))?;
+  symlink_dir(&dir.join("aeneas"), &lean.join(".aeneas"))?;
+  symlink_dir(&dir.join("packages"), &lean.join(".lake/packages"))?;
   Ok(())
 }
 

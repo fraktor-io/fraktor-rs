@@ -38,6 +38,8 @@ pub(crate) struct RunOptions {
 fn lib_path_env_name() -> &'static str {
   if cfg!(target_os = "macos") {
     "DYLD_LIBRARY_PATH"
+  } else if cfg!(windows) {
+    "PATH"
   } else {
     "LD_LIBRARY_PATH"
   }

@@ -196,7 +196,7 @@ fn execute_lint_inner(opts: &CliOptions) -> Res<bool> {
   let store = resolve_local_store(
     opts.store.as_deref(),
     env::var_os("FRAKTOR_LEAN_LAYER1_STORE").as_deref(),
-    env::var_os("HOME").as_deref(),
+    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).as_deref(),
   )
   .map_err(|e| format!("failed to resolve Layer 1 store: {e}"))?;
   let probe = probe_store(&root, &store);
@@ -247,7 +247,7 @@ fn execute_check_inner(opts: &CliOptions) -> Res<bool> {
   let store = resolve_local_store(
     opts.store.as_deref(),
     env::var_os("FRAKTOR_LEAN_LAYER1_STORE").as_deref(),
-    env::var_os("HOME").as_deref(),
+    env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).as_deref(),
   )
   .map_err(|e| format!("failed to resolve Layer 1 store: {e}"))?;
   let probe = probe_store(&root, &store);
@@ -322,7 +322,7 @@ pub(crate) fn execute_seed_layer1(args: &[String]) -> ExitCode {
     let store = resolve_local_store(
       store_arg.as_deref(),
       env::var_os("FRAKTOR_LEAN_LAYER1_STORE").as_deref(),
-      env::var_os("HOME").as_deref(),
+      env::var_os("HOME").or_else(|| env::var_os("USERPROFILE")).as_deref(),
     )
     .map_err(|e| format!("failed to resolve Layer 1 store: {e}"))?;
     run_seed(&SeedArgs { root, store, aeneas_dir, toolchain_prefix, dry_run })

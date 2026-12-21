@@ -224,7 +224,8 @@ fn matches_glob(text: &str, pattern: &str) -> bool {
   true
 }
 
-/// Returns the local `.lean` files owned by the requested target(s), sorted by repo-relative path.
+/// Returns all local `.lean` files declared in `lean_paths` by the requested target(s), sorted by
+/// repo-relative path (including shared external sources such as `tools/lean/CoreTime.lean`).
 pub(crate) fn target_own_files(
   root: &Path,
   all_targets: &BTreeMap<String, LeanTarget>,
@@ -233,26 +234,8 @@ pub(crate) fn target_own_files(
   let modules = build_module_index(root, all_targets)?;
   let mut selected = BTreeMap::new();
   for target in requested {
-    let mut own_prefixes = vec![match target.src_dir.as_deref().filter(|s| !s.is_empty() && *s != ".") {
-      | Some(dir) => format!("tools/lean/{dir}"),
-      | None => format!("tools/lean/{}", target.name),
-    }];
-    for root_mod in &target.roots {
-      let mod_path = root_mod.replace('.', "/");
-      let prefix = match target.src_dir.as_deref().filter(|s| !s.is_empty() && *s != ".") {
-        | Some(dir) => format!("tools/lean/{dir}/{mod_path}"),
-        | None => format!("tools/lean/{mod_path}"),
-      };
-      own_prefixes.push(prefix);
-    }
-    let own_patterns: Vec<&str> = target
-      .lean_paths
-      .iter()
-      .filter(|pat| own_prefixes.iter().any(|pref| pat.starts_with(pref.as_str())))
-      .map(String::as_str)
-      .collect();
     for info in modules.values() {
-      if own_patterns.iter().any(|pat| matches_glob(&info.rel_path, pat)) {
+      if target.lean_paths.iter().any(|pat| matches_glob(&info.rel_path, pat)) {
         selected.entry(info.rel_path.clone()).or_insert_with(|| info.clone());
       }
     }
@@ -378,6 +361,21 @@ mod tests {
     let addr_dag = plan_target_dag(&root, &all, &addr).unwrap();
     let names: Vec<&str> = addr_dag.iter().map(|m| m.module.as_str()).collect();
     assert!(names.iter().any(|n| n.starts_with("RestartHistory")), "expected transitive dep in {names:?}");
+  }
+
+  #[test]
+  fn target_own_files_includes_declared_external_sources() {
+    let root = repo_root();
+    let all = load_targets(&root).unwrap();
+    let req = resolve_requested(&all, &["BoundedPushWait".to_string()]).unwrap();
+    let files = target_own_files(&root, &all, &req).unwrap();
+    let rels: Vec<&str> = files.iter().map(|m| m.rel_path.as_str()).collect();
+    assert!(rels.contains(&"tools/lean/CoreTime.lean"), "expected CoreTime.lean in {rels:?}");
+    assert!(rels.contains(&"tools/lean/BoundedPushWait.lean"), "expected BoundedPushWait.lean in {rels:?}");
+    assert!(
+      rels.iter().any(|p| p.starts_with("tools/lean/BoundedPushWait/")),
+      "expected BoundedPushWait/* files in {rels:?}"
+    );
   }
 
   #[test]

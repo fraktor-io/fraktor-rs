@@ -10,8 +10,7 @@ use std::{
   ffi::OsStr,
   fs::{self, File},
   io::Read,
-  os::unix::{ffi::OsStrExt, fs::PermissionsExt},
-  path::{Path, PathBuf},
+  path::{Component, Path, PathBuf},
   sync::{
     atomic::{AtomicUsize, Ordering},
     Mutex,
@@ -49,26 +48,121 @@ pub struct Layer1Paths {
   pub toolchain_dir: PathBuf,
 }
 
+#[cfg(unix)]
+fn trim_trailing_slashes(home: &OsStr) -> PathBuf {
+  use std::os::unix::ffi::OsStrExt;
+  let mut bytes = home.as_bytes();
+  while bytes.len() > 1 && bytes.last() == Some(&b'/') {
+    bytes = &bytes[..bytes.len() - 1];
+  }
+  PathBuf::from(OsStr::from_bytes(bytes))
+}
+
+#[cfg(not(unix))]
+fn trim_trailing_slashes(home: &OsStr) -> PathBuf {
+  match home.to_str() {
+    | Some(s) => {
+      let trimmed = s.trim_end_matches(['/', '\\']);
+      if trimmed.is_empty() && !s.is_empty() {
+        PathBuf::from(s)
+      } else {
+        PathBuf::from(trimmed)
+      }
+    },
+    | None => PathBuf::from(home),
+  }
+}
+
+fn os_str_bytes(s: &OsStr) -> &[u8] {
+  #[cfg(unix)]
+  {
+    use std::os::unix::ffi::OsStrExt;
+    s.as_bytes()
+  }
+  #[cfg(not(unix))]
+  {
+    s.as_encoded_bytes()
+  }
+}
+
+#[cfg(unix)]
+fn file_exec_flag(meta: &fs::Metadata) -> &'static str {
+  use std::os::unix::fs::PermissionsExt;
+  if meta.permissions().mode() & 0o111 != 0 {
+    "x"
+  } else {
+    "-"
+  }
+}
+
+#[cfg(not(unix))]
+fn file_exec_flag(_meta: &fs::Metadata) -> &'static str {
+  "-"
+}
+
+/// Creates a directory symlink at `dst` pointing to `src`.
+#[cfg(unix)]
+pub fn symlink_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+  std::os::unix::fs::symlink(src, dst)
+}
+
+/// Creates a directory symlink at `dst` pointing to `src`.
+#[cfg(windows)]
+pub fn symlink_dir(src: &Path, dst: &Path) -> std::io::Result<()> {
+  std::os::windows::fs::symlink_dir(src, dst)
+}
+
+/// Creates a directory symlink at `dst` pointing to `src`.
+#[cfg(not(any(unix, windows)))]
+pub fn symlink_dir(_src: &Path, _dst: &Path) -> std::io::Result<()> {
+  Err(std::io::Error::new(std::io::ErrorKind::Unsupported, "directory symlinks are not supported on this platform"))
+}
+
+fn normalize_lexical(path: &Path) -> PathBuf {
+  let mut out = PathBuf::new();
+  for comp in path.components() {
+    match comp {
+      | Component::CurDir => {},
+      | Component::ParentDir => {
+        if matches!(out.components().next_back(), Some(Component::Normal(_))) {
+          out.pop();
+        } else if !matches!(out.components().next_back(), Some(Component::RootDir | Component::Prefix(_))) {
+          out.push(comp.as_os_str());
+        }
+      },
+      | other => out.push(other.as_os_str()),
+    }
+  }
+  out
+}
+
+/// Resolves a potentially relative path against the current working directory and normalizes
+/// `.` / `..` segments without requiring the target path to already exist.
+pub fn absolutize_path(path: &Path) -> Result<PathBuf, String> {
+  let joined = if path.is_absolute() {
+    path.to_path_buf()
+  } else {
+    env::current_dir().map_err(|e| format!("failed to determine current directory: {e}"))?.join(path)
+  };
+  Ok(normalize_lexical(&joined))
+}
+
 /// Resolves the local Layer 1 store directory from `FRAKTOR_LEAN_LAYER1_STORE` or
-/// `$HOME/.cache/lean/layer1`.
+/// `$HOME/.cache/lean/layer1`, always returning an absolute path.
 pub fn resolve_local_store(
   explicit: Option<&Path>,
   env_override: Option<&OsStr>,
   home: Option<&OsStr>,
 ) -> Result<PathBuf, String> {
-  if let Some(path) = explicit {
-    return Ok(path.to_path_buf());
-  }
-  if let Some(raw) = env_override.filter(|v| !v.is_empty()) {
-    return Ok(PathBuf::from(raw));
-  }
-  let home_raw = home.filter(|v| !v.is_empty()).ok_or("HOME is unset and FRAKTOR_LEAN_LAYER1_STORE is not set")?;
-  let mut home_bytes = home_raw.as_bytes().to_vec();
-  while home_bytes.len() > 1 && home_bytes.last() == Some(&b'/') {
-    home_bytes.pop();
-  }
-  let home_path = PathBuf::from(OsStr::from_bytes(&home_bytes));
-  Ok(home_path.join(".cache/lean/layer1"))
+  let raw = if let Some(path) = explicit {
+    path.to_path_buf()
+  } else if let Some(raw) = env_override.filter(|v| !v.is_empty()) {
+    PathBuf::from(raw)
+  } else {
+    let home_raw = home.filter(|v| !v.is_empty()).ok_or("HOME is unset and FRAKTOR_LEAN_LAYER1_STORE is not set")?;
+    trim_trailing_slashes(home_raw).join(".cache/lean/layer1")
+  };
+  absolutize_path(&raw)
 }
 
 /// The value of a top-level `env:` pin of the Lean workflow, for this machine's architecture.
@@ -117,7 +211,7 @@ pub fn key(root: &Path) -> Res<String> {
 pub fn tree_digest(dir: &Path, key: &str) -> Res<String> {
   let mut entries = Vec::new();
   walk(dir, Path::new(""), &mut entries)?;
-  entries.sort_by(|a, b| a.0.as_os_str().as_bytes().cmp(b.0.as_os_str().as_bytes()));
+  entries.sort_by(|a, b| os_str_bytes(a.0.as_os_str()).cmp(os_str_bytes(b.0.as_os_str())));
   let files: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].1 == Kind::File).collect();
   let hashes = Mutex::new(vec![String::new(); entries.len()]);
   let next = AtomicUsize::new(0);
@@ -151,7 +245,7 @@ pub fn tree_digest(dir: &Path, key: &str) -> Res<String> {
     all.update(b"\0");
     all.update(detail.as_bytes());
     all.update(b"\0");
-    all.update(path.as_os_str().as_bytes());
+    all.update(os_str_bytes(path.as_os_str()));
     all.update(b"\n");
   }
   Ok(hex(&all.finalize()))
@@ -192,8 +286,8 @@ fn walk(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, Kind, String)>) -> Res<
       return Err(format!("{}: neither a file, a directory nor a symlink", path.display()).into());
     };
     let detail = match kind {
-      | Kind::Link => hex(fs::read_link(root.join(&path))?.as_os_str().as_bytes()),
-      | Kind::File => if meta.permissions().mode() & 0o111 != 0 { "x" } else { "-" }.to_string(),
+      | Kind::Link => hex(os_str_bytes(fs::read_link(root.join(&path))?.as_os_str())),
+      | Kind::File => file_exec_flag(&meta).to_string(),
       | Kind::Dir => String::new(),
     };
     out.push((path.clone(), kind, detail));
@@ -310,8 +404,18 @@ pub fn collect_lean_paths(store_dir: &Path) -> Layer1Paths {
   push_if_dir(&mut lib_dirs, toolchain_dir.join("lib/lean"));
   push_if_dir(&mut lib_dirs, toolchain_dir.join("lib"));
 
-  let lean_candidate = toolchain_dir.join("bin/lean");
-  let lean_bin = lean_candidate.is_file().then_some(lean_candidate);
+  let lean_bin = if cfg!(windows) {
+    let exe = toolchain_dir.join("bin/lean.exe");
+    if exe.is_file() {
+      Some(exe)
+    } else {
+      let fallback = toolchain_dir.join("bin/lean");
+      fallback.is_file().then_some(fallback)
+    }
+  } else {
+    let lean_candidate = toolchain_dir.join("bin/lean");
+    lean_candidate.is_file().then_some(lean_candidate)
+  };
 
   Layer1Paths { olean_dirs, lib_dirs, lean_bin, toolchain_dir }
 }
@@ -322,20 +426,36 @@ mod tests {
 
   #[test]
   fn resolve_local_store_precedence() {
-    let explicit = Path::new("/custom/store");
+    let base = env::temp_dir();
+    let explicit = base.join("custom/store");
+    let env_store = base.join("env/store");
+    let home = base.join("user-home");
+    let home_with_slash = format!("{}/", home.display());
     assert_eq!(
-      resolve_local_store(Some(explicit), Some(OsStr::new("/env/store")), Some(OsStr::new("/home/u"))).unwrap(),
-      PathBuf::from("/custom/store")
+      resolve_local_store(Some(&explicit), Some(env_store.as_os_str()), Some(home.as_os_str())).unwrap(),
+      normalize_lexical(&explicit)
     );
     assert_eq!(
-      resolve_local_store(None, Some(OsStr::new("/env/store")), Some(OsStr::new("/home/u"))).unwrap(),
-      PathBuf::from("/env/store")
+      resolve_local_store(None, Some(env_store.as_os_str()), Some(home.as_os_str())).unwrap(),
+      normalize_lexical(&env_store)
     );
     assert_eq!(
-      resolve_local_store(None, Some(OsStr::new("")), Some(OsStr::new("/home/u/"))).unwrap(),
-      PathBuf::from("/home/u/.cache/lean/layer1")
+      resolve_local_store(None, Some(OsStr::new("")), Some(OsStr::new(&home_with_slash))).unwrap(),
+      normalize_lexical(&home.join(".cache/lean/layer1"))
     );
     assert!(resolve_local_store(None, None, None).is_err());
+  }
+
+  #[test]
+  fn resolve_local_store_absolutizes_relative_paths() {
+    let cwd = env::current_dir().unwrap();
+    let explicit = resolve_local_store(Some(Path::new("./rel/store")), None, None).unwrap();
+    assert!(explicit.is_absolute(), "expected absolute path, got {}", explicit.display());
+    assert_eq!(explicit, normalize_lexical(&cwd.join("rel/store")));
+
+    let from_env = resolve_local_store(None, Some(OsStr::new("nested/../env-store")), None).unwrap();
+    assert!(from_env.is_absolute(), "expected absolute path, got {}", from_env.display());
+    assert_eq!(from_env, normalize_lexical(&cwd.join("env-store")));
   }
 
   #[test]

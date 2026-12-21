@@ -38,7 +38,12 @@ impl MockRepo {
     let dir = TempDir::new().unwrap();
     let root = dir.path().canonicalize().unwrap();
     let real_repo = repo_root();
-    for rel in [".github/workflows/lean-verify.yml", "tools/lean/lean-toolchain", "tools/lean/lake-manifest.json"] {
+    for rel in [
+      ".github/workflows/lean-verify.yml",
+      "tools/lean/lean-toolchain",
+      "tools/lean/lake-manifest.json",
+      "tools/lean/lakefile.lean",
+    ] {
       write_file(&root.join(rel), &fs::read_to_string(real_repo.join(rel)).unwrap());
     }
     let script = root.join("tools/lean/scripts/build.sh");
@@ -247,12 +252,137 @@ fn seed_layer1_dry_run_and_idempotent_already_seeded() {
 }
 
 #[test]
+fn lint_checks_declared_external_lean_paths_outside_target_dir() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  write_file(
+    &repo.root.join("tools/lean/targets/Demo.json"),
+    r#"{
+  "rust_paths": ["crates/demo/src/lib.rs"],
+  "lean_paths": ["tools/lean/Demo.lean", "tools/lean/Demo/*", "tools/lean/SharedExternal.lean"],
+  "axioms_file": "Demo/Axioms.lean"
+}
+"#,
+  );
+  write_file(
+    &repo.root.join("tools/lean/SharedExternal.lean"),
+    "-- SPDX-License-Identifier: Apache-2.0\nimport Aeneas\ntheorem shared_bad : True := by\n  rw [if_pos h]\n",
+  );
+
+  let out = repo.build(&["lint", "--static-only", "Demo"]);
+  assert_eq!(out.status.code(), Some(1), "stdout: {}", String::from_utf8_lossy(&out.stdout));
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(stderr.contains("tools/lean/SharedExternal.lean:4: [deprecated-if-pos-neg]"), "stderr: {stderr}");
+}
+
+#[test]
+fn seed_layer1_probes_lean_prefix_from_tools_lean_dir() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let fake_bin = repo.root.join("fake-bin");
+  let fake_lean = fake_bin.join("lean");
+  let expected_lean_dir = repo.root.join("tools/lean");
+  write_file(
+    &fake_lean,
+    &format!(
+      "#!/bin/sh\n\
+       cwd=\"$(pwd -P)\"\n\
+       if [ \"$cwd\" != \"{}\" ]; then\n\
+         echo \"unexpected cwd: $cwd\" >&2\n\
+         exit 1\n\
+       fi\n\
+       if [ ! -f lean-toolchain ]; then\n\
+         echo \"missing lean-toolchain in $cwd\" >&2\n\
+         exit 1\n\
+       fi\n\
+       echo \"/fake/pinned/toolchain\"\n",
+      expected_lean_dir.display()
+    ),
+  );
+  fs::set_permissions(&fake_lean, fs::Permissions::from_mode(0o755)).unwrap();
+
+  let caller_dir = TempDir::new().unwrap();
+  let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+  let out = Command::new("bash")
+    .arg(repo.root.join("tools/lean/scripts/build.sh"))
+    .args(["seed-layer1", "--dry-run"])
+    .current_dir(caller_dir.path())
+    .env_remove("GITHUB_ACTIONS")
+    .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+    .env("PATH", path_env)
+    .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
+    .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
+    .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
+    .output()
+    .unwrap();
+  assert_eq!(out.status.code(), Some(0), "stderr: {}", String::from_utf8_lossy(&out.stderr));
+  let stdout = String::from_utf8_lossy(&out.stdout);
+  assert!(stdout.contains("toolchain prefix: /fake/pinned/toolchain"), "stdout: {stdout}");
+}
+
+#[test]
+fn seed_layer1_succeeds_with_relative_store_path() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  let fake_toolchain = repo.root.join("mock-toolchain");
+  let fake_lake = fake_toolchain.join("bin/lake");
+  write_file(
+    &fake_lake,
+    "#!/bin/sh\n\
+     set -eu\n\
+     if [ ! -f .aeneas/backends/lean/.lake/build/lib/lean/Aeneas.olean ]; then\n\
+       echo \"broken .aeneas symlink from $(pwd -P)\" >&2\n\
+       exit 1\n\
+     fi\n\
+     if [ \"$1\" = \"exe\" ] && [ \"$2\" = \"cache\" ] && [ \"$3\" = \"get\" ]; then\n\
+       mkdir -p .lake/packages/mathlib/.lake/build/lib/lean\n\
+       printf 'mathlib' > .lake/packages/mathlib/.lake/build/lib/lean/Mathlib.olean\n\
+     fi\n\
+     exit 0\n",
+  );
+  fs::set_permissions(&fake_lake, fs::Permissions::from_mode(0o755)).unwrap();
+  let fake_lean = fake_toolchain.join("bin/lean");
+  write_file(&fake_lean, "#!/bin/sh\nexit 0\n");
+  fs::set_permissions(&fake_lean, fs::Permissions::from_mode(0o755)).unwrap();
+
+  let fake_aeneas = repo.root.join("mock-aeneas");
+  write_file(&fake_aeneas.join("backends/lean/.lake/build/lib/lean/Aeneas.olean"), "aeneas");
+
+  let out = Command::new("bash")
+    .arg(repo.root.join("tools/lean/scripts/build.sh"))
+    .args([
+      "seed-layer1",
+      "--store",
+      "./rel-layer1-store",
+      "--toolchain-prefix",
+      "./mock-toolchain",
+      "--aeneas-dir",
+      "./mock-aeneas",
+    ])
+    .current_dir(&repo.root)
+    .env_remove("GITHUB_ACTIONS")
+    .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+    .env_remove("FRAKTOR_LEAN_LAYER1_STORE")
+    .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
+    .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
+    .output()
+    .unwrap();
+  assert_eq!(
+    out.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  let seeded_store = repo.root.join("rel-layer1-store");
+  let probe = lean_layer1::probe_store(&repo.root, &seeded_store);
+  assert_eq!(probe.decision, lean_layer1::Decision::Use, "probe: {probe:?}");
+}
+
+#[test]
 fn real_repo_targets_pass_static_lint_via_build_sh() {
   let real = repo_root();
   let tmp = TempDir::new().unwrap();
   let out = Command::new("bash")
     .arg(real.join("tools/lean/scripts/build.sh"))
-    .args(["lint", "--no-layer1", "ConfigPath", "ForwardTrace", "LeanLayer1"])
+    .args(["lint", "--no-layer1", "ConfigPath", "ForwardTrace", "LeanLayer1", "BoundedPushWait"])
     .env_remove("GITHUB_ACTIONS")
     .env_remove("FRAKTOR_LEAN_LOCK_HELD")
     .env("FRAKTOR_LEAN_LOCK_FILE", tmp.path().join("lean.lock"))

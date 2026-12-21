@@ -199,6 +199,13 @@ pub(crate) fn parse_imports(masked: &str) -> Vec<(usize, String)> {
   imports
 }
 
+fn matches_wp_open_ident(ident: &str, in_parens: bool) -> bool {
+  if ident.is_empty() {
+    return false;
+  }
+  ident == "WP" || ident.ends_with(".WP") || (in_parens && (ident == "spec_ok" || ident.ends_with(".spec_ok")))
+}
+
 fn opens_wp(masked: &str) -> bool {
   for line in masked.lines() {
     let trimmed = line.trim_start();
@@ -206,12 +213,29 @@ fn opens_wp(masked: &str) -> bool {
     if !rest.starts_with(|c: char| c.is_ascii_whitespace()) {
       continue;
     }
-    for tok in rest.split_whitespace() {
-      if matches!(tok, "in" | "scoped" | "hiding" | "renaming") || tok.starts_with('(') {
+    let mut in_parens = false;
+    for raw_tok in rest.split_whitespace() {
+      if !in_parens && matches!(raw_tok, "in" | "scoped" | "hiding" | "renaming") {
         break;
       }
-      if tok == "WP" || tok.ends_with(".WP") {
-        return true;
+      let mut slice = raw_tok;
+      while !slice.is_empty() {
+        if let Some(pos) = slice.find(['(', ')', ',']) {
+          if matches_wp_open_ident(&slice[..pos], in_parens) {
+            return true;
+          }
+          match slice.as_bytes()[pos] {
+            | b'(' => in_parens = true,
+            | b')' => in_parens = false,
+            | _ => {},
+          }
+          slice = &slice[pos + 1..];
+        } else {
+          if matches_wp_open_ident(slice, in_parens) {
+            return true;
+          }
+          break;
+        }
       }
     }
   }
@@ -487,6 +511,32 @@ theorem t : True := by
   simp only [spec_ok]
 ";
     assert_eq!(lint_file("tools/lean/Foo/Proofs.lean", ok_opened, false), vec![]);
+
+    let ok_selective = "\
+import Foo.Funs
+open Aeneas.Std (WP)
+theorem t : True := by
+  simp only [spec_ok]
+";
+    assert_eq!(lint_file("tools/lean/Foo/Proofs.lean", ok_selective, false), vec![]);
+
+    let ok_selective_multi = "\
+import Foo.Funs
+open Aeneas.Std (Result, WP, ok)
+theorem t : True := by
+  simp only [spec_ok]
+";
+    assert_eq!(lint_file("tools/lean/Foo/Proofs.lean", ok_selective_multi, false), vec![]);
+
+    let bad_hiding_wp = "\
+import Foo.Funs
+open Aeneas.Std (Result) hiding WP
+theorem t : True := by
+  simp only [spec_ok]
+";
+    let hiding_findings = lint_file("tools/lean/Foo/Proofs.lean", bad_hiding_wp, false);
+    assert_eq!(hiding_findings.len(), 1);
+    assert_eq!((hiding_findings[0].line, hiding_findings[0].rule), (4, "unqualified-spec-ok"));
   }
 
   #[test]
