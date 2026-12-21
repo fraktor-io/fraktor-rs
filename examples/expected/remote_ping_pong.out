@@ -1,0 +1,12 @@
+[bind] node=node-a host=127.0.0.1 ephemeral_port=assigned
+[bind] node=node-b host=127.0.0.1 ephemeral_port=assigned
+[handshake] node-a phase=Completed peer_uid=202
+[handshake] node-b phase=Completed peer_uid=101
+[exchange] node-a -> node-b: Ping(1)
+[exchange] node-b -> node-a: Pong(1)
+[exchange] node-a -> node-b: Ping(2)
+[exchange] node-b -> node-a: Pong(2)
+[exchange] node-a -> node-b: Ping(3)
+[exchange] node-b -> node-a: Pong(3)
+[summary] round_trips=3 node_a_received=3 node_b_received=3
+[shutdown] node-a=terminated node-b=terminated

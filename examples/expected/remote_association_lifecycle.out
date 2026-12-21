@@ -1,0 +1,8 @@
+[association] alpha <-> beta: phase=Completed peer_uid=202
+[delivery] before_quarantine=delivered("before-quarantine")
+[watch] watching=/user/worker tcp_heartbeats=2 reachable_while_heartbeating=true
+[failure-detector] unreachable=true quarantine_uid=202 terminated_address=true
+[quarantine] uid=202 retired=true late_frame_admitted=false
+[quarantine-notice] notice_sent=true stream_state=Idle
+[reincarnation] tcp_handshake=Completed new_uid=303 old_uid_admitted=false new_uid_admitted=true delivery="after-reincarnation"
+[shutdown] transport_phase=Terminated shutdown_count=1 actors=terminated

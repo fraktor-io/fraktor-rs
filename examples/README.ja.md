@@ -30,6 +30,14 @@ cargo run -p fraktor-examples --example adaptor_tokio_hello --features tokio
 cargo run -p fraktor-examples --example custom_port_minimal
 ```
 
+Artery TCP リモート通信サンプル（エフェメラル `127.0.0.1:0` ループバックソケット）:
+
+```sh
+cargo run -p fraktor-examples --example remote_ping_pong
+cargo run -p fraktor-examples --example remote_actor_selection
+cargo run -p fraktor-examples --example remote_association_lifecycle
+```
+
 ## `no_std`・組込みビルドの検証
 
 `examples/src/no_std_minimal.rs` は `std` と `fraktor-actor-adaptor-std` を使わず、`alloc` だけで `fraktor-actor-kernel` を駆動する最小例です。
@@ -186,6 +194,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 77 | `remote_testkit_multi_node` | `fraktor-remote-testkit`（`FakeClock`・`FakeTimer`・`FakeTransport`）を使った決定的なマルチノードリモーティング（擬似分断・メッセージ欠落・タイマー駆動のハンドシェイク復旧） | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 | 78 | `remote_serializer_and_envelope` | カスタム `RemoteSerializerPort` レジストリ（JSON とコンパクトバイナリ）、`InboundEnvelope` ヘッダ検査、シリアライズ失敗時の送信ドロップ計数、`StdRemoteBundle` によるループバック TCP（`127.0.0.1:0`）往復 | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 | 79 | `remote_diagnostics_and_quarantine` | `PhiAccrualFailureDetector` と `RemoteDeathWatch` による決定的なノード障害検知、通常隔離と無害隔離（`QuarantineAssociation`）の対比、`RecordingFlightRecorder` と `RollingEventLog` の診断記録 | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
+| 80 | `remote_ping_pong` | エフェメラル `127.0.0.1:0` ポートで起動した 2 つの classic `ActorSystem` 間の Artery TCP ping-pong（`StdRemoteBundle`・`ArteryAssociation`・`ControlConnection`・`InboundConnection`） | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
+| 81 | `remote_actor_selection` | Artery TCP 上での Protobuf `SelectionEnvelope` 伝送、受信バイト列からの `ActorSelectionQueueDistributor` 送受信レーン計算、およびノード間の `Identify` / `ActorIdentity` 解決 | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
+| 82 | `remote_association_lifecycle` | Artery TCP のアソシエーション確立、TCP 上のハートビートと決定的 `ManualClock` による `RemoteDeathWatch` / `PhiAccrualFailureDetector`、クォランティン強制、置換 TCP ピアによる再生成、およびトランスポート終了イベント駆動の `ArteryTransportShutdown` | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 
 ### テスト例（`examples/tests/`）
 
@@ -222,6 +233,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_supervision_bubbling_test` は `ActorTestKit` 上で `boss` を動かし、ワーカーの失敗が 2 段の監視を通って `DeathPactException` としてボスに届くこと、ボスが再起動すること、作り直した系統がまた応答することを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_bubbling_test`）。
 - `typed_supervision_backoff_test` は `ActorTestKit` 上で `backoff_health_responder` を動かし、1 回目の再起動が最小の待ち時間以上、2 回目がその 2 倍以上待つこと、その後に `ready` と応答することを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_backoff_test`）。
 - `remote_testkit_examples` は `fraktor-remote-testkit` による決定的な分断・再試行・復旧、カスタム `RemoteSerializerPort` の送信ドロップと不一致マニフェスト拒否、および `PhiAccrualFailureDetector`・`RemoteDeathWatch`・`QuarantineAssociation`・`RecordingFlightRecorder`・`RollingEventLog` の診断を確かめる（`cargo test -p fraktor-examples --test integration remote_testkit_examples`）。
+- `remote_ping_pong_test` はエフェメラル `127.0.0.1:0` ポートで 2 つの Artery TCP リスナーを起動し、双方向ハンドシェイク、ping-pong メッセージ交換、およびソケットのクリーン終了を確かめる（`cargo test -p fraktor-examples --test integration remote_ping_pong_test`）。
+- `remote_actor_selection_test` は `SelectionEnvelope` の Protobuf 往復、複数パスにわたる `ActorSelectionQueueDistributor` の非定数な送受信レーン分散、および 2 ノード Artery TCP 間での `SelectionEnvelope` による `Identify` / `ActorIdentity` 解決と配信を確かめる（`cargo test -p fraktor-examples --test integration remote_actor_selection_test`）。
+- `remote_association_lifecycle_test` は `PhiAccrualFailureDetector` を伴う `RemoteDeathWatch`、`QuarantineAssociation` の遷移、`ArteryTransportShutdown` の `Terminated` フェーズ収束、および実 TCP 上のクォランティン拒否・置換ピア再生成・終了イベント駆動シャットダウンを確かめる（`cargo test -p fraktor-examples --test integration remote_association_lifecycle_test`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。
