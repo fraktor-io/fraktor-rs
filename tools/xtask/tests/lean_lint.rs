@@ -377,6 +377,123 @@ fn seed_layer1_succeeds_with_relative_store_path() {
 }
 
 #[test]
+fn lint_hygiene_uses_uv_pyyaml_when_system_python_lacks_yaml() {
+  for offline_cached in [true, false] {
+    let repo = MockRepo::new(CLEAN_PROOF);
+    write_file(&repo.root.join("scripts/check_lean_targets.py"), "# dummy\n");
+    let fake_bin = repo.root.join("fake-bin");
+    let call_log = repo.root.join("python-hygiene.log");
+
+    let fake_python = fake_bin.join("python3");
+    write_file(
+      &fake_python,
+      "#!/bin/sh\n\
+       if [ \"${1:-}\" = \"-c\" ] && [ \"${2:-}\" = \"import yaml\" ]; then\n\
+         echo \"ModuleNotFoundError: No module named 'yaml'\" >&2\n\
+         exit 1\n\
+       fi\n\
+       echo \"unexpected bare python3 invocation: $*\" >&2\n\
+       exit 1\n",
+    );
+    fs::set_permissions(&fake_python, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let offline_exit = if offline_cached { 0 } else { 1 };
+    let fake_uv = fake_bin.join("uv");
+    write_file(
+      &fake_uv,
+      &format!(
+        "#!/bin/sh\n\
+         if [ \"${{1:-}}\" = \"--version\" ]; then\n\
+           echo \"uv 0.9.0\"\n\
+           exit 0\n\
+         fi\n\
+         if [ \"${{1:-}}\" = \"run\" ] && [ \"${{2:-}}\" = \"--offline\" ] && [ \"${{6:-}}\" = \"-c\" ]; then\n\
+           exit {offline_exit}\n\
+         fi\n\
+         printf '%s\\n' \"$*\" >> \"{}\"\n\
+         exit 0\n",
+        call_log.display()
+      ),
+    );
+    fs::set_permissions(&fake_uv, fs::Permissions::from_mode(0o755)).unwrap();
+
+    let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+    let out = Command::new("bash")
+      .arg(repo.root.join("tools/lean/scripts/build.sh"))
+      .args(["lint", "--no-layer1", "Demo"])
+      .env_remove("GITHUB_ACTIONS")
+      .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+      .env("PATH", path_env)
+      .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
+      .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
+      .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
+      .output()
+      .unwrap();
+    assert_eq!(
+      out.status.code(),
+      Some(0),
+      "offline_cached={offline_cached}\nstdout: {}\nstderr: {}",
+      String::from_utf8_lossy(&out.stdout),
+      String::from_utf8_lossy(&out.stderr)
+    );
+    let logged = fs::read_to_string(&call_log).unwrap();
+    let expected_prefix =
+      if offline_cached { "run --offline --with pyyaml python3 " } else { "run --with pyyaml python3 " };
+    assert!(logged.contains(expected_prefix), "offline_cached={offline_cached}, logged: {logged}");
+    assert!(logged.contains("scripts/check_lean_targets.py"), "logged: {logged}");
+  }
+}
+
+#[test]
+fn lint_hygiene_uses_system_python_when_yaml_is_available() {
+  let repo = MockRepo::new(CLEAN_PROOF);
+  write_file(&repo.root.join("scripts/check_lean_targets.py"), "# dummy\n");
+  let fake_bin = repo.root.join("fake-bin");
+  let call_log = repo.root.join("python-direct.log");
+
+  let fake_python = fake_bin.join("python3");
+  write_file(
+    &fake_python,
+    &format!(
+      "#!/bin/sh\n\
+       if [ \"${{1:-}}\" = \"-c\" ] && [ \"${{2:-}}\" = \"import yaml\" ]; then\n\
+         exit 0\n\
+       fi\n\
+       printf '%s\\n' \"$*\" >> \"{}\"\n\
+       exit 0\n",
+      call_log.display()
+    ),
+  );
+  fs::set_permissions(&fake_python, fs::Permissions::from_mode(0o755)).unwrap();
+
+  let fake_uv = fake_bin.join("uv");
+  write_file(&fake_uv, "#!/bin/sh\necho \"uv should not be invoked\" >&2\nexit 99\n");
+  fs::set_permissions(&fake_uv, fs::Permissions::from_mode(0o755)).unwrap();
+
+  let path_env = format!("{}:{}", fake_bin.display(), std::env::var("PATH").unwrap_or_default());
+  let out = Command::new("bash")
+    .arg(repo.root.join("tools/lean/scripts/build.sh"))
+    .args(["lint", "--no-layer1", "Demo"])
+    .env_remove("GITHUB_ACTIONS")
+    .env_remove("FRAKTOR_LEAN_LOCK_HELD")
+    .env("PATH", path_env)
+    .env("FRAKTOR_LEAN_LOCK_FILE", &repo.lock)
+    .env("FRAKTOR_LEAN_XTASK_BIN", &repo.xtask)
+    .env("FRAKTOR_LEAN_LAYER1_STORE", &repo.store)
+    .output()
+    .unwrap();
+  assert_eq!(
+    out.status.code(),
+    Some(0),
+    "stdout: {}\nstderr: {}",
+    String::from_utf8_lossy(&out.stdout),
+    String::from_utf8_lossy(&out.stderr)
+  );
+  let logged = fs::read_to_string(&call_log).unwrap();
+  assert!(logged.contains("scripts/check_lean_targets.py"), "logged: {logged}");
+}
+
+#[test]
 fn real_repo_targets_pass_static_lint_via_build_sh() {
   let real = repo_root();
   let tmp = TempDir::new().unwrap();

@@ -114,29 +114,66 @@ pub(crate) fn build_invocations(
   Ok(invocations)
 }
 
+fn extract_quoted_theorem(before: &str) -> Option<&str> {
+  let trimmed = before.trim_end();
+  let without_close = trimmed.strip_suffix('\'')?;
+  let line_start = without_close.rfind('\n').map_or(0, |i| i + 1);
+  let line = &without_close[line_start..];
+  let open = line.match_indices('\'').rfind(|&(idx, _)| idx == 0 || line.as_bytes()[idx - 1].is_ascii_whitespace())?.0;
+  let theorem = &line[open + 1..];
+  (!theorem.is_empty()).then_some(theorem)
+}
+
 /// Validates `#print axioms` output against Lean's three standard axioms (mirrors
-/// `scripts/lean_verify_ci.py::check_axioms_output`).
+/// `scripts/lean_verify_ci.py::check_axioms_output`, including multiline Lean format wrapping).
 pub(crate) fn check_axioms_output(text: &str) -> Vec<String> {
   let mut errors = Vec::new();
   if text.contains("sorryAx") {
     errors.push("proof depends on sorryAx".to_string());
   }
+
   let mut found_any = false;
-  for line in text.lines() {
-    if let Some((left, rest)) = line.split_once("' depends on axioms: [") {
+  let mut cursor = 0usize;
+  while let Some(rel) = text[cursor..].find("depends on axioms:") {
+    let label_start = cursor + rel;
+    let after_label_idx = label_start + "depends on axioms:".len();
+    let after_label = &text[after_label_idx..];
+    let ws_len = after_label.len() - after_label.trim_start().len();
+    let after_ws = &after_label[ws_len..];
+    if let (Some(theorem), Some(after_bracket)) =
+      (extract_quoted_theorem(&text[..label_start]), after_ws.strip_prefix('['))
+    {
       found_any = true;
-      let theorem = left.rsplit_once('\'').map_or(left.trim(), |(_, name)| name);
-      let raw_list = rest.split_once(']').map_or(rest, |(inner, _)| inner);
+      let bracket_content_start = after_label_idx + ws_len + 1;
+      let (raw_list, next_cursor) = match after_bracket.find(']') {
+        | Some(end) => (&after_bracket[..end], bracket_content_start + end + 1),
+        | None => {
+          errors.push(format!("{theorem}: unterminated axiom list"));
+          (after_bracket, text.len())
+        },
+      };
       for axiom in raw_list.split(',') {
         let cleaned = axiom.trim();
         if !cleaned.is_empty() && !ALLOWED_AXIOMS.contains(&cleaned) {
           errors.push(format!("{theorem}: non-standard axiom {cleaned}"));
         }
       }
-    } else if line.contains("' does not depend on any axioms") {
-      found_any = true;
+      cursor = next_cursor;
+    } else {
+      cursor = after_label_idx;
     }
   }
+
+  let mut no_ax_cursor = 0usize;
+  while let Some(rel) = text[no_ax_cursor..].find("does not depend on any axioms") {
+    let label_start = no_ax_cursor + rel;
+    if extract_quoted_theorem(&text[..label_start]).is_some() {
+      found_any = true;
+      break;
+    }
+    no_ax_cursor = label_start + "does not depend on any axioms".len();
+  }
+
   if !found_any {
     errors.push("no theorem axiom declarations found".to_string());
   }
@@ -229,6 +266,32 @@ mod tests {
     assert!(errs.iter().any(|e| e.contains("MyCustomAxiom")));
 
     assert!(!check_axioms_output("no lines here\n").is_empty());
+  }
+
+  #[test]
+  fn check_axioms_output_parses_multiline_lists_and_newline_before_bracket() {
+    let multiline_clean = "\
+'foo.bar' depends on axioms: [propext,
+  Classical.choice,
+  Quot.sound]
+'foo.baz' depends on axioms:
+  [propext,
+   Quot.sound]
+";
+    assert_eq!(check_axioms_output(multiline_clean), Vec::<String>::new());
+
+    let multiline_custom = "'foo.bar' depends on axioms: [propext,\n MyCustomAxiom]\n";
+    let errs = check_axioms_output(multiline_custom);
+    assert_eq!(errs, vec!["foo.bar: non-standard axiom MyCustomAxiom"]);
+
+    let newline_before_bracket_custom = "'foo.bar' depends on axioms:\n  [propext,\n   SecretAxiom]\n";
+    let errs = check_axioms_output(newline_before_bracket_custom);
+    assert_eq!(errs, vec!["foo.bar: non-standard axiom SecretAxiom"]);
+
+    let unterminated = "'foo.bar' depends on axioms: [propext,\n  BadAxiom";
+    let errs = check_axioms_output(unterminated);
+    assert!(errs.iter().any(|e| e.contains("unterminated")));
+    assert!(errs.iter().any(|e| e.contains("BadAxiom")));
   }
 
   #[test]

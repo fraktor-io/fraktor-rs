@@ -176,8 +176,19 @@ fn is_ident_continue_byte(b: u8) -> bool {
   is_ident_start_byte(b) || b.is_ascii_digit() || matches!(b, b'\'' | b'!' | b'?')
 }
 
-fn line_at(text: &str, byte_offset: usize) -> usize {
-  text[..byte_offset.min(text.len())].bytes().filter(|&b| b == b'\n').count() + 1
+struct LineIndex {
+  newlines: Vec<usize>,
+}
+
+impl LineIndex {
+  fn new(text: &str) -> Self {
+    let newlines = text.bytes().enumerate().filter_map(|(idx, byte)| (byte == b'\n').then_some(idx)).collect();
+    Self { newlines }
+  }
+
+  fn line_at(&self, byte_offset: usize) -> usize {
+    self.newlines.partition_point(|&nl| nl < byte_offset) + 1
+  }
 }
 
 /// Parses `import <Module>` statements from already-masked Lean source.
@@ -242,7 +253,7 @@ fn opens_wp(masked: &str) -> bool {
   false
 }
 
-fn find_doc_comment_lines(text: &str) -> Vec<(usize, &'static str)> {
+fn find_doc_comment_lines(text: &str, lines: &LineIndex) -> Vec<(usize, &'static str)> {
   let bytes = text.as_bytes();
   let mut out = Vec::new();
   let mut i = 0;
@@ -258,9 +269,9 @@ fn find_doc_comment_lines(text: &str) -> Vec<(usize, &'static str)> {
     }
     if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'-' {
       if i + 2 < bytes.len() && bytes[i + 2] == b'-' {
-        out.push((line_at(text, i), "/-- ... -/"));
+        out.push((lines.line_at(i), "/-- ... -/"));
       } else if i + 2 < bytes.len() && bytes[i + 2] == b'!' {
-        out.push((line_at(text, i), "/-! ... -/"));
+        out.push((lines.line_at(i), "/-! ... -/"));
       }
       i = skip_block_comment(bytes, i + 2);
       prev_ident_char = false;
@@ -291,10 +302,10 @@ fn find_doc_comment_lines(text: &str) -> Vec<(usize, &'static str)> {
   out
 }
 
-fn check_doc_before_import(path: &str, raw: &str, masked: &str, findings: &mut Vec<LintFinding>) {
+fn check_doc_before_import(path: &str, raw: &str, masked: &str, lines: &LineIndex, findings: &mut Vec<LintFinding>) {
   let imports = parse_imports(masked);
   let Some(last_import_line) = imports.iter().map(|(line, _)| *line).max() else { return };
-  for (doc_line, kind) in find_doc_comment_lines(raw) {
+  for (doc_line, kind) in find_doc_comment_lines(raw, lines) {
     if doc_line < last_import_line {
       findings.push(LintFinding {
         path:    path.to_string(),
@@ -374,39 +385,39 @@ fn deprecated_if_hint(name: &str) -> Option<&'static str> {
 /// and `sorry-or-admit` remain active.
 pub(crate) fn lint_file(path: &str, text: &str, generated: bool) -> Vec<LintFinding> {
   let masked = mask_lean_source(text);
+  let lines = LineIndex::new(text);
   let mut findings = Vec::new();
-  check_doc_before_import(path, text, &masked, &mut findings);
+  check_doc_before_import(path, text, &masked, &lines, &mut findings);
 
   let wp_opened = opens_wp(&masked);
   for tok in iter_idents(&masked) {
-    let line = line_at(&masked, tok.start);
     if tok.text == "sorryAx" {
       findings.push(LintFinding {
-        path: path.to_string(),
-        line,
-        rule: "sorry-or-admit",
+        path:    path.to_string(),
+        line:    lines.line_at(tok.start),
+        rule:    "sorry-or-admit",
         message: "forbidden `sorryAx` reference in Lean source".to_string(),
-        hint: "Remove `sorryAx` and prove the theorem using only Lean's standard axioms.".to_string(),
+        hint:    "Remove `sorryAx` and prove the theorem using only Lean's standard axioms.".to_string(),
       });
       continue;
     }
     if !tok.qualified && matches!(tok.text, "sorry" | "admit") {
       findings.push(LintFinding {
-        path: path.to_string(),
-        line,
-        rule: "sorry-or-admit",
+        path:    path.to_string(),
+        line:    lines.line_at(tok.start),
+        rule:    "sorry-or-admit",
         message: format!("forbidden `{}` placeholder in Lean source", tok.text),
-        hint: "Complete the proof without `sorry` or `admit`.".to_string(),
+        hint:    "Complete the proof without `sorry` or `admit`.".to_string(),
       });
       continue;
     }
     if !tok.qualified && tok.text == "axiom" && looks_like_axiom_decl(&masked, tok.end) {
       findings.push(LintFinding {
-        path: path.to_string(),
-        line,
-        rule: "sorry-or-admit",
+        path:    path.to_string(),
+        line:    lines.line_at(tok.start),
+        rule:    "sorry-or-admit",
         message: "custom `axiom` declaration is forbidden".to_string(),
-        hint: "Replace the custom `axiom` with a proved `theorem` or `lemma`.".to_string(),
+        hint:    "Replace the custom `axiom` with a proved `theorem` or `lemma`.".to_string(),
       });
       continue;
     }
@@ -419,22 +430,22 @@ pub(crate) fn lint_file(path: &str, text: &str, generated: bool) -> Vec<LintFind
       && !matches!(tok.prev_word, Some("theorem" | "lemma" | "def"))
     {
       findings.push(LintFinding {
-        path: path.to_string(),
-        line,
-        rule: "unqualified-spec-ok",
+        path:    path.to_string(),
+        line:    lines.line_at(tok.start),
+        rule:    "unqualified-spec-ok",
         message: "unqualified `spec_ok` without `WP.` prefix".to_string(),
-        hint: "Qualify as `WP.spec_ok` (or add `open Aeneas.Std.WP`).".to_string(),
+        hint:    "Qualify as `WP.spec_ok` (or add `open Aeneas.Std.WP`).".to_string(),
       });
       continue;
     }
     if !tok.qualified {
       if let Some(hint) = deprecated_if_hint(tok.text) {
         findings.push(LintFinding {
-          path: path.to_string(),
-          line,
-          rule: "deprecated-if-pos-neg",
+          path:    path.to_string(),
+          line:    lines.line_at(tok.start),
+          rule:    "deprecated-if-pos-neg",
           message: format!("deprecated Lean 4.36 lemma `{}`", tok.text),
-          hint: hint.to_string(),
+          hint:    hint.to_string(),
         });
       }
     }
@@ -588,5 +599,25 @@ def other := spec_ok
       (1, "doc-before-import"),
       (3, "sorry-or-admit"),
     ]);
+  }
+
+  #[test]
+  fn line_index_matches_naive_newline_count_and_scales_to_large_files() {
+    for sample in ["", "single", "a\nb\nc", "a\nb\nc\n", "\n\n", "a\r\nb\r\n"] {
+      let idx = LineIndex::new(sample);
+      for offset in 0..=sample.len() + 2 {
+        let expected = sample[..offset.min(sample.len())].bytes().filter(|&b| b == b'\n').count() + 1;
+        assert_eq!(idx.line_at(offset), expected, "sample={sample:?}, offset={offset}");
+      }
+    }
+
+    let mut large = String::from("import Aeneas\n");
+    for n in 0..10_000 {
+      large.push_str(&format!("def f_{n} (x : Nat) : Nat := x + {n}\n"));
+    }
+    large.push_str("def broken : Nat := sorry\n");
+    let findings = lint_file("tools/lean/Large/Funs.lean", &large, true);
+    assert_eq!(findings.len(), 1);
+    assert_eq!((findings[0].line, findings[0].rule), (10_002, "sorry-or-admit"));
   }
 }
