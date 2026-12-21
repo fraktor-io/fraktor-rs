@@ -5,5 +5,5 @@
   "max_steps": 7,
   "timeout_sec": 45,
   "full_max_steps": 9,
-  "full_timeout_sec": 90
+  "full_timeout_sec": 150
 }

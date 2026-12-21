@@ -13,6 +13,7 @@
     "pendingWoken",
     "settlementRequired",
     "staleAccepted",
+    "staleGetAccepted",
     "unsafeRetryAccepted",
     "emittedChanges",
     "lastChangeTag",
@@ -29,6 +30,7 @@
     "directLifecycleAndDeleteTest",
     "registryConflictAndTombstoneTest",
     "timeoutSettlementAndLateReplyTest",
+    "staleGetFencingTest",
     "deliveryCapConfirmRedeliverTest",
     "deliverySnapshotRestoreTest"
   ],
@@ -38,19 +40,30 @@
       "runs": ["timeoutSettlementAndLateReplyTest"],
       "edits": [
         {
-          "before": "    staleAccepted' = false,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"staleIgnored\",",
-          "after": "    staleAccepted' = true,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"staleIgnored\","
+          "before": "    staleAccepted' = false,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"staleIgnored\",",
+          "after": "    staleAccepted' = true,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"staleIgnored\","
         }
       ],
       "violates": ["lateResultNeverMutates", "lateReplyOldIncarnation"]
+    },
+    {
+      "name": "BugStaleGetBypassesFencing",
+      "runs": ["staleGetAfterWriteTest"],
+      "edits": [
+        {
+          "before": "    val acceptGet = genuinelyFresh",
+          "after": "    val acceptGet = (inFlightGetInc == incarnation)"
+        }
+      ],
+      "violates": ["staleGetNeverAccepted", "finishGet"]
     },
     {
       "name": "BugWakeAsSuccess",
       "runs": ["wakeBeforeFinishTest"],
       "edits": [
         {
-          "before": "    pendingWrite' = true,\n    pendingKind' = pendingKind,\n    pendingRev' = pendingRev,\n    pendingTag' = pendingTag,\n    pendingChecked' = pendingChecked,\n    pendingWoken' = true,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"wokenStillPending\",",
-          "after": "    pendingWrite' = false,\n    pendingKind' = \"\",\n    pendingRev' = 0,\n    pendingTag' = \"\",\n    pendingChecked' = true,\n    pendingWoken' = true,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges + 1,\n    lastChangeTag' = pendingTag,\n    lastStateOutcome' = \"upserted\","
+          "before": "    pendingWrite' = true,\n    pendingKind' = pendingKind,\n    pendingRev' = pendingRev,\n    pendingTag' = pendingTag,\n    pendingChecked' = pendingChecked,\n    pendingWoken' = true,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"wokenStillPending\",",
+          "after": "    pendingWrite' = false,\n    pendingKind' = \"\",\n    pendingRev' = 0,\n    pendingTag' = \"\",\n    pendingChecked' = true,\n    pendingWoken' = true,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges + 1,\n    lastChangeTag' = pendingTag,\n    lastStateOutcome' = \"upserted\","
         }
       ],
       "violates": ["wakeIsNotSuccess", "wakePendingWrite"]
@@ -60,8 +73,8 @@
       "runs": ["timeoutSettlementAndLateReplyTest"],
       "edits": [
         {
-          "before": "    if (settlementRequired) all {\n      pendingWrite' = false,\n      pendingKind' = \"\",\n      pendingRev' = 0,\n      pendingTag' = \"\",\n      pendingChecked' = true,\n      pendingWoken' = false,\n      settlementRequired' = true,\n      unsafeRetryAccepted' = false,\n      lastStateOutcome' = \"retryBlocked\",\n    } else if (rev != coordRev + 1) all {",
-          "after": "    if (settlementRequired) all {\n      pendingWrite' = true,\n      pendingKind' = \"upsert\",\n      pendingRev' = rev,\n      pendingTag' = tag,\n      pendingChecked' = true,\n      pendingWoken' = false,\n      settlementRequired' = true,\n      unsafeRetryAccepted' = true,\n      lastStateOutcome' = \"writePending\",\n    } else if (rev != coordRev + 1) all {"
+          "before": "    if (settlementRequired) all {\n      keepInFlightGet,\n      pendingWrite' = false,\n      pendingKind' = \"\",\n      pendingRev' = 0,\n      pendingTag' = \"\",\n      pendingChecked' = true,\n      pendingWoken' = false,\n      settlementRequired' = true,\n      unsafeRetryAccepted' = false,\n      lastStateOutcome' = \"retryBlocked\",\n    } else if (rev != coordRev + 1) all {",
+          "after": "    if (settlementRequired) all {\n      invalidateInFlightGet,\n      pendingWrite' = true,\n      pendingKind' = \"upsert\",\n      pendingRev' = rev,\n      pendingTag' = tag,\n      pendingChecked' = true,\n      pendingWoken' = false,\n      settlementRequired' = true,\n      unsafeRetryAccepted' = true,\n      lastStateOutcome' = \"writePending\",\n    } else if (rev != coordRev + 1) all {"
         }
       ],
       "violates": ["noUnsafeRetryBeforeSettlement", "startUpsert"]

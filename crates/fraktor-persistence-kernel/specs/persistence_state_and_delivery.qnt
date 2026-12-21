@@ -28,6 +28,12 @@ module persistence_state_and_delivery {
   // --- DurableStateCoordinator & store state ---
   var viaRegistry: bool
   var incarnation: int
+  var inFlightGet: bool
+  var inFlightGetInc: int
+  var inFlightGetFresh: bool
+  var inFlightGetPresent: bool
+  var inFlightGetRev: int
+  var inFlightGetTag: str
   var storePresent: bool
   var storeRev: int
   var storeTag: str
@@ -42,6 +48,7 @@ module persistence_state_and_delivery {
   var pendingWoken: bool
   var settlementRequired: bool
   var staleAccepted: bool
+  var staleGetAccepted: bool
   var unsafeRetryAccepted: bool
   var emittedChanges: int
   var lastChangeTag: str
@@ -87,9 +94,28 @@ module persistence_state_and_delivery {
     delLastOutcome' = delLastOutcome,
   }
 
+  action keepInFlightGet = all {
+    inFlightGet' = inFlightGet,
+    inFlightGetInc' = inFlightGetInc,
+    inFlightGetFresh' = inFlightGetFresh,
+    inFlightGetPresent' = inFlightGetPresent,
+    inFlightGetRev' = inFlightGetRev,
+    inFlightGetTag' = inFlightGetTag,
+  }
+
+  action invalidateInFlightGet = all {
+    inFlightGet' = inFlightGet,
+    inFlightGetInc' = inFlightGetInc,
+    inFlightGetFresh' = false,
+    inFlightGetPresent' = inFlightGetPresent,
+    inFlightGetRev' = inFlightGetRev,
+    inFlightGetTag' = inFlightGetTag,
+  }
+
   action keepState = all {
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
+    keepInFlightGet,
     storePresent' = storePresent,
     storeRev' = storeRev,
     storeTag' = storeTag,
@@ -104,6 +130,7 @@ module persistence_state_and_delivery {
     pendingWoken' = pendingWoken,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
@@ -113,6 +140,12 @@ module persistence_state_and_delivery {
   action init = all {
     viaRegistry' = false,
     incarnation' = 1,
+    inFlightGet' = false,
+    inFlightGetInc' = 0,
+    inFlightGetFresh' = false,
+    inFlightGetPresent' = false,
+    inFlightGetRev' = 0,
+    inFlightGetTag' = "",
     storePresent' = false,
     storeRev' = 0,
     storeTag' = "",
@@ -127,6 +160,7 @@ module persistence_state_and_delivery {
     pendingWoken' = false,
     settlementRequired' = false,
     staleAccepted' = false,
+    staleGetAccepted' = false,
     unsafeRetryAccepted' = false,
     emittedChanges' = 0,
     lastChangeTag' = "",
@@ -151,6 +185,7 @@ module persistence_state_and_delivery {
     not(pendingWrite),
     viaRegistry' = registry,
     incarnation' = incarnation,
+    invalidateInFlightGet,
     storePresent' = storePresent,
     storeRev' = storeRev,
     storeTag' = storeTag,
@@ -165,12 +200,89 @@ module persistence_state_and_delivery {
     pendingWoken' = false,
     settlementRequired' = false,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
     lastStateOutcome' = if (storePresent) "loadedPresent"
                         else if (storeRev == 0) "loadedMissing"
                         else "loadedDeleted",
+    keepDelivery,
+  }
+
+  // Starts an async get_object call (begin_get), superseding any earlier active read.
+  // If an older read is already in flight in the channel, keep it captured as stale so
+  // finishGet can deliver that stale completion later.
+  action startGet = all {
+    (not(inFlightGet)) or inFlightGetFresh,
+    viaRegistry' = viaRegistry,
+    incarnation' = incarnation,
+    storePresent' = storePresent,
+    storeRev' = storeRev,
+    storeTag' = storeTag,
+    coordPresent' = coordPresent,
+    coordRev' = coordRev,
+    coordTag' = coordTag,
+    pendingWrite' = pendingWrite,
+    pendingKind' = pendingKind,
+    pendingRev' = pendingRev,
+    pendingTag' = pendingTag,
+    pendingChecked' = pendingChecked,
+    pendingWoken' = pendingWoken,
+    settlementRequired' = settlementRequired,
+    staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
+    unsafeRetryAccepted' = unsafeRetryAccepted,
+    emittedChanges' = emittedChanges,
+    lastChangeTag' = lastChangeTag,
+    lastStateOutcome' = "getPending",
+    inFlightGet' = true,
+    inFlightGetInc' = if (inFlightGet) inFlightGetInc else incarnation,
+    inFlightGetFresh' = not(inFlightGet),
+    inFlightGetPresent' = if (inFlightGet) inFlightGetPresent else storePresent,
+    inFlightGetRev' = if (inFlightGet) inFlightGetRev else storeRev,
+    inFlightGetTag' = if (inFlightGet) inFlightGetTag else storeTag,
+    keepDelivery,
+  }
+
+  // Delivers the captured in-flight get_object result (on_get_result).
+  // Only a completion matching both current incarnation and an unfenced active read may apply.
+  action finishGet = all {
+    inFlightGet,
+    val genuinelyFresh = (inFlightGetInc == incarnation) and inFlightGetFresh
+    val acceptGet = genuinelyFresh
+    val loadedOutcome = if (inFlightGetPresent) "loadedPresent"
+                        else if (inFlightGetRev == 0) "loadedMissing"
+                        else "loadedDeleted"
+    all {
+      viaRegistry' = viaRegistry,
+      incarnation' = incarnation,
+      storePresent' = storePresent,
+      storeRev' = storeRev,
+      storeTag' = storeTag,
+      pendingWrite' = pendingWrite,
+      pendingKind' = pendingKind,
+      pendingRev' = pendingRev,
+      pendingTag' = pendingTag,
+      pendingChecked' = pendingChecked,
+      pendingWoken' = pendingWoken,
+      inFlightGet' = false,
+      inFlightGetInc' = 0,
+      inFlightGetFresh' = false,
+      inFlightGetPresent' = false,
+      inFlightGetRev' = 0,
+      inFlightGetTag' = "",
+      staleAccepted' = staleAccepted,
+      unsafeRetryAccepted' = unsafeRetryAccepted,
+      emittedChanges' = emittedChanges,
+      lastChangeTag' = lastChangeTag,
+      coordPresent' = if (acceptGet) inFlightGetPresent else coordPresent,
+      coordRev' = if (acceptGet) inFlightGetRev else coordRev,
+      coordTag' = if (acceptGet) inFlightGetTag else coordTag,
+      settlementRequired' = if (acceptGet) (pendingWrite and settlementRequired) else settlementRequired,
+      staleGetAccepted' = (staleGetAccepted or (acceptGet and not(genuinelyFresh))),
+      lastStateOutcome' = if (acceptGet) loadedOutcome else "staleIgnored",
+    },
     keepDelivery,
   }
 
@@ -185,9 +297,11 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
     if (settlementRequired) all {
+      keepInFlightGet,
       pendingWrite' = false,
       pendingKind' = "",
       pendingRev' = 0,
@@ -198,6 +312,7 @@ module persistence_state_and_delivery {
       unsafeRetryAccepted' = false,
       lastStateOutcome' = "retryBlocked",
     } else if (rev != coordRev + 1) all {
+      keepInFlightGet,
       pendingWrite' = false,
       pendingKind' = "",
       pendingRev' = 0,
@@ -208,6 +323,7 @@ module persistence_state_and_delivery {
       unsafeRetryAccepted' = unsafeRetryAccepted,
       lastStateOutcome' = "conflict",
     } else all {
+      invalidateInFlightGet,
       pendingWrite' = true,
       pendingKind' = "upsert",
       pendingRev' = rev,
@@ -232,9 +348,11 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
     if (settlementRequired) all {
+      keepInFlightGet,
       pendingWrite' = false,
       pendingKind' = "",
       pendingRev' = 0,
@@ -245,6 +363,7 @@ module persistence_state_and_delivery {
       unsafeRetryAccepted' = false,
       lastStateOutcome' = "retryBlocked",
     } else if (rev != -1 and rev != coordRev + 1) all {
+      keepInFlightGet,
       pendingWrite' = false,
       pendingKind' = "",
       pendingRev' = 0,
@@ -255,6 +374,7 @@ module persistence_state_and_delivery {
       unsafeRetryAccepted' = unsafeRetryAccepted,
       lastStateOutcome' = "conflict",
     } else all {
+      invalidateInFlightGet,
       pendingWrite' = true,
       pendingKind' = "delete",
       pendingRev' = coordRev + 1,
@@ -273,6 +393,7 @@ module persistence_state_and_delivery {
     pendingWrite,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
+    keepInFlightGet,
     storePresent' = storePresent,
     storeRev' = storeRev,
     storeTag' = storeTag,
@@ -287,6 +408,7 @@ module persistence_state_and_delivery {
     pendingWoken' = true,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
@@ -298,6 +420,7 @@ module persistence_state_and_delivery {
   action externalUpsert(tag: str): bool = all {
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
+    keepInFlightGet,
     storePresent' = true,
     storeRev' = storeRev + 1,
     storeTag' = tag,
@@ -312,6 +435,7 @@ module persistence_state_and_delivery {
     pendingWoken' = pendingWoken,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
@@ -325,6 +449,7 @@ module persistence_state_and_delivery {
     all {
       viaRegistry' = viaRegistry,
       incarnation' = incarnation,
+      invalidateInFlightGet,
       pendingWrite' = false,
       pendingKind' = "",
       pendingRev' = 0,
@@ -333,6 +458,7 @@ module persistence_state_and_delivery {
       pendingWoken' = false,
       settlementRequired' = settlementRequired,
       staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
       unsafeRetryAccepted' = unsafeRetryAccepted,
       if (storeAccepts) all {
         val nextRev = storeRev + 1
@@ -366,6 +492,7 @@ module persistence_state_and_delivery {
     pendingWrite,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
+    invalidateInFlightGet,
     storePresent' = if (storeCommitted) (pendingKind == "upsert") else storePresent,
     storeRev' = if (storeCommitted) storeRev + 1 else storeRev,
     storeTag' = if (storeCommitted) (if (pendingKind == "upsert") pendingTag else "") else storeTag,
@@ -380,6 +507,7 @@ module persistence_state_and_delivery {
     pendingWoken' = false,
     settlementRequired' = true,
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
@@ -390,6 +518,7 @@ module persistence_state_and_delivery {
   action restartIncarnation = all {
     viaRegistry' = viaRegistry,
     incarnation' = incarnation + 1,
+    invalidateInFlightGet,
     storePresent' = storePresent,
     storeRev' = storeRev,
     storeTag' = storeTag,
@@ -404,6 +533,7 @@ module persistence_state_and_delivery {
     pendingWoken' = false,
     settlementRequired' = (settlementRequired or pendingWrite),
     staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
@@ -415,6 +545,7 @@ module persistence_state_and_delivery {
     incarnation > 1,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
+    keepInFlightGet,
     storePresent' = storePresent,
     storeRev' = storeRev,
     storeTag' = storeTag,
@@ -429,6 +560,7 @@ module persistence_state_and_delivery {
     pendingWoken' = pendingWoken,
     settlementRequired' = settlementRequired,
     staleAccepted' = false,
+    staleGetAccepted' = staleGetAccepted,
     unsafeRetryAccepted' = unsafeRetryAccepted,
     emittedChanges' = emittedChanges,
     lastChangeTag' = lastChangeTag,
@@ -560,6 +692,8 @@ module persistence_state_and_delivery {
   action step = any {
     getState(false),
     getState(true),
+    startGet,
+    finishGet,
     startUpsert(false, 1, "red"),
     startUpsert(true, 2, "blue"),
     startUpsert(false, 1, "stale"),
@@ -583,6 +717,7 @@ module persistence_state_and_delivery {
 
   // --- Safety invariants ---
   val lateResultNeverMutates = not(staleAccepted)
+  val staleGetNeverAccepted = not(staleGetAccepted)
   val wakeIsNotSuccess = pendingWoken implies (pendingWrite and lastStateOutcome != "upserted" and lastStateOutcome != "deleted")
   val noUnsafeRetryBeforeSettlement = not(unsafeRetryAccepted)
   val missingIsZeroAndTombstoneRetainsRev =
@@ -595,6 +730,7 @@ module persistence_state_and_delivery {
     and delUnconfirmedCount == delUnconfirmedIds.length()
   val invariant =
     lateResultNeverMutates
+    and staleGetNeverAccepted
     and wakeIsNotSuccess
     and noUnsafeRetryBeforeSettlement
     and missingIsZeroAndTombstoneRetainsRev
@@ -639,6 +775,29 @@ module persistence_state_and_delivery {
       .then(getState(true)).expect(invariant and not(settlementRequired) and coordRev == 1 and coordTag == "red")
       .then(startUpsert(true, 2, "blue"))
       .then(finishPendingWrite).expect(invariant and coordRev == 2 and emittedChanges == 1 and lastChangeTag == "blue")
+
+  run staleGetAfterWriteTest =
+    init
+      .then(startGet)
+      .then(startUpsert(false, 1, "red"))
+      .then(finishPendingWrite)
+      .then(finishGet).expect(invariant and not(staleGetAccepted) and coordRev == 1 and coordTag == "red" and lastStateOutcome == "staleIgnored")
+
+  run staleGetFencingTest =
+    init
+      .then(startGet).expect(invariant and inFlightGet and lastStateOutcome == "getPending")
+      .then(startUpsert(false, 1, "red"))
+      .then(finishPendingWrite).expect(invariant and coordRev == 1 and coordTag == "red")
+      .then(finishGet).expect(invariant and not(staleGetAccepted) and coordRev == 1 and coordTag == "red" and lastStateOutcome == "staleIgnored")
+      .then(startGet).expect(invariant and inFlightGet and lastStateOutcome == "getPending")
+      .then(startUpsert(false, 2, "blue"))
+      .then(timeoutPendingWrite(true)).expect(invariant and settlementRequired and coordRev == 1 and storeRev == 2)
+      .then(finishGet).expect(invariant and not(staleGetAccepted) and settlementRequired and coordRev == 1 and lastStateOutcome == "staleIgnored")
+      .then(startGet)
+      .then(finishGet).expect(invariant and not(settlementRequired) and coordRev == 2 and coordTag == "blue" and lastStateOutcome == "loadedPresent")
+      .then(startGet)
+      .then(startGet)
+      .then(finishGet).expect(invariant and not(staleGetAccepted) and coordRev == 2 and lastStateOutcome == "staleIgnored")
 
   run deliveryCapConfirmRedeliverTest =
     init

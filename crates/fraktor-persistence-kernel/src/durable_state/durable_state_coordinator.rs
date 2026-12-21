@@ -35,6 +35,12 @@ enum PendingWriteKind {
   Delete { tag: String, timestamp_millis: u64 },
 }
 
+#[derive(Clone, Copy, Debug)]
+struct PendingGet {
+  incarnation: u64,
+  request_id: u64,
+}
+
 #[derive(Clone, Debug)]
 struct PendingWrite {
   incarnation: u64,
@@ -51,6 +57,7 @@ pub struct DurableStateCoordinator {
   next_request_id: u64,
   revision: DurableStateRevision,
   stored: Option<DurableStateRecord>,
+  pending_get: Option<PendingGet>,
   pending_write: Option<PendingWrite>,
   settlement_required: bool,
 }
@@ -65,6 +72,7 @@ impl DurableStateCoordinator {
       next_request_id: 1,
       revision: DurableStateRevision::ZERO,
       stored: None,
+      pending_get: None,
       pending_write: None,
       settlement_required: false,
     }
@@ -123,29 +131,44 @@ impl DurableStateCoordinator {
   /// before any new write may proceed.
   pub fn begin_new_incarnation(&mut self) -> u64 {
     self.incarnation = self.incarnation.saturating_add(1);
+    self.pending_get = None;
     if self.pending_write.take().is_some() {
       self.settlement_required = true;
     }
     self.incarnation
   }
 
-  /// Allocates `(incarnation, request_id)` for a `get_object` call.
+  /// Allocates `(incarnation, request_id)` for a `get_object` call and records it as the active
+  /// pending read, superseding any earlier read.
   #[must_use]
   pub fn begin_get(&mut self) -> (u64, u64) {
-    (self.incarnation, self.alloc_request_id())
+    let request_id = self.alloc_request_id();
+    self.pending_get = Some(PendingGet { incarnation: self.incarnation, request_id });
+    (self.incarnation, request_id)
   }
 
   /// Applies the result of a `get_object` call, settling any prior uncertain write when it
-  /// belongs to the current incarnation.
+  /// belongs to the current incarnation and matches the active pending read.
+  ///
+  /// Late or superseded read completions (from an older incarnation, an earlier read, a read
+  /// superseded by a write/delete, or a mismatched/duplicate `request_id`) are ignored without
+  /// mutating state or clearing `settlement_required`.
   pub fn on_get_result(
     &mut self,
     incarnation: u64,
     request_id: u64,
     result: Result<(Option<DurableStateRecord>, u64), DurableStateError>,
   ) -> DurableStateOutcome {
-    if incarnation != self.incarnation {
+    let matches_active = incarnation == self.incarnation
+      && matches!(
+        self.pending_get,
+        Some(PendingGet { incarnation: pending_inc, request_id: pending_req })
+          if pending_inc == incarnation && pending_req == request_id
+      );
+    if !matches_active {
       return DurableStateOutcome::StaleResultIgnored { incarnation, request_id };
     }
+    self.pending_get = None;
     match result {
       | Ok((record, rev)) => {
         self.stored = record.clone();
@@ -180,6 +203,7 @@ impl DurableStateCoordinator {
       return Err(DurableStateError::RevisionConflict { expected, actual: record.revision });
     }
     let request_id = self.alloc_request_id();
+    self.pending_get = None;
     self.pending_write = Some(PendingWrite {
       incarnation: self.incarnation,
       request_id,
@@ -220,6 +244,7 @@ impl DurableStateCoordinator {
     let (tag, timestamp_millis) =
       self.stored.as_ref().map_or_else(|| (String::new(), 0), |record| (record.tag.clone(), record.timestamp_millis));
     let request_id = self.alloc_request_id();
+    self.pending_get = None;
     self.pending_write = Some(PendingWrite {
       incarnation: self.incarnation,
       request_id,
@@ -250,6 +275,7 @@ impl DurableStateCoordinator {
     let Some(pending) = self.pending_write.take() else {
       return DurableStateOutcome::StaleResultIgnored { incarnation, request_id };
     };
+    self.pending_get = None;
     match result {
       | Ok(()) => {
         self.revision = pending.next_revision;
@@ -293,6 +319,7 @@ impl DurableStateCoordinator {
       return DurableStateOutcome::StaleResultIgnored { incarnation, request_id };
     }
     self.pending_write = None;
+    self.pending_get = None;
     self.settlement_required = true;
     DurableStateOutcome::UncertainTimeout { incarnation, request_id }
   }
@@ -308,6 +335,7 @@ impl DurableStateCoordinator {
     match drive(store.get_object(&self.persistence_id), waker, wait) {
       | Ok(result) => self.on_get_result(incarnation, request_id, result),
       | Err(_) => {
+        self.pending_get = None;
         DurableStateOutcome::StoreFailed(DurableStateError::Unavailable("get_object wait interrupted".into()))
       },
     }
@@ -324,11 +352,15 @@ impl DurableStateCoordinator {
     let (incarnation, request_id) = self.begin_get();
     let store = match resolve_durable_state_store(registry, plugin_id) {
       | Ok(store) => store,
-      | Err(err) => return DurableStateOutcome::StoreFailed(err),
+      | Err(err) => {
+        self.pending_get = None;
+        return DurableStateOutcome::StoreFailed(err);
+      },
     };
     match drive(store.get_object_erased(&self.persistence_id), waker, wait) {
       | Ok(result) => self.on_get_result(incarnation, request_id, result),
       | Err(_) => {
+        self.pending_get = None;
         DurableStateOutcome::StoreFailed(DurableStateError::Unavailable("get_object wait interrupted".into()))
       },
     }

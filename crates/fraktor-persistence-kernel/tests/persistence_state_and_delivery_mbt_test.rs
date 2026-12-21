@@ -202,6 +202,7 @@ struct Frame {
   pending_woken: bool,
   settlement_required: bool,
   stale_accepted: bool,
+  stale_get_accepted: bool,
   unsafe_retry_accepted: bool,
   emitted_changes: u64,
   last_change_tag: String,
@@ -226,13 +227,21 @@ struct ActivePending {
   op: StagedWrite,
 }
 
+struct InFlightGet {
+  incarnation: u64,
+  request_id: u64,
+  snapshot: (Option<DurableStateRecord>, u64),
+}
+
 struct Driver {
   store: TestDurableStateStore,
   coordinator: DurableStateCoordinator,
   via_registry: bool,
   pending: Option<ActivePending>,
+  in_flight_get: Option<InFlightGet>,
   pending_woken: bool,
   stale_accepted: bool,
+  stale_get_accepted: bool,
   unsafe_retry_accepted: bool,
   emitted_changes: u64,
   last_change_tag: String,
@@ -251,8 +260,10 @@ fn new_driver() -> Driver {
     coordinator: DurableStateCoordinator::new(PID.into()),
     via_registry: false,
     pending: None,
+    in_flight_get: None,
     pending_woken: false,
     stale_accepted: false,
+    stale_get_accepted: false,
     unsafe_retry_accepted: false,
     emitted_changes: 0,
     last_change_tag: String::new(),
@@ -285,6 +296,7 @@ fn snapshot_frame(driver: &Driver, action: &str) -> Frame {
     pending_woken: driver.pending_woken,
     settlement_required: driver.coordinator.is_settlement_required(),
     stale_accepted: driver.stale_accepted,
+    stale_get_accepted: driver.stale_get_accepted,
     unsafe_retry_accepted: driver.unsafe_retry_accepted,
     emitted_changes: driver.emitted_changes,
     last_change_tag: driver.last_change_tag.clone(),
@@ -313,6 +325,29 @@ fn step_get(driver: &mut Driver, via_registry: bool) {
     | DurableStateOutcome::Loaded { record: None, revision: 0 } => "loadedMissing".into(),
     | DurableStateOutcome::Loaded { record: None, .. } => "loadedDeleted".into(),
     | other => panic!("unexpected get outcome: {other:?}"),
+  };
+}
+
+fn step_start_get(driver: &mut Driver) {
+  let (incarnation, request_id) = driver.coordinator.begin_get();
+  if driver.in_flight_get.is_none() {
+    let signal = Arc::new(WakeCounter::default());
+    let waker = Waker::from(signal);
+    let snapshot = dispatch_get_object(&driver.store, PID, &waker, || Ok::<(), ()>(())).unwrap().unwrap();
+    driver.in_flight_get = Some(InFlightGet { incarnation, request_id, snapshot });
+  }
+  driver.last_state_outcome = "getPending".into();
+}
+
+fn step_finish_get(driver: &mut Driver) {
+  let inflight = driver.in_flight_get.take().expect("in-flight get required for finish");
+  let outcome = driver.coordinator.on_get_result(inflight.incarnation, inflight.request_id, Ok(inflight.snapshot));
+  driver.last_state_outcome = match outcome {
+    | DurableStateOutcome::Loaded { record: Some(_), .. } => "loadedPresent".into(),
+    | DurableStateOutcome::Loaded { record: None, revision: 0 } => "loadedMissing".into(),
+    | DurableStateOutcome::Loaded { record: None, .. } => "loadedDeleted".into(),
+    | DurableStateOutcome::StaleResultIgnored { .. } => "staleIgnored".into(),
+    | other => panic!("unexpected finishGet outcome: {other:?}"),
   };
 }
 
@@ -515,6 +550,8 @@ fn apply_action(driver: &mut Driver, action: &str) -> Frame {
   match name {
     | "init" => {},
     | "getState" => step_get(driver, arg.trim().parse().unwrap()),
+    | "startGet" => step_start_get(driver),
+    | "finishGet" => step_finish_get(driver),
     | "startUpsert" => {
       let parts: Vec<&str> = arg.split(',').map(str::trim).collect();
       let via_registry: bool = parts[0].parse().unwrap();
@@ -589,7 +626,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn state_and_delivery_replays_all_runs() {
   let traces = include_str!("persistence_state_and_delivery_traces.json");
   let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 5);
+  assert_eq!(runs.len(), 6);
   assert_eq!(replay(traces), Ok(()));
 }
 
@@ -600,6 +637,10 @@ fn state_and_delivery_rejects_broken_traces() {
     Err(
       "timeoutSettlementAndLateReplyTest step 5 lateReplyOldIncarnation.staleAccepted: expected true, got false".into()
     )
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugStaleGetBypassesFencing_traces.json")),
+    Err("staleGetAfterWriteTest step 4 finishGet.coordPresent: expected false, got true".into())
   );
   assert_eq!(
     replay(include_str!("persistence_state_and_delivery_BugWakeAsSuccess_traces.json")),
@@ -615,6 +656,105 @@ fn state_and_delivery_rejects_broken_traces() {
   assert_eq!(
     replay(include_str!("persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json")),
     Err("deliveryCapConfirmRedeliverTest step 3 deliverMsg.delLastId: expected 3, got 2".into())
+  );
+}
+
+#[test]
+fn stale_get_results_are_fenced_across_writes_timeouts_and_newer_reads() {
+  let mut coord = DurableStateCoordinator::new(PID.into());
+
+  // 1. Read started before an upsert cannot overwrite committed state or clear fencing.
+  let (g1_inc, g1_req) = coord.begin_get();
+  let (w1_inc, w1_req, _) = coord.prepare_upsert(make_record(1, "v1")).unwrap();
+  assert_eq!(
+    coord.on_get_result(g1_inc, g1_req, Ok((None, 0))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g1_inc, request_id: g1_req }
+  );
+  assert!(matches!(coord.on_write_result(w1_inc, w1_req, Ok(())), DurableStateOutcome::Upserted { revision: 1, .. }));
+  assert_eq!(
+    coord.on_get_result(g1_inc, g1_req, Ok((None, 0))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g1_inc, request_id: g1_req }
+  );
+  assert_eq!(coord.revision(), 1);
+  assert_eq!(coord.current_state().0.unwrap().tag, "v1");
+
+  // 2. Read started before a delete cannot overwrite the deletion tombstone.
+  let (g2_inc, g2_req) = coord.begin_get();
+  let (d1_inc, d1_req, _) = coord.prepare_delete(Some(2)).unwrap();
+  assert!(matches!(coord.on_write_result(d1_inc, d1_req, Ok(())), DurableStateOutcome::Deleted { revision: 2, .. }));
+  assert_eq!(
+    coord.on_get_result(g2_inc, g2_req, Ok((Some(make_record(1, "v1")), 1))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g2_inc, request_id: g2_req }
+  );
+  assert_eq!(coord.current_state(), (None, 2));
+
+  // 3. Read started before a timed-out write (or while it is in flight) cannot clear settlement_required.
+  let (g3_inc, g3_req) = coord.begin_get();
+  let (w2_inc, w2_req, _) = coord.prepare_upsert(make_record(3, "v3")).unwrap();
+  let (g4_inc, g4_req) = coord.begin_get();
+  assert!(matches!(coord.on_write_timeout(w2_inc, w2_req), DurableStateOutcome::UncertainTimeout { .. }));
+  assert!(coord.is_settlement_required());
+  assert_eq!(
+    coord.on_get_result(g3_inc, g3_req, Ok((None, 2))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g3_inc, request_id: g3_req }
+  );
+  assert_eq!(
+    coord.on_get_result(g4_inc, g4_req, Ok((None, 2))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g4_inc, request_id: g4_req }
+  );
+  assert!(coord.is_settlement_required());
+
+  // 4. Fresh reconciling read settles timeout; rejected write and late write reply do not cancel it.
+  let (g5_inc, g5_req) = coord.begin_get();
+  assert!(matches!(coord.prepare_upsert(make_record(3, "retry")), Err(DurableStateError::Unavailable(_))));
+  assert_eq!(
+    coord.on_write_result(w2_inc, w2_req, Ok(())),
+    DurableStateOutcome::StaleResultIgnored { incarnation: w2_inc, request_id: w2_req }
+  );
+  assert_eq!(
+    coord.on_get_result(g5_inc, g5_req, Ok((Some(make_record(3, "v3")), 3))),
+    DurableStateOutcome::Loaded { record: Some(make_record(3, "v3")), revision: 3 }
+  );
+  assert!(!coord.is_settlement_required());
+  assert_eq!(coord.revision(), 3);
+}
+
+#[test]
+fn stale_get_rejects_superseded_duplicate_mismatched_and_interrupted_reads() {
+  let mut coord = DurableStateCoordinator::new(PID.into());
+
+  // Overlapping reads: newer begin_get supersedes older read without losing the newer read.
+  let (g1_inc, g1_req) = coord.begin_get();
+  let (g2_inc, g2_req) = coord.begin_get();
+  assert_eq!(
+    coord.on_get_result(g1_inc, g1_req, Err(DurableStateError::IoFailure("stale err".into()))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g1_inc, request_id: g1_req }
+  );
+  assert_eq!(
+    coord.on_get_result(g2_inc, g2_req, Ok((Some(make_record(1, "fresh")), 1))),
+    DurableStateOutcome::Loaded { record: Some(make_record(1, "fresh")), revision: 1 }
+  );
+  // Duplicate completion for the already-settled request_id is rejected.
+  assert_eq!(
+    coord.on_get_result(g2_inc, g2_req, Ok((None, 0))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g2_inc, request_id: g2_req }
+  );
+  // Unissued request_id is rejected.
+  assert_eq!(
+    coord.on_get_result(coord.incarnation(), 999, Ok((None, 0))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: coord.incarnation(), request_id: 999 }
+  );
+  assert_eq!(coord.revision(), 1);
+
+  // Interrupted execute_get clears its pending_get so no stale completion can apply later.
+  let store = TestDurableStateStore { pending_polls: 1, ..TestDurableStateStore::default() };
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let interrupted = coord.execute_get(&store, &waker, || Err("interrupted"));
+  assert!(matches!(interrupted, DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(_))));
+  assert_eq!(
+    coord.on_get_result(coord.incarnation(), g2_req + 1, Ok((None, 0))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: coord.incarnation(), request_id: g2_req + 1 }
   );
 }
 

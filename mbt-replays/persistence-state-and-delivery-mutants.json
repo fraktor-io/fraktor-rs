@@ -7,6 +7,7 @@
   "mode": "fixture",
   "fixtures": [
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugLateResultApplied_traces.json",
+    "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugStaleGetBypassesFencing_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugWakeAsSuccess_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugTimeoutAllowsRetry_traces.json",
     "crates/fraktor-persistence-kernel/tests/persistence_state_and_delivery_BugDeliveryExceedsCap_traces.json"
