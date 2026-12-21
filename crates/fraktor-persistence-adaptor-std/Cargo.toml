@@ -17,6 +17,7 @@ exclude = ["**/*.qnt"]
 workspace = true
 
 [dependencies]
+fraktor-persistence-domain.workspace = true
 fraktor-persistence-kernel.workspace = true
 fraktor-persistence-port.workspace = true
 

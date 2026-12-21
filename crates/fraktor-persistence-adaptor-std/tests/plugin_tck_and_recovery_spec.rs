@@ -19,7 +19,7 @@
 use std::{
   env,
   fs::{self, OpenOptions},
-  future::{pending, ready, Future},
+  future::{pending, ready, Future, Ready},
   io::Write,
   panic::{catch_unwind, AssertUnwindSafe},
   path::{Path, PathBuf},
@@ -42,6 +42,7 @@ use fraktor_persistence_adaptor_std::{
 use fraktor_persistence_port::{
   durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort},
   journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  read_journal::{ReadJournalChange, ReadJournalEnvelope, ReadJournalError, ReadJournalOffset, ReadJournalPort},
   snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort},
   PersistencePluginId, PersistencePluginRegistry,
 };
@@ -155,11 +156,41 @@ fn file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs() {
   }
 }
 
+struct StubReadJournal;
+
+impl ReadJournalPort for StubReadJournal {
+  type IdsFuture<'a> = Ready<Result<Vec<String>, ReadJournalError>>;
+  type EventsByIdFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
+  type EventsByTagFuture<'a> = Ready<Result<Vec<ReadJournalEnvelope>, ReadJournalError>>;
+  type ChangesFuture<'a> = Ready<Result<Vec<ReadJournalChange>, ReadJournalError>>;
+
+  fn persistence_ids<'a>(&'a self, _: Option<&'a str>, _: usize) -> Self::IdsFuture<'a> {
+    ready(Ok(Vec::new()))
+  }
+
+  fn events_by_persistence_id<'a>(&'a self, _: &'a str, _: u64, _: u64, _: usize) -> Self::EventsByIdFuture<'a> {
+    ready(Ok(Vec::new()))
+  }
+
+  fn events_by_tag<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::EventsByTagFuture<'a> {
+    ready(Ok(Vec::new()))
+  }
+
+  fn durable_state_changes<'a>(&'a self, _: &'a str, _: &'a ReadJournalOffset, _: usize) -> Self::ChangesFuture<'a> {
+    ready(Ok(Vec::new()))
+  }
+}
+
 #[test]
 fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
   let root = TempDir::new("registry-all");
-  let (j_id, s_id, d_id, missing) =
-    (plugin_id("std.journal"), plugin_id("std.snapshot"), plugin_id("std.durable"), plugin_id("std.missing"));
+  let (j_id, s_id, d_id, rj_id, missing) = (
+    plugin_id("std.journal"),
+    plugin_id("std.snapshot"),
+    plugin_id("std.durable"),
+    plugin_id("std.read-journal"),
+    plugin_id("std.missing"),
+  );
   let driver = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
 
   let mut reg =
@@ -170,59 +201,68 @@ fn sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors() {
   );
   assert_eq!(reg.default_read_journal_id(), None);
   assert!(reg.read_journal(&missing).is_none());
+  reg.register_read_journal(rj_id.clone(), StubReadJournal);
+  reg.set_default_read_journal(rj_id.clone());
+  assert_eq!(reg.default_read_journal_id(), Some(&rj_id));
+  assert!(reg.read_journal(&rj_id).is_some());
 
-  let batch = JournalWriteBatch::new("orders".into(), vec![journal_rec("orders", 1, "w1", false)]).expect("batch");
-  assert_eq!(
-    driver.drive_journal(&mut reg, None, |j| j.write_messages_erased(vec![batch])).expect("driver").expect("write"),
-    vec![Ok(())]
-  );
-  assert_eq!(
-    driver
-      .drive_journal(&mut reg, Some(&j_id), |j| j.read_highest_sequence_nr_erased("orders", 0))
-      .expect("driver")
-      .expect("high"),
-    1
-  );
-  assert_eq!(
-    driver
-      .drive_journal_replay(&mut reg, None, |j| j.replay_messages_erased(replay_req("orders", 1, 1, 5)))
-      .expect("driver")
-      .expect("replay")
-      .len(),
-    1
-  );
-  driver.drive_journal(&mut reg, None, |j| j.delete_messages_to_erased("orders", 1)).expect("driver").expect("delete");
+  for (pid, seq) in [("orders", 1u64), ("ledger", 1)] {
+    let batch = JournalWriteBatch::new(pid.into(), vec![journal_rec(pid, seq, "w1", false)]).expect("batch");
+    assert_eq!(
+      driver.drive_journal(&mut reg, None, |j| j.write_messages_erased(vec![batch])).expect("driver").expect("write"),
+      vec![Ok(())]
+    );
+    assert_eq!(
+      driver
+        .drive_journal(&mut reg, Some(&j_id), |j| j.read_highest_sequence_nr_erased(pid, 0))
+        .expect("driver")
+        .expect("high"),
+      seq
+    );
+    assert_eq!(
+      driver
+        .drive_journal_replay(&mut reg, None, |j| j.replay_messages_erased(replay_req(pid, 1, seq, 5)))
+        .expect("driver")
+        .expect("replay")
+        .len(),
+      1
+    );
+    driver.drive_journal(&mut reg, None, |j| j.delete_messages_to_erased(pid, seq)).expect("driver").expect("delete");
 
-  let snap = snap_rec("orders", 1, 100);
-  driver.drive_snapshot_store(&mut reg, None, |s| s.save_snapshot_erased(snap.clone())).expect("driver").expect("save");
-  assert_eq!(
+    let snap = snap_rec(pid, seq, 100);
     driver
-      .drive_snapshot_store(&mut reg, Some(&s_id), |s| s.load_snapshot_erased("orders", SnapshotSelection::latest()))
+      .drive_snapshot_store(&mut reg, None, |s| s.save_snapshot_erased(snap.clone()))
       .expect("driver")
-      .expect("load"),
-    Some(snap)
-  );
-  driver
-    .drive_snapshot_store(&mut reg, None, |s| s.delete_snapshot_erased("orders", 1, Some(100)))
-    .expect("driver")
-    .expect("del");
+      .expect("save");
+    assert_eq!(
+      driver
+        .drive_snapshot_store(&mut reg, Some(&s_id), |s| s.load_snapshot_erased(pid, SnapshotSelection::latest()))
+        .expect("driver")
+        .expect("load"),
+      Some(snap)
+    );
+    driver
+      .drive_snapshot_store(&mut reg, None, |s| s.delete_snapshot_erased(pid, seq, Some(100)))
+      .expect("driver")
+      .expect("del");
 
-  let st = state_rec("orders", 1, "v1");
-  driver
-    .drive_durable_state_store(&mut reg, None, |s| s.upsert_object_erased(st.clone()))
-    .expect("driver")
-    .expect("upsert");
-  assert_eq!(
+    let st = state_rec(pid, seq, "v1");
     driver
-      .drive_durable_state_store(&mut reg, Some(&d_id), |s| s.get_object_erased("orders"))
+      .drive_durable_state_store(&mut reg, None, |s| s.upsert_object_erased(st.clone()))
       .expect("driver")
-      .expect("get"),
-    (Some(st), 1)
-  );
-  driver
-    .drive_durable_state_store(&mut reg, None, |s| s.delete_object_erased("orders", Some(2)))
-    .expect("driver")
-    .expect("delete");
+      .expect("upsert");
+    assert_eq!(
+      driver
+        .drive_durable_state_store(&mut reg, Some(&d_id), |s| s.get_object_erased(pid))
+        .expect("driver")
+        .expect("get"),
+      (Some(st), seq)
+    );
+    driver
+      .drive_durable_state_store(&mut reg, None, |s| s.delete_object_erased(pid, Some(seq + 1)))
+      .expect("driver")
+      .expect("delete");
+  }
 
   assert!(matches!(
     driver.drive_journal(&mut reg, Some(&missing), |j| j.write_messages_erased(Vec::new())).expect("driver"),
@@ -307,20 +347,19 @@ impl Future for SelfWakingForever {
 
 #[test]
 fn sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and_no_poll_after_done() {
-  assert_eq!(SyncDriver::drive_immediate(ready(42usize)), Some(42));
-  assert_eq!(SyncDriver::drive_immediate(pending::<usize>()), None);
+  for val in [0usize, 1, 42, usize::MAX] {
+    assert_eq!(SyncDriver::drive_immediate(ready(val)), Some(val));
+    assert_eq!(SyncDriver::drive_immediate(pending::<usize>()), None);
+  }
 
-  let polls = Arc::new(AtomicUsize::new(0));
   let driver = SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)));
-  let total = driver
-    .drive(WakeBeforeWaitFuture {
-      remaining_pending: 2,
-      wakes_per_pending: 4,
-      polls: Arc::clone(&polls),
-      completed: false,
-    })
-    .expect("coalesced wake-before-wait completes");
-  assert_eq!((total, polls.load(Ordering::SeqCst)), (3, 3));
+  for (remaining_pending, wakes_per_pending) in [(0usize, 0usize), (1, 1), (2, 4), (3, 2)] {
+    let polls = Arc::new(AtomicUsize::new(0));
+    let total = driver
+      .drive(WakeBeforeWaitFuture { remaining_pending, wakes_per_pending, polls: Arc::clone(&polls), completed: false })
+      .expect("coalesced wake-before-wait completes");
+    assert_eq!((total, polls.load(Ordering::SeqCst)), (remaining_pending + 1, remaining_pending + 1));
+  }
 
   assert_eq!(
     driver.drive_with_timeout(pending::<()>(), dilated(Duration::from_millis(15))),
@@ -355,25 +394,27 @@ fn sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and
 fn blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done() {
   let dir = TempDir::new("blocking-isolation");
   let journal = FileJournal::open(dir.path()).expect("open journal");
-  let mut fut = journal.read_highest_sequence_nr("orders", 0);
-  let mut pinned = Pin::new(&mut fut);
-  let mut cx = Context::from_waker(Waker::noop());
-  assert_eq!(pinned.as_mut().poll(&mut cx), Poll::Pending, "first poll must offload blocking I/O");
+  for pid in ["orders", "accounts"] {
+    let mut fut = journal.read_highest_sequence_nr(pid, 0);
+    let mut pinned = Pin::new(&mut fut);
+    let mut cx = Context::from_waker(Waker::noop());
+    assert_eq!(pinned.as_mut().poll(&mut cx), Poll::Pending, "first poll must offload blocking I/O");
 
-  let mut ready_out = None;
-  for _ in 0..500 {
-    if let Poll::Ready(val) = pinned.as_mut().poll(&mut cx) {
-      ready_out = Some(val);
-      break;
+    let mut ready_out = None;
+    for _ in 0..500 {
+      if let Poll::Ready(val) = pinned.as_mut().poll(&mut cx) {
+        ready_out = Some(val);
+        break;
+      }
+      thread::sleep(dilated(Duration::from_millis(2)));
     }
-    thread::sleep(dilated(Duration::from_millis(2)));
+    assert_eq!(ready_out, Some(Ok(0)));
+    let panicked = catch_unwind(AssertUnwindSafe(|| {
+      let mut cx2 = Context::from_waker(Waker::noop());
+      drop(pinned.as_mut().poll(&mut cx2));
+    }));
+    assert!(panicked.is_err(), "polling BlockingPortFuture after completion must panic");
   }
-  assert_eq!(ready_out, Some(Ok(0)));
-  let panicked = catch_unwind(AssertUnwindSafe(|| {
-    let mut cx2 = Context::from_waker(Waker::noop());
-    drop(pinned.as_mut().poll(&mut cx2));
-  }));
-  assert!(panicked.is_err(), "polling BlockingPortFuture after completion must panic");
 }
 
 #[test]

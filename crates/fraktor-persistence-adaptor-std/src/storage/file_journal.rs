@@ -18,8 +18,8 @@
 
 use std::{
   collections::BTreeMap,
-  fs::{self, OpenOptions},
-  io::{self, ErrorKind, Write},
+  fs::{self, File, OpenOptions},
+  io::{self, ErrorKind, Seek, SeekFrom, Write},
   path::{Path, PathBuf},
   sync::{Arc, Mutex},
 };
@@ -32,9 +32,13 @@ use crate::{
   driver::{BlockingPortFuture, IoExecutor},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_next_frame, encode_entity_key, encode_frame, invalid, sync_dir,
-    write_bytes, write_str, Cursor,
+    write_bytes, write_str, Cursor, RootLock,
   },
 };
+
+#[cfg(test)]
+#[path = "file_journal_test.rs"]
+mod tests;
 
 const JOURNAL_MAGIC: [u8; 4] = *b"FJ01";
 const TAG_BATCH: u8 = 1;
@@ -53,9 +57,15 @@ enum JournalFrame {
   HighWater { pid: String, highest: u64 },
 }
 
+struct JournalMeta {
+  highest: BTreeMap<String, u64>,
+  pending_truncate: BTreeMap<String, u64>,
+}
+
 struct FileJournalCore {
   root: PathBuf,
-  highest: Mutex<BTreeMap<String, u64>>,
+  _root_lock: RootLock,
+  meta: Mutex<JournalMeta>,
 }
 
 /// Crash-safe file-based [`JournalPort`] storing checksummed append-only per-entity logs.
@@ -65,14 +75,18 @@ pub struct FileJournal {
 }
 
 impl FileJournal {
-  /// Opens or initializes a file journal rooted at `root`, discarding leftover `.tmp` files
-  /// and truncating any partial crash tails.
+  /// Opens or initializes a file journal rooted at `root`, acquiring exclusive root ownership,
+  /// discarding leftover `.tmp` files, and truncating any incomplete crash tail at EOF while
+  /// failing closed on mid-log corruption.
   ///
   /// # Errors
   ///
-  /// Returns an [`io::Error`] if `root` cannot be created, scanned, or repaired.
+  /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created,
+  /// scanned, or repaired, if its worker thread cannot be spawned, or if a log file contains
+  /// corrupted frames that are not an incomplete EOF tail.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
     let root = root.as_ref().to_path_buf();
+    let root_lock = RootLock::acquire(&root)?;
     cleanup_temp_files(&root)?;
     let mut highest = BTreeMap::new();
     for entry in fs::read_dir(&root)? {
@@ -84,9 +98,14 @@ impl FileJournal {
       }
     }
     sync_dir(&root)?;
+    let executor = Arc::new(IoExecutor::try_new("fraktor-file-journal")?);
     Ok(Self {
-      core: Arc::new(FileJournalCore { root, highest: Mutex::new(highest) }),
-      executor: Arc::new(IoExecutor::new("fraktor-file-journal")),
+      core: Arc::new(FileJournalCore {
+        root,
+        _root_lock: root_lock,
+        meta: Mutex::new(JournalMeta { highest, pending_truncate: BTreeMap::new() }),
+      }),
+      executor,
     })
   }
 
@@ -102,6 +121,64 @@ impl FileJournalCore {
     self.root.join(format!("j_{}.log", encode_entity_key(pid)))
   }
 
+  fn pending_truncate(&self, pid: &str) -> Option<u64> {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_truncate.get(pid).copied()
+  }
+
+  fn clear_pending_truncate(&self, pid: &str) {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_truncate.remove(pid);
+  }
+
+  fn record_pending_truncate(&self, pid: &str, len: u64) {
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).pending_truncate.entry(pid.to_owned()).or_insert(len);
+  }
+
+  fn rollback_failed_append(&self, pid: &str, file: &mut File, prev_len: u64, err: io::Error) -> io::Error {
+    match truncate_and_sync(file, prev_len) {
+      | Ok(()) => {
+        self.clear_pending_truncate(pid);
+        err
+      },
+      | Err(rb_err) => {
+        self.record_pending_truncate(pid, prev_len);
+        io::Error::new(err.kind(), format!("{err}; rollback to {prev_len} bytes also failed: {rb_err}"))
+      },
+    }
+  }
+
+  fn append_log_frame(&self, pid: &str, frame: &[u8]) -> io::Result<()> {
+    self.append_log_frame_with(pid, frame, |file, bytes| {
+      file.write_all(bytes)?;
+      file.sync_all()
+    })
+  }
+
+  fn append_log_frame_with(
+    &self,
+    pid: &str,
+    frame: &[u8],
+    persist: impl FnOnce(&mut File, &[u8]) -> io::Result<()>,
+  ) -> io::Result<()> {
+    let path = self.log_path(pid);
+    let created = !path.exists();
+    let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
+    if let Some(target_len) = self.pending_truncate(pid) {
+      truncate_and_sync(&mut file, target_len)?;
+      self.clear_pending_truncate(pid);
+    }
+    let prev_len = file.seek(SeekFrom::End(0))?;
+    if let Err(err) = persist(&mut file, frame) {
+      return Err(self.rollback_failed_append(pid, &mut file, prev_len, err));
+    }
+    if created {
+      if let Err(err) = sync_dir(&self.root) {
+        return Err(self.rollback_failed_append(pid, &mut file, prev_len, err));
+      }
+    }
+    drop(file);
+    Ok(())
+  }
+
   fn exec_write(&self, batches: Vec<JournalWriteBatch>) -> WriteResult {
     let mut decisions = Vec::with_capacity(batches.len());
     for batch in batches {
@@ -113,17 +190,9 @@ impl FileJournalCore {
       let records = batch.into_records();
       let max_seq = records.iter().map(|r| r.sequence_nr).max().unwrap_or(0);
       let frame = encode_batch_frame(&records).map_err(io_err)?;
-      let path = self.log_path(&pid);
-      let created = !path.exists();
-      let mut file = OpenOptions::new().create(true).append(true).open(&path).map_err(io_err)?;
-      file.write_all(&frame).map_err(io_err)?;
-      file.sync_all().map_err(io_err)?;
-      drop(file);
-      if created {
-        sync_dir(&self.root).map_err(io_err)?;
-      }
-      let mut highest = self.highest.lock().unwrap_or_else(|e| e.into_inner());
-      let entry = highest.entry(pid).or_insert(0);
+      self.append_log_frame(&pid, &frame).map_err(io_err)?;
+      let mut meta = self.meta.lock().unwrap_or_else(|e| e.into_inner());
+      let entry = meta.highest.entry(pid).or_insert(0);
       *entry = (*entry).max(max_seq);
       decisions.push(Ok(()));
     }
@@ -144,6 +213,11 @@ impl FileJournalCore {
 
   fn exec_delete(&self, pid: &str, to_seq: u64) -> Result<(), JournalError> {
     let path = self.log_path(pid);
+    if let Some(target_len) = self.pending_truncate(pid) {
+      let mut file = OpenOptions::new().write(true).open(&path).map_err(io_err)?;
+      truncate_and_sync(&mut file, target_len).map_err(io_err)?;
+      self.clear_pending_truncate(pid);
+    }
     let Some(data) = read_optional(&path)? else {
       return Ok(());
     };
@@ -160,7 +234,7 @@ impl FileJournalCore {
   }
 
   fn exec_read_highest(&self, pid: &str) -> u64 {
-    self.highest.lock().unwrap_or_else(|e| e.into_inner()).get(pid).copied().unwrap_or(0)
+    self.meta.lock().unwrap_or_else(|e| e.into_inner()).highest.get(pid).copied().unwrap_or(0)
   }
 }
 
@@ -206,30 +280,54 @@ fn read_optional(path: &Path) -> Result<Option<Vec<u8>>, JournalError> {
   }
 }
 
+fn truncate_and_sync(file: &mut File, len: u64) -> io::Result<()> {
+  file.set_len(len)?;
+  file.seek(SeekFrom::Start(len))?;
+  file.sync_all()
+}
+
 fn recover_log_file(path: &Path, highest: &mut BTreeMap<String, u64>) -> io::Result<()> {
   let data = fs::read(path)?;
   let (mut offset, mut truncated) = (0usize, false);
   while offset < data.len() {
-    match decode_next_frame(JOURNAL_MAGIC, &data, offset)
-      .and_then(|opt| opt.map(|(b, next)| decode_frame_body(b).map(|f| (f, next))).transpose())
-    {
-      | Ok(Some((frame, next))) => {
+    match decode_next_frame(JOURNAL_MAGIC, &data, offset) {
+      | Ok(Some((body, next))) => {
+        let frame = decode_frame_body(body)?;
         apply_highest(&frame, highest);
         offset = next;
       },
       | Ok(None) => break,
-      | Err(_) => {
+      | Err(err) if err.kind() == ErrorKind::UnexpectedEof => {
+        if has_valid_trailing_frame(&data, offset) {
+          return Err(invalid("torn or corrupted frame before valid journal suffix"));
+        }
         truncated = true;
         break;
       },
+      | Err(err) => return Err(err),
     }
   }
   if truncated {
-    let file = OpenOptions::new().write(true).open(path)?;
-    file.set_len(offset as u64)?;
-    file.sync_all()?;
+    let mut file = OpenOptions::new().write(true).open(path)?;
+    truncate_and_sync(&mut file, offset as u64)?;
   }
   Ok(())
+}
+
+fn has_valid_trailing_frame(data: &[u8], offset: usize) -> bool {
+  let mut pos = offset + 1;
+  while pos + JOURNAL_MAGIC.len() <= data.len() {
+    if data[pos..pos + JOURNAL_MAGIC.len()] == JOURNAL_MAGIC
+      && matches!(
+        decode_next_frame(JOURNAL_MAGIC, data, pos),
+        Ok(Some((body, _))) if decode_frame_body(body).is_ok()
+      )
+    {
+      return true;
+    }
+    pos += 1;
+  }
+  false
 }
 
 fn apply_highest(frame: &JournalFrame, highest: &mut BTreeMap<String, u64>) {

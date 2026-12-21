@@ -1381,18 +1381,38 @@
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
-  "persistence-adaptor-std": {
+  "persistence-adaptor-std-driver": {
     "mbt": [
       "persistence-std-driver"
     ],
     "pbt": [
-      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
-      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix"
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and_no_poll_after_done",
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#blocking_port_future_isolates_io_off_caller_thread_and_panics_if_polled_after_done"
     ],
     "quint": [
       "crates/fraktor-persistence-adaptor-std/specs/persistence_std_driver.qnt#invariant"
     ],
-    "scope": "Verify fraktor-persistence-adaptor-std SyncDriver, DriverShutdown, DriverError, BlockingPortFuture, StdPluginRegistry, FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, and direct/registry Quint MBT replays."
+    "scope": "Verify SyncDriver, DriverShutdown, DriverError, and BlockingPortFuture via Quint model checking, real-path MBT replays, wake/timeout/shutdown tests, and worker-isolation tests."
+  },
+  "persistence-adaptor-std-driver-immediate": {
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_handles_immediate_wake_before_wait_coalesced_timeout_shutdown_and_no_poll_after_done"
+    ],
+    "scope": "Verify SyncDriver::drive_immediate polls ready futures synchronously once and returns None for pending futures without blocking."
+  },
+  "persistence-adaptor-std-registry": {
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
+    ],
+    "scope": "Verify StdPluginRegistry registration, default selection (journal, snapshot, durable-state, read-journal), with_file_plugins wiring, and SyncDriver registry dispatch helpers."
+  },
+  "persistence-adaptor-std-storage": {
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix",
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#sync_driver_covers_direct_and_registry_paths_and_missing_plugin_errors"
+    ],
+    "scope": "Verify FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, root-ownership guards, and direct/registry operations."
   },
   "persistence-delivery-window": {
     "lean": [

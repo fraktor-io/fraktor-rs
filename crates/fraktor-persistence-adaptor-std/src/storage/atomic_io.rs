@@ -17,16 +17,72 @@
 //! Internal crash-safe atomic file I/O, directory sync, checksummed framing, and binary codecs.
 
 use std::{
+  collections::BTreeSet,
   fmt::Write as FmtWrite,
   fs::{self, File, OpenOptions},
   io::{self, ErrorKind, Write},
-  path::Path,
+  path::{Path, PathBuf},
   process,
-  sync::atomic::{AtomicU64, Ordering},
+  sync::{
+    atomic::{AtomicU64, Ordering},
+    Mutex, OnceLock,
+  },
 };
 
 const FRAME_HEADER_LEN: usize = 12;
 static NEXT_TMP_ID: AtomicU64 = AtomicU64::new(1);
+static ACTIVE_ROOTS: OnceLock<Mutex<BTreeSet<PathBuf>>> = OnceLock::new();
+
+pub(crate) struct RootLock {
+  lock_file: Option<File>,
+  canonical: PathBuf,
+}
+
+impl RootLock {
+  pub(crate) fn acquire(dir: &Path) -> io::Result<Self> {
+    ensure_dir_durable(dir)?;
+    let canonical = fs::canonicalize(dir)?;
+    let registry = ACTIVE_ROOTS.get_or_init(|| Mutex::new(BTreeSet::new()));
+    {
+      let mut active = registry.lock().unwrap_or_else(|e| e.into_inner());
+      if !active.insert(canonical.clone()) {
+        return Err(io::Error::new(
+          ErrorKind::WouldBlock,
+          format!("storage root already open: {}", canonical.display()),
+        ));
+      }
+    }
+    let lock_path = canonical.join(".fraktor.lock");
+    let lock_file = match OpenOptions::new().create(true).write(true).truncate(false).open(&lock_path) {
+      | Ok(file) => file,
+      | Err(err) => {
+        release_root_entry(&canonical);
+        return Err(err);
+      },
+    };
+    if let Err(err) = lock_file.try_lock() {
+      release_root_entry(&canonical);
+      return Err(io::Error::new(
+        ErrorKind::WouldBlock,
+        format!("storage root locked by another owner ({}): {err}", canonical.display()),
+      ));
+    }
+    Ok(Self { lock_file: Some(lock_file), canonical })
+  }
+}
+
+impl Drop for RootLock {
+  fn drop(&mut self) {
+    drop(self.lock_file.take());
+    release_root_entry(&self.canonical);
+  }
+}
+
+fn release_root_entry(canonical: &Path) {
+  if let Some(registry) = ACTIVE_ROOTS.get() {
+    registry.lock().unwrap_or_else(|e| e.into_inner()).remove(canonical);
+  }
+}
 
 pub(crate) fn crc32(bytes: &[u8]) -> u32 {
   let mut crc = 0xFFFF_FFFF_u32;
@@ -67,8 +123,31 @@ pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
   Ok(())
 }
 
-pub(crate) fn cleanup_temp_files(dir: &Path) -> io::Result<()> {
+pub(crate) fn ensure_dir_durable(dir: &Path) -> io::Result<()> {
+  let mut missing = Vec::new();
+  let mut cursor = dir.to_path_buf();
+  while !cursor.exists() {
+    missing.push(cursor.clone());
+    match cursor.parent() {
+      | Some(parent) if !parent.as_os_str().is_empty() => cursor = parent.to_path_buf(),
+      | _ => {
+        cursor = PathBuf::from(".");
+        break;
+      },
+    }
+  }
   fs::create_dir_all(dir)?;
+  if !missing.is_empty() {
+    sync_dir(&cursor)?;
+    for created in missing.iter().rev() {
+      sync_dir(created)?;
+    }
+  }
+  Ok(())
+}
+
+pub(crate) fn cleanup_temp_files(dir: &Path) -> io::Result<()> {
+  ensure_dir_durable(dir)?;
   let mut removed = false;
   for entry in fs::read_dir(dir)? {
     let path = entry?.path();
@@ -127,15 +206,23 @@ pub(crate) fn decode_next_frame(magic: [u8; 4], data: &[u8], offset: usize) -> i
   if offset == data.len() {
     return Ok(None);
   }
+  let remaining = data.len().checked_sub(offset).ok_or_else(|| invalid("frame offset out of bounds"))?;
+  let magic_len = remaining.min(magic.len());
+  if data[offset..offset + magic_len] != magic[..magic_len] {
+    return Err(invalid("invalid frame magic"));
+  }
   let header_end = offset.checked_add(FRAME_HEADER_LEN).ok_or_else(|| invalid("header overflow"))?;
-  if header_end > data.len() || data[offset..offset + 4] != magic {
-    return Err(invalid("invalid or truncated frame header"));
+  if header_end > data.len() {
+    return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated frame header"));
   }
   let len = u32::from_le_bytes(data[offset + 4..offset + 8].try_into().map_err(|_| invalid("len"))?) as usize;
   let expected = u32::from_le_bytes(data[offset + 8..header_end].try_into().map_err(|_| invalid("crc"))?);
   let body_end = header_end.checked_add(len).ok_or_else(|| invalid("frame length overflow"))?;
-  if body_end > data.len() || crc32(&data[header_end..body_end]) != expected {
-    return Err(invalid("truncated or corrupted frame payload"));
+  if body_end > data.len() {
+    return Err(io::Error::new(ErrorKind::UnexpectedEof, "truncated frame payload"));
+  }
+  if crc32(&data[header_end..body_end]) != expected {
+    return Err(invalid("corrupted frame payload checksum"));
   }
   Ok(Some((&data[header_end..body_end], body_end)))
 }

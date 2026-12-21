@@ -1,0 +1,348 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use std::{
+  env,
+  fs::{self, OpenOptions},
+  io::{self, ErrorKind, Write},
+  path::{Path, PathBuf},
+  process,
+  sync::atomic::{AtomicU64, Ordering},
+  time::Duration,
+};
+
+use fraktor_persistence_port::journal::{JournalPort, JournalRecord, JournalWriteBatch, ReplayRead};
+use fraktor_persistence_testkit::dilated;
+
+use super::{encode_batch_frame, FileJournal};
+use crate::{
+  driver::SyncDriver,
+  storage::{atomic_io::ensure_dir_durable, FileDurableStateStore, LocalSnapshotStore},
+};
+
+static NEXT_TEST_DIR_ID: AtomicU64 = AtomicU64::new(1);
+
+struct TempDir(PathBuf);
+
+impl TempDir {
+  fn new(prefix: &str) -> Self {
+    let id = NEXT_TEST_DIR_ID.fetch_add(1, Ordering::Relaxed);
+    let path = env::temp_dir().join(format!("fraktor-fj-unit-{prefix}-{}-{id}", process::id()));
+    fs::create_dir_all(&path).expect("create temp dir");
+    Self(path)
+  }
+
+  fn path(&self) -> &Path {
+    &self.0
+  }
+}
+
+impl Drop for TempDir {
+  fn drop(&mut self) {
+    fs::remove_dir_all(&self.0).ok();
+  }
+}
+
+fn driver() -> SyncDriver {
+  SyncDriver::new().with_timeout(dilated(Duration::from_secs(5)))
+}
+
+fn record(pid: &str, seq: u64) -> JournalRecord {
+  JournalRecord {
+    persistence_id: pid.into(),
+    sequence_nr: seq,
+    payload: vec![seq as u8, 0xCC, 0xDD],
+    serializer_id: 1,
+    manifest: "evt".into(),
+    adapter_manifest: format!("adp-{seq}"),
+    writer_uuid: "w1".into(),
+    timestamp_millis: seq * 100,
+    tags: vec!["tag".into()],
+    deleted: false,
+  }
+}
+
+fn replay_all(pid: &str) -> ReplayRead<'_> {
+  ReplayRead {
+    persistence_id: pid,
+    session_id: 1,
+    batch_id: 1,
+    from_sequence_nr: 1,
+    to_sequence_nr: 100,
+    raw_offset: 0,
+    max: 100,
+  }
+}
+
+#[test]
+fn failed_append_rolls_back_partial_write_and_allows_subsequent_append() {
+  let dir = TempDir::new("rollback-partial");
+  let drv = driver();
+  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let r1 = record("orders", 1);
+  let r2_failed = record("orders", 2);
+  let r3 = record("orders", 3);
+
+  let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
+  drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+
+  let log_path = journal.core.log_path("orders");
+  let before_bytes = fs::read(&log_path).expect("read log before failure");
+  let frame2 = encode_batch_frame(&[r2_failed]).expect("encode frame2");
+  let partial_len = frame2.len() / 2;
+
+  let err = journal
+    .core
+    .append_log_frame_with("orders", &frame2, |file, bytes| {
+      file.write_all(&bytes[..partial_len])?;
+      Err(io::Error::new(ErrorKind::WriteZero, "simulated mid-write failure"))
+    })
+    .expect_err("mid-write failure must return error");
+  assert_eq!(err.kind(), ErrorKind::WriteZero);
+  assert_eq!(fs::read(&log_path).expect("read log after rollback"), before_bytes);
+
+  let b3 = JournalWriteBatch::new("orders".into(), vec![r3.clone()]).expect("b3");
+  drv.drive(journal.write_messages(vec![b3])).expect("driver").expect("write b3");
+
+  let live_rows = drv.drive(journal.replay_messages(replay_all("orders"))).expect("driver").expect("replay live");
+  assert_eq!(live_rows, vec![r1.clone(), r3.clone()]);
+  drop(journal);
+
+  let reopened = FileJournal::open(dir.path()).expect("reopen after rolled-back append");
+  assert_eq!(drv.drive(reopened.read_highest_sequence_nr("orders", 0)).expect("driver").expect("highest"), 3);
+  let reopened_rows =
+    drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay reopened");
+  assert_eq!(reopened_rows, vec![r1, r3]);
+}
+
+#[test]
+fn failed_sync_rolls_back_unacknowledged_frame_and_allows_subsequent_append() {
+  let dir = TempDir::new("rollback-sync");
+  let drv = driver();
+  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let r1 = record("orders", 1);
+  let r2_failed = record("orders", 2);
+  let r3 = record("orders", 3);
+
+  let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
+  drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+
+  let log_path = journal.core.log_path("orders");
+  let before_len = fs::metadata(&log_path).expect("meta").len();
+  let frame2 = encode_batch_frame(&[r2_failed]).expect("encode frame2");
+
+  let err = journal
+    .core
+    .append_log_frame_with("orders", &frame2, |file, bytes| {
+      file.write_all(bytes)?;
+      Err(io::Error::other("simulated sync_all failure"))
+    })
+    .expect_err("sync failure must return error");
+  assert_eq!(err.kind(), ErrorKind::Other);
+  assert_eq!(fs::metadata(&log_path).expect("meta after rollback").len(), before_len);
+
+  let b3 = JournalWriteBatch::new("orders".into(), vec![r3.clone()]).expect("b3");
+  drv.drive(journal.write_messages(vec![b3])).expect("driver").expect("write b3");
+
+  let rows = drv.drive(journal.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  assert_eq!(rows, vec![r1, r3]);
+}
+
+#[test]
+fn pending_truncate_repairs_unrolled_tail_before_next_append() {
+  let dir = TempDir::new("pending-truncate");
+  let drv = driver();
+  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let r1 = record("orders", 1);
+  let r2 = record("orders", 2);
+
+  let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
+  drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+
+  let log_path = journal.core.log_path("orders");
+  let prev_len = fs::metadata(&log_path).expect("meta").len();
+  let mut handle = OpenOptions::new().append(true).open(&log_path).expect("open log");
+  handle.write_all(b"FJ01\x40\x00\x00\x00torn").expect("plant torn tail");
+  drop(handle);
+  journal.core.record_pending_truncate("orders", prev_len);
+
+  let b2 = JournalWriteBatch::new("orders".into(), vec![r2.clone()]).expect("b2");
+  drv.drive(journal.write_messages(vec![b2])).expect("driver").expect("write b2 after repair");
+
+  let rows = drv.drive(journal.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  assert_eq!(rows, vec![r1, r2]);
+}
+
+#[test]
+fn open_fails_closed_without_truncating_on_mid_log_payload_or_magic_corruption() {
+  for corrupt_magic in [false, true] {
+    let dir = TempDir::new(if corrupt_magic { "mid-magic" } else { "mid-payload" });
+    let drv = driver();
+    let r1 = record("orders", 1);
+    let r2 = record("orders", 2);
+    let r3 = record("orders", 3);
+    let log_path = {
+      let mut journal = FileJournal::open(dir.path()).expect("open journal");
+      let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
+      let b2 = JournalWriteBatch::new("orders".into(), vec![r2]).expect("b2");
+      let b3 = JournalWriteBatch::new("orders".into(), vec![r3]).expect("b3");
+      drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+      let path = journal.core.log_path("orders");
+      let f1_end = fs::metadata(&path).expect("f1 meta").len() as usize;
+      drv.drive(journal.write_messages(vec![b2, b3])).expect("driver").expect("write b2 b3");
+      let mut bytes = fs::read(&path).expect("read log");
+      let flip_idx = if corrupt_magic { f1_end } else { f1_end + 14 };
+      bytes[flip_idx] ^= 0xFF;
+      fs::write(&path, &bytes).expect("write corrupted log");
+      path
+    };
+
+    let corrupted_bytes = fs::read(&log_path).expect("read corrupted bytes");
+    let err = FileJournal::open(dir.path()).err().expect("mid-log corruption must fail open");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+      fs::read(&log_path).expect("read log after failed open"),
+      corrupted_bytes,
+      "mid-log corruption must never truncate valid suffix records"
+    );
+  }
+}
+
+#[test]
+fn open_fails_closed_without_truncating_when_torn_frame_precedes_valid_suffix() {
+  for torn_len in [2usize, 6, 20] {
+    let dir = TempDir::new("torn-before-valid");
+    let drv = driver();
+    let r1 = record("orders", 1);
+    let r2 = record("orders", 2);
+    let r3 = record("orders", 3);
+    let log_path = {
+      let mut journal = FileJournal::open(dir.path()).expect("open journal");
+      let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
+      drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+      journal.core.log_path("orders")
+    };
+
+    let frame2 = encode_batch_frame(&[r2]).expect("encode frame2");
+    let frame3 = encode_batch_frame(&[r3]).expect("encode frame3");
+    let mut handle = OpenOptions::new().append(true).open(&log_path).expect("open log");
+    handle.write_all(&frame2[..torn_len]).expect("append torn frame");
+    handle.write_all(&frame3).expect("append valid suffix frame");
+    drop(handle);
+
+    let before_open = fs::read(&log_path).expect("read log before open");
+    let err = FileJournal::open(dir.path()).err().expect("torn frame followed by valid suffix must fail open");
+    assert_eq!(err.kind(), ErrorKind::InvalidData);
+    assert_eq!(
+      fs::read(&log_path).expect("read log after failed open"),
+      before_open,
+      "torn frame before valid suffix must not truncate the valid suffix"
+    );
+  }
+}
+
+#[test]
+fn open_recovers_genuine_truncated_eof_crash_tails_at_header_and_payload() {
+  let r1 = record("orders", 1);
+  let r2 = record("orders", 2);
+  let frame2 = encode_batch_frame(&[r2]).expect("encode frame2");
+
+  for tail_len in [2usize, 6, 12, frame2.len() / 2] {
+    let dir = TempDir::new("eof-tail");
+    let drv = driver();
+    let (log_path, valid_bytes) = {
+      let mut journal = FileJournal::open(dir.path()).expect("open journal");
+      let b1 = JournalWriteBatch::new("orders".into(), vec![r1.clone()]).expect("b1");
+      drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+      let path = journal.core.log_path("orders");
+      let valid = fs::read(&path).expect("read valid log");
+      (path, valid)
+    };
+
+    let mut handle = OpenOptions::new().append(true).open(&log_path).expect("open log");
+    handle.write_all(&frame2[..tail_len]).expect("append truncated EOF tail");
+    drop(handle);
+
+    let recovered = FileJournal::open(dir.path()).expect("truncated EOF tail must recover");
+    assert_eq!(fs::read(&log_path).expect("read recovered log"), valid_bytes);
+    let rows = drv.drive(recovered.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+    assert_eq!(rows, vec![r1.clone()]);
+  }
+}
+
+#[test]
+fn open_fails_closed_without_truncating_on_corrupted_complete_final_frame() {
+  let dir = TempDir::new("corrupt-final");
+  let drv = driver();
+  let r1 = record("orders", 1);
+  let r2 = record("orders", 2);
+  let log_path = {
+    let mut journal = FileJournal::open(dir.path()).expect("open journal");
+    let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
+    let b2 = JournalWriteBatch::new("orders".into(), vec![r2]).expect("b2");
+    drv.drive(journal.write_messages(vec![b1, b2])).expect("driver").expect("write b1 b2");
+    let path = journal.core.log_path("orders");
+    let mut bytes = fs::read(&path).expect("read log");
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xFF;
+    fs::write(&path, &bytes).expect("corrupt final frame");
+    path
+  };
+
+  let corrupted_bytes = fs::read(&log_path).expect("read corrupted log");
+  let err = FileJournal::open(dir.path()).err().expect("corrupted complete final frame must fail open");
+  assert_eq!(err.kind(), ErrorKind::InvalidData);
+  assert_eq!(fs::read(&log_path).expect("read after failed open"), corrupted_bytes);
+}
+
+#[test]
+fn root_lock_rejects_competing_open_preserves_active_tmp_and_releases_on_drop() {
+  let root = TempDir::new("root-lock");
+  let j_dir = root.path().join("nested").join("journal");
+  let s_dir = root.path().join("nested").join("snaps");
+  let d_dir = root.path().join("nested").join("state");
+
+  {
+    let _j1 = FileJournal::open(&j_dir).expect("open journal 1");
+    let active_tmp = j_dir.join("j_active.log.1.1.tmp");
+    fs::write(&active_tmp, b"in-progress").expect("write active tmp");
+    let err = FileJournal::open(&j_dir).err().expect("competing journal open must fail");
+    assert_eq!(err.kind(), ErrorKind::WouldBlock);
+    assert!(active_tmp.exists(), "rejected competing open must not remove active .tmp");
+
+    let _s1 = LocalSnapshotStore::open(&s_dir).expect("open snap 1");
+    let s_err = LocalSnapshotStore::open(&s_dir).err().expect("competing snap open must fail");
+    assert_eq!(s_err.kind(), ErrorKind::WouldBlock);
+
+    let _d1 = FileDurableStateStore::open(&d_dir).expect("open durable 1");
+    let d_err = FileDurableStateStore::open(&d_dir).err().expect("competing durable open must fail");
+    assert_eq!(d_err.kind(), ErrorKind::WouldBlock);
+  }
+
+  let _j2 = FileJournal::open(&j_dir).expect("reopen journal after drop");
+  let _s2 = LocalSnapshotStore::open(&s_dir).expect("reopen snap after drop");
+  let _d2 = FileDurableStateStore::open(&d_dir).expect("reopen durable after drop");
+}
+
+#[test]
+fn ensure_dir_durable_creates_and_syncs_missing_nested_ancestors() {
+  let root = TempDir::new("durable-dir");
+  let deep = root.path().join("a").join("b").join("c");
+  assert!(!deep.exists());
+  ensure_dir_durable(&deep).expect("create nested dirs durably");
+  assert!(deep.is_dir());
+  ensure_dir_durable(&deep).expect("idempotent on existing dir");
+}

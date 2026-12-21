@@ -23,13 +23,14 @@ use std::{
   sync::Arc,
 };
 
+use fraktor_persistence_domain::DurableStateRevision;
 use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRecord, DurableStateStorePort};
 
 use crate::{
   driver::{BlockingPortFuture, IoExecutor},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, write_bytes,
-    write_str, Cursor,
+    write_str, Cursor, RootLock,
   },
 };
 
@@ -43,6 +44,7 @@ struct StoredSlot {
 
 struct FileDurableStateCore {
   root: PathBuf,
+  _root_lock: RootLock,
 }
 
 /// Crash-safe file-based [`DurableStateStorePort`] enforcing optimistic CAS revisions and
@@ -53,18 +55,19 @@ pub struct FileDurableStateStore {
 }
 
 impl FileDurableStateStore {
-  /// Opens or initializes a durable state store rooted at `root`, removing leftover `.tmp` files.
+  /// Opens or initializes a durable state store rooted at `root`, acquiring exclusive root
+  /// ownership and removing leftover `.tmp` files.
   ///
   /// # Errors
   ///
-  /// Returns an [`io::Error`] if `root` cannot be created or cleaned up.
+  /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
+  /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
     let root = root.as_ref().to_path_buf();
+    let root_lock = RootLock::acquire(&root)?;
     cleanup_temp_files(&root)?;
-    Ok(Self {
-      core: Arc::new(FileDurableStateCore { root }),
-      executor: Arc::new(IoExecutor::new("fraktor-file-durable-state-store")),
-    })
+    let executor = Arc::new(IoExecutor::try_new("fraktor-file-durable-state-store")?);
+    Ok(Self { core: Arc::new(FileDurableStateCore { root, _root_lock: root_lock }), executor })
   }
 
   /// Returns the root directory backing this durable state store.
@@ -100,20 +103,24 @@ impl FileDurableStateCore {
   }
 
   fn exec_upsert(&self, record: DurableStateRecord) -> Result<(), DurableStateError> {
-    let expected = next_revision(self.load_slot(&record.persistence_id)?.revision)?;
-    if record.revision != expected {
-      return Err(DurableStateError::RevisionConflict { expected, actual: record.revision });
+    let current = DurableStateRevision::new(self.load_slot(&record.persistence_id)?.revision);
+    let expected =
+      current.next().ok_or_else(|| DurableStateError::Rejected("durable state revision exhausted".into()))?;
+    if !current.accepts(DurableStateRevision::new(record.revision)) {
+      return Err(DurableStateError::RevisionConflict { expected: expected.value(), actual: record.revision });
     }
-    let bytes = encode_slot(&record.persistence_id, expected, Some(&record)).map_err(io_err)?;
+    let bytes = encode_slot(&record.persistence_id, expected.value(), Some(&record)).map_err(io_err)?;
     atomic_write_file(&self.root, &self.state_path(&record.persistence_id), &bytes).map_err(io_err)
   }
 
   fn exec_delete(&self, pid: &str, expected_rev: Option<u64>) -> Result<(), DurableStateError> {
-    let expected = next_revision(self.load_slot(pid)?.revision)?;
-    if let Some(actual) = expected_rev.filter(|rev| *rev != expected) {
-      return Err(DurableStateError::RevisionConflict { expected, actual });
+    let current = DurableStateRevision::new(self.load_slot(pid)?.revision);
+    let expected =
+      current.next().ok_or_else(|| DurableStateError::Rejected("durable state revision exhausted".into()))?;
+    if let Some(actual) = expected_rev.filter(|rev| !current.accepts(DurableStateRevision::new(*rev))) {
+      return Err(DurableStateError::RevisionConflict { expected: expected.value(), actual });
     }
-    let bytes = encode_slot(pid, expected, None).map_err(io_err)?;
+    let bytes = encode_slot(pid, expected.value(), None).map_err(io_err)?;
     atomic_write_file(&self.root, &self.state_path(pid), &bytes).map_err(io_err)
   }
 }
@@ -137,10 +144,6 @@ impl DurableStateStorePort for FileDurableStateStore {
     let (pid, core) = (pid.to_owned(), Arc::clone(&self.core));
     BlockingPortFuture::new(Arc::clone(&self.executor), move || core.exec_delete(&pid, expected_rev))
   }
-}
-
-fn next_revision(current: u64) -> Result<u64, DurableStateError> {
-  current.checked_add(1).ok_or_else(|| DurableStateError::Rejected("durable state revision exhausted".into()))
 }
 
 fn encode_slot(pid: &str, revision: u64, record: Option<&DurableStateRecord>) -> io::Result<Vec<u8>> {

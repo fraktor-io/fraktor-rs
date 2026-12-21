@@ -18,85 +18,47 @@
 
 use std::{
   future::Future,
+  io,
   pin::Pin,
   sync::{
     mpsc::{self, Sender},
     Arc, Mutex,
   },
   task::{Context, Poll, Waker},
-  thread::{self, JoinHandle},
+  thread,
 };
+
+#[cfg(test)]
+#[path = "blocking_port_future_test.rs"]
+mod tests;
 
 type Job = Box<dyn FnOnce() + Send + 'static>;
 
-#[derive(Default)]
-struct ExecutorState {
-  sender: Option<Sender<Job>>,
-  worker: Option<JoinHandle<()>>,
-}
-
 pub(crate) struct IoExecutor {
-  name: String,
-  state: Mutex<ExecutorState>,
-}
-
-fn spawn_worker(name: String) -> (Sender<Job>, JoinHandle<()>) {
-  let (tx, rx) = mpsc::channel::<Job>();
-  let handle = thread::Builder::new()
-    .name(name)
-    .spawn(move || {
-      while let Ok(task) = rx.recv() {
-        task();
-      }
-    })
-    .expect("spawn persistence file I/O worker");
-  (tx, handle)
+  sender: Option<Sender<Job>>,
 }
 
 impl IoExecutor {
-  pub(crate) fn new(name: impl Into<String>) -> Self {
-    Self { name: name.into(), state: Mutex::new(ExecutorState::default()) }
+  pub(crate) fn try_new(name: impl Into<String>) -> io::Result<Self> {
+    let (tx, rx) = mpsc::channel::<Job>();
+    thread::Builder::new().name(name.into()).spawn(move || {
+      while let Ok(task) = rx.recv() {
+        task();
+      }
+    })?;
+    Ok(Self { sender: Some(tx) })
   }
 
   pub(crate) fn submit(&self, job: Job) {
-    let existing = {
-      let guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      guard.sender.clone()
-    };
-    let sender = if let Some(tx) = existing {
-      tx
-    } else {
-      let (tx, handle) = spawn_worker(self.name.clone());
-      let (chosen, unused_tx, unused_handle) = {
-        let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-        if let Some(live) = guard.sender.as_ref() {
-          (live.clone(), Some(tx), Some(handle))
-        } else {
-          let old_tx = guard.sender.replace(tx.clone());
-          let old_handle = guard.worker.replace(handle);
-          (tx, old_tx, old_handle)
-        }
-      };
-      drop(unused_tx);
-      if let Some(extra) = unused_handle {
-        extra.join().ok();
-      }
-      chosen
-    };
-    sender.send(job).expect("persistence file I/O worker unexpectedly stopped");
+    if let Some(sender) = &self.sender {
+      sender.send(job).ok();
+    }
   }
 }
 
 impl Drop for IoExecutor {
   fn drop(&mut self) {
-    let (sender, worker) = {
-      let mut guard = self.state.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
-      (guard.sender.take(), guard.worker.take())
-    };
-    drop(sender);
-    if let Some(handle) = worker {
-      handle.join().ok();
-    }
+    self.sender.take();
   }
 }
 

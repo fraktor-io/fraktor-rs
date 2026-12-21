@@ -29,7 +29,7 @@ use crate::{
   driver::{BlockingPortFuture, IoExecutor},
   storage::atomic_io::{
     atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
-    write_bytes, write_str, Cursor,
+    write_bytes, write_str, Cursor, RootLock,
   },
 };
 
@@ -37,6 +37,7 @@ const SNAPSHOT_MAGIC: [u8; 4] = *b"SN01";
 
 struct LocalSnapshotCore {
   root: PathBuf,
+  _root_lock: RootLock,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
@@ -46,18 +47,19 @@ pub struct LocalSnapshotStore {
 }
 
 impl LocalSnapshotStore {
-  /// Opens or initializes a local snapshot store rooted at `root`, removing leftover `.tmp` files.
+  /// Opens or initializes a local snapshot store rooted at `root`, acquiring exclusive root
+  /// ownership and removing leftover `.tmp` files.
   ///
   /// # Errors
   ///
-  /// Returns an [`io::Error`] if `root` cannot be created or cleaned up.
+  /// Returns an [`io::Error`] if `root` is already open by another handle, cannot be created or
+  /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
     let root = root.as_ref().to_path_buf();
+    let root_lock = RootLock::acquire(&root)?;
     cleanup_temp_files(&root)?;
-    Ok(Self {
-      core: Arc::new(LocalSnapshotCore { root }),
-      executor: Arc::new(IoExecutor::new("fraktor-local-snapshot-store")),
-    })
+    let executor = Arc::new(IoExecutor::try_new("fraktor-local-snapshot-store")?);
+    Ok(Self { core: Arc::new(LocalSnapshotCore { root, _root_lock: root_lock }), executor })
   }
 
   /// Returns the root directory backing this snapshot store.

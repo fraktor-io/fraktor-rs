@@ -380,6 +380,7 @@ dependencies = [
 name = "fraktor-persistence-adaptor-std"
 version = "0.0.0"
 dependencies = [
+ "fraktor-persistence-domain",
  "fraktor-persistence-kernel",
  "fraktor-persistence-port",
  "fraktor-persistence-testkit",

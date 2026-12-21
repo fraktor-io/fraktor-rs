@@ -1,0 +1,45 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// Licensed to the Apache Software Foundation (ASF) under one or more
+// license agreements; and to You under the Apache License, version 2.0:
+//
+//   https://www.apache.org/licenses/LICENSE-2.0
+//
+// This file is part of the Apache Pekko project, which was derived from Akka.
+//
+// Copyright (C) 2009-2022 Lightbend Inc. <https://www.lightbend.com>
+//
+// Licensed under the Apache License, Version 2.0. See LICENSE-APACHE and NOTICE
+// at the repository root.
+//
+// This file has been modified from the Apache Pekko original.
+
+use std::{
+  sync::{mpsc, Arc},
+  time::Duration,
+};
+
+use fraktor_persistence_testkit::dilated;
+
+use super::{BlockingPortFuture, IoExecutor};
+use crate::driver::{DriverError, SyncDriver};
+
+#[test]
+fn cancellation_does_not_block_joining_stuck_worker_when_future_holds_last_executor() {
+  let executor = Arc::new(IoExecutor::try_new("test-cancel-nonblock").expect("spawn executor"));
+  let (started_tx, started_rx) = mpsc::channel::<()>();
+  let (release_tx, release_rx) = mpsc::channel::<()>();
+
+  let fut = BlockingPortFuture::new(Arc::clone(&executor), move || {
+    started_tx.send(()).ok();
+    release_rx.recv().ok();
+    42usize
+  });
+  drop(executor);
+
+  let driver = SyncDriver::new();
+  let outcome = driver.drive_with_timeout(fut, dilated(Duration::from_millis(20)));
+  assert_eq!(outcome, Err(DriverError::TimedOut), "timeout must return without waiting for blocked worker");
+  started_rx.recv_timeout(dilated(Duration::from_secs(2))).expect("worker started before cancellation");
+  release_tx.send(()).ok();
+}
