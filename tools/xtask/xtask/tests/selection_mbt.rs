@@ -90,6 +90,8 @@ enum Mutant {
   DropQuintShardsStep,
   DropMacOsPlatform,
   DropQuintShard,
+  DropMergeGroupPreflight,
+  DropMergeGroupTestsShard,
   MismatchRunAttempt,
 }
 
@@ -103,34 +105,38 @@ struct Divergence {
 }
 
 struct CaseInput {
-  route:                String,
-  stage:                String,
-  binding_ok:           bool,
-  parents_ok:           bool,
-  syn_checker_ok:       bool,
-  quint_shards_step_ok: bool,
-  exec_host_linux_ok:   bool,
-  exec_host_mac_ok:     bool,
-  parts_ok:             bool,
-  shards_ok:            bool,
-  all_rows_passed:      bool,
+  route:                    String,
+  stage:                    String,
+  binding_ok:               bool,
+  parents_ok:               bool,
+  syn_checker_ok:           bool,
+  quint_shards_step_ok:     bool,
+  exec_host_linux_ok:       bool,
+  exec_host_mac_ok:         bool,
+  parts_ok:                 bool,
+  shards_ok:                bool,
+  merge_group_preflight_ok: bool,
+  merge_group_tests_ok:     bool,
+  all_rows_passed:          bool,
 }
 
 fn read_case(state: &Value) -> CaseInput {
   let c = &state["current"];
   let flag = |k: &str| c[k].as_bool().unwrap();
   CaseInput {
-    route:                c["route"].as_str().unwrap().to_owned(),
-    stage:                c["stage"].as_str().unwrap().to_owned(),
-    binding_ok:           flag("bindingOk"),
-    parents_ok:           flag("parentsOk"),
-    syn_checker_ok:       flag("synCheckerOk"),
-    quint_shards_step_ok: flag("quintShardsStepOk"),
-    exec_host_linux_ok:   flag("execHostLinuxOk"),
-    exec_host_mac_ok:     flag("execHostMacOk"),
-    parts_ok:             flag("partsOk"),
-    shards_ok:            flag("shardsOk"),
-    all_rows_passed:      flag("allRowsPassed"),
+    route:                    c["route"].as_str().unwrap().to_owned(),
+    stage:                    c["stage"].as_str().unwrap().to_owned(),
+    binding_ok:               flag("bindingOk"),
+    parents_ok:               flag("parentsOk"),
+    syn_checker_ok:           flag("synCheckerOk"),
+    quint_shards_step_ok:     flag("quintShardsStepOk"),
+    exec_host_linux_ok:       flag("execHostLinuxOk"),
+    exec_host_mac_ok:         flag("execHostMacOk"),
+    parts_ok:                 flag("partsOk"),
+    shards_ok:                flag("shardsOk"),
+    merge_group_preflight_ok: flag("mergeGroupPreflightOk"),
+    merge_group_tests_ok:     flag("mergeGroupTestsOk"),
+    all_rows_passed:          flag("allRowsPassed"),
   }
 }
 
@@ -149,8 +155,88 @@ fn job(name: &str, head: &str, run: u64, attempt: u32, conclusion: &str, steps: 
   })
 }
 
+fn push_tools_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u32) {
+  for name in [
+    "Tools CI / tools-locked",
+    "Tools CI / tools-quint",
+    "Tools CI / tools-cli-mbt",
+    "Tools CI / tools-negative",
+    "Tools CI / tools-lean",
+    "Tools CI / tools-axioms",
+  ] {
+    jobs.push(job(name, head, run, attempt, "success", json!([])));
+  }
+}
+
+fn push_skipped_pr_jobs(jobs: &mut Vec<Value>, head: &str, run: u64, attempt: u32) {
+  for name in [
+    CHECK_JOB_NAME,
+    CHECK_TESTS_JOB_NAME,
+    CHECK_LINTS_JOB_NAME,
+    CHECK_TOOLS_JOB_NAME,
+    "Run CI / docs-check",
+    "Run CI / windows",
+    "Run CI / id-allocator",
+    "Run CI / no-std-reentry",
+    "Run CI / kernel-no-std",
+    "Run CI / embedded-link-check",
+    "Run CI / execution-host-link-check (ubuntu-latest)",
+    "Run CI / execution-host-link-check (macos-15-intel)",
+    "Run CI / fsm-timer-scan-coverage",
+    "Run CI / condition-one-coverage",
+    "Run CI / quint-parts",
+    "Run CI / quint (mbt 1/2)",
+    "Run CI / quint (mbt 2/2)",
+  ] {
+    jobs.push(job(name, head, run, attempt, "skipped", json!([])));
+  }
+}
+
+fn build_group_jobs(case: &CaseInput, head: &str, run: u64, attempt: u32, mutant: Mutant) -> Vec<Value> {
+  let base_attempt = if mutant == Mutant::MismatchRunAttempt { 2 } else { attempt };
+  let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
+  let mut jobs = vec![
+    job("Run CI / trusted-base", head, run, base_attempt, "success", json!([])),
+    job("Run CI / candidate", head, run, attempt, "success", json!([])),
+  ];
+
+  if case.route == "docs" {
+    jobs.push(job("Run CI / docs-check", head, run, attempt, fg_conclusion, json!([])));
+    jobs.push(job("Run CI / fast-gates", head, run, attempt, "skipped", json!([])));
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    jobs.push(job("Run CI / merge-group-tests", head, run, attempt, "skipped", json!([])));
+    jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
+    return jobs;
+  }
+
+  jobs.push(job("Run CI / fast-gates", head, run, attempt, fg_conclusion, json!([])));
+  if case.route == "tools" || case.route == "both" {
+    push_tools_jobs(&mut jobs, head, run, attempt);
+  }
+  if case.merge_group_preflight_ok && mutant != Mutant::DropMergeGroupPreflight {
+    let mut syn_steps = Vec::new();
+    if case.syn_checker_ok && mutant != Mutant::DropSynChecker {
+      syn_steps.push(json!({ "name": SYN_CHECKER_STEP, "conclusion": "success" }));
+    }
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
+  } else {
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
+  }
+  jobs.push(job("Run CI / merge-group-tests (1)", head, run, attempt, "success", json!([])));
+  if case.merge_group_tests_ok && mutant != Mutant::DropMergeGroupTestsShard {
+    jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "success", json!([])));
+  } else {
+    jobs.push(job("Run CI / merge-group-tests (2)", head, run, attempt, "skipped", json!([])));
+  }
+  push_skipped_pr_jobs(&mut jobs, head, run, attempt);
+  jobs
+}
+
 fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
   let (run, attempt) = (17_u64, 1_u32);
+  if case.stage == "group" {
+    return build_group_jobs(case, head, run, attempt, mutant);
+  }
   let base_attempt = if mutant == Mutant::MismatchRunAttempt { 2 } else { attempt };
   let fg_conclusion = if case.all_rows_passed { "success" } else { "failure" };
   let mut jobs = vec![
@@ -178,16 +264,7 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
   }
 
   if case.route == "tools" || case.route == "both" {
-    for name in [
-      "Tools CI / tools-locked",
-      "Tools CI / tools-quint",
-      "Tools CI / tools-cli-mbt",
-      "Tools CI / tools-negative",
-      "Tools CI / tools-lean",
-      "Tools CI / tools-axioms",
-    ] {
-      jobs.push(job(name, head, run, attempt, "success", json!([])));
-    }
+    push_tools_jobs(&mut jobs, head, run, attempt);
     if case.route == "tools" {
       jobs.push(job(CHECK_JOB_NAME, head, run, attempt, "skipped", json!([])));
       jobs.push(job("Run CI / windows", head, run, attempt, "skipped", json!([])));
@@ -200,13 +277,8 @@ fn build_jobs(case: &CaseInput, head: &str, mutant: Mutant) -> Vec<Value> {
     if case.syn_checker_ok && mutant != Mutant::DropSynChecker {
       syn_steps.push(json!({ "name": SYN_CHECKER_STEP, "conclusion": "success" }));
     }
-    if case.stage == "group" {
-      jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "skipped", json!([])));
-      jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
-    } else {
-      jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
-      jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
-    }
+    jobs.push(job(CHECK_LINTS_JOB_NAME, head, run, attempt, "success", Value::Array(syn_steps)));
+    jobs.push(job(MERGE_GROUP_PREFLIGHT_JOB_NAME, head, run, attempt, "skipped", json!([])));
     let mut shards_steps = Vec::new();
     if case.quint_shards_step_ok && mutant != Mutant::DropQuintShardsStep {
       shards_steps.push(json!({ "name": QUINT_SHARDS_STEP, "conclusion": "success" }));
@@ -247,7 +319,13 @@ fn map_cli_outcome(output: &Output) -> String {
   }
   let stderr = String::from_utf8_lossy(&output.stderr);
   let line = stderr.lines().next().unwrap_or("");
-  if line == "missing-obligation: syn_checker" {
+  if line == "missing-obligation: merge-group-preflight" {
+    "missing-merge-group-preflight".to_owned()
+  } else if line == "missing-obligation: merge-group-tests"
+    || line.starts_with("missing-obligation: merge-group-tests:")
+  {
+    "missing-merge-group-tests".to_owned()
+  } else if line == "missing-obligation: syn_checker" {
     "missing-syn-checker".to_owned()
   } else if line == "missing-obligation: quint-shards" {
     "missing-quint-shards-step".to_owned()
@@ -302,7 +380,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     (group, None)
   };
 
-  let parts = if case.parts_ok { 2 } else { 3 };
+  let (parts, shards) = if case.stage == "group" { (0, 0) } else { (if case.parts_ok { 2 } else { 3 }, 3) };
   let run_id = if case.binding_ok { 17 } else { 0 };
   let domain_binding = RunBinding {
     event,
@@ -310,7 +388,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     head: &head,
     source: source.as_deref(),
     parts,
-    shards: 3,
+    shards,
     run: run_id,
     attempt: 1,
     stage: &case.stage,
@@ -322,7 +400,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
     "head": head,
     "source": source,
     "parts": parts,
-    "shards": 3,
+    "shards": shards,
     "run": run_id,
     "attempt": 1,
     "stage": case.stage,
@@ -378,7 +456,7 @@ fn observe_case(case: &CaseInput, mutant: Mutant) -> (String, String) {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/selection.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 13);
+  assert_eq!(states.len(), 16);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap().to_owned();
@@ -445,6 +523,30 @@ fn missing_quint_shard_diverges() {
     actual:   "invalid-shard-count".to_owned(),
   };
   assert_eq!(replay(Mutant::DropQuintShard), Err(expected));
+}
+
+#[test]
+fn missing_merge_group_preflight_diverges() {
+  let expected = Divergence {
+    step:     1,
+    action:   "step",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-merge-group-preflight".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropMergeGroupPreflight), Err(expected));
+}
+
+#[test]
+fn missing_merge_group_tests_diverges() {
+  let expected = Divergence {
+    step:     1,
+    action:   "step",
+    field:    "audit",
+    expected: "ok".to_owned(),
+    actual:   "missing-merge-group-tests".to_owned(),
+  };
+  assert_eq!(replay(Mutant::DropMergeGroupTestsShard), Err(expected));
 }
 
 #[test]

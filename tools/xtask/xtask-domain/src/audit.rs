@@ -8,7 +8,7 @@ use alloc::{
 use crate::{
   evidence::{
     binding_valid, verified, Row, RunBinding, VerifyError, EXECUTION_HOST_PLATFORMS, EXECUTION_HOST_PREFIX,
-    QUINT_SHARD_PREFIX,
+    MERGE_GROUP_PREFLIGHT_OBLIGATION, MERGE_GROUP_TESTS_PREFIX, MERGE_GROUP_TESTS_SHARDS, QUINT_SHARD_PREFIX,
   },
   selection::Plan,
 };
@@ -18,6 +18,7 @@ pub const CHECK_LINTS_JOB_NAME: &str = "Run CI / check-lints";
 pub const CHECK_TESTS_JOB_NAME: &str = "Run CI / check-tests";
 pub const CHECK_TOOLS_JOB_NAME: &str = "Run CI / check-tools";
 pub const MERGE_GROUP_PREFLIGHT_JOB_NAME: &str = "Run CI / merge-group-preflight";
+pub const MERGE_GROUP_TESTS_JOB_NAME: &str = "Run CI / merge-group-tests";
 pub const SYN_CHECKER_STEP: &str = "syn checker";
 pub const QUINT_SHARDS_STEP: &str = "quint shards domain (#2620)";
 
@@ -126,12 +127,21 @@ fn parse_quint_label(label: &str) -> Option<(&str, u8, u8)> {
   valid_part.then_some((trimmed, 1, 1))
 }
 
-fn is_syn_checker_job(name: &str) -> bool {
-  matches!(name, CHECK_LINTS_JOB_NAME | "check-lints" | MERGE_GROUP_PREFLIGHT_JOB_NAME | "merge-group-preflight")
+fn is_pr_syn_checker_job(event: &str, name: &str) -> bool {
+  event == "pull_request" && matches!(name, CHECK_LINTS_JOB_NAME | "check-lints")
 }
 
-fn is_quint_shards_job(name: &str) -> bool {
-  matches!(name, CHECK_TOOLS_JOB_NAME | "check-tools" | CHECK_TESTS_JOB_NAME | "check-tests")
+fn is_pr_quint_shards_job(event: &str, name: &str) -> bool {
+  event == "pull_request" && matches!(name, CHECK_TOOLS_JOB_NAME | "check-tools" | CHECK_TESTS_JOB_NAME | "check-tests")
+}
+
+fn push_syn_checker_steps<'a>(job: &Job<'a>, binding: RunBinding<'a>, passed: bool, out: &mut Vec<NormalizedRow<'a>>) {
+  for step in &job.steps {
+    if step.name == SYN_CHECKER_STEP {
+      let step_passed = passed && step.conclusion == "success";
+      out.push(NormalizedRow { obligation: "syn_checker".to_string(), binding, passed: step_passed });
+    }
+  }
 }
 
 fn push_step_job<'a>(
@@ -177,8 +187,20 @@ fn normalize_job<'a>(
   }
   let binding = RunBinding { head: job.head, run: job.run, attempt: job.attempt, ..base_binding };
   let passed = job.conclusion == "success";
-  let syn_job = is_syn_checker_job(job.name);
-  let shards_job = is_quint_shards_job(job.name);
+  if matches!(job.name, MERGE_GROUP_PREFLIGHT_JOB_NAME | "merge-group-preflight") {
+    rows.push(NormalizedRow { obligation: MERGE_GROUP_PREFLIGHT_OBLIGATION.to_string(), binding, passed });
+    if base_binding.event == "merge_group" {
+      push_syn_checker_steps(job, binding, passed, rows);
+    }
+    return;
+  }
+  if let Some(shard) = strip_parens(job.name, &["Run CI / merge-group-tests (", "merge-group-tests ("]) {
+    let ok = passed && MERGE_GROUP_TESTS_SHARDS.contains(&shard);
+    rows.push(NormalizedRow { obligation: format!("{MERGE_GROUP_TESTS_PREFIX}{shard}"), binding, passed: ok });
+    return;
+  }
+  let syn_job = is_pr_syn_checker_job(base_binding.event, job.name);
+  let shards_job = is_pr_quint_shards_job(base_binding.event, job.name);
   if syn_job || shards_job {
     push_step_job(job, binding, passed, syn_job, shards_job, rows);
     return;

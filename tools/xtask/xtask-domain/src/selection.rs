@@ -244,6 +244,22 @@ impl Plan {
     });
     if stage == "draft" {
       self.required.retain(|s| matches!(*s, "trusted-base" | "candidate" | "docs-check" | "fast-gates"));
+    } else if stage == "group" && self.route != "docs" {
+      self.required.retain(|s| {
+        matches!(
+          *s,
+          "trusted-base"
+            | "candidate"
+            | "fast-gates"
+            | "tools-locked"
+            | "tools-quint"
+            | "tools-cli-mbt"
+            | "tools-negative"
+            | "tools-lean"
+            | "tools-axioms"
+        )
+      });
+      self.required.extend(["merge-group-preflight", "syn_checker", "merge-group-tests"]);
     }
   }
 }

@@ -15,6 +15,8 @@
     "selection-missing-quint-shards-step",
     "selection-missing-macos-platform",
     "selection-missing-quint-shard",
+    "selection-missing-merge-group-preflight",
+    "selection-missing-merge-group-tests",
     "selection-mismatched-run-attempt"
   ],
   "manifest": "tools/xtask/Cargo.toml",

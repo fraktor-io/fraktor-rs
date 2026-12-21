@@ -13,21 +13,31 @@ module selection {
     execHostMacOk: bool,
     partsOk: bool,
     shardsOk: bool,
+    mergeGroupPreflightOk: bool,
+    mergeGroupTestsOk: bool,
     allRowsPassed: bool,
   }
 
-  pure def needsProductFull(c: Case): bool =
-    (c.route == "product" or c.route == "both") and c.stage != "draft"
+  pure def needsPrProductFull(c: Case): bool =
+    (c.route == "product" or c.route == "both") and c.stage == "ready"
+
+  pure def needsMergeGroupPipeline(c: Case): bool =
+    c.route != "docs" and c.stage == "group"
+
+  pure def needsSynChecker(c: Case): bool =
+    needsPrProductFull(c) or needsMergeGroupPipeline(c)
 
   pure def verdict(c: Case): str =
     if (not(c.bindingOk)) "invalid-binding"
     else if (not(c.parentsOk)) "invalid-git-parents"
     else if (not(c.allRowsPassed)) "failed-obligation"
-    else if (needsProductFull(c) and not(c.synCheckerOk)) "missing-syn-checker"
-    else if (needsProductFull(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
-    else if (needsProductFull(c) and (not(c.execHostLinuxOk) or not(c.execHostMacOk))) "missing-execution-host-platform"
-    else if (needsProductFull(c) and not(c.partsOk)) "invalid-matrix-parts"
-    else if (needsProductFull(c) and not(c.shardsOk)) "invalid-shard-count"
+    else if (needsMergeGroupPipeline(c) and not(c.mergeGroupPreflightOk)) "missing-merge-group-preflight"
+    else if (needsSynChecker(c) and not(c.synCheckerOk)) "missing-syn-checker"
+    else if (needsMergeGroupPipeline(c) and not(c.mergeGroupTestsOk)) "missing-merge-group-tests"
+    else if (needsPrProductFull(c) and not(c.quintShardsStepOk)) "missing-quint-shards-step"
+    else if (needsPrProductFull(c) and (not(c.execHostLinuxOk) or not(c.execHostMacOk))) "missing-execution-host-platform"
+    else if (needsPrProductFull(c) and not(c.partsOk)) "invalid-matrix-parts"
+    else if (needsPrProductFull(c) and not(c.shardsOk)) "invalid-shard-count"
     else "ok"
 
   pure def mkCase(
@@ -41,6 +51,8 @@ module selection {
     execHostMacOk: bool,
     partsOk: bool,
     shardsOk: bool,
+    mergeGroupPreflightOk: bool,
+    mergeGroupTestsOk: bool,
     allRowsPassed: bool
   ): Case = {
     route: route,
@@ -53,36 +65,44 @@ module selection {
     execHostMacOk: execHostMacOk,
     partsOk: partsOk,
     shardsOk: shardsOk,
+    mergeGroupPreflightOk: mergeGroupPreflightOk,
+    mergeGroupTestsOk: mergeGroupTestsOk,
     allRowsPassed: allRowsPassed,
   }
 
   pure val cases = [
     // 0: Full product ready PR with all steps, execution-host platforms, parts and shards.
-    mkCase("product", "ready", true, true, true, true, true, true, true, true, true),
-    // 1: Combined both route on merge_group.
-    mkCase("both", "group", true, true, true, true, true, true, true, true, true),
+    mkCase("product", "ready", true, true, true, true, true, true, true, true, false, false, true),
+    // 1: Combined both route on merge_group using the two-stage merge-group pipeline (PR-only jobs skipped).
+    mkCase("both", "group", true, true, true, false, false, false, false, false, true, true, true),
     // 2: Isolated tools ready PR.
-    mkCase("tools", "ready", true, true, false, false, false, false, false, false, true),
+    mkCase("tools", "ready", true, true, false, false, false, false, false, false, false, false, true),
     // 3: Docs-only ready PR.
-    mkCase("docs", "ready", true, true, false, false, false, false, false, false, true),
+    mkCase("docs", "ready", true, true, false, false, false, false, false, false, false, false, true),
     // 4: Draft PR skips product check, platforms and shards.
-    mkCase("product", "draft", true, true, false, false, false, false, false, false, true),
+    mkCase("product", "draft", true, true, false, false, false, false, false, false, false, false, true),
     // 5: Invalid run/attempt/event/stage identity binding.
-    mkCase("product", "ready", false, true, true, true, true, true, true, true, true),
+    mkCase("product", "ready", false, true, true, true, true, true, true, true, false, false, true),
     // 6: Commit parents do not match Git history.
-    mkCase("product", "ready", true, false, true, true, true, true, true, true, true),
+    mkCase("product", "ready", true, false, true, true, true, true, true, true, false, false, true),
     // 7: A required obligation failed or was cancelled.
-    mkCase("product", "ready", true, true, true, true, true, true, true, true, false),
-    // 8: check-lints / merge-group-preflight is missing the syn checker step.
-    mkCase("product", "ready", true, true, false, true, true, true, true, true, true),
-    // 9: check-tools / check-tests is missing the quint shards domain (#2620) step.
-    mkCase("product", "ready", true, true, true, false, true, true, true, true, true),
-    // 10: Execution-host link check is missing the macOS platform row.
-    mkCase("product", "ready", true, true, true, true, true, false, true, true, true),
-    // 11: Matrix part count does not match binding.parts.
-    mkCase("product", "ready", true, true, true, true, true, true, false, true, true),
-    // 12: Required quint shard count does not match binding.shards.
-    mkCase("product", "ready", true, true, true, true, true, true, true, false, true),
+    mkCase("product", "ready", true, true, true, true, true, true, true, true, false, false, false),
+    // 8: check-lints on ready PR is missing the syn checker step.
+    mkCase("product", "ready", true, true, false, true, true, true, true, true, false, false, true),
+    // 9: check-tools / check-tests on ready PR is missing the quint shards domain (#2620) step.
+    mkCase("product", "ready", true, true, true, false, true, true, true, true, false, false, true),
+    // 10: Execution-host link check on ready PR is missing the macOS platform row.
+    mkCase("product", "ready", true, true, true, true, true, false, true, true, false, false, true),
+    // 11: Matrix part count on ready PR does not match binding.parts.
+    mkCase("product", "ready", true, true, true, true, true, true, false, true, false, false, true),
+    // 12: Required quint shard count on ready PR does not match binding.shards.
+    mkCase("product", "ready", true, true, true, true, true, true, true, false, false, false, true),
+    // 13: Non-docs merge_group is missing merge-group-preflight.
+    mkCase("product", "group", true, true, false, false, false, false, false, false, false, true, true),
+    // 14: Non-docs merge_group is missing a required merge-group-tests shard.
+    mkCase("product", "group", true, true, true, false, false, false, false, false, true, false, true),
+    // 15: Docs-only merge_group runs docs-check and skips merge-group pipeline and PR-only jobs.
+    mkCase("docs", "group", true, true, false, false, false, false, false, false, false, false, true),
   ]
 
   var index: int
@@ -102,8 +122,12 @@ module selection {
     current.bindingOk,
     current.parentsOk,
     current.allRowsPassed,
-    not(needsProductFull(current)) or and {
-      current.synCheckerOk,
+    not(needsSynChecker(current)) or current.synCheckerOk,
+    not(needsMergeGroupPipeline(current)) or and {
+      current.mergeGroupPreflightOk,
+      current.mergeGroupTestsOk,
+    },
+    not(needsPrProductFull(current)) or and {
       current.quintShardsStepOk,
       current.execHostLinuxOk,
       current.execHostMacOk,
@@ -117,7 +141,9 @@ module selection {
     "invalid-binding",
     "invalid-git-parents",
     "failed-obligation",
+    "missing-merge-group-preflight",
     "missing-syn-checker",
+    "missing-merge-group-tests",
     "missing-quint-shards-step",
     "missing-execution-host-platform",
     "invalid-matrix-parts",
@@ -144,4 +170,7 @@ module selection {
     .then(step).expect(result == "missing-execution-host-platform")
     .then(step).expect(result == "invalid-matrix-parts")
     .then(step).expect(result == "invalid-shard-count")
+    .then(step).expect(result == "missing-merge-group-preflight")
+    .then(step).expect(result == "missing-merge-group-tests")
+    .then(step).expect(result == "ok")
 }

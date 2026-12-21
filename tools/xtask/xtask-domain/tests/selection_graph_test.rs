@@ -533,24 +533,167 @@ fn audit_allows_skipped_unrequired_jobs_and_rejects_skipped_required_or_failed_u
   };
   assert!(audit(&config_plan, &config_capture).is_ok());
 
-  // merge_group run reading syn checker from merge-group-preflight with check-lints skipped passes.
+  // On a ready PR, merge-group-preflight cannot substitute for check-lints's syn checker step.
+  let mut wrong_event_syn = config_capture;
+  wrong_event_syn.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().steps.clear();
+  wrong_event_syn.jobs.push(mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "success", vec![Step {
+    name:       SYN_CHECKER_STEP,
+    conclusion: "success",
+  }]));
+  assert_eq!(audit(&config_plan, &wrong_event_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
+}
+
+#[test]
+fn audit_enforces_merge_group_pipeline_obligations() {
+  use xtask_domain::{
+    audit::{
+      audit, Capture, Check, Job, Step, CHECK_JOB_NAME, CHECK_LINTS_JOB_NAME, CHECK_TESTS_JOB_NAME,
+      CHECK_TOOLS_JOB_NAME, MERGE_GROUP_PREFLIGHT_JOB_NAME, MERGE_GROUP_TESTS_JOB_NAME, SYN_CHECKER_STEP,
+    },
+    evidence::{verified, Row, VerifyError},
+  };
+
+  let base = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
+  let head = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb";
   let group_binding = RunBinding {
     event: "merge_group",
     base,
     head,
     source: None,
-    parts: 2,
-    shards: 3,
-    run: 99,
+    parts: 0,
+    shards: 0,
+    run: 101,
     attempt: 1,
     stage: "group",
   };
-  let mut group_capture = config_capture;
-  group_capture.binding = group_binding;
-  group_capture.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().conclusion = "skipped";
-  group_capture.jobs.push(mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "success", vec![Step {
-    name:       SYN_CHECKER_STEP,
-    conclusion: "success",
-  }]));
-  assert!(audit(&config_plan, &group_capture).is_ok());
+  let mk_job = |name: &'static str, conclusion: &'static str, steps: Vec<Step<'static>>| Job {
+    name,
+    conclusion,
+    head,
+    run: 101,
+    attempt: 1,
+    steps,
+  };
+
+  let mut product_plan = select(&[added("crates/fraktor-actor-kernel/src/lib.rs")]).unwrap();
+  product_plan.apply_stage("group", false, false);
+  assert_eq!(product_plan.required, vec![
+    "trusted-base",
+    "candidate",
+    "fast-gates",
+    "merge-group-preflight",
+    "syn_checker",
+    "merge-group-tests",
+  ]);
+
+  let mut both_plan = select(&[added("tools/xtask/xtask-domain/src/selection.rs")]).unwrap();
+  both_plan.apply_stage("group", false, false);
+  assert!(both_plan.required.contains(&"tools-locked"));
+  assert!(both_plan.required.contains(&"merge-group-preflight"));
+  assert!(both_plan.required.contains(&"merge-group-tests"));
+  assert!(!both_plan.required.contains(&"check"));
+  assert!(!both_plan.required.contains(&"quint-end"));
+
+  let group_capture = Capture {
+    binding: group_binding,
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", "success", vec![]),
+      mk_job("Run CI / candidate", "success", vec![]),
+      mk_job("Run CI / fast-gates", "success", vec![]),
+      mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "success", vec![Step {
+        name:       SYN_CHECKER_STEP,
+        conclusion: "success",
+      }]),
+      mk_job("Run CI / merge-group-tests (1)", "success", vec![]),
+      mk_job("Run CI / merge-group-tests (2)", "success", vec![]),
+      mk_job(CHECK_JOB_NAME, "skipped", vec![]),
+      mk_job(CHECK_TESTS_JOB_NAME, "skipped", vec![]),
+      mk_job(CHECK_LINTS_JOB_NAME, "skipped", vec![]),
+      mk_job(CHECK_TOOLS_JOB_NAME, "skipped", vec![]),
+      mk_job("Run CI / docs-check", "skipped", vec![]),
+      mk_job("Run CI / windows", "skipped", vec![]),
+      mk_job("Run CI / id-allocator", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check (ubuntu-latest)", "skipped", vec![]),
+      mk_job("Run CI / execution-host-link-check (macos-15-intel)", "skipped", vec![]),
+      mk_job("Run CI / quint-parts", "skipped", vec![]),
+      mk_job("Run CI / quint (mbt 1/2)", "skipped", vec![]),
+    ],
+    checks:  vec![],
+  };
+  let rows = audit(&product_plan, &group_capture).unwrap();
+  let borrowed: Vec<Row<'_>> = rows.iter().map(|r| r.as_row()).collect();
+  assert_eq!(verified(&product_plan, group_binding, &borrowed), Ok(()));
+
+  // Missing merge-group-preflight is rejected.
+  let mut no_preflight = group_capture.clone();
+  no_preflight.jobs.retain(|j| j.name != MERGE_GROUP_PREFLIGHT_JOB_NAME);
+  assert_eq!(audit(&product_plan, &no_preflight), Err(VerifyError::MissingObligation("merge-group-preflight".into())));
+
+  // Failed merge-group-preflight without steps is rejected.
+  let mut failed_preflight = group_capture.clone();
+  let pf = failed_preflight.jobs.iter_mut().find(|j| j.name == MERGE_GROUP_PREFLIGHT_JOB_NAME).unwrap();
+  pf.conclusion = "failure";
+  pf.steps.clear();
+  assert_eq!(
+    audit(&product_plan, &failed_preflight),
+    Err(VerifyError::FailedObligation("merge-group-preflight".into()))
+  );
+
+  // merge-group-preflight without syn checker step is rejected (check-lints cannot substitute).
+  let mut no_syn = group_capture.clone();
+  no_syn.jobs.iter_mut().find(|j| j.name == MERGE_GROUP_PREFLIGHT_JOB_NAME).unwrap().steps.clear();
+  no_syn.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().conclusion = "success";
+  no_syn.jobs.iter_mut().find(|j| j.name == CHECK_LINTS_JOB_NAME).unwrap().steps =
+    vec![Step { name: SYN_CHECKER_STEP, conclusion: "success" }];
+  assert_eq!(audit(&product_plan, &no_syn), Err(VerifyError::MissingObligation("syn_checker".into())));
+
+  // Missing shard 2 of merge-group-tests is rejected.
+  let mut missing_shard2 = group_capture.clone();
+  missing_shard2.jobs.retain(|j| j.name != "Run CI / merge-group-tests (2)");
+  assert_eq!(audit(&product_plan, &missing_shard2), Err(VerifyError::MissingObligation("merge-group-tests:2".into())));
+
+  // Failed shard 2 of merge-group-tests is rejected.
+  let mut failed_shard2 = group_capture.clone();
+  failed_shard2.jobs.iter_mut().find(|j| j.name == "Run CI / merge-group-tests (2)").unwrap().conclusion = "failure";
+  assert_eq!(audit(&product_plan, &failed_shard2), Err(VerifyError::FailedObligation("merge-group-tests:2".into())));
+
+  // Unexpanded merge-group-tests without shards cannot satisfy merge-group-tests.
+  let mut unexpanded = group_capture.clone();
+  unexpanded.jobs.retain(|j| !j.name.starts_with("Run CI / merge-group-tests ("));
+  unexpanded.jobs.push(mk_job(MERGE_GROUP_TESTS_JOB_NAME, "success", vec![]));
+  assert_eq!(audit(&product_plan, &unexpanded), Err(VerifyError::MissingObligation("merge-group-tests".into())));
+
+  // Unknown merge-group-tests shard is rejected.
+  let mut unknown_shard = group_capture.clone();
+  unknown_shard.jobs.push(mk_job("Run CI / merge-group-tests (3)", "success", vec![]));
+  assert_eq!(audit(&product_plan, &unknown_shard), Err(VerifyError::FailedObligation("merge-group-tests:3".into())));
+  let mut forged_rows = borrowed;
+  forged_rows.push(Row { obligation: "merge-group-tests:3", binding: group_binding, passed: true });
+  assert_eq!(
+    verified(&product_plan, group_binding, &forged_rows),
+    Err(VerifyError::MalformedShard("merge-group-tests:3".into()))
+  );
+
+  // Missing fast-gates on merge_group is rejected.
+  let mut no_fg = group_capture;
+  no_fg.jobs.retain(|j| j.name != "Run CI / fast-gates");
+  assert_eq!(audit(&product_plan, &no_fg), Err(VerifyError::MissingObligation("fast-gates".into())));
+
+  // Docs-only merge_group requires docs-check and omits merge-group pipeline jobs.
+  let mut docs_plan = select(&[added("docs/guide.md")]).unwrap();
+  docs_plan.apply_stage("group", false, false);
+  assert_eq!(docs_plan.required, vec!["trusted-base", "candidate", "docs-check"]);
+  let docs_capture = Capture {
+    binding: group_binding,
+    jobs:    vec![
+      mk_job("Run CI / trusted-base", "success", vec![]),
+      mk_job("Run CI / candidate", "success", vec![]),
+      mk_job("Run CI / docs-check", "success", vec![]),
+      mk_job("Run CI / fast-gates", "skipped", vec![]),
+      mk_job(MERGE_GROUP_PREFLIGHT_JOB_NAME, "skipped", vec![]),
+      mk_job(MERGE_GROUP_TESTS_JOB_NAME, "skipped", vec![]),
+    ],
+    checks:  vec![Check { name: "Docs public hygiene", conclusion: "success", head }],
+  };
+  assert!(audit(&docs_plan, &docs_capture).is_ok());
 }
