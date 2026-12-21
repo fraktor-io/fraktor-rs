@@ -46,55 +46,66 @@ module draft_ready {
   ]
   // Each bounded scan has one Ready PR and four eligible Drafts in priority order.
   // The two regular Drafts are oldest first. Raw strings represent parser classes.
-  type Input = {raw: str, ready: str, bpRaw: str, queued: int}
+  type Input = {raw: str, ready: str, bpRaw: str, queued: int, queuedOk: bool}
   pure val scans = [
-    {raw:"1", ready:"pending", bpRaw:"", queued:0},
-    {raw:"0", ready:"clean", bpRaw:"", queued:0},
-    {raw:"bad", ready:"clean", bpRaw:"", queued:0},
-    {raw:"1", ready:"queue", bpRaw:"", queued:0},
-    {raw:"1", ready:"bug", bpRaw:"", queued:0},
-    {raw:"1", ready:"security", bpRaw:"", queued:0},
-    {raw:"2", ready:"pending", bpRaw:"", queued:0},
-    {raw:"", ready:"clean", bpRaw:"", queued:0},
-    {raw:"2", ready:"clean", bpRaw:"", queued:0},
-    {raw:"2", ready:"clean", bpRaw:"2", queued:2},
-    {raw:"2", ready:"clean", bpRaw:"2", queued:3},
-    {raw:"2", ready:"clean", bpRaw:"0", queued:0},
-    {raw:"2", ready:"clean", bpRaw:"0", queued:1},
-    {raw:"2", ready:"clean", bpRaw:"bad", queued:0}
+    {raw:"1", ready:"pending", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"0", ready:"clean", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"bad", ready:"clean", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"1", ready:"queue", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"1", ready:"bug", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"1", ready:"security", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"2", ready:"pending", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"", ready:"clean", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"", queued:0, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"2", queued:1, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"2", queued:2, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"2", queued:3, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"0", queued:0, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"0", queued:1, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"bad", queued:0, queuedOk:true},
+    {raw:"2", ready:"clean", bpRaw:"2", queued:0, queuedOk:false}
   ]
-  pure def reserve(left: int, label: str): {grant: bool, left: int} =
-    if (Set("bug", "security").contains(label)) {grant:true, left:left}
-    else if (left > 0) {grant:true, left:left - 1}
-    else {grant:false, left:0}
+  pure def reserve(left: int, bpMax: int, queued: int, queuedOk: bool, invalid: bool, label: str):
+      {grant: bool, left: int, queued: int} =
+    if (Set("bug", "security").contains(label)) {grant:true, left:left, queued:queued}
+    else if (invalid) {grant:false, left:left, queued:queued}
+    else if (bpMax >= 0 and (not(queuedOk) or queued > bpMax)) {grant:false, left:left, queued:queued}
+    else if (left > 0) {grant:true, left:left - 1, queued:if (bpMax >= 0) queued + 1 else queued}
+    else {grant:false, left:0, queued:queued}
 
-  pure def scan(v: Input): {raw:str, ready:str, bpRaw:str, queued:int, invalid:bool, backpressured:bool, bug:bool, security:bool, first:bool, second:bool, balanced:bool} = {
+  pure def scan(v: Input): {raw:str, ready:str, bpRaw:str, queued:int, queuedOk:bool, invalid:bool, backpressured:bool, bug:bool, security:bool, first:bool, second:bool, balanced:bool} = {
     val wipValid = Set("", "0", "1", "2").contains(v.raw)
     val bpValid = Set("", "0", "2").contains(v.bpRaw)
     val invalid = not(wipValid) or not(bpValid)
-    val backpressured = (v.bpRaw == "0" and v.queued > 0) or (v.bpRaw == "2" and v.queued > 2)
+    val bpMax = if (v.bpRaw == "0") 0 else if (v.bpRaw == "2") 2 else -1
+    val backpressured = bpMax >= 0 and (not(v.queuedOk) or v.queued > bpMax)
     val cap = if (v.raw == "") 10 else if (v.raw == "2") 2 else if (v.raw == "1") 1 else 0
     val busy = if (Set("queue","bug","security","clean").contains(v.ready)) 0 else 1
-    val slots = if (not(invalid) and not(backpressured) and cap > busy) cap - busy else 0
-    val b = reserve(slots,"bug")
-    val s = reserve(b.left,"security")
-    val a = reserve(s.left,"regular")
-    val z = reserve(a.left,"regular")
+    val slots = if (not(invalid) and cap > busy) cap - busy else 0
+    val b = reserve(slots, bpMax, v.queued, v.queuedOk, invalid, "bug")
+    val s = reserve(b.left, bpMax, b.queued, v.queuedOk, invalid, "security")
+    val a = reserve(s.left, bpMax, s.queued, v.queuedOk, invalid, "regular")
+    val z = reserve(a.left, bpMax, a.queued, v.queuedOk, invalid, "regular")
     val spent = (if (a.grant) 1 else 0) + (if (z.grant) 1 else 0)
-    {raw:v.raw,ready:v.ready,bpRaw:v.bpRaw,queued:v.queued,invalid:invalid,backpressured:backpressured,
-      bug:b.grant,security:s.grant,first:a.grant,second:z.grant,
-      balanced: spent + z.left == slots and z.left >= 0}
+    val queueOk = (bpMax < 0) or (not(v.queuedOk) and spent == 0)
+      or (v.queuedOk and z.queued == v.queued + spent and (spent == 0 or v.queued + spent - 1 <= bpMax))
+    {raw:v.raw, ready:v.ready, bpRaw:v.bpRaw, queued:v.queued, queuedOk:v.queuedOk, invalid:invalid,
+      backpressured:backpressured, bug:b.grant, security:s.grant, first:a.grant, second:z.grant,
+      balanced: spent + z.left == slots and z.left >= 0 and queueOk}
   }
-  var admission: {raw:str, ready:str, bpRaw:str, queued:int, invalid:bool, backpressured:bool, bug:bool, security:bool, first:bool, second:bool, balanced:bool}
+  var admission: {raw:str, ready:str, bpRaw:str, queued:int, queuedOk:bool, invalid:bool, backpressured:bool, bug:bool, security:bool, first:bool, second:bool, balanced:bool}
   val capacitySafe = and {
     admission.bug, admission.security, admission.balanced,
     admission.invalid implies (not(admission.first) and not(admission.second)),
     admission.backpressured implies (not(admission.first) and not(admission.second)),
+    (not(admission.queuedOk) and Set("0", "2").contains(admission.bpRaw)) implies
+      (admission.backpressured and not(admission.first) and not(admission.second)),
     admission.first == (not(admission.invalid) and not(admission.backpressured) and
       (Set("", "2").contains(admission.raw) or
         (admission.raw == "1" and admission.ready != "pending"))),
     admission.second == (not(admission.invalid) and not(admission.backpressured) and
-      Set("", "2").contains(admission.raw) and admission.ready == "clean")
+      Set("", "2").contains(admission.raw) and admission.ready == "clean" and
+      (admission.bpRaw == "" or (admission.bpRaw == "2" and admission.queuedOk and admission.queued + 1 <= 2)))
   }
   // Two regular drafts. Only the first response can fail, or queued-runs polling can abort before reads.
   pure val faults = ["zero", "partial", "path", "global", "clean", "backpressure", "bad-bp", "bad-queued"]
@@ -146,9 +157,13 @@ module draft_ready {
   run denialTest = init.then(visit(1)).then(all {assert(detailSafe), visit(3)}).then(all {assert(detail.aborted), visit(7)}).then(all {assert(detail.aborted and detail.reads == 0), visit(0)})
   run quotaTest = init.then(visit(2)).then(all {assert(not(admission.first) and admission.security),visit(6)})
     .then(all {assert(admission.first and not(admission.second)),visit(8)})
-    .then(all {assert(admission.second),visit(10)})
-    .then(all {assert(admission.backpressured and not(admission.first) and admission.bug),visit(13)})
-    .then(all {assert(admission.invalid and not(admission.first) and admission.security),visit(0)})
+    .then(all {assert(admission.second),visit(9)})
+    .then(all {assert(admission.first and admission.second),visit(10)})
+    .then(all {assert(admission.first and not(admission.second)),visit(11)})
+    .then(all {assert(admission.backpressured and not(admission.first) and admission.bug),visit(12)})
+    .then(all {assert(admission.first and not(admission.second)),visit(14)})
+    .then(all {assert(admission.invalid and not(admission.first) and admission.security),visit(15)})
+    .then(all {assert(not(admission.queuedOk) and admission.backpressured and not(admission.first) and admission.bug and admission.security),visit(0)})
   run releaseTest = init.then(checkWrite(4, false)).then(checkWrite(5, true))
   run recoveryTest = init.then(checkWrite(15, false)).then(checkWrite(16, true))
   run optionalTest = init.then(checkWrite(18, true)).then(checkWrite(19, false))

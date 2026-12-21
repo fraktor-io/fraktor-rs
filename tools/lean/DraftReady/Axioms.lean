@@ -20,9 +20,14 @@ import DraftReady
 #print axioms DraftReady.exempt_detail
 #print axioms DraftReady.invalid_wip_fail_closed
 #print axioms DraftReady.invalid_backpressure_fail_closed
+#print axioms DraftReady.unavailable_backpressure_fail_closed
 #print axioms DraftReady.unlimited_never_backpressured
 #print axioms DraftReady.backpressure_defers_regular
 #print axioms DraftReady.at_limit_admits_regular
+#print axioms DraftReady.next_queued_increments_on_within_cap
+#print axioms DraftReady.next_queued_unchanged_for_out_of_quota
+#print axioms DraftReady.next_queued_unchanged_when_unlimited
+#print axioms DraftReady.at_limit_second_regular_backpressured
 #print axioms DraftReady.exhausted_regular
 #print axioms DraftReady.partial_denial
 #print axioms DraftReady.global_denial

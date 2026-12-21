@@ -394,17 +394,34 @@ fn run() -> Result<(), Failure> {
   }
   let raw_cap = read_env("DRAFT_READY_MAX_ACTIVE_READY");
   let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
+  let mut queued_error = None;
   let queued = match parse_backpressure_limit(&raw_max_queued) {
-    | BackpressureLimit::Max(_) => queued_heavy_runs(&auth)?,
-    | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => 0,
+    | BackpressureLimit::Max(_) => match queued_heavy_runs(&auth) {
+      | Ok(count) => Some(count),
+      | Err(err) => {
+        queued_error = Some(err);
+        None
+      },
+    },
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Some(0),
   };
-  reconcile(
+  let result = reconcile(
     prs.nodes,
     Limits { raw_cap: &raw_cap, raw_max_queued: &raw_max_queued, queued_heavy_runs: queued },
     auth.write.is_some(),
     |id| read(&auth, id),
     |id| promote(&auth, id),
-  )
+  );
+  match (result, queued_error) {
+    | (Ok(()), None) => Ok(()),
+    | (Ok(()), Some(err)) => Err(err),
+    | (Err(err), None) => Err(err),
+    | (Err(err), Some(Stop(operation, reason))) => {
+      eprintln!("draft-ready: {operation}: {reason}");
+      Err(err)
+    },
+    | (Err(err), Some(Skip)) => Err(err),
+  }
 }
 
 #[cfg(test)]

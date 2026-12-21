@@ -107,9 +107,10 @@ fn snapshot(v: &Value) -> Snapshot {
       s.checks.insert("ci-tag-num".into(), c);
     },
     | Some("UNEXPANDED") => {
-      for wf in ["Lean Verify", "PR readiness tests"] {
+      for (idx, wf) in ["Lean Verify", "PR readiness tests"].into_iter().enumerate() {
         let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
         c["conclusion"] = json!("SKIPPED");
+        c["databaseId"] = json!(idx + 1);
         s.checks.insert(format!("ci-tag-{wf}"), c);
       }
     },
@@ -157,7 +158,7 @@ fn replay(rows: &[Value]) -> Vec<Step> {
     let mut last = None;
     let outcome = reconcile(
       listing((offset..offset + batch.len()).map(|i| i.to_string())),
-      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: Some(0) },
       batch[0]["view"]["act"].as_bool().unwrap(),
       |id| {
         let i = id.parse::<usize>().unwrap();
@@ -268,13 +269,13 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
   };
   let queued_result = match parse_backpressure_limit(effective_raw_max_queued) {
     | BackpressureLimit::Max(_) => count_queued_heavy_runs(&queued_body),
-    | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => Ok(0),
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Ok(0),
   };
-  let queued_heavy_runs = match (mutant, queued_result) {
-    | (QueueMutant::IgnoreBackpressure, Ok(_)) => 0,
-    | (QueueMutant::FailOpenIncompleteQueuedRuns, Err(Failure::Stop("queued-runs", _))) => 0,
-    | (_, Ok(count)) => count,
-    | (_, Err(_)) => return DetailStep { aborted: true, reads: 0, promoted: 0 },
+  let (queued_heavy_runs, queued_error) = match (mutant, queued_result) {
+    | (QueueMutant::IgnoreBackpressure, Ok(_)) => (Some(0), None),
+    | (QueueMutant::FailOpenIncompleteQueuedRuns, Err(Failure::Stop("queued-runs", _))) => (Some(0), None),
+    | (_, Ok(count)) => (Some(count), None),
+    | (_, Err(err)) => (None, Some(err)),
   };
   let mut reads = 0usize;
   let mut writes = Vec::new();
@@ -297,7 +298,11 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
       writes.push(id.parse::<usize>().unwrap());
       Ok(())
     },
-  );
+  )
+  .and(match queued_error {
+    | Some(err) => Err(err),
+    | None => Ok(()),
+  });
   DetailStep {
     aborted: matches!(outcome, Err(Failure::Stop(..))),
     reads,
@@ -409,10 +414,18 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (4, "first"),
     (5, "first"),
     (6, "second"),
+    (9, "second"),
     (10, "first"),
-    (10, "bug"),
+    (10, "second"),
+    (11, "first"),
+    (11, "bug"),
     (12, "first"),
+    (12, "second"),
     (13, "first"),
+    (14, "first"),
+    (15, "first"),
+    (15, "bug"),
+    (15, "security"),
   ] {
     let mut changed = rows[i]["admission"].clone();
     changed[field] = json!(!changed[field].as_bool().unwrap());
@@ -493,7 +506,7 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
     let mut reads = 0;
     reconcile(
       listing(["a".into()]),
-      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: Some(0) },
       true,
       |_| {
         reads += 1;
@@ -510,7 +523,7 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
   }
   let result = reconcile(
     listing(["a".into(), "b".into()]),
-    Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: 0 },
+    Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: Some(0) },
     true,
     |id| {
       assert_eq!(id, "a");
@@ -630,6 +643,16 @@ fn draft_allows_pending_ci_success_and_skipped_ci_success_tags() {
     tag["conclusion"] = json!("SKIPPED");
     wrong_wf.checks.insert("tag".into(), tag);
     assert!(!wrong_wf.eligible(), "{name} from Main PR CI");
+
+    // A tied group mixing skipped CI-tag runs from Lean Verify and PR readiness tests must be
+    // rejected because all skipped checks in the group must originate from the same workflow.
+    let mut mixed = clean();
+    for (key, wf) in [("tag-lean", "Lean Verify"), ("tag-readiness", "PR readiness tests")] {
+      let mut tag = job(name, wf);
+      tag["conclusion"] = json!("SKIPPED");
+      mixed.checks.insert(key.into(), tag);
+    }
+    assert!(!mixed.eligible(), "{name} mixed Lean Verify + PR readiness tests");
   }
 }
 
@@ -655,7 +678,7 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     prs.get_mut("1").unwrap()["isDraft"] = json!(false);
     reconcile(
       prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
       true,
       |id| {
         let mut s = clean();
@@ -703,7 +726,7 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     prs.get_mut("1").unwrap()["isDraft"] = json!(false);
     reconcile(
       prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
       true,
       |id| {
         let mut s = clean();
@@ -749,21 +772,22 @@ fn matches_scan(scan: &Value) -> bool {
     .filter(|(field, _)| scan[*field] == true)
     .map(|(_, id)| id)
     .collect();
+  let queued = if scan["queuedOk"].as_bool().unwrap() { Some(scan["queued"].as_u64().unwrap() as u32) } else { None };
   let actual = admissions_with_bp(
     scan["raw"].as_str().unwrap(),
     scan["ready"].as_str().unwrap(),
     scan["bpRaw"].as_str().unwrap(),
-    scan["queued"].as_u64().unwrap() as u32,
+    queued,
     false,
   );
   actual == expected
 }
 
 fn admissions(raw: &str, ready: &str, older_four: bool) -> Vec<String> {
-  admissions_with_bp(raw, ready, "", 0, older_four)
+  admissions_with_bp(raw, ready, "", Some(0), older_four)
 }
 
-fn admissions_with_bp(raw: &str, ready: &str, bp_raw: &str, queued: u32, older_four: bool) -> Vec<String> {
+fn admissions_with_bp(raw: &str, ready: &str, bp_raw: &str, queued: Option<u32>, older_four: bool) -> Vec<String> {
   let labels = ["regular", "Bug", "SECURITY", "regular"];
   let mut writes = vec![];
   let mut prs = listing(["4", "3", "2", "1", "5"].map(String::from));
@@ -840,7 +864,7 @@ fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
   assert_eq!(
     reconcile(
       prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
       true,
       |_| Ok(clean()),
       |_| panic!()
@@ -851,7 +875,7 @@ fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
   let mut reads = 0;
   reconcile(
     prs,
-    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
     false,
     |_| {
       reads += 1;
@@ -873,7 +897,7 @@ fn incomplete_label_pages_isolate_drafts_and_reserve_ready_slots() {
     let mut writes = Vec::new();
     let result = reconcile(
       prs,
-      Limits { raw_cap: "2", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "2", raw_max_queued: "", queued_heavy_runs: Some(0) },
       true,
       |id| if id == "1" { Err(Failure::Skip) } else { Ok(clean()) },
       |id| {
@@ -897,7 +921,7 @@ fn missing_required_gate_reserves_capacity_without_a_detail_request() {
   let mut reads = Vec::new();
   reconcile(
     prs,
-    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
     true,
     |id| {
       reads.push(id.to_owned());
@@ -922,7 +946,7 @@ fn partial_or_potentially_green_inventory_retains_fatal_detail_errors() {
     ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":contexts}}}]});
     let result = reconcile(
       prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: 0 },
+      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
       false,
       |_| Err(Failure::Stop("read", "FORBIDDEN")),
       |_| panic!(),
@@ -1130,6 +1154,93 @@ esac
         assert!(stdout.contains(r#""verdict":"defer:invalid-cap""#), "{stdout}");
       }
     }
+    fs::remove_dir_all(dir).unwrap();
+  }
+  #[test]
+  fn exempt_draft_promotes_and_regular_defers_when_queued_runs_fails() {
+    let dir = temp_dir().join(format!("draft-ready-exempt-queued-err-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+    // Give PR 2 the exempt `bug` label while PR 1 stays regular, and poison queued-runs payload.
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    let nodes = list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap();
+    for node in nodes {
+      if node["id"] == "2" {
+        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
+      }
+    }
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
+    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
+    fs::write(dir.join("2"), pr2.to_string()).unwrap();
+    fs::write(dir.join("queued"), queued_fixture("bad-queued").to_string()).unwrap();
+    fs::write(dir.join("calls"), "").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "2")
+      .env("DRAFT_READY_MAX_QUEUED_RUNS", "1")
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(1), "{out:?}");
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(calls.lines().filter(|s| *s == "queued").count(), 1);
+    let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(writes, vec!["2"], "exempt bug draft must promote even when queued-runs fails");
+    assert_eq!(calls.lines().filter(|s| *s == "read").count(), 2, "regular draft must not spend detail reads");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains(r#""verdict":"promote:out-of-quota""#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
+    assert!(stdout.contains(r#""queued_heavy_runs":null"#), "{stdout}");
+    let stderr = String::from_utf8(out.stderr).unwrap();
+    assert!(stderr.contains("draft-ready: queued-runs: incomplete queued runs"), "{stderr}");
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn max_queued_zero_promotes_at_most_one_regular_draft_per_reconcile_tick() {
+    let dir = temp_dir().join(format!("draft-ready-bp-pacing-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+    fs::write(dir.join("queued"), json!({"total_count": 0, "workflow_runs": []}).to_string()).unwrap();
+    fs::write(dir.join("calls"), "").unwrap();
+
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "5")
+      .env("DRAFT_READY_MAX_QUEUED_RUNS", "0")
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(writes, vec!["1"], "max_queued=0 must promote at most 1 regular draft per tick");
+    assert_eq!(
+      calls.lines().filter(|s| *s == "read").count(),
+      2,
+      "second regular draft must defer without detail reads"
+    );
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains(r#""verdict":"promote:within-cap""#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
     fs::remove_dir_all(dir).unwrap();
   }
 }

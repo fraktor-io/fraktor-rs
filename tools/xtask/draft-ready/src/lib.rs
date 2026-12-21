@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: Apache-2.0
+mod limits;
+
 use std::collections::{BTreeMap, HashSet};
 
 use draft_ready_domain::admission::{active, exempt, BackpressureLimit, Budget, Priority, Verdict};
+pub use limits::Limits;
 use serde_json::{json, Value};
 
 pub type Nodes = BTreeMap<String, Value>;
@@ -12,13 +15,6 @@ pub const HEAVY_WORKFLOW_PATHS: &[&str] = &[
   ".github/workflows/lean-verify.yml",
   ".github/workflows/quint-verify.yml",
 ];
-
-#[derive(Clone, Copy, Debug)]
-pub struct Limits<'a> {
-  pub raw_cap: &'a str,
-  pub raw_max_queued: &'a str,
-  pub queued_heavy_runs: u32,
-}
 
 #[derive(Debug, PartialEq)]
 pub struct Snapshot {
@@ -130,7 +126,8 @@ fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool
       .iter()
       .any(|job| job.check == name && runs.iter().all(|c| from_workflow(c, job.workflow)));
   let ci_tag = ((!ready && is_ci_success_tag_name(name)) || name == workflows_domain::contract::CI_SUCCESS_TAG_NAME)
-    && runs.iter().all(|c| from_workflow(c, "Lean Verify") || from_workflow(c, "PR readiness tests"));
+    && (runs.iter().all(|c| from_workflow(c, "Lean Verify"))
+      || runs.iter().all(|c| from_workflow(c, "PR readiness tests")));
   let ready_only_scalar =
     (!ready || docs) && ready_only_scalar_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
   let ready_only_matrix = (!ready || docs || (code && passed_check))
@@ -212,7 +209,8 @@ pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
     }
     let path =
       run["path"].as_str().filter(|p| !p.is_empty()).ok_or(Failure::Stop("queued-runs", "invalid queued run path"))?;
-    if HEAVY_WORKFLOW_PATHS.contains(&path) {
+    let normalized = path.split('@').next().unwrap_or(path);
+    if HEAVY_WORKFLOW_PATHS.contains(&normalized) {
       heavy = heavy.checked_add(1).ok_or(Failure::Stop("queued-runs", "queued run count overflow"))?;
     }
   }
@@ -347,7 +345,7 @@ pub fn reconcile(
   let mut budget = Budget::new(limits.raw_cap, count, limits.raw_max_queued, limits.queued_heavy_runs);
   let max_queued = match budget.backpressure_limit() {
     | BackpressureLimit::Max(max) => Value::from(max),
-    | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => Value::Null,
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Value::Null,
   };
   println!(
     "{}",

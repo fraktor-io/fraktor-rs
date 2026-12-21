@@ -229,6 +229,18 @@ fn queued_heavy_runs_counts_only_heavy_workflows_and_fails_closed() {
   });
   assert_eq!(count_queued_heavy_runs(&body), Ok(4));
 
+  let ref_qualified = json!({
+    "total_count": 5,
+    "workflow_runs": [
+      {"id": 11, "path": ".github/workflows/main-pr-ci.yml@refs/heads/main"},
+      {"id": 12, "path": ".github/workflows/ci.yml@refs/heads/main"},
+      {"id": 13, "path": ".github/workflows/lean-verify.yml@main"},
+      {"id": 14, "path": ".github/workflows/quint-verify.yml@deadbeef"},
+      {"id": 15, "path": ".github/workflows/docs-ci.yml@refs/heads/main"}
+    ]
+  });
+  assert_eq!(count_queued_heavy_runs(&ref_qualified), Ok(4));
+
   let truncated = json!({"total_count": 101, "workflow_runs": [{"id": 1, "path": ".github/workflows/ci.yml"}]});
   assert_eq!(count_queued_heavy_runs(&truncated), Err(Stop("queued-runs", "incomplete queued runs")));
 

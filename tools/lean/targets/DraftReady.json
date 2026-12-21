@@ -1,6 +1,7 @@
 {
   "rust_paths": [
     "tools/xtask/draft-ready-domain/src/admission.rs",
+    "tools/xtask/draft-ready-domain/src/admission/*",
     "tools/xtask/draft-ready/src/*",
     "tools/xtask/specs/draft_ready.qnt"
   ],
@@ -11,7 +12,7 @@
   "axioms_file": "DraftReady/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/draft-ready-domain",
-    "start_from": "crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden",
+    "start_from": "crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::next_queued_heavy_runs,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

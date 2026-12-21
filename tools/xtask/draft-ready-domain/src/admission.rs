@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //! One scan reserves capacity even in shadow mode.
 
+mod backpressure_limit;
+pub use backpressure_limit::BackpressureLimit;
+
 pub fn exempt(label: &str) -> bool {
   label.eq_ignore_ascii_case("bug") || label.eq_ignore_ascii_case("security")
 }
@@ -36,13 +39,6 @@ pub enum Verdict {
   InvalidCap,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum BackpressureLimit {
-  Unlimited,
-  Max(u32),
-  Invalid,
-}
-
 pub fn parse_backpressure_limit(raw: &str) -> BackpressureLimit {
   if raw.is_empty() {
     BackpressureLimit::Unlimited
@@ -59,12 +55,20 @@ pub fn parse_backpressure_limit(raw: &str) -> BackpressureLimit {
 pub fn is_backpressured(limit: BackpressureLimit, queued_heavy_runs: u32) -> bool {
   match limit {
     | BackpressureLimit::Max(max) => queued_heavy_runs > max,
+    | BackpressureLimit::Unavailable => true,
     | BackpressureLimit::Unlimited | BackpressureLimit::Invalid => false,
   }
 }
 
 pub fn is_valid_limit(limit: BackpressureLimit) -> bool {
   !matches!(limit, BackpressureLimit::Invalid)
+}
+
+pub fn next_queued_heavy_runs(limit: BackpressureLimit, queued_heavy_runs: u32, verdict: Verdict) -> u32 {
+  match (limit, verdict) {
+    | (BackpressureLimit::Max(_), Verdict::WithinCap) => queued_heavy_runs.saturating_add(1),
+    | _ => queued_heavy_runs,
+  }
 }
 
 pub fn admit_verdict(
@@ -108,7 +112,7 @@ pub struct Budget {
 }
 
 impl Budget {
-  pub fn new(raw_cap: &str, active: u32, raw_max_queued: &str, queued_heavy_runs: u32) -> Self {
+  pub fn new(raw_cap: &str, active: u32, raw_max_queued: &str, queued_heavy_runs: Option<u32>) -> Self {
     let cap = if raw_cap.is_empty() {
       Some(10)
     } else if raw_cap.bytes().all(|b| b.is_ascii_digit()) {
@@ -116,7 +120,11 @@ impl Budget {
     } else {
       None
     };
-    let backpressure = parse_backpressure_limit(raw_max_queued);
+    let (backpressure, queued_heavy_runs) = match (parse_backpressure_limit(raw_max_queued), queued_heavy_runs) {
+      | (BackpressureLimit::Max(max), Some(count)) => (BackpressureLimit::Max(max), count),
+      | (BackpressureLimit::Max(_), None) => (BackpressureLimit::Unavailable, 0),
+      | (limit, count) => (limit, count.unwrap_or(0)),
+    };
     Self { cap, remaining: cap.unwrap_or(0u32).saturating_sub(active), backpressure, queued_heavy_runs }
   }
 
@@ -132,8 +140,12 @@ impl Budget {
     self.backpressure
   }
 
-  pub fn queued_heavy_runs(&self) -> u32 {
-    self.queued_heavy_runs
+  pub fn queued_heavy_runs(&self) -> Option<u32> {
+    if self.backpressure == BackpressureLimit::Unavailable {
+      None
+    } else {
+      Some(self.queued_heavy_runs)
+    }
   }
 
   pub fn is_backpressured(&self) -> bool {
@@ -156,6 +168,7 @@ impl Budget {
     let verdict = self.peek(is_exempt);
     if verdict == Verdict::WithinCap {
       self.remaining -= 1;
+      self.queued_heavy_runs = next_queued_heavy_runs(self.backpressure, self.queued_heavy_runs, verdict);
     }
     verdict
   }

@@ -22,34 +22,63 @@ set_option maxRecDepth 2048
 namespace draft_ready_domain
 
 /-- [draft_ready_domain::admission::is_backpressured]:
-    Source: 'src/admission.rs', lines 59:0-64:1
+    Source: 'src/admission.rs', lines 55:0-61:1
     Visibility: public -/
 def admission.is_backpressured
-  (limit : admission.BackpressureLimit) (queued_heavy_runs : Std.U32) :
+  (limit : admission.backpressure_limit.BackpressureLimit)
+  (queued_heavy_runs : Std.U32) :
   Result Bool
   := do
   match limit with
-  | admission.BackpressureLimit.Unlimited => ok false
-  | admission.BackpressureLimit.Max max => ok (queued_heavy_runs > max)
-  | admission.BackpressureLimit.Invalid => ok false
+  | admission.backpressure_limit.BackpressureLimit.Unlimited => ok false
+  | admission.backpressure_limit.BackpressureLimit.Max max =>
+    ok (queued_heavy_runs > max)
+  | admission.backpressure_limit.BackpressureLimit.Unavailable => ok true
+  | admission.backpressure_limit.BackpressureLimit.Invalid => ok false
 
 /-- [draft_ready_domain::admission::is_valid_limit]:
-    Source: 'src/admission.rs', lines 66:0-68:1
+    Source: 'src/admission.rs', lines 63:0-65:1
     Visibility: public -/
 def admission.is_valid_limit
-  (limit : admission.BackpressureLimit) : Result Bool := do
+  (limit : admission.backpressure_limit.BackpressureLimit) : Result Bool := do
   let b ←
     match limit with
-    | admission.BackpressureLimit.Unlimited => ok false
-    | admission.BackpressureLimit.Max _ => ok false
-    | admission.BackpressureLimit.Invalid => ok true
+    | admission.backpressure_limit.BackpressureLimit.Unlimited => ok false
+    | admission.backpressure_limit.BackpressureLimit.Max _ => ok false
+    | admission.backpressure_limit.BackpressureLimit.Unavailable => ok false
+    | admission.backpressure_limit.BackpressureLimit.Invalid => ok true
   ok (¬ b)
 
+/-- [draft_ready_domain::admission::next_queued_heavy_runs]:
+    Source: 'src/admission.rs', lines 67:0-72:1
+    Visibility: public -/
+def admission.next_queued_heavy_runs
+  (limit : admission.backpressure_limit.BackpressureLimit)
+  (queued_heavy_runs : Std.U32) (verdict : admission.Verdict) :
+  Result Std.U32
+  := do
+  match limit with
+  | admission.backpressure_limit.BackpressureLimit.Unlimited =>
+    ok queued_heavy_runs
+  | admission.backpressure_limit.BackpressureLimit.Max _ =>
+    match verdict with
+    | admission.Verdict.OutOfQuota => ok queued_heavy_runs
+    | admission.Verdict.WithinCap =>
+      ok (core.num.U32.saturating_add queued_heavy_runs 1#u32)
+    | admission.Verdict.AtCapacity => ok queued_heavy_runs
+    | admission.Verdict.Backpressure => ok queued_heavy_runs
+    | admission.Verdict.InvalidCap => ok queued_heavy_runs
+  | admission.backpressure_limit.BackpressureLimit.Unavailable =>
+    ok queued_heavy_runs
+  | admission.backpressure_limit.BackpressureLimit.Invalid =>
+    ok queued_heavy_runs
+
 /-- [draft_ready_domain::admission::admit_verdict]:
-    Source: 'src/admission.rs', lines 70:0-88:1
+    Source: 'src/admission.rs', lines 74:0-92:1
     Visibility: public -/
 def admission.admit_verdict
-  (is_exempt : Bool) (wip_valid : Bool) (limit : admission.BackpressureLimit)
+  (is_exempt : Bool) (wip_valid : Bool)
+  (limit : admission.backpressure_limit.BackpressureLimit)
   (queued_heavy_runs : Std.U32) (remaining : Std.U32) :
   Result admission.Verdict
   := do
@@ -72,10 +101,11 @@ def admission.admit_verdict
     else ok admission.Verdict.InvalidCap
 
 /-- [draft_ready_domain::admission::needs_detail]:
-    Source: 'src/admission.rs', lines 90:0-101:1
+    Source: 'src/admission.rs', lines 94:0-105:1
     Visibility: public -/
 def admission.needs_detail
-  (is_exempt : Bool) (wip_valid : Bool) (limit : admission.BackpressureLimit)
+  (is_exempt : Bool) (wip_valid : Bool)
+  (limit : admission.backpressure_limit.BackpressureLimit)
   (queued_heavy_runs : Std.U32) (remaining : Std.U32) :
   Result Bool
   := do
@@ -90,7 +120,7 @@ def admission.needs_detail
   | admission.Verdict.InvalidCap => ok false
 
 /-- [draft_ready_domain::admission::isolate_forbidden]:
-    Source: 'src/admission.rs', lines 164:0-166:1
+    Source: 'src/admission.rs', lines 177:0-179:1
     Visibility: public -/
 def admission.isolate_forbidden
   (detail : Bool) (partial_node : Bool) (node_path : Bool) : Result Bool := do
