@@ -61,43 +61,124 @@ fn ref_rule(verdict: RefVerdict) -> Option<&'static str> {
   }
 }
 
+fn doc_string_delimiter(line: &str) -> Option<&'static str> {
+  if line.starts_with("\"\"\"") {
+    Some("\"\"\"")
+  } else if line.starts_with("```") {
+    Some("```")
+  } else {
+    None
+  }
+}
+
+fn is_step_line(line: &str) -> bool {
+  ["Given", "When", "Then", "And", "But", "*"]
+    .iter()
+    .any(|kw| line.strip_prefix(kw).is_some_and(|rest| rest.is_empty() || rest.starts_with(char::is_whitespace)))
+}
+
+fn is_scenario_header(line: &str) -> bool {
+  line.starts_with("Scenario:")
+    || line.starts_with("Example:")
+    || line.starts_with("Scenario Outline:")
+    || line.starts_with("Scenario Template:")
+}
+
+fn parse_tag_line(line: &str) -> Option<Vec<&str>> {
+  if !line.starts_with('@') {
+    return None;
+  }
+  let mut tags = Vec::new();
+  for token in line.split_whitespace() {
+    if token.starts_with('#') {
+      break;
+    }
+    if !token.starts_with('@') {
+      return None;
+    }
+    let mut rest = token;
+    while let Some(after_at) = rest.strip_prefix('@') {
+      match after_at.find('@') {
+        | Some(0) => return None,
+        | None if after_at.is_empty() => return None,
+        | Some(next) => {
+          tags.push(&rest[..=next]);
+          rest = &after_at[next..];
+        },
+        | None => {
+          tags.push(rest);
+          rest = "";
+        },
+      }
+    }
+  }
+  (!tags.is_empty()).then_some(tags)
+}
+
+fn record_scenario(
+  domain: &str,
+  pending_tags: &mut Vec<&str>,
+  scenarios: &mut BTreeMap<String, StatusTags>,
+  violations: &mut Vec<String>,
+) {
+  let mut ids = Vec::new();
+  let mut status_tags = StatusTags::Missing;
+  for tag in pending_tags.drain(..) {
+    if let Some(id) = tag.strip_prefix('@').filter(|rest| rest.starts_with("SCN-")) {
+      ids.push(id.to_owned());
+    } else if let Some(word) = tag.strip_prefix("@status:") {
+      status_tags = observe_status(status_tags, parse_status(word.as_bytes()));
+    }
+  }
+  if ids.is_empty() {
+    violations.push(format!("forward-trace: {domain}/<unnamed>: missing-scenario-id"));
+  }
+  for id in ids {
+    if scenarios.insert(id.clone(), status_tags).is_some() {
+      violations.push(format!("forward-trace: {domain}/{id}: duplicate-scenario"));
+    }
+  }
+}
+
 fn parse_feature_scenarios(domain: &str, text: &str, violations: &mut Vec<String>) -> BTreeMap<String, StatusTags> {
   let mut scenarios = BTreeMap::new();
   let mut pending_tags: Vec<&str> = Vec::new();
+  let mut doc_string: Option<&'static str> = None;
+  let mut after_step = false;
   for raw_line in text.lines() {
     let line = raw_line.trim();
+    if let Some(delim) = doc_string {
+      if line == delim {
+        doc_string = None;
+      }
+      continue;
+    }
     if line.is_empty() || line.starts_with('#') {
       continue;
     }
-    if line.starts_with('@') {
-      pending_tags.extend(line.split_whitespace().filter(|tok| tok.starts_with('@')));
+    if after_step {
+      if let Some(delim) = doc_string_delimiter(line) {
+        doc_string = Some(delim);
+        after_step = false;
+        pending_tags.clear();
+        continue;
+      }
+    }
+    if let Some(tags) = parse_tag_line(line) {
+      pending_tags.extend(tags);
+      after_step = false;
       continue;
     }
-    if line.starts_with("Scenario:") || line.starts_with("Scenario Outline:") {
-      let mut ids = Vec::new();
-      let mut status_tags = StatusTags::Missing;
-      for tag in pending_tags.drain(..) {
-        if let Some(id) = tag.strip_prefix('@').filter(|rest| rest.starts_with("SCN-")) {
-          ids.push(id.to_owned());
-        } else if let Some(word) = tag.strip_prefix("@status:") {
-          status_tags = observe_status(status_tags, parse_status(word.as_bytes()));
-        }
-      }
-      if ids.is_empty() {
-        violations.push(format!("forward-trace: {domain}/<unnamed>: missing-scenario-id"));
-      }
-      for id in ids {
-        if scenarios.insert(id.clone(), status_tags).is_some() {
-          violations.push(format!("forward-trace: {domain}/{id}: duplicate-scenario"));
-        }
-      }
-    } else if line.starts_with("Feature:")
-      || line.starts_with("Rule:")
-      || line.starts_with("Background:")
-      || line.starts_with("Examples:")
-    {
+    if is_scenario_header(line) {
+      record_scenario(domain, &mut pending_tags, &mut scenarios, violations);
+      after_step = false;
+    } else {
       pending_tags.clear();
+      after_step = is_step_line(line);
     }
+  }
+  if doc_string.is_some() {
+    violations.push(format!("forward-trace: {domain}: unclosed-doc-string"));
   }
   scenarios
 }

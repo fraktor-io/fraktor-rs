@@ -213,3 +213,129 @@ fn forward_trace_traces_cover_every_rejection() {
     assert!(ref_label(verdict).is_none_or(|label| reported.contains(label)), "{verdict:?} is never replayed");
   }
 }
+
+fn run_raw_feature(tag: &str, feature: &str, links: &str) -> (bool, Vec<String>) {
+  let unique = TREES.fetch_add(1, Ordering::Relaxed);
+  let root = env::temp_dir().join(format!("forward-trace-raw-{}-{unique}-{tag}", id()));
+  let domain = root.join("demo");
+  fs::create_dir_all(&domain).unwrap();
+  fs::write(domain.join("scenarios.feature"), feature).unwrap();
+  fs::write(domain.join("links.yaml"), links).unwrap();
+  let output = xtask_cli().args(["forward-trace", "--root"]).arg(&root).output().unwrap();
+  fs::remove_dir_all(&root).unwrap();
+  let stderr = String::from_utf8(output.stderr).unwrap();
+  let lines = stderr.lines().filter(|line| line.starts_with("forward-trace: ")).map(str::to_owned).collect();
+  (output.status.success(), lines)
+}
+
+#[test]
+fn doc_strings_do_not_invent_scenarios_or_leak_status_tags() {
+  let feature = r#"# language: en
+Feature: demo
+  @SCN-DEMO-001 @status:forward-draft
+  Scenario: first
+    Given a triple-quoted feature snippet:
+      """gherkin
+      @SCN-FAKE-001 @status:reviewed
+      Scenario: fake in triple quotes
+        Given nothing
+      """
+    And a fenced feature snippet:
+      ```gherkin
+      @SCN-FAKE-002 @status:reviewed
+      Scenario Outline: fake in backticks
+        Given <x>
+      ```
+
+  @SCN-DEMO-002
+  Scenario: second omits status
+    Given b
+"#;
+  let links = "\
+domain: demo
+domain_code: DEMO
+scenarios:
+  SCN-DEMO-001:
+    quint_runs: [demoRun]
+    upstream_sources: []
+  SCN-DEMO-002:
+    quint_runs: [demoRun]
+    upstream_sources: []
+";
+  let (ok, lines) = run_raw_feature("docstring", feature, links);
+  assert!(!ok, "second scenario omitted @status: and must fail");
+  assert_eq!(lines, vec!["forward-trace: demo/SCN-DEMO-002: status-missing"]);
+}
+
+#[test]
+fn description_prose_and_inline_tag_comments_do_not_bleed_tags() {
+  let feature = r#"# language: en
+Feature: demo
+  @status:reviewed describes accepted scenarios in prose.
+  @status:reviewed
+  Another description line clears any tag-like line above it.
+
+  @SCN-DEMO-001 @status:forward-draft # @status:reviewed
+  Example: first uses inline comment and Example alias
+    Description mentioning @status:reviewed inline
+    @status:reviewed
+    Given a step
+      | col |
+      | @status:reviewed |
+
+  @SCN-DEMO-002
+  Scenario Template: second omits status
+    Given <x>
+    @status:reviewed
+    Scenarios:
+      | x |
+      | 1 |
+
+  @SCN-DEMO-003
+  Scenario: third also omits status after Scenarios tags
+    Given c
+"#;
+  let links = "\
+domain: demo
+domain_code: DEMO
+scenarios:
+  SCN-DEMO-001:
+    quint_runs: [demoRun]
+    upstream_sources: []
+  SCN-DEMO-002:
+    quint_runs: [demoRun]
+    upstream_sources: []
+  SCN-DEMO-003:
+    quint_runs: [demoRun]
+    upstream_sources: []
+";
+  let (ok, lines) = run_raw_feature("prose", feature, links);
+  assert!(!ok, "scenarios without @status: must fail");
+  assert_eq!(lines, vec![
+    "forward-trace: demo/SCN-DEMO-002: status-missing",
+    "forward-trace: demo/SCN-DEMO-003: status-missing"
+  ]);
+}
+
+#[test]
+fn unclosed_doc_string_is_reported() {
+  let feature = r#"# language: en
+Feature: demo
+  @SCN-DEMO-001 @status:forward-draft
+  Scenario: unclosed
+    Given text:
+      """
+      still open at eof
+"#;
+  let links = "\
+domain: demo
+domain_code: DEMO
+scenarios:
+  SCN-DEMO-001:
+    quint_runs: [demoRun]
+    upstream_sources: []
+";
+  let (ok, lines) = run_raw_feature("unclosed", feature, links);
+  assert!(!ok, "unclosed doc string must fail");
+  assert_eq!(lines, vec!["forward-trace: demo: unclosed-doc-string"]);
+}
