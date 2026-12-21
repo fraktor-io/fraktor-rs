@@ -45,8 +45,8 @@ use fraktor_actor_kernel::kernel::{
     Actor, ActorContext, PoisonPill, Props,
   },
   dispatch::{
-    message_queue::MessageQueue, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers,
-    MessageQueueFactory, Throughput, DEFAULT_DISPATCHER_ID,
+    message_queue::{MessageQueue, MessageQueueFactory},
+    DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput, DEFAULT_DISPATCHER_ID,
   },
   message::Message,
 };

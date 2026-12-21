@@ -36,11 +36,11 @@ use crate::kernel::actor::actor_ref::next_actor_ref;
 use crate::kernel::actor::logging::{Debug, Error, EventSink, Info, LogEvent, LogLevel, Warning};
 use crate::kernel::dispatch::message_queue::BoundedControlAwareQueue;
 use crate::kernel::dispatch::message_queue::BoundedQueue;
-use crate::kernel::dispatch::ControlAwareQueue;
-use crate::kernel::dispatch::LoggerQueue;
-use crate::kernel::dispatch::MessagePriority;
-use crate::kernel::dispatch::PriorityQueue;
-use crate::kernel::dispatch::UnboundedQueue;
+use crate::kernel::dispatch::message_queue::ControlAwareQueue;
+use crate::kernel::dispatch::message_queue::LoggerQueue;
+use crate::kernel::dispatch::message_queue::MessagePriority;
+use crate::kernel::dispatch::message_queue::PriorityQueue;
+use crate::kernel::dispatch::message_queue::UnboundedQueue;
 use crate::kernel::executor::NoOpBoundary;
 use crate::kernel::message::Envelope;
 use crate::kernel::message::Message;
@@ -444,6 +444,59 @@ fn logger_queue_clean_up_emits_only_log_events_within_level() {
   let refused =
     queue.enqueue_first(vec![raw_envelope(Message::new("x"))]).expect_err("logger queue is not deque-based");
   assert_eq!(refused.len(), 1);
+}
+
+#[test]
+fn logger_queue_clean_up_filters_random_sequences_within_log_level() {
+  struct RecordingSink(Mutex<Vec<(LogLevel, String)>>);
+
+  impl EventSink for RecordingSink {
+    fn publish(&self, event: &dyn LogEvent) {
+      self.0.lock().push((event.level(), event.message().map_or_else(String::new, String::from)));
+    }
+
+    fn as_any(&self) -> &(dyn Any + Send + Sync) {
+      self
+    }
+  }
+
+  let root = RootActorPath::new(Address::new("fraktor", "logger-queue-pbt"));
+  let actor = next_actor_ref(ActorPath::from_root(root), Arc::new(NoOpBoundary));
+  let levels = [None, Some(LogLevel::Error), Some(LogLevel::Warning), Some(LogLevel::Info), Some(LogLevel::Debug)];
+
+  let mut state: u64 = 0x51A7_E001_u64;
+  for case in 0..64_u32 {
+    let queue = LoggerQueue::new(&SpinLockFactory);
+    let mut expected: Vec<(LogLevel, String)> = Vec::new();
+    state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+    let threshold = levels[(state as usize) % levels.len()];
+    let with_sink = (state >> 8) & 1 == 1;
+    let count = ((state >> 16) % 12) as usize;
+    for idx in 0..count {
+      state = state.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+      let label = format!("c{case}-m{idx}");
+      let (msg, event_level) = match (state >> 24) % 5 {
+        | 0 => (Message::new(Error::new(String::from("src"), 0, label.as_str())), Some(LogLevel::Error)),
+        | 1 => (Message::new(Warning::new(String::from("src"), 0, label.as_str())), Some(LogLevel::Warning)),
+        | 2 => (Message::new(Info::new(String::from("src"), 0, label.as_str())), Some(LogLevel::Info)),
+        | 3 => (Message::new(Debug::new(String::from("src"), 0, label.as_str())), Some(LogLevel::Debug)),
+        | _ => (Message::new(label.clone()), None),
+      };
+      assert!(queue.enqueue(Envelope::new(actor.clone(), msg, actor.clone())).is_ok());
+      if with_sink {
+        if let (Some(max_level), Some(lvl)) = (threshold, event_level) {
+          if lvl <= max_level {
+            expected.push((lvl, label));
+          }
+        }
+      }
+    }
+    let sink = RecordingSink(Mutex::new(Vec::new()));
+    queue.clean_up(threshold, with_sink.then_some(&sink as &dyn EventSink));
+    assert!(!queue.has_messages(), "clean_up must drain every queued envelope");
+    assert_eq!(queue.number_of_messages(), 0);
+    assert_eq!(*sink.0.lock(), expected, "case {case} threshold={threshold:?} with_sink={with_sink}");
+  }
 }
 
 #[test]

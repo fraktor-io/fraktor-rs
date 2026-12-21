@@ -28,7 +28,7 @@ use crate::kernel::dispatch::calling_thread::CallingThreadRunner;
 use crate::kernel::dispatch::calling_thread::ManualTask;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
-use crate::kernel::dispatch::DispatcherPool;
+use crate::kernel::dispatch::pool::DispatcherPool;
 use crate::kernel::executor::SharedTables;
 use crate::kernel::sync::LockCell;
 use crate::kernel::sync::{Arc, Weak};

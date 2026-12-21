@@ -80,7 +80,7 @@ use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, NotInfluenceReceiveTimeout, PoisonPill, Props, ReceiveTimeout, ReceiveTimeoutSetting,
   SchedulerSettings,
 };
-use fraktor_actor_kernel::kernel::dispatch::ControlMessage;
+use fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage;
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_port::scheduler::TickOutcome;
 use fraktor_actor_port::Clock;

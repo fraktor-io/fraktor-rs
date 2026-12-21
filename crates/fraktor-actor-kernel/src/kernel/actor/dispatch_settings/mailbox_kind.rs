@@ -19,7 +19,7 @@
 use core::fmt;
 
 use super::{MailboxRequirement, MailboxSemantics};
-use crate::kernel::dispatch::MessageQueueFactory;
+use crate::kernel::dispatch::message_queue::MessageQueueFactory;
 use crate::kernel::sync::Arc;
 
 /// The queue implementation and produced semantics of a mailbox section.

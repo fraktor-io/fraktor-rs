@@ -44,14 +44,14 @@ use quint_connect::{Config, Driver, Result, State, Step};
 use serde::{Deserialize, Deserializer};
 
 use super::{Keeper, Mailbox};
-use crate::kernel::dispatch::Offer;
+use crate::kernel::dispatch::mailbox::Offer;
 use crate::kernel::{
   actor::actor_path::{ActorPath, RootActorPath},
   actor::actor_ref::next_actor_ref,
   actor::dispatch_settings::PushTimeout,
   dispatch::{
-    blocking_bounded_queue::RoomSignal, message_queue::MessageQueue, BlockingBoundedQueue, PushWaitDecision, RunLimits,
-    Throughput,
+    message_queue::{BlockingBoundedQueue, MessageQueue, PushWaitDecision, RoomSignal},
+    RunLimits, Throughput,
   },
   executor::NoOpBoundary,
   message::{Envelope, Message},

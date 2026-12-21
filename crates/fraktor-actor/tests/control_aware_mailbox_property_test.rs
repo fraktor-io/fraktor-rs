@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::{
   dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings},
   Actor, ActorContext, Props,
 };
-use fraktor_actor_kernel::kernel::dispatch::ControlMessage;
+use fraktor_actor_kernel::kernel::dispatch::message_queue::ControlMessage;
 use fraktor_actor_kernel::kernel::event::EventClass;
 use fraktor_actor_kernel::kernel::message::Message;
 

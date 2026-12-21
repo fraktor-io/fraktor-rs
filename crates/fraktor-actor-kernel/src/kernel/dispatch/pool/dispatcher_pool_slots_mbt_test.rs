@@ -25,7 +25,7 @@ use alloc::{format, string::String, vec::Vec};
 use serde::Deserialize;
 
 use super::{pool, Counting};
-use crate::kernel::{dispatch::DispatcherPool, sync::Arc};
+use crate::kernel::{dispatch::pool::DispatcherPool, sync::Arc};
 
 #[derive(Deserialize, PartialEq, Debug)]
 #[serde(rename_all = "camelCase")]
@@ -94,7 +94,7 @@ fn difference(states: &[State]) -> Option<String> {
 
 #[test]
 fn dispatcher_pool_slots_replay() {
-  let states = states(include_str!("../../../../fraktor-actor/tests/dispatcher_pool_slots_traces.json"));
+  let states = states(include_str!("../../../../../fraktor-actor/tests/dispatcher_pool_slots_traces.json"));
   if let Some(difference) = difference(&states) {
     panic!("{difference}");
   }
@@ -106,7 +106,7 @@ fn dispatcher_pool_slots_replay() {
 #[test]
 fn dispatcher_pool_slots_replay_rejects_the_keeps_removed_slots_mutant() {
   let states =
-    states(include_str!("../../../../fraktor-actor/tests/dispatcher_pool_slots_keeps_removed_slots_traces.json"));
+    states(include_str!("../../../../../fraktor-actor/tests/dispatcher_pool_slots_keeps_removed_slots_traces.json"));
   let difference = difference(&states);
   assert!(difference.as_deref().is_some_and(|text| text.starts_with("after removeFirst")), "{difference:?}");
 }

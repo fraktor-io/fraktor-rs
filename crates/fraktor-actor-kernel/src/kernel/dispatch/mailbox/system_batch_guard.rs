@@ -17,7 +17,7 @@
 //! The guard that keeps the unhandled system messages of a batch on unwind.
 
 use super::{Mailbox, MailboxCell};
-use crate::kernel::dispatch::SystemBatch;
+use crate::kernel::dispatch::mailbox::SystemBatch;
 
 // On unwind, restore the unhandled tail in FIFO order while open.
 // If closed, drop the tail outside the gate.

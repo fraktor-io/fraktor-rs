@@ -20,11 +20,11 @@ use alloc::boxed::Box;
 use core::mem::ManuallyDrop;
 
 use crate::kernel::dispatch::calling_thread::ManualTask;
+use crate::kernel::dispatch::mailbox::AcquireCell;
 use crate::kernel::dispatch::mailbox::Mailbox;
 use crate::kernel::dispatch::mailbox::MailboxCell;
-use crate::kernel::dispatch::AcquireCell;
-use crate::kernel::dispatch::RunOutcome;
-use crate::kernel::dispatch::RunReport;
+use crate::kernel::dispatch::mailbox::RunOutcome;
+use crate::kernel::dispatch::mailbox::RunReport;
 use crate::kernel::dispatch::Throughput;
 use crate::kernel::sync::Arc;
 

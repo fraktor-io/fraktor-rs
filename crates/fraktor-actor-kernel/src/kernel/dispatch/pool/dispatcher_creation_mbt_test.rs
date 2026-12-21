@@ -42,7 +42,7 @@ use serde::Deserialize;
 use spin::Mutex;
 
 use super::{dilated, Rig};
-use crate::kernel::dispatch::PoolAttachment;
+use crate::kernel::dispatch::pool::PoolAttachment;
 use crate::kernel::sync::Arc;
 use fraktor_actor_port::DispatcherExecutor;
 
@@ -412,8 +412,9 @@ fn divergence(states: &[State]) -> Option<Divergence> {
 
 #[test]
 fn dispatcher_creation_replays_on_the_dispatcher() {
-  let traces = itf::from_str::<Traces>(include_str!("../../../../fraktor-actor/tests/dispatcher_creation_traces.json"))
-    .expect("decode the dispatcher creation traces");
+  let traces =
+    itf::from_str::<Traces>(include_str!("../../../../../fraktor-actor/tests/dispatcher_creation_traces.json"))
+      .expect("decode the dispatcher creation traces");
   for (name, states) in traces.runs() {
     if let Some(divergence) = divergence(&states) {
       panic!("{name}: {divergence:?}");
@@ -426,23 +427,23 @@ fn dispatcher_creation_replays_on_the_dispatcher() {
 #[test]
 fn dispatcher_creation_replay_rejects_each_broken_mode() {
   let forget_waiters = itf::from_str::<ForgetWaiters>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_creation_forget_waiters_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_creation_forget_waiters_traces.json"
   ))
   .expect("decode the forgetWaiters traces");
   let racing_create = itf::from_str::<RacingCreate>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_creation_racing_create_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_creation_racing_create_traces.json"
   ))
   .expect("decode the racingCreate traces");
   let reentry_waits = itf::from_str::<ReentryWaits>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_creation_reentry_waits_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_creation_reentry_waits_traces.json"
   ))
   .expect("decode the reentryWaits traces");
   let retain_old_generation = itf::from_str::<RetainOldGeneration>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_creation_retain_old_generation_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_creation_retain_old_generation_traces.json"
   ))
   .expect("decode the retainOldGeneration traces");
   let leave_drops_task = itf::from_str::<LeaveDropsTask>(include_str!(
-    "../../../../fraktor-actor/tests/dispatcher_creation_leave_drops_task_traces.json"
+    "../../../../../fraktor-actor/tests/dispatcher_creation_leave_drops_task_traces.json"
   ))
   .expect("decode the leaveDropsTask traces");
 

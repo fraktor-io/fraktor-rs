@@ -60,7 +60,7 @@ use crate::kernel::{
     actor_path::{ActorPath, RootActorPath},
     actor_ref::{next_actor_ref, ActorRef},
   },
-  dispatch::{RunLimits, SenderAdmissions, Throughput, UnboundedQueue},
+  dispatch::{mailbox::SenderAdmissions, message_queue::UnboundedQueue, RunLimits, Throughput},
   executor::NoOpBoundary,
   message::{Envelope, Message},
   sync::{Arc, SpinLockFactory, Weak},

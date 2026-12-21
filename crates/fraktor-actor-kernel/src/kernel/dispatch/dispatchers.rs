@@ -32,11 +32,15 @@ use fraktor_actor_port::{
 use crate::kernel::{
   actor::{check_max_delay, deploy::classify_dispatcher_ref, setup::Setup, ConfigurationException},
   dispatch::{
-    DispatcherConfig, DispatcherExecutorRegistration, DispatcherKind, MessageDispatcherInterceptor, Throughput,
-    DEFAULT_SHUTDOWN_TIMEOUT,
+    pool::DispatcherExecutorRegistration, DispatcherConfig, DispatcherKind, MessageDispatcherInterceptor, Throughput,
   },
   sync::Arc,
 };
+
+/// The `shutdown-timeout` of Pekko's `default-dispatcher`
+/// (`reference.conf:617-618`), which every dispatcher inherits unless its
+/// own configuration sets one.
+pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
 /// The id of the dispatcher Pekko uses when none is named.
 ///

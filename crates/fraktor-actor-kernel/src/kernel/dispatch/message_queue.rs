@@ -17,23 +17,44 @@
 //! The queue of normal messages that a mailbox reads, and the bounded queues
 //! that implement it.
 
+mod blocking_bounded_queue;
 mod bounded;
 mod bounded_control_aware;
 mod bounded_priority;
+mod classified_envelope;
+mod control_aware_queue;
+mod control_message;
+mod logger_queue;
+mod message_priority;
+mod message_queue_factory;
+mod priority_queue;
+mod push_wait_decision;
 mod single_consumer;
+mod unbounded_queue;
+mod unstarted_queue;
 
 use alloc::vec::Vec;
 use core::time::Duration;
 
-use crate::kernel::dispatch::ClassifiedEnvelope;
-use crate::kernel::dispatch::MessagePriority;
 use crate::kernel::message::Envelope;
 use crate::kernel::sync::Arc;
 
+pub use blocking_bounded_queue::BlockingBoundedQueue;
+pub(crate) use blocking_bounded_queue::RoomSignal;
 pub use bounded::BoundedQueue;
 pub use bounded_control_aware::BoundedControlAwareQueue;
 pub use bounded_priority::BoundedPriorityQueue;
+pub use classified_envelope::ClassifiedEnvelope;
+pub use control_aware_queue::ControlAwareQueue;
+pub use control_message::ControlMessage;
+pub use logger_queue::LoggerQueue;
+pub use message_priority::MessagePriority;
+pub use message_queue_factory::MessageQueueFactory;
+pub use priority_queue::PriorityQueue;
+pub(crate) use push_wait_decision::PushWaitDecision;
 pub(crate) use single_consumer::SingleConsumerQueue;
+pub use unbounded_queue::UnboundedQueue;
+pub(crate) use unstarted_queue::UnstartedQueue;
 
 #[cfg(test)]
 #[path = "message_queue_test.rs"]
@@ -45,7 +66,7 @@ mod tests;
 /// Mirrors `org.apache.pekko.dispatch.MessageQueue`. The queue does not know
 /// whether its mailbox is closed: the mailbox's gate decides that, so that a
 /// queue can be shared by mailboxes that close one by one. The adaptor may pass its own queue through a
-/// [`MessageQueueFactory`](super::MessageQueueFactory).
+/// [`MessageQueueFactory`].
 ///
 /// Putting an envelope on the queue takes two steps, so that no user code runs
 /// inside a lock (invariant I16): [`classify`](Self::classify) runs outside

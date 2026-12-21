@@ -45,8 +45,11 @@ use crate::kernel::{
     Actor, ActorContext, Props,
   },
   dispatch::{
-    calling_thread::ManualExecutor, mailbox::Mailbox, DispatcherPool, DispatcherPrerequisites, Dispatchers,
-    LazyDispatcherExecutor, RunLimits, SystemMessage, Throughput, UnboundedQueue, DEFAULT_DISPATCHER_ID,
+    calling_thread::ManualExecutor,
+    mailbox::Mailbox,
+    message_queue::UnboundedQueue,
+    pool::{DispatcherPool, LazyDispatcherExecutor},
+    DispatcherPrerequisites, Dispatchers, RunLimits, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   executor::ActorCell,
   message::{Envelope, Message},

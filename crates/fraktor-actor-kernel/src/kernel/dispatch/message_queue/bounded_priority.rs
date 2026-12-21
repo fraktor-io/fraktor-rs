@@ -24,7 +24,7 @@ use fraktor_actor_port::{sync::LockFactory, QueueConditionFactory};
 
 use crate::kernel::{
   collections::bounded_blocking_queue::{BoundedBlockingQueue, PriorityBackingQueue, Tagged},
-  dispatch::{message_queue::MessageQueue, ClassifiedEnvelope, MessagePriority},
+  dispatch::message_queue::{ClassifiedEnvelope, MessagePriority, MessageQueue},
   message::{Envelope, Message},
 };
 
@@ -41,7 +41,7 @@ mod tests;
 /// The priority function is the `PriorityGenerator` of the mailbox: the
 /// lower its rank, the earlier the message leaves. It runs outside every
 /// lock, in [`classify`](MessageQueue::classify), as for
-/// [`PriorityQueue`](crate::kernel::dispatch::PriorityQueue).
+/// [`PriorityQueue`](crate::kernel::dispatch::message_queue::PriorityQueue).
 ///
 /// Pekko's `enqueue` waits inside `offer(handle, pushTimeOut)`; a fraktor
 /// mailbox offers inside its gate and waits outside it, so the wait of that

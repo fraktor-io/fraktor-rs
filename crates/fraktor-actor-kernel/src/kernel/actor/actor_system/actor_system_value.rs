@@ -49,7 +49,7 @@ use crate::kernel::{
     ActorCreationError, Dropped, FunctionRef, InvalidActorNameException, NotInfluenceReceiveTimeout, Props,
     UnhandledMessage,
   },
-  dispatch::ControlMessage,
+  dispatch::message_queue::ControlMessage,
   event::{EventClass, EventStream},
   execution_host,
   executor::{Executor, ShardBoundary},

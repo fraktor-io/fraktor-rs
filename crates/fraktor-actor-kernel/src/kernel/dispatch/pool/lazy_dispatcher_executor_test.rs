@@ -28,13 +28,16 @@ use std::thread;
 use portable_atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use spin::Mutex;
 
-use super::{LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT};
+use super::LazyDispatcherExecutor;
 use crate::kernel::actor::scheduler::{
   AlreadyCancelled, Cancellable, LightArrayRevolverScheduler, ScheduleError, Scheduler, SchedulerTask, TaskExecutor,
   WeakScheduler,
 };
 use crate::kernel::actor::SchedulerSettings;
-use crate::kernel::dispatch::{DispatcherPool, PoolAttachment, Ticket};
+use crate::kernel::dispatch::{
+  pool::{DispatcherPool, PoolAttachment, Ticket},
+  DEFAULT_SHUTDOWN_TIMEOUT,
+};
 use crate::kernel::sync::{Arc, Weak};
 use crate::kernel::tests::finishes_within;
 use fraktor_actor_kernel_domain::dispatch::{DispatcherLifecycle, ShutdownSchedule};

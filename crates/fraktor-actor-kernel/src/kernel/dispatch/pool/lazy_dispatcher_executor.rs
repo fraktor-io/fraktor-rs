@@ -31,19 +31,14 @@ use fraktor_actor_port::{
 };
 use portable_atomic::{AtomicBool, Ordering};
 
-use super::MessageDispatcherInterceptor;
 use crate::kernel::actor::scheduler::{InlineTaskExecutor, SchedulerTask, TaskExecutor, WeakScheduler};
+use crate::kernel::dispatch::MessageDispatcherInterceptor;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory, Weak};
 use fraktor_actor_port::sync::LockFactory;
 
 #[cfg(test)]
 #[path = "lazy_dispatcher_executor_test.rs"]
 mod tests;
-
-/// The `shutdown-timeout` of Pekko's `default-dispatcher`
-/// (`reference.conf:617-618`), which every dispatcher inherits unless its
-/// own configuration sets one.
-pub const DEFAULT_SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(1);
 
 struct LazyState {
   executor: Option<Arc<dyn DispatcherExecutor>>,

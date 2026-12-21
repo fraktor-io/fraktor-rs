@@ -16,9 +16,9 @@
 
 //! What one run of a mailbox did, and what it leaves.
 
-use crate::kernel::dispatch::RunOutcome;
+use crate::kernel::dispatch::mailbox::RunOutcome;
 
-/// The end of one [`MailboxRun::run`](super::mailbox::MailboxRun::run).
+/// The end of one [`MailboxRun::run`](super::MailboxRun::run).
 pub(crate) struct RunReport<C> {
   /// Whether the mailbox is to run again.
   pub(crate) outcome: RunOutcome<C>,

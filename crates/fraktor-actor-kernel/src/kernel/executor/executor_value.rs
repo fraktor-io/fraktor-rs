@@ -80,7 +80,7 @@ use crate::kernel::actor::test_support::ActorControl;
 #[cfg(feature = "test-support")]
 use crate::kernel::actor::test_support::ActorHandle;
 #[cfg(feature = "test-support")]
-use crate::kernel::dispatch::AcquireCell;
+use crate::kernel::dispatch::mailbox::AcquireCell;
 #[cfg(feature = "blocking-api")]
 use crate::kernel::executor::timing::SystemBoundDeadline;
 #[cfg(not(target_has_atomic = "64"))]
@@ -117,12 +117,10 @@ use crate::kernel::{
   },
   dispatch::{
     calling_thread::{CallingThreadRunner, ManualExecutor, ManualTask, ReadyTask, UserTurn},
-    mailbox::Mailbox,
-    mailbox::MailboxCell,
-    mailbox::MailboxRun,
+    mailbox::{Mailbox, MailboxCell, MailboxRun, Next, ReservationTracker, RunOutcome as MailboxOutcome},
+    message_queue::LoggerQueue,
     ActorInitializationException, CauseOrigin, DispatchFailureReporting, DispatcherKind, Dispatchers, Failure,
-    InitializationWrapper, LoggerQueue, Next, ReservationTracker, RestartCause, RunOutcome as MailboxOutcome,
-    SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
+    InitializationWrapper, RestartCause, SystemMessage, Throughput, DEFAULT_DISPATCHER_ID,
   },
   event::{DeadLetterListener, EventStream, EventStreamBus, EventStreamBusWeak},
   executor::{

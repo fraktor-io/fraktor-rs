@@ -46,7 +46,7 @@ use fraktor_actor_kernel::kernel::actor::{
   Props, RouterConfig,
 };
 use fraktor_actor_kernel::kernel::dispatch::{
-  ControlMessage, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
+  message_queue::ControlMessage, DispatcherConfig, DispatcherKind, DispatcherPrerequisites, Dispatchers, Throughput,
   DEFAULT_BLOCKING_IO_DISPATCHER_ID, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;

@@ -31,7 +31,7 @@ use crate::kernel::actor::logging::{Error, EventSink};
 use crate::kernel::actor::scheduler::{TaskExecutor, WeakScheduler};
 use crate::kernel::actor::supervision::ErrorCause;
 use crate::kernel::dispatch::{
-  calling_thread::ManualExecutor, DispatchFailureReporting, LazyDispatcherExecutor, DEFAULT_SHUTDOWN_TIMEOUT,
+  calling_thread::ManualExecutor, pool::LazyDispatcherExecutor, DispatchFailureReporting, DEFAULT_SHUTDOWN_TIMEOUT,
 };
 use crate::kernel::event::EventStream;
 use crate::kernel::execution_host::{catch_unwind, describe_panic_payload};
@@ -70,7 +70,7 @@ enum ResolvedExecutor {
 /// `MessageDispatcher.reportFailure` (`AbstractDispatcher.scala:220-224`).
 ///
 /// When the system has an installed
-/// [`DispatcherPool`](crate::kernel::dispatch::DispatcherPool) with a default
+/// [`DispatcherPool`](crate::kernel::dispatch::pool::DispatcherPool) with a default
 /// slot, tasks are submitted to that pool's default dispatcher. Otherwise,
 /// when the shard boundary provides a [`DispatcherExecutorFactory`], the
 /// tasks run on a [`LazyDispatcherExecutor`] of that factory. A task on a

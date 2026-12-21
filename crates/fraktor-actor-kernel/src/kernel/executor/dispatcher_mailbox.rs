@@ -61,10 +61,14 @@ use crate::kernel::{
     ConfigurationException, Props,
   },
   dispatch::{
-    mailbox::Mailbox, message_queue::BoundedControlAwareQueue, message_queue::BoundedQueue,
-    message_queue::MessageQueue, BlockingBoundedQueue, ControlAwareQueue, DispatcherKind, DispatcherPool, Dispatchers,
-    ExecutionContextExecutor, LazyDispatcherExecutor, LoggerQueue, MessageDispatcher, MessageDispatcherInterceptor,
-    RunLimits, SystemMessage, Throughput, Ticket, UnboundedQueue, UnstartedQueue, DEFAULT_DISPATCHER_ID,
+    mailbox::Mailbox,
+    message_queue::{
+      BlockingBoundedQueue, BoundedControlAwareQueue, BoundedQueue, ControlAwareQueue, LoggerQueue, MessageQueue,
+      UnboundedQueue, UnstartedQueue,
+    },
+    pool::{DispatcherPool, ExecutionContextExecutor, LazyDispatcherExecutor, Ticket},
+    DispatcherKind, Dispatchers, MessageDispatcher, MessageDispatcherInterceptor, RunLimits, SystemMessage, Throughput,
+    DEFAULT_DISPATCHER_ID,
   },
   sync::{Arc, LockCell},
 };

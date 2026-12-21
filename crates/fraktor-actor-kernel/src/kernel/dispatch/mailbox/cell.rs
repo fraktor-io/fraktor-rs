@@ -17,7 +17,7 @@
 //! What a mailbox runs: the actor's side of a run.
 
 use crate::kernel::dispatch::mailbox::Mailbox;
-use crate::kernel::dispatch::Next;
+use crate::kernel::dispatch::mailbox::Next;
 use crate::kernel::dispatch::SystemMessage;
 use crate::kernel::message::Envelope;
 

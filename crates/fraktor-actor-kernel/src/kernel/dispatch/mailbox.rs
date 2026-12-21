@@ -16,12 +16,22 @@
 
 //! The mailbox of one actor.
 
+mod acquire_cell;
 mod cell;
+mod cell_slot;
+mod close_drain;
 mod dispatcher_observer;
 mod gate;
+mod next;
+mod offer;
 mod processing_guard;
+mod reservation_tracker;
 mod run;
+mod run_outcome;
+mod run_report;
+mod sender_admissions;
 mod status;
+mod system_batch;
 mod system_batch_guard;
 
 use alloc::{boxed::Box, collections::VecDeque, vec::Vec};
@@ -33,9 +43,9 @@ use crate::kernel::{
   actor::actor_ref::{ActorRef, CreatorKey},
   dispatch::{
     calling_thread::{ManualExecutor, ManualTask},
-    message_queue::MessageQueue,
-    AcquireCell, CellSlot, ClassifiedEnvelope, CloseDrain, Next, Offer, PoolAttachment, ReservationTracker, RunLimits,
-    SenderAdmissions, SystemBatch, SystemMessage, Throughput, UnstartedQueue,
+    message_queue::{ClassifiedEnvelope, MessageQueue, UnstartedQueue},
+    pool::PoolAttachment,
+    RunLimits, SystemMessage, Throughput,
   },
   executor::{ActorCell, TerminatedNotice, WatchKey},
   message::{Envelope, Message},
@@ -49,12 +59,22 @@ use crate::kernel::{
 use fraktor_actor_port::sync::LockFactory;
 use fraktor_actor_port::PanicPayload;
 
+pub(crate) use acquire_cell::AcquireCell;
 pub(crate) use cell::MailboxCell;
+pub(crate) use cell_slot::CellSlot;
+pub(crate) use close_drain::CloseDrain;
 use dispatcher_observer::DispatcherObserver;
 pub(crate) use gate::MailboxGate;
+pub(crate) use next::Next;
+pub(crate) use offer::Offer;
 use processing_guard::ProcessingGuard;
+pub(crate) use reservation_tracker::ReservationTracker;
 pub(crate) use run::MailboxRun;
+pub(crate) use run_outcome::RunOutcome;
+pub(crate) use run_report::RunReport;
+pub(crate) use sender_admissions::SenderAdmissions;
 pub(crate) use status::MailboxStatus;
+pub(crate) use system_batch::SystemBatch;
 use system_batch_guard::SystemBatchGuard;
 
 #[cfg(test)]

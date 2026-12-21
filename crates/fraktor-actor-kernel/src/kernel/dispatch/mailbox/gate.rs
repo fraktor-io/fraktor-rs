@@ -20,7 +20,7 @@ use alloc::collections::VecDeque;
 
 use portable_atomic::{AtomicBool, Ordering};
 
-use crate::kernel::dispatch::{CellSlot, SystemMessage};
+use crate::kernel::dispatch::{mailbox::CellSlot, SystemMessage};
 
 /// The state guarded by the mailbox's single gate lock: queued system messages
 /// and the actor cell slot.
