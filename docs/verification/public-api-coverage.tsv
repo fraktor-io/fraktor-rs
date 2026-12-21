@@ -6066,6 +6066,7 @@ pub fn fraktor_testkit::test_kit::TestProbe::fish_for_specific_message<T>(&mut s
 pub fn fraktor_testkit::test_kit::TestProbe::ignore_msg(&self, filter: impl Fn(&Message) -> bool + Send + 'static)	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::last_message(&self) -> &ReceivedMessage	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::new(system: &mut ActorSystem) -> Self	gap-testkit-state
+pub fn fraktor_testkit::test_kit::TestProbe::receive_n(&mut self, n: usize, max: Duration) -> Vec<ReceivedMessage>	testkit-probe-receive-n-test-harness
 pub fn fraktor_testkit::test_kit::TestProbe::receive_while<T>(&mut self, limits: ReceiveWhile, pick: impl FnMut(&Message) -> Option<T>) -> Vec<T>	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::ref_handle(&self) -> ActorRef	gap-testkit-state
 pub fn fraktor_testkit::test_kit::TestProbe::send(&self, target: &ActorRef, message: impl Any + Send + Sync)	gap-testkit-state

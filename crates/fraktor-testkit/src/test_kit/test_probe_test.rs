@@ -16,6 +16,7 @@
 
 //! Unit tests for [`TestProbe`](super::TestProbe).
 
+use crate::test_kit_extension::TestKitSettings;
 use crate::test_kit_extension::TestTimeFactor;
 use std::panic::catch_unwind;
 use std::panic::AssertUnwindSafe;
@@ -438,4 +439,88 @@ fn a_kill_from_another_thread_while_the_system_runs_stops_the_probe() {
   let terminated = watcher.expect_msg_terminated_within(Duration::from_secs(1));
   assert_eq!(*terminated.target(), target_ref);
   assert!(!sender_failed.load(Ordering::SeqCst), "the sender on another thread failed");
+}
+
+#[test]
+fn receive_n_returns_expected_messages_in_order() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+  let sender = TestProbe::new(&mut system);
+  let sender_ref = sender.ref_handle();
+
+  probe.ref_handle().tell("first", sender_ref.clone());
+  probe.ref_handle().tell("second", sender_ref.clone());
+  probe.ref_handle().tell("third", sender_ref.clone());
+
+  let received = probe.receive_n(3, Duration::from_secs(1));
+  let payloads: Vec<&'static str> =
+    received.iter().map(|entry| *entry.message().downcast_ref::<&'static str>().expect("string payload")).collect();
+
+  assert_eq!(payloads, ["first", "second", "third"]);
+  assert_eq!(*probe.last_message().message(), *"third");
+  assert_eq!(probe.last_message().sender(), &sender_ref);
+}
+
+#[test]
+fn receive_n_zero_returns_empty_without_waiting() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+
+  let received = probe.receive_n(0, Duration::ZERO);
+
+  assert!(received.is_empty());
+}
+
+#[test]
+fn receive_n_zero_with_max_duration_returns_empty_without_panicking() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+
+  let received = probe.receive_n(0, Duration::MAX);
+
+  assert!(received.is_empty());
+}
+
+#[test]
+fn receive_n_with_max_duration_receives_queued_message_without_panicking() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+  let sender = probe.ref_handle();
+  probe.ref_handle().tell("ready", sender.clone());
+
+  let received = probe.receive_n(1, Duration::MAX);
+
+  assert_eq!(received.len(), 1);
+  assert_eq!(*received[0].message(), *"ready");
+  assert_eq!(received[0].sender(), &sender);
+}
+
+#[test]
+fn receive_n_handles_overflowing_time_factor_without_panicking() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let settings = TestKitSettings::with_time_factor(TestTimeFactor::new(f64::MAX));
+  let mut probe = TestProbe::with_settings(&mut system, settings);
+  let sender = probe.ref_handle();
+  probe.ref_handle().tell("dilated", sender.clone());
+
+  let received = probe.receive_n(1, Duration::from_secs(1));
+
+  assert_eq!(received.len(), 1);
+  assert_eq!(*received[0].message(), *"dilated");
+  assert_eq!(received[0].sender(), &sender);
+}
+
+#[test]
+fn receive_n_fails_when_fewer_than_n_messages_arrive_before_deadline() {
+  let mut system = ActorSystem::new("TestProbeTest", Arc::new(ChannelBoundary::new()));
+  let mut probe = TestProbe::new(&mut system);
+  probe.ref_handle().tell("only-one", probe.ref_handle());
+
+  let failure = catch_unwind(AssertUnwindSafe(|| {
+    probe.receive_n(2, Duration::from_millis(50));
+  }))
+  .expect_err("receive_n returned although only one of two messages arrived");
+
+  let text = failure_text(failure);
+  assert!(text.contains("while expecting 2 messages (got 1)"), "unexpected failure text: {text}");
 }
