@@ -231,11 +231,18 @@ jobs:
           pkg_target="$RUNNER_TEMP/pkg-target"
           mkdir -p "$crates_dir" "$pkg_target"
 
+          crates=()
+          pkg_args=()
           while IFS= read -r crate; do
             [ -n "$crate" ] || continue
-            cargo package --no-verify --locked --manifest-path Cargo.toml --target-dir "$pkg_target" -p "$crate"
-            cp "$pkg_target/package/${crate}-${RELEASE_VERSION}.crate" "$crates_dir/${crate}-${RELEASE_VERSION}.crate"
+            crates+=("$crate")
+            pkg_args+=(-p "$crate")
           done < <(python3 .github/crates-io.py plan --format lines)
+
+          cargo package --no-verify --locked --manifest-path Cargo.toml --target-dir "$pkg_target" "${pkg_args[@]}"
+          for crate in "${crates[@]}"; do
+            cp "$pkg_target/package/${crate}-${RELEASE_VERSION}.crate" "$crates_dir/${crate}-${RELEASE_VERSION}.crate"
+          done
 
           python3 .github/crates-io.py copy-lock \
             --from . \
@@ -353,7 +360,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           ref: refs/heads/main
-          fetch-depth: 1
+          fetch-depth: 0
           persist-credentials: false
 
       - uses: ./.github/actions/workspace-rust
@@ -365,18 +372,39 @@ jobs:
 
       - name: Verify sealed SHA-256 manifest and .crate archives before publishing
         shell: bash
+        env:
+          TAG: ${{ needs.package.outputs.tag }}
+          RELEASE_SHA: ${{ needs.package.outputs.sha }}
         run: |
           set -euo pipefail
           if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
             echo "::error::Refusing to publish while PUSH_RELEASE_TAG is not 'true'" >&2
             exit 1
           fi
+          if ! [[ "$TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid release tag format: $TAG" >&2
+            exit 1
+          fi
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "refs/tags/${TAG}:refs/tags/${TAG}"
+          tag_sha=$(git rev-parse "${TAG}^{commit}")
+          if [ "$tag_sha" != "$RELEASE_SHA" ]; then
+            echo "::error::Tag ${TAG} points to ${tag_sha}, expected ${RELEASE_SHA}" >&2
+            exit 1
+          fi
+          git merge-base --is-ancestor "$tag_sha" origin/main
+
+          release_src="$RUNNER_TEMP/release-src"
+          rm -rf "$release_src"
+          mkdir -p "$release_src"
+          git archive "$tag_sha" | tar -x -C "$release_src"
+
           python3 .github/crates-io.py verify-crates \
             --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json" \
-            --crates-dir "$RUNNER_TEMP/release-bundle/crates"
+            --crates-dir "$RUNNER_TEMP/release-bundle/crates" \
+            --manifest-path "$release_src/Cargo.toml"
           python3 .github/crates-io.py copy-lock \
             --from "$RUNNER_TEMP/release-bundle" \
-            --to Cargo.lock \
+            --to "$release_src/Cargo.lock" \
             --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json"
 
       - name: Exchange OIDC token and run idempotent --no-verify publish loop
@@ -420,7 +448,8 @@ jobs:
             --manifest "$RUNNER_TEMP/release-bundle/release-manifest.json" \
             --sha "$RELEASE_SHA" \
             --crates-dir "$RUNNER_TEMP/release-bundle/crates" \
-            --lockfile Cargo.lock
+            --manifest-path "$RUNNER_TEMP/release-src/Cargo.toml" \
+            --lockfile "$RUNNER_TEMP/release-src/Cargo.lock"
 
   # Read-only independent confirmation of every crate's sparse-index and API SHA-256 checksum.
   confirm:
