@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Warn about or enforce Quint spec time budgets (#1593, #1936, #2123).
+"""Warn about or enforce Quint spec time budgets (#1593, #1936, #2123, #2140).
 
 #1569 entered main with execution_permit.qnt at 59 of its 90 seconds, and a
 slower runner later timed it out in the required Quint Verify Gate (#1577);
@@ -9,6 +9,9 @@ script reads the logs of the finished Quint Verify jobs of a run, pairs each
 spec's limit (`==> Verifying <spec> (..., timeout=<n>s, ...)`) with its time
 in the summary table of the quint-verify action (j5ik2o/ci
 actions/quint-verify/run_verify.py), and writes annotations and a run summary.
+The synthetic Apalache download warmup (`quint_verify_prefetch.qnt`) emitted
+by `--prefetch-apalache` on cold-cache runners has no summary table row and
+is ignored while keeping fail-closed pairing for every real spec (#2140).
 
 Two modes are supported:
 - Default (warning-only): emits `::warning::` annotations for specs close to
@@ -51,6 +54,7 @@ from retry_backoff import BackoffPolicy, BackoffSchedule  # noqa: E402
 API = "https://api.github.com"
 JOB_PREFIX = "Quint Verify ("
 GATE = "Quint Verify Gate"
+PREFETCH_SPEC = "quint_verify_prefetch.qnt"
 VERIFYING = re.compile(r"==> Verifying (\S+\.qnt) \(.*?\btimeout=(\d+)s\b")
 ROW = re.compile(r"^\|\s*(\S+\.qnt)\s*\|[^|]*\|\s*(\d+)\s*\|\s*(\d+(?:\.\d+)?)\s*\|\s*(-?\d+)\s*\|\s*([A-Z]+)\s*\|")
 TIMESTAMP = re.compile(r"^\d{4}-\d{2}-\d{2}T\S+Z ")
@@ -96,6 +100,8 @@ def timings(log: str, guidelines: dict[str, int] | None = None) -> list[Timing]:
     for line in log.splitlines():
         line = TIMESTAMP.sub("", line.strip())
         if match := VERIFYING.search(line):
+            if match[1] == PREFETCH_SPEC:
+                continue
             limits[match[1]] = int(match[2])
         elif (match := ROW.match(line)) and match[1] in limits:
             found.append(
@@ -259,7 +265,7 @@ def check(
         unreadable(name, error)
         unread.append(name)
         return
-    started = {match[1] for match in VERIFYING.finditer(log)}
+    started = {match[1] for match in VERIFYING.finditer(log) if match[1] != PREFETCH_SPEC}
     if unpaired := sorted(started - {t.spec for t in found}):
         unreadable(name, "要約の表の行が上限と対にならない仕様: " + ", ".join(unpaired))
         unread.append(name)
