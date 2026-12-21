@@ -538,7 +538,6 @@ private theorem is_dot_segment_ok (bytes : Slice Std.U8) (start hi : Std.Usize)
   step as ⟨ len, hlen ⟩
   split
   · step as ⟨ _, _ ⟩
-    simp [WP.spec_ok]
   · split
     · rename_i hlen2
       have hlen2' : len.val = 2 := by scalar_tac
@@ -546,7 +545,6 @@ private theorem is_dot_segment_ok (bytes : Slice Std.U8) (start hi : Std.Usize)
       split
       · step as ⟨ i1, hi1 ⟩
         step as ⟨ _, _ ⟩
-        simp [WP.spec_ok]
       · simp [WP.spec_ok]
     · simp [WP.spec_ok]
 
@@ -782,12 +780,11 @@ theorem scan_ref_form_spec (body : Slice Std.U8) :
             | true =>
               have ⟨_, hpos, hs0, hsall⟩ := hb3.mp rfl
               have ⟨_, hclt, hc0, hcall⟩ := hb4.mp rfl
-              have h0_eq : (0#usize).val = 0 := by scalar_tac
               have hi1_eq : i1.val = at_.val + SUITE_SEPARATOR.length := by scalar_tac
               refine ⟨at_, by scalar_tac, by scalar_tac, ?_, ?_, ?_, ?_⟩
               · intro h0
                 have hstart := hs0 (by scalar_tac)
-                simp only [↓reduceIte, h0_eq] at hstart
+                simp only [↓reduceIte] at hstart
                 exact hstart
               · intro j hja hjl
                 have hc := hsall j (by scalar_tac) hja hjl
