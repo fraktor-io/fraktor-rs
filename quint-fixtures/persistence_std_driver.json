@@ -1,0 +1,33 @@
+{
+  "spec": "crates/fraktor-persistence-adaptor-std/specs/persistence_std_driver.qnt",
+  "out": "crates/fraktor-persistence-adaptor-std/tests/persistence_std_driver_traces.json",
+  "fields": ["phase", "polls", "waits", "notified", "wakeIssued", "deliveries", "rawOffset", "deliveredRows", "lastPage", "sawBoundaryWriter"],
+  "projection": {"bigint": "integer"},
+  "runs": [
+    "immediateDeliveryTest",
+    "wakeBeforeWaitLatchTest",
+    "coalescedWakeAndPagedBoundaryTest",
+    "timeoutInterruptTest",
+    "shutdownInterruptTest"
+  ],
+  "mutants": [
+    {
+      "name": "BugMissedWake",
+      "runs": ["wakeBeforeWaitLatchTest"],
+      "edits": [{"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugMissedWake\""}],
+      "violates": ["wakeNeverMissed", "wake"]
+    },
+    {
+      "name": "BugDuplicateDelivery",
+      "runs": ["immediateDeliveryTest"],
+      "edits": [{"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugDuplicateDelivery\""}],
+      "violates": ["singleDelivery", "pollReady"]
+    },
+    {
+      "name": "BugSkippedBoundaryWriter",
+      "runs": ["coalescedWakeAndPagedBoundaryTest"],
+      "edits": [{"before": "pure val BUG: str = \"Fixed\"", "after": "pure val BUG: str = \"BugSkippedBoundaryWriter\""}],
+      "violates": ["noSkippedBoundaryWriter", "readPage"]
+    }
+  ]
+}

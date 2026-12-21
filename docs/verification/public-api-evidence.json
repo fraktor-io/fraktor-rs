@@ -1381,6 +1381,19 @@
     ],
     "scope": "前回の判定時刻が空か、判定間隔が過ぎたかを調べる。"
   },
+  "persistence-adaptor-std": {
+    "mbt": [
+      "persistence-std-driver"
+    ],
+    "pbt": [
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#file_plugins_pass_full_plugin_tck_in_isolated_temp_dirs",
+      "crates/fraktor-persistence-adaptor-std/tests/plugin_tck_and_recovery_spec.rs#crash_recovery_recovers_truncated_journal_leftover_tmps_and_replay_failure_prefix"
+    ],
+    "quint": [
+      "crates/fraktor-persistence-adaptor-std/specs/persistence_std_driver.qnt#invariant"
+    ],
+    "scope": "Verify fraktor-persistence-adaptor-std SyncDriver, DriverShutdown, DriverError, BlockingPortFuture, StdPluginRegistry, FileJournal, LocalSnapshotStore, and FileDurableStateStore via full Plugin TCK conformance, crash/truncation recovery, and direct/registry Quint MBT replays."
+  },
   "persistence-delivery-window": {
     "lean": [
       "tools/lean/PersistenceDomain/Proofs.lean#window_new_invariant",

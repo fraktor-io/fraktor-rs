@@ -377,6 +377,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "fraktor-persistence-adaptor-std"
+version = "0.0.0"
+dependencies = [
+ "fraktor-persistence-kernel",
+ "fraktor-persistence-port",
+ "fraktor-persistence-testkit",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "fraktor-persistence-domain"
 version = "0.0.0"
 
