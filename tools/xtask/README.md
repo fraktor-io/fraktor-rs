@@ -44,6 +44,8 @@ This boundary is enforced by `tools/xtask/xtask-domain/Cargo.toml` (zero depende
 
 - `xtask wasm deps <artifacts.jsonl> <target>`: prints each directory of the rlibs that a `cargo build --message-format=json` wrote for `<target>`, once, and exits 1 when there is none. `tools/wasm-registration/replay.sh` passes them to `rustc` as `-L dependency=`, because cargo 1.100 writes dependency rlibs under `build/<package>/<hash>/out/` instead of `deps/`.
 - `wasm-deps-domain`: `#![no_std]` library with zero dependencies beyond `alloc` that holds which files `deps` lists (`listed`: a `compiler-artifact` line, a name ending in `.rlib`, and the target as a whole path component), which of their directories it prints (`first`: each once), and whether the listing passes (`outcome`). `tools/lean/WasmDeps.lean` proves them, including that no two printed directories are equal and that none is lost, and `xtask/tests/wasm_deps_mbt.rs` replays `specs/wasm_deps.qnt` through the CLI.
+- `xtask wasm check-reports <node.json> <browser.json>`: verifies that the Node and headless Chrome reports from `tools/wasm-browser-prototype` both report `ok: true`, name the same non-empty artifact SHA-256, leave `openTimers: 0` and `pendingPumps: 0`, and record equal non-empty per-generation pong and tick counts (#1718).
+- `wasm-report-domain`: `#![no_std]` library with zero dependencies beyond `alloc` that holds the pure report comparison (`check_reports`). `tools/lean/WasmReport.lean` proves its verdict characterization, and `xtask/tests/wasm_report_mbt.rs` replays `specs/wasm_report.qnt` through the CLI.
 
 ## wasm32 Verdicts
 

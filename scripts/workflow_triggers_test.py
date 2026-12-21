@@ -1573,6 +1573,42 @@ class HeavyPrCiAndLightMergeGroup(unittest.TestCase):
         )
         self.assertEqual(evaluate(unguarded, fork_pr), COMMON_PR_LABELS)
 
+    def test_wasm_browser_runtime_runs_chrome_on_ubuntu_latest_only(self):
+        jobs = self.ci["jobs"]
+        no_std_uses = [step.get("uses", "") for step in jobs["no-std-reentry"]["steps"]]
+        self.assertFalse(any(u.startswith("browser-actions/setup-chrome@") for u in no_std_uses))
+
+        browser = jobs["wasm-browser-runtime"]
+        self.assertEqual(browser["runs-on"], "ubuntu-latest")
+        self.assertEqual(browser["needs"], "no-std-reentry")
+        self.assertTrue(any(step.get("uses", "").startswith("browser-actions/setup-chrome@") for step in browser["steps"]))
+        self.assertTrue(any("tools/wasm-browser-prototype/verify.sh" in step.get("run", "") for step in browser["steps"]))
+
+        for event_name, base_ref, jobs_input in (
+            ("pull_request", "main", "all"),
+            ("schedule", "", "all"),
+            ("workflow_dispatch", "", "all"),
+            ("workflow_dispatch", "", "no-std-reentry"),
+        ):
+            with self.subTest(runs=(event_name, jobs_input)):
+                self.assertTrue(ci_job_runs(jobs, "wasm-browser-runtime", event_name, base_ref, jobs_input))
+
+        for event_name, jobs_input in (("merge_group", "all"), ("workflow_dispatch", "check")):
+            with self.subTest(skipped=(event_name, jobs_input)):
+                self.assertFalse(ci_job_runs(jobs, "wasm-browser-runtime", event_name, "main", jobs_input))
+
+        self.assertNotIn("wasm-browser-runtime", started_jobs(self.ci, run_context("pull_request", draft=True)))
+        self.assertEqual(started_jobs(self.ci, run_context("pull_request", draft=False))["wasm-browser-runtime"], ["ubuntu-latest"])
+        cond = browser["if"].replace("!cancelled()", "true")
+        for upstream_result in ("skipped", "failure"):
+            with self.subTest(upstream_result=upstream_result):
+                ctx = {
+                    "github": {"event_name": "pull_request", "event": {"pull_request": {"draft": False}}},
+                    "inputs": {"jobs": "all"},
+                    "needs": {"no-std-reentry": {"result": upstream_result}},
+                }
+                self.assertFalse(evaluate(cond, ctx))
+
 
 class QuintNetReport(unittest.TestCase):
     """The push net names the failed part, the PR and the switch (#1786)."""

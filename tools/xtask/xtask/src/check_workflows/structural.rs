@@ -424,6 +424,7 @@ pub(super) fn gate_structural(caller: &Value) -> bool {
 pub(super) fn ci_events_structural(jobs: &serde_json::Map<String, Value>) -> bool {
   let skipped_on_merge_group = [
     "no-std-reentry",
+    "wasm-browser-runtime",
     "kernel-no-std",
     "id-allocator",
     "execution-host-link-check",

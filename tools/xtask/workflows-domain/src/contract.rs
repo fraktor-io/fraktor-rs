@@ -139,6 +139,7 @@ pub const CI_ONLY: &[&str] = &[
   "check-tests-workspace",
   "merge-group-preflight",
   "merge-group-tests",
+  "wasm-browser-runtime",
 ];
 /// The manual cargo-mutants workflow, pinned as one reviewed document.
 pub const CARGO_MUTANTS_FILE: &str = "cargo-mutants.yml";

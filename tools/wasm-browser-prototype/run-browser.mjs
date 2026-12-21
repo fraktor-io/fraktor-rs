@@ -131,7 +131,17 @@ const server = await serve();
 const page = `http://127.0.0.1:${server.address().port}/index.html`;
 const profile = mkdtempSync(join(tmpdir(), "chrome-"));
 // Chrome takes its arguments as an array, with no shell in between.
-const chromeArguments = ["--headless=new", "--remote-debugging-port=0", "--user-data-dir=" + profile, page];
+// Ubuntu 24.04 CI runners restrict unprivileged user namespaces via AppArmor, so Chrome for Testing
+// requires --no-sandbox when running under CI.
+const chromeArguments = [
+  "--headless=new",
+  "--remote-debugging-port=0",
+  "--disable-gpu",
+  "--disable-dev-shm-usage",
+  ...(process.env.CI === "true" ? ["--no-sandbox"] : []),
+  "--user-data-dir=" + profile,
+  page,
+];
 const chrome = spawn(chromePath, chromeArguments, { stdio: ["ignore", "ignore", "pipe"] });
 // Chrome's own stderr names a missing library or a sandbox it cannot set up; a failed run reports
 // its last lines.

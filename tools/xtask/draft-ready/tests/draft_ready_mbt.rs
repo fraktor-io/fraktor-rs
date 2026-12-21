@@ -917,6 +917,7 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
       ("quint", "Run CI / quint (${{ matrix.label }})", "Main PR CI"),
       ("docs-check", "Run CI / docs-check", "Main PR CI"),
       ("no-std", "Run CI / no-std-reentry", "Main PR CI"),
+      ("wasm-browser", "Run CI / wasm-browser-runtime", "Main PR CI"),
       ("kernel-no-std", "Run CI / kernel-no-std", "Main PR CI"),
       ("host-link", "Run CI / execution-host-link-check", "Main PR CI"),
       ("emb-link", "Run CI / embedded-link-check", "Main PR CI"),
