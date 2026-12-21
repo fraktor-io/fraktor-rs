@@ -198,28 +198,29 @@ theorem trusted_hourly_dispatch_routes_like_the_schedule (d : routing.Draft) (o 
 theorem heavy_first_run_due : heavy.heavy_run_due none = ok true := by rfl
 
 /-- After the interval, a moved head runs unless the last run is still going. -/
-theorem heavy_changed_head_runs (o : heavy.LastOutcome) (h : o ≠ heavy.LastOutcome.Running) :
+theorem heavy_changed_head_runs (o : heavy.last_outcome.LastOutcome)
+    (h : o ≠ heavy.last_outcome.LastOutcome.Running) :
     heavy.heavy_run_due (some ⟨false, o, true⟩) = ok true := by
   cases o <;> first | rfl | exact absurd rfl h
 
 /-- An unchanged head after a success never runs again. -/
 theorem heavy_unchanged_success_never_runs (e : Bool) :
-    heavy.heavy_run_due (some ⟨true, heavy.LastOutcome.Succeeded, e⟩) = ok false := by
+    heavy.heavy_run_due (some ⟨true, heavy.last_outcome.LastOutcome.Succeeded, e⟩) = ok false := by
   cases e <;> rfl
 
 /-- A failed last run reruns once the interval has passed, on the same or a moved head. -/
 theorem heavy_failure_reruns (same : Bool) :
-    heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Failed, true⟩) = ok true := by
+    heavy.heavy_run_due (some ⟨same, heavy.last_outcome.LastOutcome.Failed, true⟩) = ok true := by
   cases same <;> rfl
 
 /-- Nothing runs before the interval has passed, or while the last run is still going. -/
-theorem heavy_waits (same : Bool) (o : heavy.LastOutcome) :
+theorem heavy_waits (same : Bool) (o : heavy.last_outcome.LastOutcome) :
     heavy.heavy_run_due (some ⟨same, o, false⟩) = ok false ∧
-      heavy.heavy_run_due (some ⟨same, heavy.LastOutcome.Running, true⟩) = ok false := by
+      heavy.heavy_run_due (some ⟨same, heavy.last_outcome.LastOutcome.Running, true⟩) = ok false := by
   cases same <;> cases o <;> exact ⟨rfl, rfl⟩
 
 /-- `heavy_run_due` is total, so every hourly workflow always receives a boolean verdict (#1558). -/
-theorem heavy_run_due_total (last : Option heavy.LastHeavyRun) :
+theorem heavy_run_due_total (last : Option heavy.last_heavy_run.LastHeavyRun) :
     ∃ b, heavy.heavy_run_due last = ok b := by
   cases last with
   | none => exact ⟨true, rfl⟩
@@ -227,21 +228,21 @@ theorem heavy_run_due_total (last : Option heavy.LastHeavyRun) :
     obtain ⟨s, o, e⟩ := r
     cases s <;> cases o <;> cases e <;> exact ⟨_, rfl⟩
 
-/-- `heavy_runs_due` decides each hourly workflow from its own run history alone (#1558). -/
-theorem heavy_runs_due_per_workflow (c l q : Option heavy.LastHeavyRun)
+/-- `HourlyRuns.due` decides each hourly workflow from its own run history alone (#1558). -/
+theorem heavy_runs_due_per_workflow (c l q : Option heavy.last_heavy_run.LastHeavyRun)
     (bc bl bq : Bool)
     (hc : heavy.heavy_run_due c = ok bc)
     (hl : heavy.heavy_run_due l = ok bl)
     (hq : heavy.heavy_run_due q = ok bq) :
-    heavy.heavy_runs_due ⟨c, l, q⟩ = ok ⟨bc, bl, bq⟩ := by
-  unfold heavy.heavy_runs_due
+    heavy.hourly_runs.HourlyRuns.due ⟨c, l, q⟩ = ok ⟨bc, bl, bq⟩ := by
+  unfold heavy.hourly_runs.HourlyRuns.due
   simp [hc, hl, hq]
 
 /-- Failing or absent `ci.yml` runs never cause Lean Verify or Quint Verify to dispatch while their
 own interval has not elapsed (#1558). -/
-theorem heavy_runs_due_independent_of_ci (c : Option heavy.LastHeavyRun)
-    (sl sq : Bool) (ol oq : heavy.LastOutcome) :
-    ∃ bc, heavy.heavy_runs_due ⟨c, some ⟨sl, ol, false⟩, some ⟨sq, oq, false⟩⟩ =
+theorem heavy_runs_due_independent_of_ci (c : Option heavy.last_heavy_run.LastHeavyRun)
+    (sl sq : Bool) (ol oq : heavy.last_outcome.LastOutcome) :
+    ∃ bc, heavy.hourly_runs.HourlyRuns.due ⟨c, some ⟨sl, ol, false⟩, some ⟨sq, oq, false⟩⟩ =
       ok ⟨bc, false, false⟩ := by
   obtain ⟨bc, hbc⟩ := heavy_run_due_total c
   refine ⟨bc, ?_⟩

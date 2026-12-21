@@ -8,7 +8,7 @@ use std::{
 };
 
 use serde_json::Value;
-use workflows_domain::{heavy_run_due, heavy_runs_due, interval_elapsed, HourlyRuns, LastHeavyRun, LastOutcome};
+use workflows_domain::heavy::{heavy_run_due, interval_elapsed, HourlyRuns, LastHeavyRun, LastOutcome};
 
 // The CI workflow replay package and xtask both run this test.
 fn xtask(root: &Path, args: &[String]) -> Output {
@@ -157,7 +157,7 @@ fn replay_round(name: &'static str, states: &[Value], mutant: Option<Mutant>) ->
       expected: expected.clone(),
       actual,
     };
-    let domain_v = heavy_runs_due(HourlyRuns { ci: ci_last, lean: lean_last, quint: quint_last });
+    let domain_v = HourlyRuns { ci: ci_last, lean: lean_last, quint: quint_last }.due();
     let domain = format!("ci={} lean={} quint={}", word(domain_v.ci), word(domain_v.lean), word(domain_v.quint));
     if domain != expected {
       return Err(diverged("domain", domain));

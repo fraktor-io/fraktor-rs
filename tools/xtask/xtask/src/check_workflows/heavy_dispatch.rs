@@ -6,6 +6,42 @@ use workflows_domain::{CI_RUN_NAME, QUINT_VERIFY_HOURLY_IF};
 
 use super::Check;
 
+const LEAN_DISPATCH_RUN: &str = "\
+runs=$(gh api \"repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10\")
+if jq -e --argjson since \"$LAST_SCHEDULE_ID\" 'any(.workflow_runs[]; .id > $since or .status != \"completed\")' <<<\"$runs\" >/dev/null; then
+  exit 0
+fi
+echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
+gh workflow run lean-verify.yml --ref main";
+
+const QUINT_DISPATCH_RUN: &str = "\
+runs=$(gh api \"repos/$GH_REPO/actions/workflows/quint-verify.yml/runs?branch=main&event=schedule&per_page=10\")
+for id in $(jq -r --argjson since \"$LAST_SCHEDULE_ID\" '.workflow_runs[] | select((.id | type == \"number\") and (.id > $since or .status != \"completed\")) | .id' <<<\"$runs\"); do
+  jobs=$(gh api \"repos/$GH_REPO/actions/runs/$id/jobs?per_page=100\")
+  if jq -e 'any(.jobs[]; (.name | startswith(\"Quint Verify (hourly \")) and .conclusion != \"skipped\")' <<<\"$jobs\" >/dev/null; then
+    exit 0
+  fi
+done
+echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
+quint=$(gh workflow run quint-verify.yml --ref main)
+printf 'started=true\\nquint=%s\\n' \"$quint\" | tee -a \"$GITHUB_OUTPUT\"";
+
+const CI_DISPATCH_RUN: &str = "\
+runs=$(gh api \"repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&per_page=10\")
+for id in $(jq -r --argjson since \"$LAST_SCHEDULE_ID\" '.workflow_runs[] | select((.id | type == \"number\") and (.id > $since or .status != \"completed\")) | .id' <<<\"$runs\"); do
+  jobs=$(gh api \"repos/$GH_REPO/actions/runs/$id/jobs?per_page=100\")
+  if jq -e '(.jobs | length > 0) and (any(.jobs[]; (.name == \"windows\" or .name == \"id-allocator\" or .name == \"execution-host-link-check (macos-15-intel)\") and .conclusion != \"skipped\") | not)' <<<\"$jobs\" >/dev/null; then
+    exit 0
+  fi
+done
+echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"
+ci=$(gh workflow run ci.yml --ref main -f hourly=true)
+printf 'started=true\\nci=%s\\n' \"$ci\" | tee -a \"$GITHUB_OUTPUT\"";
+
+fn only_keys(value: &Value, keys: &[&str]) -> bool {
+  value.as_object().is_some_and(|map| map.keys().all(|key| keys.contains(&key.as_str())))
+}
+
 fn checkout_and_rust(steps: &[Value]) -> bool {
   steps.len() == 3
     && steps[0]["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@"))
@@ -13,55 +49,68 @@ fn checkout_and_rust(steps: &[Value]) -> bool {
     && steps[1]["uses"] == "./.github/actions/workspace-rust"
 }
 
+fn dispatch_step_ok(step: &Value, id: &str, cond: &str, schedule_output: &str, expected_run: &str) -> bool {
+  only_keys(step, &["name", "id", "if", "shell", "env", "run"])
+    && step["id"] == id
+    && step["if"] == cond
+    && step["shell"] == "bash"
+    && step["env"]
+      == json!({
+        "GH_TOKEN": "${{ github.token }}",
+        "GH_REPO": "${{ github.repository }}",
+        "LAST_SCHEDULE_ID": format!("${{{{ needs.decide.outputs.{schedule_output} }}}}"),
+      })
+    && step["run"].as_str().map(str::trim) == Some(expected_run)
+}
+
 fn dispatch_steps_ok(job: &Value) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   if steps.len() != 3 {
     return false;
   }
-  let has = |id: &str, cond: &str, cmd: &str, output_marker: &str| {
-    steps.iter().any(|step| {
-      step["id"] == id
-        && step["if"] == cond
-        && step["env"]["GH_TOKEN"] == "${{ github.token }}"
-        && step["env"]["GH_REPO"] == "${{ github.repository }}"
-        && step["run"].as_str().is_some_and(|run| run.contains(cmd) && run.contains(output_marker))
-    })
+  let has = |id, cond, schedule_output, expected_run| {
+    steps.iter().any(|step| dispatch_step_ok(step, id, cond, schedule_output, expected_run))
   };
   has(
     "lean",
     "${{ !cancelled() && needs.decide.outputs.lean == 'true' }}",
-    "gh workflow run lean-verify.yml --ref main",
-    "started=true",
+    "lean_schedule_id",
+    LEAN_DISPATCH_RUN,
   ) && has(
     "quint",
     "${{ !cancelled() && needs.decide.outputs.quint == 'true' }}",
-    "gh workflow run quint-verify.yml --ref main",
-    "quint=%s",
+    "quint_schedule_id",
+    QUINT_DISPATCH_RUN,
   ) && has(
     "ci",
     "${{ !cancelled() && needs.decide.outputs.ci == 'true' }}",
-    "gh workflow run ci.yml --ref main -f hourly=true",
-    "ci=%s",
+    "ci_schedule_id",
+    CI_DISPATCH_RUN,
   )
 }
 
 fn notify_job_ok(job: &Value, started_output: &str, url_output: &str) -> bool {
   let Some(steps) = job["steps"].as_array() else { return false };
   steps.len() == 1
+    && only_keys(job, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && only_keys(&steps[0], &["name", "env", "run"])
     && job["needs"] == "dispatch"
     && job["if"] == format!("${{{{ !cancelled() && needs.dispatch.outputs.{started_output} == 'true' }}}}")
     && job["runs-on"] == "ubuntu-latest"
     && job["permissions"] == json!({"actions":"write"})
-    && steps[0]["env"]["GH_TOKEN"] == "${{ github.token }}"
-    && steps[0]["env"]["GH_REPO"] == "${{ github.repository }}"
-    && steps[0]["env"]["RUN_URL"] == format!("${{{{ needs.dispatch.outputs.{url_output} }}}}")
+    && steps[0]["env"]
+      == json!({
+        "GH_TOKEN": "${{ github.token }}",
+        "GH_REPO": "${{ github.repository }}",
+        "RUN_URL": format!("${{{{ needs.dispatch.outputs.{url_output} }}}}"),
+      })
     && steps[0]["run"] == r#"gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}""#
 }
 
 // heavy-dispatch.yml starts each hourly heavy workflow of main from each completed Main Smoke run,
 // since GitHub delivers this repository's cron late and rarely (#1349, #1558). Its triggers,
-// shared group, permissions and per-workflow gating are checked structurally; the hourly route
-// itself is pinned by the routing table.
+// shared group, permissions, per-workflow gating, and exact write-token scripts are checked
+// structurally; the hourly route itself is pinned by the routing table.
 pub(super) fn check(ci: &Value) -> Check {
   let error = || "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)";
   let raw = fs::read(".github/workflows/heavy-dispatch.yml").map_err(|_| error())?;
@@ -76,8 +125,6 @@ pub(super) fn check(ci: &Value) -> Check {
         .into(),
     );
   }
-  let only =
-    |job: &Value, keys: &[&str]| job.as_object().is_some_and(|job| job.keys().all(|key| keys.contains(&key.as_str())));
   let decide_steps = decide["steps"].as_array().is_some_and(|steps| {
     checkout_and_rust(steps)
       && steps[2]["id"] == "due"
@@ -89,9 +136,9 @@ pub(super) fn check(ci: &Value) -> Check {
       && steps[2]["env"]
         == json!({
           "GH_TOKEN": "${{ github.token }}",
-          "STARTED_CI": "${{ needs.dispatch.outputs.ci_started }}",
-          "STARTED_LEAN": "${{ needs.dispatch.outputs.lean_started }}",
-          "STARTED_QUINT": "${{ needs.dispatch.outputs.quint_started }}",
+          "ATTEMPTED_CI": "${{ needs.dispatch.outputs.ci_attempted }}",
+          "ATTEMPTED_LEAN": "${{ needs.dispatch.outputs.lean_attempted }}",
+          "ATTEMPTED_QUINT": "${{ needs.dispatch.outputs.quint_attempted }}",
         })
       && steps[2]["run"] == "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- heavy-due settle"
   });
@@ -106,8 +153,15 @@ pub(super) fn check(ci: &Value) -> Check {
     && decide["runs-on"] == "ubuntu-latest"
     && decide["permissions"] == json!({"actions":"read","contents":"read"})
     && decide["outputs"]
-      == json!({"ci":"${{ steps.due.outputs.ci }}","lean":"${{ steps.due.outputs.lean }}","quint":"${{ steps.due.outputs.quint }}"})
-    && only(decide, &["if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
+      == json!({
+        "ci": "${{ steps.due.outputs.ci }}",
+        "lean": "${{ steps.due.outputs.lean }}",
+        "quint": "${{ steps.due.outputs.quint }}",
+        "ci_schedule_id": "${{ steps.due.outputs.ci_schedule_id }}",
+        "lean_schedule_id": "${{ steps.due.outputs.lean_schedule_id }}",
+        "quint_schedule_id": "${{ steps.due.outputs.quint_schedule_id }}",
+      })
+    && only_keys(decide, &["if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
     && decide_steps
     && dispatch["needs"] == "decide"
     && dispatch["if"]
@@ -116,22 +170,24 @@ pub(super) fn check(ci: &Value) -> Check {
     && dispatch["permissions"] == json!({"actions":"write"})
     && dispatch["outputs"]
       == json!({
-        "lean_started": "${{ steps.lean.outputs.started }}",
+        "lean_attempted": "${{ steps.lean.outputs.attempted }}",
+        "quint_attempted": "${{ steps.quint.outputs.attempted }}",
         "quint_started": "${{ steps.quint.outputs.started }}",
         "quint": "${{ steps.quint.outputs.quint }}",
+        "ci_attempted": "${{ steps.ci.outputs.attempted }}",
         "ci_started": "${{ steps.ci.outputs.started }}",
         "ci": "${{ steps.ci.outputs.ci }}",
       })
-    && only(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
+    && only_keys(dispatch, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "outputs", "steps"])
     && dispatch_steps_ok(dispatch)
     && notify_job_ok(&doc["jobs"]["notify-quint"], "quint_started", "quint")
     && notify_job_ok(&doc["jobs"]["notify-ci"], "ci_started", "ci")
     && settle["needs"] == "dispatch"
     && settle["if"]
-      == "${{ !cancelled() && (needs.dispatch.outputs.ci_started == 'true' || needs.dispatch.outputs.lean_started == 'true' || needs.dispatch.outputs.quint_started == 'true') }}"
+      == "${{ !cancelled() && (needs.dispatch.outputs.ci_attempted == 'true' || needs.dispatch.outputs.lean_attempted == 'true' || needs.dispatch.outputs.quint_attempted == 'true') }}"
     && settle["runs-on"] == "ubuntu-latest"
     && settle["permissions"] == json!({"actions":"read","contents":"read"})
-    && only(settle, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
+    && only_keys(settle, &["needs", "if", "runs-on", "timeout-minutes", "permissions", "steps"])
     && settle_steps;
   if !pinned {
     return Err(error().into());
@@ -175,3 +231,7 @@ pub(super) fn check(ci: &Value) -> Check {
   }
   Ok(())
 }
+
+#[cfg(test)]
+#[path = "heavy_dispatch_test.rs"]
+mod tests;

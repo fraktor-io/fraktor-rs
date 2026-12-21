@@ -3,7 +3,7 @@
 pub mod cargo_make;
 pub mod cargo_mutants;
 pub mod contract;
-mod heavy;
+pub mod heavy;
 mod mbt_gate;
 mod routing;
 pub mod syn_scan;
@@ -14,10 +14,6 @@ pub use contract::{
   LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
   QUINT_VERIFY_HOURLY_IF, ROUTED, SELECT, SELECTED, SELECT_TOOLS, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
   TESTS, TOOLS,
-};
-pub use heavy::{
-  heavy_run_due, heavy_runs_due, interval_elapsed, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome,
-  HEAVY_INTERVAL_MINUTES,
 };
 pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
 pub use routing::{

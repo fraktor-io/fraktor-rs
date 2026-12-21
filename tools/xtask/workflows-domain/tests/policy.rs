@@ -106,7 +106,7 @@ fn caches_are_written_only_by_main_push_or_schedule() {
 
 #[test]
 fn heavy_run_due_truth_table() {
-  use workflows_domain::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome};
+  use workflows_domain::heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome};
   assert!(heavy_run_due(None));
   for outcome in [LastOutcome::Running, LastOutcome::Succeeded, LastOutcome::Failed] {
     for same_head in [false, true] {
@@ -128,8 +128,8 @@ fn heavy_run_due_truth_table() {
 }
 
 #[test]
-fn heavy_runs_due_decides_each_workflow_independently() {
-  use workflows_domain::{heavy_runs_due, HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
+fn hourly_runs_due_decides_each_workflow_independently() {
+  use workflows_domain::heavy::{HourlyRuns, HourlyVerdicts, LastHeavyRun, LastOutcome};
   let recent_running =
     Some(LastHeavyRun { same_head: true, outcome: LastOutcome::Running, interval_elapsed: false });
   let recent_succeeded =
@@ -139,17 +139,17 @@ fn heavy_runs_due_decides_each_workflow_independently() {
 
   // When ci.yml has no hourly run (e.g. its previous dispatch failed), Lean and Quint still skip
   // when their own runs are recent.
-  assert_eq!(heavy_runs_due(HourlyRuns { ci: None, lean: recent_running, quint: recent_succeeded }), HourlyVerdicts {
+  assert_eq!(HourlyRuns { ci: None, lean: recent_running, quint: recent_succeeded }.due(), HourlyVerdicts {
     ci:    true,
     lean:  false,
     quint: false,
-  },);
+  });
   // Each workflow follows its own history without leaking into the others.
-  assert_eq!(heavy_runs_due(HourlyRuns { ci: recent_running, lean: stale_failed, quint: None }), HourlyVerdicts {
+  assert_eq!(HourlyRuns { ci: recent_running, lean: stale_failed, quint: None }.due(), HourlyVerdicts {
     ci:    false,
     lean:  true,
     quint: true,
-  },);
+  });
 }
 
 #[test]

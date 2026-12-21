@@ -1,28 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Whether `heavy-dispatch.yml` starts the hourly heavy run of main (#1349). GitHub delivers this
-//! repository's cron late and rarely, so a completed Main Smoke run asks this instead.
+//! Whether `heavy-dispatch.yml` starts the hourly heavy run of main (#1349, #1558). GitHub
+//! delivers this repository's cron late and rarely, so a completed Main Smoke run asks this
+//! instead.
+
+mod hourly_runs;
+mod hourly_verdicts;
+mod last_heavy_run;
+mod last_outcome;
+
+pub use hourly_runs::HourlyRuns;
+pub use hourly_verdicts::HourlyVerdicts;
+pub use last_heavy_run::LastHeavyRun;
+pub use last_outcome::LastOutcome;
 
 /// Minutes that must pass after the last hourly heavy run started before the next one.
 pub const HEAVY_INTERVAL_MINUTES: u64 = 55;
-
-/// The state of the last hourly heavy run of main.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum LastOutcome {
-  /// Queued or in progress: a new run would only queue behind it on the same pool.
-  Running,
-  Succeeded,
-  /// Failed, cancelled or timed out: the same head runs again.
-  Failed,
-}
-
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct LastHeavyRun {
-  /// The last run checked the commit main points at now.
-  pub same_head:        bool,
-  pub outcome:          LastOutcome,
-  /// `HEAVY_INTERVAL_MINUTES` have passed since the last run started.
-  pub interval_elapsed: bool,
-}
 
 /// Whether `minutes` since the last run started reach `HEAVY_INTERVAL_MINUTES`.
 pub fn interval_elapsed(minutes: u64) -> bool {
@@ -43,25 +35,4 @@ pub fn heavy_run_due(last: Option<LastHeavyRun>) -> bool {
         }
     },
   }
-}
-
-/// The last hourly run on `main` observed for each hourly workflow (#1558).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HourlyRuns {
-  pub ci:    Option<LastHeavyRun>,
-  pub lean:  Option<LastHeavyRun>,
-  pub quint: Option<LastHeavyRun>,
-}
-
-/// Per-workflow dispatch verdict: each workflow is decided from its own run history alone (#1558).
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct HourlyVerdicts {
-  pub ci:    bool,
-  pub lean:  bool,
-  pub quint: bool,
-}
-
-/// Decides each hourly workflow independently from its own last hourly run on `main` (#1558).
-pub fn heavy_runs_due(runs: HourlyRuns) -> HourlyVerdicts {
-  HourlyVerdicts { ci: heavy_run_due(runs.ci), lean: heavy_run_due(runs.lean), quint: heavy_run_due(runs.quint) }
 }

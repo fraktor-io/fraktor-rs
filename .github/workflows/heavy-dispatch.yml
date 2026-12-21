@@ -5,11 +5,11 @@ name: Heavy Dispatch
 # repository's cron late and rarely, so ci.yml, lean-verify.yml and
 # quint-verify.yml did not run on main. Each completed Main Smoke run of a push
 # to main asks `xtask heavy-due` which of the three workflows are due (the
-# decision is tools/xtask/workflows-domain/src/heavy.rs), each from its own last
-# hourly run on main. The dispatched ci.yml run takes the hourly route only
-# because GitHub Actions itself started it on main. quint-verify.yml is
-# dispatched without a spec, which starts its seven hourly shards over every
-# registered spec. The schedule stays as a backup trigger.
+# decision is `HourlyRuns::due` in tools/xtask/workflows-domain/src/heavy/),
+# each from its own last hourly run on main. The dispatched ci.yml run takes
+# the hourly route only because GitHub Actions itself started it on main.
+# quint-verify.yml is dispatched without a spec, which starts its hourly shards
+# over every registered spec. The schedule stays as a backup trigger.
 on:
   workflow_run:
     workflows: [Main Smoke]
@@ -44,6 +44,9 @@ jobs:
       ci: ${{ steps.due.outputs.ci }}
       lean: ${{ steps.due.outputs.lean }}
       quint: ${{ steps.due.outputs.quint }}
+      ci_schedule_id: ${{ steps.due.outputs.ci_schedule_id }}
+      lean_schedule_id: ${{ steps.due.outputs.lean_schedule_id }}
+      quint_schedule_id: ${{ steps.due.outputs.quint_schedule_id }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
@@ -55,13 +58,17 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- heavy-due
 
-  # Dispatch each due check on its own verdict and hand run URLs to Quint Net without a checkout.
+  # Dispatch each due check on its own verdict after reconciling against newly started hourly
+  # schedules, record each attempt before invoking `gh workflow run`, and hand run URLs to
+  # Quint Net without a checkout.
   dispatch:
     needs: decide
     outputs:
-      lean_started: ${{ steps.lean.outputs.started }}
+      lean_attempted: ${{ steps.lean.outputs.attempted }}
+      quint_attempted: ${{ steps.quint.outputs.attempted }}
       quint_started: ${{ steps.quint.outputs.started }}
       quint: ${{ steps.quint.outputs.quint }}
+      ci_attempted: ${{ steps.ci.outputs.attempted }}
       ci_started: ${{ steps.ci.outputs.started }}
       ci: ${{ steps.ci.outputs.ci }}
     if: ${{ needs.decide.outputs.ci == 'true' || needs.decide.outputs.lean == 'true' || needs.decide.outputs.quint == 'true' }}
@@ -77,9 +84,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          LAST_SCHEDULE_ID: ${{ needs.decide.outputs.lean_schedule_id }}
         run: |
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/lean-verify.yml/runs?branch=main&event=schedule&per_page=10")
+          if jq -e --argjson since "$LAST_SCHEDULE_ID" 'any(.workflow_runs[]; .id > $since or .status != "completed")' <<<"$runs" >/dev/null; then
+            exit 0
+          fi
+          echo "attempted=true" >> "$GITHUB_OUTPUT"
           gh workflow run lean-verify.yml --ref main
-          echo "started=true" >> "$GITHUB_OUTPUT"
       - name: Start Quint Verify
         id: quint
         if: ${{ !cancelled() && needs.decide.outputs.quint == 'true' }}
@@ -87,7 +99,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          LAST_SCHEDULE_ID: ${{ needs.decide.outputs.quint_schedule_id }}
         run: |
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/quint-verify.yml/runs?branch=main&event=schedule&per_page=10")
+          for id in $(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | .id' <<<"$runs"); do
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+            if jq -e 'any(.jobs[]; (.name | startswith("Quint Verify (hourly ")) and .conclusion != "skipped")' <<<"$jobs" >/dev/null; then
+              exit 0
+            fi
+          done
+          echo "attempted=true" >> "$GITHUB_OUTPUT"
           quint=$(gh workflow run quint-verify.yml --ref main)
           printf 'started=true\nquint=%s\n' "$quint" | tee -a "$GITHUB_OUTPUT"
       - name: Start hourly CI
@@ -97,7 +118,16 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
+          LAST_SCHEDULE_ID: ${{ needs.decide.outputs.ci_schedule_id }}
         run: |
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?branch=main&event=schedule&per_page=10")
+          for id in $(jq -r --argjson since "$LAST_SCHEDULE_ID" '.workflow_runs[] | select((.id | type == "number") and (.id > $since or .status != "completed")) | .id' <<<"$runs"); do
+            jobs=$(gh api "repos/$GH_REPO/actions/runs/$id/jobs?per_page=100")
+            if jq -e '(.jobs | length > 0) and (any(.jobs[]; (.name == "windows" or .name == "id-allocator" or .name == "execution-host-link-check (macos-15-intel)") and .conclusion != "skipped") | not)' <<<"$jobs" >/dev/null; then
+              exit 0
+            fi
+          done
+          echo "attempted=true" >> "$GITHUB_OUTPUT"
           ci=$(gh workflow run ci.yml --ref main -f hourly=true)
           printf 'started=true\nci=%s\n' "$ci" | tee -a "$GITHUB_OUTPUT"
 
@@ -133,11 +163,12 @@ jobs:
         run: gh workflow run quint-net.yml --ref main -f run_url="${RUN_URL:?}"
 
   # GitHub accepts a dispatch before it lists the run. The round holds the group
-  # until `xtask heavy-due settle` reads every run this round dispatched, also
-  # when another workflow's dispatch failed, so the next round skips them.
+  # until `xtask heavy-due settle` reads every run this round attempted to
+  # dispatch, also when `gh workflow run` failed after GitHub accepted the
+  # request or another workflow's dispatch failed, so the next round skips them.
   settle:
     needs: dispatch
-    if: ${{ !cancelled() && (needs.dispatch.outputs.ci_started == 'true' || needs.dispatch.outputs.lean_started == 'true' || needs.dispatch.outputs.quint_started == 'true') }}
+    if: ${{ !cancelled() && (needs.dispatch.outputs.ci_attempted == 'true' || needs.dispatch.outputs.lean_attempted == 'true' || needs.dispatch.outputs.quint_attempted == 'true') }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -151,7 +182,7 @@ jobs:
       - name: Wait until the dispatched hourly runs are listed
         env:
           GH_TOKEN: ${{ github.token }}
-          STARTED_CI: ${{ needs.dispatch.outputs.ci_started }}
-          STARTED_LEAN: ${{ needs.dispatch.outputs.lean_started }}
-          STARTED_QUINT: ${{ needs.dispatch.outputs.quint_started }}
+          ATTEMPTED_CI: ${{ needs.dispatch.outputs.ci_attempted }}
+          ATTEMPTED_LEAN: ${{ needs.dispatch.outputs.lean_attempted }}
+          ATTEMPTED_QUINT: ${{ needs.dispatch.outputs.quint_attempted }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- heavy-due settle
