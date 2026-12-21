@@ -1076,6 +1076,31 @@
     ],
     "scope": "The LoggingFilter level decisions, with and without a marker, of the DefaultLoggingFilter that a LoggingFilterSetup builds once with the system's event stream and that the system then asks: a level is enabled exactly when it is at most the stream's level, whatever the log class, source, and marker, and Off enables none. LogMarkerAdapter::info_with_args and LogMarkerAdapter::error publish one event with the marker attached exactly when the default filter enables the level. The logging-filter-marker MBT replays logging_filter_marker.qnt on a real actor system, and its negative control rejects an off-by-one level, an ignored setup, an unfiltered info, and an error without its marker. A fixed-seed PBT draws stream levels, log classes, sources, and markers and compares all eight methods of the system's filter and of a DefaultLoggingFilter with Pekko's DefaultLoggingFilter."
   },
+  "mailbox-routing": {
+    "lean": [
+      "tools/lean/MailboxRouting/Proofs.lean#closed_routing_invariant",
+      "tools/lean/MailboxRouting/Proofs.lean#closed_watch_answered",
+      "tools/lean/MailboxRouting/Proofs.lean#letters_match_sent",
+      "tools/lean/MailboxRouting/Proofs.lean#expected_letter_refines",
+      "tools/lean/MailboxRouting/Proofs.lean#rejected_on_sender",
+      "tools/lean/MailboxRouting/Proofs.lean#suppressed_routed_as_suppressed_dead_letter",
+      "tools/lean/MailboxRouting/Proofs.lean#each_tell_accounted_for",
+      "tools/lean/MailboxRouting/Proofs.lean#mailbox_dead_letter_invariant",
+      "tools/lean/MailboxRouting/Proofs.lean#status_closed_never_can_be_scheduled",
+      "tools/lean/MailboxRouting/Proofs.lean#status_closed_refuses_suspend",
+      "tools/lean/MailboxRouting/Proofs.lean#status_closed_refuses_resume"
+    ],
+    "mbt": [
+      "bounded-mailbox-overflow",
+      "closed-mailbox-watch",
+      "stopped-mailbox-tell"
+    ],
+    "quint": [
+      "crates/fraktor-actor/specs/closed_mailbox_routing.qnt#invariant",
+      "crates/fraktor-actor/specs/mailbox_dead_letter_routing.qnt#invariant"
+    ],
+    "scope": "Closed-mailbox system message routing, rejected/overflow user-envelope dead-letter routing, and MailboxStatusWord bit transitions in fraktor-actor-kernel-domain (#57)."
+  },
   "message-adaption-failure": {
     "mbt": [
       "message-adaption-failure"

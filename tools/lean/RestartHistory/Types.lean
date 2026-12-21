@@ -42,6 +42,19 @@ structure actor.address.Address where
 def actor.address.Address.check_host_characters.closure :=
   actor.address.Address
 
+/-- [fraktor_actor_kernel_domain::actor::catch_up_tick_budget::CatchUpTickBudget]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_tick_budget.rs', lines 30:0-32:1
+    Visibility: public -/
+structure actor.catch_up_tick_budget.CatchUpTickBudget where
+  max_ticks : Std.U64
+
+/-- [fraktor_actor_kernel_domain::actor::catch_up_turn::CatchUpTurn]
+    Source: 'crates/fraktor-actor-kernel-domain/src/actor/catch_up_turn.rs', lines 24:0-27:1
+    Visibility: public -/
+structure actor.catch_up_turn.CatchUpTurn where
+  ticks : Std.U64
+  more_remains : Bool
+
 /-- [fraktor_actor_kernel_domain::actor::deploy_setting::DeploySetting]
     Source: 'crates/fraktor-actor-kernel-domain/src/actor/deploy_setting.rs', lines 33:0-38:1
     Visibility: public -/
@@ -193,6 +206,77 @@ inductive dispatch.dispatcher_selection.DispatcherSelection where
 inductive dispatch.fifo_policy.FifoPolicy where
 | SingleConsumerUnbounded : dispatch.fifo_policy.FifoPolicy
 | Bounded : dispatch.fifo_policy.FifoPolicy
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_kind::ClosedSystemMessageKind]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_kind.rs', lines 26:0-47:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+  where
+| Create : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Suspend : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Resume : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Recreate :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Failed : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Terminate :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Supervise :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Watch : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| Unwatch : dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+| DeathWatchNotification :
+  dispatch.mailbox.closed_system_message_kind.ClosedSystemMessageKind
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::closed_system_message_route::ClosedSystemMessageRoute]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/closed_system_message_route.rs', lines 35:0-49:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+  where
+| ReplyDeathWatchNotification :
+  Bool →
+  Bool →
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+| Ignore :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+| PublishSuppressedDeadLetter :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+| PublishPlainDeadLetter :
+  dispatch.mailbox.closed_system_message_route.ClosedSystemMessageRoute
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::envelope_payload_class::EnvelopePayloadClass]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/envelope_payload_class.rs', lines 25:0-36:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass where
+| DeadLetter : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+| SuppressedDeadLetter :
+  dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+| Identify : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+| Suppressed : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+| Plain : dispatch.mailbox.envelope_payload_class.EnvelopePayloadClass
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::mailbox_status_word::MailboxStatusWord]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/mailbox_status_word.rs', lines 28:0-28:34
+    Visibility: public -/
+@[reducible]
+def dispatch.mailbox.mailbox_status_word.MailboxStatusWord := Std.U32
+
+/-- [fraktor_actor_kernel_domain::dispatch::mailbox::rejected_envelope_route::RejectedEnvelopeRoute]
+    Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/mailbox/rejected_envelope_route.rs', lines 34:0-45:1
+    Visibility: public -/
+@[discriminant isize]
+inductive dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute where
+| Drop : dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+| WrapInPlainDeadLetter :
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+| ReplyEmptyIdentity :
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+| PublishSuppressedDeadLetter :
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
+| PublishPlainDeadLetter :
+  dispatch.mailbox.rejected_envelope_route.RejectedEnvelopeRoute
 
 /-- [fraktor_actor_kernel_domain::dispatch::observer_lifecycle::ObserverLifecycle]
     Source: 'crates/fraktor-actor-kernel-domain/src/dispatch/observer_lifecycle.rs', lines 31:0-44:1

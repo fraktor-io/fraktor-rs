@@ -32,7 +32,7 @@ use core::time::Duration;
 
 use fraktor_actor_kernel_domain::{
   actor::{Address, SelectionAnchor},
-  dispatch::{ActorExecutorPlacement, DefaultDispatcherPolicy},
+  dispatch::{mailbox::ClosedSystemMessageRoute, ActorExecutorPlacement, DefaultDispatcherPolicy},
   executor::{
     CallingThreadLockDecision, FatalDeliveryState, PoolDrainDecision, TerminationSettleDecision, TerminationSettleInput,
   },
@@ -1695,28 +1695,30 @@ impl SharedTables {
     if let SystemMessage::Supervise { child } = &message {
       self.abort_unstarted_child(child.key());
     }
-    match message {
-      | SystemMessage::Watch { watchee, watcher } => {
-        if watchee != *self.dead_letters && watcher != *self.dead_letters {
-          self.send_system_message(
-            &watcher,
-            SystemMessage::DeathWatchNotification {
-              actor: watchee,
-              existence_confirmed: false,
-              address_terminated: false,
-            },
-          );
-        }
+    let watch_involves_dead_letters = match &message {
+      | SystemMessage::Watch { watchee, watcher } => *watchee == *self.dead_letters || *watcher == *self.dead_letters,
+      | _ => false,
+    };
+    let route = ClosedSystemMessageRoute::decide(message.closed_kind(), watch_involves_dead_letters);
+    match (route, message) {
+      | (
+        ClosedSystemMessageRoute::ReplyDeathWatchNotification { existence_confirmed, address_terminated },
+        SystemMessage::Watch { watchee, watcher },
+      ) => {
+        self.send_system_message(
+          &watcher,
+          SystemMessage::DeathWatchNotification { actor: watchee, existence_confirmed, address_terminated },
+        );
       },
-      | SystemMessage::Unwatch { .. } => {},
-      | SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated } => {
+      | (ClosedSystemMessageRoute::Ignore, _) => {},
+      | (_, SystemMessage::DeathWatchNotification { actor, existence_confirmed, address_terminated }) => {
         // A notice for a watcher that has already stopped is published as
         // the `Terminated` itself, which the dead letter rules suppress: the
         // internal system message never surfaces as a dead letter's payload.
         let notice = Terminated::new(actor, existence_confirmed, address_terminated);
         self.route_undeliverable(Message::new(notice), recipient.clone(), recipient);
       },
-      | other => {
+      | (_, other) => {
         let dead_letters = self.dead_letters.as_ref().clone();
         self.dead_letters_shared.route_system_undeliverable(other, recipient, &dead_letters);
       },
