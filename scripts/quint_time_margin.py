@@ -292,14 +292,15 @@ def main(argv: list[str] | None = None) -> int:
         listed = sources(args)
     except Exception as error:  # noqa: BLE001 - a warning must never fail the run
         unreadable("ジョブの一覧", error)
-        listed, unread = [], ["ジョブの一覧"]
+        listed = []
+        unread.append("ジョブの一覧")
     for name, load, full in listed:
         check(name, load, full, rows, unread, guidelines, enforce_guideline=args.enforce_guideline)
     print(f"目安に近い本: {len(rows)}、判定できなかったジョブ: {len(unread)}")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as output:
             output.write(summary(rows, unread))
-    if args.enforce_guideline and any(t.exceeds_guideline() for _, t in rows):
+    if args.enforce_guideline and (unread or any(t.exceeds_guideline() for _, t in rows)):
         return 1
     return 0
 

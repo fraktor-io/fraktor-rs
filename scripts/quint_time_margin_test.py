@@ -16,6 +16,7 @@ import io
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from contextlib import redirect_stdout
 from pathlib import Path
 
@@ -352,6 +353,45 @@ class EnforceGuidelineTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("::warning title=Quint の時間が目安に近い::", out)
         self.assertNotIn("::error", out)
+
+    def test_enforce_guideline_fails_closed_when_log_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            missing_log = root / "missing.log"
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(missing_log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_guidelines_are_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            (root / "quint-verify/broken.json").write_text("{not-json", encoding="utf-8")
+            log = root / "Quint Verify (Changed PR Specs 1_1).log"
+            log.write_text(DRAFT_READY_PR_2116.replace("70.00", "12.00"), encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                )
+            self.assertEqual(code, 1)
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
+
+    def test_enforce_guideline_fails_closed_when_job_list_is_unreadable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            out = io.StringIO()
+            with mock.patch.object(quint_time_margin, "sources", side_effect=RuntimeError("api down")):
+                with redirect_stdout(out):
+                    code = quint_time_margin.main(["--root", str(root), "--enforce-guideline"])
+            self.assertEqual(code, 1)
+            self.assertIn("判定できなかったジョブ: 1", out.getvalue())
 
 
 if __name__ == "__main__":
