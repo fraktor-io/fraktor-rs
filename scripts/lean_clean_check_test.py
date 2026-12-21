@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Unit tests and negative controls for scripts/lean_clean_check.py (#1998)."""
+"""Unit tests and negative controls for scripts/lean_clean_check.py (#1998, #2094)."""
 
 from __future__ import annotations
 
 import concurrent.futures
 import io
 import json
+import os
 import resource
 import signal
 import subprocess
@@ -82,6 +83,66 @@ class TargetRootCollectionTests(unittest.TestCase):
             targets = [{"name": "Alpha", "roots": ["Alpha"]}, {"name": "CustomLib", "src_dir": "custom-src"}]
             modules = lean_clean_check.collect_project_modules(targets, lean_dir)
             self.assertEqual(modules, ["Alpha", "CustomLib", "CustomLib.Extra", "Shared.Lemmas"])
+
+
+class ShardPartitionTests(unittest.TestCase):
+    def test_parse_shard_accepts_valid_specs(self) -> None:
+        for raw, expected_index, expected_total in (("1/1", 1, 1), ("1/6", 1, 6), ("6/6", 6, 6), ("10/12", 10, 12)):
+            spec = lean_clean_check.parse_shard(raw)
+            self.assertEqual((spec.index, spec.total, spec.label), (expected_index, expected_total, raw))
+
+    def test_parse_shard_rejects_invalid_specs(self) -> None:
+        invalid = (
+            "",
+            "1",
+            "1/2/3",
+            "0/6",
+            "7/6",
+            "1/0",
+            "0/0",
+            "-1/6",
+            "1/-6",
+            "+1/6",
+            "01/6",
+            "1/06",
+            " 1/6",
+            "1/6 ",
+            "a/6",
+            "1/b",
+            "١/٦",
+        )
+        for raw in invalid:
+            with self.subTest(raw=raw), self.assertRaises(ValueError):
+                lean_clean_check.parse_shard(raw)
+
+    def test_partitions_real_registered_targets_with_zero_gaps_zero_overlaps_and_balance(self) -> None:
+        targets = lean_verify_ci.load_targets(ROOT)
+        reversed_targets = list(reversed(targets))
+        expected_names = {target["name"] for target in targets}
+        for total in (1, 4, 6, 8):
+            with self.subTest(total=total):
+                seen: set[str] = set()
+                sizes: list[int] = []
+                for index in range(1, total + 1):
+                    spec = lean_clean_check.ShardSpec(index=index, total=total)
+                    shard = lean_clean_check.select_shard_targets(targets, spec)
+                    rev_shard = lean_clean_check.select_shard_targets(reversed_targets, spec)
+                    self.assertEqual([t["name"] for t in shard], [t["name"] for t in rev_shard])
+                    shard_names = {t["name"] for t in shard}
+                    self.assertEqual(seen & shard_names, set(), f"overlap detected in shard {spec.label}")
+                    seen |= shard_names
+                    sizes.append(len(shard))
+                self.assertEqual(seen, expected_names)
+                self.assertEqual(sum(sizes), len(targets))
+                self.assertLessEqual(max(sizes) - min(sizes), 1)
+
+    def test_partition_handles_more_shards_than_targets(self) -> None:
+        targets = [{"name": "Beta"}, {"name": "Alpha"}]
+        shards = [
+            lean_clean_check.select_shard_targets(targets, lean_clean_check.ShardSpec(index=i, total=4))
+            for i in range(1, 5)
+        ]
+        self.assertEqual([[t["name"] for t in shard] for shard in shards], [["Alpha"], ["Beta"], [], []])
 
 
 class CleanBuildDirTests(unittest.TestCase):
@@ -210,7 +271,7 @@ class CleanVerifyFlowTests(unittest.TestCase):
         _write(root, "tools/lean/.lake/build/lib/Alpha.olean", "stale-cache")
 
     def _run_with_fake_subproc(
-        self, root: Path, responses: list[tuple[int, str | bytes]]
+        self, root: Path, responses: list[tuple[int, str | bytes]], extra_args: list[str] | None = None
     ) -> tuple[int, list[list[str]], Path, list[dict], str]:
         calls: list[list[str]] = []
         audit_configs: list[dict] = []
@@ -218,27 +279,27 @@ class CleanVerifyFlowTests(unittest.TestCase):
         summary = root / "summary.md"
         stderr_buf = io.StringIO()
         fake_popen = _make_fake_popen(calls, list(responses), audit_configs)
+        argv = [
+            "--root",
+            str(root),
+            "clean-verify",
+            "--out-dir",
+            str(out_dir),
+            "--timeout-minutes",
+            "120",
+            "--jobs",
+            "1",
+            "--github-step-summary",
+            str(summary),
+            *(extra_args or []),
+        ]
         with (
             mock.patch.object(subprocess, "Popen", side_effect=fake_popen),
             mock.patch.object(lean_clean_check, "raise_stack_limit"),
             mock.patch.object(lean_clean_check_runner, "resolve_lake_env", return_value={"PATH": ""}),
             redirect_stderr(stderr_buf),
         ):
-            rc = lean_clean_check.main(
-                [
-                    "--root",
-                    str(root),
-                    "clean-verify",
-                    "--out-dir",
-                    str(out_dir),
-                    "--timeout-minutes",
-                    "120",
-                    "--jobs",
-                    "1",
-                    "--github-step-summary",
-                    str(summary),
-                ]
-            )
+            rc = lean_clean_check.main(argv)
         return rc, calls, summary, audit_configs, stderr_buf.getvalue()
 
     def test_happy_path_runs_per_target_audit_export_and_all_three_kernels(self) -> None:
@@ -601,9 +662,77 @@ class CleanVerifyFlowTests(unittest.TestCase):
             self.assertEqual(rc, 1)
             self.assertIn("FAILED (axioms)", summary.read_text(encoding="utf-8"))
 
+    def test_clean_verify_shard_runs_only_selected_targets_with_full_project_modules(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, audit_configs, _ = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "'Alpha.ok' depends on axioms: [propext, Classical.choice, Quot.sound]\n"),
+                    (0, "axiom-audit(Alpha): verified 1 theorems across 2 modules (1 project decls)\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 42 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 42 declarations (--verified)\n"),
+                ],
+                extra_args=["--shard", "1/2"],
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls[0], ["lake", "-R", "build", "Alpha"])
+            self.assertEqual([cfg["target"] for cfg in audit_configs], ["Alpha"])
+            self.assertIn("Beta.Types", audit_configs[0]["project_modules"])
+            self.assertIn("Beta.Proofs", audit_configs[0]["project_modules"])
+            self.assertIn("Shared.Lemmas", audit_configs[0]["project_modules"])
+            summary_text = summary.read_text(encoding="utf-8")
+            self.assertIn("**Shard**: 1/2", summary_text)
+            self.assertIn("**Shard targets**: 1 of 2 registered", summary_text)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self._make_repo(root)
+            rc, calls, summary, audit_configs, _ = self._run_with_fake_subproc(
+                root,
+                [
+                    (0, "Build completed successfully.\n"),
+                    (0, "axiom-audit(Beta): verified 1 theorems across 2 modules (1 project decls)\n"),
+                    (0, b'{"meta":{}}\n'),
+                    (0, "Lean default kernel accepts the solution\n"),
+                    (0, "con-leche: accepted 18 declarations (--verified)\n"),
+                    (0, "con-ron: accepted 18 declarations (--verified)\n"),
+                ],
+                extra_args=["--shard", "2/2"],
+            )
+            self.assertEqual(rc, 0)
+            self.assertEqual(calls[0], ["lake", "-R", "build", "Beta"])
+            self.assertEqual([cfg["target"] for cfg in audit_configs], ["Beta"])
+            self.assertIn("Alpha", audit_configs[0]["project_modules"])
+            self.assertIn("Shared.Lemmas", audit_configs[0]["project_modules"])
+            summary_text = summary.read_text(encoding="utf-8")
+            self.assertIn("**Shard**: 2/2", summary_text)
+            self.assertIn("**Shard targets**: 1 of 2 registered", summary_text)
+
+    def test_clean_verify_rejects_invalid_or_empty_shard_before_touching_build_dir(self) -> None:
+        for bad_shard, expected_err in (
+            ("0/2", "invalid --shard"),
+            ("3/2", "exceeds total"),
+            ("bad", "invalid --shard"),
+            ("3/3", "selected no targets"),
+        ):
+            with self.subTest(bad_shard=bad_shard), tempfile.TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                self._make_repo(root)
+                stale = root / "tools/lean/.lake/build/lib/Alpha.olean"
+                rc, calls, _, _, stderr_out = self._run_with_fake_subproc(root, [], extra_args=["--shard", bad_shard])
+                self.assertEqual(rc, 2)
+                self.assertEqual(calls, [])
+                self.assertIn(expected_err, stderr_out)
+                self.assertTrue(stale.exists(), "invalid shard must not wipe .lake/build")
+
 
 class WorkflowContractTests(unittest.TestCase):
-    def test_lean_clean_check_workflow_is_scheduled_clean_and_isolated(self) -> None:
+    def test_lean_clean_check_workflow_is_scheduled_clean_sharded_and_gated(self) -> None:
         wf_path = ROOT / ".github/workflows/lean-clean-check.yml"
         raw = wf_path.read_text(encoding="utf-8")
         wf = yaml.safe_load(raw)
@@ -616,11 +745,68 @@ class WorkflowContractTests(unittest.TestCase):
         self.assertEqual(wf["concurrency"]["cancel-in-progress"], False)
         self.assertNotIn("actions/cache", raw)
         self.assertNotIn("/opt/lean-layer1", raw)
+
+        shard_count = int(wf["env"]["LEAN_CLEAN_SHARDS"])
+        self.assertGreaterEqual(shard_count, 2)
         job = wf["jobs"]["clean-kernel-check"]
         self.assertEqual(job["runs-on"], "ubuntu-24.04")
+        self.assertIs(job["strategy"]["fail-fast"], False)
+        self.assertEqual(job["strategy"]["matrix"]["shard"], list(range(1, shard_count + 1)))
         runs = "\n".join(str(step.get("run", "")) for step in job["steps"])
         self.assertIn("scripts/lean_clean_check.py aeneas-pins", runs)
         self.assertIn("scripts/lean_clean_check.py clean-verify", runs)
+        self.assertIn("--shard", runs)
+        upload = next(step for step in job["steps"] if str(step.get("uses", "")).startswith("actions/upload-artifact@"))
+        self.assertIn("matrix.shard", upload["with"]["name"])
+
+        targets = lean_verify_ci.load_targets(ROOT)
+        covered: set[str] = set()
+        for shard_index in job["strategy"]["matrix"]["shard"]:
+            spec = lean_clean_check.ShardSpec(index=shard_index, total=shard_count)
+            shard_targets = lean_clean_check.select_shard_targets(targets, spec)
+            self.assertTrue(shard_targets, f"workflow shard {spec.label} must not be empty")
+            names = {t["name"] for t in shard_targets}
+            self.assertEqual(covered & names, set())
+            covered |= names
+        self.assertEqual(covered, {t["name"] for t in targets})
+
+        gate = wf["jobs"]["gate"]
+        self.assertEqual(gate["runs-on"], "ubuntu-latest")
+        self.assertEqual(gate["needs"], ["clean-kernel-check"])
+        self.assertIn("!cancelled()", str(gate.get("if", "")))
+        gate_script = gate["steps"][0]["run"]
+        with tempfile.TemporaryDirectory() as tmp:
+            summary_path = Path(tmp) / "summary.md"
+            ok = subprocess.run(
+                ["bash", "-c", gate_script],
+                env={
+                    **os.environ,
+                    "SHARDS_RESULT": "success",
+                    "SHARD_COUNT": str(shard_count),
+                    "GITHUB_STEP_SUMMARY": str(summary_path),
+                },
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            self.assertEqual(ok.returncode, 0, ok.stderr)
+            self.assertIn("success", summary_path.read_text(encoding="utf-8"))
+            for bad_result in ("failure", "cancelled", "skipped", ""):
+                with self.subTest(bad_result=bad_result):
+                    bad = subprocess.run(
+                        ["bash", "-c", gate_script],
+                        env={
+                            **os.environ,
+                            "SHARDS_RESULT": bad_result,
+                            "SHARD_COUNT": str(shard_count),
+                            "GITHUB_STEP_SUMMARY": str(summary_path),
+                        },
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                    )
+                    self.assertNotEqual(bad.returncode, 0)
+                    self.assertIn("::error::", bad.stderr)
 
 
 if __name__ == "__main__":
