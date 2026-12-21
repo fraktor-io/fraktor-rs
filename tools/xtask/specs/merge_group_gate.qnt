@@ -46,23 +46,24 @@ module merge_group_gate {
   var delivery: { phase: str, launches: int, url: str, callback: bool, first: str, latest: str, receipts: int, actor: str, trigger: str }
 
   pure val sources = ["quint", "ci", "actor", "trigger", "title", "full", "other"]
+  pure val sourceSet = Set("quint", "ci", "actor", "trigger", "title", "full", "other")
   pure def eligible(source: str): bool = and {
     source != "actor", source != "trigger",
-    source == "ci" or (Set("quint", "actor", "trigger", "title", "full").contains(source) and source != "title" and source != "full")
+    source == "ci" or (source == "quint" and source != "title" and source != "full")
   }
 
   pure val empty = { phase: "idle", launches: 0, url: "", callback: false, first: "pending", latest: "pending", receipts: 0,
     actor: "bot", trigger: "bot" }
   pure def watchAllowed(d) = d.actor == "bot"
   pure def advance(d) =
-    if (d.phase == "idle") d.with("phase", "launch").with("launches", d.launches + 1).with("url", "17")
-    else if (d.phase == "launch") d.with("phase", "handoffFailed")
-    else if (d.phase == "handoffFailed") d.with("phase", "retry")
-    else if (d.phase == "retry") d.with("phase", "watchFailed")
-    else if (d.phase == "watchFailed") d.with("phase", "humanRetry").with("trigger", "human")
-    else if (d.phase == "humanRetry" and watchAllowed(d)) d.with("phase", "poll").with("first", "failure").with("latest", "queued")
+    if (d.phase == "idle") { ...d, phase: "launch", launches: d.launches + 1, url: "17" }
+    else if (d.phase == "launch") { ...d, phase: "handoffFailed" }
+    else if (d.phase == "handoffFailed") { ...d, phase: "retry" }
+    else if (d.phase == "retry") { ...d, phase: "watchFailed" }
+    else if (d.phase == "watchFailed") { ...d, phase: "humanRetry", trigger: "human" }
+    else if (d.phase == "humanRetry" and watchAllowed(d)) { ...d, phase: "poll", first: "failure", latest: "queued" }
     else if (d.phase == "poll" and d.first == "failure" and not(d.callback))
-      d.with("phase", "reported").with("receipts", d.receipts + 1)
+      { ...d, phase: "reported", receipts: d.receipts + 1 }
     else d
   var lastConclusion: str
 
@@ -70,6 +71,7 @@ module merge_group_gate {
     event == "workflow_dispatch" and main and trusted and (conclusion == "failure" or conclusion == "cancelled")
 
   pure val outcomes = ["failure", "cancelled", "success", "skipped"]
+  pure val outcomeSet = Set("failure", "cancelled", "success", "skipped")
 
   var lastDownstreamReadiness: bool
 
@@ -128,77 +130,90 @@ module merge_group_gate {
     else if (s.leanVerify == "success" or s.leanVerify == "skipped") "pass"
     else "fail"
 
-  pure val scenarios: List[Scenario] = [
-    // 0: merge_group happy path (Stage 1 fast-gates + preflight pass, Stage 2 merge-group-tests pass, Quint skipped)
+  // 0: merge_group happy path (Stage 1 fast-gates + preflight pass, Stage 2 merge-group-tests pass, Quint skipped)
+  pure val scenario0: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success",
-      mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true },
-    // 1: merge_group docs-only path
+      mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
+  // 1: merge_group docs-only path
+  pure val scenario1: Scenario =
     { event: "merge_group", docsOnly: true, draft: false, dispatchQuint: false, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "success",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
-      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false },
-    // 2: merge_group fails closed when Stage 1 preflight fails -> Stage 2 skipped and gate fails
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
+  // 2: merge_group fails closed when Stage 1 preflight fails -> Stage 2 skipped and gate fails
+  pure val scenario2: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
-      mgPreflight: "failure", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false },
-    // 3: merge_group fails closed when Quint Verify unexpectedly ran or failed
+      mgPreflight: "failure", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
+  // 3: merge_group fails closed when Quint Verify unexpectedly ran or failed
+  pure val scenario3: Scenario =
     { event: "merge_group", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "failure", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
-      mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true },
-    // 4: pull_request ready happy path (all shards, Quint & Lean pass)
+      mgPreflight: "success", mgTests: "success", shard1: "success", shard2: "success", allAccounted: true }
+  // 4: pull_request ready happy path (all shards, Quint & Lean pass)
+  pure val scenario4: Scenario =
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: true, quintSpecs: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "success", verifyFull: "success",
       leanShouldRun: true, leanVerify: "success",
-      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true },
-    // 5: pull_request ready fails closed if Quint skipped or shard 2 skipped (negative control)
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
+  // 5: pull_request ready fails closed if Quint skipped or shard 2 skipped (negative control)
+  pure val scenario5: Scenario =
     { event: "pull_request", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
-      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "skipped", allAccounted: false },
-    // 6: pull_request draft skips heavy jobs and passes
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "skipped", allAccounted: false }
+  // 6: pull_request draft skips heavy jobs and passes
+  pure val scenario6: Scenario =
     { event: "pull_request", docsOnly: false, draft: true, dispatchQuint: false, due: true,
       ci: "success", check: "skipped", fastGates: "success", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "skipped",
-      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false },
-    // 7: push_main starts no CI Quint and no downstream; only main-smoke.yml runs (#1217)
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
+  // 7: push_main starts no CI Quint and no downstream; only main-smoke.yml runs (#1217)
+  pure val scenario7: Scenario =
     { event: "push_main", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "success", check: "success", fastGates: "success", docsCheck: "skipped",
       fullCheck: true, quintRan: true, quintSpecs: true,
       changes: "success", shouldRun: true, fullNeeded: true, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: true, leanVerify: "success",
-      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true },
-    // 8: schedule runs weekly Quint Verify Full and the hourly CI with every Quint part, then Quint Net (#1217)
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
+  // 8: schedule runs weekly Quint Verify Full and the hourly CI with every Quint part, then Quint Net (#1217)
+  pure val scenario8: Scenario =
     { event: "schedule", docsOnly: false, draft: false, dispatchQuint: false, due: true,
       ci: "skipped", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
       fullCheck: false, quintRan: false, quintSpecs: false,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
-      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true },
-    // 9: workflow_dispatch with quint enabled runs both ci quint and schedule full
+      mgPreflight: "skipped", mgTests: "skipped", shard1: "success", shard2: "success", allAccounted: true }
+  // 9: workflow_dispatch with quint enabled runs both ci quint and schedule full
+  pure val scenario9: Scenario =
     { event: "workflow_dispatch", docsOnly: false, draft: false, dispatchQuint: true, due: false,
       ci: "success", check: "skipped", fastGates: "skipped", docsCheck: "skipped",
       fullCheck: false, quintRan: true, quintSpecs: true,
       changes: "skipped", shouldRun: false, fullNeeded: false, verifyPr: "skipped", verifyFull: "skipped",
       leanShouldRun: false, leanVerify: "skipped",
       mgPreflight: "skipped", mgTests: "skipped", shard1: "skipped", shard2: "skipped", allAccounted: false }
+
+  pure val scenarios: List[Scenario] = [
+    scenario0, scenario1, scenario2, scenario3, scenario4,
+    scenario5, scenario6, scenario7, scenario8, scenario9
   ]
 
   // Only a pull_request has a Draft (#1889): with change detection passed and both Quint Verify
@@ -255,12 +270,85 @@ module merge_group_gate {
     lastDownstreamReadiness' = downstreamTriggered("pr_readiness", s.event),
   }
 
+  type Eval = {
+    event: str,
+    ciQuintRuns: bool,
+    qvRuns: bool,
+    scheduleFull: bool,
+    stage2Runs: bool,
+    shardsComplete: bool,
+    fraktorGate: str,
+    quintGate: str,
+    leanGate: str,
+    downstreamRecord: bool,
+    downstreamNet: bool,
+    downstreamReadiness: bool,
+  }
+
+  pure def evalScenario(s: Scenario): Eval = {
+    event: s.event,
+    ciQuintRuns: ciQuintRuns(s.event, s.docsOnly, s.draft, s.dispatchQuint),
+    qvRuns: qvPrRuns(s.event, s.due, s.draft),
+    scheduleFull: qvScheduleFullRuns(s.event),
+    stage2Runs: mergeGroupStage2Runs(s.event, s.docsOnly, s.fastGates, s.mgPreflight),
+    shardsComplete: nextestShardsComplete(s.shard1, s.shard2, s.allAccounted),
+    fraktorGate: fraktorCiGate(s),
+    quintGate: quintVerifyGate(s),
+    leanGate: leanVerifyGate(s),
+    downstreamRecord: downstreamTriggered("quint_result_record", s.event),
+    downstreamNet: downstreamTriggered("quint_net", s.event),
+    downstreamReadiness: downstreamTriggered("pr_readiness", s.event),
+  }
+
+  pure val eval0: Eval = evalScenario(scenario0)
+  pure val eval1: Eval = evalScenario(scenario1)
+  pure val eval2: Eval = evalScenario(scenario2)
+  pure val eval3: Eval = evalScenario(scenario3)
+  pure val eval4: Eval = evalScenario(scenario4)
+  pure val eval5: Eval = evalScenario(scenario5)
+  pure val eval6: Eval = evalScenario(scenario6)
+  pure val eval7: Eval = evalScenario(scenario7)
+  pure val eval8: Eval = evalScenario(scenario8)
+  pure val eval9: Eval = evalScenario(scenario9)
+
+  pure def evalAt(idx: int): Eval =
+    if (idx == 0) eval0
+    else if (idx == 1) eval1
+    else if (idx == 2) eval2
+    else if (idx == 3) eval3
+    else if (idx == 4) eval4
+    else if (idx == 5) eval5
+    else if (idx == 6) eval6
+    else if (idx == 7) eval7
+    else if (idx == 8) eval8
+    else eval9
+
   action step = {
-    nondet idx = 0.to(scenarios.length() - 1).oneOf()
+    nondet idx = 0.to(9).oneOf()
     nondet main = Bool.oneOf()
-    nondet source = sources.indices().oneOf()
-    nondet result = outcomes.indices().oneOf()
-    apply(scenarios[idx], main, sources[source], outcomes[result])
+    nondet source = sourceSet.oneOf()
+    nondet result = outcomeSet.oneOf()
+    val ev = evalAt(idx)
+    all {
+      index' = index + 1,
+      lastEvent' = ev.event,
+      lastMain' = main,
+      lastSource' = source,
+      delivery' = advance(delivery),
+      lastConclusion' = result,
+      lastReport' = report(ev.event, main, eligible(source), result),
+      lastCiQuintRuns' = ev.ciQuintRuns,
+      lastQvRuns' = ev.qvRuns,
+      lastScheduleFull' = ev.scheduleFull,
+      lastStage2Runs' = ev.stage2Runs,
+      lastShardsComplete' = ev.shardsComplete,
+      lastFraktorGate' = ev.fraktorGate,
+      lastQuintGate' = ev.quintGate,
+      lastLeanGate' = ev.leanGate,
+      lastDownstreamRecord' = ev.downstreamRecord,
+      lastDownstreamNet' = ev.downstreamNet,
+      lastDownstreamReadiness' = ev.downstreamReadiness,
+    }
   }
 
   action replay = apply(scenarios[if (index < 10) index else 9], index != 13, if (index < 14) "quint" else sources[(index - 13) % 7],
@@ -307,8 +395,9 @@ module merge_group_gate {
     index >= 6 implies (delivery.first == "failure" and delivery.latest == "queued" and not(delivery.callback)),
     delivery.receipts == (if (index >= 7) 1 else 0),
     lastDownstreamNet == (lastEvent == "schedule" or lastEvent == "workflow_dispatch"),
-    lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain and Set("quint", "ci").contains(lastSource)
-      and Set("failure", "cancelled").contains(lastConclusion)),
+    lastReport == (lastDownstreamNet and lastEvent != "schedule" and lastMain
+      and (lastSource == "quint" or lastSource == "ci")
+      and (lastConclusion == "failure" or lastConclusion == "cancelled")),
     lastEvent == "merge_group" implies (not(lastCiQuintRuns) and not(lastQvRuns) and not(lastScheduleFull)),
     lastEvent == "merge_group" implies (not(lastDownstreamRecord) and not(lastDownstreamNet) and not(lastDownstreamReadiness)),
     lastEvent == "push_main" implies (not(lastCiQuintRuns) and not(lastDownstreamNet) and not(lastDownstreamRecord)),

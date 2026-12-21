@@ -28,92 +28,142 @@ module ci_success_merge_group {
   var threads: int
   var mergeable: str
   var readable: bool
-  var suites: List[Suite]
+  var obsMain: str
+  var obsLean: str
+  var obsTests: str
+  var coreJobs: str
   var prStatus: str
   var groupStatus: str
 
   pure def counts(x: Suite, wf: str): bool = x.wf == wf and x.ev and x.file
 
-  pure def rank(state: str): int =
-    if (state == "failure" or state == "cancelled") 3
-    else if (state == "queued" or state == "running") 2
-    else if (state == "success") 1
-    else 0
-
-  pure def gateRun(state: str, gate: str): str = {
-    val g =
-      if (gate == "failure" or gate == "skipped") "failure"
-      else if (gate == "missing" or gate == "running") "running"
-      else "success"
-    val s = if (state == "queued") "running" else state
-    if (rank(s) == 3 or rank(g) == 3) "failure"
-    else if (rank(s) == 2 or rank(g) == 2) "running"
+  pure def gateRun(state: str, gate: str): str =
+    if (state == "failure" or state == "cancelled" or gate == "failure" or gate == "skipped") "failure"
+    else if (state == "queued" or state == "running" or gate == "missing" or gate == "running") "running"
     else "success"
-  }
 
-  pure def observed(s: List[Suite], wf: str): str =
-    s.foldl("missing", (acc, x) => {
-      val effective = gateRun(x.state, x.gate)
-      if (counts(x, wf) and rank(effective) > rank(acc)) effective else acc
-    })
+  pure def observedSuite(x: Suite, wf: str): str =
+    if (counts(x, wf)) gateRun(x.state, x.gate) else "missing"
 
   pure def unfinished(jobs: str): bool =
-    Set("none", "running", "shard2running", "shard2missing", "unexpanded").contains(jobs)
+    jobs == "none" or jobs == "running" or jobs == "shard2running"
+      or jobs == "shard2missing" or jobs == "unexpanded"
 
   pure def failedJobs(jobs: str): bool =
-    Set("failed", "testsskipped", "allskipped", "docswithfast").contains(jobs)
+    jobs == "failed" or jobs == "testsskipped" or jobs == "allskipped" or jobs == "docswithfast"
 
-  pure def jobRank(jobs: str): int =
-    if (failedJobs(jobs)) 3 else if (unfinished(jobs)) 2 else 1
-
-  pure def core(s: List[Suite]): str =
-    s.foldl("none", (acc, x) =>
-      if (counts(x, "Main PR CI") and (acc == "none" or jobRank(x.jobs) > jobRank(acc))) x.jobs else acc)
-
-  pure def ciVerdict(isDraft: bool, isReadable: bool, s: List[Suite]): str =
+  pure def ciVerdictFrom(isDraft: bool, isReadable: bool, m: str, l: str, t: str, jobs: str): str =
     if (not(isReadable)) "pending"
-    else {
-      val m = observed(s, "Main PR CI")
-      val l = observed(s, "Lean Verify")
-      val t = observed(s, "PR readiness tests")
-      val jobs = core(s)
-      if (Set(m, l, t).exists(r => r == "failure" or r == "cancelled") or failedJobs(jobs)) "failure"
-      else if (Set(m, l, t) != Set("success") or unfinished(jobs)) "pending"
-      else if (isDraft) "pending"
-      else "success"
-    }
+    else if (m == "failure" or m == "cancelled" or l == "failure" or l == "cancelled"
+      or t == "failure" or t == "cancelled" or failedJobs(jobs)) "failure"
+    else if (m != "success" or l != "success" or t != "success" or unfinished(jobs)) "pending"
+    else if (isDraft) "pending"
+    else "success"
 
-  pure def groupVerdict(isDraft: bool, open: int, m: str, isReadable: bool, s: List[Suite]): str =
+  pure def groupVerdictFrom(
+    isDraft: bool, open: int, m: str, isReadable: bool,
+    mainObs: str, leanObs: str, testsObs: str, jobs: str
+  ): str =
     if (open > 0 or m == "CONFLICTING") "failure"
-    else ciVerdict(isDraft, isReadable, s)
+    else ciVerdictFrom(isDraft, isReadable, mainObs, leanObs, testsObs, jobs)
 
   pure def prVerdict(isDraft: bool, open: int, m: str): str =
     if (open > 0 or m == "CONFLICTING") "failure"
     else if (m == "UNKNOWN" or isDraft) "pending"
     else "success"
 
-  pure def suite(wf: str, state: str, gate: str, jobs: str): Suite =
-    { wf: wf, ev: true, file: true, state: state, gate: gate, jobs: if (wf == "Main PR CI") jobs else "none" }
+  // Per-field scalar lookup tables across the 32 scenes so Apalache encodes one flat transition
+  // instead of 32 separate transitions or duplicated nested Suite records.
+  pure def draftAt(at: int): bool = at == 13 or at == 29
+  pure def threadsAt(at: int): int = if (at == 9 or at == 28) 1 else 0
+  pure def mergeableAt(at: int): str =
+    if (at == 11) "CONFLICTING" else if (at >= 27) "UNKNOWN" else "MERGEABLE"
+  pure def readableAt(at: int): bool = at != 26
+  pure def mainEvAt(at: int): bool = at != 24
+  pure def mainFileAt(at: int): bool = at != 25
+  pure def mainStateAt(at: int): str =
+    if (at == 0) "queued"
+    else if (at == 1 or at == 2 or at == 17) "running"
+    else if (at == 16) "cancelled"
+    else if (at == 31) "failure"
+    else "success"
+  pure def mainGateAt(at: int): str =
+    if (at == 0 or at == 1 or at == 2 or at == 17) "missing"
+    else if (at == 16 or at == 31) "failure"
+    else "success"
+  pure def mainJobsAt(at: int): str =
+    if (at == 0) "none"
+    else if (at == 1 or at == 17) "running"
+    else if (at == 2) "shard2running"
+    else if (at == 3) "shard2missing"
+    else if (at == 4) "unexpanded"
+    else if (at == 15) "docs"
+    else if (at == 16 or at == 31) "failed"
+    else if (at == 19) "testsskipped"
+    else if (at == 20) "allskipped"
+    else if (at == 21) "docswithfast"
+    else "passed"
+  pure def leanStateAt(at: int): str =
+    if (at == 0) "queued"
+    else if (at == 1 or at == 5 or at == 30) "running"
+    else "success"
+  pure def leanGateAt(at: int): str =
+    if (at == 0 or at == 5 or at == 6 or at == 30) "missing"
+    else if (at == 1) "running"
+    else if (at == 22) "skipped"
+    else "success"
+  pure def testsStateAt(at: int): str =
+    if (at == 0) "queued"
+    else if (at == 1 or at == 7) "running"
+    else "success"
+  pure def testsGateAt(at: int): str =
+    if (at == 0) "missing"
+    else if (at == 1 or at == 7) "running"
+    else if (at == 23) "skipped"
+    else "success"
 
-  pure def allPassed(mainJobs: str): List[Suite] = [
-    suite("Main PR CI", "success", "success", mainJobs),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ]
-
-  action go(at: int, d: bool, open: int, m: str, isReadable: bool, after: List[Suite]): bool = all {
-    phase == at,
+  action applyAt(at: int): bool = all {
     phase' = at + 1,
-    draft' = d,
-    threads' = open,
-    mergeable' = m,
-    readable' = isReadable,
-    suites' = after,
-    prStatus' = prVerdict(d, open, m),
-    groupStatus' = groupVerdict(d, open, m, isReadable, after),
+    draft' = draftAt(at),
+    threads' = threadsAt(at),
+    mergeable' = mergeableAt(at),
+    readable' = readableAt(at),
+    obsMain' = observedSuite({
+      wf: "Main PR CI", ev: mainEvAt(at), file: mainFileAt(at),
+      state: mainStateAt(at), gate: mainGateAt(at), jobs: mainJobsAt(at)
+    }, "Main PR CI"),
+    obsLean' = observedSuite({
+      wf: "Lean Verify", ev: true, file: true,
+      state: leanStateAt(at), gate: leanGateAt(at), jobs: "none"
+    }, "Lean Verify"),
+    obsTests' = observedSuite({
+      wf: "PR readiness tests", ev: true, file: true,
+      state: testsStateAt(at), gate: testsGateAt(at), jobs: "none"
+    }, "PR readiness tests"),
+    coreJobs' = if (mainEvAt(at) and mainFileAt(at)) mainJobsAt(at) else "none",
+    prStatus' = prVerdict(draftAt(at), threadsAt(at), mergeableAt(at)),
+    groupStatus' = groupVerdictFrom(
+      draftAt(at), threadsAt(at), mergeableAt(at), readableAt(at),
+      observedSuite({
+        wf: "Main PR CI", ev: mainEvAt(at), file: mainFileAt(at),
+        state: mainStateAt(at), gate: mainGateAt(at), jobs: mainJobsAt(at)
+      }, "Main PR CI"),
+      observedSuite({
+        wf: "Lean Verify", ev: true, file: true,
+        state: leanStateAt(at), gate: leanGateAt(at), jobs: "none"
+      }, "Lean Verify"),
+      observedSuite({
+        wf: "PR readiness tests", ev: true, file: true,
+        state: testsStateAt(at), gate: testsGateAt(at), jobs: "none"
+      }, "PR readiness tests"),
+      if (mainEvAt(at) and mainFileAt(at)) mainJobsAt(at) else "none"
+    ),
   }
 
-  action move(at: int, after: List[Suite]): bool = go(at, false, 0, "MERGEABLE", true, after)
+  action go(at: int): bool = all {
+    phase == at,
+    applyAt(at),
+  }
 
   action init = all {
     phase' = 0,
@@ -121,110 +171,54 @@ module ci_success_merge_group {
     threads' = 0,
     mergeable' = "MERGEABLE",
     readable' = true,
-    suites' = [],
+    obsMain' = "missing",
+    obsLean' = "missing",
+    obsTests' = "missing",
+    coreJobs' = "none",
     prStatus' = "success",
     groupStatus' = "unpublished",
   }
 
-  action enterQueue = move(0, [
-    suite("Main PR CI", "queued", "missing", "none"),
-    suite("Lean Verify", "queued", "missing", "none"),
-    suite("PR readiness tests", "queued", "missing", "none"),
-  ])
-  action stage1Running = move(1, [
-    suite("Main PR CI", "running", "missing", "running"),
-    suite("Lean Verify", "running", "running", "none"),
-    suite("PR readiness tests", "running", "running", "none"),
-  ])
-  action shard1DoneShard2Running = move(2, [
-    suite("Main PR CI", "running", "missing", "shard2running"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action shard2Missing = move(3, [
-    suite("Main PR CI", "success", "success", "shard2missing"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action unexpandedTestsSucceeded = move(4, [
-    suite("Main PR CI", "success", "success", "unexpanded"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action mainPassedLeanWaiting = move(5, [
-    suite("Main PR CI", "success", "success", "passed"),
-    suite("Lean Verify", "running", "missing", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action leanGateMissing = move(6, [
-    suite("Main PR CI", "success", "success", "passed"),
-    suite("Lean Verify", "success", "missing", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action testsWaiting = move(7, [
-    suite("Main PR CI", "success", "success", "passed"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "running", "running", "none"),
-  ])
-  action allGreen = move(8, allPassed("passed"))
-  action reviewThreadOpens = go(9, false, 1, "MERGEABLE", true, allPassed("passed"))
-  action reviewThreadResolved = go(10, false, 0, "MERGEABLE", true, allPassed("passed"))
-  action conflictAppears = go(11, false, 0, "CONFLICTING", true, allPassed("passed"))
-  action conflictResolved = go(12, false, 0, "MERGEABLE", true, allPassed("passed"))
-  action prBecomesDraft = go(13, true, 0, "MERGEABLE", true, allPassed("passed"))
-  action prReadyAgain = go(14, false, 0, "MERGEABLE", true, allPassed("passed"))
-  action docsOnlyPasses = move(15, allPassed("docs"))
-  action preflightFails = move(16, [
-    suite("Main PR CI", "cancelled", "failure", "failed"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action rerunRunning = move(17, [
-    suite("Main PR CI", "running", "missing", "running"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action rerunPasses = move(18, allPassed("passed"))
-  action testsSkippedOutsideDocs = move(19, allPassed("testsskipped"))
-  action allJobsSkipped = move(20, allPassed("allskipped"))
-  action docsWithFast = move(21, allPassed("docswithfast"))
-  action leanGateSkipped = move(22, [
-    suite("Main PR CI", "success", "success", "passed"),
-    suite("Lean Verify", "success", "skipped", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action readinessTestsSkipped = move(23, [
-    suite("Main PR CI", "success", "success", "passed"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "skipped", "none"),
-  ])
-  action pullRequestEventIgnored = move(24, [
-    { wf: "Main PR CI", ev: false, file: true, state: "success", gate: "success", jobs: "passed" },
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action foreignFileIgnored = move(25, [
-    { wf: "Main PR CI", ev: true, file: false, state: "success", gate: "success", jobs: "passed" },
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action unreadableGroupSuites = go(26, false, 0, "MERGEABLE", false, allPassed("passed"))
-  // Stale pullRequest.mergeable == UNKNOWN after an earlier batch merged (#2085).
-  action unknownMergeablePasses = go(27, false, 0, "UNKNOWN", true, allPassed("passed"))
-  action unknownMergeableBlockedByThread = go(28, false, 1, "UNKNOWN", true, allPassed("passed"))
-  action unknownMergeableBlockedByDraft = go(29, true, 0, "UNKNOWN", true, allPassed("passed"))
-  action unknownMergeableWaitingOnCi = go(30, false, 0, "UNKNOWN", true, [
-    suite("Main PR CI", "success", "success", "passed"),
-    suite("Lean Verify", "running", "missing", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
-  action unknownMergeableFailedCi = go(31, false, 0, "UNKNOWN", true, [
-    suite("Main PR CI", "failure", "failure", "failed"),
-    suite("Lean Verify", "success", "success", "none"),
-    suite("PR readiness tests", "success", "success", "none"),
-  ])
+  action enterQueue = go(0)
+  action stage1Running = go(1)
+  action shard1DoneShard2Running = go(2)
+  action shard2Missing = go(3)
+  action unexpandedTestsSucceeded = go(4)
+  action mainPassedLeanWaiting = go(5)
+  action leanGateMissing = go(6)
+  action testsWaiting = go(7)
+  action allGreen = go(8)
+  action reviewThreadOpens = go(9)
+  action reviewThreadResolved = go(10)
+  action conflictAppears = go(11)
+  action conflictResolved = go(12)
+  action prBecomesDraft = go(13)
+  action prReadyAgain = go(14)
+  action docsOnlyPasses = go(15)
+  action preflightFails = go(16)
+  action rerunRunning = go(17)
+  action rerunPasses = go(18)
+  action testsSkippedOutsideDocs = go(19)
+  action allJobsSkipped = go(20)
+  action docsWithFast = go(21)
+  action leanGateSkipped = go(22)
+  action readinessTestsSkipped = go(23)
+  action pullRequestEventIgnored = go(24)
+  action foreignFileIgnored = go(25)
+  action unreadableGroupSuites = go(26)
+  action unknownMergeablePasses = go(27)
+  action unknownMergeableBlockedByThread = go(28)
+  action unknownMergeableBlockedByDraft = go(29)
+  action unknownMergeableWaitingOnCi = go(30)
+  action unknownMergeableFailedCi = go(31)
 
-  action step = any {
+  action step = all {
+    phase < 32,
+    applyAt(phase),
+  }
+
+  // Named-action step for quint-connect MBT replays (executes the exact same sceneAt(phase) transitions).
+  action mbtStep = any {
     enterQueue, stage1Running, shard1DoneShard2Running, shard2Missing, unexpandedTestsSucceeded,
     mainPassedLeanWaiting, leanGateMissing, testsWaiting, allGreen,
     reviewThreadOpens, reviewThreadResolved, conflictAppears, conflictResolved,
@@ -237,24 +231,33 @@ module ci_success_merge_group {
     unknownMergeableWaitingOnCi, unknownMergeableFailedCi,
   }
 
+  pure def isPendingPhase(p: int): bool =
+    (p >= 1 and p <= 8) or p == 14 or p == 18 or (p >= 25 and p <= 27) or p == 30 or p == 31
+
+  pure def isFailurePhase(p: int): bool =
+    p == 10 or p == 12 or p == 17 or (p >= 20 and p <= 24) or p == 29 or p == 32
+
+  pure def isSuccessPhase(p: int): bool =
+    p == 9 or p == 11 or p == 13 or p == 15 or p == 16 or p == 19 or p == 28
+
   val safe = all {
     groupStatus == "success" implies all {
       not(draft),
       threads == 0,
       mergeable != "CONFLICTING",
       readable,
-      observed(suites, "Main PR CI") == "success",
-      observed(suites, "Lean Verify") == "success",
-      observed(suites, "PR readiness tests") == "success",
-      core(suites).in(Set("passed", "docs")),
+      obsMain == "success",
+      obsLean == "success",
+      obsTests == "success",
+      coreJobs == "passed" or coreJobs == "docs",
     },
     (mergeable == "UNKNOWN" and threads == 0) implies prStatus == "pending",
     draft implies groupStatus != "success",
     (threads > 0 or mergeable == "CONFLICTING") implies groupStatus == "failure",
     not(readable) implies (groupStatus != "success" and prStatus == "success"),
-    phase.in(Set(1, 2, 3, 4, 5, 6, 7, 8, 14, 18, 25, 26, 27, 30, 31)) implies groupStatus == "pending",
-    phase.in(Set(10, 12, 17, 20, 21, 22, 23, 24, 29, 32)) implies groupStatus == "failure",
-    phase.in(Set(9, 11, 13, 15, 16, 19, 28)) implies groupStatus == "success",
+    isPendingPhase(phase) implies groupStatus == "pending",
+    isFailurePhase(phase) implies groupStatus == "failure",
+    isSuccessPhase(phase) implies groupStatus == "success",
   }
 
   run walkTest = init

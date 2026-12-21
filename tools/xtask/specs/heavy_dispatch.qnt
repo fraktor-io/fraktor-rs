@@ -10,15 +10,20 @@ module heavy_dispatch {
 
   pure val interval = 55
   // The first run, then every last outcome and head at one minute before and at the interval.
-  pure val cases: List[Case] = [
-    { last: "none", head: "same", minutes: 0 },
-    { last: "running", head: "same", minutes: 54 }, { last: "running", head: "same", minutes: 55 },
-    { last: "running", head: "changed", minutes: 54 }, { last: "running", head: "changed", minutes: 55 },
-    { last: "succeeded", head: "same", minutes: 54 }, { last: "succeeded", head: "same", minutes: 55 },
-    { last: "succeeded", head: "changed", minutes: 54 }, { last: "succeeded", head: "changed", minutes: 55 },
-    { last: "failed", head: "same", minutes: 54 }, { last: "failed", head: "same", minutes: 55 },
-    { last: "failed", head: "changed", minutes: 54 }, { last: "failed", head: "changed", minutes: 55 },
-  ]
+  pure def caseAt(i: int): Case =
+    if (i == 0) { last: "none", head: "same", minutes: 0 }
+    else if (i == 1) { last: "running", head: "same", minutes: 54 }
+    else if (i == 2) { last: "running", head: "same", minutes: 55 }
+    else if (i == 3) { last: "running", head: "changed", minutes: 54 }
+    else if (i == 4) { last: "running", head: "changed", minutes: 55 }
+    else if (i == 5) { last: "succeeded", head: "same", minutes: 54 }
+    else if (i == 6) { last: "succeeded", head: "same", minutes: 55 }
+    else if (i == 7) { last: "succeeded", head: "changed", minutes: 54 }
+    else if (i == 8) { last: "succeeded", head: "changed", minutes: 55 }
+    else if (i == 9) { last: "failed", head: "same", minutes: 54 }
+    else if (i == 10) { last: "failed", head: "same", minutes: 55 }
+    else if (i == 11) { last: "failed", head: "changed", minutes: 54 }
+    else { last: "failed", head: "changed", minutes: 55 }
   pure val caseCount = 13
   pure val zeroCounts: Counts = { ci: 0, lean: 0, quint: 0 }
   pure val noFlags: Flags = { ci: false, lean: false, quint: false }
@@ -44,16 +49,18 @@ module heavy_dispatch {
   // One round of heavy-dispatch.yml is decide, dispatch and settle. Two rounds start within one
   // interval, as two pushes a few seconds apart do. GitHub accepts a dispatch before it lists the
   // run, so `unlisted` counts runs started per workflow that no reader of the listing can see yet.
-  pure val rounds = Set("a", "b")
   // "serial" is the workflow. The other three are broken copies for the negative controls:
   // - "per-run-group" gives every round a concurrency group of its own,
   // - "no-settle" ends a round as soon as its dispatch finishes without waiting for listing,
   // - "shared-verdict" reads only ci's listing and applies ci's verdict to all three workflows.
   var mode: str
   var holder: str
-  var phase: str -> str
-  var planned: str -> Flags
-  var started: str -> Flags
+  var phaseA: str
+  var phaseB: str
+  var plannedA: Flags
+  var plannedB: Flags
+  var startedA: Flags
+  var startedB: Flags
   var listed: Counts
   var unlisted: Counts
   // Counted give-ups per workflow when settle stops waiting on an unlisted run.
@@ -66,16 +73,15 @@ module heavy_dispatch {
   var act: str
 
   pure def seenCount(n: int): Case = { last: if (n > 0) "running" else "none", head: "same", minutes: 0 }
+  pure def seenDue(n: int): bool = n == 0
   def seenCi: Case = seenCount(listed.ci)
-  def seenLean: Case = seenCount(listed.lean)
-  def seenQuint: Case = seenCount(listed.quint)
 
   def roundVerdicts: Flags =
     if (mode == "shared-verdict") {
-      val d = due(seenCi)
+      val d = seenDue(listed.ci)
       { ci: d, lean: d, quint: d }
     } else {
-      { ci: due(seenCi), lean: due(seenLean), quint: due(seenQuint) }
+      { ci: seenDue(listed.ci), lean: seenDue(listed.lean), quint: seenDue(listed.quint) }
     }
 
   // At most one run starts per workflow in this interval, listed or not, plus one for each
@@ -87,21 +93,27 @@ module heavy_dispatch {
     listed.quint + unlisted.quint <= 1 + giveUps.quint,
   }
 
-  action visit(i: int): bool = all {
-    index' = i,
-    current' = cases[i],
-    verdict' = due(cases[i]),
-    act' = "visit",
-    mode' = mode, holder' = holder, phase' = phase, planned' = planned, started' = started,
-    listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
-    workflowVerdicts' = workflowVerdicts,
+  action visit(i: int): bool = {
+    val c = caseAt(i)
+    all {
+      index' = i,
+      current' = c,
+      verdict' = due(c),
+      act' = "visit",
+      mode' = mode, holder' = holder,
+      phaseA' = phaseA, phaseB' = phaseB,
+      plannedA' = plannedA, plannedB' = plannedB,
+      startedA' = startedA, startedB' = startedB,
+      listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
+      workflowVerdicts' = workflowVerdicts,
+    }
   }
 
   // GitHub delivers a scheduled cron run for one workflow before the rounds start.
   action cron(w: str): bool = all {
     holder == "none",
-    phase.get("a") == "waiting",
-    phase.get("b") == "waiting",
+    phaseA == "waiting",
+    phaseB == "waiting",
     (w == "ci" and listed.ci + unlisted.ci == 0)
       or (w == "lean" and listed.lean + unlisted.lean == 0)
       or (w == "quint" and listed.quint + unlisted.quint == 0),
@@ -112,25 +124,60 @@ module heavy_dispatch {
     },
     act' = "cron",
     index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-    phase' = phase, planned' = planned, started' = started, unlisted' = unlisted,
-    giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+    phaseA' = phaseA, phaseB' = phaseB,
+    plannedA' = plannedA, plannedB' = plannedB,
+    startedA' = startedA, startedB' = startedB,
+    unlisted' = unlisted, giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+  }
+
+  action cronAny: bool = {
+    nondet cCi = Bool.oneOf()
+    nondet cLean = Bool.oneOf()
+    nondet cQuint = Bool.oneOf()
+    all {
+      act == "visit",
+      holder == "none",
+      phaseA == "waiting",
+      phaseB == "waiting",
+      cCi or cLean or cQuint,
+      cCi implies (listed.ci + unlisted.ci == 0),
+      cLean implies (listed.lean + unlisted.lean == 0),
+      cQuint implies (listed.quint + unlisted.quint == 0),
+      listed' = {
+        ci: listed.ci + (if (cCi) 1 else 0),
+        lean: listed.lean + (if (cLean) 1 else 0),
+        quint: listed.quint + (if (cQuint) 1 else 0),
+      },
+      act' = "cron",
+      index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+      phaseA' = phaseA, phaseB' = phaseB,
+      plannedA' = plannedA, plannedB' = plannedB,
+      startedA' = startedA, startedB' = startedB,
+      unlisted' = unlisted, giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+    }
   }
 
   action decide(r: str): bool = {
     val v = roundVerdicts
     val anyDue = v.ci or v.lean or v.quint
+    val isA = r == "a"
+    val curPhase = if (isA) phaseA else phaseB
+    val nextPhase = if (anyDue) "due" else "done"
     all {
-      phase.get(r) == "waiting",
-      r == "a" or phase.get("a") != "waiting",
+      curPhase == "waiting",
+      isA or phaseA != "waiting",
       mode == "per-run-group" or holder == "none",
       workflowVerdicts' = v,
       current' = seenCi,
-      verdict' = due(seenCi),
+      verdict' = seenDue(listed.ci),
       act' = "decide",
-      phase' = phase.set(r, if (anyDue) "due" else "done"),
+      phaseA' = if (isA) nextPhase else phaseA,
+      phaseB' = if (isA) phaseB else nextPhase,
       holder' = if (anyDue and mode != "per-run-group") r else holder,
-      planned' = planned.set(r, v),
-      started' = started.set(r, noFlags),
+      plannedA' = if (isA) v else plannedA,
+      plannedB' = if (isA) plannedB else v,
+      startedA' = if (isA) noFlags else startedA,
+      startedB' = if (isA) startedB else noFlags,
       index' = index, mode' = mode, listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
     }
   }
@@ -138,12 +185,15 @@ module heavy_dispatch {
   // Dispatch every due workflow in round `r`, where `ok` selects which dispatches succeed and
   // which fail.
   action dispatchWith(r: str, ok: Flags, label: str): bool = {
-    val p = planned.get(r)
+    val isA = r == "a"
+    val p = if (isA) plannedA else plannedB
     val s: Flags = { ci: p.ci and ok.ci, lean: p.lean and ok.lean, quint: p.quint and ok.quint }
     all {
-      phase.get(r) == "due",
-      phase' = phase.set(r, "sent"),
-      started' = started.set(r, s),
+      (if (isA) phaseA else phaseB) == "due",
+      phaseA' = if (isA) "sent" else phaseA,
+      phaseB' = if (isA) phaseB else "sent",
+      startedA' = if (isA) s else startedA,
+      startedB' = if (isA) startedB else s,
       unlisted' = {
         ci: unlisted.ci + (if (s.ci) 1 else 0),
         lean: unlisted.lean + (if (s.lean) 1 else 0),
@@ -151,7 +201,8 @@ module heavy_dispatch {
       },
       act' = label,
       index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-      planned' = planned, listed' = listed, giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+      plannedA' = plannedA, plannedB' = plannedB, listed' = listed, giveUps' = giveUps,
+      workflowVerdicts' = workflowVerdicts,
     }
   }
 
@@ -178,28 +229,62 @@ module heavy_dispatch {
     },
     act' = "list",
     index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
-    phase' = phase, planned' = planned, started' = started, giveUps' = giveUps,
-    workflowVerdicts' = workflowVerdicts,
+    phaseA' = phaseA, phaseB' = phaseB,
+    plannedA' = plannedA, plannedB' = plannedB,
+    startedA' = startedA, startedB' = startedB,
+    giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+  }
+
+  action listAny: bool = {
+    nondet lCi = Bool.oneOf()
+    nondet lLean = Bool.oneOf()
+    nondet lQuint = Bool.oneOf()
+    all {
+      lCi or lLean or lQuint,
+      lCi implies unlisted.ci > 0,
+      lLean implies unlisted.lean > 0,
+      lQuint implies unlisted.quint > 0,
+      unlisted' = {
+        ci: unlisted.ci - (if (lCi) 1 else 0),
+        lean: unlisted.lean - (if (lLean) 1 else 0),
+        quint: unlisted.quint - (if (lQuint) 1 else 0),
+      },
+      listed' = {
+        ci: listed.ci + (if (lCi) 1 else 0),
+        lean: listed.lean + (if (lLean) 1 else 0),
+        quint: listed.quint + (if (lQuint) 1 else 0),
+      },
+      act' = "list",
+      index' = index, current' = current, verdict' = verdict, mode' = mode, holder' = holder,
+      phaseA' = phaseA, phaseB' = phaseB,
+      plannedA' = plannedA, plannedB' = plannedB,
+      startedA' = startedA, startedB' = startedB,
+      giveUps' = giveUps, workflowVerdicts' = workflowVerdicts,
+    }
   }
 
   // The round ends once every workflow this round dispatched is listed, also after another
   // workflow's dispatch failed.
   action settle(r: str): bool = {
-    val s = started.get(r)
+    val isA = r == "a"
+    val s = if (isA) startedA else startedB
     all {
-      phase.get(r) == "sent",
+      (if (isA) phaseA else phaseB) == "sent",
       mode == "no-settle" or and {
-        s.ci implies not(due(seenCi)),
-        s.lean implies not(due(seenLean)),
-        s.quint implies not(due(seenQuint)),
+        s.ci implies not(seenDue(listed.ci)),
+        s.lean implies not(seenDue(listed.lean)),
+        s.quint implies not(seenDue(listed.quint)),
       },
-      workflowVerdicts' = { ci: due(seenCi), lean: due(seenLean), quint: due(seenQuint) },
+      workflowVerdicts' = { ci: seenDue(listed.ci), lean: seenDue(listed.lean), quint: seenDue(listed.quint) },
       current' = seenCi,
-      verdict' = due(seenCi),
+      verdict' = seenDue(listed.ci),
       act' = "settle",
-      phase' = phase.set(r, "done"),
+      phaseA' = if (isA) "done" else phaseA,
+      phaseB' = if (isA) phaseB else "done",
       holder' = if (holder == r) "none" else holder,
-      index' = index, mode' = mode, planned' = planned, started' = started,
+      index' = index, mode' = mode,
+      plannedA' = plannedA, plannedB' = plannedB,
+      startedA' = startedA, startedB' = startedB,
       listed' = listed, unlisted' = unlisted, giveUps' = giveUps,
     }
   }
@@ -207,12 +292,13 @@ module heavy_dispatch {
   // settle gives up on the dispatched workflows that are still not listed: each unsettled
   // workflow gets one counted give-up so the next round may retry only those.
   action lose(r: str): bool = {
-    val s = started.get(r)
-    val ciUnsettled = s.ci and due(seenCi)
-    val leanUnsettled = s.lean and due(seenLean)
-    val quintUnsettled = s.quint and due(seenQuint)
+    val isA = r == "a"
+    val s = if (isA) startedA else startedB
+    val ciUnsettled = s.ci and seenDue(listed.ci)
+    val leanUnsettled = s.lean and seenDue(listed.lean)
+    val quintUnsettled = s.quint and seenDue(listed.quint)
     all {
-      phase.get(r) == "sent",
+      (if (isA) phaseA else phaseB) == "sent",
       ciUnsettled or leanUnsettled or quintUnsettled,
       giveUps' = {
         ci: giveUps.ci + (if (ciUnsettled) 1 else 0),
@@ -220,54 +306,75 @@ module heavy_dispatch {
         quint: giveUps.quint + (if (quintUnsettled) 1 else 0),
       },
       act' = "lose",
-      phase' = phase.set(r, "done"),
+      phaseA' = if (isA) "done" else phaseA,
+      phaseB' = if (isA) phaseB else "done",
       holder' = if (holder == r) "none" else holder,
       index' = index, current' = current, verdict' = verdict, mode' = mode,
-      planned' = planned, started' = started, listed' = listed, unlisted' = unlisted,
-      workflowVerdicts' = workflowVerdicts,
+      plannedA' = plannedA, plannedB' = plannedB,
+      startedA' = startedA, startedB' = startedB,
+      listed' = listed, unlisted' = unlisted, workflowVerdicts' = workflowVerdicts,
     }
   }
 
   action initWith(m: str): bool = all {
     index' = 0,
-    current' = cases[0],
-    verdict' = due(cases[0]),
+    current' = caseAt(0),
+    verdict' = due(caseAt(0)),
     workflowVerdicts' = allFlags,
     act' = "visit",
     mode' = m,
     holder' = "none",
-    phase' = Map("a" -> "waiting", "b" -> "waiting"),
-    planned' = Map("a" -> noFlags, "b" -> noFlags),
-    started' = Map("a" -> noFlags, "b" -> noFlags),
+    phaseA' = "waiting",
+    phaseB' = "waiting",
+    plannedA' = noFlags,
+    plannedB' = noFlags,
+    startedA' = noFlags,
+    startedB' = noFlags,
     listed' = zeroCounts,
     unlisted' = zeroCounts,
     giveUps' = zeroCounts,
   }
   action init = initWith("serial")
   // The walk over the decision table, which `xtask heavy-due decide` replays.
-  action walk = visit((index + 1) % caseCount)
-  action round = any {
-    nondet r = rounds.oneOf()
-    any {
-      decide(r),
-      nondet okCi = Bool.oneOf()
-      nondet okLean = Bool.oneOf()
-      nondet okQuint = Bool.oneOf()
-      dispatchWith(
-        r,
-        { ci: okCi, lean: okLean, quint: okQuint },
-        if (okCi and okLean and okQuint) "dispatch" else "dispatch_fail",
-      ),
-      settle(r),
-      lose(r),
-    },
-    nondet w = Set("ci", "lean", "quint").oneOf()
-    any { list(w), cron(w) },
+  action walk = visit(if (index + 1 < caseCount) index + 1 else 0)
+  action decideStep = decide(if (phaseA == "waiting") "a" else "b")
+  action dispatchStep = {
+    nondet okCi = Bool.oneOf()
+    nondet okLean = Bool.oneOf()
+    nondet okQuint = Bool.oneOf()
+    dispatchWith(
+      if (phaseA == "due") "a" else "b",
+      { ci: okCi, lean: okLean, quint: okQuint },
+      if (okCi and okLean and okQuint) "dispatch" else "dispatch_fail",
+    )
   }
-  action step = any { walk, round }
+  action settleStep = settle(if (phaseA == "sent") "a" else "b")
+  action loseStep = lose(if (phaseA == "sent") "a" else "b")
+  action walkAfterRounds = all {
+    phaseA == "done",
+    phaseB == "done",
+    unlisted.ci == 0,
+    unlisted.lean == 0,
+    unlisted.quint == 0,
+    walk,
+  }
+  // Keep `step` focused on the round protocol until both rounds finish and settle/list, then walk
+  // the decision table without deadlock or 2^N interleaving blowup (`table` also checks all 13 cases).
+  action round = any {
+    decideStep,
+    dispatchStep,
+    settleStep,
+    loseStep,
+    listAny,
+    cronAny,
+  }
+  action step = any { round, walkAfterRounds }
 
-  val table = 0.to(caseCount - 1).forall(i => sound(cases[i], due(cases[i])))
+  val table = 0.to(caseCount - 1).forall(i => sound(caseAt(i), due(caseAt(i))))
   val safe = and { table, sound(current, verdict), single }
+
+  run seenDueEquivalenceTest =
+    init.expect(0.to(2).forall(n => seenDue(n) == due(seenCount(n))))
 
   run firstRunTest = init.then(all { assert(verdict), walk }).then(all { assert(not(verdict)), walk }).expect(safe)
 
@@ -280,7 +387,7 @@ module heavy_dispatch {
     .then(list("ci"))
     .then(settle("a"))
     .then(decide("b"))
-    .expect(phase.get("b") == "done" and workflowVerdicts == noFlags and safe)
+    .expect(phaseB == "done" and workflowVerdicts == noFlags and safe)
 
   // When ci.yml's dispatch fails in consecutive rounds, Lean Verify and Quint Verify still settle
   // in round a and are skipped in round b.
@@ -305,7 +412,7 @@ module heavy_dispatch {
     .then(decide("a"))
     .expect(
       workflowVerdicts == { ci: true, lean: false, quint: true }
-        and planned.get("a") == { ci: true, lean: false, quint: true }
+        and plannedA == { ci: true, lean: false, quint: true }
         and safe
     )
 
