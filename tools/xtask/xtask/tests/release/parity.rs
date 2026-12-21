@@ -14,33 +14,41 @@ struct GateOutcome {
   stdout: String,
 }
 
+fn git_raw(root: &std::path::Path, args: &[&str]) -> String {
+  let o = Command::new("git").current_dir(root).args(args).output().unwrap();
+  assert!(o.status.success(), "{:?}", o);
+  String::from_utf8(o.stdout).unwrap()
+}
+
 fn run_release_gate(h: &History, sha: &str, mode: &str, tag: Option<&str>, remote_tags: &str) -> GateOutcome {
   let dir = h.root.join("gate-inputs");
   fs::create_dir_all(&dir).unwrap();
   let parent_sha = git(&h.root, &["rev-parse", &format!("{sha}^1")]);
-  let parent_toml = git(&h.root, &["cat-file", "blob", &format!("{parent_sha}:Cargo.toml")]) + "\n";
-  let current_toml = git(&h.root, &["cat-file", "blob", &format!("{sha}:Cargo.toml")]) + "\n";
-  let parent_lock = git(&h.root, &["cat-file", "blob", &format!("{parent_sha}:Cargo.lock")]) + "\n";
-  let current_lock = git(&h.root, &["cat-file", "blob", &format!("{sha}:Cargo.lock")]) + "\n";
+  let parent_toml = git_raw(&h.root, &["cat-file", "blob", &format!("{parent_sha}:Cargo.toml")]);
+  let current_toml = git_raw(&h.root, &["cat-file", "blob", &format!("{sha}:Cargo.toml")]);
+  let parent_lock = git_raw(&h.root, &["cat-file", "blob", &format!("{parent_sha}:Cargo.lock")]);
+  let current_lock = git_raw(&h.root, &["cat-file", "blob", &format!("{sha}:Cargo.lock")]);
   let changed = git(&h.root, &["diff-tree", "--no-commit-id", "--name-only", "-r", &parent_sha, sha]);
   let version = current_toml
     .lines()
     .find_map(|line| line.strip_prefix("version = \"").and_then(|rest| rest.strip_suffix('"')))
     .unwrap_or("1.0.1");
   let root = h.root.to_str().unwrap();
+  let core_id = format!("core {version}");
+  let private_id = format!("private {version}");
   let metadata = json!({
     "workspace_root": root,
-    "workspace_members": ["core 1.0.1", "private 1.0.1"],
+    "workspace_members": [core_id, private_id],
     "packages": [
       {
-        "id": "core 1.0.1",
+        "id": format!("core {version}"),
         "name": "core",
         "version": version,
         "manifest_path": format!("{root}/crates/core/Cargo.toml"),
         "targets": [{"kind": ["lib"]}]
       },
       {
-        "id": "private 1.0.1",
+        "id": format!("private {version}"),
         "name": "private",
         "version": version,
         "manifest_path": format!("{root}/crates/private/Cargo.toml"),
@@ -173,8 +181,9 @@ fn parity_rejects_crlf_and_downgrade_in_both_paths() {
   assert!(!run_release_gate(&h, &crlf_sha, "tag", None, "").ok);
 
   let mut h2 = History::new();
+  let prior_101 = h2.tip.clone();
   let downgrade_sha = h2.commit("1.0.0", "\n");
   h2.tip = downgrade_sha.clone();
-  assert_eq!(h2.invoke(&h2.input(), &["tag"]), "reject");
+  assert_eq!(h2.invoke_with_anchor(&h2.input(), &["tag"], &prior_101), "reject");
   assert!(!run_release_gate(&h2, &downgrade_sha, "tag", None, "").ok);
 }
