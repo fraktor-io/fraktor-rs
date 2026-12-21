@@ -101,6 +101,19 @@ def _val_rhs(text: str, name: str) -> str | None:
     return rest
 
 
+def _raw_conjunction_terms(rhs: str) -> list[str]:
+    """`and`/`all` ブロックまたは中置の `and` から頂点の項を並べる。"""
+    block = _block_after(rhs, re.compile(r"^\s*(?:and|all)\s*\{"))
+    if block is None:
+        raw_terms = _split_top_level(rhs, "and")
+    else:
+        raw_terms = _split_top_level(block, ",")
+        _, _, suffix = rhs.partition("{" + block + "}")
+        if re.match(r"^\s*and\b", suffix):
+            raw_terms.extend(_split_top_level(suffix, "and"))
+    return [term.strip() for term in raw_terms if term.strip()]
+
+
 def _extract_invariants(text: str, root: str, seen: set[str] | None = None) -> set[str] | None:
     """`and`・`all` のブロックまたは中置の `and` から不変条件の名を拾う。"""
     seen = set() if seen is None else seen
@@ -110,20 +123,12 @@ def _extract_invariants(text: str, root: str, seen: set[str] | None = None) -> s
     rhs = _val_rhs(text, root)
     if rhs is None:
         return None
-    block = _block_after(rhs, re.compile(r"^\s*(?:and|all)\s*\{"))
-    if block is None:
-        raw_terms = _split_top_level(rhs, "and")
-    else:
-        raw_terms = _split_top_level(block, ",")
-        _, _, suffix = rhs.partition("{" + block + "}")
-        if re.match(r"^\s*and\b", suffix):
-            raw_terms.extend(_split_top_level(suffix, "and"))
     result: set[str] = set()
     has_inline = False
-    for term in filter(None, map(str.strip, raw_terms)):
+    for term in _raw_conjunction_terms(rhs):
         if _IDENT.fullmatch(term):
             sub_rhs = _val_rhs(text, term)
-            sub_terms = [s.strip() for s in _split_top_level(sub_rhs, "and") if s.strip()] if sub_rhs else []
+            sub_terms = _raw_conjunction_terms(sub_rhs) if sub_rhs else []
             if len(sub_terms) > 1 and all(_IDENT.fullmatch(s) for s in sub_terms):
                 expanded = _extract_invariants(text, term, seen)
                 result |= expanded if expanded else {term}
