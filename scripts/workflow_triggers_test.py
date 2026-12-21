@@ -4699,7 +4699,7 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(act_token["with"]["app-id"], "${{ vars.MERGE_LINE_APP_ID }}")
         self.assertEqual(act_token["with"]["private-key"], "${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}")
         act_perms = {k: v for k, v in act_token["with"].items() if k.startswith("permission-")}
-        self.assertEqual(act_perms, {"permission-administration": "write", "permission-actions": "write"})
+        self.assertEqual(act_perms, {"permission-administration": "write", "permission-actions": "read"})
         act_env_perms = {k: v for k, v in (act_token.get("env") or {}).items() if k.startswith("INPUT_PERMISSION-")}
         self.assertEqual(act_env_perms, {"INPUT_PERMISSION-ACTIONS-VARIABLES": "write"})
 
@@ -4718,6 +4718,24 @@ class MqConcurrencyTriggers(unittest.TestCase):
             text = (WORKFLOWS / sibling).read_text(encoding="utf-8")
             self.assertNotIn("permission-administration", text, sibling)
             self.assertNotIn("INPUT_PERMISSION-ACTIONS-VARIABLES", text, sibling)
+
+    def test_mq_concurrency_requests_actions_read_only(self):
+        workflow = load("mq-concurrency.yml")
+        steps = workflow["jobs"]["tune"]["steps"]
+        token_steps = {
+            step["id"]: step
+            for step in steps
+            if step.get("id") in {"app_shadow", "app_act"}
+        }
+        self.assertEqual(set(token_steps), {"app_shadow", "app_act"})
+        for step_id, step in token_steps.items():
+            with_map = step.get("with") or {}
+            env_map = step.get("env") or {}
+            self.assertEqual(with_map.get("permission-actions"), "read", step_id)
+            self.assertNotEqual(with_map.get("permission-actions"), "write", step_id)
+            self.assertNotIn("INPUT_PERMISSION-ACTIONS", env_map, step_id)
+        raw_text = (WORKFLOWS / "mq-concurrency.yml").read_text(encoding="utf-8")
+        self.assertNotIn("permission-actions: write", raw_text)
 
 
 if __name__ == "__main__":
