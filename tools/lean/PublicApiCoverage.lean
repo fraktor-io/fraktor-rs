@@ -155,7 +155,7 @@ theorem combine_outcomes_idem (a : ReplayOutcome) :
 theorem combine_outcomes_assoc (a b c : ReplayOutcome) :
     (do let x ← combine_outcomes a b; combine_outcomes x c) =
     (do let y ← combine_outcomes b c; combine_outcomes a y) := by
-  cases a <;> cases b <;> cases c <;> rfl
+  cases a <;> cases b <;> cases c <;> simp [combine_outcomes]
 
 /-- Batched single-run MBT verdict is identical to the legacy per-reference verdict for every input. -/
 theorem batched_matches_per_ref_verdict
@@ -167,7 +167,7 @@ theorem batched_matches_per_ref_verdict
   cases schema_valid
   · rfl
   · cases positive_passed
-    · rfl
+    · simp [batched_ref_verdict, per_ref_verdict, combine_outcomes]
     · unfold batched_ref_verdict per_ref_verdict combine_outcomes
       by_cases h : failed_controls = 0#u32 <;> simp [h]
 
