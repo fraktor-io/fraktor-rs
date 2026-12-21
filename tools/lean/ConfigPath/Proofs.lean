@@ -49,7 +49,7 @@ private theorem next_segment_loop_spec (input : Slice Std.U8) :
   | zero =>
     intro i mode hi _; rw [PathExpr.next_segment_loop]
     have hnot : ¬ (i < Slice.len input) := by scalar_tac
-    simp only [hnot, ↓reduceIte, spec_ok, NextLoopPost]
+    simp only [hnot, ↓reduceIte, WP.spec_ok, NextLoopPost]
     exact ⟨by scalar_tac, by scalar_tac, fun _ => by exfalso; scalar_tac⟩
   | succ k ih =>
     intro i mode hi hmode; rw [PathExpr.next_segment_loop]
@@ -63,7 +63,7 @@ private theorem next_segment_loop_spec (input : Slice Std.U8) :
           NextLoopPost input i res ⦄ := by
       step as ⟨ i2, hi2 ⟩
       refine WP.spec_mono (ih i2 m1 (by scalar_tac) hm1v) ?_
-      intro res hres; exact ⟨by scalar_tac, hres.2.1, hres.2.2⟩
+      intro res hres; have hres1 := hres.1; exact ⟨by scalar_tac, hres.2.1, hres.2.2⟩
     by_cases hm2 : mode = 2#u8
     · simp only [hm2, ↓reduceIte]; exact hadv 1#u8 (Or.inr (Or.inl rfl))
     · simp only [hm2, ↓reduceIte]
@@ -83,7 +83,7 @@ private theorem next_segment_loop_spec (input : Slice Std.U8) :
         · simp only [hq, ↓reduceIte]; exact hadv 1#u8 (Or.inr (Or.inl rfl))
         · simp only [hq, ↓reduceIte]
           by_cases hd : input.val[i.val]'hlt_nat = 46#u8
-          · simp only [hd, ↓reduceIte, spec_ok, NextLoopPost]
+          · simp only [hd, ↓reduceIte, WP.spec_ok, NextLoopPost]
             exact ⟨by scalar_tac, by scalar_tac, fun _ => ⟨hlt_nat, hd, hm0⟩⟩
           · simp only [hd, ↓reduceIte]; exact hadv 0#u8 (Or.inl rfl)
 
@@ -96,18 +96,19 @@ private theorem next_segment_spec (input : Slice Std.U8) (start : Std.Usize) :
       | .Err _ => True ⦄ := by
   unfold PathExpr.next_segment
   by_cases hge : start >= Slice.len input
-  · simp only [hge, ↓reduceIte, spec_ok]
+  · simp only [hge, ↓reduceIte, WP.spec_ok]
   · simp only [hge, ↓reduceIte]
     have hlt : start.val < input.val.length := by scalar_tac
     refine WP.spec_bind
       (next_segment_loop_spec input (input.val.length - start.val) start 0#u8 (by scalar_tac) (Or.inl rfl)) ?_
     intro ⟨ i1, mode ⟩ hres
     by_cases hmode : mode != 0#u8
-    · simp only [hmode, ↓reduceIte, spec_ok]
+    · simp only [hmode, ↓reduceIte, WP.spec_ok]
     · simp only [hmode, ↓reduceIte]
       by_cases heq : i1 = start
-      · simp only [heq, ↓reduceIte, spec_ok]
-      · simp only [heq, ↓reduceIte]; unfold SegmentSpan.new; simp only [bind_ok, spec_ok]
+      · simp only [heq, ↓reduceIte, WP.spec_ok]
+      · simp only [heq, ↓reduceIte]; unfold SegmentSpan.new; simp only [bind_ok, WP.spec_ok]
+        have hres1 := hres.1
         exact ⟨rfl, by scalar_tac, hres.2.1, fun hlt' =>
           let ⟨ hlt'', hdot, _ ⟩ := hres.2.2 hlt'; ⟨hlt'', hdot⟩⟩
 
@@ -146,11 +147,11 @@ private theorem scan_loop_spec (input : Slice Std.U8) :
     intro pos out limit count hk hinv; rw [PathExpr.scan_loop]
     refine WP.spec_bind (next_segment_spec input pos) ?_
     intro r hr; cases r with
-    | Err _ => simp only [spec_ok, ScanPost]
+    | Err _ => simp only [WP.spec_ok, ScanPost]
     | Ok span =>
       rcases hr with ⟨ hstart, hlt_span, hend_le, hdot_at_end ⟩
       by_cases hfull : count >= limit
-      · simp only [hfull, ↓reduceIte, spec_ok, ScanPost]
+      · simp only [hfull, ↓reduceIte, WP.spec_ok, ScanPost]
       · simp only [hfull, ↓reduceIte]
         have hcount_lt_out : count.val < out.length := by have := hinv.2.2.1; scalar_tac
         refine WP.spec_bind (Slice.index_mut_usize_spec out count hcount_lt_out) ?_
@@ -175,18 +176,18 @@ private theorem scan_loop_spec (input : Slice Std.U8) :
           · rw [List.getElem_set_ne (by scalar_tac), List.getElem_set_ne (Ne.symm hj2)]
             exact hinv.2.2.2.2.2.2 j1 j2 h12 (by scalar_tac) hb1_old hb2_old
         by_cases hend_ge : span.«end» >= Slice.len input
-        · simp only [hend_ge, ↓reduceIte, hback, spec_ok, ScanPost]
+        · simp only [hend_ge, ↓reduceIte, hback, WP.spec_ok, ScanPost]
           exact ⟨by have := hinv.2.2.2.1; scalar_tac, by rw [hlen_set]; have := hinv.2.2.1; scalar_tac,
             hlen_set, by have := hinv.2.2.2.2.1; scalar_tac,
             fun j hj hb => let hw := hwithin_new j hj hb; ⟨hw.1, Nat.le_trans hw.2 hend_le⟩, hordered_new⟩
         · simp only [hend_ge, ↓reduceIte]; step as ⟨ pos1, hpos1 ⟩
           by_cases hpos1_ge : pos1 >= Slice.len input
-          · simp only [hpos1_ge, ↓reduceIte, spec_ok, ScanPost]
+          · simp only [hpos1_ge, ↓reduceIte, WP.spec_ok, ScanPost]
           · simp only [hpos1_ge, ↓reduceIte, hback]
             have hend_lt : span.«end».val < input.val.length := by scalar_tac
             obtain ⟨ _, hdot ⟩ := hdot_at_end hend_lt
             have hdot_step := dotCount_drop_step input.val span.«end».val hend_lt
-            rw [if_pos hdot] at hdot_step
+            simp only [hdot, ↓reduceIte] at hdot_step
             have hdot_mono := dotCount_drop_mono input.val (Nat.le_of_lt hlt_span)
             have hdot_inv : count1.val + dotCount (input.val.drop pos1.val) ≤ dotCount input.val := by
               have hpos1_eq : pos1.val = span.«end».val + 1 := by scalar_tac
@@ -205,7 +206,7 @@ private theorem scan_spec (input : Slice Std.U8) (out : Slice SegmentSpan) :
     PathExpr.scan input out ⦃ res => ScanPost input out.val.length res ⦄ := by
   unfold PathExpr.scan
   by_cases hempty : Slice.len input = 0#usize
-  · simp only [hempty, ↓reduceIte, spec_ok, ScanPost]
+  · simp only [hempty, ↓reduceIte, WP.spec_ok, ScanPost]
   · simp only [hempty, ↓reduceIte]
     have hinv_of (limit : Std.Usize) (hl1 : limit.val ≤ out.val.length)
         (hl2 : limit.val ≤ PathExpr.MAX_DEPTH.val) : ScanInv input out limit 0#usize 0#usize :=
@@ -257,8 +258,8 @@ theorem scan_quoted_dot_not_separator (input : Slice Std.U8) (i : Std.Usize)
 theorem nesting_depth_le_max (b : NestingBudget) :
     NestingBudget.enter b ⦃ r => match r with | .Ok b' => b'.depth.val ≤ b'.max_depth.val | .Err _ => True ⦄ := by
   unfold NestingBudget.enter; by_cases hge : b.depth >= b.max_depth
-  · simp only [hge, ↓reduceIte, spec_ok]
-  · simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [spec_ok]; scalar_tac
+  · simp only [hge, ↓reduceIte, WP.spec_ok]
+  · simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [WP.spec_ok]; scalar_tac
 /-- Entering and immediately leaving restores the exact `NestingBudget` state. -/
 theorem nesting_enter_leave_id (b : NestingBudget) (hlt : b.depth.val < b.max_depth.val) :
     (do let r ← NestingBudget.enter b
@@ -266,7 +267,7 @@ theorem nesting_enter_leave_id (b : NestingBudget) (hlt : b.depth.val < b.max_de
   unfold NestingBudget.enter; have hge : ¬ (b.depth >= b.max_depth) := by scalar_tac
   simp only [hge, ↓reduceIte]; step as ⟨ i, hi ⟩; simp only [bind_ok]
   unfold NestingBudget.leave; have hne : ¬ (i = 0#u32) := by scalar_tac
-  simp only [hne, ↓reduceIte]; step as ⟨ j, hj ⟩; simp only [spec_ok]
+  simp only [hne, ↓reduceIte]; step as ⟨ j, hj ⟩; simp only [WP.spec_ok]
   have hjb : j = b.depth := by scalar_tac
   cases b
   simp_all
@@ -277,15 +278,15 @@ theorem nesting_consume_monotone (b : NestingBudget) (added_bytes added_tokens :
           b.tokens.val ≤ b'.tokens.val ∧ b'.tokens.val ≤ b'.max_tokens.val
       | .Err _ => True ⦄ := by
   unfold NestingBudget.consume; by_cases hb : b.bytes > b.max_bytes
-  · simp only [hb, ↓reduceIte, spec_ok]
+  · simp only [hb, ↓reduceIte, WP.spec_ok]
   · simp only [hb, ↓reduceIte]; step as ⟨ i, hi ⟩; by_cases hab : added_bytes > i
-    · simp only [hab, ↓reduceIte, spec_ok]
+    · simp only [hab, ↓reduceIte, WP.spec_ok]
     · simp only [hab, ↓reduceIte]; by_cases ht : b.tokens > b.max_tokens
-      · simp only [ht, ↓reduceIte, spec_ok]
+      · simp only [ht, ↓reduceIte, WP.spec_ok]
       · simp only [ht, ↓reduceIte]; step as ⟨ i1, hi1 ⟩; by_cases hat : added_tokens > i1
-        · simp only [hat, ↓reduceIte, spec_ok]
+        · simp only [hat, ↓reduceIte, WP.spec_ok]
         · simp only [hat, ↓reduceIte]; step as ⟨ i2, hi2 ⟩; step as ⟨ i3, hi3 ⟩
-          simp only [spec_ok]; exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
+          simp only [WP.spec_ok]; exact ⟨by scalar_tac, by scalar_tac, by scalar_tac, by scalar_tac⟩
 /-- Exhausted depth returns `Err DepthExceeded` rather than incrementing past `max_depth`. -/
 theorem nesting_exhaust_err (b : NestingBudget) (h : b.depth >= b.max_depth) :
     NestingBudget.enter b = ok (.Err .DepthExceeded) := by unfold NestingBudget.enter; simp [h]
