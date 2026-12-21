@@ -3738,12 +3738,12 @@ nodes:
     excluded:
     - name: "correctly cancel a named timer"
       reason: "v2.0.0 FSMTimingSpec.scala:102-113, 237-251。状態関数内で ActorCell.mailbox.hasMessages をポーリングして 1ms タイマ印のメールボックス到着を待つ JVM テストハーネス依存ケース。製品 ActorRef へテスト専用 API（test-support）を増やさない方針（AGENTS.md）に従い除外し、公開 API と ManualClock を用いた代替試験で同一のランタイム挙動（キュー済み名前付きタイマ印のキャンセルによる破棄と再登録）を検証する（#4）。"
-      alternative: "crates/fraktor-actor/tests/fsm_timing_property_test.rs（named_timer_cancel_discards_queued_mark_and_resubmits、queued_marks_do_not_survive_cancel_replace_or_restart）および crates/fraktor-actor/tests/fsm_timing_mbt_test.rs（fsm_timing.qnt cancelledTimerQueuedMarkDroppedTest）"
+      alternative: "crates/fraktor-actor/tests/fsm_timing_property_test.rs（named_timer_cancel_discards_queued_mark_and_resubmits、queued_marks_do_not_survive_cancel_replace_or_restart）。Quint 仕様レベルでは crates/fraktor-actor/specs/fsm_timing.qnt（cancelledTimerQueuedMarkDroppedTest、quint test で検証）"
       approved_by: "j5ik2o（オーナー承認・Option B2-a）"
       approved_at: '2026-12-20'
     - name: "not get confused between named and state timers"
       reason: "v2.0.0 FSMTimingSpec.scala:115-129, 262-277。状態関数内からの ActorRefWithCell.suspend / 外部からの resume および ActorCell.mailbox.hasMessages ポーリングを使う JVM テストハーネス依存ケース。製品 ActorRef へテスト専用 API を増やさない方針（AGENTS.md）に従い除外し、公開 API と ManualClock を用いた代替試験で同一のランタイム挙動（名前付きタイマ印と状態タイマ印の同時キュー時に名前付きタイマ遷移が古い StateTimeout 印を無効化すること）を検証する（#4）。"
-      alternative: "crates/fraktor-actor/tests/fsm_timing_property_test.rs（named_timer_cancels_queued_state_timeout_without_confusion）および crates/fraktor-actor/tests/fsm_timing_mbt_test.rs（fsm_timing.qnt namedTimerMarkCancelsStateTimerTest / namedMarkRearmDropsOldStateMarkTest）"
+      alternative: "crates/fraktor-actor/tests/fsm_timing_property_test.rs（named_timer_cancels_queued_state_timeout_without_confusion、selected_state_timeouts_and_stop_reason_follow_transitions）。Quint 仕様レベルでは crates/fraktor-actor/specs/fsm_timing.qnt（namedTimerMarkCancelsStateTimerTest / namedMarkRearmDropsOldStateMarkTest、quint test で検証）"
       approved_by: "j5ik2o（オーナー承認・Option B2-a）"
       approved_at: '2026-12-20'
   rust:

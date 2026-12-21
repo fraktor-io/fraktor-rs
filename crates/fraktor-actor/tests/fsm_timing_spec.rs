@@ -29,8 +29,8 @@
 // behavior (discarding queued stale named/state timer marks) is verified via
 // public API + `ManualClock` tests in `fsm_timing_property_test.rs`
 // (`named_timer_cancel_discards_queued_mark_and_resubmits`,
-// `named_timer_cancels_queued_state_timeout_without_confusion`) and Quint MBT in
-// `fsm_timing_mbt_test.rs`.
+// `named_timer_cancels_queued_state_timeout_without_confusion`) and Quint
+// specification `quint test` runs in `crates/fraktor-actor/specs/fsm_timing.qnt`.
 //
 // The original shares one `StateMachine` (and, for case 3, one
 // `StoppingActor`) across the ten cases of the suite. Rust runs tests in
