@@ -132,7 +132,8 @@ impl TestKitBase {
   ///
   /// Panics when the test actor has not started within `max`.
   fn await_start(&self, max: Duration) {
-    let deadline = Instant::now() + max;
+    let now = Instant::now();
+    let deadline = now.checked_add(max).or_else(|| now.checked_add(TEST_ACTOR_START_TIMEOUT)).unwrap_or(now);
     while !self.queue.has_started() {
       let left = deadline.saturating_duration_since(Instant::now());
       assert!(left > Duration::ZERO, "timeout {max:?} expired while the test actor started");

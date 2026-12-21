@@ -173,16 +173,29 @@ impl EventSinkRegistry {
   }
 
   pub(crate) fn with_filters<R>(&self, filters: &[EventFilter], system_uid: i64, body: impl FnOnce() -> R) -> R {
+    self.with_armed_filters(filters, system_uid, |_| body())
+  }
+
+  pub(crate) fn with_armed_filters<R>(
+    &self,
+    filters: &[EventFilter],
+    system_uid: i64,
+    body: impl FnOnce(&[usize]) -> R,
+  ) -> R {
     let source = CountSource::EventStream(system_uid);
     let armed = ArmedFilters {
       registry: self,
       ids: filters.iter().map(|filter| self.arm_from(filter.clone(), source)).collect(),
     };
-    let result = body();
+    let result = body(&armed.ids);
     for (filter, count) in filters.iter().zip(self.matched_all(&armed.ids)) {
       filter.assert_matched(count);
     }
     result
+  }
+
+  pub(crate) fn all_satisfied(&self, filters: &[EventFilter], ids: &[usize]) -> bool {
+    filters.iter().zip(self.matched_all(ids)).all(|(filter, count)| filter.is_satisfied(count))
   }
 
   /// Reads all counts under one lock so they come from the same point in time.

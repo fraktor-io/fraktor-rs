@@ -19,12 +19,9 @@
 //
 // The design is docs/design/issue-202-supervisor-spec.md (#202). Original test
 // names and lines are kept as comments next to each ported case. This file
-// holds cases 1 to 17 and 19 to 28 (#720, #747, #721 and #725). The waits of
-// the original (500 milliseconds, 1 second, 3 seconds and the 5-second
-// `Timeout`) are kept as they are.
-//
-// Not here yet: case 18 ("not lose system messages ..."), which needs #256
-// (#724). The ledger node stays red until it is ported or a human excludes it.
+// holds all 28 cases (#720, #747, #721, #725 and #28 / #6). The waits of the
+// original (500 milliseconds, 1 second, 3 seconds and the 5-second `Timeout`)
+// are kept as they are.
 //
 // Case 2 ("restart properly when same instance is returned", L242-292) is an
 // approximation, which the owner adopted (tracked in #747). The original's `Props(childInstance)`
@@ -39,12 +36,14 @@
 // makes through that body on the ordinary restart path.
 
 use core::fmt;
+use core::num::NonZeroUsize;
 use core::time::Duration;
+use fraktor_actor_adaptor_std::{condvar::CondvarSignalFactory, thread_pool::ThreadPoolExecutorFactory};
 use fraktor_testkit::test_kit_extension::TestTimeFactor;
 
 use std::panic::panic_any;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::dispatch_settings::{DispatchSettings, MailboxKind, MailboxSemantics};
@@ -55,7 +54,10 @@ use fraktor_actor_kernel::kernel::actor::supervision::{
 use fraktor_actor_kernel::kernel::actor::{
   Actor, ActorContext, ActorCreationError, ConfigurationException, PoolKind, Props, RouterConfig, Status, Terminated,
 };
-use fraktor_actor_kernel::kernel::dispatch::{message_queue::MessageQueue, MessageQueueFactory};
+use fraktor_actor_kernel::kernel::dispatch::{
+  message_queue::MessageQueue, DispatcherPrerequisites, Dispatchers, MessageQueueFactory, Throughput,
+  DEFAULT_DISPATCHER_ID,
+};
 use fraktor_actor_kernel::kernel::message::Message;
 use fraktor_actor_kernel::kernel::pattern::AskError;
 use fraktor_actor_port::sync::LockFactory;
@@ -830,6 +832,165 @@ fn attempt_restart_when_exception_during_restart() {
   assert_eq!(inits.load(Ordering::SeqCst), 3);
 
   spec.system_mut().stop(&supervisor);
+  spec.terminate();
+}
+
+// Original: `TestLatch`, awaited inside the child's `receive` without driving
+// the system on the child's worker thread.
+#[derive(Clone, Default)]
+struct BlockingLatch(Arc<(Mutex<bool>, Condvar)>);
+
+impl BlockingLatch {
+  fn count_down(&self) {
+    let (opened, signal) = &*self.0;
+    *opened.lock().unwrap_or_else(|poisoned| poisoned.into_inner()) = true;
+    signal.notify_all();
+  }
+
+  fn ready(&self, max: Duration) {
+    let (opened, signal) = &*self.0;
+    let guard = opened.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
+    let (guard, _) =
+      signal.wait_timeout_while(guard, max, |opened| !*opened).unwrap_or_else(|poisoned| poisoned.into_inner());
+    assert!(*guard, "Timeout of {max:?} while the child waited for its latch");
+  }
+}
+
+struct LatchFailingChild {
+  test_actor: ActorRef,
+  wait: Duration,
+}
+
+impl Actor for LatchFailingChild {
+  fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    self.test_actor.tell("child restarted", context.self_ref());
+    Ok(())
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    if let Some(latch) = message.downcast_ref::<BlockingLatch>() {
+      latch.ready(self.wait);
+      panic_any("OHNOES");
+    } else if text_of(&message) == Some("test") {
+      context.sender().tell("child green", context.self_ref());
+    }
+    Ok(())
+  }
+}
+
+struct DeciderFailingParent {
+  test_actor: ActorRef,
+  wait: Duration,
+  child: Option<ActorRef>,
+}
+
+impl DeciderFailingParent {
+  fn spawn_child(&mut self, context: &mut ActorContext<'_>) {
+    let test_actor = self.test_actor.clone();
+    let wait = self.wait;
+    let child = context
+      .actor_of(Props::new(move || LatchFailingChild { test_actor: test_actor.clone(), wait }), "child")
+      .expect("the parent starts its child");
+    context.watch(&child);
+    self.child = Some(child);
+  }
+}
+
+impl Actor for DeciderFailingParent {
+  fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
+    self.spawn_child(context);
+    Ok(())
+  }
+
+  fn supervisor_strategy(&self) -> SupervisorStrategy {
+    SupervisorStrategy::one_for_one_with_window(RestartLimit::unlimited(), RestartWindow::Unbounded).with_decider(
+      |_, failure| {
+        if failure.message() == Some("OHNOES") {
+          panic_any("OHNOES");
+        }
+        Directive::Restart
+      },
+    )
+  }
+
+  // Original: `val child = context.watch(context.actorOf(..., "child"))` runs
+  // in the constructor of the new instance before `postRestart`.
+  fn post_restart(&mut self, context: &mut ActorContext<'_>, _reason: &FailureCause) -> Result<(), ActorError> {
+    self.spawn_child(context);
+    self.test_actor.tell("parent restarted", context.self_ref());
+    Ok(())
+  }
+
+  // Overriding to disable auto-unwatch.
+  fn pre_restart(
+    &mut self,
+    context: &mut ActorContext<'_>,
+    _reason: &FailureCause,
+    _message: Option<&Message>,
+  ) -> Result<(), ActorError> {
+    for child in context.children() {
+      context.stop(&child);
+    }
+    self.post_stop()
+  }
+
+  fn receive(&mut self, context: &mut ActorContext<'_>, message: Message) -> Result<(), ActorError> {
+    let child = self.child.as_ref().expect("the parent holds its child");
+    if let Some(terminated) = message.downcast_ref::<Terminated>() {
+      if terminated.target().path() == child.path() {
+        self.test_actor.tell("child terminated", context.self_ref());
+      }
+    } else if let Some(latch) = message.downcast_ref::<BlockingLatch>() {
+      child.tell(latch.clone(), context.self_ref());
+    } else if text_of(&message) == Some("test") {
+      context.sender().tell("green", context.self_ref());
+    } else if text_of(&message) == Some("testchild") {
+      child.forward(Message::new("test"), context);
+    } else if text_of(&message) == Some("testchildAndAck") {
+      child.forward(Message::new("test"), context);
+      context.sender().tell("ack", context.self_ref());
+    }
+    Ok(())
+  }
+}
+
+// "not lose system messages when a NonFatal exception occurs when processing a system message" in { ... } (L462-506)
+#[test]
+fn not_lose_system_messages_when_a_non_fatal_exception_occurs_when_processing_a_system_message() {
+  let pool = Arc::new(ThreadPoolExecutorFactory::new(NonZeroUsize::new(4).expect("non-zero threads")));
+  let dispatchers = Dispatchers::with_defaults().with_executor(DEFAULT_DISPATCHER_ID, pool, Throughput::new(5));
+  let setup = ActorSystemSetup::empty()
+    .with_setup(DispatcherPrerequisites::new(Arc::new(CondvarSignalFactory)))
+    .with_setup(dispatchers);
+  let mut spec = FraktorSpec::with_setup(SPEC_SYSTEM_NAME, setup);
+  let sender = ImplicitSender::self_actor_ref(&spec);
+  let test_actor = spec.test_actor();
+  let wait = dilated_timeout(&spec);
+  let parent = spec.system_mut().actor_of(Props::new(move || DeciderFailingParent {
+    test_actor: test_actor.clone(),
+    wait,
+    child: None,
+  }));
+
+  let latch = BlockingLatch::default();
+  parent.tell(latch.clone(), sender.clone());
+  parent.tell("testchildAndAck", sender.clone());
+  spec.expect_msg("ack");
+
+  let filters = [
+    EventFilter::typed(any::type_name::<&str>()).with_message("OHNOES").with_occurrences(1),
+    EventFilter::warning().pattern("dead.*test").with_occurrences(1),
+  ];
+  spec.filter_events(&filters, |_spec| {
+    latch.count_down();
+  });
+
+  spec.expect_msg("parent restarted");
+  spec.expect_msg("child terminated");
+  parent.tell("test", sender.clone());
+  spec.expect_msg("green");
+  parent.tell("testchild", sender);
+  spec.expect_msg("child green");
   spec.terminate();
 }
 

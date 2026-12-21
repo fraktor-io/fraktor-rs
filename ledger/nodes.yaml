@@ -6716,10 +6716,10 @@ nodes:
     module: actor-tests
     class: SupervisorSpec
     test_cases_approx: 26
-  status: red
+  status: green
   triage:
     kind: pending
-    reason: 原典 28 件のうちケース1〜17、19〜28 の 27 件を移した（#720、#747、#721、#725）。ケース5〜16と24〜28の17件は、#714 で post_restart が再起動の原因（FailureCause）を受け取るようにしてから、原典の reason.getMessage を待つ形のまま移した。ケース2（restart properly when same instance is returned）は近似であり、オーナーが採用した（オーナー承認、#747）。原典の Props は再起動のたびに同じ外側の個体を返し、newActor() がすでに作られた個体を受け取る経路を通るが、Rust の Props の工場は所有した Box を返し ActorCell::restart は古い値を捨てる前に新しい値を作るため、同じ外側の個体を返すことは確かめられない。移植は再起動をまたいで同じ処理本体を共有する薄い Actor で、原典の観測（初回の開始、応答、前後のフックの続き番号、4回目の停止、例外4件、余分な通知が無いこと）をすべて確かめる（docs/design/issue-202-supervisor-spec.md §4、docs/pekko-differences/747-supervisor-same-instance.yaml）。ケース19〜22（log pre-creation check failures）は、生成で投げる mailbox（#722）、トップレベルの生成の後の初期化の失敗（#1329）、原因の値の型で比べる EventFilter（#1466）を使って移した。残りの1件はケース18で、#256 待ち（#724）
+    reason: 原典 28 件のすべてを移した（#720、#747、#721、#725、#28 / #6）。ケース5〜16と24〜28の17件は、#714 で post_restart が再起動の原因（FailureCause）を受け取るようにしてから、原典の reason.getMessage を待つ形のまま移した。ケース2（restart properly when same instance is returned）は近似であり、オーナーが採用した（オーナー承認、#747）。原典の Props は再起動のたびに同じ外側の個体を返し、newActor() がすでに作られた個体を受け取る経路を通るが、Rust の Props の工場は所有した Box を返し ActorCell::restart は古い値を捨てる前に新しい値を作るため、同じ外側の個体を返すことは確かめられない。移植は再起動をまたいで同じ処理本体を共有する薄い Actor で、原典の観測（初回の開始、応答、前後のフックの続き番号、4回目の停止、例外4件、余分な通知が無いこと）をすべて確かめる（docs/design/issue-202-supervisor-spec.md §4、docs/pekko-differences/747-supervisor-same-instance.yaml）。ケース19〜22（log pre-creation check failures）は、生成で投げる mailbox（#722）、トップレベルの生成の後の初期化の失敗（#1329）、原因の値の型で比べる EventFilter（#1466）を使って移した。ケース18（not lose system messages when a NonFatal exception occurs when processing a system message）は、並行ディスパッチャと EventFilter の leeway 待機および Quint 不変条件 noSystemMessageLostOnDeciderFailure の検証と合わせて移した（#28、#6）。
   needs:
     testkit: ['extends-pekko-spec', 'pekko-spec', 'test-actor', 'implicit-sender', 'default-timeout', 'expect-msg', 'expect-no-message', 'test-probe', 'expect-terminated', 'event-filter', 'test-latch']
     premise_flags: []
@@ -6728,13 +6728,14 @@ nodes:
     coverage: approx
   cases:
     total: 28
-    ported: 27
-    passing: 27
+    ported: 28
+    passing: 28
     excluded: []
   rust:
     crate: fraktor-actor
     test_file: crates/fraktor-actor/tests/supervisor_spec.rs
   goal: null
+  verified_against: v2.0.0
 - id: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorTreeSpec.scala
   name: actor-tests:SupervisorTreeSpec
   kind: test

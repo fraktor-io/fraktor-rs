@@ -102,10 +102,11 @@ impl FraktorSpec {
   ///
   /// Mirrors `PekkoSpec(config)` and `ActorSystem(name, config)` for the
   /// settings the port takes as typed setup values, such as
-  /// `DebugSettings` for `pekko.actor.debug.*`. The testkit adds its
-  /// calling-thread dispatcher definitions to `setup`, replacing any
-  /// `Dispatchers` value `setup` holds; use
-  /// [`with_dispatchers`](Self::with_dispatchers) for dispatchers.
+  /// `DebugSettings` for `pekko.actor.debug.*`. The testkit merges its
+  /// calling-thread dispatcher definition into any caller-supplied
+  /// `Dispatchers` table when absent; use
+  /// [`with_dispatchers`](Self::with_dispatchers) to pass extra
+  /// `DispatcherConfig` definitions.
   pub fn with_setup(system_name: &str, setup: ActorSystemSetup) -> Self {
     Self::with_hooks_and_setup(system_name, Box::new(NoHooks), None, Vec::new(), setup)
   }
@@ -128,12 +129,22 @@ impl FraktorSpec {
     // Every spec's system knows the calling-thread dispatcher, as
     // Pekko's testkit `reference.conf` defines
     // `pekko.test.calling-thread-dispatcher` for every system built
-    // with the testkit on the classpath. The caller's definitions go
-    // first, so one of them wins over the testkit's for the same id.
-    let mut definitions = configs;
-    definitions
-      .push(DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread });
-    let setup = setup.and(Dispatchers::new(definitions));
+    // with the testkit on the classpath. Caller definitions take
+    // precedence over the testkit's for the same id.
+    let calling_thread =
+      DispatcherConfig { id: CALLING_THREAD_DISPATCHER_ID.to_string(), kind: DispatcherKind::CallingThread };
+    let dispatchers = if let Some(existing) = setup.get::<Dispatchers>() {
+      let mut merged = existing.clone();
+      for config in configs {
+        merged = merged.with_config_if_absent(config);
+      }
+      merged.with_config_if_absent(calling_thread)
+    } else {
+      let mut definitions = configs;
+      definitions.push(calling_thread);
+      Dispatchers::new(definitions)
+    };
+    let setup = setup.and(dispatchers);
     let mut system = ActorSystem::with_setup_and_failure_catcher(
       system_name,
       Arc::new(ChannelBoundary::new()),
@@ -378,11 +389,27 @@ impl FraktorSpec {
   /// finite filter's count after the body differs from its occurrences.
   pub fn filter_events<R>(&mut self, filters: &[EventFilter], body: impl FnOnce(&mut Self) -> R) -> R {
     let registry = self.event_registry();
-    let system = self.system_mut();
-    let _listener = EventFilterListenerScope::enter(system, &registry);
-    registry.with_filters(filters, system.uid(), || {
+    let base_leeway = self.test_kit_settings().test_event_filter_leeway();
+    let leeway = self.test_kit_settings().dilated(base_leeway);
+    let system_uid = self.system().uid();
+    let _listener = EventFilterListenerScope::enter(self.system_mut(), &registry);
+    registry.with_armed_filters(filters, system_uid, |ids| {
       let outcome = body(self);
       self.system_mut().run_until_idle();
+      if !registry.all_satisfied(filters, ids) {
+        let now = Instant::now();
+        let deadline = now.checked_add(leeway).or_else(|| now.checked_add(base_leeway)).unwrap_or(now);
+        while Instant::now() < deadline {
+          if !self.system_mut().run_one() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            self.system_mut().await_envelope(left.min(Duration::from_millis(10)));
+          }
+          if registry.all_satisfied(filters, ids) {
+            break;
+          }
+        }
+        self.system_mut().run_until_idle();
+      }
       outcome
     })
   }

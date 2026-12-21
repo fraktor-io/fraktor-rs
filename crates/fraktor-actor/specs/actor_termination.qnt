@@ -1535,6 +1535,17 @@ module actor_termination_core {
   val postStopFailuresAreLogged = w.g.postStopErrorsLogged == w.g.postStopFailures
   val postStopFailureStillTerminates = not(hasFlag(w, F_POST_STOP_FAILURE_LEFT_OPEN))
 
+  // #28 (SupervisorSpec.scala:462-506): a decider failure while processing a
+  // child's Failed system message must not lose system messages (Terminate,
+  // ChildTerm, Recreate) or leave a live actor waiting/stashed once settled.
+  // Every conjunct is already part of `invariant`; kept as a named predicate
+  // for `noSystemMessageLostOnDeciderFailureTest` without duplicating SMT work.
+  val noSystemMessageLostOnDeciderFailure =
+    noLostChildTerminated
+      and sysFailureReachesTheSupervisor
+      and waitsEnd
+      and settledMeansResumed
+
   val invariant = noCloseBeforeChildren and noLostChildTerminated and namesHeldWhileLive and heldNamesHaveActors
     and noticesAfterTheEnd and noticesOnce and postStopOnce and parentLearnsBeforeWatchers
     and noTerminatedToAStoppingWatcher and createBeforeTerminate and noReceiveWithoutInstance and noReceiveWhileWaiting

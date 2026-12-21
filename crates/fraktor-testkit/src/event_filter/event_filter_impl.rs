@@ -184,6 +184,14 @@ impl EventFilter {
     self.occurrences
   }
 
+  /// Returns whether `matched` has reached this filter's expected count.
+  ///
+  /// Filters with `usize::MAX` occurrences are satisfied immediately; finite
+  /// filters are satisfied once `matched >= self.occurrences`.
+  pub(crate) fn is_satisfied(&self, matched: usize) -> bool {
+    self.occurrences == usize::MAX || matched >= self.occurrences
+  }
+
   /// Fails when `matched` differs from this filter's expected count.
   ///
   /// A count of `usize::MAX` stands for Pekko's `Int.MaxValue`, which

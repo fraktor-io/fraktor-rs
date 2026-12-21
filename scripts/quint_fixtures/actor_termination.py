@@ -39,6 +39,9 @@ RUNS = (
     "respawnRefusedWhileTheParentTerminatesTest",
     # #1542: ActorLifeCycleSpec's postStop that throws.
     "postStopFailureLogsErrorAndCompletesTerminateTest",
+    # #28: SupervisorSpec case 18 — decider failure during Failed processing
+    # must not lose subsequent system messages.
+    "noSystemMessageLostOnDeciderFailureTest",
 )
 INIT = "action initWith(md: Mode, afo: bool): bool = initWithRoot(md, afo, false)"
 SIM_INIT = "    initWithRoot(Fixed, afo, fnRoot)\n  }"
@@ -146,12 +149,6 @@ FIXTURE = Fixture(
                 ("preRestartPanicIsNotFatal", "runSysMode"),
             ),
             (
-                "untold_escalation",
-                "UntoldEscalation",
-                ("untoldEscalationLeavesTheParentSuspendedTest",),
-                ("settledMeansResumed", "runSysMode"),
-            ),
-            (
                 "stash_while_terminating",
                 "StashWhileTerminating",
                 ("aFailedStartStoppedFromOutsideIsCreatedAgainTest",),
@@ -242,6 +239,47 @@ FIXTURE = Fixture(
         )
     )
     + (
+        # In UntoldEscalation, p never tells the guardian when its decider fails
+        # on c1's Failed, so noSystemMessageLostOnDeciderFailureTest halts right
+        # after that failed decision; truncate the mutant copy there so ITF
+        # captures the diverging state without taking disabled follow-up steps.
+        Mutant(
+            "untold_escalation",
+            (
+                (INIT, INIT.replace("initWithRoot(md,", "initWithRoot(UntoldEscalation,")),
+                (SIM_INIT, SIM_INIT.replace("Fixed", "UntoldEscalation")),
+                (
+                    '      .then(runSys("p", true, DEscalate, DRestart, false))\n'
+                    '      .then(runSys("p", true, DRestart, DRestart, true))\n'
+                    '      .expect(act(w, "p").wait == WRecreation and act(w, "c1").sys == [Terminate] and invariant)\n'
+                    '      .then(sysStep("c1", true)).then(tellRest("c1"))\n'
+                    '      .then(sysStep("p", true))\n'
+                    "      .expect(and {\n"
+                    "        w.g.deadLettered == 1,\n"
+                    '        act(w, "p").restarts == 1,\n'
+                    '        act(w, "p").wait == WNone,\n'
+                    '        act(w, "p").suspend == 0,\n'
+                    '        phaseOf("c1") == Free,\n'
+                    '        act(w, "p").queue == [TermOf({ name: "c1", inc: 1 })],\n'
+                    "        noSystemMessageLostOnDeciderFailure,\n"
+                    "        invariant,\n"
+                    "      })\n"
+                    '      .then(spawn("c1")).then(sysStep("c1", true))\n'
+                    '      .then(receive("p", false, DRestart))\n'
+                    "      .expect(and {\n"
+                    "        settled,\n"
+                    '        act(w, "c1").inc == 2,\n'
+                    '        phaseOf("c1") == Alive,\n'
+                    '        act(w, "p").queue == [],\n'
+                    "        noSystemMessageLostOnDeciderFailure,\n"
+                    "        invariant,\n"
+                    "      })",
+                    '      .then(runSys("p", true, DEscalate, DRestart, false))',
+                ),
+            ),
+            ("untoldEscalationLeavesTheParentSuspendedTest", "noSystemMessageLostOnDeciderFailureTest"),
+            violates=("settledMeansResumed", "runSysMode"),
+        ),
         # Bug actions are outside `step` by design; covered by quint test and
         # Rust MBT negative-control replay in actor_termination_mbt_test.rs.
         Mutant("assert_bug_goes_on_restarting", (), ("assertBugGoesOnRestartingTest",)),

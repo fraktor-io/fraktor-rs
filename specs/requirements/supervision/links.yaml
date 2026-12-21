@@ -257,7 +257,13 @@ source_cases:
       reason: preRestart・再生成・postRestart 中の例外に対する再起動試行と失敗原因の扱いは post_restart_supervision.qnt（および failure_cause.qnt）が持つ
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: not lose system messages when a NonFatal exception occurs when processing a system message
-    gaps: [GAP-SUP-005]
+    other_domain:
+      domain: actor_termination
+      spec: crates/fraktor-actor/specs/actor_termination.qnt
+      reason: >-
+        子アクターの Failed システムメッセージ処理中に親の decider が例外を送出した場合でも後続システムメッセージ（Recreate / Terminate / ChildTerm）を失わずに再起動・子終了・監視通知を完了する振る舞いは
+        actor_termination.qnt の noSystemMessageLostOnDeciderFailure（actor_termination_tests.qnt の noSystemMessageLostOnDeciderFailureTest）と
+        mbt-replays/actor-termination.json（負の対照 UntoldEscalation）が持つ。
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorSpec.scala
     case: creating a top-level actor
     other_domain:
@@ -395,8 +401,4 @@ source_cases:
       reason: 親の再起動に伴う生存中の子アクターの連鎖再起動（preRestart / finishRecreate）は failure_cause.qnt が持つ
 
 # 原典のケースをまだ Quint に結べない理由。
-gaps:
-  - id: GAP-SUP-005
-    kind: missing-in-quint
-    issue: "#28"
-    note: システムメッセージ処理中の NonFatal 例外（decider 送出）で後続システムメッセージを失わない振る舞いがどの .qnt にも無い
+gaps: []
