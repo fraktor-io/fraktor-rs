@@ -3,19 +3,23 @@
 #[path = "workspace_test.rs"]
 mod tests;
 
-use super::{checked, collect, log, summary, Path, PathBuf, Result};
-use serde_json::Value;
 use std::{
+  cmp::Reverse,
   collections::{BTreeMap, BTreeSet},
   env,
   ffi::{OsStr, OsString},
   fs,
   io::{self, Write},
   iter,
+  path::Component,
   process::Command,
   str,
   time::{Instant, SystemTime, UNIX_EPOCH},
 };
+
+use serde_json::Value;
+
+use super::{checked, collect, log, summary, Path, PathBuf, Result};
 
 const RUNNER_ENV: &str = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER";
 /// Bodiless traits and derives get no coverage mappings, so `llvm-cov`
@@ -241,22 +245,42 @@ pub(super) fn run() -> Result<()> {
   collect()
 }
 
-pub(super) fn verify_scope(lines: &super::report::Coverage) -> Result<()> {
-  let metadata: Value = serde_json::from_slice(&fs::read("diagnostics/metadata.json")?)?;
-  let mut roots = BTreeSet::new();
-  for package in metadata["packages"].as_array().ok_or("missing packages")? {
+fn is_omitted(name: &str) -> bool {
+  OMITTED_CRATES.iter().any(|(omitted, _)| *omitted == name)
+}
+
+pub(super) fn measured_packages(metadata: &Value) -> Result<Vec<(String, PathBuf)>> {
+  let packages = metadata["packages"].as_array().ok_or("missing packages")?;
+  let mut roots = Vec::with_capacity(packages.len());
+  for package in packages {
     let name = package["name"].as_str().ok_or("missing name")?;
-    if matches!(name, "fraktor-examples" | UNMAPPED) {
+    if is_omitted(name) {
       continue;
     }
-    let src =
-      Path::new(package["manifest_path"].as_str().ok_or("manifest")?).parent().ok_or("missing parent")?.join("src");
-    if !lines.iter().any(|(file, rows)| Path::new(file).starts_with(&src) && !rows.is_empty()) {
+    let manifest = package["manifest_path"].as_str().ok_or("manifest")?;
+    let src = Path::new(manifest).parent().ok_or("missing parent")?.join("src");
+    roots.push((name.to_owned(), src));
+  }
+  roots.sort_by_key(|a| Reverse(a.1.as_os_str().len()));
+  Ok(roots)
+}
+
+pub(super) fn is_in_src_root(file: &Path, src: &Path) -> bool {
+  file.strip_prefix(src).ok().is_some_and(|relative| {
+    let mut components = relative.components();
+    components.next().is_some_and(|c| matches!(c, Component::Normal(_)))
+      && components.all(|c| matches!(c, Component::Normal(_)))
+  })
+}
+
+pub(super) fn verify_scope(lines: &super::report::Coverage, metadata: &Value) -> Result<()> {
+  let packages = measured_packages(metadata)?;
+  for (name, src) in &packages {
+    if !lines.iter().any(|(file, rows)| is_in_src_root(Path::new(file), src) && !rows.is_empty()) {
       return Err(format!("no instrumented lines for {name}").into());
     }
-    roots.insert(src);
   }
-  if !lines.keys().all(|file| roots.iter().any(|root| Path::new(file).starts_with(root))) {
+  if !lines.keys().all(|file| packages.iter().any(|(_, src)| is_in_src_root(Path::new(file), src))) {
     return Err("coverage outside the workspace inventory".into());
   }
   Ok(())

@@ -1,8 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::{hashes, reconcile, summary, Path, Result};
+#[cfg(test)]
+#[path = "report_test.rs"]
+mod tests;
+
+use std::{collections::BTreeMap, env, fs, io::Write, panic, process::Command, result};
+
 use coverage_domain::{accept, union};
 use serde_json::Value;
-use std::{collections::BTreeMap, env, fs, io::Write, panic, process::Command, result};
+
+use super::{hashes, reconcile, summary, workspace, Path, PathBuf, Result};
 
 pub(super) type Coverage = BTreeMap<String, BTreeMap<usize, bool>>;
 const EXCLUDE: &str = r"/(tests|examples|benches|generated|test_support|fraktor-remote-port|coverage-work|rustc|\.cargo|\.rustup)/|/(build|tests?|test_support|generated|.*[._-](tests?|generated))\.rs$";
@@ -76,17 +82,18 @@ pub(super) fn export(dir: &Path, object: &Path, index: &Path) -> Result<result::
   Ok(verified)
 }
 
-pub(super) fn include(lines: &mut Coverage, records: &str) -> Result<()> {
+pub(super) fn include(lines: &mut Coverage, records: &str, src_roots: &[PathBuf]) -> Result<()> {
   if records.is_empty() {
     return Ok(());
   }
-  let root = env::current_dir()?.join("crates");
   for record in reconcile::records(records) {
     let file = reconcile::source(record);
-    let relative = Path::new(file).strip_prefix(&root)?;
-    if relative.components().nth(1).is_none_or(|c| c.as_os_str() != "src") {
+    if !src_roots.iter().any(|root| workspace::is_in_src_root(Path::new(file), root)) {
       return Err(format!("unexpected source {file}").into());
     }
+  }
+  for record in reconcile::records(records) {
+    let file = reconcile::source(record);
     let rows = lines.entry(file.into()).or_default();
     for da in record.lines().filter_map(|s| s.strip_prefix("DA:")) {
       let (n, hit) = reconcile::da_fields(da);
@@ -101,12 +108,11 @@ fn escape(s: &str) -> String {
   s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
 }
 
-pub(super) fn write(lines: &Coverage, collect_seconds: u64) -> Result<()> {
-  let metadata: Value = serde_json::from_slice(&fs::read("diagnostics/metadata.json")?)?;
+pub(super) fn write(lines: &Coverage, metadata: &Value, collect_seconds: u64) -> Result<()> {
   let workspace_root = env::current_dir()?;
   let meta = summary::load_run_meta();
   let (headline, markdown) =
-    summary::render_success(lines, &metadata, &workspace_root, &meta, collect_seconds, EXCLUDE)?;
+    summary::render_success(lines, metadata, &workspace_root, &meta, collect_seconds, EXCLUDE)?;
 
   let mut lcov = fs::File::create("llvm.info")?;
   fs::create_dir("html")?;

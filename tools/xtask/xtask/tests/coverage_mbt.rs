@@ -2,9 +2,6 @@
 //! Replay one complete Quint trace per fault with two independent objects.
 #[cfg(unix)]
 mod replay {
-  use coverage_domain::accept;
-  use md5::{Digest, Md5};
-  use serde_json::{json, Value};
   use std::{
     env, fs,
     os::unix::fs::symlink,
@@ -12,7 +9,21 @@ mod replay {
     process::{self, Command, Output},
   };
 
-  fn fixture(fault: &str, first: bool) -> (String, String, String, String) {
+  use coverage_domain::accept;
+  use md5::{Digest, Md5};
+  use serde_json::{json, Value};
+
+  fn source_rel_path(fault: &str, first: bool) -> &'static str {
+    if fault == "out_of_scope" && first {
+      "tools/demo/tests/outside.rs"
+    } else if matches!(fault, "tools" | "out_of_scope") {
+      "tools/demo/src/library_extension.rs"
+    } else {
+      "crates/demo/src/library_extension.rs"
+    }
+  }
+
+  fn fixture(fault: &str, first: bool, rel_path: &str) -> (String, String, String, String) {
     let mut raw = String::new();
     let mut view = String::new();
     let mut funcs = String::new();
@@ -45,7 +56,7 @@ mod replay {
       }
       lf += 1;
     }
-    let file = env::current_dir().unwrap().join("crates/demo/src/library_extension.rs");
+    let file = env::current_dir().unwrap().join(rel_path);
     let sf = format!("SF:{}\n", file.display());
     raw = format!("{sf}{raw}FNF:{}\n", if fault == "group" { 18 } else { 14 });
     for i in 1..=lf {
@@ -98,14 +109,14 @@ mod replay {
         if scenario == "mismatch" {
           eprintln!("warning: 13702 functions have mismatched data");
         }
-        let (lcov, summary, view, functions) = fixture(scenario, first);
+        let rel_path = source_rel_path(&fault, first);
+        let (lcov, summary, view, functions) = fixture(scenario, first, rel_path);
         if args[0] == "export" {
           assert!(args.iter().any(|a| a == "--format=lcov"));
           print!("{}", if args.iter().any(|a| a == "--summary-only") { summary } else { lcov });
         } else {
           let dir = args.iter().find_map(|a| a.strip_prefix("--output-dir=")).unwrap();
-          let file =
-            format!("{dir}/coverage{}/crates/demo/src/library_extension.rs.txt", env::current_dir().unwrap().display());
+          let file = format!("{dir}/coverage{}/{rel_path}.txt", env::current_dir().unwrap().display());
           fs::create_dir_all(Path::new(&file).parent().unwrap()).unwrap();
           fs::write(file, if args.iter().any(|a| a == "--name-regex=.*") { functions } else { view }).unwrap();
         }
@@ -120,21 +131,29 @@ mod replay {
 
   fn collect(root: &Path, name: &str, scenario: &str) -> (Value, Output, PathBuf) {
     let dir = root.join(name);
-    fs::create_dir_all(dir.join("crates/demo/src")).unwrap();
-    fs::write(
-      dir.join("crates/demo/src/library_extension.rs"),
-      format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(14)),
-    )
-    .unwrap();
+    let source = format!("macro_rules! demo {{\n{}\n}}", "work()\n".repeat(14));
+    let uses_tools = matches!(scenario, "tools" | "out_of_scope");
+    let crate_dir = if uses_tools { "tools/demo" } else { "crates/demo" };
+    fs::create_dir_all(dir.join(crate_dir).join("src")).unwrap();
+    fs::write(dir.join(crate_dir).join("src/library_extension.rs"), &source).unwrap();
+    if scenario == "out_of_scope" {
+      fs::create_dir_all(dir.join("tools/demo/tests")).unwrap();
+      fs::write(dir.join("tools/demo/tests/outside.rs"), &source).unwrap();
+    }
     fs::create_dir_all(dir.join("coverage-work/target")).unwrap();
     fs::create_dir_all(dir.join("coverage-work/raw")).unwrap();
     fs::create_dir(dir.join("diagnostics")).unwrap();
-    let manifest = dir.join("crates/demo/Cargo.toml");
-    fs::write(
-      dir.join("diagnostics/metadata.json"),
-      json!({"packages":[{"name":"demo","manifest_path":manifest}]}).to_string(),
-    )
-    .unwrap();
+    let manifest = dir.join(crate_dir).join("Cargo.toml");
+    let packages = if uses_tools {
+      json!([
+        {"name": "demo", "manifest_path": manifest},
+        {"name": "fraktor-examples", "manifest_path": dir.join("examples/Cargo.toml")},
+        {"name": "fraktor-remote-port", "manifest_path": dir.join("crates/fraktor-remote-port/Cargo.toml")},
+      ])
+    } else {
+      json!([{"name": "demo", "manifest_path": manifest}])
+    };
+    fs::write(dir.join("diagnostics/metadata.json"), json!({"packages": packages}).to_string()).unwrap();
     for (obj, id) in [("one", "aaaa"), ("two", "bbbb")] {
       let bin = dir.join("coverage-work/target").join(obj);
       fs::write(&bin, id).unwrap();
@@ -198,6 +217,25 @@ mod replay {
     assert!(fs::read_to_string(dir.join("diagnostics/aaaa/status")).unwrap().contains("lcov exit status: 1"));
   }
 
+  // A canonical workspace file outside measured package `src/` roots (such as
+  // `tests/`) must fail closed in `report::include`. Replayed against the
+  // "tools" trace, it must first diverge at `gate`.
+  fn rejects_out_of_scope_source(root: &Path) {
+    let cases = cases();
+    let (observed, run, dir) = collect(root, "out-of-scope-as-tools", "out_of_scope");
+    let expected = cases["tools"].as_array().unwrap();
+    let diverged = observed.as_array().unwrap().iter().zip(expected).position(|(row, model)| row != model);
+    assert_eq!(diverged, Some(4), "an out-of-scope source file must leave the tools trace at `gate`");
+    assert_eq!(
+      (run.status.code(), String::from_utf8_lossy(&run.stderr).as_ref()),
+      (Some(1), "coverage inputs or reports failed verification\n"),
+      "an out-of-scope source file must fail verification"
+    );
+    assert!(!dir.join("llvm.info").exists());
+    let log = fs::read_to_string(dir.join("diagnostics/aaaa/reconciliation.log")).unwrap();
+    assert!(log.contains("unexpected source") && log.contains("tools/demo/tests/outside.rs"), "{log}");
+  }
+
   pub fn run() {
     let args: Vec<_> = env::args().collect();
     let name = Path::new(&args[0]).file_name().unwrap().to_str().unwrap();
@@ -212,7 +250,7 @@ mod replay {
       symlink(env::current_exe().unwrap(), root.join(tool)).unwrap();
     }
     let cases = cases();
-    assert_eq!(cases.as_object().unwrap().len(), 11);
+    assert_eq!(cases.as_object().unwrap().len(), 13);
     for (fault, expected) in cases.as_object().unwrap() {
       let (observed, run, dir) = collect(&root, fault, fault);
       assert_eq!(&observed, expected, "{fault} {}", String::from_utf8_lossy(&run.stderr));
@@ -251,6 +289,12 @@ mod replay {
         assert!(summary.contains("| **Total** | **13** | **14** | **92.86%** |"));
         assert!(summary.contains("### Largest uncovered areas"));
         assert!(summary.contains("### Scope, exclusions, and omitted crates"));
+        if fault == "tools" {
+          assert!(lines.contains("/tools/demo/src/library_extension.rs\n"));
+          assert!(summary.contains("| `tools/demo/src/library_extension.rs` | 1 | 13 / 14 | 92.86% |"));
+          assert!(summary.contains("`fraktor-examples`:"));
+          assert!(summary.contains("`fraktor-remote-port`:"));
+        }
       } else {
         let summary = fs::read_to_string(dir.join("diagnostics/summary.txt")).unwrap();
         assert!(summary.contains("## Linux line coverage baseline (FAILED)"));
@@ -260,11 +304,16 @@ mod replay {
           assert!(summary.contains("| Reconciliation & workspace scope | `incomplete` |"));
           assert!(summary.contains("aaaa: lcov signal: 6"));
         }
+        if fault == "out_of_scope" {
+          let log = fs::read_to_string(dir.join("diagnostics/aaaa/reconciliation.log")).unwrap();
+          assert!(log.contains("unexpected source") && log.contains("tools/demo/tests/outside.rs"), "{log}");
+        }
       }
     }
     rejects_swapped_profile(&root);
     rejects_unwrapped_disagreement(&root);
     rejects_unmapped_object(&root);
+    rejects_out_of_scope_source(&root);
     let mut paths = Vec::new();
     for _ in 0..2 {
       let out = Command::new(cli)
@@ -309,7 +358,7 @@ mod replay {
       assert!(wf.find("cargo run").unwrap() < wf.find(artifact).unwrap());
     }
     fs::remove_dir_all(root).unwrap();
-    println!("{}", json!({"traces":11,"states":66}));
+    println!("{}", json!({"traces":13,"states":78}));
   }
 }
 fn main() {

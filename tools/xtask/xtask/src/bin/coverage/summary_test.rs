@@ -1,13 +1,17 @@
 // SPDX-License-Identifier: Apache-2.0
-use super::*;
+use std::path::PathBuf;
+
 use serde_json::json;
+
+use super::*;
 
 fn sample_metadata(root: &Path) -> Value {
   json!({
     "packages": [
       { "name": "fraktor-alpha", "manifest_path": root.join("crates/fraktor-alpha/Cargo.toml") },
       { "name": "fraktor-beta", "manifest_path": root.join("crates/fraktor-beta/Cargo.toml") },
-      { "name": "fraktor-examples", "manifest_path": root.join("crates/fraktor-examples/Cargo.toml") },
+      { "name": "fraktor-testkit-pbt", "manifest_path": root.join("tools/fraktor-testkit-pbt/Cargo.toml") },
+      { "name": "fraktor-examples", "manifest_path": root.join("examples/Cargo.toml") },
       { "name": "fraktor-remote-port", "manifest_path": root.join("crates/fraktor-remote-port/Cargo.toml") },
     ]
   })
@@ -38,10 +42,7 @@ fn render_success_includes_per_crate_totals_uncovered_areas_scope_and_metadata()
     "/workspace/crates/fraktor-alpha/src/lib.rs".into(),
     BTreeMap::from([(1, true), (2, true), (3, false), (4, false)]),
   );
-  lines.insert(
-    "/workspace/crates/fraktor-alpha/src/extra.rs".into(),
-    BTreeMap::from([(10, true), (11, true)]),
-  );
+  lines.insert("/workspace/crates/fraktor-alpha/src/extra.rs".into(), BTreeMap::from([(10, true), (11, true)]));
   lines.insert(
     "/workspace/crates/fraktor-beta/src/core.rs".into(),
     BTreeMap::from([(1, true), (2, false), (3, false), (4, false)]),
@@ -77,10 +78,8 @@ fn render_success_handles_100_percent_coverage_and_rejects_empty_or_unmapped() {
   let root = Path::new("/workspace");
   let metadata = sample_metadata(root);
 
-  let full = Coverage::from([(
-    "/workspace/crates/fraktor-alpha/src/lib.rs".into(),
-    BTreeMap::from([(1, true), (2, true)]),
-  )]);
+  let full =
+    Coverage::from([("/workspace/crates/fraktor-alpha/src/lib.rs".into(), BTreeMap::from([(1, true), (2, true)]))]);
   let (_, md) = render_success(&full, &metadata, root, &RunMeta::default(), 3, "EX").unwrap();
   assert!(md.contains("None (100% of executable lines covered)."));
 
@@ -90,6 +89,19 @@ fn render_success_handles_100_percent_coverage_and_rejects_empty_or_unmapped() {
   let unmapped = Coverage::from([("/other/src/lib.rs".into(), BTreeMap::from([(1, true)]))]);
   let err = render_success(&unmapped, &metadata, root, &RunMeta::default(), 0, "EX").unwrap_err();
   assert!(err.to_string().contains("unmapped source file"));
+
+  let omitted = Coverage::from([("/workspace/examples/src/main.rs".into(), BTreeMap::from([(1, true)]))]);
+  let omitted_err = render_success(&omitted, &metadata, root, &RunMeta::default(), 0, "EX").unwrap_err();
+  assert!(omitted_err.to_string().contains("unmapped source file"));
+
+  let tools_only = Coverage::from([(
+    "/workspace/tools/fraktor-testkit-pbt/src/lib.rs".into(),
+    BTreeMap::from([(1, true), (2, false)]),
+  )]);
+  let (headline, tools_md) = render_success(&tools_only, &metadata, root, &RunMeta::default(), 2, "EX").unwrap();
+  assert_eq!(headline, "Linux line coverage: 1/2 distinct lines (50.00%)");
+  assert!(tools_md.contains("| `fraktor-testkit-pbt` | 1 | 2 | 50.00% |"));
+  assert!(tools_md.contains("| `tools/fraktor-testkit-pbt/src/lib.rs` | 1 | 1 / 2 | 50.00% |"));
 }
 
 fn temp_diagnostics_dir(tag: &str) -> PathBuf {
