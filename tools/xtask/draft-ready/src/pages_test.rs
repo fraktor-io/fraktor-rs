@@ -148,3 +148,130 @@ fn read_timeouts_and_transient_errors_retry_with_bounded_exponential_backoff() {
   );
   assert_eq!(stop_err, Err(Stop("read", "HTTP 429")));
 }
+
+#[test]
+fn rest_command_uses_read_token_and_read_query_omits_app_slug() {
+  use super::{Credentials, QUEUED_RUNS_ENDPOINT, READ};
+  use std::ffi::OsStr;
+
+  assert!(!READ.contains("app{slug}"));
+  assert!(READ.contains("workflowRun{event workflow{name}}"));
+
+  let auth = Credentials::new(true, "reader".into(), Some("writer".into())).unwrap();
+  let cmd = auth.rest_command(QUEUED_RUNS_ENDPOINT);
+  let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
+  assert_eq!(env[OsStr::new("GH_TOKEN")], Some(OsStr::new("reader")));
+  assert_eq!(env[OsStr::new("DRAFT_READY_WRITE_TOKEN")], None);
+  assert_eq!(env[OsStr::new("DRAFT_READY_READ_TOKEN")], None);
+}
+
+#[test]
+fn rest_queued_runs_retries_transient_errors_with_bounded_exponential_backoff() {
+  use super::{rest_with_retry, Stop, TIMEOUT_EXIT_CODE};
+  use std::time::Duration;
+
+  let mut calls = 0usize;
+  let mut sleeps = Vec::new();
+  let ok = rest_with_retry(
+    "queued-runs",
+    || {
+      calls += 1;
+      if calls < 3 {
+        Ok((false, Some(TIMEOUT_EXIT_CODE), Vec::new(), Vec::new()))
+      } else {
+        Ok((true, Some(0), br#"{"total_count":0,"workflow_runs":[]}"#.to_vec(), Vec::new()))
+      }
+    },
+    |d| sleeps.push(d),
+  );
+  assert_eq!(ok, Ok(json!({"total_count": 0, "workflow_runs": []})));
+  assert_eq!(calls, 3);
+  assert_eq!(sleeps, vec![Duration::from_millis(1_000), Duration::from_millis(2_000)]);
+
+  let mut exhausted_sleeps = Vec::new();
+  let err = rest_with_retry(
+    "queued-runs",
+    || Ok((false, Some(1), Vec::new(), b"gh: HTTP 503 Service Unavailable".to_vec())),
+    |d| exhausted_sleeps.push(d),
+  );
+  assert_eq!(err, Err(Stop("queued-runs", "REST request failed")));
+  assert_eq!(exhausted_sleeps, vec![Duration::from_millis(1_000), Duration::from_millis(2_000)]);
+
+  let stop_err = rest_with_retry(
+    "queued-runs",
+    || Ok((false, Some(1), Vec::new(), b"gh: HTTP 429 rate limit exceeded".to_vec())),
+    |_| panic!("rate limit error must not retry"),
+  );
+  assert_eq!(stop_err, Err(Stop("queued-runs", "HTTP 429")));
+
+  let not_found_err = rest_with_retry(
+    "queued-runs",
+    || Ok((false, Some(1), Vec::new(), b"gh: HTTP 404 Not Found".to_vec())),
+    |_| panic!("non-transient HTTP 404 must not retry"),
+  );
+  assert_eq!(not_found_err, Err(Stop("queued-runs", "REST request failed")));
+}
+
+#[test]
+fn queued_heavy_runs_counts_only_heavy_workflows_and_fails_closed() {
+  use super::{decode_rest, Stop};
+  use draft_ready::count_queued_heavy_runs;
+
+  let body = json!({
+    "total_count": 5,
+    "workflow_runs": [
+      {"id": 1, "path": ".github/workflows/main-pr-ci.yml", "name": "Main PR CI #2058"},
+      {"id": 2, "path": ".github/workflows/ci.yml", "name": "CI hourly abc"},
+      {"id": 3, "path": ".github/workflows/lean-verify.yml", "name": "Lean Verify"},
+      {"id": 4, "path": ".github/workflows/quint-verify.yml", "name": "Quint Verify"},
+      {"id": 5, "path": ".github/workflows/docs-ci.yml", "name": "Docs CI"}
+    ]
+  });
+  assert_eq!(count_queued_heavy_runs(&body), Ok(4));
+
+  let ref_qualified = json!({
+    "total_count": 5,
+    "workflow_runs": [
+      {"id": 11, "path": ".github/workflows/main-pr-ci.yml@refs/heads/main"},
+      {"id": 12, "path": ".github/workflows/ci.yml@refs/heads/main"},
+      {"id": 13, "path": ".github/workflows/lean-verify.yml@main"},
+      {"id": 14, "path": ".github/workflows/quint-verify.yml@deadbeef"},
+      {"id": 15, "path": ".github/workflows/docs-ci.yml@refs/heads/main"}
+    ]
+  });
+  assert_eq!(count_queued_heavy_runs(&ref_qualified), Ok(4));
+
+  let truncated = json!({"total_count": 101, "workflow_runs": [{"id": 1, "path": ".github/workflows/ci.yml"}]});
+  assert_eq!(count_queued_heavy_runs(&truncated), Err(Stop("queued-runs", "incomplete queued runs")));
+
+  let empty_nonzero = json!({"total_count": 2, "workflow_runs": []});
+  assert_eq!(count_queued_heavy_runs(&empty_nonzero), Err(Stop("queued-runs", "incomplete queued runs")));
+
+  // Single-page eventual consistency: missing runs are counted conservatively as heavy.
+  let race_fewer = json!({"total_count": 3, "workflow_runs": [{"id": 1, "path": ".github/workflows/docs-ci.yml"}]});
+  assert_eq!(count_queued_heavy_runs(&race_fewer), Ok(2));
+  let race_more = json!({
+    "total_count": 1,
+    "workflow_runs": [
+      {"id": 1, "path": ".github/workflows/ci.yml"},
+      {"id": 2, "path": ".github/workflows/main-pr-ci.yml"}
+    ]
+  });
+  assert_eq!(count_queued_heavy_runs(&race_more), Ok(2));
+
+  let duplicate = json!({
+    "total_count": 2,
+    "workflow_runs": [
+      {"id": 7, "path": ".github/workflows/ci.yml"},
+      {"id": 7, "path": ".github/workflows/main-pr-ci.yml"}
+    ]
+  });
+  assert_eq!(count_queued_heavy_runs(&duplicate), Err(Stop("queued-runs", "duplicate queued run id")));
+
+  let missing_path = json!({"total_count": 1, "workflow_runs": [{"id": 1, "path": ""}]});
+  assert_eq!(count_queued_heavy_runs(&missing_path), Err(Stop("queued-runs", "invalid queued run path")));
+
+  assert_eq!(decode_rest("queued-runs", false, b"", b"gh: forbidden (HTTP 403)"), Err(Stop("queued-runs", "HTTP 403")));
+  assert_eq!(decode_rest("queued-runs", false, b"{}", b""), Err(Stop("queued-runs", "REST request failed")));
+  assert_eq!(decode_rest("queued-runs", true, b"[]", b""), Err(Stop("queued-runs", "invalid JSON response")));
+}

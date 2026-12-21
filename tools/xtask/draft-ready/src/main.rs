@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 use draft_ready::Failure::{Skip, Stop};
-use draft_ready::{reconcile, Failure, Nodes, Snapshot};
-use draft_ready_domain::admission::isolate_forbidden;
+use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, Snapshot};
+use draft_ready_domain::admission::{isolate_forbidden, parse_backpressure_limit, BackpressureLimit};
 use retry_backoff_domain::{BackoffPolicy, BackoffSchedule};
 use serde_json::Value;
 use std::{
@@ -14,7 +14,7 @@ use std::{
 
 const READ_RETRY_POLICY: BackoffPolicy = BackoffPolicy::new(1_000, 4_000, 2, 3, Some(3_000));
 const TIMEOUT_EXIT_CODE: i32 = 124;
-
+const QUEUED_RUNS_ENDPOINT: &str = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=100";
 const LIST: &str = r#"query($cursor:String){
   repository(owner:"fraktor-io", name:"fraktor-rs"){
     pullRequests(first:100,after:$cursor,states:OPEN,baseRefName:"main"){
@@ -36,7 +36,7 @@ const READ: &str = r#"query($id:ID!, $labels:String, $checks:String){
     commits(last:1){nodes{commit{oid statusCheckRollup{
       contexts(first:100,after:$checks){totalCount pageInfo{hasNextPage endCursor} nodes{
         __typename
-        ... on CheckRun{id name status conclusion databaseId startedAt completedAt checkSuite{createdAt app{slug} workflowRun{event workflow{name}}}}
+        ... on CheckRun{id name status conclusion databaseId startedAt completedAt checkSuite{createdAt workflowRun{event workflow{name}}}}
         ... on StatusContext{id context state createdAt}
       }}
     }}}}
@@ -75,10 +75,70 @@ impl Credentials {
     cmd.args(["30s", "gh", "api", "graphql", "-f", &format!("query={query}")]);
     Ok(cmd)
   }
+
+  fn rest_command(&self, endpoint: &str) -> Command {
+    let mut cmd = Command::new("timeout");
+    cmd.env_remove("DRAFT_READY_READ_TOKEN").env_remove("DRAFT_READY_WRITE_TOKEN").env("GH_TOKEN", &self.read);
+    cmd.args(["30s", "gh", "api", endpoint]);
+    cmd
+  }
+}
+
+fn decode_rest(operation: &'static str, success: bool, stdout: &[u8], stderr: &[u8]) -> Result<Value, Failure> {
+  let error = String::from_utf8_lossy(stderr);
+  for reason in ["HTTP 401", "HTTP 403", "HTTP 429", "rate limit", "Resource not accessible"] {
+    if error.contains(reason) {
+      return Err(Stop(operation, reason));
+    }
+  }
+  if !success {
+    return Err(Stop(operation, "REST request failed"));
+  }
+  let body: Value = serde_json::from_slice(stdout).map_err(|_| Stop(operation, "invalid JSON response"))?;
+  if !body.is_object() {
+    return Err(Stop(operation, "invalid JSON response"));
+  }
+  Ok(body)
+}
+
+fn rest_with_retry<F, S>(operation: &'static str, mut exec: F, mut sleep_fn: S) -> Result<Value, Failure>
+where
+  F: FnMut() -> Result<(bool, Option<i32>, Vec<u8>, Vec<u8>), Failure>,
+  S: FnMut(Duration),
+{
+  let mut backoff = BackoffSchedule::new(READ_RETRY_POLICY);
+  loop {
+    let (success, code, stdout, stderr) = exec()?;
+    match decode_rest(operation, success, &stdout, &stderr) {
+      | Ok(body) => return Ok(body),
+      | Err(err @ Stop(_, "REST request failed")) if is_retryable_read_failure(operation, code, &stderr) => {
+        let Some(delay_ms) = backoff.next_delay_ms(None) else {
+          return Err(err);
+        };
+        sleep_fn(Duration::from_millis(delay_ms));
+      },
+      | Err(err) => return Err(err),
+    }
+  }
+}
+
+fn queued_heavy_runs(auth: &Credentials) -> Result<u32, Failure> {
+  let body = rest_with_retry(
+    "queued-runs",
+    || {
+      let out = auth
+        .rest_command(QUEUED_RUNS_ENDPOINT)
+        .output()
+        .map_err(|_| Stop("queued-runs", "cannot start gh via timeout"))?;
+      Ok((out.status.success(), out.status.code(), out.stdout, out.stderr))
+    },
+    thread::sleep,
+  )?;
+  count_queued_heavy_runs(&body)
 }
 
 fn is_retryable_read_failure(operation: &str, exit_code: Option<i32>, stderr: &[u8]) -> bool {
-  if operation != "list" && operation != "read" {
+  if !matches!(operation, "list" | "read" | "queued-runs") {
     return false;
   }
   if exit_code == Some(TIMEOUT_EXIT_CODE) {
@@ -310,6 +370,14 @@ fn main() -> ExitCode {
   ExitCode::FAILURE
 }
 
+fn read_env(key: &str) -> String {
+  match env::var(key) {
+    | Ok(value) => value,
+    | Err(env::VarError::NotPresent) => String::new(),
+    | Err(env::VarError::NotUnicode(_)) => "invalid encoding".into(),
+  }
+}
+
 fn run() -> Result<(), Failure> {
   let auth = Credentials::new(
     env::var("AUTO_READY_MODE").as_deref() == Ok("act"),
@@ -324,12 +392,36 @@ fn run() -> Result<(), Failure> {
       break;
     }
   }
-  let raw = match env::var("DRAFT_READY_MAX_ACTIVE_READY") {
-    | Ok(value) => value,
-    | Err(env::VarError::NotPresent) => String::new(),
-    | Err(env::VarError::NotUnicode(_)) => "invalid encoding".into(),
+  let raw_cap = read_env("DRAFT_READY_MAX_ACTIVE_READY");
+  let raw_max_queued = read_env("DRAFT_READY_MAX_QUEUED_RUNS");
+  let mut queued_error = None;
+  let queued = match parse_backpressure_limit(&raw_max_queued) {
+    | BackpressureLimit::Max(_) => match queued_heavy_runs(&auth) {
+      | Ok(count) => Some(count),
+      | Err(err) => {
+        queued_error = Some(err);
+        None
+      },
+    },
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Some(0),
   };
-  reconcile(prs.nodes, &raw, auth.write.is_some(), |id| read(&auth, id), |id| promote(&auth, id))
+  let result = reconcile(
+    prs.nodes,
+    Limits { raw_cap: &raw_cap, raw_max_queued: &raw_max_queued, queued_heavy_runs: queued },
+    auth.write.is_some(),
+    |id| read(&auth, id),
+    |id| promote(&auth, id),
+  );
+  match (result, queued_error) {
+    | (Ok(()), None) => Ok(()),
+    | (Ok(()), Some(err)) => Err(err),
+    | (Err(err), None) => Err(err),
+    | (Err(err), Some(Stop(operation, reason))) => {
+      eprintln!("draft-ready: {operation}: {reason}");
+      Err(err)
+    },
+    | (Err(err), Some(Skip)) => Err(err),
+  }
 }
 
 #[cfg(test)]

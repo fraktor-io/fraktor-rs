@@ -1,10 +1,20 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::collections::BTreeMap;
+mod limits;
 
-use draft_ready_domain::admission::{active, exempt, needs_detail, Budget, Priority, Verdict};
+use std::collections::{BTreeMap, HashSet};
+
+use draft_ready_domain::admission::{active, exempt, BackpressureLimit, Budget, Priority, Verdict};
+pub use limits::Limits;
 use serde_json::{json, Value};
 
 pub type Nodes = BTreeMap<String, Value>;
+
+pub const HEAVY_WORKFLOW_PATHS: &[&str] = &[
+  ".github/workflows/main-pr-ci.yml",
+  ".github/workflows/ci.yml",
+  ".github/workflows/lean-verify.yml",
+  ".github/workflows/quint-verify.yml",
+];
 
 #[derive(Debug, PartialEq)]
 pub struct Snapshot {
@@ -13,7 +23,8 @@ pub struct Snapshot {
   pub checks: Nodes,
 }
 
-// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks is required.
+// Quint Verify no longer runs on a pull request (it runs hourly on main), so neither of its checks
+// is required.
 const REQUIRED: &[(&str, &str)] = &[
   ("Fraktor CI Gate", "Main PR CI"),
   ("Lean Verify Gate", "Lean Verify"),
@@ -24,17 +35,54 @@ const REQUIRED: &[(&str, &str)] = &[
   ("Detect doc changes", "Docs CI"),
 ];
 
+const CODE_JOBS: &[&str] = &["Run CI / fast-gates", "Run CI / windows", "Run CI / id-allocator"];
+
 fn success(check: &Value, workflow: &str) -> bool {
   check["conclusion"] == "SUCCESS" && from_workflow(check, workflow)
 }
 
 fn from_workflow(check: &Value, workflow: &str) -> bool {
   let suite = &check["checkSuite"];
+  // CheckSuite.workflowRun is populated exclusively by GitHub Actions; omit app.slug from GraphQL
+  // reads so GITHUB_TOKEN does not hit FORBIDDEN on third-party check suites, while still rejecting
+  // any explicit non-github-actions slug when present.
+  let app_ok = match suite.get("app") {
+    | None | Some(Value::Null) => true,
+    | Some(app) => app["slug"] == "github-actions",
+  };
   check["__typename"] == "CheckRun"
     && check["status"] == "COMPLETED"
-    && suite["app"]["slug"] == "github-actions"
+    && app_ok
     && suite["workflowRun"]["event"] == "pull_request"
     && suite["workflowRun"]["workflow"]["name"] == workflow
+}
+
+fn ready_only_scalar_main_ci(name: &str) -> bool {
+  matches!(name, "Run CI / check" | "Run CI / check-tests" | "Run CI / check-lints" | "Run CI / quint-parts")
+}
+
+/// Matrix jobs whose Draft skip uses the unexpanded/unsharded check name while a Ready run
+/// reports distinct shard/label check names on the same head commit.
+fn ready_only_matrix_main_ci(name: &str) -> bool {
+  matches!(name, "Run CI / check-tests-workspace" | "Run CI / quint (${{ matrix.label }})")
+}
+
+fn main_ci_optional_skip(name: &str) -> bool {
+  matches!(
+    name,
+    "Run CI / check-tools"
+      | "Run CI / merge-group-preflight"
+      | "Run CI / merge-group-tests"
+      | "Run CI / no-std-reentry"
+      | "Run CI / execution-host-link-check"
+      | "Run CI / kernel-no-std"
+      | "Run CI / embedded-link-check"
+      | "Run CI / condition-one-coverage"
+      | "Run CI / fsm-timer-scan-coverage"
+      | "Run CI / ignored-tests"
+      | "Run CI / bug-pr-mbt"
+      | "Run CI / cargo-mutants (CounterMatrix)"
+  )
 }
 
 fn optional_skip(name: &str) -> bool {
@@ -51,18 +99,6 @@ fn optional_skip(name: &str) -> bool {
       | "Analyze (actions)"
       | "Analyze (javascript-typescript)"
       | "Analyze (${{ matrix.language }})"
-      | "Run CI / check"
-      | "Run CI / no-std-reentry"
-      | "Run CI / execution-host-link-check"
-      | "Run CI / kernel-no-std"
-      | "Run CI / embedded-link-check"
-      | "Run CI / quint-parts"
-      | "Run CI / condition-one-coverage"
-      | "Run CI / fsm-timer-scan-coverage"
-      | "Run CI / ignored-tests"
-      | "Run CI / bug-pr-mbt"
-      | "Run CI / cargo-mutants (CounterMatrix)"
-      | "Run CI / quint (${{ matrix.label }})"
       | "Lean proofs"
       | "Docs public hygiene"
       | "Website check"
@@ -77,6 +113,39 @@ fn optional_skip(name: &str) -> bool {
       | "Claude review"
       | "Claude review post"
   )
+}
+
+fn is_ci_success_tag_name(name: &str) -> bool {
+  name == workflows_domain::contract::CI_SUCCESS_TAG_NAME
+    || name.strip_prefix("CI Success tag #").is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
+}
+
+fn allowed_skip(name: &str, runs: &[&Value], ready: bool, docs: bool, code: bool, passed_check: bool) -> bool {
+  let deferred = !ready
+    && workflows_domain::contract::READY_JOBS
+      .iter()
+      .any(|job| job.check == name && runs.iter().all(|c| from_workflow(c, job.workflow)));
+  let ci_tag = ((!ready && is_ci_success_tag_name(name)) || name == workflows_domain::contract::CI_SUCCESS_TAG_NAME)
+    && (runs.iter().all(|c| from_workflow(c, "Lean Verify"))
+      || runs.iter().all(|c| from_workflow(c, "PR readiness tests")));
+  let ready_only_scalar =
+    (!ready || docs) && ready_only_scalar_main_ci(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
+  let ready_only_matrix = (!ready || docs || (code && passed_check))
+    && ready_only_matrix_main_ci(name)
+    && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
+  let main_optional = main_ci_optional_skip(name) && runs.iter().all(|c| from_workflow(c, "Main PR CI"));
+  let quint_pr_optional = name
+    == "Quint Verify (Changed PR Specs ${{ matrix.shard }}/${{ needs.select.outputs.total_shards }})"
+    && runs.iter().all(|c| from_workflow(c, "Quint Verify (Changed PR Specs)"));
+  deferred
+    || ci_tag
+    || ready_only_scalar
+    || ready_only_matrix
+    || main_optional
+    || quint_pr_optional
+    || optional_skip(name)
+    || (docs && CODE_JOBS.contains(&name))
+    || (code && name == "Run CI / docs-check")
 }
 
 fn age(c: &Value) -> (u64, &str, &str) {
@@ -113,31 +182,44 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
   let passed =
     |name: &str, workflow: &str| groups.get(name).is_some_and(|runs| runs.iter().all(|c| success(c, workflow)));
   let docs = passed("Run CI / docs-check", "Main PR CI");
-  let code_jobs = ["Run CI / fast-gates", "Run CI / windows", "Run CI / id-allocator"];
-  let code = code_jobs.iter().all(|name| passed(name, "Main PR CI"));
+  let code = CODE_JOBS.iter().all(|name| passed(name, "Main PR CI"));
+  let passed_check = passed("Run CI / check", "Main PR CI");
   REQUIRED.iter().all(|(name, workflow)| passed(name, workflow))
-    && (docs || (code && (!ready || passed("Run CI / check", "Main PR CI"))))
+    && (docs || (code && (!ready || passed_check)))
     && groups.iter().all(|(name, runs)| match runs[0]["conclusion"].as_str() {
       | Some("SUCCESS" | "NEUTRAL") => true,
-      | Some("SKIPPED") => {
-        let deferred = !ready
-          && workflows_domain::contract::READY_JOBS
-            .iter()
-            .any(|job| job.check == *name && runs.iter().all(|c| from_workflow(c, job.workflow)));
-        let ci_tag = !ready
-          && name
-            .strip_prefix("CI Success tag #")
-            .is_some_and(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_digit()))
-          && (runs.iter().all(|c| from_workflow(c, "Lean Verify"))
-            || runs.iter().all(|c| from_workflow(c, "PR readiness tests")));
-        deferred
-          || ci_tag
-          || optional_skip(name)
-          || (docs && code_jobs.contains(name))
-          || (code && *name == "Run CI / docs-check")
-      },
+      | Some("SKIPPED") => allowed_skip(name, runs, ready, docs, code, passed_check),
       | _ => false,
     })
+}
+
+pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
+  let total = body["total_count"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid total_count"))?;
+  let runs = body["workflow_runs"].as_array().ok_or(Failure::Stop("queued-runs", "invalid workflow_runs"))?;
+  // per_page=100: fail closed on pagination overflow or an empty page for a non-zero total.
+  if total > 100 || (total > 0 && runs.is_empty()) {
+    return Err(Failure::Stop("queued-runs", "incomplete queued runs"));
+  }
+  let mut seen = HashSet::with_capacity(runs.len());
+  let mut heavy = 0u32;
+  for run in runs {
+    let id = run["id"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid queued run id"))?;
+    if !seen.insert(id) {
+      return Err(Failure::Stop("queued-runs", "duplicate queued run id"));
+    }
+    let path =
+      run["path"].as_str().filter(|p| !p.is_empty()).ok_or(Failure::Stop("queued-runs", "invalid queued run path"))?;
+    let normalized = path.split('@').next().unwrap_or(path);
+    if HEAVY_WORKFLOW_PATHS.contains(&normalized) {
+      heavy = heavy.checked_add(1).ok_or(Failure::Stop("queued-runs", "queued run count overflow"))?;
+    }
+  }
+  // GitHub computes total_count and workflow_runs in separate queries; if a run left queued
+  // between them (total > runs.len() within one page), count the unseen delta conservatively as
+  // heavy so backpressure never undercounts.
+  let unseen = u32::try_from(total.saturating_sub(runs.len() as u64))
+    .map_err(|_| Failure::Stop("queued-runs", "queued run count overflow"))?;
+  heavy.checked_add(unseen).ok_or(Failure::Stop("queued-runs", "queued run count overflow"))
 }
 
 impl Snapshot {
@@ -253,26 +335,44 @@ fn inventory<'a>(
 
 pub fn reconcile(
   prs: Nodes,
-  raw: &str,
+  limits: Limits<'_>,
   act: bool,
   mut read: impl FnMut(&str) -> Result<Snapshot, Failure>,
   mut promote: impl FnMut(&str) -> Result<(), Failure>,
 ) -> Result<(), Failure> {
   let mode = if act { "act" } else { "shadow" };
   let (count, drafts) = inventory(&prs, &mut read)?;
-  let mut budget = Budget::new(raw, count);
+  let mut budget = Budget::new(limits.raw_cap, count, limits.raw_max_queued, limits.queued_heavy_runs);
+  let max_queued = match budget.backpressure_limit() {
+    | BackpressureLimit::Max(max) => Value::from(max),
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Value::Null,
+  };
   println!(
     "{}",
     json!({
-      "mode": mode, "raw_cap": raw, "effective_cap": budget.cap().unwrap_or(0),
-      "invalid_cap": budget.cap().is_none(), "active_regular_ready_count": count,
-      "remaining_budget": budget.remaining()
+      "mode": mode,
+      "raw_cap": limits.raw_cap,
+      "effective_cap": budget.cap().unwrap_or(0),
+      "invalid_cap": budget.is_invalid(),
+      "active_regular_ready_count": count,
+      "remaining_budget": budget.remaining(),
+      "raw_max_queued_runs": limits.raw_max_queued,
+      "max_queued_runs": max_queued,
+      "queued_heavy_runs": budget.queued_heavy_runs(),
+      "backpressured": budget.is_backpressured(),
     })
   );
   for (priority, id) in drafts {
-    if !needs_detail(priority.exempt(), budget.remaining()) {
-      let verdict = if budget.cap().is_some() { "defer:wip-cap" } else { "defer:invalid-cap" };
-      println!("{}", json!({"mode":mode,"number":priority.number,"verdict":verdict,"remaining_budget":0}));
+    if !budget.needs_detail(priority.exempt()) {
+      let verdict = match budget.peek(priority.exempt()) {
+        | Verdict::InvalidCap => "defer:invalid-cap",
+        | Verdict::Backpressure => "defer:backpressure",
+        | _ => "defer:wip-cap",
+      };
+      println!(
+        "{}",
+        json!({"mode":mode,"number":priority.number,"verdict":verdict,"remaining_budget":budget.remaining()})
+      );
       continue;
     }
     let candidate = read(id).and_then(|first| {
@@ -287,6 +387,7 @@ pub fn reconcile(
       | Ok(false) => "defer:ineligible-or-changed",
       | Ok(true) => match budget.admit(priority.exempt()) {
         | Verdict::InvalidCap => "defer:invalid-cap",
+        | Verdict::Backpressure => "defer:backpressure",
         | Verdict::AtCapacity => "defer:wip-cap",
         | decision => {
           if act {
