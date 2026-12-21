@@ -86,12 +86,6 @@ impl ActorSystem {
     Executor::lend(&self.executor, |executor| executor.execution_context_of(id)).map_err(ConfigurationException::new)
   }
 
-  /// Returns the system's internal task executor for non-reentrant
-  /// continuations such as `CoordinatedShutdown`.
-  pub(crate) fn internal_task_executor(&self) -> Arc<dyn TaskExecutor> {
-    self.executor.internal_task_executor()
-  }
-
   /// Runs the executor with `run` until idle, draining queued internal tasks
   /// and publishing each unsubscriber debug event outside the system's permit.
   pub(super) fn drain_executor(&self, run: fn(&Executor)) {

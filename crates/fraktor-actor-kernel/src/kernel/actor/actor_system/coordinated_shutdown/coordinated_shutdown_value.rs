@@ -44,7 +44,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ShutdownPhase,
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
-use crate::kernel::actor::actor_system::{ActorSystem, ShutdownHooksSettings, TerminationFuture, WeakActorSystem};
+use crate::kernel::actor::actor_system::{TerminationFuture, WeakActorSystem};
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{
@@ -53,6 +53,7 @@ use crate::kernel::actor::scheduler::{
 #[cfg(feature = "blocking-api")]
 use crate::kernel::execution_host::wait_time;
 use crate::kernel::execution_host::{catch_unwind, ignore_unwind, resume_panic};
+use crate::kernel::executor::Executor;
 use crate::kernel::message::Message;
 use crate::kernel::routing::TimeoutException;
 use crate::kernel::sync::{into_waker, Arc, ArcWake, LockCell, Weak};
@@ -174,20 +175,17 @@ impl CoordinatedShutdown {
   /// as usual, and the call that drove the run resumes the unwind once the
   /// run has taken its inputs, as the call that terminated the system did
   /// before the shutdown ran it.
-  pub(crate) fn init(&self, system: &ActorSystem) {
-    let when_terminated = system.when_terminated();
+  pub(crate) fn init(&self, executor: &Executor) {
+    let when_terminated = executor.termination_future();
     self.init_phase_actor_system_terminate(when_terminated.clone());
-    let jvm_shutdown_hooks =
-      system.setup().get::<ShutdownHooksSettings>().copied().unwrap_or_default().jvm_shutdown_hooks();
-    if self.init_jvm_hook(jvm_shutdown_hooks, when_terminated) {
+    if self.init_jvm_hook(executor.jvm_shutdown_hooks(), when_terminated) {
       let this = self.shared.this.clone();
-      if system
-        .register_on_termination(move || {
-          if let Some(shared) = this.upgrade() {
-            shared.cleanup_actor_system_jvm_hook();
-          }
-        })
-        .is_err()
+      if Executor::register_on_termination(executor, move || {
+        if let Some(shared) = this.upgrade() {
+          shared.cleanup_actor_system_jvm_hook();
+        }
+      })
+      .is_err()
       {
         self.shared.cleanup_actor_system_jvm_hook();
       }

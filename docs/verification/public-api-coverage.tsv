@@ -2452,6 +2452,7 @@ pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::spawn
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop(&self, target: &ActorRef)	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::stop_through_guardian(&self, target: &ActorRef) -> bool	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::system_actor_of<'name>(&self, props: Props, name: impl ActorNameArg<'name>) -> Result<ActorRef, ActorCreationError>	gap-actor-executor
+pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::terminate(&self) -> TerminationFuture	actor-termination-state
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_add_function_ref<H>(&self, parent: &ActorRef, name: &str, handler: H) -> Option<FunctionRef> where H: Fn(Option<&ActorRef>, Message) + Send + Sync + 'static	stream-stage-actor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_run_one(&self) -> Option<bool>	gap-actor-executor
 pub fn fraktor_actor_kernel::kernel::actor::actor_system::WeakActorSystem::try_spawn_child(&self, parent: &ActorRef, props: Props, name: Option<&str>, strategy: SupervisorStrategy) -> Result<ActorRef, ActorCreationError>	gap-actor-executor

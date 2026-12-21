@@ -26,8 +26,10 @@ use core::time::Duration;
 
 use crate::kernel::actor::actor_ref::ActorRef;
 use crate::kernel::actor::actor_system::actor_name_arg::ActorNameArg;
-use crate::kernel::actor::actor_system::coordinated_shutdown::CoordinatedShutdown;
-use crate::kernel::actor::actor_system::RejectedExecutionException;
+use crate::kernel::actor::actor_system::coordinated_shutdown::{
+  ActorSystemTerminateReason, CoordinatedShutdown, CoordinatedShutdownId,
+};
+use crate::kernel::actor::actor_system::{RejectedExecutionException, TerminationFuture};
 use crate::kernel::actor::extension::{ExtensionError, ExtensionId, ExtensionRegistrationMode};
 use crate::kernel::actor::scheduler::{LightArrayRevolverScheduler, Scheduler, TaskExecutor};
 use crate::kernel::actor::supervision::{ActorError, SupervisorStrategy};
@@ -749,6 +751,42 @@ impl WeakActorSystem {
   /// asks the guardian to stop. Calling it again changes nothing.
   pub(crate) fn final_terminate(&self) {
     Executor::lend(&self.upgrade(), |executor| executor.begin_termination());
+  }
+
+  /// Starts the end of the system and returns its end.
+  ///
+  /// Mirrors
+  /// [`ActorSystem::terminate`](crate::kernel::actor::actor_system::ActorSystem::terminate)
+  /// reached through a non-owning handle, such as a scheduled task or an
+  /// actor's `context.system()`. When `run-by-actor-system-terminate` is on,
+  /// it looks up or publishes the system's [`CoordinatedShutdown`] and runs it
+  /// with [`ActorSystemTerminateReason`], whose last phase terminates the
+  /// system. Otherwise, or when the shutdown's phases leave out
+  /// `actor-system-terminate`, it starts the end directly. Calling it again
+  /// answers the same handle.
+  pub fn terminate(&self) -> TerminationFuture {
+    let executor = self.upgrade();
+    if !executor.is_terminated() {
+      let coordinated = if executor.run_by_actor_system_terminate() {
+        executor.extension_registry().and_then(|extensions| {
+          extensions.get_or_publish_coordinated_shutdown(|| CoordinatedShutdownId::create_from_weak(self, &executor))
+        })
+      } else {
+        None
+      };
+      match coordinated.filter(|coordinated| coordinated.terminates_system()) {
+        | Some(coordinated) => {
+          let (_future, started) = coordinated.run_from_reporting_start(ActorSystemTerminateReason, None);
+          if started {
+            executor.drain_internal_tasks();
+          }
+        },
+        | None => {
+          Executor::lend(&executor, |executor| executor.begin_termination());
+        },
+      }
+    }
+    executor.termination_future()
   }
 
   /// Asks the guardian of `target` to stop it, from any thread, when `target`

@@ -34,7 +34,7 @@ use crate::kernel::{
     actor_path::{ActorPath, RootActorPath},
     actor_system::{
       actor_system_value::ActorSystem, extensions::ExtensionAccess, weak_actor_system::WeakActorSystem,
-      FatalErrorSettings, InvalidActorSystemNameException, SystemPlatform,
+      FatalErrorSettings, InvalidActorSystemNameException,
     },
     dead_letter::{AllDeadLetters, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, SuppressedDeadLetter},
     extension::{ExtensionCreationTimeout, ExtensionError, ExtensionPreparation, LibraryExtension},
@@ -240,11 +240,12 @@ impl ActorSystem {
     event_stream.declare_subclass::<SuppressedDeadLetter, AllDeadLetters>();
     event_stream.declare_subclass::<Dropped, AllDeadLetters>();
     event_stream.declare_subclass::<UnhandledMessage, AllDeadLetters>();
+    let platform = executor.platform().clone();
     let mut system = Self {
       name: name.to_string(),
       executor,
       when_terminated,
-      platform: SystemPlatform::read(&boundary_weak, name),
+      platform,
       boundary: boundary_weak,
       dead_letters,
       scheduler,
