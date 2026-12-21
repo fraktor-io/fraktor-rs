@@ -34,7 +34,7 @@ concurrency:
 jobs:
   bump-pr:
     name: Bump workspace version PR
-    if: ${{ github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
     permissions:
@@ -65,7 +65,7 @@ jobs:
         run: |
           set -euo pipefail
           python3 .github/release-gate.py set-version "$TARGET_VERSION"
-          cargo update --workspace --offline || cargo metadata --format-version 1 > /dev/null
+          cargo update --workspace --offline
           python3 .github/release-gate.py verify-workspace --version "$TARGET_VERSION"
 
           changed=$(git status --porcelain)
@@ -261,16 +261,20 @@ jobs:
                   check=True,
               )
               files = [line for line in files_proc.stdout.splitlines() if line]
-              base_sha = pull["base"]["sha"]
-              head_sha = pull["head"]["sha"]
+              if pull.get("merge_commit_sha") == sha:
+                  before_rev = f"{sha}^1"
+                  after_rev = sha
+              else:
+                  before_rev = pull["base"]["sha"]
+                  after_rev = pull["head"]["sha"]
               whole_diff = {
                   "files": files,
-                  "before": api_file(base_sha, "Cargo.toml"),
-                  "after": api_file(head_sha, "Cargo.toml"),
+                  "before": api_file(before_rev, "Cargo.toml"),
+                  "after": api_file(after_rev, "Cargo.toml"),
               }
               if "Cargo.lock" in files:
-                  whole_diff["before_lock"] = api_file(base_sha, "Cargo.lock")
-                  whole_diff["after_lock"] = api_file(head_sha, "Cargo.lock")
+                  whole_diff["before_lock"] = api_file(before_rev, "Cargo.lock")
+                  whole_diff["after_lock"] = api_file(after_rev, "Cargo.lock")
               pull["whole_diff"] = whole_diff
 
           with open(out_path, "w", encoding="utf-8") as handle:

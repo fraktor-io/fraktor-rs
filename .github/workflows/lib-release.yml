@@ -33,6 +33,7 @@ jobs:
   # Physically separated unprivileged job: builds .crate archives and seals SHA-256 manifest without OIDC credentials.
   package:
     name: Package crates and seal SHA-256 manifest
+    if: ${{ github.event_name == 'push' || github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 45
     permissions:
@@ -178,16 +179,20 @@ jobs:
                   check=True,
               )
               files = [line for line in files_proc.stdout.splitlines() if line]
-              base_sha = pull["base"]["sha"]
-              head_sha = pull["head"]["sha"]
+              if pull.get("merge_commit_sha") == sha:
+                  before_rev = f"{sha}^1"
+                  after_rev = sha
+              else:
+                  before_rev = pull["base"]["sha"]
+                  after_rev = pull["head"]["sha"]
               whole_diff = {
                   "files": files,
-                  "before": api_file(base_sha, "Cargo.toml"),
-                  "after": api_file(head_sha, "Cargo.toml"),
+                  "before": api_file(before_rev, "Cargo.toml"),
+                  "after": api_file(after_rev, "Cargo.toml"),
               }
               if "Cargo.lock" in files:
-                  whole_diff["before_lock"] = api_file(base_sha, "Cargo.lock")
-                  whole_diff["after_lock"] = api_file(head_sha, "Cargo.lock")
+                  whole_diff["before_lock"] = api_file(before_rev, "Cargo.lock")
+                  whole_diff["after_lock"] = api_file(after_rev, "Cargo.lock")
               pull["whole_diff"] = whole_diff
 
           with open(out_path, "w", encoding="utf-8") as handle:
@@ -268,7 +273,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.package.outputs.sha }}
+          ref: refs/heads/main
           fetch-depth: 0
           persist-credentials: false
 
@@ -296,6 +301,16 @@ jobs:
           CURRENT_TAG: ${{ needs.package.outputs.tag }}
         run: |
           set -euo pipefail
+          if [ -n "$CURRENT_TAG" ]; then
+            if ! [[ "$CURRENT_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+              echo "::error::Invalid release tag format: $CURRENT_TAG" >&2
+              exit 1
+            fi
+            git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main "refs/tags/${CURRENT_TAG}:refs/tags/${CURRENT_TAG}"
+            tag_sha=$(git rev-parse "${CURRENT_TAG}^{commit}")
+            git merge-base --is-ancestor "$tag_sha" origin/main
+            git checkout --detach "$tag_sha"
+          fi
           prev_tag=$(git tag --list 'v*' | awk -v cur="$CURRENT_TAG" '$0 != cur' | python3 .github/release-gate.py latest-tag || true)
           if [ -z "$prev_tag" ]; then
             {
@@ -337,8 +352,8 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.package.outputs.sha }}
-          fetch-depth: 0
+          ref: refs/heads/main
+          fetch-depth: 1
           persist-credentials: false
 
       - uses: ./.github/actions/workspace-rust
@@ -419,7 +434,7 @@ jobs:
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
-          ref: ${{ needs.package.outputs.sha }}
+          ref: refs/heads/main
           fetch-depth: 1
           persist-credentials: false
 
