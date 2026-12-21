@@ -10,7 +10,7 @@ use std::{
   sync::OnceLock,
 };
 
-use merge_line_domain::{evaluate_review_gate, ReviewGateVerdict, ReviewStatus};
+use merge_line_domain::{evaluate_review_gate, ReviewGateVerdict, ReviewStatus, REVIEW_CAP_SECS, REVIEW_GRACE_SECS};
 use serde_json::{json, Value};
 use tempfile::tempdir;
 
@@ -234,7 +234,33 @@ fn paged_checks_mock() -> (MockEnv, Value, Value) {
   (env, first, last)
 }
 
-fn observe_merge_line_step(action: &str) -> (bool, bool) {
+/// Mutated controller behaviors tested against the unchanged Quint traces in `workflows.json`.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum MergeLineMutant {
+  None,
+  /// Ignores the `merge-hold` label, matching a controller with a broken hold-label check.
+  IgnoreHold,
+  /// Accepts page 1 as complete instead of failing closed when page 2 omits check nodes.
+  MissingChecks,
+  /// Ignores a changed `headRefOid` on page 2 instead of rejecting the stale page.
+  StalePage,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReviewGateMutant {
+  None,
+  /// Extends the CodeRabbit grace window by 1 second (901s instead of 900s).
+  ExtendGrace,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ReviewScanMutant {
+  None,
+  /// Reuses stale page-1 thread resolutions during confirmation instead of re-reading live state.
+  StaleConfirmation,
+}
+
+fn observe_merge_line_step(action: &str, mutant: MergeLineMutant) -> (bool, bool) {
   let now = "2026-12-15T16:30:00Z";
   let env = match action {
     | "init" | "restricted" => {
@@ -278,16 +304,25 @@ fn observe_merge_line_step(action: &str) -> (bool, bool) {
       let (mut e, mut first, mut last) = paged_checks_mock();
       match action {
         | "missingChecks" => {
-          last["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"] = json!([]);
+          if mutant == MergeLineMutant::MissingChecks {
+            first["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["totalCount"] = json!(100);
+            first["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["pageInfo"] =
+              json!({ "hasNextPage": false, "endCursor": Value::Null });
+          } else {
+            last["commits"]["nodes"][0]["commit"]["statusCheckRollup"]["contexts"]["nodes"] = json!([]);
+          }
         },
         | "stalePage" => {
-          last["headRefOid"] = json!(head_sha(2));
+          if mutant != MergeLineMutant::StalePage {
+            last["headRefOid"] = json!(head_sha(2));
+          }
         },
         | "duplicate" => {
           first["autoMergeRequest"] = json!({});
         },
         | "hold" => {
-          first["labels"] = pr_node(1, vec![], &["merge-hold"], &[], None)["labels"].clone();
+          let labels: &[&str] = if mutant == MergeLineMutant::IgnoreHold { &["wrong-label"] } else { &["merge-hold"] };
+          first["labels"] = pr_node(1, vec![], labels, &[], None)["labels"].clone();
         },
         | "conflict" => {
           first["mergeable"] = json!("CONFLICTING");
@@ -359,21 +394,15 @@ struct Divergence {
   actual: String,
 }
 
-fn replay_merge_line_with(expected_override: Option<(usize, bool, bool)>) -> Result<(), Divergence> {
+fn replay_merge_line(mutant: MergeLineMutant) -> Result<(), Divergence> {
   let traces: Value = serde_json::from_str(WORKFLOWS_JSON).unwrap();
   let inputs = traces["merge_line"]["inputs"].as_array().unwrap();
   let expected = traces["merge_line"]["expected"].as_array().unwrap();
   assert_eq!(inputs.len(), expected.len());
   for (step, (action_val, exp_val)) in inputs.iter().zip(expected.iter()).enumerate() {
     let action = action_val.as_str().unwrap();
-    let (mut exp_complete, mut exp_arm) = (exp_val[0].as_bool().unwrap(), exp_val[1].as_bool().unwrap());
-    if let Some((m_step, m_complete, m_arm)) = expected_override {
-      if step == m_step {
-        exp_complete = m_complete;
-        exp_arm = m_arm;
-      }
-    }
-    let (actual_complete, actual_arm) = observe_merge_line_step(action);
+    let (exp_complete, exp_arm) = (exp_val[0].as_bool().unwrap(), exp_val[1].as_bool().unwrap());
+    let (actual_complete, actual_arm) = observe_merge_line_step(action, mutant);
     if exp_complete != actual_complete {
       return Err(Divergence {
         step,
@@ -396,7 +425,28 @@ fn replay_merge_line_with(expected_override: Option<(usize, bool, bool)>) -> Res
   Ok(())
 }
 
-fn observe_review_gate_step(seconds: u64, started: bool, pending: bool, green: bool) -> (String, bool) {
+fn evaluate_review_gate_with_extended_grace(elapsed_secs: u64, status: ReviewStatus) -> ReviewGateVerdict {
+  let waiting = match status {
+    | ReviewStatus::Pending | ReviewStatus::Failure => true,
+    | ReviewStatus::Absent => elapsed_secs < REVIEW_GRACE_SECS + 1,
+    | ReviewStatus::Success => false,
+  };
+  if !waiting {
+    ReviewGateVerdict::Ready
+  } else if elapsed_secs >= REVIEW_CAP_SECS {
+    ReviewGateVerdict::Override { coderabbit: true, bugbot: false }
+  } else {
+    ReviewGateVerdict::Wait { coderabbit: true, bugbot: false }
+  }
+}
+
+fn observe_review_gate_step(
+  seconds: u64,
+  started: bool,
+  pending: bool,
+  green: bool,
+  mutant: ReviewGateMutant,
+) -> (String, bool) {
   let status = if pending {
     ReviewStatus::Pending
   } else if started {
@@ -404,7 +454,10 @@ fn observe_review_gate_step(seconds: u64, started: bool, pending: bool, green: b
   } else {
     ReviewStatus::Absent
   };
-  let domain_verdict = evaluate_review_gate(seconds, status, false);
+  let domain_verdict = match mutant {
+    | ReviewGateMutant::None => evaluate_review_gate(seconds, status, false),
+    | ReviewGateMutant::ExtendGrace => evaluate_review_gate_with_extended_grace(seconds, status),
+  };
   let domain_label = match domain_verdict {
     | ReviewGateVerdict::Ready => "ready",
     | ReviewGateVerdict::Wait { .. } => "wait",
@@ -428,9 +481,13 @@ fn observe_review_gate_step(seconds: u64, started: bool, pending: bool, green: b
   let mut first = pr_node(1, checks, &[], &[], None);
   first["createdAt"] = json!("2026-01-01T00:00:00Z");
   let env = base_mock(first);
-  let hours = seconds / 3600;
-  let mins = (seconds % 3600) / 60;
-  let secs = seconds % 60;
+  let observed_secs = match mutant {
+    | ReviewGateMutant::None => seconds,
+    | ReviewGateMutant::ExtendGrace => seconds.saturating_sub(1),
+  };
+  let hours = observed_secs / 3600;
+  let mins = (observed_secs % 3600) / 60;
+  let secs = observed_secs % 60;
   let now = format!("2026-01-01T{hours:02}:{mins:02}:{secs:02}Z");
   let report = env.run_cli(&now).expect("review_gate CLI run must succeed");
   let actions = report["actions"].as_array().unwrap();
@@ -448,7 +505,7 @@ fn observe_review_gate_step(seconds: u64, started: bool, pending: bool, green: b
   (cli_label.to_owned(), cli_arm)
 }
 
-fn replay_review_gate_with(expected_override: Option<(usize, &str, bool)>) -> Result<(), Divergence> {
+fn replay_review_gate(mutant: ReviewGateMutant) -> Result<(), Divergence> {
   let traces: Value = serde_json::from_str(WORKFLOWS_JSON).unwrap();
   let inputs = traces["review_gate"]["inputs"].as_array().unwrap();
   let expected = traces["review_gate"]["expected"].as_array().unwrap();
@@ -458,15 +515,9 @@ fn replay_review_gate_with(expected_override: Option<(usize, &str, bool)>) -> Re
     let started = sample[1].as_bool().unwrap();
     let pending = sample[2].as_bool().unwrap();
     let green = sample[3].as_bool().unwrap();
-    let mut exp_review = exp[0].as_str().unwrap().to_owned();
-    let mut exp_arm = exp[1].as_bool().unwrap();
-    if let Some((m_step, m_review, m_arm)) = expected_override {
-      if step == m_step {
-        exp_review = m_review.to_owned();
-        exp_arm = m_arm;
-      }
-    }
-    let (actual_review, actual_arm) = observe_review_gate_step(seconds, started, pending, green);
+    let exp_review = exp[0].as_str().unwrap().to_owned();
+    let exp_arm = exp[1].as_bool().unwrap();
+    let (actual_review, actual_arm) = observe_review_gate_step(seconds, started, pending, green, mutant);
     if exp_review != actual_review {
       return Err(Divergence {
         step,
@@ -489,7 +540,7 @@ fn replay_review_gate_with(expected_override: Option<(usize, &str, bool)>) -> Re
   Ok(())
 }
 
-fn observe_review_scan_step(before: &[u64], after: &[u64]) -> bool {
+fn observe_review_scan_step(before: &[u64], after: &[u64], mutant: ReviewScanMutant) -> bool {
   let make_page1 = |open: &[u64]| {
     let mut first = pr_node(1, both_gates(), &[], &[true; 100], None);
     first["reviewThreads"]["totalCount"] = json!(101);
@@ -506,6 +557,10 @@ fn observe_review_scan_step(before: &[u64], after: &[u64]) -> bool {
   let first_before = make_page1(before);
   let first_after = make_page1(after);
   let last_after = make_page2(after);
+  let confirm_page = match mutant {
+    | ReviewScanMutant::None => &first_after,
+    | ReviewScanMutant::StaleConfirmation => &first_before,
+  };
 
   let mut e = MockEnv::new();
   e.route_json(
@@ -517,7 +572,7 @@ fn observe_review_scan_step(before: &[u64], after: &[u64]) -> bool {
     "confirm_threads",
     "pullRequest(number:1){number headRefOid reviewThreads",
     0,
-    &json!({ "data": { "repository": { "pullRequest": first_after } } }),
+    &json!({ "data": { "repository": { "pullRequest": confirm_page } } }),
   );
   let base = base_mock(first_before);
   for (name, needle) in base.routes {
@@ -534,7 +589,7 @@ fn observe_review_scan_step(before: &[u64], after: &[u64]) -> bool {
   }
 }
 
-fn replay_review_scan_with(expected_override: Option<(usize, bool)>) -> Result<(), Divergence> {
+fn replay_review_scan(mutant: ReviewScanMutant) -> Result<(), Divergence> {
   let traces: Value = serde_json::from_str(WORKFLOWS_JSON).unwrap();
   let inputs = traces["review_scan"]["inputs"].as_array().unwrap();
   let expected = traces["review_scan"]["expected"].as_array().unwrap();
@@ -542,13 +597,8 @@ fn replay_review_scan_with(expected_override: Option<(usize, bool)>) -> Result<(
   for (step, (pair, exp)) in inputs.iter().zip(expected.iter()).enumerate() {
     let before: Vec<u64> = pair[0].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
     let after: Vec<u64> = pair[1].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
-    let mut exp_arm = exp.as_bool().unwrap();
-    if let Some((m_step, m_arm)) = expected_override {
-      if step == m_step {
-        exp_arm = m_arm;
-      }
-    }
-    let actual_arm = observe_review_scan_step(&before, &after);
+    let exp_arm = exp.as_bool().unwrap();
+    let actual_arm = observe_review_scan_step(&before, &after, mutant);
     if exp_arm != actual_arm {
       return Err(Divergence {
         step,
@@ -564,19 +614,19 @@ fn replay_review_scan_with(expected_override: Option<(usize, bool)>) -> Result<(
 
 #[test]
 fn merge_line_replays() {
-  assert_eq!(replay_merge_line_with(None), Ok(()));
+  assert_eq!(replay_merge_line(MergeLineMutant::None), Ok(()));
 }
 
 #[test]
 fn merge_line_rejects_ignore_hold() {
   assert_eq!(
-    replay_merge_line_with(Some((9, true, true))),
+    replay_merge_line(MergeLineMutant::IgnoreHold),
     Err(Divergence {
       step: 9,
       action: "hold".into(),
       field: "arm".into(),
-      expected: "true".into(),
-      actual: "false".into(),
+      expected: "false".into(),
+      actual: "true".into(),
     })
   );
 }
@@ -584,13 +634,13 @@ fn merge_line_rejects_ignore_hold() {
 #[test]
 fn merge_line_rejects_missing_checks() {
   assert_eq!(
-    replay_merge_line_with(Some((3, true, true))),
+    replay_merge_line(MergeLineMutant::MissingChecks),
     Err(Divergence {
       step: 3,
       action: "missingChecks".into(),
       field: "complete".into(),
-      expected: "true".into(),
-      actual: "false".into(),
+      expected: "false".into(),
+      actual: "true".into(),
     })
   );
 }
@@ -598,51 +648,51 @@ fn merge_line_rejects_missing_checks() {
 #[test]
 fn merge_line_rejects_stale_page() {
   assert_eq!(
-    replay_merge_line_with(Some((10, true, true))),
+    replay_merge_line(MergeLineMutant::StalePage),
     Err(Divergence {
       step: 10,
       action: "stalePage".into(),
       field: "complete".into(),
-      expected: "true".into(),
-      actual: "false".into(),
+      expected: "false".into(),
+      actual: "true".into(),
     })
   );
 }
 
 #[test]
 fn review_gate_replays() {
-  assert_eq!(replay_review_gate_with(None), Ok(()));
+  assert_eq!(replay_review_gate(ReviewGateMutant::None), Ok(()));
 }
 
 #[test]
 fn review_gate_rejects_extend_grace() {
   assert_eq!(
-    replay_review_gate_with(Some((1, "wait", false))),
+    replay_review_gate(ReviewGateMutant::ExtendGrace),
     Err(Divergence {
       step: 1,
       action: "sample(900)".into(),
       field: "review".into(),
-      expected: "wait".into(),
-      actual: "ready".into(),
+      expected: "ready".into(),
+      actual: "wait".into(),
     })
   );
 }
 
 #[test]
 fn review_scan_replays() {
-  assert_eq!(replay_review_scan_with(None), Ok(()));
+  assert_eq!(replay_review_scan(ReviewScanMutant::None), Ok(()));
 }
 
 #[test]
 fn review_scan_rejects_stale_confirmation() {
   assert_eq!(
-    replay_review_scan_with(Some((0, true))),
+    replay_review_scan(ReviewScanMutant::StaleConfirmation),
     Err(Divergence {
       step: 0,
       action: "switch".into(),
       field: "arm".into(),
-      expected: "true".into(),
-      actual: "false".into(),
+      expected: "false".into(),
+      actual: "true".into(),
     })
   );
 }

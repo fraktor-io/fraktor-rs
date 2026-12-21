@@ -376,7 +376,7 @@ fn paged_threads_fake() -> FakeGh {
   fake
 }
 
-fn assert_act_fails_without_writes(fake: &mut FakeGh) {
+fn assert_act_fails_without_writes(fake: &mut FakeGh, expected_err: &str) {
   let opts = parse_args(&[
     "--repo".into(),
     REPO.into(),
@@ -386,12 +386,20 @@ fn assert_act_fails_without_writes(fake: &mut FakeGh) {
     "2026-12-15T16:30:00Z".into(),
   ])
   .unwrap();
-  assert!(run_with_runner(&opts, fake).is_err());
+  let err = run_with_runner(&opts, fake).unwrap_err();
+  assert!(err.contains(expected_err), "expected error containing `{expected_err}`, got `{err}`");
+  let pulls_prefix = format!("repos/{REPO}/pulls/");
   assert!(
-    !fake.calls.iter().any(|c| c
-      .iter()
-      .any(|a| a.contains("enablePullRequestAutoMerge") || a == "POST" || a == "PUT" || a == "DELETE")),
-    "unexpected mutation calls: {:?}",
+    !fake.calls.iter().any(|c| {
+      c.iter().any(|a| {
+        a.contains("enablePullRequestAutoMerge")
+          || a == "POST"
+          || a == "PUT"
+          || a == "DELETE"
+          || a.starts_with(&pulls_prefix)
+      })
+    }),
+    "unexpected mutation or head-revalidation calls: {:?}",
     fake.calls
   );
 }
@@ -891,57 +899,144 @@ fn read_line_pagination_108_contexts_self_status_and_review_confirmation() {
 
 #[test]
 fn fail_closed_on_partial_graphql_stale_pages_and_missing_identities() {
-  // Partial GraphQL errors block apply
+  // Partial GraphQL errors block apply before head revalidation
   let mut fake = base_fake(None, false);
   fake.route_json_mut("p1:pullRequest")["errors"] = json!([{ "message": "organization IP allow list" }]);
-  assert_act_fails_without_writes(&mut fake);
+  assert_act_fails_without_writes(&mut fake, "incomplete GraphQL response");
 
   // Incomplete check page count / missing nodes / missing pageInfo
-  for mutate in [
-    Box::new(|end: &mut Value| {
-      end["totalCount"] = json!(109);
-    }) as Box<dyn Fn(&mut Value)>,
-    Box::new(|end: &mut Value| {
-      end["nodes"] = json!([]);
-    }),
-    Box::new(|end: &mut Value| {
-      end["pageInfo"] = Value::Null;
-    }),
-    Box::new(|end: &mut Value| {
-      end["pageInfo"] = json!({ "hasNextPage": true, "endCursor": "extra" });
-    }),
-  ] {
+  let cases: [(Box<dyn Fn(&mut Value)>, &str); 4] = [
+    (
+      Box::new(|end: &mut Value| {
+        end["totalCount"] = json!(109);
+      }),
+      "inconsistent page",
+    ),
+    (
+      Box::new(|end: &mut Value| {
+        end["nodes"] = json!([]);
+      }),
+      "inconsistent page",
+    ),
+    (
+      Box::new(|end: &mut Value| {
+        end["pageInfo"] = Value::Null;
+      }),
+      "inconsistent page",
+    ),
+    (
+      Box::new(|end: &mut Value| {
+        end["pageInfo"] = json!({ "hasNextPage": true, "endCursor": "extra" });
+      }),
+      "expected 108, read 108",
+    ),
+  ];
+  for (mutate, expected_err) in cases {
     let mut f = paged_checks_fake();
     mutate(
       &mut f.route_json_mut("cursor=next-checks")["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
         ["statusCheckRollup"]["contexts"],
     );
-    assert_act_fails_without_writes(&mut f);
+    assert_act_fails_without_writes(&mut f, expected_err);
   }
 
   // Head changed on next page
   let mut stale = paged_checks_fake();
   stale.route_json_mut("cursor=next-checks")["data"]["repository"]["pullRequest"]["headRefOid"] = json!(head_sha(2));
-  assert_act_fails_without_writes(&mut stale);
+  assert_act_fails_without_writes(&mut stale, "head changed while reading pages");
 
   // Duplicate check node ID
   let mut dup = paged_checks_fake();
   dup.route_json_mut("cursor=next-checks")["data"]["repository"]["pullRequest"]["commits"]["nodes"][0]["commit"]
     ["statusCheckRollup"]["contexts"]["nodes"][0]["id"] = json!("check-0");
-  assert_act_fails_without_writes(&mut dup);
+  assert_act_fails_without_writes(&mut dup, "missing or repeated identity");
 
   // Missing check-run identity or mismatched head_sha
   let mut bb = run_check(Some("SUCCESS"), "COMPLETED", "Cursor Bugbot");
   bb["databaseId"] = json!(12);
   let mut bad_app = bot_line(vec![bb]);
   bad_app.route_json_mut("repos/o/r/check-runs/12")["head_sha"] = json!(head_sha(2));
-  assert_act_fails_without_writes(&mut bad_app);
+  assert_act_fails_without_writes(&mut bad_app, "cannot verify review check run 12");
 
   // Null rollup on PR #2 blocks whole line
   let mut null_rollup = base_fake(None, false);
   null_rollup.route_json_mut("p1:pullRequest")["data"]["repository"]["p2"]["commits"]["nodes"][0]["commit"]
     ["statusCheckRollup"] = Value::Null;
-  assert_act_fails_without_writes(&mut null_rollup);
+  assert_act_fails_without_writes(&mut null_rollup, "incomplete connection");
+}
+
+#[test]
+fn rejects_unreadable_labels_and_unknown_queue_membership() {
+  let now = parse_rfc3339_secs("2026-12-15T16:30:00Z").unwrap();
+
+  // Empty label list with totalCount == 0 remains valid
+  let empty_labels = pr_node(1, both_gates(Some("SUCCESS"), "COMPLETED"), &[], &[], false, false, None);
+  let parsed = to_pull(&empty_labels, &required_set(), now, complete_evidence()).unwrap();
+  assert!(!parsed.hold && !parsed.bug && !parsed.in_queue);
+
+  // Unreadable label nodes (missing, null, non-string, or empty name) fail closed
+  for bad_node in [json!({}), json!({ "name": Value::Null }), json!({ "name": 7 }), json!({ "name": "" }), Value::Null]
+  {
+    let mut node = pr_node(1, both_gates(Some("SUCCESS"), "COMPLETED"), &[], &[], false, false, None);
+    node["labels"] = json!({ "totalCount": 1, "nodes": [bad_node.clone()] });
+    let err = to_pull(&node, &required_set(), now, complete_evidence()).unwrap_err();
+    assert!(err.contains("unreadable label"), "{err}");
+
+    let mut fake = base_fake(Some(node), false);
+    assert_act_fails_without_writes(&mut fake, "unreadable label");
+  }
+
+  // Missing or null isInMergeQueue on listed draft/fork PRs fails closed (including Serial mode)
+  for bad_field in [None, Some(Value::Null), Some(json!("false"))] {
+    let mut fake = base_fake(None, false);
+    let fork_node = &mut fake.route_json_mut("cursor=c1")["data"]["repository"]["pullRequests"]["nodes"][1];
+    match bad_field {
+      | None => {
+        fork_node.as_object_mut().unwrap().remove("isInMergeQueue");
+      },
+      | Some(v) => {
+        fork_node["isInMergeQueue"] = v;
+      },
+    }
+    let serial_opts = parse_args(&[
+      "--repo".into(),
+      REPO.into(),
+      "--mode".into(),
+      "act".into(),
+      "--stage".into(),
+      "1".into(),
+      "--now".into(),
+      "2026-12-15T16:30:00Z".into(),
+    ])
+    .unwrap();
+    let err = run_with_runner(&serial_opts, &mut fake).unwrap_err();
+    assert!(err.contains("unknown merge queue membership"), "{err}");
+    assert!(
+      !fake.calls.iter().any(|c| c.iter().any(|a| a.starts_with(&format!("repos/{REPO}/pulls/")))),
+      "head revalidation must not run on unknown queue membership"
+    );
+  }
+
+  // Missing or null isInMergeQueue on PR detail node fails closed
+  for bad_detail in [None, Some(Value::Null), Some(json!(0))] {
+    let mut node = pr_node(1, both_gates(Some("SUCCESS"), "COMPLETED"), &[], &[], false, false, None);
+    match bad_detail {
+      | None => {
+        node.as_object_mut().unwrap().remove("isInMergeQueue");
+      },
+      | Some(v) => {
+        node["isInMergeQueue"] = v;
+      },
+    }
+    let err = to_pull(&node, &required_set(), now, complete_evidence()).unwrap_err();
+    assert!(err.contains("unknown merge queue membership"), "{err}");
+  }
+
+  // Genuine false on all listed/detail PRs succeeds as empty queue
+  let mut ok_fake = base_fake(None, false);
+  let line = read_line(&mut ok_fake, REPO, Stage::Serial, now).unwrap();
+  assert!(line.queued_outside.is_empty());
+  assert!(line.pulls.iter().all(|p| !p.in_queue));
 }
 
 #[test]
@@ -1130,4 +1225,41 @@ fn gh_runner_enforces_deadline_and_retrying_runner_retries_timeouts() {
   assert!(err.contains("timed out"), "expected timeout error, got: {err}");
   assert_eq!(exhaust_sleeps, vec![1]);
   assert!(start.elapsed() < max_elapsed, "hanging command exceeded timeout: {:?}", start.elapsed());
+}
+
+#[test]
+fn gh_runner_enforces_deadline_when_descendant_holds_pipes_open() {
+  let short_deadline = dilated(Duration::from_millis(80));
+  let max_elapsed = dilated(Duration::from_secs(5));
+  let hang_secs = max_elapsed.as_secs().saturating_add(30);
+
+  // Direct child exits immediately while a background descendant keeps stdout open.
+  let mut stdout_holder = GhRunner::with_command("/bin/sh", short_deadline);
+  let start = Instant::now();
+  let err = stdout_holder.run(&["-c".into(), format!("sleep {hang_secs} & printf 'partial'")]).unwrap_err();
+  assert!(err.contains("timed out") && err.contains("stdout"), "expected stdout timeout, got: {err}");
+  assert!(start.elapsed() < max_elapsed, "grandchild holding stdout blocked runner: {:?}", start.elapsed());
+
+  // Direct child exits immediately while a background descendant keeps stderr open.
+  let mut stderr_holder = GhRunner::with_command("/bin/sh", short_deadline);
+  let start = Instant::now();
+  let err = stderr_holder.run(&["-c".into(), format!("sleep {hang_secs} >/dev/null & printf 'ok'")]).unwrap_err();
+  assert!(err.contains("timed out") && err.contains("stderr"), "expected stderr timeout, got: {err}");
+  assert!(start.elapsed() < max_elapsed, "grandchild holding stderr blocked runner: {:?}", start.elapsed());
+
+  // RetryingRunner retries pipe-collection timeout and succeeds on the next attempt.
+  let dir = tempdir().unwrap();
+  let marker = dir.path().join("seen");
+  let script = format!("if [ ! -f \"$1\" ]; then : > \"$1\"; sleep {hang_secs} & exit 0; fi; printf 'recovered'");
+  let args = vec!["-c".into(), script, "sh".into(), marker.to_string_lossy().into_owned()];
+  let mut sleeps = Vec::new();
+  let mut retrying =
+    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline), 2, 1, 1, |d: Duration| {
+      sleeps.push(d.as_millis())
+    });
+  let start = Instant::now();
+  let recovered = retrying.run(&args).unwrap();
+  assert_eq!(recovered, "recovered");
+  assert_eq!(sleeps, vec![1]);
+  assert!(start.elapsed() < max_elapsed, "retried pipe-timeout command hung: {:?}", start.elapsed());
 }

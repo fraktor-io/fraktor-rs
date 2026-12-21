@@ -20,12 +20,14 @@ run-name: ${{ format('Merge Line ({0}, stage {1}, {2})', vars.MERGE_LINE_MODE ==
 # Single writer & rollback:
 # - `concurrency.group: merge-line` with `cancel-in-progress: false` keeps a single writer.
 # - `MERGE_LINE_MODE` defaults to `shadow` (job summary only; nothing on GitHub changes). Setting
-#   `MERGE_LINE_MODE=shadow` immediately halts writes without a code change. Act mode (`act`) uses
+#   `MERGE_LINE_MODE=shadow` switches subsequent invocations to shadow mode without a code change;
+#   an already-running `act` invocation retains `--mode act` through `apply`, so operators must
+#   cancel or let the active run drain before declaring writes stopped. Act mode (`act`) uses
 #   the GitHub App token (`MERGE_LINE_APP_ID` / `MERGE_LINE_APP_PRIVATE_KEY`): auto-merge and
 #   update-branch made with `GITHUB_TOKEN` start no `merge_group` or `pull_request` run, so the
 #   required checks would never report.
-# - To roll back the implementation completely, set `MERGE_LINE_MODE=shadow` and revert the #746
-#   cutover PR on `main`.
+# - To roll back the implementation completely, set `MERGE_LINE_MODE=shadow`, cancel or drain any
+#   in-progress `act` run, and revert the #746 cutover PR on `main`.
 #
 # `check_suite` fires only for check suites that GitHub Actions did not create; `workflow_run` is
 # the signal for the CI workflows. A push to main starts no run (#1217).

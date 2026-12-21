@@ -442,7 +442,15 @@ pub(crate) fn to_pull(
   if labels_total as usize != labels_nodes.len() {
     return Err(format!("#{number} incomplete labels"));
   }
-  let labels: BTreeSet<&str> = labels_nodes.iter().filter_map(|l| l.get("name").and_then(Value::as_str)).collect();
+  let mut labels: BTreeSet<&str> = BTreeSet::new();
+  for node in labels_nodes {
+    let name = node
+      .get("name")
+      .and_then(Value::as_str)
+      .filter(|s| !s.is_empty())
+      .ok_or_else(|| format!("#{number} unreadable label"))?;
+    labels.insert(name);
+  }
   let bugbot = latest_check(context_nodes, "Cursor Bugbot");
   let bugbot_running = bugbot.is_some_and(|c| c.get("status").and_then(Value::as_str) != Some("COMPLETED"));
   let cr_state = coderabbit_state(r, context_nodes)?;
@@ -476,7 +484,10 @@ pub(crate) fn to_pull(
     merge_state_raw,
     auto_merge: auto_merge_obj.is_some(),
     armed_at: auto_merge_obj.and_then(|a| a.get("enabledAt")).and_then(Value::as_str).unwrap_or("").to_owned(),
-    in_queue: r.get("isInMergeQueue").and_then(Value::as_bool).unwrap_or(false),
+    in_queue: r
+      .get("isInMergeQueue")
+      .and_then(Value::as_bool)
+      .ok_or_else(|| format!("#{number} unknown merge queue membership"))?,
     ejected_at: ejected_at(timeline, &head),
     ejected_label: labels.contains(EJECTED_LABEL),
     conflict_noted: false,

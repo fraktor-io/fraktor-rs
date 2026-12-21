@@ -1,10 +1,13 @@
 // SPDX-License-Identifier: Apache-2.0
 //! GitHub GraphQL/REST transport, complete pagination, bounded retries, and head-revalidated writes.
+#[cfg(unix)]
+use std::os::unix::process::CommandExt;
 use std::{
   collections::{BTreeMap, BTreeSet},
   ffi::OsString,
   io::{self, Read},
   process::{Child, Command, ExitStatus, Stdio},
+  sync::mpsc,
   thread,
   time::{Duration, Instant},
 };
@@ -66,33 +69,77 @@ impl GhRunner {
   }
 }
 
-fn spawn_pipe_reader(mut pipe: impl Read + Send + 'static) -> thread::JoinHandle<io::Result<Vec<u8>>> {
+fn spawn_pipe_reader(mut pipe: impl Read + Send + 'static) -> mpsc::Receiver<io::Result<Vec<u8>>> {
+  let (tx, rx) = mpsc::channel();
   thread::spawn(move || {
     let mut bytes = Vec::new();
-    pipe.read_to_end(&mut bytes).map(|_| bytes)
-  })
+    let result = pipe.read_to_end(&mut bytes).map(|_| bytes);
+    drop(tx.send(result));
+  });
+  rx
 }
 
-fn wait_with_timeout(child: &mut Child, timeout: Duration, head_args: &str) -> Result<ExitStatus, String> {
-  let start = Instant::now();
+#[cfg(unix)]
+fn terminate_process_group(pgid: u32) {
+  if let Ok(pid) = libc::pid_t::try_from(pgid) {
+    if pid > 0 {
+      unsafe {
+        libc::kill(-pid, libc::SIGKILL);
+      }
+    }
+  }
+}
+
+#[cfg(not(unix))]
+fn terminate_process_group(_pgid: u32) {}
+
+fn reap_until(child: &mut Child, deadline: Instant) {
+  let mut backoff = BackoffSchedule::new(BackoffPolicy::unbounded(2, 10, 2));
+  loop {
+    match child.try_wait() {
+      | Ok(Some(_)) | Err(_) => return,
+      | Ok(None) => {},
+    }
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+      return;
+    }
+    let remaining_ms = remaining.as_millis().min(u64::MAX as u128) as u64;
+    let sleep_ms = backoff.next_delay_ms(Some(remaining_ms)).unwrap_or(remaining_ms);
+    let sleep_dur = if sleep_ms == 0 { remaining } else { Duration::from_millis(sleep_ms).min(remaining) };
+    thread::sleep(sleep_dur);
+  }
+}
+
+fn kill_process_tree(child: &mut Child, pgid: u32, deadline: Instant, timeout: Duration) {
+  terminate_process_group(pgid);
+  drop(child.kill());
+  let cleanup_deadline = deadline.max(Instant::now() + Duration::from_millis(25).min(timeout));
+  reap_until(child, cleanup_deadline);
+}
+
+fn wait_with_timeout(
+  child: &mut Child,
+  pgid: u32,
+  deadline: Instant,
+  timeout: Duration,
+  head_args: &str,
+) -> Result<ExitStatus, String> {
   let mut poll_backoff = BackoffSchedule::new(BackoffPolicy::unbounded(5, 50, 2));
   loop {
     match child.try_wait() {
       | Ok(Some(status)) => return Ok(status),
       | Ok(None) => {},
       | Err(e) => {
-        child.kill().ok();
-        child.wait().ok();
+        kill_process_tree(child, pgid, deadline, timeout);
         return Err(format!("gh wait failed: {e}"));
       },
     }
-    let elapsed = start.elapsed();
-    if elapsed >= timeout {
-      child.kill().ok();
-      child.wait().ok();
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+      kill_process_tree(child, pgid, deadline, timeout);
       return Err(format!("gh {head_args}: timed out after {}ms", timeout.as_millis()));
     }
-    let remaining = timeout.saturating_sub(elapsed);
     let remaining_ms = remaining.as_millis().min(u64::MAX as u128) as u64;
     let sleep_ms = poll_backoff.next_delay_ms(Some(remaining_ms)).unwrap_or(remaining_ms);
     let sleep_dur = if sleep_ms == 0 { remaining } else { Duration::from_millis(sleep_ms).min(remaining) };
@@ -100,32 +147,57 @@ fn wait_with_timeout(child: &mut Child, timeout: Duration, head_args: &str) -> R
   }
 }
 
+fn collect_pipe(
+  rx: mpsc::Receiver<io::Result<Vec<u8>>>,
+  deadline: Instant,
+  timeout: Duration,
+  head_args: &str,
+  stream: &str,
+) -> Result<Vec<u8>, String> {
+  let remaining = deadline.saturating_duration_since(Instant::now());
+  match rx.recv_timeout(remaining) {
+    | Ok(Ok(bytes)) => Ok(bytes),
+    | Ok(Err(e)) => Err(format!("gh {stream} read failed: {e}")),
+    | Err(mpsc::RecvTimeoutError::Timeout) => {
+      Err(format!("gh {head_args}: timed out after {}ms collecting {stream}", timeout.as_millis()))
+    },
+    | Err(mpsc::RecvTimeoutError::Disconnected) => Err(format!("gh {stream} reader thread panicked")),
+  }
+}
+
 impl Runner for GhRunner {
   fn run(&mut self, args: &[String]) -> Result<String, String> {
     let head_args = args.iter().take(2).cloned().collect::<Vec<_>>().join(" ");
-    let mut child = Command::new(&self.program)
-      .args(args)
-      .stdin(Stdio::null())
-      .stdout(Stdio::piped())
-      .stderr(Stdio::piped())
-      .spawn()
-      .map_err(|e| format!("gh failed to start: {e}"))?;
+    let deadline = Instant::now() + self.timeout;
+    let mut cmd = Command::new(&self.program);
+    cmd.args(args).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(unix)]
+    {
+      cmd.process_group(0);
+    }
+    let mut child = cmd.spawn().map_err(|e| format!("gh failed to start: {e}"))?;
+    let pgid = child.id();
     let (Some(stdout), Some(stderr)) = (child.stdout.take(), child.stderr.take()) else {
-      child.kill().ok();
-      child.wait().ok();
+      kill_process_tree(&mut child, pgid, deadline, self.timeout);
       return Err("gh stdio pipe unavailable".into());
     };
-    let stdout_reader = spawn_pipe_reader(stdout);
-    let stderr_reader = spawn_pipe_reader(stderr);
-    let status = wait_with_timeout(&mut child, self.timeout, &head_args)?;
-    let stdout_bytes = stdout_reader
-      .join()
-      .map_err(|_| "gh stdout reader thread panicked".to_owned())?
-      .map_err(|e| format!("gh stdout read failed: {e}"))?;
-    let stderr_bytes = stderr_reader
-      .join()
-      .map_err(|_| "gh stderr reader thread panicked".to_owned())?
-      .map_err(|e| format!("gh stderr read failed: {e}"))?;
+    let stdout_rx = spawn_pipe_reader(stdout);
+    let stderr_rx = spawn_pipe_reader(stderr);
+    let status = wait_with_timeout(&mut child, pgid, deadline, self.timeout, &head_args)?;
+    let stdout_bytes = match collect_pipe(stdout_rx, deadline, self.timeout, &head_args, "stdout") {
+      | Ok(bytes) => bytes,
+      | Err(err) => {
+        terminate_process_group(pgid);
+        return Err(err);
+      },
+    };
+    let stderr_bytes = match collect_pipe(stderr_rx, deadline, self.timeout, &head_args, "stderr") {
+      | Ok(bytes) => bytes,
+      | Err(err) => {
+        terminate_process_group(pgid);
+        return Err(err);
+      },
+    };
     if !status.success() {
       let stderr_text = String::from_utf8_lossy(&stderr_bytes);
       let snippet: String = stderr_text.trim().chars().take(300).collect();
@@ -456,9 +528,12 @@ pub(crate) fn read_details(
     let checks_total = complete_connection(run, repo, pr, n, head, ConnectionKind::Checks)?;
     let threads_total = complete_connection(run, repo, pr, n, head, ConnectionKind::Threads)?;
     let labels_complete = pr.get("labels").is_some_and(|l| {
-      l.get("totalCount")
-        .and_then(Value::as_u64)
-        .is_some_and(|tc| l.get("nodes").and_then(Value::as_array).is_some_and(|nodes| tc as usize == nodes.len()))
+      l.get("totalCount").and_then(Value::as_u64).is_some_and(|tc| {
+        l.get("nodes").and_then(Value::as_array).is_some_and(|nodes| {
+          tc as usize == nodes.len()
+            && nodes.iter().all(|node| node.get("name").and_then(Value::as_str).is_some_and(|s| !s.is_empty()))
+        })
+      })
     });
     evidence_map.insert(
       n,
@@ -571,7 +646,10 @@ pub(crate) fn read_line(run: &mut dyn Runner, repo: &str, stage: Stage, now_secs
     let number = p.get("number").and_then(Value::as_u64).ok_or("missing PR number in listing")?;
     let draft = p.get("isDraft").and_then(Value::as_bool).unwrap_or(true);
     let fork = p.get("isCrossRepository").and_then(Value::as_bool).unwrap_or(true);
-    let queued = p.get("isInMergeQueue").and_then(Value::as_bool).unwrap_or(false);
+    let queued = p
+      .get("isInMergeQueue")
+      .and_then(Value::as_bool)
+      .ok_or_else(|| format!("#{number} unknown merge queue membership"))?;
     if !draft && !fork {
       let head = p.get("headRefOid").and_then(Value::as_str).unwrap_or("").to_owned();
       heads.insert(number, head);
