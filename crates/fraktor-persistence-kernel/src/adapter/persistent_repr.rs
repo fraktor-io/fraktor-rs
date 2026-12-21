@@ -34,7 +34,7 @@ pub struct PersistentRepr {
   pub writer_uuid: String,
   /// Event timestamp in milliseconds since the Unix epoch.
   pub timestamp_millis: u64,
-  /// Event adapter or serializer manifest string.
+  /// Event adapter manifest string (`WriteEventAdapter::manifest` / `ReadEventAdapter::from_journal`).
   pub manifest: String,
   /// Read-side query tags associated with this event.
   pub tags: Vec<String>,
@@ -47,6 +47,10 @@ pub struct PersistentRepr {
 impl PersistentRepr {
   /// Encodes this envelope into a [`JournalRecord`] using the actor system's [`Serialization`] registry.
   ///
+  /// The serializer's own string manifest is recorded in [`JournalRecord::manifest`] for decoding,
+  /// while the event-adapter manifest (`self.manifest`) is carried separately in
+  /// [`JournalRecord::adapter_manifest`].
+  ///
   /// # Errors
   ///
   /// Returns [`SerializationError`] if no serializer is bound for `self.payload` or binary
@@ -54,9 +58,7 @@ impl PersistentRepr {
   pub fn to_journal_record(&self, serialization: &Serialization) -> Result<JournalRecord, SerializationError> {
     let serializer = serialization.find_serializer_for(&self.payload)?;
     let bytes = serializer.to_binary(&self.payload)?;
-    let manifest = if !self.manifest.is_empty() {
-      self.manifest.clone()
-    } else if let Some(string_manifest) = serializer.as_string_manifest() {
+    let serializer_manifest = if let Some(string_manifest) = serializer.as_string_manifest() {
       string_manifest.manifest(&self.payload)
     } else {
       String::new()
@@ -66,7 +68,8 @@ impl PersistentRepr {
       sequence_nr: self.sequence_nr,
       payload: bytes,
       serializer_id: serializer.identifier().value(),
-      manifest,
+      manifest: serializer_manifest,
+      adapter_manifest: self.manifest.clone(),
       writer_uuid: self.writer_uuid.clone(),
       timestamp_millis: self.timestamp_millis,
       tags: self.tags.clone(),
@@ -75,6 +78,9 @@ impl PersistentRepr {
   }
 
   /// Decodes a [`JournalRecord`] back into a [`PersistentRepr`] using the [`Serialization`] registry.
+  ///
+  /// Decodes the payload using [`JournalRecord::manifest`] (the serializer manifest) and restores
+  /// [`PersistentRepr::manifest`] from [`JournalRecord::adapter_manifest`].
   ///
   /// # Errors
   ///
@@ -90,7 +96,7 @@ impl PersistentRepr {
       sequence_nr: record.sequence_nr,
       writer_uuid: record.writer_uuid.clone(),
       timestamp_millis: record.timestamp_millis,
-      manifest: record.manifest.clone(),
+      manifest: record.adapter_manifest.clone(),
       tags: record.tags.clone(),
       deleted: record.deleted,
       payload,

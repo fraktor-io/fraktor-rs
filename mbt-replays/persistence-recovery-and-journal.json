@@ -23,6 +23,8 @@
       "on_highest_sequence_nr",
       "on_replay_page",
       "ack_replay_batch",
+      "on_command",
+      "pop_stashed",
       "request_stop",
       "persist",
       "on_write_result",

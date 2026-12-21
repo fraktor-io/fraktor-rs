@@ -20,15 +20,26 @@
 
 use std::{
   future::{ready, Ready},
+  sync::Arc,
   task::Waker,
 };
 
+use fraktor_actor::adaptor::ChannelBoundary;
+use fraktor_actor_kernel::kernel::{
+  actor::{actor_system::ActorSystem, setup::ActorSystemSetup},
+  message::Message,
+  serialization::{
+    setup::{SerializationSetup, SerializerDetails},
+    DeserializeContext, SerializableType, SerializationError, SerializationErrorKind, SerializationExtension,
+    Serializer, SerializerId, SerializerWithStringManifest,
+  },
+};
 use fraktor_persistence_domain::{
   effector::EffectorPhase,
   event_sourcing::{Recovery, RetentionCriteria, SnapshotSelectionCriteria},
 };
 use fraktor_persistence_kernel::{
-  adapter::EventAdapter,
+  adapter::{EventAdapter, PersistentRepr},
   dispatch_load_snapshot, dispatch_read_highest, dispatch_replay_messages, dispatch_write_messages,
   lifecycle::{PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor, WriteCoordinator},
   replay::{ReplayFilter, ReplayFilterMode, ReplayPager},
@@ -54,6 +65,7 @@ fn rec(pid: &str, seq: u64, writer: &str, deleted: bool) -> JournalRecord {
     payload: vec![seq as u8],
     serializer_id: 1,
     manifest: String::new(),
+    adapter_manifest: String::new(),
     writer_uuid: writer.into(),
     timestamp_millis: 100,
     tags: Vec::new(),
@@ -203,7 +215,17 @@ fn stash_unstash_retention_and_event_adapter_work_end_to_end() {
   assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
   assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::StashOverflow("c2".into()));
   assert_eq!(actor.stashed_len(), 1);
-  let _ = actor.start();
+  let (start_outcomes, start_cmds) = actor.start();
+  assert!(start_outcomes.is_empty());
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: start_s, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr, got {start_cmds:?}");
+  };
+  let (done_outcomes, done_cmds) = actor.on_highest_sequence_nr(*start_s, Ok(0));
+  assert!(done_cmds.is_empty());
+  assert_eq!(
+    done_outcomes,
+    vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 0, last_sequence_nr: 0 }]
+  );
   assert_eq!(actor.pop_stashed(), Some("c1".into()));
 
   let cmd = actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap();
@@ -373,7 +395,11 @@ fn write_backoff_elapsed_restarts_and_increments_attempts_until_exhausted() {
   config.backoff_max_millis = 500;
   config.max_write_retries = 2;
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
-  let _ = actor.start();
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: init_s, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*init_s, Ok(0));
 
   let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
     actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
@@ -384,19 +410,30 @@ fn write_backoff_elapsed_restarts_and_increments_attempts_until_exhausted() {
   assert_eq!(cmds1, vec![PersistenceCommand::ScheduleBackoff { attempt: 1, delay_millis: 50 }]);
   assert_eq!(actor.phase(), EffectorPhase::Stopping);
 
-  let (restart_outcomes, _) = actor.on_backoff_elapsed();
-  assert!(matches!(restart_outcomes.as_slice(), [PersistenceOutcome::RecoveryCompleted { .. }]));
+  let (restart_outcomes, restart_cmds) = actor.on_backoff_elapsed();
+  assert!(restart_outcomes.is_empty());
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: r1_s, .. }] = restart_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr after backoff, got {restart_cmds:?}");
+  };
+  let (r1_done, r1_done_cmds) = actor.on_highest_sequence_nr(*r1_s, Ok(1));
+  assert!(r1_done_cmds.is_empty());
+  assert_eq!(r1_done, vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 1, last_sequence_nr: 1 }]);
   assert_eq!(actor.phase(), EffectorPhase::Ready);
 
-  let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, .. } =
+  let PersistenceCommand::WriteBatch { session_id: s2, batch_id: b2, batches: batches2 } =
     actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
   else {
     panic!("expected WriteBatch");
   };
+  assert_eq!(batches2[0].records()[0].sequence_nr, 2);
   let (_, cmds2) = actor.on_write_result(s2, b2, Err(JournalError::Unavailable("down".into())));
   assert_eq!(cmds2, vec![PersistenceCommand::ScheduleBackoff { attempt: 2, delay_millis: 100 }]);
 
-  let _ = actor.on_backoff_elapsed();
+  let (_, restart_cmds2) = actor.on_backoff_elapsed();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: r2_s, .. }] = restart_cmds2.as_slice() else {
+    panic!("expected ReadHighestSequenceNr after second backoff");
+  };
+  let _ = actor.on_highest_sequence_nr(*r2_s, Ok(2));
   let PersistenceCommand::WriteBatch { session_id: s3, batch_id: b3, .. } =
     actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
   else {
@@ -460,7 +497,11 @@ fn snapshot_saved_after_session_bump_still_emits_retention_deletes() {
   config.recovery = Recovery::None;
   config.retention = RetentionCriteria::snapshot_every(2, 1, true).unwrap();
   let mut actor: PersistentActor<String> = PersistentActor::new(config);
-  let _ = actor.start();
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: init_s, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*init_s, Ok(0));
   let PersistenceCommand::WriteBatch { session_id: s1, batch_id: b1, .. } =
     actor.persist(vec![rec("p1", 0, "w1", false), rec("p1", 0, "w1", false)]).unwrap()
   else {
@@ -500,4 +541,191 @@ fn zero_replay_page_size_clamps_and_completes_recovery() {
   assert!(matches!(next, Some(PersistenceCommand::ReplayPage { max: 1, raw_offset: 1, .. })));
   let (o2, _) = actor.on_replay_page(*session_id, *batch_id, Ok(Vec::new()));
   assert!(o2.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { last_sequence_nr: 1, .. })));
+}
+
+#[test]
+fn recovery_none_reads_highest_sequence_nr_including_after_backoff() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+
+  let (outcomes, cmds) = actor.start();
+  assert!(outcomes.is_empty());
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: s1, from_sequence_nr: 0, .. }] = cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr for Recovery::None, got {cmds:?}");
+  };
+  assert!(actor.persist(vec![rec("p1", 0, "w1", false)]).is_err());
+
+  let (done, done_cmds) = actor.on_highest_sequence_nr(*s1, Ok(42));
+  assert!(done_cmds.is_empty());
+  assert_eq!(done, vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 42, last_sequence_nr: 42 }]);
+  assert_eq!(actor.last_sequence_nr(), 42);
+
+  let PersistenceCommand::WriteBatch { session_id: ws1, batch_id: wb1, batches: b1 } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  assert_eq!(b1[0].records()[0].sequence_nr, 43);
+
+  let (_, timeout_cmds) = actor.on_timeout(ws1, wb1);
+  assert!(matches!(timeout_cmds.as_slice(), [PersistenceCommand::ScheduleBackoff { attempt: 1, .. }]));
+
+  let (bo_outcomes, bo_cmds) = actor.on_backoff_elapsed();
+  assert!(bo_outcomes.is_empty());
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: s2, from_sequence_nr: 0, .. }] = bo_cmds.as_slice()
+  else {
+    panic!("expected ReadHighestSequenceNr after backoff for Recovery::None, got {bo_cmds:?}");
+  };
+  assert_ne!(*s2, *s1);
+  assert!(actor.persist(vec![rec("p1", 0, "w1", false)]).is_err());
+
+  let (bo_done, bo_done_cmds) = actor.on_highest_sequence_nr(*s2, Ok(43));
+  assert!(bo_done_cmds.is_empty());
+  assert_eq!(bo_done, vec![PersistenceOutcome::RecoveryCompleted { highest_sequence_nr: 43, last_sequence_nr: 43 }]);
+  let PersistenceCommand::WriteBatch { batches: b2, .. } = actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  assert_eq!(b2[0].records()[0].sequence_nr, 44);
+}
+
+#[test]
+fn write_failure_backoff_preserves_stashed_commands_in_fifo_order() {
+  let mut config = PersistenceConfig::new("p1".into(), "w1".into());
+  config.recovery = Recovery::None;
+  config.stash_capacity = 3;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let (_, start_cmds) = actor.start();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: s1, .. }] = start_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  let _ = actor.on_highest_sequence_nr(*s1, Ok(10));
+
+  let PersistenceCommand::WriteBatch { session_id: ws1, batch_id: wb1, .. } =
+    actor.persist(vec![rec("p1", 0, "w1", false)]).unwrap()
+  else {
+    panic!("expected WriteBatch");
+  };
+  assert_eq!(actor.on_command("c1".into()), PersistenceOutcome::CommandStashed);
+  assert_eq!(actor.on_command("c2".into()), PersistenceOutcome::CommandStashed);
+  assert_eq!(actor.stashed_len(), 2);
+
+  let (_, fail_cmds) = actor.on_write_result(ws1, wb1, Err(JournalError::Unavailable("io".into())));
+  assert!(matches!(fail_cmds.as_slice(), [PersistenceCommand::ScheduleBackoff { attempt: 1, .. }]));
+  assert_eq!(actor.stashed_len(), 2);
+  assert_eq!(actor.pop_stashed(), None);
+
+  let (_, retry_cmds) = actor.on_backoff_elapsed();
+  let [PersistenceCommand::ReadHighestSequenceNr { session_id: s2, .. }] = retry_cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr");
+  };
+  assert_eq!(actor.stashed_len(), 2);
+  assert_eq!(actor.on_command("c3".into()), PersistenceOutcome::CommandStashed);
+  assert_eq!(actor.on_command("c4".into()), PersistenceOutcome::StashOverflow("c4".into()));
+  assert_eq!(actor.pop_stashed(), None);
+
+  let _ = actor.on_highest_sequence_nr(*s2, Ok(11));
+  assert_eq!(actor.phase(), EffectorPhase::Ready);
+  assert_eq!(actor.pop_stashed(), Some("c1".into()));
+  assert_eq!(actor.pop_stashed(), Some("c2".into()));
+  assert_eq!(actor.pop_stashed(), Some("c3".into()));
+  assert_eq!(actor.pop_stashed(), None);
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct DomainEvent(String);
+
+struct StrictStringManifestSerializer;
+impl Serializer for StrictStringManifestSerializer {
+  fn identifier(&self) -> SerializerId {
+    SerializerId::new(101)
+  }
+  fn class_name(&self) -> &str {
+    "example.StrictStringManifestSerializer"
+  }
+  fn include_manifest(&self) -> bool {
+    true
+  }
+  fn to_binary(&self, message: &Message) -> Result<Vec<u8>, SerializationError> {
+    let event = message.downcast_ref::<DomainEvent>().ok_or_else(|| {
+      SerializationError::new(SerializationErrorKind::NotSerializable, "expected DomainEvent payload")
+    })?;
+    Ok(event.0.as_bytes().to_vec())
+  }
+  fn deserialize_binary(
+    &self,
+    _bytes: &[u8],
+    _manifest: Option<&SerializableType>,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    Err(SerializationError::new(SerializationErrorKind::NotSerializable, "string manifest required"))
+  }
+  fn as_string_manifest(&self) -> Option<&dyn SerializerWithStringManifest> {
+    Some(self)
+  }
+}
+
+impl SerializerWithStringManifest for StrictStringManifestSerializer {
+  fn manifest(&self, _message: &Message) -> String {
+    "ser.string.v1".into()
+  }
+  fn deserialize_binary_with_manifest(
+    &self,
+    bytes: &[u8],
+    manifest: &str,
+    _cx: &mut DeserializeContext<'_>,
+  ) -> Result<Message, SerializationError> {
+    if manifest != "ser.string.v1" {
+      return Err(SerializationError::new(
+        SerializationErrorKind::NotSerializable,
+        format!("unexpected serializer manifest: {manifest}"),
+      ));
+    }
+    let decoded = String::from_utf8(bytes.to_vec())
+      .map_err(|_| SerializationError::new(SerializationErrorKind::NotSerializable, "invalid utf-8 payload"))?;
+    Ok(Message::new(DomainEvent(decoded)))
+  }
+}
+
+#[test]
+fn persistent_repr_keeps_string_manifest_serializer_separate_from_adapter_manifest() {
+  let setup = SerializationSetup::new(|cx| {
+    let ty = cx.types().register::<DomainEvent>("example.DomainEvent");
+    vec![SerializerDetails::new("strict", Arc::new(StrictStringManifestSerializer), vec![ty])]
+  });
+  let system = ActorSystem::with_setup(
+    "PersistenceReprManifestTest",
+    Arc::new(ChannelBoundary::new()),
+    ActorSystemSetup::empty().with_setup(setup),
+  );
+  let serialization = system.extension(&SerializationExtension).expect("serialization extension");
+
+  let repr = PersistentRepr {
+    persistence_id: "p1".into(),
+    sequence_nr: 7,
+    writer_uuid: "w1".into(),
+    timestamp_millis: 1234,
+    manifest: "adapter.v2".into(),
+    tags: vec!["tag-1".into()],
+    deleted: false,
+    payload: Message::new(DomainEvent(String::from("order-created"))),
+  };
+  let record = repr.to_journal_record(serialization.as_ref()).expect("encode with string manifest");
+  assert_eq!(record.serializer_id, 101);
+  assert_eq!(record.manifest, "ser.string.v1");
+  assert_eq!(record.adapter_manifest, "adapter.v2");
+
+  let decoded = PersistentRepr::from_journal_record(&record, serialization.as_ref()).expect("decode cleanly");
+  assert_eq!(decoded.manifest, "adapter.v2");
+  assert_eq!(decoded.payload.downcast_ref::<DomainEvent>(), Some(&DomainEvent(String::from("order-created"))));
+
+  let empty_adapter =
+    PersistentRepr { manifest: String::new(), payload: Message::new(DomainEvent(String::from("plain"))), ..repr };
+  let empty_record = empty_adapter.to_journal_record(serialization.as_ref()).expect("encode empty adapter manifest");
+  assert_eq!(empty_record.manifest, "ser.string.v1");
+  assert_eq!(empty_record.adapter_manifest, "");
+  let empty_decoded = PersistentRepr::from_journal_record(&empty_record, serialization.as_ref()).expect("decode plain");
+  assert_eq!(empty_decoded.manifest, "");
+  assert_eq!(empty_decoded.payload.downcast_ref::<DomainEvent>(), Some(&DomainEvent(String::from("plain"))));
 }

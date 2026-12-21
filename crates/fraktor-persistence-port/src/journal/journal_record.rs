@@ -31,6 +31,8 @@ pub struct JournalRecord {
   pub serializer_id: i32,
   /// Optional serializer manifest string.
   pub manifest: String,
+  /// Optional event-adapter manifest string carried independently from `manifest`.
+  pub adapter_manifest: String,
   /// Identifier of the writer instance that produced this record.
   pub writer_uuid: String,
   /// Event timestamp in milliseconds since the Unix epoch.

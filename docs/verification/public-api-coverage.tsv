@@ -7136,6 +7136,7 @@ pub fraktor_persistence_port::journal::JournalError::IoFailure(Box<str>)	data-va
 pub fraktor_persistence_port::journal::JournalError::Rejected(Box<str>)	data-value
 pub fraktor_persistence_port::journal::JournalError::Serialization(Box<str>)	data-value
 pub fraktor_persistence_port::journal::JournalError::Unavailable(Box<str>)	data-value
+pub fraktor_persistence_port::journal::JournalRecord::adapter_manifest: String	data-value
 pub fraktor_persistence_port::journal::JournalRecord::deleted: bool	data-value
 pub fraktor_persistence_port::journal::JournalRecord::manifest: String	data-value
 pub fraktor_persistence_port::journal::JournalRecord::payload: Vec<u8>	data-value

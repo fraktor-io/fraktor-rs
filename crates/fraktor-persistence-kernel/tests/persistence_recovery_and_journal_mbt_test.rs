@@ -18,7 +18,7 @@
 
 use std::collections::BTreeMap;
 
-use fraktor_persistence_domain::effector::EffectorPhase;
+use fraktor_persistence_domain::{effector::EffectorPhase, event_sourcing::Recovery};
 use fraktor_persistence_kernel::lifecycle::{
   PersistenceCommand, PersistenceConfig, PersistenceOutcome, PersistentActor,
 };
@@ -33,6 +33,7 @@ use serde::{Deserialize, Serialize};
 struct Frame {
   action: String,
   phase: String,
+  recovery_none: bool,
   session_id: u64,
   batch_id: u64,
   snapshot_accepted: bool,
@@ -43,7 +44,33 @@ struct Frame {
   awaiting_ack: bool,
   stop_pending: bool,
   stale_accepted: bool,
+  recovered_events: Vec<String>,
+  stashed_count: u64,
+  delivered_commands: Vec<String>,
   last_outcome: String,
+}
+
+#[derive(Default)]
+struct Driver {
+  actor: Option<PersistentActor<String>>,
+  recovery_none: bool,
+  batch_id: u64,
+  snapshot_accepted: bool,
+  replay_from: u64,
+  pages_read: u64,
+  awaiting_ack: bool,
+  stop_pending: bool,
+  in_backoff: bool,
+  recovered_events: Vec<String>,
+  delivered_commands: Vec<String>,
+}
+
+fn new_driver() -> Driver {
+  Driver { replay_from: 1, ..Driver::default() }
+}
+
+fn actor_mut(driver: &mut Driver) -> &mut PersistentActor<String> {
+  driver.actor.as_mut().expect("actor must be started before lifecycle step")
 }
 
 fn phase_label(phase: EffectorPhase, in_backoff: bool) -> String {
@@ -59,6 +86,17 @@ fn phase_label(phase: EffectorPhase, in_backoff: bool) -> String {
   }
 }
 
+fn make_snapshot(seq: u64) -> SnapshotRecord {
+  SnapshotRecord {
+    persistence_id: "p-1".into(),
+    sequence_nr: seq,
+    timestamp_millis: 10,
+    payload: Vec::new(),
+    serializer_id: 1,
+    manifest: String::new(),
+  }
+}
+
 fn make_record(seq: u64, writer: &str) -> JournalRecord {
   JournalRecord {
     persistence_id: "p-1".into(),
@@ -66,6 +104,7 @@ fn make_record(seq: u64, writer: &str) -> JournalRecord {
     payload: Vec::new(),
     serializer_id: 1,
     manifest: String::new(),
+    adapter_manifest: String::new(),
     writer_uuid: writer.into(),
     timestamp_millis: 0,
     tags: Vec::new(),
@@ -73,191 +112,296 @@ fn make_record(seq: u64, writer: &str) -> JournalRecord {
   }
 }
 
-fn observe(steps: &[Frame]) -> Vec<Frame> {
-  let mut config = PersistenceConfig::new("p-1".into(), "writer-b".into());
-  config.replay_page_size = 2;
-  let mut actor: PersistentActor<String> = PersistentActor::new(config);
-  let mut batch_id = 0u64;
-  let mut snapshot_accepted = false;
-  let mut replay_from = 1u64;
-  let mut pages_read = 0u64;
-  let mut awaiting_ack = false;
-  let mut stop_pending = false;
-  let mut in_backoff = false;
-  let mut out = Vec::with_capacity(steps.len());
-
-  for step in steps {
-    let mut stale_accepted = false;
-    let last_outcome: String;
-    let (action_name, arg_str) = match step.action.split_once('(') {
-      | Some((name, rest)) => (name, rest.trim_end_matches(')')),
-      | None => (step.action.as_str(), ""),
-    };
-    match action_name {
-      | "init" => {
-        let (_outcomes, cmds) = actor.start();
-        let [PersistenceCommand::LoadSnapshot { batch_id: b, .. }] = cmds.as_slice() else {
-          panic!("expected LoadSnapshot, got {cmds:?}");
-        };
-        batch_id = *b;
-        last_outcome = "init".into();
-      },
-      | "acceptSnapshot" => {
-        let seq: u64 = arg_str.trim().parse().unwrap();
-        let snap = SnapshotRecord {
-          persistence_id: "p-1".into(),
-          sequence_nr: seq,
-          timestamp_millis: 10,
-          payload: Vec::new(),
-          serializer_id: 1,
-          manifest: String::new(),
-        };
-        let (outcomes, _cmds) = actor.on_snapshot_loaded(actor.session_id(), Ok(Some(snap)));
-        assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::SnapshotOffer(_)]));
-        let cmds = actor.accept_snapshot(true);
-        let [PersistenceCommand::ReadHighestSequenceNr { batch_id: b, .. }] = cmds.as_slice() else {
-          panic!("expected ReadHighestSequenceNr, got {cmds:?}");
-        };
-        batch_id = *b;
-        snapshot_accepted = true;
-        replay_from = seq + 1;
-        last_outcome = "snapshotAccepted".into();
-      },
-      | "ignoreSnapshot" => {
-        let snap = SnapshotRecord {
-          persistence_id: "p-1".into(),
-          sequence_nr: 4,
-          timestamp_millis: 10,
-          payload: Vec::new(),
-          serializer_id: 1,
-          manifest: String::new(),
-        };
-        let (_outcomes, _cmds) = actor.on_snapshot_loaded(actor.session_id(), Ok(Some(snap)));
-        let cmds = actor.accept_snapshot(false);
-        let [PersistenceCommand::ReadHighestSequenceNr { batch_id: b, .. }] = cmds.as_slice() else {
-          panic!("expected ReadHighestSequenceNr, got {cmds:?}");
-        };
-        batch_id = *b;
-        snapshot_accepted = false;
-        replay_from = 1;
-        last_outcome = "snapshotIgnored".into();
-      },
-      | "receiveHighest" => {
-        let h: u64 = arg_str.trim().parse().unwrap();
-        let (outcomes, cmds) = actor.on_highest_sequence_nr(actor.session_id(), Ok(h));
-        if let Some(PersistenceCommand::ReplayPage { batch_id: b, .. }) = cmds.first() {
-          batch_id = *b;
-          last_outcome = "replayStarted".into();
-        } else {
-          assert!(matches!(outcomes.first(), Some(PersistenceOutcome::RecoveryCompleted { .. })));
-          last_outcome = "recoveryCompleted".into();
-        }
-      },
-      | "receiveReplayPage" => {
-        let parts: Vec<&str> = arg_str.split(',').map(str::trim).collect();
-        let done: bool = parts[1].parse().unwrap();
-        let rows = if !done {
-          vec![make_record(13, "writer-a"), make_record(14, "writer-a")]
-        } else {
-          vec![make_record(15, "writer-a"), make_record(15, "writer-b")]
-        };
-        let (outcomes, _cmds) = actor.on_replay_page(actor.session_id(), batch_id, Ok(rows));
-        pages_read += 1;
-        if done && !outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { .. })) {
-          let _ = actor.ack_replay_batch(actor.session_id(), batch_id);
-          let (done_outcomes, _done_cmds) = actor.on_replay_page(actor.session_id(), batch_id, Ok(Vec::new()));
-          assert!(done_outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { .. })));
-        }
-        awaiting_ack = !done;
-        last_outcome = if awaiting_ack { "pageReceived".into() } else { "recoveryCompleted".into() };
-      },
-      | "ackReplayBatch" => {
-        let next = actor.ack_replay_batch(actor.session_id(), batch_id);
-        assert!(matches!(next, Some(PersistenceCommand::ReplayPage { .. })));
-        awaiting_ack = false;
-        last_outcome = "batchAcked".into();
-      },
-      | "samePageFailure" => {
-        let prefix_seq: u64 = arg_str.trim().parse().unwrap();
-        let failure = ReplayFailure {
-          prefix: vec![make_record(prefix_seq, "writer-a")],
-          cause: JournalError::IoFailure("disk error".into()),
-        };
-        let (outcomes, cmds) = actor.on_replay_page(actor.session_id(), batch_id, Err(failure));
-        assert!(outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveredEvent(_))));
-        assert!(outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryFailed(_))));
-        assert!(matches!(cmds.as_slice(), [PersistenceCommand::StopActor]));
-        pages_read += 1;
-        awaiting_ack = false;
-        last_outcome = "recoveryFailed".into();
-      },
-      | "requestStop" => {
-        let _cmd = actor.request_stop();
-        stop_pending = true;
-        last_outcome = "stopRequested".into();
-      },
-      | "startPersist" => {
-        let cmd = actor.persist(vec![make_record(0, "writer-b")]).unwrap();
-        if let PersistenceCommand::WriteBatch { batch_id: b, .. } = cmd {
-          batch_id = b;
-        }
-        last_outcome = "persistStarted".into();
-      },
-      | "commitWrite" => {
-        let (outcomes, _cmds) = actor.on_write_result(actor.session_id(), batch_id, Ok(vec![Ok(())]));
-        assert!(matches!(outcomes.first(), Some(PersistenceOutcome::Persisted { .. })));
-        last_outcome = "persisted".into();
-      },
-      | "rejectWrite" => {
-        let rejection = JournalError::Rejected("invalid payload".into());
-        let (outcomes, _cmds) = actor.on_write_result(actor.session_id(), batch_id, Ok(vec![Err(rejection)]));
-        assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistRejected { .. })));
-        last_outcome = "rejected".into();
-      },
-      | "timeoutWrite" => {
-        let (outcomes, cmds) = actor.on_timeout(actor.session_id(), batch_id);
-        assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistFailed { uncertain_commit: true, .. })));
-        assert!(matches!(cmds.first(), Some(PersistenceCommand::ScheduleBackoff { .. })));
-        in_backoff = true;
-        last_outcome = "writeTimeout".into();
-      },
-      | "backoffElapsed" => {
-        let (_outcomes, cmds) = actor.on_backoff_elapsed();
-        let [PersistenceCommand::LoadSnapshot { batch_id: b, .. }] = cmds.as_slice() else {
-          panic!("expected LoadSnapshot after backoff, got {cmds:?}");
-        };
-        batch_id = *b;
-        snapshot_accepted = false;
-        replay_from = 1;
-        pages_read = 0;
-        awaiting_ack = false;
-        stop_pending = false;
-        in_backoff = false;
-        last_outcome = "backoffRestart".into();
-      },
-      | "staleOrLateReply" => {
-        let stale_session = actor.session_id().saturating_sub(1);
-        let (outcomes, cmds) = actor.on_write_result(stale_session, batch_id, Ok(vec![Ok(())]));
-        stale_accepted = !outcomes.is_empty() || !cmds.is_empty();
-        last_outcome = "staleIgnored".into();
-      },
-      | other => panic!("unexpected action {other}"),
-    }
-    out.push(Frame {
-      action: step.action.clone(),
-      phase: phase_label(actor.phase(), in_backoff),
+fn snapshot_frame(driver: &Driver, action: &str, stale_accepted: bool, last_outcome: String) -> Frame {
+  match driver.actor.as_ref() {
+    | None => Frame {
+      action: action.into(),
+      phase: "idle".into(),
+      recovery_none: driver.recovery_none,
+      session_id: 1,
+      batch_id: driver.batch_id,
+      snapshot_accepted: driver.snapshot_accepted,
+      journal_highest: 0,
+      last_seq: 0,
+      replay_from: driver.replay_from,
+      pages_read: driver.pages_read,
+      awaiting_ack: driver.awaiting_ack,
+      stop_pending: driver.stop_pending,
+      stale_accepted,
+      recovered_events: driver.recovered_events.clone(),
+      stashed_count: 0,
+      delivered_commands: driver.delivered_commands.clone(),
+      last_outcome,
+    },
+    | Some(actor) => Frame {
+      action: action.into(),
+      phase: phase_label(actor.phase(), driver.in_backoff),
+      recovery_none: driver.recovery_none,
       session_id: actor.session_id(),
-      batch_id,
-      snapshot_accepted,
+      batch_id: driver.batch_id,
+      snapshot_accepted: driver.snapshot_accepted,
       journal_highest: actor.journal_highest_sequence_nr(),
       last_seq: actor.last_sequence_nr(),
-      replay_from,
-      pages_read,
-      awaiting_ack,
-      stop_pending,
+      replay_from: driver.replay_from,
+      pages_read: driver.pages_read,
+      awaiting_ack: driver.awaiting_ack,
+      stop_pending: driver.stop_pending,
       stale_accepted,
+      recovered_events: driver.recovered_events.clone(),
+      stashed_count: actor.stashed_len() as u64,
+      delivered_commands: driver.delivered_commands.clone(),
       last_outcome,
-    });
+    },
+  }
+}
+
+fn record_replay_outcomes(driver: &mut Driver, outcomes: &[PersistenceOutcome<String>]) -> String {
+  let mut completed = false;
+  let mut failed = false;
+  for outcome in outcomes {
+    match outcome {
+      | PersistenceOutcome::RecoveredEvent(record) => {
+        driver.recovered_events.push(format!("{}/{}", record.sequence_nr, record.writer_uuid));
+      },
+      | PersistenceOutcome::RecoveryCompleted { .. } => completed = true,
+      | PersistenceOutcome::RecoveryFailed(_) => failed = true,
+      | _ => {},
+    }
+  }
+  driver.pages_read += 1;
+  driver.awaiting_ack = !completed && !failed;
+  if failed {
+    "recoveryFailed".into()
+  } else if completed {
+    "recoveryCompleted".into()
+  } else {
+    "pageReceived".into()
+  }
+}
+
+fn step_start(driver: &mut Driver, recovery_none: bool) -> String {
+  let mut config = PersistenceConfig::new("p-1".into(), "writer-b".into());
+  config.recovery = if recovery_none { Recovery::None } else { Recovery::Default };
+  config.replay_page_size = 2;
+  config.stash_capacity = 2;
+  let mut actor: PersistentActor<String> = PersistentActor::new(config);
+  let (outcomes, cmds) = actor.start();
+  driver.recovery_none = recovery_none;
+  let label = match (cmds.as_slice(), outcomes.as_slice()) {
+    | ([PersistenceCommand::LoadSnapshot { batch_id, .. }], []) => {
+      driver.batch_id = *batch_id;
+      "loadSnapshot"
+    },
+    | ([PersistenceCommand::ReadHighestSequenceNr { batch_id, .. }], []) => {
+      driver.batch_id = *batch_id;
+      "readHighest"
+    },
+    | ([], [PersistenceOutcome::RecoveryCompleted { .. }]) => "recoveryCompleted",
+    | _ => panic!("unexpected start result: outcomes={outcomes:?} cmds={cmds:?}"),
+  };
+  driver.actor = Some(actor);
+  label.into()
+}
+
+fn step_snapshot_decision(driver: &mut Driver, seq: u64, accept: bool) -> String {
+  let snap = make_snapshot(seq);
+  let session = actor_mut(driver).session_id();
+  let (outcomes, _cmds) = actor_mut(driver).on_snapshot_loaded(session, Ok(Some(snap)));
+  assert!(matches!(outcomes.as_slice(), [PersistenceOutcome::SnapshotOffer(_)]));
+  let cmds = actor_mut(driver).accept_snapshot(accept);
+  let [PersistenceCommand::ReadHighestSequenceNr { batch_id, .. }] = cmds.as_slice() else {
+    panic!("expected ReadHighestSequenceNr, got {cmds:?}");
+  };
+  driver.batch_id = *batch_id;
+  driver.snapshot_accepted = accept;
+  driver.replay_from = if accept { seq + 1 } else { 1 };
+  if accept {
+    "snapshotAccepted".into()
+  } else {
+    "snapshotIgnored".into()
+  }
+}
+
+fn step_receive_highest(driver: &mut Driver, highest: u64) -> String {
+  let session = actor_mut(driver).session_id();
+  let (outcomes, cmds) = actor_mut(driver).on_highest_sequence_nr(session, Ok(highest));
+  if let Some(PersistenceCommand::ReplayPage { batch_id, from_sequence_nr, .. }) = cmds.first() {
+    driver.batch_id = *batch_id;
+    driver.replay_from = *from_sequence_nr;
+    "replayStarted".into()
+  } else if outcomes.iter().any(|o| matches!(o, PersistenceOutcome::RecoveryCompleted { .. })) {
+    "recoveryCompleted".into()
+  } else {
+    panic!("unexpected on_highest_sequence_nr result: outcomes={outcomes:?} cmds={cmds:?}");
+  }
+}
+
+fn step_replay_page(driver: &mut Driver, rows: Vec<JournalRecord>) -> String {
+  let session = actor_mut(driver).session_id();
+  let batch_id = driver.batch_id;
+  let (outcomes, _cmds) = actor_mut(driver).on_replay_page(session, batch_id, Ok(rows));
+  record_replay_outcomes(driver, &outcomes)
+}
+
+fn step_ack_replay_batch(driver: &mut Driver) -> String {
+  let session = actor_mut(driver).session_id();
+  let batch_id = driver.batch_id;
+  let next = actor_mut(driver).ack_replay_batch(session, batch_id);
+  if matches!(next, Some(PersistenceCommand::ReplayPage { .. })) {
+    driver.awaiting_ack = false;
+    "batchAcked".into()
+  } else {
+    "ackIgnored".into()
+  }
+}
+
+fn step_same_page_failure(driver: &mut Driver, prefix_seq: u64) -> String {
+  let failure = ReplayFailure {
+    prefix: vec![make_record(prefix_seq, "writer-a")],
+    cause: JournalError::IoFailure("disk error".into()),
+  };
+  let session = actor_mut(driver).session_id();
+  let batch_id = driver.batch_id;
+  let (outcomes, cmds) = actor_mut(driver).on_replay_page(session, batch_id, Err(failure));
+  assert!(matches!(cmds.as_slice(), [PersistenceCommand::StopActor]));
+  record_replay_outcomes(driver, &outcomes)
+}
+
+fn step_write_phase(driver: &mut Driver, name: &str) -> String {
+  match name {
+    | "startPersist" => {
+      let cmd = actor_mut(driver).persist(vec![make_record(0, "writer-b")]).unwrap();
+      let PersistenceCommand::WriteBatch { batch_id, .. } = cmd else {
+        panic!("expected WriteBatch, got {cmd:?}");
+      };
+      driver.batch_id = batch_id;
+      "persistStarted".into()
+    },
+    | "commitWrite" => {
+      let session = actor_mut(driver).session_id();
+      let batch_id = driver.batch_id;
+      let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Ok(())]));
+      assert!(matches!(outcomes.first(), Some(PersistenceOutcome::Persisted { .. })));
+      "persisted".into()
+    },
+    | "rejectWrite" => {
+      let session = actor_mut(driver).session_id();
+      let batch_id = driver.batch_id;
+      let rejection = JournalError::Rejected("invalid payload".into());
+      let (outcomes, _cmds) = actor_mut(driver).on_write_result(session, batch_id, Ok(vec![Err(rejection)]));
+      assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistRejected { .. })));
+      "rejected".into()
+    },
+    | "timeoutWrite" => {
+      let session = actor_mut(driver).session_id();
+      let batch_id = driver.batch_id;
+      let (outcomes, cmds) = actor_mut(driver).on_timeout(session, batch_id);
+      assert!(matches!(outcomes.first(), Some(PersistenceOutcome::PersistFailed { uncertain_commit: true, .. })));
+      assert!(matches!(cmds.first(), Some(PersistenceCommand::ScheduleBackoff { .. })));
+      driver.in_backoff = true;
+      "writeTimeout".into()
+    },
+    | other => panic!("unexpected write action {other}"),
+  }
+}
+
+fn step_backoff_elapsed(driver: &mut Driver) -> String {
+  let (outcomes, cmds) = actor_mut(driver).on_backoff_elapsed();
+  let label = match (cmds.as_slice(), outcomes.as_slice()) {
+    | ([PersistenceCommand::LoadSnapshot { batch_id, .. }], []) => {
+      driver.batch_id = *batch_id;
+      "backoffLoadSnapshot"
+    },
+    | ([PersistenceCommand::ReadHighestSequenceNr { batch_id, .. }], []) => {
+      driver.batch_id = *batch_id;
+      "backoffReadHighest"
+    },
+    | ([], [PersistenceOutcome::RecoveryCompleted { .. }]) => "recoveryCompleted",
+    | _ => panic!("unexpected backoff restart result: outcomes={outcomes:?} cmds={cmds:?}"),
+  };
+  driver.snapshot_accepted = false;
+  driver.replay_from = 1;
+  driver.pages_read = 0;
+  driver.awaiting_ack = false;
+  driver.stop_pending = false;
+  driver.in_backoff = false;
+  driver.recovered_events.clear();
+  label.into()
+}
+
+fn step_command_and_stop(driver: &mut Driver, name: &str, arg: &str) -> String {
+  match name {
+    | "stashCommand" => {
+      let cmd = arg.trim().trim_matches('"');
+      match actor_mut(driver).on_command(cmd.into()) {
+        | PersistenceOutcome::CommandStashed => "commandStashed".into(),
+        | PersistenceOutcome::CommandReady(_) => "commandReady".into(),
+        | PersistenceOutcome::StashOverflow(_) => "stashOverflow".into(),
+        | PersistenceOutcome::CommandDiscarded(_) => "commandDiscarded".into(),
+        | other => panic!("unexpected on_command outcome {other:?}"),
+      }
+    },
+    | "popStashed" => {
+      if let Some(cmd) = actor_mut(driver).pop_stashed() {
+        driver.delivered_commands.push(cmd);
+        "commandPopped".into()
+      } else {
+        "stashEmpty".into()
+      }
+    },
+    | "requestStop" => {
+      let _cmd = actor_mut(driver).request_stop();
+      driver.stop_pending = true;
+      "stopRequested".into()
+    },
+    | other => panic!("unexpected command action {other}"),
+  }
+}
+
+fn apply_action(driver: &mut Driver, action: &str) -> Frame {
+  let mut stale_accepted = false;
+  let (name, arg) = match action.split_once('(') {
+    | Some((n, rest)) => (n, rest.trim_end_matches(')')),
+    | None => (action, ""),
+  };
+  let last_outcome = match name {
+    | "init" => "init".into(),
+    | "start" => step_start(driver, arg.trim().parse().unwrap()),
+    | "acceptSnapshot" => step_snapshot_decision(driver, arg.trim().parse().unwrap(), true),
+    | "ignoreSnapshot" => step_snapshot_decision(driver, 4, false),
+    | "receiveHighest" => step_receive_highest(driver, arg.trim().parse().unwrap()),
+    | "receiveReplayPage" => {
+      let page: u64 = arg.trim().parse().unwrap();
+      let rows = match page {
+        | 1 => vec![make_record(13, "writer-a"), make_record(14, "writer-a")],
+        | 2 => vec![make_record(15, "writer-a"), make_record(15, "writer-b")],
+        | other => panic!("unexpected replay page {other}"),
+      };
+      step_replay_page(driver, rows)
+    },
+    | "finishReplayPage" => step_replay_page(driver, Vec::new()),
+    | "ackReplayBatch" => step_ack_replay_batch(driver),
+    | "samePageFailure" => step_same_page_failure(driver, arg.trim().parse().unwrap()),
+    | "stashCommand" | "popStashed" | "requestStop" => step_command_and_stop(driver, name, arg),
+    | "startPersist" | "commitWrite" | "rejectWrite" | "timeoutWrite" => step_write_phase(driver, name),
+    | "backoffElapsed" => step_backoff_elapsed(driver),
+    | "staleOrLateReply" => {
+      let stale_session = actor_mut(driver).session_id().saturating_sub(1);
+      let batch_id = driver.batch_id;
+      let (outcomes, cmds) = actor_mut(driver).on_write_result(stale_session, batch_id, Ok(vec![Ok(())]));
+      stale_accepted = !outcomes.is_empty() || !cmds.is_empty();
+      "staleIgnored".into()
+    },
+    | other => panic!("unexpected action {other}"),
+  };
+  snapshot_frame(driver, action, stale_accepted, last_outcome)
+}
+
+fn observe(steps: &[Frame]) -> Vec<Frame> {
+  let mut driver = new_driver();
+  let mut out = Vec::with_capacity(steps.len());
+  for step in steps {
+    out.push(apply_action(&mut driver, &step.action));
   }
   out
 }
@@ -290,7 +434,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn persistent_actor_replays_all_runs() {
   let traces = include_str!("persistence_recovery_and_journal_traces.json");
   let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 7);
+  assert_eq!(runs.len(), 9);
   assert_eq!(replay(traces), Ok(()));
 }
 
@@ -298,14 +442,29 @@ fn persistent_actor_replays_all_runs() {
 fn persistent_actor_rejects_broken_traces() {
   assert_eq!(
     replay(include_str!("persistence_recovery_and_journal_BugStaleAccepted_traces.json")),
-    Err("timeoutLateCommitTest step 5 staleOrLateReply.staleAccepted: expected true, got false".into())
+    Err("timeoutLateCommitTest step 6 staleOrLateReply.staleAccepted: expected true, got false".into())
   );
   assert_eq!(
     replay(include_str!("persistence_recovery_and_journal_BugPendingStopResumes_traces.json")),
-    Err("pendingStopDeferredTest step 3 receiveHighest(0).phase: expected \"ready\", got \"stopping\"".into())
+    Err("pendingStopDeferredTest step 4 receiveHighest(0).phase: expected \"ready\", got \"stopping\"".into())
   );
   assert_eq!(
     replay(include_str!("persistence_recovery_and_journal_BugRejectionStopsActor_traces.json")),
-    Err("ignoredSnapshotRejectionTest step 5 rejectWrite.phase: expected \"stopped\", got \"ready\"".into())
+    Err("ignoredSnapshotRejectionTest step 8 rejectWrite.phase: expected \"stopped\", got \"ready\"".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_recovery_and_journal_BugDroppedFinalFlush_traces.json")),
+    Err(
+      "snapshotFourReplayTest step 8 finishReplayPage.recoveredEvents: expected [], got [\"13/writer-a\",\"14/writer-a\",\"15/writer-b\"]"
+        .into()
+    )
+  );
+  assert_eq!(
+    replay(include_str!("persistence_recovery_and_journal_BugRecoveryNoneSkipsHighest_traces.json")),
+    Err("recoveryNoneStartTest step 1 start(true).phase: expected \"ready\", got \"recovering\"".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_recovery_and_journal_BugBackoffClearsStash_traces.json")),
+    Err("backoffStashRetainedTest step 7 backoffElapsed.stashedCount: expected 0, got 2".into())
   );
 }

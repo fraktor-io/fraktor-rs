@@ -20,7 +20,7 @@ use alloc::{collections::VecDeque, vec, vec::Vec};
 
 use fraktor_persistence_domain::{
   effector::{CommandDecision, EffectorEvent, EffectorPhase},
-  event_sourcing::{Recovery, SequenceNr, SnapshotSelectionCriteria},
+  event_sourcing::{SequenceNr, SnapshotSelectionCriteria},
 };
 use fraktor_persistence_port::{
   journal::{JournalError, JournalRecord, JournalWriteBatch, ReplayRead, ReplayResult, WriteResult},
@@ -128,13 +128,14 @@ impl<M> PersistentActor<M> {
     self.snapshot_recommended
   }
 
-  /// Starts recovery, emitting initial storage commands or completing immediately for [`Recovery::None`].
+  /// Starts recovery, emitting initial storage commands.
+  ///
+  /// For [`fraktor_persistence_domain::event_sourcing::Recovery::None`], snapshot loading and
+  /// event replay are skipped while the journal high-water mark is still queried so sequence
+  /// numbers are never reused.
   pub fn start(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
     if self.recovery_stage != RecoveryStage::Idle {
       return (Vec::new(), Vec::new());
-    }
-    if matches!(self.config.recovery, Recovery::None) {
-      return self.finish_recovery();
     }
     let criteria = self.config.recovery.snapshot_criteria();
     if criteria == SnapshotSelectionCriteria::NONE {
@@ -378,7 +379,7 @@ impl<M> PersistentActor<M> {
     (Vec::new(), Vec::new())
   }
 
-  /// Restarts recovery after a scheduled write-failure backoff timer elapses, preserving retry count.
+  /// Restarts recovery after a scheduled write-failure backoff timer elapses, preserving retry count and stashed commands.
   pub fn on_backoff_elapsed(&mut self) -> (Vec<PersistenceOutcome<M>>, Vec<PersistenceCommand>) {
     if !self.awaiting_backoff || self.phase != EffectorPhase::Stopping {
       return (Vec::new(), Vec::new());
@@ -391,7 +392,6 @@ impl<M> PersistentActor<M> {
     self.pager = None;
     self.active_recovery_batch_id = None;
     self.filter = ReplayFilter::new(self.config.replay_filter_mode, self.config.replay_window_size, 10);
-    self.stash.clear();
     self.in_flight_write = None;
     self.snapshot_recommended = false;
     self.start()

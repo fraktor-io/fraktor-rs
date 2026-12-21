@@ -31,6 +31,7 @@ fn record(persistence_id: &str, sequence_nr: u64) -> JournalRecord {
     payload: Vec::new(),
     serializer_id: 1,
     manifest: String::new(),
+    adapter_manifest: String::new(),
     writer_uuid: String::new(),
     timestamp_millis: 0,
     tags: Vec::new(),
