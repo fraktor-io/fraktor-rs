@@ -286,4 +286,48 @@ def admission.isolate_forbidden
        else ok node_path
   else ok false
 
+/-- [draft_ready_domain::skip_policy::allow_veil_spec_skip]:
+    Source: 'src/skip_policy.rs', lines 13:0-15:1
+    Visibility: public -/
+def skip_policy.allow_veil_spec_skip
+  (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
+  Result Bool
+  := do
+  if counts.lean_verify > 0#u32
+  then
+    if counts.pr_readiness_tests = 0#u32
+    then ok (counts.other = 0#u32)
+    else ok false
+  else ok false
+
+/-- [draft_ready_domain::skip_policy::allow_ci_success_tag_skip]:
+    Source: 'src/skip_policy.rs', lines 25:0-48:1
+    Visibility: public -/
+def skip_policy.allow_ci_success_tag_skip
+  (kind : skip_policy.ci_success_tag_kind.CiSuccessTagKind) (ready : Bool)
+  (counts : skip_policy.workflow_origin_counts.WorkflowOriginCounts) :
+  Result Bool
+  := do
+  if counts.other = 0#u32
+  then
+    match kind with
+    | skip_policy.ci_success_tag_kind.CiSuccessTagKind.Unexpanded =>
+      if counts.lean_verify <= 1#u32
+      then
+        if counts.pr_readiness_tests <= 1#u32
+        then
+          if counts.lean_verify > 0#u32
+          then ok true
+          else ok (counts.pr_readiness_tests > 0#u32)
+        else ok false
+      else ok false
+    | skip_policy.ci_success_tag_kind.CiSuccessTagKind.Expanded =>
+      if ready
+      then ok false
+      else
+        if counts.lean_verify > 0#u32
+        then ok (counts.pr_readiness_tests = 0#u32)
+        else ok (counts.pr_readiness_tests > 0#u32)
+  else ok false
+
 end draft_ready_domain

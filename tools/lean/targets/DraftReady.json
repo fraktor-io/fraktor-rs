@@ -2,6 +2,8 @@
   "rust_paths": [
     "tools/xtask/draft-ready-domain/src/admission.rs",
     "tools/xtask/draft-ready-domain/src/admission/*",
+    "tools/xtask/draft-ready-domain/src/skip_policy.rs",
+    "tools/xtask/draft-ready-domain/src/skip_policy/*",
     "tools/xtask/draft-ready/src/*",
     "tools/xtask/specs/draft_ready.qnt"
   ],
@@ -12,7 +14,7 @@
   "axioms_file": "DraftReady/Axioms.lean",
   "extract": {
     "crate_dir": "tools/xtask/draft-ready-domain",
-    "start_from": "crate::admission::free_pr_runners,crate::admission::effective_ready_cap,crate::admission::remaining_budget,crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::is_runner_congested,crate::admission::is_valid_headroom_limit,crate::admission::is_valid_resources,crate::admission::is_resource_congested,crate::admission::next_queued_heavy_runs,crate::admission::next_free_pr_runners,crate::admission::refresh_queued_heavy_runs,crate::admission::refresh_free_pr_runners,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden",
+    "start_from": "crate::admission::free_pr_runners,crate::admission::effective_ready_cap,crate::admission::remaining_budget,crate::admission::is_backpressured,crate::admission::is_valid_limit,crate::admission::is_runner_congested,crate::admission::is_valid_headroom_limit,crate::admission::is_valid_resources,crate::admission::is_resource_congested,crate::admission::next_queued_heavy_runs,crate::admission::next_free_pr_runners,crate::admission::refresh_queued_heavy_runs,crate::admission::refresh_free_pr_runners,crate::admission::admit_verdict,crate::admission::needs_detail,crate::admission::isolate_forbidden,crate::skip_policy::allow_veil_spec_skip,crate::skip_policy::allow_ci_success_tag_skip",
     "rustc_cap_lints": true,
     "cargo_args": [
       "--lib"

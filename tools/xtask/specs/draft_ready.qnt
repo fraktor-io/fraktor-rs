@@ -4,15 +4,40 @@ module draft_ready {
   type View = { open: bool, draft: bool, main: bool, local: bool, held: bool,
     returned: bool, fraktor: bool, quint: bool, lean: bool, light: bool,
     docs: bool, bug: bool, merge: str, optional: str, external: str,
-    readyOnly: str, ciTag: str,
+    readyOnly: str, veil: str, veilLean: int, veilOther: int,
+    ciTagKind: str, ciTagLean: int, ciTagReadiness: int, ciTagOther: int,
     prior: bool, latest: bool, tied: bool,
     complete: bool, current: bool, unchanged: bool, act: bool, readable: bool, fatal: bool, ambiguous: bool }
   pure val clean = { open: true, draft: true, main: true, local: true, held: false,
     returned: false, fraktor: true, quint: true, lean: true, light: true,
     docs: true, bug: true, merge: "MERGEABLE", optional: "ABSENT", external: "ABSENT",
-    readyOnly: "ABSENT", ciTag: "ABSENT",
+    readyOnly: "ABSENT", veil: "ABSENT", veilLean: 0, veilOther: 0,
+    ciTagKind: "ABSENT", ciTagLean: 0, ciTagReadiness: 0, ciTagOther: 0,
     prior: true, latest: true, tied: false,
     complete: true, current: true, unchanged: true, act: true, readable: true, fatal: false, ambiguous: false }
+
+  pure def allowVeilSpecSkip(leanCount: int, otherCount: int): bool =
+    leanCount > 0 and otherCount == 0
+
+  pure def allowCiSuccessTagSkip(kind: str, ready: bool, leanCount: int, readinessCount: int, otherCount: int): bool =
+    if (otherCount != 0) false
+    else if (kind == "UNEXPANDED")
+      (leanCount > 0 or readinessCount > 0) and leanCount <= 1 and readinessCount <= 1
+    else if (kind == "EXPANDED")
+      not(ready) and (
+        (leanCount > 0 and readinessCount == 0) or (readinessCount > 0 and leanCount == 0)
+      )
+    else false
+
+  pure def veilOk(v: View): bool =
+    if (Set("ABSENT", "SUCCESS", "NEUTRAL").contains(v.veil)) true
+    else if (v.veil == "SKIPPED") allowVeilSpecSkip(v.veilLean, v.veilOther)
+    else false
+
+  pure def ciTagOk(v: View): bool =
+    if (v.ciTagKind == "ABSENT") true
+    else allowCiSuccessTagSkip(v.ciTagKind, not(v.draft), v.ciTagLean, v.ciTagReadiness, v.ciTagOther)
+
   pure def permit(v: View): bool = and {
     v.open, v.draft, v.main, v.local, not(v.held), not(v.returned),
     // v.quint (Quint Verify Gate) is not required: Quint Verify runs hourly on main, not on a pull request.
@@ -21,7 +46,8 @@ module draft_ready {
     Set("ABSENT", "SKIPPED", "SUCCESS", "NEUTRAL").contains(v.optional),
     Set("ABSENT", "SUCCESS").contains(v.external),
     Set("ABSENT", "SKIPPED_MAIN").contains(v.readyOnly),
-    Set("ABSENT", "NUMBER", "UNEXPANDED").contains(v.ciTag),
+    veilOk(v),
+    ciTagOk(v),
     v.latest, not(v.tied) or v.prior,
     v.unchanged, v.act, v.readable, not(v.fatal)
   }
@@ -40,8 +66,25 @@ module draft_ready {
     clean.with("merge", "CONFLICTING"), clean.with("merge", "UNKNOWN"),
     clean.with("merge", "MISSING"), clean.with("docs", false), clean.with("bug", false),
     clean.with("readyOnly", "SKIPPED_MAIN"), clean.with("readyOnly", "SKIPPED_OTHER"),
-    clean.with("readyOnly", "FAILED"), clean.with("ciTag", "UNEXPANDED"),
-    clean.with("ciTag", "WRONG_WORKFLOW"),
+    clean.with("readyOnly", "FAILED"),
+    // 33..38: unexpanded CI Success tag origin and cardinality rules
+    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 1).with("ciTagReadiness", 1),
+    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 1),
+    clean.with("ciTagKind", "UNEXPANDED").with("ciTagReadiness", 1),
+    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 2),
+    clean.with("ciTagKind", "UNEXPANDED").with("ciTagReadiness", 2),
+    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 1).with("ciTagReadiness", 1).with("ciTagOther", 1),
+    // 39..42: expanded canonical CI Success tag homogeneous-origin rules
+    clean.with("ciTagKind", "EXPANDED").with("ciTagLean", 1),
+    clean.with("ciTagKind", "EXPANDED").with("ciTagReadiness", 1),
+    clean.with("ciTagKind", "EXPANDED").with("ciTagLean", 1).with("ciTagReadiness", 1),
+    clean.with("ciTagKind", "EXPANDED").with("ciTagLean", 1).with("ciTagOther", 1),
+    // 43..46: Veil spec checks skip origin and conclusion rules
+    clean.with("veil", "SKIPPED").with("veilLean", 1),
+    clean.with("veil", "SKIPPED").with("veilOther", 1),
+    clean.with("veil", "SKIPPED").with("veilLean", 1).with("veilOther", 1),
+    clean.with("veil", "FAILURE").with("veilLean", 1),
+    // 47..50: terminal ambiguous and fatal error handling
     clean.with("ambiguous", true), clean, clean.with("fatal", true), clean
   ]
   // Each bounded scan has one Ready PR and four eligible Drafts in priority order.
@@ -100,8 +143,26 @@ module draft_ready {
     // MinFree(0) with 0 free runners is congested; exempt still promotes.
     {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:0, runnersOk:true},
     // MinFree(0) with 1 free runner admits 1st regular draft and paces 2nd.
-    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:1, runnersOk:true}
+    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:1, runnersOk:true},
+    // Ready PR skip provenance rules: paired unexpanded CI tag + Veil skip releases WIP slot;
+    // expanded tag, wrong-workflow Veil skip, and duplicate unexpanded CI tag keep slot occupied.
+    baseInput("1", "ready-veil-paired", "", 0, true),
+    baseInput("1", "ready-expanded-tag", "", 0, true),
+    baseInput("1", "ready-veil-wrong-wf", "", 0, true),
+    baseInput("1", "ready-unexpanded-dup", "", 0, true)
   ]
+
+  pure def readyGreen(ready: str): bool =
+    if (ready == "clean") true
+    else if (ready == "ready-veil-paired")
+      allowVeilSpecSkip(1, 0) and allowCiSuccessTagSkip("UNEXPANDED", true, 1, 1, 0)
+    else if (ready == "ready-expanded-tag")
+      allowCiSuccessTagSkip("EXPANDED", true, 1, 0, 0)
+    else if (ready == "ready-veil-wrong-wf")
+      allowVeilSpecSkip(0, 1)
+    else if (ready == "ready-unexpanded-dup")
+      allowCiSuccessTagSkip("UNEXPANDED", true, 2, 0, 0)
+    else false
 
   pure def reserve(
     left: int, bpMax: int, queued: int, queuedOk: bool,
@@ -154,7 +215,7 @@ module draft_ready {
       if (invalid) 0
       else if (baseCap == 0 or v.mqDepth >= target) baseCap
       else if (rawBoosted < boostCap) rawBoosted else boostCap
-    val busy = if (Set("queue","bug","security","clean").contains(v.ready)) 0 else 1
+    val busy = if (Set("queue", "bug", "security").contains(v.ready) or readyGreen(v.ready)) 0 else 1
     val slots = if (not(invalid) and effectiveCap > busy) effectiveCap - busy else 0
     val b = reserve(slots, bpMax, v.queued, v.queuedOk, minFree, v.freeRunners, v.runnersOk, invalid, "bug")
     val s = reserve(b.left, bpMax, b.queued, v.queuedOk, minFree, b.freeRunners, v.runnersOk, invalid, "security")
@@ -186,9 +247,9 @@ module draft_ready {
     (not(admission.runnersOk) and Set("0", "2").contains(admission.minFreeRaw)) implies
       (admission.backpressured and not(admission.first) and not(admission.second)),
     admission.first == (not(admission.invalid) and not(admission.backpressured) and
-      (admission.effectiveCap > (if (Set("queue","bug","security","clean").contains(admission.ready)) 0 else 1))),
+      (admission.effectiveCap > (if (Set("queue", "bug", "security", "clean", "ready-veil-paired").contains(admission.ready)) 0 else 1))),
     admission.second == (not(admission.invalid) and not(admission.backpressured) and
-      (admission.effectiveCap - (if (Set("queue","bug","security","clean").contains(admission.ready)) 0 else 1) >= 2) and
+      (admission.effectiveCap - (if (Set("queue", "bug", "security", "clean", "ready-veil-paired").contains(admission.ready)) 0 else 1) >= 2) and
       (admission.bpRaw == "" or (admission.bpRaw == "2" and admission.queuedOk and admission.queued + 1 <= 2)) and
       admission.minFreeRaw == "")
   }
@@ -223,11 +284,14 @@ module draft_ready {
   var write: bool
   var stopped: bool
   action init = all { detail' = details(faults[0]), admission' = scan(scans[0]), index' = 0, view' = cases[0], write' = false, stopped' = false }
-  action visit(i: int): bool = all {
-    detail' = details(faults[i % faults.length()]),
-    admission' = scan(scans[i % scans.length()]), index' = i, view' = cases[i],
-    write' = (not(stopped) and permit(cases[i])),
-    stopped' = (stopped or cases[i].fatal or cases[i].ambiguous)
+  action visit(i: int): bool = {
+    val c = cases[i]
+    all {
+      detail' = details(faults[i % faults.length()]),
+      admission' = scan(scans[i % scans.length()]), index' = i, view' = c,
+      write' = (not(stopped) and permit(c)),
+      stopped' = (stopped or c.fatal or c.ambiguous)
+    }
   }
   action replay = visit((index + 1) % cases.length())
   action step = {
@@ -237,10 +301,11 @@ module draft_ready {
   val safe = and {
     capacitySafe, detailSafe,
     // Case 8 has no Quint Verify Gate check; Quint Verify runs hourly on main, not on a pull request (#1352).
-    write implies Set(5, 8, 16, 18, 20, 23, 30, 33, 35, 36, 38).contains(index),
+    write implies Set(5, 8, 16, 18, 20, 23, 30, 33, 34, 35, 39, 40, 43, 47, 48, 50).contains(index),
     write implies (view.merge == "MERGEABLE" and view.latest and (not(view.tied) or view.prior)),
+    write implies (veilOk(view) and ciTagOk(view)),
     (stopped and not(view.ambiguous)) implies not(write),
-    (not(stopped) and Set(5, 8, 16, 18, 20, 23, 30, 33, 36, 38).contains(index)) implies write
+    (not(stopped) and Set(5, 8, 16, 18, 20, 23, 30, 33, 34, 35, 39, 40, 43, 48, 50).contains(index)) implies write
   }
   action checkWrite(i: int, result: bool): bool = visit(i).then(all { assert(write == result), visit(0) })
   run denialTest = init.then(visit(1)).then(all {assert(detailSafe), visit(3)})
@@ -267,15 +332,34 @@ module draft_ready {
     .then(all {assert(admission.invalid and not(admission.first) and admission.security),visit(27)})
     .then(all {assert(admission.effectiveCap == 0 and not(admission.first) and admission.bug),visit(28)})
     .then(all {assert(admission.backpressured and not(admission.first) and admission.bug),visit(29)})
-    .then(all {assert(admission.first and not(admission.second)),visit(0)})
+    .then(all {assert(admission.first and not(admission.second)),visit(30)})
+    .then(all {assert(admission.first and not(admission.second)),visit(31)})
+    .then(all {assert(not(admission.first)),visit(32)})
+    .then(all {assert(not(admission.first)),visit(33)})
+    .then(all {assert(not(admission.first)),visit(0)})
   run releaseTest = init.then(checkWrite(4, false)).then(checkWrite(5, true))
   run recoveryTest = init.then(checkWrite(15, false)).then(checkWrite(16, true))
   run optionalTest = init.then(checkWrite(18, true)).then(checkWrite(19, false))
   run readyOnlySkipTest = init.then(checkWrite(30, true)).then(checkWrite(31, false)).then(checkWrite(32, false))
-  run ciTagTest = init.then(checkWrite(33, true)).then(checkWrite(34, false))
+  run ciTagTest = init
+    .then(checkWrite(33, true))
+    .then(checkWrite(34, true))
+    .then(checkWrite(35, true))
+    .then(checkWrite(36, false))
+    .then(checkWrite(37, false))
+    .then(checkWrite(38, false))
+    .then(checkWrite(39, true))
+    .then(checkWrite(40, true))
+    .then(checkWrite(41, false))
+    .then(checkWrite(42, false))
+  run veilSkipTest = init
+    .then(checkWrite(43, true))
+    .then(checkWrite(44, false))
+    .then(checkWrite(45, false))
+    .then(checkWrite(46, false))
   run rerunTest = init.then(checkWrite(20, true)).then(checkWrite(21, false)).then(checkWrite(22, false))
   run externalTest = init.then(checkWrite(23, true)).then(checkWrite(24, false))
   run conflictTest = init.then(checkWrite(25, false)).then(checkWrite(26, false)).then(checkWrite(27, false))
-  run fatalTest = init.then(visit(37)).then(checkWrite(38, false))
-  run ambiguousTest = init.then(visit(35)).then(checkWrite(36, false))
+  run fatalTest = init.then(visit(49)).then(checkWrite(50, false))
+  run ambiguousTest = init.then(visit(47)).then(checkWrite(48, false))
 }

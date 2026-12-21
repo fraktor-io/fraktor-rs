@@ -115,25 +115,36 @@ fn snapshot(v: &Value) -> Snapshot {
     },
     | _ => (),
   }
-  match v["ciTag"].as_str() {
-    | Some("NUMBER") => {
-      let mut c = job("CI Success tag #42", "Lean Verify");
-      c["conclusion"] = json!("SKIPPED");
-      s.checks.insert("ci-tag-num".into(), c);
-    },
-    | Some("UNEXPANDED") => {
-      for wf in ["Lean Verify", "PR readiness tests"] {
-        let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
-        c["conclusion"] = json!("SKIPPED");
-        s.checks.insert(format!("ci-tag-{wf}"), c);
+  if let Some(conclusion) = v["veil"].as_str().filter(|c| *c != "ABSENT") {
+    let mut idx = 0usize;
+    for (field, wf) in [("veilLean", "Lean Verify"), ("veilOther", "PR readiness tests")] {
+      let n = v[field].as_u64().unwrap();
+      for _ in 0..n {
+        let mut c = job("Veil spec checks", wf);
+        c["conclusion"] = json!(conclusion);
+        s.checks.insert(format!("veil-{idx}"), c);
+        idx += 1;
       }
-    },
-    | Some("WRONG_WORKFLOW") => {
-      let mut c = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, "Main PR CI");
-      c["conclusion"] = json!("SKIPPED");
-      s.checks.insert("ci-tag-wrong-wf".into(), c);
-    },
-    | _ => (),
+    }
+  }
+  if let Some(kind) = v["ciTagKind"].as_str().filter(|k| *k != "ABSENT") {
+    let name = match kind {
+      | "UNEXPANDED" => workflows_domain::contract::CI_SUCCESS_TAG_NAME,
+      | "EXPANDED" => "CI Success tag #42",
+      | other => panic!("unknown ciTagKind {other}"),
+    };
+    let mut idx = 0usize;
+    for (field, wf) in
+      [("ciTagLean", "Lean Verify"), ("ciTagReadiness", "PR readiness tests"), ("ciTagOther", "Main PR CI")]
+    {
+      let n = v[field].as_u64().unwrap();
+      for _ in 0..n {
+        let mut c = job(name, wf);
+        c["conclusion"] = json!("SKIPPED");
+        s.checks.insert(format!("ci-tag-{idx}"), c);
+        idx += 1;
+      }
+    }
   }
   s
 }
@@ -170,9 +181,10 @@ fn replay(rows: &[Value]) -> Vec<Step> {
   let mut offset = 0;
   for batch in rows.chunk_by(|a, b| a["view"]["act"] == b["view"]["act"]) {
     let mut last = None;
+    let cap = batch.len().to_string();
     let outcome = reconcile(
       listing((offset..offset + batch.len()).map(|i| i.to_string())),
-      static_limits(""),
+      static_limits(&cap),
       batch[0]["view"]["act"].as_bool().unwrap(),
       |id| {
         let i = id.parse::<usize>().unwrap();
@@ -436,12 +448,12 @@ fn draft_ready_replays() {
   #[cfg(unix)]
   cli::check(false);
   let rows = trace(include_str!("decisions.json"));
-  assert_eq!(rows.len(), 39);
+  assert_eq!(rows.len(), 51);
   assert_eq!(replay_queue_detail(&rows, QueueMutant::None), Ok(()));
   for row in &rows {
     assert!(matches_scan(&row["admission"]), "{row}");
   }
-  for run in [&rows[..], &rows[37..]] {
+  for run in [&rows[..], &rows[49..]] {
     let observed = replay(run);
     for (i, step) in observed.iter().enumerate() {
       if i > 0 && run[i - 1]["stopped"] == true {
@@ -568,24 +580,47 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (28, "bug"),
     (29, "first"),
     (29, "second"),
+    (30, "first"),
+    (31, "first"),
+    (32, "first"),
+    (33, "first"),
   ] {
     let mut changed = rows[i]["admission"].clone();
     changed[field] = json!(!changed[field].as_bool().unwrap());
     assert!(!matches_scan(&changed), "accepted altered row {i} field {field}");
   }
-  let mut without_hold = rows.clone();
-  without_hold[4]["view"]["held"] = json!(false);
-  let divergence = replay(&without_hold).into_iter().enumerate().find_map(|(i, actual)| {
-    let model = expected(&rows, i);
-    (actual != model).then_some((i, model, actual))
-  });
-  assert_eq!(
-    divergence,
-    Some((4, Step { reads: 1, writes: 0, stopped: false }, Step { reads: 2, writes: 1, stopped: false },))
-  );
+  for (step_idx, field, mutate) in [
+    (4usize, "held", (|v: &mut Value| v["held"] = json!(false)) as fn(&mut Value)),
+    (36usize, "ciTagLean", (|v: &mut Value| v["ciTagLean"] = json!(1)) as fn(&mut Value)),
+    (41usize, "ciTagReadiness", (|v: &mut Value| v["ciTagReadiness"] = json!(0)) as fn(&mut Value)),
+    (
+      44usize,
+      "veilOther",
+      (|v: &mut Value| {
+        v["veilLean"] = json!(1);
+        v["veilOther"] = json!(0);
+      }) as fn(&mut Value),
+    ),
+  ] {
+    let mut mutated = rows.clone();
+    mutate(&mut mutated[step_idx]["view"]);
+    let divergence = replay(&mutated).into_iter().enumerate().find_map(|(i, actual)| {
+      let model = expected(&rows, i);
+      (actual != model).then_some((i, field, model, actual))
+    });
+    assert_eq!(
+      divergence,
+      Some((
+        step_idx,
+        field,
+        Step { reads: 1, writes: 0, stopped: false },
+        Step { reads: 2, writes: 1, stopped: false },
+      ))
+    );
+  }
   let observed = replay(&rows);
-  assert_eq!(observed[35], Step { reads: 2, writes: 1, stopped: true });
-  assert_eq!(observed[36], Step { reads: 0, writes: 0, stopped: true });
+  assert_eq!(observed[47], Step { reads: 2, writes: 1, stopped: true });
+  assert_eq!(observed[48], Step { reads: 0, writes: 0, stopped: true });
 }
 
 #[test]
@@ -967,6 +1002,16 @@ fn pr_2114_exact_rollup_and_veil_spec_checks_skip_rules() {
     }),
     "Ready PR with skipped expanded CI Success tag must remain active"
   );
+  assert!(
+    !ready_pr_releases_slot(|s| {
+      for (key, wf) in [("tag-lean", "Lean Verify"), ("tag-readiness", "PR readiness tests")] {
+        let mut tag = job("CI Success tag #2114", wf);
+        tag["conclusion"] = json!("SKIPPED");
+        s.checks.insert(key.into(), tag);
+      }
+    }),
+    "Ready PR with mixed-provenance skipped expanded CI Success tag must remain active"
+  );
 }
 
 fn parse_workflow_jobs(yaml: &str) -> Vec<(String, String, Option<String>)> {
@@ -1233,6 +1278,33 @@ fn admissions_with_limits(limits: Limits<'_>, ready: &str, older_four: bool) -> 
           | "pending" => check["status"] = json!("IN_PROGRESS"),
           | "skipped" => check["conclusion"] = json!("SKIPPED"),
           | "stale" => s.pr["headRefOid"] = json!("other"),
+          | "ready-veil-paired" => {
+            let mut veil = job("Veil spec checks", "Lean Verify");
+            veil["conclusion"] = json!("SKIPPED");
+            s.checks.insert("veil".into(), veil);
+            for (key, wf) in [("tag-lean", "Lean Verify"), ("tag-readiness", "PR readiness tests")] {
+              let mut tag = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, wf);
+              tag["conclusion"] = json!("SKIPPED");
+              s.checks.insert(key.into(), tag);
+            }
+          },
+          | "ready-expanded-tag" => {
+            let mut tag = job("CI Success tag #42", "Lean Verify");
+            tag["conclusion"] = json!("SKIPPED");
+            s.checks.insert("tag-expanded".into(), tag);
+          },
+          | "ready-veil-wrong-wf" => {
+            let mut veil = job("Veil spec checks", "PR readiness tests");
+            veil["conclusion"] = json!("SKIPPED");
+            s.checks.insert("veil".into(), veil);
+          },
+          | "ready-unexpanded-dup" => {
+            for key in ["tag-1", "tag-2"] {
+              let mut tag = job(workflows_domain::contract::CI_SUCCESS_TAG_NAME, "Lean Verify");
+              tag["conclusion"] = json!("SKIPPED");
+              s.checks.insert(key.into(), tag);
+            }
+          },
           | _ => (),
         }
         s.checks.insert("check".into(), check);
