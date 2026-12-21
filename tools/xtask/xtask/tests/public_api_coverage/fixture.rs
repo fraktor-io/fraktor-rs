@@ -21,13 +21,21 @@ pub const PBT: &str = "crates/demo/tests/counter_property_test.rs";
 pub const LEAN: &str = "tools/lean/Counter.lean";
 pub const BASE_API: &str = "pub fn demo::count() -> u8";
 
+fn repo_root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("tools/syn-check/Cargo.toml").is_file())
+    .expect("repository root containing tools/syn-check/Cargo.toml")
+    .to_path_buf()
+}
+
 fn xtask_bin() -> &'static Path {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
   CLI.get_or_init(|| {
     if let Some(path) = option_env!("CARGO_BIN_EXE_xtask") {
       return PathBuf::from(path);
     }
-    let manifest = Path::new(env!("CARGO_MANIFEST_DIR")).join("Cargo.toml");
+    let manifest = repo_root().join("tools/xtask/Cargo.toml");
     let output = Command::new(env!("CARGO"))
       .args(["build", "--locked", "--manifest-path"])
       .arg(&manifest)
@@ -47,8 +55,7 @@ fn xtask_bin() -> &'static Path {
 fn pub_api_list_bin() -> &'static Path {
   static BIN: OnceLock<PathBuf> = OnceLock::new();
   BIN.get_or_init(|| {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let manifest = repo_root.join("tools/syn-check/Cargo.toml");
+    let manifest = repo_root().join("tools/syn-check/Cargo.toml");
     let output = Command::new(env!("CARGO"))
       .args(["build", "--locked", "--manifest-path"])
       .arg(&manifest)

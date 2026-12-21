@@ -9,6 +9,7 @@ use std::{
 };
 
 use serde_json::Value;
+use unicode_normalization::UnicodeNormalization;
 
 use super::rust_scan::{closing_index, has_fn_decl, lex_rust};
 
@@ -45,6 +46,65 @@ fn non_empty_str<'a>(map: &'a serde_json::Map<String, Value>, key: &str) -> Opti
   map.get(key).and_then(Value::as_str).filter(|s| !s.is_empty())
 }
 
+fn py_repr_str(text: &str) -> String {
+  let quote = if text.contains('\'') && !text.contains('"') { '"' } else { '\'' };
+  let mut out = String::with_capacity(text.len() + 2);
+  out.push(quote);
+  for ch in text.chars() {
+    match ch {
+      | '\\' => out.push_str("\\\\"),
+      | '\n' => out.push_str("\\n"),
+      | '\r' => out.push_str("\\r"),
+      | '\t' => out.push_str("\\t"),
+      | c if c == quote => {
+        out.push('\\');
+        out.push(quote);
+      },
+      | c if (c as u32) < 0x20 || c as u32 == 0x7f => {
+        out.push_str(&format!("\\x{:02x}", c as u32));
+      },
+      | c => out.push(c),
+    }
+  }
+  out.push(quote);
+  out
+}
+
+fn py_repr_value(value: &Value) -> String {
+  match value {
+    | Value::Null => "None".to_owned(),
+    | Value::Bool(true) => "True".to_owned(),
+    | Value::Bool(false) => "False".to_owned(),
+    | Value::Number(n) => n.to_string(),
+    | Value::String(s) => py_repr_str(s),
+    | Value::Array(items) => {
+      let inner = items.iter().map(py_repr_value).collect::<Vec<_>>().join(", ");
+      format!("[{inner}]")
+    },
+    | Value::Object(map) => {
+      let inner =
+        map.iter().map(|(k, v)| format!("{}: {}", py_repr_str(k), py_repr_value(v))).collect::<Vec<_>>().join(", ");
+      format!("{{{inner}}}")
+    },
+  }
+}
+
+fn py_repr_opt(value: Option<&Value>) -> String {
+  value.map_or_else(|| "None".to_owned(), py_repr_value)
+}
+
+fn py_str_value(value: &Value) -> String {
+  match value {
+    | Value::String(s) => s.clone(),
+    | other => py_repr_value(other),
+  }
+}
+
+fn py_repr_str_list(items: &[&str]) -> String {
+  let inner = items.iter().map(|s| py_repr_str(s)).collect::<Vec<_>>().join(", ");
+  format!("[{inner}]")
+}
+
 pub(super) fn check_required_schema(entry: &ReplayEntry, violations: &mut Vec<Violation>) {
   let data = &entry.data;
   for field in REQUIRED_STR_FIELDS {
@@ -52,13 +112,23 @@ pub(super) fn check_required_schema(entry: &ReplayEntry, violations: &mut Vec<Vi
       fail(violations, "INVALID_SCHEMA", &entry.path, format!("missing or empty required field `{field}`"));
     }
   }
-  let role = data.get("role").and_then(Value::as_str);
-  if !role.is_some_and(|r| VALID_ROLES.contains(&r)) {
-    fail(violations, "INVALID_SCHEMA", &entry.path, format!("`role` must be one of {VALID_ROLES:?}, got {role:?}"));
+  let role = data.get("role");
+  if !role.and_then(Value::as_str).is_some_and(|r| VALID_ROLES.contains(&r)) {
+    fail(
+      violations,
+      "INVALID_SCHEMA",
+      &entry.path,
+      format!("`role` must be one of {}, got {}", py_repr_str_list(&VALID_ROLES), py_repr_opt(role)),
+    );
   }
-  let mode = data.get("mode").and_then(Value::as_str);
-  if !mode.is_some_and(|m| VALID_MODES.contains(&m)) {
-    fail(violations, "INVALID_SCHEMA", &entry.path, format!("`mode` must be one of {VALID_MODES:?}, got {mode:?}"));
+  let mode = data.get("mode");
+  if !mode.and_then(Value::as_str).is_some_and(|m| VALID_MODES.contains(&m)) {
+    fail(
+      violations,
+      "INVALID_SCHEMA",
+      &entry.path,
+      format!("`mode` must be one of {}, got {}", py_repr_str_list(&VALID_MODES), py_repr_opt(mode)),
+    );
   }
   let has_pkg = data.get("package").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
   let has_manifest = data.get("manifest").and_then(Value::as_str).is_some_and(|s| !s.trim().is_empty());
@@ -72,12 +142,17 @@ pub(super) fn check_layer_crate(entry: &ReplayEntry, violations: &mut Vec<Violat
   let data = &entry.data;
   let Some(layer) = data.get("layer").and_then(Value::as_str).filter(|l| VALID_LAYERS.contains(l)) else {
     let raw = data.get("layer");
-    fail(violations, "INVALID_LAYER", &entry.path, format!("`layer` must be one of {VALID_LAYERS:?}, got {raw:?}"));
+    fail(
+      violations,
+      "INVALID_LAYER",
+      &entry.path,
+      format!("`layer` must be one of {}, got {}", py_repr_str_list(&VALID_LAYERS), py_repr_opt(raw)),
+    );
     return;
   };
   let Some(target_crate) = non_empty_str(data, "target_crate") else {
     let raw = data.get("target_crate");
-    fail(violations, "LAYER_CRATE_MISMATCH", &entry.path, format!("unknown `target_crate`: {raw:?}"));
+    fail(violations, "LAYER_CRATE_MISMATCH", &entry.path, format!("unknown `target_crate`: {}", py_repr_opt(raw)));
     return;
   };
   let is_domain = target_crate.ends_with("-domain");
@@ -87,17 +162,22 @@ pub(super) fn check_layer_crate(entry: &ReplayEntry, violations: &mut Vec<Violat
       violations,
       "LAYER_CRATE_MISMATCH",
       &entry.path,
-      format!("`layer: domain` requires `*-domain`, got '{target_crate}'"),
+      format!("`layer: domain` requires `*-domain`, got {}", py_repr_str(target_crate)),
     );
   } else if layer == "io-adaptor" && !is_io {
     fail(
       violations,
       "LAYER_CRATE_MISMATCH",
       &entry.path,
-      format!("`layer: io-adaptor` requires `fraktor-actor-adaptor-*`, got '{target_crate}'"),
+      format!("`layer: io-adaptor` requires `fraktor-actor-adaptor-*`, got {}", py_repr_str(target_crate)),
     );
   } else if layer == "runtime" && (is_domain || is_io) {
-    fail(violations, "LAYER_CRATE_MISMATCH", &entry.path, format!("`layer: runtime` cannot target '{target_crate}'"));
+    fail(
+      violations,
+      "LAYER_CRATE_MISMATCH",
+      &entry.path,
+      format!("`layer: runtime` cannot target {}", py_repr_str(target_crate)),
+    );
   }
 }
 
@@ -125,7 +205,7 @@ pub(super) fn check_negative_controls(
         violations,
         "INVALID_NEGATIVE_CONTROL_REF",
         &entry.path,
-        format!("negative control `{item}` does not exist"),
+        format!("negative control `{}` does not exist", py_str_value(item)),
       );
       continue;
     };
@@ -175,27 +255,32 @@ fn check_fixture_and_targets(entry: &ReplayEntry, root: &Path, violations: &mut 
   }
   if let Some(f) = fixture.and_then(Value::as_str).filter(|s| !s.is_empty()) {
     if !root.join(f).is_file() {
-      fail(violations, "DEAD_REGISTRATION", &entry.path, format!("fixture does not exist: '{f}'"));
+      fail(violations, "DEAD_REGISTRATION", &entry.path, format!("fixture does not exist: {}", py_repr_str(f)));
     }
   }
   if let Some(arr) = fixtures.and_then(Value::as_array) {
     for item in arr {
       let valid = item.as_str().filter(|s| !s.is_empty()).is_some_and(|s| root.join(s).is_file());
       if !valid {
-        fail(violations, "DEAD_REGISTRATION", &entry.path, format!("fixture does not exist: {item}"));
+        fail(violations, "DEAD_REGISTRATION", &entry.path, format!("fixture does not exist: {}", py_repr_value(item)));
       }
     }
   }
   if let Some(g) = generator.and_then(Value::as_str).filter(|s| !s.is_empty()) {
     if !root.join(g).is_file() {
-      fail(violations, "DEAD_REGISTRATION", &entry.path, format!("generator does not exist: '{g}'"));
+      fail(violations, "DEAD_REGISTRATION", &entry.path, format!("generator does not exist: {}", py_repr_str(g)));
     }
   }
   if let Some(arr) = data.get("target_files").and_then(Value::as_array) {
     for item in arr {
       let valid = item.as_str().filter(|s| !s.is_empty()).is_some_and(|s| root.join(s).is_file());
       if !valid {
-        fail(violations, "DEAD_REGISTRATION", &entry.path, format!("target_file does not exist: {item}"));
+        fail(
+          violations,
+          "DEAD_REGISTRATION",
+          &entry.path,
+          format!("target_file does not exist: {}", py_repr_value(item)),
+        );
       }
     }
   }
@@ -210,17 +295,23 @@ pub(super) fn check_replay_files_exist(
   let data = &entry.data;
   match non_empty_str(data, "spec") {
     | Some(spec) if root.join(spec).is_file() => {},
-    | _ => fail(violations, "DEAD_REGISTRATION", &entry.path, format!("spec does not exist: {:?}", data.get("spec"))),
+    | _ => fail(
+      violations,
+      "DEAD_REGISTRATION",
+      &entry.path,
+      format!("spec does not exist: {}", py_repr_opt(data.get("spec"))),
+    ),
   }
   match non_empty_str(data, "source") {
     | Some(source) if root.join(source).is_file() => {
       if data.get("role").and_then(Value::as_str) != Some("negative") {
         if let Some(test_name) = non_empty_str(data, "test") {
-          let leaf = test_name.rsplit("::").next().unwrap_or(test_name).trim_start_matches("r#");
+          let raw_leaf = test_name.rsplit("::").next().unwrap_or(test_name);
+          let leaf: String = raw_leaf.strip_prefix("r#").unwrap_or(raw_leaf).nfc().collect();
           let src_text = raw_sources
             .entry(source.to_owned())
-            .or_insert_with(|| fs::read_to_string(root.join(source)).unwrap_or_default());
-          if !has_fn_decl(src_text, leaf) {
+            .or_insert_with(|| fs::read_to_string(root.join(source)).unwrap_or_default().nfc().collect());
+          if !has_fn_decl(src_text, &leaf) {
             fail(
               violations,
               "DEAD_REGISTRATION",
@@ -232,7 +323,12 @@ pub(super) fn check_replay_files_exist(
       }
     },
     | _ => {
-      fail(violations, "DEAD_REGISTRATION", &entry.path, format!("source does not exist: {:?}", data.get("source")));
+      fail(
+        violations,
+        "DEAD_REGISTRATION",
+        &entry.path,
+        format!("source does not exist: {}", py_repr_opt(data.get("source"))),
+      );
     },
   }
   check_fixture_and_targets(entry, root, violations);
@@ -496,13 +592,13 @@ fn find_swallowed_action_wildcards(clean: &str, masked: &str) -> Vec<String> {
 
 pub(super) fn check_mbt_source_quality(
   root: &Path,
-  replays: &BTreeMap<String, ReplayEntry>,
+  replays: &[ReplayEntry],
   cache: &mut BTreeMap<String, CachedSourceQuality>,
   violations: &mut Vec<Violation>,
 ) {
   let mut checked_quality = BTreeSet::new();
   let mut checked_pairs = BTreeSet::new();
-  for entry in replays.values() {
+  for entry in replays {
     let Some(rel) = non_empty_str(&entry.data, "source") else { continue };
     let src_path = root.join(rel);
     if !src_path.is_file() {

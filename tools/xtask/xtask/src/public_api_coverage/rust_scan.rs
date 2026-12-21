@@ -15,12 +15,38 @@ pub(super) const PBT_SHAPES: &str = "accepted: an assertion, panic!, unreachable
 
 pub(super) type FunctionMap = BTreeMap<String, Option<(String, String)>>;
 
-fn is_ident_byte(b: u8) -> bool {
-  b.is_ascii_alphanumeric() || b == b'_'
+fn is_ident_char(ch: char) -> bool {
+  ch.is_alphanumeric() || ch == '_'
 }
 
-fn is_ident_start_byte(b: u8) -> bool {
-  b.is_ascii_alphabetic() || b == b'_'
+fn is_ident_start_char(ch: char) -> bool {
+  ch.is_alphabetic() || ch == '_'
+}
+
+fn prev_char(text: &str, byte_idx: usize) -> Option<char> {
+  text[..byte_idx].chars().next_back()
+}
+
+fn skip_whitespace(text: &str, mut pos: usize) -> usize {
+  while let Some(ch) = text[pos..].chars().next() {
+    if ch.is_whitespace() {
+      pos += ch.len_utf8();
+    } else {
+      break;
+    }
+  }
+  pos
+}
+
+fn scan_ident_end(text: &str, mut pos: usize) -> usize {
+  while let Some(ch) = text[pos..].chars().next() {
+    if is_ident_char(ch) {
+      pos += ch.len_utf8();
+    } else {
+      break;
+    }
+  }
+  pos
 }
 
 fn blank_bytes(buf: &mut [u8], start: usize, end: usize) {
@@ -99,7 +125,6 @@ pub(super) fn lex_rust(text: &str) -> (String, String) {
   let mut i = 0;
   let len = bytes.len();
   while i < len {
-    let after_ident = i > 0 && is_ident_byte(bytes[i - 1]);
     if i + 1 < len && bytes[i] == b'/' && bytes[i + 1] == b'/' {
       let mut end = i + 2;
       while end < len && bytes[end] != b'\n' {
@@ -125,7 +150,11 @@ pub(super) fn lex_rust(text: &str) -> (String, String) {
       blank_bytes(&mut code, i, end);
       blank_bytes(&mut masked, i, end);
       i = end;
-    } else if let Some((hashes, body_start)) = (!after_ident).then(|| match_raw_string_start(bytes, i)).flatten() {
+    } else if let Some((hashes, body_start)) = matches!(bytes[i], b'b' | b'c' | b'r')
+      .then(|| (!prev_char(text, i).is_some_and(is_ident_char)).then(|| match_raw_string_start(bytes, i)))
+      .flatten()
+      .flatten()
+    {
       let mut close = body_start;
       let mut found = None;
       while close < len {
@@ -207,7 +236,7 @@ fn find_fn_matches(masked: &str) -> Vec<(&str, String, usize)> {
     }
     let attrs_end = i;
     // Optional `pub` or `pub(...)` followed by whitespace.
-    if bytes.get(i..i + 3) == Some(b"pub") {
+    if masked[i..].starts_with("pub") {
       let mut j = i + 3;
       if bytes.get(j) == Some(&b'(') {
         j += 1;
@@ -218,45 +247,39 @@ fn find_fn_matches(masked: &str) -> Vec<(&str, String, usize)> {
           j += 1;
         }
       }
-      if j < bytes.len() && bytes[j].is_ascii_whitespace() {
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-          j += 1;
-        }
-        i = j;
+      let next = skip_whitespace(masked, j);
+      if next > j {
+        i = next;
       }
     }
     // Optional `async` followed by whitespace.
-    if bytes.get(i..i + 5) == Some(b"async") && bytes.get(i + 5).is_some_and(u8::is_ascii_whitespace) {
-      i += 5;
-      while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-        i += 1;
+    if masked[i..].starts_with("async") {
+      let next = skip_whitespace(masked, i + 5);
+      if next > i + 5 {
+        i = next;
       }
     }
-    if bytes.get(i..i + 2) == Some(b"fn") && bytes.get(i + 2).is_some_and(u8::is_ascii_whitespace) {
-      i += 2;
-      while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-        i += 1;
-      }
-      let name_start = i;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
-      if i > name_start {
-        let name = masked[name_start..i].to_owned();
-        let mut sig = i;
-        while sig < bytes.len() && bytes[sig] != b'{' && bytes[sig] != b';' {
-          sig += 1;
-        }
-        if sig < bytes.len() && bytes[sig] == b'{' {
-          out.push((&masked[attrs_start..attrs_end], name, sig + 1));
-          pos = sig + 1;
-          while pos < bytes.len() && bytes[pos] != b'\n' {
-            pos += 1;
+    if masked[i..].starts_with("fn") {
+      let name_start = skip_whitespace(masked, i + 2);
+      if name_start > i + 2 {
+        let name_end = scan_ident_end(masked, name_start);
+        if name_end > name_start {
+          let name = masked[name_start..name_end].to_owned();
+          let mut sig = name_end;
+          while sig < bytes.len() && bytes[sig] != b'{' && bytes[sig] != b';' {
+            sig += 1;
           }
-          if pos < bytes.len() {
-            pos += 1;
+          if sig < bytes.len() && bytes[sig] == b'{' {
+            out.push((&masked[attrs_start..attrs_end], name, sig + 1));
+            pos = sig + 1;
+            while pos < bytes.len() && bytes[pos] != b'\n' {
+              pos += 1;
+            }
+            if pos < bytes.len() {
+              pos += 1;
+            }
+            continue;
           }
-          continue;
         }
       }
     }
@@ -286,23 +309,19 @@ pub(super) fn rust_functions(text: &str) -> FunctionMap {
 fn has_rust_test_attr(attrs: &str) -> bool {
   let bytes = attrs.as_bytes();
   let mut i = 0;
-  while i + 1 < bytes.len() {
-    if bytes[i] == b'#' && bytes[i + 1] == b'[' {
+  while let Some(ch) = attrs[i..].chars().next() {
+    if ch == '#' && bytes.get(i + 1) == Some(&b'[') {
       let mut j = i + 2;
       loop {
         let seg_start = j;
-        while j < bytes.len() && is_ident_byte(bytes[j]) {
-          j += 1;
-        }
+        j = scan_ident_end(attrs, j);
         let seg = &attrs[seg_start..j];
-        if bytes.get(j..j + 2) == Some(b"::") {
+        if attrs[j..].starts_with("::") {
           j += 2;
           continue;
         }
         if seg == "test" {
-          while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-            j += 1;
-          }
+          j = skip_whitespace(attrs, j);
           if matches!(bytes.get(j), Some(b'(' | b']')) {
             return true;
           }
@@ -310,7 +329,7 @@ fn has_rust_test_attr(attrs: &str) -> bool {
         break;
       }
     }
-    i += 1;
+    i += ch.len_utf8();
   }
   false
 }
@@ -331,24 +350,18 @@ fn find_rust_calls(masked: &str) -> Vec<(String, usize)> {
   let bytes = masked.as_bytes();
   let mut out = Vec::new();
   let mut i = 0;
-  while i < bytes.len() {
-    if is_ident_start_byte(bytes[i]) && (i == 0 || !matches!(bytes[i - 1], b'.' | b':') && !is_ident_byte(bytes[i - 1]))
-    {
+  while let Some(ch) = masked[i..].chars().next() {
+    let prev = prev_char(masked, i);
+    if is_ident_start_char(ch) && !prev.is_some_and(|p| matches!(p, '.' | ':') || is_ident_char(p)) {
       let start = i;
-      i += 1;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
+      i = scan_ident_end(masked, i + ch.len_utf8());
       let name = &masked[start..i];
-      let mut j = i;
-      while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-        j += 1;
-      }
+      let j = skip_whitespace(masked, i);
       if bytes.get(j) == Some(&b'(') {
         out.push((name.to_owned(), j + 1));
       }
     } else {
-      i += 1;
+      i += ch.len_utf8();
     }
   }
   out
@@ -385,12 +398,10 @@ fn reached_bodies(functions: &FunctionMap, test: &str) -> String {
 fn has_panic_check(text: &str) -> bool {
   let bytes = text.as_bytes();
   let mut i = 0;
-  while i < bytes.len() {
-    if is_ident_start_byte(bytes[i]) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+  while let Some(ch) = text[i..].chars().next() {
+    if is_ident_start_char(ch) && !prev_char(text, i).is_some_and(is_ident_char) {
       let start = i;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
+      i = scan_ident_end(text, i + ch.len_utf8());
       if bytes.get(i) == Some(&b'!') {
         let ident = &text[start..i];
         if ident.starts_with("assert") || ident.starts_with("prop_assert") || ident == "panic" || ident == "unreachable"
@@ -399,7 +410,7 @@ fn has_panic_check(text: &str) -> bool {
         }
       }
     } else {
-      i += 1;
+      i += ch.len_utf8();
     }
   }
   false
@@ -408,42 +419,31 @@ fn has_panic_check(text: &str) -> bool {
 fn has_failure_return(text: &str) -> bool {
   let bytes = text.as_bytes();
   let mut i = 0;
-  while i < bytes.len() {
-    if bytes[i] == b'?' {
-      let mut j = i + 1;
-      while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-        j += 1;
-      }
+  while let Some(ch) = text[i..].chars().next() {
+    if ch == '?' {
+      let j = skip_whitespace(text, i + 1);
       if bytes.get(j) == Some(&b';') {
         return true;
       }
-    }
-    if is_ident_start_byte(bytes[i]) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+      i += 1;
+    } else if is_ident_start_char(ch) && !prev_char(text, i).is_some_and(is_ident_char) {
       let start = i;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
+      i = scan_ident_end(text, i + ch.len_utf8());
       let ident = &text[start..i];
       if ident == "bail" && bytes.get(i) == Some(&b'!') {
         return true;
       }
-      if ident == "return" && bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
-        let mut j = i;
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-          j += 1;
-        }
-        if bytes.get(j..j + 3) == Some(b"Err") {
-          let mut k = j + 3;
-          while k < bytes.len() && bytes[k].is_ascii_whitespace() {
-            k += 1;
-          }
+      if ident == "return" {
+        let j = skip_whitespace(text, i);
+        if j > i && text[j..].starts_with("Err") {
+          let k = skip_whitespace(text, j + 3);
           if bytes.get(k) == Some(&b'(') {
             return true;
           }
         }
       }
     } else {
-      i += 1;
+      i += ch.len_utf8();
     }
   }
   false
@@ -451,27 +451,17 @@ fn has_failure_return(text: &str) -> bool {
 
 fn result_used_at(region: &str, pos: usize) -> bool {
   let bytes = region.as_bytes();
-  let mut i = pos;
-  while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-    i += 1;
-  }
+  let mut i = skip_whitespace(region, pos);
   if bytes.get(i) == Some(&b'?') {
     return true;
   }
   if bytes.get(i) == Some(&b'.') {
-    i += 1;
-    while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-      i += 1;
-    }
+    i = skip_whitespace(region, i + 1);
     let method_start = i;
-    while i < bytes.len() && is_ident_byte(bytes[i]) {
-      i += 1;
-    }
+    i = scan_ident_end(region, i);
     let method = &region[method_start..i];
     if matches!(method, "unwrap" | "expect") {
-      while i < bytes.len() && bytes[i].is_ascii_whitespace() {
-        i += 1;
-      }
+      i = skip_whitespace(region, i);
       return bytes.get(i) == Some(&b'(');
     }
   }
@@ -481,24 +471,19 @@ fn result_used_at(region: &str, pos: usize) -> bool {
 fn has_open_assertion(statement: &str) -> bool {
   let bytes = statement.as_bytes();
   let mut i = 0;
-  while i < bytes.len() {
-    if is_ident_start_byte(bytes[i]) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+  while let Some(ch) = statement[i..].chars().next() {
+    if is_ident_start_char(ch) && !prev_char(statement, i).is_some_and(is_ident_char) {
       let start = i;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
+      i = scan_ident_end(statement, i + ch.len_utf8());
       let ident = &statement[start..i];
       if bytes.get(i) == Some(&b'!') && (ident.starts_with("assert") || ident.starts_with("prop_assert")) {
-        let mut j = i + 1;
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-          j += 1;
-        }
+        let j = skip_whitespace(statement, i + 1);
         if bytes.get(j) == Some(&b'(') && !statement[j + 1..].contains(';') {
           return true;
         }
       }
     } else {
-      i += 1;
+      i += ch.len_utf8();
     }
   }
   false
@@ -508,31 +493,32 @@ fn case_regions(masked: &str) -> Vec<&str> {
   let bytes = masked.as_bytes();
   let mut regions = Vec::new();
   let mut i = 0;
-  while i < bytes.len() {
-    if is_ident_start_byte(bytes[i]) && (i == 0 || !is_ident_byte(bytes[i - 1])) {
+  while let Some(ch) = masked[i..].chars().next() {
+    if is_ident_start_char(ch) && !prev_char(masked, i).is_some_and(is_ident_char) {
       let start = i;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
+      i = scan_ident_end(masked, i + ch.len_utf8());
       let kw = &masked[start..i];
-      if kw == "for" && bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+      if kw == "for" && masked[i..].starts_with(char::is_whitespace) {
         let mut j = i;
         let mut saw_in = false;
-        while j < bytes.len() && bytes[j] != b'{' && bytes[j] != b';' {
+        while let Some(c) = masked[j..].chars().next() {
+          if matches!(c, '{' | ';') {
+            break;
+          }
           if j > i
-            && bytes[j - 1].is_ascii_whitespace()
-            && bytes.get(j..j + 2) == Some(b"in")
-            && bytes.get(j + 2).is_some_and(u8::is_ascii_whitespace)
+            && prev_char(masked, j).is_some_and(char::is_whitespace)
+            && masked[j..].starts_with("in")
+            && masked[j + 2..].starts_with(char::is_whitespace)
           {
             saw_in = true;
           }
-          j += 1;
+          j += c.len_utf8();
         }
         if saw_in && bytes.get(j) == Some(&b'{') {
           let end = closing_index(masked, j + 1, b'{', b'}');
           regions.push(&masked[j + 1..end]);
         }
-      } else if kw == "while" && bytes.get(i).is_some_and(u8::is_ascii_whitespace) {
+      } else if kw == "while" && masked[i..].starts_with(char::is_whitespace) {
         let mut j = i;
         while j < bytes.len() && bytes[j] != b'{' && bytes[j] != b';' {
           j += 1;
@@ -542,28 +528,19 @@ fn case_regions(masked: &str) -> Vec<&str> {
           regions.push(&masked[j + 1..end]);
         }
       } else if kw == "loop" {
-        let mut j = i;
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-          j += 1;
-        }
+        let j = skip_whitespace(masked, i);
         if bytes.get(j) == Some(&b'{') {
           let end = closing_index(masked, j + 1, b'{', b'}');
           regions.push(&masked[j + 1..end]);
         }
       }
-    } else if bytes[i] == b'.' {
+    } else if ch == '.' {
       let dot = i;
-      i += 1;
-      let m_start = i;
-      while i < bytes.len() && is_ident_byte(bytes[i]) {
-        i += 1;
-      }
+      let m_start = i + 1;
+      i = scan_ident_end(masked, m_start);
       let method = &masked[m_start..i];
       if matches!(method, "for_each" | "try_for_each" | "all" | "any") {
-        let mut j = i;
-        while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-          j += 1;
-        }
+        let j = skip_whitespace(masked, i);
         if bytes.get(j) == Some(&b'(') {
           let end = closing_index(masked, j + 1, b'(', b')');
           regions.push(&masked[j + 1..end]);
@@ -576,7 +553,7 @@ fn case_regions(masked: &str) -> Vec<&str> {
         }
       }
     } else {
-      i += 1;
+      i += ch.len_utf8();
     }
   }
   regions
@@ -612,29 +589,22 @@ pub(super) fn checks_each_case(functions: &FunctionMap, test: &str) -> bool {
 pub(super) fn has_fn_decl(source: &str, leaf: &str) -> bool {
   let bytes = source.as_bytes();
   let mut i = 0;
-  while i < bytes.len() {
-    if bytes.get(i..i + 2) == Some(b"fn")
-      && (i == 0 || !is_ident_byte(bytes[i - 1]))
-      && bytes.get(i + 2).is_some_and(u8::is_ascii_whitespace)
-    {
-      let mut j = i + 2;
-      while j < bytes.len() && bytes[j].is_ascii_whitespace() {
-        j += 1;
-      }
-      if bytes.get(j..j + 2) == Some(b"r#") {
-        j += 2;
-      }
-      if source[j..].starts_with(leaf) {
-        let mut k = j + leaf.len();
-        while k < bytes.len() && bytes[k].is_ascii_whitespace() {
-          k += 1;
+  while let Some(ch) = source[i..].chars().next() {
+    if source[i..].starts_with("fn") && !prev_char(source, i).is_some_and(is_ident_char) {
+      let mut j = skip_whitespace(source, i + 2);
+      if j > i + 2 {
+        if source[j..].starts_with("r#") {
+          j += 2;
         }
-        if bytes.get(k) == Some(&b'(') {
-          return true;
+        if source[j..].starts_with(leaf) {
+          let k = skip_whitespace(source, j + leaf.len());
+          if bytes.get(k) == Some(&b'(') {
+            return true;
+          }
         }
       }
     }
-    i += 1;
+    i += ch.len_utf8();
   }
   false
 }

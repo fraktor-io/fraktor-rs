@@ -36,6 +36,12 @@ struct EvidenceCache<'a> {
   source_quality: BTreeMap<String, CachedSourceQuality>,
 }
 
+#[derive(Debug, Default)]
+pub(super) struct BatchStats {
+  pub(super) evaluated: usize,
+  pub(super) reused: usize,
+}
+
 struct PendingMbtCheck {
   profile: String,
   reference: String,
@@ -191,26 +197,31 @@ impl<'a> EvidenceCache<'a> {
     if positive.data.get("role").and_then(Value::as_str) != Some("positive") {
       return Err(format!("{}: an MBT reference requires role: positive", positive.path));
     }
-    let mut replays = BTreeMap::new();
-    replays.insert(replay_id.to_owned(), positive.clone());
+    let mut replays_by_id = BTreeMap::new();
+    replays_by_id.insert(replay_id.to_owned(), positive.clone());
+    let mut ordered_replays = vec![positive.clone()];
+    let mut seen_ids = BTreeSet::from([replay_id.to_owned()]);
     let mut control_paths = Vec::new();
     if let Some(controls) = positive.data.get("negative_controls").and_then(Value::as_array) {
       for control in controls {
         if let Some(id) = control.as_str() {
           let entry = self.load_replay(id)?;
-          control_paths.push(entry.path.clone());
-          replays.insert(id.to_owned(), entry);
+          if seen_ids.insert(id.to_owned()) {
+            control_paths.push(entry.path.clone());
+            ordered_replays.push(entry.clone());
+          }
+          replays_by_id.insert(id.to_owned(), entry);
         }
       }
     }
     let mut violations = Vec::new();
-    check_negative_controls(&positive, &replays, &mut violations);
-    for entry in replays.values() {
+    check_negative_controls(&positive, &replays_by_id, &mut violations);
+    for entry in &ordered_replays {
       check_required_schema(entry, &mut violations);
       check_layer_crate(entry, &mut violations);
       check_replay_files_exist(entry, self.root, &mut self.raw_sources, &mut violations);
     }
-    check_mbt_source_quality(self.root, &replays, &mut self.source_quality, &mut violations);
+    check_mbt_source_quality(self.root, &ordered_replays, &mut self.source_quality, &mut violations);
     if !violations.is_empty() {
       let msg =
         violations.iter().map(|v| format!("{}: {}: {}", v.path, v.code, v.detail)).collect::<Vec<_>>().join("\n");
@@ -230,7 +241,7 @@ pub(super) fn check_evidence(
   rows: &BTreeMap<String, (usize, String)>,
   profiles: &BTreeMap<String, Profile>,
   errors: &mut Vec<String>,
-) {
+) -> BatchStats {
   let used: BTreeSet<&str> = rows.values().map(|(_, p)| p.as_str()).collect();
   for name in profiles.keys() {
     if !used.contains(name.as_str()) {
@@ -243,6 +254,7 @@ pub(super) fn check_evidence(
   let mut ordered_errors: Vec<(usize, String)> = Vec::new();
   let mut scheduled = BTreeSet::new();
   let mut batch_paths = Vec::new();
+  let mut stats = BatchStats::default();
   let mut seq = 0usize;
 
   for (name, profile) in profiles {
@@ -261,6 +273,8 @@ pub(super) fn check_evidence(
                 if action == BatchStepAction::Enqueue {
                   scheduled.insert(path.to_owned());
                   batch_paths.push(path.to_owned());
+                } else {
+                  stats.reused += 1;
                 }
               };
               enqueue(&pending.positive_path);
@@ -283,6 +297,7 @@ pub(super) fn check_evidence(
   if !batch_paths.is_empty() {
     match trace_read::decide(root, &batch_paths) {
       | Ok(decisions) => {
+        stats.evaluated = decisions.len();
         let by_path: BTreeMap<String, TraceRead> = decisions.into_iter().collect();
         for (slot, pending) in pending_mbt {
           let mut failures = Vec::new();
@@ -326,6 +341,7 @@ pub(super) fn check_evidence(
         }
       },
       | Err(error) => {
+        stats.evaluated = batch_paths.len();
         for (slot, pending) in pending_mbt {
           ordered_errors.push((
             slot,
@@ -338,4 +354,5 @@ pub(super) fn check_evidence(
 
   ordered_errors.sort_by_key(|(slot, _)| *slot);
   errors.extend(ordered_errors.into_iter().map(|(_, msg)| msg));
+  stats
 }

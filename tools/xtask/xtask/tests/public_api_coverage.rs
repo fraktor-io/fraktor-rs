@@ -607,3 +607,80 @@ fn batched_mbt_attributes_failures_to_exact_profiles() {
   );
   assert!(!stderr.contains("counter: mbt `counter`"), "passing profile must not be blamed:\n{stderr}");
 }
+
+#[test]
+fn duplicate_negative_controls_report_trace_read_failure_once() {
+  let mut fx = CoverageFixture::new();
+  fx.replays.get_mut("counter").unwrap()["negative_controls"] = json!(["counter-mutant", "counter-mutant"]);
+  fx.write_replays();
+  let body = fx
+    .read(REPLAY)
+    .replace("fn rejects_broken_counter() { traces(); }", "fn rejects_broken_counter() { assert_eq!(count(), 0); }");
+  fx.write(REPLAY, &body);
+  let out = fx.run_gate(&[]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+  assert_eq!(
+    stderr.matches("mbt-replays/counter-mutant.json:").count(),
+    1,
+    "duplicate control must report NotRead once:\n{stderr}"
+  );
+}
+
+#[test]
+fn schema_diagnostics_preserve_registration_order_and_python_formatting() {
+  let mut fx = CoverageFixture::new();
+  let mut a_ctrl = fx.replays["counter-mutant"].clone();
+  a_ctrl["mode"] = json!("bogus");
+  fx.replays.insert("a-control".to_owned(), a_ctrl);
+  let pos = fx.replays.get_mut("counter").unwrap();
+  pos["negative_controls"] = json!(["a-control"]);
+  pos["mode"] = json!("invalid-pos");
+  fx.write_replays();
+  let out = fx.run_gate(&[]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert_eq!(out.status.code(), Some(1), "stderr:\n{stderr}");
+  let pos_msg =
+    "mbt-replays/counter.json: INVALID_SCHEMA: `mode` must be one of ['fixture', 'quint-connect'], got 'invalid-pos'";
+  let ctrl_msg =
+    "mbt-replays/a-control.json: INVALID_SCHEMA: `mode` must be one of ['fixture', 'quint-connect'], got 'bogus'";
+  let pos_idx = stderr.find(pos_msg).unwrap_or_else(|| panic!("missing `{pos_msg}` in:\n{stderr}"));
+  let ctrl_idx = stderr.find(ctrl_msg).unwrap_or_else(|| panic!("missing `{ctrl_msg}` in:\n{stderr}"));
+  assert!(pos_idx < ctrl_idx, "positive diagnostic must precede alphabetically earlier control:\n{stderr}");
+}
+
+#[test]
+fn nfc_normalized_test_declaration_passes_precheck() {
+  let mut fx = CoverageFixture::new();
+  let decomposed = "fn cafe\u{0301}() { traces(); }";
+  let body = fx.read(REPLAY).replace("fn replay_counter() { traces(); }", decomposed);
+  fx.write(REPLAY, &body);
+  fx.replays.get_mut("counter").unwrap()["test"] = json!("caf\u{00e9}");
+  fx.write_replays();
+  let out = fx.run_gate(&[]);
+  let stderr = String::from_utf8_lossy(&out.stderr);
+  assert!(
+    !stderr.contains("DEAD_REGISTRATION"),
+    "NFC-equivalent test name must not fail declaration precheck:\n{stderr}"
+  );
+}
+
+#[test]
+fn quint_declaration_split_across_lines_is_recognized() {
+  let mut fx = CoverageFixture::new();
+  fx.write(SPEC, "module counter {\n  val\n  safe = true\n  pure\n  def\n  helper = safe\n}\n");
+  fx.profile["quint"] = json!([format!("{SPEC}#safe"), format!("{SPEC}#helper")]);
+  fx.write_profile(fx.profile.clone());
+  fx.assert_passes();
+}
+
+#[test]
+fn unicode_pbt_helper_name_is_recognized() {
+  let fx = CoverageFixture::new();
+  fx.write(
+    PBT,
+    "fn v\u{00e9}rifie(case: u8) { assert!(case < 50 && demo::count() <= 1); }\n\
+     #[test]\nfn count_stays_bounded() { for case in 0..50 { v\u{00e9}rifie(case); } }\n",
+  );
+  fx.assert_passes();
+}

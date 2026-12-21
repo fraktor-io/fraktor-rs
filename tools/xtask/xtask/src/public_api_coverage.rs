@@ -88,21 +88,28 @@ fn run_check(root: &Path, dump_inventory: bool) -> Result<(), String> {
   let profiles = load_profiles(root, &mut errors).map_err(|e| format!("public API coverage: {e}"))?;
   let counts =
     check_entries(root, &inventory, &rows, &profiles, &mut errors).map_err(|e| format!("public API coverage: {e}"))?;
-  check_evidence(root, &rows, &profiles, &mut errors);
+  let batch = check_evidence(root, &rows, &profiles, &mut errors);
 
-  for error in &errors {
-    eprintln!("{error}");
-  }
-  if gate_verdict(count_violation_categories(&errors)) == GateOutcome::Fail {
-    return Err(format!("public API coverage: {} violation(s)", errors.len()));
-  }
   let verified = counts.get("verified").copied().unwrap_or(0);
   let summary = AXES
     .iter()
     .map(|axis| format!("{axis}={}", counts.get(*axis).copied().unwrap_or(0)))
     .collect::<Vec<_>>()
     .join(", ");
-  println!("public API coverage: {} API entries, {verified} with evidence ({summary}), 0 violations", inventory.len());
+  let violation_label =
+    if errors.is_empty() { "0 violations".to_owned() } else { format!("{} violation(s)", errors.len()) };
+  println!(
+    "public API coverage: {} API entries, {verified} with evidence ({summary}), {} MBT trace-read ({} cached), {violation_label}",
+    inventory.len(),
+    batch.evaluated,
+    batch.reused,
+  );
+  for error in &errors {
+    eprintln!("{error}");
+  }
+  if gate_verdict(count_violation_categories(&errors)) == GateOutcome::Fail {
+    return Err(format!("public API coverage: {} violation(s)", errors.len()));
+  }
   let extra = counts
     .iter()
     .filter(|(key, _)| key.as_str() != "verified" && !AXES.contains(&key.as_str()))

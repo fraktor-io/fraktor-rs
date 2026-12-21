@@ -6,7 +6,6 @@
 //! Negative-control mutants assert the exact diverging step, action, field, and expected/actual
 //! values.
 use std::{
-  collections::BTreeSet,
   fs,
   path::{Path, PathBuf},
   process::Command,
@@ -14,12 +13,19 @@ use std::{
 };
 
 use public_api_coverage_domain::{
-  batched_ref_verdict, classify_entry, gate_verdict, per_ref_verdict, plan_replay_registration,
-  validate_exclusion_for_api, AxisVerdict, BatchStepAction, EntryFact, EntryVerdict, ExclusionContext, ExclusionKind,
-  GateCounts, GateOutcome, ReplayOutcome,
+  batched_ref_verdict, classify_entry, gate_verdict, per_ref_verdict, validate_exclusion_for_api, AxisVerdict,
+  EntryFact, EntryVerdict, ExclusionContext, ExclusionKind, GateCounts, GateOutcome, ReplayOutcome,
 };
 use serde_json::{json, Value};
 use tempfile::tempdir;
+
+fn repo_root() -> PathBuf {
+  Path::new(env!("CARGO_MANIFEST_DIR"))
+    .ancestors()
+    .find(|dir| dir.join("tools/syn-check/Cargo.toml").is_file())
+    .expect("repository root containing tools/syn-check/Cargo.toml")
+    .to_path_buf()
+}
 
 fn xtask_bin() -> &'static Path {
   static CLI: OnceLock<PathBuf> = OnceLock::new();
@@ -27,8 +33,11 @@ fn xtask_bin() -> &'static Path {
     if let Some(path) = option_env!("CARGO_BIN_EXE_xtask") {
       return PathBuf::from(path);
     }
+    let manifest = repo_root().join("tools/xtask/Cargo.toml");
     let output = Command::new(env!("CARGO"))
-      .args(["build", "--locked", "-p", "xtask", "--bin", "xtask", "--message-format=json"])
+      .args(["build", "--locked", "--manifest-path"])
+      .arg(&manifest)
+      .args(["-p", "xtask", "--bin", "xtask", "--message-format=json"])
       .output()
       .unwrap();
     assert!(output.status.success(), "{}", String::from_utf8_lossy(&output.stderr));
@@ -44,8 +53,7 @@ fn xtask_bin() -> &'static Path {
 fn pub_api_list_bin() -> &'static Path {
   static BIN: OnceLock<PathBuf> = OnceLock::new();
   BIN.get_or_init(|| {
-    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let manifest = repo_root.join("tools/syn-check/Cargo.toml");
+    let manifest = repo_root().join("tools/syn-check/Cargo.toml");
     let output = Command::new(env!("CARGO"))
       .args(["build", "--locked", "--manifest-path"])
       .arg(&manifest)
@@ -97,13 +105,6 @@ fn axis_label(v: AxisVerdict) -> &'static str {
   }
 }
 
-fn batch_action_label(a: BatchStepAction) -> &'static str {
-  match a {
-    | BatchStepAction::Enqueue => "enqueue",
-    | BatchStepAction::ReuseCached => "reuse_cached",
-  }
-}
-
 fn gate_label(g: GateOutcome) -> &'static str {
   match g {
     | GateOutcome::Pass => "pass",
@@ -112,9 +113,30 @@ fn gate_label(g: GateOutcome) -> &'static str {
 }
 
 struct CliObservation {
+  batch_action: &'static str,
+  unique_batch_size: u64,
   profile_a_verdict: &'static str,
   profile_b_verdict: &'static str,
   gate_outcome: &'static str,
+}
+
+fn parse_batch_stats(stdout: &str, stderr: &str) -> (u64, u64) {
+  let line = stdout
+    .lines()
+    .find(|line| line.starts_with("public API coverage: "))
+    .unwrap_or_else(|| panic!("missing summary line in stdout:\n{stdout}\nstderr:\n{stderr}"));
+  let (before_marker, after_marker) =
+    line.split_once(" MBT trace-read (").unwrap_or_else(|| panic!("missing MBT trace-read stats in summary: {line}"));
+  let evaluated: u64 = before_marker
+    .rsplit(' ')
+    .next()
+    .and_then(|tok| tok.parse().ok())
+    .unwrap_or_else(|| panic!("invalid evaluated count in summary: {line}"));
+  let reused: u64 = after_marker
+    .split_once(" cached)")
+    .and_then(|(tok, _)| tok.parse().ok())
+    .unwrap_or_else(|| panic!("invalid cached count in summary: {line}"));
+  (evaluated, reused)
 }
 
 fn write_replay_pair(root: &Path, id: &str, pos_ok: bool, ctrl_ok: bool) {
@@ -235,11 +257,14 @@ fn observe_cli(input: &Value) -> CliObservation {
     .env("FRAKTOR_PUB_API_LIST_BIN", pub_api_list_bin())
     .output()
     .unwrap();
+  let stdout = String::from_utf8_lossy(&output.stdout);
   let stderr = String::from_utf8_lossy(&output.stderr);
+  let (unique_batch_size, reused) = parse_batch_stats(&stdout, &stderr);
+  let batch_action = if reused > 0 { "reuse_cached" } else { "enqueue" };
   let profile_a_verdict = if stderr.contains("profile-a: mbt") { "broken_evidence" } else { "passed" };
   let profile_b_verdict = if stderr.contains("profile-b: mbt") { "broken_evidence" } else { "passed" };
   let gate_outcome = if output.status.code() == Some(0) { "pass" } else { "fail" };
-  CliObservation { profile_a_verdict, profile_b_verdict, gate_outcome }
+  CliObservation { batch_action, unique_batch_size, profile_a_verdict, profile_b_verdict, gate_outcome }
 }
 
 #[derive(Debug, PartialEq)]
@@ -290,24 +315,6 @@ fn replay(trace: &str) -> Result<(), Divergence> {
     });
 
     let shared = input["sharedReplay"].as_bool().unwrap();
-    let mut scheduled = BTreeSet::new();
-    let mut enqueued = 0usize;
-    for path in ["rep_a", "rep_a-neg"] {
-      if plan_replay_registration(scheduled.contains(path)) == BatchStepAction::Enqueue {
-        scheduled.insert(path);
-        enqueued += 1;
-      }
-    }
-    let second_pos = if shared { "rep_a" } else { "rep_b" };
-    let second_ctrl = if shared { "rep_a-neg" } else { "rep_b-neg" };
-    let batch_action = plan_replay_registration(scheduled.contains(second_pos));
-    for path in [second_pos, second_ctrl] {
-      if plan_replay_registration(scheduled.contains(path)) == BatchStepAction::Enqueue {
-        scheduled.insert(path);
-        enqueued += 1;
-      }
-    }
-
     let outcome = |ok: bool| if ok { ReplayOutcome::Passed } else { ReplayOutcome::Failed };
     let a_schema = input["profileASchemaOk"].as_bool().unwrap();
     let a_pos = input["profileAPosOk"].as_bool().unwrap();
@@ -331,22 +338,15 @@ fn replay(trace: &str) -> Result<(), Divergence> {
       broken_evidence: u32::from(p_a == AxisVerdict::BrokenEvidence) + u32::from(p_b == AxisVerdict::BrokenEvidence),
     };
     let gate = gate_verdict(counts);
+    let cli = observe_cli(input);
 
     check_field(step, action, "exclusionValid", expected["exclusionValid"].as_bool().unwrap(), excl_ok)?;
     check_field(step, action, "entryVerdict", expected["entryVerdict"].as_str().unwrap(), entry_verdict_label(entry))?;
-    check_field(
-      step,
-      action,
-      "batchAction",
-      expected["batchAction"].as_str().unwrap(),
-      batch_action_label(batch_action),
-    )?;
-    check_field(step, action, "uniqueBatchSize", expected["uniqueBatchSize"].as_u64().unwrap(), enqueued)?;
+    check_field(step, action, "batchAction", expected["batchAction"].as_str().unwrap(), cli.batch_action)?;
+    check_field(step, action, "uniqueBatchSize", expected["uniqueBatchSize"].as_u64().unwrap(), cli.unique_batch_size)?;
     check_field(step, action, "profileAVerdict", expected["profileAVerdict"].as_str().unwrap(), axis_label(p_a))?;
     check_field(step, action, "profileBVerdict", expected["profileBVerdict"].as_str().unwrap(), axis_label(p_b))?;
     check_field(step, action, "gateOutcome", expected["gateOutcome"].as_str().unwrap(), gate_label(gate))?;
-
-    let cli = observe_cli(input);
     check_field(
       step,
       action,

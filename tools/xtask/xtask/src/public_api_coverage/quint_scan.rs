@@ -45,8 +45,9 @@ pub(super) fn extract_qnt_symbols(path: &Path) -> Result<BTreeSet<String>, Strin
   let text = fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
   let cleaned = strip_qnt_comments(&text);
   let mut symbols = BTreeSet::new();
-  for line in cleaned.lines() {
-    let mut rest = line.trim_start();
+  let line_starts = std::iter::once(0).chain(cleaned.match_indices('\n').map(|(i, _)| i + 1));
+  for line_start in line_starts {
+    let mut rest = cleaned[line_start..].trim_start_matches(|c: char| c.is_whitespace() && c != '\n');
     if let Some(after_pure) = rest.strip_prefix("pure") {
       if after_pure.starts_with(char::is_whitespace) {
         rest = after_pure.trim_start();
@@ -64,6 +65,9 @@ pub(super) fn extract_qnt_symbols(path: &Path) -> Result<BTreeSet<String>, Strin
     }
     let len = first.len_utf8()
       + chars.take_while(|c| c.is_ascii_alphanumeric() || *c == '_').map(char::len_utf8).sum::<usize>();
+    if ident_start[len..].chars().next().is_some_and(|c| c.is_alphanumeric() || c == '_') {
+      continue;
+    }
     symbols.insert(ident_start[..len].to_owned());
   }
   Ok(symbols)
