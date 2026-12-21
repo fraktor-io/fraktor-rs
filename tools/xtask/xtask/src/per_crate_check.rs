@@ -105,10 +105,14 @@ fn relative_package_dir(workspace_root: &Path, manifest_path: &Path) -> Option<P
   dir.strip_prefix(workspace_root).ok().map(Path::to_path_buf)
 }
 
+fn is_workspace_wide_input(path: &str) -> bool {
+  matches!(path, "Cargo.toml" | "Cargo.lock" | "rust-toolchain.toml" | "rust-toolchain") || path.starts_with(".cargo/")
+}
+
 fn select_changed_and_dependents(metadata: &Metadata, changed_paths: &[String]) -> Result<Vec<String>, String> {
   let libs = workspace_library_crates(metadata)?;
   let lib_names: BTreeSet<&str> = libs.iter().map(|pkg| pkg.name.as_str()).collect();
-  if changed_paths.iter().any(|path| matches!(path.as_str(), "Cargo.toml" | "Cargo.lock")) {
+  if changed_paths.iter().any(|path| is_workspace_wide_input(path)) {
     return Ok(libs.into_iter().map(|pkg| pkg.name.clone()).collect());
   }
 
@@ -218,7 +222,7 @@ fn git_changed_files(workspace_root: &Path, base_ref: &str) -> Result<Vec<String
   let output = Command::new("git")
     .arg("-C")
     .arg(workspace_root)
-    .args(["diff", "--name-only", base_ref])
+    .args(["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_ref, "--"])
     .output()
     .map_err(|err| format!("per-crate-check: cannot run git diff: {err}"))?;
   if !output.status.success() {
@@ -226,7 +230,7 @@ fn git_changed_files(workspace_root: &Path, base_ref: &str) -> Result<Vec<String
   }
   let raw =
     String::from_utf8(output.stdout).map_err(|err| format!("per-crate-check: invalid utf-8 from git: {err}"))?;
-  Ok(raw.lines().filter(|line| !line.is_empty()).map(str::to_string).collect())
+  Ok(raw.split('\0').filter(|line| !line.is_empty()).map(str::to_string).collect())
 }
 
 fn check_single_crate(manifest_path: &Path, package: &str) -> Result<(), Vec<String>> {

@@ -1,9 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
-use std::path::PathBuf;
+use std::{
+  fs,
+  path::{Path, PathBuf},
+  process::Command,
+};
+
+use tempfile::TempDir;
 
 use super::{
-  extract_error_lines, parse_args, resolve_targets, select_changed_and_dependents, workspace_library_crates,
-  DependencyMetadata, Metadata, Options, PackageMetadata, TargetMetadata,
+  extract_error_lines, git_changed_files, parse_args, resolve_targets, select_changed_and_dependents,
+  workspace_library_crates, DependencyMetadata, Metadata, Options, PackageMetadata, TargetMetadata,
 };
 
 fn sample_metadata() -> Metadata {
@@ -98,6 +104,56 @@ fn parse_args_handles_flags_and_rejects_unknown() {
 
   let bad: Vec<String> = vec!["--bogus".into()];
   assert!(parse_args(&bad).is_err());
+}
+
+#[test]
+fn changed_selection_treats_global_build_inputs_as_workspace_wide() {
+  let metadata = sample_metadata();
+  let all_libs = vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"];
+  for path in
+    ["Cargo.toml", "Cargo.lock", "rust-toolchain.toml", "rust-toolchain", ".cargo/config.toml", ".cargo/config"]
+  {
+    let selected = select_changed_and_dependents(&metadata, &[path.into()]).unwrap();
+    assert_eq!(selected, all_libs, "expected workspace-wide selection for {path}");
+  }
+}
+
+fn run_git(dir: &Path, args: &[&str]) {
+  let output = Command::new("git")
+    .arg("-C")
+    .arg(dir)
+    .args(["-c", "user.name=Test", "-c", "user.email=test@example.com", "-c", "commit.gpgsign=false"])
+    .args(args)
+    .env_remove("GIT_DIR")
+    .env_remove("GIT_WORK_TREE")
+    .env_remove("GIT_INDEX_FILE")
+    .output()
+    .expect("run git");
+  assert!(output.status.success(), "git {:?} failed: {}", args, String::from_utf8_lossy(&output.stderr));
+}
+
+#[test]
+fn git_changed_files_reports_both_source_and_destination_on_rename() {
+  let dir = TempDir::new().unwrap();
+  run_git(dir.path(), &["init"]);
+  let src_file = dir.path().join("crates/fraktor-actor-kernel/src/moved.rs");
+  fs::create_dir_all(src_file.parent().unwrap()).unwrap();
+  fs::write(&src_file, "pub fn answer() -> u32 { 42 }\n").unwrap();
+  run_git(dir.path(), &["add", "."]);
+  run_git(dir.path(), &["commit", "-m", "initial"]);
+
+  let dst_file = dir.path().join("crates/fraktor-stream-typed/src/moved.rs");
+  fs::create_dir_all(dst_file.parent().unwrap()).unwrap();
+  run_git(dir.path(), &["mv", "crates/fraktor-actor-kernel/src/moved.rs", "crates/fraktor-stream-typed/src/moved.rs"]);
+  run_git(dir.path(), &["commit", "-m", "move file across crates"]);
+
+  let changed = git_changed_files(dir.path(), "HEAD~1").unwrap();
+  assert!(changed.contains(&"crates/fraktor-actor-kernel/src/moved.rs".to_string()), "got: {changed:?}");
+  assert!(changed.contains(&"crates/fraktor-stream-typed/src/moved.rs".to_string()), "got: {changed:?}");
+
+  let metadata = sample_metadata();
+  let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
+  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
 }
 
 #[test]
