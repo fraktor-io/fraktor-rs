@@ -101,3 +101,23 @@ pub fn evaluate(config: PolicyConfig, online_mq_runners: u32, current: u32, up_s
     | None => None,
   }
 }
+
+/// End-to-end pure decision gated by whether the triggering event is a scheduled tick (#2118).
+///
+/// Only scheduled ticks (`is_scheduled == true`) may advance `up_streak` or emit `Action::ScaleUp`.
+/// Non-scheduled event-driven runs (such as `workflow_run` or `workflow_dispatch`) still execute
+/// immediate `Action::ScaleDown` when `desired < current` (resetting `up_streak` to `0`) and
+/// idempotent `Action::NoOp` when steady, while holding `up_streak` unchanged whenever
+/// `desired > current` so rapid event bursts can never accelerate scale-up.
+pub fn evaluate_with_schedule(
+  config: PolicyConfig,
+  online_mq_runners: u32,
+  current: u32,
+  up_streak: u32,
+  is_scheduled: bool,
+) -> Option<Decision> {
+  match evaluate(config, online_mq_runners, current, up_streak) {
+    | Some(decision) => Some(decision.apply_schedule_gate(up_streak, is_scheduled)),
+    | None => None,
+  }
+}

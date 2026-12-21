@@ -402,6 +402,9 @@ fn validate_workflow_files(ci: &Value, policy: &Policy) -> Check {
     if name == "pr-readiness.yml" {
       pr_readiness_contract(&doc)?;
     }
+    if name == "mq-concurrency.yml" {
+      mq_concurrency_contract(&doc)?;
+    }
     if name == "ci-success.yml" {
       ci_success::check_workflow(&doc)?;
     }
@@ -562,6 +565,15 @@ fn issue_readers(ci: &Value, caller: &Value) -> Check {
   if actual != expected {
     return Err(format!("lock-issues runs in jobs {actual:?}, expected {expected:?}").into());
   }
+  Ok(())
+}
+
+fn mq_concurrency_contract(doc: &Value) -> Check {
+  let merge_line: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/merge-line.yml")?)?;
+  let main_smoke: Value = pr_signal_yaml::parse(&fs::read(".github/workflows/main-smoke.yml")?)?;
+  let merge_line_name = merge_line["name"].as_str().ok_or("merge-line.yml missing name")?;
+  let main_smoke_name = main_smoke["name"].as_str().ok_or("main-smoke.yml missing name")?;
+  structural::mq_concurrency_structural(doc, merge_line_name, main_smoke_name)?;
   Ok(())
 }
 

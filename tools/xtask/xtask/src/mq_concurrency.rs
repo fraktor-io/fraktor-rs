@@ -9,7 +9,7 @@ use std::{
   process::{Command, Stdio},
 };
 
-use mq_concurrency_domain::{evaluate, Action, Decision, PolicyConfig};
+use mq_concurrency_domain::{evaluate_with_schedule, Action, Decision, PolicyConfig};
 use serde_json::{json, Map, Value};
 
 #[cfg(test)]
@@ -142,6 +142,15 @@ fn parse_args(args: &[String]) -> Result<CliOptions, String> {
     out_ruleset_file,
     out_streak_file,
   })
+}
+
+/// Classifies whether a GitHub Actions event name is eligible to advance scale-up hysteresis.
+///
+/// Strictly returns `true` only for exact `"schedule"` ticks; event-driven triggers
+/// (`workflow_run`, `workflow_dispatch`, etc.) return `false` so bursts cannot accelerate scale-up
+/// while still permitting immediate safety scale-down (#2118).
+pub(crate) fn is_scheduled_event(event_name: &str) -> bool {
+  event_name.trim() == DEFAULT_EVENT_NAME
 }
 
 fn validate_repo(repo: &str) -> Result<(), String> {
@@ -777,10 +786,9 @@ fn run_with_report(args: &[String]) -> Result<Option<Value>, String> {
   };
   let online = count_online_runners(&runners, &opts.runner_label)?;
   let info = inspect_ruleset(&ruleset)?;
-  let is_scheduled = opts.event_name == DEFAULT_EVENT_NAME;
-  let raw_decision = evaluate(cfg, online, info.current, prev_streak)
+  let is_scheduled = is_scheduled_event(&opts.event_name);
+  let decision = evaluate_with_schedule(cfg, online, info.current, prev_streak, is_scheduled)
     .ok_or("mq-concurrency domain refused evaluation due to invalid invariants")?;
-  let decision = raw_decision.apply_schedule_gate(prev_streak, is_scheduled);
 
   let proposed = prepare_proposed_patch(&ruleset, &info, &opts.ruleset_id, decision.action)?;
   let (mutated_ruleset, updated_streak) = match opts.mode {

@@ -4611,7 +4611,15 @@ class MqConcurrencyTriggers(unittest.TestCase):
 
         workflow = load("mq-concurrency.yml")
         events = workflow["on"]
-        self.assertEqual(set(events), {"schedule", "workflow_dispatch"})
+        self.assertEqual(set(events), {"workflow_run", "schedule", "workflow_dispatch"})
+        self.assertNotIn("merge_group", events)
+        self.assertNotIn("pull_request_target", events)
+        self.assertEqual(
+            events["workflow_run"],
+            {"workflows": ["Merge Line", "Main Smoke"], "types": ["completed"], "branches": ["main"]},
+        )
+        self.assertEqual(load("merge-line.yml")["name"], "Merge Line")
+        self.assertEqual(load("main-smoke.yml")["name"], "Main Smoke")
         self.assertEqual(events["schedule"], [{"cron": "*/5 * * * *"}])
         self.assertEqual(workflow["concurrency"], {"group": "mq-concurrency", "cancel-in-progress": False})
         self.assertEqual(workflow["permissions"], {})
@@ -4621,6 +4629,25 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
         self.assertIn("github.repository == 'fraktor-io/fraktor-rs'", job["if"])
+        self.assertIn("github.event.workflow_run.head_repository.full_name == github.repository", job["if"])
+
+        def eval_tune_if(event_name: str, ref: str = "refs/heads/main", repo: str = REPOSITORY, head_repo: str = REPOSITORY) -> bool:
+            ctx = {
+                "github": {
+                    "event_name": event_name,
+                    "ref": ref,
+                    "repository": repo,
+                    "event": {"workflow_run": {"head_repository": {"full_name": head_repo}}},
+                }
+            }
+            return bool(evaluate(job["if"], ctx))
+
+        self.assertTrue(eval_tune_if("schedule"))
+        self.assertTrue(eval_tune_if("workflow_dispatch"))
+        self.assertTrue(eval_tune_if("workflow_run"))
+        self.assertFalse(eval_tune_if("workflow_run", head_repo="fork/fraktor-rs"))
+        self.assertFalse(eval_tune_if("workflow_dispatch", ref="refs/heads/feat"))
+        self.assertFalse(eval_tune_if("schedule", repo="fork/fraktor-rs"))
 
         uses_steps = [step for step in job["steps"] if "uses" in step]
         self.assertEqual(len(uses_steps), 3)

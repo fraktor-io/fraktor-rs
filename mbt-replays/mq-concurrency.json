@@ -22,7 +22,10 @@
     "mq-concurrency-unclamped-desired",
     "mq-concurrency-zero-runners-unclamped",
     "mq-concurrency-scale-up-jumps-to-desired",
-    "mq-concurrency-steady-increments-streak"
+    "mq-concurrency-steady-increments-streak",
+    "mq-concurrency-non-scheduled-scales-up",
+    "mq-concurrency-non-scheduled-increments-streak",
+    "mq-concurrency-non-scheduled-skips-scale-down"
   ],
   "fixture": "tools/xtask/xtask/tests/data/mq_concurrency_traces.json",
   "generator": "tools/xtask/xtask/src/quint_fixtures.rs"

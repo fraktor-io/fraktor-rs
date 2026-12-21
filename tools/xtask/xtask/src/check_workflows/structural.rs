@@ -6,9 +6,9 @@ use serde_json::{json, Value};
 use workflows_domain::{SELECT, TESTS};
 
 fn has_step_run(job: &Value, needle: &str) -> bool {
-  job["steps"].as_array().is_some_and(|steps| {
-    steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle)))
-  })
+  job["steps"]
+    .as_array()
+    .is_some_and(|steps| steps.iter().any(|step| step["run"].as_str().is_some_and(|run| run.contains(needle))))
 }
 
 pub(super) fn check_tests_structural(job: &Value) -> bool {
@@ -16,17 +16,15 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
   let ids: BTreeSet<&str> = steps.iter().filter_map(|s| s["id"].as_str()).collect();
   let all_required_ids = TESTS.iter().all(|id| ids.contains(*id)) && ids.contains("receipt");
   let no_hidden_continue = steps.iter().all(|step| {
-    step.get("continue-on-error").is_none()
-      || step["name"].as_str() == Some("Report candidate MBT replay selection")
+    step.get("continue-on-error").is_none() || step["name"].as_str() == Some("Report candidate MBT replay selection")
   });
-  let downloads_shards = steps.iter().any(|step| {
-    step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@"))
-  });
+  let downloads_shards =
+    steps.iter().any(|step| step["uses"].as_str().is_some_and(|u| u.starts_with("actions/download-artifact@")));
   let loom_ok = steps.iter().any(|step| {
     step["name"].as_str() == Some("kernel loom tests (#1915)")
-      && step["run"].as_str().is_some_and(|run| {
-        run.lines().filter(|l| l.contains("cargo test")).all(|l| l.contains("-j2"))
-      })
+      && step["run"]
+        .as_str()
+        .is_some_and(|run| run.lines().filter(|l| l.contains("cargo test")).all(|l| l.contains("-j2")))
   });
   if !loom_ok {
     eprintln!("expected reviewed step: kernel loom tests (#1915)");
@@ -65,7 +63,9 @@ pub(super) fn check_tests_structural(job: &Value) -> bool {
     && steps.last().is_some_and(|s| {
       s["id"].as_str() == Some("receipt")
         && s["run"].as_str()
-          == Some("cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests")
+          == Some(
+            "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --receipt tests",
+          )
     })
 }
 
@@ -240,12 +240,85 @@ fn veil_verify_steps(job: &Value) -> Result<(), String> {
     s["uses"].as_str().is_some_and(|u| u.starts_with("actions/cache@"))
       && s["with"]["path"].as_str().is_some_and(|p| p.contains("~/.elan") && p.contains("~/.quint/veil"))
   });
-  let has_elan = after.iter().any(|s| {
-    s["run"].as_str().is_some_and(|r| r.contains("elan-init") && r.contains("sha256sum --check"))
-  });
+  let has_elan =
+    after.iter().any(|s| s["run"].as_str().is_some_and(|r| r.contains("elan-init") && r.contains("sha256sum --check")));
   let ends_with_run = after.last().is_some_and(|s| s["run"] == run_cmd);
   if !has_node || !has_npm || !has_cache || !has_elan || !ends_with_run {
     return Err("veil-verify steps changed (#1353)".into());
+  }
+  Ok(())
+}
+
+/// Structural contract for `mq-concurrency.yml` (#2104, #2118, #1983).
+/// Enforces default-branch-only `workflow_run` + `schedule` + `workflow_dispatch` triggers (never
+/// `merge_group` or `pull_request_target`), coalescing concurrency group, pinned `refs/heads/main`
+/// checkout, same-repo `workflow_run` guard, and least-privilege per-mode App token scopes.
+pub(super) fn mq_concurrency_structural(
+  doc: &Value,
+  merge_line_name: &str,
+  main_smoke_name: &str,
+) -> Result<(), String> {
+  let on = &doc["on"];
+  if on.get("merge_group").is_some() || on.get("pull_request_target").is_some() {
+    return Err("mq-concurrency.yml must never trigger on merge_group or pull_request_target (#2118)".into());
+  }
+  let expected_on = json!({
+    "workflow_run": {
+      "workflows": [merge_line_name, main_smoke_name],
+      "types": ["completed"],
+      "branches": ["main"]
+    },
+    "schedule": [{"cron": "*/5 * * * *"}],
+    "workflow_dispatch": null
+  });
+  if on != &expected_on {
+    return Err(
+      "mq-concurrency.yml triggers must stay default-branch workflow_run + schedule + workflow_dispatch (#2118)".into(),
+    );
+  }
+  if doc["permissions"] != json!({})
+    || doc["concurrency"] != json!({"group": "mq-concurrency", "cancel-in-progress": false})
+  {
+    return Err("mq-concurrency.yml top-level permissions or concurrency block changed (#2118)".into());
+  }
+  mq_concurrency_tune_job(&doc["jobs"]["tune"])
+}
+
+fn mq_concurrency_tune_job(job: &Value) -> Result<(), String> {
+  let cond = job["if"].as_str().unwrap_or("");
+  if job["runs-on"] != "ubuntu-latest"
+    || job["permissions"] != json!({"contents": "read"})
+    || !cond.contains("github.ref == 'refs/heads/main'")
+    || !cond.contains("github.repository == 'fraktor-io/fraktor-rs'")
+    || !cond.contains("github.event.workflow_run.head_repository.full_name == github.repository")
+  {
+    return Err("mq-concurrency.yml tune job runner, permissions, or main/same-repo guard changed (#2118)".into());
+  }
+  let steps = job["steps"].as_array().ok_or("mq-concurrency.yml tune job missing steps (#2118)")?;
+  let checkout = steps
+    .iter()
+    .find(|s| s["uses"].as_str().is_some_and(|u| u.starts_with("actions/checkout@")))
+    .ok_or("mq-concurrency.yml missing actions/checkout step (#2118)")?;
+  if checkout["with"]["ref"] != "refs/heads/main" || checkout["with"]["persist-credentials"] != false {
+    return Err(
+      "mq-concurrency.yml checkout must pin ref: refs/heads/main with persist-credentials: false (#2118)".into(),
+    );
+  }
+  let shadow =
+    steps.iter().find(|s| s["id"] == "app_shadow").ok_or("mq-concurrency.yml missing app_shadow token step (#2118)")?;
+  let act =
+    steps.iter().find(|s| s["id"] == "app_act").ok_or("mq-concurrency.yml missing app_act token step (#2118)")?;
+  if shadow["with"]["permission-administration"] != "read"
+    || shadow["with"]["permission-actions"] != "read"
+    || shadow["env"].as_object().is_some_and(|m| m.keys().any(|k| k.starts_with("INPUT_PERMISSION-")))
+  {
+    return Err("mq-concurrency.yml app_shadow token scopes drifted from read-only least privilege (#2118)".into());
+  }
+  if act["with"]["permission-administration"] != "write"
+    || act["with"]["permission-actions"] != "read"
+    || act["env"]["INPUT_PERMISSION-ACTIONS-VARIABLES"] != "write"
+  {
+    return Err("mq-concurrency.yml app_act token scopes drifted from least privilege (#2118)".into());
   }
   Ok(())
 }

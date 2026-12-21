@@ -92,6 +92,39 @@
         }
       ],
       "violates": ["steadyNoOp", "init"]
+    },
+    {
+      "name": "non_scheduled_scales_up",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "else if (not(scheduled)) {",
+          "after": "else if (false) {"
+        }
+      ],
+      "violates": ["nonScheduledNeverScalesUp", "step"]
+    },
+    {
+      "name": "non_scheduled_increments_streak",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "{ decision: \"hold_for_scale_up\", target: c.current, nextUpStreak: c.upStreak, wantsMutate: false }",
+          "after": "{ decision: \"hold_for_scale_up\", target: c.current, nextUpStreak: c.upStreak + 1, wantsMutate: false }"
+        }
+      ],
+      "violates": ["nonScheduledNeverScalesUp", "step"]
+    },
+    {
+      "name": "non_scheduled_skips_scale_down",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "if (desired < c.current) {",
+          "after": "if (desired < c.current and scheduled) {"
+        }
+      ],
+      "violates": ["scaleDownImmediate", "step"]
     }
   ]
 }
