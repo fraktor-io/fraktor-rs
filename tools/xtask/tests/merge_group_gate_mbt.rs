@@ -127,7 +127,7 @@ fn run_metadata(state: &Value) -> Value {
     "path": ".github/workflows/quint-verify.yml", "display_title": "Quint Verify",
     "actor": {"login": if state["source"] == "actor" { "human" } else { "github-actions[bot]" }},
     "triggering_actor": {"login": "github-actions[bot]"},
-    "jobs": [{"name": "Quint Verify (hourly 5/7)", "conclusion": "failure"}]
+    "jobs": [{"name": "Quint Verify (hourly 5/14)", "conclusion": "failure"}]
   });
   match state["source"].as_str() {
     | Some("ci") => {
@@ -210,6 +210,52 @@ fn only_the_bound_hourly_attempt_can_publish() {
   let out = net_cli("https://github.com/fork/r/actions/runs/17", &ci);
   assert_eq!(out.status.code(), Some(1), "accepted foreign URL");
   assert!(String::from_utf8_lossy(&out.stderr).contains("expected a run URL in the current repository"));
+}
+
+#[test]
+fn hourly_shard_matcher_matches_workflow_matrix_and_rejects_mismatches() {
+  let workflow: Value = pr_signal_yaml::parse(include_bytes!("../../../.github/workflows/quint-verify.yml")).unwrap();
+  let hourly = &workflow["jobs"]["quint-verify-hourly"];
+  let template = hourly["name"].as_str().unwrap();
+  let shards: Vec<u64> =
+    hourly["strategy"]["matrix"]["shard"].as_array().unwrap().iter().map(|v| v.as_u64().unwrap()).collect();
+  assert_eq!(shards, (1..=14).collect::<Vec<_>>(), "quint-verify-hourly matrix must cover 1..=14");
+
+  let base =
+    run_metadata(&json!({"main": true, "source": "quint", "event": "workflow_dispatch", "conclusion": "failure"}));
+  for shard in &shards {
+    let name = template.replace("${{ matrix.shard }}", &shard.to_string());
+    let mut run = base.clone();
+    run["jobs"] = json!([{"name": name, "conclusion": "failure"}]);
+    assert!(reports(&run), "hourly shard job {name:?} from quint-verify.yml must be trusted");
+  }
+
+  let mut mixed = base.clone();
+  mixed["jobs"] = json!([
+    {"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"},
+    {"name": "Quint Verify (hourly 14/14)", "conclusion": "failure"},
+  ]);
+  assert!(reports(&mixed), "a run with at least one non-skipped hourly shard must be trusted");
+
+  let mut skipped_only = base.clone();
+  skipped_only["jobs"] = json!([{"name": "Quint Verify (hourly 1/14)", "conclusion": "skipped"}]);
+  assert!(!reports(&skipped_only), "a skipped hourly shard must not satisfy the shard predicate");
+
+  for rejected in [
+    "Quint Verify (hourly 0/14)",
+    "Quint Verify (hourly 15/14)",
+    "Quint Verify (hourly 1/7)",
+    "Quint Verify (hourly 5/7)",
+    "Quint Verify (hourly 7/7)",
+    "Quint Verify (hourly 1/13)",
+    "Quint Verify (hourly 1/15)",
+    "Quint Verify (PR, shard 1/7)",
+    "Quint Verify (Full 1/32)",
+  ] {
+    let mut run = base.clone();
+    run["jobs"] = json!([{"name": rejected, "conclusion": "failure"}]);
+    assert!(!reports(&run), "unexpected hourly shard job {rejected:?} must be rejected");
+  }
 }
 
 #[test]
@@ -442,6 +488,12 @@ fn replay(mutation: Option<(usize, &str)>) -> Result<(), usize> {
     if mutation == Some((i, "ignore_branch")) {
       metadata["head_branch"] = json!("main");
     }
+    if mutation == Some((i, "stale_shard_total")) {
+      metadata["jobs"] = json!([{"name": "Quint Verify (hourly 5/7)", "conclusion": "failure"}]);
+    }
+    if mutation == Some((i, "out_of_range_shard")) {
+      metadata["jobs"] = json!([{"name": "Quint Verify (hourly 15/14)", "conclusion": "failure"}]);
+    }
     let ok = reports(&metadata) == expected["report"]
       && run_cli(&["merge-group-gate", "ci-quint", ev, s.1, s.2, s.3])
         == expected["ci_quint_runs"].as_bool().unwrap().to_string()
@@ -533,6 +585,8 @@ fn rejects_merge_group_gate_mutants() {
     (8, "force_mg_event"),
     (9, "drop_dispatch"),
     (9, "lose_failure"),
+    (9, "stale_shard_total"),
+    (9, "out_of_range_shard"),
     (13, "ignore_branch"),
   ] {
     assert_eq!(replay(Some((index, mutant))), Err(index), "mutant ({index}, {mutant}) must fail");

@@ -21,6 +21,13 @@ fn run_id(repo: &str, url: &str) -> Result<u64, String> {
     .ok_or_else(|| "expected a run URL in the current repository".into())
 }
 
+const HOURLY_SHARDS: u8 = 14;
+
+fn is_hourly_shard_job(job: &Value) -> bool {
+  job["conclusion"] != "skipped"
+    && (1..=HOURLY_SHARDS).any(|n| job["name"] == format!("Quint Verify (hourly {n}/{HOURLY_SHARDS})"))
+}
+
 fn report(repo: &str, id: u64, run: &Value) -> Result<String, String> {
   let sha = run["head_sha"].as_str().unwrap_or_default();
   if run["id"] != id
@@ -33,11 +40,7 @@ fn report(repo: &str, id: u64, run: &Value) -> Result<String, String> {
   {
     return Err("expected the completed first attempt of the dispatched run".into());
   }
-  let shard = run["jobs"].as_array().is_some_and(|jobs| {
-    jobs.iter().any(|job| {
-      job["conclusion"] != "skipped" && (1..=7).any(|n| job["name"] == format!("Quint Verify (hourly {n}/7)"))
-    })
-  });
+  let shard = run["jobs"].as_array().is_some_and(|jobs| jobs.iter().any(is_hourly_shard_job));
   let trusted = hourly_source(
     run["path"] == ".github/workflows/ci.yml",
     run["display_title"] == format!("CI hourly {sha}"),

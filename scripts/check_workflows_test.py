@@ -692,5 +692,46 @@ class LeanVerifyRunnerSelectionTest(unittest.TestCase):
         self.assertNotEqual(bad_rc, 0)
 
 
+QUINT_VERIFY_HOURLY_BEFORE_2098 = """
+permissions:
+  contents: read
+on:
+  schedule:
+    - cron: "23 * * * *"
+jobs:
+  quint-verify-hourly:
+    name: Quint Verify (hourly ${{ matrix.shard }}/7)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7]
+    timeout-minutes: 15
+    steps:
+      - name: Assemble the Quint verify manifest
+        run: python3 scripts/mbt_registry.py quint-manifest out.json --shard "$((SHARD - 1))" --shards 7 --cutoff-sec 120
+"""
+
+
+class QuintHourlyBudgetTest(unittest.TestCase):
+    """Negative and positive controls for quint-verify-hourly sharding and timeout budget (#2098)."""
+
+    def test_rejects_pre_2098_seven_shards_fifteen_minutes_against_current_registry(self):
+        self.assertIn("quint-hourly-budget", rules(QUINT_VERIFY_HOURLY_BEFORE_2098))
+
+    def test_rejects_shard_count_mismatch_between_matrix_name_and_flag(self):
+        mismatched = QUINT_VERIFY_HOURLY_BEFORE_2098.replace("timeout-minutes: 15", "timeout-minutes: 40").replace(
+            "--shards 7", "--shards 14"
+        )
+        violations = check_workflows.quint_hourly_budget_violations("w.yml", yaml.safe_load(mismatched), specs=[])
+        self.assertEqual([v.rule for v in violations], ["quint-hourly-budget"])
+        self.assertIn("--shards 7", violations[0].message)
+
+    def test_current_quint_verify_workflow_passes_hourly_budget(self):
+        workflow_path = check_workflows.WORKFLOWS / "quint-verify.yml"
+        workflow = yaml.safe_load(workflow_path.read_text(encoding="utf-8"))
+        self.assertEqual(check_workflows.quint_hourly_budget_violations(str(workflow_path), workflow), [])
+
+
 if __name__ == "__main__":
     unittest.main()

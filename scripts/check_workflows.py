@@ -35,6 +35,10 @@
   runs with a write token and the base's secrets, so no step uses
   `actions/checkout`; checking out the PR head would run untrusted code with
   them (#501).
+- quint-hourly-budget: `quint-verify-hourly` must keep its matrix shard count,
+  job name, and `mbt_registry.py quint-manifest --shards` flag aligned, and
+  give its heaviest shard enough `timeout-minutes` for the registered specs
+  under runner contention (#2098).
 
 These are the CI design bugs (type 3) of the shift-left classification of item 2226.
 """
@@ -51,6 +55,7 @@ from pathlib import Path
 import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mbt_registry  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 WORKFLOWS = ROOT / ".github" / "workflows"
@@ -292,6 +297,71 @@ def action_pin_violations(path: str, workflow: dict) -> list[Violation]:
     return violations
 
 
+HOURLY_SPEC_BASE_SEC = 25
+HOURLY_SETUP_BUFFER_SEC = 120
+SHARDS_FLAG = re.compile(r"--shards\s+(\d+)\b")
+
+
+def _hourly_shard_budget_sec(bucket: list[dict]) -> int:
+    default = mbt_registry.DEFAULT_TIMEOUT_SEC
+    return HOURLY_SETUP_BUFFER_SEC + sum(
+        HOURLY_SPEC_BASE_SEC + max(0, int(entry.get("timeout_sec") or default) - default) for entry in bucket
+    )
+
+
+def quint_hourly_budget_violations(path: str, workflow: dict, *, specs: list[dict] | None = None) -> list[Violation]:
+    job = (workflow.get("jobs") or {}).get("quint-verify-hourly")
+    if not isinstance(job, dict):
+        return []
+    matrix = (job.get("strategy") or {}).get("matrix") or {}
+    shards = matrix.get("shard")
+    if not isinstance(shards, list) or not shards or shards != list(range(1, len(shards) + 1)):
+        return [Violation(path, "quint-hourly-budget", "job `quint-verify-hourly` must set matrix.shard to [1..N]")]
+    total = len(shards)
+    found: list[Violation] = []
+    if not str(job.get("name", "")).endswith(f"/{total})"):
+        found.append(
+            Violation(path, "quint-hourly-budget", f"job `quint-verify-hourly` name must end with `/{total})`")
+        )
+    manifest_shards = [
+        int(match[1])
+        for step in job.get("steps") or []
+        if "mbt_registry.py" in str((step or {}).get("run", ""))
+        for match in SHARDS_FLAG.finditer(str(step.get("run", "")))
+    ]
+    if manifest_shards != [total]:
+        found.append(
+            Violation(
+                path,
+                "quint-hourly-budget",
+                f"job `quint-verify-hourly` must pass `--shards {total}` to mbt_registry.py (found {manifest_shards})",
+            )
+        )
+    timeout_min = job.get("timeout-minutes")
+    if type(timeout_min) is not int or timeout_min <= 0:
+        found.append(Violation(path, "quint-hourly-budget", "job `quint-verify-hourly` needs positive timeout-minutes"))
+        return found
+    registered = mbt_registry.load_quint(mbt_registry.WorkTree(ROOT))["specs"] if specs is None else specs
+    if not registered:
+        return found
+    buckets = [mbt_registry.shard_quint_specs(registered, idx, total) for idx in range(total)]
+    heaviest_idx, heaviest_sec = max(
+        ((idx, _hourly_shard_budget_sec(bucket)) for idx, bucket in enumerate(buckets)), key=lambda item: item[1]
+    )
+    if heaviest_sec > timeout_min * 60:
+        count = len(buckets[heaviest_idx])
+        found.append(
+            Violation(
+                path,
+                "quint-hourly-budget",
+                f"job `quint-verify-hourly` shard {heaviest_idx + 1}/{total} holds {count} specs "
+                f"(contended budget {heaviest_sec / 60:.1f}m > timeout-minutes {timeout_min}m; "
+                "add shards or raise timeout-minutes, #2098)",
+            )
+        )
+    return found
+
+
 RULES = (
     action_pin_violations,
     token_permissions_violations,
@@ -301,6 +371,7 @@ RULES = (
     skipped_needs_violations,
     rust_cache_save_policy_violations,
     pull_request_target_checkout_violations,
+    quint_hourly_budget_violations,
 )
 
 
