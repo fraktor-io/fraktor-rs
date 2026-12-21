@@ -22,7 +22,7 @@ set_option maxRecDepth 2048
 namespace wasm32_check_domain
 
 /-- [wasm32_check_domain::verdict]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 67:0-79:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 74:0-106:1
     Visibility: public -/
 def verdict (package : Package) : Result Verdict := do
   match package.role with
@@ -30,29 +30,46 @@ def verdict (package : Package) : Result Verdict := do
   | some r =>
     match r with
     | Role.Layer => ok Verdict.Check
-    | Role.Adaptor => ok Verdict.Check
+    | Role.Adaptor =>
+      if package.reaches_native_c
+      then ok (Verdict.Exclude Reason.NativeC)
+      else ok Verdict.Check
     | Role.HostAdaptor => ok (Verdict.Exclude Reason.HostAdaptor)
     | Role.Testkit =>
       if package.reaches_host
       then ok (Verdict.Exclude Reason.HostTestkit)
-      else ok Verdict.Check
+      else
+        if package.reaches_native_c
+        then ok (Verdict.Exclude Reason.NativeC)
+        else ok Verdict.Check
     | Role.Bundle =>
       match package.mode with
-      | Mode.NoDefault => ok Verdict.Check
+      | Mode.NoDefault =>
+        if package.reaches_native_c
+        then ok (Verdict.Exclude Reason.NativeC)
+        else ok Verdict.Check
       | Mode.Default =>
         if package.reaches_host
         then ok (Verdict.Exclude Reason.HostBundle)
-        else ok Verdict.Check
+        else
+          if package.reaches_native_c
+          then ok (Verdict.Exclude Reason.NativeC)
+          else ok Verdict.Check
 
 /-- [wasm32_check_domain::cause]:
-    Source: 'wasm32-check-domain/src/lib.rs', lines 91:0-99:1
+    Source: 'wasm32-check-domain/src/lib.rs', lines 120:0-131:1
     Visibility: public -/
 def cause
-  (reaches_getrandom : Bool) (reaches_mio : Bool) : Result (Option Cause) := do
+  (reaches_getrandom : Bool) (reaches_mio : Bool) (reaches_zstd_sys : Bool) :
+  Result (Option Cause)
+  := do
   if reaches_getrandom
   then ok (some Cause.Getrandom)
-  else if reaches_mio
-       then ok (some Cause.Mio)
-       else ok none
+  else
+    if reaches_mio
+    then ok (some Cause.Mio)
+    else if reaches_zstd_sys
+         then ok (some Cause.ZstdSys)
+         else ok none
 
 end wasm32_check_domain

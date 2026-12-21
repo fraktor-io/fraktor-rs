@@ -44,6 +44,8 @@ enum Mutant {
   /// A testkit's dependency on a host adaptor is dropped, so its graph reaches none, as in
   /// `fraktor-remote-testkit`.
   TestkitWithoutHost,
+  /// A package's `zstd-sys` dependency is dropped, so its graph no longer reaches native C.
+  NativeCDropped,
 }
 
 #[derive(Debug, PartialEq)]
@@ -62,20 +64,32 @@ fn write(root: &Path, path: &str, text: &str) {
 }
 
 /// A workspace of the given members, each a library at `<name>/` with `manifest` after its
-/// `[package]` table and `lib`, and the repository's toolchain.
-fn workspace(root: &Path, members: &[(&str, &str, &str)]) {
+/// `[package]` table and `lib`, and the repository's toolchain. Extra path dependencies live
+/// outside `[workspace] members` (excluded from workspace enumeration, like external crates such as
+/// `zstd-sys`).
+fn workspace_with_external(root: &Path, members: &[(&str, &str, &str)], external: &[(&str, &str, &str)]) {
   let names: Vec<_> = members.iter().map(|(name, ..)| format!("\"{name}\"")).collect();
-  write(root, "Cargo.toml", &format!("[workspace]\nmembers = [{}]\nresolver = \"2\"\n", names.join(", ")));
+  let excluded: Vec<_> = external.iter().map(|(name, ..)| format!("\"{name}\"")).collect();
+  let exclude_line = if excluded.is_empty() { String::new() } else { format!("exclude = [{}]\n", excluded.join(", ")) };
+  write(
+    root,
+    "Cargo.toml",
+    &format!("[workspace]\nmembers = [{}]\n{exclude_line}resolver = \"2\"\n", names.join(", ")),
+  );
   let manifest = Path::new(env!("CARGO_MANIFEST_DIR"));
   let toolchain = manifest.ancestors().map(|dir| dir.join("rust-toolchain.toml")).find(|file| file.is_file()).unwrap();
   fs::copy(toolchain, root.join("rust-toolchain.toml")).unwrap();
-  for (name, manifest, lib) in members {
+  for (name, manifest, lib) in members.iter().chain(external.iter()) {
     let manifest = format!("[package]\nname = \"{name}\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n{manifest}");
     write(root, &format!("{name}/Cargo.toml"), &manifest);
     write(root, &format!("{name}/src/lib.rs"), lib);
   }
   let lock = Command::new(env!("CARGO")).args(["generate-lockfile", "--offline"]).current_dir(root).output().unwrap();
   assert!(lock.status.success(), "{}", String::from_utf8_lossy(&lock.stderr));
+}
+
+fn workspace(root: &Path, members: &[(&str, &str, &str)]) {
+  workspace_with_external(root, members, &[]);
 }
 
 fn run_cli(root: &Path, args: &[&str]) -> Output {
@@ -97,7 +111,8 @@ fn facts(state: &Value) -> Package {
   let current = &state["current"];
   let mode = if current["mode"] == "default" { Mode::Default } else { Mode::NoDefault };
   let reaches_host = current["reachesHost"].as_bool().unwrap();
-  Package { role: role(current["role"].as_str().unwrap()), mode, reaches_host }
+  let reaches_native_c = current["reachesNativeC"].as_bool().unwrap();
+  Package { role: role(current["role"].as_str().unwrap()), mode, reaches_host, reaches_native_c }
 }
 
 /// A package name of the role's shape.
@@ -114,13 +129,26 @@ fn package_name(role: &str) -> &'static str {
 
 const HOST: &str = "fraktor-host-adaptor-tokio";
 const RELAY: &str = "fraktor-relay-kernel";
+const ZSTD_SYS: &str = "zstd-sys";
 
 fn dependency(name: &str) -> String {
   format!("[dependencies]\n{name} = {{ path = \"../{name}\" }}\n")
 }
 
-/// Builds a workspace holding the package of one trace state, a host adaptor and a layer that
-/// depends on it, and returns the code `--plan` prints for the package's mode.
+fn dependencies(names: &[&str]) -> String {
+  if names.is_empty() {
+    return String::new();
+  }
+  let mut out = String::from("[dependencies]\n");
+  for name in names {
+    out.push_str(&format!("{name} = {{ path = \"../{name}\" }}\n"));
+  }
+  out
+}
+
+/// Builds a workspace holding the package of one trace state, a host adaptor, a layer that depends
+/// on it, and an external `zstd-sys` package, then returns the code `--plan` prints for the
+/// package's mode.
 fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
   let current = &state["current"];
   let mut name = package_name(current["role"].as_str().unwrap()).to_string();
@@ -128,15 +156,27 @@ fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
     name.push_str("-bench");
   }
   let testkit = current["role"] == "testkit";
-  let manifest = match (current["reachesHost"].as_bool().unwrap(), mutant) {
-    | (true, Mutant::TestkitWithoutHost) if testkit => String::new(),
-    | (true, Mutant::StdFeatureOnly) => "[features]\ndefault = [\"std\"]\nstd = []\n".to_string(),
-    | (true, _) => dependency(HOST),
-    | (false, Mutant::IndirectHost) => dependency(RELAY),
-    | (false, _) => String::new(),
-  };
+  let reaches_host = current["reachesHost"].as_bool().unwrap();
+  let reaches_native_c = current["reachesNativeC"].as_bool().unwrap();
+  let mut deps = vec![];
+  let mut features = String::new();
+  match (reaches_host, mutant) {
+    | (true, Mutant::TestkitWithoutHost) if testkit => {},
+    | (true, Mutant::StdFeatureOnly) => features = "[features]\ndefault = [\"std\"]\nstd = []\n".to_string(),
+    | (true, _) => deps.push(HOST),
+    | (false, Mutant::IndirectHost) => deps.push(RELAY),
+    | (false, _) => {},
+  }
+  if reaches_native_c && mutant != Mutant::NativeCDropped {
+    deps.push(ZSTD_SYS);
+  }
+  let manifest = format!("{}{features}", dependencies(&deps));
   let (host, relay) = (String::new(), dependency(HOST));
-  workspace(root, &[(&name, &manifest, "#![no_std]\n"), (HOST, &host, "\n"), (RELAY, &relay, "#![no_std]\n")]);
+  workspace_with_external(
+    root,
+    &[(&name, &manifest, "#![no_std]\n"), (HOST, &host, "\n"), (RELAY, &relay, "#![no_std]\n")],
+    &[(ZSTD_SYS, "", "#![no_std]\n")],
+  );
   let output = run_cli(root, &["--plan"]);
   let (stdout, stderr) = (String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
   let mode = if current["mode"] == "default" { "default" } else { "--no-default-features" };
@@ -149,7 +189,7 @@ fn observe(state: &Value, mutant: Mutant, root: &Path) -> String {
 fn replay(mutant: Mutant) -> Result<(), Divergence> {
   let trace: Value = serde_json::from_str(include_str!("data/wasm32_check.json")).unwrap();
   let states = trace["states"].as_array().unwrap();
-  assert_eq!(states.len(), 24);
+  assert_eq!(states.len(), 48);
   for (step, state) in states.iter().enumerate() {
     let action = if step == 0 { "init" } else { "step" };
     let expected = state["result"].as_str().unwrap();
@@ -218,6 +258,18 @@ fn extra_word_diverges() {
     actual:   "unclassified".to_string(),
   };
   assert_eq!(replay(Mutant::ExtraWord), Err(divergence));
+}
+
+#[test]
+fn native_c_dropped_diverges() {
+  let divergence = Divergence {
+    step:     6,
+    action:   "step",
+    field:    "verdict",
+    expected: "native-c".to_string(),
+    actual:   "check".to_string(),
+  };
+  assert_eq!(replay(Mutant::NativeCDropped), Err(divergence));
 }
 
 /// A package without a role fails the plan, and is named in both modes.
@@ -334,14 +386,32 @@ fn has_wasm_rmeta(root: &Path, crate_stem: &str) -> bool {
   has_wasm_rmeta_in(&debug, &exact, &prefix)
 }
 
-/// Running without `--plan` compiles every must-check pair for wasm32 and skips excluded ones.
+/// Running without `--plan` compiles every must-check pair for wasm32 and skips excluded ones
+/// (including adaptors and bundles that transitively reach `zstd-sys`, #2013).
 #[test]
 fn compiles_checked_pairs_and_skips_excluded_ones() {
   let root = tempdir().unwrap();
-  workspace(root.path(), &[
-    ("fraktor-probe-kernel", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
-    ("fraktor-host-adaptor-std", "", "use std::os::unix::fs::MetadataExt;\npub fn host_only<T: MetadataExt>() {}\n"),
-  ]);
+  let zstd_adaptor = dependency(ZSTD_SYS);
+  let stream_bundle = dependencies(&[HOST, "fraktor-stream-adaptor-zstd"]);
+  workspace_with_external(
+    root.path(),
+    &[
+      ("fraktor-probe-kernel", "", "#![no_std]\npub fn ok() -> u32 { 1 }\n"),
+      ("fraktor-host-adaptor-std", "", "use std::os::unix::fs::MetadataExt;\npub fn host_only<T: MetadataExt>() {}\n"),
+      (HOST, "", "use std::os::unix::fs::MetadataExt;\npub fn host_only<T: MetadataExt>() {}\n"),
+      (
+        "fraktor-stream-adaptor-zstd",
+        &zstd_adaptor,
+        "use std::os::unix::fs::MetadataExt;\npub fn native_only<T: MetadataExt>() {}\n",
+      ),
+      (
+        "fraktor-stream",
+        &stream_bundle,
+        "use std::os::unix::fs::MetadataExt;\npub fn bundle_only<T: MetadataExt>() {}\n",
+      ),
+    ],
+    &[(ZSTD_SYS, "", "#![no_std]\n")],
+  );
   let (output, calls) = run_cli_with_cargo_log(root.path(), &[]);
   let stdout = String::from_utf8_lossy(&output.stdout);
   let stderr = String::from_utf8_lossy(&output.stderr);
@@ -350,8 +420,14 @@ fn compiles_checked_pairs_and_skips_excluded_ones() {
   assert_eq!(lines, [
     "fraktor-host-adaptor-std --no-default-features: excluded host-adaptor",
     "fraktor-host-adaptor-std default: excluded host-adaptor",
+    "fraktor-host-adaptor-tokio --no-default-features: excluded host-adaptor",
+    "fraktor-host-adaptor-tokio default: excluded host-adaptor",
     "fraktor-probe-kernel --no-default-features: check",
     "fraktor-probe-kernel default: check",
+    "fraktor-stream --no-default-features: excluded native-c (reaches fraktor-host-adaptor-tokio; zstd-sys, which compiles C libzstd via clang on wasm32 (#2013))",
+    "fraktor-stream default: excluded host-bundle (reaches fraktor-host-adaptor-tokio; zstd-sys, which compiles C libzstd via clang on wasm32 (#2013))",
+    "fraktor-stream-adaptor-zstd --no-default-features: excluded native-c (zstd-sys, which compiles C libzstd via clang on wasm32 (#2013))",
+    "fraktor-stream-adaptor-zstd default: excluded native-c (zstd-sys, which compiles C libzstd via clang on wasm32 (#2013))",
   ]);
   #[cfg(unix)]
   {
@@ -366,6 +442,11 @@ fn compiles_checked_pairs_and_skips_excluded_ones() {
     !has_wasm_rmeta(root.path(), "fraktor_host_adaptor_std"),
     "excluded host adaptor must not compile for wasm32"
   );
+  assert!(
+    !has_wasm_rmeta(root.path(), "fraktor_stream_adaptor_zstd"),
+    "excluded native-c adaptor must not compile for wasm32"
+  );
+  assert!(!has_wasm_rmeta(root.path(), "fraktor_stream"), "excluded native-c bundle must not compile for wasm32");
 }
 
 /// `-p <package>` checks only the selected packages and rejects unknown workspace names.

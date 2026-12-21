@@ -31,6 +31,7 @@ struct Graph {
   hosts:     Vec<String>,
   getrandom: bool,
   mio:       bool,
+  zstd_sys:  bool,
 }
 
 fn cargo() -> Command {
@@ -84,13 +85,14 @@ fn graph(name: &str, mode: Mode) -> Result<Graph, String> {
   tree.args(["tree", "--color", "never"]);
   tree.args(["--locked", "-p", name, "--target", TARGET, "-e", "normal", "--prefix", "none", "-f", "{p}"]);
   let raw = output(tree.args(mode_args(mode)), &format!("cargo tree -p {name}"))?;
-  let mut graph = Graph { hosts: vec![], getrandom: false, mio: false };
+  let mut graph = Graph { hosts: vec![], getrandom: false, mio: false, zstd_sys: false };
   for package in raw.lines().filter_map(|line| line.split_whitespace().next()) {
     if package != name && role(package) == Some(Role::HostAdaptor) && !graph.hosts.iter().any(|h| h == package) {
       graph.hosts.push(package.to_string());
     }
     graph.getrandom |= package == "getrandom";
     graph.mio |= package == "mio";
+    graph.zstd_sys |= package == "zstd-sys";
   }
   graph.hosts.sort();
   Ok(graph)
@@ -115,8 +117,13 @@ fn plan(filter: &[String]) -> Result<Vec<Pair>, String> {
   for name in selected_members(filter)? {
     for mode in MODES {
       let graph = graph(&name, mode)?;
-      let verdict = verdict(Package { role: role(&name), mode, reaches_host: !graph.hosts.is_empty() });
-      let cause = cause(graph.getrandom, graph.mio);
+      let verdict = verdict(Package {
+        role: role(&name),
+        mode,
+        reaches_host: !graph.hosts.is_empty(),
+        reaches_native_c: graph.zstd_sys,
+      });
+      let cause = cause(graph.getrandom, graph.mio, graph.zstd_sys);
       pairs.push(Pair { name: name.clone(), mode, verdict, hosts: graph.hosts, cause });
     }
   }

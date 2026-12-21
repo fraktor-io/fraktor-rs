@@ -7,29 +7,39 @@ const ROLES: [Option<Role>; 6] =
 // The CI workflow replay package runs this file from tools/xtask/tests, so the domain's tests run
 // in the required check.
 #[test]
-fn layers_and_adaptors_always_check() {
-  for role in [Role::Layer, Role::Adaptor] {
-    for mode in [Mode::NoDefault, Mode::Default] {
-      for reaches_host in [false, true] {
-        assert_eq!(verdict(Package { role: Some(role), mode, reaches_host }), Verdict::Check);
+fn layers_always_check() {
+  for mode in [Mode::NoDefault, Mode::Default] {
+    for reaches_host in [false, true] {
+      for reaches_native_c in [false, true] {
+        assert_eq!(verdict(Package { role: Some(Role::Layer), mode, reaches_host, reaches_native_c }), Verdict::Check);
       }
     }
   }
 }
 
 #[test]
-fn excludes_only_what_reaches_a_host_adaptor() {
+fn excludes_host_and_native_c_by_role_and_graph() {
   for role in ROLES {
     for mode in [Mode::NoDefault, Mode::Default] {
       for reaches_host in [false, true] {
-        let expected = match role {
-          | None => Verdict::Unclassified,
-          | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
-          | Some(Role::Testkit) if reaches_host => Verdict::Exclude(Reason::HostTestkit),
-          | Some(Role::Bundle) if mode == Mode::Default && reaches_host => Verdict::Exclude(Reason::HostBundle),
-          | Some(_) => Verdict::Check,
-        };
-        assert_eq!(verdict(Package { role, mode, reaches_host }), expected, "{role:?} {mode:?} {reaches_host}");
+        for reaches_native_c in [false, true] {
+          let expected = match role {
+            | None => Verdict::Unclassified,
+            | Some(Role::Layer) => Verdict::Check,
+            | Some(Role::HostAdaptor) => Verdict::Exclude(Reason::HostAdaptor),
+            | Some(Role::Adaptor) if reaches_native_c => Verdict::Exclude(Reason::NativeC),
+            | Some(Role::Testkit) if reaches_host => Verdict::Exclude(Reason::HostTestkit),
+            | Some(Role::Testkit) if reaches_native_c => Verdict::Exclude(Reason::NativeC),
+            | Some(Role::Bundle) if mode == Mode::Default && reaches_host => Verdict::Exclude(Reason::HostBundle),
+            | Some(Role::Bundle) if reaches_native_c => Verdict::Exclude(Reason::NativeC),
+            | Some(_) => Verdict::Check,
+          };
+          assert_eq!(
+            verdict(Package { role, mode, reaches_host, reaches_native_c }),
+            expected,
+            "{role:?} {mode:?} host={reaches_host} native_c={reaches_native_c}"
+          );
+        }
       }
     }
   }
@@ -68,16 +78,20 @@ fn reads_the_role_of_every_workspace_name_shape() {
 }
 
 #[test]
-fn names_getrandom_before_mio() {
-  assert_eq!(cause(true, true), Some(Cause::Getrandom));
-  assert_eq!(cause(true, false), Some(Cause::Getrandom));
-  assert_eq!(cause(false, true), Some(Cause::Mio));
-  assert_eq!(cause(false, false), None);
+fn names_getrandom_then_mio_then_zstd_sys() {
+  assert_eq!(cause(true, true, true), Some(Cause::Getrandom));
+  assert_eq!(cause(true, true, false), Some(Cause::Getrandom));
+  assert_eq!(cause(true, false, true), Some(Cause::Getrandom));
+  assert_eq!(cause(true, false, false), Some(Cause::Getrandom));
+  assert_eq!(cause(false, true, true), Some(Cause::Mio));
+  assert_eq!(cause(false, true, false), Some(Cause::Mio));
+  assert_eq!(cause(false, false, true), Some(Cause::ZstdSys));
+  assert_eq!(cause(false, false, false), None);
 }
 
 #[test]
 fn every_exclusion_names_a_reason() {
-  for reason in [Reason::HostAdaptor, Reason::HostTestkit, Reason::HostBundle] {
+  for reason in [Reason::HostAdaptor, Reason::HostTestkit, Reason::HostBundle, Reason::NativeC] {
     assert!(!Verdict::Exclude(reason).code().is_empty());
   }
 }
