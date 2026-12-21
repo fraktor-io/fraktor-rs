@@ -51,3 +51,18 @@ scenarios:
     rust_tests: [crates/fraktor-config-domain/tests/config_literal_test.rs::keyword_prefix_and_unquoted_rule_follow_hocon_spec]
     lean_theorems: [fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.unquoted_never_starts_with_digit_or_minus, fraktor_config_domain.double_slash_stops_unquoted]
     upstream_sources: [HOCON.md#unquoted-strings@v1.4.9, HOCON.md#comments@v1.4.9]
+  SCN-CDOC-010:
+    quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::valid_json_and_render_round_trip_property, crates/fraktor-config-kernel/tests/config_kernel_test.rs::invalid_json_reports_accurate_line_numbers]
+    lean_theorems: [fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.escape_decodes_documented, fraktor_config_domain.keyword_prefix_exact, fraktor_config_domain.nesting_depth_le_max]
+    upstream_sources: [HOCON.md#unchanged-from-json@v1.4.9, JsonTest.scala::validJsonWorks@v1.4.9, JsonTest.scala::invalidJsonThrows@v1.4.9, JsonTest.scala::renderingJsonStrings@v1.4.9]
+  SCN-CDOC-011:
+    quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::config_path_operations_and_round_trip_property]
+    lean_theorems: [fraktor_config_domain.scan_spans_ordered, fraktor_config_domain.scan_quoted_dot_not_separator, fraktor_config_domain.scan_rejects_empty_segment, fraktor_config_domain.escape_decodes_documented]
+    upstream_sources: [HOCON.md#path-expressions@v1.4.9, PathTest.scala::pathEquality@v1.4.9, PathTest.scala::pathRender@v1.4.9, PathTest.scala::pathsAreInvalid@v1.4.9]
+  SCN-CDOC-012:
+    quint_excluded_reason: pure function; covered by Lean targets ConfigPath and ConfigLiteral and conformance tests
+    rust_tests: [crates/fraktor-config-kernel/tests/config_kernel_test.rs::config_value_origin_and_numeric_equality, crates/fraktor-config-kernel/tests/config_kernel_test.rs::round_trip_numbers_through_string_and_integer_range_checks, crates/fraktor-config-kernel/tests/config_kernel_test.rs::public_api_empty_has_path_null_and_typed_queries]
+    lean_theorems: [fraktor_config_domain.char_class_total, fraktor_config_domain.number_shape_accepts_json_int, fraktor_config_domain.scan_spans_within_input]
+    upstream_sources: [HOCON.md#automatic-type-conversions@v1.4.9, ConfigTest.scala::integerRangeChecks@v1.4.9, ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::configIntAndDoubleEquality@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]

@@ -11,6 +11,7 @@ members = [
     "crates/fraktor-actor-typed",
     "crates/fraktor-actor-typed-domain",
     "crates/fraktor-config-domain",
+    "crates/fraktor-config-kernel",
     "crates/fraktor-edge",
     "crates/fraktor-edge-domain",
     "crates/fraktor-edge-kernel",
@@ -62,6 +63,7 @@ fraktor-actor-port = { version = "0.2.0", path = "crates/fraktor-actor-port" }
 fraktor-actor-typed = { version = "0.0.0", path = "crates/fraktor-actor-typed" }
 fraktor-actor-typed-domain = { version = "0.0.0", path = "crates/fraktor-actor-typed-domain" }
 fraktor-config-domain = { version = "0.0.0", path = "crates/fraktor-config-domain" }
+fraktor-config-kernel = { version = "0.0.0", path = "crates/fraktor-config-kernel" }
 fraktor-edge = { version = "0.0.0", path = "crates/fraktor-edge" }
 fraktor-edge-domain = { version = "0.0.0", path = "crates/fraktor-edge-domain" }
 fraktor-edge-kernel = { version = "0.0.0", path = "crates/fraktor-edge-kernel" }

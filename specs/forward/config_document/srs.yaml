@@ -38,3 +38,21 @@ requirements:
     description: Parser nesting depth, document byte count, and token count are bounded by a budget that rejects transitions at the limit rather than overflowing or recursing unboundedly.
     status: forward-draft
     sources: []
+  - id: SRS-CDOC-010
+    parent: SRS-CDOC-000
+    title: Typed scalar getters
+    description: Path queries return typed values with HOCON automatic conversions between strings, numbers, and booleans, and report WrongType for incompatible kinds.
+    status: forward-draft
+    sources: [HOCON.md#automatic-type-conversions@v1.4.9, PublicApiTest.scala::stringParsing@v1.4.9, ConfigValueTest.scala::roundTripNumbersThroughString@v1.4.9]
+  - id: SRS-CDOC-011
+    parent: SRS-CDOC-000
+    title: Integer ranges
+    description: Integer getters check 32-bit and 64-bit signed integer bounds and return BadValue when a numeric value falls outside the requested range.
+    status: forward-draft
+    sources: [ConfigTest.scala::integerRangeChecks@v1.4.9]
+  - id: SRS-CDOC-012
+    parent: SRS-CDOC-000
+    title: Missing and null
+    description: Absent paths yield Missing, explicit null values yield Null on typed getters while remaining readable through get_value and get_is_null, and has_path distinguishes non-null presence from has_path_or_null.
+    status: forward-draft
+    sources: [ConfigTest.scala::test01Exceptions@v1.4.9, ConfigValueTest.scala::hasPathWorks@v1.4.9, PublicApiTest.scala::hasPathOrNullWorks@v1.4.9, PublicApiTest.scala::getIsNullWorks@v1.4.9]

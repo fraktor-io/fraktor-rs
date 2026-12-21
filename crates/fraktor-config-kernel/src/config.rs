@@ -1,0 +1,276 @@
+// SPDX-License-Identifier: Apache-2.0
+
+//! Configuration query surface over a parsed [`ConfigObject`] root.
+
+use alloc::{
+  collections::BTreeMap,
+  string::{String, ToString},
+};
+use core::fmt::{Display, Formatter, Result as FmtResult};
+
+use fraktor_config_domain::{literal::NumberShape, text::NestingBudget};
+
+use crate::{
+  config_error::ConfigError,
+  parse::parse_json_object,
+  value::{ConfigObject, ConfigPath, ConfigValue, Origin},
+};
+
+/// Parsed configuration tree exposing typed path-based reads (HOCON analogue: `Config`).
+#[derive(Debug, Clone, PartialEq)]
+pub struct Config {
+  root: ConfigObject,
+}
+
+impl Config {
+  /// Creates an empty configuration.
+  pub fn empty() -> Self {
+    Self { root: ConfigObject::new(BTreeMap::new(), Origin::new("empty config", 0)) }
+  }
+
+  /// Wraps a [`ConfigObject`] as a `Config`.
+  pub fn from_object(root: ConfigObject) -> Self {
+    Self { root }
+  }
+
+  /// Parses an RFC 8259 JSON object string into a `Config` with line-bearing [`Origin`]s.
+  pub fn parse_str(input: &str) -> Result<Self, ConfigError> {
+    Self::parse_str_with_budget(input, NestingBudget::new(128, 16 * 1024 * 1024, 1_000_000))
+  }
+
+  /// Parses an RFC 8259 JSON object string under an explicit [`NestingBudget`].
+  pub fn parse_str_with_budget(input: &str, budget: NestingBudget) -> Result<Self, ConfigError> {
+    parse_json_object(input, "string", budget).map(Self::from_object)
+  }
+
+  /// Returns a reference to the root [`ConfigObject`].
+  pub fn root(&self) -> &ConfigObject {
+    &self.root
+  }
+
+  /// Returns `true` when `path` exists and its value is not `null`.
+  pub fn has_path(&self, path: &str) -> Result<bool, ConfigError> {
+    self.has_path_inner(path, false)
+  }
+
+  /// Returns `true` when `path` exists in the tree, even if its value is `null`.
+  pub fn has_path_or_null(&self, path: &str) -> Result<bool, ConfigError> {
+    self.has_path_inner(path, true)
+  }
+
+  /// Returns `true` when `path` exists and is `null`, or `Missing` when absent.
+  pub fn get_is_null(&self, path: &str) -> Result<bool, ConfigError> {
+    Ok(matches!(self.lookup_value(path)?, ConfigValue::Null(_)))
+  }
+
+  /// Returns the [`ConfigValue`] at `path`, including `Null` when explicitly null.
+  pub fn get_value(&self, path: &str) -> Result<ConfigValue, ConfigError> {
+    self.lookup_value(path).cloned()
+  }
+
+  /// Reads `path` as a string, converting numbers and booleans per `HOCON.md`.
+  pub fn get_string(&self, path: &str) -> Result<String, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::String(s, _) => Ok(s.clone()),
+      | ConfigValue::Int(n, _) => Ok(n.to_string()),
+      | ConfigValue::Double(d, _) => Ok(d.to_string()),
+      | ConfigValue::Bool(b, _) => Ok(if *b { "true" } else { "false" }.to_string()),
+      | other => Err(wrong_type(path, "string", other.type_name())),
+    }
+  }
+
+  /// Reads `path` as a boolean, accepting `true`/`yes`/`on` and `false`/`no`/`off` strings.
+  pub fn get_bool(&self, path: &str) -> Result<bool, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::Bool(b, _) => Ok(*b),
+      | ConfigValue::String(s, _) => match s.as_str() {
+        | "true" | "yes" | "on" => Ok(true),
+        | "false" | "no" | "off" => Ok(false),
+        | _ => Err(wrong_type(path, "boolean", "string")),
+      },
+      | other => Err(wrong_type(path, "boolean", other.type_name())),
+    }
+  }
+
+  /// Reads `path` as a signed 32-bit integer with range checking.
+  pub fn get_int(&self, path: &str) -> Result<i32, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::Int(n, _) => i32::try_from(*n).map_err(|_| bad_value(path, "integer value out of 32-bit range")),
+      | ConfigValue::Double(d, _) => f64_to_i32(path, d.get()),
+      | ConfigValue::String(s, _) => {
+        parse_str_int_in_range(path, s, i64::from(i32::MIN), i64::from(i32::MAX), "integer value out of 32-bit range")
+          .map(|v| v as i32)
+      },
+      | other => Err(wrong_type(path, "number", other.type_name())),
+    }
+  }
+
+  /// Reads `path` as a signed 64-bit integer with range checking.
+  pub fn get_long(&self, path: &str) -> Result<i64, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::Int(n, _) => Ok(*n),
+      | ConfigValue::Double(d, _) => f64_to_i64(path, d.get()),
+      | ConfigValue::String(s, _) => {
+        parse_str_int_in_range(path, s, i64::MIN, i64::MAX, "number out of 64-bit integer range")
+      },
+      | other => Err(wrong_type(path, "number", other.type_name())),
+    }
+  }
+
+  /// Reads `path` as an IEEE 754 `f64`.
+  pub fn get_double(&self, path: &str) -> Result<f64, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::Double(d, _) => Ok(d.get()),
+      | ConfigValue::Int(n, _) => Ok(*n as f64),
+      | ConfigValue::String(s, _) => parse_str_f64(path, s),
+      | other => Err(wrong_type(path, "number", other.type_name())),
+    }
+  }
+
+  /// Reads `path` as a nested sub-[`Config`].
+  pub fn get_config(&self, path: &str) -> Result<Self, ConfigError> {
+    match self.lookup_non_null(path)? {
+      | ConfigValue::Object(obj) => Ok(Self::from_object(obj.clone())),
+      | other => Err(wrong_type(path, "object", other.type_name())),
+    }
+  }
+
+  fn has_path_inner(&self, path: &str, allow_null: bool) -> Result<bool, ConfigError> {
+    match self.lookup_value(path) {
+      | Ok(v) => Ok(allow_null || !matches!(v, ConfigValue::Null(_))),
+      | Err(ConfigError::Missing { .. } | ConfigError::WrongType { .. }) => Ok(false),
+      | Err(err) => Err(err),
+    }
+  }
+
+  fn lookup_value(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
+    let path = ConfigPath::parse(path_str)?;
+    let (segs, mut cur) = (path.segments(), &self.root);
+    for (idx, seg) in segs[..segs.len().saturating_sub(1)].iter().enumerate() {
+      match cur.get(seg) {
+        | Some(ConfigValue::Object(child)) => cur = child,
+        | Some(ConfigValue::Null(_)) | None => return Err(ConfigError::Missing { path: path_str.to_string() }),
+        | Some(other) => {
+          let prefix = ConfigPath::from_segments(segs[..=idx].to_vec()).map_or_else(|_| seg.clone(), |p| p.render());
+          return Err(wrong_type(&prefix, "object", other.type_name()));
+        },
+      }
+    }
+    cur.get(path.last()).ok_or_else(|| ConfigError::Missing { path: path_str.to_string() })
+  }
+
+  fn lookup_non_null(&self, path_str: &str) -> Result<&ConfigValue, ConfigError> {
+    match self.lookup_value(path_str)? {
+      | ConfigValue::Null(_) => Err(ConfigError::Null { path: path_str.to_string() }),
+      | val => Ok(val),
+    }
+  }
+}
+
+impl Display for Config {
+  fn fmt(&self, f: &mut Formatter<'_>) -> FmtResult {
+    Display::fmt(&self.root, f)
+  }
+}
+
+fn wrong_type(path: &str, expected: &'static str, actual: &'static str) -> ConfigError {
+  ConfigError::WrongType { path: path.to_string(), expected, actual }
+}
+
+fn bad_value(path: &str, reason: &str) -> ConfigError {
+  ConfigError::BadValue { path: path.to_string(), reason: reason.to_string() }
+}
+
+const EXP_CLAMP: i128 = 100_000_000_000_000_000_000;
+
+fn f64_to_i32(path: &str, value: f64) -> Result<i32, ConfigError> {
+  if !value.is_finite() || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value) {
+    return Err(bad_value(path, "integer value out of 32-bit range"));
+  }
+  Ok(value as i32)
+}
+
+fn f64_to_i64(path: &str, value: f64) -> Result<i64, ConfigError> {
+  if !value.is_finite() || !(-9_223_372_036_854_775_808.0..9_223_372_036_854_775_808.0).contains(&value) {
+    return Err(bad_value(path, "number out of 64-bit integer range"));
+  }
+  Ok(value as i64)
+}
+
+fn parse_str_int_in_range(path: &str, text: &str, min: i64, max: i64, reason: &str) -> Result<i64, ConfigError> {
+  match NumberShape::scan(text.as_bytes()) {
+    | NumberShape::Integer(n) | NumberShape::Decimal(n) if n == text.len() => {},
+    | _ => return Err(wrong_type(path, "number", "string")),
+  }
+  parse_exact_decimal_in_range(text, min, max).ok_or_else(|| bad_value(path, reason))
+}
+
+fn parse_clamped_exp(exp_str: &str) -> i128 {
+  let (neg, digits) = match exp_str.as_bytes().first() {
+    | Some(b'-') => (true, &exp_str.as_bytes()[1..]),
+    | Some(b'+') => (false, &exp_str.as_bytes()[1..]),
+    | _ => (false, exp_str.as_bytes()),
+  };
+  let mut acc: i128 = 0;
+  for &b in digits {
+    acc = acc.saturating_mul(10).saturating_add(i128::from(b - b'0')).min(EXP_CLAMP);
+  }
+  if neg {
+    -acc
+  } else {
+    acc
+  }
+}
+
+fn split_significant_digits(mantissa: &str) -> Option<(i128, &[u8], &[u8])> {
+  let (int_part, frac_part) = match mantissa.split_once('.') {
+    | Some((i, f)) => (i.as_bytes(), f.as_bytes()),
+    | None => (mantissa.as_bytes(), &[][..]),
+  };
+  if let Some(idx) = int_part.iter().position(|&b| b != b'0') {
+    return Some(((int_part.len() - 1 - idx) as i128, &int_part[idx..], frac_part));
+  }
+  frac_part.iter().position(|&b| b != b'0').map(|idx| (-((idx + 1) as i128), &frac_part[idx..], &[][..]))
+}
+
+fn parse_exact_decimal_in_range(text: &str, min: i64, max: i64) -> Option<i64> {
+  let (neg, unsigned) = text.strip_prefix('-').map_or((false, text), |rest| (true, rest));
+  let (mantissa, exp) =
+    unsigned.find(['e', 'E']).map_or((unsigned, 0), |idx| (&unsigned[..idx], parse_clamped_exp(&unsigned[idx + 1..])));
+  let Some((first_pos, first_tail, second_tail)) = split_significant_digits(mantissa) else {
+    return Some(0);
+  };
+  let int_digits = first_pos + exp + 1;
+  if int_digits <= 0 {
+    return Some(0);
+  }
+  if int_digits > 19 {
+    return None;
+  }
+  let mut digits = first_tail.iter().chain(second_tail.iter()).copied();
+  let mut int_mag: u128 = 0;
+  for _ in 0..(int_digits as usize) {
+    int_mag = int_mag * 10 + digits.next().map_or(0, |b| u128::from(b - b'0'));
+  }
+  let has_frac = digits.any(|b| b != b'0');
+  let limit = u128::from(if neg { min.unsigned_abs() } else { max.unsigned_abs() });
+  if int_mag > limit || (int_mag == limit && has_frac) {
+    return None;
+  }
+  let signed = if neg { -(int_mag as i128) } else { int_mag as i128 };
+  Some(signed as i64)
+}
+
+fn parse_str_f64(path: &str, text: &str) -> Result<f64, ConfigError> {
+  match NumberShape::scan(text.as_bytes()) {
+    | NumberShape::Integer(n) | NumberShape::Decimal(n) if n == text.len() => {
+      let v = text.parse::<f64>().map_err(|_| wrong_type(path, "number", "string"))?;
+      if v.is_finite() {
+        Ok(v)
+      } else {
+        Err(bad_value(path, "number out of finite f64 range"))
+      }
+    },
+    | _ => Err(wrong_type(path, "number", "string")),
+  }
+}
