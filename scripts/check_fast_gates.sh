@@ -133,8 +133,7 @@ fi
 
 if selected public-api; then
   echo "==> Public API verification coverage"
-  queue_task "public-api" "scripts/check_public_api_verif_coverage.py" \
-    uv run python3 scripts/check_public_api_verif_coverage.py
+  queue_task "public-api" "xtask public-api-coverage" cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage
 fi
 
 # A deleted or renamed link target need not touch Markdown, so the link check runs on every diff (#1124).

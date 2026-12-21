@@ -36,8 +36,8 @@ Whenever you add a public module or public API or change observable behavior, re
 `bash scripts/check_fast_gates.sh` validates the ledger whenever public APIs or evidence inputs change, and CI invokes the same script. To run locally:
 
 ```sh
-uv run python3 scripts/check_public_api_verif_coverage.py
-uv run python3 scripts/check_public_api_verif_coverage_test.py
+cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- public-api-coverage
+cargo test --locked --manifest-path tools/xtask/Cargo.toml --test public_api_coverage
 ```
 
 1. When adding APIs or changing signatures, inspect the declaration location and signature printed by the error. Pass `--inventory` to dump current signatures and locations as JSON.

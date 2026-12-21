@@ -759,6 +759,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "public-api-coverage-domain"
+version = "0.0.0"
+
+[[package]]
 name = "pulldown-cmark"
 version = "0.13.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1279,6 +1283,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
 
 [[package]]
+name = "unicode-normalization"
+version = "0.1.26"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "75cd3fb03d5288b3ba9a1ee103ac7e9cbb59f0b03d64f8ddfcc04dd42758a85d"
+dependencies = [
+ "tinyvec",
+]
+
+[[package]]
 name = "unicode-width"
 version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1466,6 +1479,7 @@ dependencies = [
  "md-links-domain",
  "mq-concurrency-domain",
  "pr-signal-yaml",
+ "public-api-coverage-domain",
  "quint-connect",
  "quint-fixtures-domain",
  "quint-pr-specs-domain",
@@ -1511,6 +1525,7 @@ dependencies = [
  "pr-readiness-domain",
  "pr-signal-yaml",
  "proc-macro2",
+ "public-api-coverage-domain",
  "pulldown-cmark",
  "quint-connect",
  "quint-fixtures-domain",
@@ -1532,6 +1547,7 @@ dependencies = [
  "toml_edit 0.25.15+spec-1.1.0",
  "tools-check-domain",
  "trace-read-domain",
+ "unicode-normalization",
  "veil-domain",
  "wasm-deps-domain",
  "wasm32-check-domain",

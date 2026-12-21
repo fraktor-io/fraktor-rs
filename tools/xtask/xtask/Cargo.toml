@@ -27,6 +27,7 @@ md-5 = "0.10.6"
 ledger-scala-cases-domain = { path = "../ledger-scala-cases-domain" }
 md-links-domain = { path = "../md-links-domain" }
 mq-concurrency-domain = { path = "../mq-concurrency-domain" }
+public-api-coverage-domain = { path = "../public-api-coverage-domain" }
 pulldown-cmark = { version = "0.13", default-features = false }
 rustc-demangle = "0.1.28"
 pr-readiness-domain = { path = "../pr-readiness-domain" }
@@ -52,6 +53,7 @@ semver = "1"
 spec-kind-domain = { path = "../spec-kind-domain" }
 sha2 = "0.10"
 toml_edit = { version = "0.25", default-features = false, features = ["parse"] }
+unicode-normalization = "0.1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

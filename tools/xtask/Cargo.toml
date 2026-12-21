@@ -7,7 +7,7 @@
 # - `xtask` depends on `xtask-domain` for read-only CLI scanning and routing.
 
 [workspace]
-members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "mq-concurrency-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "spec-kind-domain", "wasm32-check-domain"]
+members = ["xtask", "crate-boundary-domain", "domain-primitives-domain", "forward-trace-domain", "issue-labeler-domain", "xtask-domain", "md-links-domain", "ledger-scala-cases-domain", "xtask-release-domain", "pr-readiness-domain", "check-domain", "claude-review-domain", "coverage-domain", "coverage-badge-domain", "gha-expr-domain", "workflows-domain", "loc-badges-domain", "fsm-timer-scan-domain", "trace-read-domain", "lean-layer1-domain", "lean-layer1", "mq-concurrency-domain", "public-api-coverage-domain", "quint-pr-specs-domain", "veil-domain", "quint-fixtures-domain", "retry-backoff-domain", "selection-scope-domain", "tools-check-domain", "wasm-deps-domain", "spec-kind-domain", "wasm32-check-domain"]
 resolver = "2"
 
 [package]
@@ -93,6 +93,14 @@ name = "mq_concurrency_mbt"
 path = "xtask/tests/mq_concurrency_mbt.rs"
 
 [[test]]
+name = "public_api_coverage"
+path = "xtask/tests/public_api_coverage.rs"
+
+[[test]]
+name = "public_api_coverage_mbt"
+path = "xtask/tests/public_api_coverage_mbt.rs"
+
+[[test]]
 name = "quint_shards_balance_mbt"
 path = "xtask/tests/quint_shards_balance_mbt.rs"
 
@@ -127,6 +135,7 @@ gha-expr-domain = { path = "gha-expr-domain" }
 forward-trace-domain = { path = "forward-trace-domain" }
 md-links-domain = { path = "md-links-domain" }
 mq-concurrency-domain = { path = "mq-concurrency-domain" }
+public-api-coverage-domain = { path = "public-api-coverage-domain" }
 lean-layer1-domain = { path = "lean-layer1-domain" }
 quint-connect = "=0.1.2"
 spec-kind-domain = { path = "spec-kind-domain" }

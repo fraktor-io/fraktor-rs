@@ -1,0 +1,64 @@
+{
+  "spec": "tools/xtask/specs/public_api_coverage.qnt",
+  "out": "tools/xtask/xtask/tests/data/public_api_coverage_traces.json",
+  "fields": ["current", "result"],
+  "projection": { "bigint": "integer" },
+  "runs": ["verdictsTest"],
+  "mutants": [
+    {
+      "name": "unregistered_verified",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "if (c.inInventory and not(c.inLedger)) \"unregistered\"",
+          "after": "if (c.inInventory and not(c.inLedger)) \"verified\""
+        }
+      ],
+      "violates": ["unregisteredNeverVerified", "step"]
+    },
+    {
+      "name": "invalid_exclusion_accepted",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "if (exclOk) \"excluded\" else \"invalid_exclusion\"",
+          "after": "\"excluded\""
+        }
+      ],
+      "violates": ["invalidExclusionRejected", "step"]
+    },
+    {
+      "name": "no_dedup",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "val batchAction = if (c.sharedReplay) \"reuse_cached\" else \"enqueue\"\n    val uniqueBatch = if (c.sharedReplay) 2 else 4",
+          "after": "val batchAction = \"enqueue\"\n    val uniqueBatch = 4"
+        }
+      ],
+      "violates": ["dedupNeverExceedsTotal", "step"]
+    },
+    {
+      "name": "cross_profile_blame",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "profileAVerdict: pA,",
+          "after": "profileAVerdict: if (pA == \"passed\" and pB == \"passed\") \"passed\" else \"broken_evidence\","
+        }
+      ],
+      "violates": ["failureIsolatedToBrokenProfile", "step"]
+    },
+    {
+      "name": "broken_mbt_passes_gate",
+      "runs": ["verdictsTest"],
+      "edits": [
+        {
+          "before": "val gate = if (entryClean and pA == \"passed\" and pB == \"passed\") \"pass\" else \"fail\"",
+          "after": "val gate = if (entryClean) \"pass\" else \"fail\""
+        }
+      ],
+      "violates": ["gatePassIffClean", "step"]
+    }
+  ]
+}
