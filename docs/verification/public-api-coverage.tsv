@@ -545,6 +545,7 @@ pub const fn fraktor_persistence_kernel::delivery::AtLeastOnceDelivery::window(&
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::has_pending_write(&self) -> bool	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::incarnation(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::is_settlement_required(&self) -> bool	persistence-state-and-delivery
+pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::is_write_completion_pending(&self) -> bool	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::next_revision(&self) -> Option<u64>	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::revision(&self) -> u64	persistence-state-and-delivery
 pub const fn fraktor_persistence_kernel::lifecycle::PersistentActor::journal_highest_sequence_nr(&self) -> u64	persistence-recovery-and-journal
@@ -4357,6 +4358,7 @@ pub fn fraktor_persistence_kernel::dispatch_write_messages<J: JournalPort, E>(jo
 pub fn fraktor_persistence_kernel::drive<F: PortFuture, E>(operation: F, waker: &Waker, mut wait: impl FnMut() -> Result<(), E>) -> Result<F::Output, E>	persistence-port-future
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::begin_get(&mut self) -> (u64, u64)	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::begin_new_incarnation(&mut self) -> u64	persistence-state-and-delivery
+pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::confirm_write_settled(&mut self)	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::current_state(&self) -> (Option<&DurableStateRecord>, u64)	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_delete<S: DurableStateStorePort, E>(&mut self, store: &mut S, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery
 pub fn fraktor_persistence_kernel::durable_state::DurableStateCoordinator::execute_delete_via_registry<R: PersistencePluginRegistry + ?Sized, E>(&mut self, registry: &mut R, plugin_id: Option<&PersistencePluginId>, expected_revision: Option<u64>, waker: &Waker, wait: impl FnMut() -> Result<(), E>) -> DurableStateOutcome	persistence-state-and-delivery

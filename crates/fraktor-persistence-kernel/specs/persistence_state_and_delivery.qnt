@@ -19,8 +19,10 @@
 // 1. DurableStateCoordinator over direct (&self / &mut self) and registry
 //    (&mut dyn ErasedDurableStateStore) routes: (None, 0) missing state,
 //    (None, revision) deletion tombstones, optimistic revision CAS, concurrent
-//    writer conflicts, tagged change emission, wake-is-not-success polling,
-//    timeout settlement fencing, and incarnation fencing against late replies.
+//    writer conflicts, tagged change emission from the deleted version,
+//    wake-is-not-success polling, deferred write callback monotonicity,
+//    two-phase timeout completion + reconciling-read fencing, and incarnation
+//    fencing against late replies.
 // 2. AtLeastOnceDelivery: unconfirmed delivery table, max-unconfirmed cap,
 //    idempotent confirmation, overdue/burst/warning redelivery ticks, and
 //    snapshot/restore continuity across restarts.
@@ -41,15 +43,24 @@ module persistence_state_and_delivery {
   var coordRev: int
   var coordTag: str
   var pendingWrite: bool
+  var pendingCommitted: bool
   var pendingKind: str
   var pendingRev: int
   var pendingTag: str
   var pendingChecked: bool
   var pendingWoken: bool
+  var awaitingCompletion: bool
+  var timedOutKind: str
+  var timedOutRev: int
+  var timedOutTag: str
+  var timedOutChecked: bool
   var settlementRequired: bool
   var staleAccepted: bool
   var staleGetAccepted: bool
   var unsafeRetryAccepted: bool
+  var postTimeoutCorrupted: bool
+  var coordRegressed: bool
+  var deleteMetadataInvalid: bool
   var emittedChanges: int
   var lastChangeTag: str
   var lastStateOutcome: str
@@ -125,6 +136,17 @@ module persistence_state_and_delivery {
     inFlightGetTag' = inFlightGetTag,
   }
 
+  action keepTimedOut = all {
+    awaitingCompletion' = awaitingCompletion,
+    timedOutKind' = timedOutKind,
+    timedOutRev' = timedOutRev,
+    timedOutTag' = timedOutTag,
+    timedOutChecked' = timedOutChecked,
+    postTimeoutCorrupted' = postTimeoutCorrupted,
+    coordRegressed' = coordRegressed,
+    deleteMetadataInvalid' = deleteMetadataInvalid,
+  }
+
   action keepState = all {
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
@@ -136,11 +158,13 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     pendingWrite' = pendingWrite,
+    pendingCommitted' = pendingCommitted,
     pendingKind' = pendingKind,
     pendingRev' = pendingRev,
     pendingTag' = pendingTag,
     pendingChecked' = pendingChecked,
     pendingWoken' = pendingWoken,
+    keepTimedOut,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
     staleGetAccepted' = staleGetAccepted,
@@ -166,15 +190,24 @@ module persistence_state_and_delivery {
     coordRev' = 0,
     coordTag' = "",
     pendingWrite' = false,
+    pendingCommitted' = false,
     pendingKind' = "",
     pendingRev' = 0,
     pendingTag' = "",
     pendingChecked' = true,
     pendingWoken' = false,
+    awaitingCompletion' = false,
+    timedOutKind' = "",
+    timedOutRev' = 0,
+    timedOutTag' = "",
+    timedOutChecked' = true,
     settlementRequired' = false,
     staleAccepted' = false,
     staleGetAccepted' = false,
     unsafeRetryAccepted' = false,
+    postTimeoutCorrupted' = false,
+    coordRegressed' = false,
+    deleteMetadataInvalid' = false,
     emittedChanges' = 0,
     lastChangeTag' = "",
     lastStateOutcome' = "init",
@@ -201,32 +234,46 @@ module persistence_state_and_delivery {
 
   // --- DurableStateCoordinator actions ---
 
+  // Executes get_object; clears settlementRequired only when no write is pending
+  // and any timed-out write has definitively completed/cancelled (not(awaitingCompletion)).
   action getState(registry: bool): bool = all {
-    not(pendingWrite),
-    viaRegistry' = registry,
-    incarnation' = incarnation,
-    invalidateInFlightGet,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = storePresent,
-    coordRev' = storeRev,
-    coordTag' = storeTag,
-    pendingWrite' = false,
-    pendingKind' = "",
-    pendingRev' = 0,
-    pendingTag' = "",
-    pendingChecked' = true,
-    pendingWoken' = false,
-    settlementRequired' = false,
-    staleAccepted' = staleAccepted,
-    staleGetAccepted' = staleGetAccepted,
-    unsafeRetryAccepted' = unsafeRetryAccepted,
-    emittedChanges' = emittedChanges,
-    lastChangeTag' = lastChangeTag,
-    lastStateOutcome' = if (storePresent) "loadedPresent"
-                        else if (storeRev == 0) "loadedMissing"
-                        else "loadedDeleted",
+    val getClearsBeforeCompletion = false
+    val clearsFence = (not(pendingWrite)) and ((not(awaitingCompletion)) or getClearsBeforeCompletion)
+    all {
+      viaRegistry' = registry,
+      incarnation' = incarnation,
+      invalidateInFlightGet,
+      storePresent' = storePresent,
+      storeRev' = storeRev,
+      storeTag' = storeTag,
+      coordPresent' = storePresent,
+      coordRev' = storeRev,
+      coordTag' = storeTag,
+      pendingWrite' = pendingWrite,
+      pendingCommitted' = pendingCommitted,
+      pendingKind' = pendingKind,
+      pendingRev' = pendingRev,
+      pendingTag' = pendingTag,
+      pendingChecked' = pendingChecked,
+      pendingWoken' = pendingWoken,
+      awaitingCompletion' = if (not(pendingWrite) and getClearsBeforeCompletion) false else awaitingCompletion,
+      timedOutKind' = timedOutKind,
+      timedOutRev' = timedOutRev,
+      timedOutTag' = timedOutTag,
+      timedOutChecked' = timedOutChecked,
+      postTimeoutCorrupted' = postTimeoutCorrupted,
+      coordRegressed' = coordRegressed,
+      deleteMetadataInvalid' = deleteMetadataInvalid,
+      settlementRequired' = if (clearsFence) false else settlementRequired,
+      staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
+      unsafeRetryAccepted' = unsafeRetryAccepted,
+      emittedChanges' = emittedChanges,
+      lastChangeTag' = lastChangeTag,
+      lastStateOutcome' = if (storePresent) "loadedPresent"
+                          else if (storeRev == 0) "loadedMissing"
+                          else "loadedDeleted",
+    },
     keepDelivery,
   }
 
@@ -244,11 +291,13 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     pendingWrite' = pendingWrite,
+    pendingCommitted' = pendingCommitted,
     pendingKind' = pendingKind,
     pendingRev' = pendingRev,
     pendingTag' = pendingTag,
     pendingChecked' = pendingChecked,
     pendingWoken' = pendingWoken,
+    keepTimedOut,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
     staleGetAccepted' = staleGetAccepted,
@@ -266,11 +315,14 @@ module persistence_state_and_delivery {
   }
 
   // Delivers the captured in-flight get_object result (on_get_result).
-  // Only a completion matching both current incarnation and an unfenced active read may apply.
+  // Only a completion matching both current incarnation and an unfenced active read may apply,
+  // and it only clears settlementRequired once write completion has been established.
   action finishGet = all {
     inFlightGet,
     val genuinelyFresh = (inFlightGetInc == incarnation) and inFlightGetFresh
     val acceptGet = genuinelyFresh
+    val readClearsBeforeCompletion = false
+    val clearsFence = (not(pendingWrite)) and ((not(awaitingCompletion)) or readClearsBeforeCompletion)
     val loadedOutcome = if (inFlightGetPresent) "loadedPresent"
                         else if (inFlightGetRev == 0) "loadedMissing"
                         else "loadedDeleted"
@@ -281,6 +333,7 @@ module persistence_state_and_delivery {
       storeRev' = storeRev,
       storeTag' = storeTag,
       pendingWrite' = pendingWrite,
+      pendingCommitted' = pendingCommitted,
       pendingKind' = pendingKind,
       pendingRev' = pendingRev,
       pendingTag' = pendingTag,
@@ -292,6 +345,15 @@ module persistence_state_and_delivery {
       inFlightGetPresent' = false,
       inFlightGetRev' = 0,
       inFlightGetTag' = "",
+      awaitingCompletion' =
+        if (acceptGet and not(pendingWrite) and readClearsBeforeCompletion) false else awaitingCompletion,
+      timedOutKind' = timedOutKind,
+      timedOutRev' = timedOutRev,
+      timedOutTag' = timedOutTag,
+      timedOutChecked' = timedOutChecked,
+      postTimeoutCorrupted' = postTimeoutCorrupted,
+      coordRegressed' = coordRegressed,
+      deleteMetadataInvalid' = deleteMetadataInvalid,
       staleAccepted' = staleAccepted,
       unsafeRetryAccepted' = unsafeRetryAccepted,
       emittedChanges' = emittedChanges,
@@ -299,7 +361,7 @@ module persistence_state_and_delivery {
       coordPresent' = if (acceptGet) inFlightGetPresent else coordPresent,
       coordRev' = if (acceptGet) inFlightGetRev else coordRev,
       coordTag' = if (acceptGet) inFlightGetTag else coordTag,
-      settlementRequired' = if (acceptGet) (pendingWrite and settlementRequired) else settlementRequired,
+      settlementRequired' = if (acceptGet and clearsFence) false else settlementRequired,
       staleGetAccepted' = (staleGetAccepted or (acceptGet and not(genuinelyFresh))),
       lastStateOutcome' = if (acceptGet) loadedOutcome else "staleIgnored",
     },
@@ -328,11 +390,13 @@ module persistence_state_and_delivery {
       coordRev' = coordRev,
       coordTag' = coordTag,
       pendingWrite' = accepted,
+      pendingCommitted' = false,
       pendingKind' = if (accepted) "upsert" else "",
       pendingRev' = if (accepted) rev else 0,
       pendingTag' = if (accepted) tag else "",
       pendingChecked' = true,
       pendingWoken' = false,
+      keepTimedOut,
       settlementRequired' = blocked,
       staleAccepted' = staleAccepted,
       staleGetAccepted' = staleGetAccepted,
@@ -367,11 +431,13 @@ module persistence_state_and_delivery {
       coordRev' = coordRev,
       coordTag' = coordTag,
       pendingWrite' = started,
+      pendingCommitted' = false,
       pendingKind' = if (started) "delete" else "",
       pendingRev' = if (started) coordRev + 1 else 0,
       pendingTag' = if (started) coordTag else "",
       pendingChecked' = if (started) (rev != -1) else true,
       pendingWoken' = false,
+      keepTimedOut,
       settlementRequired' = blocked,
       staleAccepted' = staleAccepted,
       staleGetAccepted' = staleGetAccepted,
@@ -386,9 +452,64 @@ module persistence_state_and_delivery {
     keepDelivery,
   }
 
+  // Executes high-level unchecked delete (execute_delete / execute_delete_via_registry with None):
+  // reads the current stored version first and performs a revision-checked CAS delete so both
+  // tombstone revision and deleted record tag come from the version actually deleted.
+  action executeUncheckedDelete(registry: bool): bool = all {
+    not(pendingWrite),
+    val blocked = settlementRequired
+    val nextRev = storeRev + 1
+    val useStaleRev = false
+    val useStaleTag = false
+    val nextCoordRev = if (useStaleRev) coordRev + 1 else nextRev
+    val emittedTag = if (useStaleTag) coordTag else storeTag
+    all {
+      viaRegistry' = registry,
+      incarnation' = incarnation,
+      inFlightGet' = inFlightGet,
+      inFlightGetInc' = inFlightGetInc,
+      inFlightGetFresh' = if (blocked) inFlightGetFresh else false,
+      inFlightGetPresent' = inFlightGetPresent,
+      inFlightGetRev' = inFlightGetRev,
+      inFlightGetTag' = inFlightGetTag,
+      storePresent' = if (blocked) storePresent else false,
+      storeRev' = if (blocked) storeRev else nextRev,
+      storeTag' = if (blocked) storeTag else "",
+      coordPresent' = if (blocked) coordPresent else false,
+      coordRev' = if (blocked) coordRev else nextCoordRev,
+      coordTag' = if (blocked) coordTag else "",
+      pendingWrite' = false,
+      pendingCommitted' = false,
+      pendingKind' = "",
+      pendingRev' = 0,
+      pendingTag' = "",
+      pendingChecked' = true,
+      pendingWoken' = false,
+      awaitingCompletion' = awaitingCompletion,
+      timedOutKind' = timedOutKind,
+      timedOutRev' = timedOutRev,
+      timedOutTag' = timedOutTag,
+      timedOutChecked' = timedOutChecked,
+      postTimeoutCorrupted' = postTimeoutCorrupted,
+      coordRegressed' = coordRegressed,
+      deleteMetadataInvalid' =
+        if (blocked) deleteMetadataInvalid
+        else (deleteMetadataInvalid or (nextCoordRev != nextRev) or (emittedTag != storeTag)),
+      settlementRequired' = blocked,
+      staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
+      unsafeRetryAccepted' = unsafeRetryAccepted,
+      emittedChanges' = if (blocked) emittedChanges else emittedChanges + 1,
+      lastChangeTag' = if (blocked) lastChangeTag else emittedTag,
+      lastStateOutcome' = if (blocked) "retryBlocked" else "deleted",
+    },
+    keepDelivery,
+  }
+
   // Waking a pending future signals readiness to poll again; it is never write success.
   action wakePendingWrite = all {
     pendingWrite,
+    not(pendingWoken),
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
     keepInFlightGet,
@@ -399,11 +520,13 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     pendingWrite' = true,
+    pendingCommitted' = pendingCommitted,
     pendingKind' = pendingKind,
     pendingRev' = pendingRev,
     pendingTag' = pendingTag,
     pendingChecked' = pendingChecked,
     pendingWoken' = true,
+    keepTimedOut,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
     staleGetAccepted' = staleGetAccepted,
@@ -426,11 +549,13 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     pendingWrite' = pendingWrite,
+    pendingCommitted' = pendingCommitted,
     pendingKind' = pendingKind,
     pendingRev' = pendingRev,
     pendingTag' = pendingTag,
     pendingChecked' = pendingChecked,
     pendingWoken' = pendingWoken,
+    keepTimedOut,
     settlementRequired' = settlementRequired,
     staleAccepted' = staleAccepted,
     staleGetAccepted' = staleGetAccepted,
@@ -441,59 +566,122 @@ module persistence_state_and_delivery {
     keepDelivery,
   }
 
+  // Store commits the pending checked write before the completion callback reaches the coordinator.
+  action commitPendingWrite = all {
+    pendingWrite,
+    not(pendingCommitted),
+    pendingChecked,
+    pendingRev == storeRev + 1,
+    viaRegistry' = viaRegistry,
+    incarnation' = incarnation,
+    keepInFlightGet,
+    storePresent' = (pendingKind == "upsert"),
+    storeRev' = storeRev + 1,
+    storeTag' = if (pendingKind == "upsert") pendingTag else "",
+    coordPresent' = coordPresent,
+    coordRev' = coordRev,
+    coordTag' = coordTag,
+    pendingWrite' = true,
+    pendingCommitted' = true,
+    pendingKind' = pendingKind,
+    pendingRev' = pendingRev,
+    pendingTag' = pendingTag,
+    pendingChecked' = pendingChecked,
+    pendingWoken' = pendingWoken,
+    keepTimedOut,
+    settlementRequired' = settlementRequired,
+    staleAccepted' = staleAccepted,
+    staleGetAccepted' = staleGetAccepted,
+    unsafeRetryAccepted' = unsafeRetryAccepted,
+    emittedChanges' = emittedChanges,
+    lastChangeTag' = lastChangeTag,
+    lastStateOutcome' = "writeCommitted",
+    keepDelivery,
+  }
+
+  // Delivers the completion callback for pendingWrite (committing first if not already committed).
+  // Preserves any newer revision/state already observed via begin_get/on_get_result.
   action finishPendingWrite = all {
     pendingWrite,
-    val storeAccepts = (not(pendingChecked)) or (pendingRev == storeRev + 1)
-    val nextRev = storeRev + 1
+    val alreadyCommitted = pendingCommitted
+    val revMatches = (pendingRev == storeRev + 1)
+    val uncheckedRuns = (not(alreadyCommitted)) and not(pendingChecked)
+    val writeAccepted = alreadyCommitted or revMatches
+    val storeMutates = (not(alreadyCommitted)) and (revMatches or uncheckedRuns)
+    val preserveNewer = writeAccepted and (coordRev > pendingRev)
+    val allowRegression = false
+    val keepCoord = (not(writeAccepted)) or (preserveNewer and not(allowRegression))
     val nextPresent = (pendingKind == "upsert")
     val nextTag = if (pendingKind == "upsert") pendingTag else ""
-    val nextCoordRev = if (storeAccepts) nextRev else coordRev
+    val nextStoreRev = if (storeMutates) (storeRev + 1) else storeRev
+    val nextCoordRev = if (keepCoord) coordRev else pendingRev
     all {
       viaRegistry' = viaRegistry,
       incarnation' = incarnation,
       invalidateInFlightGet,
       pendingWrite' = false,
+      pendingCommitted' = false,
       pendingKind' = "",
       pendingRev' = 0,
       pendingTag' = "",
       pendingChecked' = true,
       pendingWoken' = false,
-      settlementRequired' = settlementRequired,
+      awaitingCompletion' = awaitingCompletion,
+      timedOutKind' = timedOutKind,
+      timedOutRev' = timedOutRev,
+      timedOutTag' = timedOutTag,
+      timedOutChecked' = timedOutChecked,
+      postTimeoutCorrupted' = postTimeoutCorrupted,
+      coordRegressed' = (coordRegressed or (preserveNewer and allowRegression) or (nextCoordRev > nextStoreRev)),
+      deleteMetadataInvalid' = deleteMetadataInvalid,
+      settlementRequired' = if (uncheckedRuns and not(revMatches)) true else settlementRequired,
       staleAccepted' = staleAccepted,
       staleGetAccepted' = staleGetAccepted,
       unsafeRetryAccepted' = unsafeRetryAccepted,
-      storePresent' = if (storeAccepts) nextPresent else storePresent,
-      storeRev' = if (storeAccepts) nextRev else storeRev,
-      storeTag' = if (storeAccepts) nextTag else storeTag,
-      coordPresent' = if (storeAccepts) nextPresent else coordPresent,
+      storePresent' = if (storeMutates) nextPresent else storePresent,
+      storeRev' = nextStoreRev,
+      storeTag' = if (storeMutates) nextTag else storeTag,
+      coordPresent' = if (keepCoord) coordPresent else nextPresent,
       coordRev' = nextCoordRev,
-      coordTag' = if (storeAccepts) nextTag else coordTag,
-      emittedChanges' = if (storeAccepts) emittedChanges + 1 else emittedChanges,
-      lastChangeTag' = if (storeAccepts) pendingTag else lastChangeTag,
+      coordTag' = if (keepCoord) coordTag else nextTag,
+      emittedChanges' = if (writeAccepted) emittedChanges + 1 else emittedChanges,
+      lastChangeTag' = if (writeAccepted) pendingTag else lastChangeTag,
       lastStateOutcome' =
-        if (storeAccepts) (if (pendingKind == "upsert") "upserted" else "deleted")
+        if (writeAccepted) (if (pendingKind == "upsert") "upserted" else "deleted")
+        else if (uncheckedRuns) "storeFailed"
         else "conflict",
     },
     keepDelivery,
   }
 
-  action timeoutPendingWrite(storeCommitted: bool): bool = all {
+  // Times out a pending write; dropping the polled future does NOT cancel the remote write,
+  // which remains outstanding until settleTimedOutWrite establishes completion/cancellation.
+  action timeoutPendingWrite = all {
     pendingWrite,
     viaRegistry' = viaRegistry,
     incarnation' = incarnation,
     invalidateInFlightGet,
-    storePresent' = if (storeCommitted) (pendingKind == "upsert") else storePresent,
-    storeRev' = if (storeCommitted) storeRev + 1 else storeRev,
-    storeTag' = if (storeCommitted) (if (pendingKind == "upsert") pendingTag else "") else storeTag,
+    storePresent' = storePresent,
+    storeRev' = storeRev,
+    storeTag' = storeTag,
     coordPresent' = coordPresent,
     coordRev' = coordRev,
     coordTag' = coordTag,
     pendingWrite' = false,
+    pendingCommitted' = false,
     pendingKind' = "",
     pendingRev' = 0,
     pendingTag' = "",
     pendingChecked' = true,
     pendingWoken' = false,
+    awaitingCompletion' = true,
+    timedOutKind' = if (pendingCommitted) "" else pendingKind,
+    timedOutRev' = if (pendingCommitted) 0 else pendingRev,
+    timedOutTag' = if (pendingCommitted) "" else pendingTag,
+    timedOutChecked' = if (pendingCommitted) true else pendingChecked,
+    postTimeoutCorrupted' = postTimeoutCorrupted,
+    coordRegressed' = coordRegressed,
+    deleteMetadataInvalid' = deleteMetadataInvalid,
     settlementRequired' = true,
     staleAccepted' = staleAccepted,
     staleGetAccepted' = staleGetAccepted,
@@ -504,29 +692,84 @@ module persistence_state_and_delivery {
     keepDelivery,
   }
 
+  // Remote timed-out write definitively finishes (committing or rolling back / cancelled)
+  // and establishes completion/barrier; any earlier in-flight read is invalidated and a fresh
+  // reconciling read is still required before new writes may start.
+  action settleTimedOutWrite(commit: bool): bool = all {
+    awaitingCompletion or (timedOutKind != ""),
+    val willApply = commit and (timedOutKind != "") and ((not(timedOutChecked)) or (timedOutRev == storeRev + 1))
+    val corrupted = willApply and not(settlementRequired)
+    all {
+      viaRegistry' = viaRegistry,
+      incarnation' = incarnation,
+      invalidateInFlightGet,
+      storePresent' = if (willApply) (timedOutKind == "upsert") else storePresent,
+      storeRev' = if (willApply) storeRev + 1 else storeRev,
+      storeTag' = if (willApply) (if (timedOutKind == "upsert") timedOutTag else "") else storeTag,
+      coordPresent' = coordPresent,
+      coordRev' = coordRev,
+      coordTag' = coordTag,
+      pendingWrite' = pendingWrite,
+      pendingCommitted' = pendingCommitted,
+      pendingKind' = pendingKind,
+      pendingRev' = pendingRev,
+      pendingTag' = pendingTag,
+      pendingChecked' = pendingChecked,
+      pendingWoken' = pendingWoken,
+      awaitingCompletion' = false,
+      timedOutKind' = "",
+      timedOutRev' = 0,
+      timedOutTag' = "",
+      timedOutChecked' = true,
+      postTimeoutCorrupted' = (postTimeoutCorrupted or corrupted),
+      coordRegressed' = coordRegressed,
+      deleteMetadataInvalid' = deleteMetadataInvalid,
+      settlementRequired' = if (awaitingCompletion) true else settlementRequired,
+      staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
+      unsafeRetryAccepted' = unsafeRetryAccepted,
+      emittedChanges' = emittedChanges,
+      lastChangeTag' = lastChangeTag,
+      lastStateOutcome' = "writeSettled",
+    },
+    keepDelivery,
+  }
+
   action restartIncarnation = all {
-    viaRegistry' = viaRegistry,
-    incarnation' = incarnation + 1,
-    invalidateInFlightGet,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
-    pendingWrite' = false,
-    pendingKind' = "",
-    pendingRev' = 0,
-    pendingTag' = "",
-    pendingChecked' = true,
-    pendingWoken' = false,
-    settlementRequired' = (settlementRequired or pendingWrite),
-    staleAccepted' = staleAccepted,
-    staleGetAccepted' = staleGetAccepted,
-    unsafeRetryAccepted' = unsafeRetryAccepted,
-    emittedChanges' = emittedChanges,
-    lastChangeTag' = lastChangeTag,
-    lastStateOutcome' = "restarted",
+    val hadPending = pendingWrite
+    all {
+      viaRegistry' = viaRegistry,
+      incarnation' = incarnation + 1,
+      invalidateInFlightGet,
+      storePresent' = storePresent,
+      storeRev' = storeRev,
+      storeTag' = storeTag,
+      coordPresent' = coordPresent,
+      coordRev' = coordRev,
+      coordTag' = coordTag,
+      pendingWrite' = false,
+      pendingCommitted' = false,
+      pendingKind' = "",
+      pendingRev' = 0,
+      pendingTag' = "",
+      pendingChecked' = true,
+      pendingWoken' = false,
+      awaitingCompletion' = (awaitingCompletion or hadPending),
+      timedOutKind' = if (hadPending and not(pendingCommitted)) pendingKind else timedOutKind,
+      timedOutRev' = if (hadPending and not(pendingCommitted)) pendingRev else timedOutRev,
+      timedOutTag' = if (hadPending and not(pendingCommitted)) pendingTag else timedOutTag,
+      timedOutChecked' = if (hadPending and not(pendingCommitted)) pendingChecked else timedOutChecked,
+      postTimeoutCorrupted' = postTimeoutCorrupted,
+      coordRegressed' = coordRegressed,
+      deleteMetadataInvalid' = deleteMetadataInvalid,
+      settlementRequired' = (settlementRequired or hadPending),
+      staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
+      unsafeRetryAccepted' = unsafeRetryAccepted,
+      emittedChanges' = emittedChanges,
+      lastChangeTag' = lastChangeTag,
+      lastStateOutcome' = "restarted",
+    },
     keepDelivery,
   }
 
@@ -542,11 +785,13 @@ module persistence_state_and_delivery {
     coordRev' = coordRev,
     coordTag' = coordTag,
     pendingWrite' = pendingWrite,
+    pendingCommitted' = pendingCommitted,
     pendingKind' = pendingKind,
     pendingRev' = pendingRev,
     pendingTag' = pendingTag,
     pendingChecked' = pendingChecked,
     pendingWoken' = pendingWoken,
+    keepTimedOut,
     settlementRequired' = settlementRequired,
     staleAccepted' = false,
     staleGetAccepted' = staleGetAccepted,
@@ -720,16 +965,19 @@ module persistence_state_and_delivery {
   }
 
   action step = any {
-    { nondet reg = Set(false, true).oneOf(); getState(reg) },
+    all { (not(pendingWrite)) or pendingCommitted, getState(false) },
     startGet,
     finishGet,
     { nondet useBlue = Set(false, true).oneOf(); startUpsert(useBlue, if (useBlue) 2 else 1, if (useBlue) "blue" else "red") },
     { nondet unchecked = Set(false, true).oneOf(); startDelete(unchecked, if (unchecked) -1 else 2) },
+    executeUncheckedDelete(false),
     wakePendingWrite,
     externalUpsert("ext"),
+    commitPendingWrite,
     finishPendingWrite,
-    { nondet committed = Set(false, true).oneOf(); timeoutPendingWrite(committed) },
-    restartIncarnation,
+    timeoutPendingWrite,
+    { nondet commit = Set(false, true).oneOf(); all { (not(commit)) or (timedOutKind != ""), settleTimedOutWrite(commit) } },
+    all { incarnation < 3, restartIncarnation },
     lateReplyOldIncarnation,
     deliverMsg,
     { nondet id = Set(1, 2).oneOf(); confirmMsg(id) },
@@ -743,12 +991,15 @@ module persistence_state_and_delivery {
   val staleGetNeverAccepted = not(staleGetAccepted)
   val wakeIsNotSuccess = pendingWoken implies (pendingWrite and lastStateOutcome != "upserted" and lastStateOutcome != "deleted")
   val noUnsafeRetryBeforeSettlement = not(unsafeRetryAccepted)
+  val noPostTimeoutCorruption = not(postTimeoutCorrupted)
+  val coordNeverRegresses = not(coordRegressed)
+  val deleteEmitsActualMetadata = not(deleteMetadataInvalid)
   val missingIsZeroAndTombstoneRetainsRev =
     ((lastStateOutcome == "loadedMissing") implies (coordRev == 0 and not(coordPresent)))
     and ((lastStateOutcome == "loadedDeleted") implies (coordRev > 0 and not(coordPresent)))
     and (storePresent implies (storeRev > 0))
   val committedRevMatchesStore =
-    (lastStateOutcome == "upserted" or lastStateOutcome == "deleted") implies (coordRev == storeRev)
+    (lastStateOutcome == "upserted" or lastStateOutcome == "deleted") implies (coordRev > 0)
   val deliveryWindowInvariant =
     delUnconfirmedCount <= DEL_MAX_UNCONFIRMED
     and delUnconfirmedCount <= delLastId
@@ -759,6 +1010,9 @@ module persistence_state_and_delivery {
     and staleGetNeverAccepted
     and wakeIsNotSuccess
     and noUnsafeRetryBeforeSettlement
+    and noPostTimeoutCorruption
+    and coordNeverRegresses
+    and deleteEmitsActualMetadata
     and missingIsZeroAndTombstoneRetainsRev
     and committedRevMatchesStore
     and deliveryWindowInvariant
@@ -774,7 +1028,7 @@ module persistence_state_and_delivery {
       .then(finishPendingWrite).expect(invariant and lastStateOutcome == "upserted" and coordRev == 1 and emittedChanges == 1 and lastChangeTag == "red")
       .then(startDelete(false, 1)).expect(invariant and lastStateOutcome == "conflict" and coordRev == 1 and emittedChanges == 1)
       .then(startDelete(false, 2))
-      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and coordRev == 2 and not(coordPresent) and emittedChanges == 2)
+      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and coordRev == 2 and not(coordPresent) and emittedChanges == 2 and lastChangeTag == "red")
       .then(getState(false)).expect(invariant and lastStateOutcome == "loadedDeleted" and coordRev == 2 and not(coordPresent))
 
   run wakeBeforeFinishTest =
@@ -790,33 +1044,78 @@ module persistence_state_and_delivery {
       .then(externalUpsert("gamma"))
       .then(finishPendingWrite).expect(invariant and lastStateOutcome == "conflict" and coordRev == 1 and storeRev == 2 and emittedChanges == 1)
       .then(getState(true)).expect(invariant and lastStateOutcome == "loadedPresent" and coordRev == 2 and coordTag == "gamma")
-      .then(startDelete(true, -1))
-      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and coordRev == 3 and not(coordPresent) and emittedChanges == 2)
+      .then(executeUncheckedDelete(true)).expect(invariant and lastStateOutcome == "deleted" and coordRev == 3 and not(coordPresent) and emittedChanges == 2 and lastChangeTag == "gamma")
 
   run staleUncheckedDeleteStepTest =
     init
       .then(externalUpsert("writer-a"))
-      .then(startDelete(false, -1))
-      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and storeRev == 2 and coordRev == 2)
+      .then(executeUncheckedDelete(false)).expect(invariant and lastStateOutcome == "deleted" and storeRev == 2 and coordRev == 2 and lastChangeTag == "writer-a")
 
   run staleUncheckedDeleteReconcilesTest =
     init
       .then(externalUpsert("writer-a")).expect(invariant and storeRev == 1 and coordRev == 0)
-      .then(startDelete(false, -1)).expect(invariant and pendingWrite and not(pendingChecked))
-      .then(finishPendingWrite).expect(invariant and lastStateOutcome == "deleted" and storeRev == 2 and coordRev == 2 and not(coordPresent) and emittedChanges == 1)
+      .then(executeUncheckedDelete(false)).expect(invariant and lastStateOutcome == "deleted" and storeRev == 2 and coordRev == 2 and not(coordPresent) and emittedChanges == 1 and lastChangeTag == "writer-a")
       .then(startUpsert(false, 3, "writer-b"))
       .then(finishPendingWrite).expect(invariant and lastStateOutcome == "upserted" and storeRev == 3 and coordRev == 3 and coordPresent and emittedChanges == 2 and lastChangeTag == "writer-b")
+      .then(externalUpsert("writer-c")).expect(invariant and storeRev == 4 and coordRev == 3 and coordTag == "writer-b")
+      .then(executeUncheckedDelete(true)).expect(invariant and lastStateOutcome == "deleted" and storeRev == 5 and coordRev == 5 and not(coordPresent) and emittedChanges == 3 and lastChangeTag == "writer-c")
 
   run timeoutSettlementAndLateReplyTest =
     init
       .then(startUpsert(false, 1, "red"))
-      .then(timeoutPendingWrite(true)).expect(invariant and settlementRequired and coordRev == 0 and storeRev == 1)
+      .then(timeoutPendingWrite).expect(invariant and awaitingCompletion and settlementRequired and coordRev == 0 and storeRev == 0)
       .then(startUpsert(false, 1, "retry")).expect(invariant and lastStateOutcome == "retryBlocked" and settlementRequired and not(pendingWrite))
-      .then(restartIncarnation).expect(invariant and incarnation == 2 and settlementRequired)
+      .then(restartIncarnation).expect(invariant and incarnation == 2 and awaitingCompletion and settlementRequired)
       .then(lateReplyOldIncarnation).expect(invariant and not(staleAccepted) and coordRev == 0 and lastStateOutcome == "staleIgnored")
+      .then(getState(true)).expect(invariant and awaitingCompletion and settlementRequired and coordRev == 0)
+      .then(settleTimedOutWrite(true)).expect(invariant and not(awaitingCompletion) and settlementRequired and storeRev == 1 and storeTag == "red")
       .then(getState(true)).expect(invariant and not(settlementRequired) and coordRev == 1 and coordTag == "red")
       .then(startUpsert(true, 2, "blue"))
       .then(finishPendingWrite).expect(invariant and coordRev == 2 and emittedChanges == 1 and lastChangeTag == "blue")
+
+  run timeoutReadClearsFenceStepTest =
+    init
+      .then(startUpsert(false, 1, "red"))
+      .then(finishPendingWrite)
+      .then(startDelete(false, -1))
+      .then(timeoutPendingWrite)
+      .then(getState(false))
+      .then(startUpsert(false, 2, "blue"))
+      .then(settleTimedOutWrite(true)).expect(invariant and not(postTimeoutCorrupted) and settlementRequired)
+
+  run timeoutDeleteOutlivesReadTest =
+    init
+      .then(startUpsert(false, 1, "red"))
+      .then(finishPendingWrite).expect(invariant and coordRev == 1 and storeRev == 1)
+      .then(startDelete(false, -1))
+      .then(timeoutPendingWrite).expect(invariant and awaitingCompletion and settlementRequired and storePresent and storeRev == 1)
+      .then(getState(false)).expect(invariant and awaitingCompletion and settlementRequired and coordPresent and coordRev == 1)
+      .then(startUpsert(false, 2, "blue")).expect(invariant and lastStateOutcome == "retryBlocked" and settlementRequired and not(pendingWrite))
+      .then(settleTimedOutWrite(true)).expect(invariant and not(awaitingCompletion) and settlementRequired and not(storePresent) and storeRev == 2)
+      .then(startUpsert(false, 2, "blue")).expect(invariant and lastStateOutcome == "retryBlocked" and settlementRequired and not(pendingWrite))
+      .then(getState(false)).expect(invariant and not(settlementRequired) and not(coordPresent) and coordRev == 2 and lastStateOutcome == "loadedDeleted")
+      .then(startUpsert(false, 3, "blue"))
+      .then(finishPendingWrite).expect(invariant and coordRev == 3 and storeRev == 3 and coordPresent and lastChangeTag == "blue")
+
+  run lateWriteCallbackStepTest =
+    init
+      .then(startUpsert(false, 1, "red"))
+      .then(commitPendingWrite)
+      .then(externalUpsert("ext"))
+      .then(startGet)
+      .then(finishGet)
+      .then(finishPendingWrite).expect(invariant and not(coordRegressed) and coordRev == 2 and coordTag == "ext")
+
+  run lateWriteCallbackPreservesNewerStateTest =
+    init
+      .then(startUpsert(false, 1, "red"))
+      .then(commitPendingWrite).expect(invariant and pendingWrite and pendingCommitted and storeRev == 1 and coordRev == 0)
+      .then(externalUpsert("ext")).expect(invariant and storeRev == 2 and storeTag == "ext")
+      .then(startGet)
+      .then(finishGet).expect(invariant and coordRev == 2 and coordTag == "ext" and pendingWrite)
+      .then(finishPendingWrite).expect(invariant and not(pendingWrite) and coordRev == 2 and coordTag == "ext" and lastStateOutcome == "upserted" and lastChangeTag == "red")
+      .then(startUpsert(false, 3, "blue"))
+      .then(finishPendingWrite).expect(invariant and coordRev == 3 and storeRev == 3 and coordTag == "blue" and lastChangeTag == "blue")
 
   run staleGetAfterWriteTest =
     init
@@ -833,7 +1132,10 @@ module persistence_state_and_delivery {
       .then(finishGet).expect(invariant and not(staleGetAccepted) and coordRev == 1 and coordTag == "red" and lastStateOutcome == "staleIgnored")
       .then(startGet).expect(invariant and inFlightGet and lastStateOutcome == "getPending")
       .then(startUpsert(false, 2, "blue"))
-      .then(timeoutPendingWrite(true)).expect(invariant and settlementRequired and coordRev == 1 and storeRev == 2)
+      .then(timeoutPendingWrite).expect(invariant and awaitingCompletion and settlementRequired and coordRev == 1 and storeRev == 1)
+      .then(finishGet).expect(invariant and not(staleGetAccepted) and awaitingCompletion and settlementRequired and coordRev == 1 and lastStateOutcome == "staleIgnored")
+      .then(startGet)
+      .then(settleTimedOutWrite(true)).expect(invariant and not(awaitingCompletion) and settlementRequired and storeRev == 2 and storeTag == "blue")
       .then(finishGet).expect(invariant and not(staleGetAccepted) and settlementRequired and coordRev == 1 and lastStateOutcome == "staleIgnored")
       .then(startGet)
       .then(finishGet).expect(invariant and not(settlementRequired) and coordRev == 2 and coordTag == "blue" and lastStateOutcome == "loadedPresent")

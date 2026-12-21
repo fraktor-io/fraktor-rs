@@ -11,10 +11,14 @@
     "coordTag",
     "pendingWrite",
     "pendingWoken",
+    "awaitingCompletion",
     "settlementRequired",
     "staleAccepted",
     "staleGetAccepted",
     "unsafeRetryAccepted",
+    "postTimeoutCorrupted",
+    "coordRegressed",
+    "deleteMetadataInvalid",
     "emittedChanges",
     "lastChangeTag",
     "lastStateOutcome",
@@ -31,6 +35,8 @@
     "registryConflictAndTombstoneTest",
     "staleUncheckedDeleteReconcilesTest",
     "timeoutSettlementAndLateReplyTest",
+    "timeoutDeleteOutlivesReadTest",
+    "lateWriteCallbackPreservesNewerStateTest",
     "staleGetFencingTest",
     "deliveryCapConfirmRedeliverTest",
     "deliveryFairRedeliveryNoStarvationTest",
@@ -64,19 +70,52 @@
       "runs": ["staleUncheckedDeleteStepTest"],
       "edits": [
         {
-          "before": "    val nextCoordRev = if (storeAccepts) nextRev else coordRev",
-          "after": "    val nextCoordRev = if (storeAccepts) pendingRev else coordRev"
+          "before": "    val useStaleRev = false",
+          "after": "    val useStaleRev = true"
         }
       ],
-      "violates": ["committedRevMatchesStore", "finishPendingWrite"]
+      "violates": ["deleteEmitsActualMetadata", "executeUncheckedDelete"]
+    },
+    {
+      "name": "BugUncheckedDeleteUsesStaleTag",
+      "runs": ["staleUncheckedDeleteStepTest"],
+      "edits": [
+        {
+          "before": "    val useStaleTag = false",
+          "after": "    val useStaleTag = true"
+        }
+      ],
+      "violates": ["deleteEmitsActualMetadata", "executeUncheckedDelete"]
+    },
+    {
+      "name": "BugReadClearsTimeoutFence",
+      "runs": ["timeoutReadClearsFenceStepTest"],
+      "edits": [
+        {
+          "before": "    val getClearsBeforeCompletion = false",
+          "after": "    val getClearsBeforeCompletion = true"
+        }
+      ],
+      "violates": ["noPostTimeoutCorruption", "settleTimedOutWrite"]
+    },
+    {
+      "name": "BugLateWriteCallbackRegressesState",
+      "runs": ["lateWriteCallbackStepTest"],
+      "edits": [
+        {
+          "before": "    val allowRegression = false",
+          "after": "    val allowRegression = true"
+        }
+      ],
+      "violates": ["coordNeverRegresses", "finishPendingWrite"]
     },
     {
       "name": "BugWakeAsSuccess",
       "runs": ["wakeBeforeFinishTest"],
       "edits": [
         {
-          "before": "    pendingWrite' = true,\n    pendingKind' = pendingKind,\n    pendingRev' = pendingRev,\n    pendingTag' = pendingTag,\n    pendingChecked' = pendingChecked,\n    pendingWoken' = true,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"wokenStillPending\",",
-          "after": "    pendingWrite' = false,\n    pendingKind' = \"\",\n    pendingRev' = 0,\n    pendingTag' = \"\",\n    pendingChecked' = true,\n    pendingWoken' = true,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges + 1,\n    lastChangeTag' = pendingTag,\n    lastStateOutcome' = \"upserted\","
+          "before": "    pendingWrite' = true,\n    pendingCommitted' = pendingCommitted,\n    pendingKind' = pendingKind,\n    pendingRev' = pendingRev,\n    pendingTag' = pendingTag,\n    pendingChecked' = pendingChecked,\n    pendingWoken' = true,\n    keepTimedOut,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges,\n    lastChangeTag' = lastChangeTag,\n    lastStateOutcome' = \"wokenStillPending\",",
+          "after": "    pendingWrite' = false,\n    pendingCommitted' = false,\n    pendingKind' = \"\",\n    pendingRev' = 0,\n    pendingTag' = \"\",\n    pendingChecked' = true,\n    pendingWoken' = true,\n    keepTimedOut,\n    settlementRequired' = settlementRequired,\n    staleAccepted' = staleAccepted,\n    staleGetAccepted' = staleGetAccepted,\n    unsafeRetryAccepted' = unsafeRetryAccepted,\n    emittedChanges' = emittedChanges + 1,\n    lastChangeTag' = pendingTag,\n    lastStateOutcome' = \"upserted\","
         }
       ],
       "violates": ["wakeIsNotSuccess", "wakePendingWrite"]

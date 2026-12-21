@@ -200,10 +200,14 @@ struct Frame {
   coord_tag: String,
   pending_write: bool,
   pending_woken: bool,
+  awaiting_completion: bool,
   settlement_required: bool,
   stale_accepted: bool,
   stale_get_accepted: bool,
   unsafe_retry_accepted: bool,
+  post_timeout_corrupted: bool,
+  coord_regressed: bool,
+  delete_metadata_invalid: bool,
   emitted_changes: u64,
   last_change_tag: String,
   last_state_outcome: String,
@@ -225,6 +229,7 @@ struct ActivePending {
   request_id: u64,
   via_registry: bool,
   op: StagedWrite,
+  committed_result: Option<Result<(), DurableStateError>>,
 }
 
 struct InFlightGet {
@@ -238,11 +243,15 @@ struct Driver {
   coordinator: DurableStateCoordinator,
   via_registry: bool,
   pending: Option<ActivePending>,
+  timed_out: Option<ActivePending>,
   in_flight_get: Option<InFlightGet>,
   pending_woken: bool,
   stale_accepted: bool,
   stale_get_accepted: bool,
   unsafe_retry_accepted: bool,
+  post_timeout_corrupted: bool,
+  coord_regressed: bool,
+  delete_metadata_invalid: bool,
   emitted_changes: u64,
   last_change_tag: String,
   last_state_outcome: String,
@@ -260,11 +269,15 @@ fn new_driver() -> Driver {
     coordinator: DurableStateCoordinator::new(PID.into()),
     via_registry: false,
     pending: None,
+    timed_out: None,
     in_flight_get: None,
     pending_woken: false,
     stale_accepted: false,
     stale_get_accepted: false,
     unsafe_retry_accepted: false,
+    post_timeout_corrupted: false,
+    coord_regressed: false,
+    delete_metadata_invalid: false,
     emitted_changes: 0,
     last_change_tag: String::new(),
     last_state_outcome: "init".into(),
@@ -294,10 +307,14 @@ fn snapshot_frame(driver: &Driver, action: &str) -> Frame {
     coord_tag: coord_rec.map_or_else(String::new, |r| r.tag.clone()),
     pending_write: driver.coordinator.has_pending_write(),
     pending_woken: driver.pending_woken,
+    awaiting_completion: driver.coordinator.is_write_completion_pending(),
     settlement_required: driver.coordinator.is_settlement_required(),
     stale_accepted: driver.stale_accepted,
     stale_get_accepted: driver.stale_get_accepted,
     unsafe_retry_accepted: driver.unsafe_retry_accepted,
+    post_timeout_corrupted: driver.post_timeout_corrupted,
+    coord_regressed: driver.coord_regressed,
+    delete_metadata_invalid: driver.delete_metadata_invalid,
     emitted_changes: driver.emitted_changes,
     last_change_tag: driver.last_change_tag.clone(),
     last_state_outcome: driver.last_state_outcome.clone(),
@@ -355,7 +372,13 @@ fn step_start_upsert(driver: &mut Driver, via_registry: bool, rev: u64, tag: &st
   driver.via_registry = via_registry;
   match driver.coordinator.prepare_upsert(make_record(rev, tag)) {
     | Ok((incarnation, request_id, record)) => {
-      driver.pending = Some(ActivePending { incarnation, request_id, via_registry, op: StagedWrite::Upsert(record) });
+      driver.pending = Some(ActivePending {
+        incarnation,
+        request_id,
+        via_registry,
+        op: StagedWrite::Upsert(record),
+        committed_result: None,
+      });
       driver.pending_woken = false;
       driver.last_state_outcome = "writePending".into();
     },
@@ -374,7 +397,13 @@ fn step_start_delete(driver: &mut Driver, via_registry: bool, rev_arg: i64) {
   let expected = if rev_arg == -1 { None } else { Some(u64::try_from(rev_arg).unwrap()) };
   match driver.coordinator.prepare_delete(expected) {
     | Ok((incarnation, request_id, checked)) => {
-      driver.pending = Some(ActivePending { incarnation, request_id, via_registry, op: StagedWrite::Delete(checked) });
+      driver.pending = Some(ActivePending {
+        incarnation,
+        request_id,
+        via_registry,
+        op: StagedWrite::Delete(checked),
+        committed_result: None,
+      });
       driver.pending_woken = false;
       driver.last_state_outcome = "writePending".into();
     },
@@ -385,6 +414,34 @@ fn step_start_delete(driver: &mut Driver, via_registry: bool, rev_arg: i64) {
       driver.last_state_outcome = "retryBlocked".into();
     },
     | Err(other) => panic!("unexpected prepare_delete error: {other:?}"),
+  }
+}
+
+fn step_execute_unchecked_delete(driver: &mut Driver, via_registry: bool) {
+  driver.via_registry = via_registry;
+  let expected_tag = driver.store.stored.as_ref().map_or_else(String::new, |r| r.tag.clone());
+  let expected_rev = driver.store.revision + 1;
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let outcome = if via_registry {
+    let id = plugin_id();
+    driver.coordinator.execute_delete_via_registry(&mut driver.store, Some(&id), None, &waker, || Ok::<(), ()>(()))
+  } else {
+    driver.coordinator.execute_delete(&mut driver.store, None, &waker, || Ok::<(), ()>(()))
+  };
+  match outcome {
+    | DurableStateOutcome::Deleted { revision, change } => {
+      driver.emitted_changes += 1;
+      driver.last_change_tag = change.tag.clone();
+      if revision != expected_rev || change.tag != expected_tag {
+        driver.delete_metadata_invalid = true;
+      }
+      driver.last_state_outcome = "deleted".into();
+    },
+    | DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(_)) => {
+      driver.last_state_outcome = "retryBlocked".into();
+    },
+    | other => panic!("unexpected executeUncheckedDelete outcome: {other:?}"),
   }
 }
 
@@ -428,44 +485,81 @@ fn step_external_upsert(driver: &mut Driver, tag: &str) {
   driver.last_state_outcome = "externalUpsert".into();
 }
 
-fn step_finish_pending(driver: &mut Driver) {
-  let active = driver.pending.take().expect("pending write required for finish");
+fn step_commit_pending(driver: &mut Driver) {
+  let active = driver.pending.as_mut().expect("pending write required for commit");
   let signal = Arc::new(WakeCounter::default());
   let waker = Waker::from(signal);
-  let outcome = match active.op {
+  let result = match &active.op {
     | StagedWrite::Upsert(record) => {
-      let result = if active.via_registry {
+      if active.via_registry {
         let id = plugin_id();
         let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
-        drive(store.upsert_object_erased(record), &waker, || Ok::<(), ()>(())).unwrap()
+        drive(store.upsert_object_erased(record.clone()), &waker, || Ok::<(), ()>(())).unwrap()
       } else {
-        dispatch_upsert_object(&mut driver.store, record, &waker, || Ok::<(), ()>(())).unwrap()
-      };
-      driver.coordinator.on_write_result(active.incarnation, active.request_id, result)
+        dispatch_upsert_object(&mut driver.store, record.clone(), &waker, || Ok::<(), ()>(())).unwrap()
+      }
     },
     | StagedWrite::Delete(checked) => {
-      let result = if active.via_registry {
+      if active.via_registry {
         let id = plugin_id();
         let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
-        drive(store.delete_object_erased(PID, checked), &waker, || Ok::<(), ()>(())).unwrap()
+        drive(store.delete_object_erased(PID, *checked), &waker, || Ok::<(), ()>(())).unwrap()
       } else {
-        dispatch_delete_object(&mut driver.store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap()
-      };
-      match result {
-        | Ok(()) if checked.is_none() => {
-          let reconciled = if active.via_registry {
-            let id = plugin_id();
-            let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
-            drive(store.get_object_erased(PID), &waker, || Ok::<(), ()>(())).unwrap()
-          } else {
-            dispatch_get_object(&driver.store, PID, &waker, || Ok::<(), ()>(())).unwrap()
-          };
-          driver.coordinator.on_unchecked_delete_reconciled(active.incarnation, active.request_id, reconciled)
-        },
-        | other => driver.coordinator.on_write_result(active.incarnation, active.request_id, other),
+        dispatch_delete_object(&mut driver.store, PID, *checked, &waker, || Ok::<(), ()>(())).unwrap()
       }
     },
   };
+  assert_eq!(result, Ok(()));
+  active.committed_result = Some(result);
+  driver.last_state_outcome = "writeCommitted".into();
+}
+
+fn step_finish_pending(driver: &mut Driver) {
+  let active = driver.pending.take().expect("pending write required for finish");
+  let prev_coord_rev = driver.coordinator.revision();
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let outcome = if let Some(result) = active.committed_result {
+    driver.coordinator.on_write_result(active.incarnation, active.request_id, result)
+  } else {
+    match active.op {
+      | StagedWrite::Upsert(record) => {
+        let result = if active.via_registry {
+          let id = plugin_id();
+          let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
+          drive(store.upsert_object_erased(record), &waker, || Ok::<(), ()>(())).unwrap()
+        } else {
+          dispatch_upsert_object(&mut driver.store, record, &waker, || Ok::<(), ()>(())).unwrap()
+        };
+        driver.coordinator.on_write_result(active.incarnation, active.request_id, result)
+      },
+      | StagedWrite::Delete(checked) => {
+        let result = if active.via_registry {
+          let id = plugin_id();
+          let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
+          drive(store.delete_object_erased(PID, checked), &waker, || Ok::<(), ()>(())).unwrap()
+        } else {
+          dispatch_delete_object(&mut driver.store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap()
+        };
+        match result {
+          | Ok(()) if checked.is_none() => {
+            let reconciled = if active.via_registry {
+              let id = plugin_id();
+              let store = resolve_durable_state_store(&mut driver.store, Some(&id)).unwrap();
+              drive(store.get_object_erased(PID), &waker, || Ok::<(), ()>(())).unwrap()
+            } else {
+              dispatch_get_object(&driver.store, PID, &waker, || Ok::<(), ()>(())).unwrap()
+            };
+            driver.coordinator.on_unchecked_delete_reconciled(active.incarnation, active.request_id, reconciled)
+          },
+          | other => driver.coordinator.on_write_result(active.incarnation, active.request_id, other),
+        }
+      },
+    }
+  };
+  if driver.coordinator.revision() < prev_coord_rev {
+    driver.coord_regressed = true;
+  }
   driver.pending_woken = false;
   match outcome {
     | DurableStateOutcome::Upserted { change, .. } => {
@@ -481,11 +575,14 @@ fn step_finish_pending(driver: &mut Driver) {
     | DurableStateOutcome::RevisionConflict { .. } => {
       driver.last_state_outcome = "conflict".into();
     },
+    | DurableStateOutcome::StoreFailed(_) => {
+      driver.last_state_outcome = "storeFailed".into();
+    },
     | other => panic!("unexpected finish outcome: {other:?}"),
   }
 }
 
-fn step_timeout_pending(driver: &mut Driver, store_committed: bool) {
+fn step_timeout_pending(driver: &mut Driver) {
   let active = driver.pending.take().expect("pending write required for timeout");
   let signal = Arc::new(WakeCounter::default());
   let waker = Waker::from(signal);
@@ -500,22 +597,36 @@ fn step_timeout_pending(driver: &mut Driver, store_committed: bool) {
   };
   driver.store.pending_polls = 0;
   assert_eq!(interrupted, Err("timeout"));
-  if store_committed {
-    match active.op {
-      | StagedWrite::Upsert(record) => {
-        let res = dispatch_upsert_object(&mut driver.store, record, &waker, || Ok::<(), ()>(())).unwrap();
-        assert_eq!(res, Ok(()));
-      },
-      | StagedWrite::Delete(checked) => {
-        let res = dispatch_delete_object(&mut driver.store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap();
-        assert_eq!(res, Ok(()));
-      },
-    }
-  }
   driver.pending_woken = false;
   let outcome = driver.coordinator.on_write_timeout(active.incarnation, active.request_id);
   assert!(matches!(outcome, DurableStateOutcome::UncertainTimeout { .. }));
+  if active.committed_result.is_none() {
+    driver.timed_out = Some(active);
+  }
   driver.last_state_outcome = "timeoutUncertain".into();
+}
+
+fn step_settle_timed_out(driver: &mut Driver, commit: bool) {
+  let was_fenced = driver.coordinator.is_settlement_required();
+  if let Some(active) = driver.timed_out.take() {
+    if commit {
+      let signal = Arc::new(WakeCounter::default());
+      let waker = Waker::from(signal);
+      let res = match active.op {
+        | StagedWrite::Upsert(record) => {
+          dispatch_upsert_object(&mut driver.store, record, &waker, || Ok::<(), ()>(())).unwrap()
+        },
+        | StagedWrite::Delete(checked) => {
+          dispatch_delete_object(&mut driver.store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap()
+        },
+      };
+      if res.is_ok() && !was_fenced {
+        driver.post_timeout_corrupted = true;
+      }
+    }
+  }
+  driver.coordinator.confirm_write_settled();
+  driver.last_state_outcome = "writeSettled".into();
 }
 
 fn step_delivery_action(driver: &mut Driver, name: &str, arg: &str) {
@@ -579,19 +690,26 @@ fn apply_action(driver: &mut Driver, action: &str) -> Frame {
       let rev: i64 = parts[1].parse().unwrap();
       step_start_delete(driver, via_registry, rev);
     },
+    | "executeUncheckedDelete" => step_execute_unchecked_delete(driver, arg.trim().parse().unwrap()),
     | "wakePendingWrite" => step_wake_pending(driver),
     | "externalUpsert" => step_external_upsert(driver, arg.trim().trim_matches('"')),
+    | "commitPendingWrite" => step_commit_pending(driver),
     | "finishPendingWrite" => step_finish_pending(driver),
-    | "timeoutPendingWrite" => step_timeout_pending(driver, arg.trim().parse().unwrap()),
+    | "timeoutPendingWrite" => step_timeout_pending(driver),
+    | "settleTimedOutWrite" => step_settle_timed_out(driver, arg.trim().parse().unwrap()),
     | "restartIncarnation" => {
-      driver.pending = None;
+      if let Some(active) = driver.pending.take() {
+        if active.committed_result.is_none() {
+          driver.timed_out = Some(active);
+        }
+      }
       driver.pending_woken = false;
       let _ = driver.coordinator.begin_new_incarnation();
       driver.last_state_outcome = "restarted".into();
     },
     | "lateReplyOldIncarnation" => {
       let stale_inc = driver.coordinator.incarnation().saturating_sub(1);
-      let outcome = driver.coordinator.on_write_result(stale_inc, 1, Ok(()));
+      let outcome = driver.coordinator.on_write_result(stale_inc, 999, Ok(()));
       driver.stale_accepted = !matches!(outcome, DurableStateOutcome::StaleResultIgnored { .. });
       driver.last_state_outcome = "staleIgnored".into();
     },
@@ -640,7 +758,7 @@ fn replay(json: &str) -> Result<(), String> {
 fn state_and_delivery_replays_all_runs() {
   let traces = include_str!("persistence_state_and_delivery_traces.json");
   let runs: BTreeMap<String, Vec<Frame>> = serde_json::from_str(traces).unwrap();
-  assert_eq!(runs.len(), 8);
+  assert_eq!(runs.len(), 10);
   assert_eq!(replay(traces), Ok(()));
 }
 
@@ -658,7 +776,22 @@ fn state_and_delivery_rejects_broken_traces() {
   );
   assert_eq!(
     replay(include_str!("persistence_state_and_delivery_BugUncheckedDeleteUsesStaleRev_traces.json")),
-    Err("staleUncheckedDeleteStepTest step 3 finishPendingWrite.coordRev: expected 1, got 2".into())
+    Err("staleUncheckedDeleteStepTest step 2 executeUncheckedDelete(false).coordRev: expected 1, got 2".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugUncheckedDeleteUsesStaleTag_traces.json")),
+    Err(
+      "staleUncheckedDeleteStepTest step 2 executeUncheckedDelete(false).deleteMetadataInvalid: expected true, got false"
+        .into()
+    )
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugReadClearsTimeoutFence_traces.json")),
+    Err("timeoutReadClearsFenceStepTest step 5 getState(false).awaitingCompletion: expected false, got true".into())
+  );
+  assert_eq!(
+    replay(include_str!("persistence_state_and_delivery_BugLateWriteCallbackRegressesState_traces.json")),
+    Err("lateWriteCallbackStepTest step 6 finishPendingWrite.coordRegressed: expected true, got false".into())
   );
   assert_eq!(
     replay(include_str!("persistence_state_and_delivery_BugWakeAsSuccess_traces.json")),
@@ -715,6 +848,7 @@ fn stale_get_results_are_fenced_across_writes_timeouts_and_newer_reads() {
   let (w2_inc, w2_req, _) = coord.prepare_upsert(make_record(3, "v3")).unwrap();
   let (g4_inc, g4_req) = coord.begin_get();
   assert!(matches!(coord.on_write_timeout(w2_inc, w2_req), DurableStateOutcome::UncertainTimeout { .. }));
+  assert!(coord.is_write_completion_pending());
   assert!(coord.is_settlement_required());
   assert_eq!(
     coord.on_get_result(g3_inc, g3_req, Ok((None, 2))),
@@ -724,17 +858,28 @@ fn stale_get_results_are_fenced_across_writes_timeouts_and_newer_reads() {
     coord.on_get_result(g4_inc, g4_req, Ok((None, 2))),
     DurableStateOutcome::StaleResultIgnored { incarnation: g4_inc, request_id: g4_req }
   );
+  assert!(coord.is_write_completion_pending());
   assert!(coord.is_settlement_required());
 
-  // 4. Fresh reconciling read settles timeout; rejected write and late write reply do not cancel it.
+  // 4. Read started before write completion is invalidated when the late write reply establishes
+  // completion; a fresh reconciling read started after completion clears the fence.
   let (g5_inc, g5_req) = coord.begin_get();
   assert!(matches!(coord.prepare_upsert(make_record(3, "retry")), Err(DurableStateError::Unavailable(_))));
   assert_eq!(
     coord.on_write_result(w2_inc, w2_req, Ok(())),
     DurableStateOutcome::StaleResultIgnored { incarnation: w2_inc, request_id: w2_req }
   );
+  assert!(!coord.is_write_completion_pending());
+  assert!(coord.is_settlement_required());
   assert_eq!(
-    coord.on_get_result(g5_inc, g5_req, Ok((Some(make_record(3, "v3")), 3))),
+    coord.on_get_result(g5_inc, g5_req, Ok((None, 2))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: g5_inc, request_id: g5_req }
+  );
+  assert!(coord.is_settlement_required());
+
+  let (g6_inc, g6_req) = coord.begin_get();
+  assert_eq!(
+    coord.on_get_result(g6_inc, g6_req, Ok((Some(make_record(3, "v3")), 3))),
     DurableStateOutcome::Loaded { record: Some(make_record(3, "v3")), revision: 3 }
   );
   assert!(!coord.is_settlement_required());
@@ -855,13 +1000,15 @@ fn unchecked_delete_reconciles_actual_tombstone_revision_after_concurrent_upsert
   ));
   assert_eq!(writer_b.revision(), 0);
 
-  // Writer B executes an unchecked delete (None): store writes tombstone rev 2.
+  // Writer B executes an unchecked delete (None): store writes tombstone rev 2 and emits writer-a's tag.
   let deleted = writer_b.execute_delete(&mut store, None, &waker, || Ok::<(), ()>(()));
   let DurableStateOutcome::Deleted { revision: 2, change } = deleted else {
     panic!("expected Deleted at actual tombstone revision 2, got {deleted:?}");
   };
   assert_eq!(change.revision, 2);
   assert_eq!(change.payload, None);
+  assert_eq!(change.tag, "writer-a");
+  assert_eq!(change.timestamp_millis, 101);
   assert_eq!(writer_b.current_state(), (None, 2));
 
   // Writer B's subsequent upsert at revision 3 succeeds cleanly without CAS conflict.
@@ -872,7 +1019,7 @@ fn unchecked_delete_reconciles_actual_tombstone_revision_after_concurrent_upsert
   assert_eq!(change.revision, 3);
   assert_eq!(store.revision, 3);
 
-  // Same reconciliation path through registry dispatch when writer A advances to rev 4.
+  // Same path through registry dispatch when writer A advances to rev 4 with a new tag.
   assert!(matches!(
     writer_a.execute_get(&store, &waker, || Ok::<(), ()>(())),
     DurableStateOutcome::Loaded { revision: 3, .. }
@@ -886,8 +1033,210 @@ fn unchecked_delete_reconciles_actual_tombstone_revision_after_concurrent_upsert
     panic!("expected registry Deleted at revision 5, got {reg_deleted:?}");
   };
   assert_eq!(change.revision, 5);
+  assert_eq!(change.tag, "writer-a-2");
+  assert_eq!(change.timestamp_millis, 104);
   assert!(matches!(
     writer_b.execute_upsert_via_registry(&mut store, None, make_record(6, "writer-b-2"), &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Upserted { revision: 6, .. }
+  ));
+}
+
+struct RacingDeleteStore {
+  inner: TestDurableStateStore,
+  inject_on_first_delete: Option<DurableStateRecord>,
+}
+
+impl DurableStateStorePort for RacingDeleteStore {
+  type GetFuture<'a> = GetFut<'a>;
+  type UpsertFuture<'a> = WriteFut<'a>;
+  type DeleteFuture<'a> = WriteFut<'a>;
+
+  fn get_object<'a>(&'a self, persistence_id: &'a str) -> Self::GetFuture<'a> {
+    self.inner.get_object(persistence_id)
+  }
+
+  fn upsert_object(&mut self, record: DurableStateRecord) -> Self::UpsertFuture<'_> {
+    self.inner.upsert_object(record)
+  }
+
+  fn delete_object<'a>(
+    &'a mut self,
+    persistence_id: &'a str,
+    expected_revision: Option<u64>,
+  ) -> Self::DeleteFuture<'a> {
+    if let Some(concurrent) = self.inject_on_first_delete.take() {
+      self.inner.revision = concurrent.revision;
+      self.inner.stored = Some(concurrent);
+    }
+    self.inner.delete_object(persistence_id, expected_revision)
+  }
+}
+
+#[test]
+fn unchecked_delete_retries_on_race_and_emits_actually_deleted_tag() {
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let mut store = RacingDeleteStore {
+    inner: TestDurableStateStore { stored: Some(make_record(1, "tag-old")), revision: 1, ..Default::default() },
+    inject_on_first_delete: Some(make_record(2, "tag-race")),
+  };
+  let mut coord = DurableStateCoordinator::new(PID.into());
+
+  // First read sees rev 1 ("tag-old"), concurrent writer advances to rev 2 ("tag-race")
+  // before CAS delete(Some(2)) runs; retry reads rev 2 and CAS-deletes rev 3 with "tag-race".
+  let outcome = coord.execute_delete(&mut store, None, &waker, || Ok::<(), ()>(()));
+  let DurableStateOutcome::Deleted { revision: 3, change } = outcome else {
+    panic!("expected Deleted at revision 3, got {outcome:?}");
+  };
+  assert_eq!(change.tag, "tag-race");
+  assert_eq!(change.timestamp_millis, 102);
+  assert_eq!(coord.current_state(), (None, 3));
+}
+
+#[test]
+fn timeout_fence_requires_write_completion_before_read_can_settle() {
+  let mut store = TestDurableStateStore::default();
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let mut coord = DurableStateCoordinator::new(PID.into());
+
+  assert!(matches!(
+    coord.execute_upsert(&mut store, make_record(1, "v1"), &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Upserted { revision: 1, .. }
+  ));
+
+  // Start an unchecked delete and time it out while the remote delete remains in flight.
+  let (d_inc, d_req, checked) = coord.prepare_delete(None).unwrap();
+  assert_eq!(checked, None);
+  assert_eq!(
+    coord.on_write_timeout(d_inc, d_req),
+    DurableStateOutcome::UncertainTimeout { incarnation: d_inc, request_id: d_req }
+  );
+  assert!(coord.is_write_completion_pending());
+  assert!(coord.is_settlement_required());
+
+  // Reading the old revision while the timed-out delete is still outstanding must NOT clear the fence.
+  assert_eq!(
+    coord.execute_get(&store, &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Loaded { record: Some(make_record(1, "v1")), revision: 1 }
+  );
+  assert!(coord.is_write_completion_pending());
+  assert!(coord.is_settlement_required());
+  assert!(matches!(coord.prepare_upsert(make_record(2, "v2")), Err(DurableStateError::Unavailable(_))));
+
+  // Even a read started before completion is invalidated once completion/barrier arrives.
+  let (stale_g_inc, stale_g_req) = coord.begin_get();
+  // Remote unchecked delete now commits AFTER the read.
+  assert_eq!(dispatch_delete_object(&mut store, PID, None, &waker, || Ok::<(), ()>(())).unwrap(), Ok(()));
+  coord.confirm_write_settled();
+  assert!(!coord.is_write_completion_pending());
+  assert!(coord.is_settlement_required());
+  assert_eq!(
+    coord.on_get_result(stale_g_inc, stale_g_req, Ok((Some(make_record(1, "v1")), 1))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: stale_g_inc, request_id: stale_g_req }
+  );
+  assert!(matches!(coord.prepare_upsert(make_record(2, "v2")), Err(DurableStateError::Unavailable(_))));
+
+  // A fresh reconciling read after completion observes tombstone rev 2 and releases the fence.
+  assert_eq!(
+    coord.execute_get(&store, &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Loaded { record: None, revision: 2 }
+  );
+  assert!(!coord.is_settlement_required());
+  assert!(matches!(
+    coord.execute_upsert(&mut store, make_record(3, "v3"), &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Upserted { revision: 3, .. }
+  ));
+
+  // Ambiguous store IoFailure on an active write also requires completion barrier + reconciling read.
+  let (w_inc, w_req, _) = coord.prepare_upsert(make_record(4, "v4")).unwrap();
+  assert!(matches!(
+    coord.on_write_result(w_inc, w_req, Err(DurableStateError::IoFailure("socket timeout".into()))),
+    DurableStateOutcome::StoreFailed(DurableStateError::IoFailure(_))
+  ));
+  assert!(coord.is_write_completion_pending());
+  assert!(coord.is_settlement_required());
+  let _ = coord.execute_get(&store, &waker, || Ok::<(), ()>(()));
+  assert!(coord.is_write_completion_pending());
+  coord.confirm_write_settled();
+  assert!(!coord.is_write_completion_pending());
+  assert!(coord.is_settlement_required());
+  let _ = coord.execute_get(&store, &waker, || Ok::<(), ()>(()));
+  assert!(!coord.is_settlement_required());
+
+  // Late non-ambiguous callback after incarnation change settles write completion without mutating state,
+  // while an ambiguous late IoFailure keeps completion pending until confirm_write_settled().
+  let (w2_inc, w2_req, _) = coord.prepare_upsert(make_record(4, "v4")).unwrap();
+  let _ = coord.begin_new_incarnation();
+  assert!(coord.is_write_completion_pending());
+  assert_eq!(
+    coord.on_write_result(w2_inc, w2_req, Err(DurableStateError::IoFailure("late io".into()))),
+    DurableStateOutcome::StaleResultIgnored { incarnation: w2_inc, request_id: w2_req }
+  );
+  assert!(coord.is_write_completion_pending());
+  coord.confirm_write_settled();
+  assert!(!coord.is_write_completion_pending());
+  let _ = coord.execute_get(&store, &waker, || Ok::<(), ()>(()));
+  assert!(!coord.is_settlement_required());
+}
+
+#[test]
+fn deferred_write_callback_preserves_newer_observed_state() {
+  let mut store = TestDurableStateStore::default();
+  let signal = Arc::new(WakeCounter::default());
+  let waker = Waker::from(signal);
+  let mut coord = DurableStateCoordinator::new(PID.into());
+
+  // 1. Upsert at rev 1 commits in the store before its completion callback arrives.
+  let (w1_inc, w1_req, rec1) = coord.prepare_upsert(make_record(1, "v1")).unwrap();
+  assert_eq!(dispatch_upsert_object(&mut store, rec1, &waker, || Ok::<(), ()>(())).unwrap(), Ok(()));
+
+  // Another coordinator commits rev 2, and begin_get/on_get_result observes rev 2 while pending_write is still set.
+  let rec2 = make_record(2, "v2");
+  assert_eq!(dispatch_upsert_object(&mut store, rec2.clone(), &waker, || Ok::<(), ()>(())).unwrap(), Ok(()));
+  let (g_inc, g_req) = coord.begin_get();
+  let loaded = dispatch_get_object(&store, PID, &waker, || Ok::<(), ()>(())).unwrap();
+  assert_eq!(
+    coord.on_get_result(g_inc, g_req, loaded),
+    DurableStateOutcome::Loaded { record: Some(rec2.clone()), revision: 2 }
+  );
+
+  // Delivering the late rev-1 callback must emit rev-1 Upserted without regressing current_state().
+  let outcome = coord.on_write_result(w1_inc, w1_req, Ok(()));
+  let DurableStateOutcome::Upserted { revision: 1, change } = outcome else {
+    panic!("expected Upserted at rev 1, got {outcome:?}");
+  };
+  assert_eq!(change.tag, "v1");
+  assert_eq!(coord.current_state(), (Some(&rec2), 2));
+  assert_eq!(coord.next_revision(), Some(3));
+
+  // Next locally valid upsert at rev 3 succeeds cleanly.
+  assert!(matches!(
+    coord.execute_upsert(&mut store, make_record(3, "v3"), &waker, || Ok::<(), ()>(())),
+    DurableStateOutcome::Upserted { revision: 3, .. }
+  ));
+
+  // 2. Checked delete at rev 4 commits before callback; external writer upserts rev 5 and get observes rev 5.
+  let (d4_inc, d4_req, checked) = coord.prepare_delete(Some(4)).unwrap();
+  assert_eq!(dispatch_delete_object(&mut store, PID, checked, &waker, || Ok::<(), ()>(())).unwrap(), Ok(()));
+  let rec5 = make_record(5, "v5");
+  assert_eq!(dispatch_upsert_object(&mut store, rec5.clone(), &waker, || Ok::<(), ()>(())).unwrap(), Ok(()));
+  let (g2_inc, g2_req) = coord.begin_get();
+  let loaded5 = dispatch_get_object(&store, PID, &waker, || Ok::<(), ()>(())).unwrap();
+  assert_eq!(
+    coord.on_get_result(g2_inc, g2_req, loaded5),
+    DurableStateOutcome::Loaded { record: Some(rec5.clone()), revision: 5 }
+  );
+
+  // Late rev-4 delete callback must preserve observed rev-5 state.
+  let del_outcome = coord.on_write_result(d4_inc, d4_req, Ok(()));
+  let DurableStateOutcome::Deleted { revision: 4, change } = del_outcome else {
+    panic!("expected Deleted at rev 4, got {del_outcome:?}");
+  };
+  assert_eq!(change.tag, "v3");
+  assert_eq!(coord.current_state(), (Some(&rec5), 5));
+  assert!(matches!(
+    coord.execute_upsert(&mut store, make_record(6, "v6"), &waker, || Ok::<(), ()>(())),
     DurableStateOutcome::Upserted { revision: 6, .. }
   ));
 }
@@ -904,15 +1253,17 @@ fn unchecked_delete_reconciliation_failures_require_settlement() {
     DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(_))
   ));
   assert!(coord.is_settlement_required());
+  assert!(!coord.is_write_completion_pending());
   assert_eq!(coord.revision(), 0);
 
   let (g_inc, g_req) = coord.begin_get();
   assert!(matches!(coord.on_get_result(g_inc, g_req, Ok((None, 2))), DurableStateOutcome::Loaded { revision: 2, .. }));
 
-  // Tombstone overwritten by a concurrent upsert before reconciliation forces settlement.
+  // Unchecked delete removing an unseen revision (actual_rev != expected_next) refuses to emit
+  // stale/empty tag metadata and requires a reconciling read.
   let (inc, req, _) = coord.prepare_delete(None).unwrap();
   assert!(matches!(
-    coord.on_unchecked_delete_reconciled(inc, req, Ok((Some(make_record(4, "race")), 4))),
+    coord.on_unchecked_delete_reconciled(inc, req, Ok((None, 4))),
     DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(_))
   ));
   assert!(coord.is_settlement_required());
@@ -922,6 +1273,31 @@ fn unchecked_delete_reconciliation_failures_require_settlement() {
   assert!(matches!(
     coord.on_get_result(g_inc, g_req, Ok((Some(make_record(4, "race")), 4))),
     DurableStateOutcome::Loaded { revision: 4, .. }
+  ));
+
+  // Matching tombstone revision proves cached record was deleted and emits its exact tag/timestamp.
+  let (inc, req, _) = coord.prepare_delete(None).unwrap();
+  let matched = coord.on_unchecked_delete_reconciled(inc, req, Ok((None, 5)));
+  let DurableStateOutcome::Deleted { revision: 5, change } = matched else {
+    panic!("expected Deleted at revision 5, got {matched:?}");
+  };
+  assert_eq!(change.tag, "race");
+  assert_eq!(change.timestamp_millis, 104);
+  assert!(!coord.is_settlement_required());
+
+  // Tombstone overwritten by a concurrent upsert before reconciliation forces settlement.
+  let (inc, req, _) = coord.prepare_delete(None).unwrap();
+  assert!(matches!(
+    coord.on_unchecked_delete_reconciled(inc, req, Ok((Some(make_record(7, "race-2")), 7))),
+    DurableStateOutcome::StoreFailed(DurableStateError::Unavailable(_))
+  ));
+  assert!(coord.is_settlement_required());
+  assert_eq!(coord.revision(), 5);
+
+  let (g_inc, g_req) = coord.begin_get();
+  assert!(matches!(
+    coord.on_get_result(g_inc, g_req, Ok((Some(make_record(7, "race-2")), 7))),
+    DurableStateOutcome::Loaded { revision: 7, .. }
   ));
 
   // Read error during reconciliation also forces settlement.
@@ -934,13 +1310,13 @@ fn unchecked_delete_reconciliation_failures_require_settlement() {
 
   // Stale or wrong-kind reconciliation reply is ignored without cancelling an active upsert.
   let (g_inc, g_req) = coord.begin_get();
-  let _ = coord.on_get_result(g_inc, g_req, Ok((None, 5)));
-  let (u_inc, u_req, _) = coord.prepare_upsert(make_record(6, "ok")).unwrap();
+  let _ = coord.on_get_result(g_inc, g_req, Ok((None, 8)));
+  let (u_inc, u_req, _) = coord.prepare_upsert(make_record(9, "ok")).unwrap();
   assert_eq!(
-    coord.on_unchecked_delete_reconciled(u_inc, u_req, Ok((None, 6))),
+    coord.on_unchecked_delete_reconciled(u_inc, u_req, Ok((None, 9))),
     DurableStateOutcome::StaleResultIgnored { incarnation: u_inc, request_id: u_req }
   );
-  assert!(matches!(coord.on_write_result(u_inc, u_req, Ok(())), DurableStateOutcome::Upserted { revision: 6, .. }));
+  assert!(matches!(coord.on_write_result(u_inc, u_req, Ok(())), DurableStateOutcome::Upserted { revision: 9, .. }));
 }
 
 #[test]
