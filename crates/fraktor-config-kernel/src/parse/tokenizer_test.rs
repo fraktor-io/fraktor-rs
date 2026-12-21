@@ -2,7 +2,7 @@
 
 //! Unit tests for the JSON tokenizer covering the CFG-03 `TokenizerTest` inventory cases.
 
-use alloc::{string::ToString, vec, vec::Vec};
+use alloc::{format, string::ToString, vec, vec::Vec};
 
 use fraktor_config_domain::text::NestingBudget;
 
@@ -45,4 +45,57 @@ fn tokenize_empty_newlines_strings_and_numbers() {
   for bad in ["01", "-01", ".5", "1.", "1e", "1e+", "123abc"] {
     assert!(matches!(tokenize_all(bad), Err(ConfigError::Parse { origin, .. }) if origin.line() == 1));
   }
+}
+
+#[test]
+fn tokenizer_enforces_token_and_byte_budgets_before_scanning_full_string() {
+  let huge = format!("{{\"{}\":1}}", "x".repeat(100_000));
+
+  let mut zero_tokens = Tokenizer::new(&huge, Origin::new("t", 1), NestingBudget::new(32, 1_000_000, 0));
+  assert!(matches!(
+    zero_tokens.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document token limit exceeded"
+  ));
+  assert_eq!(zero_tokens.pos, 0);
+
+  let mut one_token = Tokenizer::new(&huge, Origin::new("t", 1), NestingBudget::new(32, 1_000_000, 1));
+  assert_eq!(one_token.next_token().expect("brace").kind, TokenKind::Punct(b'{'));
+  assert!(matches!(
+    one_token.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document token limit exceeded"
+  ));
+  assert_eq!(one_token.pos, 1);
+
+  let mut tight_bytes = Tokenizer::new(&huge, Origin::new("t", 1), NestingBudget::new(32, 16, 100));
+  assert_eq!(tight_bytes.next_token().expect("brace").kind, TokenKind::Punct(b'{'));
+  assert!(matches!(
+    tight_bytes.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
+  assert_eq!(tight_bytes.pos, 16);
+  assert_eq!(tight_bytes.budget.bytes(), 16);
+
+  let mut escape_bytes = Tokenizer::new(r#""\u0041\u0041""#, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
+  assert!(matches!(
+    escape_bytes.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
+  assert_eq!(escape_bytes.pos, 7);
+  assert_eq!(escape_bytes.budget.bytes(), 7);
+
+  let huge_num = "9".repeat(100_000);
+  let mut num_bytes = Tokenizer::new(&huge_num, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
+  assert!(matches!(
+    num_bytes.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
+  assert_eq!(num_bytes.pos, 0);
+
+  let huge_ws = format!("{}{{}}", " ".repeat(100_000));
+  let mut ws_bytes = Tokenizer::new(&huge_ws, Origin::new("t", 1), NestingBudget::new(32, 10, 10));
+  assert!(matches!(
+    ws_bytes.next_token(),
+    Err(ConfigError::Parse { ref reason, .. }) if reason == "document byte limit exceeded"
+  ));
+  assert_eq!(ws_bytes.pos, 10);
 }

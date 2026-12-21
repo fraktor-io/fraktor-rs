@@ -86,6 +86,54 @@ fn config_path_operations_and_round_trip_property() {
 }
 
 #[test]
+fn config_path_decodes_concatenated_fragments_and_internal_whitespace() {
+  let cfg = Config::parse_str(r#"{"hello world":42,"foo bar":{"baz.quxquux":7},"a b":9,"prea\".bpost":11}"#)
+    .expect("spaced keys");
+  assert_eq!(cfg.get_int("hello world"), Ok(42));
+  assert_eq!(cfg.get_int(r#"hello" world""#), Ok(42));
+  assert_eq!(cfg.get_int(r#""hello "world"#), Ok(42));
+  assert_eq!(cfg.get_int(r#"  foo bar  .  "baz.qux"quux  "#), Ok(7));
+  assert_eq!(cfg.get_int(r#"  "a" "b"  "#), Ok(9));
+  assert_eq!(cfg.get_int(r#"pre"""a".b"""post"#), Ok(11));
+
+  for (expr, expected) in [
+    ("hello world", vec!["hello world"]),
+    (r#"hello" world""#, vec!["hello world"]),
+    (r#""hello "world"#, vec!["hello world"]),
+    (r#""a""b""#, vec!["ab"]),
+    (r#"  "a" "b"  "#, vec!["a b"]),
+    (r#"  foo bar  .  "baz.qux"quux  "#, vec!["foo bar", "baz.quxquux"]),
+    (r#""""a.b"""c"#, vec!["a.bc"]),
+    (r#""""a""" "b.c".d"#, vec!["a b.c", "d"]),
+    (r#""""foo""""bar"#, vec!["foo\"bar"]),
+    (r#""""a"""b"""c""""#, vec!["abc"]),
+    (r#"""""""."".""a"#, vec!["", "", "a"]),
+    (r#"  "" a  "#, vec![" a"]),
+  ] {
+    let parsed = ConfigPath::parse(expr).expect(expr);
+    assert_eq!(parsed.segments(), expected.as_slice(), "expr={expr}");
+    assert_eq!(ConfigPath::parse(&parsed.render()), Ok(parsed));
+  }
+
+  for bad in ["a\nb", "\na", "a\n", "a \n b", "hello // world", "a\"\\x\"b"] {
+    assert!(matches!(ConfigPath::parse(bad), Err(ConfigError::BadPath { .. })), "expected BadPath for {bad:?}");
+  }
+}
+
+#[test]
+fn parse_str_with_budget_fails_fast_on_huge_string_literal() {
+  let huge = format!("{{\"{}\":1}}", "a".repeat(250_000));
+  for (budget, expected_reason) in [
+    (NestingBudget::new(32, 1_000_000, 0), "document token limit exceeded"),
+    (NestingBudget::new(32, 1_000_000, 1), "document token limit exceeded"),
+    (NestingBudget::new(32, 16, 100), "document byte limit exceeded"),
+  ] {
+    let err = Config::parse_str_with_budget(&huge, budget).unwrap_err();
+    assert!(matches!(&err, ConfigError::Parse { reason, .. } if reason == expected_reason), "got {err:?}");
+  }
+}
+
+#[test]
 fn config_path_prepend_enforces_max_depth() {
   let half = PathExpr::MAX_DEPTH / 2;
   let prefix = ConfigPath::from_segments((0..half).map(|i| format!("p{i}")).collect()).expect("prefix");

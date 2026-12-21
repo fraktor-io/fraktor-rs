@@ -126,39 +126,74 @@ fn needs_quotes(seg: &str) -> bool {
 }
 
 fn decode_segment(raw: &str, full: &str) -> Result<String, ConfigError> {
-  let trimmed = raw.trim_matches(|ch: char| CharClass::classify(ch as u32).is_hocon_whitespace());
+  let trimmed = raw.trim_matches(|ch: char| matches!(CharClass::classify(ch as u32), CharClass::Whitespace));
   if trimmed.is_empty() {
     return Err(bad_path(full, "empty path segment"));
   }
-  if let Some(inner) = trimmed.strip_prefix("\"\"\"").and_then(|s| s.strip_suffix("\"\"\"")) {
-    return Ok(inner.to_string());
-  }
-  if let Some(inner) = trimmed.strip_prefix('"').and_then(|s| s.strip_suffix('"')) {
-    return decode_quoted_body(inner, full);
-  }
-  if trimmed.contains("//") || trimmed.chars().any(|c| !CharClass::classify(c as u32).can_appear_in_unquoted()) {
-    return Err(bad_path(full, "forbidden character in unquoted path segment"));
-  }
-  Ok(trimmed.to_string())
-}
-
-fn decode_quoted_body(inner: &str, full: &str) -> Result<String, ConfigError> {
-  let (bytes, mut pos, mut out) = (inner.as_bytes(), 0, String::with_capacity(inner.len()));
+  let (bytes, mut pos, mut out) = (trimmed.as_bytes(), 0, String::with_capacity(trimmed.len()));
   while pos < bytes.len() {
-    match bytes[pos] {
-      | b'\\' => {
-        let (ch, len) = decode_json_escape(&bytes[pos..]).map_err(|r| bad_path(full, r))?;
-        out.push(ch);
-        pos += len;
-      },
-      | b'"' => return Err(bad_path(full, "unescaped quote in path segment")),
-      | b if b < 0x20 => return Err(bad_path(full, "unescaped control character in path")),
-      | _ => {
-        let ch = inner[pos..].chars().next().unwrap_or('\0');
-        out.push(ch);
-        pos += ch.len_utf8();
-      },
+    if trimmed[pos..].starts_with("\"\"\"") {
+      pos += decode_triple_quoted(&trimmed[pos..], full, &mut out)?;
+    } else if bytes[pos] == b'"' {
+      pos += decode_double_quoted(&trimmed[pos..], full, &mut out)?;
+    } else {
+      pos += decode_unquoted_char(&trimmed[pos..], full, &mut out)?;
     }
   }
   Ok(out)
+}
+
+fn decode_triple_quoted(rest: &str, full: &str, out: &mut String) -> Result<usize, ConfigError> {
+  let (bytes, mut i) = (rest.as_bytes(), 3);
+  while i < bytes.len() {
+    if bytes[i] == b'"' {
+      let run_start = i;
+      while i < bytes.len() && bytes[i] == b'"' {
+        i += 1;
+      }
+      if i - run_start >= 3 {
+        out.push_str(&rest[3..i - 3]);
+        return Ok(i);
+      }
+    } else {
+      i += 1;
+    }
+  }
+  Err(bad_path(full, "unclosed triple-quoted segment in path"))
+}
+
+fn decode_double_quoted(rest: &str, full: &str, out: &mut String) -> Result<usize, ConfigError> {
+  let (bytes, mut i) = (rest.as_bytes(), 1);
+  while i < bytes.len() {
+    match bytes[i] {
+      | b'"' => return Ok(i + 1),
+      | b'\\' => {
+        let (ch, len) = decode_json_escape(&bytes[i..]).map_err(|r| bad_path(full, r))?;
+        out.push(ch);
+        i += len;
+      },
+      | b if b < 0x20 => return Err(bad_path(full, "unescaped control character in path")),
+      | _ => {
+        let ch = rest[i..].chars().next().unwrap_or('\0');
+        out.push(ch);
+        i += ch.len_utf8();
+      },
+    }
+  }
+  Err(bad_path(full, "unclosed quoted segment in path"))
+}
+
+fn decode_unquoted_char(rest: &str, full: &str, out: &mut String) -> Result<usize, ConfigError> {
+  if rest.starts_with("//") {
+    return Err(bad_path(full, "comment sequence in unquoted path segment"));
+  }
+  let ch = rest.chars().next().unwrap_or('\0');
+  match CharClass::classify(ch as u32) {
+    | CharClass::Ordinary | CharClass::Whitespace => {
+      out.push(ch);
+      Ok(ch.len_utf8())
+    },
+    | CharClass::Newline => Err(bad_path(full, "newline in unquoted path segment")),
+    | CharClass::ForbiddenInUnquoted => Err(bad_path(full, "forbidden character in unquoted path segment")),
+  }
 }

@@ -63,9 +63,12 @@ impl<'a> Tokenizer<'a> {
     if self.pos >= self.input.len() {
       return Ok(Token { kind: TokenKind::Eof, line: self.line });
     }
-    let (start, line, b) = (self.pos, self.line, self.input.as_bytes()[self.pos]);
+    let line = self.line;
+    self.consume_budget(0, 1, line)?;
+    let b = self.input.as_bytes()[self.pos];
     let kind = match b {
       | b'{' | b'}' | b'[' | b']' | b':' | b',' => {
+        self.consume_budget(1, 0, line)?;
         self.pos += 1;
         TokenKind::Punct(b)
       },
@@ -73,43 +76,58 @@ impl<'a> Tokenizer<'a> {
       | _ if NumberShape::is_number_start(b) => self.scan_number(line)?,
       | _ => self.scan_keyword(line)?,
     };
-    self.budget = self.budget.consume((self.pos - start) as u64, 1).map_err(|e| self.budget_err(line, e))?;
     Ok(Token { kind, line })
   }
 
+  fn remaining_bytes(&self) -> usize {
+    let rem = self.budget.max_bytes().saturating_sub(self.budget.bytes());
+    usize::try_from(rem).unwrap_or(usize::MAX)
+  }
+
+  fn consume_budget(&mut self, bytes: u64, tokens: u64, line: usize) -> Result<(), ConfigError> {
+    self.budget = self.budget.consume(bytes, tokens).map_err(|e| self.budget_err(line, e))?;
+    Ok(())
+  }
+
   fn skip_ws(&mut self) -> Result<(), ConfigError> {
-    let (start, bytes) = (self.pos, self.input.as_bytes());
+    let bytes = self.input.as_bytes();
     while self.pos < bytes.len() && matches!(bytes[self.pos], b' ' | b'\t' | b'\r' | b'\n') {
+      self.consume_budget(1, 0, self.line)?;
       if CharClass::classify(bytes[self.pos] as u32).is_newline() {
         self.line += 1;
       }
       self.pos += 1;
-    }
-    if self.pos > start {
-      self.budget = self.budget.consume((self.pos - start) as u64, 0).map_err(|e| self.budget_err(self.line, e))?;
     }
     Ok(())
   }
 
   fn scan_string(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
     let (bytes, mut out) = (self.input.as_bytes(), String::new());
+    self.consume_budget(1, 0, line)?;
     self.pos += 1;
     while self.pos < bytes.len() {
+      if self.remaining_bytes() == 0 {
+        return Err(self.budget_err(line, BudgetError::BytesExceeded));
+      }
       match bytes[self.pos] {
         | b'"' => {
+          self.consume_budget(1, 0, line)?;
           self.pos += 1;
           return Ok(TokenKind::String(out));
         },
         | b'\\' => {
           let (ch, len) = decode_json_escape(&bytes[self.pos..]).map_err(|r| self.err(line, r))?;
+          self.consume_budget(len as u64, 0, line)?;
           out.push(ch);
           self.pos += len;
         },
         | b if b < 0x20 => return Err(self.err(self.line, "unescaped control character in JSON string")),
         | _ => {
           let ch = self.input[self.pos..].chars().next().unwrap_or('\0');
+          let len = ch.len_utf8();
+          self.consume_budget(len as u64, 0, line)?;
           out.push(ch);
-          self.pos += ch.len_utf8();
+          self.pos += len;
         },
       }
     }
@@ -117,17 +135,27 @@ impl<'a> Tokenizer<'a> {
   }
 
   fn scan_number(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
-    let (len, is_int) = match NumberShape::scan(&self.input.as_bytes()[self.pos..]) {
+    let rest = &self.input.as_bytes()[self.pos..];
+    let remaining = self.remaining_bytes();
+    let window = rest.len().min(remaining.saturating_add(1));
+    let mut delim_pos = 0;
+    while delim_pos < window && !is_delim(Some(rest[delim_pos])) {
+      delim_pos += 1;
+    }
+    if delim_pos > remaining {
+      return Err(self.budget_err(line, BudgetError::BytesExceeded));
+    }
+    let (len, is_int) = match NumberShape::scan(&rest[..delim_pos]) {
       | NumberShape::Integer(n) => (n, true),
       | NumberShape::Decimal(n) => (n, false),
       | _ => return Err(self.err(line, "invalid JSON number")),
     };
-    let end = self.pos + len;
-    if !is_delim(self.input.as_bytes().get(end).copied()) {
+    if len != delim_pos {
       return Err(self.err(line, "unexpected character after JSON number"));
     }
-    let slice = &self.input[self.pos..end];
-    self.pos = end;
+    self.consume_budget(len as u64, 0, line)?;
+    let slice = &self.input[self.pos..self.pos + len];
+    self.pos += len;
     if is_int {
       if let Ok(v) = slice.parse::<i64>() {
         return Ok(TokenKind::Int(v));
@@ -138,6 +166,9 @@ impl<'a> Tokenizer<'a> {
   }
 
   fn scan_keyword(&mut self, line: usize) -> Result<TokenKind, ConfigError> {
+    if self.remaining_bytes() == 0 {
+      return Err(self.budget_err(line, BudgetError::BytesExceeded));
+    }
     let rest = &self.input.as_bytes()[self.pos..];
     let (kw, kind) = match KeywordPrefix::detect(rest) {
       | KeywordPrefix::True => (KeywordPrefix::True, TokenKind::Bool(true)),
@@ -149,6 +180,7 @@ impl<'a> Tokenizer<'a> {
     if !is_delim(rest.get(len).copied()) {
       return Err(self.err(line, "unexpected token in JSON document"));
     }
+    self.consume_budget(len as u64, 0, line)?;
     self.pos += len;
     Ok(kind)
   }
