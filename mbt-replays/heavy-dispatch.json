@@ -5,8 +5,10 @@
   "target_crate": "workflows-domain",
   "target_files": [
     "tools/xtask/workflows-domain/src/heavy.rs",
+    "tools/xtask/workflows-domain/src/heavy/hourly_runs.rs",
     "tools/xtask/xtask/src/heavy_dispatch.rs",
-    "tools/xtask/xtask/src/check_workflows.rs"
+    "tools/xtask/xtask/src/check_workflows.rs",
+    "tools/xtask/xtask/src/check_workflows/heavy_dispatch.rs"
   ],
   "role": "positive",
   "mode": "fixture",
@@ -14,6 +16,7 @@
     "heavy-dispatch-failed-rerun",
     "heavy-dispatch-interval",
     "heavy-dispatch-unlisted-run",
+    "heavy-dispatch-shared-verdict",
     "heavy-dispatch-group-per-run",
     "heavy-dispatch-unsettled-round"
   ],

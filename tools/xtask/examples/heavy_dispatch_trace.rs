@@ -19,7 +19,7 @@ fn states(root: &Path, path: PathBuf, args: &[&str]) -> Value {
 fn main() {
   let root = Path::new(env!("CARGO_MANIFEST_DIR"));
   let spec = "specs/heavy_dispatch.qnt";
-  // The walk over the decision table, then the two rounds of `serialRoundTest`.
+  // The walk over the decision table, then the per-workflow round scenarios.
   let walk = states(root, env::temp_dir().join(format!("heavy-dispatch-{}.itf.json", id())), &[
     "run",
     spec,
@@ -34,8 +34,22 @@ fn main() {
     "--match=^serialRoundTest$",
     "--max-samples=1",
   ]);
+  let ci_failure = states(root, env::temp_dir().join(format!("heavy-dispatch-ci-failure-{}.itf.json", id())), &[
+    "test",
+    spec,
+    "--match=^ciFailureDoesNotRedispatchLeanOrQuintTest$",
+    "--max-samples=1",
+  ]);
+  let cron = states(root, env::temp_dir().join(format!("heavy-dispatch-cron-{}.itf.json", id())), &[
+    "test",
+    spec,
+    "--match=^cronRunSkipsDispatchTest$",
+    "--max-samples=1",
+  ]);
   let file = root.join("xtask/tests/data/heavy_dispatch.json");
-  let data = serde_json::to_string(&json!({ "states": walk, "round": round })).unwrap() + "\n";
+  let data = serde_json::to_string(&json!({ "states": walk, "round": round, "ci_failure": ci_failure, "cron": cron }))
+    .unwrap()
+    + "\n";
   if env::args().nth(1).as_deref() == Some("--check") {
     assert_eq!(fs::read_to_string(file).unwrap(), data)
   } else {

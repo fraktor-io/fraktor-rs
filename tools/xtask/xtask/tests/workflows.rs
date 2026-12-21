@@ -264,9 +264,10 @@ const XTASK_TESTS_NAMED: [&str; 8] =
 const XTASK_BINS: [&str; 8] =
   ["xtask", "clippy-public-docs", "coverage", "pr-readiness", "release", "signal-policy", "quint-shim", "mbt-evidence"];
 
-/// Every test target of every member of the xtask workspace runs in a required step. A target left out of the
-/// `Workflow replays` step or the fast gates fails the check by name, and so does every target of a line written
-/// in a form that runs fewer targets than it names, which the check cannot resolve (#1805).
+/// Every test target of every member of the xtask workspace runs in a required step. A target left
+/// out of the `Workflow replays` step or the fast gates fails the check by name, and so does every
+/// target of a line written in a form that runs fewer targets than it names, which the check cannot
+/// resolve (#1805).
 #[test]
 fn every_xtask_workspace_target_runs_in_a_required_step() {
   let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
@@ -338,11 +339,26 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
     (ci, &domain_line, &format!("          cat > /dev/null <<'EOF'\n{domain_line}          EOF\n"), step()),
     (ci, quint, "PATH=/tmp/fake cargo test", step()),
     (ci, &domain_line, &domain_line.replacen("cargo", "RUSTFLAGS=--cfg=skip cargo", 1), step()),
-    (ci, &domain_line, &domain_line.replacen("cargo", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=true cargo", 1), step()),
+    (
+      ci,
+      &domain_line,
+      &domain_line.replacen("cargo", "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER=true cargo", 1),
+      step(),
+    ),
     // The MBT selection wrapper counts only as itself, for its own step.
     (ci, "--step \"Workflow replays\" -- cargo test", "--step \"Other\" -- cargo test", root_step()),
-    (ci, "python3 scripts/mbt_test_selection.py --job check run --step \"Workflow replays\"", "python3 scripts/other.py --job check run --step \"Workflow replays\"", root_step()),
-    (ci, "        id: Workflow\n", "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n", step()),
+    (
+      ci,
+      "python3 scripts/mbt_test_selection.py --job check run --step \"Workflow replays\"",
+      "python3 scripts/other.py --job check run --step \"Workflow replays\"",
+      root_step(),
+    ),
+    (
+      ci,
+      "        id: Workflow\n",
+      "        id: Workflow\n        if: ${{ github.event_name == 'schedule' }}\n",
+      step(),
+    ),
     (
       ci,
       "      CHECK_TIMEOUT_MINUTES: 30\n      CARGO_PROFILE_TEST_DEBUG: line-tables-only\n",
@@ -353,13 +369,12 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
     (ci, "-p xtask --test pr_readiness", "-p xtask --bin xtask", vec![unrun("xtask", "test", "pr_readiness")]),
     (gates, CORPUS, ":", vec![unrun("xtask", "test", "ledger_scala_cases_corpus")]),
     (ci, " --bin coverage", "", vec![unrun("xtask", "bin", "coverage")]),
-    (
-      ci,
-      " -p workflows-domain",
-      "",
-      vec![unrun("workflows-domain", "lib", "workflows_domain"), unrun("workflows-domain", "test", "policy")],
-    ),
-    // Forms that run fewer targets than they name resolve to nothing, so every target of the line is unrun.
+    (ci, " -p workflows-domain", "", vec![
+      unrun("workflows-domain", "lib", "workflows_domain"),
+      unrun("workflows-domain", "test", "policy"),
+    ]),
+    // Forms that run fewer targets than they name resolve to nothing, so every target of the line
+    // is unrun.
     (ci, "-p xtask --test workflows", "-p xtask --test=workflows", xtask_tests()),
     (ci, "-p xtask --bin xtask", "-p xtask --bin=xtask", xtask_bins()),
     (ci, xtask_line, &format!("--no-run {xtask_line}"), xtask_tests()),
@@ -383,8 +398,9 @@ fn every_xtask_workspace_target_runs_in_a_required_step() {
   }
 }
 
-/// A root `[[test]]` with the file of an xtask test counts only when the bare `cargo test` really runs it: not
-/// with `test = false`, and not with `required-features`, which no resolved line enables (#1805).
+/// A root `[[test]]` with the file of an xtask test counts only when the bare `cargo test` really
+/// runs it: not with `test = false`, and not with `required-features`, which no resolved line
+/// enables (#1805).
 #[test]
 fn a_root_test_that_cargo_skips_runs_nothing() {
   for (extra, expected) in [("", "root"), ("test = false\n", "unrun"), ("required-features = [\"slow\"]\n", "unrun")] {
@@ -429,8 +445,8 @@ fn a_root_test_that_cargo_skips_runs_nothing() {
 /// The step line that runs the `xtask` binary of the repository `scan` builds.
 const XBIN: &str = "cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask --bin xtask\n";
 
-/// Runs `xtask xtask-tests` on a repository with the root xtask workspace, whose root package a bare `cargo test`
-/// runs, the extra files, and the extra step lines.
+/// Runs `xtask xtask-tests` on a repository with the root xtask workspace, whose root package a
+/// bare `cargo test` runs, the extra files, and the extra step lines.
 fn scan(files: &[(&str, &str)], lines: &str) -> (bool, String, String) {
   let root = tempdir().unwrap();
   let write = |path: &str, text: &str| {
@@ -457,9 +473,9 @@ fn scan(files: &[(&str, &str)], lines: &str) -> (bool, String, String) {
   (output.status.success(), text(output.stdout), text(output.stderr))
 }
 
-/// The check scans `tools/xtask` for workspaces: a new one outside `tests` fails by name until a step runs it, a
-/// new target of a workspace whose step names its targets fails by name, and a manifest under `tests` is an
-/// input of a test, which the check never reads (#1805).
+/// The check scans `tools/xtask` for workspaces: a new one outside `tests` fails by name until a
+/// step runs it, a new target of a workspace whose step names its targets fails by name, and a
+/// manifest under `tests` is an input of a test, which the check never reads (#1805).
 #[test]
 fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
   let dr = "tools/xtask/dr/Cargo.toml";
@@ -477,7 +493,8 @@ fn every_workspace_under_tools_xtask_counts_unless_it_is_a_test_input() {
      {dr} -p xtask --bin xtask\n"
   );
   let unrun_dr = |kind, name| unrun_in(dr, "dr", kind, name);
-  // A workspace whose default members leave its root package out: a bare `cargo test` runs only `sub`.
+  // A workspace whose default members leave its root package out: a bare `cargo test` runs only
+  // `sub`.
   let members = [
     ("tools/xtask/dr/Cargo.toml", "{package}\n[workspace]\nmembers = [\"sub\"]\ndefault-members = [\"sub\"]\n"),
     ("tools/xtask/dr/src/lib.rs", ""),
@@ -1549,7 +1566,11 @@ fn workflow_and_local_drift_are_rejected() {
     (".github/workflows/heavy-dispatch.yml", "      actions: write\n", "      actions: write\n      contents: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "    permissions:\n      actions: read\n", "    permissions:\n      actions: write\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (".github/workflows/heavy-dispatch.yml", "  schedule:\n    - cron: '41 * * * *'\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
-    (".github/workflows/heavy-dispatch.yml", "    if: ${{ needs.decide.outputs.due == 'true' }}\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "    if: ${{ needs.decide.outputs.ci == 'true' || needs.decide.outputs.lean == 'true' || needs.decide.outputs.quint == 'true' }}\n", "", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "        if: ${{ !cancelled() && needs.decide.outputs.lean == 'true' }}\n", "        if: ${{ !cancelled() && needs.decide.outputs.ci == 'true' }}\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "        shell: bash\n", "        shell: sh\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "          gh workflow run lean-verify.yml --ref main\n", "          gh workflow run lean-verify.yml --ref main\n          echo \"$GH_TOKEN\"\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
+    (".github/workflows/heavy-dispatch.yml", "          echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"\n          gh workflow run lean-verify.yml --ref main\n", "          gh workflow run lean-verify.yml --ref main\n          echo \"attempted=true\" >> \"$GITHUB_OUTPUT\"\n", "heavy-dispatch.yml: the hourly heavy dispatch differs from the reviewed contract (#1349)"),
     (ci, "format('CI hourly {0}', github.sha)", "format('CI Hourly {0}', github.sha)", "ci.yml: run-name differs from CI_RUN_NAME, which xtask heavy-due reads (#1349)"),
     (ci, "        type: boolean\n        default: false\n", "        type: boolean\n        default: true\n", "ci.yml: the hourly dispatch input is missing or not a boolean that defaults to false (#1349)"),
     (".github/workflows/lean-verify.yml", "  workflow_dispatch:\n", "", "lean-verify.yml: heavy-dispatch.yml cannot dispatch it without inputs (#1349)"),

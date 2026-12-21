@@ -3,19 +3,18 @@
 pub mod cargo_make;
 pub mod cargo_mutants;
 pub mod contract;
-mod heavy;
+pub mod heavy;
 mod mbt_gate;
 mod routing;
 pub mod syn_scan;
 mod xtask_tests;
 pub use contract::{
   Layout, CARGO_MUTANTS_FILE, CARGO_MUTANTS_WORKFLOW, CHECK, CHECK_LINTS, CHECK_TESTS, CI_ONLY, CI_RUN_NAME,
-  DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_DECIDE, HEAVY_DISPATCH, HEAVY_SCHEDULE, HEAVY_SETTLE, IGNORED_TESTS,
-  ISSUE_READERS, LEAN_PROOFS, LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL,
-  MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE, QUINT_VERIFY_HOURLY_IF, ROUTED, SELECT, SELECTED, SELECT_TOOLS, SINGLE,
-  SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR, TESTS, TOOLS,
+  DOCS_CHECK, EVENTS, FAST_GATES, GATE, HEAVY_SCHEDULE, IGNORED_TESTS, ISSUE_READERS, LEAN_PROOFS,
+  LEAN_PROOFS_TIMEOUT_MINUTES, LEAN_SCHEDULE, LINTS, LOCAL, MAIN_PUSH_CANCEL, MAIN_PUSH_GROUPS, PLATFORM_SCHEDULE,
+  QUINT_VERIFY_HOURLY_IF, ROUTED, SELECT, SELECTED, SELECT_TOOLS, SINGLE, SMOKE_BUILD, SMOKE_JOBS, SMOKE_RUNNER, SONAR,
+  TESTS, TOOLS,
 };
-pub use heavy::{heavy_run_due, interval_elapsed, LastHeavyRun, LastOutcome, HEAVY_INTERVAL_MINUTES};
 pub use mbt_gate::{runs_both_modes, GateCall, Interpreter, Layers};
 pub use routing::{
   holds, route, rules, takes_self_hosted, DispatchRunner, Draft, Event, Hourly, Job, Origin, Os, Phase, Run, Runner,
@@ -63,7 +62,8 @@ pub fn action_allowed(policy: &Policy, uses: &str, save: Option<&str>) -> bool {
     revision_length: revision.len(),
     lower_hex: revision.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')),
     cache_write: cache || policy.cache_write,
-    // A cache is written only by a run on main: main-smoke.yml on push, ci.yml on its hourly schedule (#1217).
+    // A cache is written only by a run on main: main-smoke.yml on push, ci.yml on its hourly
+    // schedule (#1217).
     push: if cache {
       event == "github.event_name == 'push'" || event == "github.event_name == 'schedule'"
     } else {
@@ -90,10 +90,10 @@ pub fn should_run_workflows(python_selected: bool, docs_only: bool, xtask_change
 
 /// The concurrency block of one workflow that runs on a push to main, as check-workflows read it.
 pub struct MainPushConcurrency {
-  pub block: bool,
+  pub block:           bool,
   pub group_names_sha: bool,
   pub cancel_reviewed: bool,
-  pub group_reviewed: bool,
+  pub group_reviewed:  bool,
 }
 
 /// Why a push run on main could end as `cancelled` (#1217).
@@ -101,7 +101,8 @@ pub struct MainPushConcurrency {
 pub enum MainPushFault {
   /// No block: nothing pins how the run is grouped.
   NoConcurrency,
-  /// GitHub keeps one pending run per group, so a group shared by several commits replaces the older pending run.
+  /// GitHub keeps one pending run per group, so a group shared by several commits replaces the
+  /// older pending run.
   GroupWithoutSha,
   /// `cancel-in-progress` is not a value that is false on a push.
   CancelsMainPush,
@@ -109,8 +110,8 @@ pub enum MainPushFault {
   GroupChanged,
 }
 
-/// Accept a main push concurrency block only when it is present, names the commit, cannot cancel the run and is the
-/// reviewed group; otherwise name the first fault.
+/// Accept a main push concurrency block only when it is present, names the commit, cannot cancel
+/// the run and is the reviewed group; otherwise name the first fault.
 pub fn main_push_fault(c: &MainPushConcurrency) -> Option<MainPushFault> {
   if !c.block {
     Some(MainPushFault::NoConcurrency)
@@ -128,8 +129,8 @@ pub fn main_push_fault(c: &MainPushConcurrency) -> Option<MainPushFault> {
 /// How main is checked, as check-workflows read ci.yml and main-smoke.yml (#1217).
 pub struct MainCadence {
   pub heavy_on_push: bool,
-  pub heavy_hourly: bool,
-  pub smoke_shape: bool,
+  pub heavy_hourly:  bool,
+  pub smoke_shape:   bool,
 }
 
 /// Why the split between the hourly heavy checks and the push smoke test broke (#1217).
@@ -139,12 +140,13 @@ pub enum MainCadenceFault {
   HeavyOnPush,
   /// ci.yml lacks the hourly schedule, so main gets no heavy check.
   NoHourlySchedule,
-  /// main-smoke.yml runs more than the build and the fast gates on the fraktor-pr pool, or not only on a push to main.
+  /// main-smoke.yml runs more than the build and the fast gates on the fraktor-pr pool, or not only
+  /// on a push to main.
   SmokeGrown,
 }
 
-/// Accept only heavy checks off push and on the hourly schedule, and a smoke test of the build and the fast gates;
-/// otherwise name the first fault.
+/// Accept only heavy checks off push and on the hourly schedule, and a smoke test of the build and
+/// the fast gates; otherwise name the first fault.
 pub fn main_cadence_fault(c: &MainCadence) -> Option<MainCadenceFault> {
   if c.heavy_on_push {
     Some(MainCadenceFault::HeavyOnPush)
@@ -182,7 +184,8 @@ pub fn lean_queue_fault(isolated: bool, serial: bool, queued: bool) -> Option<Le
 
 /// Where `BaseSyn`'s base-commit selection can drift on `schedule` or weaken other events.
 pub enum BaseSynFault {
-  /// Scheduled runs do not pin `BASE_SHA` to `github.sha`, so a later push to `main` skews the base.
+  /// Scheduled runs do not pin `BASE_SHA` to `github.sha`, so a later push to `main` skews the
+  /// base.
   ScheduleUnpinned,
   /// Non-schedule events no longer keep their reviewed `BASE_SHA` precedence.
   OtherEventsChanged,
