@@ -1,0 +1,321 @@
+# SPDX-License-Identifier: Apache-2.0
+name: Lib Bump Version
+
+# Hardcoded kill switch: keep 'false' until R5 cutover so no live release tag is pushed.
+env:
+  PUSH_RELEASE_TAG: 'false'
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Target lockstep release version (X.Y.Z)'
+        required: true
+        type: string
+      draft:
+        description: 'Open as a rehearsal Draft PR'
+        required: false
+        type: boolean
+        default: true
+
+permissions: {}
+
+concurrency:
+  group: >-
+    ${{ github.event_name == 'push' && format('lib-bump-version-push-{0}', github.sha)
+      || format('lib-bump-version-dispatch-{0}', github.run_id) }}
+  cancel-in-progress: false
+
+jobs:
+  bump-pr:
+    name: Bump workspace version PR
+    if: ${{ github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          ref: refs/heads/main
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/workspace-rust
+
+      - name: Validate target version and offline release checks
+        shell: bash
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 .github/release-gate.py check-next "$TARGET_VERSION"
+          python3 scripts/check_crate_packaging.py
+          python3 -m unittest discover -s .github/tests
+
+      - name: Update lockstep version in Cargo.toml and Cargo.lock
+        shell: bash
+        env:
+          TARGET_VERSION: ${{ inputs.version }}
+        run: |
+          set -euo pipefail
+          python3 .github/release-gate.py set-version "$TARGET_VERSION"
+          cargo update --workspace --offline || cargo metadata --format-version 1 > /dev/null
+          python3 .github/release-gate.py verify-workspace --version "$TARGET_VERSION"
+
+          changed=$(git status --porcelain)
+          if [ -z "$changed" ]; then
+            echo "::error::Version bump produced no changes" >&2
+            exit 1
+          fi
+          while IFS= read -r line; do
+            path="${line:3}"
+            case "$path" in
+              Cargo.toml|Cargo.lock) ;;
+              *)
+                echo "::error::Unexpected modified path during version bump: $path" >&2
+                exit 1
+                ;;
+            esac
+          done <<< "$changed"
+
+      - name: Push release branch and open pull request
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_VERSION: ${{ inputs.version }}
+          OPEN_DRAFT: ${{ inputs.draft }}
+        run: |
+          set -euo pipefail
+          branch="release/v${TARGET_VERSION}"
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          askpass="$work/askpass.sh"
+          cat > "$askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            Username*) printf '%s\n' x-access-token ;;
+            *) printf '%s\n' "$GH_TOKEN" ;;
+          esac
+          ASKPASS
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git checkout -B "$branch"
+          git add Cargo.toml Cargo.lock
+          git \
+            -c user.name="github-actions[bot]" \
+            -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit -m "chore(release): bump workspace version to v${TARGET_VERSION}"
+
+          git -c credential.helper= push --force-with-lease "$remote" "HEAD:refs/heads/${branch}"
+
+          title="chore(release): bump workspace version to v${TARGET_VERSION}"
+          mode_label="Ready"
+          if [ "$OPEN_DRAFT" = "true" ]; then
+            mode_label="Draft (rehearsal)"
+          fi
+          body_file="$work/pr-body.md"
+          {
+            printf "Lockstep workspace version bump to \`v%s\`.\n\n" "$TARGET_VERSION"
+            printf -- "- Branch: \`%s\`\n" "$branch"
+            printf -- "- PR mode: %s\n" "$mode_label"
+            printf -- "- \`PUSH_RELEASE_TAG\` kill switch: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
+            printf "\nVerify \`Cargo.toml\` and \`Cargo.lock\` contain only lockstep version updates before squash-merging.\n"
+          } > "$body_file"
+
+          existing=$(gh pr list --repo "$GITHUB_REPOSITORY" --head "$branch" --base main --state open --json number --jq '.[0].number // empty')
+          if [ -n "$existing" ]; then
+            gh pr edit "$existing" --repo "$GITHUB_REPOSITORY" --title "$title" --body-file "$body_file"
+            pr_url=$(gh pr view "$existing" --repo "$GITHUB_REPOSITORY" --json url --jq .url)
+          else
+            create_args=(--repo "$GITHUB_REPOSITORY" --base main --head "$branch" --title "$title" --body-file "$body_file")
+            if [ "$OPEN_DRAFT" = "true" ]; then
+              create_args+=(--draft)
+            fi
+            pr_url=$(gh pr create "${create_args[@]}")
+          fi
+
+          {
+            printf "## Lib Bump Version\n\n"
+            printf -- "- Target version: \`v%s\`\n" "$TARGET_VERSION"
+            printf -- "- Branch: \`%s\`\n" "$branch"
+            printf -- "- Mode: %s\n" "$mode_label"
+            printf -- "- Pull Request: %s\n" "$pr_url"
+            printf -- "- \`PUSH_RELEASE_TAG\`: \`%s\`\n" "${PUSH_RELEASE_TAG:-false}"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+  tag-release:
+    name: Tag verified release commit
+    if: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read
+    steps:
+      - name: Check PUSH_RELEASE_TAG kill switch
+        id: gate-switch
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
+            {
+              printf "## Lib Bump Version (tag-release)\n\n"
+              printf "Tag creation skipped: \`PUSH_RELEASE_TAG\` is \`%s\` (disabled until R5 cutover).\n" "${PUSH_RELEASE_TAG:-false}"
+            } >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "enabled=true" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        if: steps.gate-switch.outputs.enabled == 'true'
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - uses: ./.github/actions/workspace-rust
+        if: steps.gate-switch.outputs.enabled == 'true'
+
+      - name: Verify squash-merged release candidate via release-gate.py
+        id: verify
+        if: steps.gate-switch.outputs.enabled == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CANDIDATE_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+
+          git rev-list --parents -n 1 "$CANDIDATE_SHA" | awk '{ print NF - 1 }' > "$work/parents.txt"
+          git show "${CANDIDATE_SHA}^1:Cargo.toml" > "$work/parent-Cargo.toml" 2>/dev/null || rm -f "$work/parent-Cargo.toml"
+          git show "${CANDIDATE_SHA}:Cargo.toml" > "$work/current-Cargo.toml" 2>/dev/null || rm -f "$work/current-Cargo.toml"
+          git show "${CANDIDATE_SHA}^1:Cargo.lock" > "$work/parent-Cargo.lock" 2>/dev/null || rm -f "$work/parent-Cargo.lock"
+          git show "${CANDIDATE_SHA}:Cargo.lock" > "$work/current-Cargo.lock" 2>/dev/null || rm -f "$work/current-Cargo.lock"
+          git diff-tree --no-commit-id --name-only -r "${CANDIDATE_SHA}^1" "$CANDIDATE_SHA" > "$work/changed-files.txt"
+          git ls-remote --tags origin > "$work/remote-tags.txt"
+
+          on_main="false"
+          if git merge-base --is-ancestor "$CANDIDATE_SHA" origin/main; then
+            on_main="true"
+          fi
+
+          python3 - "$GITHUB_REPOSITORY" "$CANDIDATE_SHA" "$work/pulls.json" <<'PY'
+          import json
+          import subprocess
+          import sys
+
+          repo, sha, out_path = sys.argv[1], sys.argv[2], sys.argv[3]
+
+          def gh_json(endpoint: str):
+              proc = subprocess.run(["gh", "api", endpoint], capture_output=True, text=True, check=True)
+              return json.loads(proc.stdout)
+
+          def git_blob(rev: str, path: str) -> str | None:
+              proc = subprocess.run(["git", "show", f"{rev}:{path}"], capture_output=True, text=True, check=False)
+              return proc.stdout if proc.returncode == 0 else None
+
+          def api_file(rev: str, path: str) -> str | None:
+              text = git_blob(rev, path)
+              if text is not None:
+                  return text
+              proc = subprocess.run(
+                  ["gh", "api", f"repos/{repo}/contents/{path}?ref={rev}", "-H", "Accept: application/vnd.github.raw"],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              return proc.stdout if proc.returncode == 0 else None
+
+          pulls = gh_json(f"repos/{repo}/commits/{sha}/pulls")
+          for pull in pulls:
+              if not pull.get("merged_at"):
+                  continue
+              number = pull["number"]
+              files_proc = subprocess.run(
+                  ["gh", "api", "--paginate", f"repos/{repo}/pulls/{number}/files", "--jq", ".[].filename"],
+                  capture_output=True,
+                  text=True,
+                  check=True,
+              )
+              files = [line for line in files_proc.stdout.splitlines() if line]
+              base_sha = pull["base"]["sha"]
+              head_sha = pull["head"]["sha"]
+              whole_diff = {
+                  "files": files,
+                  "before": api_file(base_sha, "Cargo.toml"),
+                  "after": api_file(head_sha, "Cargo.toml"),
+              }
+              if "Cargo.lock" in files:
+                  whole_diff["before_lock"] = api_file(base_sha, "Cargo.lock")
+                  whole_diff["after_lock"] = api_file(head_sha, "Cargo.lock")
+              pull["whole_diff"] = whole_diff
+
+          with open(out_path, "w", encoding="utf-8") as handle:
+              json.dump(pulls, handle)
+          PY
+
+          tag=$(python3 .github/release-gate.py check \
+            --mode tag \
+            --repository "$GITHUB_REPOSITORY" \
+            --sha "$CANDIDATE_SHA" \
+            --parents "$work/parents.txt" \
+            --parent-version "$work/parent-Cargo.toml" \
+            --version-file "$work/current-Cargo.toml" \
+            --changed-files "$work/changed-files.txt" \
+            --pulls "$work/pulls.json" \
+            --remote-tags "$work/remote-tags.txt" \
+            --on-main "$on_main" \
+            --allow-cargo-lock \
+            --parent-lock "$work/parent-Cargo.lock" \
+            --lock-file "$work/current-Cargo.lock")
+
+          echo "tag=${tag}" >> "$GITHUB_OUTPUT"
+
+      - name: Push verified release tag
+        if: steps.gate-switch.outputs.enabled == 'true' && steps.verify.outputs.tag != ''
+        shell: bash
+        env:
+          RELEASE_TAG_TOKEN: ${{ secrets.RELEASE_TAG_TOKEN }}
+          CANDIDATE_SHA: ${{ github.sha }}
+          TAG: ${{ steps.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          if [ "${PUSH_RELEASE_TAG:-false}" != "true" ]; then
+            echo "::error::Refusing to push release tag while PUSH_RELEASE_TAG is not 'true'" >&2
+            exit 1
+          fi
+          if [ -z "$RELEASE_TAG_TOKEN" ]; then
+            echo "::error::RELEASE_TAG_TOKEN secret is required to push release tags" >&2
+            exit 1
+          fi
+
+          work=$(mktemp -d)
+          trap 'rm -rf "$work"' EXIT
+          askpass="$work/askpass.sh"
+          cat > "$askpass" <<'ASKPASS'
+          #!/bin/sh
+          case "$1" in
+            Username*) printf '%s\n' x-access-token ;;
+            *) printf '%s\n' "$RELEASE_TAG_TOKEN" ;;
+          esac
+          ASKPASS
+          chmod 700 "$askpass"
+          export GIT_ASKPASS="$askpass" GIT_TERMINAL_PROMPT=0
+          remote="https://github.com/${GITHUB_REPOSITORY}.git"
+
+          git tag "$TAG" "$CANDIDATE_SHA"
+          git -c credential.helper= push "$remote" "refs/tags/${TAG}"
+          printf "Pushed verified release tag \`%s\` at \`%s\`.\n" "$TAG" "$CANDIDATE_SHA" >> "$GITHUB_STEP_SUMMARY"

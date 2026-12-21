@@ -331,6 +331,11 @@ pub const MAIN_PUSH_GROUPS: &[(&str, &str)] = &[
      github.run_id, github.run_attempt) }}",
   ),
   (
+    "lib-bump-version.yml",
+    "${{ github.event_name == 'push' && format('lib-bump-version-push-{0}', github.sha) || \
+     format('lib-bump-version-dispatch-{0}', github.run_id) }}",
+  ),
+  (
     "line-count.yml",
     "${{ github.event_name == 'push' && format('line-count-push-{0}', github.sha) || format('line-count-{0}', \
      github.ref) }}",

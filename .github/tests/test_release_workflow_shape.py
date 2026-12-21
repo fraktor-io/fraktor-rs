@@ -931,12 +931,29 @@ jobs:
         job_text = "    needs:\n    - package\n    runs-on: ubuntu-latest\n    steps:\n    - confirm\n"
         self.assertEqual(_parse_job_needs(job_text), {"package"})
 
-    def test_live_release_workflows_if_present(self) -> None:
-        if BUMP_WORKFLOW_PATH.is_file() and RELEASE_WORKFLOW_PATH.is_file():
-            errors = validate_release_workflow_contract(
-                BUMP_WORKFLOW_PATH.read_text(encoding="utf-8"), RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
-            )
-            self.assertEqual(errors, [])
+    def test_live_release_workflows_exist_and_satisfy_contract(self) -> None:
+        self.assertTrue(BUMP_WORKFLOW_PATH.is_file(), f"missing {BUMP_WORKFLOW_PATH}")
+        self.assertTrue(RELEASE_WORKFLOW_PATH.is_file(), f"missing {RELEASE_WORKFLOW_PATH}")
+        bump_text = BUMP_WORKFLOW_PATH.read_text(encoding="utf-8")
+        release_text = RELEASE_WORKFLOW_PATH.read_text(encoding="utf-8")
+        self.assertEqual(validate_release_workflow_contract(bump_text, release_text), [])
+        self.assertEqual(_parse_workflow_env(release_text).get("PUSH_RELEASE_TAG", "").lower(), "false")
+
+        jobs = _split_workflow_jobs(release_text)
+        semver_job = jobs.get("semver-checks", "")
+        self.assertTrue(semver_job, "lib-release.yml missing semver-checks job")
+        self.assertIn("continue-on-error: true", semver_job)
+        self.assertIn("--default-features", semver_job)
+        self.assertIn("--no-default-features", semver_job)
+        self.assertIn("sha256sum --check --strict", semver_job)
+        self.assertIn("package", _parse_job_needs(semver_job))
+
+        docs_job = jobs.get("docs-deploy", "")
+        self.assertTrue(docs_job, "lib-release.yml missing docs-deploy job")
+        self.assertIn("confirm", _parse_job_needs(docs_job))
+        _docs_has_perm, docs_perm = _parse_permissions(docs_job)
+        self.assertFalse(_permissions_grant_oidc(docs_perm))
+        self.assertEqual(docs_perm, {"contents": "read"})
 
 
 if __name__ == "__main__":
