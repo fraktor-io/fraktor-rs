@@ -23,15 +23,47 @@ impl UnquotedRule {
     rem >= 2 && input[index] == b'/' && input[index + 1] == b'/'
   }
 
+  fn decode_utf8_at(input: &[u8], index: usize) -> Option<u32> {
+    let b0 = input[index];
+    let (len, mut cp, min_cp): (usize, u32, u32) = if b0 < 0x80 {
+      (1, b0 as u32, 0)
+    } else if b0 < 0xC2 {
+      (0, 0, 0)
+    } else if b0 <= 0xDF {
+      (2, (b0 & 0x1F) as u32, 0x80)
+    } else if b0 <= 0xEF {
+      (3, (b0 & 0x0F) as u32, 0x800)
+    } else if b0 <= 0xF4 {
+      (4, (b0 & 0x07) as u32, 0x10000)
+    } else {
+      (0, 0, 0)
+    };
+    if len == 0 || input.len() - index < len {
+      return None;
+    }
+    let (mut off, mut ok): (usize, bool) = (1, true);
+    while off < len {
+      let b = input[index + off];
+      if (b & 0xC0) != 0x80 {
+        ok = false;
+        break;
+      }
+      cp = (cp << 6) | ((b & 0x3F) as u32);
+      off += 1;
+    }
+    if !ok || cp < min_cp || cp > 0x10FFFF || (cp & 0xF800) == 0xD800 {
+      return None;
+    }
+    Some(cp)
+  }
+
   fn is_stop_at(input: &[u8], index: usize) -> bool {
     if index >= input.len() || Self::is_double_slash_at(input, index) {
       return true;
     }
-    let b0 = input[index];
-    if b0 < 0x80 {
-      !CharClass::classify(b0 as u32).can_appear_in_unquoted()
-    } else {
-      false
+    match Self::decode_utf8_at(input, index) {
+      | Some(cp) => !CharClass::classify(cp).can_appear_in_unquoted(),
+      | None => false,
     }
   }
 

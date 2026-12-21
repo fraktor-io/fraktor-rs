@@ -81,18 +81,11 @@ impl EscapeDecoding {
     Self::Decoded { code_point: first as u32, consumed: 6 }
   }
 
-  #[expect(clippy::question_mark, reason = "Aeneas extracts explicit let-else without core::ops::Try")]
   fn parse_hex4(input: &[u8], start: usize) -> Option<u16> {
-    if start > input.len() || input.len() - start < 4 {
-      return None;
-    }
-    let (mut acc, mut offset) = (0_u16, 0_usize);
-    while offset < 4 {
-      let Some(nibble) = Self::parse_hex_digit(input[start + offset]) else {
-        return None;
-      };
-      acc = acc * 16 + (nibble as u16);
-      offset += 1;
+    let bytes = input.get(start..start + 4)?;
+    let mut acc: u16 = 0;
+    for &b in bytes {
+      acc = acc * 16 + (Self::parse_hex_digit(b)? as u16);
     }
     Some(acc)
   }
@@ -104,37 +97,29 @@ impl EscapeDecoding {
     let Some(first) = Self::parse_hex4(input, 2) else {
       return Self::InvalidHex;
     };
-    if !Self::is_high_surrogate(first) || input.len() < 8 || input[6] != b'\\' || input[7] != b'u' {
+    let no_pair = !Self::is_high_surrogate(first) || input.len() == 6 || input[6] != b'\\';
+    if no_pair || (input.len() >= 8 && input[7] != b'u') {
       return Self::decode_code_unit(first, None);
     }
     if input.len() < 12 {
       return Self::Incomplete;
     }
-    let Some(low) = Self::parse_hex4(input, 8) else {
-      return Self::InvalidHex;
-    };
-    Self::decode_code_unit(first, Some(low))
+    match Self::parse_hex4(input, 8) {
+      | Some(low) => Self::decode_code_unit(first, Some(low)),
+      | None => Self::InvalidHex,
+    }
   }
 
   /// Decodes a single JSON escape sequence starting at `input[0]` (expected to be `\`).
-  #[expect(clippy::len_zero, reason = "Aeneas extracts len() == 0 without core::slice::Slice::is_empty")]
   pub fn decode(input: &[u8]) -> Self {
-    if input.len() == 0 {
-      return Self::Incomplete;
-    }
-    if input[0] != b'\\' {
-      return Self::UnknownEscape;
-    }
-    if input.len() < 2 {
-      return Self::Incomplete;
-    }
-    if let Some(cp) = Self::decode_simple(input[1]) {
-      return Self::Decoded { code_point: cp, consumed: 2 };
-    }
-    if input[1] != b'u' {
-      Self::UnknownEscape
-    } else {
-      Self::decode_unicode(input)
+    match input {
+      | [] | [b'\\'] => Self::Incomplete,
+      | [b'\\', b, ..] => match Self::decode_simple(*b) {
+        | Some(cp) => Self::Decoded { code_point: cp, consumed: 2 },
+        | None if *b == b'u' => Self::decode_unicode(input),
+        | None => Self::UnknownEscape,
+      },
+      | _ => Self::UnknownEscape,
     }
   }
 }

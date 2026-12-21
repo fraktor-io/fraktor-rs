@@ -376,6 +376,92 @@ def literal.unquoted_rule.UnquotedRule.is_double_slash_at
       else ok false
     else ok false
 
+/-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::decode_utf8_at]: loop 0:
+    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 45:4-53:5 -/
+@[rust_loop]
+def literal.unquoted_rule.UnquotedRule.decode_utf8_at_loop
+  (input : Slice Std.U8) (index : Std.Usize) (len : Std.Usize) (cp : Std.U32)
+  (off : Std.Usize) :
+  Result (Std.U32 × Bool)
+  := do
+  if off < len
+  then
+    let i ← index + off
+    let b ← Slice.index_usize input i
+    let i1 ← lift (b &&& 192#u8)
+    if i1 != 128#u8
+    then ok (cp, false)
+    else
+      let i2 ← cp <<< 6#i32
+      let i3 ← lift (b &&& 63#u8)
+      let i4 ← lift (UScalar.cast .U32 i3)
+      let cp1 ← lift (i2 ||| i4)
+      let off1 ← off + 1#usize
+      literal.unquoted_rule.UnquotedRule.decode_utf8_at_loop input index len
+        cp1 off1
+  else ok (cp, true)
+partial_fixpoint
+
+/-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::decode_utf8_at]:
+    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 26:2-58:3 -/
+def literal.unquoted_rule.UnquotedRule.decode_utf8_at
+  (input : Slice Std.U8) (index : Std.Usize) : Result (Option Std.U32) := do
+  let b0 ← Slice.index_usize input index
+  let (len, cp, min_cp) ←
+    if b0 < 128#u8
+    then do
+         let i ← lift (UScalar.cast .U32 b0)
+         ok (1#usize, i, 0#u32)
+    else
+      if b0 < 194#u8
+      then ok (0#usize, 0#u32, 0#u32)
+      else
+        if b0 <= 223#u8
+        then
+          do
+          let i ← lift (b0 &&& 31#u8)
+          let i1 ← lift (UScalar.cast .U32 i)
+          ok (2#usize, i1, 128#u32)
+        else
+          if b0 <= 239#u8
+          then
+            do
+            let i ← lift (b0 &&& 15#u8)
+            let i1 ← lift (UScalar.cast .U32 i)
+            ok (3#usize, i1, 2048#u32)
+          else
+            if b0 <= 244#u8
+            then
+              do
+              let i ← lift (b0 &&& 7#u8)
+              let i1 ← lift (UScalar.cast .U32 i)
+              ok (4#usize, i1, 65536#u32)
+            else ok (0#usize, 0#u32, 0#u32)
+  if len = 0#usize
+  then ok none
+  else
+    let i := Slice.len input
+    let i1 ← i - index
+    if i1 < len
+    then ok none
+    else
+      let (cp1, ok1) ←
+        literal.unquoted_rule.UnquotedRule.decode_utf8_at_loop input index len
+          cp 1#usize
+      if ok1
+      then
+        if cp1 < min_cp
+        then ok none
+        else
+          if cp1 > 1114111#u32
+          then ok none
+          else
+            let i2 ← lift (cp1 &&& 63488#u32)
+            if i2 = 55296#u32
+            then ok none
+            else ok (some cp1)
+      else ok none
+
 /-- [fraktor_config_domain::text::char_class::{fraktor_config_domain::text::char_class::CharClass}::can_appear_in_unquoted]:
     Source: 'crates/fraktor-config-domain/src/text/char_class.rs', lines 54:2-56:3
     Visibility: public -/
@@ -444,7 +530,7 @@ def text.char_class.CharClass.classify
   | _ => ok text.char_class.CharClass.Ordinary
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::is_stop_at]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 26:2-36:3 -/
+    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 60:2-68:3 -/
 def literal.unquoted_rule.UnquotedRule.is_stop_at
   (input : Slice Std.U8) (index : Std.Usize) : Result Bool := do
   let i := Slice.len input
@@ -455,17 +541,16 @@ def literal.unquoted_rule.UnquotedRule.is_stop_at
     if b
     then ok true
     else
-      let b0 ← Slice.index_usize input index
-      if b0 < 128#u8
-      then
-        let i1 ← lift (UScalar.cast .U32 b0)
-        let cc ← text.char_class.CharClass.classify i1
+      let o ← literal.unquoted_rule.UnquotedRule.decode_utf8_at input index
+      match o with
+      | none => ok false
+      | some cp =>
+        let cc ← text.char_class.CharClass.classify cp
         let b1 ← text.char_class.CharClass.can_appear_in_unquoted cc
         ok (¬ b1)
-      else ok false
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::can_start]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 40:2-48:3
+    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 72:2-80:3
     Visibility: public -/
 def literal.unquoted_rule.UnquotedRule.can_start
   (input : Slice Std.U8) : Result Bool := do
@@ -492,7 +577,7 @@ def literal.unquoted_rule.UnquotedRule.can_start
       else ok false
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::scan]: loop 0:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 57:4-62:5
+    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 89:4-94:5
     Visibility: public -/
 @[rust_loop]
 def literal.unquoted_rule.UnquotedRule.scan_loop
@@ -510,7 +595,7 @@ def literal.unquoted_rule.UnquotedRule.scan_loop
 partial_fixpoint
 
 /-- [fraktor_config_domain::literal::unquoted_rule::{fraktor_config_domain::literal::unquoted_rule::UnquotedRule}::scan]:
-    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 52:2-64:3
+    Source: 'crates/fraktor-config-domain/src/literal/unquoted_rule.rs', lines 84:2-96:3
     Visibility: public -/
 def literal.unquoted_rule.UnquotedRule.scan
   (input : Slice Std.U8) : Result Std.Usize := do
