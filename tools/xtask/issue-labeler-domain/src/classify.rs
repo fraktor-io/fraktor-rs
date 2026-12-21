@@ -3,6 +3,7 @@ use alloc::collections::BTreeSet;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use crate::explicit_issue_type::ExplicitIssueType;
 use crate::issue_input::IssueInput;
 use crate::label_rule::LabelRule;
 use crate::paths::{extract_candidate_paths, match_rules_for_paths, strip_untrusted_boilerplate};
@@ -273,18 +274,55 @@ fn classify_ops_and_docs_cues(lower: &str, raw: &str, labels: &mut BTreeSet<Stri
   }
 }
 
-fn explicit_type_from_api(issue_type: Option<&str>) -> Option<&'static str> {
-  let normalized = issue_type?.trim().to_ascii_lowercase();
-  match normalized.as_str() {
-    | "bug" => Some("bug"),
-    | "enhancement" | "feature" => Some("enhancement"),
+/// Selects the explicit issue type (`bug` or `enhancement`) with deterministic precedence:
+/// 1. An explicit GitHub Issue Type API value (`api_type`) always takes precedence over
+///    title/body cues.
+/// 2. Otherwise, emits `Bug` iff only bug signals are present, `Enhancement` iff only
+///    enhancement signals are present, and `None` when signals are absent or conflicting.
+#[must_use]
+pub fn select_explicit_issue_type(
+  api_type: Option<ExplicitIssueType>,
+  has_bug_signal: bool,
+  has_enhancement_signal: bool,
+) -> Option<ExplicitIssueType> {
+  if let Some(kind) = api_type {
+    return Some(kind);
+  }
+  match (has_bug_signal, has_enhancement_signal) {
+    | (true, false) => Some(ExplicitIssueType::Bug),
+    | (false, true) => Some(ExplicitIssueType::Enhancement),
     | _ => None,
   }
 }
 
-fn detect_explicit_issue_type(input: &IssueInput, cleaned_body: &str) -> Option<&'static str> {
-  if let Some(kind) = explicit_type_from_api(input.issue_type.as_deref()) {
-    return Some(kind);
+/// Pure admission decision for whether a candidate label is emitted by `classify_issue`:
+/// - Explicit issue types (`bug` / `enhancement`) are emitted even when not listed in
+///   `.github/labeler.yml`.
+/// - Rule-governed labels (area, `ci`, `documentation`) require both membership in
+///   `.github/labeler.yml` (`in_allowed_rules`) and at least one path or cue match.
+#[must_use]
+pub fn should_emit_label(
+  in_allowed_rules: bool,
+  path_matched: bool,
+  cue_matched: bool,
+  is_explicit_type: bool,
+) -> bool {
+  is_explicit_type || (in_allowed_rules && (path_matched || cue_matched))
+}
+
+fn explicit_type_from_api(issue_type: Option<&str>) -> Option<ExplicitIssueType> {
+  let normalized = issue_type?.trim().to_ascii_lowercase();
+  match normalized.as_str() {
+    | "bug" => Some(ExplicitIssueType::Bug),
+    | "enhancement" | "feature" => Some(ExplicitIssueType::Enhancement),
+    | _ => None,
+  }
+}
+
+fn detect_explicit_issue_type(input: &IssueInput, cleaned_body: &str) -> Option<ExplicitIssueType> {
+  let api_type = explicit_type_from_api(input.issue_type.as_deref());
+  if api_type.is_some() {
+    return select_explicit_issue_type(api_type, false, false);
   }
   let mut has_bug = false;
   let mut has_enhancement = false;
@@ -331,11 +369,7 @@ fn detect_explicit_issue_type(input: &IssueInput, cleaned_body: &str) -> Option<
     }
   }
 
-  match (has_bug, has_enhancement) {
-    | (true, false) => Some("bug"),
-    | (false, true) => Some("enhancement"),
-    | _ => None,
-  }
+  select_explicit_issue_type(None, has_bug, has_enhancement)
 }
 
 /// Classifies an issue using shared `.github/labeler.yml` `rules`, explicit module/EN/JA cues,
@@ -361,13 +395,15 @@ pub fn classify_issue(rules: &[LabelRule], input: &IssueInput) -> Vec<String> {
   classify_ops_and_docs_cues(&combined_lower, &combined, &mut cue_labels);
 
   for label in cue_labels {
-    if allowed_rule_labels.contains(label.as_str()) {
+    if should_emit_label(allowed_rule_labels.contains(label.as_str()), false, true, false) {
       labels.insert(label);
     }
   }
 
-  if let Some(kind_label) = detect_explicit_issue_type(input, &cleaned_body) {
-    labels.insert(kind_label.to_string());
+  if let Some(kind) = detect_explicit_issue_type(input, &cleaned_body) {
+    if should_emit_label(false, false, false, true) {
+      labels.insert(kind.as_label().to_string());
+    }
   }
 
   labels.into_iter().collect()

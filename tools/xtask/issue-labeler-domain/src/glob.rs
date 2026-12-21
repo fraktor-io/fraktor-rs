@@ -2,32 +2,79 @@
 use alloc::vec;
 use alloc::vec::Vec;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Token {
-  Literal(u8),
-  Star,
-  DoubleStar,
-  DoubleStarSlash,
+use crate::glob_token::GlobToken;
+
+/// Parses the next glob token starting at `idx` in `pattern`, returning `(token, next_idx)`.
+///
+/// Precedence at `idx`:
+/// 1. `**/` -> `GlobToken::DoubleStarSlash`, advancing by 3
+/// 2. `**`  -> `GlobToken::DoubleStar`, advancing by 2
+/// 3. `*`   -> `GlobToken::Star`, advancing by 1
+/// 4. any other byte `b` -> `GlobToken::Literal(b)`, advancing by 1
+#[must_use]
+pub fn next_glob_token(pattern: &[u8], idx: usize) -> Option<(GlobToken, usize)> {
+  let len = pattern.len();
+  if idx >= len {
+    return None;
+  }
+  let b0 = pattern[idx];
+  if b0 == b'*' {
+    let rem = len - idx;
+    if rem >= 2 && pattern[idx + 1] == b'*' {
+      if rem >= 3 && pattern[idx + 2] == b'/' {
+        return Some((GlobToken::DoubleStarSlash, idx + 3));
+      }
+      return Some((GlobToken::DoubleStar, idx + 2));
+    }
+    return Some((GlobToken::Star, idx + 1));
+  }
+  Some((GlobToken::Literal(b0), idx + 1))
 }
 
-fn tokenize(pattern: &str) -> Vec<Token> {
+/// Pure DP transition for `GlobToken::Literal(byte)` at a single text byte `ch`.
+#[must_use]
+pub fn step_literal(prev_dp: bool, byte: u8, ch: u8) -> bool {
+  prev_dp && ch == byte
+}
+
+/// Pure DP transition for `GlobToken::Star` at position `j`, returning `(next_dp_j, next_active)`.
+///
+/// `*` propagates across any byte except `/`, where `next_active` resets to `false`.
+#[must_use]
+pub fn step_star(active: bool, dp_j: bool, has_char: bool, ch: u8) -> (bool, bool) {
+  let active_here = active || dp_j;
+  let next_active = if has_char && ch == b'/' { false } else { active_here };
+  (active_here, next_active)
+}
+
+/// Pure DP transition for `GlobToken::DoubleStar` at position `j`, returning `(next_dp_j, next_active)`.
+///
+/// `**` propagates unconditionally across all bytes including `/`.
+#[must_use]
+pub fn step_double_star(active: bool, dp_j: bool) -> (bool, bool) {
+  let active_here = active || dp_j;
+  (active_here, active_here)
+}
+
+/// Pure DP transition for `GlobToken::DoubleStarSlash` at position `j`, returning
+/// `(mark_j, mark_next, next_seen)`.
+///
+/// `mark_j` matches zero directories when `dp_j` holds; `mark_next` matches `<anything>/`
+/// whenever a prior or current match has been seen and the current byte is `/`.
+#[must_use]
+pub fn step_double_star_slash(seen: bool, dp_j: bool, has_char: bool, ch: u8) -> (bool, bool, bool) {
+  let next_seen = seen || dp_j;
+  let mark_next = next_seen && has_char && ch == b'/';
+  (dp_j, mark_next, next_seen)
+}
+
+fn tokenize(pattern: &str) -> Vec<GlobToken> {
   let bytes = pattern.as_bytes();
   let mut tokens = Vec::with_capacity(bytes.len());
   let mut i = 0;
-  while i < bytes.len() {
-    if bytes[i..].starts_with(b"**/") {
-      tokens.push(Token::DoubleStarSlash);
-      i += 3;
-    } else if bytes[i..].starts_with(b"**") {
-      tokens.push(Token::DoubleStar);
-      i += 2;
-    } else if bytes[i] == b'*' {
-      tokens.push(Token::Star);
-      i += 1;
-    } else {
-      tokens.push(Token::Literal(bytes[i]));
-      i += 1;
-    }
+  while let Some((token, next_i)) = next_glob_token(bytes, i) {
+    tokens.push(token);
+    i = next_i;
   }
   tokens
 }
@@ -51,48 +98,42 @@ pub fn matches_glob(pattern: &str, path: &str) -> bool {
   for token in tokens {
     let mut next = vec![false; n + 1];
     match token {
-      | Token::Literal(byte) => {
+      | GlobToken::Literal(byte) => {
         for j in 0..n {
-          if dp[j] && text[j] == byte {
+          if step_literal(dp[j], byte, text[j]) {
             next[j + 1] = true;
           }
         }
       },
-      | Token::Star => {
+      | GlobToken::Star => {
         let mut active = false;
         for j in 0..=n {
-          if dp[j] {
-            active = true;
-          }
-          if active {
-            next[j] = true;
-          }
-          if j < n && text[j] == b'/' {
-            active = false;
-          }
+          let (has_char, ch) = if j < n { (true, text[j]) } else { (false, 0) };
+          let (matched, next_active) = step_star(active, dp[j], has_char, ch);
+          next[j] = matched;
+          active = next_active;
         }
       },
-      | Token::DoubleStar => {
+      | GlobToken::DoubleStar => {
         let mut active = false;
         for j in 0..=n {
-          if dp[j] {
-            active = true;
-          }
-          if active {
-            next[j] = true;
-          }
+          let (matched, next_active) = step_double_star(active, dp[j]);
+          next[j] = matched;
+          active = next_active;
         }
       },
-      | Token::DoubleStarSlash => {
+      | GlobToken::DoubleStarSlash => {
         let mut seen = false;
         for j in 0..=n {
-          if dp[j] {
+          let (has_char, ch) = if j < n { (true, text[j]) } else { (false, 0) };
+          let (mark_j, mark_next, next_seen) = step_double_star_slash(seen, dp[j], has_char, ch);
+          if mark_j {
             next[j] = true;
-            seen = true;
           }
-          if seen && j < n && text[j] == b'/' {
+          if mark_next {
             next[j + 1] = true;
           }
+          seen = next_seen;
         }
       },
     }

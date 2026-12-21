@@ -4,6 +4,7 @@ use alloc::format;
 use alloc::string::{String, ToString};
 use alloc::vec::Vec;
 
+use crate::classify::should_emit_label;
 use crate::label_rule::LabelRule;
 
 const TEMPLATE_PLACEHOLDERS: &[&str] = &[
@@ -176,7 +177,8 @@ pub fn extract_candidate_paths(text: &str) -> Vec<String> {
 pub fn match_rules_for_paths(rules: &[LabelRule], paths: &[String]) -> BTreeSet<String> {
   let mut labels = BTreeSet::new();
   for rule in rules {
-    if paths.iter().any(|path| rule.matches_path(path)) {
+    let matched = paths.iter().any(|path| rule.matches_path(path));
+    if should_emit_label(true, matched, false, false) {
       labels.insert(rule.label.clone());
     }
   }

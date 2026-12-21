@@ -2,8 +2,10 @@
 use std::collections::BTreeSet;
 
 use issue_labeler_domain::{
-  classify_issue, matches_glob, missing_labels, plan_issue_write, reconcile_after_recheck, IssueInput, IssueSnapshot,
-  LabelRule,
+  ascii_lower_byte, classify_issue, decide_issue_write, eq_ignore_ascii_case_bytes, matches_glob, missing_labels,
+  next_glob_token, plan_issue_write, reconcile_after_recheck, select_explicit_issue_type, should_add_missing_label,
+  should_emit_label, step_double_star, step_double_star_slash, step_literal, step_star, ExplicitIssueType, GlobToken,
+  IssueInput, IssueSnapshot, LabelRule, WriteDecision,
 };
 
 fn repo_rules() -> Vec<LabelRule> {
@@ -263,4 +265,56 @@ fn reconcile_preserves_existing_excludes_prs_and_closed_and_rechecks() {
   assert_eq!(missing_labels(&["ci".to_string(), "bug".to_string()], &["BUG".to_string()]), vec!["ci"]);
   assert!(matches_glob("**/*.md", ".hidden/.notes.md"));
   assert!(!matches_glob("crates/fraktor-actor-typed/**", "crates/fraktor-actor-typed-other/lib.rs"));
+}
+
+#[test]
+fn pure_decision_helpers_and_glob_negative_controls() {
+  // Explicit issue-type precedence: API type overrides conflicting cues.
+  assert_eq!(select_explicit_issue_type(Some(ExplicitIssueType::Bug), false, true), Some(ExplicitIssueType::Bug));
+  assert_eq!(
+    select_explicit_issue_type(Some(ExplicitIssueType::Enhancement), true, false),
+    Some(ExplicitIssueType::Enhancement)
+  );
+  assert_eq!(select_explicit_issue_type(None, true, true), None);
+  assert_eq!(select_explicit_issue_type(None, false, false), None);
+
+  // Rule admission vs explicit type bypass.
+  assert!(should_emit_label(false, false, false, true));
+  assert!(!should_emit_label(false, true, true, false));
+  assert!(should_emit_label(true, false, true, false));
+
+  // Case-insensitive byte equality and write-plan gating.
+  assert_eq!(ascii_lower_byte(b'A'), b'a');
+  assert_eq!(ascii_lower_byte(b'Z'), b'z');
+  assert_eq!(ascii_lower_byte(b'/'), b'/');
+  assert!(eq_ignore_ascii_case_bytes(b"Area:Remote", b"area:remote"));
+  assert!(!eq_ignore_ascii_case_bytes(b"ci", b"bug"));
+  assert!(!should_add_missing_label(true));
+  assert!(should_add_missing_label(false));
+  assert_eq!(decide_issue_write(false, true, true), WriteDecision::SkipClosed);
+  assert_eq!(decide_issue_write(true, true, true), WriteDecision::SkipPullRequest);
+  assert_eq!(decide_issue_write(true, false, false), WriteDecision::NoMissingLabels);
+  assert_eq!(decide_issue_write(true, false, true), WriteDecision::AddLabels);
+
+  // Glob token precedence, `*` vs `/` boundary, `**/` zero-directory match, and negative controls.
+  assert_eq!(next_glob_token(b"**/*.md", 0), Some((GlobToken::DoubleStarSlash, 3)));
+  assert_eq!(next_glob_token(b"a/**", 2), Some((GlobToken::DoubleStar, 4)));
+  assert_eq!(next_glob_token(b"*.rs", 0), Some((GlobToken::Star, 1)));
+  assert_eq!(next_glob_token(b"a", 0), Some((GlobToken::Literal(b'a'), 1)));
+  assert_eq!(next_glob_token(b"a", 1), None);
+
+  assert!(step_literal(true, b'x', b'x'));
+  assert!(!step_literal(true, b'x', b'y'));
+  assert_eq!(step_star(true, false, true, b'/'), (true, false));
+  assert_eq!(step_star(true, false, true, b'a'), (true, true));
+  assert_eq!(step_double_star(false, true), (true, true));
+  assert_eq!(step_double_star_slash(false, true, true, b'a'), (true, false, true));
+  assert_eq!(step_double_star_slash(true, false, true, b'/'), (false, true, true));
+
+  assert!(matches_glob("*.rs", "lib.rs"));
+  assert!(!matches_glob("*.rs", "src/lib.rs"));
+  assert!(matches_glob("**/*.md", "README.md"));
+  assert!(matches_glob("**/*.md", "docs/guides/README.md"));
+  assert!(!matches_glob("**/*.md", "README.rs"));
+  assert!(!matches_glob("**/a", "ba"));
 }
