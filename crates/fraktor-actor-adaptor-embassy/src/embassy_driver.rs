@@ -13,7 +13,7 @@ use portable_atomic::{AtomicBool, Ordering};
 
 use fraktor_actor_kernel::kernel::{
   actor::{
-    actor_system::{ActorSystem, DriveControl, TerminationFailure},
+    actor_system::{termination::TerminationFailure, ActorSystem, DriveControl},
     Terminated,
   },
   sync::Arc,

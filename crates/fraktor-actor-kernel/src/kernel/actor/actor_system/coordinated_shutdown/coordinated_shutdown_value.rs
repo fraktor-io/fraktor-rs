@@ -44,7 +44,7 @@ use crate::kernel::actor::actor_system::coordinated_shutdown::{
   ShutdownPhase,
 };
 use crate::kernel::actor::actor_system::system_platform::SystemPlatform;
-use crate::kernel::actor::actor_system::{TerminationFuture, WeakActorSystem};
+use crate::kernel::actor::actor_system::{termination::TerminationFuture, WeakActorSystem};
 use crate::kernel::actor::extension::Extension;
 use crate::kernel::actor::logging::LogLevel;
 use crate::kernel::actor::scheduler::{

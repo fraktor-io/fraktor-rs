@@ -28,7 +28,7 @@ use crate::kernel::actor::setup::ActorSystemSetup;
 /// No setup is mandatory, so a system created without one uses its defaults.
 ///
 /// A setup is part of the configuration the system's
-/// [`Settings`](crate::kernel::actor::actor_system::Settings) render, and its
+/// [`Settings`](crate::kernel::actor::actor_system::configuration::Settings) render, and its
 /// `Debug` form is how it appears there.
 pub trait Setup: Any + Send + Sync + fmt::Debug {
   /// Returns a setup holding this setup and `other`, which replaces this one

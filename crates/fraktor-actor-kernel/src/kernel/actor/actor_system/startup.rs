@@ -33,8 +33,8 @@ use crate::kernel::{
   actor::{
     actor_path::{ActorPath, RootActorPath},
     actor_system::{
-      actor_system_value::ActorSystem, extensions::ExtensionAccess, weak_actor_system::WeakActorSystem,
-      FatalErrorSettings, InvalidActorSystemNameException,
+      actor_system_value::ActorSystem, configuration::FatalErrorSettings, extensions::ExtensionAccess,
+      weak_actor_system::WeakActorSystem, InvalidActorSystemNameException,
     },
     dead_letter::{AllDeadLetters, DeadLetter, DeadLetterLogLimit, DeadLetterSettings, SuppressedDeadLetter},
     extension::{ExtensionCreationTimeout, ExtensionError, ExtensionPreparation, LibraryExtension},

@@ -39,8 +39,7 @@ use crate::kernel::{
     actor_ref::ActorRef,
     actor_system::{
       actor_name_arg::ActorNameArg, coordinated_shutdown::ActorSystemTerminateReason, extensions::ExtensionAccess,
-      termination_future::TerminationFuture, weak_actor_system::WeakActorSystem, RejectedExecutionException,
-      SystemPlatform,
+      termination::TerminationFuture, weak_actor_system::WeakActorSystem, RejectedExecutionException, SystemPlatform,
     },
     dead_letter::{DeadLetter, DeadLetterLogLimit, DeadLetterSettings, DeadLetterSuppression},
     logging::EventSink,
@@ -560,7 +559,7 @@ impl ActorSystem {
   /// Mirrors `ActorSystem.whenTerminated` (`ActorSystem.scala:710`): a normal
   /// end answers `Ok` with the root guardian's [`Terminated`], and a failure
   /// of the root guardian answers `Err` with its
-  /// [`TerminationFailure`](crate::kernel::actor::actor_system::TerminationFailure).
+  /// [`TerminationFailure`](crate::kernel::actor::actor_system::termination::TerminationFailure).
   /// A failure of `/user` or `/system` ends the system normally, as the
   /// original's root guardian strategy stops it without a failure of its own.
   ///

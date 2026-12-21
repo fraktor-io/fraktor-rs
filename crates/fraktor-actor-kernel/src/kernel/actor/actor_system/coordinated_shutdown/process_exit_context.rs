@@ -25,7 +25,7 @@ use portable_atomic::{AtomicBool, Ordering};
 #[cfg(feature = "blocking-api")]
 use crate::kernel::actor::actor_system::coordinated_shutdown::coordinated_shutdown_value::is_running_jvm_hook;
 #[cfg(feature = "blocking-api")]
-use crate::kernel::actor::actor_system::TerminationFuture;
+use crate::kernel::actor::actor_system::termination::TerminationFuture;
 use crate::kernel::sync::Arc;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_kernel_domain::actor::SystemTerminateDecision;

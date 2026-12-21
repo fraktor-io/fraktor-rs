@@ -34,12 +34,13 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_kernel::kernel::{
   actor::actor_ref::ActorRef,
   actor::actor_system::{
+    configuration::ShutdownHooksSettings,
     coordinated_shutdown::{
       ActorSystemTerminateReason, ClusterDowningReason, CoordinatedShutdown, CoordinatedShutdownConfig,
       CoordinatedShutdownFuture, CoordinatedShutdownId, CoordinatedShutdownSettings, CoordinatedShutdownSettingsError,
       Reason, ShutdownPhaseConfig, UnknownReason,
     },
-    ActorSystem, ShutdownHooksSettings,
+    ActorSystem,
   },
   actor::scheduler::{Cancellable, FnSchedulerTask, Scheduler, TaskExecutor},
   actor::setup::ActorSystemSetup,

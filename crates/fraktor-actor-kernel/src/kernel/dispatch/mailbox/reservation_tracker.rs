@@ -19,7 +19,7 @@
 
 use portable_atomic::{AtomicUsize, Ordering};
 
-use crate::kernel::actor::actor_system::{TerminationFuture, TerminationOutcome};
+use crate::kernel::actor::actor_system::termination::{TerminationFuture, TerminationOutcome};
 use crate::kernel::sync::{LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
 

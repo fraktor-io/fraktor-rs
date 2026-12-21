@@ -20,7 +20,8 @@ use std::sync::Arc;
 
 use fraktor_actor_adaptor_tokio::{TokioClock, TokioSignal, TokioSpawner};
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  ActorSystem, DriveControl, TerminationFailure, TerminationFuture,
+  termination::{TerminationFailure, TerminationFuture},
+  ActorSystem, DriveControl,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::Terminated;

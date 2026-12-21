@@ -30,7 +30,7 @@ use fraktor_actor_kernel::kernel::actor::actor_system::blocking::TerminationWait
 use fraktor_actor_kernel::kernel::{
   actor::{
     actor_path::ActorPath,
-    actor_system::{ActorSystem as ClassicActorSystem, TerminationFuture},
+    actor_system::{termination::TerminationFuture, ActorSystem as ClassicActorSystem},
     extension::ExtensionError,
     scheduler::TaskExecutor,
     setup::ActorSystemSetup,

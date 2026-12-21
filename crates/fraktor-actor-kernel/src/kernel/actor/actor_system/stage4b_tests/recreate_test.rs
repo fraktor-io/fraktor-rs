@@ -19,7 +19,7 @@
 
 use super::*;
 use crate::kernel::actor::supervision::FailureCause;
-use crate::kernel::{actor::actor_system::FatalErrorSettings, actor::setup::ActorSystemSetup};
+use crate::kernel::{actor::actor_system::configuration::FatalErrorSettings, actor::setup::ActorSystemSetup};
 use alloc::{string::String, vec::Vec};
 
 use crate::kernel::actor::logging::LogLevel;

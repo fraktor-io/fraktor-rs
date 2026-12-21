@@ -40,7 +40,7 @@ use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
 use fraktor_actor_kernel::kernel::actor::actor_ref::ActorRef;
 use fraktor_actor_kernel::kernel::actor::actor_system::{
-  ActorSystem, FatalErrorSettings, TerminationFuture, WeakActorSystem,
+  configuration::FatalErrorSettings, termination::TerminationFuture, ActorSystem, WeakActorSystem,
 };
 use fraktor_actor_kernel::kernel::actor::setup::ActorSystemSetup;
 use fraktor_actor_kernel::kernel::actor::{Actor, ActorContext, Props};

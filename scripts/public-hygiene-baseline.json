@@ -1,6 +1,6 @@
 {
   "files": {
-    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/settings_test.rs": {
+    "crates/fraktor-actor-kernel/src/kernel/actor/actor_system/configuration/settings_test.rs": {
       "local-user-home-path": 2
     },
     "docs/design/issue-192-specs.md": {

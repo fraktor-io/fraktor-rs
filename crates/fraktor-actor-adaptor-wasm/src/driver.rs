@@ -27,7 +27,7 @@ use std::{
 };
 
 use fraktor_actor_kernel::kernel::actor::{
-  actor_system::{ActorSystem, DriveControl, TerminationFailure},
+  actor_system::{termination::TerminationFailure, ActorSystem, DriveControl},
   Terminated,
 };
 use fraktor_actor_port::TaskSpawner;

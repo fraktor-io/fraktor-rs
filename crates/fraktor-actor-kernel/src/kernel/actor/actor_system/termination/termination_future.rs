@@ -28,9 +28,9 @@ use core::time::Duration;
 #[cfg(feature = "blocking-api")]
 use fraktor_actor_port::execution_host;
 
-#[cfg(feature = "blocking-api")]
-use super::blocking::{SignalWaker, TerminationWaitError, WaitDeadline, WaitDrivers};
 use super::termination_failure::TerminationFailure;
+#[cfg(feature = "blocking-api")]
+use crate::kernel::actor::actor_system::blocking::{SignalWaker, TerminationWaitError, WaitDeadline, WaitDrivers};
 use crate::kernel::actor::Terminated;
 use crate::kernel::sync::{Arc, LockCell, SpinLockFactory};
 use fraktor_actor_port::sync::LockFactory;
