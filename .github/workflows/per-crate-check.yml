@@ -20,7 +20,7 @@ on:
 permissions: {}
 
 concurrency:
-  group: per-crate-check
+  group: ${{ format('per-crate-check-run-{0}-{1}', github.run_id, github.run_attempt) }}
   cancel-in-progress: false
 
 jobs:

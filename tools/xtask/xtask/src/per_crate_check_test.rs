@@ -8,8 +8,9 @@ use std::{
 use tempfile::TempDir;
 
 use super::{
-  extract_error_lines, git_changed_files, parse_args, resolve_targets, select_changed_and_dependents,
-  workspace_library_crates, DependencyMetadata, Metadata, Options, PackageMetadata, TargetMetadata,
+  extract_error_lines, git_changed_files, normalize_repo_path, parse_args, resolve_targets,
+  select_changed_and_dependents, workspace_library_crates, DependencyMetadata, Metadata, Options, PackageMetadata,
+  TargetMetadata,
 };
 
 fn sample_metadata() -> Metadata {
@@ -154,6 +155,115 @@ fn git_changed_files_reports_both_source_and_destination_on_rename() {
   let metadata = sample_metadata();
   let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
   assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
+}
+
+#[test]
+fn git_changed_files_includes_untracked_files_and_skips_ignored() {
+  let dir = TempDir::new().unwrap();
+  run_git(dir.path(), &["init"]);
+  fs::write(dir.path().join(".gitignore"), "target/\n").unwrap();
+  let base_file = dir.path().join("crates/fraktor-actor-kernel/src/lib.rs");
+  fs::create_dir_all(base_file.parent().unwrap()).unwrap();
+  fs::write(&base_file, "pub fn base() {}\n").unwrap();
+  run_git(dir.path(), &["add", "."]);
+  run_git(dir.path(), &["commit", "-m", "initial"]);
+
+  let build_rs = dir.path().join("crates/fraktor-actor-kernel/build.rs");
+  fs::write(&build_rs, "fn main() {}\n").unwrap();
+  let ignored = dir.path().join("target/generated.rs");
+  fs::create_dir_all(ignored.parent().unwrap()).unwrap();
+  fs::write(&ignored, "// ignored\n").unwrap();
+
+  let changed = git_changed_files(dir.path(), "HEAD").unwrap();
+  assert_eq!(changed, vec!["crates/fraktor-actor-kernel/build.rs"]);
+
+  let metadata = sample_metadata();
+  let selected = select_changed_and_dependents(&metadata, &changed).unwrap();
+  assert_eq!(selected, vec!["fraktor-actor-kernel", "fraktor-stream-kernel", "fraktor-stream-typed"]);
+}
+
+fn nested_metadata(workspace_root: PathBuf) -> Metadata {
+  Metadata {
+    workspace_root:    workspace_root.clone(),
+    workspace_members: vec!["id-domain".into(), "id-app".into()],
+    packages:          vec![
+      PackageMetadata {
+        id:            "id-domain".into(),
+        name:          "xtask-domain".into(),
+        manifest_path: workspace_root.join("xtask-domain/Cargo.toml"),
+        targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
+        dependencies:  vec![],
+      },
+      PackageMetadata {
+        id:            "id-app".into(),
+        name:          "xtask-app".into(),
+        manifest_path: workspace_root.join("xtask-app/Cargo.toml"),
+        targets:       vec![TargetMetadata { kind: vec!["lib".into()] }],
+        dependencies:  vec![DependencyMetadata { name: "xtask-domain".into(), kind: None }],
+      },
+    ],
+  }
+}
+
+#[test]
+fn git_changed_files_normalizes_paths_for_nested_workspace() {
+  let dir = TempDir::new().unwrap();
+  run_git(dir.path(), &["init"]);
+  let nested = dir.path().join("tools/xtask");
+  let domain_lib = nested.join("xtask-domain/src/lib.rs");
+  fs::create_dir_all(domain_lib.parent().unwrap()).unwrap();
+  fs::write(&domain_lib, "pub fn v1() {}\n").unwrap();
+  fs::write(nested.join("Cargo.toml"), "[workspace]\n").unwrap();
+  fs::write(dir.path().join("Cargo.lock"), "# root lock\n").unwrap();
+  run_git(dir.path(), &["add", "."]);
+  run_git(dir.path(), &["commit", "-m", "initial"]);
+
+  let metadata = nested_metadata(nested.clone());
+
+  // Changes outside the nested workspace (including root Cargo.lock) select nothing.
+  fs::write(dir.path().join("Cargo.lock"), "# updated root lock\n").unwrap();
+  let outside = git_changed_files(&nested, "HEAD").unwrap();
+  assert!(outside.is_empty(), "expected no nested changes, got: {outside:?}");
+  assert!(select_changed_and_dependents(&metadata, &outside).unwrap().is_empty());
+
+  // Tracked and untracked changes inside the nested workspace are workspace-relative.
+  fs::write(&domain_lib, "pub fn v2() {}\n").unwrap();
+  let untracked = nested.join("xtask-domain/src/added.rs");
+  fs::write(&untracked, "pub fn added() {}\n").unwrap();
+  let changed = git_changed_files(&nested, "HEAD").unwrap();
+  assert_eq!(changed, vec!["xtask-domain/src/added.rs", "xtask-domain/src/lib.rs"]);
+  assert_eq!(select_changed_and_dependents(&metadata, &changed).unwrap(), vec!["xtask-app", "xtask-domain"]);
+
+  // Nested Cargo.toml triggers workspace-wide selection for the nested workspace.
+  fs::remove_file(&untracked).unwrap();
+  run_git(dir.path(), &["checkout", "--", "tools/xtask/xtask-domain/src/lib.rs"]);
+  fs::write(nested.join("Cargo.toml"), "[workspace]\n# updated\n").unwrap();
+  let manifest_changed = git_changed_files(&nested, "HEAD").unwrap();
+  assert_eq!(manifest_changed, vec!["Cargo.toml"]);
+  assert_eq!(select_changed_and_dependents(&metadata, &manifest_changed).unwrap(), vec!["xtask-app", "xtask-domain"]);
+
+  // Ancestor rust-toolchain.toml still triggers workspace-wide selection.
+  run_git(dir.path(), &["checkout", "--", "tools/xtask/Cargo.toml"]);
+  fs::write(dir.path().join("rust-toolchain.toml"), "[toolchain]\n").unwrap();
+  let toolchain_changed = git_changed_files(&nested, "HEAD").unwrap();
+  assert_eq!(toolchain_changed, vec!["rust-toolchain.toml"]);
+  assert_eq!(select_changed_and_dependents(&metadata, &toolchain_changed).unwrap(), vec!["xtask-app", "xtask-domain"]);
+}
+
+#[test]
+fn normalize_repo_path_handles_nested_and_ancestor_rules() {
+  assert_eq!(normalize_repo_path("crates/a/src/lib.rs", ""), Some("crates/a/src/lib.rs".into()));
+  assert_eq!(
+    normalize_repo_path("tools/xtask/xtask-domain/src/lib.rs", "tools/xtask/"),
+    Some("xtask-domain/src/lib.rs".into())
+  );
+  assert_eq!(normalize_repo_path("tools/xtask/Cargo.lock", "tools/xtask/"), Some("Cargo.lock".into()));
+  assert_eq!(normalize_repo_path("tools/xtask-other/src/lib.rs", "tools/xtask/"), None);
+  assert_eq!(normalize_repo_path("Cargo.lock", "tools/xtask/"), None);
+  assert_eq!(normalize_repo_path("rust-toolchain.toml", "tools/xtask/"), Some("rust-toolchain.toml".into()));
+  assert_eq!(normalize_repo_path(".cargo/config.toml", "tools/xtask/"), Some(".cargo/config.toml".into()));
+  assert_eq!(normalize_repo_path("tools/.cargo/config.toml", "tools/xtask/"), Some(".cargo/config.toml".into()));
+  assert_eq!(normalize_repo_path("tools/other/.cargo/config.toml", "tools/xtask/"), None);
 }
 
 #[test]

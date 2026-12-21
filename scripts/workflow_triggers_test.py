@@ -4762,5 +4762,27 @@ class MqConcurrencyTriggers(unittest.TestCase):
         self.assertNotIn("permission-actions: write", raw_text)
 
 
+class PerCrateCheckConcurrency(unittest.TestCase):
+    def test_each_run_gets_distinct_concurrency_group(self):
+        workflow = load("per-crate-check.yml")
+        concurrency = workflow["concurrency"]
+        self.assertIs(concurrency["cancel-in-progress"], False)
+        group = concurrency["group"]
+
+        dispatch_one = context("workflow_dispatch", {}, 5001)
+        dispatch_two = context("workflow_dispatch", {}, 5002)
+        scheduled = context("schedule", {}, 5003)
+        rerun = context("workflow_dispatch", {}, 5001)
+        rerun["github"]["run_attempt"] = "2"
+
+        groups = {
+            evaluate(group, dispatch_one),
+            evaluate(group, dispatch_two),
+            evaluate(group, scheduled),
+            evaluate(group, rerun),
+        }
+        self.assertEqual(len(groups), 4, groups)
+
+
 if __name__ == "__main__":
     unittest.main()

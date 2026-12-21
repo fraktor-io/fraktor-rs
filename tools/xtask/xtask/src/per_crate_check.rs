@@ -105,8 +105,38 @@ fn relative_package_dir(workspace_root: &Path, manifest_path: &Path) -> Option<P
   dir.strip_prefix(workspace_root).ok().map(Path::to_path_buf)
 }
 
+fn is_toolchain_or_cargo_config(path: &str) -> bool {
+  matches!(path, "rust-toolchain.toml" | "rust-toolchain") || path.starts_with(".cargo/")
+}
+
 fn is_workspace_wide_input(path: &str) -> bool {
-  matches!(path, "Cargo.toml" | "Cargo.lock" | "rust-toolchain.toml" | "rust-toolchain") || path.starts_with(".cargo/")
+  matches!(path, "Cargo.toml" | "Cargo.lock") || is_toolchain_or_cargo_config(path)
+}
+
+fn normalize_repo_path(repo_rel_path: &str, workspace_prefix: &str) -> Option<String> {
+  if workspace_prefix.is_empty() {
+    return Some(repo_rel_path.to_string());
+  }
+  let prefix =
+    if workspace_prefix.ends_with('/') { workspace_prefix.to_string() } else { format!("{workspace_prefix}/") };
+  if let Some(rel) = repo_rel_path.strip_prefix(&prefix) {
+    return Some(rel.to_string());
+  }
+  let trimmed = prefix.trim_end_matches('/');
+  let mut ancestors = vec![""];
+  for (idx, ch) in trimmed.char_indices() {
+    if ch == '/' {
+      ancestors.push(&prefix[..=idx]);
+    }
+  }
+  for ancestor in ancestors {
+    if let Some(rel) = repo_rel_path.strip_prefix(ancestor) {
+      if is_toolchain_or_cargo_config(rel) {
+        return Some(rel.to_string());
+      }
+    }
+  }
+  None
 }
 
 fn select_changed_and_dependents(metadata: &Metadata, changed_paths: &[String]) -> Result<Vec<String>, String> {
@@ -218,19 +248,45 @@ fn load_metadata(manifest_path: &Path) -> Result<Metadata, String> {
   serde_json::from_slice(&output.stdout).map_err(|err| format!("per-crate-check: cannot parse cargo metadata: {err}"))
 }
 
-fn git_changed_files(workspace_root: &Path, base_ref: &str) -> Result<Vec<String>, String> {
+fn run_git_stdout(dir: &Path, args: &[&str], label: &str) -> Result<String, String> {
   let output = Command::new("git")
     .arg("-C")
-    .arg(workspace_root)
-    .args(["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_ref, "--"])
+    .arg(dir)
+    .args(args)
     .output()
-    .map_err(|err| format!("per-crate-check: cannot run git diff: {err}"))?;
+    .map_err(|err| format!("per-crate-check: cannot run {label}: {err}"))?;
   if !output.status.success() {
-    return Err(format!("per-crate-check: git diff failed: {}", String::from_utf8_lossy(&output.stderr)));
+    return Err(format!("per-crate-check: {label} failed: {}", String::from_utf8_lossy(&output.stderr)));
   }
-  let raw =
-    String::from_utf8(output.stdout).map_err(|err| format!("per-crate-check: invalid utf-8 from git: {err}"))?;
-  Ok(raw.split('\0').filter(|line| !line.is_empty()).map(str::to_string).collect())
+  String::from_utf8(output.stdout).map_err(|err| format!("per-crate-check: invalid utf-8 from {label}: {err}"))
+}
+
+fn git_changed_files(workspace_root: &Path, base_ref: &str) -> Result<Vec<String>, String> {
+  let repo_root = PathBuf::from(
+    run_git_stdout(workspace_root, &["rev-parse", "--show-toplevel"], "git rev-parse --show-toplevel")?
+      .trim_end_matches(['\r', '\n']),
+  );
+  let workspace_prefix =
+    run_git_stdout(workspace_root, &["rev-parse", "--show-prefix"], "git rev-parse --show-prefix")?;
+  let workspace_prefix = workspace_prefix.trim_end_matches(['\r', '\n']);
+
+  let diff_raw = run_git_stdout(
+    &repo_root,
+    &["diff", "--no-ext-diff", "--no-renames", "--name-only", "-z", base_ref, "--"],
+    "git diff",
+  )?;
+  let untracked_raw =
+    run_git_stdout(&repo_root, &["ls-files", "--others", "--exclude-standard", "-z"], "git ls-files")?;
+
+  let mut normalized = BTreeSet::new();
+  for raw in [&diff_raw, &untracked_raw] {
+    for entry in raw.split('\0').filter(|line| !line.is_empty()) {
+      if let Some(rel) = normalize_repo_path(entry, workspace_prefix) {
+        normalized.insert(rel);
+      }
+    }
+  }
+  Ok(normalized.into_iter().collect())
 }
 
 fn check_single_crate(manifest_path: &Path, package: &str) -> Result<(), Vec<String>> {
