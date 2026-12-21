@@ -41,7 +41,7 @@ fn affected_paths() {
     ("scripts/direct-spin-mutex-exclusions.json", "ledger hygiene"),
     ("scripts/quint_lean_inventory.py", "public-api python ledger hygiene aislop"),
     ("docs/design/quint-lean-coverage.md", "python ledger hygiene"),
-    ("docs/goals/g0a.md", "python ledger"),
+    ("docs/goals/g0a.md", "ledger"),
     ("tools/kernel-source-tests/src/lib.rs", "public-api hygiene aislop"),
     ("docs/verification/public-api-coverage.tsv", "public-api ledger"),
     ("docs/verification/public-api-evidence.json", "public-api ledger"),
@@ -117,8 +117,11 @@ fn targeted_python_checks() {
     }
   });
   db.change("docs/goals/g0a.md", |db| {
-    let log = db.expect(&[], "python ledger");
-    require_call(&log, "uv run --with pyyaml python3 ledger/tools/goal_complete_gate_test.py");
+    let log = db.expect(&[], "ledger");
+    require_call(
+      &log,
+      "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs",
+    );
     assert!(!log.contains("ledger/tools/verify_red_test.py"));
   });
   for adaptor in ["std", "tokio"] {
@@ -297,7 +300,7 @@ fn docs_without_node_modules() {
     "uv run --with pyyaml python3 ledger/tools/relocate_nodes.py check",
     "uv run --with pyyaml python3 ledger/tools/report_ledger_1to1.py check",
     "uv run python3 ledger/tools/pekko_baseline.py check-refs",
-    "uv run --with pyyaml python3 ledger/tools/goal_complete_gate.py --check-docs",
+    "cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- goal-complete-gate --check-docs",
   ] {
     assert!(log.lines().any(|l| l == call), "{call}");
   }

@@ -99,10 +99,6 @@ class FastGatesTest(unittest.TestCase):
         cases = {
             "scripts/bug_pr_mbt.py": {"scripts/bug_pr_mbt_test.py", "scripts/select_fast_gates_audit_test.py"},
             "ledger/tools/pekko_baseline.py": {
-                "ledger/tools/goal_complete_gate_test.py",
-                "ledger/tools/goal_complete_gate_lineage_test.py",
-                "ledger/tools/goal_complete_gate_discovery_test.py",
-                "ledger/tools/goal_complete_gate_markdown_test.py",
                 "ledger/tools/verify_red_test.py",
                 "ledger/tools/verify_green_test.py",
                 "ledger/tools/pekko_baseline_test.py",
@@ -110,12 +106,6 @@ class FastGatesTest(unittest.TestCase):
             },
             ".github/workflows/ci.yml": {"ledger/tools/pekko_baseline_test.py"},
             "scripts/check_fast_gates_test.py": {"scripts/check_fast_gates_test.py"},
-            "docs/goals/g0a.md": {
-                "ledger/tools/goal_complete_gate_test.py",
-                "ledger/tools/goal_complete_gate_lineage_test.py",
-                "ledger/tools/goal_complete_gate_discovery_test.py",
-                "ledger/tools/goal_complete_gate_markdown_test.py",
-            },
             "scripts/lean_proof_source.py": {
                 "scripts/select_fast_gates_audit_test.py",
             },

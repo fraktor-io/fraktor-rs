@@ -29,7 +29,6 @@ PYTHON_TESTS = tuple(python_tests(REPO))
 # and by the full python gate in CI; running the python gate on every Rust or ledger
 # edit would add heavy cargo/slow-test overhead to unrelated changes.
 PYTHON_GATE_EXCLUDED_SLOW_TEST_INPUTS: dict[str, str] = {
-    "ledger/nodes.yaml": "covered locally by the ledger gate; avoids 159s goal_complete_gate_test on every ledger edit",
     "ledger/*": "non-tool ledger data is covered locally by the ledger gate",
     ".gitignore": "covered locally by the ledger and aislop gates",
     "crates/*": "Rust sources are covered by license/hygiene/aislop and dynamic ledger selection; avoids cargo slow tests",
@@ -165,11 +164,11 @@ class FastGateImportClosureTest(unittest.TestCase):
         self.assertEqual(unused, [], f"stale entries in PYTHON_GATE_EXCLUDED_SLOW_TEST_INPUTS: {unused}")
 
     def test_negative_control_rejects_unexcluded_slow_test_input(self) -> None:
-        broken_gate_inputs = tuple(p for p in GATE_INPUTS["python"] if p != "docs/goals/*")
+        broken_gate_inputs = tuple(p for p in GATE_INPUTS["python"] if p != "tools/opencode-router/*")
         uncovered, _ = uncovered_slow_test_inputs(
             PYTHON_TESTS, broken_gate_inputs, PYTHON_GATE_EXCLUDED_SLOW_TEST_INPUTS
         )
-        self.assertIn(("ledger/tools/goal_complete_gate_test.py", "docs/goals/*"), uncovered)
+        self.assertIn(("tools/opencode-router/opencode_router_test.py", "tools/opencode-router/*"), uncovered)
 
 
 if __name__ == "__main__":
