@@ -38,8 +38,8 @@ READ_ERRORS = (subprocess.CalledProcessError, json.JSONDecodeError, KeyError, Ty
 class PollConfig:
     attempts: int = 3
     interval: float = 1.0
-    max_interval: float | None = None
     sleep: Callable[[float], None] = time.sleep
+    max_interval: float | None = None
 
 
 @dataclass(frozen=True)

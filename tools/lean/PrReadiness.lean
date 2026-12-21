@@ -55,7 +55,7 @@ theorem observed_overwrite_requires_repair (state : Delivery) (acked correcting 
     (pr_readiness_domain.delivery.posted state acked correcting >>=
       pr_readiness_domain.delivery.must_repair) = ok true := by
   cases state <;> cases acked <;> cases correcting <;>
-    simp_all [pr_readiness_domain.delivery.posted, pr_readiness_domain.delivery.must_repair, bind_ok]
+    simp_all [pr_readiness_domain.delivery.posted, pr_readiness_domain.delivery.must_repair]
 
 theorem blocked_sends_nothing (acked correcting : Bool) :
     pr_readiness_domain.delivery.posted .Blocked acked correcting = ok Delivery.Blocked ∧
@@ -151,11 +151,10 @@ private theorem pr_retry_second_delay :
     obtain ⟨q, hq, hval⟩ := UScalar.div_spec (x := 2000#u64) (y := 2#u64) (by decide)
     have hq1000 : q = 1000#u64 := UScalar.eq_of_val_eq (by rw [hval]; decide)
     rw [hq, hq1000]
-  have hnotgt : ¬ (1000#u64 > 1000#u64) := by decide
   have hmul : (1000#u64 * 2#u64 : Result U64) = ok 2000#u64 := by
     have hlt : 1000 * 2 < 18446744073709551616 := by decide
     simp [HMul.hMul, UScalar.mul, UScalar.tryMk, UScalar.tryMkOpt, hlt]
-  simp [hnot, lift, hcast, hdiv, hnotgt, hmul, bind_ok]
+  simp [hnot, lift, hcast, hdiv, hmul, bind_ok]
 
 theorem write_retry_iff (failure : pr_readiness_domain.retry.Failure)
     (attempt : pr_readiness_domain.retry.Attempt) :
@@ -389,15 +388,13 @@ theorem merge_group_pending_reads_again (read : Std.U32)
     (h : read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
     pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Pending read =
       ok pr_readiness_domain.merge_group.MergeGroupRead.ReadAgain := by
-  simp only [pr_readiness_domain.merge_group.after_read]
-  rw [if_pos h]
+  simp only [pr_readiness_domain.merge_group.after_read, h, ↓reduceIte]
 
 theorem merge_group_pending_fails_at_limit (read : Std.U32)
     (h : ¬ read < pr_readiness_domain.merge_group.MERGE_GROUP_READS) :
     pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Pending read =
       ok pr_readiness_domain.merge_group.MergeGroupRead.Fail := by
-  simp only [pr_readiness_domain.merge_group.after_read]
-  rw [if_neg h]
+  simp only [pr_readiness_domain.merge_group.after_read, h, ↓reduceIte]
 
 theorem merge_group_error_verdict_fails (read : Std.U32) :
     pr_readiness_domain.merge_group.after_read pr_readiness_domain.verdict.Verdict.Error read =

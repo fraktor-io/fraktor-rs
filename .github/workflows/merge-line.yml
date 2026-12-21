@@ -60,6 +60,7 @@ jobs:
             scripts/merge_line_checks.py
             scripts/merge_line_github.py
             scripts/merge_line_graphql.py
+            scripts/retry_backoff.py
           sparse-checkout-cone-mode: false
       - name: Create the merge line App token
         id: app

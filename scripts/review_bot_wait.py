@@ -299,6 +299,7 @@ def recheck(args: argparse.Namespace) -> int:
             initial_delay=READ_RETRY_SECONDS, max_delay=READ_RETRY_SECONDS, multiplier=2.0, max_attempts=READ_ATTEMPTS
         )
     )
+    poll_backoff = BackoffSchedule(BackoffPolicy(initial_delay=POLL_SECONDS, max_delay=POLL_SECONDS, multiplier=2.0))
     while True:
         now = datetime.now(timezone.utc)
         try:
@@ -327,7 +328,9 @@ def recheck(args: argparse.Namespace) -> int:
             return 0
         wake_at = deadline if args.wait_until_limit else result.recheck_at or deadline
         seconds = (wake_at - datetime.now(timezone.utc)).total_seconds()
-        sleep(max(0, min(POLL_SECONDS, seconds)))
+        delay = poll_backoff.next_delay(remaining=seconds)
+        if delay is not None:
+            sleep(delay)
 
 
 def held_too_long(statuses: list[dict], runs: list[CheckRun], limit: timedelta, now: datetime) -> bool:

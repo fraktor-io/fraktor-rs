@@ -223,15 +223,15 @@ private theorem delay_for_attempt_loop_spec (max_delay_ms : U64) (multiplier att
         iterDelay max_delay_ms.val multiplier.val (attempt.val - step.val) delay.val)
     _ _ _ ?_ ⟨hstep, hle, rfl⟩
   rintro ⟨d, s⟩ ⟨hs, hd, heq⟩
+  dsimp only at hs hd heq
   unfold delay_for_attempt_loop.body
   dsimp only
   split
   · rename_i hlt
     split
-    · rename_i hdlt
-      step with next_step_delay_spec as ⟨d1, hd1⟩
+    · step with next_step_delay_spec as ⟨d1, hd1⟩
       step as ⟨s1, hs1⟩
-      refine ⟨⟨by scalar_tac, ?_, ?_⟩, by scalar_tac⟩
+      refine ⟨by scalar_tac, ?_, ?_, by scalar_tac⟩
       · rw [hd1]; exact nextStepSpec_le_cap d.val max_delay_ms.val multiplier.val
       · have hsub : attempt.val - s.val = (attempt.val - s1.val) + 1 := by scalar_tac
         rw [← heq, hsub]
@@ -304,7 +304,6 @@ theorem delay_for_attempt_monotone (initial_delay_ms max_delay_ms : U64)
       ok (d1, d2)) ⦃ p => p.1.val ≤ p.2.val ⦄ := by
   step with delay_for_attempt_spec as ⟨d1, hd1⟩
   step with delay_for_attempt_spec as ⟨d2, hd2⟩
-  simp only [WP.spec_ok]
   rw [hd1, hd2, hnext]
   exact delaySpec_monotone initial_delay_ms.val max_delay_ms.val multiplier.val attempt.val
 
@@ -324,14 +323,13 @@ theorem plan_step_wait_bounded (policy : BackoffPolicy) (attempt_index : U32)
   split
   · split
     · simp only [WP.spec_ok]
-    · step as ⟨limit, hlimit⟩
+    · step as ⟨limit, _⟩
       split
       · simp only [WP.spec_ok]
       · step with clamp_delay_spec as ⟨clamped, hclamped⟩
-        cases hcap : policy.max_total_wait_ms with
+        cases policy.max_total_wait_ms with
         | none =>
           step with cap_to_remaining_spec as ⟨w, hw⟩
-          simp only [WP.spec_ok]
           refine ⟨?_, ?_, ?_⟩
           · cases remaining_ms with
             | none => rw [hw, hclamped]; exact Nat.min_le_right _ _
@@ -344,15 +342,15 @@ theorem plan_step_wait_bounded (policy : BackoffPolicy) (attempt_index : U32)
             exact Nat.min_le_right _ _
           · intro cap hc; cases hc
         | some max_total =>
+          dsimp only
           split
           · simp only [WP.spec_ok]
           · step as ⟨left, hleft⟩
             step with clamp_delay_spec as ⟨budgeted, hbudgeted⟩
             step with cap_to_remaining_spec as ⟨w, hw⟩
-            simp only [WP.spec_ok]
             have hw_le_budgeted : w.val ≤ budgeted.val := by
               cases remaining_ms with
-              | none => rw [hw]
+              | none => rw [hw]; exact Nat.le_refl _
               | some rem => rw [hw]; exact Nat.min_le_left _ _
             refine ⟨?_, ?_, ?_⟩
             · exact Nat.le_trans hw_le_budgeted
@@ -368,10 +366,9 @@ theorem plan_step_wait_bounded (policy : BackoffPolicy) (attempt_index : U32)
                 Nat.le_trans hw_le_budgeted (by rw [hbudgeted]; exact Nat.min_le_right _ _)
               scalar_tac
   · step with clamp_delay_spec as ⟨clamped, hclamped⟩
-    cases hcap : policy.max_total_wait_ms with
+    cases policy.max_total_wait_ms with
     | none =>
       step with cap_to_remaining_spec as ⟨w, hw⟩
-      simp only [WP.spec_ok]
       refine ⟨?_, ?_, ?_⟩
       · cases remaining_ms with
         | none => rw [hw, hclamped]; exact Nat.min_le_right _ _
@@ -384,15 +381,15 @@ theorem plan_step_wait_bounded (policy : BackoffPolicy) (attempt_index : U32)
         exact Nat.min_le_right _ _
       · intro cap hc; cases hc
     | some max_total =>
+      dsimp only
       split
       · simp only [WP.spec_ok]
       · step as ⟨left, hleft⟩
         step with clamp_delay_spec as ⟨budgeted, hbudgeted⟩
         step with cap_to_remaining_spec as ⟨w, hw⟩
-        simp only [WP.spec_ok]
         have hw_le_budgeted : w.val ≤ budgeted.val := by
           cases remaining_ms with
-          | none => rw [hw]
+          | none => rw [hw]; exact Nat.le_refl _
           | some rem => rw [hw]; exact Nat.min_le_left _ _
         refine ⟨?_, ?_, ?_⟩
         · exact Nat.le_trans hw_le_budgeted

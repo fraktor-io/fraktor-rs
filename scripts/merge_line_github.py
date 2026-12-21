@@ -77,15 +77,17 @@ def retrying(
     run: Runner,
     tries: int = 3,
     wait: float = 5.0,
-    max_wait: float | None = None,
     sleep: Callable[[float], None] = time.sleep,
+    *,
+    max_wait: float | None = None,
 ) -> Runner:
     """Retry network blips with bounded exponential backoff; any other gh error raises at once."""
 
+    total = max(1, tries)
     cap = max_wait if max_wait is not None else max(wait * 4.0, wait)
 
     def call(args: list[str]) -> str:
-        schedule = BackoffSchedule(BackoffPolicy(initial_delay=wait, max_delay=cap, multiplier=2.0, max_attempts=tries))
+        schedule = BackoffSchedule(BackoffPolicy(initial_delay=wait, max_delay=cap, multiplier=2.0, max_attempts=total))
         while True:
             try:
                 return run(args)
