@@ -1,0 +1,15 @@
+{
+  "spec": "crates/fraktor-actor-typed/specs/typed_props_all_mailboxes.qnt",
+  "source": "crates/fraktor-testkit-typed/tests/typed_props_all_mailboxes_mbt_test.rs",
+  "package": "fraktor-testkit-typed",
+  "target": "typed_props_all_mailboxes_mbt_test",
+  "test": "typed_props_all_mailboxes_rejects_reversed",
+  "job": "check",
+  "step": "cargo test",
+  "fixture": "crates/fraktor-testkit-typed/tests/typed_props_all_mailboxes_reversed_traces.json",
+  "generator": "tools/xtask/xtask/src/quint_fixtures.rs",
+  "layer": "runtime",
+  "target_crate": "fraktor-actor-typed",
+  "role": "negative",
+  "mode": "fixture"
+}
