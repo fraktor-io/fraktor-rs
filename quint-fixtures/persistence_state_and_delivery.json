@@ -64,8 +64,8 @@
       "runs": ["staleUncheckedDeleteStepTest"],
       "edits": [
         {
-          "before": "          coordPresent' = (pendingKind == \"upsert\"),\n          coordRev' = nextRev,",
-          "after": "          coordPresent' = (pendingKind == \"upsert\"),\n          coordRev' = pendingRev,"
+          "before": "    val nextCoordRev = if (storeAccepts) nextRev else coordRev",
+          "after": "    val nextCoordRev = if (storeAccepts) pendingRev else coordRev"
         }
       ],
       "violates": ["committedRevMatchesStore", "finishPendingWrite"]
@@ -86,8 +86,8 @@
       "runs": ["timeoutSettlementAndLateReplyTest"],
       "edits": [
         {
-          "before": "    if (settlementRequired) all {\n      keepInFlightGet,\n      pendingWrite' = false,\n      pendingKind' = \"\",\n      pendingRev' = 0,\n      pendingTag' = \"\",\n      pendingChecked' = true,\n      pendingWoken' = false,\n      settlementRequired' = true,\n      unsafeRetryAccepted' = false,\n      lastStateOutcome' = \"retryBlocked\",\n    } else if (rev != coordRev + 1) all {",
-          "after": "    if (settlementRequired) all {\n      invalidateInFlightGet,\n      pendingWrite' = true,\n      pendingKind' = \"upsert\",\n      pendingRev' = rev,\n      pendingTag' = tag,\n      pendingChecked' = true,\n      pendingWoken' = false,\n      settlementRequired' = true,\n      unsafeRetryAccepted' = true,\n      lastStateOutcome' = \"writePending\",\n    } else if (rev != coordRev + 1) all {"
+          "before": "    val allowUnsafeRetry = false",
+          "after": "    val allowUnsafeRetry = true"
         }
       ],
       "violates": ["noUnsafeRetryBeforeSettlement", "startUpsert"]
@@ -97,8 +97,8 @@
       "runs": ["deliveryCapConfirmRedeliverTest"],
       "edits": [
         {
-          "before": "    if (delUnconfirmedCount >= DEL_MAX_UNCONFIRMED) all {\n      delLastId' = delLastId,\n      delUnconfirmedIds' = delUnconfirmedIds,\n      delUnconfirmedCount' = delUnconfirmedCount,\n      delSentAt' = delSentAt,\n      delAttempts' = delAttempts,\n      delLastOutcome' = \"capExceeded\",",
-          "after": "    if (delUnconfirmedCount >= DEL_MAX_UNCONFIRMED) all {\n      val nextId = delLastId + 1\n      all {\n        delLastId' = nextId,\n        delUnconfirmedIds' = delUnconfirmedIds.append(nextId),\n        delUnconfirmedCount' = delUnconfirmedCount + 1,\n        delSentAt' = delSentAt.put(nextId, delNow),\n        delAttempts' = delAttempts.put(nextId, 0),\n        delLastOutcome' = \"delivered\",\n      }"
+          "before": "    val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED",
+          "after": "    val atCap = false"
         }
       ],
       "violates": ["deliveryWindowInvariant", "deliverMsg"]
@@ -108,8 +108,8 @@
       "runs": ["deliveryFairRedeliveryStepTest"],
       "edits": [
         {
-          "before": "        if (s1 < s0) id1 else id0",
-          "after": "        id0"
+          "before": "        if (s1 < s0) 1 else 0",
+          "after": "        0"
         }
       ],
       "violates": ["noOverdueStarvation", "redeliverTick"]

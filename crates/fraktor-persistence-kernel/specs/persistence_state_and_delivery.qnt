@@ -58,14 +58,20 @@ module persistence_state_and_delivery {
   var delLastId: int
   var delUnconfirmedIds: List[int]
   var delUnconfirmedCount: int
-  var delSentAt: int -> int
-  var delAttempts: int -> int
+  var delId0: int
+  var delId1: int
+  var delSentAt0: int
+  var delSentAt1: int
+  var delAtt0: int
+  var delAtt1: int
   var delNow: int
   var delRedeliveredIds: List[int]
   var delWarnedIds: List[int]
   var delHasSnap: bool
   var delSnapLastId: int
-  var delSnapIds: List[int]
+  var delSnapCount: int
+  var delSnapId0: int
+  var delSnapId1: int
   var delStarvedOlder: bool
   var delLastOutcome: str
 
@@ -74,24 +80,29 @@ module persistence_state_and_delivery {
   pure val DEL_BURST = 1
   pure val DEL_WARN_AT = 2
 
-  pure def listContains(xs: List[int], target: int): bool =
-    xs.foldl(false, (acc, x) => acc or x == target)
-
-  pure def listRemove(xs: List[int], target: int): List[int] =
-    xs.foldl([], (acc, x) => if (x == target) acc else acc.append(x))
+  val delSnapIds: List[int] =
+    if (delSnapCount == 0) []
+    else if (delSnapCount == 1) [delSnapId0]
+    else [delSnapId0, delSnapId1]
 
   action keepDelivery = all {
     delLastId' = delLastId,
     delUnconfirmedIds' = delUnconfirmedIds,
     delUnconfirmedCount' = delUnconfirmedCount,
-    delSentAt' = delSentAt,
-    delAttempts' = delAttempts,
+    delId0' = delId0,
+    delId1' = delId1,
+    delSentAt0' = delSentAt0,
+    delSentAt1' = delSentAt1,
+    delAtt0' = delAtt0,
+    delAtt1' = delAtt1,
     delNow' = delNow,
     delRedeliveredIds' = delRedeliveredIds,
     delWarnedIds' = delWarnedIds,
     delHasSnap' = delHasSnap,
     delSnapLastId' = delSnapLastId,
-    delSnapIds' = delSnapIds,
+    delSnapCount' = delSnapCount,
+    delSnapId0' = delSnapId0,
+    delSnapId1' = delSnapId1,
     delStarvedOlder' = delStarvedOlder,
     delLastOutcome' = delLastOutcome,
   }
@@ -170,14 +181,20 @@ module persistence_state_and_delivery {
     delLastId' = 0,
     delUnconfirmedIds' = [],
     delUnconfirmedCount' = 0,
-    delSentAt' = Map(),
-    delAttempts' = Map(),
+    delId0' = 0,
+    delId1' = 0,
+    delSentAt0' = 0,
+    delSentAt1' = 0,
+    delAtt0' = 0,
+    delAtt1' = 0,
     delNow' = 0,
     delRedeliveredIds' = [],
     delWarnedIds' = [],
     delHasSnap' = false,
     delSnapLastId' = 0,
-    delSnapIds' = [],
+    delSnapCount' = 0,
+    delSnapId0' = 0,
+    delSnapId1' = 0,
     delStarvedOlder' = false,
     delLastOutcome' = "init",
   }
@@ -291,102 +308,80 @@ module persistence_state_and_delivery {
 
   action startUpsert(registry: bool, rev: int, tag: str): bool = all {
     not(pendingWrite),
-    viaRegistry' = registry,
-    incarnation' = incarnation,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
-    staleAccepted' = staleAccepted,
-    staleGetAccepted' = staleGetAccepted,
-    emittedChanges' = emittedChanges,
-    lastChangeTag' = lastChangeTag,
-    if (settlementRequired) all {
-      keepInFlightGet,
-      pendingWrite' = false,
-      pendingKind' = "",
-      pendingRev' = 0,
-      pendingTag' = "",
+    val blocked = settlementRequired
+    val started = not(blocked) and rev == coordRev + 1
+    val allowUnsafeRetry = false
+    val accepted = started or (blocked and allowUnsafeRetry)
+    all {
+      viaRegistry' = registry,
+      incarnation' = incarnation,
+      inFlightGet' = inFlightGet,
+      inFlightGetInc' = inFlightGetInc,
+      inFlightGetFresh' = if (accepted) false else inFlightGetFresh,
+      inFlightGetPresent' = inFlightGetPresent,
+      inFlightGetRev' = inFlightGetRev,
+      inFlightGetTag' = inFlightGetTag,
+      storePresent' = storePresent,
+      storeRev' = storeRev,
+      storeTag' = storeTag,
+      coordPresent' = coordPresent,
+      coordRev' = coordRev,
+      coordTag' = coordTag,
+      pendingWrite' = accepted,
+      pendingKind' = if (accepted) "upsert" else "",
+      pendingRev' = if (accepted) rev else 0,
+      pendingTag' = if (accepted) tag else "",
       pendingChecked' = true,
       pendingWoken' = false,
-      settlementRequired' = true,
-      unsafeRetryAccepted' = false,
-      lastStateOutcome' = "retryBlocked",
-    } else if (rev != coordRev + 1) all {
-      keepInFlightGet,
-      pendingWrite' = false,
-      pendingKind' = "",
-      pendingRev' = 0,
-      pendingTag' = "",
-      pendingChecked' = true,
-      pendingWoken' = false,
-      settlementRequired' = false,
-      unsafeRetryAccepted' = unsafeRetryAccepted,
-      lastStateOutcome' = "conflict",
-    } else all {
-      invalidateInFlightGet,
-      pendingWrite' = true,
-      pendingKind' = "upsert",
-      pendingRev' = rev,
-      pendingTag' = tag,
-      pendingChecked' = true,
-      pendingWoken' = false,
-      settlementRequired' = false,
-      unsafeRetryAccepted' = unsafeRetryAccepted,
-      lastStateOutcome' = "writePending",
+      settlementRequired' = blocked,
+      staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
+      unsafeRetryAccepted' = if (blocked) allowUnsafeRetry else unsafeRetryAccepted,
+      emittedChanges' = emittedChanges,
+      lastChangeTag' = lastChangeTag,
+      lastStateOutcome' =
+        if (accepted) "writePending"
+        else if (blocked) "retryBlocked"
+        else "conflict",
     },
     keepDelivery,
   }
 
   action startDelete(registry: bool, rev: int): bool = all {
     not(pendingWrite),
-    viaRegistry' = registry,
-    incarnation' = incarnation,
-    storePresent' = storePresent,
-    storeRev' = storeRev,
-    storeTag' = storeTag,
-    coordPresent' = coordPresent,
-    coordRev' = coordRev,
-    coordTag' = coordTag,
-    staleAccepted' = staleAccepted,
-    staleGetAccepted' = staleGetAccepted,
-    emittedChanges' = emittedChanges,
-    lastChangeTag' = lastChangeTag,
-    if (settlementRequired) all {
-      keepInFlightGet,
-      pendingWrite' = false,
-      pendingKind' = "",
-      pendingRev' = 0,
-      pendingTag' = "",
-      pendingChecked' = true,
+    val blocked = settlementRequired
+    val started = not(blocked) and (rev == -1 or rev == coordRev + 1)
+    all {
+      viaRegistry' = registry,
+      incarnation' = incarnation,
+      inFlightGet' = inFlightGet,
+      inFlightGetInc' = inFlightGetInc,
+      inFlightGetFresh' = if (started) false else inFlightGetFresh,
+      inFlightGetPresent' = inFlightGetPresent,
+      inFlightGetRev' = inFlightGetRev,
+      inFlightGetTag' = inFlightGetTag,
+      storePresent' = storePresent,
+      storeRev' = storeRev,
+      storeTag' = storeTag,
+      coordPresent' = coordPresent,
+      coordRev' = coordRev,
+      coordTag' = coordTag,
+      pendingWrite' = started,
+      pendingKind' = if (started) "delete" else "",
+      pendingRev' = if (started) coordRev + 1 else 0,
+      pendingTag' = if (started) coordTag else "",
+      pendingChecked' = if (started) (rev != -1) else true,
       pendingWoken' = false,
-      settlementRequired' = true,
-      unsafeRetryAccepted' = false,
-      lastStateOutcome' = "retryBlocked",
-    } else if (rev != -1 and rev != coordRev + 1) all {
-      keepInFlightGet,
-      pendingWrite' = false,
-      pendingKind' = "",
-      pendingRev' = 0,
-      pendingTag' = "",
-      pendingChecked' = true,
-      pendingWoken' = false,
-      settlementRequired' = false,
-      unsafeRetryAccepted' = unsafeRetryAccepted,
-      lastStateOutcome' = "conflict",
-    } else all {
-      invalidateInFlightGet,
-      pendingWrite' = true,
-      pendingKind' = "delete",
-      pendingRev' = coordRev + 1,
-      pendingTag' = coordTag,
-      pendingChecked' = (rev != -1),
-      pendingWoken' = false,
-      settlementRequired' = false,
-      unsafeRetryAccepted' = unsafeRetryAccepted,
-      lastStateOutcome' = "writePending",
+      settlementRequired' = blocked,
+      staleAccepted' = staleAccepted,
+      staleGetAccepted' = staleGetAccepted,
+      unsafeRetryAccepted' = if (blocked) false else unsafeRetryAccepted,
+      emittedChanges' = emittedChanges,
+      lastChangeTag' = lastChangeTag,
+      lastStateOutcome' =
+        if (started) "writePending"
+        else if (blocked) "retryBlocked"
+        else "conflict",
     },
     keepDelivery,
   }
@@ -449,6 +444,10 @@ module persistence_state_and_delivery {
   action finishPendingWrite = all {
     pendingWrite,
     val storeAccepts = (not(pendingChecked)) or (pendingRev == storeRev + 1)
+    val nextRev = storeRev + 1
+    val nextPresent = (pendingKind == "upsert")
+    val nextTag = if (pendingKind == "upsert") pendingTag else ""
+    val nextCoordRev = if (storeAccepts) nextRev else coordRev
     all {
       viaRegistry' = viaRegistry,
       incarnation' = incarnation,
@@ -463,30 +462,17 @@ module persistence_state_and_delivery {
       staleAccepted' = staleAccepted,
       staleGetAccepted' = staleGetAccepted,
       unsafeRetryAccepted' = unsafeRetryAccepted,
-      if (storeAccepts) all {
-        val nextRev = storeRev + 1
-        all {
-          storePresent' = (pendingKind == "upsert"),
-          storeRev' = nextRev,
-          storeTag' = if (pendingKind == "upsert") pendingTag else "",
-          coordPresent' = (pendingKind == "upsert"),
-          coordRev' = nextRev,
-          coordTag' = if (pendingKind == "upsert") pendingTag else "",
-          emittedChanges' = emittedChanges + 1,
-          lastChangeTag' = pendingTag,
-          lastStateOutcome' = if (pendingKind == "upsert") "upserted" else "deleted",
-        }
-      } else all {
-        storePresent' = storePresent,
-        storeRev' = storeRev,
-        storeTag' = storeTag,
-        coordPresent' = coordPresent,
-        coordRev' = coordRev,
-        coordTag' = coordTag,
-        emittedChanges' = emittedChanges,
-        lastChangeTag' = lastChangeTag,
-        lastStateOutcome' = "conflict",
-      },
+      storePresent' = if (storeAccepts) nextPresent else storePresent,
+      storeRev' = if (storeAccepts) nextRev else storeRev,
+      storeTag' = if (storeAccepts) nextTag else storeTag,
+      coordPresent' = if (storeAccepts) nextPresent else coordPresent,
+      coordRev' = nextCoordRev,
+      coordTag' = if (storeAccepts) nextTag else coordTag,
+      emittedChanges' = if (storeAccepts) emittedChanges + 1 else emittedChanges,
+      lastChangeTag' = if (storeAccepts) pendingTag else lastChangeTag,
+      lastStateOutcome' =
+        if (storeAccepts) (if (pendingKind == "upsert") "upserted" else "deleted")
+        else "conflict",
     },
     keepDelivery,
   }
@@ -575,53 +561,65 @@ module persistence_state_and_delivery {
 
   action deliverMsg = all {
     keepState,
-    delNow' = delNow,
-    delRedeliveredIds' = [],
-    delWarnedIds' = [],
-    delHasSnap' = delHasSnap,
-    delSnapLastId' = delSnapLastId,
-    delSnapIds' = delSnapIds,
-    delStarvedOlder' = delStarvedOlder,
-    if (delUnconfirmedCount >= DEL_MAX_UNCONFIRMED) all {
-      delLastId' = delLastId,
-      delUnconfirmedIds' = delUnconfirmedIds,
-      delUnconfirmedCount' = delUnconfirmedCount,
-      delSentAt' = delSentAt,
-      delAttempts' = delAttempts,
-      delLastOutcome' = "capExceeded",
-    } else all {
-      val nextId = delLastId + 1
-      all {
-        delLastId' = nextId,
-        delUnconfirmedIds' = delUnconfirmedIds.append(nextId),
-        delUnconfirmedCount' = delUnconfirmedCount + 1,
-        delSentAt' = delSentAt.put(nextId, delNow),
-        delAttempts' = delAttempts.put(nextId, 0),
-        delLastOutcome' = "delivered",
-      }
+    val atCap = delUnconfirmedCount >= DEL_MAX_UNCONFIRMED
+    val nextId = delLastId + 1
+    all {
+      delNow' = delNow,
+      delRedeliveredIds' = [],
+      delWarnedIds' = [],
+      delHasSnap' = delHasSnap,
+      delSnapLastId' = delSnapLastId,
+      delSnapCount' = delSnapCount,
+      delSnapId0' = delSnapId0,
+      delSnapId1' = delSnapId1,
+      delStarvedOlder' = delStarvedOlder,
+      delLastId' = if (atCap) delLastId else nextId,
+      delUnconfirmedCount' = if (atCap) delUnconfirmedCount else delUnconfirmedCount + 1,
+      delId0' = if (atCap) delId0 else if (delUnconfirmedCount == 0) nextId else delId0,
+      delId1' = if (atCap) delId1 else if (delUnconfirmedCount == 1) nextId else delId1,
+      delSentAt0' = if (atCap) delSentAt0 else if (delUnconfirmedCount == 0) delNow else delSentAt0,
+      delSentAt1' = if (atCap) delSentAt1 else if (delUnconfirmedCount == 1) delNow else delSentAt1,
+      delAtt0' = if (atCap) delAtt0 else if (delUnconfirmedCount == 0) 0 else delAtt0,
+      delAtt1' = if (atCap) delAtt1 else if (delUnconfirmedCount == 1) 0 else delAtt1,
+      delUnconfirmedIds' =
+        if (atCap) delUnconfirmedIds
+        else if (delUnconfirmedCount == 0) [nextId]
+        else if (delUnconfirmedCount == 1) [delId0, nextId]
+        else [delId0, delId1, nextId],
+      delLastOutcome' = if (atCap) "capExceeded" else "delivered",
     },
   }
 
   action confirmMsg(id: int): bool = all {
     keepState,
-    delLastId' = delLastId,
-    delSentAt' = delSentAt,
-    delAttempts' = delAttempts,
-    delNow' = delNow,
-    delRedeliveredIds' = [],
-    delWarnedIds' = [],
-    delHasSnap' = delHasSnap,
-    delSnapLastId' = delSnapLastId,
-    delSnapIds' = delSnapIds,
-    delStarvedOlder' = delStarvedOlder,
-    if (listContains(delUnconfirmedIds, id) and id > 0 and id <= delLastId and delUnconfirmedCount > 0) all {
-      delUnconfirmedIds' = listRemove(delUnconfirmedIds, id),
-      delUnconfirmedCount' = delUnconfirmedCount - 1,
-      delLastOutcome' = "confirmed",
-    } else all {
-      delUnconfirmedIds' = delUnconfirmedIds,
-      delUnconfirmedCount' = delUnconfirmedCount,
-      delLastOutcome' = "confirmIgnored",
+    val match0 = delUnconfirmedCount >= 1 and id > 0 and id == delId0
+    val match1 = delUnconfirmedCount >= 2 and id > 0 and id == delId1
+    val confirmed = match0 or match1
+    val shift1 = match0 and delUnconfirmedCount >= 2
+    all {
+      delLastId' = delLastId,
+      delNow' = delNow,
+      delRedeliveredIds' = [],
+      delWarnedIds' = [],
+      delHasSnap' = delHasSnap,
+      delSnapLastId' = delSnapLastId,
+      delSnapCount' = delSnapCount,
+      delSnapId0' = delSnapId0,
+      delSnapId1' = delSnapId1,
+      delStarvedOlder' = delStarvedOlder,
+      delUnconfirmedCount' = if (confirmed) delUnconfirmedCount - 1 else delUnconfirmedCount,
+      delId0' = if (shift1) delId1 else if (match0) 0 else delId0,
+      delId1' = if (confirmed) 0 else delId1,
+      delSentAt0' = if (shift1) delSentAt1 else if (match0) 0 else delSentAt0,
+      delSentAt1' = if (confirmed) 0 else delSentAt1,
+      delAtt0' = if (shift1) delAtt1 else if (match0) 0 else delAtt0,
+      delAtt1' = if (confirmed) 0 else delAtt1,
+      delUnconfirmedIds' =
+        if (shift1) [delId1]
+        else if (match0) []
+        else if (match1) [delId0]
+        else delUnconfirmedIds,
+      delLastOutcome' = if (confirmed) "confirmed" else "confirmIgnored",
     },
   }
 
@@ -630,48 +628,47 @@ module persistence_state_and_delivery {
   action redeliverTick(delta: int): bool = all {
     keepState,
     val nextNow = delNow + delta
-    val len = delUnconfirmedIds.length()
-    val has0 = len >= 1
-    val has1 = len >= 2
-    val id0 = if (has0) delUnconfirmedIds[0] else 0
-    val id1 = if (has1) delUnconfirmedIds[1] else 0
-    val s0 = if (has0) delSentAt.get(id0) else 0
-    val s1 = if (has1) delSentAt.get(id1) else 0
+    val has0 = delUnconfirmedCount >= 1
+    val has1 = delUnconfirmedCount >= 2
+    val s0 = delSentAt0
+    val s1 = delSentAt1
     val o0 = has0 and (s0 + DEL_INTERVAL <= nextNow)
     val o1 = has1 and (s1 + DEL_INTERVAL <= nextNow)
-    val picked =
+    val pickedSlot =
       if (o0 and o1)
-        if (s1 < s0) id1 else id0
-      else if (o0) id0
-      else if (o1) id1
+        if (s1 < s0) 1 else 0
+      else if (o0) 0
+      else if (o1) 1
+      else -1
+    val picked =
+      if (pickedSlot == 0) delId0
+      else if (pickedSlot == 1) delId1
       else 0
     val skippedOlder =
-      o0 and o1 and ((picked == id0 and s1 < s0) or (picked == id1 and s0 < s1))
+      o0 and o1 and ((pickedSlot == 0 and s1 < s0) or (pickedSlot == 1 and s0 < s1))
+    val pick0 = pickedSlot == 0
+    val pick1 = pickedSlot == 1
+    val nextAtt = if (pick0) delAtt0 + 1 else if (pick1) delAtt1 + 1 else 0
     all {
       delLastId' = delLastId,
       delUnconfirmedIds' = delUnconfirmedIds,
       delUnconfirmedCount' = delUnconfirmedCount,
+      delId0' = delId0,
+      delId1' = delId1,
       delNow' = nextNow,
       delHasSnap' = delHasSnap,
       delSnapLastId' = delSnapLastId,
-      delSnapIds' = delSnapIds,
+      delSnapCount' = delSnapCount,
+      delSnapId0' = delSnapId0,
+      delSnapId1' = delSnapId1,
       delStarvedOlder' = (delStarvedOlder or skippedOlder),
-      if (picked == 0) all {
-        delSentAt' = delSentAt,
-        delAttempts' = delAttempts,
-        delRedeliveredIds' = [],
-        delWarnedIds' = [],
-        delLastOutcome' = "tickIdle",
-      } else all {
-        val nextAtt = delAttempts.get(picked) + 1
-        all {
-          delSentAt' = delSentAt.put(picked, nextNow),
-          delAttempts' = delAttempts.put(picked, nextAtt),
-          delRedeliveredIds' = [picked],
-          delWarnedIds' = if (nextAtt == DEL_WARN_AT) [picked] else [],
-          delLastOutcome' = "redelivered",
-        }
-      },
+      delSentAt0' = if (pick0) nextNow else delSentAt0,
+      delSentAt1' = if (pick1) nextNow else delSentAt1,
+      delAtt0' = if (pick0) delAtt0 + 1 else delAtt0,
+      delAtt1' = if (pick1) delAtt1 + 1 else delAtt1,
+      delRedeliveredIds' = if (pickedSlot == -1) [] else [picked],
+      delWarnedIds' = if (pickedSlot != -1 and nextAtt == DEL_WARN_AT) [picked] else [],
+      delLastOutcome' = if (pickedSlot == -1) "tickIdle" else "redelivered",
     },
   }
 
@@ -680,14 +677,20 @@ module persistence_state_and_delivery {
     delLastId' = delLastId,
     delUnconfirmedIds' = delUnconfirmedIds,
     delUnconfirmedCount' = delUnconfirmedCount,
-    delSentAt' = delSentAt,
-    delAttempts' = delAttempts,
+    delId0' = delId0,
+    delId1' = delId1,
+    delSentAt0' = delSentAt0,
+    delSentAt1' = delSentAt1,
+    delAtt0' = delAtt0,
+    delAtt1' = delAtt1,
     delNow' = delNow,
     delRedeliveredIds' = [],
     delWarnedIds' = [],
     delHasSnap' = true,
     delSnapLastId' = delLastId,
-    delSnapIds' = delUnconfirmedIds,
+    delSnapCount' = delUnconfirmedCount,
+    delSnapId0' = delId0,
+    delSnapId1' = delId1,
     delStarvedOlder' = delStarvedOlder,
     delLastOutcome' = "snapshotSaved",
   }
@@ -697,41 +700,40 @@ module persistence_state_and_delivery {
     keepState,
     delLastId' = delSnapLastId,
     delUnconfirmedIds' = delSnapIds,
-    delUnconfirmedCount' = delSnapIds.length(),
-    delSentAt' = delSnapIds.foldl(Map(), (m, id) => m.put(id, delNow)),
-    delAttempts' = delSnapIds.foldl(Map(), (m, id) => m.put(id, 0)),
+    delUnconfirmedCount' = delSnapCount,
+    delId0' = delSnapId0,
+    delId1' = delSnapId1,
+    delSentAt0' = if (delSnapCount >= 1) delNow else 0,
+    delSentAt1' = if (delSnapCount >= 2) delNow else 0,
+    delAtt0' = 0,
+    delAtt1' = 0,
     delNow' = delNow,
     delRedeliveredIds' = [],
     delWarnedIds' = [],
     delHasSnap' = true,
     delSnapLastId' = delSnapLastId,
-    delSnapIds' = delSnapIds,
+    delSnapCount' = delSnapCount,
+    delSnapId0' = delSnapId0,
+    delSnapId1' = delSnapId1,
     delStarvedOlder' = delStarvedOlder,
     delLastOutcome' = "snapshotRestored",
   }
 
   action step = any {
-    getState(false),
-    getState(true),
+    { nondet reg = Set(false, true).oneOf(); getState(reg) },
     startGet,
     finishGet,
-    startUpsert(false, 1, "red"),
-    startUpsert(true, 2, "blue"),
-    startUpsert(false, 1, "stale"),
-    startDelete(false, 2),
-    startDelete(true, -1),
+    { nondet useBlue = Set(false, true).oneOf(); startUpsert(useBlue, if (useBlue) 2 else 1, if (useBlue) "blue" else "red") },
+    { nondet unchecked = Set(false, true).oneOf(); startDelete(unchecked, if (unchecked) -1 else 2) },
     wakePendingWrite,
     externalUpsert("ext"),
     finishPendingWrite,
-    timeoutPendingWrite(true),
-    timeoutPendingWrite(false),
+    { nondet committed = Set(false, true).oneOf(); timeoutPendingWrite(committed) },
     restartIncarnation,
     lateReplyOldIncarnation,
     deliverMsg,
-    confirmMsg(1),
-    confirmMsg(2),
-    redeliverTick(5),
-    redeliverTick(1),
+    { nondet id = Set(1, 2).oneOf(); confirmMsg(id) },
+    { nondet delta = Set(1, 5).oneOf(); redeliverTick(delta) },
     saveDeliverySnapshot,
     restoreDeliverySnapshot,
   }
