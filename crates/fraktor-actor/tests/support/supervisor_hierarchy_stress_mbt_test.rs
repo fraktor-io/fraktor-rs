@@ -18,6 +18,7 @@
 //! supervision tree (`Root -> Parent -> {C1, C2}`) and rejects the
 //! `skips_child_cascade` mutant trace.
 
+use core::any::type_name;
 use core::fmt;
 use core::sync::atomic::{AtomicUsize, Ordering};
 use core::time::Duration;
@@ -307,7 +308,7 @@ fn replay_trace(steps: &[TraceStep]) -> Result<(), StressMismatch> {
   let mut spec = FraktorSpec::new("SupervisorHierarchyStressMbt");
   let counters = Arc::new(TreeCounters::default());
   let filters = [
-    EventFilter::typed(core::any::type_name::<MbtFailure>()),
+    EventFilter::typed(type_name::<MbtFailure>()),
     EventFilter::typed("PreRestartException"),
     EventFilter::warning().start("MbtFailure"),
     EventFilter::error().start("MbtFailure"),

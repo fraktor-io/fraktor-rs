@@ -344,9 +344,13 @@ source_cases:
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorHierarchySpec.scala
     case: survive being stressed
     other_domain:
-      domain: supervisor_misc_lifecycle
-      spec: crates/fraktor-actor/specs/supervisor_misc_lifecycle.qnt
-      reason: 監督指令が交錯する状態からの復旧と終了を stressHierarchyResumeRestartStopShutdownTest で確かめる。
+      domain: supervisor_hierarchy_stress
+      spec: crates/fraktor-actor/specs/supervisor_hierarchy_stress.qnt
+      reason: >-
+        preRestartOncePerIncarnation・survivorsRestartWithParent・escalationDecidedOnce の 3 不変条件を
+        supervisor_hierarchy_stress.qnt と mbt-replays/supervisor-hierarchy-stress.json（負の対照
+        mbt-replays/supervisor-hierarchy-stress-mutant.json）で検証し、監督指令交錯時の復旧と終了は
+        supervisor_misc_lifecycle.qnt の stressHierarchyResumeRestartStopShutdownTest も併せて確かめる。
 
   # SupervisorMiscSpec.scala (6 cases)
   - node: actor-tests/src/test/scala/org/apache/pekko/actor/SupervisorMiscSpec.scala

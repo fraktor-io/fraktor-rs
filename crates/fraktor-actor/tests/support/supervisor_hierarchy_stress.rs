@@ -18,12 +18,16 @@
 //! ("survive being stressed", Pekko v2.0.0 `SupervisorHierarchySpec.scala:75-760,916-941`).
 
 use core::fmt;
-use core::sync::atomic::{AtomicBool, AtomicI32, AtomicUsize, Ordering};
+use core::mem;
+use core::sync::atomic::{AtomicBool, AtomicI32, AtomicU64, AtomicUsize, Ordering};
 use core::time::Duration;
 
 use std::collections::{HashMap, HashSet};
+use std::error::Error as StdError;
+use std::panic::{self, AssertUnwindSafe};
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
+use std::time::Instant;
 
 use fraktor_actor::adaptor::ChannelBoundary;
 use fraktor_actor_adaptor_std::condvar::CondvarSignalFactory;
@@ -46,6 +50,7 @@ use fraktor_actor_kernel::kernel::dispatch::{
   DispatcherPrerequisites, Dispatchers, MessageDispatcherInterceptor, Throughput, DEFAULT_DISPATCHER_ID,
 };
 use fraktor_actor_kernel::kernel::message::Message;
+use fraktor_testkit::fraktorspec::FraktorSpec;
 use fraktor_testkit::test_kit::{ReceiveWhile, TestKit};
 
 const SYSTEM_NAME: &str = "SupervisorHierarchySpec";
@@ -58,10 +63,10 @@ const WORK_SCHEDULE: Duration = Duration::from_millis(50);
 const STRESS_SEED: u64 = 0x5EED_0000_0003;
 
 #[derive(Clone, Debug)]
-struct Ready(ActorRef);
+struct Ready(ActorRef, Arc<[u64]>);
 
-#[derive(Clone, Debug)]
-struct Died(ActorPath);
+#[derive(Clone, Copy, Debug)]
+struct Died(u64);
 
 #[derive(Clone, Copy, Debug)]
 struct Abort;
@@ -179,7 +184,7 @@ impl fmt::Display for StressFailure {
   }
 }
 
-impl std::error::Error for StressFailure {}
+impl StdError for StressFailure {}
 
 struct DeterministicRng {
   state: u64,
@@ -219,14 +224,25 @@ impl DeterministicRng {
   }
 }
 
+fn derive_child_seed(parent_seed: u64, child_name: &str) -> u64 {
+  let mut state = parent_seed ^ 0x9E37_79B9_7F4A_7C15;
+  for byte in child_name.bytes() {
+    state = state.wrapping_mul(0xBF58_476D_1CE4_E5B9) ^ u64::from(byte);
+  }
+  let mut rng = DeterministicRng::new(state);
+  rng.next_u64()
+}
+
 struct HierarchyState {
-  kids: Arc<Vec<(ActorPath, usize)>>,
+  owner_node_id: u64,
+  kids: Vec<(ActorPath, usize, u64)>,
   fail_constr: Option<StressFailure>,
 }
 
 #[derive(Default)]
 struct StateCache {
   entries: Mutex<HashMap<ActorPath, HierarchyState>>,
+  next_node_id: AtomicU64,
   ignore_fail_constr: AtomicBool,
   suspend_events: AtomicUsize,
   resume_events: AtomicUsize,
@@ -238,6 +254,10 @@ struct StateCache {
 }
 
 impl StateCache {
+  fn next_node_id(&self) -> u64 {
+    self.next_node_id.fetch_add(1, Ordering::Relaxed) + 1
+  }
+
   fn take_fail_constr(&self, path: &ActorPath) -> Option<StressFailure> {
     if self.ignore_fail_constr.load(Ordering::Acquire) {
       return None;
@@ -257,25 +277,44 @@ impl StateCache {
     self.entries.lock().expect("state cache lock").insert(path, state);
   }
 
+  fn clear_state_if_owner(&self, path: &ActorPath, owner_node_id: u64) {
+    let mut map = self.entries.lock().expect("state cache lock");
+    if let Some(entry) = map.get_mut(path) {
+      if entry.owner_node_id == owner_node_id {
+        entry.kids.clear();
+        entry.fail_constr = None;
+      }
+    }
+  }
+
   fn set_fail_constr(&self, path: &ActorPath, failure: StressFailure) {
     if let Some(entry) = self.entries.lock().expect("state cache lock").get_mut(path) {
       entry.fail_constr = Some(failure);
     }
   }
 
-  fn snapshot_kids(&self, path: &ActorPath) -> Arc<Vec<(ActorPath, usize)>> {
+  fn snapshot_kids(&self, path: &ActorPath) -> Vec<(ActorPath, usize, u64)> {
     let map = self.entries.lock().expect("state cache lock");
     let entry = map.get(path).expect("hierarchy state present");
-    Arc::clone(&entry.kids)
+    entry.kids.clone()
   }
 
-  fn kid_size(&self, parent: &ActorPath, child: &ActorPath) -> Option<usize> {
+  fn kid_info(&self, parent: &ActorPath, child: &ActorPath) -> Option<(usize, u64)> {
     self
       .entries
       .lock()
       .expect("state cache lock")
       .get(parent)
-      .and_then(|entry| entry.kids.iter().find(|(path, _)| path == child).map(|(_, size)| *size))
+      .and_then(|entry| entry.kids.iter().find(|(path, _, _)| path == child).map(|(_, size, id)| (*size, *id)))
+  }
+
+  fn update_kid_node_id(&self, parent: &ActorPath, child: &ActorPath, new_node_id: u64) {
+    let mut map = self.entries.lock().expect("state cache lock");
+    if let Some(entry) = map.get_mut(parent) {
+      if let Some((_, _, node_id)) = entry.kids.iter_mut().find(|(path, _, _)| path == child) {
+        *node_id = new_node_id;
+      }
+    }
   }
 }
 
@@ -467,19 +506,28 @@ struct HierarchyRecipe {
   listener: ActorRef,
   my_level: usize,
   self_path: ActorPath,
-  rng: Arc<Mutex<DeterministicRng>>,
+  seed: u64,
+  lineage: Arc<[u64]>,
   cache: Arc<StateCache>,
 }
 
 impl HierarchyRecipe {
-  fn child(&self, child_path: ActorPath, size: usize) -> Self {
+  fn node_id(&self) -> u64 {
+    *self.lineage.last().expect("hierarchy lineage is non-empty")
+  }
+
+  fn child(&self, child_path: ActorPath, child_name: &str, size: usize, node_id: u64) -> Self {
+    let mut lineage = Vec::with_capacity(self.lineage.len() + 1);
+    lineage.extend_from_slice(&self.lineage);
+    lineage.push(node_id);
     Self {
       size,
       breadth: self.breadth,
       listener: self.listener.clone(),
       my_level: self.my_level + 1,
       self_path: child_path,
-      rng: Arc::clone(&self.rng),
+      seed: derive_child_seed(self.seed, child_name),
+      lineage: Arc::from(lineage),
       cache: Arc::clone(&self.cache),
     }
   }
@@ -487,7 +535,7 @@ impl HierarchyRecipe {
   fn into_props(self) -> Props {
     Props::new(move || {
       if let Some(failure) = self.cache.take_fail_constr(&self.self_path) {
-        std::panic::panic_any(failure);
+        panic::panic_any(failure);
       }
       Hierarchy { recipe: self.clone(), flags: Arc::new(IncarnationFlags::default()), pre_restart_called: false }
     })
@@ -528,22 +576,24 @@ impl Hierarchy {
     true
   }
 
-  fn spawn_child(&self, context: &mut ActorContext<'_>, name: &str, kid_size: usize) -> ActorRef {
+  fn spawn_child(&self, context: &mut ActorContext<'_>, name: &str, kid_size: usize) -> (ActorRef, u64) {
     let child_path = self.recipe.self_path.with_child(name);
-    let props = self.recipe.child(child_path, kid_size).into_props();
+    let child_node_id = self.recipe.cache.next_node_id();
+    let props = self.recipe.child(child_path, name, kid_size, child_node_id).into_props();
     let child = context.actor_of(props, name).expect("spawn hierarchy child");
-    context.watch(&child)
+    (context.watch(&child), child_node_id)
   }
 }
 
 impl Actor for Hierarchy {
   fn pre_start(&mut self, context: &mut ActorContext<'_>) -> Result<(), ActorError> {
-    self.recipe.listener.tell(Ready(context.self_ref()), context.self_ref());
+    self.recipe.listener.tell(Ready(context.self_ref(), Arc::clone(&self.recipe.lineage)), context.self_ref());
     let s = self.recipe.size - 1;
     let mut kid_info = Vec::new();
     if s > 0 {
       let max_kids = self.recipe.breadth.min(s);
-      let kids = self.recipe.rng.lock().expect("rng lock").next_usize(max_kids) + 1;
+      let mut rng = DeterministicRng::new(self.recipe.seed);
+      let kids = rng.next_usize(max_kids) + 1;
       let sizes = s / kids;
       let mut rest = s % kids;
       for id in 1..=kids {
@@ -553,14 +603,14 @@ impl Actor for Hierarchy {
         } else {
           sizes
         };
-        let child = self.spawn_child(context, &id.to_string(), kid_size);
-        kid_info.push((child.path(), kid_size));
+        let (child, child_node_id) = self.spawn_child(context, &id.to_string(), kid_size);
+        kid_info.push((child.path(), kid_size, child_node_id));
       }
     }
-    self
-      .recipe
-      .cache
-      .put_state(context.self_ref().path(), HierarchyState { kids: Arc::new(kid_info), fail_constr: None });
+    self.recipe.cache.put_state(
+      context.self_ref().path(),
+      HierarchyState { owner_node_id: self.recipe.node_id(), kids: kid_info, fail_constr: None },
+    );
     Ok(())
   }
 
@@ -590,11 +640,12 @@ impl Actor for Hierarchy {
   fn post_restart(&mut self, context: &mut ActorContext<'_>, reason: &FailureCause) -> Result<(), ActorError> {
     let self_path = context.self_ref().path();
     let kids = self.recipe.cache.snapshot_kids(&self_path);
-    for (child_path, kid_size) in kids.iter() {
+    for (child_path, kid_size, old_node_id) in &kids {
       let name = child_path.name();
       if context.child(name).is_none() {
-        self.recipe.listener.tell(Died(child_path.clone()), context.self_ref());
-        self.spawn_child(context, name, *kid_size);
+        self.recipe.listener.tell(Died(*old_node_id), context.self_ref());
+        let (_child, new_node_id) = self.spawn_child(context, name, *kid_size);
+        self.recipe.cache.update_kid_node_id(&self_path, child_path, new_node_id);
       }
     }
     if context.children().len() != kids.len() {
@@ -625,9 +676,8 @@ impl Actor for Hierarchy {
         .recipe
         .listener
         .tell(ErrorLog { msg: format!("not resumed ({failed}, {suspended})") }, self.recipe.listener.no_sender());
-    } else {
-      self.recipe.cache.put_state(self_path, HierarchyState { kids: Arc::new(Vec::new()), fail_constr: None });
     }
+    self.recipe.cache.clear_state_if_owner(&self_path, self.recipe.node_id());
     Ok(())
   }
 
@@ -640,7 +690,7 @@ impl Actor for Hierarchy {
         | Some((f, _)) => {
           if f.depth > 0 {
             flags.set_for_directive(f.directive);
-            std::panic::panic_any(f.with_depth(f.depth - 1));
+            panic::panic_any(f.with_depth(f.depth - 1));
           }
           if my_level > 3 && f.fail_post.load(Ordering::Acquire) == 0 && f.stop {
             Directive::Stop
@@ -682,9 +732,12 @@ impl Actor for Hierarchy {
         let name = dead_ref.path().name().to_string();
         let replaced = context.child(&name).is_some_and(|current| current != *dead_ref);
         if !replaced {
-          self.recipe.listener.tell(Died(dead_ref.path()), context.self_ref());
-          if let Some(kid_size) = self.recipe.cache.kid_size(&context.self_ref().path(), &dead_ref.path()) {
-            self.spawn_child(context, &name, kid_size);
+          let self_path = context.self_ref().path();
+          let dead_path = dead_ref.path();
+          if let Some((kid_size, old_node_id)) = self.recipe.cache.kid_info(&self_path, &dead_path) {
+            self.recipe.listener.tell(Died(old_node_id), context.self_ref());
+            let (_child, new_node_id) = self.spawn_child(context, &name, kid_size);
+            self.recipe.cache.update_kid_node_id(&self_path, &dead_path, new_node_id);
           }
         }
       }
@@ -735,12 +788,14 @@ struct StressTest {
   breadth: usize,
   phase: StressPhase,
   work_remaining: usize,
-  rng: Arc<Mutex<DeterministicRng>>,
+  rng: DeterministicRng,
   cache: Arc<StateCache>,
   children: Vec<ActorRef>,
   active_children: Vec<ActorRef>,
   idle_children: Vec<ActorRef>,
   ping_children: HashSet<ActorRef>,
+  lineage_by_ref: HashMap<ActorRef, Arc<[u64]>>,
+  buried_nodes: HashSet<u64>,
   hierarchy: Option<ActorRef>,
   ignore_not_resumed_logs: bool,
   errors: Vec<(ActorRef, ErrorLog)>,
@@ -754,25 +809,33 @@ impl StressTest {
       breadth,
       phase: StressPhase::Idle,
       work_remaining: size * WORK_MULTIPLIER,
-      rng: Arc::new(Mutex::new(DeterministicRng::new(STRESS_SEED))),
+      rng: DeterministicRng::new(STRESS_SEED),
       cache,
       children: Vec::new(),
       active_children: Vec::new(),
       idle_children: Vec::new(),
       ping_children: HashSet::new(),
+      lineage_by_ref: HashMap::new(),
+      buried_nodes: HashSet::new(),
       hierarchy: None,
       ignore_not_resumed_logs: true,
       errors: Vec::new(),
     }
   }
 
-  fn bury(&mut self, path: &ActorPath) {
-    let dead_prefix = path.to_string();
-    let dead_slash = format!("{dead_prefix}/");
-    let is_descendant = |other: &ActorRef| {
-      let other_str = other.path().to_string();
-      other_str == dead_prefix || other_str.starts_with(&dead_slash)
-    };
+  fn record_ready(&mut self, actor: &ActorRef, lineage: &Arc<[u64]>) {
+    self.children.push(actor.clone());
+    self.lineage_by_ref.insert(actor.clone(), Arc::clone(lineage));
+    if !lineage.iter().any(|id| self.buried_nodes.contains(id)) {
+      self.active_children.push(actor.clone());
+      self.idle_children.push(actor.clone());
+    }
+  }
+
+  fn bury(&mut self, dead_node_id: u64) {
+    self.buried_nodes.insert(dead_node_id);
+    let is_descendant =
+      |other: &ActorRef| self.lineage_by_ref.get(other).is_some_and(|lineage| lineage.contains(&dead_node_id));
     self.active_children.retain(|c| !is_descendant(c));
     self.idle_children.retain(|c| !is_descendant(c));
     self.ping_children.retain(|c| !is_descendant(c));
@@ -792,30 +855,27 @@ impl StressTest {
   }
 
   fn deal_one_job(&mut self, context: &ActorContext<'_>) {
-    let mut rng = self.rng.lock().expect("rng lock");
-    let x = rng.next_f32();
+    let x = self.rng.next_f32();
     if x >= 0.5 {
       let pick = (((x - 0.5) * 2.0 * (self.idle_children.len() as f32)) as usize).min(self.idle_children.len() - 1);
       let target = self.idle_children.swap_remove(pick);
       self.ping_children.insert(target.clone());
-      drop(rng);
       target.tell("ping", context.self_ref());
     } else {
       let scaled = if x >= 0.25 { x - 0.25 } else { x };
       let pick = ((scaled * 4.0 * (self.active_children.len() as f32)) as usize).min(self.active_children.len() - 1);
       let target = self.active_children[pick].clone();
       let dir = if x > 0.25 { Directive::Restart } else { Directive::Resume };
-      let stop = rng.random012() > 0;
-      let depth = rng.random012();
-      let fail_pre = rng.random012();
-      let fail_post = rng.random012();
-      let fail_constr = rng.random012();
-      let stop_kids = match rng.random012() {
+      let stop = self.rng.random012() > 0;
+      let depth = self.rng.random012();
+      let fail_pre = self.rng.random012();
+      let fail_post = self.rng.random012();
+      let fail_constr = self.rng.random012();
+      let stop_kids = match self.rng.random012() {
         | 0 => 0,
-        | 1 => rng.next_usize(self.breadth / 2),
+        | 1 => self.rng.next_usize(self.breadth / 2),
         | _ => 1_000,
       };
-      drop(rng);
       target
         .tell(StressFailure::new(dir, stop, depth, fail_pre, fail_post, fail_constr, stop_kids), context.self_ref());
     }
@@ -823,10 +883,13 @@ impl StressTest {
 
   fn enter_last_ping(&mut self, context: &ActorContext<'_>) {
     self.phase = StressPhase::LastPing;
-    let to_ping = core::mem::take(&mut self.idle_children);
+    let to_ping = mem::take(&mut self.idle_children);
     for child in to_ping {
       child.tell("ping", context.self_ref());
       self.ping_children.insert(child);
+    }
+    if self.ping_children.is_empty() {
+      self.enter_stopping(context);
     }
   }
 
@@ -839,10 +902,8 @@ impl StressTest {
   }
 
   fn handle_unhandled(&mut self, context: &mut ActorContext<'_>, message: &Message) {
-    if let Some(Ready(actor)) = message.downcast_ref::<Ready>() {
-      self.active_children.push(actor.clone());
-      self.children.push(actor.clone());
-      self.idle_children.push(actor.clone());
+    if let Some(Ready(actor, lineage)) = message.downcast_ref::<Ready>() {
+      self.record_ready(actor, lineage);
     } else if let Some(err) = message.downcast_ref::<ErrorLog>() {
       if !err.msg.starts_with("not resumed") {
         self.errors.push((context.sender(), err.clone()));
@@ -858,9 +919,16 @@ impl StressTest {
 
   fn handle_stress(&mut self, context: &mut ActorContext<'_>, message: &Message) {
     if message.downcast_ref::<Work>().is_some() {
-      if self.idle_children.is_empty() {
+      if self.work_remaining == 0 {
+        self.cache.ignore_fail_constr.store(true, Ordering::Release);
+        if self.ping_children.is_empty() {
+          self.enter_last_ping(context);
+        } else {
+          self.phase = StressPhase::Finishing;
+        }
+      } else if self.idle_children.is_empty() {
         Self::schedule_work_retry(context);
-      } else if self.work_remaining > 0 {
+      } else {
         self.deal_one_job(context);
         self.work_remaining -= 1;
         self.cache.work_done.fetch_add(1, Ordering::Relaxed);
@@ -871,16 +939,9 @@ impl StressTest {
         } else {
           context.self_ref().tell(Work, context.self_ref());
         }
-      } else {
-        self.cache.ignore_fail_constr.store(true, Ordering::Release);
-        if self.ping_children.is_empty() {
-          self.enter_last_ping(context);
-        } else {
-          self.phase = StressPhase::Finishing;
-        }
       }
-    } else if let Some(Died(path)) = message.downcast_ref::<Died>() {
-      self.bury(path);
+    } else if let Some(Died(dead_node_id)) = message.downcast_ref::<Died>().copied() {
+      self.bury(dead_node_id);
     } else if *message == "pong" {
       let sender = context.sender();
       if self.ping_children.remove(&sender) {
@@ -898,8 +959,8 @@ impl StressTest {
         self.idle_children.push(sender);
       }
       true
-    } else if let Some(Died(path)) = message.downcast_ref::<Died>() {
-      self.bury(path);
+    } else if let Some(Died(dead_node_id)) = message.downcast_ref::<Died>().copied() {
+      self.bury(dead_node_id);
       true
     } else {
       false
@@ -983,13 +1044,15 @@ impl Actor for StressTest {
       | StressPhase::Idle => {
         if message.downcast_ref::<InitMsg>().is_some() {
           let head_path = context.self_ref().path().with_child("head");
+          let head_node_id = self.cache.next_node_id();
           let recipe = HierarchyRecipe {
             size: self.size,
             breadth: self.breadth,
             listener: context.self_ref(),
             my_level: 0,
             self_path: head_path,
-            rng: Arc::clone(&self.rng),
+            seed: derive_child_seed(STRESS_SEED, "head"),
+            lineage: Arc::from([head_node_id]),
             cache: Arc::clone(&self.cache),
           };
           let head = context.actor_of(recipe.into_props(), "head").expect("spawn head");
@@ -1000,12 +1063,13 @@ impl Actor for StressTest {
         }
       },
       | StressPhase::Init => {
-        if let Some(Ready(actor)) = message.downcast_ref::<Ready>() {
+        if let Some(Ready(actor, lineage)) = message.downcast_ref::<Ready>() {
           if self.children.contains(actor) {
             self.test_actor.tell("children not unique", context.self_ref());
             context.stop(&context.self_ref());
           } else {
             self.children.push(actor.clone());
+            self.lineage_by_ref.insert(actor.clone(), Arc::clone(lineage));
             if self.children.len() == self.size {
               self.idle_children = self.children.clone();
               self.active_children = self.children.clone();
@@ -1037,39 +1101,29 @@ impl Actor for SilentLogger {
   }
 }
 
-type PanicHook = Box<dyn Fn(&std::panic::PanicHookInfo<'_>) + Send + Sync + 'static>;
-
-struct ScopedPanicSilencer {
-  previous: Option<PanicHook>,
-}
-
-impl ScopedPanicSilencer {
-  fn install() -> Self {
-    let previous = std::panic::take_hook();
-    std::panic::set_hook(Box::new(|info| {
-      if info.payload().is::<StressFailure>() {
-        return;
-      }
-      eprintln!("{info}");
-    }));
-    Self { previous: Some(previous) }
-  }
-}
-
-impl Drop for ScopedPanicSilencer {
-  fn drop(&mut self) {
-    if !thread::panicking() {
-      if let Some(previous) = self.previous.take() {
-        std::panic::set_hook(previous);
-      }
+fn with_silenced_stress_panics<R>(f: impl FnOnce() -> R) -> R {
+  let previous = panic::take_hook();
+  panic::set_hook(Box::new(|info| {
+    if info.payload().is::<StressFailure>() {
+      return;
     }
+    eprintln!("{info}");
+  }));
+  let result = panic::catch_unwind(AssertUnwindSafe(f));
+  panic::set_hook(previous);
+  match result {
+    | Ok(value) => value,
+    | Err(payload) => panic::resume_unwind(payload),
   }
 }
 
 /// Runs `SupervisorHierarchySpec` case 6 ("survive being stressed") at full
 /// upstream scale: 500 actors, breadth 6, 500,000 `Work` packages.
 pub(crate) fn run_survive_being_stressed() {
-  let _panic_guard = ScopedPanicSilencer::install();
+  with_silenced_stress_panics(run_survive_being_stressed_inner);
+}
+
+fn run_survive_being_stressed_inner() {
   let cache = Arc::new(StateCache::default());
   let scheduler = ManualWorkScheduler::new();
   let default_pool = Arc::new(ThreadPoolExecutorFactory::default_dispatcher());
@@ -1107,10 +1161,10 @@ pub(crate) fn run_survive_being_stressed() {
 
   fsm.tell(InitMsg, test_actor);
 
-  let deadline = std::time::Instant::now() + kit.test_kit_settings().dilated(Duration::from_secs(110));
+  let deadline = Instant::now() + kit.test_kit_settings().dilated(Duration::from_secs(110));
   let stall_limit = kit.test_kit_settings().dilated(Duration::from_secs(15));
   let mut last_work = 0usize;
-  let mut last_progress = std::time::Instant::now();
+  let mut last_progress = Instant::now();
   while !cache.finished.load(Ordering::Acquire) {
     if !scheduler.advance_next() {
       scheduler.wait_for_pending(Duration::from_millis(2));
@@ -1118,7 +1172,7 @@ pub(crate) fn run_survive_being_stressed() {
     let work = cache.work_done.load(Ordering::Relaxed);
     if work != last_work {
       last_work = work;
-      last_progress = std::time::Instant::now();
+      last_progress = Instant::now();
     } else if last_progress.elapsed() > stall_limit {
       panic!(
         "stressTest stalled for 15s: work_done={work}, phase={}, ping={}, idle={}, suspends={}, resumes={}",
@@ -1130,7 +1184,7 @@ pub(crate) fn run_survive_being_stressed() {
       );
     }
     assert!(
-      std::time::Instant::now() < deadline,
+      Instant::now() < deadline,
       "stressTest timed out: work_done={work}, phase={}, ping={}, idle={}, suspends={}, resumes={}",
       cache.phase_code.load(Ordering::Relaxed),
       cache.ping_count.load(Ordering::Relaxed),
@@ -1158,4 +1212,106 @@ pub(crate) fn run_survive_being_stressed() {
   assert!(cache.suspend_events.load(Ordering::Relaxed) > 0, "expected dispatcher suspend callbacks");
   assert!(cache.resume_events.load(Ordering::Relaxed) > 0, "expected dispatcher resume callbacks");
   kit.shutdown();
+}
+
+#[test]
+fn last_ping_with_no_actors_enters_stopping_immediately() {
+  let mut spec = FraktorSpec::new("LastPingEmptyActors");
+  let hierarchy = spec.test_actor();
+  let sink = spec.system_mut().actor_of(Props::new(|| SilentLogger));
+
+  let finishing_fsm = spec.system_mut().actor_of(Props::new({
+    let sink = sink.clone();
+    let hierarchy = hierarchy.clone();
+    move || {
+      let mut stress = StressTest::new(sink.clone(), 1, 1, Arc::new(StateCache::default()));
+      stress.phase = StressPhase::Finishing;
+      stress.work_remaining = 0;
+      stress.hierarchy = Some(hierarchy.clone());
+      stress.lineage_by_ref.insert(hierarchy.clone(), Arc::from([1]));
+      stress.ping_children.insert(hierarchy.clone());
+      stress
+    }
+  }));
+  finishing_fsm.tell(Died(1), hierarchy.clone());
+  let _ = spec.expect_msg_type::<PingOfDeath>();
+
+  let stress_fsm = spec.system_mut().actor_of(Props::new({
+    let hierarchy = hierarchy.clone();
+    move || {
+      let mut stress = StressTest::new(sink.clone(), 1, 1, Arc::new(StateCache::default()));
+      stress.phase = StressPhase::Stress;
+      stress.work_remaining = 0;
+      stress.hierarchy = Some(hierarchy.clone());
+      stress
+    }
+  }));
+  stress_fsm.tell(Work, hierarchy);
+  let _ = spec.expect_msg_type::<PingOfDeath>();
+
+  spec.terminate();
+}
+
+#[test]
+fn ready_before_died_keeps_replacement_in_stress_rotation() {
+  let mut spec = FraktorSpec::new("ReadyBeforeDied");
+  let old_actor = spec.system_mut().actor_of(Props::new(|| SilentLogger));
+  let replacement = spec.system_mut().actor_of(Props::new(|| SilentLogger));
+  let dead_grandchild = spec.system_mut().actor_of(Props::new(|| SilentLogger));
+  let mut stress = StressTest::new(spec.test_actor(), 2, 2, Arc::new(StateCache::default()));
+
+  stress.record_ready(&old_actor, &Arc::from([1, 2]));
+  stress.record_ready(&replacement, &Arc::from([1, 3]));
+  stress.bury(2);
+
+  assert!(!stress.active_children.contains(&old_actor));
+  assert!(!stress.idle_children.contains(&old_actor));
+  assert!(stress.active_children.contains(&replacement));
+  assert!(stress.idle_children.contains(&replacement));
+
+  stress.record_ready(&dead_grandchild, &Arc::from([1, 2, 4]));
+  assert!(stress.children.contains(&dead_grandchild));
+  assert!(!stress.active_children.contains(&dead_grandchild));
+  assert!(!stress.idle_children.contains(&dead_grandchild));
+
+  spec.terminate();
+}
+
+#[test]
+fn post_stop_clears_cached_fail_constr_even_when_failed() {
+  let mut spec = FraktorSpec::new("PostStopClearsFailConstr");
+  let listener = spec.test_actor();
+  let cache = Arc::new(StateCache::default());
+  let self_path = listener.path().with_child("leaf");
+  cache.put_state(
+    self_path.clone(),
+    HierarchyState {
+      owner_node_id: 7,
+      kids: Vec::new(),
+      fail_constr: Some(StressFailure::new(Directive::Restart, true, 0, 0, 0, 2, 0)),
+    },
+  );
+  let flags = Arc::new(IncarnationFlags::default());
+  flags.failed.store(true, Ordering::Release);
+  let mut hierarchy = Hierarchy {
+    recipe: HierarchyRecipe {
+      size: 1,
+      breadth: 1,
+      listener,
+      my_level: 4,
+      self_path: self_path.clone(),
+      seed: derive_child_seed(STRESS_SEED, "leaf"),
+      lineage: Arc::from([1, 7]),
+      cache: Arc::clone(&cache),
+    },
+    flags,
+    pre_restart_called: false,
+  };
+
+  hierarchy.post_stop().expect("post_stop");
+
+  let err = spec.expect_msg_type::<ErrorLog>();
+  assert!(err.msg.starts_with("not resumed"), "unexpected error log: {}", err.msg);
+  assert!(cache.take_fail_constr(&self_path).is_none(), "post_stop must clear cached fail_constr");
+  spec.terminate();
 }

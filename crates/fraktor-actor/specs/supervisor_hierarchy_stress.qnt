@@ -24,6 +24,22 @@
 //   with the parent.
 // - escalationDecidedOnce: a failure escalated across hierarchy levels is
 //   decided by at most one supervisor (no double decision on the same failure).
+//
+// Production Rust mapping (`crates/fraktor-actor-kernel`):
+// - `failChild` -> `Executor::handle_invoke_failure` / `enqueue_user_failure`
+// - `parentHandleFailure` -> `Executor::handle_failed` / `decide_user_failure` / `choose_decision`
+// - `rootHandleEscalation` -> `Executor::decide_user_failure` on escalated parent failure
+// - `parentRunPreRestart` -> `Executor::fault_recreate` / `ActorCell::pre_restart`
+// - `parentFinishRecreate` -> `Executor::finish_recreate` (cascades `Recreate` to surviving children)
+// - `childRecreate` -> `Executor::fault_recreate` + `finish_recreate` on child
+// - `finishCycle` -> settled post-recreate / post-resume state (`fault_resume` / `finish_recreate`)
+// - `respawnChild` -> supervisor replacement spawn after `Terminated` or `post_restart`
+//
+// Verification bounds:
+// - Fixed 3-node hierarchy (`Root -> Parent -> {C1, C2}`), `depth` in `{0, 1}`,
+//   `nextFailureId <= 4`, single active failure cycle at a time, Apalache `max_steps = 10`.
+// - Excludes full 500-actor multi-threaded timing, constructor/postRestart failure loops,
+//   and `PingOfDeath`/`PongOfDeath` shutdown (covered by `survive_being_stressed`).
 module supervisor_hierarchy_stress {
   type Node = NParent | NC1 | NC2
   type Directive = DResume | DRestart | DStop

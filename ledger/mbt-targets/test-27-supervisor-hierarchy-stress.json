@@ -1,0 +1,18 @@
+{
+  "issue": 27,
+  "behavior": "In a supervision hierarchy under stress, each actor incarnation runs preRestart at most once, surviving children cascade-restart with their parent while stopKids-stopped children are excluded, and escalated failures are decided at most once.",
+  "spec": "crates/fraktor-actor/specs/supervisor_hierarchy_stress.qnt",
+  "module": "supervisor_hierarchy_stress",
+  "run": "escalatedRestartCascadesToSurvivingChildrenTest",
+  "replay": "supervisor-hierarchy-stress",
+  "evidence": {
+    "operation": "Drive a real 3-level supervision tree (Root -> Parent -> {C1, C2}) through the Quint-generated escalated restart, stopKids exclusion, and local Resume/Stop traces via ActorSystem and SupervisorStrategy.",
+    "observation": "Parent and surviving child incarnations, preRestart-once-per-incarnation assertions, and per-cycle supervisor decision counts match every step of all three traces; the skips_child_cascade mutant is rejected at step 7 (childRecreate(NC2), c2.incarnation expected 1 vs observed 2).",
+    "pending": {
+      "reach": "Local replay passed all three Quint runs in supervisor_hierarchy_stress_replays_the_quint_runs; CI job URL will be recorded after PR CI completes.",
+      "quint": "quint test (3/3) and Apalache quint verify (max_steps = 10) passed locally and the skips_child_cascade mutant diverges on c2.incarnation; CI job URL is pending.",
+      "rust": "Negative control supervisor_hierarchy_stress_rejects_skipped_child_cascade rejected the skips_child_cascade mutant trace at step 7 locally; CI job URL is pending.",
+      "before_fix": "Before PR #2058, SupervisorHierarchySpec case 6 (survive being stressed) and supervisor_hierarchy_stress.qnt did not exist; the skips_child_cascade mutant models a broken parent recreate that omits cascading Recreate to surviving children."
+    }
+  }
+}
