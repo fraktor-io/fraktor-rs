@@ -255,10 +255,13 @@ private theorem effective_cap_pure_ge_base
     · simp only [h0, hge, ↓reduceIte]; exact u32_le_refl policy.base_cap
     · simp only [h0, hge, ↓reduceIte]
       split
-      · exact u32_le_saturating_add_left policy.base_cap _
-      · by_cases hinv : policy.boost_max_ready < policy.base_cap
-        · simp only [hinv, ↓reduceIte]; exact u32_le_refl policy.base_cap
-        · simp only [hinv, ↓reduceIte]; exact u32_le_of_not_lt hinv
+      · split
+        · exact u32_le_saturating_add_left policy.base_cap _
+        · exact u32_le_refl policy.base_cap
+      · rename_i hnotinv
+        split
+        · exact u32_le_saturating_add_left policy.base_cap _
+        · exact u32_le_of_not_lt hnotinv
 
 private theorem effective_cap_pure_le_boost
     (policy : admission.pull_boost_policy.PullBoostPolicy) (mqDepth : U32)
