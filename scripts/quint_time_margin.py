@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Warn about the Quint specs close to their time (#1593, #1936).
+"""Warn about or enforce Quint spec time budgets (#1593, #1936, #2123).
 
 #1569 entered main with execution_permit.qnt at 59 of its 90 seconds, and a
 slower runner later timed it out in the required Quint Verify Gate (#1577);
@@ -8,9 +8,19 @@ listeners_order.qnt timed out the same way in the full budget (#1602). This
 script reads the logs of the finished Quint Verify jobs of a run, pairs each
 spec's limit (`==> Verifying <spec> (..., timeout=<n>s, ...)`) with its time
 in the summary table of the quint-verify action (j5ik2o/ci
-actions/quint-verify/run_verify.py), and writes a `::warning::` and a row of
-the run summary for each spec close to its time. It only warns: it exits 0
-even when it cannot read the logs.
+actions/quint-verify/run_verify.py), and writes annotations and a run summary.
+
+Two modes are supported:
+- Default (warning-only): emits `::warning::` annotations for specs close to
+  their time and always exits 0, even when logs, job lists, or guidelines
+  cannot be read or a job verified no specs.
+- `--enforce-guideline` (#2123): fail-closed PR budget gate. Emits `::error::`
+  and exits 1 when any PR-mode spec exceeds 100% of its registered
+  `timeout_sec` guideline, or when enforcement inputs are unreadable or yield
+  no recognized verification measurements (unreadable job list or guidelines,
+  missing registered guideline for a measured PR spec, unreadable/empty/
+  unrecognized logs, unpaired summary rows, or zero finished verify jobs).
+  Specs between 80% and 100% of their guideline still only warn and exit 0.
 
 Two numbers are kept apart (#1936). The cutoff is when a run was stopped (the
 `timeout=` of the log). The guideline is a spec's registered `timeout_sec`,
@@ -253,6 +263,13 @@ def check(
     if unpaired := sorted(started - {t.spec for t in found}):
         unreadable(name, "要約の表の行が上限と対にならない仕様: " + ", ".join(unpaired))
         unread.append(name)
+    elif enforce_guideline and not found:
+        unreadable(name, "検証結果の行が見つからない")
+        unread.append(name)
+    elif enforce_guideline and not full and guidelines is not None:
+        if missing := sorted({t.spec for t in found if t.guideline_sec is None}):
+            unreadable(name, "quint-verify/ に目安が登録されていない仕様: " + ", ".join(missing))
+            unread.append(name)
     for line in report(name, found, enforce_guideline=enforce_guideline):
         print(line)
     rows += [(name, t) for t in found if t.close_to_time()]
@@ -288,12 +305,17 @@ def main(argv: list[str] | None = None) -> int:
         unreadable("quint-verify/ の目安", error)
         unread.append("quint-verify/ の目安")
         guidelines = None
+    sources_ok = True
     try:
         listed = sources(args)
     except Exception as error:  # noqa: BLE001 - a warning must never fail the run
         unreadable("ジョブの一覧", error)
         listed = []
         unread.append("ジョブの一覧")
+        sources_ok = False
+    if args.enforce_guideline and sources_ok and not listed:
+        unreadable("検証ジョブのログ", "測定対象の Quint Verify ジョブが見つからない")
+        unread.append("検証ジョブのログ")
     for name, load, full in listed:
         check(name, load, full, rows, unread, guidelines, enforce_guideline=args.enforce_guideline)
     print(f"目安に近い本: {len(rows)}、判定できなかったジョブ: {len(unread)}")
