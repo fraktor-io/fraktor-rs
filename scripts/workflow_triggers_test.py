@@ -128,8 +128,8 @@ class DraftReadyTriggers(unittest.TestCase):
             {"contents": "read", "pull-requests": "read", "checks": "read", "statuses": "read", "actions": "read"},
         )
         self.assertIn("github.ref == 'refs/heads/main'", job["if"])
-        checkout, token = [step for step in job["steps"] if "uses" in step]
-        for step in (checkout, token):
+        checkout, token, runners_token = [step for step in job["steps"] if "uses" in step]
+        for step in (checkout, token, runners_token):
             self.assertRegex(step["uses"], r"@[a-f0-9]{40}$")
         self.assertEqual(checkout["with"]["ref"], "refs/heads/main")
         self.assertFalse(checkout["with"]["persist-credentials"])
@@ -138,12 +138,20 @@ class DraftReadyTriggers(unittest.TestCase):
         self.assertEqual(token["if"], "${{ vars.AUTO_READY_MODE == 'act' }}")
         permissions = {k: v for k, v in token["with"].items() if k.startswith("permission-")}
         self.assertEqual(permissions, {"permission-contents": "write", "permission-pull-requests": "write"})
+        self.assertEqual(runners_token["if"], "${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS != '' }}")
+        self.assertTrue(runners_token["continue-on-error"])
+        runner_permissions = {k: v for k, v in runners_token["with"].items() if k.startswith("permission-")}
+        self.assertEqual(runner_permissions, {"permission-administration": "read"})
         env = job["steps"][-1]["env"]
         self.assertEqual(env["DRAFT_READY_READ_TOKEN"], "${{ github.token }}")
         self.assertEqual(env["DRAFT_READY_WRITE_TOKEN"], "${{ steps.app.outputs.token }}")
+        self.assertEqual(env["DRAFT_READY_RUNNERS_TOKEN"], "${{ steps.runners-app.outputs.token }}")
         self.assertEqual(env["AUTO_READY_MODE"], "${{ vars.AUTO_READY_MODE }}")
         self.assertEqual(env["DRAFT_READY_MAX_ACTIVE_READY"], "${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}")
+        self.assertEqual(env["DRAFT_READY_BOOST_MAX_READY"], "${{ vars.DRAFT_READY_BOOST_MAX_READY }}")
+        self.assertEqual(env["DRAFT_READY_TARGET_MQ_DEPTH"], "${{ vars.DRAFT_READY_TARGET_MQ_DEPTH }}")
         self.assertEqual(env["DRAFT_READY_MAX_QUEUED_RUNS"], "${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}")
+        self.assertEqual(env["DRAFT_READY_MIN_FREE_PR_RUNNERS"], "${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS }}")
 
 
 class BugPrMbtTriggers(unittest.TestCase):

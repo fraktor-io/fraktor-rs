@@ -42,7 +42,7 @@ fn graphql_credentials_are_scoped_to_the_operation() {
   use std::ffi::OsStr;
 
   for act in [false, true] {
-    let auth = Credentials::new(act, "reader".into(), Some("writer".into())).unwrap();
+    let auth = Credentials::new(act, "reader".into(), Some("writer".into()), Some("runner-reader".into())).unwrap();
     for query in [LIST, READ, READY] {
       let command = auth.command(query);
       if query == READY && !act {
@@ -55,6 +55,7 @@ fn graphql_credentials_are_scoped_to_the_operation() {
       assert_eq!(env[OsStr::new("GH_TOKEN")], Some(OsStr::new(token)));
       assert_eq!(env[OsStr::new("DRAFT_READY_WRITE_TOKEN")], None);
       assert_eq!(env[OsStr::new("DRAFT_READY_READ_TOKEN")], None);
+      assert_eq!(env[OsStr::new("DRAFT_READY_RUNNERS_TOKEN")], None);
     }
   }
 }
@@ -63,10 +64,10 @@ fn graphql_credentials_are_scoped_to_the_operation() {
 fn act_requires_a_write_token_before_listing_drafts() {
   use super::{Credentials, Stop};
   for missing in [None, Some(String::new())] {
-    assert!(matches!(Credentials::new(true, "reader".into(), missing.clone()), Err(Stop(..))));
-    assert!(Credentials::new(false, "reader".into(), missing).is_ok());
+    assert!(matches!(Credentials::new(true, "reader".into(), missing.clone(), None), Err(Stop(..))));
+    assert!(Credentials::new(false, "reader".into(), missing, None).is_ok());
   }
-  assert!(matches!(Credentials::new(false, String::new(), None), Err(Stop(..))));
+  assert!(matches!(Credentials::new(false, String::new(), None, None), Err(Stop(..))));
 }
 
 #[test]
@@ -151,18 +152,33 @@ fn read_timeouts_and_transient_errors_retry_with_bounded_exponential_backoff() {
 
 #[test]
 fn rest_command_uses_read_token_and_read_query_omits_app_slug() {
-  use super::{Credentials, QUEUED_RUNS_ENDPOINT, READ};
+  use super::{Credentials, LIST, PR_RUNNERS_ENDPOINT_PREFIX, QUEUED_RUNS_ENDPOINT, READ};
   use std::ffi::OsStr;
 
   assert!(!READ.contains("app{slug}"));
   assert!(READ.contains("workflowRun{event workflow{name}}"));
+  assert!(LIST.contains(r#"mergeQueue(branch:"main"){entries{totalCount}}"#));
 
-  let auth = Credentials::new(true, "reader".into(), Some("writer".into())).unwrap();
+  let auth = Credentials::new(true, "reader".into(), Some("writer".into()), Some("runner-reader".into())).unwrap();
   let cmd = auth.rest_command(QUEUED_RUNS_ENDPOINT);
   let env: std::collections::HashMap<_, _> = cmd.get_envs().collect();
   assert_eq!(env[OsStr::new("GH_TOKEN")], Some(OsStr::new("reader")));
   assert_eq!(env[OsStr::new("DRAFT_READY_WRITE_TOKEN")], None);
   assert_eq!(env[OsStr::new("DRAFT_READY_READ_TOKEN")], None);
+  assert_eq!(env[OsStr::new("DRAFT_READY_RUNNERS_TOKEN")], None);
+
+  let runners_cmd = auth.rest_runners_command(&format!("{PR_RUNNERS_ENDPOINT_PREFIX}1"));
+  let runners_env: std::collections::HashMap<_, _> = runners_cmd.get_envs().collect();
+  assert_eq!(runners_env[OsStr::new("GH_TOKEN")], Some(OsStr::new("runner-reader")));
+  assert_eq!(runners_env[OsStr::new("DRAFT_READY_WRITE_TOKEN")], None);
+  assert_eq!(runners_env[OsStr::new("DRAFT_READY_READ_TOKEN")], None);
+  assert_eq!(runners_env[OsStr::new("DRAFT_READY_RUNNERS_TOKEN")], None);
+
+  // Without a dedicated runners token, fall back gracefully to the read token.
+  let fallback_auth = Credentials::new(false, "reader".into(), None, Some("  ".into())).unwrap();
+  let fallback_cmd = fallback_auth.rest_runners_command(&format!("{PR_RUNNERS_ENDPOINT_PREFIX}1"));
+  let fallback_env: std::collections::HashMap<_, _> = fallback_cmd.get_envs().collect();
+  assert_eq!(fallback_env[OsStr::new("GH_TOKEN")], Some(OsStr::new("reader")));
 }
 
 #[test]
@@ -274,4 +290,113 @@ fn queued_heavy_runs_counts_only_heavy_workflows_and_fails_closed() {
   assert_eq!(decode_rest("queued-runs", false, b"", b"gh: forbidden (HTTP 403)"), Err(Stop("queued-runs", "HTTP 403")));
   assert_eq!(decode_rest("queued-runs", false, b"{}", b""), Err(Stop("queued-runs", "REST request failed")));
   assert_eq!(decode_rest("queued-runs", true, b"[]", b""), Err(Stop("queued-runs", "invalid JSON response")));
+}
+
+#[test]
+fn merge_queue_depth_parses_null_as_zero_and_fails_closed_on_malformed() {
+  use super::Stop;
+  use draft_ready::parse_merge_queue_depth;
+
+  assert_eq!(parse_merge_queue_depth(&json!({"mergeQueue": null})), Ok(0));
+  assert_eq!(parse_merge_queue_depth(&json!({"mergeQueue": {"entries": {"totalCount": 0}}})), Ok(0));
+  assert_eq!(parse_merge_queue_depth(&json!({"mergeQueue": {"entries": {"totalCount": 5}}})), Ok(5));
+  assert_eq!(parse_merge_queue_depth(&json!({})), Err(Stop("list", "missing mergeQueue")));
+  assert_eq!(
+    parse_merge_queue_depth(&json!({"mergeQueue": {"entries": {}}})),
+    Err(Stop("list", "invalid mergeQueue.entries.totalCount"))
+  );
+  assert_eq!(
+    parse_merge_queue_depth(&json!({"mergeQueue": {"entries": {"totalCount": 4294967296u64}}})),
+    Err(Stop("list", "mergeQueue.entries.totalCount overflow"))
+  );
+}
+
+#[test]
+fn pr_runner_pages_filters_fraktor_pr_online_paginates_and_fails_closed() {
+  use super::{rest_with_retry, Stop, TIMEOUT_EXIT_CODE};
+  use draft_ready::{PrRunnerCounts, RunnerPages};
+  use std::time::Duration;
+
+  let mut empty = RunnerPages::default();
+  assert_eq!(empty.append(&json!({"total_count": 0, "runners": []})), Ok(false));
+  assert_eq!(empty.counts(), PrRunnerCounts { online: 0, busy: 0 });
+
+  // Multi-page pagination: 100 runners on page 1 + 2 on page 2.
+  let mut p1_runners = Vec::with_capacity(100);
+  for id in 1..=100u64 {
+    let label = if id <= 4 { "fraktor-pr" } else { "fraktor-mq" };
+    let status = if id == 4 { "offline" } else { "online" };
+    let busy = id == 1;
+    p1_runners.push(json!({"id": id, "status": status, "busy": busy, "labels": [{"name": label}]}));
+  }
+  let p2_runners = vec![
+    json!({"id": 101, "status": "ONLINE", "busy": false, "labels": [{"name": "FRAKTOR-PR"}]}),
+    json!({"id": 102, "status": "online", "busy": true, "labels": [{"name": "fraktor-pr"}]}),
+  ];
+  let mut multi = RunnerPages::default();
+  assert_eq!(multi.append(&json!({"total_count": 102, "runners": p1_runners})), Ok(true));
+  assert_eq!(multi.append(&json!({"total_count": 102, "runners": p2_runners})), Ok(false));
+  // Page 1: id 1 (online+busy), id 2,3 (online+free), id 4 (offline -> ignored).
+  // Page 2: id 101 (online+free), id 102 (online+busy). Total online=5, busy=2.
+  assert_eq!(multi.counts(), PrRunnerCounts { online: 5, busy: 2 });
+
+  // Short page before reaching total_count fails closed.
+  let mut short = RunnerPages::default();
+  assert_eq!(
+    short.append(&json!({
+      "total_count": 2,
+      "runners": [{"id": 1, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}]
+    })),
+    Err(Stop("pr-runners", "incomplete runner pages"))
+  );
+
+  // Duplicate runner id fails closed.
+  let mut dup = RunnerPages::default();
+  assert_eq!(
+    dup.append(&json!({
+      "total_count": 2,
+      "runners": [
+        {"id": 9, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]},
+        {"id": 9, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}
+      ]
+    })),
+    Err(Stop("pr-runners", "duplicate runner id"))
+  );
+
+  // Changing total_count between pages fails closed.
+  let mut drifted = RunnerPages::default();
+  assert_eq!(drifted.append(&json!({"total_count": 101, "runners": p1_runners})), Ok(true));
+  assert_eq!(
+    drifted.append(&json!({
+      "total_count": 102,
+      "runners": [{"id": 101, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}]
+    })),
+    Err(Stop("pr-runners", "runner total_count changed during pagination"))
+  );
+
+  // Transient pr-runners failures retry with bounded exponential backoff, while 403 stops immediately.
+  let mut calls = 0usize;
+  let mut sleeps = Vec::new();
+  let ok = rest_with_retry(
+    "pr-runners",
+    || {
+      calls += 1;
+      if calls < 2 {
+        Ok((false, Some(TIMEOUT_EXIT_CODE), Vec::new(), Vec::new()))
+      } else {
+        Ok((true, Some(0), br#"{"total_count":0,"runners":[]}"#.to_vec(), Vec::new()))
+      }
+    },
+    |d| sleeps.push(d),
+  );
+  assert_eq!(ok, Ok(json!({"total_count": 0, "runners": []})));
+  assert_eq!(calls, 2);
+  assert_eq!(sleeps, vec![Duration::from_millis(1_000)]);
+
+  let denied = rest_with_retry(
+    "pr-runners",
+    || Ok((false, Some(1), Vec::new(), b"gh: Resource not accessible by integration (HTTP 403)".to_vec())),
+    |_| panic!("HTTP 403 must not retry"),
+  );
+  assert_eq!(denied, Err(Stop("pr-runners", "HTTP 403")));
 }

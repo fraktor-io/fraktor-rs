@@ -30,8 +30,35 @@ inductive admission.backpressure_limit.BackpressureLimit where
 | Unavailable : admission.backpressure_limit.BackpressureLimit
 | Invalid : admission.backpressure_limit.BackpressureLimit
 
+/-- [draft_ready_domain::admission::pull_boost_policy::PullBoostPolicy]
+    Source: 'src/admission/pull_boost_policy.rs', lines 4:0-8:1
+    Visibility: public -/
+structure admission.pull_boost_policy.PullBoostPolicy where
+  base_cap : Std.U32
+  boost_max_ready : Std.U32
+  target_mq_depth : Std.U32
+
+/-- [draft_ready_domain::admission::runner_headroom_limit::RunnerHeadroomLimit]
+    Source: 'src/admission/runner_headroom_limit.rs', lines 4:0-9:1
+    Visibility: public -/
+@[discriminant isize]
+inductive admission.runner_headroom_limit.RunnerHeadroomLimit where
+| Disabled : admission.runner_headroom_limit.RunnerHeadroomLimit
+| MinFree : Std.U32 → admission.runner_headroom_limit.RunnerHeadroomLimit
+| Unavailable : admission.runner_headroom_limit.RunnerHeadroomLimit
+| Invalid : admission.runner_headroom_limit.RunnerHeadroomLimit
+
+/-- [draft_ready_domain::admission::resource_state::ResourceState]
+    Source: 'src/admission/resource_state.rs', lines 6:0-11:1
+    Visibility: public -/
+structure admission.resource_state.ResourceState where
+  backpressure : admission.backpressure_limit.BackpressureLimit
+  queued_heavy_runs : Std.U32
+  headroom : admission.runner_headroom_limit.RunnerHeadroomLimit
+  free_pr_runners : Std.U32
+
 /-- [draft_ready_domain::admission::Verdict]
-    Source: 'src/admission.rs', lines 34:0-40:1
+    Source: 'src/admission.rs', lines 43:0-49:1
     Visibility: public -/
 @[discriminant isize]
 inductive admission.Verdict where

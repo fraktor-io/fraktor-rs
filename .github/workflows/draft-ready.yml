@@ -53,13 +53,28 @@ jobs:
           private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
           permission-contents: write
           permission-pull-requests: write
+      - uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        id: runners-app
+        if: ${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS != '' }}
+        continue-on-error: true
+        with:
+          app-id: ${{ vars.MERGE_LINE_APP_ID }}
+          private-key: ${{ secrets.MERGE_LINE_APP_PRIVATE_KEY }}
+          permission-administration: read
       - name: Reconcile drafts
         env:
           DRAFT_READY_READ_TOKEN: ${{ github.token }}
           DRAFT_READY_WRITE_TOKEN: ${{ steps.app.outputs.token }}
+          DRAFT_READY_RUNNERS_TOKEN: ${{ steps.runners-app.outputs.token }}
           AUTO_READY_MODE: ${{ vars.AUTO_READY_MODE }}
           # Empty defaults to 10. Zero or invalid values block regular promotions.
           DRAFT_READY_MAX_ACTIVE_READY: ${{ vars.DRAFT_READY_MAX_ACTIVE_READY }}
+          # Empty disables pull-boost above base cap. Must be >= base cap; invalid fails closed.
+          DRAFT_READY_BOOST_MAX_READY: ${{ vars.DRAFT_READY_BOOST_MAX_READY }}
+          # Empty disables Merge Queue pull-boost (0). Invalid fails closed for regular promotions.
+          DRAFT_READY_TARGET_MQ_DEPTH: ${{ vars.DRAFT_READY_TARGET_MQ_DEPTH }}
           # Empty disables queued-run backpressure. Invalid values fail closed for regular promotions.
           DRAFT_READY_MAX_QUEUED_RUNS: ${{ vars.DRAFT_READY_MAX_QUEUED_RUNS }}
+          # Empty disables fraktor-pr runner headroom brake. Invalid/unavailable fails closed for regular promotions.
+          DRAFT_READY_MIN_FREE_PR_RUNNERS: ${{ vars.DRAFT_READY_MIN_FREE_PR_RUNNERS }}
         run: ./target/debug/draft-ready

@@ -1565,6 +1565,12 @@ fn workflow_and_local_drift_are_rejected() {
     (draft, "          permission-contents: write\n", "", "draft-ready.yml: app token lacks contents: write"),
     (draft, "          permission-pull-requests: write\n", "", "draft-ready.yml: app token lacks pull-requests: write"),
     (draft, "permission-contents: write", "permission-contents: read", "app token lacks contents: write"),
+    (
+      draft,
+      "permission-administration: read",
+      "permission-administration: write",
+      "draft-ready.yml: runners-app token lacks administration: read",
+    ),
     (draft, "actions/create-github-app-token@", "actions/other-token@", "draft-ready.yml: missing app token step"),
     (
       script,

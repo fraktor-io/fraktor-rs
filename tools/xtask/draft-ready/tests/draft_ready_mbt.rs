@@ -1,7 +1,22 @@
 // SPDX-License-Identifier: Apache-2.0
-use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, Snapshot};
-use draft_ready_domain::admission::{parse_backpressure_limit, BackpressureLimit};
+use draft_ready::{count_queued_heavy_runs, reconcile, Failure, Limits, Nodes, PrRunnerCounts, RunnerPages, Snapshot};
+use draft_ready_domain::admission::{
+  parse_backpressure_limit, parse_runner_headroom_limit, BackpressureLimit, RunnerHeadroomLimit,
+};
 use serde_json::{json, Value};
+
+fn static_limits<'a>(raw_cap: &'a str) -> Limits<'a> {
+  Limits {
+    raw_cap,
+    raw_boost_max_ready: "",
+    raw_target_mq_depth: "",
+    mq_depth: 0,
+    raw_max_queued: "",
+    queued_heavy_runs: Some(0),
+    raw_min_free_pr_runners: "",
+    pr_runners: None,
+  }
+}
 
 fn job(name: &str, workflow: &str) -> Value {
   json!({"__typename":"CheckRun","name":name,"status":"COMPLETED","conclusion":"SUCCESS",
@@ -158,7 +173,7 @@ fn replay(rows: &[Value]) -> Vec<Step> {
     let mut last = None;
     let outcome = reconcile(
       listing((offset..offset + batch.len()).map(|i| i.to_string())),
-      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: Some(0) },
+      static_limits(""),
       batch[0]["view"]["act"].as_bool().unwrap(),
       |id| {
         let i = id.parse::<usize>().unwrap();
@@ -225,6 +240,9 @@ enum QueueMutant {
   IgnoreBackpressure,
   FailOpenInvalidBackpressure,
   FailOpenIncompleteQueuedRuns,
+  IgnoreRunnerHeadroom,
+  FailOpenInvalidRunnerHeadroom,
+  FailOpenIncompletePrRunners,
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -251,6 +269,26 @@ fn queued_fixture(fault: &str) -> Value {
   }
 }
 
+fn runners_fixture(fault: &str) -> Value {
+  match fault {
+    | "runner-headroom" => json!({
+      "total_count": 2,
+      "runners": [
+        {"id": 1, "status": "online", "busy": true, "labels": [{"name": "fraktor-pr"}]},
+        {"id": 2, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}
+      ]
+    }),
+    | "bad-runners" => json!({"total_count": 3, "runners": []}),
+    | _ => json!({
+      "total_count": 2,
+      "runners": [
+        {"id": 1, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]},
+        {"id": 2, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]}
+      ]
+    }),
+  }
+}
+
 fn max_queued_setting(fault: &str) -> &'static str {
   match fault {
     | "backpressure" | "bad-queued" => "1",
@@ -259,13 +297,27 @@ fn max_queued_setting(fault: &str) -> &'static str {
   }
 }
 
+fn min_free_setting(fault: &str) -> &'static str {
+  match fault {
+    | "runner-headroom" | "bad-runners" => "2",
+    | "bad-min-free" => "bad",
+    | _ => "",
+  }
+}
+
 fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
   let raw_cap = if fault == "zero" { "0" } else { "1" };
   let raw_max_queued = max_queued_setting(fault);
+  let raw_min_free = min_free_setting(fault);
   let queued_body = queued_fixture(fault);
+  let runners_body = runners_fixture(fault);
   let effective_raw_max_queued = match (mutant, parse_backpressure_limit(raw_max_queued)) {
     | (QueueMutant::FailOpenInvalidBackpressure, BackpressureLimit::Invalid) => "",
     | _ => raw_max_queued,
+  };
+  let effective_raw_min_free = match (mutant, parse_runner_headroom_limit(raw_min_free)) {
+    | (QueueMutant::FailOpenInvalidRunnerHeadroom, RunnerHeadroomLimit::Invalid) => "",
+    | _ => raw_min_free,
   };
   let queued_result = match parse_backpressure_limit(effective_raw_max_queued) {
     | BackpressureLimit::Max(_) => count_queued_heavy_runs(&queued_body),
@@ -277,11 +329,43 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
     | (_, Ok(count)) => (Some(count), None),
     | (_, Err(err)) => (None, Some(err)),
   };
+  let runners_result = match parse_runner_headroom_limit(effective_raw_min_free) {
+    | RunnerHeadroomLimit::MinFree(_) => {
+      let mut pages = RunnerPages::default();
+      pages.append(&runners_body).map(|_| pages.counts())
+    },
+    | RunnerHeadroomLimit::Disabled | RunnerHeadroomLimit::Unavailable | RunnerHeadroomLimit::Invalid => {
+      Ok(PrRunnerCounts::default())
+    },
+  };
+  let (pr_runners, runners_error) = match (mutant, parse_runner_headroom_limit(effective_raw_min_free), runners_result)
+  {
+    | (QueueMutant::IgnoreRunnerHeadroom, RunnerHeadroomLimit::MinFree(_), Ok(_)) => {
+      (Some(PrRunnerCounts { online: 4, busy: 0 }), None)
+    },
+    | (
+      QueueMutant::FailOpenIncompletePrRunners,
+      RunnerHeadroomLimit::MinFree(_),
+      Err(Failure::Stop("pr-runners", _)),
+    ) => (Some(PrRunnerCounts { online: 4, busy: 0 }), None),
+    | (_, RunnerHeadroomLimit::MinFree(_), Ok(counts)) => (Some(counts), None),
+    | (_, RunnerHeadroomLimit::MinFree(_), Err(err)) => (None, Some(err)),
+    | _ => (None, None),
+  };
   let mut reads = 0usize;
   let mut writes = Vec::new();
   let outcome = reconcile(
     listing(["1".into(), "2".into()]),
-    Limits { raw_cap, raw_max_queued: effective_raw_max_queued, queued_heavy_runs },
+    Limits {
+      raw_cap,
+      raw_boost_max_ready: "",
+      raw_target_mq_depth: "",
+      mq_depth: 0,
+      raw_max_queued: effective_raw_max_queued,
+      queued_heavy_runs,
+      raw_min_free_pr_runners: effective_raw_min_free,
+      pr_runners,
+    },
     true,
     |id| {
       reads += 1;
@@ -299,7 +383,7 @@ fn run_detail_case(fault: &str, mutant: QueueMutant) -> DetailStep {
       Ok(())
     },
   )
-  .and(match queued_error {
+  .and(match queued_error.or(runners_error) {
     | Some(err) => Err(err),
     | None => Ok(()),
   });
@@ -322,6 +406,9 @@ fn replay_queue_detail(rows: &[Value], mutant: QueueMutant) -> Result<(), QueueD
       | "backpressure" => "backpressure",
       | "bad-bp" => "bad-bp",
       | "bad-queued" => "bad-queued",
+      | "runner-headroom" => "runner-headroom",
+      | "bad-min-free" => "bad-min-free",
+      | "bad-runners" => "bad-runners",
       | other => panic!("unknown detail fault {other}"),
     };
     let expected = DetailStep {
@@ -404,6 +491,39 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
       actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
     })
   );
+  assert_eq!(
+    replay_queue_detail(&rows, QueueMutant::IgnoreRunnerHeadroom),
+    Err(QueueDivergence {
+      step: 8,
+      action: "replay",
+      fault: "runner-headroom",
+      field: "reads",
+      expected: DetailStep { aborted: false, reads: 0, promoted: 0 },
+      actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
+    })
+  );
+  assert_eq!(
+    replay_queue_detail(&rows, QueueMutant::FailOpenInvalidRunnerHeadroom),
+    Err(QueueDivergence {
+      step: 9,
+      action: "replay",
+      fault: "bad-min-free",
+      field: "reads",
+      expected: DetailStep { aborted: false, reads: 0, promoted: 0 },
+      actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
+    })
+  );
+  assert_eq!(
+    replay_queue_detail(&rows, QueueMutant::FailOpenIncompletePrRunners),
+    Err(QueueDivergence {
+      step: 10,
+      action: "replay",
+      fault: "bad-runners",
+      field: "aborted",
+      expected: DetailStep { aborted: true, reads: 0, promoted: 0 },
+      actual: DetailStep { aborted: false, reads: 2, promoted: 1 },
+    })
+  );
   for (i, field) in [
     (0, "first"),
     (0, "bug"),
@@ -426,6 +546,24 @@ fn rejects_ignored_hold_and_retry_after_timeout() {
     (15, "first"),
     (15, "bug"),
     (15, "security"),
+    (16, "first"),
+    (16, "second"),
+    (17, "first"),
+    (18, "first"),
+    (18, "second"),
+    (19, "first"),
+    (19, "bug"),
+    (20, "first"),
+    (20, "second"),
+    (21, "second"),
+    (22, "first"),
+    (22, "bug"),
+    (23, "first"),
+    (24, "first"),
+    (25, "first"),
+    (26, "first"),
+    (27, "first"),
+    (27, "bug"),
   ] {
     let mut changed = rows[i]["admission"].clone();
     changed[field] = json!(!changed[field].as_bool().unwrap());
@@ -506,7 +644,7 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
     let mut reads = 0;
     reconcile(
       listing(["a".into()]),
-      Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: Some(0) },
+      static_limits(""),
       true,
       |_| {
         reads += 1;
@@ -523,7 +661,7 @@ fn changed_second_read_never_writes_and_auth_failure_stops() {
   }
   let result = reconcile(
     listing(["a".into(), "b".into()]),
-    Limits { raw_cap: "", raw_max_queued: "", queued_heavy_runs: Some(0) },
+    static_limits(""),
     true,
     |id| {
       assert_eq!(id, "a");
@@ -678,7 +816,7 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     prs.get_mut("1").unwrap()["isDraft"] = json!(false);
     reconcile(
       prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
+      static_limits("1"),
       true,
       |id| {
         let mut s = clean();
@@ -726,7 +864,7 @@ fn ready_only_main_ci_skips_allowed_on_draft_and_docs_but_blocked_on_ready_code(
     prs.get_mut("1").unwrap()["isDraft"] = json!(false);
     reconcile(
       prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
+      static_limits("1"),
       true,
       |id| {
         let mut s = clean();
@@ -773,21 +911,30 @@ fn matches_scan(scan: &Value) -> bool {
     .map(|(_, id)| id)
     .collect();
   let queued = if scan["queuedOk"].as_bool().unwrap() { Some(scan["queued"].as_u64().unwrap() as u32) } else { None };
-  let actual = admissions_with_bp(
-    scan["raw"].as_str().unwrap(),
-    scan["ready"].as_str().unwrap(),
-    scan["bpRaw"].as_str().unwrap(),
-    queued,
-    false,
-  );
+  let pr_runners = if scan["runnersOk"].as_bool().unwrap() {
+    Some(PrRunnerCounts { online: scan["freeRunners"].as_u64().unwrap() as u32, busy: 0 })
+  } else {
+    None
+  };
+  let limits = Limits {
+    raw_cap: scan["raw"].as_str().unwrap(),
+    raw_boost_max_ready: scan["boostRaw"].as_str().unwrap(),
+    raw_target_mq_depth: scan["targetRaw"].as_str().unwrap(),
+    mq_depth: scan["mqDepth"].as_u64().unwrap() as u32,
+    raw_max_queued: scan["bpRaw"].as_str().unwrap(),
+    queued_heavy_runs: queued,
+    raw_min_free_pr_runners: scan["minFreeRaw"].as_str().unwrap(),
+    pr_runners,
+  };
+  let actual = admissions_with_limits(limits, scan["ready"].as_str().unwrap(), false);
   actual == expected
 }
 
 fn admissions(raw: &str, ready: &str, older_four: bool) -> Vec<String> {
-  admissions_with_bp(raw, ready, "", Some(0), older_four)
+  admissions_with_limits(static_limits(raw), ready, older_four)
 }
 
-fn admissions_with_bp(raw: &str, ready: &str, bp_raw: &str, queued: Option<u32>, older_four: bool) -> Vec<String> {
+fn admissions_with_limits(limits: Limits<'_>, ready: &str, older_four: bool) -> Vec<String> {
   let labels = ["regular", "Bug", "SECURITY", "regular"];
   let mut writes = vec![];
   let mut prs = listing(["4", "3", "2", "1", "5"].map(String::from));
@@ -807,7 +954,7 @@ fn admissions_with_bp(raw: &str, ready: &str, bp_raw: &str, queued: Option<u32>,
   }
   reconcile(
     prs,
-    Limits { raw_cap: raw, raw_max_queued: bp_raw, queued_heavy_runs: queued },
+    limits,
     true,
     |id| {
       let mut s = clean();
@@ -862,20 +1009,14 @@ fn incomplete_inventory_prevents_writes_and_shadow_never_mutates() {
   let mut prs = listing(["1".into(), "2".into()]);
   prs.get_mut("2").unwrap()["labels"]["totalCount"] = json!(2);
   assert_eq!(
-    reconcile(
-      prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
-      true,
-      |_| Ok(clean()),
-      |_| panic!()
-    ),
+    reconcile(prs, static_limits("1"), true, |_| Ok(clean()), |_| panic!()),
     Err(Failure::Stop("inventory", "incomplete labels"))
   );
   let prs = listing(["1".into(), "2".into()]);
   let mut reads = 0;
   reconcile(
     prs,
-    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
+    static_limits("1"),
     false,
     |_| {
       reads += 1;
@@ -897,7 +1038,7 @@ fn incomplete_label_pages_isolate_drafts_and_reserve_ready_slots() {
     let mut writes = Vec::new();
     let result = reconcile(
       prs,
-      Limits { raw_cap: "2", raw_max_queued: "", queued_heavy_runs: Some(0) },
+      static_limits("2"),
       true,
       |id| if id == "1" { Err(Failure::Skip) } else { Ok(clean()) },
       |id| {
@@ -921,7 +1062,7 @@ fn missing_required_gate_reserves_capacity_without_a_detail_request() {
   let mut reads = Vec::new();
   reconcile(
     prs,
-    Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
+    static_limits("1"),
     true,
     |id| {
       reads.push(id.to_owned());
@@ -944,13 +1085,7 @@ fn partial_or_potentially_green_inventory_retains_fatal_detail_errors() {
     let ready = prs.get_mut("1").unwrap();
     ready["isDraft"] = json!(false);
     ready["commits"] = json!({"nodes":[{"commit":{"statusCheckRollup":{"contexts":contexts}}}]});
-    let result = reconcile(
-      prs,
-      Limits { raw_cap: "1", raw_max_queued: "", queued_heavy_runs: Some(0) },
-      false,
-      |_| Err(Failure::Stop("read", "FORBIDDEN")),
-      |_| panic!(),
-    );
+    let result = reconcile(prs, static_limits("1"), false, |_| Err(Failure::Stop("read", "FORBIDDEN")), |_| panic!());
     assert_eq!(result, Err(Failure::Stop("read", "FORBIDDEN")));
   }
 }
@@ -974,7 +1109,7 @@ mod cli {
 
   use serde_json::{json, Value};
 
-  use super::{clean, listing, max_queued_setting, queued_fixture, trace};
+  use super::{clean, listing, max_queued_setting, min_free_setting, queued_fixture, runners_fixture, trace};
 
   fn page(nodes: Vec<Value>) -> Value {
     json!({"totalCount":nodes.len(),"nodes":nodes,"pageInfo":{"hasNextPage":false}})
@@ -1004,24 +1139,28 @@ mod cli {
           | "path" => {
             response = json!({"data":{"node":null},"errors":[{"extensions":{"code":"FORBIDDEN"},"path":["node","timelineItems"]}]})
           },
-          | "global" | "zero" | "backpressure" | "bad-bp" | "bad-queued" => {
-            response = json!({"errors":[{"type":"FORBIDDEN"}]})
-          },
+          | "global" | "zero" | "backpressure" | "bad-bp" | "bad-queued" | "runner-headroom" | "bad-min-free"
+          | "bad-runners" => response = json!({"errors":[{"type":"FORBIDDEN"}]}),
           | "clean" => (),
           | _ => panic!("unknown fault"),
         }
       }
       fs::write(dir.join(id), response.to_string()).unwrap();
     }
-    let list = json!({"data":{"repository":{"pullRequests":page(prs.into_values().collect())}}});
+    let list = json!({"data":{"repository":{
+      "mergeQueue":{"entries":{"totalCount":0}},
+      "pullRequests":page(prs.into_values().collect())
+    }}});
     fs::write(dir.join("list"), list.to_string()).unwrap();
     fs::write(dir.join("queued"), queued_fixture(fault).to_string()).unwrap();
+    fs::write(dir.join("runners-1"), runners_fixture(fault).to_string()).unwrap();
   }
 
   fn observe(dir: &Path, fault: &str, response: &str) -> Value {
     fixtures(dir, response);
     fs::write(dir.join("calls"), "").unwrap();
     let max_queued = max_queued_setting(response);
+    let min_free = min_free_setting(response);
     let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
       .current_dir(dir)
       .env_clear()
@@ -1031,25 +1170,33 @@ mod cli {
       .env("AUTO_READY_MODE", "act")
       .env("DRAFT_READY_MAX_ACTIVE_READY", if response == "zero" { "0" } else { "1" })
       .env("DRAFT_READY_MAX_QUEUED_RUNS", max_queued)
+      .env("DRAFT_READY_MIN_FREE_PR_RUNNERS", min_free)
       .output()
       .unwrap();
     let calls = fs::read_to_string(dir.join("calls")).unwrap();
     let queued_calls = calls.lines().filter(|s| *s == "queued").count();
     assert_eq!(queued_calls, usize::from(matches!(response, "backpressure" | "bad-queued")));
+    let runner_calls = calls.lines().filter(|s| s.starts_with("runners ")).count();
+    assert_eq!(runner_calls, usize::from(matches!(response, "runner-headroom" | "bad-runners")));
     let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
     assert!(writes.len() <= 1);
-    let expect_fail = matches!(response, "global" | "bad-queued");
+    let expect_fail = matches!(response, "global" | "bad-queued" | "bad-runners");
     assert_eq!(out.status.code(), Some(if expect_fail { 1 } else { 0 }), "{out:?}");
     let stdout = String::from_utf8(out.stdout).unwrap();
     let stderr = String::from_utf8(out.stderr).unwrap();
-    if response == "backpressure" {
+    if matches!(response, "backpressure" | "runner-headroom") {
       assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "missing backpressure verdict: {stdout}");
-    } else if response == "bad-bp" {
+    } else if matches!(response, "bad-bp" | "bad-min-free") {
       assert!(stdout.contains(r#""verdict":"defer:invalid-cap""#), "missing invalid-cap verdict: {stdout}");
     } else if response == "bad-queued" {
       assert!(
         stderr.contains("draft-ready: queued-runs: incomplete queued runs"),
         "unexpected stderr for bad-queued: {stderr}"
+      );
+    } else if response == "bad-runners" {
+      assert!(
+        stderr.contains("draft-ready: pr-runners: incomplete runner pages"),
+        "unexpected stderr for bad-runners: {stderr}"
       );
     }
     json!({"fault":fault,"aborted":!out.status.success(),"reads":calls.lines().filter(|s| *s=="read").count(),
@@ -1066,6 +1213,17 @@ if [ "$4" = "/repos/fraktor-io/fraktor-rs/actions/runs?status=queued&per_page=10
   /bin/cat queued
   exit 0
 fi
+case "$4" in
+  /repos/fraktor-io/fraktor-rs/actions/runners\?per_page=100\&page=*)
+    page="${4##*page=}"
+    echo "runners $page" >> calls
+    if [ -f "runners-err" ]; then
+      /bin/cat "runners-err" >&2
+      exit 1
+    fi
+    /bin/cat "runners-$page"
+    exit 0 ;;
+esac
 case "$6" in
   *pullRequests*) /bin/cat list ;;
   *markPullRequestReadyForReview*)
@@ -1241,6 +1399,164 @@ esac
     let stdout = String::from_utf8(out.stdout).unwrap();
     assert!(stdout.contains(r#""verdict":"promote:within-cap""#), "{stdout}");
     assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn pull_boost_expands_ready_cap_on_empty_mq_and_cruises_at_target() {
+    let dir = temp_dir().join(format!("draft-ready-pull-boost-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+    for (case_name, mq_json, expected_writes, expected_cap) in [
+      ("null_mq_boosts", json!(null), vec!["1", "2"], r#""effective_cap":3"#),
+      ("low_mq_boosts", json!({"entries": {"totalCount": 0}}), vec!["1", "2"], r#""effective_cap":3"#),
+      ("target_mq_cruises", json!({"entries": {"totalCount": 2}}), vec!["1"], r#""effective_cap":1"#),
+    ] {
+      let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+      list["data"]["repository"]["mergeQueue"] = mq_json;
+      fs::write(dir.join("list"), list.to_string()).unwrap();
+      fs::write(dir.join("calls"), "").unwrap();
+
+      let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+        .current_dir(&dir)
+        .env_clear()
+        .env("PATH", &dir)
+        .env("DRAFT_READY_READ_TOKEN", "reader")
+        .env("DRAFT_READY_WRITE_TOKEN", "writer")
+        .env("AUTO_READY_MODE", "act")
+        .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+        .env("DRAFT_READY_BOOST_MAX_READY", "3")
+        .env("DRAFT_READY_TARGET_MQ_DEPTH", "2")
+        .output()
+        .unwrap();
+      assert_eq!(out.status.code(), Some(0), "{case_name}: {out:?}");
+      let calls = fs::read_to_string(dir.join("calls")).unwrap();
+      let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+      assert_eq!(writes, expected_writes, "{case_name}");
+      let stdout = String::from_utf8(out.stdout).unwrap();
+      assert!(stdout.contains(expected_cap), "{case_name}: {stdout}");
+    }
+    fs::remove_dir_all(dir).unwrap();
+  }
+
+  #[test]
+  fn runner_headroom_paginates_paces_and_preserves_exempt_on_403() {
+    let dir = temp_dir().join(format!("draft-ready-runner-headroom-{}", std::process::id()));
+    if dir.exists() {
+      fs::remove_dir_all(&dir).unwrap();
+    }
+    fs::create_dir(&dir).unwrap();
+    write_stub(&dir);
+    fixtures(&dir, "clean");
+
+    // Build 2 pages: 100 runners on page 1 (1 online free fraktor-pr + 99 fraktor-mq) and
+    // 1 online free fraktor-pr runner on page 2 -> total 2 free fraktor-pr runners.
+    let mut p1 = Vec::with_capacity(100);
+    for id in 1..=100u64 {
+      let label = if id == 1 { "fraktor-pr" } else { "fraktor-mq" };
+      p1.push(json!({"id": id, "status": "online", "busy": false, "labels": [{"name": label}]}));
+    }
+    let p2 = vec![json!({"id": 101, "status": "online", "busy": false, "labels": [{"name": "fraktor-pr"}]})];
+    fs::write(dir.join("runners-1"), json!({"total_count": 101, "runners": p1}).to_string()).unwrap();
+    fs::write(dir.join("runners-2"), json!({"total_count": 101, "runners": p2}).to_string()).unwrap();
+    fs::write(dir.join("calls"), "").unwrap();
+
+    // min_free=2 with free=2 promotes 1 regular draft (2->1) and defers 2nd with Backpressure.
+    let out = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("DRAFT_READY_RUNNERS_TOKEN", "runners-reader")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "1")
+      .env("DRAFT_READY_BOOST_MAX_READY", "4")
+      .env("DRAFT_READY_TARGET_MQ_DEPTH", "3")
+      .env("DRAFT_READY_MIN_FREE_PR_RUNNERS", "2")
+      .output()
+      .unwrap();
+    assert_eq!(out.status.code(), Some(0), "{out:?}");
+    let calls = fs::read_to_string(dir.join("calls")).unwrap();
+    assert_eq!(calls.lines().filter(|s| s.starts_with("runners ")).collect::<Vec<_>>(), vec!["runners 1", "runners 2"]);
+    let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(writes, vec!["1"], "free=2 with min_free=2 must promote 1 regular draft and pace 2nd");
+    let stdout = String::from_utf8(out.stdout).unwrap();
+    assert!(stdout.contains(r#""online_pr_runners":2"#), "{stdout}");
+    assert!(stdout.contains(r#""free_pr_runners":2"#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"promote:within-cap""#), "{stdout}");
+    assert!(stdout.contains(r#""verdict":"defer:backpressure""#), "{stdout}");
+
+    // Now simulate HTTP 403 on /actions/runners with PR 2 marked `bug` (exempt):
+    // exempt PR 2 still promotes, regular PR 1 defers with backpressure, exit code 1.
+    let mut list: Value = serde_json::from_str(&fs::read_to_string(dir.join("list")).unwrap()).unwrap();
+    for node in list["data"]["repository"]["pullRequests"]["nodes"].as_array_mut().unwrap() {
+      if node["id"] == "2" {
+        node["labels"] = json!({"totalCount": 1, "nodes": [{"name": "bug"}]});
+      }
+    }
+    fs::write(dir.join("list"), list.to_string()).unwrap();
+    let mut pr2: Value = serde_json::from_str(&fs::read_to_string(dir.join("2")).unwrap()).unwrap();
+    pr2["data"]["node"]["labels"] = page(vec![json!({"id": "bug", "name": "bug"})]);
+    fs::write(dir.join("2"), pr2.to_string()).unwrap();
+    fs::write(dir.join("runners-err"), "gh: Resource not accessible by integration (HTTP 403)\n").unwrap();
+    fs::write(dir.join("calls"), "").unwrap();
+
+    let denied = Command::new(env!("CARGO_BIN_EXE_draft-ready"))
+      .current_dir(&dir)
+      .env_clear()
+      .env("PATH", &dir)
+      .env("DRAFT_READY_READ_TOKEN", "reader")
+      .env("DRAFT_READY_WRITE_TOKEN", "writer")
+      .env("AUTO_READY_MODE", "act")
+      .env("DRAFT_READY_MAX_ACTIVE_READY", "2")
+      .env("DRAFT_READY_MIN_FREE_PR_RUNNERS", "2")
+      .output()
+      .unwrap();
+    assert_eq!(denied.status.code(), Some(1), "{denied:?}");
+    let denied_calls = fs::read_to_string(dir.join("calls")).unwrap();
+    let denied_writes: Vec<_> = denied_calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+    assert_eq!(denied_writes, vec!["2"], "exempt bug draft must promote when /actions/runners returns 403");
+    assert_eq!(denied_calls.lines().filter(|s| *s == "read").count(), 2, "regular draft must spend 0 detail reads");
+    let denied_stdout = String::from_utf8(denied.stdout).unwrap();
+    assert!(denied_stdout.contains(r#""verdict":"promote:out-of-quota""#), "{denied_stdout}");
+    assert!(denied_stdout.contains(r#""verdict":"defer:backpressure""#), "{denied_stdout}");
+    assert!(denied_stdout.contains(r#""free_pr_runners":null"#), "{denied_stdout}");
+    let denied_stderr = String::from_utf8(denied.stderr).unwrap();
+    assert!(denied_stderr.contains("draft-ready: pr-runners: HTTP 403"), "{denied_stderr}");
+
+    // Unset/empty/invalid DRAFT_READY_MIN_FREE_PR_RUNNERS must bypass /actions/runners entirely.
+    for (mode_name, env_val, expected_writes) in
+      [("unset", None, vec!["2", "1"]), ("empty", Some(""), vec!["2", "1"]), ("invalid", Some("bad"), vec!["2"])]
+    {
+      fs::write(dir.join("calls"), "").unwrap();
+      let mut cmd = Command::new(env!("CARGO_BIN_EXE_draft-ready"));
+      cmd
+        .current_dir(&dir)
+        .env_clear()
+        .env("PATH", &dir)
+        .env("DRAFT_READY_READ_TOKEN", "reader")
+        .env("DRAFT_READY_WRITE_TOKEN", "writer")
+        .env("AUTO_READY_MODE", "act")
+        .env("DRAFT_READY_MAX_ACTIVE_READY", "1");
+      if let Some(val) = env_val {
+        cmd.env("DRAFT_READY_MIN_FREE_PR_RUNNERS", val);
+      }
+      let out = cmd.output().unwrap();
+      assert_eq!(out.status.code(), Some(0), "{mode_name}: {out:?}");
+      let calls = fs::read_to_string(dir.join("calls")).unwrap();
+      assert_eq!(
+        calls.lines().filter(|s| s.starts_with("runners ")).count(),
+        0,
+        "{mode_name} must bypass /actions/runners"
+      );
+      let writes: Vec<_> = calls.lines().filter_map(|line| line.strip_prefix("write ")).collect();
+      assert_eq!(writes, expected_writes, "{mode_name}");
+    }
     fs::remove_dir_all(dir).unwrap();
   }
 }

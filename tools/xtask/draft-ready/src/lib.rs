@@ -1,10 +1,16 @@
 // SPDX-License-Identifier: Apache-2.0
 mod limits;
+mod pr_runner_counts;
+mod runner_pages;
 
 use std::collections::{BTreeMap, HashSet};
 
-use draft_ready_domain::admission::{active, exempt, BackpressureLimit, Budget, Priority, Verdict};
+use draft_ready_domain::admission::{
+  active, exempt, free_pr_runners, BackpressureLimit, Budget, DynamicWipInput, Priority, RunnerHeadroomLimit, Verdict,
+};
 pub use limits::Limits;
+pub use pr_runner_counts::PrRunnerCounts;
+pub use runner_pages::{RunnerPages, MAX_RUNNER_PAGES, PR_RUNNER_LABEL, RUNNERS_PER_PAGE};
 use serde_json::{json, Value};
 
 pub type Nodes = BTreeMap<String, Value>;
@@ -193,6 +199,18 @@ fn all_green(checks: &Nodes, ready: bool) -> bool {
     })
 }
 
+pub fn parse_merge_queue_depth(repo: &Value) -> Result<u32, Failure> {
+  let Some(mq) = repo.get("mergeQueue") else {
+    return Err(Failure::Stop("list", "missing mergeQueue"));
+  };
+  if mq.is_null() {
+    return Ok(0);
+  }
+  let total =
+    mq["entries"]["totalCount"].as_u64().ok_or(Failure::Stop("list", "invalid mergeQueue.entries.totalCount"))?;
+  u32::try_from(total).map_err(|_| Failure::Stop("list", "mergeQueue.entries.totalCount overflow"))
+}
+
 pub fn count_queued_heavy_runs(body: &Value) -> Result<u32, Failure> {
   let total = body["total_count"].as_u64().ok_or(Failure::Stop("queued-runs", "invalid total_count"))?;
   let runs = body["workflow_runs"].as_array().ok_or(Failure::Stop("queued-runs", "invalid workflow_runs"))?;
@@ -333,6 +351,43 @@ fn inventory<'a>(
   Ok((count, drafts))
 }
 
+fn emit_summary(mode: &str, limits: Limits<'_>, count: u32, budget: &Budget) {
+  let max_queued = match budget.backpressure_limit() {
+    | BackpressureLimit::Max(max) => Value::from(max),
+    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Value::Null,
+  };
+  let min_free = match budget.headroom_limit() {
+    | RunnerHeadroomLimit::MinFree(min) => Value::from(min),
+    | RunnerHeadroomLimit::Disabled | RunnerHeadroomLimit::Unavailable | RunnerHeadroomLimit::Invalid => Value::Null,
+  };
+  println!(
+    "{}",
+    json!({
+      "mode": mode,
+      "raw_cap": limits.raw_cap,
+      "base_cap": budget.base_cap(),
+      "raw_boost_max_ready": limits.raw_boost_max_ready,
+      "boost_max_ready": budget.boost_max_ready(),
+      "raw_target_mq_depth": limits.raw_target_mq_depth,
+      "target_mq_depth": budget.target_mq_depth(),
+      "mq_depth": limits.mq_depth,
+      "effective_cap": budget.cap().unwrap_or(0),
+      "invalid_cap": budget.is_invalid(),
+      "active_regular_ready_count": count,
+      "remaining_budget": budget.remaining(),
+      "raw_max_queued_runs": limits.raw_max_queued,
+      "max_queued_runs": max_queued,
+      "queued_heavy_runs": budget.queued_heavy_runs(),
+      "raw_min_free_pr_runners": limits.raw_min_free_pr_runners,
+      "min_free_pr_runners": min_free,
+      "online_pr_runners": limits.pr_runners.map(|c| c.online),
+      "busy_pr_runners": limits.pr_runners.map(|c| c.busy),
+      "free_pr_runners": budget.free_pr_runners(),
+      "backpressured": budget.is_backpressured(),
+    })
+  );
+}
+
 pub fn reconcile(
   prs: Nodes,
   limits: Limits<'_>,
@@ -342,26 +397,19 @@ pub fn reconcile(
 ) -> Result<(), Failure> {
   let mode = if act { "act" } else { "shadow" };
   let (count, drafts) = inventory(&prs, &mut read)?;
-  let mut budget = Budget::new(limits.raw_cap, count, limits.raw_max_queued, limits.queued_heavy_runs);
-  let max_queued = match budget.backpressure_limit() {
-    | BackpressureLimit::Max(max) => Value::from(max),
-    | BackpressureLimit::Unlimited | BackpressureLimit::Unavailable | BackpressureLimit::Invalid => Value::Null,
-  };
-  println!(
-    "{}",
-    json!({
-      "mode": mode,
-      "raw_cap": limits.raw_cap,
-      "effective_cap": budget.cap().unwrap_or(0),
-      "invalid_cap": budget.is_invalid(),
-      "active_regular_ready_count": count,
-      "remaining_budget": budget.remaining(),
-      "raw_max_queued_runs": limits.raw_max_queued,
-      "max_queued_runs": max_queued,
-      "queued_heavy_runs": budget.queued_heavy_runs(),
-      "backpressured": budget.is_backpressured(),
-    })
-  );
+  let free_runners = limits.pr_runners.map(|c| free_pr_runners(c.online, c.busy));
+  let mut budget = Budget::new(DynamicWipInput {
+    raw_cap: limits.raw_cap,
+    raw_boost_max_ready: limits.raw_boost_max_ready,
+    raw_target_mq_depth: limits.raw_target_mq_depth,
+    mq_depth: limits.mq_depth,
+    active: count,
+    raw_max_queued: limits.raw_max_queued,
+    queued_heavy_runs: limits.queued_heavy_runs,
+    raw_min_free_pr_runners: limits.raw_min_free_pr_runners,
+    free_pr_runners: free_runners,
+  });
+  emit_summary(mode, limits, count, &budget);
   for (priority, id) in drafts {
     if !budget.needs_detail(priority.exempt()) {
       let verdict = match budget.peek(priority.exempt()) {
