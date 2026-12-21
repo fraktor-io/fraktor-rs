@@ -187,3 +187,77 @@ fn public_delete_and_save_clear_pending_dir_sync_after_failed_delete_sync() {
     Some(s3)
   );
 }
+
+#[test]
+fn failed_save_dir_sync_blocks_load_and_noop_delete_until_sync_succeeds() {
+  let dir = TempDir::new("save-dir-sync");
+  let drv = driver();
+  let store = LocalSnapshotStore::open(dir.path()).expect("open snapshot store");
+  let s1 = snapshot("orders", 1, 100);
+  let s2 = snapshot("orders", 2, 200);
+  let sync_calls = AtomicUsize::new(0);
+
+  let err = store
+    .core
+    .exec_save_with(s1.clone(), |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated save sync_dir failure"))
+    })
+    .expect_err("save must fail when sync_dir fails");
+  assert!(matches!(err, SnapshotError::IoFailure(_)));
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 1);
+  assert!(store.core.has_pending_dir_sync());
+
+  let load_err = store
+    .core
+    .exec_load_with("orders", SnapshotSelection::latest(), |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated load sync_dir failure"))
+    })
+    .expect_err("load must fail while save dir sync is pending");
+  assert!(matches!(load_err, SnapshotError::IoFailure(_)));
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
+  assert!(store.core.has_pending_dir_sync());
+
+  let loaded = store
+    .core
+    .exec_load_with("orders", SnapshotSelection::latest(), |root| {
+      assert_eq!(root, store.root_dir());
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      sync_dir(root)
+    })
+    .expect("load succeeds once sync_dir succeeds");
+  assert_eq!(loaded, Some(s1));
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 3);
+  assert!(!store.core.has_pending_dir_sync());
+
+  store
+    .core
+    .exec_save_with(s2.clone(), |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated second save sync_dir failure"))
+    })
+    .expect_err("second save must fail when sync_dir fails");
+  assert!(store.core.has_pending_dir_sync());
+
+  store
+    .core
+    .delete_matching_with(
+      "orders",
+      |s, _| s == 999,
+      |root| {
+        sync_calls.fetch_add(1, Ordering::Relaxed);
+        sync_dir(root)
+      },
+    )
+    .expect("no-op delete flushes pending save dir sync");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 5);
+  assert!(!store.core.has_pending_dir_sync());
+  drop(store);
+
+  let reopened = LocalSnapshotStore::open(dir.path()).expect("reopen snapshot store");
+  assert_eq!(
+    drv.drive(reopened.load_snapshot("orders", SnapshotSelection::latest())).expect("driver").expect("load"),
+    Some(s2)
+  );
+}

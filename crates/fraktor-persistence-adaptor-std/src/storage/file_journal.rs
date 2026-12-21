@@ -189,10 +189,10 @@ impl FileJournalCore {
   ) -> io::Result<()> {
     let path = self.log_path(pid);
     let created = !path.exists();
-    let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
     if created {
       self.record_pending_dir_sync(pid);
     }
+    let mut file = OpenOptions::new().create(true).write(true).truncate(false).open(&path)?;
     if let Some(target_len) = self.pending_truncate(pid) {
       truncate_and_sync(&mut file, target_len)?;
       self.clear_pending_truncate(pid);
@@ -233,8 +233,16 @@ impl FileJournalCore {
   }
 
   fn exec_replay(&self, read: &OwnedRead) -> ReplayResult {
+    self.exec_replay_with(read, sync_dir)
+  }
+
+  fn exec_replay_with(&self, read: &OwnedRead, sync_parent: impl FnOnce(&Path) -> io::Result<()>) -> ReplayResult {
     if read.max == 0 || read.from > read.to {
       return Ok(Vec::new());
+    }
+    if self.has_pending_dir_sync(&read.pid) {
+      sync_parent(self.root()).map_err(|err| ReplayFailure { prefix: Vec::new(), cause: io_err(err) })?;
+      self.clear_pending_dir_sync(&read.pid);
     }
     let Some(data) =
       read_optional(&self.log_path(&read.pid)).map_err(|cause| ReplayFailure { prefix: Vec::new(), cause })?
@@ -245,6 +253,15 @@ impl FileJournalCore {
   }
 
   fn exec_delete(&self, pid: &str, to_seq: u64) -> Result<(), JournalError> {
+    self.exec_delete_with(pid, to_seq, sync_dir)
+  }
+
+  fn exec_delete_with(
+    &self,
+    pid: &str,
+    to_seq: u64,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<(), JournalError> {
     let path = self.log_path(pid);
     if let Some(target_len) = self.pending_truncate(pid) {
       let mut file = OpenOptions::new().write(true).open(&path).map_err(io_err)?;
@@ -252,6 +269,10 @@ impl FileJournalCore {
       self.clear_pending_truncate(pid);
     }
     let Some(data) = read_optional(&path)? else {
+      if self.has_pending_dir_sync(pid) {
+        sync_parent(self.root()).map_err(io_err)?;
+        self.clear_pending_dir_sync(pid);
+      }
       return Ok(());
     };
     let frames = decode_all_frames(&data)?;
@@ -263,7 +284,8 @@ impl FileJournalCore {
     for frame in frames {
       rewrite_frame(frame, pid, to_seq, &mut rewritten)?;
     }
-    atomic_write_file(self.root(), &path, &rewritten).map_err(io_err)?;
+    self.record_pending_dir_sync(pid);
+    atomic_write_file(self.root(), &path, &rewritten, sync_parent).map_err(io_err)?;
     self.clear_pending_dir_sync(pid);
     Ok(())
   }

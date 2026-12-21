@@ -20,7 +20,10 @@ use std::{
   fs,
   io::{self, ErrorKind},
   path::{Path, PathBuf},
-  sync::Arc,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
 };
 
 use fraktor_persistence_domain::DurableStateRevision;
@@ -29,10 +32,14 @@ use fraktor_persistence_port::durable_state::{DurableStateError, DurableStateRec
 use crate::{
   driver::{BlockingPortFuture, IoExecutor},
   storage::atomic_io::{
-    atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, write_bytes,
-    write_str, Cursor, RootLock,
+    atomic_write_file, cleanup_temp_files, decode_single_frame, encode_entity_key, encode_frame, invalid, sync_dir,
+    write_bytes, write_str, Cursor, RootLock,
   },
 };
+
+#[cfg(test)]
+#[path = "file_durable_state_store_test.rs"]
+mod tests;
 
 const STATE_MAGIC: [u8; 4] = *b"DS01";
 
@@ -44,6 +51,7 @@ struct StoredSlot {
 
 struct FileDurableStateCore {
   root_lock: RootLock,
+  pending_dir_sync: AtomicBool,
 }
 
 /// Crash-safe file-based [`DurableStateStorePort`] enforcing optimistic CAS revisions and
@@ -63,9 +71,11 @@ impl FileDurableStateStore {
   /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
     let root_lock = RootLock::acquire(root.as_ref())?;
-    cleanup_temp_files(root_lock.canonical_root())?;
+    let canonical = root_lock.canonical_root();
+    cleanup_temp_files(canonical)?;
+    sync_dir(canonical)?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-file-durable-state-store")?);
-    Ok(Self { core: Arc::new(FileDurableStateCore { root_lock }), executor })
+    Ok(Self { core: Arc::new(FileDurableStateCore { root_lock, pending_dir_sync: AtomicBool::new(false) }), executor })
   }
 
   /// Returns the canonical root directory backing this durable state store.
@@ -99,12 +109,42 @@ impl FileDurableStateCore {
     Ok(slot)
   }
 
+  fn has_pending_dir_sync(&self) -> bool {
+    self.pending_dir_sync.load(Ordering::Acquire)
+  }
+
+  fn flush_pending_dir_sync(&self, sync_parent: impl FnOnce(&Path) -> io::Result<()>) -> Result<(), DurableStateError> {
+    if self.has_pending_dir_sync() {
+      sync_parent(self.root()).map_err(io_err)?;
+      self.pending_dir_sync.store(false, Ordering::Release);
+    }
+    Ok(())
+  }
+
   fn exec_get(&self, pid: &str) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
+    self.exec_get_with(pid, sync_dir)
+  }
+
+  fn exec_get_with(
+    &self,
+    pid: &str,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<(Option<DurableStateRecord>, u64), DurableStateError> {
+    self.flush_pending_dir_sync(sync_parent)?;
     let slot = self.load_slot(pid)?;
     Ok((slot.record, slot.revision))
   }
 
   fn exec_upsert(&self, record: DurableStateRecord) -> Result<(), DurableStateError> {
+    self.exec_upsert_with(record, sync_dir)
+  }
+
+  fn exec_upsert_with(
+    &self,
+    record: DurableStateRecord,
+    mut sync_parent: impl FnMut(&Path) -> io::Result<()>,
+  ) -> Result<(), DurableStateError> {
+    self.flush_pending_dir_sync(&mut sync_parent)?;
     let current = DurableStateRevision::new(self.load_slot(&record.persistence_id)?.revision);
     let expected =
       current.next().ok_or_else(|| DurableStateError::Rejected("durable state revision exhausted".into()))?;
@@ -112,10 +152,23 @@ impl FileDurableStateCore {
       return Err(DurableStateError::RevisionConflict { expected: expected.value(), actual: record.revision });
     }
     let bytes = encode_slot(&record.persistence_id, expected.value(), Some(&record)).map_err(io_err)?;
-    atomic_write_file(self.root(), &self.state_path(&record.persistence_id), &bytes).map_err(io_err)
+    self.pending_dir_sync.store(true, Ordering::Release);
+    atomic_write_file(self.root(), &self.state_path(&record.persistence_id), &bytes, sync_parent).map_err(io_err)?;
+    self.pending_dir_sync.store(false, Ordering::Release);
+    Ok(())
   }
 
   fn exec_delete(&self, pid: &str, expected_rev: Option<u64>) -> Result<(), DurableStateError> {
+    self.exec_delete_with(pid, expected_rev, sync_dir)
+  }
+
+  fn exec_delete_with(
+    &self,
+    pid: &str,
+    expected_rev: Option<u64>,
+    mut sync_parent: impl FnMut(&Path) -> io::Result<()>,
+  ) -> Result<(), DurableStateError> {
+    self.flush_pending_dir_sync(&mut sync_parent)?;
     let current = DurableStateRevision::new(self.load_slot(pid)?.revision);
     let expected =
       current.next().ok_or_else(|| DurableStateError::Rejected("durable state revision exhausted".into()))?;
@@ -123,7 +176,10 @@ impl FileDurableStateCore {
       return Err(DurableStateError::RevisionConflict { expected: expected.value(), actual });
     }
     let bytes = encode_slot(pid, expected.value(), None).map_err(io_err)?;
-    atomic_write_file(self.root(), &self.state_path(pid), &bytes).map_err(io_err)
+    self.pending_dir_sync.store(true, Ordering::Release);
+    atomic_write_file(self.root(), &self.state_path(pid), &bytes, sync_parent).map_err(io_err)?;
+    self.pending_dir_sync.store(false, Ordering::Release);
+    Ok(())
   }
 }
 

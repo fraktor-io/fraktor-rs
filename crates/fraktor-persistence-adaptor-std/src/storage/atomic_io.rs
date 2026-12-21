@@ -166,7 +166,12 @@ pub(crate) fn cleanup_temp_files(dir: &Path) -> io::Result<()> {
   Ok(())
 }
 
-pub(crate) fn atomic_write_file(dir: &Path, target: &Path, bytes: &[u8]) -> io::Result<()> {
+pub(crate) fn atomic_write_file(
+  dir: &Path,
+  target: &Path,
+  bytes: &[u8],
+  sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+) -> io::Result<()> {
   let seq = NEXT_TMP_ID.fetch_add(1, Ordering::Relaxed);
   let name = target.file_name().and_then(|n| n.to_str()).ok_or_else(|| invalid("target missing filename"))?;
   let tmp = dir.join(format!("{name}.{}.{seq}.tmp", process::id()));
@@ -183,7 +188,7 @@ pub(crate) fn atomic_write_file(dir: &Path, target: &Path, bytes: &[u8]) -> io::
     fs::remove_file(&tmp).ok();
     return Err(err);
   }
-  sync_dir(dir)
+  sync_parent(dir)
 }
 
 pub(crate) fn encode_frame(magic: [u8; 4], body: &[u8]) -> io::Result<Vec<u8>> {

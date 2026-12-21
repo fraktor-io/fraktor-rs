@@ -26,12 +26,12 @@ use std::{
 
 use fraktor_persistence_port::{
   durable_state::{DurableStateRecord, DurableStateStorePort},
-  journal::{JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
+  journal::{JournalError, JournalPort, JournalRecord, JournalWriteBatch, ReplayRead},
   snapshot::{SnapshotRecord, SnapshotSelection, SnapshotStorePort},
 };
 use fraktor_persistence_testkit::dilated;
 
-use super::{encode_batch_frame, FileJournal};
+use super::{encode_batch_frame, FileJournal, OwnedRead};
 use crate::{
   driver::SyncDriver,
   storage::{
@@ -486,6 +486,84 @@ fn failed_first_dir_sync_removes_new_file_and_requires_sync_on_retry() {
   let reopened = FileJournal::open(dir.path()).expect("reopen journal");
   let rows = drv.drive(reopened.replay_messages(replay_all("payments"))).expect("driver").expect("replay");
   assert_eq!(rows, vec![r1]);
+}
+
+#[test]
+fn failed_rewrite_dir_sync_preserves_pending_sync_until_next_append_succeeds() {
+  let dir = TempDir::new("rewrite-dir-sync");
+  let drv = driver();
+  let mut journal = FileJournal::open(dir.path()).expect("open journal");
+  let (r1, r2, r3) = (record("orders", 1), record("orders", 2), record("orders", 3));
+  let b1 = JournalWriteBatch::new("orders".into(), vec![r1]).expect("b1");
+  drv.drive(journal.write_messages(vec![b1])).expect("driver").expect("write b1");
+  assert!(!journal.core.has_pending_dir_sync("orders"));
+
+  let sync_calls = AtomicUsize::new(0);
+  let err = journal
+    .core
+    .exec_delete_with("orders", 1, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated rewrite sync_dir failure"))
+    })
+    .expect_err("rewrite must fail when sync_dir fails");
+  assert!(matches!(err, JournalError::IoFailure(_)));
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 1);
+  assert!(journal.core.has_pending_dir_sync("orders"));
+
+  let read = OwnedRead { pid: "orders".into(), from: 1, to: 100, raw_offset: 0, max: 100 };
+  let replay_err = journal
+    .core
+    .exec_replay_with(&read, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated replay sync_dir failure"))
+    })
+    .expect_err("replay must fail while rewrite dir sync is pending");
+  assert!(matches!(replay_err.cause, JournalError::IoFailure(_)));
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 2);
+  assert!(journal.core.has_pending_dir_sync("orders"));
+
+  let frame2 = encode_batch_frame(slice::from_ref(&r2)).expect("f2");
+  let frame3 = encode_batch_frame(slice::from_ref(&r3)).expect("f3");
+  let log_path = journal.core.log_path("orders");
+  let before_len = fs::metadata(&log_path).expect("meta").len();
+
+  let append_err = journal
+    .core
+    .append_log_frame_with("orders", &frame2, write_and_sync, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Err(io::Error::other("simulated append sync_dir failure"))
+    })
+    .expect_err("subsequent append must fail when pending rewrite dir sync fails");
+  assert_eq!((append_err.kind(), sync_calls.load(Ordering::Relaxed)), (ErrorKind::Other, 3));
+  assert_eq!(fs::metadata(&log_path).expect("meta after rollback").len(), before_len);
+  assert!(journal.core.has_pending_dir_sync("orders"));
+
+  journal
+    .core
+    .append_log_frame_with("orders", &frame2, write_and_sync, |root| {
+      assert_eq!(root, journal.root_dir());
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      sync_dir(root)
+    })
+    .expect("append succeeds once pending dir sync succeeds");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 4);
+  assert!(!journal.core.has_pending_dir_sync("orders"));
+
+  journal
+    .core
+    .append_log_frame_with("orders", &frame3, write_and_sync, |_| {
+      sync_calls.fetch_add(1, Ordering::Relaxed);
+      Ok(())
+    })
+    .expect("next append skips redundant dir sync");
+  assert_eq!(sync_calls.load(Ordering::Relaxed), 4);
+  drop(journal);
+
+  let reopened = FileJournal::open(dir.path()).expect("reopen journal");
+  let rows = drv.drive(reopened.replay_messages(replay_all("orders"))).expect("driver").expect("replay");
+  assert_eq!(rows.len(), 3);
+  assert!(rows[0].deleted && rows[0].sequence_nr == 1);
+  assert_eq!(&rows[1..], &[r2, r3]);
 }
 
 #[test]

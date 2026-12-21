@@ -63,7 +63,9 @@ impl LocalSnapshotStore {
   /// cleaned up, or its worker thread cannot be spawned.
   pub fn open(root: impl AsRef<Path>) -> io::Result<Self> {
     let root_lock = RootLock::acquire(root.as_ref())?;
-    cleanup_temp_files(root_lock.canonical_root())?;
+    let canonical = root_lock.canonical_root();
+    cleanup_temp_files(canonical)?;
+    sync_dir(canonical)?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-local-snapshot-store")?);
     Ok(Self { core: Arc::new(LocalSnapshotCore { root_lock, pending_dir_sync: AtomicBool::new(false) }), executor })
   }
@@ -99,6 +101,19 @@ impl LocalSnapshotCore {
   }
 
   fn exec_load(&self, pid: &str, criteria: SnapshotSelection) -> Result<Option<SnapshotRecord>, SnapshotError> {
+    self.exec_load_with(pid, criteria, sync_dir)
+  }
+
+  fn exec_load_with(
+    &self,
+    pid: &str,
+    criteria: SnapshotSelection,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<Option<SnapshotRecord>, SnapshotError> {
+    if self.has_pending_dir_sync() {
+      sync_parent(self.root()).map_err(io_err)?;
+      self.pending_dir_sync.store(false, Ordering::Release);
+    }
     let mut candidates: Vec<_> =
       self.matching_files(pid)?.into_iter().filter(|(s, t, _)| criteria.matches(*s, *t)).collect();
     candidates.sort_by_key(|entry| Reverse((entry.0, entry.1)));
@@ -116,18 +131,20 @@ impl LocalSnapshotCore {
   }
 
   fn exec_save(&self, snap: SnapshotRecord) -> Result<(), SnapshotError> {
+    self.exec_save_with(snap, sync_dir)
+  }
+
+  fn exec_save_with(
+    &self,
+    snap: SnapshotRecord,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<(), SnapshotError> {
     let path = self.snapshot_path(&snap.persistence_id, snap.sequence_nr, snap.timestamp_millis);
     let bytes = encode_snapshot(&snap).map_err(io_err)?;
-    match atomic_write_file(self.root(), &path, &bytes) {
-      | Ok(()) => {
-        self.pending_dir_sync.store(false, Ordering::Release);
-        Ok(())
-      },
-      | Err(err) => {
-        self.pending_dir_sync.store(true, Ordering::Release);
-        Err(io_err(err))
-      },
-    }
+    self.pending_dir_sync.store(true, Ordering::Release);
+    atomic_write_file(self.root(), &path, &bytes, sync_parent).map_err(io_err)?;
+    self.pending_dir_sync.store(false, Ordering::Release);
+    Ok(())
   }
 
   fn delete_matching(&self, pid: &str, pred: impl Fn(u64, u64) -> bool) -> Result<(), SnapshotError> {
@@ -142,8 +159,8 @@ impl LocalSnapshotCore {
   ) -> Result<(), SnapshotError> {
     for (seq, ts, path) in self.matching_files(pid)? {
       if pred(seq, ts) && belongs_to_entity(&path, pid)? {
-        fs::remove_file(&path).map_err(io_err)?;
         self.pending_dir_sync.store(true, Ordering::Release);
+        fs::remove_file(&path).map_err(io_err)?;
       }
     }
     if self.has_pending_dir_sync() {
