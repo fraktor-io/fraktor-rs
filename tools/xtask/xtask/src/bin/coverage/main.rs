@@ -7,8 +7,6 @@ mod report;
 mod summary;
 mod workspace;
 
-use coverage_domain::accept;
-use serde_json::json;
 use std::{
   env,
   error::Error,
@@ -19,6 +17,9 @@ use std::{
   result,
   time::Instant,
 };
+
+use coverage_domain::accept;
+use serde_json::{json, Value};
 type Result<T> = result::Result<T, Box<dyn Error>>;
 
 fn checked(cmd: &mut Command) -> Result<String> {
@@ -37,6 +38,8 @@ fn log(line: &str) -> Result<()> {
 
 fn collect() -> Result<()> {
   let collect_start = Instant::now();
+  let metadata: Value = serde_json::from_slice(&fs::read("diagnostics/metadata.json")?)?;
+  let src_roots: Vec<PathBuf> = workspace::measured_packages(&metadata)?.into_iter().map(|(_, src)| src).collect();
   let mut stages = vec![json!(["discover", true, false, false])];
   let (groups, mut complete) = inventory::discover()?;
   complete &= !groups.is_empty();
@@ -71,7 +74,7 @@ fn collect() -> Result<()> {
         exported_count += 1;
         match verified {
           | Ok(records) => {
-            if let Err(e) = report::include(&mut lines, &records) {
+            if let Err(e) = report::include(&mut lines, &records, &src_roots) {
               reconciled = false;
               fs::write(dir.join("reconciliation.log"), e.to_string())?;
             }
@@ -85,7 +88,7 @@ fn collect() -> Result<()> {
     }
   }
   stages.push(json!(["reconcile", complete, exported, false]));
-  if let Err(e) = workspace::verify_scope(&lines) {
+  if let Err(e) = workspace::verify_scope(&lines, &metadata) {
     reconciled = false;
     log(&e.to_string())?;
   }
@@ -93,7 +96,7 @@ fn collect() -> Result<()> {
   stages.push(json!(["gate", complete, verified, false]));
   let publish = accept(complete, verified, false, false);
   if publish {
-    report::write(&lines, collect_start.elapsed().as_secs())?;
+    report::write(&lines, &metadata, collect_start.elapsed().as_secs())?;
   } else {
     summary::write_failure(summary::RunOutcomes {
       complete,

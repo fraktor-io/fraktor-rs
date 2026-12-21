@@ -14,7 +14,8 @@
   "negative_controls": [
     "coverage-pipeline-negative",
     "coverage-pipeline-unwrapped-disagreement",
-    "coverage-pipeline-unmapped-object"
+    "coverage-pipeline-unmapped-object",
+    "coverage-pipeline-out-of-scope-source"
   ],
   "fixture": "tools/xtask/xtask/tests/data/coverage.json",
   "generator": "tools/xtask/examples/coverage_trace.rs",
@@ -22,6 +23,7 @@
     "tools/xtask/coverage-domain/src/lib.rs",
     "tools/xtask/xtask/src/bin/coverage/main.rs",
     "tools/xtask/xtask/src/bin/coverage/report.rs",
-    "tools/xtask/xtask/src/bin/coverage/reconcile.rs"
+    "tools/xtask/xtask/src/bin/coverage/reconcile.rs",
+    "tools/xtask/xtask/src/bin/coverage/workspace.rs"
   ]
 }

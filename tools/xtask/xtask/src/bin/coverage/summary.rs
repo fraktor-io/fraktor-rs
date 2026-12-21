@@ -3,10 +3,16 @@
 #[path = "summary_test.rs"]
 mod tests;
 
-use super::{report::Coverage, workspace::OMITTED_CRATES, Path, Result};
+use std::{collections::BTreeMap, env, fmt::Write as _, fs, io::Write as _};
+
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use std::{collections::BTreeMap, env, fmt::Write as _, fs, io::Write as _, path::PathBuf};
+
+use super::{
+  report::Coverage,
+  workspace::{self, OMITTED_CRATES},
+  Path, Result,
+};
 
 const TOP_UNCOVERED_LIMIT: usize = 15;
 const MAX_FAILURE_DIAGNOSTICS: usize = 20;
@@ -48,10 +54,8 @@ struct Breakdown {
 }
 
 pub(super) fn load_run_meta() -> RunMeta {
-  fs::read("diagnostics/run-meta.json")
-    .ok()
-    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-    .unwrap_or_else(|| RunMeta {
+  fs::read("diagnostics/run-meta.json").ok().and_then(|bytes| serde_json::from_slice(&bytes).ok()).unwrap_or_else(
+    || RunMeta {
       commit: env::var("GITHUB_SHA").unwrap_or_else(|_| "unknown".into()),
       test_command: "cargo test --locked --workspace --exclude fraktor-remote-port --tests".into(),
       runner_label: env::var("ImageOS").unwrap_or_else(|_| "ubuntu-24.04".into()),
@@ -60,32 +64,15 @@ pub(super) fn load_run_meta() -> RunMeta {
       cpu_count: std::thread::available_parallelism().ok().map(std::num::NonZeroUsize::get),
       memory_mib: read_memory_mib(),
       ..RunMeta::default()
-    })
+    },
+  )
 }
 
 pub(super) fn read_memory_mib() -> Option<u64> {
   let text = fs::read_to_string("/proc/meminfo").ok()?;
-  let kb = text
-    .lines()
-    .find_map(|line| line.strip_prefix("MemTotal:"))?
-    .split_whitespace()
-    .next()?
-    .parse::<u64>()
-    .ok()?;
+  let kb =
+    text.lines().find_map(|line| line.strip_prefix("MemTotal:"))?.split_whitespace().next()?.parse::<u64>().ok()?;
   Some(kb / 1024)
-}
-
-fn crate_roots(metadata: &Value) -> Result<Vec<(String, PathBuf)>> {
-  let packages = metadata["packages"].as_array().ok_or("missing packages")?;
-  let mut roots = Vec::with_capacity(packages.len());
-  for package in packages {
-    let name = package["name"].as_str().ok_or("missing name")?.to_owned();
-    let manifest = package["manifest_path"].as_str().ok_or("missing manifest_path")?;
-    let src = Path::new(manifest).parent().ok_or("missing manifest parent")?.join("src");
-    roots.push((name, src));
-  }
-  roots.sort_by_key(|a| std::cmp::Reverse(a.1.as_os_str().len()));
-  Ok(roots)
 }
 
 fn percentage(covered: usize, executable: usize) -> f64 {
@@ -113,13 +100,11 @@ fn format_resources(meta: &RunMeta) -> String {
 }
 
 fn relative_display(file: &str, workspace_root: &Path) -> String {
-  Path::new(file)
-    .strip_prefix(workspace_root)
-    .map_or_else(|_| file.to_owned(), |rel| rel.display().to_string())
+  Path::new(file).strip_prefix(workspace_root).map_or_else(|_| file.to_owned(), |rel| rel.display().to_string())
 }
 
 fn compute_breakdowns(lines: &Coverage, metadata: &Value, workspace_root: &Path) -> Result<Breakdown> {
-  let roots = crate_roots(metadata)?;
+  let roots = workspace::measured_packages(metadata)?;
   let mut by_crate = BTreeMap::<String, CrateStats>::new();
   let mut files = Vec::new();
   let mut total_covered = 0usize;
@@ -134,7 +119,7 @@ fn compute_breakdowns(lines: &Coverage, metadata: &Value, workspace_root: &Path)
 
     let crate_name = roots
       .iter()
-      .find(|(_, src)| Path::new(file).starts_with(src))
+      .find(|(_, src)| workspace::is_in_src_root(Path::new(file), src))
       .map(|(name, _)| name.as_str())
       .ok_or_else(|| format!("unmapped source file {file}"))?;
     let entry = by_crate.entry(crate_name.to_owned()).or_insert(CrateStats { covered: 0, executable: 0 });
@@ -147,10 +132,7 @@ fn compute_breakdowns(lines: &Coverage, metadata: &Value, workspace_root: &Path)
   }
 
   files.sort_by(|a, b| {
-    b.uncovered
-      .cmp(&a.uncovered)
-      .then_with(|| b.executable.cmp(&a.executable))
-      .then_with(|| a.path.cmp(&b.path))
+    b.uncovered.cmp(&a.uncovered).then_with(|| b.executable.cmp(&a.executable)).then_with(|| a.path.cmp(&b.path))
   });
   files.truncate(TOP_UNCOVERED_LIMIT);
 
