@@ -67,6 +67,9 @@ class Timing:
             return self.elapsed_sec > self.guideline_sec * GUIDELINE_SHARE
         return self.elapsed_sec * 2 > self.timeout_sec
 
+    def exceeds_guideline(self) -> bool:
+        return self.guideline_sec is not None and self.elapsed_sec > self.guideline_sec
+
 
 def registered_guidelines(root: Path) -> dict[str, int]:
     """Each registered spec's guideline: its timeout_sec in quint-verify/."""
@@ -107,13 +110,19 @@ def describe(t: Timing) -> str:
     return f"打ち切り {t.timeout_sec} 秒の {t.share:.0%}（半分を超えた）、{t.status}。遅い runner で打ち切られうる（#1593）"
 
 
-def report(job: str, found: list[Timing]) -> list[str]:
-    """The `::warning::` lines for the specs of `job` close to their time."""
-    return [
-        f"::warning title=Quint の時間が目安に近い::{job}：{t.spec} は {t.steps} 段で {t.elapsed_sec:.2f} 秒（{describe(t)}）"
-        for t in found
-        if t.close_to_time()
-    ]
+def report(job: str, found: list[Timing], *, enforce_guideline: bool = False) -> list[str]:
+    """The workflow annotations for the specs of `job` close to or exceeding their time."""
+    lines = []
+    for t in found:
+        if enforce_guideline and t.exceeds_guideline():
+            lines.append(
+                f"::error title=Quint の時間が目安を超えた::{job}：{t.spec} は {t.steps} 段で {t.elapsed_sec:.2f} 秒（{describe(t)}）"
+            )
+        elif t.close_to_time():
+            lines.append(
+                f"::warning title=Quint の時間が目安に近い::{job}：{t.spec} は {t.steps} 段で {t.elapsed_sec:.2f} 秒（{describe(t)}）"
+            )
+    return lines
 
 
 def summary(rows: list[tuple[str, Timing]], unread: list[str]) -> str:
@@ -230,6 +239,8 @@ def check(
     rows: list[tuple[str, Timing]],
     unread: list[str],
     guidelines: dict[str, int] | None,
+    *,
+    enforce_guideline: bool = False,
 ) -> None:
     try:
         log = load()
@@ -242,7 +253,7 @@ def check(
     if unpaired := sorted(started - {t.spec for t in found}):
         unreadable(name, "要約の表の行が上限と対にならない仕様: " + ", ".join(unpaired))
         unread.append(name)
-    for line in report(name, found):
+    for line in report(name, found, enforce_guideline=enforce_guideline):
         print(line)
     rows += [(name, t) for t in found if t.close_to_time()]
 
@@ -263,6 +274,11 @@ def main(argv: list[str] | None = None) -> int:
         default=Path(__file__).resolve().parent.parent,
         help="the checkout whose quint-verify/ holds the guidelines",
     )
+    parser.add_argument(
+        "--enforce-guideline",
+        action="store_true",
+        help="fail with exit code 1 when any PR-mode spec exceeds its registered timeout_sec guideline (#2123)",
+    )
     args = parser.parse_args(argv)
     rows: list[tuple[str, Timing]] = []
     unread: list[str] = []
@@ -278,11 +294,13 @@ def main(argv: list[str] | None = None) -> int:
         unreadable("ジョブの一覧", error)
         listed, unread = [], ["ジョブの一覧"]
     for name, load, full in listed:
-        check(name, load, full, rows, unread, guidelines)
+        check(name, load, full, rows, unread, guidelines, enforce_guideline=args.enforce_guideline)
     print(f"目安に近い本: {len(rows)}、判定できなかったジョブ: {len(unread)}")
     if args.summary:
         with args.summary.open("a", encoding="utf-8") as output:
             output.write(summary(rows, unread))
+    if args.enforce_guideline and any(t.exceeds_guideline() for _, t in rows):
+        return 1
     return 0
 
 

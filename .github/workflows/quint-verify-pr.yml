@@ -20,6 +20,7 @@ on:
       - 'tools/**/specs/*.qnt'
       - 'quint-verify/*.json'
       - 'scripts/quint_pr_changed.py'
+      - 'scripts/quint_time_margin.py'
       - '.github/workflows/quint-verify-pr.yml'
 
 permissions:
@@ -101,3 +102,25 @@ jobs:
           apalache-version: ${{ env.APALACHE_VERSION }}
           base-ref: ''
           working-directory: .
+
+  # Shift-left guard (#2123): fail on the PR when a changed spec exceeds its
+  # registered timeout_sec guideline even if it finishes under the 120s cutoff.
+  quint-time-margin:
+    name: Quint Verify time margin
+    needs: [select, verify-changed]
+    if: >-
+      ${{ !cancelled() && needs.select.outputs.count != '0'
+        && contains(fromJSON('["success", "failure"]'), needs.verify-changed.result) }}
+    permissions:
+      contents: read
+      actions: read
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          persist-credentials: false
+      - name: Enforce registered Quint timeout_sec guidelines on changed specs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 scripts/quint_time_margin.py --enforce-guideline

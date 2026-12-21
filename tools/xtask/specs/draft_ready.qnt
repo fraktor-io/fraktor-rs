@@ -8,13 +8,10 @@ module draft_ready {
     ciTagKind: str, ciTagLean: int, ciTagReadiness: int, ciTagOther: int,
     prior: bool, latest: bool, tied: bool,
     complete: bool, current: bool, unchanged: bool, act: bool, readable: bool, fatal: bool, ambiguous: bool }
-  pure val clean = { open: true, draft: true, main: true, local: true, held: false,
-    returned: false, fraktor: true, quint: true, lean: true, light: true,
-    docs: true, bug: true, merge: "MERGEABLE", optional: "ABSENT", external: "ABSENT",
-    readyOnly: "ABSENT", veil: "ABSENT", veilLean: 0, veilOther: 0,
-    ciTagKind: "ABSENT", ciTagLean: 0, ciTagReadiness: 0, ciTagOther: 0,
-    prior: true, latest: true, tied: false,
-    complete: true, current: true, unchanged: true, act: true, readable: true, fatal: false, ambiguous: false }
+
+  pure val CASE_COUNT: int = 51
+  pure val SCAN_COUNT: int = 34
+  pure val FAULT_COUNT: int = 11
 
   pure def allowVeilSpecSkip(leanCount: int, otherCount: int): bool =
     leanCount > 0 and otherCount == 0
@@ -30,7 +27,7 @@ module draft_ready {
     else false
 
   pure def veilOk(v: View): bool =
-    if (Set("ABSENT", "SUCCESS", "NEUTRAL").contains(v.veil)) true
+    if (v.veil == "ABSENT" or v.veil == "SUCCESS" or v.veil == "NEUTRAL") true
     else if (v.veil == "SKIPPED") allowVeilSpecSkip(v.veilLean, v.veilOther)
     else false
 
@@ -43,50 +40,86 @@ module draft_ready {
     // v.quint (Quint Verify Gate) is not required: Quint Verify runs hourly on main, not on a pull request.
     v.fraktor, v.lean, v.light, v.complete, v.current,
     v.docs, v.bug, v.merge == "MERGEABLE",
-    Set("ABSENT", "SKIPPED", "SUCCESS", "NEUTRAL").contains(v.optional),
-    Set("ABSENT", "SUCCESS").contains(v.external),
-    Set("ABSENT", "SKIPPED_MAIN").contains(v.readyOnly),
+    v.optional == "ABSENT" or v.optional == "SKIPPED" or v.optional == "SUCCESS" or v.optional == "NEUTRAL",
+    v.external == "ABSENT" or v.external == "SUCCESS",
+    v.readyOnly == "ABSENT" or v.readyOnly == "SKIPPED_MAIN",
     veilOk(v),
     ciTagOk(v),
     v.latest, not(v.tied) or v.prior,
     v.unchanged, v.act, v.readable, not(v.fatal)
   }
-  pure val cases = [
-    clean.with("open", false), clean.with("draft", false), clean.with("main", false),
-    clean.with("local", false), clean.with("held", true), clean,
-    clean.with("returned", true), clean.with("fraktor", false),
-    clean.with("quint", false), clean.with("lean", false), clean.with("light", false),
-    clean.with("complete", false), clean.with("current", false),
-    clean.with("unchanged", false), clean.with("act", false),
-    clean.with("readable", false), clean, clean.with("draft", false),
-    clean.with("optional", "SKIPPED"), clean.with("optional", "FAILURE"),
-    clean.with("prior", false), clean.with("latest", false),
-    clean.with("prior", false).with("tied", true),
-    clean.with("external", "SUCCESS"), clean.with("external", "FAILURE"),
-    clean.with("merge", "CONFLICTING"), clean.with("merge", "UNKNOWN"),
-    clean.with("merge", "MISSING"), clean.with("docs", false), clean.with("bug", false),
-    clean.with("readyOnly", "SKIPPED_MAIN"), clean.with("readyOnly", "SKIPPED_OTHER"),
-    clean.with("readyOnly", "FAILED"),
-    // 33..38: unexpanded CI Success tag origin and cardinality rules
-    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 1).with("ciTagReadiness", 1),
-    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 1),
-    clean.with("ciTagKind", "UNEXPANDED").with("ciTagReadiness", 1),
-    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 2),
-    clean.with("ciTagKind", "UNEXPANDED").with("ciTagReadiness", 2),
-    clean.with("ciTagKind", "UNEXPANDED").with("ciTagLean", 1).with("ciTagReadiness", 1).with("ciTagOther", 1),
-    // 39..42: expanded canonical CI Success tag homogeneous-origin rules
-    clean.with("ciTagKind", "EXPANDED").with("ciTagLean", 1),
-    clean.with("ciTagKind", "EXPANDED").with("ciTagReadiness", 1),
-    clean.with("ciTagKind", "EXPANDED").with("ciTagLean", 1).with("ciTagReadiness", 1),
-    clean.with("ciTagKind", "EXPANDED").with("ciTagLean", 1).with("ciTagOther", 1),
-    // 43..46: Veil spec checks skip origin and conclusion rules
-    clean.with("veil", "SKIPPED").with("veilLean", 1),
-    clean.with("veil", "SKIPPED").with("veilOther", 1),
-    clean.with("veil", "SKIPPED").with("veilLean", 1).with("veilOther", 1),
-    clean.with("veil", "FAILURE").with("veilLean", 1),
-    // 47..50: terminal ambiguous and fatal error handling
-    clean.with("ambiguous", true), clean, clean.with("fatal", true), clean
-  ]
+
+  // Construct each of the 51 case views directly by index so Apalache encodes one 33-field record
+  // per step instead of a 51-element list of records built via chained .with(...) updates (#2123).
+  // 0..17: basic eligibility, gate, freshness, and retry checks (5, 8, 16 clean/eligible)
+  // 18..24: optional checks, prior/latest rerun tie-breaking, and external status contexts
+  // 25..32: mergeability, docs/bug gates, and ready-only skip conclusions
+  // 33..38: unexpanded CI Success tag origin and cardinality rules
+  // 39..42: expanded canonical CI Success tag homogeneous-origin rules
+  // 43..46: Veil spec checks skip origin and conclusion rules
+  // 47..50: terminal ambiguous and fatal error handling
+  pure def caseAt(i: int): View = {
+    open: i != 0,
+    draft: i != 1 and i != 17,
+    main: i != 2,
+    local: i != 3,
+    held: i == 4,
+    returned: i == 6,
+    fraktor: i != 7,
+    quint: i != 8,
+    lean: i != 9,
+    light: i != 10,
+    docs: i != 28,
+    bug: i != 29,
+    merge:
+      if (i == 25) "CONFLICTING"
+      else if (i == 26) "UNKNOWN"
+      else if (i == 27) "MISSING"
+      else "MERGEABLE",
+    optional:
+      if (i == 18) "SKIPPED"
+      else if (i == 19) "FAILURE"
+      else "ABSENT",
+    external:
+      if (i == 23) "SUCCESS"
+      else if (i == 24) "FAILURE"
+      else "ABSENT",
+    readyOnly:
+      if (i == 30) "SKIPPED_MAIN"
+      else if (i == 31) "SKIPPED_OTHER"
+      else if (i == 32) "FAILED"
+      else "ABSENT",
+    veil:
+      if (i >= 43 and i <= 45) "SKIPPED"
+      else if (i == 46) "FAILURE"
+      else "ABSENT",
+    veilLean: if (i == 43 or i == 45 or i == 46) 1 else 0,
+    veilOther: if (i == 44 or i == 45) 1 else 0,
+    ciTagKind:
+      if (i >= 33 and i <= 38) "UNEXPANDED"
+      else if (i >= 39 and i <= 42) "EXPANDED"
+      else "ABSENT",
+    ciTagLean:
+      if (i == 36) 2
+      else if (i == 33 or i == 34 or i == 38 or i == 39 or i == 41 or i == 42) 1
+      else 0,
+    ciTagReadiness:
+      if (i == 37) 2
+      else if (i == 33 or i == 35 or i == 38 or i == 40 or i == 41) 1
+      else 0,
+    ciTagOther: if (i == 38 or i == 42) 1 else 0,
+    prior: i != 20 and i != 22,
+    latest: i != 21,
+    tied: i == 22,
+    complete: i != 11,
+    current: i != 12,
+    unchanged: i != 13,
+    act: i != 14,
+    readable: i != 15,
+    fatal: i == 49,
+    ambiguous: i == 47
+  }
+
   // Each bounded scan has one Ready PR and four eligible Drafts in priority order.
   // The two regular Drafts are oldest first. Raw strings represent parser classes.
   type Input = {
@@ -94,63 +127,66 @@ module draft_ready {
     bpRaw: str, queued: int, queuedOk: bool,
     minFreeRaw: str, freeRunners: int, runnersOk: bool
   }
-  pure def baseInput(raw: str, ready: str, bpRaw: str, queued: int, queuedOk: bool): Input = {
-    raw: raw, boostRaw: "", targetRaw: "", mqDepth: 0, ready: ready,
-    bpRaw: bpRaw, queued: queued, queuedOk: queuedOk,
-    minFreeRaw: "", freeRunners: 0, runnersOk: true
+
+  // Construct each of the 34 scan inputs directly by index (0..33) to avoid a 34-element record list (#2123).
+  // 0..15: base WIP cap, ready-PR status, and queued-run backpressure parser/threshold classes
+  // 16..18: pull-boost expansion (empty MQ, steady-state cruise, partial pull-boost)
+  // 19..22: resource-first runner headroom brake, threshold, single-slot admission, unavailable headroom
+  // 23..27: invalid boost/target/headroom syntax, inverted boost < baseCap, zero base cap kill-switch
+  // 28..29: MinFree(0) congested and single-slot admission
+  // 30..33: Ready PR skip provenance rules (paired unexpanded, expanded tag, wrong-wf Veil, duplicate unexpanded)
+  pure def scanAt(j: int): Input = {
+    raw:
+      if (j == 1 or j == 27) "0"
+      else if (j == 2) "bad"
+      else if (j == 7) ""
+      else if (j == 6 or (j >= 8 and j <= 15) or j == 24 or j == 26 or j == 28 or j == 29) "2"
+      else "1",
+    boostRaw:
+      if ((j >= 16 and j <= 22) or j == 25 or j == 27) "3"
+      else if (j == 23) "bad"
+      else if (j == 24) "1"
+      else "",
+    targetRaw:
+      if ((j >= 16 and j <= 18) or j == 23) "2"
+      else if ((j >= 19 and j <= 22) or j == 24 or j == 27) "4"
+      else if (j == 25) "bad"
+      else "",
+    mqDepth: if (j == 17) 2 else if (j == 18) 1 else 0,
+    ready:
+      if (j == 0 or j == 6 or (j >= 16 and j <= 18)) "pending"
+      else if (j == 3) "queue"
+      else if (j == 4) "bug"
+      else if (j == 5) "security"
+      else if (j == 30) "ready-veil-paired"
+      else if (j == 31) "ready-expanded-tag"
+      else if (j == 32) "ready-veil-wrong-wf"
+      else if (j == 33) "ready-unexpanded-dup"
+      else "clean",
+    bpRaw:
+      if (j == 9 or j == 10 or j == 11 or j == 15) "2"
+      else if (j == 12 or j == 13) "0"
+      else if (j == 14) "bad"
+      else "",
+    queued:
+      if (j == 9 or j == 13) 1
+      else if (j == 10) 2
+      else if (j == 11) 3
+      else 0,
+    queuedOk: j != 15,
+    minFreeRaw:
+      if (j >= 19 and j <= 22) "2"
+      else if (j == 26) "bad"
+      else if (j == 28 or j == 29) "0"
+      else "",
+    freeRunners:
+      if (j == 19 or j == 29) 1
+      else if (j == 20) 2
+      else if (j == 21) 3
+      else if (j == 26) 4
+      else 0,
+    runnersOk: j != 22
   }
-  pure val scans = [
-    baseInput("1", "pending", "", 0, true),
-    baseInput("0", "clean", "", 0, true),
-    baseInput("bad", "clean", "", 0, true),
-    baseInput("1", "queue", "", 0, true),
-    baseInput("1", "bug", "", 0, true),
-    baseInput("1", "security", "", 0, true),
-    baseInput("2", "pending", "", 0, true),
-    baseInput("", "clean", "", 0, true),
-    baseInput("2", "clean", "", 0, true),
-    baseInput("2", "clean", "2", 1, true),
-    baseInput("2", "clean", "2", 2, true),
-    baseInput("2", "clean", "2", 3, true),
-    baseInput("2", "clean", "0", 0, true),
-    baseInput("2", "clean", "0", 1, true),
-    baseInput("2", "clean", "bad", 0, true),
-    baseInput("2", "clean", "2", 0, false),
-    // Pull-boost when MQ is empty expands base cap 1 to 3 (1 busy Ready -> 2 regular slots).
-    {raw:"1", boostRaw:"3", targetRaw:"2", mqDepth:0, ready:"pending", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // Steady-state cruise when mqDepth >= target holds at base cap 1 (1 busy Ready -> 0 slots).
-    {raw:"1", boostRaw:"3", targetRaw:"2", mqDepth:2, ready:"pending", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // Partial pull-boost: mqDepth=1 < target=2 expands base cap 1 to 2 (1 busy Ready -> 1 slot).
-    {raw:"1", boostRaw:"3", targetRaw:"2", mqDepth:1, ready:"pending", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // Resource-first runner headroom brake overrides empty MQ pull-boost; exempt still promotes.
-    {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:1, runnersOk:true},
-    // Runner reserve protected at threshold: free=2 == minFree=2 is congested; exempt still promotes.
-    {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:2, runnersOk:true},
-    // Above threshold: free=3 > minFree=2 admits 1st regular and exhausts headroom to 0 so 2nd defers.
-    {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:3, runnersOk:true},
-    // Unavailable runner headroom fails closed to backpressure for regular drafts, allows exempt.
-    {raw:"1", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"2", freeRunners:0, runnersOk:false},
-    // Invalid boostMaxReady syntax fails closed; exempt still promotes.
-    {raw:"1", boostRaw:"bad", targetRaw:"2", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // Inverted boostMaxReady < baseCap fails closed; exempt still promotes.
-    {raw:"2", boostRaw:"1", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // Invalid targetMqDepth syntax fails closed; exempt still promotes.
-    {raw:"1", boostRaw:"3", targetRaw:"bad", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // Invalid minFreePrRunners syntax fails closed; exempt still promotes.
-    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"bad", freeRunners:4, runnersOk:true},
-    // Zero base cap kill-switch blocks regular drafts even when pull-boost vars are configured.
-    {raw:"0", boostRaw:"3", targetRaw:"4", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"", freeRunners:0, runnersOk:true},
-    // MinFree(0) with 0 free runners is congested; exempt still promotes.
-    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:0, runnersOk:true},
-    // MinFree(0) with 1 free runner admits 1st regular draft and paces 2nd.
-    {raw:"2", boostRaw:"", targetRaw:"", mqDepth:0, ready:"clean", bpRaw:"", queued:0, queuedOk:true, minFreeRaw:"0", freeRunners:1, runnersOk:true},
-    // Ready PR skip provenance rules: paired unexpanded CI tag + Veil skip releases WIP slot;
-    // expanded tag, wrong-workflow Veil skip, and duplicate unexpanded CI tag keep slot occupied.
-    baseInput("1", "ready-veil-paired", "", 0, true),
-    baseInput("1", "ready-expanded-tag", "", 0, true),
-    baseInput("1", "ready-veil-wrong-wf", "", 0, true),
-    baseInput("1", "ready-unexpanded-dup", "", 0, true)
-  ]
 
   pure def readyGreen(ready: str): bool =
     if (ready == "clean") true
@@ -168,7 +204,7 @@ module draft_ready {
     left: int, bpMax: int, queued: int, queuedOk: bool,
     minFree: int, freeRunners: int, runnersOk: bool, invalid: bool, label: str
   ): {grant: bool, left: int, queued: int, freeRunners: int} =
-    if (Set("bug", "security").contains(label)) {grant:true, left:left, queued:queued, freeRunners:freeRunners}
+    if (label == "bug" or label == "security") {grant:true, left:left, queued:queued, freeRunners:freeRunners}
     else if (invalid) {grant:false, left:left, queued:queued, freeRunners:freeRunners}
     else if ((bpMax >= 0 and (not(queuedOk) or queued > bpMax)) or
       (minFree >= 0 and (not(runnersOk) or freeRunners <= minFree)))
@@ -189,11 +225,11 @@ module draft_ready {
   }
 
   pure def scan(v: Input): ScanOutcome = {
-    val wipValid = Set("", "0", "1", "2").contains(v.raw)
-    val boostValid = Set("", "1", "2", "3").contains(v.boostRaw)
-    val targetValid = Set("", "0", "2", "4").contains(v.targetRaw)
-    val bpValid = Set("", "0", "2").contains(v.bpRaw)
-    val headroomValid = Set("", "0", "2").contains(v.minFreeRaw)
+    val wipValid = v.raw == "" or v.raw == "0" or v.raw == "1" or v.raw == "2"
+    val boostValid = v.boostRaw == "" or v.boostRaw == "1" or v.boostRaw == "2" or v.boostRaw == "3"
+    val targetValid = v.targetRaw == "" or v.targetRaw == "0" or v.targetRaw == "2" or v.targetRaw == "4"
+    val bpValid = v.bpRaw == "" or v.bpRaw == "0" or v.bpRaw == "2"
+    val headroomValid = v.minFreeRaw == "" or v.minFreeRaw == "0" or v.minFreeRaw == "2"
     val baseCap = if (v.raw == "") 10 else if (v.raw == "2") 2 else if (v.raw == "1") 1 else 0
     val boostCap =
       if (v.boostRaw == "") baseCap
@@ -215,7 +251,7 @@ module draft_ready {
       if (invalid) 0
       else if (baseCap == 0 or v.mqDepth >= target) baseCap
       else if (rawBoosted < boostCap) rawBoosted else boostCap
-    val busy = if (Set("queue", "bug", "security").contains(v.ready) or readyGreen(v.ready)) 0 else 1
+    val busy = if (v.ready == "queue" or v.ready == "bug" or v.ready == "security" or readyGreen(v.ready)) 0 else 1
     val slots = if (not(invalid) and effectiveCap > busy) effectiveCap - busy else 0
     val b = reserve(slots, bpMax, v.queued, v.queuedOk, minFree, v.freeRunners, v.runnersOk, invalid, "bug")
     val s = reserve(b.left, bpMax, b.queued, v.queuedOk, minFree, b.freeRunners, v.runnersOk, invalid, "security")
@@ -235,6 +271,10 @@ module draft_ready {
       bug:b.grant, security:s.grant, first:a.grant, second:z.grant,
       balanced: spent + z.left == slots and z.left >= 0 and queueOk and runnersBudgetOk}
   }
+
+  pure def readyExempt(r: str): bool =
+    r == "queue" or r == "bug" or r == "security" or r == "clean" or r == "ready-veil-paired"
+
   var admission: ScanOutcome
   val capacitySafe = and {
     admission.bug, admission.security, admission.balanced,
@@ -242,25 +282,39 @@ module draft_ready {
     not(admission.invalid) implies
       (admission.effectiveCap >= admission.baseCap and admission.effectiveCap <= admission.boostCap),
     admission.backpressured implies (not(admission.first) and not(admission.second)),
-    (not(admission.queuedOk) and Set("0", "2").contains(admission.bpRaw)) implies
+    (not(admission.queuedOk) and (admission.bpRaw == "0" or admission.bpRaw == "2")) implies
       (admission.backpressured and not(admission.first) and not(admission.second)),
-    (not(admission.runnersOk) and Set("0", "2").contains(admission.minFreeRaw)) implies
+    (not(admission.runnersOk) and (admission.minFreeRaw == "0" or admission.minFreeRaw == "2")) implies
       (admission.backpressured and not(admission.first) and not(admission.second)),
     admission.first == (not(admission.invalid) and not(admission.backpressured) and
-      (admission.effectiveCap > (if (Set("queue", "bug", "security", "clean", "ready-veil-paired").contains(admission.ready)) 0 else 1))),
+      (admission.effectiveCap > (if (readyExempt(admission.ready)) 0 else 1))),
     admission.second == (not(admission.invalid) and not(admission.backpressured) and
-      (admission.effectiveCap - (if (Set("queue", "bug", "security", "clean", "ready-veil-paired").contains(admission.ready)) 0 else 1) >= 2) and
+      (admission.effectiveCap - (if (readyExempt(admission.ready)) 0 else 1) >= 2) and
       (admission.bpRaw == "" or (admission.bpRaw == "2" and admission.queuedOk and admission.queued + 1 <= 2)) and
       admission.minFreeRaw == "")
   }
+
   // Two regular drafts. Only the first response can fail, or queued-runs / pr-runners polling can abort before reads.
-  pure val faults = [
-    "zero", "partial", "path", "global", "clean", "backpressure", "bad-bp", "bad-queued",
-    "runner-headroom", "bad-min-free", "bad-runners"
-  ]
-  pure def details(fault: str): {fault:str, reads:int, promoted:int, aborted:bool} = {
-    val pollBad = Set("bad-queued", "bad-runners").contains(fault)
-    val inspect = not(pollBad) and not(Set("zero", "backpressure", "bad-bp", "runner-headroom", "bad-min-free").contains(fault))
+  pure def faultAt(k: int): str =
+    if (k == 0) "zero"
+    else if (k == 1) "partial"
+    else if (k == 2) "path"
+    else if (k == 3) "global"
+    else if (k == 4) "clean"
+    else if (k == 5) "backpressure"
+    else if (k == 6) "bad-bp"
+    else if (k == 7) "bad-queued"
+    else if (k == 8) "runner-headroom"
+    else if (k == 9) "bad-min-free"
+    else "bad-runners"
+
+  type DetailOutcome = {fault: str, reads: int, promoted: int, aborted: bool}
+  pure def details(fault: str): DetailOutcome = {
+    val pollBad = fault == "bad-queued" or fault == "bad-runners"
+    val inspect = not(pollBad) and not(
+      fault == "zero" or fault == "backpressure" or fault == "bad-bp"
+        or fault == "runner-headroom" or fault == "bad-min-free"
+    )
     val isolated = fault == "partial" or fault == "path"
     val fatal = pollBad or (inspect and not(isolated) and fault != "clean")
     val first = inspect and fault == "clean"
@@ -268,44 +322,105 @@ module draft_ready {
     {fault:fault, reads:(if (first) 2 else if (inspect) 1 else 0) + (if (second) 2 else 0),
       promoted:if (first) 1 else if (second) 2 else 0, aborted:fatal}
   }
-  var detail: {fault:str, reads:int, promoted:int, aborted:bool}
+  var detail: DetailOutcome
   val detailSafe = and {
-    Set("zero", "backpressure", "bad-bp", "runner-headroom", "bad-min-free").contains(detail.fault) implies
+    (detail.fault == "zero" or detail.fault == "backpressure" or detail.fault == "bad-bp"
+      or detail.fault == "runner-headroom" or detail.fault == "bad-min-free") implies
       (detail.reads == 0 and detail.promoted == 0 and not(detail.aborted)),
-    Set("bad-queued", "bad-runners").contains(detail.fault) implies
+    (detail.fault == "bad-queued" or detail.fault == "bad-runners") implies
       (detail.aborted and detail.promoted == 0 and detail.reads == 0),
-    Set("partial","path").contains(detail.fault) implies
+    (detail.fault == "partial" or detail.fault == "path") implies
       (detail.reads == 3 and detail.promoted == 2 and not(detail.aborted)),
     (detail.fault == "global") implies (detail.aborted and detail.promoted == 0 and detail.reads == 1),
     (detail.fault == "clean") implies (detail.promoted == 1 and detail.reads == 2 and not(detail.aborted))
   }
+
+  // Linear wrap-around for 0 <= i < CASE_COUNT to avoid symbolic modulo (%) in Apalache (#2123).
+  pure def scanIndex(i: int): int = if (i < SCAN_COUNT) i else i - SCAN_COUNT
+  pure def faultIndex(i: int): int =
+    if (i < FAULT_COUNT) i
+    else if (i < 2 * FAULT_COUNT) i - FAULT_COUNT
+    else if (i < 3 * FAULT_COUNT) i - 2 * FAULT_COUNT
+    else if (i < 4 * FAULT_COUNT) i - 3 * FAULT_COUNT
+    else i - 4 * FAULT_COUNT
+
+  // Case 8 has no Quint Verify Gate check; Quint Verify runs hourly on main, not on a pull request (#1352).
+  pure def isPermittedCase(idx: int): bool =
+    idx == 5 or idx == 8 or idx == 16 or idx == 18 or idx == 20 or idx == 23 or idx == 30
+      or idx == 33 or idx == 34 or idx == 35 or idx == 39 or idx == 40 or idx == 43
+      or idx == 48 or idx == 50
+
+  pure def nextWrite(isStopped: bool, c: View): bool = not(isStopped) and permit(c)
+  pure def nextStopped(isStopped: bool, c: View): bool = isStopped or c.fatal or c.ambiguous
+
   var index: int
   var view: View
   var write: bool
   var stopped: bool
-  action init = all { detail' = details(faults[0]), admission' = scan(scans[0]), index' = 0, view' = cases[0], write' = false, stopped' = false }
+  action init = all {
+    detail' = details(faultAt(0)),
+    admission' = scan(scanAt(0)),
+    index' = 0,
+    view' = caseAt(0),
+    write' = false,
+    stopped' = false
+  }
   action visit(i: int): bool = {
-    val c = cases[i]
+    val c = caseAt(i)
     all {
-      detail' = details(faults[i % faults.length()]),
-      admission' = scan(scans[i % scans.length()]), index' = i, view' = c,
-      write' = (not(stopped) and permit(c)),
-      stopped' = (stopped or c.fatal or c.ambiguous)
+      detail' = details(faultAt(faultIndex(i))),
+      admission' = scan(scanAt(scanIndex(i))),
+      index' = i,
+      view' = c,
+      write' = nextWrite(stopped, c),
+      stopped' = nextStopped(stopped, c)
     }
   }
-  action replay = visit((index + 1) % cases.length())
-  action step = {
-    nondet i = 0.to(cases.length() - 1).oneOf()
-    visit(i)
+  action replay = visit(if (index + 1 < CASE_COUNT) index + 1 else 0)
+  // Decouple the three independent state slices (view/stopped, admission, detail) into separate
+  // Apalache transitions so each symbolic step updates one slice and checks its own invariants (#2123).
+  action stepView = {
+    nondet i = 0.to(CASE_COUNT - 1).oneOf()
+    val c = caseAt(i)
+    all {
+      detail' = detail,
+      admission' = admission,
+      index' = i,
+      view' = c,
+      write' = nextWrite(stopped, c),
+      stopped' = nextStopped(stopped, c)
+    }
   }
+  action stepAdmission = {
+    nondet j = 0.to(SCAN_COUNT - 1).oneOf()
+    all {
+      detail' = detail,
+      admission' = scan(scanAt(j)),
+      index' = index,
+      view' = view,
+      write' = write,
+      stopped' = stopped
+    }
+  }
+  action stepDetail = {
+    nondet k = 0.to(FAULT_COUNT - 1).oneOf()
+    all {
+      detail' = details(faultAt(k)),
+      admission' = admission,
+      index' = index,
+      view' = view,
+      write' = write,
+      stopped' = stopped
+    }
+  }
+  action step = any { stepView, stepAdmission, stepDetail }
   val safe = and {
     capacitySafe, detailSafe,
-    // Case 8 has no Quint Verify Gate check; Quint Verify runs hourly on main, not on a pull request (#1352).
-    write implies Set(5, 8, 16, 18, 20, 23, 30, 33, 34, 35, 39, 40, 43, 47, 48, 50).contains(index),
+    write implies (isPermittedCase(index) or index == 47),
     write implies (view.merge == "MERGEABLE" and view.latest and (not(view.tied) or view.prior)),
     write implies (veilOk(view) and ciTagOk(view)),
     (stopped and not(view.ambiguous)) implies not(write),
-    (not(stopped) and Set(5, 8, 16, 18, 20, 23, 30, 33, 34, 35, 39, 40, 43, 48, 50).contains(index)) implies write
+    (not(stopped) and isPermittedCase(index)) implies write
   }
   action checkWrite(i: int, result: bool): bool = visit(i).then(all { assert(write == result), visit(0) })
   run denialTest = init.then(visit(1)).then(all {assert(detailSafe), visit(3)})
