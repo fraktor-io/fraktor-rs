@@ -20,7 +20,10 @@ use std::{
   cmp::Reverse,
   fs, io,
   path::{Path, PathBuf},
-  sync::Arc,
+  sync::{
+    atomic::{AtomicBool, Ordering},
+    Arc,
+  },
 };
 
 use fraktor_persistence_port::snapshot::{SnapshotError, SnapshotRecord, SnapshotSelection, SnapshotStorePort};
@@ -33,10 +36,15 @@ use crate::{
   },
 };
 
+#[cfg(test)]
+#[path = "local_snapshot_store_test.rs"]
+mod tests;
+
 const SNAPSHOT_MAGIC: [u8; 4] = *b"SN01";
 
 struct LocalSnapshotCore {
   root_lock: RootLock,
+  pending_dir_sync: AtomicBool,
 }
 
 /// Crash-safe file-based [`SnapshotStorePort`] storing one checksummed file per snapshot.
@@ -57,7 +65,7 @@ impl LocalSnapshotStore {
     let root_lock = RootLock::acquire(root.as_ref())?;
     cleanup_temp_files(root_lock.canonical_root())?;
     let executor = Arc::new(IoExecutor::try_new("fraktor-local-snapshot-store")?);
-    Ok(Self { core: Arc::new(LocalSnapshotCore { root_lock }), executor })
+    Ok(Self { core: Arc::new(LocalSnapshotCore { root_lock, pending_dir_sync: AtomicBool::new(false) }), executor })
   }
 
   /// Returns the canonical root directory backing this snapshot store.
@@ -103,21 +111,44 @@ impl LocalSnapshotCore {
     Ok(None)
   }
 
+  fn has_pending_dir_sync(&self) -> bool {
+    self.pending_dir_sync.load(Ordering::Acquire)
+  }
+
   fn exec_save(&self, snap: SnapshotRecord) -> Result<(), SnapshotError> {
     let path = self.snapshot_path(&snap.persistence_id, snap.sequence_nr, snap.timestamp_millis);
-    atomic_write_file(self.root(), &path, &encode_snapshot(&snap).map_err(io_err)?).map_err(io_err)
+    let bytes = encode_snapshot(&snap).map_err(io_err)?;
+    match atomic_write_file(self.root(), &path, &bytes) {
+      | Ok(()) => {
+        self.pending_dir_sync.store(false, Ordering::Release);
+        Ok(())
+      },
+      | Err(err) => {
+        self.pending_dir_sync.store(true, Ordering::Release);
+        Err(io_err(err))
+      },
+    }
   }
 
   fn delete_matching(&self, pid: &str, pred: impl Fn(u64, u64) -> bool) -> Result<(), SnapshotError> {
-    let mut deleted = false;
+    self.delete_matching_with(pid, pred, sync_dir)
+  }
+
+  fn delete_matching_with(
+    &self,
+    pid: &str,
+    pred: impl Fn(u64, u64) -> bool,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+  ) -> Result<(), SnapshotError> {
     for (seq, ts, path) in self.matching_files(pid)? {
       if pred(seq, ts) && belongs_to_entity(&path, pid)? {
         fs::remove_file(&path).map_err(io_err)?;
-        deleted = true;
+        self.pending_dir_sync.store(true, Ordering::Release);
       }
     }
-    if deleted {
-      sync_dir(self.root()).map_err(io_err)?;
+    if self.has_pending_dir_sync() {
+      sync_parent(self.root()).map_err(io_err)?;
+      self.pending_dir_sync.store(false, Ordering::Release);
     }
     Ok(())
   }
