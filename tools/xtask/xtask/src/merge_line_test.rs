@@ -4,6 +4,7 @@
 //! optionality tests).
 use std::{
   collections::{BTreeMap, BTreeSet},
+  env,
   time::{Duration, Instant},
 };
 
@@ -1082,43 +1083,51 @@ fn rfc3339_roundtrip_and_timezone_offsets() {
   assert!(parse_rfc3339_secs("not-a-timestamp").is_err());
 }
 
+fn dilated(base: Duration) -> Duration {
+  let factor = env::var("FRAKTOR_TEST_TIME_FACTOR")
+    .ok()
+    .and_then(|v| v.parse::<f64>().ok())
+    .filter(|v| v.is_finite() && *v > 0.0)
+    .map(|v| v.max(1.0))
+    .unwrap_or(1.0);
+  Duration::try_from_secs_f64(base.as_secs_f64() * factor).unwrap_or(Duration::MAX)
+}
+
 #[test]
 fn gh_runner_enforces_deadline_and_retrying_runner_retries_timeouts() {
   assert_eq!(GhRunner::new().timeout, Duration::from_secs(120));
 
-  let mut normal = GhRunner::with_command("/bin/sh", Duration::from_secs(5));
+  let short_deadline = dilated(Duration::from_millis(80));
+  let max_elapsed = dilated(Duration::from_secs(5));
+  let hang_secs = max_elapsed.as_secs().saturating_add(30);
+
+  let mut normal = GhRunner::with_command("/bin/sh", max_elapsed);
   let out = normal.run(&["-c".into(), "printf 'ok'".into()]).unwrap();
   assert_eq!(out, "ok");
 
   let dir = tempdir().unwrap();
   let marker = dir.path().join("seen");
-  let script = "if [ ! -f \"$1\" ]; then : > \"$1\"; exec sleep 30; fi; printf 'recovered'";
-  let args = vec!["-c".into(), script.into(), "sh".into(), marker.to_string_lossy().into_owned()];
+  let script = format!("if [ ! -f \"$1\" ]; then : > \"$1\"; exec sleep {hang_secs}; fi; printf 'recovered'");
+  let args = vec!["-c".into(), script, "sh".into(), marker.to_string_lossy().into_owned()];
   let mut sleeps = Vec::new();
-  let mut retrying = RetryingRunner::with_policy(
-    GhRunner::with_command("/bin/sh", Duration::from_millis(80)),
-    2,
-    1,
-    1,
-    |d: Duration| sleeps.push(d.as_millis()),
-  );
+  let mut retrying =
+    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline), 2, 1, 1, |d: Duration| {
+      sleeps.push(d.as_millis())
+    });
   let start = Instant::now();
   let recovered = retrying.run(&args).unwrap();
   assert_eq!(recovered, "recovered");
   assert_eq!(sleeps, vec![1]);
-  assert!(start.elapsed() < Duration::from_secs(5), "retried command hung: {:?}", start.elapsed());
+  assert!(start.elapsed() < max_elapsed, "retried command hung: {:?}", start.elapsed());
 
   let mut exhaust_sleeps = Vec::new();
-  let mut always_hangs = RetryingRunner::with_policy(
-    GhRunner::with_command("/bin/sh", Duration::from_millis(80)),
-    2,
-    1,
-    1,
-    |d: Duration| exhaust_sleeps.push(d.as_millis()),
-  );
+  let mut always_hangs =
+    RetryingRunner::with_policy(GhRunner::with_command("/bin/sh", short_deadline), 2, 1, 1, |d: Duration| {
+      exhaust_sleeps.push(d.as_millis())
+    });
   let start = Instant::now();
-  let err = always_hangs.run(&["-c".into(), "exec sleep 30".into()]).unwrap_err();
+  let err = always_hangs.run(&["-c".into(), format!("exec sleep {hang_secs}")]).unwrap_err();
   assert!(err.contains("timed out"), "expected timeout error, got: {err}");
   assert_eq!(exhaust_sleeps, vec![1]);
-  assert!(start.elapsed() < Duration::from_secs(5), "hanging command exceeded timeout: {:?}", start.elapsed());
+  assert!(start.elapsed() < max_elapsed, "hanging command exceeded timeout: {:?}", start.elapsed());
 }

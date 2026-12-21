@@ -59,6 +59,14 @@ pub const fn evidence_is_complete(evidence: SnapshotEvidence) -> bool {
     && evidence.labels_complete
 }
 
+const fn coderabbit_is_waiting(elapsed_secs: u64, coderabbit: ReviewStatus) -> bool {
+  match coderabbit {
+    | ReviewStatus::Pending | ReviewStatus::Failure => true,
+    | ReviewStatus::Absent => elapsed_secs < REVIEW_GRACE_SECS,
+    | ReviewStatus::Success => false,
+  }
+}
+
 /// Evaluates whether the merge line should wait for CodeRabbit or Cursor Bugbot before arming.
 ///
 /// - Waits for CodeRabbit when it is `Pending`, `Failure`, or `Absent` within `REVIEW_GRACE_SECS`
@@ -70,11 +78,7 @@ pub const fn evaluate_review_gate(
   coderabbit: ReviewStatus,
   bugbot_running: bool,
 ) -> ReviewGateVerdict {
-  let wait_coderabbit = match coderabbit {
-    | ReviewStatus::Pending | ReviewStatus::Failure => true,
-    | ReviewStatus::Absent => elapsed_secs < REVIEW_GRACE_SECS,
-    | ReviewStatus::Success => false,
-  };
+  let wait_coderabbit = coderabbit_is_waiting(elapsed_secs, coderabbit);
   let wait_bugbot = bugbot_running;
   if !wait_coderabbit && !wait_bugbot {
     ReviewGateVerdict::Ready
@@ -99,25 +103,25 @@ pub const fn owner_must_act(
 }
 
 /// Returns `true` when Stage 2 skips the PR because its current head was ejected with a failure.
-pub const fn is_ejected(stage: Stage, ejected_head: bool) -> bool {
-  matches!(stage, Stage::Parallel) && ejected_head
+pub const fn is_ejected(line_stage: Stage, ejected_head: bool) -> bool {
+  matches!(line_stage, Stage::Parallel) && ejected_head
 }
 
 /// Returns `true` when the PR is skipped for owner action or Stage 2 ejection.
 pub const fn is_skipped(
-  stage: Stage,
+  line_stage: Stage,
   checks: CheckRollup,
   unresolved_threads: u32,
   mergeable: MergeableState,
   hold_label: bool,
   ejected_head: bool,
 ) -> bool {
-  owner_must_act(checks, unresolved_threads, mergeable, hold_label) || is_ejected(stage, ejected_head)
+  owner_must_act(checks, unresolved_threads, mergeable, hold_label) || is_ejected(line_stage, ejected_head)
 }
 
 /// Returns `true` when the PR is unskipped, has all required checks green, and is not queued.
 pub const fn is_green(
-  stage: Stage,
+  line_stage: Stage,
   checks: CheckRollup,
   unresolved_threads: u32,
   mergeable: MergeableState,
@@ -125,19 +129,19 @@ pub const fn is_green(
   ejected_head: bool,
   in_queue: bool,
 ) -> bool {
-  !is_skipped(stage, checks, unresolved_threads, mergeable, hold_label, ejected_head)
+  !is_skipped(line_stage, checks, unresolved_threads, mergeable, hold_label, ejected_head)
     && matches!(checks, CheckRollup::Success)
     && !in_queue
 }
 
 /// Returns `true` when GitHub mergeability, merge state, and stage base requirements are met.
 pub const fn is_ready(
-  stage: Stage,
+  line_stage: Stage,
   contains_main: bool,
   mergeable: MergeableState,
   merge_state: MergeStateStatus,
 ) -> bool {
-  (contains_main || matches!(stage, Stage::Parallel))
+  (contains_main || matches!(line_stage, Stage::Parallel))
     && matches!(mergeable, MergeableState::Mergeable)
     && merge_state.is_ready()
 }
@@ -186,12 +190,12 @@ pub const fn decide_pull(evidence: SnapshotEvidence, facts: PullFacts) -> PullDe
 /// Requires `Mode::Act`, complete snapshot evidence, a `should_arm` verdict from `decide_pull`,
 /// and successful head revalidation immediately before writing.
 pub const fn authorize_enqueue(
-  mode: Mode,
+  run_mode: Mode,
   evidence: SnapshotEvidence,
   facts: PullFacts,
   head_revalidated: bool,
 ) -> bool {
-  if !matches!(mode, Mode::Act) || !head_revalidated {
+  if !matches!(run_mode, Mode::Act) || !head_revalidated {
     return false;
   }
   decide_pull(evidence, facts).should_arm
@@ -200,10 +204,10 @@ pub const fn authorize_enqueue(
 /// Final write-authorization gate for any non-enqueue GitHub mutation (update-branch, label,
 /// unlabel, conflict comment).
 pub const fn authorize_write(
-  mode: Mode,
+  run_mode: Mode,
   evidence: SnapshotEvidence,
   action_requested: bool,
   head_revalidated: bool,
 ) -> bool {
-  matches!(mode, Mode::Act) && evidence_is_complete(evidence) && action_requested && head_revalidated
+  matches!(run_mode, Mode::Act) && evidence_is_complete(evidence) && action_requested && head_revalidated
 }

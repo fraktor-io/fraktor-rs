@@ -70,21 +70,27 @@ def evidence_is_complete
     else ok false
   else ok false
 
+/-- [merge_line_domain::coderabbit_is_waiting]:
+    Source: 'merge-line-domain/src/lib.rs', lines 62:0-68:1 -/
+def coderabbit_is_waiting
+  (elapsed_secs : Std.U64) (coderabbit : review_status.ReviewStatus) :
+  Result Bool
+  := do
+  match coderabbit with
+  | review_status.ReviewStatus.Absent => ok (elapsed_secs < REVIEW_GRACE_SECS)
+  | review_status.ReviewStatus.Pending => ok true
+  | review_status.ReviewStatus.Failure => ok true
+  | review_status.ReviewStatus.Success => ok false
+
 /-- [merge_line_domain::evaluate_review_gate]:
-    Source: 'merge-line-domain/src/lib.rs', lines 68:0-86:1
+    Source: 'merge-line-domain/src/lib.rs', lines 76:0-90:1
     Visibility: public -/
 def evaluate_review_gate
   (elapsed_secs : Std.U64) (coderabbit : review_status.ReviewStatus)
   (bugbot_running : Bool) :
   Result review_gate_verdict.ReviewGateVerdict
   := do
-  let wait_coderabbit ←
-    match coderabbit with
-    | review_status.ReviewStatus.Absent =>
-      ok (elapsed_secs < REVIEW_GRACE_SECS)
-    | review_status.ReviewStatus.Pending => ok true
-    | review_status.ReviewStatus.Failure => ok true
-    | review_status.ReviewStatus.Success => ok false
+  let wait_coderabbit ← coderabbit_is_waiting elapsed_secs coderabbit
   if wait_coderabbit
   then
     if elapsed_secs >= REVIEW_CAP_SECS
@@ -107,7 +113,7 @@ def evaluate_review_gate
     else ok review_gate_verdict.ReviewGateVerdict.Ready
 
 /-- [merge_line_domain::owner_must_act]:
-    Source: 'merge-line-domain/src/lib.rs', lines 89:0-99:1
+    Source: 'merge-line-domain/src/lib.rs', lines 93:0-103:1
     Visibility: public -/
 def owner_must_act
   (checks : check_rollup.CheckRollup) (unresolved_threads : Std.U32)
@@ -135,11 +141,12 @@ def owner_must_act
       else ok hold_label
 
 /-- [merge_line_domain::is_ejected]:
-    Source: 'merge-line-domain/src/lib.rs', lines 102:0-104:1
+    Source: 'merge-line-domain/src/lib.rs', lines 106:0-108:1
     Visibility: public -/
-def is_ejected (stage : stage.Stage) (ejected_head : Bool) : Result Bool := do
+def is_ejected
+  (line_stage : stage.Stage) (ejected_head : Bool) : Result Bool := do
   let b ←
-    match stage with
+    match line_stage with
     | stage.Stage.Serial => ok false
     | stage.Stage.Parallel => ok true
   if b
@@ -147,10 +154,10 @@ def is_ejected (stage : stage.Stage) (ejected_head : Bool) : Result Bool := do
   else ok false
 
 /-- [merge_line_domain::is_skipped]:
-    Source: 'merge-line-domain/src/lib.rs', lines 107:0-116:1
+    Source: 'merge-line-domain/src/lib.rs', lines 111:0-120:1
     Visibility: public -/
 def is_skipped
-  (stage : stage.Stage) (checks : check_rollup.CheckRollup)
+  (line_stage : stage.Stage) (checks : check_rollup.CheckRollup)
   (unresolved_threads : Std.U32) (mergeable : mergeable_state.MergeableState)
   (hold_label : Bool) (ejected_head : Bool) :
   Result Bool
@@ -158,19 +165,19 @@ def is_skipped
   let b ← owner_must_act checks unresolved_threads mergeable hold_label
   if b
   then ok true
-  else is_ejected stage ejected_head
+  else is_ejected line_stage ejected_head
 
 /-- [merge_line_domain::is_green]:
-    Source: 'merge-line-domain/src/lib.rs', lines 119:0-131:1
+    Source: 'merge-line-domain/src/lib.rs', lines 123:0-135:1
     Visibility: public -/
 def is_green
-  (stage : stage.Stage) (checks : check_rollup.CheckRollup)
+  (line_stage : stage.Stage) (checks : check_rollup.CheckRollup)
   (unresolved_threads : Std.U32) (mergeable : mergeable_state.MergeableState)
   (hold_label : Bool) (ejected_head : Bool) (in_queue : Bool) :
   Result Bool
   := do
   let b ←
-    is_skipped stage checks unresolved_threads mergeable hold_label
+    is_skipped line_stage checks unresolved_threads mergeable hold_label
       ejected_head
   if b
   then ok false
@@ -199,10 +206,10 @@ def merge_state_status.MergeStateStatus.is_ready
   | merge_state_status.MergeStateStatus.Unknown => ok false
 
 /-- [merge_line_domain::is_ready]:
-    Source: 'merge-line-domain/src/lib.rs', lines 134:0-143:1
+    Source: 'merge-line-domain/src/lib.rs', lines 138:0-147:1
     Visibility: public -/
 def is_ready
-  (stage : stage.Stage) (contains_main : Bool)
+  (line_stage : stage.Stage) (contains_main : Bool)
   (mergeable : mergeable_state.MergeableState)
   (merge_state : merge_state_status.MergeStateStatus) :
   Result Bool
@@ -219,7 +226,7 @@ def is_ready
     else ok false
   else
     let b ←
-      match stage with
+      match line_stage with
       | stage.Stage.Serial => ok false
       | stage.Stage.Parallel => ok true
     if b
@@ -249,7 +256,7 @@ def pull_decision.PullDecision.none : Result pull_decision.PullDecision := do
     }
 
 /-- [merge_line_domain::decide_pull]:
-    Source: 'merge-line-domain/src/lib.rs', lines 149:0-182:1
+    Source: 'merge-line-domain/src/lib.rs', lines 153:0-186:1
     Visibility: public -/
 def decide_pull
   (evidence : snapshot_evidence.SnapshotEvidence)
@@ -458,15 +465,15 @@ def decide_pull
   else pull_decision.PullDecision.none
 
 /-- [merge_line_domain::authorize_enqueue]:
-    Source: 'merge-line-domain/src/lib.rs', lines 188:0-198:1
+    Source: 'merge-line-domain/src/lib.rs', lines 192:0-202:1
     Visibility: public -/
 def authorize_enqueue
-  (mode : mode.Mode) (evidence : snapshot_evidence.SnapshotEvidence)
+  (run_mode : mode.Mode) (evidence : snapshot_evidence.SnapshotEvidence)
   (facts : pull_facts.PullFacts) (head_revalidated : Bool) :
   Result Bool
   := do
   let b ←
-    match mode with
+    match run_mode with
     | mode.Mode.Shadow => ok false
     | mode.Mode.Act => ok true
   if b
@@ -478,15 +485,15 @@ def authorize_enqueue
   else ok false
 
 /-- [merge_line_domain::authorize_write]:
-    Source: 'merge-line-domain/src/lib.rs', lines 202:0-209:1
+    Source: 'merge-line-domain/src/lib.rs', lines 206:0-213:1
     Visibility: public -/
 def authorize_write
-  (mode : mode.Mode) (evidence : snapshot_evidence.SnapshotEvidence)
+  (run_mode : mode.Mode) (evidence : snapshot_evidence.SnapshotEvidence)
   (action_requested : Bool) (head_revalidated : Bool) :
   Result Bool
   := do
   let b ←
-    match mode with
+    match run_mode with
     | mode.Mode.Shadow => ok false
     | mode.Mode.Act => ok true
   if b
