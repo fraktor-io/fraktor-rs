@@ -403,19 +403,19 @@ theorem schedule_gate_non_scheduled_spec (dec : Decision) (prev_streak : U32) :
   | ScaleDown target =>
     rw [schedule_gate_preserves_scale_down, WP.spec_ok]
     dsimp only
-    exact ⟨rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun _ h => nomatch h, fun _ _ => rfl, fun h => nomatch h⟩
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ _ => rfl), (fun h => nomatch h)⟩
   | ScaleUp target =>
     rw [schedule_gate_holds_scale_up, WP.spec_ok]
     dsimp only
-    exact ⟨rfl, fun _ h => nomatch h, fun _ _ => rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun h => nomatch h⟩
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ _ => rfl), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun h => nomatch h)⟩
   | HoldForScaleUp s =>
     rw [schedule_gate_holds_streak, WP.spec_ok]
     dsimp only
-    exact ⟨rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun _ _ => rfl, fun _ h => nomatch h, fun h => nomatch h⟩
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ _ => rfl), (fun _ h => nomatch h), (fun h => nomatch h)⟩
   | NoOp =>
     rw [schedule_gate_preserves_noop, WP.spec_ok]
     dsimp only
-    exact ⟨rfl, fun _ h => nomatch h, fun _ h => nomatch h, fun _ h => nomatch h, fun _ h => nomatch h, fun _ => rfl⟩
+    exact ⟨rfl, (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ h => nomatch h), (fun _ => rfl)⟩
 
 /-- Scheduled runs (`is_scheduled = true`) pass every `evaluate` result through unchanged. -/
 theorem evaluate_with_schedule_scheduled_eq
