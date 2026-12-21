@@ -744,10 +744,12 @@ jobs:
           FULL_CHECK: ${{ steps.verify.outputs.full-check }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- check-workflows --publish
 
-  # Stage 1 of the two-stage fail-fast merge_group pipeline (#2070).
+  # Stage 1 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
   # Runs in parallel with fast-gates on merge_group (non-docs-only): verifies merge_group
-  # parents, computes affected crates + transitive reverse dependents, compiles all workspace
-  # tests (--no-run), runs syn-check, and runs xtask workflow replays.
+  # parents, checks ignored-test issue closures, computes affected crates + transitive
+  # reverse dependents, runs syn-check, and runs xtask workflow replays. Workspace test
+  # compilation is owned by merge-group-tests (via `cargo nextest run --locked --workspace`)
+  # rather than running a throwaway `--no-run` build here.
   merge-group-preflight:
     needs: pr-ci-jobs
     if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' }}
@@ -785,6 +787,20 @@ jobs:
           GROUP_HEAD: ${{ github.event.merge_group.head_sha }}
           GROUP_REF: ${{ github.event.merge_group.head_ref }}
         run: python3 scripts/check_ignored_tests.py --annotate merge-group --repo "$GITHUB_REPOSITORY" --base "$GROUP_BASE" --head "$GROUP_HEAD" --head-ref "$GROUP_REF"
+      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
+        with:
+          key: check-tools-${{ runner.arch }}
+          save-if: false
+          workspaces: |
+            tools/xtask
+            tools/xtask/draft-ready
+            tools/xtask/draft-ready-domain
+            tools/syn-check
+            tools/quint-shards-domain
+            tools/lean/correspondence
+            tools/ledger-domain
+            tools/module-file-domain
       - name: Compute merge group test scope
         id: scope
         shell: bash
@@ -792,13 +808,6 @@ jobs:
           BASE_SHA: ${{ github.event.merge_group.base_sha }}
           HEAD_SHA: ${{ github.event.merge_group.head_sha }}
         run: cargo run --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- merge-group-scope --base "$BASE_SHA" --head "$HEAD_SHA" --github-output "$GITHUB_OUTPUT"
-      - uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6
-      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2
-        with:
-          key: check-tests-${{ runner.arch }}
-          save-if: false
-      - name: Compile workspace tests (--no-run)
-        run: cargo test --locked --workspace --no-run
       - name: syn checker
         shell: bash
         env:
@@ -823,13 +832,15 @@ jobs:
           cargo run -j2 --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- xtask-tests
           PATH="$PWD/node_modules/.bin:$PATH" cargo test -j2 --locked --manifest-path tools/xtask/Cargo.toml --test workflows_policy_mbt --test merge_group_gate_mbt
 
-  # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070).
-  # Starts only after both Stage 1 jobs (fast-gates and merge-group-preflight) succeed.
-  # Runs sharded nextest with --fail-fast and strategy.fail-fast: true over affected crates
-  # + transitive reverse dependents (or full workspace when fail-closed).
+  # Stage 2 of the two-stage fail-fast merge_group pipeline (#2070, #2151).
+  # Starts as soon as merge-group-preflight succeeds (running in parallel with fast-gates,
+  # while Fraktor CI Gate still requires fast-gates, merge-group-preflight, and
+  # merge-group-tests to all succeed). Compiles the full workspace with feature unification
+  # (`--workspace`) and runs sharded nextest with --fail-fast and strategy.fail-fast: true
+  # over affected crates + transitive reverse dependents (or full workspace when fail-closed).
   merge-group-tests:
-    needs: [pr-ci-jobs, fast-gates, merge-group-preflight]
-    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.fast-gates.result == 'success' && needs.merge-group-preflight.result == 'success' }}
+    needs: [pr-ci-jobs, merge-group-preflight]
+    if: ${{ !cancelled() && github.event_name == 'merge_group' && needs.pr-ci-jobs.outputs.docs-only != 'true' && needs.merge-group-preflight.result == 'success' }}
     strategy:
       fail-fast: true
       matrix:

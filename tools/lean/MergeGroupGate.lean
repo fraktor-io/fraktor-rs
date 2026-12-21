@@ -30,17 +30,23 @@ theorem merge_group_fraktor_gate_requires_core
   cases ci <;> cases fg <;> cases pre <;> cases mgt <;>
     simp [fraktor_ci_gate] at h ⊢
 
-theorem merge_group_stage2_requires_stage1
-    (e : TriggerEvent) (docs_only : Bool) (fg pre : JobOutcome) :
-    merge_group_stage2_runs e docs_only fg pre = ok true ↔
-      e = .MergeGroup ∧ docs_only = false ∧ fg = .Success ∧ pre = .Success := by
-  cases e <;> cases docs_only <;> cases fg <;> cases pre <;>
+theorem merge_group_stage2_requires_preflight
+    (e : TriggerEvent) (docs_only : Bool) (pre : JobOutcome) :
+    merge_group_stage2_runs e docs_only pre = ok true ↔
+      e = .MergeGroup ∧ docs_only = false ∧ pre = .Success := by
+  cases e <;> cases docs_only <;> cases pre <;>
     simp [merge_group_stage2_runs]
 
-theorem merge_group_stage1_failure_blocks_stage2
-    (fg pre : JobOutcome) (h : fg ≠ .Success ∨ pre ≠ .Success) :
-    merge_group_stage2_runs .MergeGroup false fg pre = ok false := by
-  cases fg <;> cases pre <;> simp [merge_group_stage2_runs] at h ⊢
+theorem merge_group_preflight_failure_blocks_stage2
+    (pre : JobOutcome) (h : pre ≠ .Success) :
+    merge_group_stage2_runs .MergeGroup false pre = ok false := by
+  cases pre <;> simp [merge_group_stage2_runs] at h ⊢
+
+theorem merge_group_fast_gates_failure_fails_gate
+    (draft : Bool) (ci chk fg dc pre mgt : JobOutcome) (fc qr qs : Bool)
+    (h : fg ≠ .Success) :
+    fraktor_ci_gate ⟨.MergeGroup, false, draft, ci, chk, fg, dc, fc, qr, qs, pre, mgt⟩ = ok .Fail := by
+  cases ci <;> cases fg <;> cases pre <;> cases mgt <;> simp [fraktor_ci_gate] at h ⊢
 
 theorem merge_group_skipped_stage2_fails_gate
     (draft : Bool) (ci chk fg dc pre : JobOutcome) (fc qr qs : Bool) :

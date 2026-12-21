@@ -436,16 +436,16 @@ pub(super) fn merge_group_pipeline_structural(jobs: &Value) -> bool {
     && pre["outputs"]["last-step-result"] == "${{ steps.workflow_replays.outcome }}"
     && has_step_run(pre, "scripts/check_ignored_tests.py")
     && has_step_run(pre, "merge-group-scope")
-    && has_step_run(pre, "cargo test --locked --workspace --no-run")
+    && !has_step_run(pre, "cargo test --locked --workspace --no-run")
     && has_step_run(pre, "scripts/syn_check.sh")
     && has_step_run(pre, "check-workflows")
     && has_step_run(pre, "xtask-tests");
-  let tests_ok = tests["needs"] == json!(["pr-ci-jobs", "fast-gates", "merge-group-preflight"])
+  let tests_ok = tests["needs"] == json!(["pr-ci-jobs", "merge-group-preflight"])
     && tests["if"].as_str().is_some_and(|cond| {
       cond.contains("!cancelled()")
         && cond.contains("github.event_name == 'merge_group'")
         && cond.contains("needs.pr-ci-jobs.outputs.docs-only != 'true'")
-        && cond.contains("needs.fast-gates.result == 'success'")
+        && !cond.contains("needs.fast-gates.result")
         && cond.contains("needs.merge-group-preflight.result == 'success'")
     })
     && tests["permissions"] == json!({"contents":"read"})

@@ -1636,6 +1636,24 @@ fn workflow_and_local_drift_are_rejected() {
     ),
     (ci, "          targets: wasm32-unknown-unknown\n", "", "layout=false"),
     (
+      ci,
+      "      - name: syn checker\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n        run: |\n          bash scripts/syn_check.sh\n",
+      "      - name: Compile workspace tests (--no-run)\n        run: cargo test --locked --workspace --no-run\n      - name: syn checker\n        shell: bash\n        env:\n          GH_TOKEN: ${{ github.token }}\n          GH_REPO: ${{ github.repository }}\n        run: |\n          bash scripts/syn_check.sh\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      "  merge-group-tests:\n    needs: [pr-ci-jobs, merge-group-preflight]\n",
+      "  merge-group-tests:\n    needs: [pr-ci-jobs, fast-gates, merge-group-preflight]\n",
+      "layout=false",
+    ),
+    (
+      ci,
+      " && needs.merge-group-preflight.result == 'success' }}\n    strategy:\n      fail-fast: true\n",
+      " }}\n    strategy:\n      fail-fast: true\n",
+      "layout=false",
+    ),
+    (
       script,
       "  cargo run -j \"$jobs\" --locked --manifest-path tools/xtask/Cargo.toml -p xtask -- wasm32-check\n",
       "  :\n",

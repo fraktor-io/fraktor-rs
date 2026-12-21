@@ -108,17 +108,11 @@ pub fn report_hourly_quint(event: TriggerEvent, main: bool, trusted: bool, outco
 }
 
 /// Stage 2 (`merge-group-tests`) runs only on a non-docs-only `merge_group` whose
-/// Stage 1 jobs (`fast-gates` and `merge-group-preflight`) both succeeded (#2070).
-pub fn merge_group_stage2_runs(
-  event: TriggerEvent,
-  docs_only: bool,
-  fast_gates: JobOutcome,
-  preflight: JobOutcome,
-) -> bool {
-  matches!(event, TriggerEvent::MergeGroup)
-    && !docs_only
-    && matches!(fast_gates, JobOutcome::Success)
-    && matches!(preflight, JobOutcome::Success)
+/// `merge-group-preflight` job succeeded (#2070, #2151). It runs in parallel with
+/// `fast-gates`, while `fraktor_ci_gate` still requires both `fast-gates` and
+/// `merge-group-tests` to pass.
+pub fn merge_group_stage2_runs(event: TriggerEvent, docs_only: bool, preflight: JobOutcome) -> bool {
+  matches!(event, TriggerEvent::MergeGroup) && !docs_only && matches!(preflight, JobOutcome::Success)
 }
 
 /// Sharded nextest execution is complete only when every shard succeeded and
