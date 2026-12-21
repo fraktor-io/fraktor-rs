@@ -23,11 +23,20 @@ mod support {
   pub(super) use remote_mbt::{call, load, mismatch};
 }
 
-use fraktor_remote_kernel::kernel::quarantine::{
-  association::{QuarantineAssociation, QuarantineNotice, QuarantineSendOutcome},
-  inbound_quarantine_check::{InboundEnvelopeOrigin, InboundPacket, InboundPacketKind, InboundQuarantineEnvelope},
+use fraktor_actor_kernel_domain::actor::Address;
+use fraktor_remote_kernel::kernel::{
+  control::{ControlCodec, UniqueAddress},
+  envelope::EnvelopeDecoder,
+  quarantine::{
+    association::{QuarantineAssociation, QuarantineNotice, QuarantineSendOutcome},
+    inbound_quarantine_check::{InboundEnvelopeOrigin, InboundPacket, InboundPacketKind, InboundQuarantineEnvelope},
+    InboundQuarantinedHandler, Quarantined,
+  },
 };
-use fraktor_remote_kernel_domain::{framing::StreamId, quarantine::QuarantineStreamState};
+use fraktor_remote_kernel_domain::{
+  framing::{FrameLength, StreamId},
+  quarantine::QuarantineStreamState,
+};
 use serde_json::{json, Value};
 use support::{call, load, mismatch};
 
@@ -136,6 +145,21 @@ impl Harness {
         self.outcome = json!({
           "tag": "Checked",
           "value": { "envelope": envelope_json(d.envelope()), "delivered": d.delivered(), "replied": d.replied() }
+        });
+      },
+      | "receiveQuarantinedNotice" | "receiveQuarantinedNoticeWith" => {
+        let address_matches = args[0] == "true";
+        let local_uid: u64 = args[1].parse().expect("local_uid");
+        let target_uid: u64 = args[2].parse().expect("target_uid");
+        let published = deliver_quarantined_notice_wire(address_matches, local_uid, target_uid);
+        self.outcome = json!({
+          "tag": "NoticeHandled",
+          "value": {
+            "addressMatches": address_matches,
+            "localUid": local_uid,
+            "targetUid": target_uid,
+            "published": published,
+          }
         });
       },
       | "tickUnused" => assert!(self.association.tick_unused()),
@@ -247,6 +271,22 @@ fn remote_quarantine_rejects_each_mutant() {
       &tr,
     ),
     ("bugDropPreHandshakeInboundTest", 2, "checkInboundWith(RequireKnownOrigin)", "/outcome/value/delivered", &tr, &f),
+    (
+      "bugPublishQuarantinedNoticeWrongUidTest",
+      1,
+      "receiveQuarantinedNoticeWith(true, 1, 2, true, false)",
+      "/outcome/value/published",
+      &f,
+      &tr,
+    ),
+    (
+      "bugPublishQuarantinedNoticeWrongAddressTest",
+      1,
+      "receiveQuarantinedNoticeWith(false, 1, 1, false, true)",
+      "/outcome/value/published",
+      &f,
+      &tr,
+    ),
   ];
   for (run, exp_step, exp_act, ptr, exp_actual, exp_mutant) in cases {
     let mut h = Harness::new();
@@ -286,6 +326,27 @@ fn inbound_quarantine_check_suppresses_heartbeat_and_quarantined_replies_and_dro
   assert!(assoc.defer_inbound(InboundPacket::new(202, StreamId::Large, InboundPacketKind::Payload, false)));
   let allowed = assoc.check_inbound().expect("new uid checked");
   assert!(allowed.delivered() && !allowed.replied());
+}
+
+fn deliver_quarantined_notice_wire(address_matches: bool, local_uid: u64, target_uid: u64) -> bool {
+  let local_addr = Address::with_host_port("pekko", "local-sys", "127.0.0.1", 25520);
+  let remote_addr = Address::with_host_port("pekko", "remote-sys", "127.0.0.1", 25521);
+  let target_addr = if address_matches {
+    local_addr.clone()
+  } else {
+    Address::with_host_port("pekko", "other-sys", "127.0.0.1", 25522)
+  };
+  let notice = Quarantined::new(UniqueAddress::new(remote_addr, 99), UniqueAddress::new(target_addr, target_uid));
+  let frame = ControlCodec::encode_quarantined(&notice, 99).expect("encodable Quarantined control frame");
+  let mut decoder = EnvelopeDecoder::new();
+  decoder.acquire(frame[FrameLength::WIDTH..].to_vec()).expect("idle decoder");
+  let envelope = decoder.decode().expect("valid Quarantined control envelope");
+  let decoded = ControlCodec::decode_quarantined(envelope).expect("decodable Quarantined").expect("Quarantined notice");
+  let handler = InboundQuarantinedHandler::new(UniqueAddress::new(local_addr, local_uid));
+  let mut published = Vec::new();
+  let emitted = handler.handle_with(&decoded, |event| published.push(event));
+  assert_eq!(emitted, !published.is_empty());
+  emitted
 }
 
 fn removed_association() -> QuarantineAssociation {

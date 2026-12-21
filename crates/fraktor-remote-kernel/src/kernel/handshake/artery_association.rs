@@ -283,6 +283,12 @@ where
     self.reset_lane();
   }
 
+  /// The local system's [`UniqueAddress`].
+  #[must_use]
+  pub const fn local(&self) -> &UniqueAddress {
+    &self.local
+  }
+
   /// The lane's phase.
   #[must_use]
   pub const fn phase(&self) -> HandshakePhase {

@@ -8,7 +8,9 @@
   "fixtures": [
     "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_traffic_keeps_idle_traces.json",
     "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_removal_leaks_idle_timer_traces.json",
-    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json"
+    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_stale_timeout_reshuts_transport_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_delayed_timer_fixed_rate_traces.json",
+    "crates/fraktor-remote-kernel/tests/remote_idle_shutdown_quarantine_keeps_compression_traces.json"
   ],
   "generator": "scripts/quint_run_fixtures.py",
   "package": "fraktor-remote-kernel",

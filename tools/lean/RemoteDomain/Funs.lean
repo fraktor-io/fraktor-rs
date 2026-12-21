@@ -630,13 +630,15 @@ def compression_table.table_version.TableVersion.impl.value
   ok self.value
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::from_byte]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 45:2-55:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 47:2-58:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.from_byte
   (byte : Std.U8) :
   Result (Option envelope_header.control_manifest.ControlManifest)
   := do
   match byte with
+  | 97#uscalar =>
+    ok (some envelope_header.control_manifest.ControlManifest.Quarantined)
   | 100#uscalar =>
     ok (some envelope_header.control_manifest.ControlManifest.HandshakeReq)
   | 101#uscalar =>
@@ -656,13 +658,14 @@ def envelope_header.control_manifest.ControlManifest.from_byte
   | _ => ok none
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::to_byte]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 59:2-68:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 62:2-72:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.to_byte
   (self : envelope_header.control_manifest.ControlManifest) :
   Result Std.U8
   := do
   match self with
+  | envelope_header.control_manifest.ControlManifest.Quarantined => ok 97#u8
   | envelope_header.control_manifest.ControlManifest.HandshakeReq => ok 100#u8
   | envelope_header.control_manifest.ControlManifest.HandshakeRsp => ok 101#u8
   | envelope_header.control_manifest.ControlManifest.ActorRefAdvertisement =>
@@ -684,13 +687,18 @@ def envelope_header.key_set.KeySet.from_bits
   ok { bits }
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::required_outer]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 72:2-81:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 76:2-85:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.required_outer
   (self : envelope_header.control_manifest.ControlManifest) :
   Result envelope_header.key_set.KeySet
   := do
   match self with
+  | envelope_header.control_manifest.ControlManifest.Quarantined =>
+    let i ← 1#u64 <<< 10#i32
+    let i1 ← 1#u64 <<< 18#i32
+    let i2 ← lift (i ||| i1)
+    envelope_header.key_set.KeySet.from_bits i2
   | envelope_header.control_manifest.ControlManifest.HandshakeReq =>
     let i ← 1#u64 <<< 10#i32
     let i1 ← 1#u64 <<< 18#i32
@@ -727,12 +735,33 @@ def envelope_header.control_manifest.ControlManifest.required_outer
     envelope_header.key_set.KeySet.from_bits i2
 
 /-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::has_destination]:
-    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 85:2-87:3
+    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 89:2-91:3
     Visibility: public -/
 def envelope_header.control_manifest.ControlManifest.has_destination
   (self : envelope_header.control_manifest.ControlManifest) : Result Bool := do
   match self with
+  | envelope_header.control_manifest.ControlManifest.Quarantined => ok false
   | envelope_header.control_manifest.ControlManifest.HandshakeReq => ok true
+  | envelope_header.control_manifest.ControlManifest.HandshakeRsp => ok false
+  | envelope_header.control_manifest.ControlManifest.ActorRefAdvertisement =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.ActorRefAdvertisementAck
+    =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.ManifestAdvertisement =>
+    ok false
+  | envelope_header.control_manifest.ControlManifest.ManifestAdvertisementAck
+    =>
+    ok false
+
+/-- [fraktor_remote_kernel_domain::envelope_header::control_manifest::{fraktor_remote_kernel_domain::envelope_header::control_manifest::ControlManifest}::has_unique_destination]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/envelope_header/control_manifest.rs', lines 95:2-97:3
+    Visibility: public -/
+def envelope_header.control_manifest.ControlManifest.has_unique_destination
+  (self : envelope_header.control_manifest.ControlManifest) : Result Bool := do
+  match self with
+  | envelope_header.control_manifest.ControlManifest.Quarantined => ok true
+  | envelope_header.control_manifest.ControlManifest.HandshakeReq => ok false
   | envelope_header.control_manifest.ControlManifest.HandshakeRsp => ok false
   | envelope_header.control_manifest.ControlManifest.ActorRefAdvertisement =>
     ok false
@@ -1991,6 +2020,39 @@ def quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound
   | quarantine.quarantine_stream_state.QuarantineStreamState.Idle =>
     ok (¬ slot_occupied)
   | quarantine.quarantine_stream_state.QuarantineStreamState.Removed =>
+    ok false
+
+/-- [fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::{fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::QuarantinedNoticeDecision}::evaluate]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 36:2-42:3
+    Visibility: public -/
+def quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate
+  (address_matches : Bool) (local_uid : Std.U64) (target_uid : Std.U64) :
+  Result quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
+  := do
+  if address_matches
+  then
+    if target_uid = local_uid
+    then
+      ok
+        quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Publish
+    else
+      ok
+        quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore
+  else
+    ok quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore
+
+/-- [fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::{fraktor_remote_kernel_domain::quarantine::quarantined_notice_decision::QuarantinedNoticeDecision}::should_publish]:
+    Source: 'crates/fraktor-remote-kernel-domain/src/quarantine/quarantined_notice_decision.rs', lines 46:2-48:3
+    Visibility: public -/
+def
+  quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.should_publish
+  (self : quarantine.quarantined_notice_decision.QuarantinedNoticeDecision) :
+  Result Bool
+  := do
+  match self with
+  | quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Publish =>
+    ok true
+  | quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.Ignore =>
     ok false
 
 /-- [fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::{fraktor_remote_kernel_domain::remote_watcher::reentrancy_decision::ReentrancyDecision}::evaluate]:

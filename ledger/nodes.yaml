@@ -26505,7 +26505,7 @@ nodes:
     module: remote
     class: OutboundIdleShutdownSpec
     test_cases_approx: 8
-  status: red
+  status: green
   triage:
     kind: pending
     reason: null
@@ -26517,19 +26517,13 @@ nodes:
     coverage: approx
   cases:
     total: 8
-    ported: 6
-    passing: 6
+    ported: 8
+    passing: 8
     excluded: []
   rust:
     crate: fraktor-remote-kernel
     test_file: crates/fraktor-remote-kernel/tests/outbound_idle_shutdown_spec.rs
     tests_not_counted:
-    - test: eliminate_quarantined_association_when_not_used_echo_test
-      kind: auxiliary
-      reason: 'Checks the local Quarantined reply only; remote ThisActorSystemQuarantinedEvent publishing is tracked in #1053.'
-    - test: eliminate_quarantined_association_when_not_used_echo_test_harmless_true
-      kind: auxiliary
-      reason: 'Checks the local Quarantined reply only; remote ThisActorSystemQuarantinedEvent publishing is tracked in #1053.'
     - test: remote_idle_shutdown_replay
       kind: auxiliary
       reason: 'Quint MBT positive trace replay against OutboundIdleAssociation and ArteryTransportShutdown (#443).'
@@ -26537,6 +26531,7 @@ nodes:
       kind: auxiliary
       reason: 'Quint MBT negative control mutant divergence assertions against OutboundIdleAssociation and ArteryTransportShutdown (#443).'
   goal: null
+  verified_against: v2.0.0
 - id: remote/src/test/scala/org/apache/pekko/remote/artery/tcp/ssl/PeerSubjectVerifierSpec.scala
   name: remote:PeerSubjectVerifierSpec
   kind: test

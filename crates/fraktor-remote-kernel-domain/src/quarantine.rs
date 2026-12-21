@@ -14,12 +14,15 @@
 //
 // This file has been modified from the Apache Pekko original.
 
-//! Inbound admission of an association under quarantine (`Association.scala:624-651,1210-1263`).
+//! Inbound admission and notice matching under quarantine
+//! (`ArteryTransport.scala:591-599`, `Association.scala:624-651,1210-1263`).
 
 mod quarantine_stream_state;
+mod quarantined_notice_decision;
 
 #[cfg(test)]
 #[path = "quarantine_test.rs"]
 mod tests;
 
 pub use quarantine_stream_state::QuarantineStreamState;
+pub use quarantined_notice_decision::QuarantinedNoticeDecision;

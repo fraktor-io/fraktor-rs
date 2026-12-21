@@ -129,10 +129,13 @@ fn fields_and_required_keys() {
   assert!(keys.contains_all(KeySet::UNIQUE_ADDRESS));
   assert!(!KeySet::EMPTY.with(address.key).contains_all(KeySet::UNIQUE_ADDRESS));
   assert_eq!(ProtoKey::new(1, WireType::LengthDelimited).map(ProtoKey::raw), Some(10));
-  for byte in *b"defghi" {
+  for byte in *b"adefghi" {
     assert_eq!(ControlManifest::from_byte(byte).map(ControlManifest::to_byte), Some(byte));
   }
   assert!(ControlManifest::HandshakeReq.has_destination());
+  assert!(!ControlManifest::Quarantined.has_destination());
+  assert!(ControlManifest::Quarantined.has_unique_destination());
+  assert!(!ControlManifest::HandshakeReq.has_unique_destination());
 }
 
 #[test]

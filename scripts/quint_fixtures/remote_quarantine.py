@@ -18,6 +18,7 @@ FIXTURE = Fixture(
         "parkedFrameUsesRemovedAssociationTest",
         "unknownOriginIsDeliveredTest",
         "removedAssociationRejectsInboundTest",
+        "inboundQuarantinedNoticeTargetMatchingTest",
     ),
     fields=("association",),
     mutants=(
@@ -35,6 +36,8 @@ FIXTURE = Fixture(
                 "bugAcceptInboundOnRemovedAssociationTest",
                 "bugCheckParkedFrameAgainstReplacementTest",
                 "bugDropPreHandshakeInboundTest",
+                "bugPublishQuarantinedNoticeWrongUidTest",
+                "bugPublishQuarantinedNoticeWrongAddressTest",
             ),
         ),
     ),

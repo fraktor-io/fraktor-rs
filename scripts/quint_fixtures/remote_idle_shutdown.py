@@ -16,6 +16,9 @@ FIXTURE = Fixture(
         "unknownPeerRemovalTest",
         "transportStreamsTimeoutTest",
         "transportSchedulerUnavailableTest",
+        "delayedTimerDeliveryTest",
+        "delayedTimerStopAndResumeTest",
+        "quarantinedEchoControlRestartTest",
     ),
     fields=(
         "lastUsed",
@@ -67,6 +70,28 @@ FIXTURE = Fixture(
             ),
             runs=("transportStreamsTimeoutTest",),
             violates=("transportShutdownAtMostOnce", "streamsTimeout"),
+        ),
+        Mutant(
+            name="delayed_timer_fixed_rate",
+            edits=(
+                (
+                    "idleNext' = if (abort) -1 else if (idleRuns) t + INTERVAL else idleNext,",
+                    "idleNext' = if (abort) -1 else if (idleRuns) idleNext + INTERVAL else idleNext,",
+                ),
+            ),
+            runs=("delayedTimerDeliveryTest",),
+            violates=("timersInFuture", "fireTimers"),
+        ),
+        Mutant(
+            name="quarantine_keeps_compression",
+            edits=(
+                (
+                    "peerUid' = peerUid, quarantined' = quarantined.union(Set(peerUid)), compression' = compression.exclude(Set(peerUid)),",
+                    "peerUid' = peerUid, quarantined' = quarantined.union(Set(peerUid)), compression' = compression,",
+                ),
+            ),
+            runs=("quarantineRemovalTest",),
+            violates=("quarantinedHasNoCompression", "quarantine"),
         ),
     ),
 )

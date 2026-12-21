@@ -23,7 +23,7 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `proto_key_decode_spec`, `delimited_length_width` | `remote_envelope.qnt` | `validPayload` (field keys and lengths) |
 | `varint_loop_progress`, `varint_decode_progress` | `remote_envelope.qnt` | `readableBody`, `payloadAdmitted` |
 | `scalar_progress`, `group_step_progress`, `group_end_in_input`, `group_key_rejects_beyond_depth`, `group_key_rejects_unmatched_end` | `remote_envelope.qnt` | `validPayload`, `payloadAdmitted` (unknown fields skipped) |
-| `control_manifest_round_trip`, `control_manifest_required_keys` | `remote_envelope.qnt` | `requiredOuter`, `validPayload` (manifests `d`-`i`) |
+| `control_manifest_round_trip`, `control_manifest_required_keys`, `control_manifest_unique_destination` | `remote_envelope.qnt` | `requiredOuter`, `validPayload` (manifests `a`, `d`-`i`) |
 | `timers_follow_phase` | `remote_handshake.qnt` | `timersMatchLanePhase` |
 | `first_pull_from_start_only` | `remote_handshake.qnt` | `firstPull`, `beginsWithRequest` |
 | `peer_known_completes_waiting_lane` | `remote_handshake.qnt` | `completeLane`, `timersMatchLanePhase` |
@@ -50,6 +50,7 @@ specifications under `crates/fraktor-remote-kernel/specs/`:
 | `clear_resets_window_and_counts_discarded`, `clear_incarnation_and_uid_guards`, `delivery_phase_draining_and_stopped` | `remote_system_message.qnt` | `clearQueues`, `clearDelivery`, `admittedFromPeer`, `upstreamFinished` |
 | `removed_parks_no_inbound` | `remote_quarantine.qnt` | `deferInboundWith(_, false)`, `removedInstanceParksNoInbound` |
 | `live_parks_inbound_only_into_empty_slot` | `remote_quarantine.qnt` | `deferInbound` (`frame == NoFrame`, `streams != Removed`) |
+| `quarantined_notice_publishes_iff_exact_target`, `quarantined_notice_ignores_mismatch`, `quarantined_notice_should_publish_spec` | `remote_quarantine.qnt` | `receiveQuarantinedNotice`, `inboundQuarantinedTargetMatches` |
 | `restart_window_new_spec` | `remote_restart_counter.qnt` | `initWith`, `deadlineAtLeastTimeout` |
 | `restart_window_within_deadline_increments` | `remote_restart_counter.qnt` | `decideWith` (`hasTimeLeft`), `restartedCountPositive`, `allowedMatchesLimit` |
 | `restart_window_expired_resets_to_one` | `remote_restart_counter.qnt` | `decideWith` (expired), `restartedCountPositive`, `deadlineAtLeastTimeout`, `deadlineCoversWindow`, `allowedMatchesLimit` |
@@ -73,6 +74,7 @@ abbrev HandshakeKind := handshake.handshake_kind.HandshakeKind
 abbrev TableVersion := compression_table.table_version.TableVersion
 abbrev InboundTableVersions := compression_table.inbound_table_versions.InboundTableVersions
 abbrev QuarantineStreamState := quarantine.quarantine_stream_state.QuarantineStreamState
+abbrev QuarantinedNoticeDecision := quarantine.quarantined_notice_decision.QuarantinedNoticeDecision
 abbrev WireType := envelope_header.wire_type.WireType
 abbrev TableSlot := compression_table.table_slot.TableSlot
 abbrev SketchDimensions := compression_table.sketch_dimensions.SketchDimensions
@@ -790,7 +792,7 @@ theorem group_end_in_input (bytes : Slice U8) (key : ProtoKey) (start : Usize)
     have hpos := hresult depth position rfl
     simp [hpos]
 
-/- Informal: `from_byte` inverts `to_byte` on each of the six manifests. -/
+/- Informal: `from_byte` inverts `to_byte` on each of the seven manifests. -/
 theorem control_manifest_round_trip (m : ControlManifest) :
     ∃ b, envelope_header.control_manifest.ControlManifest.to_byte m = ok b ∧
       envelope_header.control_manifest.ControlManifest.from_byte b = ok (some m) := by
@@ -801,12 +803,18 @@ theorem control_manifest_round_trip (m : ControlManifest) :
 theorem control_manifest_required_keys (m : ControlManifest) :
     envelope_header.control_manifest.ControlManifest.required_outer m ⦃ keys =>
       keys.bits.val = match m with
-        | .HandshakeReq => 2^10 + 2^18
+        | .Quarantined | .HandshakeReq => 2^10 + 2^18
         | .HandshakeRsp => 2^10
         | .ActorRefAdvertisement | .ManifestAdvertisement => 2^10 + 2^16 + 2^24
         | .ActorRefAdvertisementAck | .ManifestAdvertisementAck => 2^10 + 2^16 ⦄ := by
   cases m <;> unfold envelope_header.control_manifest.ControlManifest.required_outer <;>
     simp only [envelope_header.key_set.KeySet.from_bits, lift, bind_ok] <;> step*
+
+/- Informal: only `Quarantined` carries a nested `UniqueAddress` destination in field 2. -/
+theorem control_manifest_unique_destination (m : ControlManifest) :
+    envelope_header.control_manifest.ControlManifest.has_unique_destination m = ok true ↔
+      m = .Quarantined := by
+  cases m <;> simp [envelope_header.control_manifest.ControlManifest.has_unique_destination]
 
 -- ============================================================================
 -- 3. Handshake (`remote_handshake.qnt`)
@@ -1381,6 +1389,37 @@ theorem live_parks_inbound_only_into_empty_slot (state : QuarantineStreamState) 
   cases state with
   | Removed => exact absurd rfl live
   | Active | Idle => simp [quarantine.quarantine_stream_state.QuarantineStreamState.admits_inbound]
+
+/- Informal: an inbound `Quarantined` notice publishes `ThisActorSystemQuarantinedEvent` if and only
+if both the target address and target incarnation UID match the local system
+(`ArteryTransport.scala:591-599`, `remote_quarantine.qnt`: `inboundQuarantinedTargetMatches`). -/
+theorem quarantined_notice_publishes_iff_exact_target
+    (address_matches : Bool) (local_uid target_uid : U64) :
+    quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate
+      address_matches local_uid target_uid = ok .Publish ↔
+      address_matches = true ∧ target_uid = local_uid := by
+  cases address_matches
+  · simp [quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate]
+  · by_cases h : target_uid = local_uid <;>
+      simp [quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate, h]
+
+/- Informal: any address mismatch or stale UID evaluates to `Ignore` and never publishes. -/
+theorem quarantined_notice_ignores_mismatch
+    (address_matches : Bool) (local_uid target_uid : U64)
+    (hmismatch : address_matches = false ∨ target_uid ≠ local_uid) :
+    quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate
+      address_matches local_uid target_uid = ok .Ignore := by
+  rcases hmismatch with haddr | huid
+  · simp [haddr, quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate]
+  · cases address_matches <;>
+      simp [huid, quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.evaluate]
+
+/- Informal: `should_publish` is `true` if and only if the decision is `Publish`. -/
+theorem quarantined_notice_should_publish_spec (d : QuarantinedNoticeDecision) :
+    quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.should_publish d = ok true ↔
+      d = .Publish := by
+  cases d <;>
+    simp [quarantine.quarantined_notice_decision.QuarantinedNoticeDecision.should_publish]
 
 -- ============================================================================
 -- 6. Restart Counter (`remote_restart_counter.qnt`, #550)

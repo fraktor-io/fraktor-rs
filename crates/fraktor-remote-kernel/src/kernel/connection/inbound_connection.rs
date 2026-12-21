@@ -17,6 +17,8 @@
 //! The inbound side of one Artery TCP connection (`ArteryTcpTransport.scala:329-360`,
 //! `Handshake.scala:242-335`).
 
+use core::mem;
+
 use alloc::{string::String, vec::Vec};
 
 use fraktor_remote_kernel_domain::{
@@ -32,22 +34,37 @@ use crate::kernel::{
   envelope::{EnvelopeDecoder, EnvelopeError, InboundEnvelope},
   framing::{ChunkOutcome, TcpFramingDecoder},
   handshake::{ArteryAssociation, HandshakeOutlet},
+  quarantine::{InboundQuarantinedHandler, ThisActorSystemQuarantinedEvent},
 };
 
 /// Cuts frames from one inbound connection, decodes their envelopes, runs the inbound handshake
-/// of the association, and delivers the user envelopes of its known peer.
+/// of the association, dispatches inbound `Quarantined` control notices to
+/// [`InboundQuarantinedHandler`], and delivers the user envelopes of its known peer.
 #[derive(Debug)]
 pub struct InboundConnection<S> {
   serializer: S,
   framing: TcpFramingDecoder,
   envelopes: EnvelopeDecoder,
+  quarantined_events: Vec<ThisActorSystemQuarantinedEvent>,
 }
 
 impl<S> InboundConnection<S> {
   /// Accepts the configured magics and frame limits and decodes user messages with `serializer`.
   #[must_use]
   pub fn new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self {
-    Self { serializer, framing: TcpFramingDecoder::new(accepted, limits), envelopes: EnvelopeDecoder::new() }
+    Self {
+      serializer,
+      framing: TcpFramingDecoder::new(accepted, limits),
+      envelopes: EnvelopeDecoder::new(),
+      quarantined_events: Vec::new(),
+    }
+  }
+
+  /// Takes all [`ThisActorSystemQuarantinedEvent`] notices published by inbound `Quarantined`
+  /// control frames since the last call (`ArteryTransport.scala:591-599`).
+  #[must_use]
+  pub fn take_quarantined_events(&mut self) -> Vec<ThisActorSystemQuarantinedEvent> {
+    mem::take(&mut self.quarantined_events)
   }
 
   /// Accepts the configured magics with the default Artery frame limits and decodes user messages
@@ -127,13 +144,22 @@ impl<S> InboundConnection<S> {
       | Ok(()) => self.envelopes.decode(),
       | Err(_) => Err(EnvelopeError::NothingToDecode),
     };
+    let mut quarantined_events = Vec::new();
     let handled = decoded.and_then(|envelope| {
-      Self::handle(envelope, control, association, reply, |user| {
-        let message = user.deserialize(&self.serializer, manifests)?;
-        deliver(user, message);
-        Ok(())
-      })
+      Self::handle(
+        envelope,
+        control,
+        association,
+        reply,
+        |event| quarantined_events.push(event),
+        |user| {
+          let message = user.deserialize(&self.serializer, manifests)?;
+          deliver(user, message);
+          Ok(())
+        },
+      )
     });
+    self.quarantined_events.extend(quarantined_events);
     self.envelopes.finish_delivery();
     handled
   }
@@ -143,6 +169,7 @@ impl<S> InboundConnection<S> {
     control: bool,
     association: &mut ArteryAssociation<M, O, T, C>,
     reply: &mut impl ReplyRoute<O>,
+    on_quarantined: impl FnOnce(ThisActorSystemQuarantinedEvent),
     deliver: impl FnOnce(&InboundEnvelope) -> Result<(), EnvelopeError>,
   ) -> Result<(), EnvelopeError>
   where
@@ -160,12 +187,20 @@ impl<S> InboundConnection<S> {
           association.finish_callback();
         }
       },
-      | None if envelope.header().serializer != ControlManifest::ARTERY_SERIALIZER => {
-        if association.admit_user(envelope.header().origin_uid) {
+      | None => {
+        if control {
+          if let Some(quarantined) = ControlCodec::decode_quarantined(envelope)? {
+            let handler = InboundQuarantinedHandler::new(association.local().clone());
+            handler.handle_with(&quarantined, on_quarantined);
+            return Ok(());
+          }
+        }
+        if envelope.header().serializer != ControlManifest::ARTERY_SERIALIZER
+          && association.admit_user(envelope.header().origin_uid)
+        {
           deliver(envelope)?;
         }
       },
-      | None => {},
     }
     Ok(())
   }

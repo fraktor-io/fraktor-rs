@@ -94,7 +94,7 @@ impl UniqueAddress {
     Self::decode_address_message(&ControlPayload::Message(message))
   }
 
-  pub(super) fn decode_message(message: &ControlPayload<'_>) -> Result<Self, EnvelopeError> {
+  pub(crate) fn decode_message(message: &ControlPayload<'_>) -> Result<Self, EnvelopeError> {
     let uid = message.varint(2)?.ok_or(EnvelopeError::InvalidControlPayload)?;
     Ok(Self { address: Self::decode_address_message(&message.nested(1))?, uid })
   }

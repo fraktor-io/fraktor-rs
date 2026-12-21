@@ -22,6 +22,8 @@ use super::KeySet;
 /// A control-message manifest whose Protobuf layout the decoder checks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ControlManifest {
+  /// `"a"`: `Quarantined { from: UniqueAddress = 1, to: UniqueAddress = 2 }`.
+  Quarantined,
   /// `"d"`: `HandshakeReq { from: UniqueAddress = 1, to: Address = 2 }`.
   HandshakeReq,
   /// `"e"`: `HandshakeRsp` as `MessageWithAddress { address: UniqueAddress = 1 }`.
@@ -44,6 +46,7 @@ impl ControlManifest {
   #[must_use]
   pub const fn from_byte(byte: u8) -> Option<Self> {
     match byte {
+      | b'a' => Some(Self::Quarantined),
       | b'd' => Some(Self::HandshakeReq),
       | b'e' => Some(Self::HandshakeRsp),
       | b'f' => Some(Self::ActorRefAdvertisement),
@@ -58,6 +61,7 @@ impl ControlManifest {
   #[must_use]
   pub const fn to_byte(self) -> u8 {
     match self {
+      | Self::Quarantined => b'a',
       | Self::HandshakeReq => b'd',
       | Self::HandshakeRsp => b'e',
       | Self::ActorRefAdvertisement => b'f',
@@ -71,7 +75,7 @@ impl ControlManifest {
   #[must_use]
   pub const fn required_outer(self) -> KeySet {
     match self {
-      | Self::HandshakeReq => KeySet::from_bits((1 << 10) | (1 << 18)),
+      | Self::Quarantined | Self::HandshakeReq => KeySet::from_bits((1 << 10) | (1 << 18)),
       | Self::HandshakeRsp => KeySet::from_bits(1 << 10),
       | Self::ActorRefAdvertisement | Self::ManifestAdvertisement => {
         KeySet::from_bits((1 << 10) | (1 << 16) | (1 << 24))
@@ -84,5 +88,11 @@ impl ControlManifest {
   #[must_use]
   pub const fn has_destination(self) -> bool {
     matches!(self, Self::HandshakeReq)
+  }
+
+  /// Whether field 2 of the outer message is a `UniqueAddress` to check (`Quarantined.to`).
+  #[must_use]
+  pub const fn has_unique_destination(self) -> bool {
+    matches!(self, Self::Quarantined)
   }
 }

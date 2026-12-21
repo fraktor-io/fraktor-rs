@@ -33,6 +33,7 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.varint_decode_progress
 #print axioms RemoteDomain.Proofs.control_manifest_round_trip
 #print axioms RemoteDomain.Proofs.control_manifest_required_keys
+#print axioms RemoteDomain.Proofs.control_manifest_unique_destination
 #print axioms RemoteDomain.Proofs.scalar_progress
 #print axioms RemoteDomain.Proofs.group_key_rejects_beyond_depth
 #print axioms RemoteDomain.Proofs.group_key_rejects_unmatched_end
@@ -106,3 +107,6 @@ import RemoteDomain
 #print axioms RemoteDomain.Proofs.restart_window_expired_resets_to_one
 #print axioms RemoteDomain.Proofs.restart_window_allowed_matches_limit
 #print axioms RemoteDomain.Proofs.restart_window_saturating_overflow_stays_denied
+#print axioms RemoteDomain.Proofs.quarantined_notice_publishes_iff_exact_target
+#print axioms RemoteDomain.Proofs.quarantined_notice_ignores_mismatch
+#print axioms RemoteDomain.Proofs.quarantined_notice_should_publish_spec

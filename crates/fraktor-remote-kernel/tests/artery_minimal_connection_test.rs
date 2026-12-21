@@ -35,6 +35,7 @@ use fraktor_remote_kernel::kernel::{
   handshake::{
     ArteryAssociation, AssociationState, HandshakeMessage, HandshakeOutlet, HandshakeTransportSettings, OutboundItem,
   },
+  quarantine::{Quarantined, ThisActorSystemQuarantinedEvent},
 };
 use fraktor_remote_kernel_domain::{
   envelope_header::{ControlManifest, EnvelopeHeaderError, FixedHeader},
@@ -842,14 +843,15 @@ fn an_undecodable_envelope_is_dropped_and_the_next_frame_is_read() {
 fn control_messages_match_pekko_wire() {
   let a = UniqueAddress::new(Address::with_host_port("pekko", "a", "h", 1), 1);
   let b = UniqueAddress::new(Address::with_host_port("pekko", "b", "i", 2), 2);
-  // Pekko v2.0.0 ArteryControlFormats.proto:28-36,78-91 defines the field keys and types.
-  // ArteryMessageSerializer.scala:37-38,299-321 selects the manifest and message.
+  // Pekko v2.0.0 ArteryControlFormats.proto:18-36,78-91 defines the field keys and types.
+  // ArteryMessageSerializer.scala:34,37-38,299-321 selects the manifest and message.
   let request =
     b"\x0a\x13\x0a\x0f\x0a\x05pekko\x12\x01a\x1a\x01h\x20\x01\x10\x01\x12\x0f\x0a\x05pekko\x12\x01b\x1a\x01i\x20\x02";
   let response = b"\x0a\x13\x0a\x0f\x0a\x05pekko\x12\x01b\x1a\x01i\x20\x02\x10\x02";
+  let quarantined_bytes = b"\x0a\x13\x0a\x0f\x0a\x05pekko\x12\x01a\x1a\x01h\x20\x01\x10\x01\x12\x13\x0a\x0f\x0a\x05pekko\x12\x01b\x1a\x01i\x20\x02\x10\x02";
   for (message, manifest, expected, origin) in [
-    (HandshakeMessage::Request(HandshakeReq::new(a, b.address().clone())), "d", request.as_slice(), 1),
-    (HandshakeMessage::Response(HandshakeRsp::new(b)), "e", response.as_slice(), 2),
+    (HandshakeMessage::Request(HandshakeReq::new(a.clone(), b.address().clone())), "d", request.as_slice(), 1),
+    (HandshakeMessage::Response(HandshakeRsp::new(b.clone())), "e", response.as_slice(), 2),
   ] {
     let encoded = ControlCodec::encode(&message, origin).expect("encodable handshake message");
     let envelope = &encoded[4..];
@@ -860,6 +862,28 @@ fn control_messages_match_pekko_wire() {
     assert_eq!(header.manifest, HeaderRef::Literal(manifest.to_owned()));
     assert_eq!(&envelope[offset..], expected);
   }
+
+  let notice = Quarantined::new(a.clone(), b.clone());
+  let encoded = ControlCodec::encode_quarantined(&notice, a.uid()).expect("encodable Quarantined");
+  let envelope = &encoded[4..];
+  assert_eq!(encoded[..4], (envelope.len() as u32).to_le_bytes());
+  let (header, offset) = EnvelopeHeader::decode(envelope).expect("quarantined header");
+  assert_eq!((header.origin_uid, header.serializer), (a.uid(), 17));
+  assert_eq!(header.manifest, HeaderRef::Literal("a".to_owned()));
+  assert_eq!(&envelope[offset..], quarantined_bytes.as_slice());
+  assert_eq!(Quarantined::decode(&envelope[offset..]), Ok(notice.clone()));
+
+  // Wire dispatch through ControlConnection -> InboundConnection publishes only on exact target match.
+  let mut sender = System::new(a.clone(), b.address().clone());
+  let mut receiver = System::new(b.clone(), a.address().clone());
+  sender.association.outlet_mut().send_quarantined(&notice);
+  sender
+    .association
+    .outlet_mut()
+    .send_quarantined(&Quarantined::new(a.clone(), UniqueAddress::new(b.address().clone(), b.uid() + 1)));
+  receiver.receive(&sender.socket.drain());
+  assert!(receiver.dropped.is_empty());
+  assert_eq!(receiver.inbound.take_quarantined_events(), [ThisActorSystemQuarantinedEvent::new(b, a)]);
 }
 
 #[test]
