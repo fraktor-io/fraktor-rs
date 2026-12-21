@@ -483,5 +483,79 @@ class EnforceGuidelineTests(unittest.TestCase):
             self.assertIn("判定できなかったジョブ: 0", out.getvalue())
 
 
+HEAVY_DISPATCH = "tools/xtask/specs/heavy_dispatch.qnt"
+COLD_CACHE_PREFETCH_PR_2139 = """\
+2026-12-21T17:58:41.6327532Z ==> Verifying quint_verify_prefetch.qnt (invariant=inv, max_steps=1, timeout=300s, port=56365)
+2026-12-21T17:58:49.0863147Z quint-verify prefetch: apalache-version=0.62.4 status=downloaded should-save=true
+2026-12-21T17:58:50.0513378Z ==> Verifying tools/xtask/specs/heavy_dispatch.qnt (invariant=safe, max_steps=12, timeout=180s, port=41355)
+2026-12-21T17:59:19.8532669Z Quint Verify Summary:
+2026-12-21T17:59:19.8535712Z | tools/xtask/specs/heavy_dispatch.qnt | safe      | 12        | 29.80        | 0         | PASS   |
+"""
+
+
+class ColdCachePrefetchTests(unittest.TestCase):
+    """Regression and negative controls for #2140 (PR #2139 run 50863708989 cold-cache prefetch)."""
+
+    def run_enforce(self, log_text: str) -> tuple[int, str]:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "quint-verify").mkdir()
+            (root / "quint-verify/heavy_dispatch.json").write_text(
+                '{"spec": "%s", "main": "heavy_dispatch", "invariant": "safe", "max_steps": 12, "timeout_sec": 180}'
+                % HEAVY_DISPATCH,
+                encoding="utf-8",
+            )
+            log = root / "Quint_Verify_Changed_PR_Specs_1_5_156992251120.log"
+            log.write_text(log_text, encoding="utf-8")
+            out = io.StringIO()
+            with redirect_stdout(out):
+                code = quint_time_margin.main(
+                    ["--log", str(log), "--mode", "pr", "--root", str(root), "--enforce-guideline"]
+                )
+            return code, out.getvalue()
+
+    def test_cold_cache_prefetch_header_is_ignored_under_enforce_guideline(self):
+        code, out = self.run_enforce(COLD_CACHE_PREFETCH_PR_2139)
+        self.assertEqual(code, 0)
+        self.assertIn("目安に近い本: 0、判定できなかったジョブ: 0", out)
+        self.assertNotIn("::warning", out)
+        self.assertNotIn("::error", out)
+
+    def test_cold_cache_prefetch_still_fails_when_real_spec_exceeds_guideline(self):
+        code, out = self.run_enforce(COLD_CACHE_PREFETCH_PR_2139.replace("29.80", "185.00"))
+        self.assertEqual(code, 1)
+        self.assertIn("::error title=Quint の時間が目安を超えた::", out)
+        self.assertIn(HEAVY_DISPATCH, out)
+        self.assertIn("185.00 秒", out)
+        self.assertIn("目安に近い本: 1、判定できなかったジョブ: 0", out)
+
+    def test_real_unmatched_spec_including_prefetch_basename_still_fails_closed(self):
+        for unmatched_spec in (
+            "tools/xtask/specs/real_missing.qnt",
+            "tools/xtask/specs/quint_verify_prefetch.qnt",
+        ):
+            with self.subTest(unmatched_spec=unmatched_spec):
+                extra_header = (
+                    f"2026-12-21T17:58:51.0000000Z ==> Verifying {unmatched_spec} "
+                    "(invariant=safe, max_steps=4, timeout=120s, port=41356)\n"
+                )
+                code, out = self.run_enforce(COLD_CACHE_PREFETCH_PR_2139 + extra_header)
+                self.assertEqual(code, 1)
+                self.assertIn(f"上限と対にならない仕様: {unmatched_spec}", out)
+                self.assertIn("判定できなかったジョブ: 1", out)
+
+    def test_prefetch_only_log_without_real_spec_still_fails_closed(self):
+        prefetch_only = (
+            "2026-12-21T17:58:41.6327532Z ==> Verifying quint_verify_prefetch.qnt "
+            "(invariant=inv, max_steps=1, timeout=300s, port=56365)\n"
+            "2026-12-21T17:58:49.0863147Z quint-verify prefetch: "
+            "apalache-version=0.62.4 status=downloaded should-save=true\n"
+        )
+        code, out = self.run_enforce(prefetch_only)
+        self.assertEqual(code, 1)
+        self.assertIn("検証結果の行が見つからない", out)
+        self.assertIn("判定できなかったジョブ: 1", out)
+
+
 if __name__ == "__main__":
     unittest.main()
