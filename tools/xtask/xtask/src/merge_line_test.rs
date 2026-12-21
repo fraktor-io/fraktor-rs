@@ -905,29 +905,30 @@ fn fail_closed_on_partial_graphql_stale_pages_and_missing_identities() {
   assert_act_fails_without_writes(&mut fake, "incomplete GraphQL response");
 
   // Incomplete check page count / missing nodes / missing pageInfo
-  let cases: [(Box<dyn Fn(&mut Value)>, &str); 4] = [
+  type PageMutator = fn(&mut Value);
+  let cases: [(PageMutator, &str); 4] = [
     (
-      Box::new(|end: &mut Value| {
+      |end: &mut Value| {
         end["totalCount"] = json!(109);
-      }),
+      },
       "inconsistent page",
     ),
     (
-      Box::new(|end: &mut Value| {
+      |end: &mut Value| {
         end["nodes"] = json!([]);
-      }),
+      },
       "inconsistent page",
     ),
     (
-      Box::new(|end: &mut Value| {
+      |end: &mut Value| {
         end["pageInfo"] = Value::Null;
-      }),
+      },
       "inconsistent page",
     ),
     (
-      Box::new(|end: &mut Value| {
+      |end: &mut Value| {
         end["pageInfo"] = json!({ "hasNextPage": true, "endCursor": "extra" });
-      }),
+      },
       "expected 108, read 108",
     ),
   ];
