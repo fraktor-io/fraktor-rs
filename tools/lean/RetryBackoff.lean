@@ -350,12 +350,14 @@ theorem plan_step_wait_bounded (policy : BackoffPolicy) (attempt_index : U32)
             step with cap_to_remaining_spec as ⟨w, hw⟩
             have hw_le_budgeted : w.val ≤ budgeted.val := by
               cases remaining_ms with
-              | none => rw [hw]; exact Nat.le_refl _
+              | none => simp [hw]
               | some rem => rw [hw]; exact Nat.min_le_left _ _
+            have hbudgeted_le_clamped : budgeted.val ≤ clamped.val := by
+              rw [hbudgeted]; exact Nat.min_le_left _ _
+            have hclamped_le_max : clamped.val ≤ policy.max_delay_ms.val := by
+              rw [hclamped]; exact Nat.min_le_right _ _
             refine ⟨?_, ?_, ?_⟩
-            · exact Nat.le_trans hw_le_budgeted
-                (Nat.le_trans (by rw [hbudgeted]; exact Nat.min_le_left _ _)
-                  (by rw [hclamped]; exact Nat.min_le_right _ _))
+            · exact Nat.le_trans hw_le_budgeted (Nat.le_trans hbudgeted_le_clamped hclamped_le_max)
             · intro rem hrem
               subst hrem
               rw [hw]
@@ -389,12 +391,14 @@ theorem plan_step_wait_bounded (policy : BackoffPolicy) (attempt_index : U32)
         step with cap_to_remaining_spec as ⟨w, hw⟩
         have hw_le_budgeted : w.val ≤ budgeted.val := by
           cases remaining_ms with
-          | none => rw [hw]; exact Nat.le_refl _
+          | none => simp [hw]
           | some rem => rw [hw]; exact Nat.min_le_left _ _
+        have hbudgeted_le_clamped : budgeted.val ≤ clamped.val := by
+          rw [hbudgeted]; exact Nat.min_le_left _ _
+        have hclamped_le_max : clamped.val ≤ policy.max_delay_ms.val := by
+          rw [hclamped]; exact Nat.min_le_right _ _
         refine ⟨?_, ?_, ?_⟩
-        · exact Nat.le_trans hw_le_budgeted
-            (Nat.le_trans (by rw [hbudgeted]; exact Nat.min_le_left _ _)
-              (by rw [hclamped]; exact Nat.min_le_right _ _))
+        · exact Nat.le_trans hw_le_budgeted (Nat.le_trans hbudgeted_le_clamped hclamped_le_max)
         · intro rem hrem
           subst hrem
           rw [hw]
