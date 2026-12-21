@@ -183,6 +183,9 @@ uv run python3 scripts/check_examples_output.py --all-features
 | 74 | `typed_standalone_ask` | アクターシステムの外部からスタンドアロン `AskPattern::ask` で型付き応答を問い合わせ、成功応答と拒否応答を扱う。応答の要らない依頼は `ignore_ref` に返させる | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#standalone-ask`, `#standalone-ask-fail-future`, `#ignore-reply`） |
 | 75 | `typed_standalone_ask_with_status` | アクターシステムの外部からスタンドアロン `AskPattern::ask_with_status` で `StatusReply` の成功値と `ErrorMessage` 拒否理由を取り出す | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/InteractionPatternsSpec.scala`（`#standalone-ask-with-status`, `#standalone-ask-with-status-fail-future`） |
 | 76 | `typed_pubsub_topic` | 型付き PubSub `Topic`（`Topic::create`・`Topic::subscribe`・`Topic::unsubscribe`・`Topic::publish`・`Topic::get_topic_stats`・`Receptionist` 経由の複数インスタンス配信） | 中級 | typed | `actor-typed-tests/src/test/scala/docs/org/apache/pekko/typed/pubsub/PubSubExample.scala`（`#start-topic`, `#subscribe`, `#publish`） |
+| 77 | `remote_testkit_multi_node` | `fraktor-remote-testkit`（`FakeClock`・`FakeTimer`・`FakeTransport`）を使った決定的なマルチノードリモーティング（擬似分断・メッセージ欠落・タイマー駆動のハンドシェイク復旧） | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
+| 78 | `remote_serializer_and_envelope` | カスタム `RemoteSerializerPort` レジストリ（JSON とコンパクトバイナリ）、`InboundEnvelope` ヘッダ検査、シリアライズ失敗時の送信ドロップ計数、`StdRemoteBundle` によるループバック TCP（`127.0.0.1:0`）往復 | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
+| 79 | `remote_diagnostics_and_quarantine` | `PhiAccrualFailureDetector` と `RemoteDeathWatch` による決定的なノード障害検知、通常隔離と無害隔離（`QuarantineAssociation`）の対比、`RecordingFlightRecorder` と `RollingEventLog` の診断記録 | 中級 | remote | Pekko 原典なし（fraktor の拡張） |
 
 ### テスト例（`examples/tests/`）
 
@@ -218,6 +221,7 @@ uv run python3 scripts/check_examples_output.py --all-features
 - `typed_supervision_lifecycle_test` は `ActorTestKit` 上で 2 つの親を動かし、`PreRestart` と `PostStop` が届くこと、監督の内側で作った子は再起動で止まって作り直されること、外側で作った子は同じ子のまま数も残ることを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_lifecycle_test`）。
 - `typed_supervision_bubbling_test` は `ActorTestKit` 上で `boss` を動かし、ワーカーの失敗が 2 段の監視を通って `DeathPactException` としてボスに届くこと、ボスが再起動すること、作り直した系統がまた応答することを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_bubbling_test`）。
 - `typed_supervision_backoff_test` は `ActorTestKit` 上で `backoff_health_responder` を動かし、1 回目の再起動が最小の待ち時間以上、2 回目がその 2 倍以上待つこと、その後に `ready` と応答することを確かめる（`cargo test -p fraktor-examples --test integration typed_supervision_backoff_test`）。
+- `remote_testkit_examples` は `fraktor-remote-testkit` による決定的な分断・再試行・復旧、カスタム `RemoteSerializerPort` の送信ドロップと不一致マニフェスト拒否、および `PhiAccrualFailureDetector`・`RemoteDeathWatch`・`QuarantineAssociation`・`RecordingFlightRecorder`・`RollingEventLog` の診断を確かめる（`cargo test -p fraktor-examples --test integration remote_testkit_examples`）。
 
 結合試験形式のサンプルは `cargo test -p fraktor-examples --test integration classic_testkit_guide` で個別に実行できます。
 後続のサンプル追加 PR では、末尾の番号の次から順に追記してください。

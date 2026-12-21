@@ -686,6 +686,7 @@ pub const fn fraktor_remote_kernel::kernel::quarantine::association::QuarantineA
 pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::kind(&self) -> InboundPacketKind	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::lane(&self) -> StreamId	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::new(origin_uid: u64, lane: StreamId, kind: InboundPacketKind, propagate_harmless: bool) -> Self	data-value
+pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::ordinary(origin_uid: u64, kind: InboundPacketKind, propagate_harmless: bool) -> Self	data-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::origin_uid(&self) -> u64	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundPacket::propagate_harmless(&self) -> bool	stored-value
 pub const fn fraktor_remote_kernel::kernel::quarantine::inbound_quarantine_check::InboundQuarantineCheck::can_reply(policy: QuarantineOriginPolicy, packet: &InboundPacket) -> bool	remote-quarantine-runtime
@@ -4336,6 +4337,7 @@ pub fn fraktor_remote_kernel::kernel::compression::PeerCompression::on_new_incar
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::end_of_input(&mut self) -> Result<(), ConnectionError>	remote-connection-eof
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::new(accepted: &[TcpMagic], limits: FrameLimits, serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::receive<M, O, T, C>(&mut self, bytes: &[u8], association: &mut ArteryAssociation<M, O, T, C>, mut reply: impl ReplyRoute<O>, manifests: &mut InboundCompression<String>, mut deliver: impl FnMut(&InboundEnvelope, M), mut dropped: impl FnMut(EnvelopeError)) -> Result<(), ConnectionError> where S: RemoteSerializerPort<M>, O: HandshakeOutlet<M>, T: RemoteTimerPort, C: RemoteClockPort	remote-inbound-deserialization
+pub fn fraktor_remote_kernel::kernel::connection::InboundConnection::with_default_limits(accepted: &[TcpMagic], serializer: S) -> Self	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::connection::ReplyRoute::send(&mut self, outlet: &mut O, reply: HandshakeReply)	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::decode(envelope: &InboundEnvelope) -> Result<Option<HandshakeMessage>, EnvelopeError>	remote-connection-transfer
 pub fn fraktor_remote_kernel::kernel::control::ControlCodec::encode(message: &HandshakeMessage, origin_uid: u64) -> Result<Vec<u8>, EnvelopeError>	remote-control-wire-write
@@ -4438,6 +4440,7 @@ pub fn fraktor_remote_kernel::kernel::handshake::AssociationState::retire_peer(&
 pub fn fraktor_remote_kernel::kernel::handshake::ControlSender::send_control(&mut self, reply: HandshakeReply)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeOutlet::push(&mut self, item: OutboundItem<M>)	remote-handshake-runtime
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeReply::into_response(self) -> HandshakeRsp	data-value
+pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::control_lane(&self) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::lane(&self, stream: StreamId) -> HandshakeSettings	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::handshake::HandshakeTransportSettings::liveness_probe_interval(&self) -> Duration	remote-handshake-transport-settings
 pub fn fraktor_remote_kernel::kernel::large_message::LargeMessageRouter::cached_send_queue_index(&self, path: &str) -> Option<usize>	remote-flush-and-large-stream

@@ -68,4 +68,10 @@ impl HandshakeTransportSettings {
       liveness_probe_interval: LivenessProbeInterval::is_enabled(stream).then(|| self.liveness_probe_interval()),
     }
   }
+
+  /// The stage settings of the control lane (`ArteryTransport.scala:865-880`).
+  #[must_use]
+  pub fn control_lane(&self) -> HandshakeSettings {
+    self.lane(StreamId::Control)
+  }
 }
