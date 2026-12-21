@@ -40,7 +40,13 @@ use fraktor_testkit::test_kit::{TestKit, TestLatch};
 
 mod support {
   mod supervisor_failure_suspend_mbt_test;
+  mod supervisor_hierarchy_stress;
+  mod supervisor_hierarchy_stress_mbt_test;
+
+  pub(super) use supervisor_hierarchy_stress::run_survive_being_stressed;
 }
+
+use support::run_survive_being_stressed;
 
 const SYSTEM_NAME: &str = "SupervisorHierarchySpec";
 const LATCH_TIMEOUT: Duration = Duration::from_secs(2);
@@ -410,4 +416,11 @@ impl SuspendedHierarchy {
     let worker = kit.expect_msg_type();
     Self { resume, decision_pending, boss, middle, worker, kit }
   }
+}
+
+// SupervisorHierarchySpec.scala:916-941
+// "survive being stressed"
+#[test]
+fn survive_being_stressed() {
+  run_survive_being_stressed();
 }

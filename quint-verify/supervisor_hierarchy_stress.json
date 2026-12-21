@@ -1,0 +1,9 @@
+{
+  "spec": "crates/fraktor-actor/specs/supervisor_hierarchy_stress.qnt",
+  "main": "supervisor_hierarchy_stress",
+  "invariant": "invariant",
+  "max_steps": 10,
+  "timeout_sec": 60,
+  "full_max_steps": 10,
+  "full_timeout_sec": 120
+}
