@@ -10,29 +10,12 @@
 //!   quota.
 use std::{
   env,
-  error::Error,
-  fs::{self, File, OpenOptions},
-  io::{Read, Write},
-  os::unix::{ffi::OsStrExt, fs::PermissionsExt},
+  fs::{self, OpenOptions},
+  io::Write,
   path::{Path, PathBuf},
-  sync::{
-    atomic::{AtomicUsize, Ordering},
-    Mutex,
-  },
-  thread,
 };
 
-use lean_layer1_domain::{decide, lean_threads, Decision, Probe, Quota};
-use sha2::{Digest, Sha256};
-
-type Res<T> = Result<T, Box<dyn Error>>;
-
-const WORKFLOW: &str = ".github/workflows/lean-verify.yml";
-const LEAN_DIR: &str = "tools/lean";
-/// The workflow-level pins that select the Aeneas release, in the order they enter the key.
-const PINS: [&str; 3] = ["AENEAS_RELEASE_TAG", "AENEAS_SHA256", "AENEAS_LEAN_BUILD_SHA256"];
-/// Files the writer adds to a sealed tree; the digest covers everything else.
-const SEAL_FILES: [&str; 2] = ["KEY", "DIGEST"];
+use lean_layer1::{key, lean_threads, probe_store, seal, symlink_dir, Decision, Quota, Res, LEAN_DIR};
 
 fn main() {
   if let Err(error) = run(&env::args().skip(1).collect::<Vec<_>>()) {
@@ -53,157 +36,15 @@ fn run(args: &[String]) -> Res<()> {
       Ok(())
     },
     | "probe" => probe(&need("--store")?, &need("--github-output")?, &need("--github-path")?),
-    | "seal" => seal(&need("--store")?, &need("--staging")?),
+    | "seal" => {
+      let (computed_key, digest) = seal(Path::new("."), &need("--store")?, &need("--staging")?)?;
+      println!("{computed_key} {digest}");
+      Ok(())
+    },
     | "threads" => {
       threads(&opt("--cpu-max").unwrap_or_else(|| "/sys/fs/cgroup/cpu.max".into()), &need("--github-env")?)
     },
     | other => Err(format!("unknown command {other}").into()),
-  }
-}
-
-/// The value of a top-level `env:` pin of the Lean workflow, for this machine's architecture.
-fn pin(workflow: &str, name: &str) -> Res<String> {
-  let name = if env::consts::ARCH == "aarch64" && name != "AENEAS_RELEASE_TAG" {
-    format!("{name}_ARM64")
-  } else {
-    name.to_string()
-  };
-  let prefix = format!("  {name}: ");
-  let mut values = workflow.lines().filter_map(|line| line.strip_prefix(&prefix));
-  match (values.next(), values.next()) {
-    | (Some(value), None) if !value.trim().is_empty() => Ok(value.trim().to_string()),
-    | _ => Err(format!("{WORKFLOW} must pin {name} exactly once").into()),
-  }
-}
-
-fn sha256_hex(bytes: &[u8]) -> String {
-  hex(&Sha256::digest(bytes))
-}
-
-fn hex(bytes: &[u8]) -> String {
-  bytes.iter().map(|b| format!("{b:02x}")).collect()
-}
-
-/// One key for the writer and the job: the architecture, the Aeneas pins, and the contents of
-/// `lean-toolchain` and `lake-manifest.json`. A new key never reuses an old tree.
-fn key(root: &Path) -> Res<String> {
-  let workflow = fs::read_to_string(root.join(WORKFLOW))?;
-  let mut input = format!("arch={}\n", env::consts::ARCH);
-  for name in PINS {
-    input.push_str(&format!("{}={}\n", name.to_ascii_lowercase(), pin(&workflow, name)?));
-  }
-  for file in ["lean-toolchain", "lake-manifest.json"] {
-    let path = root.join(LEAN_DIR).join(file);
-    input
-      .push_str(&format!("{file}={}\n", sha256_hex(&fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?)));
-  }
-  Ok(format!("v1-{}-{}", env::consts::ARCH, sha256_hex(input.as_bytes())))
-}
-
-/// The key the tree is sealed for, then every entry under `dir` except the seal files, sorted by
-/// path, with each regular file's SHA-256, its executable bit and each symlink's target. Symlinks
-/// are never followed. Binding the key means a tree moved under another key and given that key's
-/// `KEY` file still fails.
-fn tree_digest(dir: &Path, key: &str) -> Res<String> {
-  let mut entries = Vec::new();
-  walk(dir, Path::new(""), &mut entries)?;
-  entries.sort_by(|a, b| a.0.as_os_str().as_bytes().cmp(b.0.as_os_str().as_bytes()));
-  let files: Vec<usize> = (0..entries.len()).filter(|&i| entries[i].1 == Kind::File).collect();
-  let hashes = Mutex::new(vec![String::new(); entries.len()]);
-  let next = AtomicUsize::new(0);
-  let workers = thread::available_parallelism().map_or(1, |n| n.get());
-  thread::scope(|scope| -> Res<()> {
-    let handles: Vec<_> = (0..workers)
-      .map(|_| {
-        scope.spawn(|| -> Result<(), String> {
-          loop {
-            let Some(&i) = files.get(next.fetch_add(1, Ordering::Relaxed)) else { return Ok(()) };
-            let path = dir.join(&entries[i].0);
-            let hash = file_sha256(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-            hashes.lock().map_err(|_| "poisoned")?[i] = hash;
-          }
-        })
-      })
-      .collect();
-    for handle in handles {
-      handle.join().map_err(|_| "hash worker panicked")??;
-    }
-    Ok(())
-  })?;
-  let hashes = hashes.into_inner().map_err(|_| "poisoned")?;
-  let mut all = Sha256::new();
-  all.update(b"key\0");
-  all.update(key.as_bytes());
-  all.update(b"\n");
-  for (i, (path, kind, detail)) in entries.iter().enumerate() {
-    let detail = if *kind == Kind::File { format!("{detail}:{}", hashes[i]) } else { detail.clone() };
-    all.update(kind.tag());
-    all.update(b"\0");
-    all.update(detail.as_bytes());
-    all.update(b"\0");
-    all.update(path.as_os_str().as_bytes());
-    all.update(b"\n");
-  }
-  Ok(hex(&all.finalize()))
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Kind {
-  Dir,
-  File,
-  Link,
-}
-
-impl Kind {
-  fn tag(self) -> &'static [u8] {
-    match self {
-      | Kind::Dir => b"d",
-      | Kind::File => b"f",
-      | Kind::Link => b"l",
-    }
-  }
-}
-
-fn walk(root: &Path, rel: &Path, out: &mut Vec<(PathBuf, Kind, String)>) -> Res<()> {
-  for entry in fs::read_dir(root.join(rel))? {
-    let entry = entry?;
-    let path = rel.join(entry.file_name());
-    if rel.as_os_str().is_empty() && SEAL_FILES.iter().any(|seal| entry.file_name() == *seal) {
-      continue;
-    }
-    let meta = fs::symlink_metadata(root.join(&path))?;
-    let kind = if meta.file_type().is_symlink() {
-      Kind::Link
-    } else if meta.is_dir() {
-      Kind::Dir
-    } else if meta.is_file() {
-      Kind::File
-    } else {
-      return Err(format!("{}: neither a file, a directory nor a symlink", path.display()).into());
-    };
-    let detail = match kind {
-      | Kind::Link => hex(fs::read_link(root.join(&path))?.as_os_str().as_bytes()),
-      | Kind::File => if meta.permissions().mode() & 0o111 != 0 { "x" } else { "-" }.to_string(),
-      | Kind::Dir => String::new(),
-    };
-    out.push((path.clone(), kind, detail));
-    if kind == Kind::Dir {
-      walk(root, &path, out)?;
-    }
-  }
-  Ok(())
-}
-
-fn file_sha256(path: &Path) -> std::io::Result<String> {
-  let mut file = File::open(path)?;
-  let mut hasher = Sha256::new();
-  let mut buffer = vec![0; 1 << 20];
-  loop {
-    let read = file.read(&mut buffer)?;
-    if read == 0 {
-      return Ok(hex(&hasher.finalize()));
-    }
-    hasher.update(&buffer[..read]);
   }
 }
 
@@ -212,75 +53,27 @@ fn append(path: &Path, text: &str) -> Res<()> {
   Ok(())
 }
 
-fn read_trimmed(path: &Path) -> Option<String> {
-  fs::read_to_string(path).ok().map(|text| text.trim_end_matches('\n').to_string())
-}
-
-/// Facts about `<store>/<key>`, read lazily: the digest is computed only for a present tree whose
-/// key matches, since it reads every file.
-fn observe(dir: &Path, key: &str) -> Probe {
-  let sealed_key = read_trimmed(&dir.join("KEY"));
-  let sealed_digest = read_trimmed(&dir.join("DIGEST"));
-  let present = sealed_key.is_some() && sealed_digest.is_some();
-  let key_matches = present && sealed_key.as_deref() == Some(key);
-  let digest_matches = key_matches
-    && match tree_digest(dir, key) {
-      | Ok(digest) => sealed_digest.as_deref() == Some(digest.as_str()),
-      | Err(error) => {
-        eprintln!("lean-layer1: {}: {error}", dir.display());
-        false
-      },
-    };
-  Probe { present, key_matches, digest_matches }
-}
-
 /// Fails the step only when the runner's own files (`GITHUB_OUTPUT`, `GITHUB_PATH`, the links in
 /// `tools/lean`) cannot be written; a key the checkout cannot yield falls back like an absent tree.
 fn probe(store: &Path, github_output: &Path, github_path: &Path) -> Res<()> {
-  let (dir, decision) = match key(Path::new(".")) {
-    | Ok(key) => {
-      let dir = store.join(&key);
-      let decision = decide(observe(&dir, &key));
-      (dir, decision)
-    },
-    | Err(error) => {
-      println!("::warning::Lean Layer 1: no key from this checkout ({error}); using the cache path");
-      (store.to_path_buf(), decide(Probe { present: false, key_matches: false, digest_matches: false }))
-    },
-  };
-  if decision == Decision::Use {
-    link(&dir)?;
-    append(github_path, &format!("{}\n", dir.join("toolchain/bin").display()))?;
+  let result = probe_store(Path::new("."), store);
+  if let Some(error) = result.key_error {
+    println!("::warning::Lean Layer 1: no key from this checkout ({error}); using the cache path");
   }
-  println!("::notice::Lean Layer 1 from the runner host: {} ({})", decision.code(), dir.display());
-  append(github_output, &format!("hit={}\nreason={}\n", decision == Decision::Use, decision.code()))
+  if result.decision == Decision::Use {
+    link(&result.dir)?;
+    append(github_path, &format!("{}\n", result.dir.join("toolchain/bin").display()))?;
+  }
+  println!("::notice::Lean Layer 1 from the runner host: {} ({})", result.decision.code(), result.dir.display());
+  append(github_output, &format!("hit={}\nreason={}\n", result.decision == Decision::Use, result.decision.code()))
 }
 
 /// Points the checkout's dependency directories at the verified host tree.
 fn link(dir: &Path) -> Res<()> {
   let lean = Path::new(LEAN_DIR);
   fs::create_dir_all(lean.join(".lake"))?;
-  std::os::unix::fs::symlink(dir.join("aeneas"), lean.join(".aeneas"))?;
-  std::os::unix::fs::symlink(dir.join("packages"), lean.join(".lake/packages"))?;
-  Ok(())
-}
-
-fn seal(store: &Path, staging: &Path) -> Res<()> {
-  let key = key(Path::new("."))?;
-  let target = store.join(&key);
-  if target.exists() {
-    return Err(format!("{} already exists; a sealed tree is never rewritten", target.display()).into());
-  }
-  for tree in ["aeneas", "packages", "toolchain/bin"] {
-    if !staging.join(tree).is_dir() {
-      return Err(format!("{} lacks {tree}", staging.display()).into());
-    }
-  }
-  let digest = tree_digest(staging, &key)?;
-  fs::write(staging.join("DIGEST"), format!("{digest}\n"))?;
-  fs::write(staging.join("KEY"), format!("{key}\n"))?;
-  fs::rename(staging, &target)?;
-  println!("{key} {digest}");
+  symlink_dir(&dir.join("aeneas"), &lean.join(".aeneas"))?;
+  symlink_dir(&dir.join("packages"), &lean.join(".lake/packages"))?;
   Ok(())
 }
 

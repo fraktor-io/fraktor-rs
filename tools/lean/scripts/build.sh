@@ -1,12 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: Apache-2.0
-# The one entry to the Lean work of tools/lean (#1697, #632, #2079).
+# The one entry to the Lean work of tools/lean (#1697, #632, #2079, #2129).
 #
-#   build.sh lake <args>            lake in tools/lean, e.g. `build.sh lake build RoundUp` or `build.sh lake env lean <file>`
-#   build.sh charon <args>          .aeneas/charon (or $AENEAS_DIR/charon) in the current directory
-#   build.sh aeneas <args>          .aeneas/aeneas (or $AENEAS_DIR/aeneas) in the current directory
-#   build.sh run <command> <args>   any other Lean command, e.g. `build.sh run bash RestartHistory/extract.sh`
-#   build.sh holds-lock             exits 0 when this process already holds the Lean lock or runs on GitHub Actions, else 1
+#   build.sh lake <args>                lake in tools/lean, e.g. `build.sh lake build RoundUp` or `build.sh lake env lean <file>`
+#   build.sh charon <args>              .aeneas/charon (or $AENEAS_DIR/charon) in the current directory
+#   build.sh aeneas <args>              .aeneas/aeneas (or $AENEAS_DIR/aeneas) in the current directory
+#   build.sh lint [opts] <Target...>    fast static Lean 4.36 lint + hygiene checks (+ single-target check when Layer 1 is seeded)
+#   build.sh check [opts] <Target...>   fast single-target Lean 4.36 check using the read-only shared Layer 1 store
+#   build.sh seed-layer1 [opts]         one-time local Layer 1 store seeder ($FRAKTOR_LEAN_LAYER1_STORE or $HOME/.cache/lean/layer1)
+#   build.sh run <command> <args>       any other Lean command, e.g. `build.sh run bash RestartHistory/extract.sh`
+#   build.sh holds-lock                 exits 0 when this process already holds the Lean lock or runs on GitHub Actions, else 1
 #
 # Every entry takes one lock for the whole machine first ($FRAKTOR_LEAN_LOCK_FILE, default
 # $HOME/.cache/lean/lean.lock), so one Lean run (regeneration with Charon and Aeneas, or lake)
@@ -20,6 +23,7 @@ set -euo pipefail
 unset CDPATH
 
 lean_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd -P)"
+repo_root="$(cd "$lean_dir/../.." && pwd -P)"
 self="$lean_dir/scripts/build.sh"
 default_home="${HOME:-}"
 while [[ "$default_home" == */ ]]; do
@@ -29,7 +33,7 @@ lock_file="${FRAKTOR_LEAN_LOCK_FILE:-$default_home/.cache/lean/lean.lock}"
 export LEAN_NUM_THREADS="${LEAN_NUM_THREADS:-4}"
 
 usage() {
-  sed -n '3,9p' "$self" | sed 's/^# \{0,1\}//' >&2
+  sed -n '3,12p' "$self" | sed 's/^# \{0,1\}//' >&2
   exit 2
 }
 
@@ -59,8 +63,7 @@ resolve_xtask() {
     xtask_bin="$FRAKTOR_LEAN_XTASK_BIN"
     return 0
   fi
-  local repo_root manifest target_dir host_target
-  repo_root="$(cd "$lean_dir/../.." && pwd -P)"
+  local manifest target_dir host_target
   manifest="$repo_root/tools/xtask/Cargo.toml"
   if [ ! -f "$manifest" ]; then
     echo "build.sh: cannot find $manifest; set FRAKTOR_LEAN_XTASK_BIN to an xtask binary" >&2
@@ -89,8 +92,8 @@ resolve_xtask() {
 [ $# -ge 1 ] || usage
 command="$1"
 case "$command" in
-  lake | charon | aeneas) ;;
-  run) [ $# -ge 2 ] || usage ;;
+  lake | charon | aeneas | seed-layer1) ;;
+  lint | check | run) [ $# -ge 2 ] || usage ;;
   holds-lock) holds_lock && exit 0 || exit 1 ;;
   *) usage ;;
 esac
@@ -125,6 +128,18 @@ case "$command" in
     ;;
   charon | aeneas)
     exec "${AENEAS_DIR:-$lean_dir/.aeneas}/$command" "$@"
+    ;;
+  lint)
+    resolve_xtask
+    exec "$xtask_bin" lean-lint --root "$repo_root" "$@"
+    ;;
+  check)
+    resolve_xtask
+    exec "$xtask_bin" lean-check --root "$repo_root" "$@"
+    ;;
+  seed-layer1)
+    resolve_xtask
+    exec "$xtask_bin" lean-seed-layer1 --root "$repo_root" "$@"
     ;;
   run)
     exec "$@"

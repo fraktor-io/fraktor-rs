@@ -149,6 +149,7 @@ md-links-domain = { path = "md-links-domain" }
 merge-line-domain = { path = "merge-line-domain" }
 mq-concurrency-domain = { path = "mq-concurrency-domain" }
 public-api-coverage-domain = { path = "public-api-coverage-domain" }
+lean-layer1 = { path = "lean-layer1" }
 lean-layer1-domain = { path = "lean-layer1-domain" }
 quint-connect = "=0.1.2"
 spec-kind-domain = { path = "spec-kind-domain" }
