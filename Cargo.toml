@@ -18,6 +18,7 @@ members = [
     "crates/fraktor-persistence-domain",
     "crates/fraktor-persistence-kernel",
     "crates/fraktor-persistence-port",
+    "crates/fraktor-persistence-testkit",
     "crates/fraktor-remote",
     "crates/fraktor-remote-adaptor-std",
     "crates/fraktor-remote-adaptor-tokio",
@@ -66,7 +67,9 @@ fraktor-edge-domain = { version = "0.0.0", path = "crates/fraktor-edge-domain" }
 fraktor-edge-kernel = { version = "0.0.0", path = "crates/fraktor-edge-kernel" }
 fraktor-edge-port = { version = "0.0.0", path = "crates/fraktor-edge-port" }
 fraktor-persistence-domain = { version = "0.0.0", path = "crates/fraktor-persistence-domain" }
+fraktor-persistence-kernel = { version = "0.0.0", path = "crates/fraktor-persistence-kernel" }
 fraktor-persistence-port = { version = "0.0.0", path = "crates/fraktor-persistence-port" }
+fraktor-persistence-testkit = { version = "0.0.0", path = "crates/fraktor-persistence-testkit" }
 fraktor-remote = { version = "0.0.0", path = "crates/fraktor-remote" }
 fraktor-remote-adaptor-std = { version = "0.0.0", path = "crates/fraktor-remote-adaptor-std" }
 fraktor-remote-adaptor-tokio = { version = "0.0.0", path = "crates/fraktor-remote-adaptor-tokio" }
